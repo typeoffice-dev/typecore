@@ -1,0 +1,16 @@
+[package]
+name = "ooxml-compare"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Compares OOXML parts and packages as normalized XML infosets"
+
+[workspace]
+
+[dependencies]
+quick-xml = "0.37"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
+[lints.rust]
+unsafe_code = "forbid"
