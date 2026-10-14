@@ -10,6 +10,7 @@
 
 #![deny(missing_docs)]
 
+pub mod authored;
 mod constants;
 pub mod js;
 pub mod lru;
