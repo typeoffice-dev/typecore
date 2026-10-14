@@ -829,6 +829,8 @@ pub struct FieldBinding {
     /// The value's Rust type (`bool`, `units::Emu`, a token enum's name); empty for an
     /// element or a choice.
     pub value: &'static str,
+    /// Whether the field holds any number of elements (a `Vec`) rather than one.
+    pub many: bool,
 }
 
 /// A struct's binding to a complex type.

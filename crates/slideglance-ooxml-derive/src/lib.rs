@@ -148,7 +148,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
         if s.text {
             text_field = Some(id.clone());
             decls.push(quote! { let mut #tmp: Option<String> = None; });
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None, element: None, value: "String" } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None, element: None, value: "String", many: false } });
             continue;
         }
         let (c, inner) = card(&f.ty)?;
@@ -174,7 +174,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                     quote! { if self.#id.is_none() { out.push(format!("{}@{}", #ct, #an)); } },
                 );
             }
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None, element: None, value: #value_name } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None, element: None, value: #value_name, many: false } });
             continue;
         }
         let idx = child_index;
@@ -261,7 +261,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                 }
             }
         }
-        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding, element: #element, value: #value } });
+        let many = c == Card::Many;
+        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding, element: #element, value: #value, many: #many } });
     }
     let unknown =
         unknown_field.ok_or_else(|| Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
