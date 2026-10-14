@@ -668,7 +668,7 @@ class Gen:
                 if kind == "struct":
                     _, name, ct, fields, _ = self.structs[key]
                     structs.append(name)
-                    lines.append("#[derive(Debug, Clone, PartialEq, Ooxml)]")
+                    lines.append("#[derive(Debug, Clone, Default, PartialEq, Ooxml)]")
                     lines.append(f'#[ooxml(ct = "{ct}")]')
                     lines.append(f"pub struct {name} {{")
                     for f in fields:
