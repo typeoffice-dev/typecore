@@ -1,6 +1,6 @@
 [package]
 name = "slideglance-layout"
-description = "Layout: flex, grid and layer placement computed into absolute frames, measuring text"
+description = "Layout: taffy's flex, grid, block and positioned placement computed into absolute frames, measuring text"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,3 +14,7 @@ workspace = true
 slideglance-units.workspace = true
 slideglance-model.workspace = true
 slideglance-text.workspace = true
+taffy.workspace = true
+
+[dev-dependencies]
+slideglance-font.workspace = true
