@@ -437,8 +437,14 @@ impl Opaque {
             .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
             .map_or(raw.len(), |i| i + 1);
         let tag_end = raw.find('>').unwrap_or(raw.len());
+        let used = used_prefixes(raw);
         let mut decls = String::new();
         for (p, u) in scope {
+            // Only the prefixes the fragment uses, so a fragment declares the same
+            // namespaces however often it is written and read again.
+            if !p.is_empty() && !used.contains(p.as_str()) {
+                continue;
+            }
             let attr = if p.is_empty() {
                 "xmlns".to_string()
             } else {
@@ -452,6 +458,42 @@ impl Opaque {
             xml: format!("{}{}{}", &raw[..name_end], decls, &raw[name_end..]),
         }
     }
+}
+
+/// The prefixes `xml` uses: before a colon in a name or a qualified value, and in the
+/// prefix lists of the markup compatibility attributes.
+fn used_prefixes(xml: &str) -> BTreeSet<&str> {
+    let name_char = |c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '.';
+    let mut out = BTreeSet::new();
+    for (i, _) in xml.match_indices(':') {
+        let start = xml[..i]
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| name_char(*c))
+            .last()
+            .map_or(i, |(j, _)| j);
+        if start < i {
+            out.insert(&xml[start..i]);
+        }
+    }
+    for attr in [
+        "Ignorable=\"",
+        "Requires=\"",
+        "ProcessContent=\"",
+        "MustUnderstand=\"",
+        "PreserveElements=\"",
+        "PreserveAttributes=\"",
+    ] {
+        for part in xml.split(attr).skip(1) {
+            let value = part.split('"').next().unwrap_or_default();
+            out.extend(
+                value
+                    .split_whitespace()
+                    .map(|t| t.split(':').next().unwrap_or(t)),
+            );
+        }
+    }
+    out
 }
 
 /// What a type did not declare, and how its children were ordered.
@@ -933,6 +975,25 @@ mod tests {
         let o = r.capture(&s).unwrap();
         assert!(o.xml.starts_with("<b:x"));
         assert!(o.xml.contains(r#"xmlns:b="urn:b""#));
+    }
+
+    #[test]
+    fn an_opaque_fragment_declares_only_the_prefixes_it_uses() {
+        let xml = br#"<a:root xmlns:a="urn:a" xmlns:b="urn:b" xmlns:c="urn:c" xmlns:mc="urn:mc" xmlns:d="urn:d"><b:x mc:Ignorable="d" v="c:qname"/></a:root>"#;
+        let mut r = Reader::new(xml);
+        let _root = r.root().unwrap();
+        let Item::Start(s) = r.next_item().unwrap() else {
+            panic!("expected a child")
+        };
+        let o = r.capture(&s).unwrap();
+        for used in ["b", "c", "mc", "d"] {
+            assert!(
+                o.xml.contains(&format!("xmlns:{used}=")),
+                "{used} in {}",
+                o.xml
+            );
+        }
+        assert!(!o.xml.contains("xmlns:a="), "{}", o.xml);
     }
 
     #[test]
