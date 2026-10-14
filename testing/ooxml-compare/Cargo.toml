@@ -12,5 +12,8 @@ description = "Compares OOXML parts and packages as normalized XML infosets"
 quick-xml = "0.37"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
+[dev-dependencies]
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+
 [lints.rust]
 unsafe_code = "forbid"

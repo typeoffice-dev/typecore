@@ -1,0 +1,212 @@
+use slideglance_ooxml::{Element, Unknown, read_fragment, write_fragment};
+use slideglance_ooxml_derive::Ooxml;
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Run")]
+struct Run {
+    #[ooxml(attr = "sz")]
+    size: Option<i64>,
+    #[ooxml(attr = "lang", required)]
+    lang: Option<String>,
+    #[ooxml(child = "a:latin")]
+    latin: Option<Font>,
+    #[ooxml(choice)]
+    fill: Option<Fill>,
+    #[ooxml(child = "a:t", simple, required)]
+    text: Option<String>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Font")]
+struct Font {
+    #[ooxml(attr = "typeface", required)]
+    typeface: Option<String>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(choice)]
+enum Fill {
+    #[ooxml(child = "a:noFill")]
+    None(Box<Font>),
+    #[ooxml(child = "a:solidFill")]
+    Solid(Box<Font>),
+}
+
+const A: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+fn roundtrip(xml: &str) -> (Run, String) {
+    let run: Run = read_fragment(xml.as_bytes()).expect("reads");
+    let out = write_fragment(&run, "a:r");
+    (run, out)
+}
+
+#[test]
+fn a_run_round_trips_with_its_unknown_content_in_place() {
+    let xml = format!(
+        r#"<a:r {A} xmlns:x="urn:x" sz="1800" lang="ko-KR" x:k="1"><a:latin typeface="A"/><x:mark/><a:solidFill typeface="B"/><a:t> 안녕 </a:t></a:r>"#
+    );
+    let (run, out) = roundtrip(&xml);
+    assert_eq!(run.size, Some(1800));
+    assert!(matches!(run.fill, Some(Fill::Solid(_))));
+    let again: Run = read_fragment(out.as_bytes()).expect("rereads");
+    assert_eq!(again, run);
+    assert!(
+        out.find("<x:mark").unwrap() < out.find("<a:solidFill").unwrap(),
+        "{out}"
+    );
+    assert!(out.contains("<a:t> 안녕 </a:t>"), "{out}");
+}
+
+#[test]
+fn children_read_out_of_schema_order_are_written_back_in_that_order() {
+    let xml = format!(r#"<a:r {A} lang="en"><a:t>x</a:t><a:latin typeface="A"/></a:r>"#);
+    let (run, out) = roundtrip(&xml);
+    assert_eq!(run.unknown.order, vec![2, 0]);
+    assert!(
+        out.find("<a:t>").unwrap() < out.find("<a:latin").unwrap(),
+        "{out}"
+    );
+}
+
+#[test]
+fn an_edit_that_changes_which_children_exist_falls_back_to_schema_order() {
+    let xml = format!(r#"<a:r {A} lang="en"><a:t>x</a:t><a:latin typeface="A"/></a:r>"#);
+    let (mut run, _) = roundtrip(&xml);
+    run.fill = Some(Fill::None(Box::new(Font {
+        typeface: Some("C".into()),
+        unknown: Unknown::default(),
+    })));
+    let out = write_fragment(&run, "a:r");
+    let (latin, fill, t) = (
+        out.find("<a:latin").unwrap(),
+        out.find("<a:noFill").unwrap(),
+        out.find("<a:t>").unwrap(),
+    );
+    assert!(latin < fill && fill < t, "{out}");
+}
+
+#[test]
+fn a_missing_required_value_reads_and_is_reported() {
+    let xml = format!(r#"<a:r {A}><a:latin/></a:r>"#);
+    let (run, _) = roundtrip(&xml);
+    let mut missing = Vec::new();
+    run.missing_required(&mut missing);
+    missing.sort();
+    assert_eq!(
+        missing,
+        vec!["a:CT_Font@typeface", "a:CT_Run/text", "a:CT_Run@lang"]
+    );
+}
+
+#[test]
+fn the_written_root_declares_only_what_it_uses() {
+    let xml = format!(
+        r#"<a:r {A} xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" lang="en"><a:t>x</a:t></a:r>"#
+    );
+    let (_, out) = roundtrip(&xml);
+    assert!(out.starts_with(r#"<a:r xmlns:a="#), "{out}");
+    assert!(!out.contains("xmlns:p="), "{out}");
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "m:CT_Text")]
+struct MathText {
+    #[ooxml(attr = "xml:space")]
+    space: Option<String>,
+    #[ooxml(text)]
+    text: Option<String>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[test]
+fn an_element_with_attributes_and_text_keeps_both() {
+    let xml = r#"<m:t xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xml:space="preserve"> a &amp; b </m:t>"#;
+    let t: MathText = read_fragment(xml.as_bytes()).expect("reads");
+    assert_eq!(t.text.as_deref(), Some(" a & b "));
+    assert_eq!(t.space.as_deref(), Some("preserve"));
+    let out = write_fragment(&t, "m:t");
+    assert!(
+        out.contains(r#"xml:space="preserve"> a &amp; b </m:t>"#),
+        "{out}"
+    );
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "p:CT_Slide")]
+struct Slide {
+    #[ooxml(child = "p:transition")]
+    transition: Option<Font>,
+    #[ooxml(child = "p:timing")]
+    timing: Option<Font>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+const MCX: &str = r#"xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main""#;
+
+#[test]
+fn an_understood_choice_is_read_into_fields_and_written_back_in_its_wrapper() {
+    let xml = format!(
+        r#"<p:sld {MCX}><mc:AlternateContent><mc:Choice Requires="p14"><p:transition typeface="vortex"/></mc:Choice><mc:Fallback><p:transition typeface="fade"/></mc:Fallback></mc:AlternateContent><p:timing typeface="t"/></p:sld>"#
+    );
+    let slide: Slide =
+        slideglance_ooxml::read_understanding(xml.as_bytes(), &["p", "p14"]).expect("reads");
+    assert_eq!(
+        slide
+            .transition
+            .as_ref()
+            .and_then(|t| t.typeface.as_deref()),
+        Some("vortex")
+    );
+    assert_eq!(slide.unknown.alternates.len(), 1);
+    let out = write_fragment(&slide, "p:sld");
+    let reread: Slide =
+        slideglance_ooxml::read_understanding(out.as_bytes(), &["p", "p14"]).expect("rereads");
+    assert_eq!(reread, slide, "{out}");
+    assert!(
+        out.contains(
+            r#"<mc:Choice Requires="p14"><p:transition typeface="vortex"/></mc:Choice><mc:Fallback"#
+        ),
+        "{out}"
+    );
+    assert!(out.contains("xmlns:p14="), "{out}");
+}
+
+#[test]
+fn a_choice_the_reader_does_not_understand_stays_opaque() {
+    let xml = format!(
+        r#"<p:sld {MCX}><mc:AlternateContent><mc:Choice Requires="p14"><p:transition typeface="vortex"/></mc:Choice></mc:AlternateContent></p:sld>"#
+    );
+    let slide: Slide = read_fragment(xml.as_bytes()).expect("reads");
+    assert!(slide.transition.is_none());
+    assert_eq!(slide.unknown.children.len(), 1);
+}
+
+#[test]
+fn the_fallback_is_read_into_fields_when_no_choice_is_understood() {
+    let xml = format!(
+        r#"<p:sld {MCX} xmlns:v="urn:schemas-microsoft-com:vml"><mc:AlternateContent><mc:Choice Requires="v"><p:transition typeface="vml"/></mc:Choice><mc:Fallback><p:transition typeface="plain"/></mc:Fallback></mc:AlternateContent></p:sld>"#
+    );
+    let slide: Slide =
+        slideglance_ooxml::read_understanding(xml.as_bytes(), &["p", "p14"]).expect("reads");
+    assert_eq!(
+        slide
+            .transition
+            .as_ref()
+            .and_then(|t| t.typeface.as_deref()),
+        Some("plain")
+    );
+    let out = write_fragment(&slide, "p:sld");
+    assert!(
+        out.contains(r#"<mc:Fallback><p:transition typeface="plain"/></mc:Fallback>"#),
+        "{out}"
+    );
+    let reread: Slide =
+        slideglance_ooxml::read_understanding(out.as_bytes(), &["p", "p14"]).expect("rereads");
+    assert_eq!(reread, slide);
+}

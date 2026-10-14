@@ -1,0 +1,447 @@
+//! `#[derive(Ooxml)]`: turns per-field schema bindings into an OOXML codec and a binding table.
+//!
+//! On a struct: `#[ooxml(ct = "a:CT_Name")]`, and on each field one of
+//! `#[ooxml(attr = "name")]`, `#[ooxml(child = "a:name")]`, `#[ooxml(child = "a:name", simple)]`,
+//! `#[ooxml(choice)]`, `#[ooxml(text)]` (the element's own text content) or `#[ooxml(unknown)]`, with `required` added where the schema requires
+//! the value. A field's type is `Option<T>` or `Vec<T>`; a required value is still an
+//! `Option`, so input that lacks it reads and `missing_required` reports it.
+//! On an enum: `#[ooxml(choice)]`, and on each single-field variant `#[ooxml(child = "a:name")]`
+//! or `#[ooxml(child = "a:name", simple)]`.
+
+use proc_macro::TokenStream;
+use proc_macro2::TokenStream as Ts;
+use quote::{format_ident, quote};
+use syn::{Data, DeriveInput, Fields, LitStr, Type, parse_macro_input};
+
+#[derive(Default)]
+struct Spec {
+    ct: Option<String>,
+    attr: Option<String>,
+    child: Option<String>,
+    simple: bool,
+    choice: bool,
+    unknown: bool,
+    required: bool,
+    text: bool,
+}
+
+fn spec(attrs: &[syn::Attribute]) -> syn::Result<Spec> {
+    let mut s = Spec::default();
+    for a in attrs.iter().filter(|a| a.path().is_ident("ooxml")) {
+        a.parse_nested_meta(|m| {
+            if m.path.is_ident("ct") {
+                s.ct = Some(m.value()?.parse::<LitStr>()?.value());
+            } else if m.path.is_ident("attr") {
+                s.attr = Some(m.value()?.parse::<LitStr>()?.value());
+            } else if m.path.is_ident("child") {
+                s.child = Some(m.value()?.parse::<LitStr>()?.value());
+            } else if m.path.is_ident("simple") {
+                s.simple = true;
+            } else if m.path.is_ident("choice") {
+                s.choice = true;
+            } else if m.path.is_ident("unknown") {
+                s.unknown = true;
+            } else if m.path.is_ident("text") {
+                s.text = true;
+            } else if m.path.is_ident("required") {
+                s.required = true;
+            } else {
+                return Err(m.error("unknown ooxml key"));
+            }
+            Ok(())
+        })?;
+    }
+    Ok(s)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Card {
+    Opt,
+    Many,
+}
+
+fn card(ty: &Type) -> syn::Result<(Card, Type)> {
+    if let Type::Path(p) = ty {
+        if let Some(seg) = p.path.segments.last() {
+            if let syn::PathArguments::AngleBracketed(args) = &seg.arguments {
+                if let Some(syn::GenericArgument::Type(inner)) = args.args.first() {
+                    if seg.ident == "Option" {
+                        return Ok((Card::Opt, inner.clone()));
+                    }
+                    if seg.ident == "Vec" {
+                        return Ok((Card::Many, inner.clone()));
+                    }
+                }
+            }
+        }
+    }
+    Err(syn::Error::new_spanned(
+        ty,
+        "a bound field is Option<T> or Vec<T>",
+    ))
+}
+
+/// `uri == uri_of(prefix) && local == name` for an `"a:name"` or `"name"` literal.
+fn name_test(qname: &str, uri: Ts, local: Ts) -> Ts {
+    match qname.split_once(':') {
+        Some((p, l)) => quote! { (::slideglance_ooxml::uri_of(#p) == Some(#uri) && #local == #l) },
+        None => quote! { (#uri.is_empty() && #local == #qname) },
+    }
+}
+
+#[proc_macro_derive(Ooxml, attributes(ooxml))]
+pub fn derive(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let out = match &input.data {
+        Data::Struct(s) => derive_struct(&input, s),
+        Data::Enum(e) => derive_enum(&input, e),
+        Data::Union(_) => Err(syn::Error::new_spanned(
+            &input.ident,
+            "unions are not supported",
+        )),
+    };
+    out.unwrap_or_else(|e| e.to_compile_error()).into()
+}
+
+fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts> {
+    let name = &input.ident;
+    let rust = name.to_string();
+    let ct = spec(&input.attrs)?
+        .ct
+        .ok_or_else(|| syn::Error::new_spanned(name, "missing #[ooxml(ct = ...)]"))?;
+    let Fields::Named(fields) = &data.fields else {
+        return Err(syn::Error::new_spanned(name, "named fields required"));
+    };
+
+    let mut decls = Vec::new();
+    let mut attr_arms = Vec::new();
+    let mut child_arms = Vec::new();
+    let mut declares: Vec<Ts> = Vec::new();
+    let mut writes_attr = Vec::new();
+    let mut writes_child = Vec::new();
+    let mut missing = Vec::new();
+    let mut walks = Vec::new();
+    let mut bindings = Vec::new();
+    let mut unknown_field = None;
+    let mut child_index: u16 = 0;
+    let mut field_ids = Vec::new();
+    let mut text_field: Option<syn::Ident> = None;
+
+    for f in &fields.named {
+        let id = f
+            .ident
+            .clone()
+            .ok_or_else(|| syn::Error::new_spanned(f, "named field"))?;
+        let field_name = id.to_string();
+        let tmp = format_ident!("__{}", id);
+        let s = spec(&f.attrs)?;
+        if s.unknown {
+            unknown_field = Some(id.clone());
+            continue;
+        }
+        field_ids.push(id.clone());
+        if s.text {
+            text_field = Some(id.clone());
+            decls.push(quote! { let mut #tmp: Option<String> = None; });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None } });
+            continue;
+        }
+        let (c, inner) = card(&f.ty)?;
+        let required = s.required;
+        if let Some(an) = &s.attr {
+            let test = name_test(an, quote!(a.uri.as_str()), quote!(a.local.as_str()));
+            decls.push(quote! { let mut #tmp: Option<#inner> = None; });
+            attr_arms.push(quote! {
+                if #test {
+                    match <#inner as ::slideglance_ooxml::Value>::parse(&a.value) {
+                        Ok(v) => {
+                            #tmp = Some(v);
+                            continue;
+                        }
+                        Err(e) => unknown.rejected.push(format!("@{}={:?}: {}", #an, a.value, e)),
+                    }
+                }
+            });
+            writes_attr.push(quote! { if let Some(v) = &self.#id { w.attr(#an, &::slideglance_ooxml::Value::format(v)); } });
+            if required {
+                missing.push(
+                    quote! { if self.#id.is_none() { out.push(format!("{}@{}", #ct, #an)); } },
+                );
+            }
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None } });
+            continue;
+        }
+        let idx = child_index;
+        child_index += 1;
+        if let Some(cn) = &s.child {
+            declares.push(name_test(cn, quote!(uri), quote!(local)));
+        } else if s.choice {
+            declares.push(quote! { <#inner as ::slideglance_ooxml::Choice>::matches(uri, local) });
+        }
+        let (test, read_one, write_one, check_one, kind, xml_name, choice_binding) = if let Some(
+            cn,
+        ) = &s.child
+        {
+            let test = name_test(cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
+            if s.simple {
+                (
+                    test,
+                    quote! { { let t = r.text(&s)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
+                    quote! { { let mut c = w.child(); c.simple(#cn, &::slideglance_ooxml::Value::format(v)); c } },
+                    quote! { let _ = v; },
+                    quote!(::slideglance_ooxml::FieldKind::Child),
+                    cn.clone(),
+                    quote!(None),
+                )
+            } else {
+                (
+                    test,
+                    quote! { <#inner as ::slideglance_ooxml::Element>::read(r, &s)? },
+                    quote! { { let mut c = w.child(); ::slideglance_ooxml::Element::write(v, &mut c, #cn); c } },
+                    quote! { ::slideglance_ooxml::Element::missing_required(v, out); },
+                    quote!(::slideglance_ooxml::FieldKind::Child),
+                    cn.clone(),
+                    quote!(None),
+                )
+            }
+        } else if s.choice {
+            (
+                quote! { <#inner as ::slideglance_ooxml::Choice>::matches(&s.uri, &s.local) },
+                quote! { <#inner as ::slideglance_ooxml::Choice>::read(r, &s)? },
+                quote! { { let mut c = w.child(); ::slideglance_ooxml::Choice::write(v, &mut c); c } },
+                quote! { ::slideglance_ooxml::Choice::missing_required(v, out); },
+                quote!(::slideglance_ooxml::FieldKind::Choice),
+                String::new(),
+                quote!(Some(<#inner as ::slideglance_ooxml::BoundChoice>::binding)),
+            )
+        } else {
+            return Err(syn::Error::new_spanned(
+                f,
+                "field needs an #[ooxml(...)] declaration",
+            ));
+        };
+        if !s.simple {
+            let walk_one = if s.choice {
+                quote! { ::slideglance_ooxml::Choice::walk(v, f); }
+            } else {
+                quote! { ::slideglance_ooxml::Element::walk(v, f); }
+            };
+            walks.push(quote! { for v in self.#id.iter() { #walk_one } });
+        }
+        match c {
+            Card::Many => {
+                decls.push(quote! { let mut #tmp: Vec<#inner> = Vec::new(); });
+                child_arms
+                    .push(quote! { if #test { #tmp.push(#read_one); seq.push(#idx); continue; } });
+                writes_child
+                    .push(quote! { items.push(self.#id.iter().map(|v| #write_one).collect()); });
+                missing.push(quote! { for v in &self.#id { #check_one } });
+                if required {
+                    missing.push(quote! { if self.#id.is_empty() { out.push(format!("{}/{}", #ct, #field_name)); } });
+                }
+            }
+            Card::Opt => {
+                decls.push(quote! { let mut #tmp: Option<#inner> = None; });
+                child_arms.push(quote! { if #test && #tmp.is_none() { #tmp = Some(#read_one); seq.push(#idx); continue; } });
+                writes_child
+                    .push(quote! { items.push(self.#id.iter().map(|v| #write_one).collect()); });
+                missing.push(quote! { if let Some(v) = &self.#id { #check_one } });
+                if required {
+                    missing.push(quote! { if self.#id.is_none() { out.push(format!("{}/{}", #ct, #field_name)); } });
+                }
+            }
+        }
+        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding } });
+    }
+    let unknown = unknown_field
+        .ok_or_else(|| syn::Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
+    let (text_read, text_write, text_present) = match &text_field {
+        Some(id) => {
+            let tmp = format_ident!("__{}", id);
+            (
+                quote! { #tmp.get_or_insert_with(String::new).push_str(&t); },
+                quote! { if let Some(t) = &self.#id { w.text(t); } },
+                quote! { self.#id.as_deref().is_some_and(|t| !t.is_empty()) },
+            )
+        }
+        None => (
+            quote! { if !t.trim().is_empty() { return Err(::slideglance_ooxml::unexpected_text(#ct, &t)); } whitespace.push_str(&t); },
+            quote! {},
+            quote! { false },
+        ),
+    };
+    let finals: Vec<Ts> = field_ids
+        .iter()
+        .map(|id| {
+            let tmp = format_ident!("__{}", id);
+            quote! { #id: #tmp }
+        })
+        .collect();
+
+    Ok(quote! {
+        impl ::slideglance_ooxml::Element for #name {
+            #[allow(unused_mut, unused_variables)]
+            fn read(r: &mut ::slideglance_ooxml::Reader<'_>, start: &::slideglance_ooxml::Start) -> Result<Self, ::slideglance_ooxml::ReadError> {
+                #(#decls)*
+                let mut unknown = ::slideglance_ooxml::Unknown::default();
+                let mut whitespace = String::new();
+                for a in &start.attrs {
+                    #(#attr_arms)*
+                    unknown.attrs.push(a.clone());
+                }
+                let mut seq: Vec<u16> = Vec::new();
+                if !start.empty {
+                    loop {
+                        match r.next()? {
+                            ::slideglance_ooxml::Item::End => break,
+                            ::slideglance_ooxml::Item::Text(t) => {
+                                #text_read
+                            }
+                            ::slideglance_ooxml::Item::Start(s) => {
+                                if s.uri == ::slideglance_ooxml::MC && s.local == "AlternateContent" {
+                                    let alt = r.alternate(&s)?;
+                                    match alt.choose(|uri: &str, local: &str| false #(|| #declares)*) {
+                                        Some(k) => {
+                                            let xml = alt.branches[k].raw.xml.clone();
+                                            let mut sub = r.branch(xml.as_bytes());
+                                            let _ = sub.root()?;
+                                            let at = seq.len();
+                                            {
+                                                let r = &mut sub;
+                                                loop {
+                                                    match r.next()? {
+                                                        ::slideglance_ooxml::Item::End => break,
+                                                        ::slideglance_ooxml::Item::Text(_) => {}
+                                                        ::slideglance_ooxml::Item::Start(s) => {
+                                                            #(#child_arms)*
+                                                            unknown.children.push((seq.len(), r.capture(&s)?));
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            unknown.alternates.push(::slideglance_ooxml::Alternate::new(&alt, k, at, seq.len() - at));
+                                        }
+                                        None => unknown.children.push((seq.len(), alt.whole)),
+                                    }
+                                    continue;
+                                }
+                                #(#child_arms)*
+                                unknown.children.push((seq.len(), r.capture(&s)?));
+                            }
+                        }
+                    }
+                }
+                if !whitespace.is_empty() && seq.is_empty() && unknown.children.is_empty() {
+                    unknown.whitespace = Some(whitespace);
+                }
+                if !unknown.alternates.is_empty() || seq.windows(2).any(|w| w[0] > w[1]) {
+                    unknown.order = seq;
+                }
+                Ok(#name { #(#finals,)* #unknown: unknown })
+            }
+
+            #[allow(unused_mut, unused_variables)]
+            fn write(&self, w: &mut ::slideglance_ooxml::Writer, name: &str) {
+                w.open(name);
+                #(#writes_attr)*
+                for a in &self.#unknown.attrs { w.unknown_attr(a); }
+                let mut items: Vec<Vec<::slideglance_ooxml::Writer>> = Vec::new();
+                #(#writes_child)*
+                if items.iter().all(Vec::is_empty) && self.#unknown.children.is_empty() && !(#text_present) && self.#unknown.whitespace.is_none() {
+                    w.close_empty();
+                } else {
+                    w.close_start();
+                    #text_write
+                    if items.iter().all(Vec::is_empty) && self.#unknown.children.is_empty() {
+                        if let Some(ws) = &self.#unknown.whitespace { w.text(ws); }
+                    }
+                    ::slideglance_ooxml::assemble(w, items, &self.#unknown.order, &self.#unknown.children, &self.#unknown.alternates);
+                    w.end(name);
+                }
+            }
+
+            #[allow(unused_variables)]
+            fn missing_required(&self, out: &mut Vec<String>) {
+                #(#missing)*
+            }
+
+            fn walk(&self, f: &mut dyn FnMut(&'static str, &::slideglance_ooxml::Unknown)) {
+                f(#ct, &self.#unknown);
+                #(#walks)*
+            }
+        }
+
+        impl ::slideglance_ooxml::Bound for #name {
+            fn binding() -> ::slideglance_ooxml::TypeBinding {
+                ::slideglance_ooxml::TypeBinding { rust: #rust, ct: #ct, fields: &[#(#bindings),*] }
+            }
+        }
+    })
+}
+
+fn derive_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<Ts> {
+    let name = &input.ident;
+    let rust = name.to_string();
+    let mut tests = Vec::new();
+    let mut reads = Vec::new();
+    let mut writes = Vec::new();
+    let mut checks = Vec::new();
+    let mut walks = Vec::new();
+    let mut variants = Vec::new();
+    for v in &data.variants {
+        let s = spec(&v.attrs)?;
+        let cn = s
+            .child
+            .ok_or_else(|| syn::Error::new_spanned(v, "variant needs #[ooxml(child = ...)]"))?;
+        let Fields::Unnamed(u) = &v.fields else {
+            return Err(syn::Error::new_spanned(v, "one unnamed field"));
+        };
+        let ty = &u
+            .unnamed
+            .first()
+            .ok_or_else(|| syn::Error::new_spanned(v, "one unnamed field"))?
+            .ty;
+        let vid = &v.ident;
+        tests.push(name_test(&cn, quote!(uri), quote!(local)));
+        let test_s = name_test(&cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
+        if s.simple {
+            reads.push(quote! { if #test_s { let t = r.text(s)?; return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))?)); } });
+            writes.push(
+                quote! { #name::#vid(v) => w.simple(#cn, &::slideglance_ooxml::Value::format(v)), },
+            );
+            checks.push(quote! { #name::#vid(_) => {} });
+            walks.push(quote! { #name::#vid(_) => {} });
+        } else {
+            reads.push(quote! { if #test_s { return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Element>::read(r, s)?)); } });
+            writes
+                .push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::write(v, w, #cn), });
+            checks.push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::missing_required(v, out), });
+            walks.push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::walk(v, f), });
+        }
+        let vname = vid.to_string();
+        variants.push(quote! { (#vname, #cn) });
+    }
+    Ok(quote! {
+        impl ::slideglance_ooxml::Choice for #name {
+            fn matches(uri: &str, local: &str) -> bool { #(#tests)||* }
+            fn read(r: &mut ::slideglance_ooxml::Reader<'_>, s: &::slideglance_ooxml::Start) -> Result<Self, ::slideglance_ooxml::ReadError> {
+                #(#reads)*
+                Err(::slideglance_ooxml::ReadError(format!("<{}> is no variant of {}", s.local, #rust)))
+            }
+            fn write(&self, w: &mut ::slideglance_ooxml::Writer) {
+                match self { #(#writes)* }
+            }
+            fn missing_required(&self, out: &mut Vec<String>) {
+                match self { #(#checks)* }
+            }
+            fn walk(&self, f: &mut dyn FnMut(&'static str, &::slideglance_ooxml::Unknown)) {
+                match self { #(#walks)* }
+            }
+        }
+        impl ::slideglance_ooxml::BoundChoice for #name {
+            fn binding() -> ::slideglance_ooxml::ChoiceBinding {
+                ::slideglance_ooxml::ChoiceBinding { rust: #rust, variants: &[#(#variants),*] }
+            }
+        }
+    })
+}

@@ -292,10 +292,24 @@ pub fn diff_packages(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
             }
         };
         if is_xml(name) {
-            let ta = parse(x, Some(&relationships_of(&pa, name)?))?;
-            let tb = parse(y, Some(&relationships_of(&pb, name)?))?;
-            let d = if name == "[Content_Types].xml" { diff_content_types(&ta, &tb) } else { diff(&ta, &tb) };
-            out.extend(d.into_iter().map(|d| PartDifference { part: name.clone(), detail: d.to_string() }));
+            let ta = relationships_of(&pa, name).and_then(|r| parse(x, Some(&r)));
+            let tb = relationships_of(&pb, name).and_then(|r| parse(y, Some(&r)));
+            match (ta, tb) {
+                (Ok(ta), Ok(tb)) => {
+                    let d = if name == "[Content_Types].xml" { diff_content_types(&ta, &tb) } else { diff(&ta, &tb) };
+                    out.extend(d.into_iter().map(|d| PartDifference { part: name.clone(), detail: d.to_string() }));
+                }
+                // A part that is not well-formed XML on either side compares by its bytes.
+                (ta, tb) if x != y => out.push(PartDifference {
+                    part: name.clone(),
+                    detail: format!(
+                        "not comparable as XML ({}; {}) and the bytes differ",
+                        ta.err().map_or("first parses".into(), |e| format!("first: {e}")),
+                        tb.err().map_or("second parses".into(), |e| format!("second: {e}"))
+                    ),
+                }),
+                _ => {}
+            }
         } else if x != y {
             out.push(PartDifference { part: name.clone(), detail: "bytes differ".into() });
         }
@@ -404,6 +418,19 @@ mod tests {
         let x = format!(r#"<a:t xmlns:a="{A}"> x</a:t>"#);
         let y = format!(r#"<a:t xmlns:a="{A}">x</a:t>"#);
         assert_eq!(diff_xml(x.as_bytes(), y.as_bytes()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn ill_formed_parts_compare_by_bytes() {
+        let pkg = |part: &[u8]| {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            zip.start_file("ppt/x.xml", zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, part).unwrap();
+            zip.finish().unwrap().into_inner()
+        };
+        let bad = b"<a><b></a>";
+        assert_eq!(diff_packages(&pkg(bad), &pkg(bad)).unwrap(), vec![]);
+        assert_eq!(diff_packages(&pkg(bad), &pkg(b"<a><c></a>")).unwrap().len(), 1);
     }
 
     #[test]

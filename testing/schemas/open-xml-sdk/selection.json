@@ -305,10 +305,58 @@
     "types": 4,
     "enums": 0
   },
+  "schemas_openxmlformats_org_drawingml_2006_chart.json": {
+    "prefix": "c",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "types": 324,
+    "enums": 30
+  },
+  "schemas_openxmlformats_org_drawingml_2006_chartDrawing.json": {
+    "prefix": "cdr",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/chartDrawing",
+    "types": 30,
+    "enums": 0
+  },
   "schemas_openxmlformats_org_drawingml_2006_compatibility.json": {
     "prefix": "comp",
     "uri": "http://schemas.openxmlformats.org/drawingml/2006/compatibility",
     "types": 1,
     "enums": 0
+  },
+  "schemas_openxmlformats_org_drawingml_2006_diagram.json": {
+    "prefix": "dgm",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/diagram",
+    "types": 82,
+    "enums": 53
+  },
+  "schemas_openxmlformats_org_drawingml_2006_lockedCanvas.json": {
+    "prefix": "lc",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_openxmlformats_org_drawingml_2006_main.json": {
+    "prefix": "a",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "types": 383,
+    "enums": 47
+  },
+  "schemas_openxmlformats_org_drawingml_2006_picture.json": {
+    "prefix": "pic",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/picture",
+    "types": 6,
+    "enums": 0
+  },
+  "schemas_openxmlformats_org_officeDocument_2006_math.json": {
+    "prefix": "m",
+    "uri": "http://schemas.openxmlformats.org/officeDocument/2006/math",
+    "types": 133,
+    "enums": 12
+  },
+  "schemas_openxmlformats_org_presentationml_2006_main.json": {
+    "prefix": "p",
+    "uri": "http://schemas.openxmlformats.org/presentationml/2006/main",
+    "types": 269,
+    "enums": 51
   }
 }

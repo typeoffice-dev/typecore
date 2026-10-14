@@ -1,0 +1,760 @@
+"""Generates the schema-bound model types of slideglance-model from the Open XML SDK
+schema descriptions under testing/schemas/open-xml-sdk.
+
+Usage: python3 tools/model-gen/gen.py <sdk-dir> <ecma-376-dir> <out-dir>
+
+The output is generated once and then owned and edited by hand (see
+docs/design/model.md); rerun only to start a namespace that is not yet modelled.
+Every complex type of every selected namespace becomes a struct in the module of
+its namespace prefix; the XSDs are read only to give ECMA-376 attributes their
+unit types. A construct the generator does not translate stops it with an error.
+"""
+import collections
+import glob
+import json
+import os
+import re
+import sys
+
+KEYWORDS = {"type", "ref", "in", "mod", "fn", "use", "match", "loop", "box", "impl", "move", "self", "struct",
+            "enum", "where", "dyn", "for", "as", "if", "else", "const", "static", "crate", "super", "trait", "let",
+            "mut", "pub", "return", "true", "false", "while", "break", "continue", "unsafe", "extern", "async",
+            "await", "abstract", "final", "override", "macro", "typeof", "virtual", "yield", "priv", "do",
+            "become", "try", "gen", "unknown"}
+UNBOUNDED = 10**9
+XS = "{http://www.w3.org/2001/XMLSchema}"
+
+
+class Stop(Exception):
+    pass
+
+
+def snake(name):
+    s = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", name)
+    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s).lower()
+    s = re.sub(r"[^a-z0-9_]", "_", s).strip("_")
+    if not s or s[0].isdigit():
+        s = "v" + s
+    return s + "_" if s in KEYWORDS else s
+
+
+RESERVED_TYPES = {"Box", "Option", "Vec", "String", "Result", "Self", "Some", "None", "Ok", "Err", "Default", "Clone"}
+
+
+def camel(name):
+    parts = re.split(r"[^A-Za-z0-9]+", name)
+    s = "".join(p[:1].upper() + p[1:] for p in parts if p)
+    if not s or s[0].isdigit():
+        s = "V" + s
+    return s + "Value" if s in ("Self",) else s
+
+
+def load(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return json.load(f)
+
+
+class Sdk:
+    """The selected schema descriptions, indexed by type and by enum class."""
+
+    def __init__(self, directory):
+        self.selection = load(os.path.join(directory, "selection.json"))
+        self.prefix_uri = {n["Prefix"]: n["Uri"] for n in load(os.path.join(directory, "namespaces.json")) if n["Prefix"]}
+        self.entries = collections.defaultdict(list)
+        self.by_class = {}
+        self.enums = collections.defaultdict(list)
+        self.modelled = set()
+        for f in sorted(self.selection):
+            doc = load(os.path.join(directory, f))
+            self.modelled.add(self.selection[f]["prefix"])
+            for e in doc.get("Enums", []):
+                self.enums[e["Name"]].append(e)
+            for t in doc.get("Types", []):
+                ct, _, elem = t["Name"].partition("/")
+                self.entries[ct].append(t)
+                self.by_class[t["ClassName"]] = t
+
+    def definition(self, ct):
+        """A type's attributes and particle, merged from every entry the SDK keeps for it.
+
+        The SDK splits a type: an abstract entry (`ct/`) or a base class can carry the
+        attributes while only the concrete entries (`ct/element`) carry the particle,
+        so neither alone describes the type.
+        """
+        entries = list(self.entries.get(ct, []))
+        if not entries:
+            return None
+        related = list(entries)
+        for t in entries:
+            base = self.by_class.get(t.get("BaseClass", ""))
+            if base is not None and base not in related:
+                related.append(base)
+        ordered = [t for t in related if t["Name"].endswith("/")] + [t for t in related if not t["Name"].endswith("/")]
+        merged = {"Name": ct + "/", "Attributes": [], "Particle": None}
+        seen = set()
+        for t in ordered:
+            for a in t.get("Attributes", []):
+                if a["QName"] not in seen:
+                    seen.add(a["QName"])
+                    merged["Attributes"].append(a)
+            if merged["Particle"] is None and t.get("Particle"):
+                merged["Particle"] = t["Particle"]
+            for flag in ("IsLeafText", "IsLeafElement"):
+                if t.get(flag):
+                    merged[flag] = True
+            if "Validators" in t and "Validators" not in merged:
+                merged["Validators"] = t["Validators"]
+        return merged
+
+
+class XsdUnits:
+    """Attribute unit types for ECMA-376 complex types, read from the XSDs."""
+
+    UNIT_PATTERNS = [
+        (re.compile(r"Coordinate|LineWidth|TextMargin|TextIndent|PositiveCoordinate"), "units::Emu"),
+        (re.compile(r"Angle"), "units::Angle"),
+        (re.compile(r"Percent"), "units::Percent"),
+        (re.compile(r"^ST_TextFontSize$"), "units::FontSize"),
+    ]
+
+    def __init__(self, directory, prefix_of):
+        from lxml import etree
+        self.attr_type = {}
+        for path in glob.glob(os.path.join(directory, "*.xsd")):
+            root = etree.parse(path).getroot()
+            tns = root.get("targetNamespace")
+            prefix = prefix_of.get(tns)
+            if prefix is None:
+                continue
+            groups = {g.get("name"): g for g in root.findall(XS + "attributeGroup")}
+            for ct in root.findall(XS + "complexType"):
+                key = f"{prefix}:{ct.get('name')}"
+                for a in ct.iter(XS + "attribute"):
+                    if a.get("name") and a.get("type"):
+                        self.attr_type[(key, a.get("name"))] = a.get("type").split(":")[-1]
+                for ag in ct.iter(XS + "attributeGroup"):
+                    g = groups.get((ag.get("ref") or "").split(":")[-1])
+                    if g is not None:
+                        for a in g.iter(XS + "attribute"):
+                            if a.get("name") and a.get("type"):
+                                self.attr_type[(key, a.get("name"))] = a.get("type").split(":")[-1]
+
+    def unit(self, ct, attr):
+        st = self.attr_type.get((ct, attr))
+        if st is None:
+            return None
+        for pattern, unit in self.UNIT_PATTERNS:
+            if pattern.search(st):
+                return unit
+        return None
+
+
+class XsdDefs:
+    """ECMA-376 complex types in the Open XML SDK's description form, and every
+    enumeration's tokens, so the generator can fill what the SDK descriptions leave out."""
+
+    SCOPE = {"pml.xsd", "dml-main.xsd", "dml-chart.xsd", "dml-chartDrawing.xsd", "dml-diagram.xsd",
+             "dml-picture.xsd", "dml-lockedCanvas.xsd", "shared-math.xsd"}
+    INTEGER = {"int", "long", "short", "byte", "integer", "nonNegativeInteger", "positiveInteger", "unsignedInt",
+               "unsignedShort", "unsignedByte", "negativeInteger", "nonPositiveInteger"}
+    MEASURE = {"ST_Percentage", "ST_UniversalMeasure", "ST_PositivePercentage", "ST_FixedPercentage",
+               "ST_PositiveFixedPercentage", "ST_TwipsMeasure", "ST_PositiveUniversalMeasure"}
+
+    def __init__(self, directory, prefix_of):
+        from lxml import etree
+        self.prefix_of = prefix_of
+        self.complex, self.simple, self.groups, self.agroups, self.elements = {}, {}, {}, {}, {}
+        self.qualified_attrs = set()
+        self.in_scope = set()
+        for path in sorted(glob.glob(os.path.join(directory, "*.xsd"))):
+            root = etree.parse(path).getroot()
+            tns = root.get("targetNamespace")
+            if tns not in prefix_of:
+                continue
+            p = prefix_of[tns]
+            if root.get("attributeFormDefault") == "qualified":
+                self.qualified_attrs.add(p)
+            if os.path.basename(path) in self.SCOPE:
+                self.in_scope.add(p)
+            for c in root:
+                name = c.get("name")
+                if name is None:
+                    continue
+                key = f"{p}:{name}"
+                table = {XS + "complexType": self.complex, XS + "simpleType": self.simple, XS + "group": self.groups,
+                         XS + "attributeGroup": self.agroups, XS + "element": self.elements}.get(c.tag)
+                if table is not None:
+                    table[key] = c
+
+    def key(self, node, value):
+        p, _, local = value.rpartition(":")
+        uri = node.nsmap.get(p or None)
+        if uri == "http://www.w3.org/2001/XMLSchema":
+            return f"xsd:{local}"
+        return f"{self.prefix_of.get(uri, '?')}:{local}"
+
+    def tokens(self, st):
+        node = self.simple.get(st)
+        if node is None:
+            return []
+        return [e.get("value") for e in node.iter(XS + "enumeration")]
+
+    def value_kind(self, st, depth=0):
+        """The SDK-style value type of a simple type: an enum marker, or a base kind."""
+        if st.startswith("xsd:"):
+            local = st[4:]
+            if local == "boolean":
+                return "BooleanValue"
+            if local in self.INTEGER:
+                return "Int64Value"
+            if local == "unsignedLong":
+                return "UInt64Value"
+            if local in ("double", "float", "decimal"):
+                return "DoubleValue"
+            return "StringValue"
+        if st.split(":")[1] in self.MEASURE:
+            return "Int64Value"
+        node = self.simple.get(st)
+        if node is None or depth > 8:
+            return "StringValue"
+        if self.tokens(st) and node.find(XS + "restriction") is not None:
+            return f"XsdEnum<{st}>"
+        r = node.find(XS + "restriction")
+        if r is not None:
+            return self.value_kind(self.key(r, r.get("base")), depth + 1)
+        u = node.find(XS + "union")
+        if u is not None:
+            kinds = {self.value_kind(self.key(u, m), depth + 1) for m in (u.get("memberTypes") or "").split()}
+            if kinds and kinds <= {"Int64Value", "StringValue"} and "Int64Value" in kinds:
+                return "Int64Value"
+        return "StringValue"
+
+    def definition(self, ct):
+        node = self.complex.get(ct)
+        if node is None:
+            return None
+        prefix = ct.split(":")[0]
+        out = {"Name": ct + "/", "Attributes": [], "Particle": None}
+        self.collect(node, prefix, out)
+        return out
+
+    def collect(self, node, prefix, out):
+        for c in node:
+            tag = c.tag
+            if tag == XS + "attribute":
+                if c.get("ref"):
+                    q = c.get("ref")
+                    ref_prefix = self.key(c, q).split(":")[0]
+                    qname = f"{ref_prefix}:{q.split(':')[-1]}"
+                    t = "StringValue"
+                else:
+                    qname = (f"{prefix}:" if prefix in self.qualified_attrs or c.get("form") == "qualified" else ":") + c.get("name")
+                    t = self.value_kind(self.key(c, c.get("type"))) if c.get("type") else "StringValue"
+                v = [{"Name": "RequiredValidator"}] if c.get("use") == "required" else []
+                out["Attributes"].append({"QName": qname, "Type": t, "Validators": v})
+            elif tag == XS + "attributeGroup" and c.get("ref"):
+                g = self.agroups.get(self.key(c, c.get("ref")))
+                if g is not None:
+                    self.collect(g, prefix, out)
+            elif tag in (XS + "sequence", XS + "choice", XS + "group", XS + "all"):
+                out["Particle"] = self.particle(c)
+            elif tag in (XS + "complexContent", XS + "simpleContent"):
+                for ext in c:
+                    if ext.tag not in (XS + "extension", XS + "restriction"):
+                        continue
+                    base = self.key(ext, ext.get("base"))
+                    if tag == XS + "simpleContent":
+                        out["IsLeafText"] = True
+                    elif base in self.complex:
+                        self.collect(self.complex[base], prefix, out)
+                    before = out["Particle"]
+                    self.collect(ext, prefix, out)
+                    if before is not None and out["Particle"] is not before:
+                        out["Particle"] = {"Kind": "Sequence", "Items": [before, out["Particle"]]}
+
+    def occurs(self, c):
+        lo = int(c.get("minOccurs", "1"))
+        hi = c.get("maxOccurs", "1")
+        o = {"Min": lo}
+        if hi != "unbounded":
+            o["Max"] = int(hi)
+        return [o]
+
+    def particle(self, c):
+        tag = c.tag
+        if tag == XS + "element":
+            if c.get("ref"):
+                key = self.key(c, c.get("ref"))
+                decl = self.elements.get(key)
+                ty = self.key(decl, decl.get("type")) if decl is not None and decl.get("type") else "xsd:string"
+                elem = key
+            else:
+                tns = c.getroottree().getroot().get("targetNamespace")
+                elem = f"{self.prefix_of[tns]}:{c.get('name')}"
+                ty = self.key(c, c.get("type")) if c.get("type") else "xsd:string"
+            if not ty.startswith("xsd:") and ty not in self.complex:
+                kind = self.value_kind(ty)
+                ty = {"BooleanValue": "xsd:boolean", "Int64Value": "xsd:long", "DoubleValue": "xsd:double"}.get(kind, "xsd:string")
+            return {"Name": f"{ty}/{elem}", "Occurs": self.occurs(c)}
+        if tag == XS + "group":
+            g = self.groups.get(self.key(c, c.get("ref")))
+            inner = [self.particle(x) for x in g if x.tag in (XS + "sequence", XS + "choice")] if g is not None else []
+            return {"Kind": "Group", "Name": c.get("ref"), "Occurs": self.occurs(c), "Items": inner}
+        if tag == XS + "any":
+            return {"Kind": "Any", "Occurs": self.occurs(c)}
+        kind = {XS + "sequence": "Sequence", XS + "choice": "Choice", XS + "all": "Sequence"}[tag]
+        items = [self.particle(x) for x in c if x.tag in (XS + "element", XS + "group", XS + "sequence", XS + "choice", XS + "any")]
+        return {"Kind": kind, "Occurs": self.occurs(c), "Items": items}
+
+
+def has_any(p):
+    if p is None or "Kind" not in p:
+        return False
+    return p["Kind"] == "Any" or any(has_any(i) for i in p.get("Items", []))
+
+
+def with_types(p, sdk_items):
+    """The particle with each element typed as the SDK types it, where the SDK has it."""
+    if "Kind" not in p:
+        elem = p["Name"].split("/", 1)[1]
+        return dict(p, Name=sdk_items.get(elem, p["Name"]))
+    return dict(p, Items=[with_types(i, sdk_items) for i in p.get("Items", [])])
+
+
+def leaf_names(p):
+    if p is None:
+        return set()
+    if "Kind" not in p:
+        return {p["Name"].split("/", 1)[1]}
+    out = set()
+    for i in p.get("Items", []):
+        out |= leaf_names(i)
+    return out
+
+
+def leaves_of(p):
+    if p is None:
+        return []
+    if "Kind" not in p:
+        return [p]
+    out = []
+    for i in p.get("Items", []):
+        out.extend(leaves_of(i))
+    return out
+
+
+class Gen:
+    def __init__(self, sdk, units, xsd):
+        self.sdk, self.units, self.xsd = sdk, units, xsd
+        self.structs = {}      # ct -> (module, name, ct, fields, text)
+        self.enums = {}        # (module, name) -> variants
+        self.tokens = {}       # st -> (module, name, tokens)
+        self.names = collections.defaultdict(set)
+        self.order = collections.defaultdict(list)
+
+    def module(self, prefix):
+        return snake(prefix)
+
+    def claim(self, module, base):
+        if base in RESERVED_TYPES:
+            base += "Element"
+        name, i = base, 2
+        while name in self.names[module]:
+            name, i = f"{base}{i}", i + 1
+        self.names[module].add(name)
+        return name
+
+    def type_ref(self, module, target_module, name):
+        return name if module == target_module else f"{target_module}::{name}"
+
+    # values -------------------------------------------------------------------------------------
+
+    def value_type(self, module, attr_type):
+        base = attr_type.split("<")[0]
+        if base == "BooleanValue" or base == "TrueFalseValue" or base == "OnOffValue" or base == "TrueFalseBlankValue":
+            return "bool"
+        if base in ("Int32Value", "Int64Value", "IntegerValue", "Int16Value", "ByteValue", "SByteValue", "UInt16Value", "UInt32Value"):
+            return "units::Measure"
+        if base == "UInt64Value":
+            return "u64"
+        if base in ("DoubleValue", "SingleValue", "DecimalValue"):
+            return "f64"
+        if base == "EnumValue":
+            cls = attr_type[attr_type.index("<") + 1:-1].split(".")[-1]
+            return self.token_enum(module, cls)
+        if base == "XsdEnum":
+            return self.xsd_token_enum(module, attr_type[attr_type.index("<") + 1:-1])
+        return "String"
+
+    def xsd_token_enum(self, module, st):
+        if st not in self.tokens:
+            prefix, local = st.split(":", 1)
+            m = self.module(prefix)
+            name = self.claim(m, camel(local.removeprefix("ST_")))
+            self.tokens[st] = (m, name, self.xsd.tokens(st))
+            self.order[m].append(("token", st))
+        m, name, _ = self.tokens[st]
+        return self.type_ref(module, m, name)
+
+    def token_enum(self, module, cls):
+        """The token enum an SDK attribute's `EnumValue<...Class>` names; a class name two
+        namespaces share resolves to the one in the attribute's own namespace."""
+        candidates = self.sdk.enums.get(cls, [])
+        if not candidates:
+            return "String"
+        own = [e for e in candidates if self.module(e["Type"].split(":")[0]) == module]
+        return self.token_enum_entry(module, (own or candidates)[0])
+
+    def token_enum_entry(self, module, e):
+        st = e["Type"]
+        if st in self.tokens:
+            m, name, _ = self.tokens[st]
+            return self.type_ref(module, m, name)
+        prefix, local = st.split(":", 1)
+        m = self.module(prefix)
+        name = self.claim(m, camel(local.removeprefix("ST_")))
+        values = self.xsd.tokens(st) + [f["Value"] for f in e.get("Facets", []) if f["Value"] not in self.xsd.tokens(st)]
+        self.tokens[st] = (m, name, values)
+        self.order[m].append(("token", st))
+        return self.type_ref(module, m, name)
+
+    def leaf_value(self, entry):
+        for v in entry.get("Validators", []):
+            t = v.get("Type", "")
+            if t in ("xsd:int", "xsd:long", "xsd:unsignedInt", "xsd:short", "xsd:unsignedShort", "xsd:byte", "xsd:unsignedByte", "xsd:integer"):
+                return "units::Measure"
+            if t in ("xsd:double", "xsd:float", "xsd:decimal"):
+                return "f64"
+            if t == "xsd:boolean":
+                return "bool"
+        return "String"
+
+    # complex types ------------------------------------------------------------------------------
+
+    def complex(self, ct):
+        """The Rust type of a complex type, generating it when first seen."""
+        if ct in self.structs:
+            m, name = self.structs[ct][0], self.structs[ct][1]
+            return m, name
+        d = self.merged(ct)
+        if d is None:
+            return None
+        prefix = ct.split(":")[0]
+        m = self.module(prefix)
+        name = self.claim(m, camel(ct.split(":", 1)[1].removeprefix("CT_")))
+        self.structs[ct] = (m, name, ct, None, False)
+        self.order[m].append(("struct", ct))
+        fields, used = [], set()
+        for a in d.get("Attributes", []):
+            qn = a["QName"]
+            xml = qn[1:] if qn.startswith(":") else qn
+            local = xml.split(":")[-1]
+            vt = self.value_type(m, a.get("Type", "StringValue"))
+            unit = self.units.unit(ct, local) if not qn.startswith(":") or True else None
+            if unit and vt in ("units::Measure",):
+                vt = unit
+            required = any(v.get("Name") == "RequiredValidator" for v in a.get("Validators", []))
+            fields.append(dict(kind="attr", name=self.field(xml if ":" in xml else local, used), xml=xml, rust=f"Option<{vt}>", required=required))
+        text = bool(d.get("IsLeafText"))
+        if text:
+            fields.append(dict(kind="text", name=self.field("text", used)))
+        particle = d.get("Particle")
+        if particle and has_any(particle):
+            extra = self.open_content(ct, d)
+            if extra:
+                particle = {"Kind": "Sequence", "Items": [particle, {"Kind": "Choice", "Name": "content", "Occurs": [{"Min": 0}], "Items": extra}]}
+        if particle:
+            self.flatten(particle, ct, m, fields, used, 1, 1, None)
+        fields.append(dict(kind="unknown", name="unknown"))
+        self.structs[ct] = (m, name, ct, fields, text)
+        return m, name
+
+    def merged(self, ct):
+        """The SDK description of a type, completed from the XSD: attributes the SDK
+        leaves out, enumerations as XSD tokens, and the XSD particle where the SDK's
+        lacks an XSD element (the SDK-only elements kept as a choice after it)."""
+        sdk = self.sdk.definition(ct)
+        xsd = self.xsd.definition(ct)
+        if sdk is None:
+            return xsd
+        if xsd is None:
+            return sdk
+        out = dict(sdk)
+        attrs = []
+        xsd_attrs = {a["QName"]: a for a in xsd["Attributes"]}
+        for a in sdk.get("Attributes", []):
+            x = xsd_attrs.get(a["QName"])
+            if x is not None and x["Type"].startswith("XsdEnum<"):
+                a = dict(a, Type=x["Type"])
+            attrs.append(a)
+        have = {a["QName"] for a in attrs}
+        attrs += [a for q, a in xsd_attrs.items() if q not in have]
+        out["Attributes"] = attrs
+        sp, xp = sdk.get("Particle"), xsd.get("Particle")
+        if xp is not None and not leaf_names(xp) <= leaf_names(sp):
+            sdk_items = {l["Name"].split("/", 1)[1]: l["Name"] for l in leaves_of(sp)}
+            xp = with_types(xp, sdk_items)
+            extra = [l for l in leaves_of(sp) if l["Name"].split("/", 1)[1] not in leaf_names(xp)]
+            out["Particle"] = xp if not extra else {"Kind": "Sequence", "Items": [xp, {"Kind": "Choice", "Occurs": [{"Min": 0}], "Items": extra}]}
+        if xsd.get("IsLeafText"):
+            out["IsLeafText"] = True
+        return out
+
+    def open_content(self, ct, d):
+        """The elements an `Any` in a type's particle stands for: the SDK's child list of
+        the type, or, for a generic extension (`ext` of any namespace), every child any
+        SDK extension type lists."""
+        names = []
+        for t in self.sdk.entries.get(ct, []):
+            names += [c["Name"] for c in t.get("Children", [])]
+        if not names and any(t["Name"].split("/")[-1].split(":")[-1] == "ext" for t in self.sdk.entries.get(ct, [])) or ct.endswith(("CT_Extension", "CT_OfficeArtExtension")):
+            for key, entries in self.sdk.entries.items():
+                for t in entries:
+                    if t["Name"].split("/")[-1].split(":")[-1] == "ext":
+                        names += [c["Name"] for c in t.get("Children", [])]
+            # An extension namespace's elements may stand in any generic extension: the
+            # SDK's per-owner lists do not name every one (a16:colId, a16:rowId).
+            for key, entries in sorted(self.sdk.entries.items()):
+                for t in entries:
+                    ct_key, _, elem = t["Name"].partition("/")
+                    if elem and elem.split(":")[0] in self.sdk.modelled and elem.split(":")[0] not in self.xsd.in_scope and not ct_key.startswith("xsd:"):
+                        names.append(t["Name"])
+        declared = leaf_names(d.get("Particle"))
+        out, seen = [], set()
+        for n in names:
+            elem = n.split("/", 1)[1]
+            if elem in declared or elem in seen or elem.split(":")[0] not in self.sdk.modelled:
+                continue
+            seen.add(elem)
+            out.append({"Name": n})
+        return out
+
+    def field(self, xml, used):
+        base = snake(xml.replace(":", "_") if xml.startswith(("r:", "xml:")) else xml.split(":")[-1])
+        n, i = base, 2
+        while n in used:
+            n, i = f"{base}_{i}", i + 1
+        used.add(n)
+        return n
+
+    def occurs(self, p, mn, mx):
+        occ = p.get("Occurs")
+        if not occ:
+            return mn, mx
+        o = occ[0]
+        lo = o.get("Min", 0)
+        hi = o.get("Max", UNBOUNDED)
+        return mn * lo, min(UNBOUNDED, mx * hi)
+
+    def leaves(self, p):
+        """Every element a particle can produce, through nested groups and choices."""
+        if "Kind" not in p:
+            return [p["Name"]]
+        out = []
+        for i in p.get("Items", []):
+            out.extend(self.leaves(i))
+        return out
+
+    def target(self, module, item):
+        ct, _, elem = item.partition("/")
+        if ct.startswith("xsd:"):
+            entries = self.sdk.entries.get(ct, [])
+            leaf = next((e for e in entries if e["Name"] == item), None)
+            if leaf is not None:
+                return ("simple", self.leaf_value(leaf), elem)
+            return ("simple", {"xsd:boolean": "bool", "xsd:long": "units::Measure", "xsd:double": "f64"}.get(ct, "String"), elem)
+        d = self.merged(ct)
+        if d is None:
+            return None
+        if d.get("IsLeafText") and not d.get("Attributes"):
+            entry = next((e for e in self.sdk.entries[ct] if e["Name"] == item), d)
+            return ("simple", self.leaf_value(entry), elem)
+        m, name = self.complex(ct)
+        return ("complex", self.type_ref(module, m, name), elem)
+
+    def flatten(self, p, owner, module, fields, used, mn, mx, group):
+        kind = p.get("Kind")
+        if kind is None:
+            lo, hi = self.occurs(p, mn, mx)
+            t = self.target(module, p["Name"])
+            if t is None:
+                return
+            how, rust, elem = t
+            if any(f.get("xml") == elem and f["kind"] == "child" for f in fields):
+                f = next(f for f in fields if f.get("xml") == elem and f["kind"] == "child")
+                f["rust"] = re.sub(r"^Option<(.*)>$", r"Vec<\1>", f["rust"])
+                return
+            card = "Vec" if hi > 1 else "Option"
+            fields.append(dict(kind="child", name=self.field(elem, used), xml=elem, rust=f"{card}<{rust}>", simple=how == "simple", required=lo >= 1))
+            return
+        lo, hi = self.occurs(p, mn, mx)
+        items = p.get("Items", [])
+        name = p.get("Name") or group
+        if kind == "Any":
+            return
+        if kind == "Group":
+            for i in items:
+                self.flatten(i, owner, module, fields, used, lo, hi, name or group)
+            return
+        if kind == "Sequence":
+            if hi > 1 and len(self.leaves(p)) > 1:
+                self.choice_field(self.leaves(p), owner, module, fields, used, 0, hi, name)
+                return
+            for i in items:
+                self.flatten(i, owner, module, fields, used, lo, hi, group)
+            return
+        if kind == "Choice":
+            simple_branches = all("Kind" not in i or i.get("Kind") in ("Choice", "Group") and all("Kind" not in j or j.get("Kind") == "Choice" for j in i.get("Items", [])) for i in items)
+            leaves = self.leaves(p)
+            if simple_branches or hi > 1:
+                self.choice_field(leaves, owner, module, fields, used, lo, hi, name)
+            else:
+                for i in items:
+                    self.flatten(i, owner, module, fields, used, 0, hi, group)
+            return
+        raise Stop(f"{owner}: particle kind {kind}")
+
+    def choice_field(self, leaves, owner, module, fields, used, lo, hi, group):
+        variants, vused = [], set()
+        seen_elems = set()
+        for leaf in leaves:
+            t = self.target(module, leaf)
+            if t is None:
+                continue
+            how, rust, elem = t
+            if elem in seen_elems:
+                continue
+            seen_elems.add(elem)
+            vname = camel(elem.split(":")[1])
+            base, i = vname, 2
+            while vname in vused:
+                vname, i = f"{base}{i}", i + 1
+            vused.add(vname)
+            variants.append((vname, rust if how == "simple" else f"Box<{rust}>", elem, how == "simple"))
+        if not variants:
+            return
+        owner_name = self.structs[owner][1]
+        base = snake(group.split(":")[-1].removeprefix("EG_").removeprefix("AG_")) if group else "choice"
+        fname = self.field(base, used)
+        ename = self.claim(module, owner_name + camel(fname) + "Choice")
+        self.enums[(module, ename)] = variants
+        self.order[module].append(("enum", ename))
+        card = "Vec" if hi > 1 else "Option"
+        fields.append(dict(kind="choice", name=fname, rust=f"{card}<{ename}>", required=lo >= 1))
+
+    # output -------------------------------------------------------------------------------------
+
+    def render(self, out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+        modules = sorted(self.order)
+        for m in modules:
+            lines = [f"//! Schema-bound types of the `{m}` namespace.", "",
+                     "#![allow(clippy::large_enum_variant, clippy::enum_variant_names)]", "",
+                     "#[allow(unused_imports)]", "use super::{" + ", ".join(x for x in modules if x != m) + "};" if len(modules) > 1 else "",
+                     "#[allow(unused_imports)]", "use slideglance_ooxml::value as units;",
+                     "use slideglance_ooxml::Unknown;", "use slideglance_ooxml_derive::Ooxml;", ""]
+            structs = []
+            for kind, key in self.order[m]:
+                if kind == "struct":
+                    _, name, ct, fields, _ = self.structs[key]
+                    structs.append(name)
+                    lines.append("#[derive(Debug, Clone, PartialEq, Ooxml)]")
+                    lines.append(f'#[ooxml(ct = "{ct}")]')
+                    lines.append(f"pub struct {name} {{")
+                    for f in fields:
+                        req = ", required" if f.get("required") else ""
+                        if f["kind"] == "attr":
+                            lines.append(f'    #[ooxml(attr = "{f["xml"]}"{req})]')
+                        elif f["kind"] == "child":
+                            lines.append(f'    #[ooxml(child = "{f["xml"]}"{", simple" if f["simple"] else ""}{req})]')
+                        elif f["kind"] == "choice":
+                            lines.append(f"    #[ooxml(choice{req})]")
+                        elif f["kind"] == "text":
+                            lines.append("    #[ooxml(text)]")
+                            lines.append(f"    pub {f['name']}: Option<String>,")
+                            continue
+                        else:
+                            lines.append("    #[ooxml(unknown)]")
+                            lines.append("    pub unknown: Unknown,")
+                            continue
+                        lines.append(f"    pub {f['name']}: {f['rust']},")
+                    lines.append("}")
+                    lines.append("")
+                elif kind == "enum":
+                    lines.append("#[derive(Debug, Clone, PartialEq, Ooxml)]")
+                    lines.append("#[ooxml(choice)]")
+                    lines.append(f"pub enum {key} {{")
+                    for vname, rust, elem, simple in self.enums[(m, key)]:
+                        lines.append(f'    #[ooxml(child = "{elem}"{", simple" if simple else ""})]')
+                        lines.append(f"    {vname}({rust}),")
+                    lines.append("}")
+                    lines.append("")
+                else:
+                    _, name, toks = self.tokens[key]
+                    used, arms = set(), []
+                    for t in toks:
+                        v = camel(t) or "Empty"
+                        base, i = v, 2
+                        while v in used:
+                            v, i = f"{base}{i}", i + 1
+                        used.add(v)
+                        arms.append(f'{v} => "{t}"')
+                    if arms:
+                        lines.append(f'slideglance_ooxml::token_enum!({name}, "{key}", {{ {", ".join(arms)} }});')
+                        lines.append("")
+            tokens = [self.tokens[k][1] for kind, k in self.order[m] if kind == "token" and self.tokens[k][2]]
+            lines.append("/// Every struct's binding table in this namespace.")
+            lines.append("pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {")
+            lines.append("    use slideglance_ooxml::Bound;")
+            lines.append("    vec![" + ", ".join(f"{n}::binding()" for n in structs) + "]")
+            lines.append("}")
+            lines.append("")
+            lines.append("/// Every token enum's binding table in this namespace.")
+            lines.append("pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {")
+            lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in tokens) + "]")
+            lines.append("}")
+            with open(os.path.join(out_dir, f"{m}.rs"), "w") as f:
+                f.write("\n".join(l for l in lines if l is not None) + "\n")
+        mod = ["//! Schema-bound types of every modelled namespace, one module per namespace prefix.", ""]
+        mod += [f"pub mod {m};" for m in modules]
+        mod += ["", "/// The namespace prefixes these modules model.",
+                "pub const MODELLED_PREFIXES: &[&str] = &[" + ", ".join(f'"{p}"' for p in sorted(self.sdk.modelled)) + "];", "",
+                "/// Every struct's binding table.", "pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {",
+                "    let mut out = Vec::new();"] + [f"    out.extend({m}::bindings());" for m in modules] + ["    out", "}", "",
+                "/// Every token enum's binding table.", "pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {",
+                "    let mut out = Vec::new();"] + [f"    out.extend({m}::token_bindings());" for m in modules] + ["    out", "}", ""]
+        with open(os.path.join(out_dir, "mod.rs"), "w") as f:
+            f.write("\n".join(mod))
+
+
+def main():
+    sdk_dir, ecma_dir, out_dir = sys.argv[1:4]
+    sdk = Sdk(sdk_dir)
+    prefix_of = {u: p for p, u in sdk.prefix_uri.items()}
+    xsd = XsdDefs(ecma_dir, prefix_of)
+    gen = Gen(sdk, XsdUnits(ecma_dir, prefix_of), xsd)
+    try:
+        for ct in sorted(sdk.entries):
+            prefix = ct.split(":")[0]
+            if prefix in sdk.modelled and ct.split(":", 1)[1].startswith("CT_"):
+                gen.complex(ct)
+        for ct in sorted(xsd.complex):
+            if ct.split(":")[0] in xsd.in_scope:
+                gen.complex(ct)
+        for st in sorted(xsd.simple):
+            if st.split(":")[0] in xsd.in_scope and xsd.tokens(st):
+                gen.xsd_token_enum(st.split(":")[0], st)
+        for cls, enums in sorted(sdk.enums.items()):
+            for e in enums:
+                prefix = e["Type"].split(":")[0]
+                if prefix in sdk.modelled:
+                    gen.token_enum_entry(gen.module(prefix), e)
+    except Stop as e:
+        sys.exit(f"model-gen: {e}")
+    gen.render(out_dir)
+    lines = sum(1 for f in glob.glob(os.path.join(out_dir, "*.rs")) for _ in open(f))
+    print(f"{len(gen.structs)} structs · {len(gen.enums)} choice enums · {len(gen.tokens)} token enums · {len(gen.order)} modules · {lines} lines")
+
+
+if __name__ == "__main__":
+    main()

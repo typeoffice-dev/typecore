@@ -77,13 +77,18 @@ under `data/schemas/` are used.
 
 `select_namespaces.py` is the selection rule and `selection.json` its output: every schema
 description whose target namespace is PresentationML, DrawingML, a PowerPoint extension, a drawing
-extension or ThemeML, and which no XSD in `ecma-376/` declares. DrawingML for Word and Excel hosts
-is left out. A namespace with no schema (`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
+extension, ThemeML or Office Math, DrawingML for Word and Excel hosts left out. The model types are
+generated from these descriptions, ECMA-376 namespaces included, because they also list where an
+extension element may appear (`p14:vortex` among the children of `p:transition`); the XSDs in
+`ecma-376/` stay the authority for the coverage table, so a description that departs from them
+shows as an unbound row. A namespace with no schema
+(`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
 `http://schemas.microsoft.com/office/powerpoint/2015/10/main` and others) is not listed, and the
-model keeps its content as opaque fragments.
+model keeps its content as opaque fragments. `namespaces.json` is the SDK's prefix table at the same
+commit (SHA-256 `75fa0b8096f2f7702eb7b482c0885d1ab630aaad9907a2570625503febce5377`).
 
 ```bash
-python3 select_namespaces.py <Open-XML-SDK data directory> ../ecma-376 > selection.json
+python3 select_namespaces.py <Open-XML-SDK data directory> > selection.json
 ```
 
 | File | Prefix | Namespace | SHA-256 |
@@ -139,4 +144,12 @@ python3 select_namespaces.py <Open-XML-SDK data directory> ../ecma-376 > selecti
 | `schemas_microsoft_com_office_powerpoint_2022_08_main.json` | `p228` | `http://schemas.microsoft.com/office/powerpoint/2022/08/main` | `bfae05b48f1fe7f81ee581e069750ea7519dd79329906c5311154924744995fa` |
 | `schemas_microsoft_com_office_powerpoint_2023_02_main.json` | `p232` | `http://schemas.microsoft.com/office/powerpoint/2023/02/main` | `f9e88ba05e92978f502a787af8ff40dfd1d8f3c58cb43f1e816772a8dd5a2179` |
 | `schemas_microsoft_com_office_thememl_2012_main.json` | `thm15` | `http://schemas.microsoft.com/office/thememl/2012/main` | `9da118c3a4f2dc4b01ea3b9e4f0f01dc01c26bc21115ea68af92a7479e2af5b8` |
+| `schemas_openxmlformats_org_drawingml_2006_chart.json` | `c` | `http://schemas.openxmlformats.org/drawingml/2006/chart` | `cc504f44275968b6c33386a2a21e34a112cac06865392f5a74483b2e80ed7c61` |
+| `schemas_openxmlformats_org_drawingml_2006_chartDrawing.json` | `cdr` | `http://schemas.openxmlformats.org/drawingml/2006/chartDrawing` | `1edf4f5c5264788cacd0c9774620d360f5c223b8f82ea937736eebc361561a77` |
 | `schemas_openxmlformats_org_drawingml_2006_compatibility.json` | `comp` | `http://schemas.openxmlformats.org/drawingml/2006/compatibility` | `02d84463c9d1d601a3b8dccc7b0e3f30c81c6cc8601b5da54a34bdc41022c41e` |
+| `schemas_openxmlformats_org_drawingml_2006_diagram.json` | `dgm` | `http://schemas.openxmlformats.org/drawingml/2006/diagram` | `afd79f99aeb0b03f38d281911337f945455ecd6884ab96ec1ea81473be761548` |
+| `schemas_openxmlformats_org_drawingml_2006_lockedCanvas.json` | `lc` | `http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas` | `abd87f49c264967ff20625d9873ac01024c55359443f8f5b278803a78c7f5d89` |
+| `schemas_openxmlformats_org_drawingml_2006_main.json` | `a` | `http://schemas.openxmlformats.org/drawingml/2006/main` | `e760b534c96ee02745d2a8084f1be362826da4470a85d0b0102a67c3b1678ab7` |
+| `schemas_openxmlformats_org_drawingml_2006_picture.json` | `pic` | `http://schemas.openxmlformats.org/drawingml/2006/picture` | `4a46ae4893068706255ac07e2f91b38804eced21e9485880096396c951de88ee` |
+| `schemas_openxmlformats_org_officeDocument_2006_math.json` | `m` | `http://schemas.openxmlformats.org/officeDocument/2006/math` | `237395f1e5cee42e34ab12675251f5c01c212fe0dac5484aa36ffcbdfa58d892` |
+| `schemas_openxmlformats_org_presentationml_2006_main.json` | `p` | `http://schemas.openxmlformats.org/presentationml/2006/main` | `b1fef2102bb6d422f39f102110dfec4b1980dd4dcf8c0eee40600130c8aaa2b8` |
