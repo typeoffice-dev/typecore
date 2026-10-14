@@ -1,22 +1,21 @@
-# 스키마
+# Schemas
 
-커버리지 표, 스키마 인스턴스 왕복, 기하 계산이 읽는 스키마와 정의 파일입니다. 모든 파일은 공개 배포
-파일의 바이트를 그대로 복사했고, 아래 표의 SHA-256으로 확인합니다. `.gitattributes`가 줄 끝과 바이트
-순서 표시를 바꾸지 않게 합니다.
+The schemas and definition files the coverage table, the schema instance round trip and the
+geometry code read. Every file is a byte-exact copy of a published archive, verified by the SHA-256
+below; `.gitattributes` keeps their line endings and byte order marks.
 
-## `ecma-376/`: ECMA-376 XSD
+## `ecma-376/`: ECMA-376 XSDs
 
-| 배포 파일 | URL | 내려받은 날짜 | SHA-256 |
+| Archive | URL | Downloaded | SHA-256 |
 | --- | --- | --- | --- |
-| ECMA-376 4부 5판(2016년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_december_2016.zip> | 2026-09-18 | `bd25da1109f73762356596918bf5ff8b74a1331642dba5f1c1d1dfc6bed34ecd` |
-| ECMA-376 2부 5판(2021년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-2_5th_edition_december_2021.zip> | 2026-09-18 | `1d489dc491168ea1f9e9a59063acc8dd5f02b4ad1d21aa7ec19ba9a58d020c70` |
-| ECMA-376 3부 5판(2015년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-3_5th_edition_december_2015.zip> | 2026-09-18 | `42294159fbbbe9393ccadac95b859d7729cc68d908898bcbe31034dda059daa8` |
+| ECMA-376 Part 4, 5th edition (December 2016) | <https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_december_2016.zip> | 2026-09-18 | `bd25da1109f73762356596918bf5ff8b74a1331642dba5f1c1d1dfc6bed34ecd` |
+| ECMA-376 Part 2, 5th edition (December 2021) | <https://ecma-international.org/wp-content/uploads/ECMA-376-2_5th_edition_december_2021.zip> | 2026-09-18 | `1d489dc491168ea1f9e9a59063acc8dd5f02b4ad1d21aa7ec19ba9a58d020c70` |
+| ECMA-376 Part 3, 5th edition (December 2015) | <https://ecma-international.org/wp-content/uploads/ECMA-376-3_5th_edition_december_2015.zip> | 2026-09-18 | `42294159fbbbe9393ccadac95b859d7729cc68d908898bcbe31034dda059daa8` |
 
-PowerPoint가 쓰는 `.pptx`는 전환형(transitional) 스키마를 따르므로, 4부의
-`OfficeOpenXML-XMLSchema-Transitional.zip`과 2부의 `OpenPackagingConventions-XMLSchema.zip`에서
-가져왔습니다.
+A `.pptx` written by PowerPoint follows the transitional schemas, taken from Part 4's
+`OfficeOpenXML-XMLSchema-Transitional.zip` and Part 2's `OpenPackagingConventions-XMLSchema.zip`.
 
-| 파일 | 네임스페이스 | SHA-256 |
+| File | Namespace | SHA-256 |
 | --- | --- | --- |
 | `pml.xsd` | `http://schemas.openxmlformats.org/presentationml/2006/main` | `39c6396b7b1f096885c3ceba5dab30e3ee14291c45a1d6fa6038ec4db69d88d0` |
 | `dml-main.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/main` | `6978ba7e889070b0c3cb5b546b23e5a6c3516134afc53b87a21f482ca33f3858` |
@@ -38,57 +37,56 @@ PowerPoint가 쓰는 `.pptx`는 전환형(transitional) 스키마를 따르므�
 | `opc-contentTypes.xsd` | `http://schemas.openxmlformats.org/package/2006/content-types` | `49ec1c03440a9b5590e69acdf92b200fe133697de0b05f43a129fb94d1885026` |
 | `opc-relationships.xsd` | `http://schemas.openxmlformats.org/package/2006/relationships` | `607ffb6879cf5d5d765bfdfb2548f3f427ea964ddee6d08a15f0dc781749866d` |
 
-`mc.xsd`(`http://schemas.openxmlformats.org/markup-compatibility/2006`)는 3부가 스키마 파일 없이
-본문(7.2절~7.7절)으로만 정의하므로 그 본문에서 작성했습니다. SHA-256은
-`8adfe13647ff48d9536d89a6e24c1330a3cf269a18267163c05a2ad4a176bd65`입니다.
+`mc.xsd` (`http://schemas.openxmlformats.org/markup-compatibility/2006`) is written from Part 3
+clauses 7.2 to 7.7, which define the namespace in prose and publish no schema file. Its SHA-256 is
+`8adfe13647ff48d9536d89a6e24c1330a3cf269a18267163c05a2ad4a176bd65`.
 
-WordprocessingML, SpreadsheetML, VML 스키마와 1부의 Strict 스키마는 넣지 않습니다. `shared-math.xsd`가
-가져오는 `wml.xsd`는 Word 문서 안 수식 구간의 글자 속성이므로, 스키마를 읽는 도구는 읽지 않은
-네임스페이스를 가리키는 참조를 건너뜁니다.
+WordprocessingML, SpreadsheetML, VML and Part 1's strict schemas are left out. `shared-math.xsd`
+imports `wml.xsd` for the run properties of a math run inside a Word document; a tool reading these
+schemas skips a reference into a namespace no loaded file declares.
 
-## `ecma-376-geometries/`: 프리셋 도형 정의
+## `ecma-376-geometries/`: preset geometry definitions
 
-| 배포 파일 | URL | 내려받은 날짜 | SHA-256 |
+| Archive | URL | Downloaded | SHA-256 |
 | --- | --- | --- | --- |
-| ECMA-376 1부 5판(2016년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip> | 2026-10-14 | `9d0bcad9cf06054785b03762fcfadbf6bab7e54a5f9d69434e34b7fd464d4129` |
-| 위 배포 파일 안의 `OfficeOpenXML-DrawingMLGeometries.zip` | | | `a8517838a3a60492d267d1ff92e1ebd831adc04584de79a38a5532a68902abf6` |
+| ECMA-376 Part 1, 5th edition (December 2016) | <https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip> | 2026-10-14 | `9d0bcad9cf06054785b03762fcfadbf6bab7e54a5f9d69434e34b7fd464d4129` |
+| `OfficeOpenXML-DrawingMLGeometries.zip` inside it | | | `a8517838a3a60492d267d1ff92e1ebd831adc04584de79a38a5532a68902abf6` |
 
-| 파일 | SHA-256 |
+| File | SHA-256 |
 | --- | --- |
 | `presetShapeDefinitions.xml` | `2f7c868d857c1e3c4b5a6068759fe0e07d77ad58377a6618d1b02ba3507b6939` |
 | `presetTextWarpDefinitions.xml` | `89640bd4aeedfa2c578d1d1acc50d569865ebdef315fd4b468087c25e36acada` |
 
-- `presetShapeDefinitions.xml`의 루트 요소 이름은 `presetShapeDefinitons`로, 배포 파일의 철자
-  그대로입니다.
-- `presetShapeDefinitions.xml`은 `upDownArrow`를 두 번 정의하고 `upArrow`는 정의하지 않습니다. 두
-  정의 가운데 하나가 `upArrow`의 기하이며, 어느 쪽인지는 기하 계산을 만들 때 PowerPoint 렌더와
-  비교해 정합니다. `ST_ShapeType`의 다른 토큰은 모두 정의가 하나씩 있습니다.
-- `ST_TextShapeType`의 `textNoShape`는 변형이 없다는 뜻이므로 `presetTextWarpDefinitions.xml`에
-  정의가 없습니다. 다른 토큰은 모두 정의가 하나씩 있습니다.
+- The root element of `presetShapeDefinitions.xml` is spelled `presetShapeDefinitons`, as published.
+- `presetShapeDefinitions.xml` defines `upDownArrow` twice and `upArrow` not at all. One of the two
+  is `upArrow`'s geometry; which one is settled against PowerPoint's rendering when the geometry
+  code is written. Every other `ST_ShapeType` token has exactly one definition.
+- `ST_TextShapeType`'s `textNoShape` means no warp and has no definition; every other token has
+  exactly one.
 
-## `open-xml-sdk/`: Microsoft 확장 네임스페이스
+## `open-xml-sdk/`: Microsoft extension namespaces
 
-Microsoft는 PowerPoint와 DrawingML 확장 네임스페이스의 XSD를 [MS-PPTX]와 [MS-ODRAWXML] 문서 본문에만
-싣고 파일로 배포하지 않습니다. 그래서 Open XML SDK 저장소가 `data/schemas/`에 JSON으로 배포하는
-스키마 설명을 씁니다.
+Microsoft publishes the XSDs of the PowerPoint and DrawingML extension namespaces only inside the
+[MS-PPTX] and [MS-ODRAWXML] documents, not as files, so the Open XML SDK's JSON schema descriptions
+under `data/schemas/` are used.
 
-- 저장소: <https://github.com/dotnet/Open-XML-SDK>
-- 커밋: `6fc8e1a90c0ed1a1eaeed42002e5bf946032d40e`(2026-03-13, 「Schema update FY26 Q3 (#2018)」)
-- 내려받은 날짜: 2026-10-14, `https://raw.githubusercontent.com/dotnet/Open-XML-SDK/<커밋>/data/schemas/<파일>`
-- 라이선스: MIT. 같은 커밋의 `LICENSE`를 `LICENSE.txt`로 함께 둡니다.
+- Repository: <https://github.com/dotnet/Open-XML-SDK>
+- Commit: `6fc8e1a90c0ed1a1eaeed42002e5bf946032d40e` (2026-03-13, "Schema update FY26 Q3 (#2018)")
+- Downloaded: 2026-10-14 from `https://raw.githubusercontent.com/dotnet/Open-XML-SDK/<commit>/data/schemas/<file>`
+- License: MIT, the repository's `LICENSE` at that commit, kept as `LICENSE.txt`.
 
-`select_namespaces.py`가 고르는 규칙을 정하고, `selection.json`이 그 결과입니다. 대상 네임스페이스가
-PresentationML, DrawingML, PowerPoint 확장, 드로잉 확장, ThemeML 계열이고 `ecma-376/`의 XSD가 선언하지
-않은 스키마 설명을 모두 고릅니다. Word와 Excel 문서용 DrawingML은 제외합니다. 스키마가 없는
-네임스페이스(`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
-`http://schemas.microsoft.com/office/powerpoint/2015/10/main` 등)는 이 목록에 없고, 모델은 그 내용을
-보존 조각으로 유지합니다.
+`select_namespaces.py` is the selection rule and `selection.json` its output: every schema
+description whose target namespace is PresentationML, DrawingML, a PowerPoint extension, a drawing
+extension or ThemeML, and which no XSD in `ecma-376/` declares. DrawingML for Word and Excel hosts
+is left out. A namespace with no schema (`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
+`http://schemas.microsoft.com/office/powerpoint/2015/10/main` and others) is not listed, and the
+model keeps its content as opaque fragments.
 
 ```bash
-python3 select_namespaces.py <Open-XML-SDK의 data 디렉터리> ../ecma-376 > selection.json
+python3 select_namespaces.py <Open-XML-SDK data directory> ../ecma-376 > selection.json
 ```
 
-| 파일 | 접두사 | 네임스페이스 | SHA-256 |
+| File | Prefix | Namespace | SHA-256 |
 | --- | --- | --- | --- |
 | `schemas_microsoft_com_office_drawing_2007_8_2_chart.json` | `c14` | `http://schemas.microsoft.com/office/drawing/2007/8/2/chart` | `a87f03fff8a2e9bcafb6b2d770b1b1d408ef597cbcc743d5d0077d770b56d79d` |
 | `schemas_microsoft_com_office_drawing_2008_diagram.json` | `dsp` | `http://schemas.microsoft.com/office/drawing/2008/diagram` | `654979dbf3b39e9becf790f248a5e94ed17faebee9bc5eaa88c56b6a3fe0a181` |
