@@ -16,7 +16,8 @@ use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 use quick_xml::reader::NsReader;
 
-const RELATIONSHIPS_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const RELATIONSHIPS_NS: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// A qualified name: namespace URI (empty for none) and local name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,7 +28,11 @@ pub struct Name {
 
 impl fmt::Display for Name {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.ns.is_empty() { write!(f, "{}", self.local) } else { write!(f, "{{{}}}{}", self.ns, self.local) }
+        if self.ns.is_empty() {
+            write!(f, "{}", self.local)
+        } else {
+            write!(f, "{{{}}}{}", self.ns, self.local)
+        }
     }
 }
 
@@ -110,7 +115,10 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
             .map_err(|e| Error::Xml(e.to_string()))?;
         match event {
             Event::Start(ref s) | Event::Empty(ref s) => {
-                let name = Name { ns: ns_of(&resolved)?, local: utf8(s.local_name().as_ref())? };
+                let name = Name {
+                    ns: ns_of(&resolved)?,
+                    local: utf8(s.local_name().as_ref())?,
+                };
                 let mut attributes = BTreeMap::new();
                 for a in s.attributes() {
                     let a = a.map_err(|e| Error::Xml(e.to_string()))?;
@@ -120,7 +128,10 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                     }
                     let (res, local) = reader.resolve_attribute(key);
                     let ns = ns_of(&res)?;
-                    let raw = a.unescape_value().map_err(|e| Error::Xml(e.to_string()))?.into_owned();
+                    let raw = a
+                        .unescape_value()
+                        .map_err(|e| Error::Xml(e.to_string()))?
+                        .into_owned();
                     let value = if ns == RELATIONSHIPS_NS {
                         match rels.and_then(|r| r.get(&raw)) {
                             Some((ty, target)) => format!("rel({ty} -> {target})"),
@@ -131,9 +142,19 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                     } else {
                         raw
                     };
-                    attributes.insert(Name { ns, local: utf8(local.as_ref())? }, value);
+                    attributes.insert(
+                        Name {
+                            ns,
+                            local: utf8(local.as_ref())?,
+                        },
+                        value,
+                    );
                 }
-                let element = Element { name, attributes, children: Vec::new() };
+                let element = Element {
+                    name,
+                    attributes,
+                    children: Vec::new(),
+                };
                 if matches!(event, Event::Start(_)) {
                     stack.push(element);
                 } else {
@@ -141,12 +162,17 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                 }
             }
             Event::End(_) => {
-                let mut element = stack.pop().ok_or_else(|| Error::Xml("unbalanced end tag".into()))?;
+                let mut element = stack
+                    .pop()
+                    .ok_or_else(|| Error::Xml("unbalanced end tag".into()))?;
                 finish(&mut element);
                 attach(&mut stack, &mut root, element);
             }
             Event::Text(t) => {
-                let text = t.unescape().map_err(|e| Error::Xml(e.to_string()))?.into_owned();
+                let text = t
+                    .unescape()
+                    .map_err(|e| Error::Xml(e.to_string()))?
+                    .into_owned();
                 push_text(&mut stack, text);
             }
             Event::CData(c) => push_text(&mut stack, utf8(&c.into_inner())?),
@@ -162,7 +188,10 @@ fn ns_of(r: &ResolveResult<'_>) -> Result<String, Error> {
     match r {
         ResolveResult::Bound(ns) => utf8(ns.as_ref()),
         ResolveResult::Unbound => Ok(String::new()),
-        ResolveResult::Unknown(p) => Err(Error::Xml(format!("undeclared prefix {}", String::from_utf8_lossy(p)))),
+        ResolveResult::Unknown(p) => Err(Error::Xml(format!(
+            "undeclared prefix {}",
+            String::from_utf8_lossy(p)
+        ))),
     }
 }
 
@@ -182,8 +211,14 @@ fn push_text(stack: &mut [Element], text: String) {
 
 /// Drops whitespace-only text from an element that has element children.
 fn finish(element: &mut Element) {
-    if element.children.iter().any(|c| matches!(c, Node::Element(_))) {
-        element.children.retain(|c| !matches!(c, Node::Text(t) if t.trim().is_empty()));
+    if element
+        .children
+        .iter()
+        .any(|c| matches!(c, Node::Element(_)))
+    {
+        element
+            .children
+            .retain(|c| !matches!(c, Node::Text(t) if t.trim().is_empty()));
     }
     if let [Node::Text(t)] = element.children.as_slice() {
         if t.is_empty() {
@@ -211,14 +246,23 @@ pub fn normalize_value(v: &str) -> String {
             return canonical_number(x * 1000.0);
         }
     }
-    for (unit, emu) in [("in", 914400.0), ("cm", 360000.0), ("mm", 36000.0), ("pt", 12700.0), ("pc", 152400.0), ("pi", 152400.0)] {
+    for (unit, emu) in [
+        ("in", 914400.0),
+        ("cm", 360000.0),
+        ("mm", 36000.0),
+        ("pt", 12700.0),
+        ("pc", 152400.0),
+        ("pi", 152400.0),
+    ] {
         if let Some(num) = v.strip_suffix(unit) {
             if let Ok(x) = num.parse::<f64>() {
                 return canonical_number(x * emu);
             }
         }
     }
-    let looks_numeric = !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'-' || b == b'+' || b == b'.');
+    let looks_numeric = !v.is_empty()
+        && v.bytes()
+            .all(|b| b.is_ascii_digit() || b == b'-' || b == b'+' || b == b'.');
     if looks_numeric {
         if let Ok(x) = v.parse::<f64>() {
             return canonical_number(x);
@@ -228,7 +272,11 @@ pub fn normalize_value(v: &str) -> String {
 }
 
 fn canonical_number(x: f64) -> String {
-    if x.fract() == 0.0 && x.abs() < 1e18 { format!("{}", x as i64) } else { format!("{x}") }
+    if x.fract() == 0.0 && x.abs() < 1e18 {
+        format!("{}", x as i64)
+    } else {
+        format!("{x}")
+    }
 }
 
 /// Compares two trees and returns every difference, in document order.
@@ -240,14 +288,20 @@ pub fn diff(a: &Element, b: &Element) -> Vec<Difference> {
 
 fn diff_element(a: &Element, b: &Element, path: &str, out: &mut Vec<Difference>) {
     if a.name != b.name {
-        out.push(Difference { path: path.into(), detail: format!("element {} != {}", a.name, b.name) });
+        out.push(Difference {
+            path: path.into(),
+            detail: format!("element {} != {}", a.name, b.name),
+        });
         return;
     }
     let keys: BTreeSet<&Name> = a.attributes.keys().chain(b.attributes.keys()).collect();
     for k in keys {
         match (a.attributes.get(k), b.attributes.get(k)) {
             (Some(x), Some(y)) if x == y => {}
-            (x, y) => out.push(Difference { path: format!("{path}/@{k}"), detail: format!("{x:?} != {y:?}") }),
+            (x, y) => out.push(Difference {
+                path: format!("{path}/@{k}"),
+                detail: format!("{x:?} != {y:?}"),
+            }),
         }
     }
     let n = a.children.len().max(b.children.len());
@@ -258,7 +312,10 @@ fn diff_element(a: &Element, b: &Element, path: &str, out: &mut Vec<Difference>)
             }
             (Some(Node::Text(x)), Some(Node::Text(y))) if x == y => {}
             (x, y) => {
-                out.push(Difference { path: format!("{path}/[{i}]"), detail: format!("{} != {}", describe(x), describe(y)) });
+                out.push(Difference {
+                    path: format!("{path}/[{i}]"),
+                    detail: format!("{} != {}", describe(x), describe(y)),
+                });
                 return;
             }
         }
@@ -303,8 +360,15 @@ pub fn diff_packages(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
         let (x, y) = match (pa.get(name), pb.get(name)) {
             (Some(x), Some(y)) => (x, y),
             (x, _) => {
-                let side = if x.is_some() { "only in the first package" } else { "only in the second package" };
-                out.push(PartDifference { part: name.clone(), detail: side.into() });
+                let side = if x.is_some() {
+                    "only in the first package"
+                } else {
+                    "only in the second package"
+                };
+                out.push(PartDifference {
+                    part: name.clone(),
+                    detail: side.into(),
+                });
                 continue;
             }
         };
@@ -313,22 +377,34 @@ pub fn diff_packages(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
             let tb = relationships_of(&pb, name).and_then(|r| parse(y, Some(&r)));
             match (ta, tb) {
                 (Ok(ta), Ok(tb)) => {
-                    let d = if name == "[Content_Types].xml" { diff_content_types(&ta, &tb) } else { diff(&ta, &tb) };
-                    out.extend(d.into_iter().map(|d| PartDifference { part: name.clone(), detail: d.to_string() }));
+                    let d = if name == "[Content_Types].xml" {
+                        diff_content_types(&ta, &tb)
+                    } else {
+                        diff(&ta, &tb)
+                    };
+                    out.extend(d.into_iter().map(|d| PartDifference {
+                        part: name.clone(),
+                        detail: d.to_string(),
+                    }));
                 }
                 // A part that is not well-formed XML on either side compares by its bytes.
                 (ta, tb) if x != y => out.push(PartDifference {
                     part: name.clone(),
                     detail: format!(
                         "not comparable as XML ({}; {}) and the bytes differ",
-                        ta.err().map_or("first parses".into(), |e| format!("first: {e}")),
-                        tb.err().map_or("second parses".into(), |e| format!("second: {e}"))
+                        ta.err()
+                            .map_or("first parses".into(), |e| format!("first: {e}")),
+                        tb.err()
+                            .map_or("second parses".into(), |e| format!("second: {e}"))
                     ),
                 }),
                 _ => {}
             }
         } else if x != y {
-            out.push(PartDifference { part: name.clone(), detail: "bytes differ".into() });
+            out.push(PartDifference {
+                part: name.clone(),
+                detail: "bytes differ".into(),
+            });
         }
     }
     Ok(out)
@@ -339,7 +415,8 @@ fn is_xml(name: &str) -> bool {
 }
 
 fn read_package(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::Zip(e.to_string()))?;
+    let mut zip =
+        zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::Zip(e.to_string()))?;
     let mut parts = BTreeMap::new();
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|e| Error::Zip(e.to_string()))?;
@@ -355,22 +432,44 @@ fn read_package(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
 
 fn relationships_of(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> Result<Relationships, Error> {
     let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
-    let rels_name = if dir.is_empty() { format!("_rels/{file}.rels") } else { format!("{dir}/_rels/{file}.rels") };
+    let rels_name = if dir.is_empty() {
+        format!("_rels/{file}.rels")
+    } else {
+        format!("{dir}/_rels/{file}.rels")
+    };
     let mut out = Relationships::new();
-    let Some(bytes) = parts.get(&rels_name) else { return Ok(out) };
+    let Some(bytes) = parts.get(&rels_name) else {
+        return Ok(out);
+    };
     let root = parse(bytes, None)?;
     for child in &root.children {
         let Node::Element(r) = child else { continue };
-        let get = |k: &str| r.attributes.get(&Name { ns: String::new(), local: k.into() }).cloned().unwrap_or_default();
+        let get = |k: &str| {
+            r.attributes
+                .get(&Name {
+                    ns: String::new(),
+                    local: k.into(),
+                })
+                .cloned()
+                .unwrap_or_default()
+        };
         let external = get("TargetMode") == "External";
-        let target = if external { get("Target") } else { resolve(dir, &get("Target")) };
+        let target = if external {
+            get("Target")
+        } else {
+            resolve(dir, &get("Target"))
+        };
         out.insert(get("Id"), (get("Type"), target));
     }
     Ok(out)
 }
 
 fn resolve(dir: &str, target: &str) -> String {
-    let mut segs: Vec<&str> = if target.starts_with('/') { Vec::new() } else { dir.split('/').filter(|s| !s.is_empty()).collect() };
+    let mut segs: Vec<&str> = if target.starts_with('/') {
+        Vec::new()
+    } else {
+        dir.split('/').filter(|s| !s.is_empty()).collect()
+    };
     for s in target.trim_start_matches('/').split('/') {
         match s {
             ".." => {
@@ -395,7 +494,10 @@ fn diff_content_types(a: &Element, b: &Element) -> Vec<Difference> {
     };
     let (sa, sb) = (set(a), set(b));
     sa.symmetric_difference(&sb)
-        .map(|d| Difference { path: "/Types".into(), detail: format!("entry only on one side: {d}") })
+        .map(|d| Difference {
+            path: "/Types".into(),
+            detail: format!("entry only on one side: {d}"),
+        })
         .collect()
 }
 
@@ -407,8 +509,12 @@ mod tests {
 
     #[test]
     fn prefixes_attribute_order_and_lexical_forms_are_normalized() {
-        let x = format!(r#"<a:p xmlns:a="{A}"><a:pPr marL="0" algn="ctr" rtl="false"/>  <a:r><a:t> x </a:t></a:r></a:p>"#);
-        let y = format!(r#"<d:p xmlns:d="{A}"><d:pPr rtl="0" algn="ctr" marL="00"/><d:r><d:t> x </d:t></d:r></d:p>"#);
+        let x = format!(
+            r#"<a:p xmlns:a="{A}"><a:pPr marL="0" algn="ctr" rtl="false"/>  <a:r><a:t> x </a:t></a:r></a:p>"#
+        );
+        let y = format!(
+            r#"<d:p xmlns:d="{A}"><d:pPr rtl="0" algn="ctr" marL="00"/><d:r><d:t> x </d:t></d:r></d:p>"#
+        );
         assert_eq!(diff_xml(x.as_bytes(), y.as_bytes()).unwrap(), vec![]);
     }
 
@@ -422,7 +528,9 @@ mod tests {
 
     #[test]
     fn a_changed_value_a_lost_attribute_and_a_lost_child_are_reported() {
-        let x = format!(r#"<a:p xmlns:a="{A}"><a:pPr algn="ctr" lvl="1"/><a:r><a:t>x</a:t></a:r></a:p>"#);
+        let x = format!(
+            r#"<a:p xmlns:a="{A}"><a:pPr algn="ctr" lvl="1"/><a:r><a:t>x</a:t></a:r></a:p>"#
+        );
         let y = format!(r#"<a:p xmlns:a="{A}"><a:pPr algn="l"/></a:p>"#);
         let d = diff_xml(x.as_bytes(), y.as_bytes()).unwrap();
         assert!(d.iter().any(|d| d.path.ends_with("@algn")), "{d:?}");
@@ -441,18 +549,28 @@ mod tests {
     fn ill_formed_parts_compare_by_bytes() {
         let pkg = |part: &[u8]| {
             let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-            zip.start_file("ppt/x.xml", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.start_file("ppt/x.xml", zip::write::SimpleFileOptions::default())
+                .unwrap();
             std::io::Write::write_all(&mut zip, part).unwrap();
             zip.finish().unwrap().into_inner()
         };
         let bad = b"<a><b></a>";
         assert_eq!(diff_packages(&pkg(bad), &pkg(bad)).unwrap(), vec![]);
-        assert_eq!(diff_packages(&pkg(bad), &pkg(b"<a><c></a>")).unwrap().len(), 1);
+        assert_eq!(
+            diff_packages(&pkg(bad), &pkg(b"<a><c></a>")).unwrap().len(),
+            1
+        );
     }
 
     #[test]
     fn relative_targets_resolve_against_the_source_part() {
-        assert_eq!(resolve("ppt/slides", "../media/image1.png"), "ppt/media/image1.png");
-        assert_eq!(resolve("ppt", "/ppt/theme/theme1.xml"), "ppt/theme/theme1.xml");
+        assert_eq!(
+            resolve("ppt/slides", "../media/image1.png"),
+            "ppt/media/image1.png"
+        );
+        assert_eq!(
+            resolve("ppt", "/ppt/theme/theme1.xml"),
+            "ppt/theme/theme1.xml"
+        );
     }
 }
