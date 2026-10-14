@@ -11,7 +11,10 @@
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Ts;
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Fields, LitStr, Type, parse_macro_input};
+use syn::{
+    Attribute, Data, DataEnum, DataStruct, DeriveInput, Error, Fields, GenericArgument, Ident,
+    LitStr, PathArguments, Result, Type, parse_macro_input,
+};
 
 #[derive(Default)]
 struct Spec {
@@ -25,7 +28,7 @@ struct Spec {
     text: bool,
 }
 
-fn spec(attrs: &[syn::Attribute]) -> syn::Result<Spec> {
+fn spec(attrs: &[Attribute]) -> Result<Spec> {
     let mut s = Spec::default();
     for a in attrs.iter().filter(|a| a.path().is_ident("ooxml")) {
         a.parse_nested_meta(|m| {
@@ -60,22 +63,20 @@ enum Card {
     Many,
 }
 
-fn card(ty: &Type) -> syn::Result<(Card, Type)> {
-    if let Type::Path(p) = ty {
-        if let Some(seg) = p.path.segments.last() {
-            if let syn::PathArguments::AngleBracketed(args) = &seg.arguments {
-                if let Some(syn::GenericArgument::Type(inner)) = args.args.first() {
-                    if seg.ident == "Option" {
-                        return Ok((Card::Opt, inner.clone()));
-                    }
-                    if seg.ident == "Vec" {
-                        return Ok((Card::Many, inner.clone()));
-                    }
-                }
-            }
+fn card(ty: &Type) -> Result<(Card, Type)> {
+    if let Type::Path(p) = ty
+        && let Some(seg) = p.path.segments.last()
+        && let PathArguments::AngleBracketed(args) = &seg.arguments
+        && let Some(GenericArgument::Type(inner)) = args.args.first()
+    {
+        if seg.ident == "Option" {
+            return Ok((Card::Opt, inner.clone()));
+        }
+        if seg.ident == "Vec" {
+            return Ok((Card::Many, inner.clone()));
         }
     }
-    Err(syn::Error::new_spanned(
+    Err(Error::new_spanned(
         ty,
         "a bound field is Option<T> or Vec<T>",
     ))
@@ -95,22 +96,19 @@ pub fn derive(input: TokenStream) -> TokenStream {
     let out = match &input.data {
         Data::Struct(s) => derive_struct(&input, s),
         Data::Enum(e) => derive_enum(&input, e),
-        Data::Union(_) => Err(syn::Error::new_spanned(
-            &input.ident,
-            "unions are not supported",
-        )),
+        Data::Union(_) => Err(Error::new_spanned(&input.ident, "unions are not supported")),
     };
     out.unwrap_or_else(|e| e.to_compile_error()).into()
 }
 
-fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts> {
+fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
     let name = &input.ident;
     let rust = name.to_string();
     let ct = spec(&input.attrs)?
         .ct
-        .ok_or_else(|| syn::Error::new_spanned(name, "missing #[ooxml(ct = ...)]"))?;
+        .ok_or_else(|| Error::new_spanned(name, "missing #[ooxml(ct = ...)]"))?;
     let Fields::Named(fields) = &data.fields else {
-        return Err(syn::Error::new_spanned(name, "named fields required"));
+        return Err(Error::new_spanned(name, "named fields required"));
     };
 
     let mut decls = Vec::new();
@@ -125,13 +123,13 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
     let mut unknown_field = None;
     let mut child_index: u16 = 0;
     let mut field_ids = Vec::new();
-    let mut text_field: Option<syn::Ident> = None;
+    let mut text_field: Option<Ident> = None;
 
     for f in &fields.named {
         let id = f
             .ident
             .clone()
-            .ok_or_else(|| syn::Error::new_spanned(f, "named field"))?;
+            .ok_or_else(|| Error::new_spanned(f, "named field"))?;
         let field_name = id.to_string();
         let tmp = format_ident!("__{}", id);
         let s = spec(&f.attrs)?;
@@ -215,7 +213,7 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
                 quote!(Some(<#inner as ::slideglance_ooxml::BoundChoice>::binding)),
             )
         } else {
-            return Err(syn::Error::new_spanned(
+            return Err(Error::new_spanned(
                 f,
                 "field needs an #[ooxml(...)] declaration",
             ));
@@ -253,8 +251,8 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
         }
         bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding } });
     }
-    let unknown = unknown_field
-        .ok_or_else(|| syn::Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
+    let unknown =
+        unknown_field.ok_or_else(|| Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
     let (text_read, text_write, text_present) = match &text_field {
         Some(id) => {
             let tmp = format_ident!("__{}", id);
@@ -292,7 +290,7 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
                 let mut seq: Vec<u16> = Vec::new();
                 if !start.empty {
                     loop {
-                        match r.next()? {
+                        match r.next_item()? {
                             ::slideglance_ooxml::Item::End => break,
                             ::slideglance_ooxml::Item::Text(t) => {
                                 #text_read
@@ -309,7 +307,7 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
                                             {
                                                 let r = &mut sub;
                                                 loop {
-                                                    match r.next()? {
+                                                    match r.next_item()? {
                                                         ::slideglance_ooxml::Item::End => break,
                                                         ::slideglance_ooxml::Item::Text(_) => {}
                                                         ::slideglance_ooxml::Item::Start(s) => {
@@ -379,7 +377,7 @@ fn derive_struct(input: &DeriveInput, data: &syn::DataStruct) -> syn::Result<Ts>
     })
 }
 
-fn derive_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<Ts> {
+fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let name = &input.ident;
     let rust = name.to_string();
     let mut tests = Vec::new();
@@ -392,14 +390,14 @@ fn derive_enum(input: &DeriveInput, data: &syn::DataEnum) -> syn::Result<Ts> {
         let s = spec(&v.attrs)?;
         let cn = s
             .child
-            .ok_or_else(|| syn::Error::new_spanned(v, "variant needs #[ooxml(child = ...)]"))?;
+            .ok_or_else(|| Error::new_spanned(v, "variant needs #[ooxml(child = ...)]"))?;
         let Fields::Unnamed(u) = &v.fields else {
-            return Err(syn::Error::new_spanned(v, "one unnamed field"));
+            return Err(Error::new_spanned(v, "one unnamed field"));
         };
         let ty = &u
             .unnamed
             .first()
-            .ok_or_else(|| syn::Error::new_spanned(v, "one unnamed field"))?
+            .ok_or_else(|| Error::new_spanned(v, "one unnamed field"))?
             .ty;
         let vid = &v.ident;
         tests.push(name_test(&cn, quote!(uri), quote!(local)));

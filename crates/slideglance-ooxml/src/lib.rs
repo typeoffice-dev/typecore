@@ -123,7 +123,7 @@ impl<'a> Reader<'a> {
         let mut branches = Vec::new();
         if !start.empty {
             loop {
-                match self.next()? {
+                match self.next_item()? {
                     Item::End => break,
                     Item::Text(_) => {}
                     Item::Start(s) => {
@@ -266,7 +266,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The next item inside the element whose start tag was read last at this level.
-    pub fn next(&mut self) -> Result<Item, ReadError> {
+    pub fn next_item(&mut self) -> Result<Item, ReadError> {
         loop {
             let pos = self.inner.buffer_position() as usize;
             match self.inner.read_event().map_err(|e| err(e.to_string()))? {
@@ -299,7 +299,7 @@ impl<'a> Reader<'a> {
         }
         let mut out = String::new();
         loop {
-            match self.next()? {
+            match self.next_item()? {
                 Item::Text(t) => out.push_str(&t),
                 Item::End => return Ok(out),
                 Item::Start(s) => {
@@ -413,7 +413,7 @@ fn top_level_children(xml: &str) -> Result<Vec<(String, String)>, ReadError> {
         return Ok(out);
     }
     loop {
-        match r.next()? {
+        match r.next_item()? {
             Item::End => return Ok(out),
             Item::Text(_) => {}
             Item::Start(s) => {
@@ -486,10 +486,12 @@ pub struct Writer {
 
 impl Writer {
     fn note(&mut self, qname: &str) {
-        if let Some((p, _)) = qname.split_once(':') {
-            if p != "xml" && p != "xmlns" && !self.used.contains(p) {
-                self.used.insert(p.to_string());
-            }
+        if let Some((p, _)) = qname.split_once(':')
+            && p != "xml"
+            && p != "xmlns"
+            && !self.used.contains(p)
+        {
+            self.used.insert(p.to_string());
         }
     }
 
@@ -901,7 +903,7 @@ mod tests {
         let xml = br#"<a:root xmlns:a="urn:a" xmlns:b="urn:b"><b:x v="1"/></a:root>"#;
         let mut r = Reader::new(xml);
         let _root = r.root().unwrap();
-        let Item::Start(s) = r.next().unwrap() else {
+        let Item::Start(s) = r.next_item().unwrap() else {
             panic!("expected a child")
         };
         let o = r.capture(&s).unwrap();
@@ -953,7 +955,7 @@ mod bom_tests {
         let xml = "\u{feff}<a:root xmlns:a=\"urn:a\"><a:x v=\"1\"/></a:root>";
         let mut r = Reader::new(xml.as_bytes());
         let _root = r.root().unwrap();
-        let Item::Start(s) = r.next().unwrap() else {
+        let Item::Start(s) = r.next_item().unwrap() else {
             panic!("expected a child")
         };
         let o = r.capture(&s).unwrap();
