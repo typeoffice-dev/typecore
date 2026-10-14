@@ -5,7 +5,8 @@
 //! number followed by an authored length unit (`docs/design/model.md`, units: `cm`, `mm`,
 //! `in`, `pt`, `pc`, `pi`, `px` at 96 to the inch, `emu`) is rewritten to that many EMU
 //! as `px` before taffy sees it. Everything else reaches taffy as written: a percent, an
-//! `fr`, a bare number (a line, a span, a repeat count) and a keyword. A unit that is no
+//! `fr`, a bare number (a line, a span, a repeat count) and a keyword, except a bare
+//! zero, which CSS reads as a length and is rewritten to `0px`. A unit that is no
 //! authored length (`em`, `vw`) reaches taffy unchanged and taffy refuses it, so no
 //! length is ever read in a unit the author did not write. `calc()` is refused: taffy is
 //! built without it, since resolving one needs a handle the caller dereferences.
@@ -62,6 +63,10 @@ pub fn in_emu(value: &str) -> String {
                     (Ok(n), Some(per)) => {
                         out.push_str(&format!("{}px", n * per));
                     }
+                    // CSS reads a bare zero as a length; taffy's parser does not.
+                    (Ok(n), None) if unit.is_empty() && n == 0.0 && !in_function(&chars, i) => {
+                        out.push_str("0px");
+                    }
                     _ => {
                         out.push_str(&number);
                         out.push_str(&unit);
@@ -76,6 +81,20 @@ pub fn in_emu(value: &str) -> String {
         }
     }
     out
+}
+
+/// Whether position `i` is inside parentheses, where a bare number is an argument
+/// (`repeat(0, ...)`) and not a length.
+fn in_function(chars: &[char], i: usize) -> bool {
+    let mut depth = 0i32;
+    for c in &chars[..i] {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth > 0
 }
 
 /// Where a number starting at `i` ends, when a number starts there. A number starts at

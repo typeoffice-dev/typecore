@@ -19,6 +19,9 @@ fn authored_lengths_become_emu_and_everything_else_stays() {
     );
     assert_eq!(in_emu("span 2 / auto-fill"), "span 2 / auto-fill");
     assert_eq!(in_emu("3em"), "3em");
+    assert_eq!(in_emu("0 1cm"), "0px 360000px");
+    assert_eq!(in_emu("repeat(0, 1fr)"), "repeat(0, 1fr)");
+    assert_eq!(in_emu("10 / 20"), "10 / 20");
 }
 
 #[test]
