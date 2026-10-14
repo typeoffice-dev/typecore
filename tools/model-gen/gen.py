@@ -373,8 +373,9 @@ class Gen:
         base = attr_type.split("<")[0]
         if base == "BooleanValue" or base == "TrueFalseValue" or base == "OnOffValue" or base == "TrueFalseBlankValue":
             return "bool"
+        # An integer is a plain integer unless the XSD gives the attribute a unit (below).
         if base in ("Int32Value", "Int64Value", "IntegerValue", "Int16Value", "ByteValue", "SByteValue", "UInt16Value", "UInt32Value"):
-            return "units::Measure"
+            return "i64"
         if base == "UInt64Value":
             return "u64"
         if base in ("DoubleValue", "SingleValue", "DecimalValue"):
@@ -422,7 +423,7 @@ class Gen:
         for v in entry.get("Validators", []):
             t = v.get("Type", "")
             if t in ("xsd:int", "xsd:long", "xsd:unsignedInt", "xsd:short", "xsd:unsignedShort", "xsd:byte", "xsd:unsignedByte", "xsd:integer"):
-                return "units::Measure"
+                return "i64"
             if t in ("xsd:double", "xsd:float", "xsd:decimal"):
                 return "f64"
             if t == "xsd:boolean":
@@ -451,7 +452,7 @@ class Gen:
             local = xml.split(":")[-1]
             vt = self.value_type(m, a.get("Type", "StringValue"))
             unit = self.units.unit(ct, local) if not qn.startswith(":") or True else None
-            if unit and vt in ("units::Measure",):
+            if unit and vt in ("i64",):
                 vt = unit
             required = any(v.get("Name") == "RequiredValidator" for v in a.get("Validators", []))
             fields.append(dict(kind="attr", name=self.field(xml if ":" in xml else local, used), xml=xml, rust=f"Option<{vt}>", required=required))
@@ -562,7 +563,7 @@ class Gen:
             leaf = next((e for e in entries if e["Name"] == item), None)
             if leaf is not None:
                 return ("simple", self.leaf_value(leaf), elem)
-            return ("simple", {"xsd:boolean": "bool", "xsd:long": "units::Measure", "xsd:double": "f64"}.get(ct, "String"), elem)
+            return ("simple", {"xsd:boolean": "bool", "xsd:long": "i64", "xsd:double": "f64"}.get(ct, "String"), elem)
         d = self.merged(ct)
         if d is None:
             return None
