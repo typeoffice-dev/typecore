@@ -76,24 +76,39 @@ def main(sdk, schema_dir, out):
     for v, q, _ in variants:
         lines.append(f"            Root::{v}(r) => slideglance_ooxml::Element::missing_required(r.as_ref(), out),")
     lines += ["        }", "    }", "",
+              "    /// Visits what every type in the part did not declare: the qualified name of the",
+              "    /// type and its unknown content.",
+              "    pub fn walk(&self, f: &mut dyn FnMut(&'static str, &slideglance_ooxml::Unknown)) {",
+              "        match self {"]
+    for v, q, _ in variants:
+        lines.append(f"            Root::{v}(r) => slideglance_ooxml::Element::walk(r.as_ref(), f),")
+    lines += ["        }", "    }", "",
               "    /// Every opaque fragment the part keeps: the qualified name of the type that keeps it",
               "    /// and the fragment.",
               "    pub fn opaque_fragments(&self) -> Vec<(&'static str, slideglance_ooxml::Opaque)> {",
               "        let mut out = Vec::new();",
-              "        let mut f = |ct: &'static str, u: &slideglance_ooxml::Unknown| out.extend(u.children.iter().map(|(_, o)| (ct, o.clone())));",
-              "        match self {"]
-    for v, q, _ in variants:
-        lines.append(f"            Root::{v}(r) => slideglance_ooxml::Element::walk(r.as_ref(), &mut f),")
-    lines += ["        }", "        out", "    }", "",
+              "        self.walk(&mut |ct, u| out.extend(u.children.iter().map(|(_, o)| (ct, o.clone()))));",
+              "        out",
+              "    }", "",
+              "    /// Every attribute the part keeps that its type does not declare: the type that",
+              "    /// keeps it and the attribute's qualified name.",
+              "    pub fn undeclared_attributes(&self) -> Vec<(&'static str, String)> {",
+              "        let mut out = Vec::new();",
+              "        self.walk(&mut |ct, u| {",
+              "            // A declared attribute whose value was rejected is kept too; `rejected_values`",
+              "            // reports it.",
+              "            let rejected = |q: &str| u.rejected.iter().any(|r| r.starts_with(&format!(\"@{q}=\")));",
+              "            out.extend(u.attrs.iter().filter(|a| !rejected(&a.qname)).map(|a| (ct, a.qname.clone())));",
+              "        });",
+              "        out",
+              "    }", "",
               "    /// Every attribute value the part kept as read because it could not be parsed:",
               "    /// the type that kept it and why.",
               "    pub fn rejected_values(&self) -> Vec<(&'static str, String)> {",
               "        let mut out = Vec::new();",
-              "        let mut f = |ct: &'static str, u: &slideglance_ooxml::Unknown| out.extend(u.rejected.iter().map(|m| (ct, m.clone())));",
-              "        match self {"]
-    for v, q, _ in variants:
-        lines.append(f"            Root::{v}(r) => slideglance_ooxml::Element::walk(r.as_ref(), &mut f),")
-    lines += ["        }", "        out", "    }", "}", ""]
+              "        self.walk(&mut |ct, u| out.extend(u.rejected.iter().map(|m| (ct, m.clone()))));",
+              "        out",
+              "    }", "}", ""]
     open(out, "w").write("\n".join(lines))
     print(f"{len(variants)} typed part roots")
 

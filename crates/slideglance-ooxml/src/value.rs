@@ -72,6 +72,102 @@ impl Value for OnOff {
     }
 }
 
+/// `a:ST_AdjCoordinate`: a coordinate in EMU, or the name of a geometry guide that
+/// gives one. `1in` reads as 914400.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AdjCoordinate {
+    Emu(i64),
+    Guide(String),
+}
+
+impl Value for AdjCoordinate {
+    fn parse(s: &str) -> Result<Self, String> {
+        match Measure::parse(s) {
+            Ok(m) => Ok(AdjCoordinate::Emu(m.0)),
+            Err(_) if !s.trim().is_empty() => Ok(AdjCoordinate::Guide(s.trim().to_string())),
+            Err(e) => Err(e),
+        }
+    }
+    fn format(&self) -> String {
+        match self {
+            AdjCoordinate::Emu(v) => v.to_string(),
+            AdjCoordinate::Guide(name) => name.clone(),
+        }
+    }
+}
+
+/// `p:ST_TLTimeAnimateValueTime`: a point in an animation's duration in thousandths
+/// of a percent (`50%` reads as 50000), or `indefinite`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AnimateValueTime {
+    Percent(i64),
+    Indefinite,
+}
+
+impl Value for AnimateValueTime {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s.trim() {
+            "indefinite" => Ok(AnimateValueTime::Indefinite),
+            other => Measure::parse(other).map(|m| AnimateValueTime::Percent(m.0)),
+        }
+    }
+    fn format(&self) -> String {
+        match self {
+            AnimateValueTime::Percent(v) => v.to_string(),
+            AnimateValueTime::Indefinite => "indefinite".into(),
+        }
+    }
+}
+
+/// Hundredths of a point, in a union with `s:ST_UniversalMeasure` (`a:ST_TextPoint`):
+/// `12pt` reads as 1200 and `1in` as 7200.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TextPoint(pub i64);
+
+impl Value for TextPoint {
+    fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        if let Ok(v) = s.parse::<i64>() {
+            return Ok(TextPoint(v));
+        }
+        for (unit, per) in [
+            ("in", 7200.0),
+            ("cm", 7200.0 / 2.54),
+            ("mm", 720.0 / 2.54),
+            ("pt", 100.0),
+            ("pc", 1200.0),
+            ("pi", 1200.0),
+        ] {
+            if let Some(n) = s.strip_suffix(unit) {
+                let x: f64 = n.parse().map_err(|e| format!("{e}"))?;
+                return Ok(TextPoint((x * per).round() as i64));
+            }
+        }
+        Err(format!("not a point measure: {s}"))
+    }
+    fn format(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+/// Whole percents, in a union with a percent string (the chart types such as
+/// `c:ST_GapAmount`): `150%` and `150` both read as 150.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WholePercent(pub i64);
+
+impl Value for WholePercent {
+    fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        let n = s.strip_suffix('%').unwrap_or(s);
+        n.parse::<i64>()
+            .map(WholePercent)
+            .map_err(|e| format!("not a whole percent: {s}: {e}"))
+    }
+    fn format(&self) -> String {
+        self.0.to_string()
+    }
+}
+
 /// An integer in a union with `s:ST_Percentage` or `s:ST_UniversalMeasure`: `50%`
 /// reads as 50000 and `1in` as 914400, the forms PowerPoint writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

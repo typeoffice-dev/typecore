@@ -90,6 +90,16 @@ pub type Relationships = BTreeMap<String, (String, String)>;
 
 /// Parses XML into a normalized tree. `rels` resolves `r:` attribute values.
 pub fn parse(xml: &[u8], rels: Option<&Relationships>) -> Result<Element, Error> {
+    parse_with(xml, rels, true)
+}
+
+/// Parses XML with attribute values as written, for a comparison whose expected side
+/// already holds the canonical form of every value.
+pub fn parse_exact(xml: &[u8]) -> Result<Element, Error> {
+    parse_with(xml, None, false)
+}
+
+fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Result<Element, Error> {
     let mut reader = NsReader::from_reader(xml);
     let mut stack: Vec<Element> = Vec::new();
     let mut root: Option<Element> = None;
@@ -116,8 +126,10 @@ pub fn parse(xml: &[u8], rels: Option<&Relationships>) -> Result<Element, Error>
                             Some((ty, target)) => format!("rel({ty} -> {target})"),
                             None => raw,
                         }
-                    } else {
+                    } else if normalize {
                         normalize_value(&raw)
+                    } else {
+                        raw
                     };
                     attributes.insert(Name { ns, local: utf8(local.as_ref())? }, value);
                 }
@@ -264,6 +276,11 @@ fn describe(n: Option<&Node>) -> String {
 /// Compares two XML documents.
 pub fn diff_xml(a: &[u8], b: &[u8]) -> Result<Vec<Difference>, Error> {
     Ok(diff(&parse(a, None)?, &parse(b, None)?))
+}
+
+/// Compares two XML documents without mapping attribute values to a value space.
+pub fn diff_xml_exact(a: &[u8], b: &[u8]) -> Result<Vec<Difference>, Error> {
+    Ok(diff(&parse_exact(a)?, &parse_exact(b)?))
 }
 
 /// A difference between two packages, keyed by part name.
