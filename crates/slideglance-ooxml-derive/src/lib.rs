@@ -3,8 +3,9 @@
 //! On a struct: `#[ooxml(ct = "a:CT_Name")]`, and on each field one of
 //! `#[ooxml(attr = "name")]`, `#[ooxml(child = "a:name")]`, `#[ooxml(child = "a:name", simple)]`,
 //! `#[ooxml(choice)]`, `#[ooxml(text)]` (the element's own text content) or `#[ooxml(unknown)]`, with `required` added where the schema requires
-//! the value. A field's type is `Option<T>` or `Vec<T>`; a required value is still an
-//! `Option`, so input that lacks it reads and `missing_required` reports it.
+//! the value. A field's type is `Option<T>` or `Vec<T>`, with `T` a `Box` for a child
+//! element so a struct's size does not grow with the tree under it; a required value
+//! is still an `Option`, so input that lacks it reads and `missing_required` reports it.
 //! On an enum: `#[ooxml(choice)]`, and on each single-field variant `#[ooxml(child = "a:name")]`
 //! or `#[ooxml(child = "a:name", simple)]`.
 

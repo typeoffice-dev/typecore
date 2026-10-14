@@ -582,10 +582,17 @@ class Gen:
             how, rust, elem = t
             if any(f.get("xml") == elem and f["kind"] == "child" for f in fields):
                 f = next(f for f in fields if f.get("xml") == elem and f["kind"] == "child")
-                f["rust"] = re.sub(r"^Option<(.*)>$", r"Vec<\1>", f["rust"])
+                f["rust"] = re.sub(r"^Option<(?:Box<)?(.*?)>?>$", r"Vec<\1>", f["rust"])
                 return
-            card = "Vec" if hi > 1 else "Option"
-            fields.append(dict(kind="child", name=self.field(elem, used), xml=elem, rust=f"{card}<{rust}>", simple=how == "simple", required=lo >= 1))
+            # An optional child element is boxed so a struct's size follows its own
+            # field count, never the size of the tree under it.
+            if hi > 1:
+                ty = f"Vec<{rust}>"
+            elif how == "simple":
+                ty = f"Option<{rust}>"
+            else:
+                ty = f"Option<Box<{rust}>>"
+            fields.append(dict(kind="child", name=self.field(elem, used), xml=elem, rust=ty, simple=how == "simple", required=lo >= 1))
             return
         lo, hi = self.occurs(p, mn, mx)
         items = p.get("Items", [])
@@ -652,7 +659,10 @@ class Gen:
                      "#![allow(clippy::large_enum_variant, clippy::enum_variant_names)]", "",
                      "#[allow(unused_imports)]", "use super::{" + ", ".join(x for x in modules if x != m) + "};" if len(modules) > 1 else "",
                      "#[allow(unused_imports)]", "use slideglance_ooxml::value as units;",
-                     "use slideglance_ooxml::Unknown;", "use slideglance_ooxml_derive::Ooxml;", ""]
+                     ""]
+            has_types = any(kind in ("struct", "enum") for kind, _ in self.order[m])
+            if has_types:
+                lines[-1:] = ["use slideglance_ooxml::Unknown;", "use slideglance_ooxml_derive::Ooxml;", ""]
             structs = []
             for kind, key in self.order[m]:
                 if kind == "struct":
@@ -705,7 +715,8 @@ class Gen:
             tokens = [self.tokens[k][1] for kind, k in self.order[m] if kind == "token" and self.tokens[k][2]]
             lines.append("/// Every struct's binding table in this namespace.")
             lines.append("pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {")
-            lines.append("    use slideglance_ooxml::Bound;")
+            if structs:
+                lines.append("    use slideglance_ooxml::Bound;")
             lines.append("    vec![" + ", ".join(f"{n}::binding()" for n in structs) + "]")
             lines.append("}")
             lines.append("")
