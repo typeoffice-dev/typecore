@@ -55,6 +55,23 @@ impl Value for f64 {
     }
 }
 
+/// `s:ST_OnOff`: a boolean that also reads `on` and `off`; it writes `1` and `0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnOff(pub bool);
+
+impl Value for OnOff {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s.trim() {
+            "on" => Ok(OnOff(true)),
+            "off" => Ok(OnOff(false)),
+            other => bool::parse(other).map(OnOff),
+        }
+    }
+    fn format(&self) -> String {
+        self.0.format()
+    }
+}
+
 /// An integer in a union with `s:ST_Percentage` or `s:ST_UniversalMeasure`: `50%`
 /// reads as 50000 and `1in` as 914400, the forms PowerPoint writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

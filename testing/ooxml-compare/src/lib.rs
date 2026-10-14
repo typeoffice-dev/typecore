@@ -190,8 +190,8 @@ fn attach(stack: &mut [Element], root: &mut Option<Element>, element: Element) {
 /// Maps a lexical form to a canonical form of its value space.
 pub fn normalize_value(v: &str) -> String {
     match v {
-        "true" => return "1".into(),
-        "false" => return "0".into(),
+        "true" | "on" => return "1".into(),
+        "false" | "off" => return "0".into(),
         _ => {}
     }
     if let Some(num) = v.strip_suffix('%') {
