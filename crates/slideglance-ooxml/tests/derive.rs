@@ -73,7 +73,9 @@ fn children_read_out_of_schema_order_are_written_back_in_that_order() {
 }
 
 #[test]
-fn an_edit_that_changes_which_children_exist_falls_back_to_schema_order() {
+fn an_edit_that_adds_a_child_keeps_the_others_in_their_order() {
+    // The recorded order holds for the children still there; the added one goes where
+    // the schema puts it among them.
     let xml = format!(r#"<a:r {A} lang="en"><a:t>x</a:t><a:latin typeface="A"/></a:r>"#);
     let (mut run, _) = roundtrip(&xml);
     run.fill = Some(Fill::None(Box::new(Font {
@@ -86,7 +88,24 @@ fn an_edit_that_changes_which_children_exist_falls_back_to_schema_order() {
         out.find("<a:noFill").unwrap(),
         out.find("<a:t>").unwrap(),
     );
-    assert!(latin < fill && fill < t, "{out}");
+    assert!(fill < t && t < latin, "{out}");
+}
+
+#[test]
+fn an_edit_that_removes_a_child_keeps_the_alternate_content_of_the_others() {
+    // Alternate content stays wrapped around its children when a child before it is
+    // taken away.
+    let xml = format!(
+        r#"<a:r {A} xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" lang="en"><a:latin typeface="A"/><mc:AlternateContent><mc:Choice Requires="a"><a:solidFill typeface="B"/></mc:Choice><mc:Fallback><a:noFill typeface="C"/></mc:Fallback></mc:AlternateContent><a:t>x</a:t></a:r>"#
+    );
+    let (mut run, out) = roundtrip(&xml);
+    assert!(out.contains("<mc:AlternateContent>"), "{out}");
+    run.latin = None;
+    let out = write_fragment(&run, "a:r");
+    assert!(
+        out.contains(r#"Requires="a"><a:solidFill typeface="B"/></mc:Choice>"#),
+        "{out}"
+    );
 }
 
 #[test]

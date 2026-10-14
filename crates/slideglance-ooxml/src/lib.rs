@@ -749,34 +749,33 @@ pub fn assemble(
     alternates: &[Alternate],
 ) {
     let counts: Vec<usize> = items.iter().map(Vec::len).collect();
-    let mut by_order = !order.is_empty();
-    if by_order {
-        let mut seen = vec![0usize; counts.len()];
-        for &i in order {
-            match seen.get_mut(i as usize) {
-                Some(n) => *n += 1,
-                None => {
-                    by_order = false;
-                    break;
-                }
-            }
-        }
-        by_order = by_order && seen == counts;
-    }
     let mut queues: Vec<std::collections::VecDeque<Writer>> =
         items.into_iter().map(Into::into).collect();
-    let sequence: Vec<usize> = if by_order {
-        order.iter().map(|&i| i as usize).collect()
-    } else {
-        counts
-            .iter()
-            .enumerate()
-            .flat_map(|(i, &n)| std::iter::repeat_n(i, n))
-            .collect()
-    };
-    let alternates: &[Alternate] = if by_order { alternates } else { &[] };
+    // The recorded order, reconciled with the children there are now: an entry for a
+    // child no longer there is dropped, and a child the record lacks goes where the
+    // schema puts it. Opaque children and alternate content keep their places among
+    // the entries that remain.
+    let (sequence, moved) = reconcile(order, &counts);
+    let place = |at: usize| moved.get(at).copied().unwrap_or(sequence.len());
+    let mut placed: Vec<Alternate> = Vec::new();
+    for a in alternates {
+        let start = place(a.at);
+        let end = place(a.at + a.count);
+        if order.is_empty() || end.saturating_sub(start) != a.count {
+            // The children the alternate content held are not all there: written plain.
+            continue;
+        }
+        let mut a = a.clone();
+        a.at = start;
+        placed.push(a);
+    }
+    let alternates = placed.as_slice();
+    let opaque: Vec<(usize, Opaque)> = opaque
+        .iter()
+        .map(|(at, o)| (place(*at), o.clone()))
+        .collect();
     let mut pending = opaque.iter().peekable();
-    for (written, field) in sequence.into_iter().enumerate() {
+    for (written, field) in sequence.iter().copied().enumerate() {
         while let Some((at, o)) = pending.peek() {
             if *at > written {
                 break;
@@ -800,6 +799,63 @@ pub fn assemble(
     for (_, o) in pending {
         w.opaque(o);
     }
+}
+
+/// The order to write children in: `order` with the entries for children no longer there
+/// dropped and the children it lacks inserted where the schema puts them, or schema order
+/// when there is no record; and, for every boundary of the record (before entry `k`, and
+/// after the last), the boundary it became.
+fn reconcile(order: &[u16], counts: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    if order.is_empty() {
+        let sequence: Vec<usize> = counts
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &n)| std::iter::repeat_n(i, n))
+            .collect();
+        // Opaque children count the declared children written before them, in schema
+        // order, so their places stay as they are.
+        let moved = (0..=sequence.len()).collect();
+        return (sequence, moved);
+    }
+    let mut seen = vec![0usize; counts.len()];
+    let mut sequence: Vec<usize> = Vec::new();
+    // For each recorded entry, its place in `sequence` when kept.
+    let mut kept: Vec<Option<usize>> = Vec::with_capacity(order.len());
+    for &i in order {
+        let i = i as usize;
+        if i < counts.len() && seen[i] < counts[i] {
+            kept.push(Some(sequence.len()));
+            sequence.push(i);
+            seen[i] += 1;
+        } else {
+            kept.push(None);
+        }
+    }
+    for (i, &n) in counts.iter().enumerate() {
+        for _ in seen[i]..n {
+            let at = sequence
+                .iter()
+                .position(|&f| f > i)
+                .unwrap_or(sequence.len());
+            sequence.insert(at, i);
+            for k in kept.iter_mut().flatten() {
+                if *k >= at {
+                    *k += 1;
+                }
+            }
+        }
+    }
+    let mut moved: Vec<usize> = Vec::with_capacity(order.len() + 1);
+    for b in 0..=order.len() {
+        let next = kept[b.min(order.len())..]
+            .iter()
+            .flatten()
+            .next()
+            .copied()
+            .unwrap_or(sequence.len());
+        moved.push(next);
+    }
+    (sequence, moved)
 }
 
 fn open_alternate(w: &mut Writer, a: &Alternate) {
