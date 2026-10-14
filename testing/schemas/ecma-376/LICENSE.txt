@@ -1,0 +1,21 @@
+The XSD files in this directory, except mc.xsd, are unmodified copies of
+the schema files that Ecma International distributes with ECMA-376,
+Office Open XML File Formats, 5th edition, downloaded free of charge
+from https://ecma-international.org/publications-and-standards/standards/ecma-376/
+(see README.md for the archive of each file and its checksum).
+
+Each archive's document carries the notice:
+
+  COPYRIGHT PROTECTED DOCUMENT
+  (c) Ecma International 2016  (Part 4, Transitional Migration Features)
+  (c) Ecma International 2021  (Part 2, Open Packaging Conventions)
+  (c) Ecma International 2015  (Part 3, Markup Compatibility and Extensibility)
+
+Ecma International holds the copyright in these files. They are kept
+here only so the coverage tool under testing/coverage/ can measure the
+project against the standard; they are not part of the software's
+distribution and the MIT License of this repository does not extend to
+them.
+
+mc.xsd is written by this project from the prose of Part 3 and is
+covered by the repository's MIT License (see ../../LICENSE-MIT).

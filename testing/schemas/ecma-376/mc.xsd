@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Markup Compatibility and Extensibility namespace, transcribed from
+  ECMA-376 5th edition Part 3 (December 2015), which defines the
+  namespace in prose and publishes no schema file for it:
+  clause 7.2 Ignorable, 7.3 ProcessContent, 7.4 MustUnderstand,
+  7.5 AlternateContent, 7.6 Choice (with Requires), 7.7 Fallback.
+-->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  elementFormDefault="qualified"
+  targetNamespace="http://schemas.openxmlformats.org/markup-compatibility/2006">
+  <xsd:attribute name="Ignorable" type="xsd:string"/>
+  <xsd:attribute name="ProcessContent" type="xsd:string"/>
+  <xsd:attribute name="MustUnderstand" type="xsd:string"/>
+  <xsd:complexType name="CT_AlternateContent">
+    <xsd:sequence>
+      <xsd:element ref="mc:Choice" minOccurs="0" maxOccurs="unbounded"/>
+      <xsd:element ref="mc:Fallback" minOccurs="0" maxOccurs="1"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:complexType name="CT_Choice">
+    <xsd:sequence>
+      <xsd:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xsd:sequence>
+    <xsd:attribute name="Requires" type="xsd:string" use="required"/>
+  </xsd:complexType>
+  <xsd:complexType name="CT_Fallback">
+    <xsd:sequence>
+      <xsd:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+    </xsd:sequence>
+  </xsd:complexType>
+  <xsd:element name="AlternateContent" type="mc:CT_AlternateContent"/>
+  <xsd:element name="Choice" type="mc:CT_Choice"/>
+  <xsd:element name="Fallback" type="mc:CT_Fallback"/>
+</xsd:schema>

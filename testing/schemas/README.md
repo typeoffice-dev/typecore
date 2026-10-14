@@ -1,0 +1,144 @@
+# 스키마
+
+커버리지 표, 스키마 인스턴스 왕복, 기하 계산이 읽는 스키마와 정의 파일입니다. 모든 파일은 공개 배포
+파일의 바이트를 그대로 복사했고, 아래 표의 SHA-256으로 확인합니다. `.gitattributes`가 줄 끝과 바이트
+순서 표시를 바꾸지 않게 합니다.
+
+## `ecma-376/`: ECMA-376 XSD
+
+| 배포 파일 | URL | 내려받은 날짜 | SHA-256 |
+| --- | --- | --- | --- |
+| ECMA-376 4부 5판(2016년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_december_2016.zip> | 2026-09-18 | `bd25da1109f73762356596918bf5ff8b74a1331642dba5f1c1d1dfc6bed34ecd` |
+| ECMA-376 2부 5판(2021년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-2_5th_edition_december_2021.zip> | 2026-09-18 | `1d489dc491168ea1f9e9a59063acc8dd5f02b4ad1d21aa7ec19ba9a58d020c70` |
+| ECMA-376 3부 5판(2015년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-3_5th_edition_december_2015.zip> | 2026-09-18 | `42294159fbbbe9393ccadac95b859d7729cc68d908898bcbe31034dda059daa8` |
+
+PowerPoint가 쓰는 `.pptx`는 전환형(transitional) 스키마를 따르므로, 4부의
+`OfficeOpenXML-XMLSchema-Transitional.zip`과 2부의 `OpenPackagingConventions-XMLSchema.zip`에서
+가져왔습니다.
+
+| 파일 | 네임스페이스 | SHA-256 |
+| --- | --- | --- |
+| `pml.xsd` | `http://schemas.openxmlformats.org/presentationml/2006/main` | `39c6396b7b1f096885c3ceba5dab30e3ee14291c45a1d6fa6038ec4db69d88d0` |
+| `dml-main.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/main` | `6978ba7e889070b0c3cb5b546b23e5a6c3516134afc53b87a21f482ca33f3858` |
+| `dml-chart.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/chart` | `4de4390a26e7e44e682ed98b39872cce2620f807f5b0de421567a43f74526388` |
+| `dml-chartDrawing.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/chartDrawing` | `3fd0586f2637b98bb9886f0e0b67d89e1cc987c2d158cc7deb5f5b9890ced412` |
+| `dml-diagram.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/diagram` | `809f77f658f71e10f5cfbf99e25c895a23a4e62c81210b59a2fe8c7fb24849d2` |
+| `dml-lockedCanvas.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/lockedCanvas` | `5cb76dabd8b97d1e9308a1700b90c20139be4d50792d21a7f09789f5cccd6026` |
+| `dml-picture.xsd` | `http://schemas.openxmlformats.org/drawingml/2006/picture` | `5d389d42befbebd91945d620242347caecd3367f9a3a7cf8d97949507ae1f53c` |
+| `shared-commonSimpleTypes.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/sharedTypes` | `48675c4f82f6b097434d4b7e313635b790257cca58fa90dd0e8f19c9affa18ed` |
+| `shared-relationshipReference.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/relationships` | `12264f3c03d738311cd9237d212f1c07479e70f0cbe1ae725d29b36539aef637` |
+| `shared-math.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/math` | `132e44dc10f2959e3f585584e5d82e7b2e329691e3010646e497710bd9774152` |
+| `shared-documentPropertiesExtended.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/extended-properties` | `bc92e36ccd233722d4c5869bec71ddc7b12e2df56059942cce5a39065cc9c368` |
+| `shared-documentPropertiesCustom.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/custom-properties` | `9c085407751b9061c1f996f6c39ce58451be22a8d334f09175f0e89e42736285` |
+| `shared-documentPropertiesVariantTypes.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes` | `7b5b7413e2c895b1e148e82e292a117d53c7ec65b0696c992edca57b61b4a74b` |
+| `shared-bibliography.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/bibliography` | `0b364451dc36a48dd6dae0f3b6ada05fd9b71e5208211f8ee5537d7e51a587e2` |
+| `shared-customXmlDataProperties.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/customXml` | `0ef4bb354ff44b923564c4ddbdda5987919d220225129ec94614a618ceafc281` |
+| `shared-customXmlSchemaProperties.xsd` | `http://schemas.openxmlformats.org/schemaLibrary/2006/main` | `0d103b99a4a8652f8871552a69d42d2a3760ac6a5e3ef02d979c4273257ff6a4` |
+| `shared-additionalCharacteristics.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/characteristics` | `3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8` |
+| `opc-contentTypes.xsd` | `http://schemas.openxmlformats.org/package/2006/content-types` | `49ec1c03440a9b5590e69acdf92b200fe133697de0b05f43a129fb94d1885026` |
+| `opc-relationships.xsd` | `http://schemas.openxmlformats.org/package/2006/relationships` | `607ffb6879cf5d5d765bfdfb2548f3f427ea964ddee6d08a15f0dc781749866d` |
+
+`mc.xsd`(`http://schemas.openxmlformats.org/markup-compatibility/2006`)는 3부가 스키마 파일 없이
+본문(7.2절~7.7절)으로만 정의하므로 그 본문에서 작성했습니다. SHA-256은
+`8adfe13647ff48d9536d89a6e24c1330a3cf269a18267163c05a2ad4a176bd65`입니다.
+
+WordprocessingML, SpreadsheetML, VML 스키마와 1부의 Strict 스키마는 넣지 않습니다. `shared-math.xsd`가
+가져오는 `wml.xsd`는 Word 문서 안 수식 구간의 글자 속성이므로, 스키마를 읽는 도구는 읽지 않은
+네임스페이스를 가리키는 참조를 건너뜁니다.
+
+## `ecma-376-geometries/`: 프리셋 도형 정의
+
+| 배포 파일 | URL | 내려받은 날짜 | SHA-256 |
+| --- | --- | --- | --- |
+| ECMA-376 1부 5판(2016년 12월) | <https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip> | 2026-10-14 | `9d0bcad9cf06054785b03762fcfadbf6bab7e54a5f9d69434e34b7fd464d4129` |
+| 위 배포 파일 안의 `OfficeOpenXML-DrawingMLGeometries.zip` | | | `a8517838a3a60492d267d1ff92e1ebd831adc04584de79a38a5532a68902abf6` |
+
+| 파일 | SHA-256 |
+| --- | --- |
+| `presetShapeDefinitions.xml` | `2f7c868d857c1e3c4b5a6068759fe0e07d77ad58377a6618d1b02ba3507b6939` |
+| `presetTextWarpDefinitions.xml` | `89640bd4aeedfa2c578d1d1acc50d569865ebdef315fd4b468087c25e36acada` |
+
+- `presetShapeDefinitions.xml`의 루트 요소 이름은 `presetShapeDefinitons`로, 배포 파일의 철자
+  그대로입니다.
+- `presetShapeDefinitions.xml`은 `upDownArrow`를 두 번 정의하고 `upArrow`는 정의하지 않습니다. 두
+  정의 가운데 하나가 `upArrow`의 기하이며, 어느 쪽인지는 기하 계산을 만들 때 PowerPoint 렌더와
+  비교해 정합니다. `ST_ShapeType`의 다른 토큰은 모두 정의가 하나씩 있습니다.
+- `ST_TextShapeType`의 `textNoShape`는 변형이 없다는 뜻이므로 `presetTextWarpDefinitions.xml`에
+  정의가 없습니다. 다른 토큰은 모두 정의가 하나씩 있습니다.
+
+## `open-xml-sdk/`: Microsoft 확장 네임스페이스
+
+Microsoft는 PowerPoint와 DrawingML 확장 네임스페이스의 XSD를 [MS-PPTX]와 [MS-ODRAWXML] 문서 본문에만
+싣고 파일로 배포하지 않습니다. 그래서 Open XML SDK 저장소가 `data/schemas/`에 JSON으로 배포하는
+스키마 설명을 씁니다.
+
+- 저장소: <https://github.com/dotnet/Open-XML-SDK>
+- 커밋: `6fc8e1a90c0ed1a1eaeed42002e5bf946032d40e`(2026-03-13, 「Schema update FY26 Q3 (#2018)」)
+- 내려받은 날짜: 2026-10-14, `https://raw.githubusercontent.com/dotnet/Open-XML-SDK/<커밋>/data/schemas/<파일>`
+- 라이선스: MIT. 같은 커밋의 `LICENSE`를 `LICENSE.txt`로 함께 둡니다.
+
+`select_namespaces.py`가 고르는 규칙을 정하고, `selection.json`이 그 결과입니다. 대상 네임스페이스가
+PresentationML, DrawingML, PowerPoint 확장, 드로잉 확장, ThemeML 계열이고 `ecma-376/`의 XSD가 선언하지
+않은 스키마 설명을 모두 고릅니다. Word와 Excel 문서용 DrawingML은 제외합니다. 스키마가 없는
+네임스페이스(`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
+`http://schemas.microsoft.com/office/powerpoint/2015/10/main` 등)는 이 목록에 없고, 모델은 그 내용을
+보존 조각으로 유지합니다.
+
+```bash
+python3 select_namespaces.py <Open-XML-SDK의 data 디렉터리> ../ecma-376 > selection.json
+```
+
+| 파일 | 접두사 | 네임스페이스 | SHA-256 |
+| --- | --- | --- | --- |
+| `schemas_microsoft_com_office_drawing_2007_8_2_chart.json` | `c14` | `http://schemas.microsoft.com/office/drawing/2007/8/2/chart` | `a87f03fff8a2e9bcafb6b2d770b1b1d408ef597cbcc743d5d0077d770b56d79d` |
+| `schemas_microsoft_com_office_drawing_2008_diagram.json` | `dsp` | `http://schemas.microsoft.com/office/drawing/2008/diagram` | `654979dbf3b39e9becf790f248a5e94ed17faebee9bc5eaa88c56b6a3fe0a181` |
+| `schemas_microsoft_com_office_drawing_2010_chartDrawing.json` | `cdr14` | `http://schemas.microsoft.com/office/drawing/2010/chartDrawing` | `c8e17d0597d9f499a495fbdf0e9c087854ddfbd58b95ea1118f69877734ca223` |
+| `schemas_microsoft_com_office_drawing_2010_compatibility.json` | `com14` | `http://schemas.microsoft.com/office/drawing/2010/compatibility` | `df4113bfb5ecfa17d9e92dec00008fcece290f1e93e627b53b2ac4f6c82b7c4d` |
+| `schemas_microsoft_com_office_drawing_2010_diagram.json` | `dgm14` | `http://schemas.microsoft.com/office/drawing/2010/diagram` | `e4615901e46c5621ce309c6b3509ad59e2d65bcc7d59d036e1f5a197fc18150f` |
+| `schemas_microsoft_com_office_drawing_2010_main.json` | `a14` | `http://schemas.microsoft.com/office/drawing/2010/main` | `bbbb587330d261e22db3b52e23f9ca5945f26274c1ef60286b087ef083e0922b` |
+| `schemas_microsoft_com_office_drawing_2010_picture.json` | `pic14` | `http://schemas.microsoft.com/office/drawing/2010/picture` | `b5678ca6ffc7864369099096ef29a98e54714fef611d04a18c35f7a0554f567f` |
+| `schemas_microsoft_com_office_drawing_2010_slicer.json` | `sle` | `http://schemas.microsoft.com/office/drawing/2010/slicer` | `39945ea6b76e18e471adecfb5e611693cc48764cb12821e5a91f2caa103e0a8f` |
+| `schemas_microsoft_com_office_drawing_2012_chart.json` | `c15` | `http://schemas.microsoft.com/office/drawing/2012/chart` | `bc4d7331cc4f9c879489ba99359680614d272b5ed369e93ffc2cacdade45f0e5` |
+| `schemas_microsoft_com_office_drawing_2012_chartStyle.json` | `cs` | `http://schemas.microsoft.com/office/drawing/2012/chartStyle` | `01c1c3f7e1cf03ba776bbdcf90b21713958eaeb1885fe377d95fbd2ec4cb1909` |
+| `schemas_microsoft_com_office_drawing_2012_main.json` | `a15` | `http://schemas.microsoft.com/office/drawing/2012/main` | `62d8ca4b81a2b546372cc1df1aac8d6647872a2309341c472f62c2abb6b78ef5` |
+| `schemas_microsoft_com_office_drawing_2012_timeslicer.json` | `tsle` | `http://schemas.microsoft.com/office/drawing/2012/timeslicer` | `9f0229bc2d558383fccdb3861cd551c21c2a82b1d3d6d8f1ad3d94204f61348b` |
+| `schemas_microsoft_com_office_drawing_2013_main_command.json` | `oac` | `http://schemas.microsoft.com/office/drawing/2013/main/command` | `1550d92f8a18a6ad2b570b1e8d087b64ea380c9cccd971059c35852f3889ac70` |
+| `schemas_microsoft_com_office_drawing_2014_chart.json` | `c16` | `http://schemas.microsoft.com/office/drawing/2014/chart` | `4ef679353604243f111f8b219efebadee3f0ec381576d906b452f619dcbbc054` |
+| `schemas_microsoft_com_office_drawing_2014_chart_ac.json` | `c16ac` | `http://schemas.microsoft.com/office/drawing/2014/chart/ac` | `2c49d1583e325f02106ea8738444078b2f737813803fc9730e6a3ac9789c4996` |
+| `schemas_microsoft_com_office_drawing_2014_chartex.json` | `cx` | `http://schemas.microsoft.com/office/drawing/2014/chartex` | `8a858dc4ef574ddae9438aa7cf3c1b1ef0c3e7210475951755d709ab4b2ee0f8` |
+| `schemas_microsoft_com_office_drawing_2014_main.json` | `a16` | `http://schemas.microsoft.com/office/drawing/2014/main` | `0e6817250af1cc8fc848294e0697cf0d4b42b32afad186de035c7943d7419854` |
+| `schemas_microsoft_com_office_drawing_2016_11_diagram.json` | `dgm1611` | `http://schemas.microsoft.com/office/drawing/2016/11/diagram` | `3a5c7ec64cad99eda8a738d1493afb07c1b78202207bcbd80fc796c02bda11f0` |
+| `schemas_microsoft_com_office_drawing_2016_11_main.json` | `a1611` | `http://schemas.microsoft.com/office/drawing/2016/11/main` | `0eda50aa8a7edf001ebd584ceb72f9dfd1d553618f61c06e18b34f48188021d8` |
+| `schemas_microsoft_com_office_drawing_2016_12_diagram.json` | `dgm1612` | `http://schemas.microsoft.com/office/drawing/2016/12/diagram` | `d8f06d22ef161d79e457593b010411df14c1da2d73b1dd15f3a2636a1c60c8a6` |
+| `schemas_microsoft_com_office_drawing_2016_SVG_main.json` | `asvg` | `http://schemas.microsoft.com/office/drawing/2016/SVG/main` | `5c04ac7a4eee2bab828a73d9392108fa8ecd960c919cd0a5af6c2f7261e8708c` |
+| `schemas_microsoft_com_office_drawing_2016_ink.json` | `aink` | `http://schemas.microsoft.com/office/drawing/2016/ink` | `d74615bcb11a4dc9a5a315abb87a9edcd5c91670a5bb39081610d3959dd33e00` |
+| `schemas_microsoft_com_office_drawing_2017_03_chart.json` | `c16r3` | `http://schemas.microsoft.com/office/drawing/2017/03/chart` | `4a0e550873587c3e4aaa4710716633aad5042e16e83422c0df2c38475d609fdb` |
+| `schemas_microsoft_com_office_drawing_2017_decorative.json` | `adec` | `http://schemas.microsoft.com/office/drawing/2017/decorative` | `d3a2bd422815aa2c2b9dfaa17e407bfe26cd3851e4fbfbe4505fd3338cb8108d` |
+| `schemas_microsoft_com_office_drawing_2017_model3d.json` | `am3d` | `http://schemas.microsoft.com/office/drawing/2017/model3d` | `379f3f6991fa43cb841c0453c8341cb76317a39f9bdc821c5289a53b92e6a443` |
+| `schemas_microsoft_com_office_drawing_2018_animation.json` | `aanim` | `http://schemas.microsoft.com/office/drawing/2018/animation` | `3e5fb82238a8b3434869f34e1132db342e484d1b8815da98fe4a83c3ead41665` |
+| `schemas_microsoft_com_office_drawing_2018_animation_model3d.json` | `a3danim` | `http://schemas.microsoft.com/office/drawing/2018/animation/model3d` | `280b1213ffd14b11d2eafa565a9f013c4797929345b733ebb597fd2855c2142d` |
+| `schemas_microsoft_com_office_drawing_2018_hyperlinkcolor.json` | `ahyp` | `http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor` | `d4385ad1be21551631eed6afca5749d86edb086bcb7526152d41f9048bfa484d` |
+| `schemas_microsoft_com_office_drawing_2018_sketchyshapes.json` | `ask` | `http://schemas.microsoft.com/office/drawing/2018/sketchyshapes` | `ef5d5f127bc0539fc4ff0642c26df75a3c3e8b6ffc9999136c08cad674226209` |
+| `schemas_microsoft_com_office_drawing_2020_classificationShape.json` | `aclsh` | `http://schemas.microsoft.com/office/drawing/2020/classificationShape` | `f4a69b11b5e697125e4f86c4e421ac850f0b41d0cd7cc16c255420459d79f03e` |
+| `schemas_microsoft_com_office_drawing_2021_livefeed.json` | `alf` | `http://schemas.microsoft.com/office/drawing/2021/livefeed` | `114615c92e2c84901b7cba7f2e4af3e2aeb4b4cc447f15a3caf27bcfa84e4762` |
+| `schemas_microsoft_com_office_drawing_2021_oembed.json` | `aoe` | `http://schemas.microsoft.com/office/drawing/2021/oembed` | `bc7ed659d9c478c787ff6b0cc7c5cba0afc526d4bc066ab08607d3697d151d3b` |
+| `schemas_microsoft_com_office_drawing_2021_scriptlink.json` | `asl` | `http://schemas.microsoft.com/office/drawing/2021/scriptlink` | `5f5759961754a2b105f678833735c09fd67583945ffdb8c1d6fa900dca16968b` |
+| `schemas_microsoft_com_office_drawing_2022_imageformula.json` | `aif` | `http://schemas.microsoft.com/office/drawing/2022/imageformula` | `ca0b8cfd923eed546ca61b5351adeaf1005db200c1a365e7313d2879a2d9b655` |
+| `schemas_microsoft_com_office_powerpoint_2010_main.json` | `p14` | `http://schemas.microsoft.com/office/powerpoint/2010/main` | `d4d46ab1d4cfce8ba7dedef4dfcbabd20b137d876b83aeb13b406911dfe4df4c` |
+| `schemas_microsoft_com_office_powerpoint_2012_main.json` | `p15` | `http://schemas.microsoft.com/office/powerpoint/2012/main` | `95bd6787306dcafe9ddfa9e5110953a1314aaf73fad3f1fd520ee2c818d6be3b` |
+| `schemas_microsoft_com_office_powerpoint_2012_roamingSettings.json` | `pRoam` | `http://schemas.microsoft.com/office/powerpoint/2012/roamingSettings` | `a6b97f1ff0204bca8ba4287584309643fab862fc4fd98fa0369e78a49917b175` |
+| `schemas_microsoft_com_office_powerpoint_2013_main_command.json` | `pc` | `http://schemas.microsoft.com/office/powerpoint/2013/main/command` | `e32c43433d1527ae172780e01016f0fb5ba70ec3011a396d66fce433d13d5228` |
+| `schemas_microsoft_com_office_powerpoint_2015_main.json` | `p16` | `http://schemas.microsoft.com/office/powerpoint/2015/main` | `6cab0dd7e30116c89ab13d8b6c7efa2c8c326634ec0d63c5a2c9c448c1629ff5` |
+| `schemas_microsoft_com_office_powerpoint_2017_10_main.json` | `p1710` | `http://schemas.microsoft.com/office/powerpoint/2017/10/main` | `b5029423db8bc7a1ff908725ec25efda18dd9329aa972b14e69e7d8b294cefdc` |
+| `schemas_microsoft_com_office_powerpoint_2017_3_main.json` | `p173` | `http://schemas.microsoft.com/office/powerpoint/2017/3/main` | `64f47c47512886f98d49015c549d095d9e0afd1be85caadd719735d29becea6d` |
+| `schemas_microsoft_com_office_powerpoint_2018_4_main.json` | `p184` | `http://schemas.microsoft.com/office/powerpoint/2018/4/main` | `872fe28920c3d42fe4eed574662f54fcf89c2e4e887c26046bea9944bbec48b5` |
+| `schemas_microsoft_com_office_powerpoint_2018_8_main.json` | `p188` | `http://schemas.microsoft.com/office/powerpoint/2018/8/main` | `a8d47ac5d7e2824a16d239b70f9b1f8097167c5c41a5513181aaaba6b0ab993a` |
+| `schemas_microsoft_com_office_powerpoint_2019_12_main.json` | `p1912` | `http://schemas.microsoft.com/office/powerpoint/2019/12/main` | `d9f2c344893bd9f2ed4469e550d152d2c2f0a41481e4dd23c9cb87f44e860035` |
+| `schemas_microsoft_com_office_powerpoint_2019_9_main_command.json` | `pc2` | `http://schemas.microsoft.com/office/powerpoint/2019/9/main/command` | `de5b07c97758a9fee71b09dd4efb307ecf950535bf1fd7cbfd26a31c0199c373` |
+| `schemas_microsoft_com_office_powerpoint_2020_02_main.json` | `p202` | `http://schemas.microsoft.com/office/powerpoint/2020/02/main` | `9489fb415b829c440d0a2d6b2353855d7fbfd00b952f9fc3a5e03464b5176f8d` |
+| `schemas_microsoft_com_office_powerpoint_2021_06_main.json` | `p216` | `http://schemas.microsoft.com/office/powerpoint/2021/06/main` | `566bf04d6d32c55df340fa0aa9f79544071a3373dcd5e171cf8db4e3ab9a7301` |
+| `schemas_microsoft_com_office_powerpoint_2022_03_main.json` | `p223` | `http://schemas.microsoft.com/office/powerpoint/2022/03/main` | `eea46411847290a52c8b91ea5ccd08577f76b73fe2918043254ad63834fd6ca4` |
+| `schemas_microsoft_com_office_powerpoint_2022_08_main.json` | `p228` | `http://schemas.microsoft.com/office/powerpoint/2022/08/main` | `bfae05b48f1fe7f81ee581e069750ea7519dd79329906c5311154924744995fa` |
+| `schemas_microsoft_com_office_powerpoint_2023_02_main.json` | `p232` | `http://schemas.microsoft.com/office/powerpoint/2023/02/main` | `f9e88ba05e92978f502a787af8ff40dfd1d8f3c58cb43f1e816772a8dd5a2179` |
+| `schemas_microsoft_com_office_thememl_2012_main.json` | `thm15` | `http://schemas.microsoft.com/office/thememl/2012/main` | `9da118c3a4f2dc4b01ea3b9e4f0f01dc01c26bc21115ea68af92a7479e2af5b8` |
+| `schemas_openxmlformats_org_drawingml_2006_compatibility.json` | `comp` | `http://schemas.openxmlformats.org/drawingml/2006/compatibility` | `02d84463c9d1d601a3b8dccc7b0e3f30c81c6cc8601b5da54a34bdc41022c41e` |

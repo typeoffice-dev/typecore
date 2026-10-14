@@ -1,0 +1,314 @@
+{
+  "schemas_microsoft_com_office_drawing_2007_8_2_chart.json": {
+    "prefix": "c14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2007/8/2/chart",
+    "types": 13,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2008_diagram.json": {
+    "prefix": "dsp",
+    "uri": "http://schemas.microsoft.com/office/drawing/2008/diagram",
+    "types": 17,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_chartDrawing.json": {
+    "prefix": "cdr14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/chartDrawing",
+    "types": 7,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_compatibility.json": {
+    "prefix": "com14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/compatibility",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_diagram.json": {
+    "prefix": "dgm14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/diagram",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_main.json": {
+    "prefix": "a14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/main",
+    "types": 50,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_picture.json": {
+    "prefix": "pic14",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/picture",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2010_slicer.json": {
+    "prefix": "sle",
+    "uri": "http://schemas.microsoft.com/office/drawing/2010/slicer",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2012_chart.json": {
+    "prefix": "c15",
+    "uri": "http://schemas.microsoft.com/office/drawing/2012/chart",
+    "types": 49,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2012_chartStyle.json": {
+    "prefix": "cs",
+    "uri": "http://schemas.microsoft.com/office/drawing/2012/chartStyle",
+    "types": 57,
+    "enums": 11
+  },
+  "schemas_microsoft_com_office_drawing_2012_main.json": {
+    "prefix": "a15",
+    "uri": "http://schemas.microsoft.com/office/drawing/2012/main",
+    "types": 4,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_drawing_2012_timeslicer.json": {
+    "prefix": "tsle",
+    "uri": "http://schemas.microsoft.com/office/drawing/2012/timeslicer",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2013_main_command.json": {
+    "prefix": "oac",
+    "uri": "http://schemas.microsoft.com/office/drawing/2013/main/command",
+    "types": 116,
+    "enums": 2
+  },
+  "schemas_microsoft_com_office_drawing_2014_chart.json": {
+    "prefix": "c16",
+    "uri": "http://schemas.microsoft.com/office/drawing/2014/chart",
+    "types": 24,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2014_chart_ac.json": {
+    "prefix": "c16ac",
+    "uri": "http://schemas.microsoft.com/office/drawing/2014/chart/ac",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2014_chartex.json": {
+    "prefix": "cx",
+    "uri": "http://schemas.microsoft.com/office/drawing/2014/chartex",
+    "types": 125,
+    "enums": 18
+  },
+  "schemas_microsoft_com_office_drawing_2014_main.json": {
+    "prefix": "a16",
+    "uri": "http://schemas.microsoft.com/office/drawing/2014/main",
+    "types": 6,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2016_11_diagram.json": {
+    "prefix": "dgm1611",
+    "uri": "http://schemas.microsoft.com/office/drawing/2016/11/diagram",
+    "types": 3,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_drawing_2016_11_main.json": {
+    "prefix": "a1611",
+    "uri": "http://schemas.microsoft.com/office/drawing/2016/11/main",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2016_12_diagram.json": {
+    "prefix": "dgm1612",
+    "uri": "http://schemas.microsoft.com/office/drawing/2016/12/diagram",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2016_SVG_main.json": {
+    "prefix": "asvg",
+    "uri": "http://schemas.microsoft.com/office/drawing/2016/SVG/main",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2016_ink.json": {
+    "prefix": "aink",
+    "uri": "http://schemas.microsoft.com/office/drawing/2016/ink",
+    "types": 0,
+    "enums": 2
+  },
+  "schemas_microsoft_com_office_drawing_2017_03_chart.json": {
+    "prefix": "c16r3",
+    "uri": "http://schemas.microsoft.com/office/drawing/2017/03/chart",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2017_decorative.json": {
+    "prefix": "adec",
+    "uri": "http://schemas.microsoft.com/office/drawing/2017/decorative",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2017_model3d.json": {
+    "prefix": "am3d",
+    "uri": "http://schemas.microsoft.com/office/drawing/2017/model3d",
+    "types": 38,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2018_animation.json": {
+    "prefix": "aanim",
+    "uri": "http://schemas.microsoft.com/office/drawing/2018/animation",
+    "types": 2,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_drawing_2018_animation_model3d.json": {
+    "prefix": "a3danim",
+    "uri": "http://schemas.microsoft.com/office/drawing/2018/animation/model3d",
+    "types": 4,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2018_hyperlinkcolor.json": {
+    "prefix": "ahyp",
+    "uri": "http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor",
+    "types": 1,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_drawing_2018_sketchyshapes.json": {
+    "prefix": "ask",
+    "uri": "http://schemas.microsoft.com/office/drawing/2018/sketchyshapes",
+    "types": 9,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2020_classificationShape.json": {
+    "prefix": "aclsh",
+    "uri": "http://schemas.microsoft.com/office/drawing/2020/classificationShape",
+    "types": 1,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_drawing_2021_livefeed.json": {
+    "prefix": "alf",
+    "uri": "http://schemas.microsoft.com/office/drawing/2021/livefeed",
+    "types": 7,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2021_oembed.json": {
+    "prefix": "aoe",
+    "uri": "http://schemas.microsoft.com/office/drawing/2021/oembed",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2021_scriptlink.json": {
+    "prefix": "asl",
+    "uri": "http://schemas.microsoft.com/office/drawing/2021/scriptlink",
+    "types": 2,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_drawing_2022_imageformula.json": {
+    "prefix": "aif",
+    "uri": "http://schemas.microsoft.com/office/drawing/2022/imageformula",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2010_main.json": {
+    "prefix": "p14",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2010/main",
+    "types": 62,
+    "enums": 4
+  },
+  "schemas_microsoft_com_office_powerpoint_2012_main.json": {
+    "prefix": "p15",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2012/main",
+    "types": 11,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2012_roamingSettings.json": {
+    "prefix": "pRoam",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2012/roamingSettings",
+    "types": 3,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2013_main_command.json": {
+    "prefix": "pc",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2013/main/command",
+    "types": 25,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2015_main.json": {
+    "prefix": "p16",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2015/main",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2017_10_main.json": {
+    "prefix": "p1710",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2017/10/main",
+    "types": 1,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2017_3_main.json": {
+    "prefix": "p173",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2017/3/main",
+    "types": 3,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_powerpoint_2018_4_main.json": {
+    "prefix": "p184",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2018/4/main",
+    "types": 1,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_powerpoint_2018_8_main.json": {
+    "prefix": "p188",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2018/8/main",
+    "types": 12,
+    "enums": 1
+  },
+  "schemas_microsoft_com_office_powerpoint_2019_12_main.json": {
+    "prefix": "p1912",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2019/12/main",
+    "types": 19,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2019_9_main_command.json": {
+    "prefix": "pc2",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2019/9/main/command",
+    "types": 4,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2020_02_main.json": {
+    "prefix": "p202",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2020/02/main",
+    "types": 4,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2021_06_main.json": {
+    "prefix": "p216",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2021/06/main",
+    "types": 19,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2022_03_main.json": {
+    "prefix": "p223",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2022/03/main",
+    "types": 4,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2022_08_main.json": {
+    "prefix": "p228",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2022/08/main",
+    "types": 17,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_powerpoint_2023_02_main.json": {
+    "prefix": "p232",
+    "uri": "http://schemas.microsoft.com/office/powerpoint/2023/02/main",
+    "types": 5,
+    "enums": 0
+  },
+  "schemas_microsoft_com_office_thememl_2012_main.json": {
+    "prefix": "thm15",
+    "uri": "http://schemas.microsoft.com/office/thememl/2012/main",
+    "types": 4,
+    "enums": 0
+  },
+  "schemas_openxmlformats_org_drawingml_2006_compatibility.json": {
+    "prefix": "comp",
+    "uri": "http://schemas.openxmlformats.org/drawingml/2006/compatibility",
+    "types": 1,
+    "enums": 0
+  }
+}
