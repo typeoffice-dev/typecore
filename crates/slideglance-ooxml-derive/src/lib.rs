@@ -83,6 +83,12 @@ fn card(ty: &Type) -> Result<(Card, Type)> {
     ))
 }
 
+/// A type's name as the binding table records it: its path with the spacing
+/// `quote` puts between tokens removed (`units::Emu`, `Box<Shape>`).
+fn type_name(ty: &Type) -> String {
+    quote!(#ty).to_string().replace(' ', "")
+}
+
 /// `uri == uri_of(prefix) && local == name` for an `"a:name"` or `"name"` literal.
 fn name_test(qname: &str, uri: Ts, local: Ts) -> Ts {
     match qname.split_once(':') {
@@ -142,11 +148,12 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
         if s.text {
             text_field = Some(id.clone());
             decls.push(quote! { let mut #tmp: Option<String> = None; });
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None, element: None, value: "String" } });
             continue;
         }
         let (c, inner) = card(&f.ty)?;
         let required = s.required;
+        let value_name = type_name(&inner);
         if let Some(an) = &s.attr {
             let test = name_test(an, quote!(a.uri.as_str()), quote!(a.local.as_str()));
             decls.push(quote! { let mut #tmp: Option<#inner> = None; });
@@ -167,7 +174,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                     quote! { if self.#id.is_none() { out.push(format!("{}@{}", #ct, #an)); } },
                 );
             }
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None, element: None, value: #value_name } });
             continue;
         }
         let idx = child_index;
@@ -177,48 +184,52 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
         } else if s.choice {
             declares.push(quote! { <#inner as ::slideglance_ooxml::Choice>::matches(uri, local) });
         }
-        let (test, read_one, write_one, check_one, kind, xml_name, choice_binding) = if let Some(
-            cn,
-        ) = &s.child
-        {
-            let test = name_test(cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
-            if s.simple {
+        let (test, read_one, write_one, check_one, kind, xml_name, choice_binding, element, value) =
+            if let Some(cn) = &s.child {
+                let test = name_test(cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
+                if s.simple {
+                    (
+                        test,
+                        quote! { { let t = r.text(&s)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
+                        quote! { { let mut c = w.child(); c.simple(#cn, &::slideglance_ooxml::Value::format(v)); c } },
+                        quote! { let _ = v; },
+                        quote!(::slideglance_ooxml::FieldKind::Child),
+                        cn.clone(),
+                        quote!(None),
+                        quote!(None),
+                        value_name.clone(),
+                    )
+                } else {
+                    (
+                        test,
+                        quote! { <#inner as ::slideglance_ooxml::Element>::read(r, &s)? },
+                        quote! { { let mut c = w.child(); ::slideglance_ooxml::Element::write(v, &mut c, #cn); c } },
+                        quote! { ::slideglance_ooxml::Element::missing_required(v, out); },
+                        quote!(::slideglance_ooxml::FieldKind::Child),
+                        cn.clone(),
+                        quote!(None),
+                        quote!(Some(<#inner as ::slideglance_ooxml::Bound>::binding)),
+                        String::new(),
+                    )
+                }
+            } else if s.choice {
                 (
-                    test,
-                    quote! { { let t = r.text(&s)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
-                    quote! { { let mut c = w.child(); c.simple(#cn, &::slideglance_ooxml::Value::format(v)); c } },
-                    quote! { let _ = v; },
-                    quote!(::slideglance_ooxml::FieldKind::Child),
-                    cn.clone(),
+                    quote! { <#inner as ::slideglance_ooxml::Choice>::matches(&s.uri, &s.local) },
+                    quote! { <#inner as ::slideglance_ooxml::Choice>::read(r, &s)? },
+                    quote! { { let mut c = w.child(); ::slideglance_ooxml::Choice::write(v, &mut c); c } },
+                    quote! { ::slideglance_ooxml::Choice::missing_required(v, out); },
+                    quote!(::slideglance_ooxml::FieldKind::Choice),
+                    String::new(),
+                    quote!(Some(<#inner as ::slideglance_ooxml::BoundChoice>::binding)),
                     quote!(None),
+                    String::new(),
                 )
             } else {
-                (
-                    test,
-                    quote! { <#inner as ::slideglance_ooxml::Element>::read(r, &s)? },
-                    quote! { { let mut c = w.child(); ::slideglance_ooxml::Element::write(v, &mut c, #cn); c } },
-                    quote! { ::slideglance_ooxml::Element::missing_required(v, out); },
-                    quote!(::slideglance_ooxml::FieldKind::Child),
-                    cn.clone(),
-                    quote!(None),
-                )
-            }
-        } else if s.choice {
-            (
-                quote! { <#inner as ::slideglance_ooxml::Choice>::matches(&s.uri, &s.local) },
-                quote! { <#inner as ::slideglance_ooxml::Choice>::read(r, &s)? },
-                quote! { { let mut c = w.child(); ::slideglance_ooxml::Choice::write(v, &mut c); c } },
-                quote! { ::slideglance_ooxml::Choice::missing_required(v, out); },
-                quote!(::slideglance_ooxml::FieldKind::Choice),
-                String::new(),
-                quote!(Some(<#inner as ::slideglance_ooxml::BoundChoice>::binding)),
-            )
-        } else {
-            return Err(Error::new_spanned(
-                f,
-                "field needs an #[ooxml(...)] declaration",
-            ));
-        };
+                return Err(Error::new_spanned(
+                    f,
+                    "field needs an #[ooxml(...)] declaration",
+                ));
+            };
         if !s.simple {
             let walk_one = if s.choice {
                 quote! { ::slideglance_ooxml::Choice::walk(v, f); }
@@ -250,7 +261,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                 }
             }
         }
-        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding } });
+        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding, element: #element, value: #value } });
     }
     let unknown =
         unknown_field.ok_or_else(|| Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
@@ -418,7 +429,15 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
             walks.push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::walk(v, f), });
         }
         let vname = vid.to_string();
-        variants.push(quote! { (#vname, #cn) });
+        let (element, value) = if s.simple {
+            (quote!(None), type_name(ty))
+        } else {
+            (
+                quote!(Some(<#ty as ::slideglance_ooxml::Bound>::binding)),
+                String::new(),
+            )
+        };
+        variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, element: #element, value: #value } });
     }
     Ok(quote! {
         impl ::slideglance_ooxml::Choice for #name {

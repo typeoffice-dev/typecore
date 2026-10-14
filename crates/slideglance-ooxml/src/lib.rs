@@ -816,7 +816,8 @@ pub enum FieldKind {
 }
 
 /// One field's binding: the Rust field, the row it holds, whether the schema
-/// requires it, and for a choice the binding of the choice enum.
+/// requires it, for a choice the binding of the choice enum, for a child element
+/// the binding of its type, and for a value the Rust type that holds it.
 #[derive(Debug, Clone, Copy)]
 pub struct FieldBinding {
     pub field: &'static str,
@@ -824,6 +825,10 @@ pub struct FieldBinding {
     pub xml: &'static str,
     pub required: bool,
     pub choice: Option<fn() -> ChoiceBinding>,
+    pub element: Option<fn() -> TypeBinding>,
+    /// The value's Rust type (`bool`, `units::Emu`, a token enum's name); empty for an
+    /// element or a choice.
+    pub value: &'static str,
 }
 
 /// A struct's binding to a complex type.
@@ -838,12 +843,23 @@ pub struct TypeBinding {
 #[derive(Debug, Clone, Copy)]
 pub struct ChoiceBinding {
     pub rust: &'static str,
-    pub variants: &'static [(&'static str, &'static str)],
+    pub variants: &'static [ChoiceVariant],
+}
+
+/// One variant of a choice enum: the element it reads and what that element holds,
+/// a type's binding or, for a simple element, the value's Rust type.
+#[derive(Debug, Clone, Copy)]
+pub struct ChoiceVariant {
+    pub variant: &'static str,
+    pub xml: &'static str,
+    pub element: Option<fn() -> TypeBinding>,
+    pub value: &'static str,
 }
 
 /// A token enum's binding to a simple type.
 #[derive(Debug, Clone, Copy)]
 pub struct TokenBinding {
+    pub rust: &'static str,
     pub st: &'static str,
     pub tokens: &'static [&'static str],
 }
@@ -858,6 +874,12 @@ pub trait Bound {
     fn binding() -> TypeBinding;
 }
 
+impl<T: Bound> Bound for Box<T> {
+    fn binding() -> TypeBinding {
+        T::binding()
+    }
+}
+
 /// Declares an enum whose variants are the tokens of one simple type, with an
 /// `Unknown` variant that keeps a token the schema does not list.
 #[macro_export]
@@ -867,7 +889,7 @@ macro_rules! token_enum {
         pub enum $name { $($variant,)+ Unknown(String) }
 
         impl $name {
-            pub const BINDING: $crate::TokenBinding = $crate::TokenBinding { st: $st, tokens: &[$($token),+] };
+            pub const BINDING: $crate::TokenBinding = $crate::TokenBinding { rust: stringify!($name), st: $st, tokens: &[$($token),+] };
         }
 
         impl $crate::Value for $name {
