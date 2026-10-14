@@ -1,0 +1,46 @@
+# The middle-dot and parenthesis line-break rule (R1-R4), case by case.
+#
+# Each case is laid out by a greedy wrap of fixed-width characters: every
+# character one unit wide, a line breaking at a space, a column `width`
+# units wide, and spaces at a line's end not counted. The rule's forced
+# breaks are applied and the resulting lines compared.
+#
+# width | words | lines, joined by " / ", or "=" for the plain wrap | R4 starts (an item wider than its line)
+#
+# R1: the item 「결함 수정」 is not split; the line ends on the dot.
+9 | 가나다 · 결함 수정 · 라 | 가나다 · / 결함 수정 · 라 | 0
+# R2: the group fits a line of its own, so it moves whole.
+21 | 개발 파트(구현 · 결함 수정 · 강의) | 개발 파트 / (구현 · 결함 수정 · 강의) | 0
+# R3: moving the group would add a line, so it breaks inside, at a separator.
+16 | 개발 파트(구현 · 결함 수정 · 강의) | 개발 파트(구현 · / 결함 수정 · 강의) | 0
+# A group without a separator moves whole when that costs no line ...
+12 | 상시 1명(개발 파트와 분리) | 상시 1명 / (개발 파트와 분리) | 0
+# ... and is wrapped as words when it would.
+9 | 상시 1명(개발 파트와 분리) | 상시 1명(개발 / 파트와 분리) | 0
+# A tight dot binds only the words touching it: the prose around it wraps by word.
+14 | 사업에 참여한 인력이 네트워크·시험·IMDG, 연계 API | 사업에 참여한 인력이 / 네트워크·시험·IMDG, / 연계 API | 0
+# A last item running more than three words to the sentence's end is prose: the wrap keeps its breaks.
+26 | 개발 · 시험 · 운영 지원을 분야별 전담 인력으로 수행합니다. | = | 0
+# R4: an item wider than its line breaks at a word space inside it, reported.
+8 | 가 · 아주 긴 항목입니다 · 나 | 가 · / 아주 긴 / 항목입니다 · / 나 | 1
+# A line that would open on a separator takes the item before it down with the dot.
+9 | 가 · 나다 라마 · 바 | 가 · / 나다 라마 · 바 | 0
+# A comma ends a run: 「IMDG 운영,」 is not an item, and the dot never opens a line.
+14 | IMDG 운영, 게이트웨이 · 연계 API 개발 | IMDG 운영, / 게이트웨이 · / 연계 API 개발 | 0
+# An item that fills its line leaves no room for the dot, so the item is cut at its word space
+# (R4) and the dot ends the line its last word is on.
+6 | 가나다 라마 · 바 | 가나다 / 라마 · 바 | 1
+# R4 takes the most even cut of the item, not the wrap's fullest first line
+# (「가나다 라마바사」 / 「아」).
+8 | 가 · 가나다 라마바사 아 · 자 | 가 · / 가나다 / 라마바사 아 · / 자 | 1
+# A comma inside a number does not end a run: no break is forced inside 「307,200개」.
+10 | 묶음 = 307,200개 샘플 · 나 | = | 0
+# Words outside any run or group keep the wrap's breaks.
+8 | 한 문장을 그대로 줄바꿈합니다 끝 | 한 문장을 / 그대로 / 줄바꿈합니다 끝 | 0
+# A short last item of a run runs to its edge and is held whole.
+8 | 개발 · 결함 수정 | 개발 · / 결함 수정 | 0
+# Prose: an edge item longer than three words to its run edge is a clause, and only the
+# word touching the dot is bound, so the wrap keeps its breaks ("=" is the plain wrap).
+30 | 작업 단위 완료 조건으로 진척을 매주 측정하고, 4 · 9개월 차 시연으로 진척을 실물로 확인하며 24개월 안에 인도합니다. | = | 0
+16 | 상 · 중 보안약점이 남으면 단계를 마치지 않습니다. | = | 0
+22 | 개발 · 시험 환경은 제안사가 구성하고 성능 시험은 발주사 제공 서버에서 합니다. | = | 0

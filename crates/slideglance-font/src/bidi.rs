@@ -1,0 +1,170 @@
+//! The visual order of a line's segments, from the Unicode
+//! Bidirectional Algorithm.
+//!
+//! A line is laid out from segments in logical order, the order the
+//! characters were typed, and drawn in visual order, the order a reader
+//! sees them. For a left-to-right paragraph the two are the same; for an
+//! Arabic or Hebrew paragraph they are reversed, and for a line mixing
+//! the two, digits in Arabic, a Latin name in Hebrew, the runs of each
+//! direction are reversed at their own level. The glyphs inside one
+//! segment are already in visual order, because [`crate::shaping`]
+//! shapes a right-to-left segment right to left; what this module
+//! orders is the segments themselves.
+
+use crate::text_model::ParagraphAlignment;
+use crate::text_model::ParagraphProperties;
+use unicode_bidi::{BidiInfo, Level};
+
+/// The visual order of `segments`, as indices into it.
+///
+/// `segments` are one line's texts in logical order. `rtl` is the
+/// paragraph's own direction, `<a:pPr @rtl>`; a paragraph not marked
+/// takes the direction of its first strong character, which is what
+/// the algorithm's rules P2 and P3 say. Each segment takes the
+/// embedding level of its first character, and the sequence of levels
+/// is reversed by rule L2: every maximal run of segments at or above
+/// each level, from the highest down to the lowest odd one.
+#[must_use]
+pub fn visual_order(segments: &[&str], rtl: bool) -> Vec<usize> {
+    if segments.len() < 2 && !rtl {
+        return (0..segments.len()).collect();
+    }
+    let text: String = segments.concat();
+    if text.is_empty() {
+        return (0..segments.len()).collect();
+    }
+    let base = if rtl { Some(Level::rtl()) } else { None };
+    let info = BidiInfo::new(&text, base);
+    let levels = &info.levels;
+    let mut offset = 0;
+    let mut segment_levels: Vec<u8> = Vec::with_capacity(segments.len());
+    for segment in segments {
+        // The level at the segment's first byte; an empty segment takes
+        // the paragraph's, which reverses it with its neighbours, and so
+        // does a tab, a segment separator that rule L1 resets to the
+        // paragraph's level: in a right-to-left line the text on either
+        // side of a tab is drawn on the other side of it.
+        let level = if segment.starts_with('\t') {
+            paragraph_level(&info, rtl)
+        } else {
+            levels
+                .get(offset)
+                .map_or_else(|| paragraph_level(&info, rtl), Level::number)
+        };
+        segment_levels.push(level);
+        offset += segment.len();
+    }
+    reverse_runs(&segment_levels)
+}
+
+/// The paragraph's base level: the one the algorithm resolved for the
+/// first paragraph of `info`, or the direction asked for.
+fn paragraph_level(info: &BidiInfo<'_>, rtl: bool) -> u8 {
+    info.paragraphs
+        .first()
+        .map_or_else(|| u8::from(rtl), |p| p.level.number())
+}
+
+/// Rule L2 over one level per unit: from the highest level down to the
+/// lowest odd level, reverse every maximal run of units at or above it.
+fn reverse_runs(levels: &[u8]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    let Some(&highest) = levels.iter().max() else {
+        return order;
+    };
+    let lowest_odd = levels
+        .iter()
+        .copied()
+        .filter(|l| l % 2 == 1)
+        .min()
+        .unwrap_or(highest + 1);
+    let mut level = highest;
+    while level >= lowest_odd && level > 0 {
+        let mut i = 0;
+        while i < order.len() {
+            if levels[order[i]] >= level {
+                let start = i;
+                while i < order.len() && levels[order[i]] >= level {
+                    i += 1;
+                }
+                order[start..i].reverse();
+            } else {
+                i += 1;
+            }
+        }
+        level -= 1;
+    }
+    order
+}
+
+/// The alignment a paragraph is drawn with: its own, or the right edge
+/// for a right-to-left paragraph that states none, which is where
+/// PowerPoint starts such a paragraph's lines. A justified right-to-left
+/// paragraph's lines, which are drawn unstretched, start at the right
+/// edge too: `PowerPoint` 16 drew `AB<tab>CD` in an `algn="just"`
+/// `rtl="1"` paragraph where it drew the `algn="r"` one.
+#[must_use]
+pub fn effective_alignment(props: &ParagraphProperties) -> Option<ParagraphAlignment> {
+    match (props.alignment, props.rtl) {
+        (None | Some(ParagraphAlignment::Just), true) => Some(ParagraphAlignment::R),
+        (alignment, _) => alignment,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_left_to_right_line_keeps_its_order() {
+        assert_eq!(visual_order(&["Readable ", "text"], false), vec![0, 1]);
+    }
+
+    /// An Arabic paragraph's segments are read right to left, so the
+    /// first logical segment is drawn last.
+    #[test]
+    fn a_right_to_left_line_reverses_its_segments() {
+        let arabic = "\u{0639}\u{0631}\u{0628}\u{064A}";
+        assert_eq!(visual_order(&[arabic, " ", arabic], true), vec![2, 1, 0]);
+        // Marked by its first strong character when the paragraph says nothing.
+        assert_eq!(visual_order(&[arabic, " ", arabic], false), vec![2, 1, 0]);
+    }
+
+    /// Digits inside Arabic stay left to right: they take a higher even
+    /// level and are reversed back into reading order by rule L2.
+    #[test]
+    fn a_number_inside_a_right_to_left_line_reads_left_to_right() {
+        let arabic = "\u{0639}\u{0631}\u{0628}";
+        let order = visual_order(&[arabic, " ", "12", " ", arabic], true);
+        assert_eq!(order, vec![4, 3, 2, 1, 0]);
+        // A Latin word beside a number in the same run: the two stay in
+        // their own order inside the reversed line.
+        let order = visual_order(&[arabic, " ", "ab", " ", "12", " ", arabic], true);
+        assert_eq!(order, vec![6, 5, 2, 3, 4, 1, 0]);
+    }
+
+    /// A tab takes the paragraph's level (rule L1), so the Latin words
+    /// on either side of it in a right-to-left line are drawn in reverse
+    /// order, as `PowerPoint` draws `AB<tab>CD<tab>EF` with `EF` leftmost.
+    #[test]
+    fn a_tab_in_a_right_to_left_line_takes_the_paragraphs_level() {
+        let order = visual_order(&["AB", "\t", "CD", "\t", "EF"], true);
+        assert_eq!(order, vec![4, 3, 2, 1, 0]);
+        let order = visual_order(&["AB", "\t", "CD"], false);
+        assert_eq!(order, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn a_right_to_left_paragraph_stating_no_alignment_is_right_aligned() {
+        let mut props = ParagraphProperties::default();
+        assert_eq!(effective_alignment(&props), None);
+        props.rtl = true;
+        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::R));
+        props.alignment = Some(ParagraphAlignment::Ctr);
+        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::Ctr));
+        props.alignment = Some(ParagraphAlignment::Just);
+        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::R));
+        props.rtl = false;
+        assert_eq!(effective_alignment(&props), Some(ParagraphAlignment::Just));
+    }
+}

@@ -1,0 +1,71 @@
+# Families whose metrics extract-metrics.py writes into
+# src/extracted_metrics/data.rs. Every face of a listed family found under
+# the font directories is extracted (each weight, upright and italic).
+#
+# `families` names the typographic family (name ID 16, else 1) in English.
+# Localized names found in the files are recorded as aliases, so a deck that
+# declares 「맑은 고딕」 or 「ＭＳ ゴシック」 resolves to the same face.
+#
+# CJK equality: Korean, Japanese, Simplified and Traditional Chinese are
+# listed with the same depth, the Office faces and the Noto fallbacks both.
+#
+# A style family PowerPoint names on its own (「Calibri Light」, 「Yu Gothic
+# Light」) is a weight of its typographic family and resolves through the
+# aliases, so it is not listed separately.
+
+# Variable fonts are instanced at these weights; static faces keep their own.
+variable_weights = [400, 700]
+
+families = [
+  # Latin (Office and Windows)
+  "Aptos", "Aptos Narrow", "Arial", "Calibri", "Cambria",
+  "Candara", "Century Gothic", "Consolas", "Constantia", "Corbel",
+  "Franklin Gothic Book", "Garamond", "Tahoma", "Times New Roman", "Verdana",
+
+  # Korean
+  "Malgun Gothic", "Gulim", "GulimChe", "Dotum", "DotumChe", "Batang",
+  "BatangChe", "Gungsuh", "GungsuhChe",
+
+  # Japanese
+  "Yu Gothic", "Yu Gothic UI", "Yu Mincho", "Meiryo", "Meiryo UI",
+  "MS Gothic", "MS PGothic", "MS UI Gothic", "MS Mincho", "MS PMincho",
+
+  # Simplified Chinese
+  "DengXian", "Microsoft YaHei", "Microsoft YaHei UI", "SimSun", "NSimSun",
+  "SimHei", "KaiTi", "FangSong",
+
+  # Traditional Chinese
+  "Microsoft JhengHei", "Microsoft JhengHei UI", "PMingLiU", "MingLiU",
+
+  # Metric-compatible and CJK fallbacks the renderer substitutes
+  "Carlito", "Caladea", "Arimo", "Tinos", "Cousine",
+  "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans TC",
+  "Noto Serif JP", "Noto Serif KR", "Noto Serif SC", "Noto Serif TC",
+
+  # Faces the build bundles and names as the family a missing one is drawn in
+  "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK SC", "Noto Sans CJK TC",
+  "Noto Serif CJK JP", "Noto Serif CJK KR", "Noto Serif CJK SC", "Noto Serif CJK TC",
+  "DejaVu Sans",
+]
+
+# Families `font_metric.rs`'s catalogue lists beyond `families`. Their ratios
+# go to catalogue-ratios.tsv only, where a test holds the catalogue to them;
+# they add nothing to the table the build ships.
+catalogue_families = [
+  "Helvetica", "Times", "Courier New", "Trebuchet MS", "Georgia",
+  "Comic Sans MS", "Impact",
+  "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Kaku Gothic Pro",
+  "Hiragino Mincho ProN", "Hiragino Mincho Pro", "Apple SD Gothic Neo",
+  "PingFang SC", "PingFang TC", "Songti SC", "Songti TC",
+  "Arimo", "Tinos", "Cousine", "Liberation Sans", "Liberation Serif",
+  "Liberation Mono", "DejaVu Serif", "DejaVu Sans Mono",
+  "Lato", "Raleway", "Roboto", "Open Sans", "Inter", "Montserrat",
+  "Pretendard", "Pretendard Variable", "NanumGothic", "NanumMyeongjo",
+  "Anton", "Bebas Neue", "Oswald", "Roboto Condensed", "Alata", "Poppins",
+  "Nunito", "Nunito Sans", "Work Sans", "Quicksand", "Mulish", "Karla",
+  "DM Sans", "Rubik", "Outfit", "Manrope", "Playfair Display",
+  "Merriweather", "Lora", "PT Serif", "Crimson Text", "EB Garamond",
+  "Roboto Mono", "Source Code Pro", "Fira Code", "JetBrains Mono",
+  "PT Sans", "PT Sans Narrow", "Archivo Black", "Archivo Narrow",
+  "Dancing Script", "Pacifico", "Caveat",
+]

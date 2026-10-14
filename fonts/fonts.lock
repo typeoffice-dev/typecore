@@ -1,0 +1,407 @@
+# The app font set: every file the editor and the renderer may draw with when a deck carries
+# no face of its own. Fetched by scripts/fetch-fonts.py, which refuses a file whose SHA-256
+# differs from the one pinned here. Every font is under the SIL Open Font License 1.1; each
+# family's license text is fetched beside it. `family` and `style` say which face a file is, so
+# a reader picks a file without opening it; `also` is a second family name the file answers to.
+
+[[file]]
+file = "Carlito-Regular.ttf"
+family = "Carlito"
+style = "regular"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/carlito/Carlito-Regular.ttf"
+sha256 = "f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595"
+
+[[file]]
+file = "Carlito-Bold.ttf"
+family = "Carlito"
+style = "bold"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/carlito/Carlito-Bold.ttf"
+sha256 = "bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db"
+
+[[file]]
+file = "Carlito-Italic.ttf"
+family = "Carlito"
+style = "italic"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/carlito/Carlito-Italic.ttf"
+sha256 = "0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c"
+
+[[file]]
+file = "Carlito-BoldItalic.ttf"
+family = "Carlito"
+style = "bold-italic"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/carlito/Carlito-BoldItalic.ttf"
+sha256 = "b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517"
+
+[[file]]
+file = "LICENSE-Carlito.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/carlito/OFL.txt"
+sha256 = "58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00"
+
+[[file]]
+file = "Caladea-Regular.ttf"
+family = "Caladea"
+style = "regular"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/caladea/Caladea-Regular.ttf"
+sha256 = "f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd"
+
+[[file]]
+file = "Caladea-Bold.ttf"
+family = "Caladea"
+style = "bold"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/caladea/Caladea-Bold.ttf"
+sha256 = "ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742"
+
+[[file]]
+file = "Caladea-Italic.ttf"
+family = "Caladea"
+style = "italic"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/caladea/Caladea-Italic.ttf"
+sha256 = "4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb"
+
+[[file]]
+file = "Caladea-BoldItalic.ttf"
+family = "Caladea"
+style = "bold-italic"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/caladea/Caladea-BoldItalic.ttf"
+sha256 = "ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0"
+
+[[file]]
+file = "LICENSE-Caladea.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/caladea/OFL.txt"
+sha256 = "ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213"
+
+[[file]]
+file = "STIXTwoMath-Regular.ttf"
+family = "STIX Two Math"
+style = "regular"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/stixtwomath/STIXTwoMath-Regular.ttf"
+sha256 = "562551b15b836e6e01d1b7350909baf3c8c8d83260c1190fbf4544333e6936de"
+
+[[file]]
+file = "LICENSE-STIXTwoMath.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/stixtwomath/OFL.txt"
+sha256 = "0c8825913b60d858aacdb33c4ca6660a7d64b0d6464702efbb19313f5765861a"
+
+[[file]]
+file = "NotoSansArabic-Variable.ttf"
+family = "Noto Sans Arabic"
+style = "variable"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansarabic/NotoSansArabic%5Bwdth,wght%5D.ttf"
+sha256 = "63111b5b2e074dd48cc67692e0a2726d86ee94c1c37fe8598257b7b4e87e869e"
+
+[[file]]
+file = "LICENSE-NotoSansArabic.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansarabic/OFL.txt"
+sha256 = "07fc70bfeb985cc1a87a8587d0a0c80bab11c86c9dc3fd95b6f0cb332f983e96"
+
+[[file]]
+file = "NotoSansHebrew-Variable.ttf"
+family = "Noto Sans Hebrew"
+style = "variable"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosanshebrew/NotoSansHebrew%5Bwdth,wght%5D.ttf"
+sha256 = "7ef36a2c3593758cdb622e1bdef4f84523e92fbc3ccc667438dd80ff54c2de88"
+
+[[file]]
+file = "LICENSE-NotoSansHebrew.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosanshebrew/OFL.txt"
+sha256 = "9b9fe028b5ba74d231659a1bbaf0ed09b11e759d1ca6a070999e16d151616b47"
+
+[[file]]
+file = "NotoSansDevanagari-Variable.ttf"
+family = "Noto Sans Devanagari"
+style = "variable"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansdevanagari/NotoSansDevanagari%5Bwdth,wght%5D.ttf"
+sha256 = "14ec4af41f27482216d1c2229f417ff9b1425e1babb014e57d1d40d03229853e"
+
+[[file]]
+file = "LICENSE-NotoSansDevanagari.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansdevanagari/OFL.txt"
+sha256 = "a216f6f8d85c7228093e0ee5e258d9d377e6671f68acb4db1930b29583d0f331"
+
+[[file]]
+file = "NotoSansThai-Variable.ttf"
+family = "Noto Sans Thai"
+style = "variable"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansthai/NotoSansThai%5Bwdth,wght%5D.ttf"
+sha256 = "5a1c559bb539583c8a1fd99d1c5b9491e5e14478c9cd2bd0970d5c3096cc9ef8"
+
+[[file]]
+file = "LICENSE-NotoSansThai.txt"
+url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansthai/OFL.txt"
+sha256 = "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0"
+
+[[file]]
+file = "NotoSansCJKkr-Regular.otf"
+family = "Noto Sans CJK KR"
+also = "Noto Sans KR"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf"
+sha256 = "6bcb2a0703aa137e874fc2dffa85f6c21ba9a67fa329e81b8c801663af7e992a"
+
+[[file]]
+file = "NotoSansCJKkr-Bold.otf"
+family = "Noto Sans CJK KR"
+also = "Noto Sans KR"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/Korean/NotoSansCJKkr-Bold.otf"
+sha256 = "26d0c6748500a0444844280b308f5b62c7ae92ac6c6ac88148e502dd211eb52a"
+
+[[file]]
+file = "NotoSansCJKjp-Regular.otf"
+family = "Noto Sans CJK JP"
+also = "Noto Sans JP"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf"
+sha256 = "68a3fc98800b2a27b371f2fb79991daf3633bd89309d4ffaa6946fd587f375b5"
+
+[[file]]
+file = "NotoSansCJKjp-Bold.otf"
+family = "Noto Sans CJK JP"
+also = "Noto Sans JP"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf"
+sha256 = "e53dcb0dcb2922e45d01aae1ebd2f382bb81d4229b18b6b883bd170678af1f76"
+
+[[file]]
+file = "NotoSansCJKsc-Regular.otf"
+family = "Noto Sans CJK SC"
+also = "Noto Sans SC"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf"
+sha256 = "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+
+[[file]]
+file = "NotoSansCJKsc-Bold.otf"
+family = "Noto Sans CJK SC"
+also = "Noto Sans SC"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf"
+sha256 = "b5f0d1a190a7f9b43c310a8850630af12553df32c4c050543f9059732d9b4c0a"
+
+[[file]]
+file = "NotoSansCJKtc-Regular.otf"
+family = "Noto Sans CJK TC"
+also = "Noto Sans TC"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Regular.otf"
+sha256 = "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4"
+
+[[file]]
+file = "NotoSansCJKtc-Bold.otf"
+family = "Noto Sans CJK TC"
+also = "Noto Sans TC"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Bold.otf"
+sha256 = "3ee160e5015106e3ec1a394301df54fa9bbbf8a251519984aec5c0abc50840c0"
+
+[[file]]
+file = "LICENSE-NotoSansCJK.txt"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/LICENSE"
+sha256 = "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+
+[[file]]
+file = "NotoSerifCJKkr-Regular.otf"
+family = "Noto Serif CJK KR"
+also = "Noto Serif KR"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/Korean/NotoSerifCJKkr-Regular.otf"
+sha256 = "77b4b741f864d27f15e90f275b17106dde90b2ad28f82bab72dc95805db5fb42"
+
+[[file]]
+file = "NotoSerifCJKkr-Bold.otf"
+family = "Noto Serif CJK KR"
+also = "Noto Serif KR"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/Korean/NotoSerifCJKkr-Bold.otf"
+sha256 = "10cc03741178ad6d2747df8497d911e34b167d0474a826fb9d866c402cbe3d8f"
+
+[[file]]
+file = "NotoSerifCJKjp-Regular.otf"
+family = "Noto Serif CJK JP"
+also = "Noto Serif JP"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/Japanese/NotoSerifCJKjp-Regular.otf"
+sha256 = "d9854c7a8ef170b5a7932558856fd64eb8de0b007cd823fed6f9f514ad2803d3"
+
+[[file]]
+file = "NotoSerifCJKjp-Bold.otf"
+family = "Noto Serif CJK JP"
+also = "Noto Serif JP"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/Japanese/NotoSerifCJKjp-Bold.otf"
+sha256 = "861a2b2c0e24b23745c262be8c3fdef63f12628f0492fb120ee51aa55c503af8"
+
+[[file]]
+file = "NotoSerifCJKsc-Regular.otf"
+family = "Noto Serif CJK SC"
+also = "Noto Serif SC"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Regular.otf"
+sha256 = "2a2eae2628df83556c54018c41e20fa532c1b862c5256ae8b3f23feb918d12ca"
+
+[[file]]
+file = "NotoSerifCJKsc-Bold.otf"
+family = "Noto Serif CJK SC"
+also = "Noto Serif SC"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Bold.otf"
+sha256 = "8af07d4b6c2e82bcc72a30e066eaf295f11b9424f4aad2eaa9fe0e9c3b38fc73"
+
+[[file]]
+file = "NotoSerifCJKtc-Regular.otf"
+family = "Noto Serif CJK TC"
+also = "Noto Serif TC"
+style = "regular"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/TraditionalChinese/NotoSerifCJKtc-Regular.otf"
+sha256 = "234301038e76e7c35c43113785024700c4e4fe7bdce1d1fbbc42fca7e6683798"
+
+[[file]]
+file = "NotoSerifCJKtc-Bold.otf"
+family = "Noto Serif CJK TC"
+also = "Noto Serif TC"
+style = "bold"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/OTF/TraditionalChinese/NotoSerifCJKtc-Bold.otf"
+sha256 = "a4441a76dbf56719600c5dcbd5b5e5a068a20944cc41c959487a657133576ee6"
+
+[[file]]
+file = "LICENSE-NotoSerifCJK.txt"
+url = "https://raw.githubusercontent.com/notofonts/noto-cjk/Serif2.003/Serif/LICENSE"
+sha256 = "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+
+[[file]]
+file = "LICENSE-Selawik.txt"
+url = "https://raw.githubusercontent.com/microsoft/Selawik/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt"
+sha256 = "77b7c2506d4efb22e09c8ccf10159f4956eab3ef7c007fef95de136bcf45300c"
+
+[[file]]
+file = "Selawik-Regular.ttf"
+family = "Selawik"
+style = "regular"
+url = "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"
+archive_sha256 = "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423"
+member = "selawk.ttf"
+sha256 = "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c"
+
+[[file]]
+file = "Selawik-Bold.ttf"
+family = "Selawik"
+style = "bold"
+url = "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip"
+archive_sha256 = "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423"
+member = "selawkb.ttf"
+sha256 = "f0db5e174a90e0956ad7d2844bdca1d5e6da92ec65b2c04e57ba9b180668c904"
+
+[[file]]
+file = "LiberationSans-Regular.ttf"
+family = "Liberation Sans"
+style = "regular"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSans-Regular.ttf"
+sha256 = "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
+
+[[file]]
+file = "LiberationSans-Bold.ttf"
+family = "Liberation Sans"
+style = "bold"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSans-Bold.ttf"
+sha256 = "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
+
+[[file]]
+file = "LiberationSans-Italic.ttf"
+family = "Liberation Sans"
+style = "italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSans-Italic.ttf"
+sha256 = "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0"
+
+[[file]]
+file = "LiberationSans-BoldItalic.ttf"
+family = "Liberation Sans"
+style = "bold-italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSans-BoldItalic.ttf"
+sha256 = "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee"
+
+[[file]]
+file = "LiberationSerif-Regular.ttf"
+family = "Liberation Serif"
+style = "regular"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSerif-Regular.ttf"
+sha256 = "058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74"
+
+[[file]]
+file = "LiberationSerif-Bold.ttf"
+family = "Liberation Serif"
+style = "bold"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSerif-Bold.ttf"
+sha256 = "d754ba427cfe0bca54ae052384baa8f842da5bd6550ad4da024ac441e7a7d5ce"
+
+[[file]]
+file = "LiberationSerif-Italic.ttf"
+family = "Liberation Serif"
+style = "italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSerif-Italic.ttf"
+sha256 = "0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e"
+
+[[file]]
+file = "LiberationSerif-BoldItalic.ttf"
+family = "Liberation Serif"
+style = "bold-italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationSerif-BoldItalic.ttf"
+sha256 = "f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7"
+
+[[file]]
+file = "LiberationMono-Regular.ttf"
+family = "Liberation Mono"
+style = "regular"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationMono-Regular.ttf"
+sha256 = "f2b83c763e8afd21709333370bed4774337fae82267937e2b5aea7e2fbd922c1"
+
+[[file]]
+file = "LiberationMono-Bold.ttf"
+family = "Liberation Mono"
+style = "bold"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationMono-Bold.ttf"
+sha256 = "bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb"
+
+[[file]]
+file = "LiberationMono-Italic.ttf"
+family = "Liberation Mono"
+style = "italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationMono-Italic.ttf"
+sha256 = "605c01c711b44480a7508d349dfbf3264e81fa43d69e61cfa7d10b86e764c4d1"
+
+[[file]]
+file = "LiberationMono-BoldItalic.ttf"
+family = "Liberation Mono"
+style = "bold-italic"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LiberationMono-BoldItalic.ttf"
+sha256 = "79451f3c09fe25116098853b7a2ca6e2436220ccc11af022979adbcf195be130"
+
+[[file]]
+file = "LICENSE-Liberation.txt"
+url = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
+archive_sha256 = "7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
+member = "liberation-fonts-ttf-2.1.5/LICENSE"
+sha256 = "93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b"

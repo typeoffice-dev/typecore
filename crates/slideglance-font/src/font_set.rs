@@ -1,0 +1,203 @@
+//! A measurer over exactly the faces a document is built with.
+//!
+//! A layout engine that sizes boxes with a set of font files, and the
+//! renderer that draws the package into those boxes, measure with the
+//! measurer built here from the same files. Nothing else takes part: no
+//! host face, no canvas, no platform-specific fallback chain. The same
+//! files therefore wrap the same words at the same places on every
+//! platform.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::app_fonts::{AppFonts, DeckFontResolver};
+use crate::cjk_fallback::CjkPlatform;
+use crate::font_report::FontReport;
+use crate::font_resolver::{
+    BufferFontResolver, FontVariantResolver, LastResortResolver, standard_resolver_chain,
+    standard_resolver_chain_reporting,
+};
+use crate::mapping::{FontMapping, default_font_mapping};
+use crate::opentype::{FontError, FontFace};
+use crate::text_measurer::OpentypeTextMeasurer;
+
+/// `OS/2.usWeightClass` from which a face fills a family's bold slot.
+/// PPTX `<a:rPr b="1">` maps to CSS weight 700, and faces label
+/// themselves anywhere from 600 (Semibold) up.
+const BOLD_WEIGHT_CUTOFF: u16 = 600;
+/// How far an italic face is pushed from a slot's target weight, so an
+/// upright face of any weight takes the slot before it.
+const ITALIC_DISTANCE: u32 = 1000;
+/// How far a face of a collection is pushed from a slot when it does not
+/// report the family the caller labelled the file with, so a face that
+/// does takes the slot before it whatever its weight.
+const FOREIGN_NAME_DISTANCE: u32 = 10_000;
+
+/// One font file of a set, with the family name it is registered under
+/// when the caller names one.
+#[derive(Clone, Debug)]
+pub struct SetFont {
+    /// The TTF, OTF or TTC bytes.
+    pub bytes: Arc<Vec<u8>>,
+    /// The family the file is registered under in place of the names its
+    /// faces report; `None` registers every face under its own names.
+    pub family: Option<String>,
+}
+
+/// The resolver chain a deck is measured and drawn through: the deck's own faces, then the app
+/// set reached through the substitution table, then the app set's last-resort faces.
+///
+/// `fonts` are the deck's faces (embedded, then its `fonts/` folder), each registered under
+/// every name it reports. A family they do not carry is mapped through
+/// [`crate::mapping::default_font_mapping`] onto an app family and read from `app`; the
+/// glyph-link lists measured in PowerPoint for Mac follow; a run nothing answers for ends in
+/// [`AppFonts::last_resort_faces`]. Every step reads only the faces handed in, so the same deck
+/// and the same set resolve alike on every machine and in WASM.
+///
+/// A layout measures through [`crate::PairedTextMeasurer`] over this chain and the renderer
+/// draws through the same chain, so one name reaches one face on both sides. `report` records
+/// which step answered for each family.
+///
+/// # Errors
+///
+/// [`FontError`] when one of the deck's files does not parse.
+pub fn deck_resolver(
+    fonts: &[SetFont],
+    app: &Arc<AppFonts>,
+    report: &Arc<FontReport>,
+) -> Result<impl FontVariantResolver + Send + Sync + 'static, FontError> {
+    let deck = DeckFontResolver::new(keyed_buffer(fonts)?, Arc::clone(app));
+    let chain = standard_resolver_chain_reporting(
+        deck,
+        default_font_mapping(),
+        CjkPlatform::MacOs,
+        Arc::clone(report),
+    );
+    Ok(LastResortResolver::new(
+        chain,
+        app.last_resort_faces(),
+        Arc::clone(report),
+    ))
+}
+
+/// The measurer over `fonts` and nothing else.
+///
+/// Every face of every file is registered under every family name it
+/// reports (or the caller's family): the regular slot of a family goes
+/// to the face whose weight is nearest 400 and the bold slot to the one
+/// nearest 700, an italic face losing either tie, a face of a labelled
+/// collection that does not report the label losing to one that does,
+/// and a later file wins an exact tie so a deck's own copy of a bundled
+/// family measures. The
+/// resolver chain around the faces carries no font mapping and the
+/// platform-neutral CJK fallback, so a family missing from the set
+/// resolves the same way on every platform.
+///
+/// # Errors
+///
+/// [`FontError`] when a file does not parse.
+/// The set's faces keyed by every family name they report, the nearer
+/// weight winning each key.
+fn keyed_buffer(fonts: &[SetFont]) -> Result<BufferFontResolver, FontError> {
+    let mut regular: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
+    let mut bold: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
+    // Every face in file order, for `declared_faces`: the slots above
+    // are keyed by name, and a character the run's face lacks is looked
+    // for in the faces in the order the files were handed over.
+    let mut in_file_order: Vec<FontFace> = Vec::new();
+    for font in fonts {
+        let face_count = ttf_parser::fonts_in_collection(&font.bytes).unwrap_or(1);
+        for idx in 0..face_count {
+            let face = FontFace::from_shared(Arc::clone(&font.bytes), idx)?;
+            let italic = ttf_parser::Face::parse(&font.bytes, idx)
+                .map_err(FontError::Parse)?
+                .is_italic();
+            let weight = face.weight();
+            in_file_order.push(face.clone());
+            let names = face.registered_names();
+            // A face of a collection that does not report the caller's
+            // family itself loses to one that does: `msyh.ttc` labelled
+            // `Microsoft YaHei` holds `Microsoft YaHei UI` too, whose
+            // metrics differ.
+            let (keys, foreign): (Vec<String>, bool) = if let Some(family) = font.family.as_ref() {
+                let own = names.iter().any(|name| name.eq_ignore_ascii_case(family));
+                (vec![family.clone()], !own)
+            } else {
+                (names, false)
+            };
+            let (slot, target) = if weight >= BOLD_WEIGHT_CUTOFF {
+                (&mut bold, 700_i32)
+            } else {
+                (&mut regular, 400_i32)
+            };
+            let distance = (i32::from(weight) - target).unsigned_abs()
+                + if italic { ITALIC_DISTANCE } else { 0 }
+                + if foreign { FOREIGN_NAME_DISTANCE } else { 0 };
+            for key in keys {
+                let better = slot.get(&key).is_none_or(|(d, _)| distance <= *d);
+                if better {
+                    slot.insert(key, (distance, face.clone()));
+                }
+            }
+        }
+    }
+    let mut buffer = BufferFontResolver::new();
+    for face in in_file_order {
+        buffer.declare(Arc::new(face));
+    }
+    for (key, (_, face)) in regular {
+        buffer.insert(key, face);
+    }
+    for (key, (_, face)) in bold {
+        buffer.insert_bold_variant(key, face);
+    }
+    Ok(buffer)
+}
+
+/// A measurer over `fonts` and nothing else.
+///
+/// # Errors
+///
+/// [`FontError`] when a file does not parse.
+pub fn font_set_measurer(fonts: &[SetFont]) -> Result<OpentypeTextMeasurer, FontError> {
+    let resolver =
+        standard_resolver_chain(keyed_buffer(fonts)?, FontMapping::new(), CjkPlatform::Other);
+    // No fallback faces, deliberately: a run whose family is missing
+    // would otherwise be measured against a face the caller excluded on
+    // purpose. The pinned set measures and nothing else does, which is
+    // what lets the same files wrap the same words at the same places on
+    // every platform.
+    Ok(OpentypeTextMeasurer::with_resolver(resolver, Vec::new()))
+}
+
+/// [`font_set_measurer`], recording into `report` which step answered
+/// for each family it is asked for.
+///
+/// The faces and the answers are the same. What is added is the label:
+/// a family no face of the set carries leaves a
+/// [`crate::FontStep::Unresolved`] row, so a caller can say that a run
+/// was sized by the faceless estimate rather than by a face. Nothing
+/// else in the output tells the two apart, and the difference between
+/// them is a tenth to a seventh of every line.
+///
+/// The fallback list stays empty, so this answers exactly what
+/// [`font_set_measurer`] answers.
+///
+/// # Errors
+///
+/// [`FontError`] when a file does not parse.
+pub fn font_set_measurer_reporting(
+    fonts: &[SetFont],
+    report: &Arc<FontReport>,
+) -> Result<OpentypeTextMeasurer, FontError> {
+    let chain = standard_resolver_chain_reporting(
+        keyed_buffer(fonts)?,
+        FontMapping::new(),
+        CjkPlatform::Other,
+        Arc::clone(report),
+    );
+    // Empty, for the reason in `font_set_measurer`: this link is here to
+    // name the run that ran out of candidates, not to give it a face.
+    let labelled = LastResortResolver::new(chain, Vec::new(), Arc::clone(report));
+    Ok(OpentypeTextMeasurer::with_resolver(labelled, Vec::new()))
+}
