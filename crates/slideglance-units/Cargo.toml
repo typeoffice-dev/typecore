@@ -1,0 +1,13 @@
+[package]
+name = "slideglance-units"
+description = "Length units of a deck: EMU, points and pixels, as distinct types with exact conversions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
