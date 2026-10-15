@@ -99,7 +99,7 @@ fn linked(link: Link) -> Result<String, SvgError> {
         solid("000000"),
     ))]);
     group.link = Some(link);
-    write_svg(&list(vec![Item::Group(group)]))
+    write_svg(&list(vec![Item::Group(group)]), &[])
 }
 
 #[test]

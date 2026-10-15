@@ -2,6 +2,7 @@
 
 mod document;
 mod filter;
+mod glyphs;
 mod group;
 mod paint;
 
@@ -43,7 +44,7 @@ fn list(items: Vec<Item>) -> DisplayList {
 
 /// The document `items` give, which must parse.
 fn written(items: Vec<Item>) -> String {
-    let svg = write_svg(&list(items)).expect("written");
+    let svg = write_svg(&list(items), &[]).expect("written");
     Document::parse(&svg).expect("well-formed XML");
     svg
 }

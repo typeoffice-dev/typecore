@@ -12,6 +12,9 @@ pub enum SvgError {
     Invalid(DrawError),
     /// The list holds something this writer does not write yet.
     NotImplemented(&'static str),
+    /// A glyph run names a face of the list's face table that no face was
+    /// given for.
+    NoFace(usize),
     /// A picture's image is in a format no SVG viewer is relied on to
     /// decode, and this writer cannot re-encode it.
     UnsupportedImage(ImageFormat),
@@ -28,6 +31,7 @@ impl fmt::Display for SvgError {
         match self {
             Self::Invalid(e) => write!(f, "the display list is not valid: {e}"),
             Self::NotImplemented(what) => write!(f, "{what} is not implemented in the SVG writer"),
+            Self::NoFace(index) => write!(f, "no face was given for face {index} of the list"),
             Self::UnsupportedImage(format) => {
                 write!(f, "a {format:?} picture cannot be written into SVG")
             }

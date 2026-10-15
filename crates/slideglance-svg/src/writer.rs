@@ -5,30 +5,37 @@
 //! written, so the same list always gives the same ids.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use slideglance_draw::{
-    Affine, DisplayList, FillRule, Group, Item, Link, MaskKind, PathEl, PathItem, Picture,
-    SlideJump,
+    Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
+    Picture, SlideJump,
 };
+use slideglance_font::FontFace;
 
 use crate::bounds::covering;
 use crate::error::SvgError;
 use crate::fmt::{Num, escape_attr};
+use crate::glyphs;
 use crate::image::data_url;
 use crate::paint::matrix;
 
 /// The state of one document being written.
 pub(crate) struct Writer<'l> {
     list: &'l DisplayList,
+    /// The faces the list's glyph runs are drawn in, index for index with
+    /// its face table.
+    faces: &'l [Arc<FontFace>],
     /// The definitions written so far, in the order they were minted.
     pub(crate) defs: String,
     next_id: u32,
 }
 
 impl<'l> Writer<'l> {
-    pub(crate) fn new(list: &'l DisplayList) -> Self {
+    pub(crate) fn new(list: &'l DisplayList, faces: &'l [Arc<FontFace>]) -> Self {
         Self {
             list,
+            faces,
             defs: String::new(),
             next_id: 0,
         }
@@ -75,8 +82,7 @@ impl<'l> Writer<'l> {
     fn item(&mut self, out: &mut String, item: &Item) -> Result<(), SvgError> {
         match item {
             Item::Path(p) => self.path(out, p),
-            // NOT_IMPLEMENTED: glyph runs in SVG (text group)
-            Item::Glyphs(_) => Err(SvgError::NotImplemented("a glyph run")),
+            Item::Glyphs(run) => self.glyph_run(out, run),
             Item::Picture(picture) => {
                 self.picture(out, picture);
                 Ok(())
@@ -96,6 +102,31 @@ impl<'l> Writer<'l> {
         }
         Self::edge_attr(out, p.edges);
         out.push_str("/>");
+        Ok(())
+    }
+
+    /// A glyph run: one `<path>` of its glyphs' outlines, with its
+    /// characters in `aria-label`, inside `<a>` where the run links.
+    fn glyph_run(&mut self, out: &mut String, run: &GlyphRun) -> Result<(), SvgError> {
+        let index = run.face().index();
+        let face = self.faces.get(index).ok_or(SvgError::NoFace(index))?;
+        let outline = glyphs::outline(run, face);
+        if outline.is_empty() {
+            return Ok(());
+        }
+        let link = run.link.as_ref().map(href).transpose()?;
+        if let Some(href) = &link {
+            let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
+        }
+        let _ = write!(out, "<path aria-label=\"{}\" d=\"", escape_attr(run.text()));
+        glyphs::path_data(out, &outline);
+        out.push('"');
+        self.fill_attrs(out, run.fill.as_ref())?;
+        self.stroke_attrs(out, run.stroke.as_ref())?;
+        out.push_str("/>");
+        if link.is_some() {
+            out.push_str("</a>");
+        }
         Ok(())
     }
 
@@ -163,7 +194,7 @@ impl<'l> Writer<'l> {
         }
         if let Some(mask) = &group.mask {
             let id = self.mint("m");
-            let region = covering(&mask.items)?.unwrap_or_default();
+            let region = covering(&mask.items, self.faces)?.unwrap_or_default();
             let mut def = format!(
                 "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
                 Num(region.x),

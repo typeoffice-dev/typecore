@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 slideglance-draw.workspace = true
+slideglance-font.workspace = true
 png.workspace = true
 
 [dev-dependencies]

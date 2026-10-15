@@ -22,7 +22,7 @@ fn an_image_is_defined_once_and_each_picture_maps_its_source_onto_its_box() {
     .expect("a picture");
     cropped.opacity = Opacity::new(0.5).expect("an opacity");
     list.items = vec![Item::Picture(whole), Item::Picture(cropped)];
-    let svg = write_svg(&list).expect("written");
+    let svg = write_svg(&list, &[]).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     let image = only(&doc, "image");
     assert_eq!(image.attribute("href"), Some("data:image/png;base64,cG5n"));
@@ -51,44 +51,10 @@ fn decoded_pixels_become_a_png() {
     list.items = vec![Item::Picture(
         Picture::new(id, Rect::new(0.0, 0.0, 1.0, 1.0), None).expect("a picture"),
     )];
-    let svg = write_svg(&list).expect("written");
+    let svg = write_svg(&list, &[]).expect("written");
     assert!(
         svg.contains("href=\"data:image/png;base64,iVBORw0KGgo"),
         "{svg}"
-    );
-}
-
-#[test]
-fn a_glyph_run_is_not_written_yet() {
-    let mut list = DisplayList::new(10.0, 10.0).expect("a list");
-    let face = list
-        .add_face(FaceRef {
-            family: "Arial".to_owned(),
-            weight: 400,
-            italic: false,
-        })
-        .expect("a face");
-    let glyph = Glyph {
-        id: 1,
-        cluster: 0,
-        x: 0.0,
-        y: 0.0,
-        advance: 5.0,
-        rotate: 0.0,
-    };
-    let mut run = GlyphRun::new(
-        face,
-        10.0,
-        Point::new(0.0, 8.0),
-        "a".to_owned(),
-        vec![glyph],
-    )
-    .expect("a run");
-    run.fill = Some(solid("000000"));
-    list.items = vec![Item::Glyphs(run)];
-    assert_eq!(
-        write_svg(&list),
-        Err(SvgError::NotImplemented("a glyph run"))
     );
 }
 
@@ -102,7 +68,7 @@ fn a_list_breaking_its_rules_is_refused() {
         edges: EdgeMode::Smooth,
     };
     assert_eq!(
-        write_svg(&list(vec![Item::Path(nothing)])),
+        write_svg(&list(vec![Item::Path(nothing)]), &[]),
         Err(SvgError::Invalid(DrawError::PaintsNothing))
     );
 }

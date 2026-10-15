@@ -10,35 +10,44 @@
 //! `userSpaceOnUse` units, with ids minted in writing order so the same
 //! list always gives the same bytes.
 //!
-//! Glyph runs are not written yet: how text is carried into SVG (outlines
-//! or positioned characters) is the text group's decision, and a list
-//! holding one is refused with [`SvgError::NotImplemented`].
+//! A glyph run is written as the outlines of its glyphs, drawn from the
+//! faces the caller hands beside the list (the renderer's
+//! `Rendered::faces`, index for index with the list's face table), with its
+//! characters in `aria-label`. `<text>` is not written: a viewer would draw
+//! it in whatever fonts it holds, and the same list would not give the same
+//! picture everywhere.
 
 mod bounds;
 mod error;
 mod filter;
 mod fmt;
+mod glyphs;
 mod image;
 mod paint;
 mod writer;
 
 pub use error::SvgError;
 
+use std::sync::Arc;
+
 use slideglance_draw::DisplayList;
+use slideglance_font::FontFace;
 
 /// `list` as an SVG document, the slide's size in px as its width, height
-/// and view box.
+/// and view box, its glyph runs drawn from `faces` (`faces[i]` for the
+/// list's face `i`).
 ///
 /// # Errors
 ///
 /// [`SvgError::Invalid`] when the list breaks one of its own rules
-/// (`DisplayList::validate`), [`SvgError::NotImplemented`] for a glyph run,
+/// (`DisplayList::validate`), [`SvgError::NoFace`] for a glyph run whose
+/// face `faces` does not hold,
 /// [`SvgError::UnsupportedImage`] for a BMP or TIFF picture,
 /// [`SvgError::Png`] when decoded pixels cannot be encoded, and
 /// [`SvgError::UnsafeLink`] for a link that would run code.
-pub fn write_svg(list: &DisplayList) -> Result<String, SvgError> {
+pub fn write_svg(list: &DisplayList, faces: &[Arc<FontFace>]) -> Result<String, SvgError> {
     list.validate()?;
-    writer::Writer::new(list).document()
+    writer::Writer::new(list, faces).document()
 }
 
 #[cfg(test)]

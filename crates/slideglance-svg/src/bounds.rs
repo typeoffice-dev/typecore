@@ -7,24 +7,27 @@
 //! transparent, which masks out the same points the region would.
 
 use std::f64::consts::SQRT_2;
+use std::sync::Arc;
 
 use slideglance_draw::{Item, LineJoin, Rect};
+use slideglance_font::FontFace;
 
 use crate::error::SvgError;
+use crate::glyphs;
 
 /// A box covering everything `items` draw, in their user space; `None` when
 /// they draw nothing.
-pub(crate) fn covering(items: &[Item]) -> Result<Option<Rect>, SvgError> {
+pub(crate) fn covering(items: &[Item], faces: &[Arc<FontFace>]) -> Result<Option<Rect>, SvgError> {
     let mut out: Option<Rect> = None;
     for item in items {
-        if let Some(rect) = item_covering(item)? {
+        if let Some(rect) = item_covering(item, faces)? {
             out = Some(out.map_or(rect, |o| o.union(rect)));
         }
     }
     Ok(out)
 }
 
-fn item_covering(item: &Item) -> Result<Option<Rect>, SvgError> {
+fn item_covering(item: &Item, faces: &[Arc<FontFace>]) -> Result<Option<Rect>, SvgError> {
     Ok(match item {
         Item::Path(p) => {
             let bounds = p.path.control_bounds();
@@ -45,14 +48,31 @@ fn item_covering(item: &Item) -> Result<Option<Rect>, SvgError> {
                 bounds.height + 2.0 * reach,
             ))
         }
-        // NOT_IMPLEMENTED: glyph runs in SVG (text group)
-        Item::Glyphs(_) => return Err(SvgError::NotImplemented("a glyph run inside a mask")),
+        Item::Glyphs(run) => {
+            let index = run.face().index();
+            let face = faces.get(index).ok_or(SvgError::NoFace(index))?;
+            let reach = run.stroke.as_ref().map_or(0.0, |s| {
+                let corner = match s.join {
+                    LineJoin::Miter => s.miter_limit().max(SQRT_2),
+                    LineJoin::Round | LineJoin::Bevel => SQRT_2,
+                };
+                s.width() / 2.0 * corner
+            });
+            glyphs::covering(&glyphs::outline(run, face)).map(|b| {
+                Rect::new(
+                    b.x - reach,
+                    b.y - reach,
+                    b.width + 2.0 * reach,
+                    b.height + 2.0 * reach,
+                )
+            })
+        }
         Item::Picture(picture) => Some(picture.dest()),
         Item::Group(group) => {
             // A filter draws inside its region and nowhere else.
             let inner = match &group.filter {
                 Some(filter) => Some(filter.region()),
-                None => covering(&group.items)?,
+                None => covering(&group.items, faces)?,
             };
             inner.map(|rect| group.transform.covering(rect))
         }
@@ -82,7 +102,10 @@ mod tests {
             stroke,
         ))];
         // Half of 2 px times the default miter limit of 4.
-        assert_eq!(covering(&items), Ok(Some(Rect::new(6.0, 6.0, 18.0, 18.0))));
+        assert_eq!(
+            covering(&items, &[]),
+            Ok(Some(Rect::new(6.0, 6.0, 18.0, 18.0)))
+        );
     }
 
     #[test]
@@ -102,13 +125,13 @@ mod tests {
         ];
         // The group's square lands at 5..25 by 0..20.
         assert_eq!(
-            covering(&items),
+            covering(&items, &[]),
             Ok(Some(Rect::new(-5.0, -5.0, 30.0, 25.0)))
         );
     }
 
     #[test]
     fn nothing_drawn_covers_nothing() {
-        assert_eq!(covering(&[]), Ok(None));
+        assert_eq!(covering(&[], &[]), Ok(None));
     }
 }
