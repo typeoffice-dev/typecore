@@ -57,7 +57,6 @@ pub mod bidi;
 pub mod candidates;
 pub mod caps;
 pub mod cjk_fallback;
-mod decimal;
 pub mod decoration;
 pub mod extracted_metrics;
 pub mod fallback;
@@ -77,19 +76,16 @@ pub mod mapping;
 pub mod memoising;
 pub mod name_table;
 pub mod opentype;
-pub mod paragraph_room;
 pub mod script_context;
 mod shaper;
 pub mod shaping;
 #[cfg(test)]
 mod test_fonts;
-pub mod text_block;
 pub mod text_engine;
 pub mod text_measure;
 pub mod text_measurer;
 pub mod text_model;
 pub mod text_path;
-pub mod text_wrap;
 pub mod ttc;
 pub mod variants;
 pub mod web_font;
@@ -144,25 +140,11 @@ pub use name_table::{decode_mac_roman, name_record_text};
 pub use opentype::{
     FontError, FontFace, all_face_family_names, display_family_names, face_fs_types,
 };
-pub use paragraph_room::{
-    ParagraphColumn, ParagraphRoom, format_auto_num, has_visible_bullet, paragraph_rooms,
-};
 pub use script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 pub use shaping::{
     ADVANCE_GRID_PX, KernThreshold, MissingGlyphAdvance, ShapeOptions, ShapedGlyph,
     glyph_advance_px, shape, shape_with_context, shaped_advance, shaped_advance_px,
     snap_advance_px, tracked_advance_px, tracking_step_px, upright_advance,
-};
-pub use text_block::{
-    AtomicLine, BlockAnchor, BlockBox, BlockLayout, BlockLine, EQUATION_DEEP_LINE_ABOVE_EM,
-    EQUATION_LINE_ASCENDER_RATIO, EQUATION_ROOM_ABOVE_EM, EQUATION_SET_LINE_BELOW_EM,
-    EQUATION_SET_LINE_MARGIN_EM, LineEnding, LineGlyph, PlacedLine, SegmentLike, WordStrip,
-    atomic_line_ascent_pt, atomic_line_extent_pt, baseline_on_whole_point_pt,
-    compute_line_natural_height, default_ascender_ratio_of, default_font_size_of,
-    fixed_line_height_pt, get_default_line_height_ratio, get_line_spacing, get_paragraph_font_size,
-    layout_paragraphs, layout_paragraphs_with, line_ending, line_glyphs, line_height_pt,
-    paragraphs_height, place_paragraphs, resolve_spacing_px, resolve_spacing_px_opt,
-    shrink_to_fit_scale, text_block_height, word_strips,
 };
 pub use text_engine::{RenderMode, TextEngine, TextEngineBuilder};
 pub use text_measure::{
@@ -180,11 +162,6 @@ pub use text_measurer::{
 pub use text_path::{
     DEFAULT_DECIMAL_PLACES, GlyphAdvances, UprightGlyph, glyphs_to_svg_path, text_to_svg_path,
     text_to_svg_path_kerned, text_to_svg_path_with_precision, upright_char_to_svg_path,
-};
-pub use text_wrap::{
-    DEFAULT_FONT_SIZE, LineSegment, WrapColumn, WrappedLine, char_tracking_px,
-    clamped_char_advances, column_holding, run_has_content, tracked_run_width, tracking_px,
-    wrap_paragraph, wrap_paragraph_with_chain, wrap_paragraph_with_first_line,
 };
 pub use ttc::{extract_first_ttc_face, extract_ttc_faces, is_ttc, parse_font_data, ttc_face_count};
 pub use variants::{pin_axes, resolve_styled};
