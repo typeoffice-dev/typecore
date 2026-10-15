@@ -26,6 +26,23 @@ pub struct Fill {
     pub rule: FillRule,
 }
 
+/// How a backend draws the edges of an area.
+///
+/// SlideGlance 1 wrote SVG's `shape-rendering="crispEdges"` on hairlines,
+/// background rectangles, table rules, pattern cells and one clip, so each
+/// edge lands on whole device pixels as PowerPoint draws it; anti-aliasing
+/// those edges blurs a one-pixel rule across two pixels and lets the page
+/// show through a seam between two abutting rectangles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EdgeMode {
+    /// Anti-aliased: an edge partly covering a pixel paints it partly.
+    #[default]
+    Smooth,
+    /// Aliased: a pixel is painted whole or not at all, by whether its
+    /// centre is inside.
+    Crisp,
+}
+
 /// The shape of a stroke's open ends.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineCap {

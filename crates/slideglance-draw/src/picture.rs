@@ -29,9 +29,26 @@ impl ImageId {
     }
 }
 
+/// How a decoded pixel's colour relates to its alpha.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Alpha {
+    /// The colour as it shows at full opacity, the alpha apart (PNG's
+    /// convention).
+    Straight,
+    /// The colour already multiplied by the alpha, so no channel exceeds
+    /// it (what a rasteriser composites with).
+    Premultiplied,
+}
+
 /// The encoding an image's bytes are in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImageFormat {
+    /// Decoded pixels: four bytes per pixel, red, green, blue and alpha,
+    /// rows top first with no padding, so the bytes number width times
+    /// height times four. What `slideglance-render` makes when it changes
+    /// a picture's pixels itself (a colour change, an averaged tile), so
+    /// it needs no encoder and a backend no decoder.
+    Rgba8(Alpha),
     /// PNG.
     Png,
     /// JPEG.
@@ -49,6 +66,10 @@ pub enum ImageFormat {
 }
 
 /// An image's bytes and its size in pixels.
+///
+/// For [`ImageFormat::Rgba8`] the display list's `validate` checks that the
+/// bytes are as many as the size asks for and, premultiplied, that no
+/// channel exceeds its alpha; an encoded image is the backend's to decode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageData {
     /// The encoding of `bytes`.
@@ -59,6 +80,58 @@ pub struct ImageData {
     pub width: u32,
     /// The height in pixels; for SVG, its intrinsic height in px.
     pub height: u32,
+}
+
+impl ImageData {
+    /// Decoded pixels `width` by `height`, four bytes each in `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ImageData::check_pixels`].
+    pub fn rgba8(
+        width: u32,
+        height: u32,
+        alpha: Alpha,
+        bytes: Arc<[u8]>,
+    ) -> Result<Self, DrawError> {
+        let image = Self {
+            format: ImageFormat::Rgba8(alpha),
+            bytes,
+            width,
+            height,
+        };
+        image.check_pixels()?;
+        Ok(image)
+    }
+
+    /// `Ok` when decoded pixels are as many as the size asks for and,
+    /// premultiplied, no colour channel exceeds its alpha; always `Ok` for
+    /// an encoded image.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::PixelCount`] or [`DrawError::NotPremultiplied`].
+    pub fn check_pixels(&self) -> Result<(), DrawError> {
+        let ImageFormat::Rgba8(alpha) = self.format else {
+            return Ok(());
+        };
+        let expected = u64::from(self.width) * u64::from(self.height) * 4;
+        // A length past u64 cannot be held, so the conversion only fails
+        // where the count cannot match anyway.
+        let found = u64::try_from(self.bytes.len()).unwrap_or(u64::MAX);
+        if found != expected {
+            return Err(DrawError::PixelCount { expected, found });
+        }
+        if alpha == Alpha::Premultiplied
+            && let Some(index) = self
+                .bytes
+                .chunks_exact(4)
+                .position(|px| px[..3].iter().any(|&c| c > px[3]))
+        {
+            return Err(DrawError::NotPremultiplied { pixel: index });
+        }
+        Ok(())
+    }
 }
 
 /// An image drawn into a rectangle.
@@ -151,6 +224,41 @@ mod tests {
             ),
             Err(DrawError::NoArea("a picture's source"))
         );
+    }
+
+    #[test]
+    fn decoded_pixels_number_four_bytes_each() {
+        let pixels = |n: usize| Arc::from(vec![0_u8; n]);
+        assert!(ImageData::rgba8(3, 2, Alpha::Straight, pixels(24)).is_ok());
+        assert_eq!(
+            ImageData::rgba8(3, 2, Alpha::Straight, pixels(23)),
+            Err(DrawError::PixelCount {
+                expected: 24,
+                found: 23
+            })
+        );
+        assert!(ImageData::rgba8(3, 2, Alpha::Straight, pixels(28)).is_err());
+        // An encoded image is the backend's to read.
+        let png = ImageData {
+            format: ImageFormat::Png,
+            bytes: pixels(3),
+            width: 100,
+            height: 100,
+        };
+        assert_eq!(png.check_pixels(), Ok(()));
+    }
+
+    #[test]
+    fn a_premultiplied_channel_never_exceeds_its_alpha() {
+        // Half-transparent red, straight and premultiplied.
+        let straight: Arc<[u8]> = Arc::from(vec![0, 0, 0, 0, 255, 0, 0, 128]);
+        let premultiplied: Arc<[u8]> = Arc::from(vec![0, 0, 0, 0, 128, 0, 0, 128]);
+        assert!(ImageData::rgba8(2, 1, Alpha::Straight, straight.clone()).is_ok());
+        assert_eq!(
+            ImageData::rgba8(2, 1, Alpha::Premultiplied, straight),
+            Err(DrawError::NotPremultiplied { pixel: 1 })
+        );
+        assert!(ImageData::rgba8(2, 1, Alpha::Premultiplied, premultiplied).is_ok());
     }
 
     #[test]

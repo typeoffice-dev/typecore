@@ -14,6 +14,7 @@
 
 use crate::error::{DrawError, finite, positive};
 use crate::geom::Point;
+use crate::node::Link;
 use crate::style::{Fill, Stroke};
 
 /// A face in a display list's face table.
@@ -83,6 +84,9 @@ pub struct GlyphRun {
     pub fill: Option<Fill>,
     /// The outline of the glyphs.
     pub stroke: Option<Stroke>,
+    /// Where a click on the glyphs goes (a run's `a:rPr` `a:hlinkClick`);
+    /// `None` for none.
+    pub link: Option<Link>,
 }
 
 impl GlyphRun {
@@ -124,6 +128,7 @@ impl GlyphRun {
             glyphs,
             fill: None,
             stroke: None,
+            link: None,
         })
     }
 

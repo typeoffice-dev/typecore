@@ -2,8 +2,9 @@
 //!
 //! A path carries no arcs. The model's geometry states elliptical arcs
 //! (`slideglance-model`'s `PathCommand::ArcTo`), and `slideglance-render`
-//! turns each into cubic curves once, so no backend converts arcs itself
-//! and every backend draws the same curve (PDF has no arc operator).
+//! turns each into cubic curves once with [`PathBuilder::arc_to`]
+//! ([`crate::curve`]), so no backend converts arcs itself and every
+//! backend draws the same curve (PDF has no arc operator).
 
 use crate::error::{DrawError, finite};
 use crate::geom::{Affine, Point, Rect};
@@ -160,6 +161,26 @@ impl PathBuilder {
     pub fn cubic_to(&mut self, c1: Point, c2: Point, end: Point) -> &mut Self {
         self.els.push(PathEl::CubicTo(c1, c2, end));
         self
+    }
+
+    /// Where the pen is: the last element's end point, or the start of
+    /// the subpath a close returned to; `None` before the first element.
+    pub(crate) fn pen(&self) -> Option<Point> {
+        let mut start = None;
+        let mut pen = None;
+        for el in &self.els {
+            match *el {
+                PathEl::MoveTo(p) => {
+                    start = Some(p);
+                    pen = Some(p);
+                }
+                PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CubicTo(_, _, p) => {
+                    pen = Some(p);
+                }
+                PathEl::Close => pen = start,
+            }
+        }
+        pen
     }
 
     /// Close the current subpath.

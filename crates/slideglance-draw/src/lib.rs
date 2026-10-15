@@ -8,38 +8,49 @@
 //! before an item is made.
 //!
 //! - Paths carry lines, quadratic and cubic curves only; render turns arcs into
-//!   cubics ([`path`]).
+//!   cubics ([`path`]), with the arc, flattening and stroke-outline geometry
+//!   of [`curve`].
 //! - Paints are in user space; render resolves bounding-box units ([`paint`]).
 //! - Arrowheads and text decorations are paths; there are no markers ([`style`]).
 //! - A drawing used twice is two subtrees; there are no references ([`item`]).
 //! - Effects are filter graphs of SVG's primitives ([`filter`]).
 //! - Text is glyphs `slideglance-text` placed, never shaped again ([`text`]).
 //! - Pictures map a source rectangle of pixels onto a destination ([`picture`]).
+//! - A group names the deck element it draws by a key from provenance, and
+//!   groups and glyph runs carry where a click goes ([`node`]).
 //!
 //! Every value whose range matters is checked when the item is made, so a
 //! backend never meets a negative width, a gradient whose stops go backwards,
 //! or a filter reading a result that does not exist yet.
 
+pub mod curve;
 pub mod error;
 pub mod filter;
 pub mod geom;
 pub mod item;
 pub mod list;
+pub mod node;
 pub mod paint;
 pub mod path;
 pub mod picture;
 pub mod style;
 pub mod text;
 
+pub use curve::Polyline;
 pub use error::{DrawError, Opacity};
 pub use filter::{
-    BlendMode, ColorMatrix, CompositeOp, Filter, Input, MorphologyOp, Primitive, Transfer,
+    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive,
+    Transfer,
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
+/// The `kurbo` [`Path::to_kurbo`] and [`Path::from_kurbo`] speak, so a caller
+/// names its types through this crate and the version stays the one draw uses.
+pub use kurbo;
 pub use list::DisplayList;
+pub use node::{Link, NodeKey, SlideJump};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
-pub use picture::{ImageData, ImageFormat, ImageId, Picture};
-pub use style::{Dash, Fill, FillRule, LineCap, LineJoin, Stroke};
+pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture};
+pub use style::{Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};

@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 slideglance-units.workspace = true
 slideglance-color.workspace = true
+kurbo.workspace = true

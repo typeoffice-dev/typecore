@@ -2,10 +2,11 @@
 // than code identifiers - same rationale as `mapping.rs`.
 #![allow(clippy::doc_markdown)]
 
-//! Text → SVG path conversion (path-mode rendering).
+//! Text → glyph outlines (path-mode rendering).
 //!
-//! Produces an SVG `<path d="...">` data string from a typeface and a
-//! string of text. Used by the renderer's path-mode output where text
+//! Produces the outlines of a string of text in a typeface as path
+//! commands ([`OutlineCommand`]), and an SVG `<path d="...">` data string
+//! written from those commands. Used by the renderer's path-mode output where text
 //! is rendered as outlined glyphs (not `<text>` elements) so the
 //! result is portable to viewers without the original font installed.
 //!
@@ -167,8 +168,29 @@ pub fn text_to_svg_path_kerned(
     decimal_places: u8,
     advances: GlyphAdvances,
 ) -> String {
+    outline_to_svg_path(
+        &text_to_outline(face, text, x, y, font_size_pt, advances),
+        decimal_places,
+    )
+}
+
+/// The outlines of `text` shaped in `face`, laid down from the pen at `x`
+/// on the baseline `y` at `font_size_pt`, as path commands in px with `y`
+/// growing down: what [`text_to_svg_path_kerned`] writes as path data, for
+/// a caller that moves the points (a warp bending outlines onto a curve).
+///
+/// Empty when `text` is empty.
+#[must_use]
+pub fn text_to_outline(
+    face: &FontFace,
+    text: &str,
+    x: f64,
+    y: f64,
+    font_size_pt: f64,
+    advances: GlyphAdvances,
+) -> Vec<OutlineCommand> {
     if text.is_empty() {
-        return String::new();
+        return Vec::new();
     }
     // The glyphs the face's own tables give for this text, in drawing
     // order: ligatures, contextual forms, marks placed over their bases,
@@ -184,16 +206,7 @@ pub fn text_to_svg_path_kerned(
             missing_glyph: advances.missing_glyph,
         },
     );
-    glyphs_to_svg_path(
-        face,
-        &glyphs,
-        x,
-        y,
-        font_size_pt,
-        decimal_places,
-        advances.tracking_px,
-    )
-    .0
+    glyphs_to_outline(face, &glyphs, x, y, font_size_pt, advances.tracking_px).0
 }
 
 /// The outlines of `glyphs`, already shaped in `face`, laid down from
@@ -216,15 +229,32 @@ pub fn glyphs_to_svg_path(
     decimal_places: u8,
     tracking_px: f64,
 ) -> (String, f64) {
+    let (outline, end) = glyphs_to_outline(face, glyphs, x, y, font_size_pt, tracking_px);
+    (outline_to_svg_path(&outline, decimal_places), end)
+}
+
+/// The outlines of `glyphs`, already shaped in `face`, as path commands in
+/// px with `y` growing down, and where the pen ends: the commands
+/// [`glyphs_to_svg_path`] writes as path data.
+#[allow(clippy::similar_names)]
+#[must_use]
+pub fn glyphs_to_outline(
+    face: &FontFace,
+    glyphs: &[ShapedGlyph],
+    x: f64,
+    y: f64,
+    font_size_pt: f64,
+    tracking_px: f64,
+) -> (Vec<OutlineCommand>, f64) {
     let upem = f64::from(face.units_per_em());
     if upem == 0.0 || glyphs.is_empty() {
-        return (String::new(), x);
+        return (Vec::new(), x);
     }
     let font_size_px = font_size_pt * (96.0 / 72.0);
     let scale = font_size_px / upem;
 
     let inner = face.face();
-    let mut builder = SvgPathBuilder::new(decimal_places);
+    let mut builder = OutlineCollector::new();
     let mut cursor_x = x;
     // The advance of the cluster being drawn, for the tracking step that
     // ends it.
@@ -255,7 +285,7 @@ pub fn glyphs_to_svg_path(
         }
     }
 
-    (builder.into_path_data(), cursor_x)
+    (builder.commands, cursor_x)
 }
 
 /// One character drawn standing upright in a vertical line.
@@ -283,6 +313,21 @@ pub struct UprightGlyph {
     pub cell_top_y: Option<f64>,
 }
 
+/// One character standing upright in a vertical line, as path commands:
+/// what [`UprightGlyph`] holds as path data.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UprightOutline {
+    /// The glyph's outline in px with `y` growing down, placed as
+    /// [`UprightGlyph::path`] is.
+    pub commands: Vec<OutlineCommand>,
+    /// As [`UprightGlyph::width_px`].
+    pub width_px: f64,
+    /// As [`UprightGlyph::advance_px`].
+    pub advance_px: f64,
+    /// As [`UprightGlyph::cell_top_y`].
+    pub cell_top_y: Option<f64>,
+}
+
 /// `ch` standing upright in a vertical line, drawn as it would lie on a
 /// horizontal baseline `y` with its horizontal advance centred on
 /// `centre_x`, so that a caller turns it back against the line's own
@@ -304,6 +349,27 @@ pub fn upright_char_to_svg_path(
     font_size_pt: f64,
     decimal_places: u8,
 ) -> Option<UprightGlyph> {
+    let outline = upright_char_outline(face, ch, centre_x, y, font_size_pt)?;
+    Some(UprightGlyph {
+        path: outline_to_svg_path(&outline.commands, decimal_places),
+        width_px: outline.width_px,
+        advance_px: outline.advance_px,
+        cell_top_y: outline.cell_top_y,
+    })
+}
+
+/// `ch` standing upright in a vertical line as path commands, placed as
+/// [`upright_char_to_svg_path`] places it; `None` for a face whose em is
+/// zero units.
+#[allow(clippy::similar_names)]
+#[must_use]
+pub fn upright_char_outline(
+    face: &FontFace,
+    ch: char,
+    centre_x: f64,
+    y: f64,
+    font_size_pt: f64,
+) -> Option<UprightOutline> {
     let upem = f64::from(face.units_per_em());
     if upem == 0.0 {
         return None;
@@ -317,7 +383,7 @@ pub fn upright_char_to_svg_path(
         .glyph_hor_advance(glyph.glyph)
         .map_or(face.missing_glyph_advance(), f64::from);
     let width_px = width_units * scale;
-    let mut builder = SvgPathBuilder::new(decimal_places);
+    let mut builder = OutlineCollector::new();
     builder.set_origin(centre_x - width_px / 2.0, y, scale);
     let bbox = inner.outline_glyph(glyph.glyph, &mut builder);
     // The vertical origin is the outline's top plus its top side bearing;
@@ -327,34 +393,86 @@ pub fn upright_char_to_svg_path(
         let top = bbox.map_or(0, |b| b.y_max);
         baseline - (f64::from(top) + f64::from(tsb)) * scale
     });
-    Some(UprightGlyph {
-        path: builder.into_path_data(),
+    Some(UprightOutline {
+        commands: builder.commands,
         width_px,
         advance_px: f64::from(glyph.y_advance) * scale,
         cell_top_y,
     })
 }
 
-/// `ttf-parser` [`OutlineBuilder`] that emits SVG path-data commands.
+/// One command of a glyph outline placed on the page, in px with `y`
+/// growing down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum OutlineCommand {
+    /// Start a contour at `x`, `y`.
+    MoveTo(f64, f64),
+    /// A line to `x`, `y`.
+    LineTo(f64, f64),
+    /// A quadratic curve through the control point (the first pair) to
+    /// the end point (the second pair), as TrueType outlines state curves.
+    QuadTo(f64, f64, f64, f64),
+    /// A cubic curve through two control points to the end point, as CFF
+    /// outlines state curves.
+    CubicTo(f64, f64, f64, f64, f64, f64),
+    /// Close the contour.
+    Close,
+}
+
+/// `outline` as SVG path data, each coordinate written with
+/// `decimal_places` decimals: `M` and `L` with one pair, `Q` with two,
+/// `C` with three, `Z` closing, separated by spaces.
+#[must_use]
+pub fn outline_to_svg_path(outline: &[OutlineCommand], decimal_places: u8) -> String {
+    let places = usize::from(decimal_places);
+    let mut out = String::new();
+    for command in outline {
+        let (letter, coords): (char, &[f64]) = match command {
+            OutlineCommand::MoveTo(x, y) | OutlineCommand::LineTo(x, y) => {
+                let letter = if matches!(command, OutlineCommand::MoveTo(..)) {
+                    'M'
+                } else {
+                    'L'
+                };
+                (letter, &[*x, *y])
+            }
+            OutlineCommand::QuadTo(cx, cy, x, y) => ('Q', &[*cx, *cy, *x, *y]),
+            OutlineCommand::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                ('C', &[*c1x, *c1y, *c2x, *c2y, *x, *y])
+            }
+            OutlineCommand::Close => ('Z', &[]),
+        };
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push(letter);
+        for (i, value) in coords.iter().enumerate() {
+            if i > 0 {
+                out.push(' ');
+            }
+            let _ = write!(&mut out, "{value:.places$}");
+        }
+    }
+    out
+}
+
+/// `ttf-parser` [`OutlineBuilder`] that collects a glyph's outline as
+/// [`OutlineCommand`]s.
 ///
-/// Each `move_to` / `line_to` / `quad_to` / `curve_to` / `close`
-/// callback is translated into one SVG instruction. Coordinates are
-/// scaled / translated using the active origin (set per-glyph by
-/// [`text_to_svg_path_with_precision`]) and y is flipped so the SVG
-/// path renders upright.
-struct SvgPathBuilder {
-    out: String,
-    decimal_places: u8,
+/// Coordinates are scaled and translated using the active origin (set
+/// per glyph by [`glyphs_to_outline`]) and y is flipped so the outline
+/// stands upright on a page whose y grows down.
+struct OutlineCollector {
+    commands: Vec<OutlineCommand>,
     origin_x: f64,
     origin_y: f64,
     scale: f64,
 }
 
-impl SvgPathBuilder {
-    fn new(decimal_places: u8) -> Self {
+impl OutlineCollector {
+    fn new() -> Self {
         Self {
-            out: String::new(),
-            decimal_places,
+            commands: Vec::new(),
             origin_x: 0.0,
             origin_y: 0.0,
             scale: 1.0,
@@ -371,44 +489,33 @@ impl SvgPathBuilder {
         self.origin_x + f64::from(glyph_x) * self.scale
     }
 
-    /// Glyph y axis points up in font space; SVG y axis points down.
-    /// Subtract from the baseline origin so positive glyph y becomes
+    /// Glyph y axis points up in font space; the page's y axis points
+    /// down. Subtract from the baseline origin so positive glyph y becomes
     /// upward on the page.
     fn xform_y(&self, glyph_y: f32) -> f64 {
         self.origin_y - f64::from(glyph_y) * self.scale
     }
-
-    fn fmt_num(&self, value: f64) -> String {
-        format!("{value:.*}", self.decimal_places as usize)
-    }
-
-    fn into_path_data(self) -> String {
-        self.out
-    }
 }
 
-impl OutlineBuilder for SvgPathBuilder {
+impl OutlineBuilder for OutlineCollector {
     fn move_to(&mut self, x: f32, y: f32) {
-        let xs = self.fmt_num(self.xform_x(x));
-        let ys = self.fmt_num(self.xform_y(y));
-        if !self.out.is_empty() {
-            self.out.push(' ');
-        }
-        let _ = write!(&mut self.out, "M{xs} {ys}");
+        let command = OutlineCommand::MoveTo(self.xform_x(x), self.xform_y(y));
+        self.commands.push(command);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        let xs = self.fmt_num(self.xform_x(x));
-        let ys = self.fmt_num(self.xform_y(y));
-        let _ = write!(&mut self.out, " L{xs} {ys}");
+        let command = OutlineCommand::LineTo(self.xform_x(x), self.xform_y(y));
+        self.commands.push(command);
     }
 
     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        let cxs = self.fmt_num(self.xform_x(cx));
-        let cys = self.fmt_num(self.xform_y(cy));
-        let xs = self.fmt_num(self.xform_x(x));
-        let ys = self.fmt_num(self.xform_y(y));
-        let _ = write!(&mut self.out, " Q{cxs} {cys} {xs} {ys}");
+        let command = OutlineCommand::QuadTo(
+            self.xform_x(cx),
+            self.xform_y(cy),
+            self.xform_x(x),
+            self.xform_y(y),
+        );
+        self.commands.push(command);
     }
 
     #[allow(clippy::similar_names)] // cx1/cy1/cx2/cy2 are the OpenType
@@ -416,17 +523,19 @@ impl OutlineBuilder for SvgPathBuilder {
     // renaming them obscures parity with
     // the ttf-parser callback signature.
     fn curve_to(&mut self, cx1: f32, cy1: f32, cx2: f32, cy2: f32, x: f32, y: f32) {
-        let cx1s = self.fmt_num(self.xform_x(cx1));
-        let cy1s = self.fmt_num(self.xform_y(cy1));
-        let cx2s = self.fmt_num(self.xform_x(cx2));
-        let cy2s = self.fmt_num(self.xform_y(cy2));
-        let xs = self.fmt_num(self.xform_x(x));
-        let ys = self.fmt_num(self.xform_y(y));
-        let _ = write!(&mut self.out, " C{cx1s} {cy1s} {cx2s} {cy2s} {xs} {ys}");
+        let command = OutlineCommand::CubicTo(
+            self.xform_x(cx1),
+            self.xform_y(cy1),
+            self.xform_x(cx2),
+            self.xform_y(cy2),
+            self.xform_x(x),
+            self.xform_y(y),
+        );
+        self.commands.push(command);
     }
 
     fn close(&mut self) {
-        self.out.push_str(" Z");
+        self.commands.push(OutlineCommand::Close);
     }
 }
 
@@ -439,64 +548,64 @@ mod tests {
 
     #[test]
     fn builder_emits_move_then_line() {
-        let mut b = SvgPathBuilder::new(2);
+        let mut b = OutlineCollector::new();
         b.set_origin(0.0, 0.0, 1.0);
         b.move_to(10.0, 20.0);
         b.line_to(30.0, 40.0);
-        let path = b.into_path_data();
+        let path = outline_to_svg_path(&b.commands, 2);
         // y is flipped: 0 - 20 = -20, 0 - 40 = -40.
         assert_eq!(path, "M10.00 -20.00 L30.00 -40.00");
     }
 
     #[test]
     fn builder_emits_quad_curve() {
-        let mut b = SvgPathBuilder::new(0);
+        let mut b = OutlineCollector::new();
         b.set_origin(0.0, 0.0, 1.0);
         b.move_to(0.0, 0.0);
         b.quad_to(10.0, 10.0, 20.0, 0.0);
         b.close();
-        let path = b.into_path_data();
+        let path = outline_to_svg_path(&b.commands, 0);
         assert_eq!(path, "M0 0 Q10 -10 20 0 Z");
     }
 
     #[test]
     fn builder_emits_cubic_curve() {
-        let mut b = SvgPathBuilder::new(1);
+        let mut b = OutlineCollector::new();
         b.set_origin(0.0, 0.0, 1.0);
         b.move_to(0.0, 0.0);
         b.curve_to(2.5, 5.0, 7.5, 5.0, 10.0, 0.0);
-        let path = b.into_path_data();
+        let path = outline_to_svg_path(&b.commands, 1);
         assert_eq!(path, "M0.0 0.0 C2.5 -5.0 7.5 -5.0 10.0 0.0");
     }
 
     #[test]
     fn builder_empty_path_is_empty() {
-        let b = SvgPathBuilder::new(2);
-        assert_eq!(b.into_path_data(), "");
+        let b = OutlineCollector::new();
+        assert_eq!(outline_to_svg_path(&b.commands, 2), "");
     }
 
     #[test]
     fn builder_translation_applies_origin() {
-        let mut b = SvgPathBuilder::new(0);
+        let mut b = OutlineCollector::new();
         b.set_origin(100.0, 50.0, 2.0);
         b.move_to(5.0, 0.0);
-        let path = b.into_path_data();
+        let path = outline_to_svg_path(&b.commands, 0);
         // x = 100 + 5*2 = 110, y = 50 - 0*2 = 50.
         assert_eq!(path, "M110 50");
     }
 
     #[test]
     fn builder_scale_compresses_coordinates() {
-        let mut b = SvgPathBuilder::new(2);
+        let mut b = OutlineCollector::new();
         b.set_origin(0.0, 0.0, 0.5);
         b.move_to(20.0, 40.0);
         // x = 0 + 20*0.5 = 10, y = 0 - 40*0.5 = -20.
-        assert_eq!(b.into_path_data(), "M10.00 -20.00");
+        assert_eq!(outline_to_svg_path(&b.commands, 2), "M10.00 -20.00");
     }
 
     #[test]
     fn builder_multiple_glyphs_concatenate() {
-        let mut b = SvgPathBuilder::new(0);
+        let mut b = OutlineCollector::new();
         b.set_origin(0.0, 0.0, 1.0);
         b.move_to(0.0, 0.0);
         b.line_to(10.0, 0.0);
@@ -505,7 +614,7 @@ mod tests {
         b.move_to(0.0, 0.0);
         b.line_to(5.0, 0.0);
         b.close();
-        let path = b.into_path_data();
+        let path = outline_to_svg_path(&b.commands, 0);
         assert_eq!(path, "M0 0 L10 0 Z M20 0 L25 0 Z");
     }
 
@@ -549,6 +658,70 @@ mod tests {
             .chunks(2)
             .filter_map(|pair| pair.get(1).copied())
             .fold(f64::MIN, f64::max)
+    }
+
+    /// The outline is the glyphs' contours as commands, and the path data
+    /// is exactly those commands written out: a warp that bends the
+    /// commands bends what the path data would have drawn.
+    #[test]
+    fn an_outline_holds_the_commands_the_path_data_writes() {
+        let face = load_dejavu();
+        let advances = GlyphAdvances {
+            kern: true,
+            tracking_px: 0.5,
+            ..GlyphAdvances::default()
+        };
+        let outline = text_to_outline(&face, "Hg", 3.0, 40.0, 18.0, advances);
+        assert_eq!(
+            outline_to_svg_path(&outline, 3),
+            text_to_svg_path_kerned(&face, "Hg", 3.0, 40.0, 18.0, 3, advances)
+        );
+        assert!(matches!(outline.first(), Some(OutlineCommand::MoveTo(..))));
+        // DejaVu Sans is a TrueType face: `H` is straight lines, `g` has
+        // quadratic curves, and every contour closes.
+        assert!(
+            outline
+                .iter()
+                .any(|c| matches!(c, OutlineCommand::QuadTo(..)))
+        );
+        let moves = outline
+            .iter()
+            .filter(|c| matches!(c, OutlineCommand::MoveTo(..)))
+            .count();
+        let closes = outline
+            .iter()
+            .filter(|c| matches!(c, OutlineCommand::Close))
+            .count();
+        assert_eq!(moves, closes);
+        // `H` stands on the baseline, read from the numbers themselves.
+        let h = text_to_outline(&face, "H", 0.0, 100.37, 72.0, GlyphAdvances::default());
+        let lowest = h
+            .iter()
+            .filter_map(|c| match *c {
+                OutlineCommand::MoveTo(_, y) | OutlineCommand::LineTo(_, y) => Some(y),
+                _ => None,
+            })
+            .fold(f64::MIN, f64::max);
+        assert!((lowest - 100.37).abs() < 1e-9, "{lowest}");
+        assert!(text_to_outline(&face, "", 0.0, 0.0, 18.0, advances).is_empty());
+    }
+
+    #[test]
+    fn shaped_glyphs_and_an_upright_glyph_give_the_same_outline_either_way() {
+        let face = load_dejavu();
+        let glyphs = shape(&face, "AV", ShapeOptions::default());
+        let (outline, end) = glyphs_to_outline(&face, &glyphs, 5.0, 20.0, 24.0, -0.4);
+        let (path, path_end) = glyphs_to_svg_path(&face, &glyphs, 5.0, 20.0, 24.0, 2, -0.4);
+        assert_eq!(outline_to_svg_path(&outline, 2), path);
+        assert_eq!(end, path_end);
+        assert!(end > 5.0);
+        let upright = upright_char_outline(&face, 'H', 50.0, 10.0, 36.0).expect("an outline");
+        let svg = upright_char_to_svg_path(&face, 'H', 50.0, 10.0, 36.0, 2).expect("a path");
+        assert_eq!(outline_to_svg_path(&upright.commands, 2), svg.path);
+        assert_eq!(
+            (upright.width_px, upright.advance_px, upright.cell_top_y),
+            (svg.width_px, svg.advance_px, svg.cell_top_y)
+        );
     }
 
     /// A glyph's outline stands on the baseline it is asked for, as
@@ -681,7 +854,7 @@ mod tests {
         );
         // And the box is narrower than the step, so it never reaches
         // the next one.
-        let mut builder = SvgPathBuilder::new(2);
+        let mut builder = OutlineCollector::new();
         let bbox = face
             .face()
             .outline_glyph(NOTDEF, &mut builder)

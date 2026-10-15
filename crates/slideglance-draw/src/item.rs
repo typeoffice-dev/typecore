@@ -9,10 +9,11 @@
 use crate::error::{DrawError, Opacity};
 use crate::filter::{Filter, Primitive};
 use crate::geom::Affine;
+use crate::node::{Link, NodeKey};
 use crate::paint::Paint;
 use crate::path::Path;
 use crate::picture::Picture;
-use crate::style::{Fill, FillRule, Stroke};
+use crate::style::{EdgeMode, Fill, FillRule, Stroke};
 use crate::text::GlyphRun;
 
 /// One thing a display list draws.
@@ -43,6 +44,8 @@ pub struct PathItem {
     /// True when the stroke is drawn before the fill (SVG's
     /// `paint-order: stroke`), so the fill covers the stroke's inner half.
     pub stroke_first: bool,
+    /// How the fill's and the stroke's edges are drawn.
+    pub edges: EdgeMode,
 }
 
 impl PathItem {
@@ -54,6 +57,7 @@ impl PathItem {
             fill: Some(fill),
             stroke: None,
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         }
     }
 
@@ -65,6 +69,7 @@ impl PathItem {
             fill: None,
             stroke: Some(stroke),
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         }
     }
 
@@ -82,6 +87,9 @@ pub struct Clip {
     pub path: Path,
     /// Which points of a self-crossing outline are inside.
     pub rule: FillRule,
+    /// How the clip's edge is drawn: [`EdgeMode::Crisp`] cuts the group on
+    /// whole pixels.
+    pub edges: EdgeMode,
 }
 
 /// Which value of a mask's drawing sets how much shows.
@@ -123,6 +131,13 @@ pub struct Group {
     pub mask: Option<Box<Mask>>,
     /// The filter; `None` for none.
     pub filter: Option<Box<Filter>>,
+    /// The deck element the group draws, for a per-node cache and a hit
+    /// test; `None` for a group that is part of an element.
+    pub key: Option<NodeKey>,
+    /// Where a click on what the group draws goes (an element's
+    /// `p:cNvPr` `a:hlinkClick`, a picture's and a shape's alike); `None`
+    /// for none.
+    pub link: Option<Link>,
     /// What the group draws, bottom first.
     pub items: Vec<Item>,
 }
@@ -137,9 +152,10 @@ impl Group {
         }
     }
 
-    /// True when the group changes nothing about how its items draw: no
-    /// transform, clip, mask or filter, and full opacity. A backend may
-    /// draw such a group's items as if they were its parent's.
+    /// True when the group changes nothing about how its items draw and
+    /// carries nothing a backend must keep: no transform, clip, mask,
+    /// filter, key or link, and full opacity. A backend may draw such a
+    /// group's items as if they were its parent's.
     #[must_use]
     pub fn is_plain(&self) -> bool {
         self.transform == Affine::IDENTITY
@@ -147,6 +163,8 @@ impl Group {
             && self.clip.is_none()
             && self.mask.is_none()
             && self.filter.is_none()
+            && self.key.is_none()
+            && self.link.is_none()
     }
 }
 
@@ -256,8 +274,19 @@ mod tests {
             fill: None,
             stroke: None,
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         };
         assert!(!bare.paints_anything());
+    }
+
+    #[test]
+    fn a_path_item_draws_smooth_edges_unless_asked_for_crisp_ones() {
+        // Crisp edges are the exception SlideGlance 1 asked for site by
+        // site; every other path is anti-aliased.
+        assert_eq!(PathItem::filled(square(), red()).edges, EdgeMode::Smooth);
+        let stroke = Stroke::new(red().paint, 1.0).expect("valid");
+        assert_eq!(PathItem::stroked(square(), stroke).edges, EdgeMode::Smooth);
+        assert_eq!(EdgeMode::default(), EdgeMode::Smooth);
     }
 
     #[test]
@@ -273,8 +302,18 @@ mod tests {
         clipped.clip = Some(Clip {
             path: square(),
             rule: FillRule::EvenOdd,
+            edges: EdgeMode::Crisp,
         });
         assert!(!clipped.is_plain());
+        // A key or a link changes no pixel, but a backend drawing the
+        // items into the parent would drop the element's identity or its
+        // link annotation.
+        let mut keyed = Group::new(vec![leaf()]);
+        keyed.key = Some(NodeKey::new("cover#title").expect("valid"));
+        assert!(!keyed.is_plain());
+        let mut linked = Group::new(vec![leaf()]);
+        linked.link = Some(Link::Url(String::from("https://example.com")));
+        assert!(!linked.is_plain());
     }
 
     #[test]
