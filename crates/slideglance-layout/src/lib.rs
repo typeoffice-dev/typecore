@@ -19,6 +19,7 @@
 
 mod anchor;
 pub mod css;
+pub mod smartart;
 
 use std::collections::BTreeMap;
 use std::fmt;
