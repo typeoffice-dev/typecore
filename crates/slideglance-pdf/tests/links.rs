@@ -1,0 +1,148 @@
+//! Links: an annotation over what a linked group or glyph run draws, a URL
+//! as a URI action and a slide jump as a go-to to that slide's page; a
+//! link that runs code is refused. And what an SVG picture held that was
+//! not drawn is counted.
+
+mod common;
+
+use std::num::NonZeroU32;
+use std::sync::Arc;
+
+use slideglance_draw::{
+    Group, ImageData, ImageFormat, Item, Link, Picture, Point, Rect, SlideJump,
+};
+use slideglance_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
+use slideglance_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
+
+use common::{dejavu, export_one, filled, rect, run, slide};
+
+fn linked(link: Link, area: Rect) -> Item {
+    let mut group = Group::new(vec![filled(
+        rect(area.x, area.y, area.width, area.height),
+        "336699",
+    )]);
+    group.link = Some(link);
+    Item::Group(group)
+}
+
+#[test]
+fn a_linked_group_is_a_uri_annotation_over_what_it_draws() {
+    let list = slide(vec![linked(
+        Link::Url("https://example.com/a".to_owned()),
+        Rect::new(100.0, 80.0, 200.0, 40.0),
+    )]);
+    let out = export_one(&list);
+    let objects = objects(&out.pdf);
+    let annots = objects_with(&objects, "/Subtype /Link");
+    assert_eq!(annots.len(), 1);
+    let dict = &annots[0].dict;
+    assert!(dict.contains("/S /URI"), "{dict}");
+    assert!(dict.contains("(https://example.com/a)"), "{dict}");
+    // 100..300 by 80..120 px is 75..225 by 315..345 pt, y up from the
+    // page's foot.
+    assert_eq!(numbers_after(dict, "Rect"), vec![75.0, 315.0, 225.0, 345.0]);
+    let page = objects_with(&objects, "/Type /Page")
+        .into_iter()
+        .find(|o| !o.dict.contains("/Pages"))
+        .expect("the page");
+    assert!(page.dict.contains("/Annots"), "{}", page.dict);
+}
+
+#[test]
+fn a_slide_jump_goes_to_that_slides_page_and_the_end_of_the_show_nowhere() {
+    let third = SlideJump::Number(NonZeroU32::new(3).expect("non-zero"));
+    let first = slide(vec![
+        linked(Link::Slide(third), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        linked(
+            Link::Slide(SlideJump::EndShow),
+            Rect::new(20.0, 0.0, 10.0, 10.0),
+        ),
+    ]);
+    let other = slide(Vec::new());
+    let pages = [
+        PdfPage::new(&first, &[]),
+        PdfPage::new(&other, &[]),
+        PdfPage::new(&other, &[]),
+    ];
+    let out = export(&pages, &PdfOptions::default()).expect("export");
+    let objects = objects(&out.pdf);
+    let annots = objects_with(&objects, "/Subtype /Link");
+    assert_eq!(annots.len(), 1, "the end of the show has no page");
+    let dict = &annots[0].dict;
+    assert!(dict.contains("/S /GoTo"), "{dict}");
+    let kids = objects_with(&objects, "/Kids")
+        .into_iter()
+        .next()
+        .expect("the page tree");
+    let listed = kids
+        .dict
+        .split_once("/Kids [")
+        .map(|(_, rest)| rest)
+        .expect("the kids");
+    let third_page = listed
+        .split(" 0 R")
+        .nth(2)
+        .map(str::trim)
+        .expect("a third kid")
+        .to_owned();
+    assert!(
+        dict.contains(&format!("[{third_page} 0 R /Fit]")),
+        "the go-to names the third page: {dict}"
+    );
+    assert_eq!(ref_after(dict, "P"), None);
+}
+
+#[test]
+fn a_linked_run_is_an_annotation_over_its_glyphs() {
+    let face = dejavu();
+    let mut list = slide(Vec::new());
+    let mut word = run(&mut list, &face, "Link", 20.0, Point::new(100.0, 100.0));
+    word.link = Some(Link::Url("mailto:someone@example.com".to_owned()));
+    list.items = vec![Item::Glyphs(word)];
+    let out = export(&[PdfPage::new(&list, &[face])], &PdfOptions::default()).expect("export");
+    let objects = objects(&out.pdf);
+    let annots = objects_with(&objects, "/Subtype /Link");
+    assert_eq!(annots.len(), 1);
+    let r = numbers_after(&annots[0].dict, "Rect");
+    // The glyphs stand on the baseline at 100 px (330 pt from the foot).
+    assert!(
+        r[0] >= 75.0 && r[1] >= 329.0 && r[3] <= 405.0 - 60.0,
+        "{r:?}"
+    );
+}
+
+#[test]
+fn a_link_that_runs_code_is_refused() {
+    let list = slide(vec![linked(
+        Link::Url(" JavaScript:alert(1)".to_owned()),
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+    )]);
+    let err = export(&[PdfPage::new(&list, &[])], &PdfOptions::default()).expect_err("refused");
+    assert!(matches!(err, PdfError::UnsafeLink { page: 1, .. }), "{err}");
+}
+
+#[test]
+fn what_an_svg_picture_cannot_carry_is_counted() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feTurbulence baseFrequency="0.1"/></filter><rect width="10" height="10" fill="#ff0000" filter="url(#f)"/></svg>"##;
+    let mut list = slide(Vec::new());
+    let id = list
+        .add_image(ImageData {
+            format: ImageFormat::Svg,
+            bytes: Arc::from(&svg[..]),
+            width: 10,
+            height: 10,
+        })
+        .expect("an id");
+    list.items = vec![Item::Picture(
+        Picture::new(id, Rect::new(0.0, 0.0, 10.0, 10.0), None).expect("a picture"),
+    )];
+    let out = export_one(&list);
+    assert_eq!(
+        out.undrawn,
+        vec![Undrawn {
+            page: 1,
+            kind: UndrawnKind::SvgPicture,
+            count: 1
+        }]
+    );
+}

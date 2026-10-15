@@ -1,0 +1,186 @@
+//! One slide becomes one page at the slide's size, with its paths and
+//! pictures: a JPEG's bytes as they were, decoded pixels deflated with an
+//! alpha mask, an SVG picture drawn in place as vectors.
+
+mod common;
+
+use std::sync::Arc;
+
+use slideglance_draw::{
+    Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
+    Opacity, Paint, PathItem, Picture, Rect, Stroke,
+};
+use slideglance_pdf::{PdfError, PdfOptions, PdfPage, export};
+use slideglance_pdf_inspect::{contains, count, inflated_streams, page_content};
+
+use common::{color, export_one, filled, jpeg, png, rect, slide, solid};
+
+fn picture(list: &mut DisplayList, image: ImageData, dest: Rect) -> Item {
+    let id = list.add_image(image).expect("an id");
+    Item::Picture(Picture::new(id, dest, None).expect("a picture"))
+}
+
+#[test]
+fn a_slide_becomes_a_page_with_its_paths_and_images() {
+    let jpeg = jpeg();
+    // 2 by 2 red, its alpha 0, 85, 170, 255.
+    let png = png(
+        2,
+        2,
+        &[255, 0, 0, 0, 255, 0, 0, 85, 255, 0, 0, 170, 255, 0, 0, 255],
+    );
+    let mut list = slide(Vec::new());
+    let framed = Item::Path(PathItem {
+        stroke: Some(Stroke::new(Paint::Solid(color("FF0000", 1.0)), 4.0).expect("a stroke")),
+        ..PathItem::filled(rect(100.0, 80.0, 300.0, 200.0), solid("336699"))
+    });
+    let mut faded = Group::new(vec![filled(rect(620.0, 220.0, 160.0, 160.0), "00AA00")]);
+    faded.opacity = Opacity::new(0.5).expect("an opacity");
+    let photo = picture(
+        &mut list,
+        ImageData {
+            format: ImageFormat::Jpeg,
+            bytes: Arc::from(jpeg.clone()),
+            width: 8,
+            height: 8,
+        },
+        Rect::new(500.0, 60.0, 200.0, 150.0),
+    );
+    let icon = picture(
+        &mut list,
+        ImageData {
+            format: ImageFormat::Png,
+            bytes: Arc::from(png),
+            width: 2,
+            height: 2,
+        },
+        Rect::new(120.0, 350.0, 100.0, 100.0),
+    );
+    list.items = vec![framed, Item::Group(faded), photo, icon];
+    let out = export_one(&list);
+    let pdf = &out.pdf;
+    assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+
+    // One page at 960 x 540 px, which is 720 x 405 pt.
+    assert_eq!(
+        count(pdf, b"/Type /Page\n") + count(pdf, b"/Type /Page "),
+        1
+    );
+    assert!(contains(pdf, b"/MediaBox [0 0 720 405]"), "media box");
+
+    // The JPEG's bytes are in the file as they were, under DCTDecode with
+    // the size the header states.
+    assert!(contains(pdf, &jpeg), "jpeg bytes kept");
+    assert!(contains(pdf, b"/Filter /DCTDecode"));
+    assert!(contains(pdf, b"/Width 8"));
+    assert!(contains(pdf, b"/ColorSpace /DeviceRGB"));
+
+    // The PNG's samples are deflated and its alpha is a soft mask.
+    assert!(contains(pdf, b"/SMask "));
+    assert!(contains(pdf, b"/ColorSpace /DeviceGray"));
+    let streams = inflated_streams(pdf);
+    let rgb = [255u8, 0, 0].repeat(4);
+    assert!(streams.contains(&rgb), "png samples as rgb");
+    assert!(
+        streams.iter().any(|s| *s == [0u8, 85, 170, 255]),
+        "alpha as gray"
+    );
+
+    // The page's content: the page transform, the rectangle's fill and
+    // stroke, the opacity group as one form, and two images.
+    let ops = page_content(pdf, "405");
+    assert!(ops.contains("0.2 0.4 0.6 rg"), "{ops}");
+    assert!(ops.contains("1 0 0 RG"), "{ops}");
+    assert!(ops.contains("4 w"), "{ops}");
+    assert!(ops.contains("\nB\n"), "fill then stroke: {ops}");
+    assert!(ops.contains("/GS1 gs"), "{ops}");
+    assert_eq!(ops.matches(" Do").count(), 3, "form + two images: {ops}");
+    // The JPEG is cut to its box and drawn over it: its 8 x 8 pixels
+    // mapped onto 200 x 150, flipped upright.
+    assert!(
+        ops.contains("500 60 m\n700 60 l\n700 210 l\n500 210 l\nh\nW\nn\n25 0 0 18.75 500 60 cm\n8 0 0 -8 0 8 cm\n/Im2 Do"),
+        "{ops}"
+    );
+
+    // The opacity group's form is an isolated transparency group with its
+    // own resources, composited at 0.5.
+    assert!(contains(pdf, b"/S /Transparency"));
+    assert!(contains(pdf, b"/I true"));
+    assert!(contains(pdf, b"/ca 0.5"));
+    assert!(contains(pdf, b"/CA 0.5"));
+    assert!(
+        streams
+            .iter()
+            .any(|s| s.starts_with(b"q\nq\n0 0.6666667 0 rg\n620 220 m")),
+        "the group's content stream, the square's fill"
+    );
+}
+
+#[test]
+fn a_clip_path_clips_and_an_svg_picture_is_drawn_in_place() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10"><rect width="10" height="10" fill="#00ff00"/></svg>"##;
+    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+    let mut clipped = Group::new(vec![filled(rect(0.0, 0.0, 200.0, 100.0), "123456")]);
+    clipped.clip = Some(Clip {
+        path: rect(10.0, 10.0, 50.0, 30.0),
+        rule: FillRule::NonZero,
+        edges: EdgeMode::Smooth,
+    });
+    let vector = picture(
+        &mut list,
+        ImageData {
+            format: ImageFormat::Svg,
+            bytes: Arc::from(&svg[..]),
+            width: 10,
+            height: 10,
+        },
+        Rect::new(100.0, 50.0, 20.0, 20.0),
+    );
+    list.items = vec![Item::Group(clipped), vector];
+    let out = export_one(&list);
+    assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+    let ops = page_content(&out.pdf, "75");
+    assert!(
+        ops.contains("10 10 m\n60 10 l\n60 40 l\n10 40 l\nh\nW\nn\n"),
+        "{ops}"
+    );
+    // The SVG's green square is a path, scaled to the picture's box.
+    assert!(ops.contains("0 1 0 rg"), "{ops}");
+    assert!(ops.contains("2 0 0 2 100 50 cm"), "{ops}");
+    assert_eq!(
+        ops.matches(" Do").count(),
+        0,
+        "no image XObject for a vector picture"
+    );
+}
+
+#[test]
+fn an_invalid_list_names_its_page() {
+    let good = DisplayList::new(10.0, 10.0).expect("a list");
+    let mut bad = DisplayList::new(10.0, 10.0).expect("a list");
+    bad.items = vec![Item::Path(PathItem {
+        fill: None,
+        ..PathItem::filled(rect(0.0, 0.0, 1.0, 1.0), solid("000000"))
+    })];
+    let err = export(
+        &[PdfPage::new(&good, &[]), PdfPage::new(&bad, &[])],
+        &PdfOptions::default(),
+    )
+    .expect_err("the second page is invalid");
+    assert_eq!(
+        err,
+        PdfError::Invalid {
+            page: 2,
+            error: DrawError::PaintsNothing
+        }
+    );
+}
+
+#[test]
+fn a_transformed_group_places_its_items() {
+    let mut moved = Group::new(vec![filled(rect(0.0, 0.0, 10.0, 10.0), "FF0000")]);
+    moved.transform = Affine::translate(30.0, 40.0);
+    let out = export_one(&slide(vec![Item::Group(moved)]));
+    let ops = page_content(&out.pdf, "405");
+    assert!(ops.contains("1 0 0 1 30 40 cm"), "{ops}");
+}

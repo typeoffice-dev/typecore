@@ -1,0 +1,19 @@
+[package]
+name = "slideglance-pdf-inspect"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Test support: reads the objects, streams and text back out of a PDF slideglance-pdf wrote"
+
+# Standalone, like testing/ooxml-compare: slideglance-pdf takes it as a dev-dependency.
+[workspace]
+
+[dependencies]
+miniz_oxide = "0.8"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

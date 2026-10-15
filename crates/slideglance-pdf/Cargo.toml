@@ -12,3 +12,21 @@ workspace = true
 
 [dependencies]
 slideglance-draw.workspace = true
+slideglance-color.workspace = true
+slideglance-font.workspace = true
+slideglance-text.workspace = true
+slideglance-image.workspace = true
+# A filtered group is drawn into pixels by the raster backend, the one place a page holds
+# pixels the slide's vectors did not, so the page and the PNG hold the same ones.
+slideglance-raster.workspace = true
+pdf-writer.workspace = true
+subsetter.workspace = true
+miniz_oxide.workspace = true
+ttf-parser.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+# The reader the tests share for what a written PDF holds.
+slideglance-pdf-inspect = { path = "../../testing/pdf-inspect" }
+png.workspace = true
+ttf-parser.workspace = true
