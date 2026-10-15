@@ -184,7 +184,12 @@ fn expand_runs(data: &[u8]) -> Result<Vec<u8>, MtxError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LENGTH_MISMATCH, decode};
+    use super::{LENGTH_MISMATCH, PRELOAD_SIZE, decode, decode_with_length, preload};
+
+    /// What the 24-bit length field holds at most, plus one: a longer decoded length is
+    /// stored wrapped at this. Written here rather than read from the decoder so a change
+    /// to the decoder's constant is not followed by the blocks the tests build.
+    const FIELD_WRAP: usize = 1 << 24;
 
     /// Block 1 of the committed sample's MicroType Express payload.
     fn sample_block() -> Vec<u8> {
@@ -230,5 +235,264 @@ mod tests {
         let mut block = sample_block();
         block.push(0);
         assert_eq!(decode(&block), Err(LENGTH_MISMATCH));
+    }
+
+    /// The adaptive Huffman tree of the sample code (`AHUFF`), written again for encoding:
+    /// the decoder's own is private to its module and only reads. Both grow the same tree
+    /// from the same symbols, so a symbol is written as the path from the root to its leaf.
+    mod encoder {
+        const ROOT: usize = 1;
+
+        #[derive(Clone, Copy, Default)]
+        struct Node {
+            up: usize,
+            left: usize,
+            right: usize,
+            code: Option<u16>,
+            weight: u64,
+        }
+
+        pub struct Tree {
+            nodes: Vec<Node>,
+            leaf_of: Vec<usize>,
+        }
+
+        /// Bits written from the most significant down, the order `BitReader` reads them in.
+        #[derive(Default)]
+        pub struct BitWriter {
+            pub bytes: Vec<u8>,
+            used: u8,
+        }
+
+        impl BitWriter {
+            pub fn bit(&mut self, bit: bool) {
+                if self.used == 0 {
+                    self.bytes.push(0);
+                }
+                if bit && let Some(last) = self.bytes.last_mut() {
+                    *last |= 0x80 >> self.used;
+                }
+                self.used = (self.used + 1) % 8;
+            }
+
+            pub fn value(&mut self, bits: u32, value: u32) {
+                for shift in (0..bits).rev() {
+                    self.bit(value >> shift & 1 == 1);
+                }
+            }
+        }
+
+        impl Tree {
+            pub fn new(range: usize) -> Self {
+                let mut nodes = vec![Node::default(); 2 * range];
+                for (i, node) in nodes.iter_mut().enumerate().skip(2) {
+                    node.up = i / 2;
+                    node.weight = 1;
+                }
+                for (i, node) in nodes.iter_mut().enumerate().take(range).skip(ROOT) {
+                    node.left = 2 * i;
+                    node.right = 2 * i + 1;
+                }
+                let mut leaf_of = vec![0; range];
+                for i in 0..range {
+                    nodes[range + i].code = u16::try_from(i).ok();
+                    leaf_of[i] = range + i;
+                }
+                for i in (ROOT..range).rev() {
+                    nodes[i].weight = nodes[2 * i].weight + nodes[2 * i + 1].weight;
+                }
+                let mut tree = Self { nodes, leaf_of };
+                if range > 256 && range < 512 {
+                    tree.update_weight(tree.leaf_of[256]);
+                    tree.update_weight(tree.leaf_of[257]);
+                    for _ in 0..12 {
+                        tree.update_weight(tree.leaf_of[range - 3]);
+                    }
+                    for _ in 0..6 {
+                        tree.update_weight(tree.leaf_of[range - 2]);
+                    }
+                } else {
+                    for _ in 0..2 {
+                        for i in 0..range {
+                            tree.update_weight(tree.leaf_of[i]);
+                        }
+                    }
+                }
+                tree
+            }
+
+            /// Writes `symbol` and counts it, as the decoder does on reading it.
+            pub fn write(&mut self, symbol: usize, out: &mut BitWriter) {
+                let leaf = self.leaf_of[symbol];
+                let mut path = Vec::new();
+                let mut at = leaf;
+                while at != ROOT {
+                    let up = self.nodes[at].up;
+                    path.push(self.nodes[up].right == at);
+                    at = up;
+                }
+                for bit in path.into_iter().rev() {
+                    out.bit(bit);
+                }
+                self.update_weight(leaf);
+            }
+
+            fn update_weight(&mut self, mut a: usize) {
+                while a != ROOT {
+                    let weight = self.nodes[a].weight;
+                    let mut b = a - 1;
+                    if self.nodes[b].weight == weight {
+                        while b > ROOT && self.nodes[b - 1].weight == weight {
+                            b -= 1;
+                        }
+                        if b > ROOT {
+                            self.swap_nodes(a, b);
+                            a = b;
+                        }
+                    }
+                    self.nodes[a].weight = weight + 1;
+                    a = self.nodes[a].up;
+                }
+                self.nodes[ROOT].weight += 1;
+            }
+
+            fn swap_nodes(&mut self, a: usize, b: usize) {
+                let (up_a, up_b) = (self.nodes[a].up, self.nodes[b].up);
+                self.nodes.swap(a, b);
+                self.nodes[a].up = up_a;
+                self.nodes[b].up = up_b;
+                for node in [a, b] {
+                    match self.nodes[node].code {
+                        None => {
+                            let (left, right) = (self.nodes[node].left, self.nodes[node].right);
+                            self.nodes[left].up = node;
+                            self.nodes[right].up = node;
+                        }
+                        Some(code) => self.leaf_of[usize::from(code)] = node,
+                    }
+                }
+            }
+        }
+    }
+
+    /// An LZCOMP block whose decoded length is `field + wraps * 2^24` while its length
+    /// field holds `field` alone, and the bytes it decodes to: `literals` literals, then
+    /// copies of the literals so far (distance 1; never the preload, which holds every
+    /// byte value) that double them until the length is reached. With `run_length`, the
+    /// block is run-length coded over those bytes, the first of which is an escape byte
+    /// that none of the others equals.
+    fn wrapped_block(
+        field: u32,
+        wraps: usize,
+        literals: usize,
+        run_length: bool,
+    ) -> (Vec<u8>, Vec<u8>) {
+        use encoder::{BitWriter, Tree};
+
+        let total = field as usize + wraps * FIELD_WRAP;
+        let mut dist_ranges = 1;
+        while (1usize << (3 * dist_ranges)) < total {
+            dist_ranges += 1;
+        }
+        let mut symbols = Tree::new(256 + 8 * dist_ranges + 3);
+        let mut lengths = Tree::new(8);
+        let mut distances = Tree::new(8);
+        let mut out = BitWriter::default();
+        out.bit(run_length);
+        out.value(24, field);
+
+        fn literal(symbols: &mut Tree, byte: u8, history: &mut Vec<u8>, out: &mut BitWriter) {
+            symbols.write(usize::from(byte), out);
+            history.push(byte);
+        }
+
+        let mut history = preload();
+        for i in 0..literals {
+            // Bytes from 0 to 250 only, so 255 is free to be the escape byte.
+            let byte = if run_length && i == 0 {
+                255
+            } else {
+                (i % 251) as u8
+            };
+            literal(&mut symbols, byte, &mut history, &mut out);
+        }
+        // Copies start after the preload and the escape byte.
+        let source = PRELOAD_SIZE + usize::from(run_length);
+        let end = PRELOAD_SIZE + total;
+        while history.len() < end {
+            let room = end - history.len();
+            if room < 2 {
+                literal(&mut symbols, 0, &mut history, &mut out);
+                continue;
+            }
+            // A copy of `length` bytes is stored as `length - 2`, in base 4 digits of two
+            // bits, the first inside the symbol and each continued by a flag bit.
+            let length = (history.len() - source).min(room);
+            let mut digits = Vec::new();
+            let mut rest = length - 2;
+            loop {
+                digits.push(rest % 4);
+                rest /= 4;
+                if rest == 0 {
+                    break;
+                }
+            }
+            digits.reverse();
+            let chunk = |i: usize| digits[i] | if i + 1 < digits.len() { 4 } else { 0 };
+            symbols.write(256 + chunk(0), &mut out);
+            for i in 1..digits.len() {
+                lengths.write(chunk(i), &mut out);
+            }
+            // One distance digit of zero: the copy ends at the last byte written.
+            distances.write(0, &mut out);
+            let start = history.len() - length;
+            history.extend_from_within(start..);
+        }
+        (
+            out.bytes,
+            history.split_off(PRELOAD_SIZE + usize::from(run_length)),
+        )
+    }
+
+    /// Decodes a block whose length field holds `1000` and whose decoded length is that
+    /// plus `wraps` times 2^24: only the recovery of the wrapped length can read it. The
+    /// recovery tries lengths up to 32 bytes decoded per byte of block, so the block holds
+    /// enough literals (about 8 bits each) to admit the length.
+    fn assert_recovered(wraps: usize, literals: usize, run_length: bool) {
+        let field = 1000;
+        let (block, expected) = wrapped_block(field, wraps, literals, run_length);
+        assert_eq!(length_field(&block), field);
+        let decoded_length = field as usize + wraps * FIELD_WRAP;
+        assert!(
+            block.len() * 32 >= decoded_length,
+            "{} bytes of block cannot reach {decoded_length} decoded bytes",
+            block.len(),
+        );
+        assert!(
+            decode_with_length(&block, field as usize).is_err(),
+            "the stored length alone is not the block's length"
+        );
+        let out = decode(&block).expect("the wrapped length is found");
+        assert!(
+            out == expected,
+            "{} bytes decoded, {} expected",
+            out.len(),
+            expected.len()
+        );
+    }
+
+    #[test]
+    fn a_length_wrapped_once_is_recovered() {
+        assert_recovered(1, 600_000, false);
+    }
+
+    #[test]
+    fn a_wrapped_length_is_recovered_in_a_run_length_coded_block() {
+        assert_recovered(1, 600_000, true);
+    }
+
+    #[test]
+    fn a_length_wrapped_twice_is_recovered() {
+        assert_recovered(2, 1_200_000, false);
     }
 }
