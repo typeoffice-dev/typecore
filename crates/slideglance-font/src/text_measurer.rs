@@ -238,6 +238,39 @@ pub trait TextMeasurer {
         self.measure_run_width(text, font_size_pt, style, props, chain)
     }
 
+    /// Every character of `text` standing upright in a vertical line, each
+    /// in a cell of its own: its advance down the line, as
+    /// [`TextMeasurer::measure_upright_advance`] sums them, and the glyph
+    /// that draws it, the face's vertical form (`vert`, `vrt2`) where it has
+    /// one. The drawer stands these glyphs in their cells and never shapes or
+    /// looks a character up again. The default names no glyph and answers
+    /// each character's upright advance.
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        let mut buf = [0_u8; 4];
+        RunGlyphs {
+            advances: text
+                .chars()
+                .map(|ch| {
+                    self.measure_upright_advance(
+                        ch.encode_utf8(&mut buf),
+                        font_size_pt,
+                        style,
+                        props,
+                        chain,
+                    )
+                })
+                .collect(),
+            glyphs: vec![None; text.chars().count()],
+        }
+    }
+
     /// Natural line-height (× fontSize) for the run's primary or EA
     /// font. Defaults to `1.2` when no metrics resolve.
     fn get_line_height_ratio(&self, font_family: Option<&str>, font_family_ea: Option<&str>)
@@ -1899,6 +1932,58 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         total
     }
 
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> RunGlyphs {
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        let styled = RunProperties {
+            bold: Some(style.bold || props.bold.unwrap_or(false)),
+            italic: Some(style.italic || props.italic.unwrap_or(false)),
+            ..props.clone()
+        };
+        let mut out = RunGlyphs::default();
+        for part in text_measure::split_by_script(text) {
+            let face = self.face_for(&part.text, part.script, &styled, theme_fallback);
+            for ch in part.text.chars() {
+                let Some(face) = face.as_ref() else {
+                    out.advances.push(0.0);
+                    out.glyphs.push(None);
+                    continue;
+                };
+                // Each character its own cell, shaped upright in the face
+                // that carries it, as the upright advance is measured.
+                let mut buf = [0_u8; 4];
+                let segment = crate::fallback::faced_run_segment(
+                    self.resolver,
+                    face,
+                    &styled,
+                    part.script,
+                    ch.encode_utf8(&mut buf),
+                    self.script_fonts,
+                    theme_fallback,
+                    ShapeOptions::upright(),
+                );
+                out.advances.push(segment.upright_advance_px(font_size_pt));
+                out.glyphs.push(
+                    crate::fallback::character_glyphs(std::slice::from_ref(&segment), font_size_pt)
+                        .into_iter()
+                        .next()
+                        .flatten(),
+                );
+            }
+        }
+        out
+    }
+
     fn get_line_height_ratio(
         &self,
         font_family: Option<&str>,
@@ -2173,6 +2258,18 @@ impl TextMeasurer for ColumnMeasurer<'_> {
             .measure_upright_advance(text, font_size_pt, style, props, chain)
     }
 
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        self.inner
+            .measure_upright_glyphs(text, font_size_pt, style, props, chain)
+    }
+
     fn get_line_height_ratio(
         &self,
         _font_family: Option<&str>,
@@ -2231,6 +2328,37 @@ impl<'a> UprightMeasurer<'a> {
     #[must_use]
     pub fn new(inner: &'a dyn TextMeasurer) -> Self {
         Self { inner }
+    }
+
+    /// The glyphs of a `kumimoji` run's digits, two to a row: each row's
+    /// length down the column on its first digit and nothing on its second,
+    /// and each digit's glyphs as the row sets them across, unturned
+    /// (`kumimoji` off).
+    fn kumimoji_glyphs(
+        &self,
+        digits: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+    ) -> RunGlyphs {
+        let flat = RunProperties {
+            kumimoji: None,
+            ..props.clone()
+        };
+        let row = kumimoji_row_px(self.inner, font_size_pt, props);
+        let chars: Vec<char> = digits.chars().collect();
+        let mut out = RunGlyphs::default();
+        for pair in chars.chunks(2) {
+            let text: String = pair.iter().collect();
+            let across = self
+                .inner
+                .measure_run_glyphs(&text, font_size_pt, style, &flat, None);
+            for (index, glyphs) in across.glyphs.into_iter().enumerate() {
+                out.advances.push(if index == 0 { row } else { 0.0 });
+                out.glyphs.push(glyphs);
+            }
+        }
+        out
     }
 }
 
@@ -2299,6 +2427,59 @@ impl TextMeasurer for UprightMeasurer<'_> {
             .sum()
     }
 
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        // Part by part, as `measure_run_width` measures them: an East Asian
+        // part stands upright, a `kumimoji` run's digits two to a row, every
+        // other part turned with the line.
+        let mut out = RunGlyphs::default();
+        let mut extend = |glyphs: RunGlyphs| {
+            out.advances.extend(glyphs.advances);
+            out.glyphs.extend(glyphs.glyphs);
+        };
+        for part in text_measure::split_by_script(text) {
+            if part.script.is_ea() {
+                extend(self.inner.measure_upright_glyphs(
+                    &part.text,
+                    font_size_pt,
+                    style,
+                    props,
+                    chain,
+                ));
+            } else if props.kumimoji == Some(true) {
+                for piece in kumimoji_pieces(&part.text) {
+                    match piece {
+                        KumimojiPiece::Digits(digits) => {
+                            extend(self.kumimoji_glyphs(digits, font_size_pt, style, props));
+                        }
+                        KumimojiPiece::Turned(turned) => extend(self.inner.measure_run_glyphs(
+                            turned,
+                            font_size_pt,
+                            style,
+                            props,
+                            chain,
+                        )),
+                    }
+                }
+            } else {
+                extend(self.inner.measure_run_glyphs(
+                    &part.text,
+                    font_size_pt,
+                    style,
+                    props,
+                    chain,
+                ));
+            }
+        }
+        out
+    }
+
     fn measure_upright_advance(
         &self,
         text: &str,
@@ -2309,6 +2490,18 @@ impl TextMeasurer for UprightMeasurer<'_> {
     ) -> f64 {
         self.inner
             .measure_upright_advance(text, font_size_pt, style, props, chain)
+    }
+
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        self.inner
+            .measure_upright_glyphs(text, font_size_pt, style, props, chain)
     }
 
     fn get_line_height_ratio(

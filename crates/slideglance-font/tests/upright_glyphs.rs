@@ -1,0 +1,145 @@
+//! A body standing its East Asian characters upright names the glyphs it
+//! measured them by: each character's vertical form and its `vmtx`
+//! advance, from the measurer paired to the drawing, in Korean, Japanese,
+//! Simplified and Traditional Chinese alike (CJK equality).
+
+mod common;
+
+use slideglance_font::text_model::RunProperties;
+use slideglance_font::{
+    BufferFontResolver, CjkPlatform, FontFace, FontMapping, FontStyle, PairedTextMeasurer,
+    ScriptFontContext, ShapeOptions, TextMeasurer, UprightMeasurer, shape,
+};
+
+const SIZE_PT: f64 = 18.0;
+
+fn noto(file: &str) -> FontFace {
+    FontFace::from_bytes(common::font(file), 0).expect("the face parses")
+}
+
+fn run(family: &str, lang: &str) -> RunProperties {
+    RunProperties {
+        font_family: Some(family.to_owned()),
+        font_family_ea: Some(family.to_owned()),
+        lang: Some(lang.to_owned()),
+        ..RunProperties::default()
+    }
+}
+
+/// Each script's own face, its characters stood upright: every East Asian
+/// character names its glyph, its advance is the upright advance the line
+/// was measured by, and a corner bracket names the face's vertical
+/// form rather than its horizontal glyph.
+#[test]
+fn every_cjk_script_names_its_upright_glyphs() {
+    for (file, family, lang, text) in [
+        (
+            "NotoSansCJKkr-Regular.otf",
+            "Noto Sans CJK KR",
+            "ko-KR",
+            "한국「어」。",
+        ),
+        (
+            "NotoSansCJKjp-Regular.otf",
+            "Noto Sans CJK JP",
+            "ja-JP",
+            "かな「漢」。",
+        ),
+        (
+            "NotoSansCJKsc-Regular.otf",
+            "Noto Sans CJK SC",
+            "zh-CN",
+            "简体「字」。",
+        ),
+        (
+            "NotoSansCJKtc-Regular.otf",
+            "Noto Sans CJK TC",
+            "zh-TW",
+            "繁體「字」。",
+        ),
+    ] {
+        let face = noto(file);
+        let mut resolver = BufferFontResolver::new();
+        resolver.insert(family, face.clone());
+        let scripts = ScriptFontContext::empty();
+        let mapping = FontMapping::new();
+        let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+        let upright = UprightMeasurer::new(&paired);
+        let props = run(family, lang);
+        let style = FontStyle::default();
+        let glyphs = upright.measure_run_glyphs(text, SIZE_PT, style, &props, None);
+        let count = text.chars().count();
+        assert_eq!(glyphs.advances.len(), count, "{lang}");
+        assert_eq!(glyphs.glyphs.len(), count, "{lang}");
+        let total: f64 = glyphs.advances.iter().sum();
+        let measured = upright.measure_run_width(text, SIZE_PT, style, &props, None);
+        assert!(
+            (total - measured).abs() < 1e-6,
+            "{lang}: {total} {measured}"
+        );
+        for (ch, drawn) in text.chars().zip(&glyphs.glyphs) {
+            let drawn = drawn
+                .as_ref()
+                .unwrap_or_else(|| panic!("{lang} {ch} names no glyph"));
+            assert_eq!(drawn.face.family_name(), face.family_name(), "{lang} {ch}");
+            let mut buf = [0_u8; 4];
+            let s = ch.encode_utf8(&mut buf);
+            let upright_id = shape(&face, s, ShapeOptions::upright())[0].glyph.0;
+            assert_eq!(drawn.glyphs[0].id, upright_id, "{lang} {ch}");
+        }
+        // The corner bracket stands in its vertical form, another glyph than
+        // the one a horizontal line draws (a Traditional Chinese full stop
+        // stands centred in either and keeps its glyph).
+        let bracket = 2;
+        let horizontal = paired.measure_run_glyphs("「", SIZE_PT, style, &props, None);
+        assert_ne!(
+            glyphs.glyphs[bracket].as_ref().map(|g| g.glyphs[0].id),
+            horizontal.glyphs[0].as_ref().map(|g| g.glyphs[0].id),
+            "{lang}"
+        );
+    }
+}
+
+/// A Latin part of an upright body stays turned with the line: it names
+/// the glyphs a horizontal line draws, at their horizontal advances.
+#[test]
+fn a_latin_part_keeps_its_horizontal_glyphs() {
+    let face = noto("NotoSansCJKkr-Regular.otf");
+    let mut resolver = BufferFontResolver::new();
+    resolver.insert("Noto Sans CJK KR", face);
+    let scripts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+    let upright = UprightMeasurer::new(&paired);
+    let props = run("Noto Sans CJK KR", "ko-KR");
+    let style = FontStyle::default();
+    let mixed = upright.measure_run_glyphs("AB", SIZE_PT, style, &props, None);
+    let flat = paired.measure_run_glyphs("AB", SIZE_PT, style, &props, None);
+    assert_eq!(mixed.advances, flat.advances);
+    assert_eq!(mixed.glyphs, flat.glyphs);
+}
+
+/// A `kumimoji` run's digits stand two to a row: each row's length on its
+/// first digit and nothing on its second, every digit naming its glyph.
+#[test]
+fn kumimoji_digits_take_a_row_two_at_a_time() {
+    let face = noto("NotoSansCJKkr-Regular.otf");
+    let mut resolver = BufferFontResolver::new();
+    resolver.insert("Noto Sans CJK KR", face);
+    let scripts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+    let upright = UprightMeasurer::new(&paired);
+    let props = RunProperties {
+        kumimoji: Some(true),
+        ..run("Noto Sans CJK KR", "ko-KR")
+    };
+    let style = FontStyle::default();
+    let glyphs = upright.measure_run_glyphs("12345", SIZE_PT, style, &props, None);
+    let row = glyphs.advances[0];
+    assert!(row > 0.0);
+    assert_eq!(glyphs.advances, vec![row, 0.0, row, 0.0, row]);
+    assert!(glyphs.glyphs.iter().all(Option::is_some));
+    let measured = upright.measure_run_width("12345", SIZE_PT, style, &props, None);
+    assert!((3.0 * row - measured).abs() < 1e-6);
+}

@@ -209,6 +209,18 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         })
     }
 
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        self.inner
+            .measure_upright_glyphs(text, font_size_pt, style, props, chain)
+    }
+
     fn get_line_height_ratio(
         &self,
         font_family: Option<&str>,
