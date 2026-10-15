@@ -145,7 +145,7 @@ mod tests {
     use crate::paint::Paint;
     use crate::path::Path;
     use crate::picture::{ImageFormat, Picture};
-    use crate::style::{Fill, FillRule};
+    use crate::style::{EdgeMode, Fill, FillRule};
     use crate::text::GlyphRun;
 
     fn list() -> DisplayList {
@@ -261,6 +261,7 @@ mod tests {
             fill: None,
             stroke: None,
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         })];
         assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
         list.items = vec![Item::Path(PathItem::filled(square, black()))];

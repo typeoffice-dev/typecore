@@ -33,7 +33,7 @@ pub mod text;
 
 pub use error::{DrawError, Opacity};
 pub use filter::{
-    BlendMode, ColorMatrix, CompositeOp, Filter, Input, MorphologyOp, Primitive, Transfer,
+    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive, Transfer,
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
@@ -41,5 +41,5 @@ pub use list::DisplayList;
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{ImageData, ImageFormat, ImageId, Picture};
-pub use style::{Dash, Fill, FillRule, LineCap, LineJoin, Stroke};
+pub use style::{Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};

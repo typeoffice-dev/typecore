@@ -198,6 +198,26 @@ impl Primitive {
     }
 }
 
+/// The colour space a filter's primitives compute in (SVG's
+/// `color-interpolation-filters`).
+///
+/// Blurs, composites, blends, merges, colour matrices, component transfers
+/// and morphology read and write channel values in this space: a backend
+/// converts each input into it and the result back to sRGB. A flood's
+/// colour is stated in sRGB and converted like an input. SlideGlance 1 sets
+/// `sRGB` on 11 of its 29 filters (shadows and glows whose colour must stay
+/// the colour the deck names) and leaves the rest at SVG's default, so both
+/// are in use and the choice is the filter's, never the backend's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FilterSpace {
+    /// Linear light, SVG's default: a 50 % blur of black over white is
+    /// lighter than in sRGB.
+    #[default]
+    LinearRgb,
+    /// The gamma-encoded values the colours are stated in.
+    Srgb,
+}
+
 /// A filter: a region and the primitives drawn in it, in order.
 ///
 /// Invariants, checked by [`Filter::new`]: the region covers some area, at
@@ -208,12 +228,13 @@ impl Primitive {
 pub struct Filter {
     region: Rect,
     primitives: Vec<Primitive>,
+    space: FilterSpace,
 }
 
 impl Filter {
     /// The filter drawing `primitives` in `region`, a rectangle in the
     /// filtered group's user space past which nothing the filter makes is
-    /// drawn.
+    /// drawn, computing in [`FilterSpace::LinearRgb`] as SVG does.
     ///
     /// # Errors
     ///
@@ -240,7 +261,11 @@ impl Filter {
                 }
             }
         }
-        Ok(Self { region, primitives })
+        Ok(Self {
+            region,
+            primitives,
+            space: FilterSpace::default(),
+        })
     }
 
     /// The region, in the filtered group's user space.
@@ -253,6 +278,19 @@ impl Filter {
     #[must_use]
     pub fn primitives(&self) -> &[Primitive] {
         &self.primitives
+    }
+
+    /// The colour space the primitives compute in.
+    #[must_use]
+    pub fn space(&self) -> FilterSpace {
+        self.space
+    }
+
+    /// The filter computing in `space`.
+    #[must_use]
+    pub fn with_space(mut self, space: FilterSpace) -> Self {
+        self.space = space;
+        self
     }
 }
 
@@ -299,6 +337,17 @@ mod tests {
     fn a_shadow_graph_reads_only_results_before_each_primitive() {
         let filter = Filter::new(region(), shadow()).expect("valid");
         assert_eq!(filter.primitives().len(), 5);
+    }
+
+    #[test]
+    fn a_filter_computes_in_linear_light_unless_it_names_srgb() {
+        let filter = Filter::new(region(), shadow()).expect("valid");
+        assert_eq!(filter.space(), FilterSpace::LinearRgb);
+        let srgb = filter.clone().with_space(FilterSpace::Srgb);
+        assert_eq!(srgb.space(), FilterSpace::Srgb);
+        // The space is part of what the filter draws, so two filters that
+        // differ only in it are different filters.
+        assert_ne!(srgb, filter);
     }
 
     #[test]

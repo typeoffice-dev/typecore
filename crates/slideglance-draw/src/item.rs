@@ -12,7 +12,7 @@ use crate::geom::Affine;
 use crate::paint::Paint;
 use crate::path::Path;
 use crate::picture::Picture;
-use crate::style::{Fill, FillRule, Stroke};
+use crate::style::{EdgeMode, Fill, FillRule, Stroke};
 use crate::text::GlyphRun;
 
 /// One thing a display list draws.
@@ -43,6 +43,8 @@ pub struct PathItem {
     /// True when the stroke is drawn before the fill (SVG's
     /// `paint-order: stroke`), so the fill covers the stroke's inner half.
     pub stroke_first: bool,
+    /// How the fill's and the stroke's edges are drawn.
+    pub edges: EdgeMode,
 }
 
 impl PathItem {
@@ -54,6 +56,7 @@ impl PathItem {
             fill: Some(fill),
             stroke: None,
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         }
     }
 
@@ -65,6 +68,7 @@ impl PathItem {
             fill: None,
             stroke: Some(stroke),
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         }
     }
 
@@ -82,6 +86,9 @@ pub struct Clip {
     pub path: Path,
     /// Which points of a self-crossing outline are inside.
     pub rule: FillRule,
+    /// How the clip's edge is drawn: [`EdgeMode::Crisp`] cuts the group on
+    /// whole pixels.
+    pub edges: EdgeMode,
 }
 
 /// Which value of a mask's drawing sets how much shows.
@@ -256,8 +263,19 @@ mod tests {
             fill: None,
             stroke: None,
             stroke_first: false,
+            edges: EdgeMode::Smooth,
         };
         assert!(!bare.paints_anything());
+    }
+
+    #[test]
+    fn a_path_item_draws_smooth_edges_unless_asked_for_crisp_ones() {
+        // Crisp edges are the exception SlideGlance 1 asked for site by
+        // site; every other path is anti-aliased.
+        assert_eq!(PathItem::filled(square(), red()).edges, EdgeMode::Smooth);
+        let stroke = Stroke::new(red().paint, 1.0).expect("valid");
+        assert_eq!(PathItem::stroked(square(), stroke).edges, EdgeMode::Smooth);
+        assert_eq!(EdgeMode::default(), EdgeMode::Smooth);
     }
 
     #[test]
@@ -273,6 +291,7 @@ mod tests {
         clipped.clip = Some(Clip {
             path: square(),
             rule: FillRule::EvenOdd,
+            edges: EdgeMode::Crisp,
         });
         assert!(!clipped.is_plain());
     }
