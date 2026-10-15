@@ -43,6 +43,38 @@ fn an_image_is_defined_once_and_each_picture_maps_its_source_onto_its_box() {
 }
 
 #[test]
+fn an_svg_picture_is_written_at_the_size_it_is_drawn() {
+    let mut list = DisplayList::new(500.0, 300.0).expect("a list");
+    let id = list
+        .add_image(ImageData {
+            format: ImageFormat::Svg,
+            bytes: Arc::from(&b"<svg/>"[..]),
+            width: 199,
+            height: 119,
+        })
+        .expect("an id");
+    let cropped = Picture::new(
+        id,
+        Rect::new(100.0, 50.0, 200.0, 120.0),
+        Some(Rect::new(99.5, 0.0, 99.5, 119.0)),
+    )
+    .expect("a picture");
+    list.items = vec![Item::Picture(cropped)];
+    let svg = write_svg(&list).expect("written");
+    let doc = Document::parse(&svg).expect("parsed");
+    // No shared definition: the image is written inside its viewport, at
+    // twice its intrinsic width where half of it fills the box.
+    assert!(elements(&doc, "use").is_empty());
+    let image = only(&doc, "image");
+    assert_eq!(image.attribute("width"), Some("400"));
+    assert_eq!(image.attribute("height"), Some("120"));
+    assert_eq!(image.attribute("x"), Some("-200"));
+    let viewport = image.parent_element().expect("its viewport");
+    assert_eq!(viewport.tag_name().name(), "svg");
+    assert_eq!(viewport.attribute("width"), Some("200"));
+}
+
+#[test]
 fn decoded_pixels_become_a_png() {
     let mut list = DisplayList::new(10.0, 10.0).expect("a list");
     let pixels =
