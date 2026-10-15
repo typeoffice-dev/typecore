@@ -33,11 +33,11 @@ use crate::cjk_fallback::CjkPlatform;
 use crate::font_resolver::{
     BufferFontResolver, CjkFallbackResolver, FontResolver, FontVariantResolver, MappedFontResolver,
 };
+use crate::line_metrics::drawn_faces_ascender_ratio;
 use crate::mapping::FontMapping;
 use crate::opentype::FontFace;
 use crate::script_context::ScriptFontContext;
 use crate::shaping::{KernThreshold, MissingGlyphAdvance, ShapeOptions};
-use crate::text_block::drawn_faces_ascender_ratio;
 use crate::text_measure;
 use crate::text_model::RunProperties;
 use slideglance_units::Pt;
@@ -249,7 +249,7 @@ pub trait TextMeasurer {
     /// families resolve to. A measurer that wraps another answers for
     /// the one it wraps.
     fn kumimoji_row(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
-        crate::text_block::SINGLE_LINE_PITCH_EM
+        crate::line_metrics::SINGLE_LINE_PITCH_EM
             * self.get_ascender_ratio(font_family, font_family_ea)
     }
 
@@ -263,7 +263,7 @@ pub trait TextMeasurer {
     /// resolve to. A measurer that wraps another answers for the one it
     /// wraps.
     fn upright_centre(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
-        let line = crate::text_block::SINGLE_LINE_PITCH_EM;
+        let line = crate::line_metrics::SINGLE_LINE_PITCH_EM;
         let ascent = self.get_ascender_ratio(font_family, font_family_ea);
         (ascent - (line - ascent)) / 2.0
     }
@@ -508,7 +508,7 @@ pub enum LineHeightSource {
     /// `OS/2` table.
     WinMetrics,
     /// PowerPoint's rule: every single-spaced line is
-    /// [`crate::text_block::SINGLE_LINE_PITCH_EM`] of its size, whatever
+    /// [`crate::line_metrics::SINGLE_LINE_PITCH_EM`] of its size, whatever
     /// the face, and the baseline divides that line in the proportion
     /// of the face's ascent to its descent (`OS/2` Windows metrics, or
     /// the typographic ones where `fsSelection` bit 7 asks for them).
@@ -527,7 +527,7 @@ fn face_line_height_ratio(face: &FontFace, source: LineHeightSource) -> Option<f
     }
     let from_hhea = (f64::from(face.ascender()) + f64::from(face.descender()).abs()) / upem;
     Some(match source {
-        LineHeightSource::PowerPoint => crate::text_block::SINGLE_LINE_PITCH_EM,
+        LineHeightSource::PowerPoint => crate::line_metrics::SINGLE_LINE_PITCH_EM,
         LineHeightSource::Face | LineHeightSource::Table => from_hhea,
         LineHeightSource::WinMetrics => face
             .windows_metrics()
@@ -541,7 +541,7 @@ fn face_line_height_ratio(face: &FontFace, source: LineHeightSource) -> Option<f
 /// a share of the font size, or `None` for an em of zero.
 ///
 /// Under [`LineHeightSource::PowerPoint`] it is the
-/// [`crate::text_block::SINGLE_LINE_PITCH_EM`] line divided in the
+/// [`crate::line_metrics::SINGLE_LINE_PITCH_EM`] line divided in the
 /// proportion of ascent to descent: measured in PowerPoint 16.113 for
 /// Mac at 100 pt, a top-anchored box with no inset puts the first
 /// baseline at 94.1 pt for Calibri (win 1950/550), 97.0 pt for Arial,
@@ -563,7 +563,7 @@ pub(crate) fn face_ascender_ratio(face: &FontFace, source: LineHeightSource) -> 
     let Some((ascent, descent)) = single_line_extent(face) else {
         return Some(ascender / upem);
     };
-    Some(crate::text_block::SINGLE_LINE_PITCH_EM * ascent / (ascent + descent))
+    Some(crate::line_metrics::SINGLE_LINE_PITCH_EM * ascent / (ascent + descent))
 }
 
 /// The ascent and descent PowerPoint divides a face's single line by, as
@@ -671,7 +671,7 @@ fn stacked_extent(face: &FontFace) -> Option<(f64, f64)> {
 
 /// How far one row of `kumimoji` digits steps down an upright
 /// (`eaVert`) column in `face`, as a share of the font size: the single
-/// line's pitch ([`crate::text_block::SINGLE_LINE_PITCH_EM`]) times the
+/// line's pitch ([`crate::line_metrics::SINGLE_LINE_PITCH_EM`]) times the
 /// part of the face's stacked extent ([`stacked_cell_of`]: the larger of
 /// its single-line extent and its `hhea` extent with the line gap less
 /// [`STACKED_GAP_ALLOWANCE_EM`]) above its single-line descent.
@@ -689,7 +689,7 @@ fn stacked_extent(face: &FontFace) -> Option<(f64, f64)> {
 #[must_use]
 pub fn kumimoji_row_of(face: &FontFace) -> Option<f64> {
     let (extent, descent) = stacked_extent(face)?;
-    Some(crate::text_block::SINGLE_LINE_PITCH_EM * (extent - descent))
+    Some(crate::line_metrics::SINGLE_LINE_PITCH_EM * (extent - descent))
 }
 
 /// How far above the baseline the middle of `face`'s em box stands, as a
@@ -1506,7 +1506,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
         self.fallback_face(latin.as_ref(), ea.as_ref(), None)
             .and_then(kumimoji_row_of)
             .unwrap_or_else(|| {
-                crate::text_block::SINGLE_LINE_PITCH_EM
+                crate::line_metrics::SINGLE_LINE_PITCH_EM
                     * text_measure::get_ascender_ratio(font_family, font_family_ea)
             })
     }
@@ -1517,7 +1517,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
         self.fallback_face(latin.as_ref(), ea.as_ref(), None)
             .and_then(upright_centre_of)
             .unwrap_or_else(|| {
-                let line = crate::text_block::SINGLE_LINE_PITCH_EM;
+                let line = crate::line_metrics::SINGLE_LINE_PITCH_EM;
                 let ascent = text_measure::get_ascender_ratio(font_family, font_family_ea);
                 (ascent - (line - ascent)) / 2.0
             })
@@ -1858,7 +1858,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         let props = Self::run_of(font_family, font_family_ea);
         self.first_face(&props, "")
             .and_then(|face| kumimoji_row_of(&face))
-            .unwrap_or(crate::text_block::SINGLE_LINE_PITCH_EM * DEFAULT_ASCENDER_RATIO)
+            .unwrap_or(crate::line_metrics::SINGLE_LINE_PITCH_EM * DEFAULT_ASCENDER_RATIO)
     }
 
     fn upright_centre(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
@@ -1866,7 +1866,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         self.first_face(&props, "")
             .and_then(|face| upright_centre_of(&face))
             .unwrap_or_else(|| {
-                let line = crate::text_block::SINGLE_LINE_PITCH_EM;
+                let line = crate::line_metrics::SINGLE_LINE_PITCH_EM;
                 (DEFAULT_ASCENDER_RATIO - (line - DEFAULT_ASCENDER_RATIO)) / 2.0
             })
     }
@@ -2372,7 +2372,7 @@ mod tests {
         let upem = f64::from(face.units_per_em());
         let from_face = (f64::from(face.ascender()) + f64::from(face.descender()).abs()) / upem;
         assert!(
-            (plain - crate::text_block::SINGLE_LINE_PITCH_EM).abs() < f64::EPSILON,
+            (plain - crate::line_metrics::SINGLE_LINE_PITCH_EM).abs() < f64::EPSILON,
             "{plain} is PowerPoint's single line"
         );
         let ascender = build().get_ascender_ratio(Some("Arial"), None);

@@ -55,9 +55,7 @@ use crate::text_measure::is_cjk_codepoint;
 use crate::text_measurer::{AtomicRunBox, FontStyle, TextMeasurer};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Default font size when a run has no explicit size and no defaults
-/// resolve.
-pub const DEFAULT_FONT_SIZE: f64 = 18.0;
+pub use crate::line_metrics::DEFAULT_FONT_SIZE;
 
 /// How far a line's measured width may exceed its column and still fit:
 /// float noise only.

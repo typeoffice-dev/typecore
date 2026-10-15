@@ -573,7 +573,7 @@ pub fn get_line_height_ratio(font_family: Option<&str>, font_family_ea: Option<&
 
 /// Returns the ascender ratio (in fontSize units) for the run's primary
 /// or East-Asian font: the share of PowerPoint's single line
-/// ([`crate::text_block::SINGLE_LINE_PITCH_EM`]) above the baseline, the
+/// ([`crate::line_metrics::SINGLE_LINE_PITCH_EM`]) above the baseline, the
 /// line divided in the proportion of the table's ascender to its
 /// descender, as the measurer that holds the face divides it
 /// ([`crate::LineHeightSource::PowerPoint`]). The table holds each face's
@@ -593,7 +593,7 @@ pub fn get_ascender_ratio(font_family: Option<&str>, font_family_ea: Option<&str
             let ascent = f64::from(m.ascender);
             let extent = ascent + f64::from(m.descender).abs();
             if extent > 0.0 {
-                crate::text_block::SINGLE_LINE_PITCH_EM * ascent / extent
+                crate::line_metrics::SINGLE_LINE_PITCH_EM * ascent / extent
             } else {
                 ascent / f64::from(m.units_per_em)
             }

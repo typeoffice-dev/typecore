@@ -12,9 +12,9 @@
 use crate::text_model::{StrikeType, UnderlineType};
 use ttf_parser::Tag;
 
+use crate::line_metrics::SINGLE_LINE_PITCH_EM;
+use crate::line_metrics::baseline_on_whole_point_pt;
 use crate::opentype::FontFace;
-use crate::text_block::SINGLE_LINE_PITCH_EM;
-use crate::text_block::baseline_on_whole_point_pt;
 use crate::text_measurer::{LineHeightSource, face_ascender_ratio, single_line_extent};
 
 /// Which edge of the single underline a face fixes, as a share of the em
@@ -431,7 +431,7 @@ pub const WAVE_END_SLACK_PT: f64 = 0.45;
 
 /// Where a solid or dashed line under a run `width_px` long ends, in px
 /// from the run's start: on the whole point nearest to the run's end, a
-/// half going on ([`crate::text_block::baseline_on_whole_point_pt`] rounds
+/// half going on ([`crate::line_metrics::baseline_on_whole_point_pt`] rounds
 /// the same way).
 ///
 /// Measured in PowerPoint 16.113 for Mac's own PDFs, Calibri `HHHH` and
@@ -444,7 +444,7 @@ pub const WAVE_END_SLACK_PT: f64 = 0.45;
 /// to 53 under a run 52.5 pt long).
 #[must_use]
 pub fn line_end_px(width_px: f64) -> f64 {
-    crate::text_block::baseline_on_whole_point_pt(width_px / PX_PER_PT) * PX_PER_PT
+    crate::line_metrics::baseline_on_whole_point_pt(width_px / PX_PER_PT) * PX_PER_PT
 }
 
 /// The dash patterns of the dashed kinds, in units of the single line's

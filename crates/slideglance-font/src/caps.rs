@@ -33,7 +33,7 @@
 
 use crate::text_model::{Paragraph, TextBody, TextCaps, TextRun};
 
-use crate::text_block::default_font_size_of;
+use crate::line_metrics::default_font_size_of;
 
 /// The reference face every `small` run is scaled against, chosen
 /// because it is the one face this crate can always resolve.
@@ -241,14 +241,16 @@ mod tests {
     #[test]
     fn a_run_with_no_stated_size_scales_off_the_bodys_default() {
         // No run in the body names a size, so `default_font_size_of`
-        // falls back to `crate::DEFAULT_FONT_SIZE`, and the
+        // falls back to `crate::line_metrics::DEFAULT_FONT_SIZE`, and the
         // shrunk letters scale off that.
         let body = body_of(vec![run("small", Some(TextCaps::Small), None)]);
         let out = resolve_caps(body);
         let shrunk = out.paragraphs[0].runs[0].properties.font_size;
         assert_eq!(
             shrunk,
-            Some(Pt(crate::DEFAULT_FONT_SIZE * small_caps_scale()))
+            Some(Pt(
+                crate::line_metrics::DEFAULT_FONT_SIZE * small_caps_scale()
+            ))
         );
     }
 }

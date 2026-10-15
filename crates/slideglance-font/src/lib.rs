@@ -72,6 +72,7 @@ pub mod item_breaks;
 pub mod kinsoku;
 pub mod last_resort;
 pub mod latin_defaults;
+pub mod line_metrics;
 pub mod mapping;
 pub mod memoising;
 pub mod name_table;
