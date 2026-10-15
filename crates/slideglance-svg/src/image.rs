@@ -3,12 +3,13 @@
 //! An encoded image is embedded as its own file when SVG viewers decode its
 //! format (PNG, JPEG, GIF, WebP, SVG). Decoded pixels ([`ImageFormat::Rgba8`])
 //! are encoded as PNG here, unpremultiplied first when they are
-//! premultiplied, since PNG stores straight alpha. BMP and TIFF are refused:
-//! no SVG viewer is relied on to decode them, and re-encoding them needs a
-//! decoder this crate does not carry.
+//! premultiplied, since PNG stores straight alpha. A BMP, which no SVG
+//! viewer is relied on to decode, is decoded by `slideglance-image` and
+//! re-encoded as PNG. TIFF is refused: no decoder in the workspace reads it.
 
 use png::{BitDepth, ColorType, Encoder};
 use slideglance_draw::{Alpha, ImageData, ImageFormat};
+use slideglance_image::{decode, unpremultiply};
 
 use crate::error::SvgError;
 use crate::fmt::base64;
@@ -42,10 +43,19 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             encoded = encode_png(image.width, image.height, alpha, &image.bytes)?;
             &encoded
         }
-        // NOT_IMPLEMENTED: re-encoding BMP and TIFF pictures as PNG for SVG
-        format @ (ImageFormat::Bmp | ImageFormat::Tiff) => {
-            return Err(SvgError::UnsupportedImage(format));
+        ImageFormat::Bmp => {
+            let pixels = decode(image).map_err(SvgError::Image)?;
+            media = "image/png";
+            encoded = encode_png(
+                pixels.width,
+                pixels.height,
+                Alpha::Straight,
+                &pixels.to_rgba8(),
+            )?;
+            &encoded
         }
+        // NOT_IMPLEMENTED: re-encoding TIFF pictures as PNG for SVG
+        ImageFormat::Tiff => return Err(SvgError::UnsupportedImage(ImageFormat::Tiff)),
     };
     Ok(format!("data:{media};base64,{}", base64(bytes)))
 }
@@ -72,22 +82,6 @@ fn encode_png(width: u32, height: u32, alpha: Alpha, pixels: &[u8]) -> Result<Ve
         .map_err(|e| SvgError::Png(e.to_string()))?;
     writer.finish().map_err(|e| SvgError::Png(e.to_string()))?;
     Ok(out)
-}
-
-/// One premultiplied pixel with its colour divided back out of its alpha,
-/// rounded to the nearest level; a transparent pixel stays black.
-fn unpremultiply(px: &[u8]) -> [u8; 4] {
-    let a = px.get(3).copied().unwrap_or(0);
-    if a == 0 {
-        return [0, 0, 0, 0];
-    }
-    let channel = |i: usize| {
-        let c = u32::from(px.get(i).copied().unwrap_or(0));
-        // `validate` keeps a premultiplied channel at or under its alpha,
-        // so the quotient is at most 255.
-        u8::try_from((c * 255 + u32::from(a) / 2) / u32::from(a)).unwrap_or(u8::MAX)
-    };
-    [channel(0), channel(1), channel(2), a]
 }
 
 #[cfg(test)]
@@ -120,12 +114,30 @@ mod tests {
         );
     }
 
+    /// A 1 by 1 BMP of one red pixel at 24 bits.
+    fn red_bmp() -> Vec<u8> {
+        let mut out = b"BM".to_vec();
+        out.extend_from_slice(&58u32.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&54u32.to_le_bytes());
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&1i32.to_le_bytes());
+        out.extend_from_slice(&1i32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes());
+        out.extend_from_slice(&24u16.to_le_bytes());
+        out.extend_from_slice(&[0; 24]);
+        out.extend_from_slice(&[0, 0, 255, 0]);
+        out
+    }
+
     #[test]
-    fn bmp_and_tiff_are_refused() {
-        assert_eq!(
+    fn a_bmp_is_re_encoded_as_png_and_tiff_is_refused() {
+        let url = data_url(&image(ImageFormat::Bmp, &red_bmp())).expect("a PNG");
+        assert_eq!(decoded_pixel(&url), vec![255, 0, 0, 255]);
+        assert!(matches!(
             data_url(&image(ImageFormat::Bmp, b"BM")),
-            Err(SvgError::UnsupportedImage(ImageFormat::Bmp))
-        );
+            Err(SvgError::Image(_))
+        ));
         assert_eq!(
             data_url(&image(ImageFormat::Tiff, b"II")),
             Err(SvgError::UnsupportedImage(ImageFormat::Tiff))

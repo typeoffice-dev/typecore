@@ -58,11 +58,27 @@ schemas skips a reference into a namespace no loaded file declares.
 | `presetTextWarpDefinitions.xml` | `89640bd4aeedfa2c578d1d1acc50d569865ebdef315fd4b468087c25e36acada` |
 
 - The root element of `presetShapeDefinitions.xml` is spelled `presetShapeDefinitons`, as published.
-- `presetShapeDefinitions.xml` defines `upDownArrow` twice and `upArrow` not at all. One of the two
-  is `upArrow`'s geometry; which one is settled against PowerPoint's rendering when the geometry
-  code is written. Every other `ST_ShapeType` token has exactly one definition.
+- `presetShapeDefinitions.xml` defines `upDownArrow` twice, in two byte-identical entries, and
+  `upArrow` not at all; the 1st edition's file (2006) has the same two entries. Every other
+  `ST_ShapeType` token has exactly one definition.
 - `ST_TextShapeType`'s `textNoShape` means no warp and has no definition; every other token has
   exactly one.
+
+### Errata
+
+`scripts/geometry-errata.xml` corrects `presetShapeDefinitions.xml` for `scripts/gen-geometry.py`,
+which writes one table entry per name. It is not a published file; `presets.rs` records its
+SHA-256 beside the source's.
+
+- `<shape name="upArrow">` supplies `upArrow`: LibreOffice's definition, added to
+  `oox/source/drawingml/customshapes/presetShapeDefinitions.xml` in LibreOffice core commit
+  `14af57cc7a47195490815519b8a6b15c7e31bc75` (2013-08-15, fdo#56976) and carried by SlideGlance 1.
+  Its path draws the vertices PowerPoint 16.113.4 for Mac draws, in PowerPoint's order
+  (`testing/powerpoint-probes/up-arrow`); its text rectangle and connection sites are not measured.
+- `<duplicate name="upDownArrow" resolution="identical">` keeps one of the two identical entries.
+
+The generator refuses a name defined twice that no `<duplicate>` names, a `<duplicate>` whose
+copies differ, and a `<shape>` for a name the published file defines.
 
 ## `open-xml-sdk/`: Microsoft extension namespaces
 

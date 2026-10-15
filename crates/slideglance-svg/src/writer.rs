@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use slideglance_draw::{
-    Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
-    Picture, SlideJump,
+    Affine, DisplayList, FillRule, GlyphRun, Group, ImageFormat, Item, Link, MaskKind, PathEl,
+    PathItem, Picture, SlideJump,
 };
 use slideglance_font::FontFace;
 
@@ -51,6 +51,11 @@ impl<'l> Writer<'l> {
     /// The whole document.
     pub(crate) fn document(mut self) -> Result<String, SvgError> {
         for (index, image) in self.list.images().iter().enumerate() {
+            // An SVG picture is written where it is drawn, at its drawn size
+            // ([`Writer::picture`]).
+            if image.format == ImageFormat::Svg {
+                continue;
+            }
             let url = data_url(image)?;
             let _ = write!(
                 self.defs,
@@ -136,13 +141,42 @@ impl<'l> Writer<'l> {
     fn picture(&mut self, out: &mut String, picture: &Picture) {
         let id = picture.image();
         let dest = picture.dest();
-        let source = self
-            .list
-            .image(id)
-            .map_or(dest, |image| picture.source_in(image));
+        let image = self.list.image(id);
+        let source = image.map_or(dest, |image| picture.source_in(image));
         let faded = picture.opacity.get() < 1.0;
         if faded {
             let _ = write!(out, "<g opacity=\"{}\">", Num(picture.opacity.get()));
+        }
+        // An SVG picture's `<image>` is sized to the box it is drawn into: a
+        // rasterizer draws an SVG image at the size its element states
+        // (rsvg-convert drew one stated at its 199 by 119 intrinsic size
+        // and mapped onto a 400 by 240 box as a scaled-up bitmap), so a
+        // shared definition mapped by the viewport would draw it blurred.
+        if let Some(image) = image.filter(|i| i.format == ImageFormat::Svg)
+            && let Ok(url) = data_url(image)
+            && source.width > 0.0
+            && source.height > 0.0
+        {
+            // Each length multiplied before it is divided, so a box twice the
+            // source is written as exactly twice it.
+            let x_of = |v: f64| v * dest.width / source.width;
+            let y_of = |v: f64| v * dest.height / source.height;
+            let _ = write!(
+                out,
+                "<svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"><image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"{url}\"/></svg>",
+                Num(dest.x),
+                Num(dest.y),
+                Num(dest.width),
+                Num(dest.height),
+                Num(x_of(-source.x)),
+                Num(y_of(-source.y)),
+                Num(x_of(f64::from(image.width))),
+                Num(y_of(f64::from(image.height))),
+            );
+            if faded {
+                out.push_str("</g>");
+            }
+            return;
         }
         let _ = write!(
             out,
