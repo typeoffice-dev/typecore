@@ -86,8 +86,6 @@ pub enum SvgLoss {
     /// A blend mode past normal, multiply, screen, darken and lighten; the
     /// element is drawn as normal.
     Blend,
-    /// A WebP picture, which no decoder in the workspace reads.
-    WebpPicture,
     /// An embedded raster picture the decoder refused.
     UnreadPicture,
     /// Text, when no face was given to set it in.
@@ -101,7 +99,6 @@ impl fmt::Display for SvgLoss {
             Self::Blend => {
                 f.write_str("a blend mode past the display list's five is drawn as normal")
             }
-            Self::WebpPicture => f.write_str("a WebP picture inside the SVG is not drawn"),
             Self::UnreadPicture => f.write_str("a picture inside the SVG could not be decoded"),
             Self::Text => f.write_str("text inside the SVG is not drawn: no face was given"),
         }

@@ -185,10 +185,7 @@ impl<'l> Reader<'l> {
             usvg::ImageKind::JPEG(bytes) => (ImageFormat::Jpeg, bytes),
             usvg::ImageKind::PNG(bytes) => (ImageFormat::Png, bytes),
             usvg::ImageKind::GIF(bytes) => (ImageFormat::Gif, bytes),
-            usvg::ImageKind::WEBP(_) => {
-                self.lose(SvgLoss::WebpPicture);
-                return Ok(());
-            }
+            usvg::ImageKind::WEBP(bytes) => (ImageFormat::Webp, bytes),
             usvg::ImageKind::SVG(tree) => {
                 let inner = tree.size();
                 let mut group = self.group(tree.root())?;
