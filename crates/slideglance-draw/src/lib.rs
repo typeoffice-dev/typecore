@@ -44,6 +44,9 @@ pub use filter::{
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
+/// The `kurbo` [`Path::to_kurbo`] and [`Path::from_kurbo`] speak, so a caller
+/// names its types through this crate and the version stays the one draw uses.
+pub use kurbo;
 pub use list::DisplayList;
 pub use node::{Link, NodeKey, SlideJump};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
