@@ -58,6 +58,7 @@ pub mod candidates;
 pub mod caps;
 pub mod cjk_fallback;
 pub mod decoration;
+pub mod embedded;
 pub mod extracted_metrics;
 pub mod fallback;
 pub mod fallback_metrics;

@@ -26,6 +26,11 @@ sends a shaper down its `kern`-table path for an Arabic run;
 licence (`LICENSE-DejaVu.txt` beside the source) asks of a modified
 face.
 
+`embed-font-guid.fntdata` is a small face written as an embedded font part named
+`{12345678-1234-1234-1234-1234567890AB}.fntdata`, its first 32 bytes obfuscated with that
+GUID as ECMA-376 Part 2 describes; the key order is the standard's, not this
+repository's code, so a reader that unscrambles it reads the standard the same way.
+
 `SlideglanceTest-Localized.ttf` is the Regular named `Slideglance Test
 Localized` in English and once each in Korean, Japanese, Simplified
 Chinese and Traditional Chinese (Windows `name` records, id 1), the shape
