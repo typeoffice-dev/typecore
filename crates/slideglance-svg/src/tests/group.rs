@@ -1,0 +1,139 @@
+//! Clips, masks, groups and links.
+
+use super::*;
+
+#[test]
+fn a_clip_is_a_user_space_clip_path_with_its_rule_and_edges() {
+    let mut group = Group::new(vec![Item::Path(PathItem::filled(
+        square(0.0, 0.0, 10.0),
+        solid("000000"),
+    ))]);
+    group.clip = Some(Clip {
+        path: square(1.0, 1.0, 2.0),
+        rule: FillRule::EvenOdd,
+        edges: EdgeMode::Crisp,
+    });
+    let svg = written(vec![Item::Group(group)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let clip = only(&doc, "clipPath");
+    assert_eq!(clip.attribute("clipPathUnits"), Some("userSpaceOnUse"));
+    let path = clip.first_element_child().expect("a clip outline");
+    assert_eq!(path.attribute("clip-rule"), Some("evenodd"));
+    assert_eq!(path.attribute("shape-rendering"), Some("crispEdges"));
+    let g = only(&doc, "g");
+    assert_eq!(
+        g.attribute("clip-path"),
+        Some(format!("url(#{})", clip.attribute("id").expect("an id")).as_str())
+    );
+}
+
+#[test]
+fn a_mask_region_covers_what_the_mask_draws_and_states_its_kind() {
+    let masked = |kind: MaskKind, items: Vec<Item>| {
+        let mut group = Group::new(vec![Item::Path(PathItem::filled(
+            square(0.0, 0.0, 50.0),
+            solid("000000"),
+        ))]);
+        group.mask = Some(Box::new(Mask { kind, items }));
+        Item::Group(group)
+    };
+    let svg = written(vec![
+        masked(
+            MaskKind::Alpha,
+            vec![Item::Path(PathItem::filled(
+                square(5.0, 6.0, 7.0),
+                solid("FFFFFF"),
+            ))],
+        ),
+        masked(MaskKind::Luminance, vec![]),
+    ]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let masks = elements(&doc, "mask");
+    assert_eq!(masks.len(), 2);
+    let region =
+        |m: &Node| ["x", "y", "width", "height"].map(|a| m.attribute(a).unwrap_or("").to_owned());
+    assert_eq!(masks[0].attribute("maskUnits"), Some("userSpaceOnUse"));
+    assert_eq!(masks[0].attribute("mask-type"), Some("alpha"));
+    assert_eq!(region(&masks[0]), ["5", "6", "7", "7"]);
+    // A mask drawing nothing shows nothing: a region with no area.
+    assert_eq!(masks[1].attribute("mask-type"), None);
+    assert_eq!(region(&masks[1]), ["0", "0", "0", "0"]);
+}
+
+#[test]
+fn a_group_writes_its_transform_opacity_key_and_link() {
+    let mut group = Group::new(vec![Item::Path(PathItem::filled(
+        square(0.0, 0.0, 1.0),
+        solid("000000"),
+    ))]);
+    group.transform = Affine::translate(3.0, 4.0);
+    group.opacity = Opacity::new(0.75).expect("an opacity");
+    group.key = Some(NodeKey::new("slide1/sp\"2").expect("a key"));
+    group.link = Some(Link::Url("https://example.com/?a=1&b=2".to_owned()));
+    let svg = written(vec![Item::Group(group)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let a = only(&doc, "a");
+    assert_eq!(a.attribute("href"), Some("https://example.com/?a=1&b=2"));
+    let g = only(&doc, "g");
+    assert_eq!(g.parent_element(), Some(a));
+    assert_eq!(g.attribute("transform"), Some("matrix(1 0 0 1 3 4)"));
+    assert_eq!(g.attribute("opacity"), Some("0.75"));
+    assert_eq!(g.attribute("data-key"), Some("slide1/sp\"2"));
+}
+
+#[test]
+fn a_plain_group_writes_its_items_alone() {
+    let group = Group::new(vec![Item::Path(PathItem::filled(
+        square(0.0, 0.0, 1.0),
+        solid("000000"),
+    ))]);
+    let svg = written(vec![Item::Group(group)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    assert!(elements(&doc, "g").is_empty());
+    assert_eq!(elements(&doc, "path").len(), 1);
+}
+
+fn linked(link: Link) -> Result<String, SvgError> {
+    let mut group = Group::new(vec![Item::Path(PathItem::filled(
+        square(0.0, 0.0, 1.0),
+        solid("000000"),
+    ))]);
+    group.link = Some(link);
+    write_svg(&list(vec![Item::Group(group)]))
+}
+
+#[test]
+fn a_slide_jump_is_a_fragment() {
+    let number = NonZeroU32::new(3).expect("non-zero");
+    let cases = [
+        (SlideJump::Number(number), "#slide-3"),
+        (SlideJump::Next, "#next-slide"),
+        (SlideJump::Previous, "#previous-slide"),
+        (SlideJump::First, "#first-slide"),
+        (SlideJump::Last, "#last-slide"),
+        (SlideJump::EndShow, "#end-show"),
+    ];
+    for (jump, fragment) in cases {
+        let svg = linked(Link::Slide(jump)).expect("written");
+        assert!(svg.contains(&format!("<a href=\"{fragment}\">")), "{svg}");
+    }
+}
+
+#[test]
+fn a_link_that_would_run_code_is_refused_however_it_is_spelt() {
+    for url in [
+        " JavaScript:alert(1)",
+        "java\tscript:x",
+        "data:text/html,x",
+        "VBScript:x",
+    ] {
+        assert_eq!(
+            linked(Link::Url(url.to_owned())),
+            Err(SvgError::UnsafeLink(url.to_owned())),
+            "{url:?}"
+        );
+    }
+    for url in ["mailto:a@b.c", "file.pptx", "https://x/javascript:"] {
+        assert!(linked(Link::Url(url.to_owned())).is_ok(), "{url:?}");
+    }
+}
