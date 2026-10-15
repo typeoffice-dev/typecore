@@ -1,0 +1,53 @@
+//! Why a display list could not be written as SVG.
+
+use std::error::Error;
+use std::fmt;
+
+use slideglance_draw::{DrawError, ImageFormat};
+
+/// Why a display list could not be written as SVG.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SvgError {
+    /// The display list breaks one of its own rules (`DisplayList::validate`).
+    Invalid(DrawError),
+    /// The list holds something this writer does not write yet.
+    NotImplemented(&'static str),
+    /// A picture's image is in a format no SVG viewer is relied on to
+    /// decode, and this writer cannot re-encode it.
+    UnsupportedImage(ImageFormat),
+    /// Decoded pixels could not be encoded as PNG.
+    Png(String),
+    /// A link names a scheme that runs code or carries a document when
+    /// followed (`javascript:`, `vbscript:`, `data:`), which an SVG viewer
+    /// in a browser would execute or open.
+    UnsafeLink(String),
+}
+
+impl fmt::Display for SvgError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(e) => write!(f, "the display list is not valid: {e}"),
+            Self::NotImplemented(what) => write!(f, "{what} is not implemented in the SVG writer"),
+            Self::UnsupportedImage(format) => {
+                write!(f, "a {format:?} picture cannot be written into SVG")
+            }
+            Self::Png(e) => write!(f, "decoded pixels could not be encoded as PNG: {e}"),
+            Self::UnsafeLink(url) => write!(f, "the link {url:?} names a scheme that runs code"),
+        }
+    }
+}
+
+impl Error for SvgError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Invalid(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<DrawError> for SvgError {
+    fn from(e: DrawError) -> Self {
+        Self::Invalid(e)
+    }
+}

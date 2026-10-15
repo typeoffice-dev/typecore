@@ -1,0 +1,256 @@
+//! The document: items written in order, the definitions they name
+//! gathered in one `<defs>` ahead of them.
+//!
+//! Ids are minted from one counter per document in the order items are
+//! written, so the same list always gives the same ids.
+
+use std::fmt::Write as _;
+
+use slideglance_draw::{
+    Affine, DisplayList, FillRule, Group, Item, Link, MaskKind, PathEl, PathItem, Picture,
+    SlideJump,
+};
+
+use crate::bounds::covering;
+use crate::error::SvgError;
+use crate::fmt::{Num, escape_attr};
+use crate::image::data_url;
+use crate::paint::matrix;
+
+/// The state of one document being written.
+pub(crate) struct Writer<'l> {
+    list: &'l DisplayList,
+    /// The definitions written so far, in the order they were minted.
+    pub(crate) defs: String,
+    next_id: u32,
+}
+
+impl<'l> Writer<'l> {
+    pub(crate) fn new(list: &'l DisplayList) -> Self {
+        Self {
+            list,
+            defs: String::new(),
+            next_id: 0,
+        }
+    }
+
+    /// A fresh id starting with `prefix`.
+    pub(crate) fn mint(&mut self, prefix: &str) -> String {
+        let id = format!("{prefix}{}", self.next_id);
+        self.next_id += 1;
+        id
+    }
+
+    /// The whole document.
+    pub(crate) fn document(mut self) -> Result<String, SvgError> {
+        for (index, image) in self.list.images().iter().enumerate() {
+            let url = data_url(image)?;
+            let _ = write!(
+                self.defs,
+                "<image id=\"i{index}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"{url}\"/>",
+                image.width, image.height
+            );
+        }
+        let list = self.list;
+        let mut body = String::new();
+        self.items(&mut body, &list.items)?;
+        let bounds = self.list.bounds();
+        let (w, h) = (Num(bounds.width), Num(bounds.height));
+        let mut out = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">"
+        );
+        if !self.defs.is_empty() {
+            let _ = write!(out, "<defs>{}</defs>", self.defs);
+        }
+        out.push_str(&body);
+        out.push_str("</svg>");
+        Ok(out)
+    }
+
+    /// `items`, bottom first.
+    pub(crate) fn items(&mut self, out: &mut String, items: &[Item]) -> Result<(), SvgError> {
+        items.iter().try_for_each(|item| self.item(out, item))
+    }
+
+    fn item(&mut self, out: &mut String, item: &Item) -> Result<(), SvgError> {
+        match item {
+            Item::Path(p) => self.path(out, p),
+            // NOT_IMPLEMENTED: glyph runs in SVG (text group)
+            Item::Glyphs(_) => Err(SvgError::NotImplemented("a glyph run")),
+            Item::Picture(picture) => {
+                self.picture(out, picture);
+                Ok(())
+            }
+            Item::Group(group) => self.group(out, group),
+        }
+    }
+
+    fn path(&mut self, out: &mut String, p: &PathItem) -> Result<(), SvgError> {
+        out.push_str("<path d=\"");
+        path_data(out, p.path.elements());
+        out.push('"');
+        self.fill_attrs(out, p.fill.as_ref())?;
+        self.stroke_attrs(out, p.stroke.as_ref())?;
+        if p.stroke_first && p.fill.is_some() && p.stroke.is_some() {
+            out.push_str(" paint-order=\"stroke\"");
+        }
+        Self::edge_attr(out, p.edges);
+        out.push_str("/>");
+        Ok(())
+    }
+
+    /// A picture: the image's source rectangle mapped onto the destination
+    /// by a nested viewport, which also cuts off the pixels outside the
+    /// source.
+    fn picture(&mut self, out: &mut String, picture: &Picture) {
+        let id = picture.image();
+        let dest = picture.dest();
+        let source = self
+            .list
+            .image(id)
+            .map_or(dest, |image| picture.source_in(image));
+        let faded = picture.opacity.get() < 1.0;
+        if faded {
+            let _ = write!(out, "<g opacity=\"{}\">", Num(picture.opacity.get()));
+        }
+        let _ = write!(
+            out,
+            "<svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\" preserveAspectRatio=\"none\"><use href=\"#i{}\"/></svg>",
+            Num(dest.x),
+            Num(dest.y),
+            Num(dest.width),
+            Num(dest.height),
+            Num(source.x),
+            Num(source.y),
+            Num(source.width),
+            Num(source.height),
+            id.index()
+        );
+        if faded {
+            out.push_str("</g>");
+        }
+    }
+
+    fn group(&mut self, out: &mut String, group: &Group) -> Result<(), SvgError> {
+        if group.is_plain() {
+            return self.items(out, &group.items);
+        }
+        let link = group.link.as_ref().map(href).transpose()?;
+        if let Some(href) = &link {
+            let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
+        }
+        out.push_str("<g");
+        if group.transform != Affine::IDENTITY {
+            let _ = write!(out, " transform=\"{}\"", matrix(group.transform));
+        }
+        if let Some(filter) = &group.filter {
+            let id = self.filter(filter)?;
+            let _ = write!(out, " filter=\"url(#{id})\"");
+        }
+        if let Some(clip) = &group.clip {
+            let id = self.mint("c");
+            let mut def =
+                format!("<clipPath id=\"{id}\" clipPathUnits=\"userSpaceOnUse\"><path d=\"");
+            path_data(&mut def, clip.path.elements());
+            def.push('"');
+            if clip.rule == FillRule::EvenOdd {
+                def.push_str(" clip-rule=\"evenodd\"");
+            }
+            Self::edge_attr(&mut def, clip.edges);
+            def.push_str("/></clipPath>");
+            self.defs.push_str(&def);
+            let _ = write!(out, " clip-path=\"url(#{id})\"");
+        }
+        if let Some(mask) = &group.mask {
+            let id = self.mint("m");
+            let region = covering(&mask.items)?.unwrap_or_default();
+            let mut def = format!(
+                "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
+                Num(region.x),
+                Num(region.y),
+                Num(region.width),
+                Num(region.height)
+            );
+            if mask.kind == MaskKind::Alpha {
+                def.push_str(" mask-type=\"alpha\"");
+            }
+            def.push('>');
+            self.items(&mut def, &mask.items)?;
+            def.push_str("</mask>");
+            self.defs.push_str(&def);
+            let _ = write!(out, " mask=\"url(#{id})\"");
+        }
+        if group.opacity.get() < 1.0 {
+            let _ = write!(out, " opacity=\"{}\"", Num(group.opacity.get()));
+        }
+        if let Some(key) = &group.key {
+            let _ = write!(out, " data-key=\"{}\"", escape_attr(key.as_str()));
+        }
+        out.push('>');
+        self.items(out, &group.items)?;
+        out.push_str("</g>");
+        if link.is_some() {
+            out.push_str("</a>");
+        }
+        Ok(())
+    }
+}
+
+/// The path data of `els`.
+fn path_data(out: &mut String, els: &[PathEl]) {
+    for (i, el) in els.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let _ = match *el {
+            PathEl::MoveTo(p) => write!(out, "M{} {}", Num(p.x), Num(p.y)),
+            PathEl::LineTo(p) => write!(out, "L{} {}", Num(p.x), Num(p.y)),
+            PathEl::QuadTo(c, e) => {
+                write!(out, "Q{} {} {} {}", Num(c.x), Num(c.y), Num(e.x), Num(e.y))
+            }
+            PathEl::CubicTo(c1, c2, e) => write!(
+                out,
+                "C{} {} {} {} {} {}",
+                Num(c1.x),
+                Num(c1.y),
+                Num(c2.x),
+                Num(c2.y),
+                Num(e.x),
+                Num(e.y)
+            ),
+            PathEl::Close => write!(out, "Z"),
+        };
+    }
+}
+
+/// Schemes a viewer runs or opens as a document when a link is followed.
+const UNSAFE_SCHEMES: [&str; 3] = ["javascript:", "vbscript:", "data:"];
+
+/// Where `link` goes, as an `href`: a URL as stated, a slide jump as a
+/// fragment the page holding the SVG can answer.
+fn href(link: &Link) -> Result<String, SvgError> {
+    Ok(match link {
+        Link::Url(url) => {
+            // A browser drops leading spaces and control characters and
+            // ignores case before it reads a scheme.
+            let scheme: String = url
+                .chars()
+                .filter(|c| !c.is_whitespace() && !c.is_control())
+                .take(16)
+                .collect::<String>()
+                .to_ascii_lowercase();
+            if UNSAFE_SCHEMES.iter().any(|s| scheme.starts_with(s)) {
+                return Err(SvgError::UnsafeLink(url.clone()));
+            }
+            url.clone()
+        }
+        Link::Slide(jump) => match jump {
+            SlideJump::Number(n) => format!("#slide-{n}"),
+            SlideJump::Next => "#next-slide".to_owned(),
+            SlideJump::Previous => "#previous-slide".to_owned(),
+            SlideJump::First => "#first-slide".to_owned(),
+            SlideJump::Last => "#last-slide".to_owned(),
+            SlideJump::EndShow => "#end-show".to_owned(),
+        },
+    })
+}
