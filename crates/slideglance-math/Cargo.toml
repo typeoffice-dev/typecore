@@ -14,7 +14,7 @@ workspace = true
 pulldown-latex.workspace = true
 roxmltree.workspace = true
 # The converters read and write with the 0.41 API (general references as their own events).
-quick-xml = "0.41"
+quick-xml.workspace = true
 formulary.workspace = true
 regex.workspace = true
 thiserror.workspace = true
