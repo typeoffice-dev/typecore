@@ -267,7 +267,9 @@ fn a_simple_element_with_an_attribute_is_kept_whole_in_place() {
     let out = write_fragment(&b, "a:binning");
     let again: Binning = read_fragment(out.as_bytes()).expect("rereads");
     assert_eq!(again, b, "{out}");
-    let typed = out.find("<a:axisId>7</a:axisId>").expect("the typed axis id");
+    let typed = out
+        .find("<a:axisId>7</a:axisId>")
+        .expect("the typed axis id");
     let kept_axis = out.find(r#"val="0""#).expect("the kept axis id");
     let kept_bins = out.find(r#"val="5""#).expect("the kept bin count");
     assert!(typed < kept_axis && kept_axis < kept_bins, "{out}");
