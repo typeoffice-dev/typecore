@@ -3,11 +3,11 @@
 //!
 //! Grey at 1, 2, 4, 8 or 16 bits, grey with alpha, RGB and RGBA at 8 or 16
 //! bits, and CMYK at 8 or 16 bits (with or without alpha) converted to RGB.
-//! An associated (premultiplied) alpha is divided back out. Refused: a
-//! JPEG-compressed TIFF (the workspace keeps its JPEG decoder on the scalar
-//! path, which the `tiff` crate's JPEG support would undo), a palette TIFF
-//! (the `tiff` crate reads no colour map), YCbCr and Lab samples, and
-//! signed or floating-point samples.
+//! An associated (premultiplied) alpha is divided back out. A palette TIFF
+//! is expanded through its colour map ([`crate::tiff_palette`]) and a
+//! JPEG-compressed one is decoded stream by stream on the workspace's scalar
+//! JPEG path ([`crate::tiff_jpeg`]). Refused: YCbCr and Lab samples outside
+//! JPEG, and signed or floating-point samples.
 
 use std::io::Cursor;
 
@@ -15,7 +15,9 @@ use tiff::decoder::{Decoder, DecodingResult, Limits};
 use tiff::tags::Tag;
 use tiff::{ColorType, TiffError};
 
-use crate::{ImageError, MAX_PIXELS, Pixels, Samples, check_size, unpremultiply};
+use crate::{
+    ImageError, MAX_PIXELS, Pixels, Samples, check_size, tiff_jpeg, tiff_palette, unpremultiply,
+};
 
 /// `PlanarConfiguration` 2: each sample in a plane of its own.
 const PLANAR: u16 = 2;
@@ -27,6 +29,20 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let (width, height) = decoder.dimensions().map_err(malformed)?;
     check_size(width, height)?;
+    if decoder
+        .find_tag_unsigned::<u16>(Tag::Compression)
+        .map_err(malformed)?
+        == Some(tiff_jpeg::JPEG)
+    {
+        return tiff_jpeg::decode(bytes);
+    }
+    if decoder
+        .find_tag_unsigned::<u16>(Tag::PhotometricInterpretation)
+        .map_err(malformed)?
+        == Some(tiff_palette::RGB_PALETTE)
+    {
+        return tiff_palette::decode(bytes);
+    }
     let mut limits = Limits::default();
     // Eight bytes a pixel is a 16-bit RGBA or CMYK picture at the budget;
     // a picture needing more (16-bit CMYK with alpha) is refused.

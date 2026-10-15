@@ -7,9 +7,10 @@
 
 use core::fmt;
 use std::error::Error;
+#[cfg(not(target_arch = "wasm32"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use emf_core::converter::convert_to_svg;
+use emf_core::converter::{ConvertError, convert_to_svg};
 
 /// Why a metafile produced no SVG.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,20 +50,39 @@ impl Error for VectorError {}
 /// and [`VectorError::Empty`] when it plays to a document with nothing
 /// drawable in it.
 pub fn to_svg(bytes: &[u8]) -> Result<Vec<u8>, VectorError> {
-    // The interpreter panics on some malformed streams rather than
-    // returning an error, and a deck is not worth a process for. A
-    // metafile is untrusted input: it arrives inside whatever file the
-    // caller was handed. Where panics abort (wasm32-unknown-unknown),
-    // nothing is caught and such a stream still ends the process.
-    let played = catch_unwind(AssertUnwindSafe(|| convert_to_svg(bytes)))
-        .map_err(|_| VectorError::Unreadable(String::from("the interpreter panicked")))?;
-
-    let svg = played.map_err(|error| VectorError::Unreadable(format!("{error:?}")))?;
+    // A metafile is untrusted input: it arrives inside whatever file the
+    // caller was handed. The streams the interpreter panics on rather than
+    // returning an error are refused before it runs ([`crate::validate`]),
+    // which is what holds where panics abort (wasm32-unknown-unknown).
+    crate::validate::check(bytes)?;
+    let svg = play(bytes)?.map_err(|error| VectorError::Unreadable(format!("{error:?}")))?;
     if !draws_anything(&svg) {
         return Err(VectorError::Empty);
     }
     Ok(svg)
 }
+
+/// The interpreter run on `bytes`. Natively a panic the validation did not
+/// foresee is caught and reported as an unreadable metafile; this is a
+/// fallback for a case the fuzzing in `tests/hostile.rs` has not found, not
+/// the protection, since a `wasm32-unknown-unknown` build aborts on a panic
+/// and has no unwinding to catch it.
+#[cfg(not(target_arch = "wasm32"))]
+fn play(bytes: &[u8]) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
+    catch_unwind(AssertUnwindSafe(|| convert_to_svg(bytes)))
+        .map_err(|_| VectorError::Unreadable(String::from(PANICKED)))
+}
+
+/// The interpreter run on `bytes`.
+#[cfg(target_arch = "wasm32")]
+fn play(bytes: &[u8]) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
+    Ok(convert_to_svg(bytes))
+}
+
+/// What [`to_svg`] reports when the interpreter panicked on a metafile the
+/// validation let through, natively.
+#[cfg(not(target_arch = "wasm32"))]
+const PANICKED: &str = "the interpreter panicked";
 
 /// Whether an SVG document holds an element that puts ink on the page.
 ///

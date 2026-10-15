@@ -12,8 +12,10 @@
 pub mod elements;
 pub mod op_dict;
 
-use quick_xml::events::{BytesRef, BytesStart, Event};
-use quick_xml::{Reader, XmlVersion};
+use quick_xml::Error as QuickXmlError;
+use quick_xml::Reader;
+use quick_xml::escape::EscapeError;
+use quick_xml::events::{BytesStart, BytesText, Event};
 
 use crate::MathError;
 use elements::{Attrs, OmmlNode, RunKind, RunStyle, make_run_style};
@@ -53,30 +55,17 @@ fn resolve_entities(input: &str) -> String {
     result
 }
 
-/// Resolve a `&name;` or `&#...;` reference the reader reports as its own
-/// event: character references, the five predefined XML entities, and the
-/// MathML names of [`MATH_ENTITIES`].
-fn resolve_general_ref(r: &BytesRef<'_>) -> Result<String, MathError> {
-    if let Some(ch) = r
-        .resolve_char_ref()
-        .map_err(|e| MathError::Xml(e.to_string()))?
-    {
-        return Ok(ch.to_string());
+/// The text of a text event with its references resolved: character references and the
+/// five predefined XML entities. The MathML names of [`MATH_ENTITIES`] were replaced before
+/// reading ([`resolve_entities`]), so any other name is one this converter does not know.
+fn unescaped(e: &BytesText<'_>) -> Result<String, MathError> {
+    match e.unescape() {
+        Ok(text) => Ok(text.into_owned()),
+        Err(QuickXmlError::Escape(EscapeError::UnrecognizedEntity(_, name))) => {
+            Err(MathError::Unsupported(format!("entity reference &{name};")))
+        }
+        Err(err) => Err(MathError::Xml(err.to_string())),
     }
-    let name = r.decode().map_err(|e| MathError::Xml(e.to_string()))?;
-    let ch = match name.as_ref() {
-        "lt" => '<',
-        "gt" => '>',
-        "amp" => '&',
-        "apos" => '\'',
-        "quot" => '"',
-        other => MATH_ENTITIES
-            .iter()
-            .find(|(n, _)| *n == other)
-            .map(|(_, c)| *c)
-            .ok_or_else(|| MathError::Unsupported(format!("entity reference &{other};")))?,
-    };
-    Ok(ch.to_string())
 }
 
 /// Convert a MathML XML string to an Office MathML (OMML) XML string.
@@ -115,15 +104,10 @@ pub fn convert(mathml: &str) -> Result<String, MathError> {
                 builder.end_element(&name)?;
             }
             Event::Text(e) => {
-                let text = e.decode().map_err(|err| MathError::Xml(err.to_string()))?;
-                builder.characters(&text);
+                builder.characters(&unescaped(&e)?);
             }
             Event::CData(e) => {
                 let text = e.decode().map_err(|err| MathError::Xml(err.to_string()))?;
-                builder.characters(&text);
-            }
-            Event::GeneralRef(e) => {
-                let text = resolve_general_ref(&e)?;
                 builder.characters(&text);
             }
             Event::Eof => break,
@@ -155,10 +139,8 @@ fn collect_attrs(e: &BytesStart<'_>) -> Result<Attrs, MathError> {
     for attr in e.attributes() {
         let attr = attr.map_err(|err| MathError::Xml(format!("attribute: {err}")))?;
         let key = decode_name(attr.key.local_name().as_ref())?;
-        // MathML attribute values never carry a line break, so the XML 1.0
-        // normalisation rules and the 1.1 rules agree on every input.
         let val = attr
-            .normalized_value(XmlVersion::Implicit1_0)
+            .unescape_value()
             .map_err(|err| MathError::Xml(err.to_string()))?;
         map.insert(key, val.into_owned());
     }
