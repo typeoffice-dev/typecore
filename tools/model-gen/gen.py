@@ -219,6 +219,8 @@ class XsdDefs:
             return "StringValue"
         if self.tokens(st) and node.find(XS + "restriction") is not None:
             return f"XsdEnum<{st}>"
+        if depth == 0 and self.compound(st) is not None:
+            return f"XsdUnion<{st}>" if self.compound(st)[0] == "union" else f"XsdList<{st}>"
         r = node.find(XS + "restriction")
         if r is not None:
             return self.value_kind(self.key(r, r.get("base")), depth + 1)
@@ -228,6 +230,36 @@ class XsdDefs:
             if kinds and kinds <= {"Int64Value", "StringValue"} and "Int64Value" in kinds:
                 return "Int64Value"
         return "StringValue"
+
+    def is_enum(self, st):
+        node = self.simple.get(st)
+        return node is not None and bool(self.tokens(st)) and node.find(XS + "restriction") is not None
+
+    def members(self, st, depth=0):
+        """The member types of a union, nested unions flattened, in schema order."""
+        node = self.simple.get(st)
+        u = node.find(XS + "union") if node is not None else None
+        if u is None or depth > 8:
+            return [st]
+        out = []
+        for m in (u.get("memberTypes") or "").split():
+            out += self.members(self.key(u, m), depth + 1)
+        return out
+
+    def compound(self, st):
+        """("union", members) for a union with an enumeration among its members, ("list",
+        item) for a list of an enumeration's tokens, else None."""
+        node = self.simple.get(st)
+        if node is None:
+            return None
+        if node.find(XS + "union") is not None:
+            members = self.members(st)
+            return ("union", members) if any(self.is_enum(m) for m in members) else None
+        lst = node.find(XS + "list")
+        if lst is not None and lst.get("itemType"):
+            item = self.key(lst, lst.get("itemType"))
+            return ("list", item) if self.is_enum(item) else None
+        return None
 
     def definition(self, ct):
         node = self.complex.get(ct)
@@ -349,8 +381,17 @@ class Gen:
         self.structs = {}      # ct -> (module, name, ct, fields, text)
         self.enums = {}        # (module, name) -> variants
         self.tokens = {}       # st -> (module, name, tokens)
+        self.unions = {}       # key -> (module, name, st, [(kind, variant, rust)], list)
         self.names = collections.defaultdict(set)
         self.order = collections.defaultdict(list)
+        # The types the SDK gives the `ext` items of an extension list.
+        self.ext_items = set()
+        for ct in sdk.entries:
+            if ct.split(":", 1)[1].endswith("ExtensionList"):
+                d = sdk.definition(ct)
+                for leaf in leaves_of(d.get("Particle") if d else None):
+                    if leaf["Name"].split("/")[-1].split(":")[-1] == "ext":
+                        self.ext_items.add(leaf["Name"].split("/")[0])
 
     def module(self, prefix):
         return snake(prefix)
@@ -369,8 +410,21 @@ class Gen:
 
     # values -------------------------------------------------------------------------------------
 
-    def value_type(self, module, attr_type):
+    def value_type(self, module, attr_type, attr=None, owner=None):
         base = attr_type.split("<")[0]
+        if base == "XsdUnion":
+            return self.xsd_union(module, attr_type[attr_type.index("<") + 1:-1])
+        if base == "XsdList":
+            return self.xsd_list(module, attr_type[attr_type.index("<") + 1:-1])
+        if attr is not None and base == "StringValue":
+            union = [v for v in attr.get("Validators", []) if "UnionId" in v]
+            if any(v.get("Name") == "EnumValidator" for v in union):
+                return self.sdk_union(module, owner, attr, union)
+        if attr_type.startswith("ListValue<EnumValue<"):
+            cls = attr_type[len("ListValue<EnumValue<"):-2].split(".")[-1]
+            item = self.token_enum(module, cls)
+            if item != "String":
+                return self.sdk_list(module, owner, attr, item)
         if base == "BooleanValue" or base == "TrueFalseValue" or base == "OnOffValue" or base == "TrueFalseBlankValue":
             return "bool"
         # An integer is a plain integer unless the XSD gives the attribute a unit (below).
@@ -386,6 +440,74 @@ class Gen:
         if base == "XsdEnum":
             return self.xsd_token_enum(module, attr_type[attr_type.index("<") + 1:-1])
         return "String"
+
+    PRIMITIVE = {"BooleanValue": "units::XsdBoolean", "Int64Value": "i64", "UInt64Value": "u64",
+                 "DoubleValue": "f64", "StringValue": "String"}
+    VARIANT = {"i64": "Integer", "u64": "Unsigned", "f64": "Double", "units::XsdBoolean": "Boolean",
+               "String": "String", "units::Measure": "Measure"}
+
+    def union_type(self, module, key, name, st, members, is_list):
+        """Records a union (or list) value type: `members` are (kind, rust) in schema order."""
+        if key not in self.unions:
+            name = self.claim(module, name)
+            seen, out = set(), []
+            for kind, rust in members:
+                variant = rust.rsplit("::", 1)[-1] if kind == "token" else self.VARIANT[rust]
+                if variant in seen:
+                    continue
+                seen.add(variant)
+                out.append((kind, variant, rust))
+            self.unions[key] = (module, name, st, out, is_list)
+            self.order[module].append(("union", key))
+        m, name = self.unions[key][0], self.unions[key][1]
+        return m, name
+
+    def xsd_member(self, module, st):
+        if self.xsd.is_enum(st):
+            return ("token", self.xsd_token_enum(module, st))
+        if st.split(":")[1] in self.xsd.MEASURE:
+            return ("value", "units::Measure")
+        return ("value", self.PRIMITIVE.get(self.xsd.value_kind(st), "String"))
+
+    def xsd_union(self, module, st):
+        prefix, local = st.split(":", 1)
+        m = self.module(prefix)
+        members = [self.xsd_member(m, x) for x in self.xsd.members(st)]
+        m, name = self.union_type(m, st, camel(local.removeprefix("ST_")), st, members, False)
+        return self.type_ref(module, m, name)
+
+    def xsd_list(self, module, st):
+        prefix, local = st.split(":", 1)
+        m = self.module(prefix)
+        item = self.xsd.compound(st)[1]
+        m, name = self.union_type(m, st, camel(local.removeprefix("ST_")), st, [("token", self.xsd_token_enum(m, item))], True)
+        return self.type_ref(module, m, name)
+
+    def sdk_union(self, module, owner, attr, validators):
+        """A union an extension attribute's validators describe (the SDK names no union type)."""
+        members = []
+        for v in validators:
+            t = v.get("Type", "")
+            if v["Name"] == "EnumValidator":
+                entry = next((e for es in self.sdk.enums.values() for e in es if e["Type"] == t), None)
+                if entry is not None:
+                    members.append(("token", self.token_enum_entry(module, entry)))
+                elif self.xsd.is_enum(t):
+                    members.append(("token", self.xsd_token_enum(module, t)))
+            elif v["Name"] == "NumberValidator":
+                members.append(("value", self.PRIMITIVE.get(self.xsd.value_kind(t), "String") if t else "String"))
+            elif v["Name"] == "StringValidator":
+                members.append(("value", "String"))
+        local = attr["QName"].split(":")[-1]
+        key = f"{owner}@{local}"
+        m, name = self.union_type(module, key, camel(owner.split(":", 1)[1].removeprefix("CT_")) + camel(local), key, members, False)
+        return self.type_ref(module, m, name)
+
+    def sdk_list(self, module, owner, attr, item):
+        local = attr["QName"].split(":")[-1]
+        key = f"{owner}@{local}"
+        m, name = self.union_type(module, key, camel(owner.split(":", 1)[1].removeprefix("CT_")) + camel(local), key, [("token", item)], True)
+        return self.type_ref(module, m, name)
 
     def xsd_token_enum(self, module, st):
         if st not in self.tokens:
@@ -450,12 +572,17 @@ class Gen:
             qn = a["QName"]
             xml = qn[1:] if qn.startswith(":") else qn
             local = xml.split(":")[-1]
-            vt = self.value_type(m, a.get("Type", "StringValue"))
+            vt = self.value_type(m, a.get("Type", "StringValue"), a, ct)
             unit = self.units.unit(ct, local) if not qn.startswith(":") or True else None
             if unit and vt in ("i64",):
                 vt = unit
             required = any(v.get("Name") == "RequiredValidator" for v in a.get("Validators", []))
             fields.append(dict(kind="attr", name=self.field(xml if ":" in xml else local, used), xml=xml, rust=f"Option<{vt}>", required=required))
+        if ct in self.ext_items and not any(f["xml"] == "uri" for f in fields):
+            # Required unless the type also types an element that is not an `ext`.
+            only_ext = all(t["Name"].split("/")[-1].split(":")[-1] in ("", "ext") for t in self.sdk.entries[ct])
+            fields.append(dict(kind="attr", name=self.field("uri", used), xml="uri", rust="Option<String>", required=only_ext,
+                               doc="The XSD requires `uri` on every `ext`; the Open XML SDK leaves it out of this type."))
         text = bool(d.get("IsLeafText"))
         if text:
             fields.append(dict(kind="text", name=self.field("text", used)))
@@ -485,7 +612,7 @@ class Gen:
         xsd_attrs = {a["QName"]: a for a in xsd["Attributes"]}
         for a in sdk.get("Attributes", []):
             x = xsd_attrs.get(a["QName"])
-            if x is not None and x["Type"].startswith("XsdEnum<"):
+            if x is not None and x["Type"].startswith(("XsdEnum<", "XsdUnion<", "XsdList<")):
                 a = dict(a, Type=x["Type"])
             attrs.append(a)
         have = {a["QName"] for a in attrs}
@@ -674,6 +801,8 @@ class Gen:
                     lines.append(f"pub struct {name} {{")
                     for f in fields:
                         req = ", required" if f.get("required") else ""
+                        if f.get("doc"):
+                            lines.append(f"    /// {f['doc']}")
                         if f["kind"] == "attr":
                             lines.append(f'    #[ooxml(attr = "{f["xml"]}"{req})]')
                         elif f["kind"] == "child":
@@ -700,6 +829,14 @@ class Gen:
                         lines.append(f"    {vname}({rust}),")
                     lines.append("}")
                     lines.append("")
+                elif kind == "union":
+                    _, name, st, members, is_list = self.unions[key]
+                    if is_list:
+                        lines.append(f'slideglance_ooxml::token_list!({name}, "{st}", {members[0][2]});')
+                    else:
+                        arms = ", ".join(f"{k} {v}({r})" for k, v, r in members)
+                        lines.append(f'slideglance_ooxml::union_value!({name}, "{st}", {{ {arms} }});')
+                    lines.append("")
                 else:
                     _, name, toks = self.tokens[key]
                     used, arms = set(), []
@@ -725,6 +862,12 @@ class Gen:
             lines.append("pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {")
             lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in tokens) + "]")
             lines.append("}")
+            unions = [self.unions[k][1] for kind, k in self.order[m] if kind == "union"]
+            lines.append("")
+            lines.append("/// Every union and list value type's binding table in this namespace.")
+            lines.append("pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {")
+            lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in unions) + "]")
+            lines.append("}")
             with open(os.path.join(out_dir, f"{m}.rs"), "w") as f:
                 f.write("\n".join(l for l in lines if l is not None) + "\n")
         mod = ["//! Schema-bound types of every modelled namespace, one module per namespace prefix.", ""]
@@ -734,7 +877,9 @@ class Gen:
                 "/// Every struct's binding table.", "pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {",
                 "    let mut out = Vec::new();"] + [f"    out.extend({m}::bindings());" for m in modules] + ["    out", "}", "",
                 "/// Every token enum's binding table.", "pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {",
-                "    let mut out = Vec::new();"] + [f"    out.extend({m}::token_bindings());" for m in modules] + ["    out", "}", ""]
+                "    let mut out = Vec::new();"] + [f"    out.extend({m}::token_bindings());" for m in modules] + ["    out", "}", "",
+                "/// Every union and list value type's binding table.", "pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {",
+                "    let mut out = Vec::new();"] + [f"    out.extend({m}::union_bindings());" for m in modules] + ["    out", "}", ""]
         with open(os.path.join(out_dir, "mod.rs"), "w") as f:
             f.write("\n".join(mod))
 
@@ -765,7 +910,8 @@ def main():
         sys.exit(f"model-gen: {e}")
     gen.render(out_dir)
     lines = sum(1 for f in glob.glob(os.path.join(out_dir, "*.rs")) for _ in open(f))
-    print(f"{len(gen.structs)} structs · {len(gen.enums)} choice enums · {len(gen.tokens)} token enums · {len(gen.order)} modules · {lines} lines")
+    print(f"{len(gen.structs)} structs · {len(gen.enums)} choice enums · {len(gen.tokens)} token enums · "
+          f"{len(gen.unions)} union and list types · {len(gen.order)} modules · {lines} lines")
 
 
 if __name__ == "__main__":
