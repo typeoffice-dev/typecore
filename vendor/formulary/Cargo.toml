@@ -1,0 +1,48 @@
+# A fork of crates.io formulary 0.2.0 by Jeffrey T. Peckham (Ophymx),
+# https://github.com/ophymx/formulary, MIT OR Apache-2.0; both licence
+# texts are kept beside this manifest and travel in the package. Published
+# under its own name so the slideglance crates on crates.io depend on the
+# code they are tested with: a [patch.crates-io] applies only inside this
+# workspace. Changes from the published source: `script_shifts` in
+# src/layout.rs shifts sub- and superscripts by SubscriptShiftDown /
+# SuperscriptShiftUp without the baseline-drop terms, which is how
+# PowerPoint places them; `LayoutOptions::size_step` rounds the size each
+# glyph is drawn at while the layout keeps the exact sizes, which is how
+# PowerPoint draws them; and the comments' em dashes are spaced hyphens.
+# The README, fonts, tests and tools of the
+# upstream package are left out, so the crate example that reads a font
+# from fonts/ is marked no_run. The library keeps the name `formulary`.
+[package]
+name = "slideglance-formulary"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT OR Apache-2.0"
+authors = ["Jeffrey T. Peckham (Ophymx)", "Taehwan Kwag <dev@simplecore.kr>"]
+description = "Native MathML Core layout (a fork of formulary 0.2.0 with PowerPoint's script placement), for slideglance"
+keywords = ["mathml", "math", "layout", "typesetting"]
+categories = ["mathematics", "text-processing"]
+repository = "https://github.com/SlideGlance/slideglance"
+include = ["src/**/*.rs", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
+
+[lib]
+name = "formulary"
+
+[dependencies]
+roxmltree = "0.21"
+ttf-parser = "0.25"
+rustybuzz = { version = "0.20", optional = true }
+
+[features]
+default = ["svg", "shaping"]
+# SVG emission (debugging window and golden-test format). Core stays display-list only.
+svg = []
+# Text shaping via rustybuzz: kerning in multi-character token runs and the
+# `ssty` script-alternates feature. Without it, glyphs are placed by plain
+# cmap lookup + advances (correct for isolated math glyphs).
+shaping = ["dep:rustybuzz"]
+
+# The `svg` feature is off in this workspace, which leaves a helper only it
+# calls unused.
+[lints.rust]
+dead_code = "allow"
