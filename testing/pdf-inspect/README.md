@@ -17,9 +17,9 @@ let objects = objects(&pdf);               // indirect objects in file order
 let texts = text_objects(&page_stream(&objects));
 ```
 
-Moved from SlideGlance 1 (`crates/slideglance-pdf-inspect` at 9acafe0), unchanged but for its
-manifest. Standalone, like `testing/ooxml-compare`: `slideglance-pdf` takes it as a
-dev-dependency and it is excluded from the workspace.
+Moved from SlideGlance 1 (`crates/slideglance-pdf-inspect` at 9acafe0). Standalone, like
+`testing/ooxml-compare`: `slideglance-pdf` takes it as a dev-dependency and it is excluded from
+the workspace.
 
 ```bash
 cargo test --manifest-path testing/pdf-inspect/Cargo.toml
