@@ -104,10 +104,18 @@ impl<'a> Reader<'a> {
     /// A reader that types an `mc:Choice` whose required namespaces are all among
     /// `prefixes` (resolved through [`NAMESPACES`]).
     pub fn understanding(input: &'a [u8], prefixes: &[&str]) -> Self {
+        Self::understanding_with(input, prefixes, &[])
+    }
+
+    /// A reader that types an `mc:Choice` whose required namespaces are all among
+    /// `prefixes` (resolved through [`NAMESPACES`]) or `uris`, namespaces the table does
+    /// not name.
+    pub fn understanding_with(input: &'a [u8], prefixes: &[&str], uris: &[&str]) -> Self {
         let mut r = Reader::new(input);
         r.understood = prefixes
             .iter()
             .filter_map(|p| uri_of(p))
+            .chain(uris.iter().copied())
             .map(str::to_string)
             .collect();
         r
@@ -144,6 +152,11 @@ impl<'a> Reader<'a> {
                                     });
                         let local = s.local.clone();
                         let attrs = s.attrs.clone();
+                        let namespaces = if understood && is_choice {
+                            self.undeclared_requirements(&s)
+                        } else {
+                            Vec::new()
+                        };
                         let raw = self.capture(&s)?;
                         let children = if understood {
                             top_level_children(&raw.xml)?
@@ -156,6 +169,7 @@ impl<'a> Reader<'a> {
                             understood,
                             children,
                             fallback: local == "Fallback",
+                            namespaces,
                         });
                     }
                 }
@@ -171,6 +185,22 @@ impl<'a> Reader<'a> {
             branches,
             whole,
         })
+    }
+
+    /// Each prefix the `mc:Choice` started by `s` requires that [`NAMESPACES`] does not
+    /// name, with the URI in scope for it: the declarations writing the branch back needs.
+    fn undeclared_requirements(&self, s: &Start) -> Vec<(String, String)> {
+        s.attrs
+            .iter()
+            .find(|a| a.local == "Requires" && a.uri.is_empty())
+            .map(|a| {
+                a.value
+                    .split_whitespace()
+                    .filter(|p| uri_of(p).is_none())
+                    .filter_map(|p| Some((p.to_string(), self.lookup(p)?)))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn lookup(&self, prefix: &str) -> Option<String> {
@@ -345,6 +375,9 @@ pub struct Branch {
     pub children: Vec<(String, String)>,
     /// An `mc:Fallback` rather than an `mc:Choice`.
     pub fallback: bool,
+    /// For an understood `mc:Choice`, each required prefix [`NAMESPACES`] does not name,
+    /// with the URI the input declares for it.
+    pub namespaces: Vec<(String, String)>,
 }
 
 /// An `mc:AlternateContent` as read: its branches and the whole element.
@@ -385,6 +418,10 @@ pub struct Alternate {
     pub branches: Vec<Option<Opaque>>,
     /// The chosen branch element's attributes.
     pub chosen_attrs: Vec<Attr>,
+    /// The namespaces the chosen `mc:Choice` requires that [`NAMESPACES`] does not name,
+    /// as `(prefix, uri)`: the branch declares them itself when written, since the part's
+    /// root declares only the table's.
+    pub chosen_namespaces: Vec<(String, String)>,
     /// Whether the chosen branch is the `mc:Fallback`.
     pub chosen_fallback: bool,
 }
@@ -402,6 +439,7 @@ impl Alternate {
                 .map(|(i, b)| (i != chosen).then(|| b.raw.clone()))
                 .collect(),
             chosen_attrs: read.branches[chosen].attrs.clone(),
+            chosen_namespaces: read.branches[chosen].namespaces.clone(),
             chosen_fallback: read.branches[chosen].fallback,
         }
     }
@@ -791,7 +829,17 @@ pub fn read_fragment<T: Element>(xml: &[u8]) -> Result<T, ReadError> {
 /// Reads a fragment or a part whose root element is `T`, typing every `mc:Choice`
 /// whose required namespaces are among `prefixes`.
 pub fn read_understanding<T: Element>(xml: &[u8], prefixes: &[&str]) -> Result<T, ReadError> {
-    let mut r = Reader::understanding(xml, prefixes);
+    read_understanding_with(xml, prefixes, &[])
+}
+
+/// Reads a fragment or a part whose root element is `T`, typing every `mc:Choice`
+/// whose required namespaces are among `prefixes` or `uris`.
+pub fn read_understanding_with<T: Element>(
+    xml: &[u8],
+    prefixes: &[&str],
+    uris: &[&str],
+) -> Result<T, ReadError> {
+    let mut r = Reader::understanding_with(xml, prefixes, uris);
     let start = r.root()?;
     T::read(&mut r, &start)
 }
@@ -947,6 +995,11 @@ fn open_alternate(w: &mut Writer, a: &Alternate) {
                 } else {
                     "mc:Choice"
                 });
+                for (prefix, uri) in &a.chosen_namespaces {
+                    w.out
+                        .push_str(&format!(" xmlns:{prefix}=\"{}\"", escape_attr(uri)));
+                    w.bind(prefix, uri);
+                }
                 for at in &a.chosen_attrs {
                     if at.local == "Requires" && at.uri.is_empty() {
                         w.note_prefixes(&at.value);

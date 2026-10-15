@@ -196,6 +196,42 @@ fn an_understood_choice_is_read_into_fields_and_written_back_in_its_wrapper() {
     assert!(out.contains("xmlns:p14="), "{out}");
 }
 
+/// A namespace that exists only to be required, declared on the `mc:Choice` itself, as
+/// PowerPoint writes the chartex version `cx1`.
+const CX1: &str = "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex";
+
+#[test]
+fn a_choice_understood_by_a_namespace_the_table_lacks_declares_it_when_written() {
+    let xml = format!(
+        r#"<p:sld {MCX}><mc:AlternateContent><mc:Choice xmlns:cx1="{CX1}" Requires="cx1"><p:transition typeface="chartex"/></mc:Choice><mc:Fallback/></mc:AlternateContent></p:sld>"#
+    );
+    let slide: Slide =
+        slideglance_ooxml::read_understanding_with(xml.as_bytes(), &["p"], &[CX1])
+            .expect("reads");
+    assert_eq!(
+        slide
+            .transition
+            .as_ref()
+            .and_then(|t| t.typeface.as_deref()),
+        Some("chartex")
+    );
+    let out = write_fragment(&slide, "p:sld");
+    assert!(
+        out.contains(&format!(
+            r#"<mc:Choice xmlns:cx1="{CX1}" Requires="cx1"><p:transition typeface="chartex"/></mc:Choice><mc:Fallback/>"#
+        )),
+        "{out}"
+    );
+    let reread: Slide =
+        slideglance_ooxml::read_understanding_with(out.as_bytes(), &["p"], &[CX1])
+            .expect("rereads");
+    assert_eq!(reread, slide, "{out}");
+    // Without the namespace understood, the branch is not taken.
+    let plain: Slide =
+        slideglance_ooxml::read_understanding(xml.as_bytes(), &["p"]).expect("reads");
+    assert!(plain.transition.is_none());
+}
+
 #[test]
 fn a_choice_the_reader_does_not_understand_stays_opaque() {
     let xml = format!(
