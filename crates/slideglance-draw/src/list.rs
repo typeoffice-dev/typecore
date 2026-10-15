@@ -1,9 +1,12 @@
 //! The display list of one slide: its size, the faces and images its items
 //! name, and the items, bottom first.
 
+use std::collections::BTreeSet;
+
 use crate::error::{DrawError, positive};
 use crate::geom::Rect;
 use crate::item::{Item, visit_all};
+use crate::node::{Link, NodeKey};
 use crate::picture::{ImageData, ImageId};
 use crate::text::{FaceId, FaceRef};
 
@@ -96,16 +99,22 @@ impl DisplayList {
     }
 
     /// `Ok` when every item, at any depth, names a face and an image of this
-    /// list, every picture's source lies inside its image, and every path
-    /// item and glyph run paints something.
+    /// list, every picture's source lies inside its image, every path
+    /// item and glyph run paints something, no two groups carry one node
+    /// key, and no link names an empty URL.
     ///
     /// # Errors
     ///
     /// [`DrawError::UnknownFace`], [`DrawError::UnknownImage`],
-    /// [`DrawError::SourceOutsideImage`] or [`DrawError::PaintsNothing`]
-    /// for the first item, depth first, that breaks a rule.
+    /// [`DrawError::SourceOutsideImage`], [`DrawError::PaintsNothing`],
+    /// [`DrawError::DuplicateKey`] or [`DrawError::EmptyLink`] for the
+    /// first item, depth first, that breaks a rule.
     pub fn validate(&self) -> Result<(), DrawError> {
-        visit_all(&self.items, &mut |item| self.check_item(item))
+        let mut keys = BTreeSet::new();
+        visit_all(&self.items, &mut |item| {
+            self.check_item(item)?;
+            check_identity(item, &mut keys)
+        })
     }
 
     fn check_item(&self, item: &Item) -> Result<(), DrawError> {
@@ -133,8 +142,32 @@ impl DisplayList {
     }
 }
 
+/// `Ok` when the item's link names a target and its key is not in `keys`,
+/// which then holds it: a per-node cache and a hit test each need one
+/// group per element.
+fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawError> {
+    let link = match item {
+        Item::Glyphs(run) => run.link.as_ref(),
+        Item::Group(group) => {
+            // A key is a shared string, so holding it costs a count.
+            if let Some(key) = &group.key
+                && !keys.insert(key.clone())
+            {
+                return Err(DrawError::DuplicateKey(key.clone()));
+            }
+            group.link.as_ref()
+        }
+        Item::Path(_) | Item::Picture(_) => None,
+    };
+    match link {
+        Some(Link::Url(url)) if url.is_empty() => Err(DrawError::EmptyLink),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
     use std::sync::Arc;
 
     use slideglance_color::{ResolvedColor, Rgb};
@@ -142,6 +175,7 @@ mod tests {
     use super::*;
     use crate::geom::Point;
     use crate::item::{Group, PathItem};
+    use crate::node::SlideJump;
     use crate::paint::Paint;
     use crate::path::Path;
     use crate::picture::{ImageFormat, Picture};
@@ -265,6 +299,54 @@ mod tests {
         })];
         assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
         list.items = vec![Item::Path(PathItem::filled(square, black()))];
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_node_key_names_one_group_of_the_list_at_any_depth() {
+        let key = || NodeKey::new("slides/cover.tsx#0.1").expect("valid");
+        let keyed = |items: Vec<Item>| {
+            let mut group = Group::new(items);
+            group.key = Some(key());
+            Item::Group(group)
+        };
+        let square = Path::rect(Rect::new(0.0, 0.0, 1.0, 1.0)).expect("valid");
+        let leaf = || Item::Path(PathItem::filled(square.clone(), black()));
+        let mut list = list();
+        // A shadow cloned from its shape's body, the body's key kept, inside
+        // the shape's own group.
+        list.items = vec![keyed(vec![keyed(vec![leaf()]), leaf()])];
+        assert_eq!(list.validate(), Err(DrawError::DuplicateKey(key())));
+        list.items = vec![keyed(vec![Item::Group(Group::new(vec![leaf()])), leaf()])];
+        assert_eq!(list.validate(), Ok(()));
+        // Two sibling elements with distinct keys.
+        let mut other = Group::new(vec![leaf()]);
+        other.key = Some(NodeKey::new("slides/cover.tsx#0.2").expect("valid"));
+        list.items.push(Item::Group(other));
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_link_names_a_target_on_a_group_and_on_a_glyph_run() {
+        let mut list = list();
+        let face = list.add_face(calibri()).expect("an id");
+        let Item::Glyphs(mut linked) = run(face) else {
+            unreachable!("run() makes a glyph run")
+        };
+        linked.link = Some(Link::Url(String::new()));
+        list.items = vec![Item::Glyphs(linked.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        linked.link = Some(Link::Url(String::from("https://example.com")));
+        list.items = vec![Item::Glyphs(linked)];
+        assert_eq!(list.validate(), Ok(()));
+        let mut group = Group::new(vec![run(face)]);
+        group.link = Some(Link::Url(String::new()));
+        list.items = vec![Item::Group(group.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        group.link = Some(Link::Slide(SlideJump::Number(
+            NonZeroU32::new(3).expect("non-zero"),
+        )));
+        list.items = vec![Item::Group(group)];
         assert_eq!(list.validate(), Ok(()));
     }
 

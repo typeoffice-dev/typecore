@@ -15,6 +15,8 @@
 //! - Effects are filter graphs of SVG's primitives ([`filter`]).
 //! - Text is glyphs `slideglance-text` placed, never shaped again ([`text`]).
 //! - Pictures map a source rectangle of pixels onto a destination ([`picture`]).
+//! - A group names the deck element it draws by a key from provenance, and
+//!   groups and glyph runs carry where a click goes ([`node`]).
 //!
 //! Every value whose range matters is checked when the item is made, so a
 //! backend never meets a negative width, a gradient whose stops go backwards,
@@ -25,6 +27,7 @@ pub mod filter;
 pub mod geom;
 pub mod item;
 pub mod list;
+pub mod node;
 pub mod paint;
 pub mod path;
 pub mod picture;
@@ -33,11 +36,13 @@ pub mod text;
 
 pub use error::{DrawError, Opacity};
 pub use filter::{
-    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive, Transfer,
+    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive,
+    Transfer,
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
 pub use list::DisplayList;
+pub use node::{Link, NodeKey, SlideJump};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{ImageData, ImageFormat, ImageId, Picture};

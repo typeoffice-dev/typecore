@@ -9,6 +9,7 @@
 use crate::error::{DrawError, Opacity};
 use crate::filter::{Filter, Primitive};
 use crate::geom::Affine;
+use crate::node::{Link, NodeKey};
 use crate::paint::Paint;
 use crate::path::Path;
 use crate::picture::Picture;
@@ -130,6 +131,13 @@ pub struct Group {
     pub mask: Option<Box<Mask>>,
     /// The filter; `None` for none.
     pub filter: Option<Box<Filter>>,
+    /// The deck element the group draws, for a per-node cache and a hit
+    /// test; `None` for a group that is part of an element.
+    pub key: Option<NodeKey>,
+    /// Where a click on what the group draws goes (an element's
+    /// `p:cNvPr` `a:hlinkClick`, a picture's and a shape's alike); `None`
+    /// for none.
+    pub link: Option<Link>,
     /// What the group draws, bottom first.
     pub items: Vec<Item>,
 }
@@ -144,9 +152,10 @@ impl Group {
         }
     }
 
-    /// True when the group changes nothing about how its items draw: no
-    /// transform, clip, mask or filter, and full opacity. A backend may
-    /// draw such a group's items as if they were its parent's.
+    /// True when the group changes nothing about how its items draw and
+    /// carries nothing a backend must keep: no transform, clip, mask,
+    /// filter, key or link, and full opacity. A backend may draw such a
+    /// group's items as if they were its parent's.
     #[must_use]
     pub fn is_plain(&self) -> bool {
         self.transform == Affine::IDENTITY
@@ -154,6 +163,8 @@ impl Group {
             && self.clip.is_none()
             && self.mask.is_none()
             && self.filter.is_none()
+            && self.key.is_none()
+            && self.link.is_none()
     }
 }
 
@@ -294,6 +305,15 @@ mod tests {
             edges: EdgeMode::Crisp,
         });
         assert!(!clipped.is_plain());
+        // A key or a link changes no pixel, but a backend drawing the
+        // items into the parent would drop the element's identity or its
+        // link annotation.
+        let mut keyed = Group::new(vec![leaf()]);
+        keyed.key = Some(NodeKey::new("cover#title").expect("valid"));
+        assert!(!keyed.is_plain());
+        let mut linked = Group::new(vec![leaf()]);
+        linked.link = Some(Link::Url(String::from("https://example.com")));
+        assert!(!linked.is_plain());
     }
 
     #[test]

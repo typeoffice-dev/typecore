@@ -3,6 +3,7 @@
 use core::fmt;
 use std::error::Error;
 
+use crate::node::NodeKey;
 use crate::picture::ImageId;
 use crate::text::FaceId;
 
@@ -62,6 +63,12 @@ pub enum DrawError {
     SourceOutsideImage(ImageId),
     /// A path item has neither a fill nor a stroke, so it draws nothing.
     PaintsNothing,
+    /// A node key is empty.
+    EmptyKey,
+    /// Two groups of one display list carry the same node key.
+    DuplicateKey(NodeKey),
+    /// A link names an empty URL.
+    EmptyLink,
 }
 
 impl fmt::Display for DrawError {
@@ -100,6 +107,11 @@ impl fmt::Display for DrawError {
                 write!(f, "a source rectangle reaches outside image {}", id.index())
             }
             Self::PaintsNothing => f.write_str("a path has neither a fill nor a stroke"),
+            Self::EmptyKey => f.write_str("a node key is empty"),
+            Self::DuplicateKey(key) => {
+                write!(f, "node key {} is used by two groups", key.as_str())
+            }
+            Self::EmptyLink => f.write_str("a link names an empty URL"),
         }
     }
 }
