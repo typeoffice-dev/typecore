@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, GlyphRun, Item, PathItem, Point};
-use slideglance_font::{FontFace, OutlineCommand, glyph_outline};
+use slideglance_draw::{DisplayList, GlyphRun, Item, PathItem};
+use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
+use slideglance_text::outline::run_outline;
 use vello_cpu::kurbo::{self, BezPath};
 use vello_cpu::{Level, Pixmap, RenderContext, RenderSettings, Resources};
 
@@ -231,7 +232,7 @@ impl<'f> Painter<'f> {
     ) -> Result<(), RasterError> {
         let index = run.face().index();
         let face = self.faces.get(index).ok_or(RasterError::NoFace(index))?;
-        let outline = run_outline(run, face);
+        let outline = run_path(run, face);
         if outline.elements().is_empty() {
             return Ok(());
         }
@@ -289,28 +290,21 @@ fn fill_crisp(ctx: &mut RenderContext, device: &BezPath, at: kurbo::Affine) {
     ctx.set_aliasing_threshold(None);
 }
 
-/// The outlines of `run`'s glyphs drawn in `face`, in the run's user space:
-/// each glyph at its place along the baseline, turned about its origin.
-pub(crate) fn run_outline(run: &GlyphRun, face: &FontFace) -> BezPath {
-    let origin = run.origin();
+/// The outlines of `run`'s glyphs drawn in `face`, in the run's user space
+/// (`slideglance_text::outline::run_outline`, the outline every backend
+/// draws).
+pub(crate) fn run_path(run: &GlyphRun, face: &FontFace) -> BezPath {
+    let p = |x: f64, y: f64| kurbo::Point::new(x, y);
     let mut out = BezPath::new();
-    for glyph in run.glyphs() {
-        let map = slideglance_draw::Affine::translate(origin.x + glyph.x, origin.y + glyph.y)
-            .then(slideglance_draw::Affine::rotate(glyph.rotate, 0.0, 0.0));
-        let at = |x: f64, y: f64| {
-            let p = map.apply(Point::new(x, y));
-            kurbo::Point::new(p.x, p.y)
-        };
-        for command in glyph_outline(face, glyph.id, 0.0, 0.0, run.size()) {
-            match command {
-                OutlineCommand::MoveTo(x, y) => out.move_to(at(x, y)),
-                OutlineCommand::LineTo(x, y) => out.line_to(at(x, y)),
-                OutlineCommand::QuadTo(cx, cy, x, y) => out.quad_to(at(cx, cy), at(x, y)),
-                OutlineCommand::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
-                    out.curve_to(at(c1x, c1y), at(c2x, c2y), at(x, y));
-                }
-                OutlineCommand::Close => out.close_path(),
+    for command in run_outline(run, face) {
+        match command {
+            OutlineCommand::MoveTo(x, y) => out.move_to(p(x, y)),
+            OutlineCommand::LineTo(x, y) => out.line_to(p(x, y)),
+            OutlineCommand::QuadTo(cx, cy, x, y) => out.quad_to(p(cx, cy), p(x, y)),
+            OutlineCommand::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                out.curve_to(p(c1x, c1y), p(c2x, c2y), p(x, y));
             }
+            OutlineCommand::Close => out.close_path(),
         }
     }
     out

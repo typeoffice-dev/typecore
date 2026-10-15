@@ -17,7 +17,6 @@
 //! it in whatever fonts it holds, and the same list would not give the same
 //! picture everywhere.
 
-mod bounds;
 mod error;
 mod filter;
 mod fmt;

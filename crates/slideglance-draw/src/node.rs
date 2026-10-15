@@ -73,9 +73,45 @@ pub enum Link {
     Slide(SlideJump),
 }
 
+/// Schemes a viewer runs or opens as a document when a link is followed.
+const UNSAFE_SCHEMES: [&str; 3] = ["javascript:", "vbscript:", "data:"];
+
+impl Link {
+    /// True when the link is a URL whose scheme runs code or carries a
+    /// document when followed (`javascript:`, `vbscript:`, `data:`), which
+    /// a backend refuses to write. The scheme is read as a browser reads
+    /// it: leading spaces and control characters dropped, case ignored.
+    #[must_use]
+    pub fn runs_code(&self) -> bool {
+        let Self::Url(url) = self else {
+            return false;
+        };
+        let scheme: String = url
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control())
+            .take(16)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        UNSAFE_SCHEMES.iter().any(|s| scheme.starts_with(s))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_that_runs_code_is_told_apart_however_it_is_spelt() {
+        let url = |s: &str| Link::Url(s.to_owned());
+        assert!(url("javascript:alert(1)").runs_code());
+        assert!(url("  JavaScript:alert(1)").runs_code());
+        assert!(url("java\tscript:x").runs_code());
+        assert!(url("data:text/html,x").runs_code());
+        assert!(url("VBScript:x").runs_code());
+        assert!(!url("https://example.com/javascript:").runs_code());
+        assert!(!url("mailto:someone@example.com").runs_code());
+        assert!(!Link::Slide(SlideJump::Next).runs_code());
+    }
 
     #[test]
     fn a_key_has_some_text() {
