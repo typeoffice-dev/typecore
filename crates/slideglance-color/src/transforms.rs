@@ -15,8 +15,8 @@
 //! 1. the HSL stage - `hue`, `hueOff`, `hueMod`, `sat`, `satOff`, `satMod`,
 //!    `lum`, `lumOff`, `lumMod`
 //! 2. the channel stage - `red`, `redOff`, `redMod` and the green and blue
-//!    triples
-//! 3. `comp`, `inv`, `gray`
+//!    triples, in linear light
+//! 3. `comp`, `inv` (in linear light), `gray`
 //! 4. `gamma`, `invGamma`
 //! 5. `tint`, `shade`
 //! 6. `alpha`, `alphaOff`, `alphaMod`
@@ -180,8 +180,9 @@ pub fn apply_color_transforms(input: ResolvedColor, transform: &ColorTransform) 
 
     // The colour is held in linear light, in whole steps, from the first
     // stage to the last, and stored as a byte only at the end: see
-    // `apply_hsl`. The channel, complement, inverse, grey and gamma stages
-    // are stated on bytes, so the colour passes through a byte there.
+    // `apply_hsl`. The channel transforms and the inverse act on linear
+    // light too; the complement, the grey and the gamma shifts are stated
+    // on bytes, so the colour passes through a byte there.
     let mut light = LinearRgb::of_rgb(input.rgb);
 
     if transform.blend_first {
@@ -192,33 +193,23 @@ pub fn apply_color_transforms(input: ResolvedColor, transform: &ColorTransform) 
         light = apply_hsl(light, transform);
     }
 
-    if transform.touches_channels()
-        || transform.comp
-        || transform.inv
-        || transform.gray
-        || transform.gamma
-        || transform.inv_gamma
-    {
-        let mut rgb = light.to_rgb();
-        if transform.touches_channels() {
-            rgb = apply_channels(rgb, transform);
-        }
-        if transform.comp {
-            rgb = complement(rgb);
-        }
-        if transform.inv {
-            rgb = inverse(rgb);
-        }
-        if transform.gray {
-            rgb = grayscale(rgb);
-        }
-        if transform.gamma {
-            rgb = map_channels(rgb, srgb_encode);
-        }
-        if transform.inv_gamma {
-            rgb = map_channels(rgb, srgb_decode);
-        }
-        light = LinearRgb::of_rgb(rgb);
+    if transform.touches_channels() {
+        light = apply_channels(light, transform);
+    }
+    if transform.comp {
+        light = LinearRgb::of_rgb(complement(light.to_rgb()));
+    }
+    if transform.inv {
+        light = light.map(|c| LINEAR_STEPS - c);
+    }
+    if transform.gray {
+        light = LinearRgb::of_rgb(grayscale(light.to_rgb()));
+    }
+    if transform.gamma {
+        light = LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_encode));
+    }
+    if transform.inv_gamma {
+        light = LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_decode));
     }
 
     if !transform.blend_first {
@@ -315,30 +306,39 @@ fn apply_hsl(light: LinearRgb, t: &ColorTransform) -> LinearRgb {
     LinearRgb(unit.map(linear_of_unit))
 }
 
-/// The channel stage: each of red, green and blue is set, shifted and scaled
-/// independently, the shares being of full scale (255).
-fn apply_channels(rgb: Rgb, t: &ColorTransform) -> Rgb {
-    Rgb::new(
-        channel(rgb.r, t.red, t.red_off, t.red_mod),
-        channel(rgb.g, t.green, t.green_off, t.green_mod),
-        channel(rgb.b, t.blue, t.blue_off, t.blue_mod),
-    )
+/// The channel stage: each of red, green and blue is set to a share of
+/// full light, shifted by a share of full light and scaled, in linear light
+/// counted in whole steps.
+///
+/// Measured in `PowerPoint` for Mac 16.113.4: ten colours under `redMod`
+/// 50% and 200%, `greenMod` 150%, `blueMod` 70%, `redOff` 20% and -20%,
+/// `red` 50%, `green` 0 and `blue` 100% then `blueOff` -30%, saved as PDF,
+/// drew all 90 this way (`testing/powerpoint-probes/vrt-variants`). The
+/// standard's wording read on bytes drew `336699` at `redMod` 200% as
+/// `666699` where `PowerPoint` drew `496699`.
+fn apply_channels(light: LinearRgb, t: &ColorTransform) -> LinearRgb {
+    let [r, g, b] = light.0;
+    LinearRgb([
+        channel(r, t.red, t.red_off, t.red_mod),
+        channel(g, t.green, t.green_off, t.green_mod),
+        channel(b, t.blue, t.blue_off, t.blue_mod),
+    ])
 }
 
 fn channel(
-    current: u8,
+    current: f64,
     set: Option<PerMille>,
     off: Option<PerMille>,
     modulate: Option<PerMille>,
-) -> u8 {
-    let mut v = set.map_or(f64::from(current) / 255.0, PerMille::as_f64);
+) -> f64 {
+    let mut v = set.map_or(current, |s| s.as_f64() * LINEAR_STEPS);
     if let Some(o) = off {
-        v += o.as_f64();
+        v += o.as_f64() * LINEAR_STEPS;
     }
     if let Some(m) = modulate {
         v *= m.as_f64();
     }
-    round_clamp_u8(v * 255.0)
+    quantize_linear(v)
 }
 
 /// The complement: ECMA-376 §20.1.2.3 defines it as the colour that blends
@@ -356,23 +356,18 @@ fn complement(rgb: Rgb) -> Rgb {
     Rgb::new(sub(rgb.r), sub(rgb.g), sub(rgb.b))
 }
 
-/// The inverse: each channel subtracted from full scale, so red becomes cyan.
-fn inverse(rgb: Rgb) -> Rgb {
-    Rgb::new(255 - rgb.r, 255 - rgb.g, 255 - rgb.b)
-}
-
-/// The grey of the same relative luminance.
+/// The grey: the stored bytes weighted by the Rec. 709 coefficients and
+/// rounded, with no trip through linear light.
 ///
-/// The standard says the grey is taken "into relative intensities of the
-/// red, green, and blue primaries", which is the definition of relative
-/// luminance: linearise each channel, weight it by its primary's share of
-/// the white point, and encode the sum back. For the sRGB primaries those
-/// shares are the Rec. 709 coefficients.
+/// Measured in `PowerPoint` for Mac 16.113.4 on ten colours
+/// (`testing/powerpoint-probes/vrt-variants`): `FF0000` greys to `363636`,
+/// `336699` to `5F5F5F`, all ten as the weighted bytes; the relative
+/// luminance in linear light would have drawn `7F7F7F` and `636363`. The
+/// inverse, by contrast, acts on linear light (`apply_color_transforms`):
+/// `336699` inverts to `FBEFD7`, not `CC9966`.
 fn grayscale(rgb: Rgb) -> Rgb {
-    let y = 0.212_639_005_871_510_4 * srgb_decode(f64::from(rgb.r) / 255.0)
-        + 0.715_168_678_767_756 * srgb_decode(f64::from(rgb.g) / 255.0)
-        + 0.072_192_315_360_733_5 * srgb_decode(f64::from(rgb.b) / 255.0);
-    let v = round_clamp_u8(srgb_encode(y) * 255.0);
+    let y = 0.2126 * f64::from(rgb.r) + 0.7152 * f64::from(rgb.g) + 0.0722 * f64::from(rgb.b);
+    let v = round_clamp_u8(y);
     Rgb::new(v, v, v)
 }
 
