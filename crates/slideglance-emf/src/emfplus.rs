@@ -40,7 +40,9 @@ pub(crate) fn try_extract_emfplus_bitmap(stream: &[u8]) -> Option<Vec<u8>> {
         let flags = u16::from_le_bytes([stream[p + 2], stream[p + 3]]);
         let size = read_u32_le(stream, p + 4)? as usize;
         let data_size = read_u32_le(stream, p + 8)? as usize;
-        if size < 12 || p + size > stream.len() || 12 + data_size > size {
+        // Sizes read from the file can reach past `usize` on a 32-bit target.
+        let record_end = p.checked_add(size)?;
+        if size < 12 || record_end > stream.len() || data_size > size - 12 {
             return None;
         }
         if rt == EOF {
@@ -70,7 +72,7 @@ pub(crate) fn try_extract_emfplus_bitmap(stream: &[u8]) -> Option<Vec<u8>> {
                 }
             }
         }
-        p += size;
+        p = record_end;
     }
     None
 }

@@ -97,7 +97,7 @@ impl DisplayList {
 
     /// `Ok` when every item, at any depth, names a face and an image of this
     /// list, every picture's source lies inside its image, and every path
-    /// item paints something.
+    /// item and glyph run paints something.
     ///
     /// # Errors
     ///
@@ -111,6 +111,9 @@ impl DisplayList {
     fn check_item(&self, item: &Item) -> Result<(), DrawError> {
         match item {
             Item::Path(p) if !p.paints_anything() => Err(DrawError::PaintsNothing),
+            Item::Glyphs(run) if run.fill.is_none() && run.stroke.is_none() => {
+                Err(DrawError::PaintsNothing)
+            }
             Item::Glyphs(run) => match self.face(run.face()) {
                 Some(_) => Ok(()),
                 None => Err(DrawError::UnknownFace(run.face())),
@@ -166,17 +169,24 @@ mod tests {
         }
     }
 
+    fn black() -> Fill {
+        Fill {
+            paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))),
+            rule: FillRule::NonZero,
+        }
+    }
+
     fn run(face: FaceId) -> Item {
-        Item::Glyphs(
-            GlyphRun::new(
-                face,
-                12.0,
-                Point::new(0.0, 12.0),
-                String::from("a"),
-                Vec::new(),
-            )
-            .expect("valid"),
+        let mut run = GlyphRun::new(
+            face,
+            12.0,
+            Point::new(0.0, 12.0),
+            String::from("a"),
+            Vec::new(),
         )
+        .expect("valid");
+        run.fill = Some(black());
+        Item::Glyphs(run)
     }
 
     #[test]
@@ -253,13 +263,21 @@ mod tests {
             stroke_first: false,
         })];
         assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
-        list.items = vec![Item::Path(PathItem::filled(
-            square,
-            Fill {
-                paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))),
-                rule: FillRule::NonZero,
-            },
-        ))];
+        list.items = vec![Item::Path(PathItem::filled(square, black()))];
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_glyph_run_that_paints_nothing_is_refused() {
+        let mut list = list();
+        let face = list.add_face(calibri()).expect("an id");
+        let Item::Glyphs(mut bare) = run(face) else {
+            unreachable!("run() makes a glyph run")
+        };
+        bare.fill = None;
+        list.items = vec![Item::Glyphs(bare)];
+        assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
+        list.items = vec![run(face)];
         assert_eq!(list.validate(), Ok(()));
     }
 }

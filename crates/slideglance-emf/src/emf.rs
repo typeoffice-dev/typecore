@@ -66,10 +66,12 @@ pub fn extract_raster_from_emf(bytes: &[u8]) -> Result<Vec<u8>, EmfRasterError> 
         let record_type = read_u32_le(bytes, cursor).ok_or(EmfRasterError::TruncatedRecord)?;
         let record_size =
             read_u32_le(bytes, cursor + 4).ok_or(EmfRasterError::TruncatedRecord)? as usize;
-        if record_size < 8 || cursor + record_size > bytes.len() {
-            return Err(EmfRasterError::TruncatedRecord);
-        }
-        let record = &bytes[cursor..cursor + record_size];
+        // A size read from the file can reach past `usize` on a 32-bit target.
+        let record_end = cursor
+            .checked_add(record_size)
+            .filter(|end| record_size >= 8 && *end <= bytes.len())
+            .ok_or(EmfRasterError::TruncatedRecord)?;
+        let record = &bytes[cursor..record_end];
 
         if record_type == EMR_EOF {
             break;
@@ -93,12 +95,14 @@ pub fn extract_raster_from_emf(bytes: &[u8]) -> Result<Vec<u8>, EmfRasterError> 
         // comment data (DataSize - 4 bytes) is EMF+ stream content.
         if record_type == EMR_COMMENT && record.len() >= 16 && &record[12..16] == b"EMF+" {
             let data_size = read_u32_le(record, 8).unwrap_or(0) as usize;
-            if data_size >= 4 && 8 + data_size <= record.len() {
-                emfplus_stream.extend_from_slice(&record[16..8 + data_size]);
+            if data_size >= 4
+                && let Some(payload) = data_size.checked_add(8).and_then(|end| record.get(16..end))
+            {
+                emfplus_stream.extend_from_slice(payload);
             }
         }
 
-        cursor += record_size;
+        cursor = record_end;
     }
 
     if !emfplus_stream.is_empty()

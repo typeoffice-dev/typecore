@@ -66,9 +66,11 @@ pub fn extract_raster_from_wmf(bytes: &[u8]) -> Result<Vec<u8>, WmfRasterError> 
         let record_size = (record_words as usize)
             .checked_mul(2)
             .ok_or(WmfRasterError::TruncatedRecord)?;
-        if record_size < 6 || cursor + record_size > bytes.len() {
-            return Err(WmfRasterError::TruncatedRecord);
-        }
+        // A size read from the file can reach past `usize` on a 32-bit target.
+        let record_end = cursor
+            .checked_add(record_size)
+            .filter(|end| record_size >= 6 && *end <= bytes.len())
+            .ok_or(WmfRasterError::TruncatedRecord)?;
         let function = read_u16_le(bytes, cursor + 4).ok_or(WmfRasterError::TruncatedRecord)?;
         if function == META_EOF {
             break;
@@ -77,7 +79,7 @@ pub fn extract_raster_from_wmf(bytes: &[u8]) -> Result<Vec<u8>, WmfRasterError> 
         // Function low-order 8 bits encode the parameter count; the
         // high-order bits encode the actual record category. For
         // matching DIB records the full 16-bit value is what's spec'd.
-        let record = &bytes[cursor..cursor + record_size];
+        let record = &bytes[cursor..record_end];
         let dib_offset = match function {
             META_STRETCHDIB => Some(28),
             META_DIBSTRETCHBLT => Some(26),
@@ -91,7 +93,7 @@ pub fn extract_raster_from_wmf(bytes: &[u8]) -> Result<Vec<u8>, WmfRasterError> 
             return Ok(bmp);
         }
 
-        cursor += record_size;
+        cursor = record_end;
     }
 
     Err(WmfRasterError::NoBitmapRecord)
