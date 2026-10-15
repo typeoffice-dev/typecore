@@ -212,6 +212,9 @@ fn shade_keeps_its_share_of_the_colour_in_linear_light() {
     assert_near(transformed(red, shade(60_000)), Rgb::new(153, 62, 59));
 }
 
+/// The bytes are exact: `testing/powerpoint-probes/color-readings` read them from the
+/// PDF PowerPoint for Mac 16.113 saved, each shape filled `9BBB59` with the transforms
+/// written in the order named.
 #[test]
 fn a_blend_written_first_runs_before_the_hsl_stage() {
     let green = Rgb::new(0x9B, 0xBB, 0x59);
@@ -222,8 +225,19 @@ fn a_blend_written_first_runs_before_the_hsl_stage() {
         ..Default::default()
     };
     // `tint` then `satMod`, and `satMod` then `tint`.
-    assert_near(transformed(green, both(true)), Rgb::new(218, 253, 167));
-    assert_near(transformed(green, both(false)), Rgb::new(224, 255, 188));
+    assert_eq!(transformed(green, both(true)), Rgb::new(0xDA, 0xFD, 0xA7));
+    assert_eq!(transformed(green, both(false)), Rgb::new(0xE1, 0xFF, 0xBC));
+    // Each alone.
+    let tint = ColorTransform {
+        sat_mod: None,
+        ..both(false)
+    };
+    let sat_mod = ColorTransform {
+        tint: None,
+        ..both(false)
+    };
+    assert_eq!(transformed(green, tint), Rgb::new(0xD5, 0xE0, 0xC4));
+    assert_eq!(transformed(green, sat_mod), Rgb::new(0xBD, 0xFF, 0x00));
 }
 
 #[test]

@@ -164,7 +164,7 @@ pub struct ColorTransform {
     /// transform, so the blend stage runs first. `PowerPoint` applies the
     /// children in document order and the two stages do not commute:
     /// `9BBB59` with `tint 50%` then `satMod 300%` draws `DAFDA7`, and with
-    /// the same two written the other way round draws `E0FFBC`.
+    /// the same two written the other way round draws `E1FFBC`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub blend_first: bool,
 }
