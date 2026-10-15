@@ -12,7 +12,7 @@ const EMU_PER_PX: f64 = 9525.0;
 
 type Node = LayoutNode<&'static str, TextRequest>;
 
-fn ctx() -> MeasureContext {
+fn ctx() -> MeasureContext<'static> {
     MeasureContext::new(Box::new(HeuristicTextMeasurer), Kinsoku::default())
 }
 
@@ -36,9 +36,9 @@ fn words(text: &str, size_pt: f64) -> TextRequest {
 }
 
 /// Text measured in px and answered in EMU, as the document build measures it.
-fn measure_text(
-    ctx: &mut MeasureContext,
-) -> impl FnMut(&TextRequest, MeasureConstraint) -> Result<LeafSize, String> + '_ {
+fn measure_text<'c>(
+    ctx: &'c mut MeasureContext<'static>,
+) -> impl FnMut(&TextRequest, MeasureConstraint) -> Result<LeafSize, String> + 'c {
     move |request, c| {
         let m = ctx.measure_text(
             request,
