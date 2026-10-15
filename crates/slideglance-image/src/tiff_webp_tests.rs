@@ -45,12 +45,13 @@ where
     out.into_inner()
 }
 
-/// One field of a hand-written TIFF directory: SHORT (3) or LONG (4)
-/// values.
+/// One field of a hand-written TIFF directory: SHORT (3), LONG (4),
+/// RATIONAL (5) or UNDEFINED (7) values.
 enum Field {
     Short(Vec<u16>),
     Long(Vec<u32>),
     Rational(u32, u32),
+    Bytes(Vec<u8>),
 }
 
 impl Field {
@@ -59,6 +60,7 @@ impl Field {
             Field::Short(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
             Field::Long(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
             Field::Rational(n, d) => [n.to_le_bytes(), d.to_le_bytes()].concat(),
+            Field::Bytes(v) => v.clone(),
         }
     }
 
@@ -67,6 +69,7 @@ impl Field {
             Field::Short(v) => (3, v.len() as u32),
             Field::Long(v) => (4, v.len() as u32),
             Field::Rational(..) => (5, 1),
+            Field::Bytes(v) => (7, v.len() as u32),
         }
     }
 }
@@ -200,7 +203,7 @@ fn a_cmyk_tiff_is_inked_onto_white() {
 }
 
 #[test]
-fn packed_grey_is_stretched_and_a_palette_refused() {
+fn packed_grey_is_stretched() {
     // Grey at two bits: levels 0, 1, 2, 3 over 0 to 255; each row starts
     // on a byte.
     let fields = base(2, 2, vec![2], 1);
@@ -211,13 +214,146 @@ fn packed_grey_is_stretched_and_a_palette_refused() {
             0, 0, 0, 255, 85, 85, 85, 255, 170, 170, 170, 255, 255, 255, 255, 255
         ]
     );
+}
 
-    // A palette, which the `tiff` crate reads no colour map for, is
-    // refused.
-    let mut fields = base(1, 1, vec![8], 3);
-    fields.push((320, Field::Short(vec![0; 768])));
+/// A colour map of `bits`-bit indices whose entry `i` is `colours[i]`, the
+/// rest black: every red, then every green, then every blue.
+fn colour_map(bits: u32, colours: &[[u16; 3]]) -> Field {
+    let entries = 1usize << bits;
+    let mut map = vec![0u16; 3 * entries];
+    for (i, c) in colours.iter().enumerate() {
+        for (channel, level) in c.iter().enumerate() {
+            map[channel * entries + i] = *level;
+        }
+    }
+    Field::Short(map)
+}
+
+#[test]
+fn a_palette_is_expanded_through_its_colour_map_at_sixteen_bits() {
+    let colours = [
+        [0xFFFF, 0, 0],
+        [0, 0x8000, 0x1234],
+        [0x0101, 0x0202, 0x0303],
+    ];
+    let mut fields = base(3, 1, vec![8], 3);
+    fields.push((320, colour_map(8, &colours)));
+    let p = tiff(written(fields, &[&[2, 0, 1]])).expect("an 8-bit palette");
+    assert_eq!(
+        p.samples,
+        Samples::Sixteen(vec![
+            0x0101, 0x0202, 0x0303, 0xFFFF, 0xFFFF, 0, 0, 0xFFFF, 0, 0x8000, 0x1234, 0xFFFF
+        ])
+    );
+    // Four-bit indices 1, 0, 2, packed two to a byte.
+    let mut fields = base(3, 1, vec![4], 3);
+    fields.push((320, colour_map(4, &colours)));
+    let p = tiff(written(fields, &[&[0x10, 0x20]])).expect("a 4-bit palette");
+    assert_eq!(
+        p.samples,
+        Samples::Sixteen(vec![
+            0, 0x8000, 0x1234, 0xFFFF, 0xFFFF, 0, 0, 0xFFFF, 0x0101, 0x0202, 0x0303, 0xFFFF
+        ])
+    );
+}
+
+#[test]
+fn a_palette_without_its_whole_colour_map_is_refused() {
+    let fields = base(1, 1, vec![8], 3);
     assert!(matches!(
         tiff(written(fields, &[&[0]])),
+        Err(ImageError::Malformed(_))
+    ));
+    let mut fields = base(1, 1, vec![8], 3);
+    fields.push((320, Field::Short(vec![0; 3 * 16])));
+    assert!(matches!(
+        tiff(written(fields, &[&[0]])),
+        Err(ImageError::Malformed(_))
+    ));
+}
+
+/// A JPEG-compressed TIFF of `width` by `height` whose strips of
+/// `rows_per_strip` rows are `strips`, with `tables` as its `JPEGTables`.
+fn jpeg_tiff(
+    (width, height, rows_per_strip): (u32, u32, u32),
+    channels: u16,
+    photometric: u16,
+    tables: Option<Vec<u8>>,
+    strips: &[&[u8]],
+) -> Vec<u8> {
+    let mut fields = base(width, height, vec![8; usize::from(channels)], photometric);
+    fields.retain(|(tag, _)| *tag != 259 && *tag != 278);
+    fields.push((259, Field::Short(vec![7])));
+    fields.push((278, Field::Long(vec![rows_per_strip])));
+    if let Some(t) = tables {
+        fields.push((347, Field::Bytes(t)));
+    }
+    written(fields, strips)
+}
+
+/// `jpeg` split into its tables (`DQT` and `DHT` between `SOI` and `EOI`)
+/// and the abbreviated stream that leaves them out.
+fn abbreviated(jpeg: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut tables = vec![0xFF, 0xD8];
+    let mut stream = vec![0xFF, 0xD8];
+    let mut at = 2;
+    loop {
+        let marker = jpeg[at + 1];
+        if marker == 0xDA {
+            stream.extend_from_slice(&jpeg[at..]);
+            break;
+        }
+        let len = usize::from(u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]));
+        let segment = &jpeg[at..at + 2 + len];
+        if marker == 0xDB || marker == 0xC4 {
+            tables.extend_from_slice(segment);
+        } else {
+            stream.extend_from_slice(segment);
+        }
+        at += 2 + len;
+    }
+    tables.extend_from_slice(&[0xFF, 0xD9]);
+    (tables, stream)
+}
+
+#[test]
+fn a_jpeg_compressed_tiff_is_decoded_strip_by_strip() {
+    let flat = include_bytes!("../testdata/flat-8x8.jpg");
+    let near = |c: &[u8]| {
+        c[0].abs_diff(200) <= 2 && c[1].abs_diff(100) <= 2 && c[2].abs_diff(50) <= 2 && c[3] == 255
+    };
+    // Two 8-row strips of the flat colour, YCbCr.
+    let p = tiff(jpeg_tiff((8, 16, 8), 3, 6, None, &[flat, flat])).expect("a JPEG TIFF");
+    assert_eq!((p.width, p.height), (8, 16));
+    assert!(eight(&p).chunks_exact(4).all(near));
+    // The same strips with their tables moved into JPEGTables.
+    let (tables, stream) = abbreviated(flat);
+    let p = tiff(jpeg_tiff((8, 8, 8), 3, 6, Some(tables), &[&stream])).expect("abbreviated strips");
+    assert!(eight(&p).chunks_exact(4).all(near));
+    // Grey.
+    let grey = include_bytes!("../testdata/grey-4x4.jpg");
+    let p = tiff(jpeg_tiff((4, 4, 4), 1, 1, None, &[grey])).expect("a grey JPEG TIFF");
+    assert!(
+        eight(&p)
+            .chunks_exact(4)
+            .all(|c| c[0] == c[1] && c[1] == c[2] && c[0].abs_diff(90) <= 1 && c[3] == 255)
+    );
+    // Samples stated as RGB are the stream's components as coded, with no
+    // colour conversion: the flat colour's Y, Cb and Cr.
+    let p = tiff(jpeg_tiff((8, 8, 8), 3, 2, None, &[flat])).expect("an RGB JPEG TIFF");
+    assert!(
+        eight(&p).chunks_exact(4).all(|c| {
+            c[0].abs_diff(124) <= 2
+                && c[1].abs_diff(86) <= 2
+                && c[2].abs_diff(182) <= 2
+                && c[3] == 255
+        }),
+        "{:?}",
+        &eight(&p)[..4]
+    );
+    // An image taller than its strips is refused, not read past.
+    assert!(matches!(
+        tiff(jpeg_tiff((8, 16, 8), 3, 6, None, &[flat])),
         Err(ImageError::Malformed(_))
     ));
 }
@@ -242,7 +378,7 @@ fn planar_samples_are_interleaved_and_an_associated_alpha_divided_out() {
 }
 
 #[test]
-fn a_tiff_is_measured_before_it_is_decoded_and_jpeg_inside_is_refused() {
+fn a_tiff_is_measured_before_it_is_decoded() {
     // A header stating 4097 by 4097 with no pixels behind it.
     let fields = base(4097, 4097, vec![8], 1);
     assert_eq!(
@@ -252,14 +388,6 @@ fn a_tiff_is_measured_before_it_is_decoded_and_jpeg_inside_is_refused() {
             height: 4097
         })
     );
-    // Compression 7, JPEG.
-    let mut fields = base(1, 1, vec![8], 1);
-    fields.retain(|(tag, _)| *tag != 259);
-    fields.push((259, Field::Short(vec![7])));
-    assert!(matches!(
-        tiff(written(fields, &[&[0xFF, 0xD8, 0xFF, 0xD9]])),
-        Err(ImageError::Malformed(_))
-    ));
     assert!(matches!(
         tiff(b"II*\0".to_vec()),
         Err(ImageError::Malformed(_))

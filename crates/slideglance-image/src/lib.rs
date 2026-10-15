@@ -29,6 +29,8 @@ mod from_png;
 mod from_tiff;
 mod header;
 mod svg;
+mod tiff_jpeg;
+mod tiff_palette;
 mod via_image;
 
 use std::error::Error;
