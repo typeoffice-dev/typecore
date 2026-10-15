@@ -1,0 +1,219 @@
+//! Filters: each primitive's effect on the group's pixels, the colour
+//! space, the region and the scale.
+
+use slideglance_draw::{
+    Affine, ColorMatrix, CompositeOp, Filter, FilterSpace, Group, Input, Primitive,
+};
+
+use super::*;
+
+fn filtered(
+    items: Vec<Item>,
+    region: Rect,
+    primitives: Vec<Primitive>,
+    space: FilterSpace,
+) -> Item {
+    let mut group = Group::new(items);
+    group.filter = Some(Box::new(
+        Filter::new(region, primitives)
+            .expect("a filter")
+            .with_space(space),
+    ));
+    Item::Group(group)
+}
+
+fn region() -> Rect {
+    Rect::new(0.0, 0.0, 40.0, 20.0)
+}
+
+#[test]
+fn a_flood_fills_the_region_and_nothing_past_it() {
+    let item = filtered(
+        Vec::new(),
+        Rect::new(10.0, 5.0, 10.0, 5.0),
+        vec![Primitive::Flood {
+            color: color("336699", 1.0),
+        }],
+        FilterSpace::LinearRgb,
+    );
+    let raster = drawn(&list(vec![item]));
+    // The flood's colour comes back as stated through linear light.
+    assert!(near(px(&raster, 12, 6), [0x33, 0x66, 0x99, 255], 1));
+    assert_eq!(px(&raster, 5, 6), [0; 4]);
+}
+
+#[test]
+fn an_offset_moves_the_drawing_by_its_distance() {
+    let item = filtered(
+        vec![filled(rect(0.0, 0.0, 4.0, 4.0), "FF0000")],
+        region(),
+        vec![Primitive::Offset {
+            input: Input::SourceGraphic,
+            dx: 10.0,
+            dy: 5.0,
+        }],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![item]));
+    assert_eq!(px(&raster, 11, 6), [255, 0, 0, 255]);
+    assert_eq!(px(&raster, 1, 1), [0; 4]);
+}
+
+#[test]
+fn a_blur_spreads_an_edge_over_neighbouring_pixels() {
+    let item = filtered(
+        vec![filled(rect(20.0, 0.0, 20.0, 20.0), "000000")],
+        region(),
+        vec![Primitive::GaussianBlur {
+            input: Input::SourceGraphic,
+            std_dev_x: 2.0,
+            std_dev_y: 0.0,
+        }],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![item]));
+    let left = px(&raster, 18, 10)[3];
+    let right = px(&raster, 21, 10)[3];
+    assert!(left > 0 && left < 128, "{left}");
+    assert!(right > 128 && right < 255, "{right}");
+    assert_eq!(px(&raster, 5, 10)[3], 0);
+}
+
+#[test]
+fn a_blur_scales_with_the_target() {
+    let item = || {
+        filtered(
+            vec![filled(rect(20.0, 0.0, 20.0, 20.0), "000000")],
+            region(),
+            vec![Primitive::GaussianBlur {
+                input: Input::SourceGraphic,
+                std_dev_x: 2.0,
+                std_dev_y: 0.0,
+            }],
+            FilterSpace::Srgb,
+        )
+    };
+    let one = drawn(&list(vec![item()]));
+    let two = render(&list(vec![item()]), &[], 2.0).expect("drawn");
+    // The ink the blur carries past the edge, in slide px: the same at
+    // both scales when the deviation scales with the target.
+    let spilled = |raster: &Raster, scale: u32| {
+        let row = 10 * scale;
+        let ink: u32 = (0..20 * scale)
+            .map(|x| u32::from(px(raster, x, row)[3]))
+            .sum();
+        f64::from(ink) / 255.0 / f64::from(scale)
+    };
+    let (a, b) = (spilled(&one, 1), spilled(&two, 2));
+    assert!(a > 0.5 && (a - b).abs() < a * 0.1, "{a} {b}");
+}
+
+#[test]
+fn a_shadow_graph_draws_the_moved_blurred_alpha_in_its_colour_under_the_drawing() {
+    let item = filtered(
+        vec![filled(rect(5.0, 5.0, 10.0, 5.0), "FF0000")],
+        region(),
+        vec![
+            Primitive::GaussianBlur {
+                input: Input::SourceAlpha,
+                std_dev_x: 0.5,
+                std_dev_y: 0.5,
+            },
+            Primitive::Offset {
+                input: Input::Result(0),
+                dx: 10.0,
+                dy: 5.0,
+            },
+            Primitive::Flood {
+                color: color("0000FF", 1.0),
+            },
+            Primitive::Composite {
+                input: Input::Result(2),
+                input2: Input::Result(1),
+                op: CompositeOp::In,
+            },
+            Primitive::Merge {
+                inputs: vec![Input::Result(3), Input::SourceGraphic],
+            },
+        ],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![item]));
+    assert_eq!(px(&raster, 7, 7), [255, 0, 0, 255], "the drawing on top");
+    assert!(near(px(&raster, 22, 12), [0, 0, 255, 255], 2), "the shadow");
+    assert_eq!(px(&raster, 35, 2), [0; 4]);
+}
+
+#[test]
+fn a_colour_matrix_greys_a_colour_in_the_filters_space() {
+    let grey = |space| {
+        let item = filtered(
+            vec![filled(rect(0.0, 0.0, 40.0, 20.0), "FF0000")],
+            region(),
+            vec![Primitive::ColorMatrix {
+                input: Input::SourceGraphic,
+                matrix: ColorMatrix::Saturate(0.0),
+            }],
+            space,
+        );
+        px(&drawn(&list(vec![item])), 5, 5)
+    };
+    let srgb = grey(FilterSpace::Srgb);
+    // 0.213 of full red, in sRGB: level 54.
+    assert!(near(srgb, [54, 54, 54, 255], 1), "{srgb:?}");
+    let linear = grey(FilterSpace::LinearRgb);
+    // 0.213 in linear light is level 127 in sRGB.
+    assert!(near(linear, [127, 127, 127, 255], 1), "{linear:?}");
+}
+
+#[test]
+fn a_filtered_group_under_a_turn_is_drawn_turned() {
+    let mut item = filtered(
+        vec![filled(rect(0.0, 0.0, 10.0, 4.0), "00FF00")],
+        Rect::new(-2.0, -2.0, 14.0, 8.0),
+        vec![Primitive::Offset {
+            input: Input::SourceGraphic,
+            dx: 0.0,
+            dy: 0.0,
+        }],
+        FilterSpace::Srgb,
+    );
+    if let Item::Group(g) = &mut item {
+        // A quarter turn about the origin, then moved into view.
+        g.transform = Affine::translate(20.0, 2.0).then(Affine::rotate(90.0, 0.0, 0.0));
+    }
+    let raster = drawn(&list(vec![item]));
+    // The 10 by 4 bar now runs down from 20, 2, 4 px wide to the left.
+    assert!(px(&raster, 18, 7)[1] > 200, "{:?}", px(&raster, 18, 7));
+    assert_eq!(px(&raster, 25, 7)[3], 0);
+}
+
+#[test]
+fn a_filter_whose_region_lies_off_the_target_draws_nothing() {
+    let item = filtered(
+        Vec::new(),
+        Rect::new(500.0, 500.0, 10.0, 10.0),
+        vec![Primitive::Flood {
+            color: color("000000", 1.0),
+        }],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![item]));
+    assert!(raster.premultiplied().iter().all(|&b| b == 0));
+}
+
+#[test]
+fn an_image_primitive_draws_its_items_in_the_groups_space() {
+    let item = filtered(
+        Vec::new(),
+        region(),
+        vec![Primitive::Image {
+            items: vec![filled(rect(30.0, 10.0, 4.0, 4.0), "0000FF")],
+        }],
+        FilterSpace::Srgb,
+    );
+    let mut group = Group::new(vec![item]);
+    group.transform = Affine::translate(-10.0, 0.0);
+    let raster = drawn(&list(vec![Item::Group(group)]));
+    assert_eq!(px(&raster, 21, 11), [0, 0, 255, 255]);
+}

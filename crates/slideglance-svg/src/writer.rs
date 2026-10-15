@@ -12,8 +12,8 @@ use slideglance_draw::{
     PathItem, Picture, SlideJump,
 };
 use slideglance_font::FontFace;
+use slideglance_text::outline::{MissingFace, covering, run_outline};
 
-use crate::bounds::covering;
 use crate::error::SvgError;
 use crate::fmt::{Num, escape_attr};
 use crate::glyphs;
@@ -115,7 +115,7 @@ impl<'l> Writer<'l> {
     fn glyph_run(&mut self, out: &mut String, run: &GlyphRun) -> Result<(), SvgError> {
         let index = run.face().index();
         let face = self.faces.get(index).ok_or(SvgError::NoFace(index))?;
-        let outline = glyphs::outline(run, face);
+        let outline = run_outline(run, face);
         if outline.is_empty() {
             return Ok(());
         }
@@ -228,7 +228,9 @@ impl<'l> Writer<'l> {
         }
         if let Some(mask) = &group.mask {
             let id = self.mint("m");
-            let region = covering(&mask.items, self.faces)?.unwrap_or_default();
+            let region = covering(&mask.items, self.faces)
+                .map_err(|MissingFace(index)| SvgError::NoFace(index))?
+                .unwrap_or_default();
             let mut def = format!(
                 "<mask id=\"{id}\" maskUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"",
                 Num(region.x),
@@ -288,27 +290,12 @@ fn path_data(out: &mut String, els: &[PathEl]) {
     }
 }
 
-/// Schemes a viewer runs or opens as a document when a link is followed.
-const UNSAFE_SCHEMES: [&str; 3] = ["javascript:", "vbscript:", "data:"];
-
 /// Where `link` goes, as an `href`: a URL as stated, a slide jump as a
 /// fragment the page holding the SVG can answer.
 fn href(link: &Link) -> Result<String, SvgError> {
     Ok(match link {
-        Link::Url(url) => {
-            // A browser drops leading spaces and control characters and
-            // ignores case before it reads a scheme.
-            let scheme: String = url
-                .chars()
-                .filter(|c| !c.is_whitespace() && !c.is_control())
-                .take(16)
-                .collect::<String>()
-                .to_ascii_lowercase();
-            if UNSAFE_SCHEMES.iter().any(|s| scheme.starts_with(s)) {
-                return Err(SvgError::UnsafeLink(url.clone()));
-            }
-            url.clone()
-        }
+        Link::Url(url) if link.runs_code() => return Err(SvgError::UnsafeLink(url.clone())),
+        Link::Url(url) => url.clone(),
         Link::Slide(jump) => match jump {
             SlideJump::Number(n) => format!("#slide-{n}"),
             SlideJump::Next => "#next-slide".to_owned(),

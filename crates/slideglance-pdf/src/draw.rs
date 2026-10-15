@@ -1,0 +1,339 @@
+//! The walk over a display list: each item written into a canvas, groups
+//! clipped, masked and faded, glyph runs drawn as their outlines and
+//! planned for the text layer, links placed over what they draw.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use pdf_writer::types::BlendMode;
+use pdf_writer::{Content, Name, Ref};
+use slideglance_draw::{
+    Affine, Clip, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item, Link, Mask,
+    MaskKind, Path, PathEl, PathItem, Point,
+};
+use slideglance_font::{FontFace, OutlineCommand};
+use slideglance_image::{SvgFonts, SvgPicture};
+use slideglance_text::outline::{MissingFace, covering, outline_bounds, run_outline};
+
+use crate::UndrawnKind;
+use crate::error::PageError;
+use crate::fonts::Fonts;
+use crate::images::{read_svg_picture, render_picture};
+use crate::links::PlacedLink;
+use crate::page::{Canvas, GroupColor, SoftMask, pdf_rect, write_form};
+use crate::paths::{emit_path, render_path};
+use crate::raster::render_rasterized;
+use crate::text::{PlannedRun, plan_run};
+use crate::writer::Writer;
+
+/// What the walk of one page keeps beside the canvas it writes to.
+pub(crate) struct Walk<'w, 'f> {
+    pub(crate) writer: &'w mut Writer,
+    /// The faces the page's glyph runs are drawn from.
+    pub(crate) faces: &'f [Arc<FontFace>],
+    fonts: &'w mut Fonts,
+    undrawn: BTreeMap<UndrawnKind, usize>,
+    runs: Vec<PlannedRun>,
+    links: Vec<PlacedLink>,
+    /// SVG pictures read so far on this page, keyed by where their bytes
+    /// live. Released with the walk.
+    svgs: BTreeMap<(usize, usize), Arc<SvgPicture>>,
+    svg_fonts: Option<SvgFonts>,
+    /// Above zero inside a pattern cell, a mask or a filter's image, where
+    /// what is drawn is not where it lands on the page: no text layer and
+    /// no link is planned there.
+    hidden: usize,
+}
+
+impl<'w, 'f> Walk<'w, 'f> {
+    pub(crate) fn new(
+        writer: &'w mut Writer,
+        faces: &'f [Arc<FontFace>],
+        fonts: &'w mut Fonts,
+    ) -> Self {
+        Self {
+            writer,
+            faces,
+            fonts,
+            undrawn: BTreeMap::new(),
+            runs: Vec::new(),
+            links: Vec::new(),
+            svgs: BTreeMap::new(),
+            svg_fonts: None,
+            hidden: 0,
+        }
+    }
+
+    /// What was left out, the text layer's runs and the links, in the
+    /// order they were met.
+    pub(crate) fn finish(
+        self,
+    ) -> (
+        BTreeMap<UndrawnKind, usize>,
+        Vec<PlannedRun>,
+        Vec<PlacedLink>,
+    ) {
+        (self.undrawn, self.runs, self.links)
+    }
+
+    /// Count `count` things an SVG picture held that were not drawn.
+    pub(crate) fn lose_svg(&mut self, count: usize) {
+        if count > 0 {
+            *self.undrawn.entry(UndrawnKind::SvgPicture).or_insert(0) += count;
+        }
+    }
+
+    /// The SVG picture `image` as a display list, read on first use, its
+    /// text set in the page's faces.
+    pub(crate) fn svg_picture(&mut self, image: &ImageData) -> Result<Arc<SvgPicture>, PageError> {
+        let key = (
+            Arc::as_ptr(&image.bytes).cast::<u8>() as usize,
+            image.bytes.len(),
+        );
+        if let Some(found) = self.svgs.get(&key) {
+            return Ok(found.clone());
+        }
+        let fonts = match &self.svg_fonts {
+            Some(fonts) => fonts.clone(),
+            None => {
+                let mut files: Vec<Arc<Vec<u8>>> = Vec::new();
+                for face in self.faces {
+                    let data = face.shared_data();
+                    if !files.iter().any(|f| Arc::ptr_eq(f, &data)) {
+                        files.push(data);
+                    }
+                }
+                let fonts = SvgFonts::new(&files);
+                self.svg_fonts = Some(fonts.clone());
+                fonts
+            }
+        };
+        let read = Arc::new(read_svg_picture(image, &fonts).map_err(PageError::Image)?);
+        self.lose_svg(read.losses.len());
+        self.svgs.insert(key, read.clone());
+        Ok(read)
+    }
+
+    /// Place `link` over `area`, a box in page px; a link that runs code
+    /// is refused.
+    fn link(&mut self, link: &Link, area: slideglance_draw::Rect) -> Result<(), PageError> {
+        if self.hidden > 0 {
+            return Ok(());
+        }
+        if let Link::Url(url) = link
+            && link.runs_code()
+        {
+            return Err(PageError::UnsafeLink(url.clone()));
+        }
+        self.links.push(PlacedLink {
+            area,
+            link: link.clone(),
+        });
+        Ok(())
+    }
+}
+
+fn no_face(MissingFace(index): MissingFace) -> PageError {
+    PageError::NoFace(index)
+}
+
+/// Draw `items`, their faces the page's and their images `scope`'s, under
+/// `at` (their space to the page's px).
+pub(crate) fn render_items(
+    items: &[Item],
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    for item in items {
+        match item {
+            Item::Path(p) => render_path(p, scope, at, canvas, walk)?,
+            Item::Glyphs(run) => render_run(run, scope, at, canvas, walk)?,
+            Item::Picture(picture) => render_picture(picture, scope, at, canvas, walk)?,
+            Item::Group(group) => render_group(group, scope, at, canvas, walk)?,
+        }
+    }
+    Ok(())
+}
+
+/// `commands` as a display list path; `None` for none.
+fn outline_path(commands: &[OutlineCommand]) -> Option<Path> {
+    let els: Vec<PathEl> = commands
+        .iter()
+        .map(|c| match *c {
+            OutlineCommand::MoveTo(x, y) => PathEl::MoveTo(Point::new(x, y)),
+            OutlineCommand::LineTo(x, y) => PathEl::LineTo(Point::new(x, y)),
+            OutlineCommand::QuadTo(cx, cy, x, y) => {
+                PathEl::QuadTo(Point::new(cx, cy), Point::new(x, y))
+            }
+            OutlineCommand::CubicTo(c1x, c1y, c2x, c2y, x, y) => {
+                PathEl::CubicTo(Point::new(c1x, c1y), Point::new(c2x, c2y), Point::new(x, y))
+            }
+            OutlineCommand::Close => PathEl::Close,
+        })
+        .collect();
+    // A face's outline starts each contour with a move and holds finite
+    // points; one that does not draws nothing.
+    Path::new(els).ok()
+}
+
+/// A glyph run: its outlines drawn as a path filled and stroked as the
+/// run is, its text planned for the layer, its link placed over it.
+fn render_run(
+    run: &GlyphRun,
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let index = run.face().index();
+    let face = walk.faces.get(index).ok_or(PageError::NoFace(index))?;
+    let face = face.clone();
+    let commands = run_outline(run, &face);
+    if let Some(path) = outline_path(&commands) {
+        let item = PathItem {
+            path,
+            fill: run.fill.clone(),
+            stroke: run.stroke.clone(),
+            stroke_first: false,
+            edges: EdgeMode::Smooth,
+        };
+        render_path(&item, scope, at, canvas, walk)?;
+    }
+    if walk.hidden == 0 && !run.glyphs().is_empty() {
+        let planned = plan_run(run, &face, at, walk.fonts);
+        walk.runs.push(planned);
+        if let (Some(link), Some(bounds)) = (&run.link, outline_bounds(&commands)) {
+            walk.link(link, at.covering(bounds))?;
+        }
+    }
+    Ok(())
+}
+
+/// Draw one group. A filter sends the whole group to the raster backend.
+/// A clip clips the group's items; an opacity below one or a mask draws
+/// the items into an isolated transparency group and composites that
+/// once, so overlapping items do not show through each other and a mask
+/// covers the group as one.
+fn render_group(
+    group: &Group,
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let inner = at.then(group.transform);
+    if let Some(link) = &group.link
+        && walk.hidden == 0
+    {
+        let area = match &group.filter {
+            Some(filter) => Some(filter.region()),
+            None => covering(&group.items, walk.faces).map_err(no_face)?,
+        };
+        if let Some(area) = area {
+            walk.link(link, inner.covering(area))?;
+        }
+    }
+    let opacity = group.opacity.get() as f32;
+    if opacity <= 0.0 {
+        return Ok(());
+    }
+    if group.filter.is_some() {
+        return render_rasterized(group, scope, at, canvas, walk);
+    }
+    let mask = match &group.mask {
+        Some(mask) => Some(SoftMask {
+            form: mask_form(mask, scope, inner, canvas.base, walk)?,
+            luminosity: mask.kind == MaskKind::Luminance,
+        }),
+        None => None,
+    };
+    let layered = opacity < 1.0 || mask.is_some();
+    if !layered && group.clip.is_none() {
+        return render_items(&group.items, scope, inner, canvas, walk);
+    }
+    canvas.content.save_state();
+    if let Some(clip) = &group.clip {
+        apply_clip(clip, inner, &mut canvas.content);
+    }
+    let drawn = if layered {
+        transparency_group(group, scope, inner, canvas.base, walk).map(|form| {
+            let gs = canvas.ext_g_state(walk.writer, opacity, opacity, BlendMode::Normal, mask);
+            let name = canvas.x_object(form);
+            canvas
+                .content
+                .set_parameters(Name(gs.as_bytes()))
+                .x_object(Name(name.as_bytes()));
+        })
+    } else {
+        render_items(&group.items, scope, inner, canvas, walk)
+    };
+    canvas.content.restore_state();
+    drawn
+}
+
+/// The page box of what `items` draw under `at`, as a form's bounding box;
+/// an empty box when they draw nothing.
+fn bbox(items: &[Item], at: Affine, walk: &Walk<'_, '_>) -> Result<pdf_writer::Rect, PageError> {
+    Ok(covering(items, walk.faces)
+        .map_err(no_face)?
+        .map_or(pdf_writer::Rect::new(0.0, 0.0, 0.0, 0.0), |r| {
+            pdf_rect(at.covering(r))
+        }))
+}
+
+/// Draw the group's items into a form XObject in the canvas's space and
+/// return it.
+fn transparency_group(
+    group: &Group,
+    scope: &DisplayList,
+    at: Affine,
+    base: Affine,
+    walk: &mut Walk<'_, '_>,
+) -> Result<Ref, PageError> {
+    let mut inner = Canvas::new(base);
+    render_items(&group.items, scope, at, &mut inner, walk)?;
+    let bbox = bbox(&group.items, at, walk)?;
+    Ok(write_form(walk.writer, inner, bbox, GroupColor::Parent))
+}
+
+/// Draw a mask's items into a form XObject, in the masked group's space.
+fn mask_form(
+    mask: &Mask,
+    scope: &DisplayList,
+    at: Affine,
+    base: Affine,
+    walk: &mut Walk<'_, '_>,
+) -> Result<Ref, PageError> {
+    let mut canvas = Canvas::new(base);
+    walk.hidden += 1;
+    let drawn = render_items(&mask.items, scope, at, &mut canvas, walk);
+    walk.hidden -= 1;
+    drawn?;
+    let bbox = bbox(&mask.items, at, walk)?;
+    Ok(write_form(walk.writer, canvas, bbox, GroupColor::Rgb))
+}
+
+/// Intersect the current clip with `clip`, its outline carried through
+/// `at`.
+fn apply_clip(clip: &Clip, at: Affine, content: &mut Content) {
+    emit_path(&clip.path, Some(at), content);
+    match clip.rule {
+        FillRule::NonZero => content.clip_nonzero(),
+        FillRule::EvenOdd => content.clip_even_odd(),
+    };
+    content.end_path();
+}
+
+/// Run `draw` with the text layer and links held off: what it draws does
+/// not land where it is drawn (a pattern cell).
+pub(crate) fn hidden<T>(
+    walk: &mut Walk<'_, '_>,
+    draw: impl FnOnce(&mut Walk<'_, '_>) -> Result<T, PageError>,
+) -> Result<T, PageError> {
+    walk.hidden += 1;
+    let out = draw(walk);
+    walk.hidden -= 1;
+    out
+}

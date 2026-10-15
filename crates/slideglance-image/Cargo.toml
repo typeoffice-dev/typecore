@@ -12,7 +12,10 @@ workspace = true
 
 [dependencies]
 slideglance-draw.workspace = true
+slideglance-color.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
 gif.workspace = true
 image.workspace = true
+usvg.workspace = true
+roxmltree.workspace = true
