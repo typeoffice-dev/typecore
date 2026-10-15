@@ -69,6 +69,18 @@ pub enum DrawError {
     DuplicateKey(NodeKey),
     /// A link names an empty URL.
     EmptyLink,
+    /// Decoded pixels are not as many bytes as the image's size asks for.
+    PixelCount {
+        /// Width times height times four.
+        expected: u64,
+        /// The bytes held.
+        found: u64,
+    },
+    /// A premultiplied pixel has a colour channel above its alpha.
+    NotPremultiplied {
+        /// The pixel's index, rows top first.
+        pixel: usize,
+    },
 }
 
 impl fmt::Display for DrawError {
@@ -112,6 +124,15 @@ impl fmt::Display for DrawError {
                 write!(f, "node key {} is used by two groups", key.as_str())
             }
             Self::EmptyLink => f.write_str("a link names an empty URL"),
+            Self::PixelCount { expected, found } => {
+                write!(f, "decoded pixels need {expected} bytes, {found} are held")
+            }
+            Self::NotPremultiplied { pixel } => {
+                write!(
+                    f,
+                    "premultiplied pixel {pixel} has a channel above its alpha"
+                )
+            }
         }
     }
 }

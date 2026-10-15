@@ -98,7 +98,8 @@ impl DisplayList {
         self.images.get(id.index())
     }
 
-    /// `Ok` when every item, at any depth, names a face and an image of this
+    /// `Ok` when every image of the table holds the pixels its size asks
+    /// for, every item, at any depth, names a face and an image of this
     /// list, every picture's source lies inside its image, every path
     /// item and glyph run paints something, no two groups carry one node
     /// key, and no link names an empty URL.
@@ -108,8 +109,12 @@ impl DisplayList {
     /// [`DrawError::UnknownFace`], [`DrawError::UnknownImage`],
     /// [`DrawError::SourceOutsideImage`], [`DrawError::PaintsNothing`],
     /// [`DrawError::DuplicateKey`] or [`DrawError::EmptyLink`] for the
-    /// first item, depth first, that breaks a rule.
+    /// first item, depth first, that breaks a rule, after
+    /// [`ImageData::check_pixels`]'s errors for the first image that does.
     pub fn validate(&self) -> Result<(), DrawError> {
+        for image in &self.images {
+            image.check_pixels()?;
+        }
         let mut keys = BTreeSet::new();
         visit_all(&self.items, &mut |item| {
             self.check_item(item)?;
@@ -178,7 +183,7 @@ mod tests {
     use crate::node::SlideJump;
     use crate::paint::Paint;
     use crate::path::Path;
-    use crate::picture::{ImageFormat, Picture};
+    use crate::picture::{Alpha, ImageFormat, Picture};
     use crate::style::{EdgeMode, Fill, FillRule};
     use crate::text::GlyphRun;
 
@@ -284,6 +289,26 @@ mod tests {
             Picture::new(foreign, dest, None).expect("valid"),
         )];
         assert_eq!(list.validate(), Err(DrawError::UnknownImage(foreign)));
+    }
+
+    #[test]
+    fn every_image_of_the_table_holds_its_pixels() {
+        let mut list = list();
+        // Fields set directly, past the checking constructor: one pixel
+        // short of a 2 by 2 image.
+        list.add_image(ImageData {
+            format: ImageFormat::Rgba8(Alpha::Straight),
+            bytes: Arc::from(vec![0_u8; 12]),
+            width: 2,
+            height: 2,
+        });
+        assert_eq!(
+            list.validate(),
+            Err(DrawError::PixelCount {
+                expected: 16,
+                found: 12
+            })
+        );
     }
 
     #[test]
