@@ -212,6 +212,8 @@ pub enum TextVerticalType {
     EaVert,
     /// `WordArt` vertical.
     WordArtVert,
+    /// `WordArt` vertical, its columns running right to left.
+    WordArtVertRtl,
     /// Mongolian vertical.
     MongolianVert,
 }
