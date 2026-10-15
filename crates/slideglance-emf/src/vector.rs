@@ -42,7 +42,10 @@ impl Error for VectorError {}
 ///
 /// Reads an EMF, a placeable WMF or a standard WMF. The bytes come back
 /// as a complete `<svg>` document, so a caller draws them with the
-/// `image/svg+xml` media type exactly as it draws an `<asvg:svgBlip>`.
+/// `image/svg+xml` media type exactly as it draws an `<asvg:svgBlip>`. An
+/// EMF's document is the box its frame maps to and is the frame's size
+/// ([`crate::frame`]), and its pens stroke at the widths `PowerPoint` draws
+/// them at (`vendor/emf-core`).
 ///
 /// # Errors
 ///
@@ -59,7 +62,7 @@ pub fn to_svg(bytes: &[u8]) -> Result<Vec<u8>, VectorError> {
     if !draws_anything(&svg) {
         return Err(VectorError::Empty);
     }
-    Ok(svg)
+    Ok(crate::frame::fit_to_frame(bytes, svg))
 }
 
 /// The interpreter run on `bytes`. Natively a panic the validation did not

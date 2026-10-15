@@ -65,6 +65,7 @@
 
 mod emf;
 mod emfplus;
+mod frame;
 mod validate;
 mod vector;
 mod wmf;

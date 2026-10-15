@@ -2,6 +2,7 @@
 //! transform, opacity, clip, mask and filters; paths; pictures; text as
 //! the outlines `usvg` set it in.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use slideglance_color::{ResolvedColor, Rgb};
@@ -15,16 +16,55 @@ use super::SvgLoss;
 use crate::{ImageError, decode};
 
 /// The state of one document being read: the list whose image table the
-/// embedded pictures go into, and what was lost so far.
+/// embedded pictures go into, the strokes that keep their width on the list,
+/// and what was lost so far.
 pub(super) struct Reader<'l> {
     list: &'l mut DisplayList,
+    fixed: FixedStrokes,
     losses: Vec<SvgLoss>,
 }
 
+/// The elements of the document whose stroke width is a width on the list
+/// (`vector-effect="non-scaling-stroke"`), by id, and the transform from the
+/// document's root to the list. A nested document's ids are its own, so
+/// none of its strokes is taken for one of these.
+pub(super) struct FixedStrokes {
+    ids: BTreeSet<String>,
+    root: Affine,
+    nested: usize,
+}
+
+impl FixedStrokes {
+    pub(super) fn new(ids: BTreeSet<String>, root: Affine) -> Self {
+        Self {
+            ids,
+            root,
+            nested: 0,
+        }
+    }
+
+    /// The width `p`'s stroke of `width` is drawn at in its own coordinates:
+    /// `width` itself, or for a stroke that does not scale, `width` on the
+    /// list divided by the scale `p` is drawn at there.
+    fn width(&self, p: &usvg::Path, width: f64) -> f64 {
+        if self.nested > 0 || p.id().is_empty() || !self.ids.contains(p.id()) {
+            return width;
+        }
+        let [a, b, c, d, _, _] = self.root.then(affine(p.abs_transform())).matrix();
+        let scale = (a * d - b * c).abs().sqrt();
+        if scale.is_finite() && scale > 0.0 {
+            width / scale
+        } else {
+            width
+        }
+    }
+}
+
 impl<'l> Reader<'l> {
-    pub(super) fn new(list: &'l mut DisplayList) -> Self {
+    pub(super) fn new(list: &'l mut DisplayList, fixed: FixedStrokes) -> Self {
         Self {
             list,
+            fixed,
             losses: Vec::new(),
         }
     }
@@ -133,7 +173,10 @@ impl<'l> Reader<'l> {
             None => None,
         };
         let stroke = match p.stroke() {
-            Some(s) => self.stroke(s)?,
+            Some(s) => {
+                let width = self.fixed.width(p, f64::from(s.width().get()));
+                self.stroke(s, width)?
+            }
             None => None,
         };
         let stroke_first = p.paint_order() == usvg::PaintOrder::StrokeAndFill;
@@ -188,7 +231,10 @@ impl<'l> Reader<'l> {
             usvg::ImageKind::WEBP(bytes) => (ImageFormat::Webp, bytes),
             usvg::ImageKind::SVG(tree) => {
                 let inner = tree.size();
-                let mut group = self.group(tree.root())?;
+                self.fixed.nested += 1;
+                let group = self.group(tree.root());
+                self.fixed.nested -= 1;
+                let mut group = group?;
                 group.transform =
                     Affine::scale(w / f64::from(inner.width()), h / f64::from(inner.height()))
                         .then(group.transform);

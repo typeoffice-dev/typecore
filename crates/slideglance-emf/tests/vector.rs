@@ -42,11 +42,19 @@ fn a_vector_metafile_draws_every_shape_its_records_name() {
 }
 
 #[test]
-fn the_picture_keeps_the_box_its_header_names() {
+fn the_picture_is_the_box_its_frame_maps_to() {
     let svg = to_svg(&fixture("vector-metafile.emf")).expect("readable");
     let svg = String::from_utf8(svg).expect("UTF-8");
-    // The header's bounds are inclusive device units, 0..=199 by 0..=119.
-    assert!(svg.contains("viewBox=\"0 0 199 119\""), "{svg}");
+    // The frame of 52.92 x 31.75 mm at the header's 200 x 120 pixels over
+    // 52 x 31 mm, one pixel past its edges, as PowerPoint lays it on the
+    // picture's box (testing/powerpoint-probes/emf-pen); its size is the
+    // frame at 96 dpi.
+    assert!(
+        svg.starts_with(
+            "<svg width=\"200.01259842519684\" height=\"120\" viewBox=\"0 0 204.53846153846155 123.90322580645162\""
+        ),
+        "{svg}"
+    );
 }
 
 #[test]

@@ -263,3 +263,38 @@ fn a_document_usvg_cannot_read_is_refused() {
         Err(ImageError::Malformed(_))
     ));
 }
+
+/// The width each stroked path of `picture` is drawn at on the list.
+fn stroke_widths(picture: &SvgPicture) -> Vec<f64> {
+    fn walk(items: &[Item], at: Affine, out: &mut Vec<f64>) {
+        for item in items {
+            match item {
+                Item::Group(g) => walk(&g.items, at.then(g.transform), out),
+                Item::Path(p) => {
+                    if let Some(s) = &p.stroke {
+                        let [a, b, c, d, _, _] = at.matrix();
+                        out.push(s.width() * (a * d - b * c).abs().sqrt());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&picture.list.items, Affine::IDENTITY, &mut out);
+    out
+}
+
+/// A stroke with `vector-effect="non-scaling-stroke"` keeps its width on the
+/// list whatever the view box, the element's transform and the picture's
+/// box scale it by; one without it scales with them.
+#[test]
+fn a_non_scaling_stroke_keeps_its_width_on_the_list() {
+    let picture = read(
+        r#"<svg viewBox="0 0 10 5"><g transform="scale(3)"><path id="fixed" d="M0 1 L3 1" stroke="red" stroke-width="2" vector-effect="non-scaling-stroke"/></g><path id="scaled" d="M0 4 L9 4" stroke="red" stroke-width="2"/></svg>"#,
+    );
+    let widths = stroke_widths(&picture);
+    assert_eq!(widths.len(), 2, "{widths:?}");
+    assert!((widths[0] - 2.0).abs() < 1e-9, "{widths:?}");
+    assert!((widths[1] - 20.0).abs() < 1e-9, "{widths:?}");
+}

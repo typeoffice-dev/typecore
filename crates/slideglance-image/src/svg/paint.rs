@@ -31,16 +31,17 @@ impl Reader<'_> {
         }))
     }
 
-    /// `stroke` as a display list stroke, with the opacity a group round
-    /// it must apply; `None` for a stroke that paints nothing.
+    /// `stroke` `width` px wide as a display list stroke, with the opacity a
+    /// group round it must apply; `None` for a stroke that paints nothing.
     pub(super) fn stroke(
         &mut self,
         stroke: &usvg::Stroke,
+        width: f64,
     ) -> Result<Option<(Stroke, Option<Opacity>)>, ImageError> {
         let Some((paint, faded)) = self.paint(stroke.paint(), stroke.opacity().get())? else {
             return Ok(None);
         };
-        let mut out = Stroke::new(paint, f64::from(stroke.width().get()))?;
+        let mut out = Stroke::new(paint, width)?;
         out.cap = match stroke.linecap() {
             usvg::LineCap::Butt => LineCap::Butt,
             usvg::LineCap::Round => LineCap::Round,

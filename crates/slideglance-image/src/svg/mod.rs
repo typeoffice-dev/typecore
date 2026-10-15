@@ -25,6 +25,7 @@ mod filter;
 mod node;
 mod paint;
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
@@ -149,15 +150,18 @@ pub fn read_svg(
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree =
         Tree::from_data(bytes, &options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
-    let mut reader = node::Reader::new(&mut list);
-    if fonts.is_empty() && holds_text(bytes) {
-        reader.lose(SvgLoss::Text);
-    }
     let size = tree.size();
     let scale = slideglance_draw::Affine::scale(
         width / f64::from(size.width()),
         height / f64::from(size.height()),
     );
+    let mut reader = node::Reader::new(
+        &mut list,
+        node::FixedStrokes::new(fixed_strokes(bytes), scale),
+    );
+    if fonts.is_empty() && holds_text(bytes) {
+        reader.lose(SvgLoss::Text);
+    }
     let mut root = reader.group(tree.root())?;
     root.transform = scale.then(root.transform);
     let losses = reader.into_losses();
@@ -168,6 +172,25 @@ pub fn read_svg(
     };
     list.validate()?;
     Ok(SvgPicture { list, losses })
+}
+
+/// The ids of the elements whose stroke does not scale with the document
+/// (`vector-effect="non-scaling-stroke"`): their stroke width is a width on
+/// the list, whatever the transforms and the picture's box. `usvg` reads the
+/// property and does not keep it, so it is read here, for the elements that
+/// carry an id; a metafile's strokes always do (`slideglance-emf`).
+fn fixed_strokes(bytes: &[u8]) -> BTreeSet<String> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return BTreeSet::new();
+    };
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return BTreeSet::new();
+    };
+    doc.descendants()
+        .filter(|n| n.attribute("vector-effect") == Some("non-scaling-stroke"))
+        .filter_map(|n| n.attribute("id"))
+        .map(String::from)
+        .collect()
 }
 
 /// True when the document has a `<text>` element with characters in it.

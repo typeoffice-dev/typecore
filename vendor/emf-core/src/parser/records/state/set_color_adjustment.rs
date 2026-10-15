@@ -1,0 +1,58 @@
+/// The EMR_SETCOLORADJUSTMENT record specifies color adjustment properties in
+/// the playback device context.
+///
+/// Color adjustment values are used to adjust the input color of the source
+/// bitmap for graphics operations performed by EMR_STRETCHBLT and
+/// EMR_STRETCHDIBITS records when STRETCH_HALFTONE mode is set from the
+/// StretchMode enumeration.
+///
+/// The ColorAdjustment object specified by this record MUST be used in graphics
+/// operations that require a ColorAdjustment object, until a different
+/// ColorAdjustment object is specified by another EMR_SETCOLORADJUSTMENT
+/// record, or until the object is removed by a EMR_DELETEOBJECT record.
+#[derive(Clone, Debug)]
+pub struct EMR_SETCOLORADJUSTMENT {
+    /// Type (4 bytes): An unsigned integer that identifies this record type as
+    /// EMR_SETCOLORADJUSTMENT. This value is 0x00000017.
+    pub record_type: crate::parser::RecordType,
+    /// Size (4 bytes): An unsigned integer that specifies the size of this
+    /// record in bytes. This value is 0x00000020.
+    pub size: crate::parser::Size,
+    /// ColorAdjustment (24 bytes): A ColorAdjustment object that specifies
+    /// color adjustment values.
+    pub color_adjustment: crate::parser::ColorAdjustment,
+}
+
+impl EMR_SETCOLORADJUSTMENT {
+    #[cfg_attr(feature = "tracing", tracing::instrument(
+        level = tracing::Level::TRACE,
+        skip_all,
+        fields(record_type = ?record_type),
+        err(level = tracing::Level::ERROR, Display),
+    ))]
+    pub fn parse<R: crate::Read>(
+        buf: &mut R,
+        record_type: crate::parser::RecordType,
+        mut size: crate::parser::Size,
+    ) -> Result<Self, crate::parser::ParseError> {
+        use crate::parser::{read_with, records::consume_remaining_bytes};
+
+        crate::parser::ParseError::expect_eq(
+            "record_type",
+            record_type as u32,
+            crate::parser::RecordType::EMR_SETCOLORADJUSTMENT as u32,
+        )?;
+        crate::parser::ParseError::expect_eq(
+            "size",
+            size.byte_count(),
+            0x00000020,
+        )?;
+
+        let color_adjustment =
+            read_with(buf, &mut size, crate::parser::ColorAdjustment::parse)?;
+
+        consume_remaining_bytes(buf, size.remaining_bytes())?;
+
+        Ok(Self { record_type, size, color_adjustment })
+    }
+}
