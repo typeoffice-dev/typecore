@@ -95,6 +95,7 @@ impl Painter<'_> {
                     &fonts,
                 )?;
                 let read = Arc::new(read);
+                self.decoded += 1;
                 self.svgs.insert(key, read.clone());
                 read
             }
@@ -122,6 +123,7 @@ impl Painter<'_> {
             return Ok(pixmap.clone());
         }
         let pixmap = Arc::new(premultiplied(image)?);
+        self.decoded += 1;
         self.pixmaps.insert(key, pixmap.clone());
         Ok(pixmap)
     }

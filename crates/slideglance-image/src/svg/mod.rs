@@ -74,6 +74,14 @@ impl SvgFonts {
     pub fn is_empty(&self) -> bool {
         self.db.is_empty()
     }
+
+    /// How many values share this face table: this one and its clones,
+    /// and whatever still holds one. The table is released when the count
+    /// reaches zero; a picture read with it holds none of it.
+    #[must_use]
+    pub fn holders(&self) -> usize {
+        Arc::strong_count(&self.db)
+    }
 }
 
 /// Something an SVG picture holds that its display list does not draw.
@@ -179,4 +187,4 @@ fn holds_text(bytes: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

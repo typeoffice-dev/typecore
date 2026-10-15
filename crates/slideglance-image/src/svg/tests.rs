@@ -152,7 +152,7 @@ fn a_primitive_with_no_list_form_is_named_and_the_element_drawn_unfiltered() {
 }
 
 /// `bytes` as a data URL of the media type `media`.
-fn data_url(media: &str, bytes: &[u8]) -> String {
+pub(crate) fn data_url(media: &str, bytes: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut b64 = String::new();
     for chunk in bytes.chunks(3) {

@@ -21,9 +21,13 @@
 //! size of the target it draws into, each pattern one tile no larger than
 //! the target, and a filter one 16-byte-a-pixel plane per live primitive
 //! result over its region cut to what can reach the target, at most
-//! [`MAX_PIXELS`] pixels. A picture is decoded once per call and held until
-//! the call returns (at most `slideglance_image::MAX_PIXELS` pixels each).
-//! Nothing is kept between calls.
+//! [`MAX_PIXELS`] pixels. A picture file is decoded once per call however
+//! often the list draws it, and held until the call returns: one decoded
+//! copy per distinct picture of the list (at most
+//! `slideglance_image::MAX_PIXELS` pixels each), counted in
+//! [`Raster::decoded`]. Nothing is kept between calls: the faces and the
+//! picture bytes the caller hands over are referenced only while the call
+//! runs.
 
 mod canvas;
 mod convert;
@@ -112,11 +116,13 @@ pub fn render_items(
     let mut target = canvas::Target::new(width, height)?;
     painter.items(&mut target, list, items, convert::affine(transform))?;
     let pixels = target.finish();
+    let (losses, decoded) = painter.finish();
     Ok(Raster::new(
         u32::from(pixels.width()),
         u32::from(pixels.height()),
         pixels,
-        painter.into_losses(),
+        losses,
+        decoded,
     ))
 }
 

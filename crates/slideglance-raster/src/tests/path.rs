@@ -1,6 +1,8 @@
 //! Paths and glyph runs: fills, rules, strokes, order and edges.
 
-use slideglance_draw::{Dash, EdgeMode, FaceRef, Glyph, GlyphRun, PathBuilder, Point, Stroke};
+use slideglance_draw::{
+    Dash, EdgeMode, FaceId, FaceRef, Glyph, GlyphRun, PathBuilder, Point, Stroke,
+};
 
 use super::*;
 
@@ -112,7 +114,7 @@ fn a_crisp_edge_paints_a_pixel_whole_or_not_at_all() {
     }
 }
 
-fn run(face: slideglance_draw::FaceId, text: &str, glyph_ids: &[u16]) -> Item {
+pub(super) fn run(face: FaceId, text: &str, glyph_ids: &[u16]) -> Item {
     let glyphs = glyph_ids
         .iter()
         .enumerate()

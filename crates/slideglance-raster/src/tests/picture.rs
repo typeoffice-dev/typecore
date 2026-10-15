@@ -90,7 +90,7 @@ fn premultiplied_pixels_are_drawn_as_they_are() {
 }
 
 /// A 1 by 1 PNG of one opaque green pixel.
-fn green_png() -> Vec<u8> {
+pub(super) fn green_png() -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, 1, 1);
     encoder.set_color(png::ColorType::Rgba);

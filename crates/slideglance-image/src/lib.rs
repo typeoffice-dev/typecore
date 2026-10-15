@@ -214,6 +214,8 @@ pub fn unpremultiply(px: &[u8]) -> [u8; 4] {
 }
 
 #[cfg(test)]
+mod retention_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tiff_webp_tests;
