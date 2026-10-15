@@ -331,6 +331,35 @@ mod tests {
     }
 
     #[test]
+    fn the_second_input_of_a_composite_or_a_blend_is_checked_too() {
+        let mut graph = shadow();
+        graph[3] = Primitive::Composite {
+            input: Input::Result(2),
+            input2: Input::Result(3),
+            op: CompositeOp::In,
+        };
+        assert_eq!(
+            Filter::new(region(), graph),
+            Err(DrawError::FilterForwardReference {
+                primitive: 3,
+                input: 3
+            })
+        );
+        let blend = Primitive::Blend {
+            input: Input::SourceGraphic,
+            input2: Input::Result(1),
+            mode: BlendMode::Multiply,
+        };
+        assert_eq!(
+            Filter::new(region(), vec![blend]),
+            Err(DrawError::FilterForwardReference {
+                primitive: 0,
+                input: 1
+            })
+        );
+    }
+
+    #[test]
     fn a_filter_has_a_region_and_a_primitive() {
         assert_eq!(
             Filter::new(region(), Vec::new()),

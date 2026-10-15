@@ -335,6 +335,23 @@ mod tests {
     }
 
     #[test]
+    fn a_quarter_turn_takes_down_to_the_left_about_any_centre() {
+        // The y axis points down the page, so a clockwise turn takes a step down to a
+        // step left. A point on the x axis never reads the second column of the map.
+        let p = Affine::rotate(90.0, 0.0, 0.0).apply(Point::new(0.0, 1.0));
+        assert!(close(p, Point::new(-1.0, 0.0)), "{p:?}");
+        let p = Affine::rotate(90.0, 5.0, 5.0).apply(Point::new(5.0, 6.0));
+        assert!(close(p, Point::new(4.0, 5.0)), "{p:?}");
+    }
+
+    #[test]
+    fn a_rect_with_a_negative_height_is_not_valid() {
+        assert!(!Rect::new(0.0, 0.0, 1.0, -5.0).is_valid());
+        assert!(!Rect::new(0.0, 0.0, 1.0, -5.0).has_area());
+        assert!(Rect::new(0.0, 0.0, 1.0, 0.0).is_valid());
+    }
+
+    #[test]
     fn a_rect_is_valid_only_with_finite_fields_and_no_negative_side() {
         assert!(Rect::new(0.0, 0.0, 0.0, 5.0).is_valid());
         assert!(!Rect::new(0.0, 0.0, 0.0, 5.0).has_area());
