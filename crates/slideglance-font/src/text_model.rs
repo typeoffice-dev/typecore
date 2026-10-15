@@ -889,7 +889,8 @@ pub struct DefaultParagraphLevelProperties {
 /// indent-level entries (`lvl1pPr` … `lvl9pPr`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct DefaultTextStyle {
-    /// `<a:defPPr>`: applied to paragraph level 0 by default.
+    /// `<a:defPPr>`, as written. PowerPoint applies it at no level
+    /// (`testing/powerpoint-probes/list-style-default`).
     pub default_paragraph: Option<DefaultParagraphLevelProperties>,
     /// 9 entries for indent levels 1-9 (`lvl1pPr` is index 0). Each is
     /// `Option` because the source XML may omit individual levels.
