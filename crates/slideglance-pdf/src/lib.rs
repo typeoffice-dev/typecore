@@ -31,7 +31,9 @@
 //!   mask, the one place a page holds pixels, and the same pixels a PNG of
 //!   the slide holds;
 //! - a link (a group's or a glyph run's) as a link annotation over what it
-//!   draws: a URL as a URI action, a slide jump as a go-to to that page;
+//!   draws: a URL as a URI action, a slide jump as a go-to to that page,
+//!   and no annotation for the end of the show, for which PDF has no
+//!   portable action ([`links`] states why);
 //! - glyph runs as the outlines of their glyphs, the outlines every backend
 //!   draws, and over each run one invisible text object through the face
 //!   the outlines were drawn from, embedded once per document and subset to
