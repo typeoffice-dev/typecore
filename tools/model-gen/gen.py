@@ -8,6 +8,10 @@ docs/design/model.md); rerun only to start a namespace that is not yet modelled.
 Every complex type of every selected namespace becomes a struct in the module of
 its namespace prefix; the XSDs are read only to give ECMA-376 attributes their
 unit types. A construct the generator does not translate stops it with an error.
+
+A namespace module longer than MAX_FILE_LINES is written as a directory module (`<prefix>/mod.rs`
+and the types cut in order into files named after their first type), so no generated file passes
+the repository's 500-line limit; the types keep their paths `schema::<prefix>::<Type>`.
 """
 import collections
 import glob
@@ -868,8 +872,7 @@ class Gen:
             lines.append("pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {")
             lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in unions) + "]")
             lines.append("}")
-            with open(os.path.join(out_dir, f"{m}.rs"), "w") as f:
-                f.write("\n".join(l for l in lines if l is not None) + "\n")
+            write_module(out_dir, m, [l for l in lines if l is not None])
         mod = ["//! Schema-bound types of every modelled namespace, one module per namespace prefix.", ""]
         mod += [f"pub mod {m};" for m in modules]
         mod += ["", "/// The namespace prefixes these modules model.",
@@ -882,6 +885,65 @@ class Gen:
                 "    let mut out = Vec::new();"] + [f"    out.extend({m}::union_bindings());" for m in modules] + ["    out", "}", ""]
         with open(os.path.join(out_dir, "mod.rs"), "w") as f:
             f.write("\n".join(mod))
+
+
+MAX_FILE_LINES = 470
+
+
+def write_module(out_dir, module, lines):
+    """Writes a namespace module; one over MAX_FILE_LINES becomes a directory module.
+
+    The directory form keeps the header and the binding functions in `mod.rs` and cuts the types, in
+    order, into files of at most MAX_FILE_LINES lines, each named after its first type and
+    re-exported from `mod.rs`, so every type keeps its path `schema::<prefix>::<Type>`.
+    """
+    if len(lines) <= MAX_FILE_LINES + 30:
+        with open(os.path.join(out_dir, f"{module}.rs"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        return
+    first = next(i for i, l in enumerate(lines) if l.startswith(("#[derive", "slideglance_ooxml::")))
+    last = lines.index("/// Every struct's binding table in this namespace.")
+    blocks, block = [], []
+    for l in lines[first:last]:
+        block.append(l)
+        if l == "":
+            blocks.append(block)
+            block = []
+    blocks.append(block) if block else None
+    chunks, cur = [], []
+    for b in blocks:
+        if cur and sum(map(len, cur)) + len(b) > MAX_FILE_LINES:
+            chunks.append(cur)
+            cur = []
+        cur.append(b)
+    chunks.append(cur)
+    taken, names, mods = set(), [], []
+    for ch in chunks:
+        types = [t for b in ch for t in re.findall(r"^(?:pub (?:struct|enum) |slideglance_ooxml::(?:token_enum|union_value|token_list)!\()(\w+)", "\n".join(b), re.M)]
+        base = snake(types[0])
+        while base in KEYWORDS or base == module or base in taken or base in modules_of(lines):
+            base += "_types"
+        taken.add(base)
+        doc = f"Schema types `{types[0]}` to `{types[-1]}`." if len(types) > 1 else f"The schema type `{types[0]}`."
+        body = [l for b in ch for l in b]
+        while body and body[-1] == "":
+            body.pop()
+        os.makedirs(os.path.join(out_dir, module), exist_ok=True)
+        with open(os.path.join(out_dir, module, f"{base}.rs"), "w") as f:
+            f.write("\n".join([f"//! {doc}", "", "use super::*;", ""] + body) + "\n")
+        mods.append(base)
+    head = lines[:first]
+    while head and head[-1] == "":
+        head.pop()
+    out = head + [""] + [f"mod {m};" for m in mods] + [""] + [f"pub use {m}::*;" for m in mods] + [""] + lines[last:]
+    os.makedirs(os.path.join(out_dir, module), exist_ok=True)
+    with open(os.path.join(out_dir, module, "mod.rs"), "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
+def modules_of(lines):
+    """The sibling namespace modules a module imports; a chunk file may not take one of their names."""
+    return {w for l in lines if l.startswith("use super::{") for w in re.findall(r"\w+", l)[2:]}
 
 
 def main():
@@ -909,7 +971,7 @@ def main():
     except Stop as e:
         sys.exit(f"model-gen: {e}")
     gen.render(out_dir)
-    lines = sum(1 for f in glob.glob(os.path.join(out_dir, "*.rs")) for _ in open(f))
+    lines = sum(1 for f in glob.glob(os.path.join(out_dir, "**", "*.rs"), recursive=True) for _ in open(f))
     print(f"{len(gen.structs)} structs · {len(gen.enums)} choice enums · {len(gen.tokens)} token enums · "
           f"{len(gen.unions)} union and list types · {len(gen.order)} modules · {lines} lines")
 
