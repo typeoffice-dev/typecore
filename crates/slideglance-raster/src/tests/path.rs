@@ -159,3 +159,50 @@ fn a_glyph_run_is_drawn_as_its_outlines_from_the_face_given() {
     assert_eq!(px(&raster, 6, 1)[3], 0);
     assert!(matches!(render(&l, &[], 1.0), Err(RasterError::NoFace(0))));
 }
+
+#[test]
+fn crisp_cells_cut_through_a_pixels_corner_paint_by_the_pixels_centre() {
+    // A column of one-unit cells at 4/3 px a unit: the column runs from
+    // 21.33 to 22.67 px, so each of its pixels is two-thirds covered across
+    // and, at a cell's seam, two-thirds down. Every pixel's centre is inside
+    // a cell, so every pixel of the column is painted.
+    let cells: Vec<Item> = (0..8)
+        .map(|i| {
+            Item::Path(PathItem {
+                edges: EdgeMode::Crisp,
+                ..PathItem::filled(rect(16.0, f64::from(i), 1.0, 1.0), solid("000000"))
+            })
+        })
+        .collect();
+    let l = list(cells.clone());
+    let raster = render_items(
+        &l,
+        &[],
+        &cells,
+        slideglance_draw::Affine::scale(4.0 / 3.0, 4.0 / 3.0),
+        32,
+        12,
+    )
+    .expect("drawn");
+    for y in 0..10 {
+        assert_eq!(px(&raster, 21, y)[3], 255, "row {y}");
+        assert_eq!(px(&raster, 22, y)[3], 255, "row {y}");
+        assert_eq!(px(&raster, 23, y)[3], 0, "row {y}");
+    }
+}
+
+#[test]
+fn a_crisp_stroke_keeps_whole_pixels() {
+    let stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 1.0).expect("a stroke");
+    let mut b = PathBuilder::new();
+    b.move_to(0.0, 10.3).line_to(40.0, 10.3);
+    let raster = drawn(&list(vec![Item::Path(PathItem {
+        edges: EdgeMode::Crisp,
+        ..PathItem::stroked(b.finish().expect("a line"), stroke)
+    })]));
+    // 9.8 to 10.8: pixel 10's centre alone is inside.
+    for y in 8..13 {
+        let expected = if y == 10 { 255 } else { 0 };
+        assert_eq!(px(&raster, 20, y)[3], expected, "row {y}");
+    }
+}

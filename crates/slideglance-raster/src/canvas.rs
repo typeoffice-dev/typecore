@@ -175,11 +175,13 @@ impl<'f> Painter<'f> {
             return Ok(());
         }
         let ctx = &mut target.ctx;
-        ctx.set_transform(at);
         ctx.set_fill_rule(convert::fill_rule(fill.rule));
-        ctx.set_aliasing_threshold(crisp.then_some(CRISP));
-        ctx.fill_path(path);
-        ctx.set_aliasing_threshold(None);
+        if crisp {
+            fill_crisp(ctx, &snapped(path, at), at);
+        } else {
+            ctx.set_transform(at);
+            ctx.fill_path(path);
+        }
         Ok(())
     }
 
@@ -196,11 +198,25 @@ impl<'f> Painter<'f> {
             return Ok(());
         }
         let ctx = &mut target.ctx;
-        ctx.set_transform(at);
-        ctx.set_stroke(convert::stroke(stroke));
-        ctx.set_aliasing_threshold(crisp.then_some(CRISP));
-        ctx.stroke_path(path);
-        ctx.set_aliasing_threshold(None);
+        let style = convert::stroke(stroke);
+        if crisp {
+            // The outline the stroke covers, filled as a crisp area: a
+            // tolerance of a tenth of a target pixel in the path's space.
+            let [a, b, c, d, _, _] = at.as_coeffs();
+            let scale = a.hypot(b).max(c.hypot(d)).max(f64::MIN_POSITIVE);
+            let outline = kurbo::stroke(
+                path.iter(),
+                &style,
+                &kurbo::StrokeOpts::default(),
+                0.1 / scale,
+            );
+            ctx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
+            fill_crisp(ctx, &snapped(&outline, at), at);
+        } else {
+            ctx.set_transform(at);
+            ctx.set_stroke(style);
+            ctx.stroke_path(path);
+        }
         Ok(())
     }
 
@@ -230,9 +246,48 @@ impl<'f> Painter<'f> {
 }
 
 /// The aliasing threshold of a crisp edge: a pixel is painted whole when
-/// the shape covers more than half of it, which is when its centre is
-/// inside for a straight edge.
+/// the shape covers more than half of it. A crisp area's points are first
+/// moved to whole pixels ([`snapped`]), so an edge along an axis covers a
+/// pixel wholly or not at all and the threshold decides only a slanted or
+/// curved edge.
 pub(crate) const CRISP: u8 = 128;
+
+/// `path` mapped through `at` onto the target, each point moved to the
+/// pixel edge that keeps exactly the pixels whose centres the original
+/// edge enclosed: an edge at `x` becomes `ceil(x - 0.5)`. A rectangle's
+/// coverage then is the centre rule `EdgeMode::Crisp` states, which a
+/// coverage threshold alone does not give where an edge runs through a
+/// pixel's corner on both axes.
+pub(crate) fn snapped(path: &BezPath, at: kurbo::Affine) -> BezPath {
+    let snap = |p: kurbo::Point| {
+        let q = at * p;
+        kurbo::Point::new((q.x - 0.5).ceil(), (q.y - 0.5).ceil())
+    };
+    path.elements()
+        .iter()
+        .map(|el| match *el {
+            kurbo::PathEl::MoveTo(p) => kurbo::PathEl::MoveTo(snap(p)),
+            kurbo::PathEl::LineTo(p) => kurbo::PathEl::LineTo(snap(p)),
+            kurbo::PathEl::QuadTo(c, p) => kurbo::PathEl::QuadTo(snap(c), snap(p)),
+            kurbo::PathEl::CurveTo(c1, c2, p) => {
+                kurbo::PathEl::CurveTo(snap(c1), snap(c2), snap(p))
+            }
+            kurbo::PathEl::ClosePath => kurbo::PathEl::ClosePath,
+        })
+        .collect()
+}
+
+/// Fills `device`, a path already on the target's pixels, with the paint
+/// set for an item drawn through `at`: the paint keeps its place in the
+/// item's space.
+fn fill_crisp(ctx: &mut RenderContext, device: &BezPath, at: kurbo::Affine) {
+    let paint = *ctx.paint_transform();
+    ctx.set_paint_transform(at * paint);
+    ctx.set_transform(kurbo::Affine::IDENTITY);
+    ctx.set_aliasing_threshold(Some(CRISP));
+    ctx.fill_path(device);
+    ctx.set_aliasing_threshold(None);
+}
 
 /// The outlines of `run`'s glyphs drawn in `face`, in the run's user space:
 /// each glyph at its place along the baseline, turned about its origin.
