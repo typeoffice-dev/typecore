@@ -262,11 +262,15 @@ fn a_simple_element_with_an_attribute_is_kept_whole_in_place() {
     assert_eq!(b.axis_id, vec!["7".to_owned()]);
     assert_eq!(b.bins, None);
     assert_eq!(b.unknown.children.len(), 2);
+    // The kept elements carry their namespace declarations, so the written text is
+    // checked by reading it back: the same field, the same kept elements, in order.
     let out = write_fragment(&b, "a:binning");
-    assert!(
-        out.contains(r#"<a:axisId>7</a:axisId><a:axisId val="0"/><a:binCount val="5"/>"#),
-        "{out}"
-    );
+    let again: Binning = read_fragment(out.as_bytes()).expect("rereads");
+    assert_eq!(again, b, "{out}");
+    let typed = out.find("<a:axisId>7</a:axisId>").expect("the typed axis id");
+    let kept_axis = out.find(r#"val="0""#).expect("the kept axis id");
+    let kept_bins = out.find(r#"val="5""#).expect("the kept bin count");
+    assert!(typed < kept_axis && kept_axis < kept_bins, "{out}");
 
     let plain =
         format!(r#"<a:binning {A}><a:axisId>7</a:axisId><a:binCount>5</a:binCount></a:binning>"#);
