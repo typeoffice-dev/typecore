@@ -1,0 +1,133 @@
+//! The resolver that maps a requested name before looking it up.
+
+use super::*;
+
+/// Resolver that wraps an inner resolver and applies the
+/// [`FontMapping`] (PPTX → OSS replacement) before each lookup.
+///
+/// On miss for the original name, retries with `get_mapped_font`'s
+/// result. Composes naturally with [`BufferFontResolver`] /
+/// [`ChainFontResolver`].
+///
+/// Visibility: `pub(crate)`. External callers should compose chains via
+/// [`standard_resolver_chain`] instead of constructing this directly - /// the chain ordering (mapping → CJK fallback) is part of the crate's
+/// stable resolution contract (KDD-20).
+pub(crate) struct MappedFontResolver<R: FontResolver> {
+    inner: R,
+    mapping: FontMapping,
+    report: Option<Arc<FontReport>>,
+}
+
+impl<R: FontResolver> MappedFontResolver<R> {
+    /// Wraps `inner` with `mapping`. Pass
+    /// [`crate::mapping::default_font_mapping`] for the standard PPTX
+    /// → OSS replacement table.
+    pub(crate) fn new(inner: R, mapping: FontMapping) -> Self {
+        Self {
+            inner,
+            mapping,
+            report: None,
+        }
+    }
+
+    /// Records into `report` which of its two steps answered.
+    pub(crate) fn with_report(mut self, report: Arc<FontReport>) -> Self {
+        self.report = Some(report);
+        self
+    }
+}
+
+impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve(name) {
+            // The innermost step that can answer, so it is the one that
+            // records the name as supplied rather than substituted.
+            if let Some(report) = &self.report {
+                report.record(name, FontStep::Supplied, Some(name));
+            }
+            return Some(face);
+        }
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        let face = self.inner.resolve(&mapped)?;
+        if let Some(report) = &self.report {
+            report.record(name, FontStep::Mapped, Some(&mapped));
+        }
+        Some(face)
+    }
+
+    fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
+        self.inner.last_resort(requested)
+    }
+
+    fn last_resort_for_text(&self, requested: &str, text: &str) -> Option<Arc<FontFace>> {
+        self.inner.last_resort_for_text(requested, text)
+    }
+
+    fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
+        self.inner.resolve_theme(requested, theme_family)
+    }
+
+    fn resolve_candidate(
+        &self,
+        requested: &str,
+        candidate: &str,
+        step: FontStep,
+    ) -> Option<Arc<FontFace>> {
+        // `resolve` with the inner resolver asked as a candidate lookup, so
+        // an inner one that records candidates still records them.
+        if let Some(face) = self.inner.resolve_candidate(requested, candidate, step) {
+            if let Some(report) = &self.report {
+                report.record(candidate, FontStep::Supplied, Some(candidate));
+            }
+            return Some(face);
+        }
+        let mapped = get_mapped_font(candidate, &self.mapping)?;
+        let face = self
+            .inner
+            .resolve_candidate(requested, &mapped, FontStep::Mapped)?;
+        if let Some(report) = &self.report {
+            report.record(candidate, FontStep::Mapped, Some(&mapped));
+        }
+        Some(face)
+    }
+
+    fn resolve_answered(&self, name: &str) -> Option<Answer> {
+        if let Some(answer) = self.inner.resolve_answered(name) {
+            return Some(answer);
+        }
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        self.inner
+            .resolve_answered(&mapped)
+            .map(|answer| answer.through(FontStep::Mapped, &mapped))
+    }
+
+    fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_face(name, style)
+    }
+
+    fn declared_faces(&self) -> Vec<Arc<FontFace>> {
+        self.inner.declared_faces()
+    }
+
+    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
+        self.inner.chain_end_faces()
+    }
+
+    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+        self.inner.linked_faces(style, script)
+    }
+}
+
+impl<R: FontVariantResolver> FontVariantResolver for MappedFontResolver<R> {
+    fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve_variant(name, style) {
+            return Some(face);
+        }
+        // Mapped name (e.g. `Calibri → Carlito`) - try the variant slot
+        // for the mapping target as well so a deck that authored Bold
+        // Calibri renders / measures as Bold Carlito instead of falling
+        // through to synthetic bold.
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        self.inner.resolve_variant(&mapped, style)
+    }
+}

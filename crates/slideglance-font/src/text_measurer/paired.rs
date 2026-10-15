@@ -1,0 +1,447 @@
+//! The measurer that pairs a primary face with a drawn one.
+
+use super::*;
+
+/// A measurer that sizes a run in the face the renderer will draw it in.
+///
+/// It holds the renderer's own resolver, the end of the chain that path
+/// mode draws through, and for every segment of a run it builds the
+/// same candidate list ([`crate::candidates::build_font_family_candidates`])
+/// and walks it with the same function
+/// ([`crate::candidates::resolve_run_face`]). The width is then the sum
+/// of that face's advances, a missing glyph stepping by that face's own
+/// `.notdef` advance, exactly as [`crate::text_path`] steps when it
+/// draws. Nothing is measured in a face nobody draws, because no other
+/// face is ever asked.
+///
+/// [`TextMeasurer::measure_text_width`], which names two families and
+/// no run, cannot know the symbol family, the language or the theme
+/// entry a run reaches, so it measures the text as one segment through
+/// the same walk with a run carrying only those two names.
+pub struct PairedTextMeasurer<'a> {
+    resolver: &'a dyn FontResolver,
+    script_fonts: &'a ScriptFontContext,
+    /// What the chain is built with; the default order unless
+    /// [`Self::with_chain_order`] said otherwise.
+    chain: FontChain<'a>,
+    /// Where a line height is read from; [`LineHeightSource::PowerPoint`]
+    /// unless [`Self::with_line_height_source`] said otherwise.
+    line_height_source: LineHeightSource,
+}
+
+impl<'a> PairedTextMeasurer<'a> {
+    /// Pairs the measurer to `resolver`, which is the resolver the
+    /// renderer draws through, and to the deck's theme script fonts.
+    #[must_use]
+    pub fn new(
+        resolver: &'a dyn FontResolver,
+        script_fonts: &'a ScriptFontContext,
+        mapping: &'a FontMapping,
+        cjk_platform: CjkPlatform,
+    ) -> Self {
+        Self {
+            resolver,
+            script_fonts,
+            chain: FontChain::new(mapping, cjk_platform),
+            line_height_source: LineHeightSource::default(),
+        }
+    }
+
+    /// The same measurer walking its chain in `order`, which is the
+    /// order the renderer it is paired to walks.
+    #[must_use]
+    pub fn with_chain_order(mut self, order: &'a ChainOrder) -> Self {
+        self.chain = self.chain.with_order(order);
+        self
+    }
+
+    /// The same measurer with the chain's missing-glyph advance and
+    /// kerning threshold, which are the drawer's.
+    #[must_use]
+    pub fn with_shaping(
+        mut self,
+        missing_glyph: MissingGlyphAdvance,
+        kern_threshold: KernThreshold,
+    ) -> Self {
+        self.chain = self
+            .chain
+            .with_missing_glyph(missing_glyph)
+            .with_kern_threshold(kern_threshold);
+        self
+    }
+
+    /// The same measurer reading its line heights from `source`.
+    #[must_use]
+    pub fn with_line_height_source(mut self, source: LineHeightSource) -> Self {
+        self.line_height_source = source;
+        self
+    }
+
+    /// The face the renderer draws `segment` of a run with `props` in.
+    fn face_for(
+        &self,
+        segment: &str,
+        script: text_measure::Script,
+        props: &RunProperties,
+        theme_fallback: Option<&str>,
+    ) -> Option<Arc<FontFace>> {
+        let slots = crate::candidates::script_font_slots(script, segment, props, theme_fallback);
+        let candidates = crate::candidates::build_font_family_candidates_with(
+            &slots,
+            self.chain,
+            self.script_fonts,
+        );
+        crate::candidates::resolve_run_face(
+            self.resolver,
+            props,
+            props.font_family.as_deref(),
+            props.font_family_ea.as_deref(),
+            theme_fallback,
+            &candidates,
+            segment,
+        )
+        .0
+    }
+
+    /// Every script part of `text` as the segment it is drawn as, beside
+    /// its character count: the face the renderer draws the part in,
+    /// with a cluster that face lacks in the face that carries it, through
+    /// the call the drawer makes. `None` for a part the resolver finds no
+    /// face for, which draws nothing.
+    fn faced_parts(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+    ) -> Vec<(usize, Option<crate::fallback::FacedSegment>)> {
+        // The renderer decides the theme entry once per run, from the
+        // whole run's text, and the faces once per script segment.
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        let styled = RunProperties {
+            bold: Some(style.bold || props.bold.unwrap_or(false)),
+            italic: Some(style.italic || props.italic.unwrap_or(false)),
+            ..props.clone()
+        };
+        let options = ShapeOptions::for_run_with(
+            props,
+            font_size_pt,
+            self.chain.kern_threshold,
+            self.chain.missing_glyph,
+        );
+        text_measure::split_by_script(text)
+            .into_iter()
+            .map(|part| {
+                // The face comes back styled already: a bold or italic
+                // face where one is supplied, a variable face with its
+                // axes pinned, the same answer the drawer takes.
+                let segment = self
+                    .face_for(&part.text, part.script, &styled, theme_fallback)
+                    .map(|face| {
+                        crate::fallback::faced_run_segment(
+                            self.resolver,
+                            &face,
+                            &styled,
+                            part.script,
+                            &part.text,
+                            self.script_fonts,
+                            theme_fallback,
+                            options,
+                        )
+                    });
+                (part.text.chars().count(), segment)
+            })
+            .collect()
+    }
+
+    /// A run naming only `font_family` and `font_family_ea`, for the
+    /// trait methods that carry no run.
+    fn run_of(font_family: Option<&str>, font_family_ea: Option<&str>) -> RunProperties {
+        RunProperties {
+            font_family: font_family.map(str::to_owned),
+            font_family_ea: font_family_ea.map(str::to_owned),
+            ..RunProperties::default()
+        }
+    }
+
+    /// The face a run's first segment draws in, for the line metrics.
+    fn first_face(&self, props: &RunProperties, text: &str) -> Option<Arc<FontFace>> {
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        let part = text_measure::split_by_script(text).into_iter().next();
+        let script = part
+            .as_ref()
+            .map_or(text_measure::Script::Latin, |p| p.script);
+        self.face_for(text, script, props, theme_fallback)
+    }
+}
+
+impl TextMeasurer for PairedTextMeasurer<'_> {
+    fn measure_text_width(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> f64 {
+        let props = RunProperties {
+            bold: Some(style.bold),
+            italic: Some(style.italic),
+            ..Self::run_of(font_family, font_family_ea)
+        };
+        self.measure_run_width(text, font_size_pt, style, &props, None)
+    }
+
+    fn measure_run_width(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> f64 {
+        self.faced_parts(text, font_size_pt, style, props)
+            .iter()
+            .filter_map(|(_, segment)| segment.as_ref())
+            .map(|segment| segment.advance_px(font_size_pt))
+            .sum()
+    }
+
+    fn measure_run_advances(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> Vec<f64> {
+        let mut out = Vec::new();
+        for (characters, segment) in self.faced_parts(text, font_size_pt, style, props) {
+            match segment {
+                Some(segment) => out.extend(crate::fallback::character_advances(
+                    std::slice::from_ref(&segment),
+                    font_size_pt,
+                )),
+                // A part nothing draws advances nothing.
+                None => out.extend(std::iter::repeat_n(0.0, characters)),
+            }
+        }
+        out
+    }
+
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> RunGlyphs {
+        let mut out = RunGlyphs::default();
+        for (characters, segment) in self.faced_parts(text, font_size_pt, style, props) {
+            match segment {
+                Some(segment) => {
+                    let segments = std::slice::from_ref(&segment);
+                    out.advances
+                        .extend(crate::fallback::character_advances(segments, font_size_pt));
+                    out.glyphs
+                        .extend(crate::fallback::character_glyphs(segments, font_size_pt));
+                }
+                // A part nothing draws advances nothing and has no glyph.
+                None => {
+                    out.advances.extend(std::iter::repeat_n(0.0, characters));
+                    out.glyphs.extend(std::iter::repeat_n(None, characters));
+                }
+            }
+        }
+        out
+    }
+
+    fn measure_upright_advance(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> f64 {
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        let styled = RunProperties {
+            bold: Some(style.bold || props.bold.unwrap_or(false)),
+            italic: Some(style.italic || props.italic.unwrap_or(false)),
+            ..props.clone()
+        };
+        let mut total = 0.0;
+        for part in text_measure::split_by_script(text) {
+            let Some(face) = self.face_for(&part.text, part.script, &styled, theme_fallback) else {
+                continue;
+            };
+            // Character by character, as the drawer stands them: each
+            // is its own cell, and no form spans two. A character the
+            // face lacks stands in the face that carries it.
+            for ch in part.text.chars() {
+                let mut buf = [0_u8; 4];
+                total += crate::fallback::faced_run_segment(
+                    self.resolver,
+                    &face,
+                    &styled,
+                    part.script,
+                    ch.encode_utf8(&mut buf),
+                    self.script_fonts,
+                    theme_fallback,
+                    ShapeOptions::upright(),
+                )
+                .upright_advance_px(font_size_pt);
+            }
+        }
+        total
+    }
+
+    fn measure_upright_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> RunGlyphs {
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        let styled = RunProperties {
+            bold: Some(style.bold || props.bold.unwrap_or(false)),
+            italic: Some(style.italic || props.italic.unwrap_or(false)),
+            ..props.clone()
+        };
+        let mut out = RunGlyphs::default();
+        for part in text_measure::split_by_script(text) {
+            let face = self.face_for(&part.text, part.script, &styled, theme_fallback);
+            for ch in part.text.chars() {
+                let Some(face) = face.as_ref() else {
+                    out.advances.push(0.0);
+                    out.glyphs.push(None);
+                    continue;
+                };
+                // Each character its own cell, shaped upright in the face
+                // that carries it, as the upright advance is measured.
+                let mut buf = [0_u8; 4];
+                let segment = crate::fallback::faced_run_segment(
+                    self.resolver,
+                    face,
+                    &styled,
+                    part.script,
+                    ch.encode_utf8(&mut buf),
+                    self.script_fonts,
+                    theme_fallback,
+                    ShapeOptions::upright(),
+                );
+                out.advances.push(segment.upright_advance_px(font_size_pt));
+                out.glyphs.push(
+                    crate::fallback::character_glyphs(std::slice::from_ref(&segment), font_size_pt)
+                        .into_iter()
+                        .next()
+                        .flatten(),
+                );
+            }
+        }
+        out
+    }
+
+    fn get_line_height_ratio(
+        &self,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> f64 {
+        if self.line_height_source == LineHeightSource::Table {
+            return text_measure::get_line_height_ratio(font_family, font_family_ea);
+        }
+        let props = Self::run_of(font_family, font_family_ea);
+        let Some(face) = self.first_face(&props, "") else {
+            return DEFAULT_LINE_HEIGHT_RATIO;
+        };
+        face_line_height_ratio(&face, self.line_height_source).unwrap_or(DEFAULT_LINE_HEIGHT_RATIO)
+    }
+
+    fn get_ascender_ratio(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
+        let props = Self::run_of(font_family, font_family_ea);
+        let Some(face) = self.first_face(&props, "") else {
+            return DEFAULT_ASCENDER_RATIO;
+        };
+        face_ascender_ratio(&face, self.line_height_source).unwrap_or(DEFAULT_ASCENDER_RATIO)
+    }
+
+    fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
+        let props = Self::run_of(font_family, font_family_ea);
+        self.first_face(&props, "")
+            .and_then(|face| stacked_cell_of(&face))
+            .unwrap_or_else(|| StackedCell::of_extent(DEFAULT_LINE_HEIGHT_RATIO, 0.0))
+    }
+
+    fn kumimoji_row(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
+        let props = Self::run_of(font_family, font_family_ea);
+        self.first_face(&props, "")
+            .and_then(|face| kumimoji_row_of(&face))
+            .unwrap_or(crate::line_metrics::SINGLE_LINE_PITCH_EM * DEFAULT_ASCENDER_RATIO)
+    }
+
+    fn upright_centre(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
+        let props = Self::run_of(font_family, font_family_ea);
+        self.first_face(&props, "")
+            .and_then(|face| upright_centre_of(&face))
+            .unwrap_or_else(|| {
+                let line = crate::line_metrics::SINGLE_LINE_PITCH_EM;
+                (DEFAULT_ASCENDER_RATIO - (line - DEFAULT_ASCENDER_RATIO)) / 2.0
+            })
+    }
+
+    fn upright_glyph_centre(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
+        let props = Self::run_of(font_family, font_family_ea);
+        self.first_face(&props, "")
+            .and_then(|face| upright_glyph_centre_of(&face))
+            .unwrap_or_else(|| self.upright_centre(font_family, font_family_ea))
+    }
+
+    fn decoration_metrics(
+        &self,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> crate::decoration::DecorationMetrics {
+        let props = Self::run_of(font_family, font_family_ea);
+        self.first_face(&props, "")
+            .map_or(crate::decoration::DecorationMetrics::FALLBACK, |face| {
+                crate::decoration::DecorationMetrics::of_face(&face)
+            })
+    }
+
+    fn drawn_decoration_metrics(
+        &self,
+        text: &str,
+        props: &RunProperties,
+    ) -> Vec<crate::decoration::DecorationMetrics> {
+        // The face choice does not depend on the size; any size shapes.
+        let size_pt = props.font_size.map_or(18.0, Pt::raw);
+        let style = FontStyle::default();
+        let parts = self.faced_parts(text, size_pt, style, props);
+        drawn_faces_metrics(parts.iter().filter_map(|(_, segment)| segment.as_ref()))
+            .unwrap_or_else(|| {
+                vec![self.decoration_metrics(
+                    props.font_family.as_deref(),
+                    props.font_family_ea.as_deref(),
+                )]
+            })
+    }
+}

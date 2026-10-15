@@ -1,0 +1,75 @@
+use super::*;
+
+#[test]
+fn the_lock_reads_and_every_family_has_a_regular_face() {
+    let files = app_font_files().expect("the lock reads");
+    assert!(files.len() > 40, "{}", files.len());
+    let mut families: Vec<&str> = files.iter().map(|f| f.family.as_str()).collect();
+    families.dedup();
+    for family in families {
+        assert!(
+            files
+                .iter()
+                .any(|f| f.family == family
+                    && matches!(f.style, AppStyle::Regular | AppStyle::Variable)),
+            "{family} has no face for the plain style"
+        );
+    }
+    for family in LAST_RESORT_FAMILIES {
+        assert!(
+            files.iter().any(|f| f.family == *family),
+            "{family} is in the last-resort list and not in the lock"
+        );
+    }
+}
+
+#[test]
+fn a_malformed_lock_is_refused_with_its_line() {
+    let text = "[[file]]\nfile = \"A.ttf\"\nfamily = \"A\"\nstyle = \"heavy\"\nsha256 = \"00\"\n";
+    match parse_lock(text) {
+        Err(AppFontError::Lock { line, message }) => {
+            assert_eq!(line, 1);
+            assert!(message.contains("heavy"), "{message}");
+        }
+        other => panic!("expected a lock error, got {other:?}"),
+    }
+    assert!(matches!(
+        parse_lock("file = \"A.ttf\"\n"),
+        Err(AppFontError::Lock { line: 1, .. })
+    ));
+}
+
+#[test]
+fn bytes_that_are_not_the_pinned_file_are_refused() {
+    let files = app_font_files().expect("the lock reads");
+    let carlito = files
+        .iter()
+        .find(|f| f.family == "Carlito" && f.style == AppStyle::Regular)
+        .expect("Carlito is pinned");
+    let mut source = MemorySource::new();
+    let wrong = crate::test_fonts::read("DejaVuSans.ttf").expect("fixture");
+    source.insert(carlito.file.clone(), Arc::new(wrong));
+    let set = AppFonts::new(source).expect("the lock reads");
+    assert!(set.face("Carlito", FontStyle::default()).is_none());
+    let failures = set.failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        failures[0].contains("not the file fonts.lock pins"),
+        "{}",
+        failures[0]
+    );
+    assert_eq!(set.held_bytes(), 0);
+}
+
+#[test]
+fn a_family_the_source_lacks_answers_absent_and_says_why() {
+    let set = AppFonts::new(MemorySource::new()).expect("the lock reads");
+    assert!(set.face("Liberation Sans", FontStyle::default()).is_none());
+    assert!(set.failures()[0].contains("was not supplied"));
+    assert!(set.face("No Such Family", FontStyle::default()).is_none());
+    assert_eq!(
+        set.failures().len(),
+        1,
+        "an unknown family is not a failed file"
+    );
+}

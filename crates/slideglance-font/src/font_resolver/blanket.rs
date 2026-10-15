@@ -1,0 +1,145 @@
+//! The resolver traits implemented for references and smart pointers.
+
+use super::*;
+
+// Allow `&dyn FontResolver` and `Box<dyn FontResolver>` to forward.
+impl<T: FontResolver + ?Sized> FontResolver for &T {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve(name)
+    }
+
+    fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort(requested)
+    }
+
+    fn last_resort_for_text(&self, requested: &str, text: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort_for_text(requested, text)
+    }
+
+    fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_theme(requested, theme_family)
+    }
+
+    fn resolve_candidate(
+        &self,
+        requested: &str,
+        candidate: &str,
+        step: FontStep,
+    ) -> Option<Arc<FontFace>> {
+        (**self).resolve_candidate(requested, candidate, step)
+    }
+
+    fn resolve_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_answered(name)
+    }
+
+    fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face(name, style)
+    }
+
+    fn declared_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).declared_faces()
+    }
+
+    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).chain_end_faces()
+    }
+
+    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+        (**self).linked_faces(style, script)
+    }
+}
+
+impl<T: FontResolver + ?Sized> FontResolver for Box<T> {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve(name)
+    }
+
+    fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort(requested)
+    }
+
+    fn last_resort_for_text(&self, requested: &str, text: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort_for_text(requested, text)
+    }
+
+    fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_theme(requested, theme_family)
+    }
+
+    fn resolve_candidate(
+        &self,
+        requested: &str,
+        candidate: &str,
+        step: FontStep,
+    ) -> Option<Arc<FontFace>> {
+        (**self).resolve_candidate(requested, candidate, step)
+    }
+
+    fn resolve_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_answered(name)
+    }
+
+    fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face(name, style)
+    }
+
+    fn declared_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).declared_faces()
+    }
+
+    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).chain_end_faces()
+    }
+
+    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+        (**self).linked_faces(style, script)
+    }
+}
+
+impl<T: FontResolver + ?Sized> FontResolver for Arc<T> {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve(name)
+    }
+
+    fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort(requested)
+    }
+
+    fn last_resort_for_text(&self, requested: &str, text: &str) -> Option<Arc<FontFace>> {
+        (**self).last_resort_for_text(requested, text)
+    }
+
+    fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_theme(requested, theme_family)
+    }
+
+    fn resolve_candidate(
+        &self,
+        requested: &str,
+        candidate: &str,
+        step: FontStep,
+    ) -> Option<Arc<FontFace>> {
+        (**self).resolve_candidate(requested, candidate, step)
+    }
+
+    fn resolve_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_answered(name)
+    }
+
+    fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face(name, style)
+    }
+
+    fn declared_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).declared_faces()
+    }
+
+    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
+        (**self).chain_end_faces()
+    }
+
+    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+        (**self).linked_faces(style, script)
+    }
+}
