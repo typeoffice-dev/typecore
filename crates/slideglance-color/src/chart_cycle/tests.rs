@@ -1,4 +1,3 @@
-
 use super::*;
 
 const THEME: [Rgb; 6] = [

@@ -1,4 +1,3 @@
-
 #[test]
 fn siblings_of_different_names_reordered_are_equal_only_in_name_order() {
     let a = br#"<m:mPr xmlns:m="urn:m"><m:mcs><m:mc/></m:mcs><m:cGpRule m:val="0"/><m:ctrlPr/></m:mPr>"#;
