@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 use slideglance_draw::{DrawError, ImageFormat};
+use slideglance_image::ImageError;
 
 /// Why a display list could not be written as SVG.
 #[derive(Debug, Clone, PartialEq)]
@@ -15,6 +16,8 @@ pub enum SvgError {
     /// A picture's image is in a format no SVG viewer is relied on to
     /// decode, and this writer cannot re-encode it.
     UnsupportedImage(ImageFormat),
+    /// A picture this writer re-encodes could not be decoded.
+    Image(ImageError),
     /// Decoded pixels could not be encoded as PNG.
     Png(String),
     /// A link names a scheme that runs code or carries a document when
@@ -31,6 +34,7 @@ impl fmt::Display for SvgError {
             Self::UnsupportedImage(format) => {
                 write!(f, "a {format:?} picture cannot be written into SVG")
             }
+            Self::Image(e) => write!(f, "a picture could not be re-encoded: {e}"),
             Self::Png(e) => write!(f, "decoded pixels could not be encoded as PNG: {e}"),
             Self::UnsafeLink(url) => write!(f, "the link {url:?} names a scheme that runs code"),
         }
@@ -41,6 +45,7 @@ impl Error for SvgError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Invalid(e) => Some(e),
+            Self::Image(e) => Some(e),
             _ => None,
         }
     }
