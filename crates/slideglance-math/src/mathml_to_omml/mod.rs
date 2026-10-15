@@ -61,9 +61,9 @@ fn resolve_entities(input: &str) -> String {
 fn unescaped(e: &BytesText<'_>) -> Result<String, MathError> {
     match e.unescape() {
         Ok(text) => Ok(text.into_owned()),
-        Err(QuickXmlError::Escape(EscapeError::UnrecognizedEntity(_, name))) => Err(
-            MathError::Unsupported(format!("entity reference &{name};")),
-        ),
+        Err(QuickXmlError::Escape(EscapeError::UnrecognizedEntity(_, name))) => {
+            Err(MathError::Unsupported(format!("entity reference &{name};")))
+        }
         Err(err) => Err(MathError::Xml(err.to_string())),
     }
 }
