@@ -227,3 +227,47 @@ fn applies_preset_clr_with_alpha_transform() {
     assert_eq!(result.rgb, Rgb::new(0xFF, 0, 0));
     assert_eq!(result.alpha, 0.5);
 }
+
+/// A reference that names its own colour resolves without a scheme to what the resolver
+/// gives; a scheme reference needs the scheme and answers nothing.
+#[test]
+fn an_absolute_reference_resolves_without_a_scheme() {
+    let tint = ColorTransform {
+        tint: Some(PerMille::new(40_000)),
+        ..ColorTransform::default()
+    };
+    let refs = [
+        ColorRef::Srgb {
+            rgb: Rgb::new(0x12, 0x34, 0x56),
+            transform: tint,
+        },
+        ColorRef::System {
+            last: Rgb::new(0xFF, 0xFF, 0xFF),
+            transform: tint,
+        },
+        ColorRef::Preset {
+            name: "red".into(),
+            transform: tint,
+        },
+        ColorRef::Hsl {
+            hue: 7_200_000,
+            sat: 50_000,
+            lum: 40_000,
+            transform: tint,
+        },
+        ColorRef::ScRgb {
+            r: 10_000,
+            g: 20_000,
+            b: 30_000,
+            transform: tint,
+        },
+    ];
+    for r in &refs {
+        assert_eq!(r.resolve_absolute(), Some(resolver().resolve(r)), "{r:?}");
+    }
+    let scheme = ColorRef::Scheme {
+        name: "accent1".into(),
+        transform: tint,
+    };
+    assert_eq!(scheme.resolve_absolute(), None);
+}

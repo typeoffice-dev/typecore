@@ -1,9 +1,10 @@
 //! Resolves [`ColorRef`] values into concrete [`ResolvedColor`] values.
 
 use crate::hsl::hsl_to_rgb;
-use crate::rgb::ResolvedColor;
-use crate::scheme::{ColorMap, ColorRef, ColorScheme};
-use crate::transforms::apply_color_transforms;
+use crate::presets::resolve_preset;
+use crate::rgb::{ResolvedColor, Rgb};
+use crate::scheme::{ColorMap, ColorRef, ColorScheme, scrgb_channel};
+use crate::transforms::{ColorTransform, apply_color_transforms};
 
 /// Pairs a [`ColorScheme`] with a [`ColorMap`] and resolves [`ColorRef`]
 /// values against them.
@@ -40,20 +41,49 @@ impl ColorResolver {
     /// alpha is `1.0`; an explicit `<a:alpha>` transform overrides it.
     #[must_use]
     pub fn resolve(&self, color_ref: &ColorRef) -> ResolvedColor {
-        let (rgb, transform) = match color_ref {
-            ColorRef::Srgb { rgb, transform } => (*rgb, transform),
-            ColorRef::Scheme { name, transform } => {
-                let key = self.map.resolve_name(name);
-                (self.scheme.get(key), transform)
-            }
-            ColorRef::System { last, transform } => (*last, transform),
+        let (base, transform) = color_ref.base();
+        let rgb = match base {
+            Base::Rgb(rgb) => rgb,
+            Base::Scheme(name) => self.scheme.get(self.map.resolve_name(name)),
+        };
+        apply_color_transforms(ResolvedColor::opaque(rgb), transform)
+    }
+}
+
+/// The colour a reference starts from before its transforms.
+enum Base<'a> {
+    Rgb(Rgb),
+    /// A scheme name, which only a scheme and a map turn into a colour.
+    Scheme(&'a str),
+}
+
+impl ColorRef {
+    /// The colour a reference names on its own, with its transforms applied: every
+    /// variant but [`ColorRef::Scheme`], which needs a scheme and a map and answers
+    /// `None`. The bases are those [`ColorResolver::resolve`] documents.
+    #[must_use]
+    pub fn resolve_absolute(&self) -> Option<ResolvedColor> {
+        match self.base() {
+            (Base::Rgb(rgb), transform) => Some(apply_color_transforms(
+                ResolvedColor::opaque(rgb),
+                transform,
+            )),
+            (Base::Scheme(_), _) => None,
+        }
+    }
+
+    fn base(&self) -> (Base<'_>, &ColorTransform) {
+        match self {
+            ColorRef::Scheme { name, transform } => (Base::Scheme(name), transform),
+            ColorRef::Srgb { rgb, transform } => (Base::Rgb(*rgb), transform),
+            ColorRef::System { last, transform } => (Base::Rgb(*last), transform),
             // Unknown preset names fall back to black, matching the
             // resolver's existing convention for unknown scheme references.
             // Callers that need to skip an unknown preset instead of falling
             // back to black (e.g. the duotone parser) gate on the preset
             // lookup before constructing the ColorRef.
             ColorRef::Preset { name, transform } => (
-                crate::presets::resolve_preset(name).unwrap_or(crate::rgb::Rgb::new(0, 0, 0)),
+                Base::Rgb(resolve_preset(name).unwrap_or(Rgb::new(0, 0, 0))),
                 transform,
             ),
             ColorRef::Hsl {
@@ -61,16 +91,15 @@ impl ColorResolver {
                 sat,
                 lum,
                 transform,
-            } => (hsl_to_rgb(*hue, *sat, *lum), transform),
+            } => (Base::Rgb(hsl_to_rgb(*hue, *sat, *lum)), transform),
             ColorRef::ScRgb { r, g, b, transform } => (
-                crate::rgb::Rgb::new(
-                    crate::scheme::scrgb_channel(*r),
-                    crate::scheme::scrgb_channel(*g),
-                    crate::scheme::scrgb_channel(*b),
-                ),
+                Base::Rgb(Rgb::new(
+                    scrgb_channel(*r),
+                    scrgb_channel(*g),
+                    scrgb_channel(*b),
+                )),
                 transform,
             ),
-        };
-        apply_color_transforms(ResolvedColor::opaque(rgb), transform)
+        }
     }
 }
