@@ -693,6 +693,12 @@ impl<T: Element> Element for Box<T> {
 /// A choice between elements: the variants a `#[ooxml(choice)]` enum declares.
 pub trait Choice: Sized {
     fn matches(uri: &str, local: &str) -> bool;
+    /// Whether `start` is read as a variant: its name matches, and a simple-content
+    /// variant carries no attribute its type would drop (such an element is kept as an
+    /// opaque fragment instead, the way an element the schema does not allow there is).
+    fn matches_start(start: &Start) -> bool {
+        Self::matches(&start.uri, &start.local)
+    }
     fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError>;
     fn write(&self, w: &mut Writer);
     fn missing_required(&self, out: &mut Vec<String>);

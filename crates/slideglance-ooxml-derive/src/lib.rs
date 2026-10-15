@@ -189,7 +189,9 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                 let test = name_test(cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
                 if s.simple {
                     (
-                        test,
+                        // A simple element has no attributes to read; one carrying an
+                        // attribute is kept whole as an opaque fragment so nothing is lost.
+                        quote! { #test && s.attrs.is_empty() },
                         quote! { { let t = r.text(&s)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
                         quote! { { let mut c = w.child(); c.simple(#cn, &::slideglance_ooxml::Value::format(v)); c } },
                         quote! { let _ = v; },
@@ -214,7 +216,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                 }
             } else if s.choice {
                 (
-                    quote! { <#inner as ::slideglance_ooxml::Choice>::matches(&s.uri, &s.local) },
+                    quote! { <#inner as ::slideglance_ooxml::Choice>::matches_start(&s) },
                     quote! { <#inner as ::slideglance_ooxml::Choice>::read(r, &s)? },
                     quote! { { let mut c = w.child(); ::slideglance_ooxml::Choice::write(v, &mut c); c } },
                     quote! { ::slideglance_ooxml::Choice::missing_required(v, out); },
@@ -394,6 +396,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let name = &input.ident;
     let rust = name.to_string();
     let mut tests = Vec::new();
+    let mut start_tests = Vec::new();
     let mut reads = Vec::new();
     let mut writes = Vec::new();
     let mut checks = Vec::new();
@@ -415,6 +418,11 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
         let vid = &v.ident;
         tests.push(name_test(&cn, quote!(uri), quote!(local)));
         let test_s = name_test(&cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
+        if s.simple {
+            start_tests.push(quote! { (#test_s && s.attrs.is_empty()) });
+        } else {
+            start_tests.push(quote! { (#test_s) });
+        }
         if s.simple {
             reads.push(quote! { if #test_s { let t = r.text(s)?; return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))?)); } });
             writes.push(
@@ -443,6 +451,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     Ok(quote! {
         impl ::slideglance_ooxml::Choice for #name {
             fn matches(uri: &str, local: &str) -> bool { #(#tests)||* }
+            fn matches_start(s: &::slideglance_ooxml::Start) -> bool { #(#start_tests)||* }
             fn read(r: &mut ::slideglance_ooxml::Reader<'_>, s: &::slideglance_ooxml::Start) -> Result<Self, ::slideglance_ooxml::ReadError> {
                 #(#reads)*
                 Err(::slideglance_ooxml::ReadError(format!("<{}> is no variant of {}", s.local, #rust)))

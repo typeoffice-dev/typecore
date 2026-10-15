@@ -229,3 +229,48 @@ fn the_fallback_is_read_into_fields_when_no_choice_is_understood() {
         slideglance_ooxml::read_understanding(out.as_bytes(), &["p", "p14"]).expect("rereads");
     assert_eq!(reread, slide);
 }
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(choice)]
+enum Bins {
+    #[ooxml(child = "a:binCount", simple)]
+    Count(i64),
+    #[ooxml(child = "a:binSize", simple)]
+    Size(f64),
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Binning")]
+struct Binning {
+    #[ooxml(child = "a:axisId", simple)]
+    axis_id: Vec<String>,
+    #[ooxml(choice)]
+    bins: Option<Bins>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+/// A simple element has no attributes to read into its field, so one carrying an
+/// attribute (as a generator writing `val` where the schema has text does) is kept
+/// whole, in place, and written back unchanged; one without stays typed.
+#[test]
+fn a_simple_element_with_an_attribute_is_kept_whole_in_place() {
+    let xml = format!(
+        r#"<a:binning {A}><a:axisId>7</a:axisId><a:axisId val="0"/><a:binCount val="5"/></a:binning>"#
+    );
+    let b: Binning = read_fragment(xml.as_bytes()).expect("reads");
+    assert_eq!(b.axis_id, vec!["7".to_owned()]);
+    assert_eq!(b.bins, None);
+    assert_eq!(b.unknown.children.len(), 2);
+    let out = write_fragment(&b, "a:binning");
+    assert!(
+        out.contains(r#"<a:axisId>7</a:axisId><a:axisId val="0"/><a:binCount val="5"/>"#),
+        "{out}"
+    );
+
+    let plain =
+        format!(r#"<a:binning {A}><a:axisId>7</a:axisId><a:binCount>5</a:binCount></a:binning>"#);
+    let b: Binning = read_fragment(plain.as_bytes()).expect("reads");
+    assert_eq!(b.bins, Some(Bins::Count(5)));
+    assert!(b.unknown.children.is_empty());
+}
