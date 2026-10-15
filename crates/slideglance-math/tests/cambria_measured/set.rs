@@ -1,5 +1,5 @@
-//! An equation set in Cambria Math and read back: the glyphs, the outlines they come
-//! from, and the OMML builders the cases write their equations with.
+//! An equation set in Cambria Math and read back: the glyphs and the outlines they come
+//! from.
 
 use super::*;
 
@@ -17,12 +17,6 @@ pub(super) fn set<'a>(bytes: &'a [u8], body: &str, size: f64) -> Set<'a> {
 /// `body` set inline, as an equation in a line of text is.
 pub(super) fn set_inline<'a>(bytes: &'a [u8], body: &str, size: f64) -> Set<'a> {
     set_omml(bytes, &slideglance_math::inline_omml(&o_math(body)), size)
-}
-
-pub(super) fn o_math(body: &str) -> String {
-    format!(
-        "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">{body}</m:oMath>"
-    )
 }
 
 pub(super) fn set_omml<'a>(bytes: &'a [u8], omml: &str, size: f64) -> Set<'a> {
@@ -105,56 +99,6 @@ impl Set<'_> {
             .and_then(|m| m.constants)
             .expect("the face has MATH constants");
         f64::from(constants.axis_height().value) / f64::from(self.outlines.units_per_em()) * size
-    }
-}
-
-pub(super) fn r(t: &str) -> String {
-    format!("<m:r><m:t>{t}</m:t></m:r>")
-}
-
-pub(super) fn d(inner: &str) -> String {
-    format!("<m:d><m:e>{inner}</m:e></m:d>")
-}
-
-pub(super) fn frac(num: &str, den: &str) -> String {
-    format!("<m:f><m:num>{num}</m:num><m:den>{den}</m:den></m:f>")
-}
-
-pub(super) fn column(rows: &[&str]) -> String {
-    let mut body = String::new();
-    for c in rows {
-        body.push_str("<m:mr><m:e>");
-        body.push_str(&r(c));
-        body.push_str("</m:e></m:mr>");
-    }
-    format!("<m:m>{body}</m:m>")
-}
-
-pub(super) fn sup(base: &str, script: &str) -> String {
-    format!("<m:sSup><m:e>{base}</m:e><m:sup>{script}</m:sup></m:sSup>")
-}
-
-pub(super) fn nary(loc: &str, body: &str) -> String {
-    format!(
-        "<m:nary><m:naryPr><m:chr m:val=\"\u{2211}\"/><m:limLoc m:val=\"{loc}\"/></m:naryPr>\
-         <m:sub>{}</m:sub><m:sup>{}</m:sup><m:e>{body}</m:e></m:nary>",
-        r("i=1"),
-        r("n")
-    )
-}
-
-pub(super) fn rad(body: &str) -> String {
-    format!("<m:rad><m:radPr><m:degHide m:val=\"1\"/></m:radPr><m:deg/><m:e>{body}</m:e></m:rad>")
-}
-
-pub(super) fn close(actual: f64, expected: f64, tolerance: f64, what: &str) -> Result<(), Failed> {
-    if (actual - expected).abs() <= tolerance {
-        Ok(())
-    } else {
-        Err(
-            format!("{what}: {actual:.3} is not the measured {expected} (within {tolerance})")
-                .into(),
-        )
     }
 }
 

@@ -1,0 +1,16 @@
+[package]
+name = "cambria-trials"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The harness of the trials that set equations in PowerPoint's Cambria Math"
+
+[workspace]
+
+[dependencies]
+libtest-mimic = "0.8"
+slideglance-math = { path = "../../crates/slideglance-math" }
+
+[lints.rust]
+unsafe_code = "forbid"

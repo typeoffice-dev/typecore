@@ -23,7 +23,7 @@ ttf-parser.workspace = true
 [dev-dependencies]
 # The cases measured against PowerPoint need Cambria Math, which is not redistributable:
 # trials listed in every build and ignored, with the reason, where it is absent.
-libtest-mimic.workspace = true
+cambria-trials = { path = "../../testing/cambria-trials" }
 
 [[test]]
 name = "cambria_measured"
