@@ -7,9 +7,9 @@
 
 use slideglance_color::{ColorTransform, PerMille, ResolvedColor, Rgb, apply_color_transforms};
 
-fn opaque(rgb: Rgb) -> ResolvedColor {
-    ResolvedColor::opaque(rgb)
-}
+mod helpers;
+
+use helpers::*;
 
 #[test]
 fn returns_unchanged_color_when_no_transforms() {
@@ -109,21 +109,6 @@ fn lum_clamps_to_zero_when_lum_mod_is_zero() {
 // Every expected colour below is what PowerPoint for Mac 16 drew for a
 // rectangle filled with the stated colour, read from the PDF it saved.
 
-fn transformed(rgb: Rgb, transform: ColorTransform) -> Rgb {
-    apply_color_transforms(opaque(rgb), &transform).rgb
-}
-
-/// Asserts `actual` is within one level per channel of what PowerPoint
-/// drew: each stage here rounds to eight bits, and the PDF's colour is
-/// rounded once, so a chain of two stages may land one level apart.
-fn assert_near(actual: Rgb, measured: Rgb) {
-    let near = |a: u8, b: u8| a.abs_diff(b) <= 1;
-    assert!(
-        near(actual.r, measured.r) && near(actual.g, measured.g) && near(actual.b, measured.b),
-        "{actual:?} is not within one level of {measured:?}"
-    );
-}
-
 #[test]
 fn tint_keeps_its_share_of_the_colour_in_linear_light() {
     let tint = |amount| ColorTransform {
@@ -141,17 +126,6 @@ fn tint_keeps_its_share_of_the_colour_in_linear_light() {
 }
 
 // --- tint (the share of the colour kept, the rest white, in linear light) ---
-
-fn tinted(rgb: Rgb, val: i32) -> Rgb {
-    apply_color_transforms(
-        opaque(rgb),
-        &ColorTransform {
-            tint: Some(PerMille::new(val)),
-            ..Default::default()
-        },
-    )
-    .rgb
-}
 
 #[test]
 fn tint_matches_powerpoint_on_table_style_fills() {
