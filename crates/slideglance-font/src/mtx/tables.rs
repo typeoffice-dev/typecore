@@ -79,6 +79,10 @@ pub(super) fn hdmx(data: &[u8], advances: &[u16], units_per_em: u16) -> Result<V
 
 /// The `VDMX` table: each group's heights as surprises against the ppem after the last
 /// and the group's average multipliers (7.11 fixed point).
+///
+/// The encoder leaves everything before the first ratio's offset as it was, offsets
+/// included, and writes the groups one after another from there; decoded the same way,
+/// the offsets name the decoded groups.
 pub(super) fn vdmx(data: &[u8]) -> Result<Vec<u8>, MtxError> {
     let mut r = Reader::new(data);
     let version = r.u16()?;
@@ -89,78 +93,62 @@ pub(super) fn vdmx(data: &[u8]) -> Result<Vec<u8>, MtxError> {
     }
     let groups = r.u16()?;
     let ratios = r.u16()?;
-    let ratio_records = r.bytes(4 * usize::from(ratios))?;
-    let mut offsets = Vec::with_capacity(usize::from(ratios));
+    r.bytes(4 * usize::from(ratios))?;
+    let mut first = None;
     for _ in 0..ratios {
-        offsets.push(usize::from(r.u16()?));
+        let offset = usize::from(r.u16()?);
+        first.get_or_insert(offset);
     }
-    let first = *offsets.first().ok_or(MtxError::Malformed("VDMX ratios"))?;
-    // Each group as (its offset in the compressed table, its decoded bytes).
-    let mut decoded: Vec<(usize, Vec<u8>)> = Vec::with_capacity(usize::from(groups));
+    let first = first.ok_or(MtxError::Malformed("VDMX ratios"))?;
+    if first < r.position() {
+        return Err(MtxError::Malformed("VDMX offset"));
+    }
+    let mut out = data.get(..first).ok_or(MtxError::Truncated)?.to_vec();
     let mut at = first;
     for _ in 0..groups {
-        let mut g = Reader::new(data.get(at..).ok_or(MtxError::Truncated)?);
-        let recs = g.u16()?;
-        let y_max_mult = i32::from(g.i16()?);
-        let y_min_mult = i32::from(g.i16()?);
-        let mut bits = MagnitudeReader::new(&data[at + 6..]);
-        let mut entries = Vec::with_capacity(usize::from(recs));
-        let mut predicted_ppem = 8i32;
-        for _ in 0..recs {
-            let ppem = predicted_ppem + bits.value()?;
-            let y_max = (ppem * y_max_mult + 1024) / 2048 + bits.value()?;
-            let y_min = -((ppem * y_min_mult + 1024) / 2048) + bits.value()?;
-            entries.push((ppem, y_max, y_min));
-            predicted_ppem = ppem + 1;
-        }
-        let (start, end) = match (entries.first(), entries.last()) {
-            (Some(f), Some(l)) => (f.0, l.0),
-            _ => (0, 0),
-        };
-        let narrow = |v: i32, what| u8::try_from(v).map_err(|_| MtxError::Malformed(what));
-        let mut bytes = Vec::with_capacity(4 + 6 * entries.len());
-        bytes.extend_from_slice(&recs.to_be_bytes());
-        bytes.push(narrow(start, "VDMX start size")?);
-        bytes.push(narrow(end, "VDMX end size")?);
-        for (ppem, y_max, y_min) in entries {
-            let word = |v: i32, what| i16::try_from(v).map_err(|_| MtxError::Malformed(what));
-            let ppem = u16::try_from(ppem).map_err(|_| MtxError::Malformed("VDMX ppem"))?;
-            bytes.extend_from_slice(&ppem.to_be_bytes());
-            bytes.extend_from_slice(&word(y_max, "VDMX yMax")?.to_be_bytes());
-            bytes.extend_from_slice(&word(y_min, "VDMX yMin")?.to_be_bytes());
-        }
-        decoded.push((at, bytes));
-        at += 6 + bits.next_byte();
-    }
-    // The ratios point at groups by their compressed offsets; give them the decoded ones.
-    let header = 6 + 4 * usize::from(ratios) + 2 * usize::from(ratios);
-    let mut out = Vec::new();
-    out.extend_from_slice(&version.to_be_bytes());
-    out.extend_from_slice(&groups.to_be_bytes());
-    out.extend_from_slice(&ratios.to_be_bytes());
-    out.extend_from_slice(ratio_records);
-    let mut starts = Vec::with_capacity(decoded.len());
-    let mut next = header;
-    for (_, bytes) in &decoded {
-        starts.push(next);
-        next += bytes.len();
-    }
-    for offset in offsets {
-        let index = decoded
-            .iter()
-            .position(|(at, _)| *at == offset)
-            .ok_or(MtxError::Malformed("VDMX offset"))?;
-        let start = u16::try_from(starts[index]).map_err(|_| MtxError::Malformed("VDMX size"))?;
-        out.extend_from_slice(&start.to_be_bytes());
-    }
-    for (_, bytes) in decoded {
-        out.extend_from_slice(&bytes);
+        at += vdmx_group(data.get(at..).ok_or(MtxError::Truncated)?, &mut out)?;
     }
     Ok(out)
 }
 
+/// Decodes the compressed group at the start of `data` onto `out` and returns the number
+/// of compressed bytes it took.
+fn vdmx_group(data: &[u8], out: &mut Vec<u8>) -> Result<usize, MtxError> {
+    let mut g = Reader::new(data);
+    let recs = g.u16()?;
+    let y_max_mult = i32::from(g.i16()?);
+    let y_min_mult = i32::from(g.i16()?);
+    let mut bits = MagnitudeReader::new(&data[6..]);
+    let mut entries = Vec::with_capacity(usize::from(recs));
+    let mut predicted_ppem = 8i32;
+    for _ in 0..recs {
+        let ppem = predicted_ppem + bits.value()?;
+        let y_max = (ppem * y_max_mult + 1024) / 2048 + bits.value()?;
+        let y_min = -((ppem * y_min_mult + 1024) / 2048) + bits.value()?;
+        entries.push((ppem, y_max, y_min));
+        predicted_ppem = ppem + 1;
+    }
+    let (start, end) = match (entries.first(), entries.last()) {
+        (Some(f), Some(l)) => (f.0, l.0),
+        _ => (0, 0),
+    };
+    let narrow = |v: i32, what| u8::try_from(v).map_err(|_| MtxError::Malformed(what));
+    out.extend_from_slice(&recs.to_be_bytes());
+    out.push(narrow(start, "VDMX start size")?);
+    out.push(narrow(end, "VDMX end size")?);
+    for (ppem, y_max, y_min) in entries {
+        let word = |v: i32, what| i16::try_from(v).map_err(|_| MtxError::Malformed(what));
+        let ppem = u16::try_from(ppem).map_err(|_| MtxError::Malformed("VDMX ppem"))?;
+        out.extend_from_slice(&ppem.to_be_bytes());
+        out.extend_from_slice(&word(y_max, "VDMX yMax")?.to_be_bytes());
+        out.extend_from_slice(&word(y_min, "VDMX yMin")?.to_be_bytes());
+    }
+    Ok(6 + bits.next_byte())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::MtxError;
     use super::{cvt, vdmx};
 
     #[test]
@@ -182,14 +170,16 @@ mod tests {
     /// One ratio, one group of two heights: the prediction from the multipliers (1.0 and
     /// 0.5 in 7.11) with the surprises +1 on the first yMax, +1 on the second ppem and -1
     /// on the second yMin.
+    /// The offset points past a padding byte after the header, where the encoder found
+    /// the group in the uncompressed table; the header and the padding are kept as written.
     #[test]
     fn vdmx_heights_are_predictions_plus_surprises() {
-        let mut data = vec![0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 12];
+        let mut data = vec![0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 13, 0];
         data.extend_from_slice(&[0, 2, 0x08, 0x00, 0x04, 0x00]);
         // 0 | 100 | 0 | 100 | 0 | 101, least significant bit first.
         data.extend_from_slice(&[0x22, 0x0A]);
         let out = vdmx(&data).unwrap();
-        let mut expected = vec![0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 12];
+        let mut expected = vec![0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 13, 0];
         expected.extend_from_slice(&[0, 2, 8, 10]);
         for (ppem, y_max, y_min) in [(8i16, 9i16, -4i16), (10, 10, -6)] {
             expected.extend_from_slice(&ppem.to_be_bytes());
@@ -203,5 +193,29 @@ mod tests {
     fn a_table_stored_as_it_was_gets_its_version_back() {
         let out = vdmx(&[0xFF, 0xFE, 1, 2, 3]).unwrap();
         assert_eq!(out, [0, 1, 1, 2, 3]);
+    }
+
+    /// Two groups: the second ratio's offset is where the second group starts once the
+    /// first is decoded (18 + 4 + 6), not where it starts in the compressed table.
+    #[test]
+    fn vdmx_offsets_name_the_decoded_positions() {
+        let mut data = vec![0, 1, 0, 2, 0, 2, 1, 1, 1, 1, 1, 2, 2, 2, 0, 18, 0, 28];
+        // One entry each, every surprise zero: ppem 8, yMax 4, yMin -2.
+        for _ in 0..2 {
+            data.extend_from_slice(&[0, 1, 0x04, 0x00, 0x02, 0x00, 0x00]);
+        }
+        let out = vdmx(&data).unwrap();
+        let mut expected = vec![0, 1, 0, 2, 0, 2, 1, 1, 1, 1, 1, 2, 2, 2, 0, 18, 0, 28];
+        for _ in 0..2 {
+            expected.extend_from_slice(&[0, 1, 8, 8, 0, 8, 0, 4, 0xFF, 0xFE]);
+        }
+        assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn a_vdmx_offset_inside_the_header_is_refused() {
+        let mut data = vec![0, 1, 0, 1, 0, 1, 1, 1, 1, 1, 0, 11];
+        data.extend_from_slice(&[0, 2, 0x08, 0x00, 0x04, 0x00, 0x22, 0x0A]);
+        assert_eq!(vdmx(&data), Err(MtxError::Malformed("VDMX offset")));
     }
 }
