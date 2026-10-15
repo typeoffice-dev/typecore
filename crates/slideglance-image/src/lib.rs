@@ -1,5 +1,5 @@
 //! Picture decoding: a PNG, JPEG, GIF or BMP file read into straight RGBA
-//! pixels.
+//! pixels, and an SVG picture read into display list items ([`read_svg`]).
 //!
 //! The renderer and the backends both need a picture's pixels:
 //! `slideglance-render` to recolour or average a picture before it is drawn
@@ -26,12 +26,15 @@ mod from_bmp;
 mod from_gif;
 mod from_jpeg;
 mod from_png;
+mod svg;
 
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
 use slideglance_draw::{Alpha, DrawError, ImageData, ImageFormat};
+
+pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 
 /// The most pixels a decoded picture may have: 4096 by 4096. Larger
 /// pictures are refused before any pixel is decoded.

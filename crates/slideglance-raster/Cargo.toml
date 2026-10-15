@@ -12,3 +12,10 @@ workspace = true
 
 [dependencies]
 slideglance-draw.workspace = true
+slideglance-color.workspace = true
+slideglance-font.workspace = true
+slideglance-image.workspace = true
+vello_cpu.workspace = true
+fearless_simd.workspace = true
+libm.workspace = true
+png.workspace = true

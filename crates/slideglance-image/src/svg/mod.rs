@@ -1,0 +1,185 @@
+//! SVG pictures read into display list items.
+//!
+//! A picture whose bytes are an SVG document (an `asvg:svgBlip`, or a
+//! metafile `slideglance-emf` played to SVG) reaches a backend as
+//! [`ImageFormat::Svg`](slideglance_draw::ImageFormat::Svg). The SVG writer
+//! embeds it as it is; the raster and PDF backends draw it through their own
+//! path, paint, clip and filter code instead, so a PNG holds pixels from one
+//! rasterizer only and a PDF keeps the picture as vectors. This module turns
+//! the document into those items once: `usvg` parses it (CSS, `<use>`,
+//! units and inheritance resolved), and each node of its tree maps onto a
+//! display list item.
+//!
+//! The document is untrusted. No file is read for an `<image>` that names
+//! one (only `data:` URLs load), no system font is read, and every
+//! embedded raster picture goes through [`crate::decode`] and its pixel
+//! budget. Text is set by `usvg` in the faces the caller hands over
+//! ([`SvgFonts`]); a family none of them carries falls back to the first.
+//!
+//! What has no display list form is drawn without it and named in
+//! [`SvgPicture::losses`]: a filter primitive past the ten the list
+//! carries, a blend mode past its five, a WebP picture, text when no face
+//! was given.
+
+mod filter;
+mod node;
+mod paint;
+
+use std::fmt;
+use std::sync::Arc;
+
+use slideglance_draw::{DisplayList, Item};
+use usvg::{Options, Tree, fontdb};
+
+use crate::ImageError;
+
+/// The faces an SVG picture's text is set in, loaded once and shared by
+/// every picture a caller reads.
+///
+/// Holds one parsed face table per font file handed over; the file bytes
+/// are shared with the caller, not copied. Released when the last clone is
+/// dropped.
+#[derive(Clone, Debug)]
+pub struct SvgFonts {
+    db: Arc<fontdb::Database>,
+}
+
+impl SvgFonts {
+    /// The faces of `files`, each a font file's bytes; a collection
+    /// contributes every face it holds. The first face loaded is the one a
+    /// family no face carries falls back to.
+    #[must_use]
+    pub fn new(files: &[Arc<Vec<u8>>]) -> Self {
+        let mut db = fontdb::Database::new();
+        for file in files {
+            db.load_font_source(fontdb::Source::Binary(file.clone()));
+        }
+        let first = db
+            .faces()
+            .next()
+            .and_then(|face| face.families.first())
+            .map(|(name, _)| name.clone());
+        if let Some(name) = first {
+            db.set_serif_family(name.clone());
+            db.set_sans_serif_family(name.clone());
+            db.set_monospace_family(name.clone());
+            db.set_cursive_family(name.clone());
+            db.set_fantasy_family(name);
+        }
+        Self { db: Arc::new(db) }
+    }
+
+    /// True when no face was loaded, so no text can be set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.db.is_empty()
+    }
+}
+
+/// Something an SVG picture holds that its display list does not draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SvgLoss {
+    /// A filter primitive the display list has no form for (lighting,
+    /// turbulence, displacement, convolution, tiling), or primitives in two
+    /// colour spaces; the filtered element is drawn unfiltered.
+    Filter(&'static str),
+    /// A blend mode past normal, multiply, screen, darken and lighten; the
+    /// element is drawn as normal.
+    Blend,
+    /// A WebP picture, which no decoder in the workspace reads.
+    WebpPicture,
+    /// An embedded raster picture the decoder refused.
+    UnreadPicture,
+    /// Text, when no face was given to set it in.
+    Text,
+}
+
+impl fmt::Display for SvgLoss {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Filter(what) => write!(f, "the filter primitive {what} is not drawn"),
+            Self::Blend => {
+                f.write_str("a blend mode past the display list's five is drawn as normal")
+            }
+            Self::WebpPicture => f.write_str("a WebP picture inside the SVG is not drawn"),
+            Self::UnreadPicture => f.write_str("a picture inside the SVG could not be decoded"),
+            Self::Text => f.write_str("text inside the SVG is not drawn: no face was given"),
+        }
+    }
+}
+
+/// An SVG picture as a display list.
+#[derive(Clone, Debug)]
+pub struct SvgPicture {
+    /// The drawing, in a list the size the caller asked for, its own
+    /// image table holding the raster pictures the document embeds.
+    pub list: DisplayList,
+    /// What the document holds that the list does not draw, each kind once,
+    /// in order.
+    pub losses: Vec<SvgLoss>,
+}
+
+/// The SVG document `bytes` as a display list `width` by `height` px: the
+/// document's own size stretched to that box, as a picture's `<image>`
+/// with `preserveAspectRatio="none"` draws it.
+///
+/// # Errors
+///
+/// [`ImageError::Malformed`] when `usvg` cannot read the document,
+/// [`ImageError::Draw`] when the box is not a size above zero or a mapped
+/// item breaks a display list rule.
+pub fn read_svg(
+    bytes: &[u8],
+    width: f64,
+    height: f64,
+    fonts: &SvgFonts,
+) -> Result<SvgPicture, ImageError> {
+    let mut list = DisplayList::new(width, height)?;
+    let mut options = Options {
+        fontdb: fonts.db.clone(),
+        ..Options::default()
+    };
+    // A picture names files on a machine it was never made on: only the
+    // bytes a `data:` URL carries are read.
+    options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let tree =
+        Tree::from_data(bytes, &options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
+    let mut reader = node::Reader::new(&mut list);
+    if fonts.is_empty() && holds_text(bytes) {
+        reader.lose(SvgLoss::Text);
+    }
+    let size = tree.size();
+    let scale = slideglance_draw::Affine::scale(
+        width / f64::from(size.width()),
+        height / f64::from(size.height()),
+    );
+    let mut root = reader.group(tree.root())?;
+    root.transform = scale.then(root.transform);
+    let losses = reader.into_losses();
+    list.items = if root.items.is_empty() {
+        Vec::new()
+    } else {
+        vec![Item::Group(root)]
+    };
+    list.validate()?;
+    Ok(SvgPicture { list, losses })
+}
+
+/// True when the document has a `<text>` element with characters in it.
+fn holds_text(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return false;
+    };
+    doc.descendants()
+        .filter(|n| n.tag_name().name() == "text")
+        .any(|n| {
+            n.descendants()
+                .any(|d| d.text().is_some_and(|t| !t.trim().is_empty()))
+        })
+}
+
+#[cfg(test)]
+mod tests;

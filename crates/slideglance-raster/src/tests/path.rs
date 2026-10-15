@@ -1,0 +1,161 @@
+//! Paths and glyph runs: fills, rules, strokes, order and edges.
+
+use slideglance_draw::{Dash, EdgeMode, FaceRef, Glyph, GlyphRun, PathBuilder, Point, Stroke};
+
+use super::*;
+
+#[test]
+fn a_filled_rectangle_paints_its_pixels_and_no_others() {
+    let raster = drawn(&list(vec![filled(rect(10.0, 5.0, 10.0, 5.0), "FF0000")]));
+    assert_eq!(px(&raster, 10, 5), [255, 0, 0, 255]);
+    assert_eq!(px(&raster, 19, 9), [255, 0, 0, 255]);
+    assert_eq!(px(&raster, 20, 5), [0; 4]);
+    assert_eq!(px(&raster, 9, 5), [0; 4]);
+    assert_eq!(px(&raster, 10, 10), [0; 4]);
+}
+
+/// A 20 by 20 square with a 10 by 10 square inside it, both clockwise.
+fn ring(rule: FillRule) -> Item {
+    let mut b = PathBuilder::new();
+    b.move_to(0.0, 0.0)
+        .line_to(20.0, 0.0)
+        .line_to(20.0, 20.0)
+        .line_to(0.0, 20.0)
+        .close()
+        .move_to(5.0, 5.0)
+        .line_to(15.0, 5.0)
+        .line_to(15.0, 15.0)
+        .line_to(5.0, 15.0)
+        .close();
+    Item::Path(PathItem::filled(
+        b.finish().expect("a path"),
+        Fill {
+            paint: Paint::Solid(color("000000", 1.0)),
+            rule,
+        },
+    ))
+}
+
+#[test]
+fn the_even_odd_rule_leaves_the_inner_square_empty() {
+    let even_odd = drawn(&list(vec![ring(FillRule::EvenOdd)]));
+    assert_eq!(px(&even_odd, 10, 10)[3], 0);
+    assert_eq!(px(&even_odd, 2, 2)[3], 255);
+    let non_zero = drawn(&list(vec![ring(FillRule::NonZero)]));
+    assert_eq!(px(&non_zero, 10, 10)[3], 255);
+}
+
+#[test]
+fn a_stroke_covers_half_its_width_each_side_of_the_outline() {
+    let stroke = Stroke::new(Paint::Solid(color("0000FF", 1.0)), 4.0).expect("a stroke");
+    let raster = drawn(&list(vec![Item::Path(PathItem::stroked(
+        rect(10.0, 5.0, 20.0, 10.0),
+        stroke,
+    ))]));
+    assert_eq!(px(&raster, 8, 10), [0, 0, 255, 255]);
+    assert_eq!(px(&raster, 11, 10), [0, 0, 255, 255]);
+    assert_eq!(px(&raster, 7, 10), [0; 4]);
+    assert_eq!(px(&raster, 15, 10), [0; 4], "the inside is unfilled");
+}
+
+#[test]
+fn a_dash_leaves_gaps_along_the_stroke() {
+    let mut stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 2.0).expect("a stroke");
+    // An odd list repeats: dash 4, gap 4.
+    stroke.dash = Some(Dash::new(vec![4.0], 0.0).expect("a dash"));
+    let mut b = PathBuilder::new();
+    b.move_to(0.0, 10.0).line_to(40.0, 10.0);
+    let raster = drawn(&list(vec![Item::Path(PathItem::stroked(
+        b.finish().expect("a line"),
+        stroke,
+    ))]));
+    assert_eq!(px(&raster, 1, 10)[3], 255);
+    assert_eq!(px(&raster, 5, 10)[3], 0);
+    assert_eq!(px(&raster, 9, 10)[3], 255);
+}
+
+#[test]
+fn a_stroke_drawn_first_is_covered_by_the_fill_inside() {
+    let item = |stroke_first| {
+        Item::Path(PathItem {
+            stroke: Some(Stroke::new(Paint::Solid(color("0000FF", 1.0)), 4.0).expect("a stroke")),
+            stroke_first,
+            ..PathItem::filled(rect(10.0, 5.0, 20.0, 10.0), solid("FF0000"))
+        })
+    };
+    // One pixel inside the outline: the stroke's inner half.
+    assert_eq!(
+        px(&drawn(&list(vec![item(false)])), 11, 10),
+        [0, 0, 255, 255]
+    );
+    assert_eq!(
+        px(&drawn(&list(vec![item(true)])), 11, 10),
+        [255, 0, 0, 255]
+    );
+}
+
+#[test]
+fn a_crisp_edge_paints_a_pixel_whole_or_not_at_all() {
+    let half_pixel = |edges| {
+        Item::Path(PathItem {
+            edges,
+            ..PathItem::filled(rect(10.5, 5.0, 10.0, 5.0), solid("000000"))
+        })
+    };
+    let smooth = drawn(&list(vec![half_pixel(EdgeMode::Smooth)]));
+    let partial = px(&smooth, 10, 6)[3];
+    assert!(partial > 0 && partial < 255, "{partial}");
+    let crisp = drawn(&list(vec![half_pixel(EdgeMode::Crisp)]));
+    for x in 8..23 {
+        let a = px(&crisp, x, 6)[3];
+        assert!(a == 0 || a == 255, "x {x}: {a}");
+    }
+}
+
+fn run(face: slideglance_draw::FaceId, text: &str, glyph_ids: &[u16]) -> Item {
+    let glyphs = glyph_ids
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| Glyph {
+            id,
+            cluster: i,
+            x: i as f64 * 12.0,
+            y: 0.0,
+            advance: 12.0,
+            rotate: 0.0,
+        })
+        .collect();
+    let mut run =
+        GlyphRun::new(face, 16.0, Point::new(4.0, 16.0), text.to_owned(), glyphs).expect("a run");
+    run.fill = Some(solid("000000"));
+    Item::Glyphs(run)
+}
+
+#[test]
+fn a_glyph_run_is_drawn_as_its_outlines_from_the_face_given() {
+    let faces = faces();
+    let mut l = list(Vec::new());
+    let id = l
+        .add_face(FaceRef {
+            family: "DejaVu Sans".to_owned(),
+            weight: 400,
+            italic: false,
+        })
+        .expect("a face");
+    let ids: Vec<u16> = "HI"
+        .chars()
+        .map(|c| faces[0].glyph_index(c).map_or(0, |g| g.0))
+        .collect();
+    l.items = vec![run(id, "HI", &ids)];
+    let raster = render(&l, &faces, 1.0).expect("drawn");
+    let inked = raster
+        .premultiplied()
+        .chunks_exact(4)
+        .filter(|p| p[3] > 0)
+        .count();
+    assert!(inked > 40, "{inked} pixels inked");
+    // The H's left stem at its baseline's start, nothing above the cap.
+    assert_eq!(px(&raster, 6, 12)[3], 255);
+    assert_eq!(px(&raster, 6, 1)[3], 0);
+    assert!(matches!(render(&l, &[], 1.0), Err(RasterError::NoFace(0))));
+}
