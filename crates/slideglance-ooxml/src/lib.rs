@@ -8,11 +8,13 @@
 //! read as absent and reported by [`Element::missing_required`], so reading and
 //! writing loses nothing.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fmt;
 
 use quick_xml::events::{BytesStart, Event};
 
+mod declarations;
 mod namespaces;
 pub mod value;
 
@@ -439,6 +441,10 @@ impl Opaque {
         let tag_end = raw.find('>').unwrap_or(raw.len());
         let used = used_prefixes(raw);
         let mut decls = String::new();
+        // In prefix order, so a fragment reads the same whatever order the declarations
+        // in scope were made in (the written root makes them in prefix order).
+        let mut scope: Vec<&(String, String)> = scope.iter().collect();
+        scope.sort();
         for (p, u) in scope {
             // Only the prefixes the fragment uses, so a fragment declares the same
             // namespaces however often it is written and read again.
@@ -520,10 +526,17 @@ pub struct Unknown {
 /// The writer every element writes itself into.
 #[derive(Default)]
 pub struct Writer {
+    /// The XML written so far; `deferred` holds spans into it.
     pub out: String,
     used: BTreeSet<String>,
     root_at: Option<usize>,
     ignorable: Vec<String>,
+    /// The namespace declarations each open element writes itself, innermost last;
+    /// the root's declarations, made in [`Writer::finish`], are not among them.
+    scopes: Vec<Vec<(String, String)>>,
+    /// Declarations in opaque fragments that [`Writer::finish`] removes when the root
+    /// declares their prefix: each as its span in `out` and its prefix.
+    deferred: Vec<(usize, usize, String)>,
 }
 
 impl Writer {
@@ -544,9 +557,22 @@ impl Writer {
         if self.root_at.is_none() {
             self.root_at = Some(self.out.len());
         }
+        self.scopes.push(Vec::new());
+    }
+
+    /// Records a declaration the open element writes itself.
+    fn bind(&mut self, prefix: &str, uri: &str) {
+        if let Some(frame) = self.scopes.last_mut() {
+            frame.push((prefix.to_string(), uri.to_string()));
+        }
     }
 
     pub fn attr(&mut self, name: &str, value: &str) {
+        if name == "xmlns" {
+            self.bind("", value);
+        } else if let Some(p) = name.strip_prefix("xmlns:") {
+            self.bind(p, value);
+        }
         self.note(name);
         self.out
             .push_str(&format!(" {name}=\"{}\"", escape_attr(value)));
@@ -557,6 +583,7 @@ impl Writer {
             if p != "xml" && uri_of(p) != Some(a.uri.as_str()) {
                 self.out
                     .push_str(&format!(" xmlns:{p}=\"{}\"", escape_attr(&a.uri)));
+                self.bind(p, &a.uri);
             } else if p != "xml" {
                 self.note(&a.qname);
             }
@@ -585,12 +612,14 @@ impl Writer {
 
     pub fn close_empty(&mut self) {
         self.out.push_str("/>");
+        self.scopes.pop();
     }
 
     pub fn end(&mut self, name: &str) {
         self.out.push_str("</");
         self.out.push_str(name);
         self.out.push('>');
+        self.scopes.pop();
     }
 
     pub fn text(&mut self, t: &str) {
@@ -604,8 +633,27 @@ impl Writer {
         }
     }
 
+    /// Writes an opaque fragment without the namespace declarations already in scope
+    /// where it lands; [`Writer::finish`] removes the ones the root makes.
     pub fn opaque(&mut self, o: &Opaque) {
-        self.out.push_str(&o.xml);
+        if !o.xml.contains("xmlns") {
+            self.out.push_str(&o.xml);
+            return;
+        }
+        match declarations::elide(&o.xml, &self.scopes) {
+            Ok(e) => {
+                let base = self.out.len();
+                self.deferred.extend(
+                    e.deferred
+                        .into_iter()
+                        .map(|(s, t, p)| (base + s, base + t, p)),
+                );
+                self.out.push_str(&e.xml);
+            }
+            // A fragment this reader cannot tokenize is written as captured, which
+            // means the same with its declarations repeated.
+            Err(_) => self.out.push_str(&o.xml),
+        }
     }
 
     /// Writes a simple-content element.
@@ -627,29 +675,49 @@ impl Writer {
             used: BTreeSet::new(),
             root_at: Some(0),
             ignorable: Vec::new(),
+            scopes: self.scopes.clone(),
+            deferred: Vec::new(),
         }
     }
 
     /// Appends a child writer's output.
     pub fn join(&mut self, other: Writer) {
+        let base = self.out.len();
+        self.deferred.extend(
+            other
+                .deferred
+                .into_iter()
+                .map(|(s, t, p)| (base + s, base + t, p)),
+        );
         self.out.push_str(&other.out);
         self.used.extend(other.used);
         self.ignorable.extend(other.ignorable);
     }
 
-    /// The written XML with the namespaces it uses declared on its root.
+    /// The written XML with the namespaces it uses declared on its root, and without
+    /// the declarations in opaque fragments that repeat one of the root's.
     pub fn finish(mut self) -> String {
         let mut needed = self.used.clone();
         needed.extend(self.ignorable.iter().cloned());
+        needed.retain(|p| uri_of(p).is_some());
+        let Some(at) = self.root_at else {
+            return self.out;
+        };
+        // Every span lies after the root's name, so removing them from the last one
+        // back keeps both the earlier spans and `at` where they are.
+        self.deferred.sort_by_key(|(s, _, _)| Reverse(*s));
+        for (s, t, p) in &self.deferred {
+            if needed.contains(p) {
+                self.out.replace_range(*s..*t, "");
+            }
+        }
         let mut decls = String::new();
         for p in needed {
             if let Some(u) = uri_of(&p) {
                 decls.push_str(&format!(" xmlns:{p}=\"{u}\""));
             }
         }
-        if let Some(at) = self.root_at {
-            self.out.insert_str(at, &decls);
-        }
+        self.out.insert_str(at, &decls);
         self.out
     }
 }
