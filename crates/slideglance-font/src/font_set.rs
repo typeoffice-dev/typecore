@@ -47,8 +47,9 @@ pub struct SetFont {
 /// The resolver chain a deck is measured and drawn through: the deck's own faces, then the app
 /// set reached through the substitution table, then the app set's last-resort faces.
 ///
-/// `fonts` are the deck's faces (embedded, then its `fonts/` folder), each registered under
-/// every name it reports. A family they do not carry is mapped through
+/// `fonts` are the deck's faces (its `fonts/` folder and its embedded faces), each registered
+/// under every name it reports; of two faces equally near for one name the later one wins,
+/// so the faces of higher priority come last. A family they do not carry is mapped through
 /// [`crate::mapping::default_font_mapping`] onto an app family and read from `app`; the
 /// glyph-link lists measured in PowerPoint for Mac follow; a run nothing answers for ends in
 /// [`AppFonts::last_resort_faces`]. Every step reads only the faces handed in, so the same deck
