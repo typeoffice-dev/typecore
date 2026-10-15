@@ -1,0 +1,327 @@
+//! The items of a display list: paths, glyph runs, pictures and the groups
+//! that place, clip, mask, filter and fade them.
+//!
+//! A group holds its own items. A drawing SlideGlance 1 wrote once and
+//! referenced twice (a shape body and its shadow copy, SVG's `<use>`) is
+//! two subtrees here: `slideglance-render` clones the body into the
+//! shadow's group, so no backend resolves references.
+
+use crate::error::{DrawError, Opacity};
+use crate::filter::{Filter, Primitive};
+use crate::geom::Affine;
+use crate::paint::Paint;
+use crate::path::Path;
+use crate::picture::Picture;
+use crate::style::{Fill, FillRule, Stroke};
+use crate::text::GlyphRun;
+
+/// One thing a display list draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    /// A filled or stroked path.
+    Path(PathItem),
+    /// Glyphs on a baseline.
+    Glyphs(GlyphRun),
+    /// An image in a rectangle.
+    Picture(Picture),
+    /// Items placed, clipped, masked, filtered and faded together.
+    Group(Group),
+}
+
+/// A path with its fill and stroke.
+///
+/// A path item with neither draws nothing; the display list's `validate`
+/// refuses one, so render drops it rather than emitting it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathItem {
+    /// The outline.
+    pub path: Path,
+    /// The fill; `None` for an unfilled path.
+    pub fill: Option<Fill>,
+    /// The stroke; `None` for an unstroked path.
+    pub stroke: Option<Stroke>,
+    /// True when the stroke is drawn before the fill (SVG's
+    /// `paint-order: stroke`), so the fill covers the stroke's inner half.
+    pub stroke_first: bool,
+}
+
+impl PathItem {
+    /// `path` filled with `fill`, unstroked.
+    #[must_use]
+    pub fn filled(path: Path, fill: Fill) -> Self {
+        Self {
+            path,
+            fill: Some(fill),
+            stroke: None,
+            stroke_first: false,
+        }
+    }
+
+    /// `path` stroked with `stroke`, unfilled.
+    #[must_use]
+    pub fn stroked(path: Path, stroke: Stroke) -> Self {
+        Self {
+            path,
+            fill: None,
+            stroke: Some(stroke),
+            stroke_first: false,
+        }
+    }
+
+    /// True when the item has a fill or a stroke.
+    #[must_use]
+    pub fn paints_anything(&self) -> bool {
+        self.fill.is_some() || self.stroke.is_some()
+    }
+}
+
+/// A clip: only the points inside the path show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    /// The outline, in the group's user space.
+    pub path: Path,
+    /// Which points of a self-crossing outline are inside.
+    pub rule: FillRule,
+}
+
+/// Which value of a mask's drawing sets how much shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MaskKind {
+    /// The luminance times the alpha, as SVG's `<mask>` does by default.
+    #[default]
+    Luminance,
+    /// The alpha alone.
+    Alpha,
+}
+
+/// A mask: the group shows as much as the mask's drawing allows at each
+/// point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mask {
+    /// Which value of the drawing counts.
+    pub kind: MaskKind,
+    /// What the mask draws, in the group's user space.
+    pub items: Vec<Item>,
+}
+
+/// Items drawn together.
+///
+/// The group's `transform` maps its own space to its parent's; the clip,
+/// mask and filter are in the group's own space. A backend draws the
+/// items, applies the filter to their drawing, clips that, masks it, and
+/// composites the result at the group's opacity: the order SVG applies a
+/// `<g>`'s `filter`, `clip-path`, `mask` and `opacity` in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Group {
+    /// The map from the group's space to its parent's.
+    pub transform: Affine,
+    /// How opaque the group's result is.
+    pub opacity: Opacity,
+    /// The clip; `None` for none.
+    pub clip: Option<Clip>,
+    /// The mask; `None` for none.
+    pub mask: Option<Box<Mask>>,
+    /// The filter; `None` for none.
+    pub filter: Option<Box<Filter>>,
+    /// What the group draws, bottom first.
+    pub items: Vec<Item>,
+}
+
+impl Group {
+    /// A group drawing `items` with no transform, clip, mask or filter, fully opaque.
+    #[must_use]
+    pub fn new(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            ..Self::default()
+        }
+    }
+
+    /// True when the group changes nothing about how its items draw: no
+    /// transform, clip, mask or filter, and full opacity. A backend may
+    /// draw such a group's items as if they were its parent's.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.transform == Affine::IDENTITY
+            && self.opacity == Opacity::OPAQUE
+            && self.clip.is_none()
+            && self.mask.is_none()
+            && self.filter.is_none()
+    }
+}
+
+impl Item {
+    /// Every item nested in this one (inside groups, masks, patterns and
+    /// filter images), this one first, depth first.
+    pub fn visit(
+        &self,
+        f: &mut dyn FnMut(&Item) -> Result<(), DrawError>,
+    ) -> Result<(), DrawError> {
+        f(self)?;
+        match self {
+            Self::Path(p) => {
+                for paint in p
+                    .fill
+                    .iter()
+                    .map(|fill| &fill.paint)
+                    .chain(p.stroke.iter().map(|s| &s.paint))
+                {
+                    visit_paint(paint, f)?;
+                }
+            }
+            Self::Glyphs(run) => {
+                for paint in run
+                    .fill
+                    .iter()
+                    .map(|fill| &fill.paint)
+                    .chain(run.stroke.iter().map(|s| &s.paint))
+                {
+                    visit_paint(paint, f)?;
+                }
+            }
+            Self::Picture(_) => {}
+            Self::Group(g) => {
+                if let Some(mask) = &g.mask {
+                    visit_all(&mask.items, f)?;
+                }
+                if let Some(filter) = &g.filter {
+                    for primitive in filter.primitives() {
+                        if let Primitive::Image { items } = primitive {
+                            visit_all(items, f)?;
+                        }
+                    }
+                }
+                visit_all(&g.items, f)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn visit_paint(
+    paint: &Paint,
+    f: &mut dyn FnMut(&Item) -> Result<(), DrawError>,
+) -> Result<(), DrawError> {
+    if let Paint::Pattern(pattern) = paint {
+        visit_all(&pattern.items, f)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn visit_all(
+    items: &[Item],
+    f: &mut dyn FnMut(&Item) -> Result<(), DrawError>,
+) -> Result<(), DrawError> {
+    items.iter().try_for_each(|item| item.visit(f))
+}
+
+#[cfg(test)]
+mod tests {
+    use slideglance_color::{ResolvedColor, Rgb};
+
+    use super::*;
+    use crate::geom::Rect;
+    use crate::paint::Pattern;
+
+    fn square() -> Path {
+        Path::rect(Rect::new(0.0, 0.0, 10.0, 10.0)).expect("valid")
+    }
+
+    fn red() -> Fill {
+        Fill {
+            paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(255, 0, 0))),
+            rule: FillRule::NonZero,
+        }
+    }
+
+    fn leaf() -> Item {
+        Item::Path(PathItem::filled(square(), red()))
+    }
+
+    fn count(item: &Item) -> usize {
+        let mut n = 0;
+        item.visit(&mut |_| {
+            n += 1;
+            Ok(())
+        })
+        .expect("the counter never fails");
+        n
+    }
+
+    #[test]
+    fn a_path_item_paints_when_it_has_a_fill_or_a_stroke() {
+        assert!(PathItem::filled(square(), red()).paints_anything());
+        let bare = PathItem {
+            path: square(),
+            fill: None,
+            stroke: None,
+            stroke_first: false,
+        };
+        assert!(!bare.paints_anything());
+    }
+
+    #[test]
+    fn a_new_group_is_plain_and_any_effect_makes_it_not() {
+        assert!(Group::new(vec![leaf()]).is_plain());
+        let mut faded = Group::new(vec![leaf()]);
+        faded.opacity = Opacity::new(0.5).expect("valid");
+        assert!(!faded.is_plain());
+        let mut moved = Group::new(vec![leaf()]);
+        moved.transform = Affine::translate(1.0, 0.0);
+        assert!(!moved.is_plain());
+        let mut clipped = Group::new(vec![leaf()]);
+        clipped.clip = Some(Clip {
+            path: square(),
+            rule: FillRule::EvenOdd,
+        });
+        assert!(!clipped.is_plain());
+    }
+
+    #[test]
+    fn a_visit_reaches_items_inside_masks_filters_and_patterns() {
+        let pattern = Pattern::new(
+            Rect::new(0.0, 0.0, 4.0, 4.0),
+            Affine::IDENTITY,
+            vec![leaf()],
+        )
+        .expect("valid");
+        let patterned = Item::Path(PathItem::filled(
+            square(),
+            Fill {
+                paint: Paint::Pattern(Box::new(pattern)),
+                rule: FillRule::NonZero,
+            },
+        ));
+        let filter = Filter::new(
+            Rect::new(0.0, 0.0, 10.0, 10.0),
+            vec![Primitive::Image {
+                items: vec![leaf()],
+            }],
+        )
+        .expect("valid");
+        let mut group = Group::new(vec![patterned]);
+        group.mask = Some(Box::new(Mask {
+            kind: MaskKind::Luminance,
+            items: vec![leaf()],
+        }));
+        group.filter = Some(Box::new(filter));
+        // The group, the mask's leaf, the filter image's leaf, the patterned
+        // path and the pattern tile's leaf.
+        assert_eq!(count(&Item::Group(group)), 5);
+    }
+
+    #[test]
+    fn a_visit_stops_at_the_first_error() {
+        let group = Item::Group(Group::new(vec![leaf(), leaf(), leaf()]));
+        let mut seen = 0;
+        let result = group.visit(&mut |item| {
+            seen += 1;
+            match item {
+                Item::Path(_) => Err(DrawError::PaintsNothing),
+                _ => Ok(()),
+            }
+        });
+        assert_eq!(result, Err(DrawError::PaintsNothing));
+        assert_eq!(seen, 2, "the group, then the first leaf");
+    }
+}

@@ -1,0 +1,128 @@
+//! Vector metafile interpretation: EMF or WMF records played into SVG.
+//!
+//! [`to_svg`] hands the bytes to `emf-core`, which plays the record
+//! stream through an SVG player and falls back to the `wmf-core` player
+//! it re-exports when the bytes turn out to be a WMF. The result is one
+//! `<svg>` document the caller draws like any other vector picture.
+
+use core::fmt;
+use std::error::Error;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use emf_core::converter::convert_to_svg;
+
+/// Why a metafile produced no SVG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VectorError {
+    /// The interpreter could not read the record stream.
+    Unreadable(String),
+    /// The interpreter read the stream and drew nothing.
+    ///
+    /// An EMF+ metafile with no down-level EMF records reaches this:
+    /// its drawing lives in records the interpreter skips, so the
+    /// document it produces is empty. Drawing an empty picture would
+    /// lose the reader the fact that something is there, so the caller
+    /// keeps the placeholder instead.
+    Empty,
+}
+
+impl fmt::Display for VectorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(cause) => write!(f, "metafile could not be read: {cause}"),
+            Self::Empty => f.write_str("metafile drew nothing"),
+        }
+    }
+}
+
+impl Error for VectorError {}
+
+/// The SVG document a metafile's records draw.
+///
+/// Reads an EMF, a placeable WMF or a standard WMF. The bytes come back
+/// as a complete `<svg>` document, so a caller draws them with the
+/// `image/svg+xml` media type exactly as it draws an `<asvg:svgBlip>`.
+///
+/// # Errors
+///
+/// [`VectorError::Unreadable`] when the record stream cannot be played,
+/// and [`VectorError::Empty`] when it plays to a document with nothing
+/// drawable in it.
+pub fn to_svg(bytes: &[u8]) -> Result<Vec<u8>, VectorError> {
+    // The interpreter panics on some malformed streams rather than
+    // returning an error, and a deck is not worth a process for. A
+    // metafile is untrusted input: it arrives inside whatever file the
+    // caller was handed. Where panics abort (wasm32-unknown-unknown),
+    // nothing is caught and such a stream still ends the process.
+    let played = catch_unwind(AssertUnwindSafe(|| convert_to_svg(bytes)))
+        .map_err(|_| VectorError::Unreadable(String::from("the interpreter panicked")))?;
+
+    let svg = played.map_err(|error| VectorError::Unreadable(format!("{error:?}")))?;
+    if !draws_anything(&svg) {
+        return Err(VectorError::Empty);
+    }
+    Ok(svg)
+}
+
+/// Whether an SVG document holds an element that puts ink on the page.
+///
+/// A metafile whose records the interpreter skips plays to a document
+/// with a viewBox and nothing inside it. That is indistinguishable from
+/// a blank picture in the output but not in the file, so it is worth
+/// telling apart.
+fn draws_anything(svg: &[u8]) -> bool {
+    const DRAWING: [&[u8]; 8] = [
+        b"<path",
+        b"<polygon",
+        b"<polyline",
+        b"<rect",
+        b"<image",
+        b"<text",
+        b"<circle",
+        b"<ellipse",
+    ];
+    DRAWING.iter().any(|tag| contains(svg, tag))
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|window| window == needle)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_is_not_a_metafile() {
+        assert!(matches!(to_svg(b""), Err(VectorError::Unreadable(_))));
+        assert!(matches!(
+            to_svg(b"not a metafile at all"),
+            Err(VectorError::Unreadable(_))
+        ));
+    }
+
+    #[test]
+    fn a_document_with_no_drawing_element_draws_nothing() {
+        assert!(!draws_anything(b"<svg viewBox=\"0 0 10 10\"></svg>"));
+        assert!(!draws_anything(b"<svg><defs></defs><g></g></svg>"));
+    }
+
+    #[test]
+    fn a_document_with_any_drawing_element_draws_something() {
+        for tag in [
+            "<path d=\"M0 0\"/>",
+            "<polygon points=\"0,0\"/>",
+            "<polyline points=\"0,0\"/>",
+            "<rect width=\"1\"/>",
+            "<image href=\"x\"/>",
+            "<text>a</text>",
+            "<circle r=\"1\"/>",
+            "<ellipse rx=\"1\"/>",
+        ] {
+            let svg = format!("<svg>{tag}</svg>");
+            assert!(draws_anything(svg.as_bytes()), "{tag}");
+        }
+    }
+}

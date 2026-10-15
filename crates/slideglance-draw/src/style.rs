@@ -1,0 +1,201 @@
+//! How a path is filled and stroked.
+//!
+//! Arrowheads (SVG's `<marker>`) and text decorations are not styles here:
+//! `slideglance-render` draws each as paths of its own, so a backend has no
+//! marker or decoration to place.
+
+use crate::error::{DrawError, finite, positive};
+use crate::paint::Paint;
+
+/// Which points a self-crossing path's fill covers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FillRule {
+    /// A point is inside when the path winds round it a non-zero number of times.
+    #[default]
+    NonZero,
+    /// A point is inside when a ray from it crosses the path an odd number of times.
+    EvenOdd,
+}
+
+/// The fill of an area.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fill {
+    /// What fills it.
+    pub paint: Paint,
+    /// Which points are inside.
+    pub rule: FillRule,
+}
+
+/// The shape of a stroke's open ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineCap {
+    /// The stroke stops at the end point.
+    #[default]
+    Butt,
+    /// A half circle past the end point.
+    Round,
+    /// A half square past the end point.
+    Square,
+}
+
+/// The shape of a stroke's corners.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineJoin {
+    /// A sharp corner, cut to a bevel past the miter limit.
+    #[default]
+    Miter,
+    /// A rounded corner.
+    Round,
+    /// A corner cut straight across.
+    Bevel,
+}
+
+/// A dash pattern: lengths of dash and gap in turn, and where along the
+/// pattern the stroke starts.
+///
+/// Invariants, checked by [`Dash::new`]: at least one length, every length
+/// finite and not negative, the lengths adding up to more than zero, and
+/// the offset finite. An odd count repeats once more, as SVG states.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dash {
+    lengths: Vec<f64>,
+    offset: f64,
+}
+
+impl Dash {
+    /// The pattern of `lengths`, started `offset` along it.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::InvalidDash`] or [`DrawError::NotFinite`] when an
+    /// invariant does not hold.
+    pub fn new(lengths: Vec<f64>, offset: f64) -> Result<Self, DrawError> {
+        if lengths.iter().any(|l| !l.is_finite() || *l < 0.0) {
+            return Err(DrawError::InvalidDash);
+        }
+        if lengths.iter().sum::<f64>() <= 0.0 {
+            return Err(DrawError::InvalidDash);
+        }
+        finite(offset, "a dash offset")?;
+        Ok(Self { lengths, offset })
+    }
+
+    /// The dash and gap lengths, in px.
+    #[must_use]
+    pub fn lengths(&self) -> &[f64] {
+        &self.lengths
+    }
+
+    /// How far along the pattern the stroke starts, in px.
+    #[must_use]
+    pub fn offset(&self) -> f64 {
+        self.offset
+    }
+}
+
+/// The stroke of a path's outline.
+///
+/// Invariants, checked by [`Stroke::new`] and [`Stroke::with_miter_limit`]:
+/// the width is above zero (a zero-width stroke draws nothing, and the
+/// caller drops it) and the miter limit is at least 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stroke {
+    /// What paints the stroke.
+    pub paint: Paint,
+    width: f64,
+    /// The shape of open ends.
+    pub cap: LineCap,
+    /// The shape of corners.
+    pub join: LineJoin,
+    miter_limit: f64,
+    /// The dash pattern; `None` for a solid stroke.
+    pub dash: Option<Dash>,
+}
+
+impl Stroke {
+    /// A solid stroke `width` px wide with butt caps, miter joins and SVG's
+    /// default miter limit of 4.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::NotPositive`] or [`DrawError::NotFinite`] when `width`
+    /// is not a length above zero.
+    pub fn new(paint: Paint, width: f64) -> Result<Self, DrawError> {
+        positive(width, "a stroke width")?;
+        Ok(Self {
+            paint,
+            width,
+            cap: LineCap::Butt,
+            join: LineJoin::Miter,
+            miter_limit: 4.0,
+            dash: None,
+        })
+    }
+
+    /// The stroke with a miter limit of `limit`.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::NotPositive`] when `limit` is below 1, the smallest
+    /// ratio a miter can have.
+    pub fn with_miter_limit(mut self, limit: f64) -> Result<Self, DrawError> {
+        if finite(limit, "a miter limit")? < 1.0 {
+            return Err(DrawError::NotPositive("a miter limit above 1"));
+        }
+        self.miter_limit = limit;
+        Ok(self)
+    }
+
+    /// The width, in px.
+    #[must_use]
+    pub fn width(&self) -> f64 {
+        self.width
+    }
+
+    /// The miter limit, as a ratio of the miter's length to the width.
+    #[must_use]
+    pub fn miter_limit(&self) -> f64 {
+        self.miter_limit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slideglance_color::{ResolvedColor, Rgb};
+
+    use super::*;
+
+    fn black() -> Paint {
+        Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0)))
+    }
+
+    #[test]
+    fn a_stroke_has_a_width_above_zero() {
+        assert_eq!(Stroke::new(black(), 1.5).map(|s| s.width()), Ok(1.5));
+        assert_eq!(
+            Stroke::new(black(), 0.0),
+            Err(DrawError::NotPositive("a stroke width"))
+        );
+        assert!(Stroke::new(black(), -2.0).is_err());
+        assert!(Stroke::new(black(), f64::NAN).is_err());
+    }
+
+    #[test]
+    fn a_miter_limit_is_at_least_one() {
+        let stroke = Stroke::new(black(), 1.0).expect("valid");
+        assert_eq!(stroke.miter_limit(), 4.0);
+        assert!(stroke.clone().with_miter_limit(1.0).is_ok());
+        assert!(stroke.with_miter_limit(0.5).is_err());
+    }
+
+    #[test]
+    fn a_dash_pattern_has_length_and_no_negative_entry() {
+        assert!(Dash::new(vec![4.0, 2.0], 0.0).is_ok());
+        // A zero dash with a gap draws dots under round caps: allowed.
+        assert!(Dash::new(vec![0.0, 3.0], 1.0).is_ok());
+        assert_eq!(Dash::new(Vec::new(), 0.0), Err(DrawError::InvalidDash));
+        assert_eq!(Dash::new(vec![0.0, 0.0], 0.0), Err(DrawError::InvalidDash));
+        assert_eq!(Dash::new(vec![4.0, -1.0], 0.0), Err(DrawError::InvalidDash));
+        assert!(Dash::new(vec![4.0, 2.0], f64::INFINITY).is_err());
+    }
+}
