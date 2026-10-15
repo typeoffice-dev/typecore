@@ -7,6 +7,7 @@
 //! no SVG viewer is relied on to decode them, and re-encoding them needs a
 //! decoder this crate does not carry.
 
+use png::{BitDepth, ColorType, Encoder};
 use slideglance_draw::{Alpha, ImageData, ImageFormat};
 
 use crate::error::SvgError;
@@ -60,9 +61,9 @@ fn encode_png(width: u32, height: u32, alpha: Alpha, pixels: &[u8]) -> Result<Ve
         }
     };
     let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
+    let mut encoder = Encoder::new(&mut out, width, height);
+    encoder.set_color(ColorType::Rgba);
+    encoder.set_depth(BitDepth::Eight);
     let mut writer = encoder
         .write_header()
         .map_err(|e| SvgError::Png(e.to_string()))?;
@@ -91,7 +92,10 @@ fn unpremultiply(px: &[u8]) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
     use std::sync::Arc;
+
+    use png::Decoder;
 
     use super::*;
 
@@ -132,7 +136,7 @@ mod tests {
     fn decoded_pixel(url: &str) -> Vec<u8> {
         let b64 = url.strip_prefix("data:image/png;base64,").unwrap_or("");
         let bytes = decode_base64(b64);
-        let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        let decoder = Decoder::new(Cursor::new(bytes));
         let mut reader = decoder.read_info().expect("a PNG header");
         let mut buf = vec![0; reader.output_buffer_size().expect("a buffer size")];
         let info = reader.next_frame(&mut buf).expect("a frame");
