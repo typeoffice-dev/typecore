@@ -133,6 +133,35 @@ pub struct FallbackFaces {
     declared: Vec<Arc<FontFace>>,
     chain_end: Vec<Arc<FontFace>>,
     style: FontStyle,
+    /// The face [`MATH_FACE`] resolves to, which a math symbol the run's own
+    /// face lacks is looked for in first ([`math_first`]).
+    math: Option<Arc<FontFace>>,
+    /// Whether the run's language is Korean, Japanese or Chinese.
+    east_asian_lang: bool,
+}
+
+/// The face PowerPoint draws a math symbol in when the run's face lacks it.
+pub const MATH_FACE: &str = "Cambria Math";
+
+/// Whether `ch`, which the run's own face lacks, is looked for in [`MATH_FACE`]
+/// before the run's other faces: a letterlike symbol or a mathematical operator
+/// whatever the run's language, and an enclosed alphanumeric in a run whose
+/// language is not East Asian, which takes its East Asian face first.
+///
+/// Measured in PowerPoint 16.113.4 for Mac (`testing/powerpoint-probes/ppt-findings`,
+/// `glyph-*`): in Arial and Times New Roman runs `①`, `⑳`, `∀` and `℃` were drawn in
+/// Cambria Math in English, and `∀` and `℃` in Korean too though Malgun Gothic, the run's
+/// East Asian face, holds them; `①` in a Korean run was drawn in Malgun Gothic, `⑳`,
+/// which it lacks, in Cambria Math; `⑴` and `※`, which Cambria Math lacks, came from
+/// the glyph links. The auto-number `circleNumDbPlain` follows the rule in its first
+/// run's face.
+#[must_use]
+pub fn math_first(ch: char, east_asian_lang: bool) -> bool {
+    match ch {
+        '\u{2100}'..='\u{214F}' | '\u{2200}'..='\u{22FF}' => true,
+        '\u{2460}'..='\u{24FF}' => !east_asian_lang,
+        _ => false,
+    }
 }
 
 impl FallbackFaces {
@@ -206,12 +235,18 @@ impl FallbackFaces {
             declared: by_style(resolver.declared_faces(), style),
             chain_end: resolver.chain_end_faces(),
             style,
+            math: resolve(MATH_FACE),
+            east_asian_lang: crate::kinsoku::east_asian_language(
+                props.lang.as_deref(),
+                props.alt_lang.as_deref(),
+            )
+            .is_some(),
         }
     }
 
-    /// A list with no theme: `slots`, `linked`, `declared` then
-    /// `chain_end`, for a measurer that knows a run by its family names
-    /// alone.
+    /// A list with no theme and no math face: `slots`, `linked`, `declared`
+    /// then `chain_end`, for a measurer that knows a run by its family names
+    /// alone, and so not its language.
     ///
     /// `slots` are the run's own faces, the Latin one and the East Asian
     /// one, in that order; `linked` is [`LinkedFaces::new`] for the text.
@@ -231,6 +266,8 @@ impl FallbackFaces {
             declared: by_style(declared, style),
             chain_end,
             style,
+            math: None,
+            east_asian_lang: false,
         }
     }
 
@@ -278,10 +315,20 @@ impl FallbackFaces {
                 .find(|(held, _)| *held == code)
                 .map(|(_, face)| face)
         });
+        let routed = cluster
+            .chars()
+            .find(|ch| !is_default_ignorable(*ch))
+            .is_some_and(|ch| math_first(ch, self.east_asian_lang));
+        let math = self.math.as_ref().filter(|_| routed);
+        let (own_face, other_slots) = match self.slots.split_first() {
+            Some((first, rest)) => (Some(first), rest),
+            None => (None, &[][..]),
+        };
         let mut out: Vec<&Arc<FontFace>> = Vec::new();
-        let ordered = self
-            .slots
-            .iter()
+        let ordered = own_face
+            .into_iter()
+            .chain(math)
+            .chain(other_slots.iter())
             .chain(linked.iter())
             .chain(self.declared.iter())
             .chain(self.chain_end.iter())
