@@ -1,8 +1,11 @@
 //! The `EG_ColorTransform` members not covered by ported test cases.
 //!
 //! Every expected value below is derived from ECMA-376 §20.1.2.3 as worded
-//! in the Part 3 primer's colour-transform table, and each test says how.
-//! None of them was read off this crate's output.
+//! in the Part 3 primer's colour-transform table, read the way PowerPoint
+//! draws it where the wording leaves the colour space open (the channel
+//! families and the inverse act on linear light, the grey weights the stored
+//! bytes: `tests/transforms_measured.rs`), and each test says how. None of
+//! them was read off this crate's output.
 
 use slideglance_color::{
     Angle60k, ColorMap, ColorRef, ColorResolver, ColorScheme, ColorTransform, PerMille,
@@ -21,11 +24,34 @@ use helpers::*;
 // its green and blue components unchanged."
 // "redMod: Yields the input color with its red component modulated by the
 // given percentage."
+//
+// PowerPoint reads the share in linear light, not of the stored byte
+// (`tests/transforms_measured.rs`): the values below follow that reading.
+
+/// A share of full light encoded back to a byte: `1.055 x v^(1/2.4) - 0.055`.
+fn encoded(v: f64) -> u8 {
+    let unit = if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (unit * 255.0).round() as u8
+}
+
+/// A byte decoded to its share of full light.
+fn decoded(b: u8) -> f64 {
+    let v = f64::from(b) / 255.0;
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
 
 #[test]
-fn red_sets_the_channel_to_the_given_share_of_full_scale() {
-    // 80% of full scale is 0.8 x 255 = 204. Green and blue are untouched,
-    // so #336699 becomes #CC6699.
+fn red_sets_the_channel_to_the_given_share_of_full_light() {
+    // 80% of full light encodes to 0.9063 x 255 = 231. Green and blue are
+    // untouched, so #336699 becomes #E76699.
     let out = rgb_of(
         Rgb::new(0x33, 0x66, 0x99),
         ColorTransform {
@@ -33,13 +59,14 @@ fn red_sets_the_channel_to_the_given_share_of_full_scale() {
             ..ColorTransform::default()
         },
     );
-    assert_eq!(out, Rgb::new(204, 0x66, 0x99));
+    assert_eq!(out, Rgb::new(encoded(0.8), 0x66, 0x99));
+    assert_eq!(out.r, 231);
 }
 
 #[test]
-fn red_off_shifts_the_channel_by_the_given_share() {
-    // 0x33 is 51, which is 51/255 = 20% of full scale. A 20% shift makes it
-    // 40%, and 0.4 x 255 = 102 = 0x66.
+fn red_off_shifts_the_channel_by_the_given_share_of_full_light() {
+    // 0x33 is 0.0331 of full light; shifted by 20% it is 0.2331, which
+    // encodes to 133 = 0x85.
     let out = rgb_of(
         Rgb::new(0x33, 0x66, 0x99),
         ColorTransform {
@@ -47,13 +74,13 @@ fn red_off_shifts_the_channel_by_the_given_share() {
             ..ColorTransform::default()
         },
     );
-    assert_eq!(out, Rgb::new(0x66, 0x66, 0x99));
+    assert_eq!(out, Rgb::new(0x85, 0x66, 0x99));
 }
 
 #[test]
-fn red_mod_scales_the_channel_by_the_given_percentage() {
-    // The primer: "a 200% red modulate makes the red component twice as
-    // intense". 51 doubled is 102 = 0x66.
+fn red_mod_scales_the_channels_light_by_the_given_percentage() {
+    // "a 200% red modulate makes the red component twice as intense": 0x33
+    // is 0.0331 of full light, doubled 0.0662, which encodes to 73 = 0x49.
     let out = rgb_of(
         Rgb::new(0x33, 0x66, 0x99),
         ColorTransform {
@@ -61,13 +88,14 @@ fn red_mod_scales_the_channel_by_the_given_percentage() {
             ..ColorTransform::default()
         },
     );
-    assert_eq!(out, Rgb::new(0x66, 0x66, 0x99));
+    assert_eq!(out, Rgb::new(0x49, 0x66, 0x99));
+    assert_eq!(out.r, encoded(decoded(0x33) * 2.0));
 }
 
 #[test]
 fn green_family_moves_only_the_green_channel() {
     let base = Rgb::new(0x33, 0x66, 0x99);
-    // 0x66 is 102, which is 40% of full scale; halving it gives 51 = 0x33.
+    // 0x66 is 0.1329 of full light; halving it gives 0.0664, 0x49.
     assert_eq!(
         rgb_of(
             base,
@@ -76,7 +104,7 @@ fn green_family_moves_only_the_green_channel() {
                 ..ColorTransform::default()
             }
         ),
-        Rgb::new(0x33, 0x33, 0x99)
+        Rgb::new(0x33, encoded(decoded(0x66) / 2.0), 0x99)
     );
     // Setting it to 100% gives 255.
     assert_eq!(
@@ -89,7 +117,7 @@ fn green_family_moves_only_the_green_channel() {
         ),
         Rgb::new(0x33, 0xFF, 0x99)
     );
-    // 40% shifted by -20% is 20%, and 0.2 x 255 = 51 = 0x33.
+    // Shifted by -20% it falls below black and clamps there.
     assert_eq!(
         rgb_of(
             base,
@@ -98,14 +126,14 @@ fn green_family_moves_only_the_green_channel() {
                 ..ColorTransform::default()
             }
         ),
-        Rgb::new(0x33, 0x33, 0x99)
+        Rgb::new(0x33, 0x00, 0x99)
     );
 }
 
 #[test]
 fn blue_family_moves_only_the_blue_channel() {
     let base = Rgb::new(0x33, 0x66, 0x99);
-    // 0x99 is 153, which is 60% of full scale; a third of that is 51 = 0x33.
+    // 20% of full light encodes to 124 = 0x7C.
     assert_eq!(
         rgb_of(
             base,
@@ -114,9 +142,9 @@ fn blue_family_moves_only_the_blue_channel() {
                 ..ColorTransform::default()
             }
         ),
-        Rgb::new(0x33, 0x66, 0x33)
+        Rgb::new(0x33, 0x66, 0x7C)
     );
-    // 60% doubled is 120%, which clamps to full scale.
+    // 0x99 is 0.3185 of full light; doubled it is 0.6370, 0xD2.
     assert_eq!(
         rgb_of(
             base,
@@ -125,9 +153,9 @@ fn blue_family_moves_only_the_blue_channel() {
                 ..ColorTransform::default()
             }
         ),
-        Rgb::new(0x33, 0x66, 0xFF)
+        Rgb::new(0x33, 0x66, encoded(decoded(0x99) * 2.0))
     );
-    // 60% shifted by 20% is 80%, and 0.8 x 255 = 204 = 0xCC.
+    // 0.3185 shifted by 20% is 0.5185, which encodes to 0xBE.
     assert_eq!(
         rgb_of(
             base,
@@ -136,7 +164,7 @@ fn blue_family_moves_only_the_blue_channel() {
                 ..ColorTransform::default()
             }
         ),
-        Rgb::new(0x33, 0x66, 0xCC)
+        Rgb::new(0x33, 0x66, encoded(decoded(0x99) + 0.2))
     );
 }
 
@@ -277,7 +305,7 @@ fn comp_yields_a_colour_that_averages_to_grey_with_its_input() {
 }
 
 #[test]
-fn inv_subtracts_each_channel_from_full_scale() {
+fn inv_subtracts_each_channels_light_from_full_light() {
     // The primer's own example: "the inverse of red (1,0,0) is cyan (0,1,1)".
     let out = rgb_of(
         Rgb::new(0xFF, 0x00, 0x00),
@@ -287,16 +315,22 @@ fn inv_subtracts_each_channel_from_full_scale() {
         },
     );
     assert_eq!(out, Rgb::new(0x00, 0xFF, 0xFF));
+    // Between the ends the light is inverted, not the byte: 0x33 is 0.0331
+    // of full light, its inverse 0.9669, which encodes to 0xFB.
+    let mid = rgb_of(
+        Rgb::new(0x33, 0x33, 0x33),
+        ColorTransform {
+            inv: true,
+            ..ColorTransform::default()
+        },
+    );
+    assert_eq!(mid, Rgb::new(0xFB, 0xFB, 0xFB));
 }
 
 #[test]
-fn gray_yields_the_grey_of_the_same_relative_luminance() {
-    // "taking into relative intensities of the red, green, and blue
-    // primaries" is the definition of relative luminance. Pure red is 1.0 in
-    // linear light, and red's share of the sRGB white point is 0.2126, so
-    // the grey is that much linear light: encoding 0.2126 back to sRGB gives
-    // 1.055 x 0.2126^(1/2.4) - 0.055 = 0.4985, and 0.4985 x 255 = 127.1,
-    // which rounds to 127.
+fn gray_weights_the_stored_bytes_by_the_rec_709_coefficients() {
+    // Pure red: 0.2126 x 255 = 54.2, which rounds to 54 (PowerPoint drew
+    // `363636`).
     let out = rgb_of(
         Rgb::new(0xFF, 0x00, 0x00),
         ColorTransform {
@@ -304,7 +338,7 @@ fn gray_yields_the_grey_of_the_same_relative_luminance() {
             ..ColorTransform::default()
         },
     );
-    assert_eq!(out, Rgb::new(127, 127, 127));
+    assert_eq!(out, Rgb::new(54, 54, 54));
 }
 
 #[test]

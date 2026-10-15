@@ -1,5 +1,8 @@
 //! Every namespace prefix the Open XML SDK's namespace table names, with its URI.
-//! Generated from testing/schemas/open-xml-sdk/namespaces.json; regenerate rather than edit.
+//! Transcribed from testing/schemas/open-xml-sdk/namespaces.json, every entry but the one with
+//! an empty prefix, sorted by prefix. No tool writes it (select_namespaces.py writes only
+//! selection.json): when the SDK commit in testing/schemas/README.md moves, the two halves are
+//! edited to match the new namespaces.json.
 
 mod first_half;
 mod second_half;
