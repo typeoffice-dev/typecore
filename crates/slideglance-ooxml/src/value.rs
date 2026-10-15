@@ -72,6 +72,47 @@ impl Value for OnOff {
     }
 }
 
+/// An `xsd:boolean` member of a union whose other members are not booleans: it keeps
+/// the lexical form it was read in (`true` or `1`), since the union's value is that text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct XsdBoolean {
+    pub value: bool,
+    /// Whether it was written as `1` or `0` rather than `true` or `false`.
+    pub numeric: bool,
+}
+
+impl Value for XsdBoolean {
+    fn parse(s: &str) -> Result<Self, String> {
+        match s.trim() {
+            "true" => Ok(XsdBoolean {
+                value: true,
+                numeric: false,
+            }),
+            "false" => Ok(XsdBoolean {
+                value: false,
+                numeric: false,
+            }),
+            "1" => Ok(XsdBoolean {
+                value: true,
+                numeric: true,
+            }),
+            "0" => Ok(XsdBoolean {
+                value: false,
+                numeric: true,
+            }),
+            other => Err(format!("not a boolean: {other}")),
+        }
+    }
+    fn format(&self) -> String {
+        match (self.value, self.numeric) {
+            (true, false) => "true".into(),
+            (false, false) => "false".into(),
+            (true, true) => "1".into(),
+            (false, true) => "0".into(),
+        }
+    }
+}
+
 /// `a:ST_AdjCoordinate`: a coordinate in EMU, or the name of a geometry guide that
 /// gives one. `1in` reads as 914400.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -144,6 +185,37 @@ impl Value for TextPoint {
             }
         }
         Err(format!("not a point measure: {s}"))
+    }
+    fn format(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+/// Twentieths of a point, in a union with `s:ST_PositiveUniversalMeasure`
+/// (`s:ST_TwipsMeasure`): `1in` reads as 1440 and `1pt` as 20.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Twips(pub i64);
+
+impl Value for Twips {
+    fn parse(s: &str) -> Result<Self, String> {
+        let s = s.trim();
+        if let Ok(v) = s.parse::<i64>() {
+            return Ok(Twips(v));
+        }
+        for (unit, per) in [
+            ("in", 1440.0),
+            ("cm", 1440.0 / 2.54),
+            ("mm", 144.0 / 2.54),
+            ("pt", 20.0),
+            ("pc", 240.0),
+            ("pi", 240.0),
+        ] {
+            if let Some(n) = s.strip_suffix(unit) {
+                let x: f64 = n.parse().map_err(|e| format!("{e}"))?;
+                return Ok(Twips((x * per).round() as i64));
+            }
+        }
+        Err(format!("not a twips measure: {s}"))
     }
     fn format(&self) -> String {
         self.0.to_string()

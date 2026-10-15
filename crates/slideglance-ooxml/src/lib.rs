@@ -970,6 +970,26 @@ pub struct TokenBinding {
     pub tokens: &'static [&'static str],
 }
 
+/// The binding of a union or list simple type's value: its member types in schema order
+/// (or its item type), so a token it holds is the row of the member that lists it.
+#[derive(Debug, Clone, Copy)]
+pub struct UnionBinding {
+    pub rust: &'static str,
+    pub st: &'static str,
+    pub members: &'static [UnionMember],
+    /// Whether the value is a whitespace-separated list of its item type.
+    pub list: bool,
+}
+
+/// One member type of a union.
+#[derive(Debug, Clone, Copy)]
+pub enum UnionMember {
+    /// A token enum.
+    Token(TokenBinding),
+    /// Any other value, by the Rust type that holds it (`i64`, `String`, ...).
+    Value(&'static str),
+}
+
 /// A choice enum the derive gave a binding table.
 pub trait BoundChoice {
     fn binding() -> ChoiceBinding;
@@ -996,6 +1016,11 @@ macro_rules! token_enum {
 
         impl $name {
             pub const BINDING: $crate::TokenBinding = $crate::TokenBinding { rust: stringify!($name), st: $st, tokens: &[$($token),+] };
+
+            /// The variant of a token the simple type lists, or `None` for any other text.
+            pub fn from_token(s: &str) -> Option<Self> {
+                match s { $($token => Some(Self::$variant),)+ _ => None }
+            }
         }
 
         impl $crate::Value for $name {
@@ -1004,6 +1029,79 @@ macro_rules! token_enum {
             }
             fn format(&self) -> String {
                 match self { $(Self::$variant => $token.to_string(),)+ Self::Unknown(s) => s.clone() }
+            }
+        }
+    };
+}
+
+/// Declares the value of a union simple type: one variant per member type, in the
+/// schema's member order, and `Unknown` for text no member accepts. Reading takes the
+/// first member that accepts the text (XML Schema Part 2, 2.5.1.3): a `token` member
+/// accepts only the tokens it lists, a `value` member whatever its `Value` parses.
+/// Writing gives the member's own form, so a token reads back as itself.
+#[macro_export]
+macro_rules! union_value {
+    ($name:ident, $st:literal, { $($kind:ident $variant:ident($ty:ty)),+ $(,)? }) => {
+        #[derive(Debug, Clone, PartialEq)]
+        pub enum $name { $($variant($ty),)+ Unknown(String) }
+
+        impl $name {
+            pub const BINDING: $crate::UnionBinding = $crate::UnionBinding {
+                rust: stringify!($name),
+                st: $st,
+                members: &[$($crate::union_value!(@member $kind $ty)),+],
+                list: false,
+            };
+        }
+
+        impl $crate::Value for $name {
+            fn parse(s: &str) -> Result<Self, String> {
+                $(if let Some(v) = $crate::union_value!(@try $kind $ty, s) {
+                    return Ok(Self::$variant(v));
+                })+
+                Ok(Self::Unknown(s.to_string()))
+            }
+            fn format(&self) -> String {
+                match self { $(Self::$variant(v) => $crate::Value::format(v),)+ Self::Unknown(s) => s.clone() }
+            }
+        }
+    };
+    (@member token $ty:ty) => { $crate::UnionMember::Token(<$ty>::BINDING) };
+    (@member value $ty:ty) => { $crate::UnionMember::Value(stringify!($ty)) };
+    (@try token $ty:ty, $s:expr) => { <$ty>::from_token($s) };
+    (@try value $ty:ty, $s:expr) => { <$ty as $crate::Value>::parse($s).ok() };
+}
+
+/// Declares the value of a list simple type whose items are a token enum's tokens: the
+/// items in order, separated by single spaces when written.
+#[macro_export]
+macro_rules! token_list {
+    ($name:ident, $st:literal, $item:ty) => {
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+        pub struct $name(pub Vec<$item>);
+
+        impl $name {
+            pub const BINDING: $crate::UnionBinding = $crate::UnionBinding {
+                rust: stringify!($name),
+                st: $st,
+                members: &[$crate::UnionMember::Token(<$item>::BINDING)],
+                list: true,
+            };
+        }
+
+        impl $crate::Value for $name {
+            fn parse(s: &str) -> Result<Self, String> {
+                s.split_whitespace()
+                    .map(<$item as $crate::Value>::parse)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map($name)
+            }
+            fn format(&self) -> String {
+                self.0
+                    .iter()
+                    .map($crate::Value::format)
+                    .collect::<Vec<_>>()
+                    .join(" ")
             }
         }
     };
@@ -1090,6 +1188,83 @@ mod tests {
         let mut w = Writer::default();
         assemble(&mut w, items(&["A", "B"]), &[1, 1], &[], &[]);
         assert_eq!(w.out, "AB");
+    }
+}
+
+#[cfg(test)]
+mod union_tests {
+    use crate::Value;
+    use crate::value::XsdBoolean;
+
+    crate::token_enum!(Side, "t:ST_Side", { L => "l", Ctr => "ctr" });
+    crate::token_enum!(Vertical, "t:ST_Vertical", { T => "t", Ctr => "ctr" });
+    crate::union_value!(Param, "t:ST_Param", {
+        token Side(Side),
+        token Vertical(Vertical),
+        value Integer(i64),
+        value Boolean(XsdBoolean),
+        value String(String),
+    });
+    crate::union_value!(Tokens, "t:ST_Tokens", { token Side(Side), token Vertical(Vertical) });
+    crate::token_list!(Sides, "t:ST_Sides", Side);
+
+    #[test]
+    fn a_union_reads_the_first_member_that_accepts_the_text() {
+        assert_eq!(Param::parse("ctr"), Ok(Param::Side(Side::Ctr)));
+        assert_eq!(Param::parse("t"), Ok(Param::Vertical(Vertical::T)));
+        assert_eq!(Param::parse("12"), Ok(Param::Integer(12)));
+        assert_eq!(Param::parse("1"), Ok(Param::Integer(1)));
+        assert_eq!(Param::parse("x"), Ok(Param::String("x".into())));
+        assert_eq!(Tokens::parse("x"), Ok(Tokens::Unknown("x".into())));
+    }
+
+    #[test]
+    fn a_union_writes_back_every_lexical_form_it_read() {
+        for text in ["ctr", "t", "l", "12", "true", "false", "x"] {
+            assert_eq!(Param::parse(text).map(|v| v.format()), Ok(text.to_string()));
+        }
+        assert_eq!(
+            Tokens::parse("zz").map(|v| v.format()),
+            Ok("zz".to_string())
+        );
+    }
+
+    #[test]
+    fn a_union_names_the_token_enums_among_its_members() {
+        let members: Vec<String> = Param::BINDING
+            .members
+            .iter()
+            .map(|m| match m {
+                crate::UnionMember::Token(t) => t.st.to_string(),
+                crate::UnionMember::Value(v) => v.to_string(),
+            })
+            .collect();
+        assert_eq!(
+            members,
+            ["t:ST_Side", "t:ST_Vertical", "i64", "XsdBoolean", "String"]
+        );
+        const { assert!(!Param::BINDING.list) };
+        assert_eq!(Tokens::BINDING.members.len(), 2);
+    }
+
+    #[test]
+    fn a_twips_measure_reads_a_universal_measure_as_twentieths_of_a_point() {
+        use crate::value::Twips;
+        assert_eq!(Twips::parse("1in"), Ok(Twips(1440)));
+        assert_eq!(Twips::parse("1pt"), Ok(Twips(20)));
+        assert_eq!(Twips::parse("2.54cm"), Ok(Twips(1440)));
+        assert_eq!(
+            Twips::parse("720").map(|t| t.format()),
+            Ok("720".to_string())
+        );
+    }
+
+    #[test]
+    fn a_token_list_reads_and_writes_each_item() {
+        let v = Sides::parse(" l  ctr ").unwrap();
+        assert_eq!(v, Sides(vec![Side::L, Side::Ctr]));
+        assert_eq!(v.format(), "l ctr");
+        const { assert!(Sides::BINDING.list) };
     }
 }
 
