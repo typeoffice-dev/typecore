@@ -26,6 +26,7 @@ KEYWORDS = {"type", "ref", "in", "mod", "fn", "use", "match", "loop", "box", "im
             "await", "abstract", "final", "override", "macro", "typeof", "virtual", "yield", "priv", "do",
             "become", "try", "gen", "unknown"}
 UNBOUNDED = 10**9
+CORRECTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdk-corrections.json")
 XS = "{http://www.w3.org/2001/XMLSchema}"
 
 
@@ -77,6 +78,19 @@ class Sdk:
                 ct, _, elem = t["Name"].partition("/")
                 self.entries[ct].append(t)
                 self.by_class[t["ClassName"]] = t
+        self.correct(load(CORRECTIONS))
+
+    def correct(self, corrections):
+        """Applies `sdk-corrections.json`: attribute types the descriptions leave as strings
+        and MS-ODRAWXML gives a token type. An entry whose attribute the descriptions no
+        longer type as it says stops the run, so a correction never outlives its cause."""
+        for c in corrections:
+            attrs = [a for t in self.entries.get(c["type"], []) for a in t.get("Attributes", [])
+                     if a["QName"] == c["attribute"]]
+            if not attrs or any(a.get("Type") != c["sdk_type"] for a in attrs):
+                raise Stop(f"sdk-corrections.json: {c['type']}@{c['attribute']} is not {c['sdk_type']}")
+            for a in attrs:
+                a["Type"] = c["corrected"]
 
     def definition(self, ct):
         """A type's attributes and particle, merged from every entry the SDK keeps for it.
@@ -652,14 +666,33 @@ class Gen:
                     if elem and elem.split(":")[0] in self.sdk.modelled and elem.split(":")[0] not in self.xsd.in_scope and not ct_key.startswith("xsd:"):
                         names.append(t["Name"])
         declared = leaf_names(d.get("Particle"))
+        # Where one element name has several types of its own namespace (`cs:title` is a
+        # chart style's `cs:CT_StyleEntry` and an orphan `cs:CT_TitleProps`), an extension
+        # holds the declaration no particle places: the others stand in their own parents.
+        placed = self.placed_items()
+        first = {}
+        for n in names:
+            ct, _, elem = n.partition("/")
+            orphan = n not in placed and ct.split(":")[0] == elem.split(":")[0]
+            if elem not in first or (orphan and first[elem] in placed):
+                first[elem] = n
         out, seen = [], set()
         for n in names:
             elem = n.split("/", 1)[1]
             if elem in declared or elem in seen or elem.split(":")[0] not in self.sdk.modelled:
                 continue
             seen.add(elem)
-            out.append({"Name": n})
+            out.append({"Name": first[elem]})
         return out
+
+    def placed_items(self):
+        """Every SDK element declaration (`ct/elem`) some type's particle places."""
+        if not hasattr(self, "_placed"):
+            self._placed = set()
+            for entries in self.sdk.entries.values():
+                for t in entries:
+                    self._placed.update(l["Name"] for l in leaves_of(t.get("Particle")))
+        return self._placed
 
     def field(self, xml, used):
         base = snake(xml.replace(":", "_") if xml.startswith(("r:", "xml:")) else xml.split(":")[-1])
