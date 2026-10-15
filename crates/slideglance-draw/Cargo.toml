@@ -1,0 +1,15 @@
+[package]
+name = "slideglance-draw"
+description = "The display list: paths, fills, strokes, clips, groups, filters, glyph runs and pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+slideglance-units.workspace = true
+slideglance-color.workspace = true

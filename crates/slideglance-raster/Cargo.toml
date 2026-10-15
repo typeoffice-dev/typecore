@@ -1,0 +1,14 @@
+[package]
+name = "slideglance-raster"
+description = "The raster backend: a display list drawn into pixels, for the screen and for PNG"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+slideglance-draw.workspace = true
