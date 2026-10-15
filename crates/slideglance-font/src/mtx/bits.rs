@@ -33,6 +33,11 @@ impl<'a> BitReader<'a> {
         Ok(self.buffer & 0x100 != 0)
     }
 
+    /// Whether every byte has been read from, the last perhaps in part.
+    pub(super) fn at_last_byte(&self) -> bool {
+        self.index == self.data.len()
+    }
+
     /// `n` bits as a number, the first read the most significant.
     pub(super) fn value(&mut self, n: u32) -> Result<u32, MtxError> {
         let mut value = 0;
