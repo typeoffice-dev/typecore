@@ -20,3 +20,8 @@ vello_cpu.workspace = true
 fearless_simd.workspace = true
 libm.workspace = true
 png.workspace = true
+
+[dev-dependencies]
+# A TIFF and a lossless WebP written for the picture tests.
+image.workspace = true
+tiff.workspace = true

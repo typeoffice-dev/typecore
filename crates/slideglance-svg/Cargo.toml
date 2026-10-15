@@ -20,3 +20,6 @@ png.workspace = true
 [dev-dependencies]
 slideglance-color.workspace = true
 roxmltree.workspace = true
+# A TIFF and a lossless WebP written for the re-encoding test.
+image.workspace = true
+tiff.workspace = true

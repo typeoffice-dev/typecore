@@ -1,12 +1,13 @@
-//! Picture decoding: a PNG, JPEG, GIF or BMP file read into straight RGBA
-//! pixels, and an SVG picture read into display list items ([`read_svg`]).
+//! Picture decoding: a PNG, JPEG, GIF, BMP, TIFF or WebP file read into
+//! straight RGBA pixels, and an SVG picture read into display list items
+//! ([`read_svg`]).
 //!
 //! The renderer and the backends both need a picture's pixels:
 //! `slideglance-render` to recolour or average a picture before it is drawn
 //! (a colour change keyed on the picture's own pixels, the one colour
 //! PowerPoint draws a 2 by 2 picture as), and a backend to draw a format it
-//! cannot embed as it is (`slideglance-svg` re-encodes a BMP as PNG; the
-//! raster and PDF backends decode every format). They sit in one row of the
+//! cannot embed as it is (`slideglance-svg` re-encodes a BMP, a TIFF and a
+//! WebP as PNG; the raster and PDF backends decode every format). They sit in one row of the
 //! dependency order and cannot reach each other, so the decoders live here,
 //! once, below all of them.
 //!
@@ -22,18 +23,24 @@
 //! every target (the workspace builds it without its SIMD features), so the
 //! same file gives the same pixels on every platform.
 
-mod from_bmp;
 mod from_gif;
 mod from_jpeg;
 mod from_png;
+mod from_tiff;
+mod header;
 mod svg;
+mod via_image;
 
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
+// The `image` crate's codec names are renamed apart from the display
+// list's formats this crate decodes.
+use image::ImageFormat as Codec;
 use slideglance_draw::{Alpha, DrawError, ImageData, ImageFormat};
 
+pub use header::{Header, tiff_header, webp_header};
 pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 
 /// The most pixels a decoded picture may have: 4096 by 4096. Larger
@@ -47,7 +54,8 @@ const MAX_SIDE: u32 = 65_535;
 /// Why a picture was not decoded.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ImageError {
-    /// The format is not one this crate decodes (TIFF, WebP, SVG).
+    /// The format is not one this crate decodes into pixels: an SVG
+    /// picture, which [`read_svg`] reads into display list items instead.
     Unsupported(ImageFormat),
     /// The picture states more pixels than [`MAX_PIXELS`].
     TooLarge { width: u32, height: u32 },
@@ -158,7 +166,7 @@ fn check_size(width: u32, height: u32) -> Result<(), ImageError> {
 ///
 /// # Errors
 ///
-/// [`ImageError::Unsupported`] for TIFF, WebP and SVG,
+/// [`ImageError::Unsupported`] for SVG,
 /// [`ImageError::TooLarge`] past the budget, [`ImageError::Empty`] for a
 /// picture of no pixels, [`ImageError::Malformed`] for a file the decoder
 /// cannot read.
@@ -184,10 +192,10 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
         ImageFormat::Png => from_png::decode(&image.bytes),
         ImageFormat::Jpeg => from_jpeg::decode(&image.bytes),
         ImageFormat::Gif => from_gif::decode(&image.bytes),
-        ImageFormat::Bmp => from_bmp::decode(&image.bytes),
-        format @ (ImageFormat::Tiff | ImageFormat::Webp | ImageFormat::Svg) => {
-            Err(ImageError::Unsupported(format))
-        }
+        ImageFormat::Bmp => via_image::decode(&image.bytes, Codec::Bmp),
+        ImageFormat::Webp => via_image::decode(&image.bytes, Codec::WebP),
+        ImageFormat::Tiff => from_tiff::decode(&image.bytes),
+        ImageFormat::Svg => Err(ImageError::Unsupported(ImageFormat::Svg)),
     }
 }
 
@@ -207,3 +215,5 @@ pub fn unpremultiply(px: &[u8]) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tiff_webp_tests;
