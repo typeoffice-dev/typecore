@@ -6,6 +6,7 @@ use crate::text_model::RunProperties;
 use slideglance_units::lru::BytesLru;
 
 use crate::decoration::DecorationMetrics;
+use crate::fallback::RunGlyphs;
 use crate::text_measurer::{AtomicRunBox, FontStyle, StackedCell, TextMeasurer};
 
 /// The bytes of run widths one memo keeps, letting go of the least
@@ -174,6 +175,18 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
     ) -> Vec<f64> {
         self.inner
             .measure_run_advances(text, font_size_pt, style, props, chain)
+    }
+
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        self.inner
+            .measure_run_glyphs(text, font_size_pt, style, props, chain)
     }
 
     fn measure_upright_advance(

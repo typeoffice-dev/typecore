@@ -2,14 +2,15 @@
 //! them.
 //!
 //! A run is never shaped again. `slideglance-render` builds each run from a
-//! settled line's `LineGlyph`s (`slideglance-text`'s `line_glyphs`): a
-//! glyph's `x` and `advance` are the line glyph's, its `cluster` the line
-//! glyph's `offset` taken from the run's first character, and the run's
-//! `text` the line glyphs' characters. The glyph id is the face's glyph for
-//! that character, which render looks up in the face's character map. A
-//! face is named by [`FaceId`], an index into the display list's face
-//! table, because this crate sits beside `slideglance-font` and holds no
-//! font of its own.
+//! settled line's `LineGlyph`s (`slideglance-text`'s `line_glyphs`): each
+//! line glyph names the face and the shaped glyphs of the cluster it starts
+//! (`LineGlyph::drawn`), so a run holds the line glyphs one face draws, a
+//! glyph's id is the shaper's, its `x` the line glyph's `x` plus its place in
+//! the cluster, its `cluster` the line glyph's `offset` taken from the run's
+//! first character, and the run's `text` the line glyphs' characters. A face
+//! is named by [`FaceId`], an index into the display list's face table,
+//! because this crate sits beside `slideglance-font` and holds no font of its
+//! own.
 
 use crate::error::{DrawError, finite, positive};
 use crate::geom::Point;

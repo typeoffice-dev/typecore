@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use crate::candidates::{ChainOrder, FontChain};
 use crate::cjk_fallback::CjkPlatform;
+use crate::fallback::RunGlyphs;
 use crate::font_resolver::{
     BufferFontResolver, CjkFallbackResolver, FontResolver, FontVariantResolver, MappedFontResolver,
 };
@@ -196,6 +197,26 @@ pub trait TextMeasurer {
         chain: Option<&str>,
     ) -> Vec<f64> {
         per_character_advances(self, text, font_size_pt, style, props, chain)
+    }
+
+    /// What each character of `text` advances by and is drawn with when the run is
+    /// drawn: [`Self::measure_run_advances`]' advances beside the glyphs and the face
+    /// the drawer draws each character's cluster with, from one shaping, so a renderer
+    /// draws the glyphs the line was placed by and never shapes or looks a character up
+    /// again. The default names no glyph for any character, which is what a measurer
+    /// that does not shape can say.
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        RunGlyphs {
+            advances: self.measure_run_advances(text, font_size_pt, style, props, chain),
+            glyphs: vec![None; text.chars().count()],
+        }
     }
 
     /// How far a vertical line advances past `text` standing upright,
@@ -1459,6 +1480,32 @@ impl TextMeasurer for OpentypeTextMeasurer {
         }
     }
 
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        match self.faced_segments(
+            text,
+            style,
+            props.font_family.as_deref(),
+            props.font_family_ea.as_deref(),
+            self.options_for(props, font_size_pt),
+        ) {
+            Some(segments) => RunGlyphs {
+                advances: crate::fallback::character_advances(&segments, font_size_pt),
+                glyphs: crate::fallback::character_glyphs(&segments, font_size_pt),
+            },
+            None => RunGlyphs {
+                advances: per_character_advances(self, text, font_size_pt, style, props, chain),
+                glyphs: vec![None; text.chars().count()],
+            },
+        }
+    }
+
     fn get_line_height_ratio(
         &self,
         font_family: Option<&str>,
@@ -1780,6 +1827,34 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         out
     }
 
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        _chain: Option<&str>,
+    ) -> RunGlyphs {
+        let mut out = RunGlyphs::default();
+        for (characters, segment) in self.faced_parts(text, font_size_pt, style, props) {
+            match segment {
+                Some(segment) => {
+                    let segments = std::slice::from_ref(&segment);
+                    out.advances
+                        .extend(crate::fallback::character_advances(segments, font_size_pt));
+                    out.glyphs
+                        .extend(crate::fallback::character_glyphs(segments, font_size_pt));
+                }
+                // A part nothing draws advances nothing and has no glyph.
+                None => {
+                    out.advances.extend(std::iter::repeat_n(0.0, characters));
+                    out.glyphs.extend(std::iter::repeat_n(None, characters));
+                }
+            }
+        }
+        out
+    }
+
     fn measure_upright_advance(
         &self,
         text: &str,
@@ -2072,6 +2147,18 @@ impl TextMeasurer for ColumnMeasurer<'_> {
     ) -> Vec<f64> {
         self.inner
             .measure_run_advances(text, font_size_pt, style, props, chain)
+    }
+
+    fn measure_run_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        self.inner
+            .measure_run_glyphs(text, font_size_pt, style, props, chain)
     }
 
     fn measure_upright_advance(

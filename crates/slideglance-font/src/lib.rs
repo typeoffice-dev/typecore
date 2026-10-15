@@ -109,8 +109,8 @@ pub use extracted_metrics::{
     Face as ExtractedFace, extracted_face, extracted_faces, width_change_percent,
 };
 pub use fallback::{
-    FacedSegment, FallbackFaces, LinkedFaces, PieceView, faced_run_segment, faced_segment,
-    link_style_of,
+    CharacterGlyphs, ClusterGlyph, FacedSegment, FallbackFaces, LinkedFaces, PieceView, RunGlyphs,
+    character_glyphs, faced_run_segment, faced_segment, link_style_of,
 };
 pub use fallback_metrics::{FontMetrics, get_font_metrics, get_metrics_fallback_font};
 pub use family_names::{
