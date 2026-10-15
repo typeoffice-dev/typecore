@@ -8,7 +8,8 @@
 //! before an item is made.
 //!
 //! - Paths carry lines, quadratic and cubic curves only; render turns arcs into
-//!   cubics ([`path`]).
+//!   cubics ([`path`]), with the arc, flattening and stroke-outline geometry
+//!   of [`curve`].
 //! - Paints are in user space; render resolves bounding-box units ([`paint`]).
 //! - Arrowheads and text decorations are paths; there are no markers ([`style`]).
 //! - A drawing used twice is two subtrees; there are no references ([`item`]).
@@ -22,6 +23,7 @@
 //! backend never meets a negative width, a gradient whose stops go backwards,
 //! or a filter reading a result that does not exist yet.
 
+pub mod curve;
 pub mod error;
 pub mod filter;
 pub mod geom;
@@ -34,6 +36,7 @@ pub mod picture;
 pub mod style;
 pub mod text;
 
+pub use curve::Polyline;
 pub use error::{DrawError, Opacity};
 pub use filter::{
     BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive,
