@@ -206,8 +206,7 @@ fn a_choice_understood_by_a_namespace_the_table_lacks_declares_it_when_written()
         r#"<p:sld {MCX}><mc:AlternateContent><mc:Choice xmlns:cx1="{CX1}" Requires="cx1"><p:transition typeface="chartex"/></mc:Choice><mc:Fallback/></mc:AlternateContent></p:sld>"#
     );
     let slide: Slide =
-        slideglance_ooxml::read_understanding_with(xml.as_bytes(), &["p"], &[CX1])
-            .expect("reads");
+        slideglance_ooxml::read_understanding_with(xml.as_bytes(), &["p"], &[CX1]).expect("reads");
     assert_eq!(
         slide
             .transition
@@ -222,9 +221,8 @@ fn a_choice_understood_by_a_namespace_the_table_lacks_declares_it_when_written()
         )),
         "{out}"
     );
-    let reread: Slide =
-        slideglance_ooxml::read_understanding_with(out.as_bytes(), &["p"], &[CX1])
-            .expect("rereads");
+    let reread: Slide = slideglance_ooxml::read_understanding_with(out.as_bytes(), &["p"], &[CX1])
+        .expect("rereads");
     assert_eq!(reread, slide, "{out}");
     // Without the namespace understood, the branch is not taken.
     let plain: Slide =
