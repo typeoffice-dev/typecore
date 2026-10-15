@@ -1,22 +1,6 @@
-/// Advances in font units of 2048-unit faces, and the point advance
-/// PowerPoint 16.113 for Mac set each at, read from the glyph origins
-/// of its PDF export. CJK equality: an ideograph or syllable of a
-/// Japanese, Korean, Simplified and Traditional Chinese face each.
-const MEASURED: &[(&str, i32, f64, f64)] = &[
-    ("Arial space", 569, 16.0, 4.5),
-    ("Arial i", 455, 16.0, 3.5),
-    ("Arial a", 1139, 16.0, 8.875),
-    ("Calibri n", 1076, 16.0, 8.375),
-    ("Calibri e", 1019, 16.0, 8.0),
-    ("Malgun Gothic 0", 1128, 12.0, 6.625),
-    ("Malgun Gothic won sign", 1564, 12.0, 9.125),
-    ("Malgun Gothic degree Celsius", 1946, 12.0, 11.375),
-    ("Malgun Gothic Hangul (Hang)", 2048, 12.0, 12.0),
-    ("Yu Gothic kana (Jpan)", 2048, 12.0, 12.0),
-    ("Microsoft YaHei Han (Hans)", 2048, 12.0, 12.0),
-    ("Microsoft JhengHei Han (Hant)", 2048, 12.0, 12.0),
-];
+mod fixtures;
 
+use fixtures::*;
 /// Arabic and Hebrew run right to left; Latin, the four CJK scripts
 /// and digits alone do not.
 #[test]
@@ -51,15 +35,6 @@ fn a_glyph_advances_on_powerpoints_eighth_of_a_point_grid() {
 }
 
 use super::*;
-
-fn load_dejavu() -> FontFace {
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../testing/fixtures/fonts/DejaVuSans.ttf"
-    ))
-    .expect("DejaVuSans.ttf");
-    FontFace::from_bytes(bytes, 0).expect("parse DejaVuSans.ttf")
-}
 
 /// Latin, Greek and Cyrillic text shapes one glyph per character, as
 /// PowerPoint draws it: DejaVu Sans carries `fi` and `ffi` ligatures
@@ -314,12 +289,6 @@ fn the_kern_threshold_defaults_to_the_decks_word() {
     assert!(!KernThreshold::Never.applies(&with_attr, 40.0));
 }
 
-fn load_noto_cjk() -> FontFace {
-    let bytes =
-        crate::test_fonts::read("NotoSansCJKkr-Regular.otf").expect("NotoSansCJKkr-Regular.otf");
-    FontFace::from_bytes(bytes, 0).expect("parse NotoSansCJKkr-Regular.otf")
-}
-
 /// A Hangul syllable standing upright advances the line by its
 /// `vmtx` entry, one em in the bundled CJK face, and not by the
 /// 920 units it is wide lying in a horizontal line.
@@ -361,18 +330,6 @@ fn an_upright_bracket_takes_its_vertical_form() {
     let syllable_lying = shape(&face, "\u{D55C}", ShapeOptions::default());
     let syllable_standing = shape(&face, "\u{D55C}", ShapeOptions::upright());
     assert_eq!(syllable_lying[0].glyph, syllable_standing[0].glyph);
-}
-
-/// A face with Arabic joining forms, a legacy `kern` table and no
-/// `GPOS`: the shape that sends the shaper down its `kern`-table
-/// path, as Arial does on macOS.
-fn load_arabic_kern() -> FontFace {
-    let bytes = std::fs::read(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../testing/fixtures/fonts/SlideglanceTest-ArabicKern.ttf"
-    ))
-    .expect("SlideglanceTest-ArabicKern.ttf");
-    FontFace::from_bytes(bytes, 0).expect("parse SlideglanceTest-ArabicKern.ttf")
 }
 
 /// An Arabic run that asked for no kerning still comes back in
@@ -441,12 +398,6 @@ fn an_unkerned_arabic_run_on_a_kern_table_face_keeps_its_visual_order() {
     );
 }
 
-fn isolated_glyph(face: &FontFace, ch: char) -> GlyphId {
-    face.face()
-        .glyph_index(ch)
-        .expect("the face carries the character")
-}
-
 /// An Arabic segment shapes right to left: its glyphs come back in
 /// visual order, the last letter of the text first.
 #[test]
@@ -460,20 +411,6 @@ fn an_arabic_segment_shapes_right_to_left() {
         direction_of("\u{05E2}\u{05D1}\u{05E8}"),
         Direction::RightToLeft
     );
-}
-
-/// The glyphs `rustybuzz::shape` answers for the buffer and features
-/// [`shape_with_context`] makes, through a shaper made for the call:
-/// what every shaping was before the face kept its shaper and plans.
-fn shaped_afresh(
-    face: &FontFace,
-    text: &str,
-    range: std::ops::Range<usize>,
-    options: ShapeOptions,
-) -> Vec<ShapedGlyph> {
-    shaped_by(face, text, range, options, |features, buffer| {
-        rustybuzz::shape(&rustybuzz::Face::from_face(face.face()), features, buffer)
-    })
 }
 
 /// A face's kept shaper and plans shape exactly what a shaper made
