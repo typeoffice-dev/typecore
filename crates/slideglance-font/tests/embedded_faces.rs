@@ -1,5 +1,5 @@
 //! Embedded font parts unwrapped to the sfnt a face parses from: a bare face, an EOT
-//! container plain and XOR'd, a compressed payload refused, and a part obfuscated with
+//! container plain and XOR'd, a compressed payload that does not decode refused, and a part obfuscated with
 //! the GUID it is named for.
 
 mod common;
@@ -60,12 +60,12 @@ fn an_eot_container_gives_its_payload_plain_or_xored() {
 }
 
 #[test]
-fn a_compressed_payload_is_refused_and_a_part_holding_no_face_is_malformed() {
+fn a_compressed_payload_that_does_not_decode_is_refused_and_a_part_holding_no_face_is_malformed() {
     let packed = [0x5A_u8; 64];
-    assert_eq!(
+    assert!(matches!(
         embedded_face_bytes(&eot(&packed, COMPRESSED_FLAG), "font1.fntdata"),
-        Err(EmbeddedFaceError::Compressed)
-    );
+        Err(EmbeddedFaceError::Compressed(_))
+    ));
     assert_eq!(
         embedded_face_bytes(&eot(&packed, 0), "font1.fntdata"),
         Err(EmbeddedFaceError::Malformed)

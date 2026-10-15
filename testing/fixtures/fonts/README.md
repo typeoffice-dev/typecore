@@ -31,6 +31,14 @@ face.
 GUID as ECMA-376 Part 2 describes; the key order is the standard's, not this
 repository's code, so a reader that unscrambles it reads the standard the same way.
 
+`SlideglanceTest-MtxSample.ttf` is the printable ASCII and a row of accented letters
+of DejaVu Sans, hinted, with composite glyphs and an `hdmx` table whose widths differ
+from the advance-width prediction by -1, 0 or +1, renamed as the DejaVu licence asks of a
+modified face. `SlideglanceTest-MtxSample.eot` and `DejaVuSans.mtx.eot` are it and
+DejaVu Sans whole as MicroType Express compressed Embedded OpenType, written by the
+encoder of sfntly (Apache License 2.0, https://github.com/googlefonts/sfntly);
+`make-mtx-sample.py` derives all three, deterministically, given sfntly's classes.
+
 `SlideglanceTest-Localized.ttf` is the Regular named `Slideglance Test
 Localized` in English and once each in Korean, Japanese, Simplified
 Chinese and Traditional Chinese (Windows `name` records, id 1), the shape

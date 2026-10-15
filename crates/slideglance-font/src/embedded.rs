@@ -10,10 +10,12 @@
 //! WordprocessingML convention some writers borrow), undone before anything else is
 //! read.
 //!
-//! MicroType Express is not decoded: such a face is refused with
-//! [`EmbeddedFaceError::Compressed`] and the caller reports it.
+//! A MicroType Express payload is decoded by [`crate::mtx`]; one that does not decode is
+//! refused with [`EmbeddedFaceError::Compressed`] and the caller reports it.
 
 use std::fmt;
+
+use crate::mtx::{self, MtxError};
 
 const EOT_MAGIC: u16 = 0x504C;
 const EOT_OFFSET_FONT_DATA_SIZE: usize = 4;
@@ -26,8 +28,8 @@ const EOT_XOR_KEY: u8 = 0x50;
 /// Why an embedded font part gave no face.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddedFaceError {
-    /// The payload is MicroType Express compressed, which is not decoded.
-    Compressed,
+    /// The payload is MicroType Express compressed and does not decode.
+    Compressed(MtxError),
     /// The part is neither an sfnt nor an EOT container holding one, or its EOT sizes
     /// disagree with its length.
     Malformed,
@@ -36,7 +38,7 @@ pub enum EmbeddedFaceError {
 impl fmt::Display for EmbeddedFaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Compressed => f.write_str("the face is MicroType Express compressed"),
+            Self::Compressed(e) => write!(f, "the compressed face does not decode: {e}"),
             Self::Malformed => f.write_str("the part holds no font file"),
         }
     }
@@ -48,7 +50,8 @@ impl std::error::Error for EmbeddedFaceError {}
 ///
 /// # Errors
 ///
-/// [`EmbeddedFaceError::Compressed`] for a MicroType Express payload and
+/// [`EmbeddedFaceError::Compressed`] for a MicroType Express payload that does not
+/// decode and
 /// [`EmbeddedFaceError::Malformed`] for a part that holds no font file.
 pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, EmbeddedFaceError> {
     let mut bytes = bytes.to_vec();
@@ -83,7 +86,7 @@ pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, Emb
     if has_sfnt_tag(&payload) {
         Ok(payload)
     } else if flags & EOT_FLAG_TT_COMPRESSED != 0 {
-        Err(EmbeddedFaceError::Compressed)
+        mtx::decode(&payload).map_err(EmbeddedFaceError::Compressed)
     } else {
         Err(EmbeddedFaceError::Malformed)
     }

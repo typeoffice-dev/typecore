@@ -75,6 +75,7 @@ pub mod latin_defaults;
 pub mod line_metrics;
 pub mod mapping;
 pub mod memoising;
+pub mod mtx;
 pub mod name_table;
 pub mod opentype;
 pub mod script_context;
