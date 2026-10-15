@@ -8,9 +8,15 @@
 //! # Order of application
 //!
 //! `EG_ColorTransform` is an `xsd:choice` repeated `maxOccurs="unbounded"`,
-//! so a document may write two transforms in either order. A struct of
-//! optional fields cannot preserve that order, so [`apply_color_transforms`]
-//! applies them in stages:
+//! and `PowerPoint` applies the children in the order written: the stages
+//! below do not commute (`redMod` then `lumMod` draws `C0504D` as `BC1E1B`,
+//! `lumMod` then `redMod` as `A73431`; `tint` then `satMod` draws `9BBB59`
+//! as `DAFDA7`, `satMod` then `tint` as `E1FFBC`). A struct of optional
+//! fields cannot hold that order, so [`ColorTransform::order`] records it
+//! and [`apply_color_transforms`] applies the transforms written next to
+//! each other in one stage together, stage by stage in the order written.
+//! A transform with no written order (one built in code), and whatever
+//! fields a written order leaves out, take the stages in this order:
 //!
 //! 1. the HSL stage - `hue`, `hueOff`, `hueMod`, `sat`, `satOff`, `satMod`,
 //!    `lum`, `lumOff`, `lumMod`
@@ -19,18 +25,17 @@
 //! 3. `comp`, `inv` (in linear light), `gray`
 //! 4. `gamma`, `invGamma`
 //! 5. `tint`, `shade`
-//! 6. `alpha`, `alphaOff`, `alphaMod`
 //!
-//! The one exception is [`ColorTransform::blend_first`]: a colour whose
-//! `tint` or `shade` was written before its HSL-stage transforms has the
-//! blend stage run first, because `PowerPoint` applies the children in
-//! the order written and those two stages do not commute.
-//!
-//! Within a stage, a set value is applied before its offset and its
+//! `alpha`, `alphaOff` and `alphaMod` act on opacity alone and are applied
+//! last. Within a stage, a set value is applied before its offset and its
 //! modulation, which is the order the standard's own wording implies: the
 //! offset shifts and the modulation scales whatever the component then
-//! holds. A colour carrying at most one transform per family, which is what
-//! documents in the wild carry, is unaffected by the staging.
+//! holds.
+
+mod order;
+
+use order::Stage;
+pub use order::{TransformKind, WrittenOrder};
 
 use crate::hsl::Hsl;
 use crate::rgb::{ResolvedColor, Rgb};
@@ -160,13 +165,10 @@ pub struct ColorTransform {
     pub alpha_off: Option<PerMille>,
     /// `<a:alphaMod val="..."/>` - multiplies opacity.
     pub alpha_mod: Option<PerMille>,
-    /// `true` when `tint` or `shade` was written before every HSL-stage
-    /// transform, so the blend stage runs first. `PowerPoint` applies the
-    /// children in document order and the two stages do not commute:
-    /// `9BBB59` with `tint 50%` then `satMod 300%` draws `DAFDA7`, and with
-    /// the same two written the other way round draws `E1FFBC`.
+    /// The order the transforms were written in, empty for a transform
+    /// built in code (the module documentation).
     #[cfg_attr(feature = "serde", serde(default))]
-    pub blend_first: bool,
+    pub order: WrittenOrder,
 }
 
 /// Applies a [`ColorTransform`] to a [`ResolvedColor`].
@@ -185,35 +187,24 @@ pub fn apply_color_transforms(input: ResolvedColor, transform: &ColorTransform) 
     // on bytes, so the colour passes through a byte there.
     let mut light = LinearRgb::of_rgb(input.rgb);
 
-    if transform.blend_first {
-        light = apply_blend(light, transform);
+    // Each run of transforms written next to each other in one stage is
+    // carried out of `rest` and applied; what is left takes the staged order.
+    let mut rest = *transform;
+    let mut run = ColorTransform::default();
+    let mut run_stage = None;
+    for kind in transform.order.iter() {
+        let stage = kind.stage();
+        if let Some(previous) = run_stage.filter(|&s| s != stage) {
+            light = apply_stage(previous, light, &std::mem::take(&mut run));
+        }
+        run_stage = Some(stage);
+        kind.carry(&mut rest, &mut run);
     }
-
-    if transform.touches_hsl() {
-        light = apply_hsl(light, transform);
+    if let Some(last) = run_stage {
+        light = apply_stage(last, light, &run);
     }
-
-    if transform.touches_channels() {
-        light = apply_channels(light, transform);
-    }
-    if transform.comp {
-        light = LinearRgb::of_rgb(complement(light.to_rgb()));
-    }
-    if transform.inv {
-        light = light.map(|c| LINEAR_STEPS - c);
-    }
-    if transform.gray {
-        light = LinearRgb::of_rgb(grayscale(light.to_rgb()));
-    }
-    if transform.gamma {
-        light = LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_encode));
-    }
-    if transform.inv_gamma {
-        light = LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_decode));
-    }
-
-    if !transform.blend_first {
-        light = apply_blend(light, transform);
+    for stage in Stage::STAGED {
+        light = apply_stage(stage, light, &rest);
     }
     let rgb = light.to_rgb();
 
@@ -229,6 +220,24 @@ pub fn apply_color_transforms(input: ResolvedColor, transform: &ColorTransform) 
     alpha = alpha.clamp(0.0, 1.0);
 
     ResolvedColor { rgb, alpha }
+}
+
+/// Applies the transforms of `stage` that `t` sets.
+fn apply_stage(stage: Stage, light: LinearRgb, t: &ColorTransform) -> LinearRgb {
+    match stage {
+        Stage::Hsl if t.touches_hsl() => apply_hsl(light, t),
+        Stage::Channels if t.touches_channels() => apply_channels(light, t),
+        Stage::Comp if t.comp => LinearRgb::of_rgb(complement(light.to_rgb())),
+        Stage::Inv if t.inv => light.map(|c| LINEAR_STEPS - c),
+        Stage::Gray if t.gray => LinearRgb::of_rgb(grayscale(light.to_rgb())),
+        Stage::Gamma if t.gamma => LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_encode)),
+        Stage::InvGamma if t.inv_gamma => {
+            LinearRgb::of_rgb(map_channels(light.to_rgb(), srgb_decode))
+        }
+        Stage::Tint => t.tint.map_or(light, |a| apply_tint(light, a.as_f64())),
+        Stage::Shade => t.shade.map_or(light, |a| apply_shade(light, a.as_f64())),
+        _ => light,
+    }
 }
 
 impl ColorTransform {
@@ -395,17 +404,6 @@ pub fn srgb_encode(v: f64) -> f64 {
 fn map_channels(rgb: Rgb, f: fn(f64) -> f64) -> Rgb {
     let one = |c: u8| round_clamp_u8(f(f64::from(c) / 255.0) * 255.0);
     Rgb::new(one(rgb.r), one(rgb.g), one(rgb.b))
-}
-
-/// The blend stage: `tint` then `shade`.
-fn apply_blend(mut light: LinearRgb, transform: &ColorTransform) -> LinearRgb {
-    if let Some(t) = transform.tint {
-        light = apply_tint(light, t.as_f64());
-    }
-    if let Some(s) = transform.shade {
-        light = apply_shade(light, s.as_f64());
-    }
-    light
 }
 
 /// `tint`: the amount is the share of the colour kept, the rest being

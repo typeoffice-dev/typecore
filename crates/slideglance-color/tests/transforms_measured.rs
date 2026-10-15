@@ -4,11 +4,21 @@
 //! rectangle per base colour and transform, saved as PDF, its fill read from
 //! the page (`testing/powerpoint-probes/vrt-variants`, `colour-transforms`).
 
-use slideglance_color::{ColorTransform, PerMille, ResolvedColor, Rgb, apply_color_transforms};
+use slideglance_color::{
+    ColorTransform, PerMille, ResolvedColor, Rgb, TransformKind, apply_color_transforms,
+};
 
 fn rgb(hex: u32) -> Rgb {
     let [_, r, g, b] = hex.to_be_bytes();
     Rgb::new(r, g, b)
+}
+
+/// `t` with its transforms written in the order `kinds` names.
+fn written(mut t: ColorTransform, kinds: &[TransformKind]) -> ColorTransform {
+    for &k in kinds {
+        t.order.push(k);
+    }
+    t
 }
 
 /// Each transform and, for each base colour, the colour PowerPoint drew.
@@ -223,13 +233,62 @@ fn measured() -> Vec<(ColorTransform, &'static [(u32, u32)])> {
                 (0xFF0000, 0x00FFFF),
             ],
         ),
+        // <a:redMod val="150000"/><a:lumMod val="70000"/>
+        (
+            written(
+                ColorTransform {
+                    lum_mod: Some(PerMille::new(70000)),
+                    red_mod: Some(PerMille::new(150000)),
+                    ..ColorTransform::default()
+                },
+                &[TransformKind::RedMod, TransformKind::LumMod],
+            ),
+            &[
+                (0x336699, 0x2C476B),
+                (0xC0504D, 0xBC1E1B),
+                (0x9BBB59, 0x888938),
+                (0x4F81BD, 0x3B588D),
+                (0xF79646, 0xE46200),
+                (0x808080, 0x6E5757),
+                (0x1F1F1F, 0x1B1616),
+                (0xE6E6E6, 0xFF5555),
+                (0x00FF80, 0x00B35A),
+                (0xFF0000, 0xB30000),
+            ],
+        ),
+        // <a:inv/><a:lumMod val="70000"/>
+        (
+            written(
+                ColorTransform {
+                    inv: true,
+                    lum_mod: Some(PerMille::new(70000)),
+                    ..ColorTransform::default()
+                },
+                &[TransformKind::Inv, TransformKind::LumMod],
+            ),
+            &[
+                (0x336699, 0xEFBE57),
+                (0xC0504D, 0x44E7E9),
+                (0x9BBB59, 0x924EE0),
+                (0x4F81BD, 0xE7B947),
+                (0xF79646, 0x08B4D9),
+                (0x808080, 0xA0A0A0),
+                (0x1F1F1F, 0xB1B1B1),
+                (0xE6E6E6, 0x585858),
+                (0x00FF80, 0xB300A0),
+                (0xFF0000, 0x00B3B3),
+            ],
+        ),
         // <a:lumMod val="70000"/><a:redMod val="150000"/>
         (
-            ColorTransform {
-                lum_mod: Some(PerMille::new(70000)),
-                red_mod: Some(PerMille::new(150000)),
-                ..ColorTransform::default()
-            },
+            written(
+                ColorTransform {
+                    lum_mod: Some(PerMille::new(70000)),
+                    red_mod: Some(PerMille::new(150000)),
+                    ..ColorTransform::default()
+                },
+                &[TransformKind::LumMod, TransformKind::RedMod],
+            ),
             &[
                 (0x336699, 0x2D476B),
                 (0xC0504D, 0xA73431),
