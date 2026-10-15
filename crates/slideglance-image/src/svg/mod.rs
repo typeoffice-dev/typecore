@@ -74,6 +74,14 @@ impl SvgFonts {
     pub fn is_empty(&self) -> bool {
         self.db.is_empty()
     }
+
+    /// How many values share this face table: this one and its clones,
+    /// and whatever still holds one. The table is released when the count
+    /// reaches zero; a picture read with it holds none of it.
+    #[must_use]
+    pub fn holders(&self) -> usize {
+        Arc::strong_count(&self.db)
+    }
 }
 
 /// Something an SVG picture holds that its display list does not draw.
@@ -86,8 +94,6 @@ pub enum SvgLoss {
     /// A blend mode past normal, multiply, screen, darken and lighten; the
     /// element is drawn as normal.
     Blend,
-    /// A WebP picture, which no decoder in the workspace reads.
-    WebpPicture,
     /// An embedded raster picture the decoder refused.
     UnreadPicture,
     /// Text, when no face was given to set it in.
@@ -101,7 +107,6 @@ impl fmt::Display for SvgLoss {
             Self::Blend => {
                 f.write_str("a blend mode past the display list's five is drawn as normal")
             }
-            Self::WebpPicture => f.write_str("a WebP picture inside the SVG is not drawn"),
             Self::UnreadPicture => f.write_str("a picture inside the SVG could not be decoded"),
             Self::Text => f.write_str("text inside the SVG is not drawn: no face was given"),
         }
@@ -182,4 +187,4 @@ fn holds_text(bytes: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

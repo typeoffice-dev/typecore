@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use slideglance_draw::{DrawError, ImageFormat};
+use slideglance_draw::DrawError;
 use slideglance_image::ImageError;
 
 /// Why a display list could not be written as SVG.
@@ -16,9 +16,6 @@ pub enum SvgError {
     /// A glyph run names a face of the list's face table that no face was
     /// given for.
     NoFace(usize),
-    /// A picture's image is in a format no SVG viewer is relied on to
-    /// decode, and this writer cannot re-encode it.
-    UnsupportedImage(ImageFormat),
     /// A picture this writer re-encodes could not be decoded.
     Image(ImageError),
     /// Decoded pixels could not be encoded as PNG.
@@ -35,9 +32,6 @@ impl fmt::Display for SvgError {
             Self::Invalid(e) => write!(f, "the display list is not valid: {e}"),
             Self::NotImplemented(what) => write!(f, "{what} is not implemented in the SVG writer"),
             Self::NoFace(index) => write!(f, "no face was given for face {index} of the list"),
-            Self::UnsupportedImage(format) => {
-                write!(f, "a {format:?} picture cannot be written into SVG")
-            }
             Self::Image(e) => write!(f, "a picture could not be re-encoded: {e}"),
             Self::Png(e) => write!(f, "decoded pixels could not be encoded as PNG: {e}"),
             Self::UnsafeLink(url) => write!(f, "the link {url:?} names a scheme that runs code"),

@@ -273,18 +273,18 @@ fn decoded_pixels_pass_through_and_premultiplied_ones_are_straightened() {
 }
 
 #[test]
-fn tiff_webp_and_svg_are_not_decoded_and_a_broken_file_says_so() {
-    for format in [ImageFormat::Tiff, ImageFormat::Webp, ImageFormat::Svg] {
-        assert_eq!(
-            decode(&image(format, b"x".to_vec())),
-            Err(ImageError::Unsupported(format))
-        );
-    }
+fn svg_is_not_decoded_into_pixels_and_a_broken_file_says_so() {
+    assert_eq!(
+        decode(&image(ImageFormat::Svg, b"x".to_vec())),
+        Err(ImageError::Unsupported(ImageFormat::Svg))
+    );
     for format in [
         ImageFormat::Png,
         ImageFormat::Jpeg,
         ImageFormat::Gif,
         ImageFormat::Bmp,
+        ImageFormat::Tiff,
+        ImageFormat::Webp,
     ] {
         assert!(matches!(
             decode(&image(format, b"not a picture".to_vec())),

@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use image::ExtendedColorType;
+use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{
     Affine, CompositeOp, FilterSpace, Input, Item, MaskKind, Paint, PathEl, Point, Primitive,
 };
@@ -149,17 +151,11 @@ fn a_primitive_with_no_list_form_is_named_and_the_element_drawn_unfiltered() {
     assert!(matches!(only(&g.items), Item::Path(_)));
 }
 
-/// A 1 by 1 PNG of one opaque red pixel, as a data URL.
-fn red_png_url() -> String {
-    let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, 1, 1);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().expect("a header");
-    writer.write_image_data(&[255, 0, 0, 255]).expect("a pixel");
-    writer.finish().expect("the end");
+/// `bytes` as a data URL of the media type `media`.
+pub(crate) fn data_url(media: &str, bytes: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut b64 = String::new();
-    for chunk in out.chunks(3) {
+    for chunk in bytes.chunks(3) {
         let n = chunk
             .iter()
             .enumerate()
@@ -172,7 +168,27 @@ fn red_png_url() -> String {
             }
         }
     }
-    format!("data:image/png;base64,{b64}")
+    format!("data:{media};base64,{b64}")
+}
+
+/// A 1 by 1 PNG of one opaque red pixel, as a data URL.
+fn red_png_url() -> String {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(&[255, 0, 0, 255]).expect("a pixel");
+    writer.finish().expect("the end");
+    data_url("image/png", &out)
+}
+
+/// A 1 by 1 lossless WebP of one opaque blue pixel, as a data URL.
+fn blue_webp_url() -> String {
+    let mut out = Vec::new();
+    WebPEncoder::new_lossless(&mut out)
+        .encode(&[0, 0, 255, 255], 1, 1, ExtendedColorType::Rgba8)
+        .expect("a WebP");
+    data_url("image/webp", &out)
 }
 
 #[test]
@@ -185,6 +201,16 @@ fn an_embedded_picture_is_decoded_and_a_named_file_is_never_read() {
     let image = &picture.list.images()[0];
     assert_eq!(&image.bytes[..], &[255, 0, 0, 255]);
     assert_eq!(count(&picture, |i| matches!(i, Item::Picture(_))), 1);
+}
+
+#[test]
+fn an_embedded_webp_is_decoded_like_any_other_picture() {
+    let url = blue_webp_url();
+    let picture = read(&format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="50"><image width="10" height="10" xlink:href="{url}"/></svg>"##
+    ));
+    assert!(picture.losses.is_empty(), "{:?}", picture.losses);
+    assert_eq!(&picture.list.images()[0].bytes[..], &[0, 0, 255, 255]);
 }
 
 #[test]

@@ -68,6 +68,10 @@ fn a_slide_jump_goes_to_that_slides_page_and_the_end_of_the_show_nowhere() {
     let objects = objects(&out.pdf);
     let annots = objects_with(&objects, "/Subtype /Link");
     assert_eq!(annots.len(), 1, "the end of the show has no page");
+    assert!(
+        objects.iter().all(|o| !o.dict.contains("/Named")),
+        "no viewer's own named action stands in for the end of the show"
+    );
     let dict = &annots[0].dict;
     assert!(dict.contains("/S /GoTo"), "{dict}");
     let kids = objects_with(&objects, "/Kids")

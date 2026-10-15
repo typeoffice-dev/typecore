@@ -16,16 +16,32 @@ pub struct Raster {
     /// order (`slideglance_image::SvgPicture::losses` of every SVG picture
     /// drawn).
     pub losses: Vec<SvgLoss>,
+    decoded: usize,
 }
 
 impl Raster {
-    pub(crate) fn new(width: u32, height: u32, pixmap: Pixmap, losses: Vec<SvgLoss>) -> Self {
+    pub(crate) fn new(
+        width: u32,
+        height: u32,
+        pixmap: Pixmap,
+        losses: Vec<SvgLoss>,
+        decoded: usize,
+    ) -> Self {
         Self {
             width,
             height,
             pixmap,
             losses,
+            decoded,
         }
+    }
+
+    /// How many picture files the call decoded into pixels or read into
+    /// items (an SVG picture): each distinct file once, however often the
+    /// list draws it. The decoded copies were held until the call returned.
+    #[must_use]
+    pub fn decoded(&self) -> usize {
+        self.decoded
     }
 
     /// The width in pixels.

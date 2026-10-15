@@ -4,8 +4,11 @@
 
 mod common;
 
+use std::io::Cursor;
 use std::sync::Arc;
 
+use image::ExtendedColorType;
+use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{
     Affine, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,
     Input, Item, LinearGradient, Mask, MaskKind, Paint, PathItem, Pattern, Picture, Point,
@@ -13,6 +16,7 @@ use slideglance_draw::{
 };
 use slideglance_pdf::PdfError;
 use slideglance_pdf_inspect::{contains, count, inflated_streams, page_content};
+use tiff::encoder::{TiffEncoder, colortype};
 
 use common::{color, export_one, filled, jpeg, rect, slide};
 
@@ -380,6 +384,7 @@ fn a_picture_no_decoder_reads_names_its_page() {
     let mut list = slide(Vec::new());
     for (format, bytes) in [
         (ImageFormat::Jpeg, &b"\xFF\xD8\xFF\xD9"[..]),
+        // A WebP whose header ends after its signature.
         (ImageFormat::Webp, &b"RIFF\0\0\0\0WEBP"[..]),
     ] {
         let id = list
@@ -399,6 +404,41 @@ fn a_picture_no_decoder_reads_names_its_page() {
         )
         .expect_err("a picture no decoder reads");
         assert!(matches!(err, PdfError::Image { page: 1, .. }), "{err}");
+    }
+}
+
+#[test]
+fn a_tiff_and_a_webp_picture_are_written_as_their_decoded_samples() {
+    let mut tiff = Cursor::new(Vec::new());
+    TiffEncoder::new(&mut tiff)
+        .expect("an encoder")
+        .write_image::<colortype::RGB8>(1, 1, &[0, 255, 0])
+        .expect("a TIFF");
+    let mut webp = Vec::new();
+    WebPEncoder::new_lossless(&mut webp)
+        .encode(&[0, 0, 255, 255], 1, 1, ExtendedColorType::Rgba8)
+        .expect("a WebP");
+    for (format, bytes, rgb) in [
+        (ImageFormat::Tiff, tiff.into_inner(), [0, 255, 0]),
+        (ImageFormat::Webp, webp, [0, 0, 255]),
+    ] {
+        let mut list = slide(Vec::new());
+        let id = list
+            .add_image(ImageData {
+                format,
+                bytes: Arc::from(bytes),
+                width: 1,
+                height: 1,
+            })
+            .expect("an id");
+        list.items = vec![Item::Picture(
+            Picture::new(id, Rect::new(0.0, 0.0, 10.0, 10.0), None).expect("a picture"),
+        )];
+        let out = export_one(&list);
+        assert!(
+            inflated_streams(&out.pdf).iter().any(|s| s == &rgb),
+            "{format:?}"
+        );
     }
 }
 

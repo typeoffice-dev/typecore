@@ -1,7 +1,12 @@
 //! Pictures: decoded pixels, encoded files, crops, opacity and SVG.
 
+use std::io::Cursor;
+
+use image::ExtendedColorType;
+use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{Alpha, ImageData, ImageFormat, Opacity, Picture};
 use slideglance_image::SvgLoss;
+use tiff::encoder::{TiffEncoder, colortype};
 
 use super::*;
 
@@ -85,7 +90,7 @@ fn premultiplied_pixels_are_drawn_as_they_are() {
 }
 
 /// A 1 by 1 PNG of one opaque green pixel.
-fn green_png() -> Vec<u8> {
+pub(super) fn green_png() -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, 1, 1);
     encoder.set_color(png::ColorType::Rgba);
@@ -106,6 +111,40 @@ fn an_encoded_picture_is_decoded() {
     let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
     l.items = vec![Item::Picture(picture)];
     assert_eq!(px(&drawn(&l), 8, 8), [0, 255, 0, 255]);
+}
+
+/// A 1 by 1 TIFF and a 1 by 1 lossless WebP, each of one opaque green
+/// pixel.
+fn green_tiff_and_webp() -> [ImageData; 2] {
+    let mut tiff = Cursor::new(Vec::new());
+    TiffEncoder::new(&mut tiff)
+        .expect("an encoder")
+        .write_image::<colortype::RGB8>(1, 1, &[0, 255, 0])
+        .expect("a TIFF");
+    let mut webp = Vec::new();
+    WebPEncoder::new_lossless(&mut webp)
+        .encode(&[0, 255, 0, 255], 1, 1, ExtendedColorType::Rgba8)
+        .expect("a WebP");
+    [
+        (ImageFormat::Tiff, tiff.into_inner()),
+        (ImageFormat::Webp, webp),
+    ]
+    .map(|(format, bytes)| ImageData {
+        format,
+        bytes: Arc::from(bytes),
+        width: 1,
+        height: 1,
+    })
+}
+
+#[test]
+fn a_tiff_and_a_webp_picture_are_decoded() {
+    for image in green_tiff_and_webp() {
+        let format = image.format;
+        let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
+        l.items = vec![Item::Picture(picture)];
+        assert_eq!(px(&drawn(&l), 8, 8), [0, 255, 0, 255], "{format:?}");
+    }
 }
 
 #[test]

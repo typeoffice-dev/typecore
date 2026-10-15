@@ -1,0 +1,98 @@
+//! The binding tables a derived type declares.
+
+/// What a declared field holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Attribute,
+    Child,
+    Choice,
+    /// The element's own text content.
+    Text,
+}
+
+/// One field's binding: the Rust field, the row it holds, whether the schema
+/// requires it, for a choice the binding of the choice enum, for a child element
+/// the binding of its type, and for a value the Rust type that holds it.
+#[derive(Debug, Clone, Copy)]
+pub struct FieldBinding {
+    pub field: &'static str,
+    pub kind: FieldKind,
+    pub xml: &'static str,
+    pub required: bool,
+    pub choice: Option<fn() -> ChoiceBinding>,
+    pub element: Option<fn() -> TypeBinding>,
+    /// The value's Rust type (`bool`, `units::Emu`, a token enum's name); empty for an
+    /// element or a choice.
+    pub value: &'static str,
+    /// Whether the field holds any number of elements (a `Vec`) rather than one.
+    pub many: bool,
+}
+
+/// A struct's binding to a complex type.
+#[derive(Debug, Clone, Copy)]
+pub struct TypeBinding {
+    pub rust: &'static str,
+    pub ct: &'static str,
+    pub fields: &'static [FieldBinding],
+}
+
+/// A choice enum's variants and the element each reads.
+#[derive(Debug, Clone, Copy)]
+pub struct ChoiceBinding {
+    pub rust: &'static str,
+    pub variants: &'static [ChoiceVariant],
+}
+
+/// One variant of a choice enum: the element it reads and what that element holds,
+/// a type's binding or, for a simple element, the value's Rust type.
+#[derive(Debug, Clone, Copy)]
+pub struct ChoiceVariant {
+    pub variant: &'static str,
+    pub xml: &'static str,
+    pub element: Option<fn() -> TypeBinding>,
+    pub value: &'static str,
+}
+
+/// A token enum's binding to a simple type.
+#[derive(Debug, Clone, Copy)]
+pub struct TokenBinding {
+    pub rust: &'static str,
+    pub st: &'static str,
+    pub tokens: &'static [&'static str],
+}
+
+/// The binding of a union or list simple type's value: its member types in schema order
+/// (or its item type), so a token it holds is the row of the member that lists it.
+#[derive(Debug, Clone, Copy)]
+pub struct UnionBinding {
+    pub rust: &'static str,
+    pub st: &'static str,
+    pub members: &'static [UnionMember],
+    /// Whether the value is a whitespace-separated list of its item type.
+    pub list: bool,
+}
+
+/// One member type of a union.
+#[derive(Debug, Clone, Copy)]
+pub enum UnionMember {
+    /// A token enum.
+    Token(TokenBinding),
+    /// Any other value, by the Rust type that holds it (`i64`, `String`, ...).
+    Value(&'static str),
+}
+
+/// A choice enum the derive gave a binding table.
+pub trait BoundChoice {
+    fn binding() -> ChoiceBinding;
+}
+
+/// A type the derive gave a binding table.
+pub trait Bound {
+    fn binding() -> TypeBinding;
+}
+
+impl<T: Bound> Bound for Box<T> {
+    fn binding() -> TypeBinding {
+        T::binding()
+    }
+}

@@ -1,8 +1,14 @@
 //! Links: an annotation over what a linked group or glyph run draws.
 //!
 //! A URL is a URI action. A slide jump is a go-to to the page that slide
-//! became, the next or the previous page, or the first or the last; the
-//! end of the show has no page to go to and writes no annotation. The
+//! became, the next or the previous page, or the first or the last. The
+//! end of the show writes no annotation: it has no page to go to, and PDF
+//! has no action that ends a presentation or closes the document. ISO
+//! 32000 standardises four named actions (`NextPage`, `PrevPage`,
+//! `FirstPage`, `LastPage`), all page moves; any other name is the viewer's
+//! own and a conforming reader may ignore it, so writing one would make the
+//! link work in one viewer and do nothing in the next. A go-to the last
+//! page would be a different jump from the one the deck states. The
 //! rectangle is the box what the link's items draw covers on the page,
 //! which is what a reader's pointer is tested against.
 
@@ -28,6 +34,8 @@ fn target(jump: SlideJump, page_no: usize, pages: &[Ref]) -> Option<Ref> {
         SlideJump::Previous => page_no.checked_sub(2)?,
         SlideJump::First => 0,
         SlideJump::Last => pages.len().checked_sub(1)?,
+        // No page and no portable action ends a show (the module states
+        // why), so the end of the show goes nowhere.
         SlideJump::EndShow => return None,
     };
     pages.get(index).copied()

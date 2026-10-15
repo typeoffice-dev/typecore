@@ -26,6 +26,9 @@ ttf-parser.workspace = true
 libm.workspace = true
 
 [dev-dependencies]
+# A TIFF and a lossless WebP written for the picture tests.
+image.workspace = true
+tiff.workspace = true
 # The reader the tests share for what a written PDF holds.
 slideglance-pdf-inspect = { path = "../../testing/pdf-inspect" }
 png.workspace = true

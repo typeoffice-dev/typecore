@@ -1,6 +1,6 @@
 [package]
 name = "slideglance-image"
-description = "Picture decoding: PNG, JPEG, GIF and BMP files read into straight RGBA pixels under a pixel budget"
+description = "Picture decoding: PNG, JPEG, GIF, BMP, TIFF and WebP files read into straight RGBA pixels under a pixel budget"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,5 +17,6 @@ png.workspace = true
 zune-jpeg.workspace = true
 gif.workspace = true
 image.workspace = true
+tiff.workspace = true
 usvg.workspace = true
 roxmltree.workspace = true

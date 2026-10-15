@@ -1,11 +1,13 @@
 //! The display list's images as `data:` URLs.
 //!
-//! An encoded image is embedded as its own file when SVG viewers decode its
-//! format (PNG, JPEG, GIF, WebP, SVG). Decoded pixels ([`ImageFormat::Rgba8`])
-//! are encoded as PNG here, unpremultiplied first when they are
-//! premultiplied, since PNG stores straight alpha. A BMP, which no SVG
-//! viewer is relied on to decode, is decoded by `slideglance-image` and
-//! re-encoded as PNG. TIFF is refused: no decoder in the workspace reads it.
+//! An encoded image is embedded as its own file when every SVG viewer
+//! decodes its format (PNG, JPEG, GIF, SVG). Decoded pixels
+//! ([`ImageFormat::Rgba8`]) are encoded as PNG here, unpremultiplied first
+//! when they are premultiplied, since PNG stores straight alpha. A BMP, a
+//! TIFF and a WebP, which not every SVG viewer decodes (a browser shows no
+//! BMP or TIFF inside an SVG, and an SVG renderer outside a browser may
+//! read no WebP), are decoded by `slideglance-image` and re-encoded as PNG,
+//! so the SVG shows them wherever it is opened.
 
 use png::{BitDepth, ColorType, Encoder};
 use slideglance_draw::{Alpha, ImageData, ImageFormat};
@@ -30,10 +32,6 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             media = "image/gif";
             &image.bytes
         }
-        ImageFormat::Webp => {
-            media = "image/webp";
-            &image.bytes
-        }
         ImageFormat::Svg => {
             media = "image/svg+xml";
             &image.bytes
@@ -43,7 +41,7 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             encoded = encode_png(image.width, image.height, alpha, &image.bytes)?;
             &encoded
         }
-        ImageFormat::Bmp => {
+        ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => {
             let pixels = decode(image).map_err(SvgError::Image)?;
             media = "image/png";
             encoded = encode_png(
@@ -54,8 +52,6 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             )?;
             &encoded
         }
-        // NOT_IMPLEMENTED: re-encoding TIFF pictures as PNG for SVG
-        ImageFormat::Tiff => return Err(SvgError::UnsupportedImage(ImageFormat::Tiff)),
     };
     Ok(format!("data:{media};base64,{}", base64(bytes)))
 }
@@ -89,7 +85,10 @@ mod tests {
     use std::io::Cursor;
     use std::sync::Arc;
 
+    use image::ExtendedColorType;
+    use image::codecs::webp::WebPEncoder;
     use png::Decoder;
+    use tiff::encoder::{TiffEncoder, colortype};
 
     use super::*;
 
@@ -130,18 +129,39 @@ mod tests {
         out
     }
 
+    /// A 1 by 1 TIFF of one green pixel.
+    fn green_tiff() -> Vec<u8> {
+        let mut out = Cursor::new(Vec::new());
+        TiffEncoder::new(&mut out)
+            .expect("an encoder")
+            .write_image::<colortype::RGB8>(1, 1, &[0, 255, 0])
+            .expect("a TIFF");
+        out.into_inner()
+    }
+
+    /// A 1 by 1 lossless WebP of one blue pixel.
+    fn blue_webp() -> Vec<u8> {
+        let mut out = Vec::new();
+        WebPEncoder::new_lossless(&mut out)
+            .encode(&[0, 0, 255, 255], 1, 1, ExtendedColorType::Rgba8)
+            .expect("a WebP");
+        out
+    }
+
     #[test]
-    fn a_bmp_is_re_encoded_as_png_and_tiff_is_refused() {
+    fn a_bmp_a_tiff_and_a_webp_are_re_encoded_as_png() {
         let url = data_url(&image(ImageFormat::Bmp, &red_bmp())).expect("a PNG");
         assert_eq!(decoded_pixel(&url), vec![255, 0, 0, 255]);
-        assert!(matches!(
-            data_url(&image(ImageFormat::Bmp, b"BM")),
-            Err(SvgError::Image(_))
-        ));
-        assert_eq!(
-            data_url(&image(ImageFormat::Tiff, b"II")),
-            Err(SvgError::UnsupportedImage(ImageFormat::Tiff))
-        );
+        let url = data_url(&image(ImageFormat::Tiff, &green_tiff())).expect("a PNG");
+        assert_eq!(decoded_pixel(&url), vec![0, 255, 0, 255]);
+        let url = data_url(&image(ImageFormat::Webp, &blue_webp())).expect("a PNG");
+        assert_eq!(decoded_pixel(&url), vec![0, 0, 255, 255]);
+        for format in [ImageFormat::Bmp, ImageFormat::Tiff, ImageFormat::Webp] {
+            assert!(matches!(
+                data_url(&image(format, b"BM")),
+                Err(SvgError::Image(_))
+            ));
+        }
     }
 
     /// Decodes the single pixel of a PNG this module wrote.

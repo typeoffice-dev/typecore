@@ -74,6 +74,8 @@ pub(crate) struct Painter<'f> {
     /// The faces SVG pictures set their text in, loaded on first use.
     svg_fonts: Option<SvgFonts>,
     losses: Vec<SvgLoss>,
+    /// How many picture files were decoded or read, each once.
+    pub(crate) decoded: usize,
 }
 
 impl<'f> Painter<'f> {
@@ -84,13 +86,16 @@ impl<'f> Painter<'f> {
             svgs: BTreeMap::new(),
             svg_fonts: None,
             losses: Vec::new(),
+            decoded: 0,
         }
     }
 
-    pub(crate) fn into_losses(mut self) -> Vec<SvgLoss> {
+    /// What SVG pictures lost, each kind once, and how many picture files
+    /// were decoded or read.
+    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize) {
         self.losses.sort();
         self.losses.dedup();
-        self.losses
+        (self.losses, self.decoded)
     }
 
     pub(crate) fn lose(&mut self, losses: &[SvgLoss]) {
