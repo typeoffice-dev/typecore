@@ -225,7 +225,7 @@ fn composite_metrics(document: &Document, dict: &Dict, base: &str) -> Result<Met
             return Err(GlyphError::UnsupportedEncoding {
                 font: base.to_string(),
                 encoding,
-            })
+            });
         }
     };
     let descendant = match dict.get("DescendantFonts") {

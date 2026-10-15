@@ -12,11 +12,11 @@
 //! answers a different number.
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
-use slideglance_pdf_inspect::{read_glyphs, GlyphError};
+use slideglance_pdf_inspect::{GlyphError, read_glyphs};
 
 mod common;
 
-use common::{assert_glyphs, file, stream, Expected, EPSILON};
+use common::{EPSILON, Expected, assert_glyphs, file, stream};
 
 /// Page 1's content: one text object of two lines, Quartz-shaped.
 ///
@@ -175,10 +175,12 @@ fn a_quartz_shaped_page_reads_each_glyph_at_its_origin() {
     );
     // A's own advance: 0.5 * 0.9 units of 12 pt, with no Tc in it.
     assert!((pages[0].glyphs[0].advance_pt - 5.4).abs() < EPSILON);
-    assert!(pages[0]
-        .glyphs
-        .iter()
-        .all(|g| g.object == 0 && !g.invisible));
+    assert!(
+        pages[0]
+            .glyphs
+            .iter()
+            .all(|g| g.object == 0 && !g.invisible)
+    );
 }
 
 #[test]

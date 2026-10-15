@@ -65,6 +65,7 @@ mod error;
 mod fonts;
 mod handout;
 mod images;
+mod jpeg;
 mod links;
 mod outline;
 mod page;

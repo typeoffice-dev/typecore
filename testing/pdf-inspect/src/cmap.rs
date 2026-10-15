@@ -33,12 +33,11 @@ impl UnicodeMap {
                         "beginbfrange" => section = Some("bfrange"),
                         "endbfchar" => {
                             for pair in operands.chunks(2) {
-                                if let [Value::Str(source), destination] = pair {
-                                    if let (Some(code), Some(text)) =
+                                if let [Value::Str(source), destination] = pair
+                                    && let (Some(code), Some(text)) =
                                         (code_of(source), text_of(destination))
-                                    {
-                                        out.map.insert((source.len(), code), text);
-                                    }
+                                {
+                                    out.map.insert((source.len(), code), text);
                                 }
                             }
                             section = None;

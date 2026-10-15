@@ -176,7 +176,7 @@ impl Document {
                     _ => {
                         return Err(GlyphError::Malformed {
                             what: format!("object stream {container}: its header"),
-                        })
+                        });
                     }
                 }
             }
@@ -251,7 +251,7 @@ impl Document {
             Some(_) => {
                 return Err(GlyphError::Malformed {
                     what: format!("object {number}: its /Filter"),
-                })
+                });
             }
         };
         let mut data = raw.clone();
@@ -262,7 +262,7 @@ impl Document {
                 other => {
                     return Err(GlyphError::UnsupportedFilter {
                         filter: other.to_string(),
-                    })
+                    });
                 }
             };
         }

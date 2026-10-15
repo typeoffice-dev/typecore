@@ -12,11 +12,11 @@
 
 use std::fmt::Write as _;
 
-use slideglance_pdf_inspect::{read_glyphs, GlyphError};
+use slideglance_pdf_inspect::{GlyphError, read_glyphs};
 
 mod common;
 
-use common::{assert_glyphs, file, stream, Expected};
+use common::{Expected, assert_glyphs, file, stream};
 
 /// The four scripts, each three characters as UTF-16BE hex, in CID order
 /// from 1: Japanese, Korean, Simplified Chinese, Traditional Chinese.

@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::objects::{object_with, objects, Object};
-use crate::tokens::{array_after, ref_after, tokens, utf16be, Token};
+use crate::objects::{Object, object_with, objects};
+use crate::tokens::{Token, array_after, ref_after, tokens, utf16be};
 
 /// One text object of a content stream, as the file states it.
 #[derive(Debug, Clone, Default)]
@@ -180,7 +180,14 @@ pub fn vertical_metrics(objects: &[Object]) -> BTreeMap<u16, [f64; 3]> {
     let mut index = 0;
     while index + 3 < flat.len() + 1 {
         match flat.get(index..index + 4) {
-            Some([Token::Num(cid), Token::Num(w1), Token::Num(vx), Token::Num(vy)]) => {
+            Some(
+                [
+                    Token::Num(cid),
+                    Token::Num(w1),
+                    Token::Num(vx),
+                    Token::Num(vy),
+                ],
+            ) => {
                 out.insert(*cid as u16, [*w1, *vx, *vy]);
                 index += 4;
             }

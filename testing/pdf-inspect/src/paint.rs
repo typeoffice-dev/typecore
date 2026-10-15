@@ -8,7 +8,7 @@
 //! clip's bounds. Only bounds are kept: whether a clip is a run of glyph
 //! outlines or a gradient-filled rectangle is not decided here.
 
-use crate::text_state::{apply, Matrix};
+use crate::text_state::{Matrix, apply};
 
 /// A region of a page a shading was painted through: the bounds of the
 /// clip in force at the `sh`, at 96 dpi from the media box's top-left

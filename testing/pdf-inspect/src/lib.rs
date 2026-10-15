@@ -31,13 +31,13 @@ mod tokens;
 pub use bytes::{contains, count, find};
 pub use font::strip_subset_tag;
 pub use glyph_error::GlyphError;
-pub use glyphs::{read_glyphs, Glyph, GlyphPage};
-pub use objects::{object_with, objects, objects_with, page_stream, Object};
+pub use glyphs::{Glyph, GlyphPage, read_glyphs};
+pub use objects::{Object, object_with, objects, objects_with, page_stream};
 pub use paint::ShadedClip;
 pub use streams::{inflated_streams, page_content};
 pub use text::{
-    document_text, shown_text, text_objects, to_unicode, vertical_metrics, widths, Item, TextObject,
+    Item, TextObject, document_text, shown_text, text_objects, to_unicode, vertical_metrics, widths,
 };
 pub use tokens::{
-    array_after, names, numbers_after, ref_after, text_after, tokens, utf16be, Token,
+    Token, array_after, names, numbers_after, ref_after, text_after, tokens, utf16be,
 };

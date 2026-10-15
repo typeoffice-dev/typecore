@@ -337,12 +337,13 @@ impl<'a> Lexer<'a> {
             let mut ahead = self.clone();
             if let (Some(Token::Num(generation)), Some(Token::Keyword(word))) =
                 (ahead.next_token()?, ahead.next_token()?)
+                && word == "R"
+                && generation >= 0.0
+                && generation.fract() == 0.0
             {
-                if word == "R" && generation >= 0.0 && generation.fract() == 0.0 {
-                    *self = ahead;
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    return Ok(Value::Ref(first as u32, generation as u16));
-                }
+                *self = ahead;
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                return Ok(Value::Ref(first as u32, generation as u16));
             }
         }
         Ok(Value::Num(first))
@@ -380,15 +381,15 @@ fn decode_name(raw: &[u8]) -> String {
     let mut bytes = Vec::with_capacity(raw.len());
     let mut index = 0;
     while index < raw.len() {
-        if raw[index] == b'#' {
-            if let (Some(high), Some(low)) = (
+        if raw[index] == b'#'
+            && let (Some(high), Some(low)) = (
                 raw.get(index + 1).copied().and_then(hex_value),
                 raw.get(index + 2).copied().and_then(hex_value),
-            ) {
-                bytes.push(high << 4 | low);
-                index += 3;
-                continue;
-            }
+            )
+        {
+            bytes.push(high << 4 | low);
+            index += 3;
+            continue;
         }
         bytes.push(raw[index]);
         index += 1;
