@@ -219,6 +219,18 @@ pub fn shape_with_context(
     })
 }
 
+/// Whether [`shape`] lays `text` out right to left: its glyphs then come
+/// in visual order, the last character's first. The direction is the one
+/// the shaper reads from the text's own script, an Arabic or a Hebrew
+/// segment running right to left.
+#[must_use]
+pub fn shapes_right_to_left(text: &str) -> bool {
+    let mut buffer = UnicodeBuffer::new();
+    buffer.push_str(text);
+    buffer.guess_segment_properties();
+    buffer.direction() == Direction::RightToLeft
+}
+
 /// [`shape_with_context`] with the buffer and the features it makes
 /// shaped by `shape`, which is handed both and answers the glyphs.
 fn shaped_by(
@@ -502,6 +514,17 @@ mod tests {
         ("Microsoft YaHei Han (Hans)", 2048, 12.0, 12.0),
         ("Microsoft JhengHei Han (Hant)", 2048, 12.0, 12.0),
     ];
+
+    /// Arabic and Hebrew run right to left; Latin, the four CJK scripts
+    /// and digits alone do not.
+    #[test]
+    fn arabic_and_hebrew_shape_right_to_left() {
+        assert!(super::shapes_right_to_left("مرحبا"));
+        assert!(super::shapes_right_to_left("שלום"));
+        for ltr in ["Hello", "한국어", "日本語", "中文", "漢字", "123"] {
+            assert!(!super::shapes_right_to_left(ltr), "{ltr}");
+        }
+    }
 
     #[test]
     fn a_glyph_advances_on_powerpoints_eighth_of_a_point_grid() {

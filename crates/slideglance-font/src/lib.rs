@@ -146,7 +146,7 @@ pub use script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 pub use shaping::{
     ADVANCE_GRID_PX, KernThreshold, MissingGlyphAdvance, ShapeOptions, ShapedGlyph,
     glyph_advance_px, shape, shape_with_context, shaped_advance, shaped_advance_px,
-    snap_advance_px, tracked_advance_px, tracking_step_px, upright_advance,
+    shapes_right_to_left, snap_advance_px, tracked_advance_px, tracking_step_px, upright_advance,
 };
 pub use text_engine::{RenderMode, TextEngine, TextEngineBuilder};
 pub use text_measure::{
@@ -163,9 +163,9 @@ pub use text_measurer::{
 };
 pub use text_path::{
     DEFAULT_DECIMAL_PLACES, GlyphAdvances, OutlineCommand, UprightGlyph, UprightOutline,
-    glyphs_to_outline, glyphs_to_svg_path, outline_to_svg_path, text_to_outline, text_to_svg_path,
-    text_to_svg_path_kerned, text_to_svg_path_with_precision, upright_char_outline,
-    upright_char_to_svg_path,
+    glyph_outline, glyphs_to_outline, glyphs_to_svg_path, outline_to_svg_path, text_to_outline,
+    text_to_svg_path, text_to_svg_path_kerned, text_to_svg_path_with_precision,
+    upright_char_outline, upright_char_to_svg_path,
 };
 pub use ttc::{extract_first_ttc_face, extract_ttc_faces, is_ttc, parse_font_data, ttc_face_count};
 pub use variants::{pin_axes, resolve_styled};

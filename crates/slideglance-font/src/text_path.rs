@@ -288,6 +288,30 @@ pub fn glyphs_to_outline(
     (builder.commands, cursor_x)
 }
 
+/// The outline of the glyph `id` of `face` drawn at `size_px` with its
+/// origin at `x` on the baseline `y`, as path commands in px with `y`
+/// growing down: what a backend draws a placed glyph from. Empty for a
+/// glyph with no outline (a space) and for a face whose em is zero units.
+#[must_use]
+pub fn glyph_outline(
+    face: &FontFace,
+    id: u16,
+    x: f64,
+    y: f64,
+    size_px: f64,
+) -> Vec<OutlineCommand> {
+    let upem = f64::from(face.units_per_em());
+    if upem == 0.0 {
+        return Vec::new();
+    }
+    let mut builder = OutlineCollector::new();
+    builder.set_origin(x, y, size_px / upem);
+    let _bbox = face
+        .face()
+        .outline_glyph(ttf_parser::GlyphId(id), &mut builder);
+    builder.commands
+}
+
 /// One character drawn standing upright in a vertical line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct UprightGlyph {

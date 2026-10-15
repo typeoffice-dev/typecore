@@ -61,21 +61,35 @@ pub fn resolve_caps(mut body: TextBody) -> TextBody {
 /// paragraphs a frame will hold resolves before it measures them, so a
 /// box is sized for the capitals that are drawn in it.
 pub fn resolve_caps_in(paragraphs: &mut [Paragraph]) {
+    resolve_caps_in_tracked(paragraphs);
+}
+
+/// [`resolve_caps_in`], answering for every paragraph the index of the run
+/// each resolved run came from: a `small` run splits into several, so a
+/// reader holding something per stated run (its paint) finds it through
+/// this. A paragraph no run of which states a casing maps every run to
+/// itself.
+pub fn resolve_caps_in_tracked(paragraphs: &mut [Paragraph]) -> Vec<Vec<usize>> {
     let has_caps = paragraphs
         .iter()
         .any(|p| p.runs.iter().any(|r| r.properties.caps.is_some()));
     if !has_caps {
-        return;
+        return paragraphs
+            .iter()
+            .map(|p| (0..p.runs.len()).collect())
+            .collect();
     }
     let default_font_size = default_font_size_of(paragraphs);
-    for paragraph in paragraphs {
-        resolve_paragraph_caps(paragraph, default_font_size);
-    }
+    paragraphs
+        .iter_mut()
+        .map(|paragraph| resolve_paragraph_caps(paragraph, default_font_size))
+        .collect()
 }
 
-fn resolve_paragraph_caps(paragraph: &mut Paragraph, default_font_size: f64) {
+fn resolve_paragraph_caps(paragraph: &mut Paragraph, default_font_size: f64) -> Vec<usize> {
     let mut resolved = Vec::with_capacity(paragraph.runs.len());
-    for run in paragraph.runs.drain(..) {
+    let mut origins = Vec::with_capacity(paragraph.runs.len());
+    for (index, run) in paragraph.runs.drain(..).enumerate() {
         match run.properties.caps {
             Some(TextCaps::All) => resolved.push(all_caps_run(run)),
             Some(TextCaps::Small) => {
@@ -83,8 +97,10 @@ fn resolve_paragraph_caps(paragraph: &mut Paragraph, default_font_size: f64) {
             }
             Some(TextCaps::None) | None => resolved.push(run),
         }
+        origins.resize(resolved.len(), index);
     }
     paragraph.runs = resolved;
+    origins
 }
 
 /// `cap="all"`: every letter drawn as a capital, at the run's own size.
@@ -175,6 +191,25 @@ mod tests {
         assert_eq!(
             out.paragraphs[0].runs[0].properties.font_size,
             Some(Pt(18.0))
+        );
+    }
+
+    /// A small-caps run splits in three, and the runs around it keep their
+    /// own indices, so a paint held per stated run is found for each.
+    #[test]
+    fn each_resolved_run_names_the_run_it_came_from() {
+        let mut body = body_of(vec![
+            run("A", None, None),
+            run("PowerPoint", Some(TextCaps::Small), Some(Pt(20.0))),
+            run("z", Some(TextCaps::All), None),
+        ]);
+        let origins = resolve_caps_in_tracked(&mut body.paragraphs);
+        assert_eq!(origins, vec![vec![0, 1, 1, 1, 1, 2]]);
+        assert_eq!(body.paragraphs[0].runs.len(), 6);
+        let mut plain = body_of(vec![run("a", None, None), run("b", None, None)]);
+        assert_eq!(
+            resolve_caps_in_tracked(&mut plain.paragraphs),
+            vec![vec![0, 1]]
         );
     }
 
