@@ -220,10 +220,10 @@ fn finish(element: &mut Element) {
             .children
             .retain(|c| !matches!(c, Node::Text(t) if t.trim().is_empty()));
     }
-    if let [Node::Text(t)] = element.children.as_slice() {
-        if t.is_empty() {
-            element.children.clear();
-        }
+    if let [Node::Text(t)] = element.children.as_slice()
+        && t.is_empty()
+    {
+        element.children.clear();
     }
 }
 
@@ -241,10 +241,10 @@ pub fn normalize_value(v: &str) -> String {
         "false" | "off" => return "0".into(),
         _ => {}
     }
-    if let Some(num) = v.strip_suffix('%') {
-        if let Ok(x) = num.parse::<f64>() {
-            return canonical_number(x * 1000.0);
-        }
+    if let Some(num) = v.strip_suffix('%')
+        && let Ok(x) = num.parse::<f64>()
+    {
+        return canonical_number(x * 1000.0);
     }
     for (unit, emu) in [
         ("in", 914400.0),
@@ -254,19 +254,17 @@ pub fn normalize_value(v: &str) -> String {
         ("pc", 152400.0),
         ("pi", 152400.0),
     ] {
-        if let Some(num) = v.strip_suffix(unit) {
-            if let Ok(x) = num.parse::<f64>() {
-                return canonical_number(x * emu);
-            }
+        if let Some(num) = v.strip_suffix(unit)
+            && let Ok(x) = num.parse::<f64>()
+        {
+            return canonical_number(x * emu);
         }
     }
     let looks_numeric = !v.is_empty()
         && v.bytes()
             .all(|b| b.is_ascii_digit() || b == b'-' || b == b'+' || b == b'.');
-    if looks_numeric {
-        if let Ok(x) = v.parse::<f64>() {
-            return canonical_number(x);
-        }
+    if looks_numeric && let Ok(x) = v.parse::<f64>() {
+        return canonical_number(x);
     }
     v.to_string()
 }
@@ -347,8 +345,75 @@ pub struct PartDifference {
     pub detail: String,
 }
 
+/// `e` with the element children of every element put in name order, children of one
+/// name keeping their order among themselves; an element holding text keeps its children
+/// as they are. Two trees equal in this form differ at most in the order of siblings of
+/// different names.
+pub fn in_name_order(e: &Element) -> Element {
+    let mut children: Vec<Node> = e
+        .children
+        .iter()
+        .map(|c| match c {
+            Node::Element(x) => Node::Element(in_name_order(x)),
+            Node::Text(t) => Node::Text(t.clone()),
+        })
+        .collect();
+    if children.iter().all(|c| matches!(c, Node::Element(_))) {
+        children.sort_by(|x, y| match (x, y) {
+            (Node::Element(x), Node::Element(y)) => x.name.cmp(&y.name),
+            _ => std::cmp::Ordering::Equal,
+        });
+    }
+    Element {
+        name: e.name.clone(),
+        attributes: e.attributes.clone(),
+        children,
+    }
+}
+
 /// Compares two packages part by part.
 pub fn diff_packages(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
+    diff_packages_with(a, b, None)
+}
+
+/// Compares two packages part by part with every XML part put [`in_name_order`] first:
+/// the differences left are those that are not only the order of differently named
+/// siblings.
+pub fn diff_packages_in_name_order(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
+    diff_packages_with(a, b, Some(in_name_order))
+}
+
+/// How two packages compare.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Comparison {
+    /// Nothing differs.
+    Same,
+    /// Only the order of differently named siblings differs.
+    ChildOrderOnly,
+    /// Something else differs: the differences found with every part's children
+    /// [`in_name_order`], so a reordering neither hides nor multiplies them.
+    Different(Vec<PartDifference>),
+}
+
+/// Compares two packages and says whether they are the same, differ only in the order of
+/// differently named siblings, or differ otherwise.
+pub fn compare_packages(a: &[u8], b: &[u8]) -> Result<Comparison, Error> {
+    if diff_packages(a, b)?.is_empty() {
+        return Ok(Comparison::Same);
+    }
+    let rest = diff_packages_in_name_order(a, b)?;
+    Ok(if rest.is_empty() {
+        Comparison::ChildOrderOnly
+    } else {
+        Comparison::Different(rest)
+    })
+}
+
+fn diff_packages_with(
+    a: &[u8],
+    b: &[u8],
+    normalize: Option<fn(&Element) -> Element>,
+) -> Result<Vec<PartDifference>, Error> {
     let pa = read_package(a)?;
     let pb = read_package(b)?;
     let mut out = Vec::new();
@@ -377,6 +442,10 @@ pub fn diff_packages(a: &[u8], b: &[u8]) -> Result<Vec<PartDifference>, Error> {
             let tb = relationships_of(&pb, name).and_then(|r| parse(y, Some(&r)));
             match (ta, tb) {
                 (Ok(ta), Ok(tb)) => {
+                    let (ta, tb) = match normalize {
+                        Some(f) => (f(&ta), f(&tb)),
+                        None => (ta, tb),
+                    };
                     let d = if name == "[Content_Types].xml" {
                         diff_content_types(&ta, &tb)
                     } else {
@@ -503,6 +572,40 @@ fn diff_content_types(a: &Element, b: &Element) -> Vec<Difference> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn siblings_of_different_names_reordered_are_equal_only_in_name_order() {
+        let a = br#"<m:mPr xmlns:m="urn:m"><m:mcs><m:mc/></m:mcs><m:cGpRule m:val="0"/><m:ctrlPr/></m:mPr>"#;
+        let b = br#"<m:mPr xmlns:m="urn:m"><m:cGpRule m:val="0"/><m:mcs><m:mc/></m:mcs><m:ctrlPr/></m:mPr>"#;
+        let (ta, tb) = (
+            super::parse(a, None).unwrap(),
+            super::parse(b, None).unwrap(),
+        );
+        assert!(!super::diff(&ta, &tb).is_empty());
+        assert!(super::diff(&super::in_name_order(&ta), &super::in_name_order(&tb)).is_empty());
+    }
+
+    #[test]
+    fn siblings_of_one_name_reordered_still_differ_in_name_order() {
+        let a = br#"<p xmlns="urn:x"><r>1</r><r>2</r><e/></p>"#;
+        let b = br#"<p xmlns="urn:x"><r>2</r><r>1</r><e/></p>"#;
+        let (ta, tb) = (
+            super::parse(a, None).unwrap(),
+            super::parse(b, None).unwrap(),
+        );
+        assert!(!super::diff(&super::in_name_order(&ta), &super::in_name_order(&tb)).is_empty());
+    }
+
+    #[test]
+    fn an_element_holding_text_keeps_its_order() {
+        let a = br#"<p xmlns="urn:x">a<b/><i/></p>"#;
+        let b = br#"<p xmlns="urn:x">a<i/><b/></p>"#;
+        let (ta, tb) = (
+            super::parse(a, None).unwrap(),
+            super::parse(b, None).unwrap(),
+        );
+        assert!(!super::diff(&super::in_name_order(&ta), &super::in_name_order(&tb)).is_empty());
+    }
+
     use super::*;
 
     const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -545,15 +648,34 @@ mod tests {
         assert_eq!(diff_xml(x.as_bytes(), y.as_bytes()).unwrap().len(), 1);
     }
 
+    /// A package of one part, `ppt/x.xml`.
+    fn pkg(part: &[u8]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("ppt/x.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, part).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn packages_differing_only_in_sibling_order_compare_as_child_order_only() {
+        let a = pkg(br#"<p xmlns="urn:x"><b/><c v="1"/><d/></p>"#);
+        let reordered = pkg(br#"<p xmlns="urn:x"><c v="1"/><b/><d/></p>"#);
+        let changed = pkg(br#"<p xmlns="urn:x"><c v="2"/><b/><d/></p>"#);
+        assert_eq!(compare_packages(&a, &a).unwrap(), Comparison::Same);
+        assert_eq!(
+            compare_packages(&a, &reordered).unwrap(),
+            Comparison::ChildOrderOnly
+        );
+        let Comparison::Different(found) = compare_packages(&a, &changed).unwrap() else {
+            panic!("a changed value is a difference");
+        };
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].detail.contains("@v"), "{found:?}");
+    }
+
     #[test]
     fn ill_formed_parts_compare_by_bytes() {
-        let pkg = |part: &[u8]| {
-            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-            zip.start_file("ppt/x.xml", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            std::io::Write::write_all(&mut zip, part).unwrap();
-            zip.finish().unwrap().into_inner()
-        };
         let bad = b"<a><b></a>";
         assert_eq!(diff_packages(&pkg(bad), &pkg(bad)).unwrap(), vec![]);
         assert_eq!(
