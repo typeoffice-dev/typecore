@@ -12,3 +12,8 @@ workspace = true
 
 [dependencies]
 slideglance-draw.workspace = true
+png.workspace = true
+
+[dev-dependencies]
+slideglance-color.workspace = true
+roxmltree.workspace = true
