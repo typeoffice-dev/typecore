@@ -17,6 +17,23 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    /// WCAG 2's relative luminance: the channels decoded to linear light by the sRGB curve
+    /// and weighted 0.2126, 0.7152 and 0.0722.
+    #[must_use]
+    pub fn relative_luminance(self) -> f64 {
+        let linear = |c: u8| crate::srgb_decode(f64::from(c) / 255.0);
+        0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
+    }
+
+    /// WCAG 2's contrast ratio between two colors, from 1 to 21: the lighter luminance plus
+    /// 0.05 over the darker plus 0.05.
+    #[must_use]
+    pub fn contrast_ratio(self, other: Rgb) -> f64 {
+        let (a, b) = (self.relative_luminance(), other.relative_luminance());
+        let (light, dark) = if a >= b { (a, b) } else { (b, a) };
+        (light + 0.05) / (dark + 0.05)
+    }
+
     /// Constructs an `Rgb` from raw 8-bit channel values.
     #[inline]
     #[must_use]
@@ -147,6 +164,22 @@ mod tests {
             Rgb::from_hex("#GG0000"),
             Err(ColorParseError::InvalidDigit(_))
         ));
+    }
+
+    #[test]
+    fn contrast_runs_from_1_to_21_as_wcag_2_defines_it() {
+        let black = Rgb::new(0, 0, 0);
+        let white = Rgb::new(0xFF, 0xFF, 0xFF);
+        assert!((black.contrast_ratio(white) - 21.0).abs() < 1e-9);
+        assert!((white.contrast_ratio(white) - 1.0).abs() < 1e-9);
+        // #777777 on white is the familiar 4.48, just under the 4.5 of normal text.
+        let grey = Rgb::new(0x77, 0x77, 0x77);
+        assert!(
+            (grey.contrast_ratio(white) - 4.478).abs() < 0.001,
+            "{}",
+            grey.contrast_ratio(white)
+        );
+        assert_eq!(grey.contrast_ratio(white), white.contrast_ratio(grey));
     }
 
     #[test]

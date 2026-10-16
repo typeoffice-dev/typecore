@@ -28,7 +28,7 @@ pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
 
 /// One node of the tree to lay out.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LayoutNode<K, C> {
     /// What the node's frame is filed under. Unique in the tree.
     pub key: K,
@@ -40,7 +40,7 @@ pub struct LayoutNode<K, C> {
 }
 
 /// A container of children, or a leaf the caller measures.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NodeKind<K, C> {
     Container(Vec<LayoutNode<K, C>>),
     /// A leaf and what the measure function needs to size it.
