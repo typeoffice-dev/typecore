@@ -194,7 +194,7 @@ impl Affine {
     #[must_use]
     pub fn skew_x(degrees: f64) -> Self {
         Self {
-            c: degrees.to_radians().tan(),
+            c: libm::tan(degrees.to_radians()),
             ..Self::IDENTITY
         }
     }
@@ -203,7 +203,7 @@ impl Affine {
     #[must_use]
     pub fn skew_y(degrees: f64) -> Self {
         Self {
-            b: degrees.to_radians().tan(),
+            b: libm::tan(degrees.to_radians()),
             ..Self::IDENTITY
         }
     }
@@ -212,7 +212,7 @@ impl Affine {
     /// `cx`, `cy`.
     #[must_use]
     pub fn rotate(degrees: f64, cx: f64, cy: f64) -> Self {
-        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (sin, cos) = libm::sincos(degrees.to_radians());
         Self::translate(cx, cy)
             .then(Self {
                 a: cos,
@@ -285,7 +285,7 @@ impl Affine {
     /// axes: the lengths of the images of the two unit vectors.
     #[must_use]
     pub fn axis_scales(self) -> (f64, f64) {
-        (self.a.hypot(self.b), self.c.hypot(self.d))
+        (libm::hypot(self.a, self.b), libm::hypot(self.c, self.d))
     }
 
     /// The axis-aligned box covering `rect` mapped through this.

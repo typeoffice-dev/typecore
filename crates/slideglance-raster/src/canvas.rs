@@ -209,7 +209,9 @@ impl<'f> Painter<'f> {
             // The outline the stroke covers, filled as a crisp area: a
             // tolerance of a tenth of a target pixel in the path's space.
             let [a, b, c, d, _, _] = at.as_coeffs();
-            let scale = a.hypot(b).max(c.hypot(d)).max(f64::MIN_POSITIVE);
+            let scale = libm::hypot(a, b)
+                .max(libm::hypot(c, d))
+                .max(f64::MIN_POSITIVE);
             let outline = kurbo::stroke(
                 path.iter(),
                 &style,

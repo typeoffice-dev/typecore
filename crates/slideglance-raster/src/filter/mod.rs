@@ -74,8 +74,8 @@ fn grid(at: kurbo::Affine) -> Grid {
         }
     } else {
         let (sx, sy) = (
-            a.hypot(b).max(f64::MIN_POSITIVE),
-            c.hypot(d).max(f64::MIN_POSITIVE),
+            libm::hypot(a, b).max(f64::MIN_POSITIVE),
+            libm::hypot(c, d).max(f64::MIN_POSITIVE),
         );
         Grid {
             user_to_space: kurbo::Affine::scale_non_uniform(sx, sy),

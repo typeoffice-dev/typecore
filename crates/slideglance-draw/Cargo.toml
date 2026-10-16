@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+libm.workspace = true
 slideglance-units.workspace = true
 slideglance-color.workspace = true
 kurbo.workspace = true

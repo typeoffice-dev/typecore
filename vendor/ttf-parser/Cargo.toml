@@ -1,11 +1,13 @@
-# ttf-parser 0.25.1 as published, with one change in
+# ttf-parser 0.25.1 as published, with these changes: in
 # src/tables/cmap/format4.rs: a format 4 glyph id is the glyph array value
 # plus idDelta modulo 65536, where upstream drops every id from 32768;
 # in src/tables/cmap/format4.rs, format12.rs and format13.rs, `codepoints`
 # reports each code point once and none past U+10FFFF, where upstream walks
 # every range as stated, up to u32::MAX and over every overlap;
-# and src/lib.rs allows mismatched_lifetime_syntaxes, which a path
-# dependency reports where a registry one is capped.
+# src/lib.rs allows mismatched_lifetime_syntaxes, which a path
+# dependency reports where a registry one is capped; and
+# `Transform::new_rotate` and `new_skew` take their sine, cosine and tangent
+# from libm, so they are the same natively and in wasm32.
 # Patched in through [patch.crates-io] in each manifest that builds
 # slideglance-font, until an upstream release carries the fix. The
 # examples, tests and dev-dependencies of the published crate are left out.
@@ -62,6 +64,9 @@ wdth = "wdth"
 [lib]
 name = "ttf_parser"
 path = "src/lib.rs"
+
+[dependencies.libm]
+version = "0.2.16"
 
 [dependencies.core_maths]
 version = "0.1.0"

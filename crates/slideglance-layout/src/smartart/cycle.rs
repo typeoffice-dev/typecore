@@ -28,8 +28,8 @@ pub(super) fn place(n: usize, width: f64, height: f64, node_width: f64) -> Vec<(
         return vec![(Role::Node(0), rect)];
     }
     let angles: Vec<f64> = (0..n).map(|i| 2.0 * PI * i as f64 / n as f64).collect();
-    let xs: Vec<f64> = angles.iter().map(|a| a.sin()).collect();
-    let ys: Vec<f64> = angles.iter().map(|a| -a.cos()).collect();
+    let xs: Vec<f64> = angles.iter().map(|a| libm::sin(*a)).collect();
+    let ys: Vec<f64> = angles.iter().map(|a| -libm::cos(*a)).collect();
     let span = |v: &[f64]| {
         let (lo, hi) = v
             .iter()
@@ -47,7 +47,7 @@ pub(super) fn place(n: usize, width: f64, height: f64, node_width: f64) -> Vec<(
     };
     let fit = |d: f64| room(width, across, d).min(room(height, down, d));
     // Neighbours `d` wide touch at this radius.
-    let touching = 1.0 / (2.0 * (PI / n as f64).sin());
+    let touching = 1.0 / (2.0 * libm::sin(PI / n as f64));
     let limit = [(width, across), (height, down)]
         .iter()
         .filter(|(_, spread)| *spread > FLAT)
@@ -80,4 +80,36 @@ pub(super) fn place(n: usize, width: f64, height: f64, node_width: f64) -> Vec<(
             (Role::Node(i), rect)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FNV-1a over the bits of `values`.
+    fn fnv(values: impl IntoIterator<Item = f64>) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for v in values {
+            for byte in v.to_bits().to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        hash
+    }
+
+    #[test]
+    fn a_cycles_nodes_take_libms_bits() {
+    // Angles where macOS's own math library and libm give other bits (the sine
+    // of 26 degrees, the cosine of 33.1, the tangent of 1.1): a call that went
+    // back to std's float methods fails the pin here. The proof that every
+    // target computes the same bits is the consistency run (testing/consistency).
+        let mut values = Vec::new();
+        for n in 3..=24 {
+            for (_, rect) in place(n, 640.0, 480.0, 90.0) {
+                values.extend([rect.x, rect.y, rect.cx, rect.cy]);
+            }
+        }
+        assert_eq!(fnv(values), 0xaa7f042c36856ba9, "the cycle's bits moved");
+    }
 }

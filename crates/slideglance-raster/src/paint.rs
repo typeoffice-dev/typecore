@@ -83,7 +83,7 @@ impl Painter<'_> {
         let tile = pattern.tile();
         let to_device = at * convert::affine(pattern.transform);
         let [a, b, c, d, _, _] = to_device.as_coeffs();
-        let (sx, sy) = (a.hypot(b), c.hypot(d));
+        let (sx, sy) = (libm::hypot(a, b), libm::hypot(c, d));
         // A tile is drawn no larger than the target: past that its pixels
         // are sampled more coarsely than they were drawn, never finer.
         let side = |length: f64, scale: f64, limit: u16| -> u32 {

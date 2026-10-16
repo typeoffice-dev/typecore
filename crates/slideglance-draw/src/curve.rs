@@ -261,7 +261,7 @@ mod tests {
     }
 
     fn distance(a: Point, b: Point) -> f64 {
-        (a.x - b.x).hypot(a.y - b.y)
+        libm::hypot(a.x - b.x, a.y - b.y)
     }
 
     fn all_at(points: &[Point], centre: Point, radius: f64, within: f64) -> bool {

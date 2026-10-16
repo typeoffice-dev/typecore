@@ -446,8 +446,10 @@ impl Transform {
     /// Creates a new rotation transform.
     #[inline]
     pub fn new_rotate(angle: f32) -> Self {
-        let cc = (angle * core::f32::consts::PI).cos();
-        let ss = (angle * core::f32::consts::PI).sin();
+        // Patched for SlideGlance: libm on every target, so the transform is
+        // the same natively and in wasm32.
+        let cc = libm::cosf(angle * core::f32::consts::PI);
+        let ss = libm::sinf(angle * core::f32::consts::PI);
 
         Transform::new(cc, ss, -ss, cc, 0.0, 0.0)
     }
@@ -455,8 +457,8 @@ impl Transform {
     /// Creates a new skew transform.
     #[inline]
     pub fn new_skew(skew_x: f32, skew_y: f32) -> Self {
-        let x = (skew_x * core::f32::consts::PI).tan();
-        let y = (skew_y * core::f32::consts::PI).tan();
+        let x = libm::tanf(skew_x * core::f32::consts::PI);
+        let y = libm::tanf(skew_y * core::f32::consts::PI);
 
         Transform::new(1.0, y, -x, 1.0, 0.0, 0.0)
     }
