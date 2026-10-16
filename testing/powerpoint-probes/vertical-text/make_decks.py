@@ -7,7 +7,8 @@
   then `vert270`, and the feature deck's `text/vertical` box as
   it is written there.
 - forms.pptx: `eaVert` boxes of `FORMS` (each mark between ideographs), one box per face, one
-  slide per run language.
+  slide per run language; then the Chinese Noto faces' boxes of `FORMS` and `EXTRA_FORMS`, with
+  the Korean and Japanese Noto faces' boxes of `EXTRA_FORMS`, one slide per run language.
 
 Usage: python3 -I make_decks.py <out dir>
 Writes <out dir>/turned.pptx, <out dir>/forms.pptx and <out dir>/boxes.json.
@@ -50,6 +51,15 @@ FORM_FACES = [
 ]
 FORM_LANGS = ["ja-JP", "ko-KR", "zh-CN"]
 FORM_SIZE = 14
+# Marks beyond FORMS whose vertical forms the Noto faces' `vert` lookups cover, and the Chinese
+# Noto faces drawn on slides of their own, FORMS and EXTRA_FORMS in a box each; the Korean and
+# Japanese Noto faces draw EXTRA_FORMS beside them.
+EXTRA_FORMS = "日‘日’日“日”日《日》日〔日〕日…日：日；日"
+CHINESE_NOTO = [
+    "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Serif CJK SC", "Noto Serif CJK TC",
+    "Noto Sans SC", "Noto Sans TC",
+]
+EXTRA_ONLY = ["Noto Sans CJK KR", "Noto Sans CJK JP"]
 
 BOXES = {}
 
@@ -164,6 +174,19 @@ def forms_deck():
                           "lang": lang, "x": x, "y": 10, "w": w, "h": h, "size": FORM_SIZE})
             shapes.append(box(len(boxes), x, 10, w, h, "eaVert",
                               [para(run(FORMS, FORM_SIZE, face, lang))]))
+        slides.append(slide(shapes))
+    columns = [(face, FORMS) for face in CHINESE_NOTO] + [
+        (face, EXTRA_FORMS) for face in CHINESE_NOTO + EXTRA_ONLY]
+    pitch = SLIDE_W / len(columns)
+    for lang in FORM_LANGS:
+        shapes = []
+        for i, (face, text) in enumerate(columns):
+            x, w, h = 6 + i * pitch, pitch - 8, 520
+            label = f"{face} {lang}" + (" extra" if text == EXTRA_FORMS else "")
+            boxes.append({"slide": len(slides) + 1, "label": label, "face": face, "lang": lang,
+                          "x": x, "y": 10, "w": w, "h": h, "size": FORM_SIZE, "text": text})
+            shapes.append(box(len(boxes), x, 10, w, h, "eaVert",
+                              [para(run(text, FORM_SIZE, face, lang))]))
         slides.append(slide(shapes))
     write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, "forms.pptx"), slides)
     BOXES["forms"] = boxes

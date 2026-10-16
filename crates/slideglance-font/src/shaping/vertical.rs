@@ -19,8 +19,10 @@
 //! vertical `（` and `】` as the vertical `〈`; Yu Gothic draws `】` as the
 //! vertical `〜`. The run's language changes nothing (Japanese, Korean and
 //! Simplified Chinese runs alike). Measured on eighteen faces of all four
-//! scripts, read from the ink of PowerPoint's PDF against each face's own
-//! glyphs (`testing/powerpoint-probes/vertical-text`, `forms`).
+//! scripts and the Simplified and Traditional Chinese Noto faces, read from
+//! the ink of PowerPoint's PDF against each face's own glyphs and from the
+//! names the PDF gives the glyphs (`testing/powerpoint-probes/vertical-text`,
+//! `forms`).
 
 use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
 use ttf_parser::opentype_layout::{Coverage, LayoutTable};
