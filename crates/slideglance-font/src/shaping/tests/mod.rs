@@ -1,5 +1,6 @@
 mod fixtures;
 
+use super::VerticalForms;
 use fixtures::*;
 /// Arabic and Hebrew run right to left; Latin, the four CJK scripts
 /// and digits alone do not.
@@ -312,13 +313,18 @@ fn an_upright_hangul_syllable_advances_by_its_vertical_metric() {
 }
 
 /// An opening corner bracket standing upright takes its vertical
-/// form from the face's `vert` feature, a different glyph from the
-/// one it draws lying down.
+/// form from the face's `vert` feature read as the specification reads
+/// it, a different glyph from the one it draws lying down (PowerPoint's
+/// reading keeps Noto's bracket as it lies: `shaping::vertical`).
 #[test]
 fn an_upright_bracket_takes_its_vertical_form() {
     let face = load_noto_cjk();
     let lying = shape(&face, "\u{300C}", ShapeOptions::default());
-    let standing = shape(&face, "\u{300C}", ShapeOptions::upright());
+    let standing = shape(
+        &face,
+        "\u{300C}",
+        ShapeOptions::upright_with(VerticalForms::Specification),
+    );
     assert_eq!(lying.len(), 1);
     assert_eq!(standing.len(), 1);
     assert_ne!(lying[0].glyph, GlyphId(0));
@@ -328,7 +334,11 @@ fn an_upright_bracket_takes_its_vertical_form() {
     );
     // A syllable has no vertical form and keeps its glyph.
     let syllable_lying = shape(&face, "\u{D55C}", ShapeOptions::default());
-    let syllable_standing = shape(&face, "\u{D55C}", ShapeOptions::upright());
+    let syllable_standing = shape(
+        &face,
+        "\u{D55C}",
+        ShapeOptions::upright_with(VerticalForms::Specification),
+    );
     assert_eq!(syllable_lying[0].glyph, syllable_standing[0].glyph);
 }
 

@@ -37,7 +37,7 @@ use crate::font_resolver::{
 use crate::mapping::FontMapping;
 use crate::opentype::FontFace;
 use crate::script_context::ScriptFontContext;
-use crate::shaping::{KernThreshold, MissingGlyphAdvance, ShapeOptions};
+use crate::shaping::{KernThreshold, MissingGlyphAdvance, ShapeOptions, VerticalForms};
 use crate::text_measure;
 use crate::text_model::RunProperties;
 use slideglance_units::Pt;

@@ -9,7 +9,8 @@
 //! Japanese, Simplified and Traditional Chinese) with the same depth, the
 //! Latin Office faces, and the metric-compatible and Noto faces the renderer
 //! substitutes. Each face carries its vertical metrics and the advance of
-//! every character it maps in the covered blocks.
+//! every character it maps in the covered blocks, and the characters it draws
+//! in a vertical form when they stand upright.
 //!
 //! The Office faces are read from the copies Office for Mac installs. Their
 //! advances equal the Windows copies'; some vertical metrics do not (the
@@ -67,6 +68,12 @@ pub struct Face {
     pub cap_height: i16,
     /// Height of a lowercase `x`.
     pub x_height: i16,
+    /// The characters PowerPoint draws in a vertical form when they stand
+    /// upright, each with the character whose vertical form it is drawn as,
+    /// ordered by the first: PowerPoint's reading of the face's `vert`
+    /// lookups ([`crate::shaping::VerticalForms`]), so a face drawing in its
+    /// stead draws the same forms.
+    pub vertical_forms: &'static [(char, char)],
     /// Offset, in u16s, of this face's advances in the packed blob: 224 for
     /// U+0020..U+00FF (0 where unmapped), then `block_count` (first, last,
     /// advance) triples, then `exception_count` (character, advance) pairs.

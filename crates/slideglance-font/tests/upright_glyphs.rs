@@ -28,8 +28,11 @@ fn run(family: &str, lang: &str) -> RunProperties {
 
 /// Each script's own face, its characters stood upright: every East Asian
 /// character names its glyph, its advance is the upright advance the line
-/// was measured by, and a corner bracket names the face's vertical
-/// form rather than its horizontal glyph.
+/// was measured by, and the forms are PowerPoint's reading of the face. In
+/// the Korean and Japanese faces, the two the vertical-text probe read,
+/// Noto's `vert` lookups cover glyph ranges, so the corner bracket keeps
+/// its horizontal glyph and the full stop, its range's last glyph, stands
+/// as the range's first form, the vertical `、` (U+FE11).
 #[test]
 fn every_cjk_script_names_its_upright_glyphs() {
     for (file, family, lang, text) in [
@@ -87,17 +90,43 @@ fn every_cjk_script_names_its_upright_glyphs() {
             let upright_id = shape(&face, s, ShapeOptions::upright())[0].glyph.0;
             assert_eq!(drawn.glyphs[0].id, upright_id, "{lang} {ch}");
         }
-        // The corner bracket stands in its vertical form, another glyph than
-        // the one a horizontal line draws (a Traditional Chinese full stop
-        // stands centred in either and keeps its glyph).
-        let bracket = 2;
+        if !["ko-KR", "ja-JP"].contains(&lang) {
+            continue;
+        }
+        let id = |at: usize| glyphs.glyphs[at].as_ref().map(|g| g.glyphs[0].id);
         let horizontal = paired.measure_run_glyphs("「", SIZE_PT, style, &props, None);
-        assert_ne!(
-            glyphs.glyphs[bracket].as_ref().map(|g| g.glyphs[0].id),
+        assert_eq!(
+            id(2),
             horizontal.glyphs[0].as_ref().map(|g| g.glyphs[0].id),
             "{lang}"
         );
+        assert_eq!(id(5), face.glyph_index('\u{FE11}').map(|g| g.0), "{lang}");
     }
+}
+
+/// A run naming a face another face draws in its stead stands the named
+/// face's forms in the drawing face's glyphs: Malgun Gothic turns every
+/// bracket and stop it covers, so Noto Sans CJK KR drawing for it stands
+/// its own vertical `「` (U+FE41) and `。` (U+FE12), and keeps `ー`, which
+/// Malgun Gothic does not cover, as it lies.
+#[test]
+fn a_substituted_face_stands_the_named_faces_forms() {
+    let face = noto("NotoSansCJKkr-Regular.otf");
+    let mut resolver = BufferFontResolver::new();
+    resolver.insert("Malgun Gothic", face.clone());
+    let scripts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+    let upright = UprightMeasurer::new(&paired);
+    let props = run("Malgun Gothic", "ko-KR");
+    let glyphs = upright.measure_run_glyphs("「。ー", SIZE_PT, FontStyle::default(), &props, None);
+    let ids: Vec<Option<u16>> = glyphs
+        .glyphs
+        .iter()
+        .map(|g| g.as_ref().map(|g| g.glyphs[0].id))
+        .collect();
+    let glyph = |c: char| face.glyph_index(c).map(|g| g.0);
+    assert_eq!(ids, [glyph('\u{FE41}'), glyph('\u{FE12}'), glyph('ー')]);
 }
 
 /// A Latin part of an upright body stays turned with the line: it names

@@ -107,8 +107,8 @@ pub fn text_to_outline(
         text,
         ShapeOptions {
             kern: advances.kern,
-            upright: false,
             missing_glyph: advances.missing_glyph,
+            ..ShapeOptions::default()
         },
     );
     glyphs_to_outline(face, &glyphs, x, y, font_size_pt, advances.tracking_px).0

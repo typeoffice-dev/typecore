@@ -24,8 +24,10 @@ use crate::opentype::FontFace;
 use crate::shaper::PlanKey;
 
 mod advance;
+mod vertical;
 
 pub use advance::*;
+pub use vertical::VerticalForms;
 
 /// One glyph of a shaped string, in font units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,11 +117,13 @@ pub struct ShapeOptions {
     /// [`shape`] asks of the face.
     pub kern: bool,
     /// Whether the text stands upright in a vertical line
-    /// (`vert="eaVert"`). The face's vertical forms (`vert`, `vrt2`:
-    /// a bracket turned, a full stop moved to the top right corner)
-    /// substitute, and each glyph advances by its `vmtx` entry down the
+    /// (`vert="eaVert"`). The vertical forms `vertical_forms` names
+    /// substitute (a bracket turned, a full stop moved to the top right
+    /// corner), and each glyph advances by its `vmtx` entry down the
     /// line rather than by its width along a horizontal one.
     pub upright: bool,
+    /// Which vertical forms an upright character takes.
+    pub vertical_forms: VerticalForms,
     /// How far a character the face lacks steps.
     pub missing_glyph: MissingGlyphAdvance,
 }
@@ -150,18 +154,26 @@ impl ShapeOptions {
         Self {
             kern: kern.applies(props, font_size_pt),
             upright: false,
+            vertical_forms: VerticalForms::PowerPoint,
             missing_glyph,
         }
     }
 
     /// The options a character standing upright in a vertical line
     /// shapes with: no kerning, because each character is its own
-    /// cell, and the vertical forms on.
+    /// cell, and the vertical forms PowerPoint reads from the face.
     #[must_use]
     pub const fn upright() -> Self {
+        Self::upright_with(VerticalForms::PowerPoint)
+    }
+
+    /// [`Self::upright`] with the vertical forms `forms` names.
+    #[must_use]
+    pub const fn upright_with(forms: VerticalForms) -> Self {
         Self {
             kern: false,
             upright: true,
+            vertical_forms: forms,
             missing_glyph: MissingGlyphAdvance::Face,
         }
     }
@@ -295,6 +307,13 @@ fn shaped_by(
         features.push(Feature::new(Tag::from_bytes(b"liga"), 0, 0..piece.len()));
         features.push(Feature::new(Tag::from_bytes(b"clig"), 0, 0..piece.len()));
     }
+    // The shaper reads `vert` by the specification; any other reading
+    // shapes each character as it lies and substitutes its form after.
+    let own_forms = options.upright && options.vertical_forms != VerticalForms::Specification;
+    if own_forms {
+        features.push(Feature::new(Tag::from_bytes(b"vert"), 0, 0..piece.len()));
+        features.push(Feature::new(Tag::from_bytes(b"vrt2"), 0, 0..piece.len()));
+    }
     let shaped = shape(&features, buffer);
     let infos = shaped.glyph_infos();
     let positions = shaped.glyph_positions();
@@ -316,7 +335,7 @@ fn shaped_by(
         .zip(positions)
         .enumerate()
         .map(|(at, (info, pos))| {
-            let glyph = GlyphId(u16::try_from(info.glyph_id).unwrap_or(0));
+            let mut glyph = GlyphId(u16::try_from(info.glyph_id).unwrap_or(0));
             let x_advance = match (glyph, constant_missing, options.upright) {
                 (GlyphId(0), Some(constant), false) => constant,
                 _ => pos.x_advance,
@@ -334,6 +353,12 @@ fn shaped_by(
                 .get(at.wrapping_sub(1))
                 .is_none_or(|i| i.cluster != info.cluster)
                 && infos.get(at + 1).is_none_or(|i| i.cluster != info.cluster);
+            if own_forms && alone && glyph != GlyphId(0) {
+                let start = usize::try_from(info.cluster).unwrap_or(usize::MAX);
+                if let Some(ch) = piece.get(start..).and_then(|rest| rest.chars().next()) {
+                    glyph = vertical::upright_glyph(face, ch, glyph, options.vertical_forms);
+                }
+            }
             let y_advance = if options.upright && alone {
                 nominal_cell(face, piece, info.cluster, glyph).unwrap_or(shaped_y_advance)
             } else {

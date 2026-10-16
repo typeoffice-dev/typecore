@@ -6,7 +6,8 @@ build.rs turns the table into the Rust faces and packed advances that
 For every face of the families listed in extract-metrics.toml found under the
 given font directories, the script records the vertical metrics (hhea, OS/2
 typo and win, cap height, x height) and the advance width of every character
-it maps in the covered blocks. U+0020..U+00FF is written as one entry per
+it maps in the covered blocks, and the characters it draws in a vertical form when they
+stand upright. U+0020..U+00FF is written as one entry per
 character; every other block is written as its usual advance plus the
 characters that differ from it, which keeps a full-width CJK block to one
 entry and its few proportional characters.
@@ -17,8 +18,10 @@ configuration but not found are reported and left out.
 usage: python3 extract-metrics.py <font-dir> [<font-dir> ...]
 requires: fontTools
 """
+import struct
 import sys
 import tomllib
+import unicodedata
 from pathlib import Path
 
 from fontTools.pens.boundsPen import BoundsPen
@@ -110,6 +113,138 @@ def widths(font):
     return basic, blocks, exceptions
 
 
+def vert_lookups(font):
+    """The single substitutions of the lookups the face's GSUB `vert` feature names under the
+    `DFLT` script's default language system, or under any script and language in a face with
+    no `DFLT` script, in lookup order: each lookup's subtables as (coverage, substitute)
+    pairs, the coverage
+    ("glyphs", [glyph]) or ("ranges", [(start, end, start index)]) and the substitute
+    ("delta", delta) or ("array", [glyph])."""
+    if "GSUB" not in font:
+        return []
+    data = font.reader["GSUB"]
+    u16 = lambda at: struct.unpack_from(">H", data, at)[0]  # noqa: E731
+    scripts, features, lookups = u16(4), u16(6), u16(8)
+    named = range(u16(features))
+    for i in range(u16(scripts)):
+        record = scripts + 2 + 6 * i
+        script = scripts + u16(record + 4)
+        if data[record:record + 4] == b"DFLT" and u16(script):
+            system = script + u16(script)
+            named = [u16(system + 6 + 2 * k) for k in range(u16(system + 4))]
+    indices = set()
+    for i in named:
+        record = features + 2 + 6 * i
+        if data[record:record + 4] == b"vert":
+            feature = features + u16(record + 4)
+            indices.update(u16(feature + 4 + 2 * k) for k in range(u16(feature + 2)))
+    out = []
+    for index in sorted(indices):
+        lookup = lookups + u16(lookups + 2 + 2 * index)
+        kind = u16(lookup)
+        subtables = []
+        for k in range(u16(lookup + 4)):
+            sub = lookup + u16(lookup + 6 + 2 * k)
+            if kind == 7:
+                if u16(sub + 2) != 1:
+                    continue
+                sub += struct.unpack_from(">I", data, sub + 4)[0]
+            elif kind != 1:
+                continue
+            fmt, coverage = u16(sub), sub + u16(sub + 2)
+            count = u16(coverage + 2)
+            if u16(coverage) == 1:
+                cover = ("glyphs", [u16(coverage + 4 + 2 * i) for i in range(count)])
+            else:
+                cover = ("ranges", [struct.unpack_from(">HHH", data, coverage + 4 + 6 * i) for i in range(count)])
+            if fmt == 1:
+                substitute = ("delta", struct.unpack_from(">h", data, sub + 4)[0])
+            else:
+                substitute = ("array", [u16(sub + 6 + 2 * i) for i in range(u16(sub + 4))])
+            subtables.append((cover, substitute))
+        out.append(subtables)
+    return out
+
+
+def substituted(lookups, glyph, as_powerpoint):
+    """`glyph` through `lookups`. As the specification reads a coverage, or `as_powerpoint`:
+    PowerPoint 16.113.4 for Mac reads a glyph list as it is and a range coverage as the list
+    of its ranges' last glyphs, each standing for its range's start index, so only a range's
+    last glyph is substituted, by its first glyph's substitute
+    (`testing/powerpoint-probes/vertical-text`, `forms`). In each lookup the first subtable
+    covering the glyph substitutes it. `crate::shaping::vertical` reads the faces it draws with
+    by the same rule."""
+    for subtables in lookups:
+        for (kind, entries), (how, value) in subtables:
+            index = None
+            if kind == "glyphs":
+                if glyph in entries:
+                    index = entries.index(glyph)
+            else:
+                for start, end, first in entries:
+                    if as_powerpoint and glyph == end:
+                        index = first
+                        break
+                    if not as_powerpoint and start <= glyph <= end:
+                        index = first + glyph - start
+                        break
+            if index is None:
+                continue
+            if how == "delta":
+                glyph = (glyph + value) % 65536
+            elif index < len(value):
+                glyph = value[index]
+            break
+    return glyph
+
+
+def vertical_forms(font):
+    """The characters PowerPoint draws in a vertical form when they stand upright, each with
+    the character whose vertical form it is drawn as: (character, drawn as) pairs.
+
+    PowerPoint reads the `vert` lookups of the `DFLT` script's default language system (every
+    one in a face with no `DFLT` script), whatever the run's language, as `substituted` does. A character drawn as its
+    own vertical form pairs with itself; one drawn as another character's form (Yu Gothic's
+    `】` drawn as the vertical `〜` that leads its range) pairs with that character, or with the
+    presentation form (U+FE10 to U+FE4F) mapping the glyph, so a face drawing in its stead
+    draws its own glyph of that form."""
+    lookups = vert_lookups(font)
+    if not lookups:
+        return []
+    cmap = font.getBestCmap()
+    order = font.getGlyphOrder()
+    gid = {name: i for i, name in enumerate(order)}
+    nominal = {cp: gid[name] for cp, name in cmap.items() if cp <= 0xFFFF}
+    by_glyph = {}
+    for cp, g in sorted(nominal.items()):
+        by_glyph.setdefault(g, cp)
+    spec = {cp: substituted(lookups, g, False) for cp, g in nominal.items()}
+    by_form = {}
+    for cp, form in sorted(spec.items()):
+        if form != nominal[cp]:
+            by_form.setdefault(form, cp)
+    def canonical(cp):
+        """`cp`, or its canonical equivalent where that maps the same glyph (U+3008 for
+        U+2329), so the pair names the character a face drawing in this one's stead maps."""
+        same = unicodedata.normalize("NFC", chr(cp))
+        if len(same) == 1 and nominal.get(ord(same)) == nominal[cp]:
+            return ord(same)
+        return cp
+
+    pairs = []
+    for cp, g in sorted(nominal.items()):
+        drawn = substituted(lookups, g, True)
+        if drawn == g:
+            continue
+        if spec[cp] == drawn:
+            pairs.append((cp, cp))
+        elif drawn in by_form:
+            pairs.append((cp, canonical(by_form[drawn])))
+        elif drawn in by_glyph:
+            pairs.append((cp, canonical(by_glyph[drawn])))
+    return pairs
+
+
 def face_record(font, family, path):
     os2 = font["OS/2"]
     hhea = font["hhea"]
@@ -140,6 +275,7 @@ def face_record(font, family, path):
         "basic": basic,
         "blocks": blocks,
         "exceptions": exceptions,
+        "vertical": vertical_forms(font),
         "source": path.name,
     }
 
@@ -184,7 +320,9 @@ def write(faces):
     One `face` line per face (family, aliases joined by `|`, then SCALARS),
     followed by its `basic` line (the 224 advances of U+0020..U+00FF, 0 where
     the face maps nothing), its `block` lines (first, last, usual advance) and
-    its `exception` lines (character, advance). Code points are hexadecimal.
+    its `exception` lines (character, advance) and its `vertical` lines (character, the
+    character whose vertical form it is drawn as, `vertical_forms`). Code points are
+    hexadecimal.
     """
     lines = [
         "# @generated by data/extract-metrics.py from the font files; do not edit.",
@@ -200,6 +338,8 @@ def write(faces):
             lines.append(f"block\t{first:04X}\t{last:04X}\t{advance}")
         for cp, advance in f["exceptions"]:
             lines.append(f"exception\t{cp:04X}\t{advance}")
+        for cp, drawn in f["vertical"]:
+            lines.append(f"vertical\t{cp:04X}\t{drawn:04X}")
     OUT.write_text("\n".join(lines) + "\n")
 
 

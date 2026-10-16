@@ -85,13 +85,29 @@ impl<'a> PairedTextMeasurer<'a> {
         props: &RunProperties,
         theme_fallback: Option<&str>,
     ) -> Option<Arc<FontFace>> {
+        self.upright_face_for(segment, script, props, theme_fallback)
+            .map(|(face, _)| face)
+    }
+
+    /// [`Self::face_for`] with the vertical forms an upright character of
+    /// the segment takes: the forms of the family the run's candidates name
+    /// first, the face PowerPoint draws it in, read from the face drawing it
+    /// when that face is the family and from the family's extracted forms
+    /// when another face draws in its stead ([`VerticalForms::for_family`]).
+    fn upright_face_for(
+        &self,
+        segment: &str,
+        script: text_measure::Script,
+        props: &RunProperties,
+        theme_fallback: Option<&str>,
+    ) -> Option<(Arc<FontFace>, VerticalForms)> {
         let slots = crate::candidates::script_font_slots(script, segment, props, theme_fallback);
         let candidates = crate::candidates::build_font_family_candidates_with(
             &slots,
             self.chain,
             self.script_fonts,
         );
-        crate::candidates::resolve_run_face(
+        let face = crate::candidates::resolve_run_face(
             self.resolver,
             props,
             props.font_family.as_deref(),
@@ -100,7 +116,13 @@ impl<'a> PairedTextMeasurer<'a> {
             &candidates,
             segment,
         )
-        .0
+        .0?;
+        let forms = VerticalForms::for_family(
+            candidates.first().map(|c| c.name.as_str()),
+            &face,
+            props.italic.unwrap_or(false),
+        );
+        Some((face, forms))
     }
 
     /// Every script part of `text` as the segment it is drawn as, beside
@@ -285,7 +307,9 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         };
         let mut total = 0.0;
         for part in text_measure::split_by_script(text) {
-            let Some(face) = self.face_for(&part.text, part.script, &styled, theme_fallback) else {
+            let Some((face, forms)) =
+                self.upright_face_for(&part.text, part.script, &styled, theme_fallback)
+            else {
                 continue;
             };
             // Character by character, as the drawer stands them: each
@@ -301,7 +325,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                     ch.encode_utf8(&mut buf),
                     self.script_fonts,
                     theme_fallback,
-                    ShapeOptions::upright(),
+                    ShapeOptions::upright_with(forms),
                 )
                 .upright_advance_px(font_size_pt);
             }
@@ -329,9 +353,9 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         };
         let mut out = RunGlyphs::default();
         for part in text_measure::split_by_script(text) {
-            let face = self.face_for(&part.text, part.script, &styled, theme_fallback);
+            let face = self.upright_face_for(&part.text, part.script, &styled, theme_fallback);
             for ch in part.text.chars() {
-                let Some(face) = face.as_ref() else {
+                let Some((face, forms)) = face.as_ref() else {
                     out.advances.push(0.0);
                     out.glyphs.push(None);
                     continue;
@@ -347,7 +371,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                     ch.encode_utf8(&mut buf),
                     self.script_fonts,
                     theme_fallback,
-                    ShapeOptions::upright(),
+                    ShapeOptions::upright_with(*forms),
                 );
                 out.advances.push(segment.upright_advance_px(font_size_pt));
                 out.glyphs.push(

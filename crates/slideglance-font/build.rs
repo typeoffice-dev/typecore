@@ -5,7 +5,8 @@
 //! Rust statics and the advance blob are always built from the same rows.
 //! Layout of the blob, per face, in little-endian u16s: the 224 advances of
 //! U+0020..U+00FF, then (first, last, advance) per block, then (character,
-//! advance) per exception.
+//! advance) per exception. A face's `vertical` rows become its
+//! `vertical_forms` pairs.
 
 use std::env;
 use std::fmt::Write as _;
@@ -37,6 +38,7 @@ struct Face {
     blocks: usize,
     exceptions: usize,
     widths_at: usize,
+    vertical: Vec<(u16, u16)>,
 }
 
 fn main() {
@@ -77,6 +79,10 @@ fn main() {
                 push(&mut blob, &row);
                 current(&mut faces, &at()).exceptions += 1;
             }
+            "vertical" => {
+                let pair = (number(fields[1], 16, &at()), number(fields[2], 16, &at()));
+                current(&mut faces, &at()).vertical.push(pair);
+            }
             other => panic!("{}: unknown row kind {other:?}", at()),
         }
     }
@@ -85,10 +91,20 @@ fn main() {
         "// Offsets are generated, not read by a person.\n#[allow(clippy::unreadable_literal)]\nstatic FACES: &[Face] = &[\n",
     );
     for f in &faces {
+        let mut vertical = f.vertical.clone();
+        vertical.sort_unstable();
+        let pairs: Vec<String> = vertical
+            .iter()
+            .map(|(from, to)| format!("('\\u{{{from:04X}}}', '\\u{{{to:04X}}}')"))
+            .collect();
         let _ = writeln!(
             rust,
-            "    Face {{ {} widths_at: {}, block_count: {}, exception_count: {} }},",
-            f.source, f.widths_at, f.blocks, f.exceptions
+            "    Face {{ {} vertical_forms: &[{}], widths_at: {}, block_count: {}, exception_count: {} }},",
+            f.source,
+            pairs.join(", "),
+            f.widths_at,
+            f.blocks,
+            f.exceptions
         );
     }
     rust.push_str("];\n");
@@ -135,6 +151,7 @@ fn face(fields: &[&str], widths_at: usize, at: &str) -> Face {
         blocks: 0,
         exceptions: 0,
         widths_at,
+        vertical: Vec::new(),
     }
 }
 
