@@ -249,22 +249,8 @@ struct Ctx<'a, 'f> {
 }
 
 impl<'a, 'f> Ctx<'a, 'f> {
-    fn new(
-        font: &'a MathFont<'f>,
-        base_size: f32,
-        steps: Steps,
-        display_style: bool,
-    ) -> Self {
-        Self::derive(
-            font,
-            base_size,
-            steps,
-            0,
-            display_style,
-            false,
-            None,
-            false,
-        )
+    fn new(font: &'a MathFont<'f>, base_size: f32, steps: Steps, display_style: bool) -> Self {
+        Self::derive(font, base_size, steps, 0, display_style, false, None, false)
     }
 
     #[allow(clippy::too_many_arguments)]
