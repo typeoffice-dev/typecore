@@ -226,21 +226,22 @@ def marks_in(pix, bx, size):
 
 def rule_named(font, ch, name):
     """Whether the PDF names `ch`'s glyph as the rule's glyph would be named: PowerPoint names a
-    glyph by the lowest code point the face maps to it, and a glyph the face maps nothing to by
-    a code point of no relation to it (Noto Sans CJK JP's vertical `：` as U+FFAE), so a glyph
-    with a code point is matched by it and one without by a name other than the nominal
-    glyph's."""
+    glyph by one of the code points the face maps to it, not always the same one (Noto names
+    `日` U+2F47, the lowest, and Hiragino Sans names `〈` U+3008, not U+2329), and a glyph the
+    face maps nothing to by a code point of no relation to it (Noto Sans CJK JP's vertical `：`
+    as U+FFAE), so a glyph with code points is matched by any of them and one without by a name
+    that is none of the nominal glyph's."""
     cmap = font.getBestCmap()
     order = font.getGlyphOrder()
     gid = {n: i for i, n in enumerate(order)}
-    lowest = {}
-    for cp, n in sorted(cmap.items()):
-        lowest.setdefault(gid[n], cp)
+    codes = {}
+    for cp, n in cmap.items():
+        codes.setdefault(gid[n], set()).add(cp)
     nominal = gid[cmap[ord(ch)]]
     drawn = extract_metrics.substituted(extract_metrics.vert_lookups(font), nominal, True)
-    if drawn in lowest:
-        return ord(name) == lowest[drawn]
-    return ord(name) != lowest[nominal]
+    if drawn in codes:
+        return ord(name) in codes[drawn]
+    return ord(name) not in codes[nominal]
 
 
 def classify(mark, cands):

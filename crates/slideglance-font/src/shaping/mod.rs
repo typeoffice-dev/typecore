@@ -28,6 +28,7 @@ mod vertical;
 
 pub use advance::*;
 pub use vertical::VerticalForms;
+pub(crate) use vertical::turned_glyph;
 
 /// One glyph of a shaped string, in font units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

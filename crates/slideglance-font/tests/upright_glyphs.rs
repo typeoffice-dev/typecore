@@ -192,3 +192,61 @@ fn an_upright_glyph_centres_on_the_ideographic_em_box() {
     let centre = upright_glyph_centre_of(&dejavu).expect("a centre");
     assert!((centre - hhea).abs() < 1e-9, "{centre} {hhea}");
 }
+
+/// `…` is not East Asian, so an upright body turns it with the line; a
+/// variable face draws it turned in the vertical form its `vert` lookups
+/// give it as PowerPoint reads them, and a static face in its own glyph.
+/// PowerPoint 16.113.4 for Mac drew `…` as the vertical `‥` (U+FE30)
+/// turned in Noto Sans KR and SC, Noto Serif SC and Source Han Sans VF,
+/// and as itself turned in Noto Sans CJK KR and SC, Malgun Gothic,
+/// Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic UI and Apple SD Gothic Neo
+/// (`testing/powerpoint-probes/vertical-text`, `forms`, the `ellipsis`
+/// boxes). The two fixtures are one face with and without `fvar`, their
+/// lookup covering glyph ranges as Noto's does; `‥`, a range's first
+/// glyph, lies in both, and the advances are the glyphs' lying down.
+#[test]
+fn a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face() {
+    for (file, family, variable) in [
+        (
+            "SlideglanceTest-VertVariable.ttf",
+            "Slideglance Test Vert Variable",
+            true,
+        ),
+        (
+            "SlideglanceTest-VertStatic.ttf",
+            "Slideglance Test Vert Static",
+            false,
+        ),
+    ] {
+        let face = FontFace::from_bytes(common::font(file), 0).expect("the face parses");
+        assert_eq!(face.is_variable(), variable, "{family}");
+        let mut resolver = BufferFontResolver::new();
+        resolver.insert(family, face.clone());
+        let scripts = ScriptFontContext::empty();
+        let mapping = FontMapping::new();
+        let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+        let upright = UprightMeasurer::new(&paired);
+        let props = run(family, "ja-JP");
+        let style = FontStyle::default();
+        let text = "日…日‥";
+        let glyphs = upright.measure_run_glyphs(text, SIZE_PT, style, &props, None);
+        let ids: Vec<Option<u16>> = glyphs
+            .glyphs
+            .iter()
+            .map(|g| g.as_ref().map(|g| g.glyphs[0].id))
+            .collect();
+        let glyph = |c: char| face.glyph_index(c).map(|g| g.0);
+        let ellipsis = if variable { '\u{FE30}' } else { '…' };
+        assert_eq!(
+            ids,
+            [glyph('日'), glyph(ellipsis), glyph('日'), glyph('‥')],
+            "{family}"
+        );
+        let total: f64 = glyphs.advances.iter().sum();
+        let measured = upright.measure_run_width(text, SIZE_PT, style, &props, None);
+        assert!(
+            (total - measured).abs() < 1e-6,
+            "{family}: {total} {measured}"
+        );
+    }
+}

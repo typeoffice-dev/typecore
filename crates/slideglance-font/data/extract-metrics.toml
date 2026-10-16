@@ -12,12 +12,12 @@
 # The table is written from these folders, in this order: Office for Mac's
 # DFonts (/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts),
 # the app font set (scripts/fetch-fonts.py), ~/Library/Fonts,
-# /System/Library/Fonts, /Library/Fonts, a folder of Arimo, Tinos and Cousine
-# from google/fonts (ofl/arimo, ofl/tinos, ofl/cousine at commit
-# 47d54ca1ebb14fd864695f1d39dc734f39017c33), and a folder holding
+# /System/Library/Fonts, /Library/Fonts, the Arimo, Tinos and Cousine files
+# fonts/metric-sources.lock pins (`scripts/fetch-fonts.py --lock
+# fonts/metric-sources.lock --dest target/metric-sources`), and a folder holding
 # testing/fixtures/fonts/DejaVuSans.ttf alone. The first file of a face wins.
-# catalogue-ratios.tsv is kept as committed: its rows come from Google Fonts
-# faces beyond these folders.
+# catalogue-ratios.tsv also holds rows of Google Fonts faces beyond these
+# folders; the script keeps the row of every face a run does not read.
 #
 # A style family PowerPoint names on its own (「Calibri Light」, 「Yu Gothic
 # Light」) is a weight of its typographic family and resolves through the
@@ -45,7 +45,7 @@ families = [
   "SimHei", "KaiTi", "FangSong",
 
   # Traditional Chinese
-  "Microsoft JhengHei", "Microsoft JhengHei UI", "PMingLiU", "MingLiU",
+  "Microsoft JhengHei", "PMingLiU", "MingLiU",
 
   # Metric-compatible and CJK fallbacks the renderer substitutes
   "Carlito", "Caladea", "Arimo", "Tinos", "Cousine",
@@ -82,3 +82,59 @@ catalogue_families = [
   "PT Sans", "PT Sans Narrow", "Archivo Black", "Archivo Narrow",
   "Dancing Script", "Pacifico", "Caveat",
 ]
+
+# Catalogue families whose catalogue-ratios.tsv rows are kept as committed even
+# where a face of the family is found: the rows were read from files other than
+# the copies in macOS's /System/Library/Fonts/Supplemental, which state another
+# ascender (PT Sans 0.900 of the em where the rows and the catalogue state
+# 1.018, PT Serif 1.018 where they state 1.039).
+catalogue_kept = ["PT Sans", "PT Sans Narrow", "PT Serif"]
+
+# Families the corpus and test decks name that the table does not hold, each with
+# the reason. A run that finds a face of one reports it, so it can move to
+# `families`.
+[not_extracted]
+# Named by a run or a theme's major or minor font; no file on the machine the
+# table is written on (Office for Mac's DFonts, macOS, ~/Library/Fonts).
+"Leelawadee UI" = "Windows face; not in Office for Mac's DFonts or macOS"
+"Nirmala UI" = "Windows face; not in Office for Mac's DFonts or macOS"
+"Aptos Display" = "not in Office for Mac's DFonts (which holds Aptos and Aptos Narrow) or macOS"
+"Microsoft JhengHei UI" = "Windows face; Office for Mac's DFonts holds Microsoft JhengHei alone"
+"FrankRuehl" = "Windows Hebrew face; not in Office for Mac's DFonts or macOS"
+"Poppins Medium" = "a deck's own style family of Poppins; no Poppins file on the machine"
+"Futura Lt BT" = "not in Office for Mac's DFonts or macOS"
+"Nonesuch Display" = "the feature deck's deliberately missing face"
+# Named only in a theme's per-script list (`a:font script=`), never by a run:
+# the faces a theme assigns to scripts the decks do not write.
+"Angsana New" = "theme script list only"
+"Cordia New" = "theme script list only"
+"DaunPenh" = "theme script list only"
+"DokChampa" = "theme script list only"
+"Ebrima" = "theme script list only"
+"Estrangelo Edessa" = "theme script list only"
+"Euphemia" = "theme script list only"
+"Gautami" = "theme script list only"
+"Iskoola Pota" = "theme script list only"
+"Javanese Text" = "theme script list only"
+"Kalinga" = "theme script list only"
+"Kartika" = "theme script list only"
+"Latha" = "theme script list only"
+"MV Boli" = "theme script list only"
+"Mangal" = "theme script list only"
+"Microsoft Himalaya" = "theme script list only"
+"Microsoft New Tai Lue" = "theme script list only"
+"Microsoft Tai Le" = "theme script list only"
+"Microsoft Uighur" = "theme script list only"
+"Microsoft Yi Baiti" = "theme script list only"
+"Mongolian Baiti" = "theme script list only"
+"MoolBoran" = "theme script list only"
+"Myanmar Text" = "theme script list only"
+"Nyala" = "theme script list only"
+"Phagspa" = "theme script list only"
+"Plantagenet Cherokee" = "theme script list only"
+"Raavi" = "theme script list only"
+"Segoe UI" = "theme script list only"
+"Shruti" = "theme script list only"
+"Sylfaen" = "theme script list only"
+"Tunga" = "theme script list only"
+"Vrinda" = "theme script list only"

@@ -76,6 +76,14 @@ renamed as its licence asks. Both carry
 `漢`. The bold file's weight is its descriptors (700, bold), not its
 ink.
 
+`SlideglanceTest-VertVariable.ttf` and `SlideglanceTest-VertStatic.ttf`
+are one face drawn twice, with and without an `fvar` table: squares for
+`日`, `、`, `。`, `，`, `（`, `）`, `‥` and `…` and their vertical forms,
+and a `vert` lookup whose coverage is glyph ranges, `、` to `）` and `‥`
+`…`, the shape of Noto Sans CJK's, so PowerPoint's reading of it draws `…`
+as the vertical `‥` (U+FE30). `make-vert-ellipsis.py` writes them with
+fontTools and checks the coverage is written as ranges.
+
 `DejaVuSans.ttf` is a real face a test reads when it needs one, under
 `LICENSE-DejaVu.txt` beside it. It covers Latin, Greek, Cyrillic, Hebrew
 and Arabic and carries no Han, kana or Hangul. A test about CJK reads the
