@@ -194,6 +194,23 @@ fn crisp_cells_cut_through_a_pixels_corner_paint_by_the_pixels_centre() {
 }
 
 #[test]
+fn a_crisp_edge_on_a_pixels_centre_keeps_the_pixel_on_its_right_and_bottom_side() {
+    // 2.5 to 6.5 px on both axes: the centres of pixels 2 and 6 lie on the
+    // edges. PowerPoint paints pixels 3 to 6, leaving the pixel whose centre
+    // is on the left or top edge and painting the one on the right or bottom
+    // edge (testing/powerpoint-probes/axis-edges).
+    let raster = drawn(&list(vec![Item::Path(PathItem {
+        edges: EdgeMode::Crisp,
+        ..PathItem::filled(rect(2.5, 2.5, 4.0, 4.0), solid("000000"))
+    })]));
+    for i in 0..9 {
+        let expected = if (3..=6).contains(&i) { 255 } else { 0 };
+        assert_eq!(px(&raster, i, 4)[3], expected, "column {i}");
+        assert_eq!(px(&raster, 4, i)[3], expected, "row {i}");
+    }
+}
+
+#[test]
 fn a_crisp_stroke_keeps_whole_pixels() {
     let stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 1.0).expect("a stroke");
     let mut b = PathBuilder::new();
