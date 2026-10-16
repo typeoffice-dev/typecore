@@ -435,6 +435,76 @@ fn a_webp_decodes_to_its_pixels_and_its_size_is_read_first() {
     );
 }
 
+/// The resolution PowerPoint 16.113.4 for Mac tiled the probe picture at
+/// from each TIFF (`testing/powerpoint-probes/picture-tile`, the
+/// `res-tiff-` cases): `XResolution`, `YResolution` and `ResolutionUnit`
+/// as stated, `None` for a tag left out, against the dots per inch across
+/// and down.
+#[test]
+fn a_tiff_lays_at_the_resolution_powerpoint_tiles_it_at() {
+    type Rational = Option<(u32, u32)>;
+    type Case = (Rational, Rational, Option<u16>, Option<(f64, f64)>);
+    let cases: [Case; 14] = [
+        (Some((96, 1)), Some((96, 1)), Some(2), Some((96.0, 96.0))),
+        (Some((72, 1)), Some((72, 1)), Some(2), Some((72.0, 72.0))),
+        (
+            Some((150, 1)),
+            Some((150, 1)),
+            Some(2),
+            Some((150.0, 150.0)),
+        ),
+        (
+            Some((300, 1)),
+            Some((300, 1)),
+            Some(2),
+            Some((300.0, 300.0)),
+        ),
+        (
+            Some((9449, 100)),
+            Some((9449, 100)),
+            Some(2),
+            Some((94.49, 94.49)),
+        ),
+        (
+            Some((966, 10)),
+            Some((966, 10)),
+            Some(2),
+            Some((96.6, 96.6)),
+        ),
+        (Some((37, 1)), Some((37, 1)), Some(3), Some((94.0, 94.0))),
+        (
+            Some((378, 10)),
+            Some((378, 10)),
+            Some(3),
+            Some((96.0, 96.0)),
+        ),
+        (
+            Some((300, 1)),
+            Some((300, 1)),
+            Some(1),
+            Some((300.0, 300.0)),
+        ),
+        (Some((150, 1)), Some((150, 1)), None, Some((150.0, 150.0))),
+        (None, None, None, None),
+        (None, None, Some(2), None),
+        (Some((150, 1)), None, Some(2), Some((150.0, 150.0))),
+        (Some((96, 1)), Some((192, 1)), Some(2), Some((96.0, 192.0))),
+    ];
+    for (x, y, unit, want) in cases {
+        let mut fields = base(1, 1, vec![8], 1);
+        for (tag, value) in [(282, x), (283, y)] {
+            if let Some((n, d)) = value {
+                fields.push((tag, Field::Rational(n, d)));
+            }
+        }
+        if let Some(unit) = unit {
+            fields.push((296, Field::Short(vec![unit])));
+        }
+        let dpi = tiff_header(&written(fields, &[&[0]])).and_then(|h| h.dpi);
+        assert_eq!(dpi, want, "{x:?} {y:?} unit {unit:?}");
+    }
+}
+
 #[test]
 fn a_tiff_header_states_its_size_and_resolution_and_a_webp_header_its_size() {
     let mut fields = base(3, 2, vec![8], 1);
@@ -452,13 +522,6 @@ fn a_tiff_header_states_its_size_and_resolution_and_a_webp_header_its_size() {
             dpi: Some((300.0, 150.0))
         }
     );
-    // Per centimetre, converted to the inch; no unit states no resolution.
-    let mut fields = base(1, 1, vec![8], 1);
-    fields.push((282, Field::Rational(100, 1)));
-    fields.push((283, Field::Rational(100, 1)));
-    fields.push((296, Field::Short(vec![3])));
-    let dpi = tiff_header(&written(fields, &[&[0]])).and_then(|h| h.dpi);
-    assert_eq!(dpi, Some((254.0, 254.0)));
     let unstated = encoded::<colortype::Gray8>(1, 1, &[0], Compression::Uncompressed);
     assert_eq!(
         tiff_header(&unstated).map(|h| (h.width, h.height)),
