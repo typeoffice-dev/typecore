@@ -21,9 +21,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from probe_deck import LAYOUT_REL, Slide, relationships, write_deck  # noqa: E402
+from probe_deck import LAYOUT_REL, Slide, deck_at, relationships, write_deck  # noqa: E402
 
-BASE = os.path.join(HERE, "..", "..", "fixtures", "equation-wrap.pptx")
+# The last commit holding the base deck, deleted when the feature deck took its check over.
+FIXTURES_COMMIT = "f2cc0b84deaabf1144b6834ca70392c7f9a88b5e"
+BASE = "testing/fixtures/equation-wrap.pptx"
 OUT = sys.argv[1]
 EMU_PER_PX = 9525
 MEMBERS = list("y=a+b-c+d-e+f-g+h-i+j-k+l-m")
@@ -94,7 +96,7 @@ def main():
             )
             slides.append(Slide(xml, rels))
             entries.append({"column_px": column, "inset_px": v["inset"], "box_px": width_px})
-        write_deck(BASE, os.path.join(OUT, f"math-wrap-{variant}.pptx"), slides)
+        write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, f"math-wrap-{variant}.pptx"), slides)
         manifest[f"math-wrap-{variant}"] = {**v, "members": MEMBERS, "slides": entries}
     with open(os.path.join(OUT, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)

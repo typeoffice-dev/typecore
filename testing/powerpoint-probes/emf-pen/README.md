@@ -8,7 +8,8 @@ pen of its own width, and the picture is placed at 0.5, 1 and 1.8 times its fram
 ./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/<work-dir>
 ```
 
-`make_decks.py` writes the decks over `testing/fixtures/vector-metafile.pptx`'s masters
+`make_decks.py` writes the decks over the masters of `testing/fixtures/vector-metafile.pptx` as commit
+`f2cc0b84deaabf1144b6834ca70392c7f9a88b5e` holds it (`FIXTURES_COMMIT`)
 (`../probe_deck.py`); `run.sh` has PowerPoint draw them through `testing/reference render`, and
 `read.py` (PyMuPDF and Pillow) writes `readings.json`: for every slide the pens' widths in logical
 units, the stroked lines PowerPoint wrote to its PDF top to bottom (`y_pt`, the line's place on

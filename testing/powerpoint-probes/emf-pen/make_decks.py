@@ -20,9 +20,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
-from probe_deck import IMAGE_REL, LAYOUT_REL, Slide, relationships, write_deck  # noqa: E402
+from probe_deck import IMAGE_REL, LAYOUT_REL, Slide, deck_at, relationships, write_deck  # noqa: E402
 
-BASE = os.path.join(HERE, "..", "..", "fixtures", "vector-metafile.pptx")
+# The last commit holding the base deck, deleted when the feature deck took its check over.
+FIXTURES_COMMIT = "f2cc0b84deaabf1144b6834ca70392c7f9a88b5e"
+BASE = "testing/fixtures/vector-metafile.pptx"
 OUT = sys.argv[1]
 
 DEVICE = (500, 300)
@@ -138,7 +140,7 @@ def main():
                 )
                 slides.append(slide(len(slides) + 1, f"{mode} {kind}", emf, box))
                 entries.append({"mode": mode, "kind": kind, "widths": widths, "box_emu": box})
-        write_deck(BASE, os.path.join(OUT, f"emf-pen-{scale_name}.pptx"), slides)
+        write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, f"emf-pen-{scale_name}.pptx"), slides)
         manifest[f"emf-pen-{scale_name}"] = {"scale": scale, "slides": entries}
     with open(os.path.join(OUT, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)

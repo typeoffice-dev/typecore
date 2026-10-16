@@ -9,7 +9,8 @@ the box's column stepping across the widths where the equation breaks.
 ./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/<work-dir>
 ```
 
-`make_decks.py` writes the decks over `testing/fixtures/equation-wrap.pptx`'s masters
+`make_decks.py` writes the decks over the masters of `testing/fixtures/equation-wrap.pptx` as commit
+`f2cc0b84deaabf1144b6834ca70392c7f9a88b5e` holds it (`FIXTURES_COMMIT`)
 (`../probe_deck.py`); `run.sh` has PowerPoint draw them through `testing/reference render`, and
 `read.py` (PyMuPDF) writes `readings.json`: for every box its column, insets and size, and for
 each line PowerPoint set the members it holds, its glyphs' extent and every glyph's origin in pt.
