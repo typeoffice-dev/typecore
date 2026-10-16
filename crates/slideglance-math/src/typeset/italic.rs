@@ -53,9 +53,12 @@ pub(super) fn prepare(mathml: &str, face: &MathFace) -> String {
         let Some(parent) = mi.parent_element() else {
             continue;
         };
+        // The correction is exact in PowerPoint's steps (to 0.003 pt at 14
+        // to 32 pt, testing/powerpoint-probes/math-wrap); three decimals of
+        // an em would take up to 0.009 pt off it at 18 pt.
         let space = format!(
             "<mspace width=\"{}em\" class=\"{CLASS}\"/>",
-            super::coord(correction)
+            super::fine(correction)
         );
         let range = mi.range();
         match place(parent, mi) {

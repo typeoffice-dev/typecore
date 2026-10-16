@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::test_sizes::{laid_out_size, level_sizes};
 use crate::typeset::{Drawable, Glyph, MathFontSource, Typeset, typeset_omml_with};
 
 const SIZE: f64 = 20.0;
@@ -220,7 +221,7 @@ fn laid_out_ink_top(set: &Typeset) -> f64 {
     glyphs(set)
         .into_iter()
         .filter_map(|g| {
-            let exact = g.advance / face.advance_em(g.id);
+            let exact = laid_out_size(&face, &level_sizes(&face, SIZE), g);
             face.ink_extent_em(g.id).map(|(_, top)| top * exact - g.y)
         })
         .fold(f64::MIN, f64::max)
@@ -240,7 +241,7 @@ fn a_text_nary_box_reaches_above_its_upper_limit() {
             .into_iter()
             .min_by(|a, b| a.y.total_cmp(&b.y))
             .expect("the limits are drawn");
-        let exact = limit.advance / face.advance_em(limit.id);
+        let exact = laid_out_size(&face, &level_sizes(&face, SIZE), limit);
         face.ink_extent_em(limit.id)
             .map_or(0.0, |(_, top)| top * exact)
             - limit.y

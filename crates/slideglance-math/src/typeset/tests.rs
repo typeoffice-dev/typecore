@@ -1,3 +1,4 @@
+use super::test_sizes::{laid_out_size, level_sizes};
 use super::*;
 
 /// The bundled face's bytes, which every test here sets with.
@@ -129,8 +130,64 @@ fn size_scales_the_whole_equation() {
         &face,
     )
     .expect("sets");
-    let ratio = large.width / small.width;
-    assert!((ratio - 2.0).abs() < 0.001, "{ratio}");
+    // Each glyph's advance is rounded to ADVANCE_STEP_PT at either size, so
+    // the widths scale by two to within half a step a glyph on each side.
+    let glyphs = small
+        .drawables
+        .iter()
+        .filter(|d| matches!(d, Drawable::Glyph(_)))
+        .count();
+    let slack = 1.5 * ADVANCE_STEP_PT * glyphs as f64;
+    assert!(
+        (large.width - 2.0 * small.width).abs() <= slack,
+        "{} against twice {}",
+        large.width,
+        small.width
+    );
+}
+
+/// Every glyph's advance is the face's advance at the size it is laid out
+/// at, rounded half away from zero to `ADVANCE_STEP_PT`, as PowerPoint
+/// rounds it (testing/powerpoint-probes/math-wrap), and the glyphs of a
+/// row stand those advances apart.
+#[test]
+fn a_glyph_advances_by_its_advance_rounded_to_the_step() {
+    let bytes = face_or_return!();
+    let face = MathFace::new(&bytes, 0).expect("the test face parses");
+    let omml = crate::latex_to_omml("abcdefxyz").expect("converts");
+    for size in [14.0, 18.0, 23.0, 24.0, 31.0] {
+        let set = typeset_omml_with(
+            &omml,
+            TypesetOptions {
+                font_size_pt: size,
+                max_width_pt: None,
+            },
+            &face,
+        )
+        .expect("sets");
+        let glyphs: Vec<&Glyph> = set
+            .drawables
+            .iter()
+            .filter_map(|d| match d {
+                Drawable::Glyph(g) => Some(g),
+                Drawable::Rule(_) | Drawable::Line(_) => None,
+            })
+            .collect();
+        assert_eq!(glyphs.len(), 9, "{set:?}");
+        for (g, next) in glyphs.iter().zip(glyphs.iter().skip(1)) {
+            let rounded = stepped_advance(face.advance_em(g.id) * size);
+            assert!(
+                (g.advance - rounded).abs() < 1e-4,
+                "at {size} pt a glyph advances {} where its rounded advance is {rounded}",
+                g.advance
+            );
+            assert!(
+                (next.x - g.x - rounded).abs() < 1e-4,
+                "at {size} pt the next glyph stands {} on, not {rounded}",
+                next.x - g.x
+            );
+        }
+    }
 }
 
 /// Each level is drawn at its whole point and laid out at its exact
@@ -162,10 +219,11 @@ fn a_glyph_is_drawn_at_its_levels_whole_point_and_laid_out_at_its_exact_size() {
             })
             .collect();
         assert_eq!(glyphs.len(), 3, "{set:?}");
+        let levels = level_sizes(&face, size);
         let mut exact_sizes = Vec::new();
         for g in &glyphs {
-            let exact = g.advance / face.advance_em(g.id);
-            // The advance is in f32, so the exact size carries its error.
+            let exact = laid_out_size(&face, &levels, g);
+            // The sizes are in f32 in the layout, so the exact size carries its error.
             let whole = (exact + 0.5 + 1e-4).floor();
             assert!(
                 (g.size - whole).abs() < 1e-3,

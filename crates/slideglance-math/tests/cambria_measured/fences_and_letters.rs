@@ -84,7 +84,10 @@ pub(super) fn an_italic_letter_takes_its_correction_before_an_operator_and_at_th
         0.05,
         "x to a",
     )?;
-    close(s.width, 22.28, 0.05, "xa")
+    // Read from the ink at 8 px a point; the advances the width adds are
+    // rounded to 1/8 pt (testing/powerpoint-probes/math-wrap, read from
+    // glyph origins to 0.005 pt), so the reading holds to half its pixel.
+    close(s.width, 22.28, 0.0625, "xa")
 }
 
 pub(super) fn a_fraction_and_a_radical_end_at_their_last_letters_correction(

@@ -8,7 +8,10 @@
 # SuperscriptShiftUp without the baseline-drop terms, which is how
 # PowerPoint places them; `LayoutOptions::size_step` rounds the size each
 # glyph is drawn at while the layout keeps the exact sizes, which is how
-# PowerPoint draws them; and the comments' em dashes are spaced hyphens.
+# PowerPoint draws them; `LayoutOptions::advance_step` rounds every glyph's
+# advance and compares a row's width with `max_width` in whole steps, which
+# is how PowerPoint measures a line it breaks; and the comments' em dashes
+# are spaced hyphens.
 # The README, fonts, tests and tools of the
 # upstream package are left out, so the crate example that reads a font
 # from fonts/ is marked no_run. The library keeps the name `formulary`.

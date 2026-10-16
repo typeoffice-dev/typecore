@@ -59,7 +59,9 @@
 use roxmltree::Node;
 
 use super::parts::{Placed, transform};
-use super::{Drawable, Glyph, MathFace, Typeset, TypesetOptions, style, typeset_mathml_with};
+use super::{
+    Drawable, Glyph, MathFace, Typeset, TypesetOptions, stepped_advance, style, typeset_mathml_with,
+};
 use crate::MathError;
 
 mod shifts;
@@ -360,7 +362,7 @@ fn centred(face: &MathFace, chosen: u16, options: TypesetOptions) -> Operator {
     let size = options.font_size_pt;
     let (bottom, top) = face.ink_extent_em(chosen).unwrap_or((0.0, 0.0));
     let raise = face.axis_height_em() - f64::midpoint(bottom, top);
-    let advance = face.advance_em(chosen);
+    let advance = stepped_advance(face.advance_em(chosen) * size);
     Operator {
         glyph: Glyph {
             id: chosen,
@@ -368,12 +370,12 @@ fn centred(face: &MathFace, chosen: u16, options: TypesetOptions) -> Operator {
             x: 0.0,
             y: -raise * size,
             size: options.drawn_size_pt(),
-            advance: advance * size,
+            advance,
             mirrored: false,
             color: None,
             opacity: 1.0,
         },
-        width: advance * size,
+        width: advance,
         ascent: (top + raise) * size,
         descent: -(bottom + raise) * size,
         italic: face.italic_correction_em(chosen) * size,

@@ -14,9 +14,11 @@ use ttf_parser::{Face, GlyphId};
 mod fences_and_letters;
 mod large_operators_and_scripts;
 mod set;
+mod wrap;
 use fences_and_letters::*;
 use large_operators_and_scripts::*;
 use set::*;
+use wrap::*;
 
 /// The size most figures were measured at.
 const SIZE: f64 = 20.0;
@@ -85,6 +87,10 @@ fn checks() -> Vec<Check> {
         (
             "a_subscript_drops_by_the_shift_down_alone",
             a_subscript_drops_by_the_shift_down_alone,
+        ),
+        (
+            "a_long_equation_breaks_and_steps_where_powerpoint_set_it",
+            a_long_equation_breaks_and_steps_where_powerpoint_set_it,
         ),
     ]
 }

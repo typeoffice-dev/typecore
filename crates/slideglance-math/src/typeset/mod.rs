@@ -77,6 +77,26 @@ pub struct TypesetOptions {
 /// point 39 times in 90 baselines, and laid out at the exact ones 10.
 pub const SIZE_STEP_PT: f64 = 1.0;
 
+/// The step PowerPoint rounds each glyph's advance in an equation to, in
+/// points: 1/576 inch, PowerPoint's master unit.
+///
+/// Measured in PowerPoint 16.113 for Mac's own PDFs, Cambria Math at 14,
+/// 18, 24 and 32 pt (`testing/powerpoint-probes/math-wrap`): every step from
+/// one glyph's origin to the next is the glyph's advance at the size it is
+/// laid out at, rounded half away from zero to 0.125 pt, plus its italic
+/// correction and the space between the atoms, both exact; 3107 steps
+/// agree within 0.003 pt. The operators' 0.747 em comes to 13.5 pt at 18 pt
+/// and 17.875 pt at 24 pt, and `h`'s 13.3125 pt at 24 pt to 13.375. Only the
+/// advance is rounded, not the size it is drawn at ([`SIZE_STEP_PT`]).
+/// Scripts and stretched glyphs are unmeasured and take the same step.
+pub const ADVANCE_STEP_PT: f64 = 0.125;
+
+/// `advance_pt` rounded half away from zero to [`ADVANCE_STEP_PT`], as the
+/// layout rounds every glyph's advance.
+pub(crate) fn stepped_advance(advance_pt: f64) -> f64 {
+    (advance_pt / ADVANCE_STEP_PT).round() * ADVANCE_STEP_PT
+}
+
 impl TypesetOptions {
     /// The size the equation's base level is drawn at, in points:
     /// [`TypesetOptions::font_size_pt`] rounded half up to
@@ -300,6 +320,7 @@ pub fn typeset_mathml_with(
         &LayoutOptions {
             font_size: options.font_size_pt as f32,
             size_step: Some(SIZE_STEP_PT as f32),
+            advance_step: Some(ADVANCE_STEP_PT as f32),
             max_width: options.max_width_pt.map(|w| w as f32),
         },
     );
@@ -443,5 +464,7 @@ fn decimals(value: f64, places: u8) -> String {
 #[cfg(test)]
 mod layout_rules;
 
+#[cfg(test)]
+pub(crate) mod test_sizes;
 #[cfg(test)]
 mod tests;

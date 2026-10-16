@@ -24,6 +24,7 @@ ttf-parser.workspace = true
 # The cases measured against PowerPoint need Cambria Math, which is not redistributable:
 # trials listed in every build and ignored, with the reason, where it is absent.
 cambria-trials = { path = "../../testing/cambria-trials" }
+serde_json = "1"
 
 [[test]]
 name = "cambria_measured"

@@ -36,6 +36,15 @@ pub struct LayoutOptions {
     /// exact product, and each level rounds its own exact product, never
     /// another level's rounded size. `None` draws at the exact products.
     pub size_step: Option<f32>,
+    /// When set, every glyph's advance, at the size it is laid out at, is
+    /// rounded half away from zero to a whole multiple of this step before
+    /// it places what follows; italic corrections, kerning offsets and the
+    /// spaces between atoms keep their exact lengths. `None` keeps the exact
+    /// advances. A row is compared with [`LayoutOptions::max_width`] in whole
+    /// steps too, each length rounded the same way. Independent of
+    /// [`LayoutOptions::size_step`], which rounds the size a glyph is drawn
+    /// at and leaves its advance alone.
+    pub advance_step: Option<f32>,
     /// When set, a top-level row wider than this breaks into lines of at
     /// most this width where its operators allow
     /// (`auto_break_lines`); a row with a forced break is not broken
@@ -50,6 +59,7 @@ impl LayoutOptions {
         Self {
             font_size,
             size_step: None,
+            advance_step: None,
             max_width: None,
         }
     }
@@ -172,7 +182,10 @@ pub fn layout(root: &MathRoot, font: &MathFont, options: &LayoutOptions) -> Layo
     let ctx = Ctx::new(
         font,
         options.font_size,
-        options.size_step.filter(|step| *step > 0.0),
+        Steps {
+            size: options.size_step.filter(|step| *step > 0.0),
+            advance: options.advance_step.filter(|step| *step > 0.0),
+        },
         // Per MathML Core, display="block" starts in displaystyle and inline
         // math in text style, unless the displaystyle attribute overrides.
         root.displaystyle
@@ -192,15 +205,23 @@ pub fn layout(root: &MathRoot, font: &MathFont, options: &LayoutOptions) -> Layo
     }
 }
 
+/// [`LayoutOptions::size_step`] and [`LayoutOptions::advance_step`], each
+/// `None` for the exact lengths.
+#[derive(Clone, Copy)]
+struct Steps {
+    size: Option<f32>,
+    advance: Option<f32>,
+}
+
 /// Immutable layout state threaded through the tree (MathML Core's
 /// math-style / math-depth / cramped trio, plus derived scale factors).
 struct Ctx<'a, 'f> {
     font: &'a MathFont<'f>,
     /// The caller's font size; script sizes derive from it.
     base_size: f32,
-    /// [`LayoutOptions::size_step`]: the step every level's size is
-    /// rounded to, `None` for the exact products.
-    size_step: Option<f32>,
+    /// The steps every level's drawn size and every glyph's advance are
+    /// rounded to.
+    steps: Steps,
     /// MathML Core math-depth: 0 at top level, +1 inside scripts and
     /// text-style fraction parts.
     script_level: u8,
@@ -231,13 +252,13 @@ impl<'a, 'f> Ctx<'a, 'f> {
     fn new(
         font: &'a MathFont<'f>,
         base_size: f32,
-        size_step: Option<f32>,
+        steps: Steps,
         display_style: bool,
     ) -> Self {
         Self::derive(
             font,
             base_size,
-            size_step,
+            steps,
             0,
             display_style,
             false,
@@ -250,7 +271,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
     fn derive(
         font: &'a MathFont<'f>,
         base_size: f32,
-        size_step: Option<f32>,
+        steps: Steps,
         script_level: u8,
         display_style: bool,
         cramped: bool,
@@ -258,14 +279,14 @@ impl<'a, 'f> Ctx<'a, 'f> {
         rtl: bool,
     ) -> Self {
         let size = base_size * script_factor(font, script_level);
-        let drawn_size = match size_step {
+        let drawn_size = match steps.size {
             Some(step) => ((size / step) + 0.5).floor() * step,
             None => size,
         };
         Ctx {
             font,
             base_size,
-            size_step,
+            steps,
             script_level,
             display_style,
             cramped,
@@ -296,7 +317,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
             ..Ctx::derive(
                 self.font,
                 self.base_size,
-                self.size_step,
+                self.steps,
                 level,
                 false,
                 self.cramped || cramped,
@@ -311,7 +332,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
         Ctx::derive(
             self.font,
             self.base_size,
-            self.size_step,
+            self.steps,
             self.script_level,
             self.display_style,
             true,
@@ -326,7 +347,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
         Ctx::derive(
             self.font,
             self.base_size,
-            self.size_step,
+            self.steps,
             self.script_level.saturating_add(2),
             false,
             self.cramped,
@@ -341,7 +362,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
         Ctx::derive(
             self.font,
             self.base_size,
-            self.size_step,
+            self.steps,
             self.script_level,
             false,
             self.cramped || cramped,
@@ -356,7 +377,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
         Ctx::derive(
             self.font,
             self.base_size,
-            self.size_step,
+            self.steps,
             self.script_level.saturating_add(1),
             false,
             self.cramped || cramped,
@@ -397,7 +418,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
         Ctx::derive(
             self.font,
             base_size,
-            self.size_step,
+            self.steps,
             script_level,
             styles.display_style.unwrap_or(self.display_style),
             self.cramped,
@@ -415,6 +436,31 @@ impl<'a, 'f> Ctx<'a, 'f> {
         v.value as f32 * self.scale
     }
 
+    /// `id`'s advance in output units at this context's scale, rounded to
+    /// [`LayoutOptions::advance_step`] when one is set.
+    fn advance(&self, id: GlyphId) -> f32 {
+        self.step_advance(self.font.advance(id) * self.scale)
+    }
+
+    /// An advance in output units rounded half away from zero to
+    /// [`LayoutOptions::advance_step`] when one is set.
+    fn step_advance(&self, advance: f32) -> f32 {
+        match self.steps.advance {
+            Some(step) => (advance / step).round() * step,
+            None => advance,
+        }
+    }
+
+    /// Whether a row `width` wide fits in `max`: compared in whole
+    /// [`LayoutOptions::advance_step`]s, each rounded half away from zero,
+    /// when one is set, and exactly otherwise.
+    fn fits(&self, width: f32, max: f32) -> bool {
+        match self.steps.advance {
+            Some(step) => (width / step).round() <= (max / step).round(),
+            None => width <= max,
+        }
+    }
+
     /// A glyph display-list item at `(x, y)` in the current style: size,
     /// color, and nominal advance all filled in from the context, so emit
     /// sites can't drift apart on how those fields derive.
@@ -424,7 +470,7 @@ impl<'a, 'f> Ctx<'a, 'f> {
             x,
             y,
             size: self.drawn_size,
-            advance: self.font.advance(id) * self.scale,
+            advance: self.advance(id),
             color: self.color,
             mirrored,
         }
@@ -1638,7 +1684,7 @@ fn layout_lines(ctx: &Ctx, children: &[Node], max_width: Option<f32>) -> (MathBo
     if starts.len() == 1 {
         let b = layout_row(ctx, children);
         let width = b.width;
-        if let Some(max) = max_width.filter(|max| width > *max) {
+        if let Some(max) = max_width.filter(|max| !ctx.fits(width, *max)) {
             if let Some(lines) = auto_break_lines(ctx, children, max) {
                 return stack_lines(ctx, lines);
             }
@@ -1775,7 +1821,7 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
     let mut current: Option<Range<usize>> = None;
     for part in parts {
         let joined = match &current {
-            Some(line) if width(line.start..part.end) <= max => Some(line.start..part.end),
+            Some(line) if ctx.fits(width(line.start..part.end), max) => Some(line.start..part.end),
             _ => None,
         };
         if let Some(line) = joined {
@@ -1790,7 +1836,7 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
         // for the part after it.
         let mut s = part.start;
         while s < part.end {
-            if width(s..part.end) <= max {
+            if ctx.fits(width(s..part.end), max) {
                 break;
             }
             let candidates: Vec<usize> = ((s + 1)..part.end)
@@ -1798,7 +1844,7 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
                 .collect();
             // Widths only grow with the members taken, so the last
             // candidate that fits is found by bisection.
-            let fits = candidates.partition_point(|c| width(s..*c) <= max);
+            let fits = candidates.partition_point(|c| ctx.fits(width(s..*c), max));
             let fitting = fits.checked_sub(1).and_then(|i| candidates.get(i));
             let Some(&end) = fitting.or_else(|| candidates.first()) else {
                 break;
@@ -2114,7 +2160,7 @@ fn directed_char(ctx: &Ctx, c: char) -> char {
 fn natural_glyph_box(ctx: &Ctx, glyph: GlyphId) -> MathBox {
     let mut out = MathBox::empty();
     out.items.push(ctx.glyph_item(glyph, 0.0, 0.0, false));
-    out.width = ctx.font.advance(glyph) * ctx.scale;
+    out.width = ctx.advance(glyph);
     out.italic_correction = ctx.font.italic_correction(glyph) * ctx.scale;
     out.lone_glyph = Some(glyph);
     if let Some(ink) = ctx.font.ink_box(glyph) {
@@ -2145,7 +2191,7 @@ fn emit_stretched(
 ) -> (f32, f32) {
     match stretched {
         Stretched::Glyph(g) => {
-            let advance = ctx.font.advance(*g) * ctx.scale;
+            let advance = ctx.advance(*g);
             let Some(ink) = ctx.font.ink_box(*g) else {
                 return (0.0, advance);
             };
@@ -2157,7 +2203,7 @@ fn emit_stretched(
             let bottom = top + height;
             let mut advance = 0.0_f32;
             for &(g, offset) in parts {
-                advance = advance.max(ctx.font.advance(g) * ctx.scale);
+                advance = advance.max(ctx.advance(g));
                 let Some(ink) = ctx.font.ink_box(g) else {
                     continue;
                 };
@@ -2181,7 +2227,7 @@ fn layout_stretched_horizontal(ctx: &Ctx, stretched: &Stretched) -> MathBox {
     match stretched {
         Stretched::Glyph(g) => {
             out.items.push(ctx.glyph_item(*g, 0.0, 0.0, false));
-            out.width = ctx.font.advance(*g) * ctx.scale;
+            out.width = ctx.advance(*g);
             out.lone_glyph = Some(*g);
             if let Some(ink) = ctx.font.ink_box(*g) {
                 out.ascent = f32::from(ink.y_max) * ctx.scale;
@@ -2412,7 +2458,7 @@ fn layout_text_run(ctx: &Ctx, text: &str) -> MathBox {
             continue;
         };
         let gid = ctx.script_glyph(gid);
-        let advance = ctx.font.advance(gid) * ctx.scale;
+        let advance = ctx.advance(gid);
         out.items.push(ctx.glyph_item(gid, out.width, 0.0, false));
         out.width += advance;
         out.italic_correction = ctx.font.italic_correction(gid) * ctx.scale;
@@ -2454,7 +2500,7 @@ fn shape_text_run(ctx: &Ctx, text: &str) -> Option<MathBox> {
         // HarfBuzz y offsets are y-up; the display list is y-down.
         let y = -(pos.y_offset as f32) * ctx.scale;
         if info.glyph_id == 0 {
-            out.width += pos.x_advance as f32 * ctx.scale;
+            out.width += ctx.step_advance(pos.x_advance as f32 * ctx.scale);
             continue; // unmapped: advance but draw nothing, like the fallback
         }
         let shaped_gid = GlyphId(info.glyph_id as u16);
@@ -2462,9 +2508,9 @@ fn shape_text_run(ctx: &Ctx, text: &str) -> Option<MathBox> {
         // A substituted alternate has its own advance; the shaped advance
         // belongs to the glyph it replaced.
         out.width += if gid == shaped_gid {
-            pos.x_advance as f32 * ctx.scale
+            ctx.step_advance(pos.x_advance as f32 * ctx.scale)
         } else {
-            ctx.font.advance(gid) * ctx.scale
+            ctx.advance(gid)
         };
         out.items.push(ctx.glyph_item(gid, x, y, false));
         out.italic_correction = ctx.font.italic_correction(gid) * ctx.scale;
