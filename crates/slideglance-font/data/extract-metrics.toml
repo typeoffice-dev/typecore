@@ -9,6 +9,16 @@
 # CJK equality: Korean, Japanese, Simplified and Traditional Chinese are
 # listed with the same depth, the Office faces and the Noto fallbacks both.
 #
+# The table is written from these folders, in this order: Office for Mac's
+# DFonts (/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts),
+# the app font set (scripts/fetch-fonts.py), ~/Library/Fonts,
+# /System/Library/Fonts, /Library/Fonts, a folder of Arimo, Tinos and Cousine
+# from google/fonts (ofl/arimo, ofl/tinos, ofl/cousine at commit
+# 47d54ca1ebb14fd864695f1d39dc734f39017c33), and a folder holding
+# testing/fixtures/fonts/DejaVuSans.ttf alone. The first file of a face wins.
+# catalogue-ratios.tsv is kept as committed: its rows come from Google Fonts
+# faces beyond these folders.
+#
 # A style family PowerPoint names on its own (「Calibri Light」, 「Yu Gothic
 # Light」) is a weight of its typographic family and resolves through the
 # aliases, so it is not listed separately.
@@ -41,6 +51,9 @@ families = [
   "Carlito", "Caladea", "Arimo", "Tinos", "Cousine",
   "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans TC",
   "Noto Serif JP", "Noto Serif KR", "Noto Serif SC", "Noto Serif TC",
+
+  # Symbol and math faces the corpus decks name for bullets and equations
+  "Wingdings", "Symbol", "Cambria Math",
 
   # Faces the build bundles and names as the family a missing one is drawn in
   "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Sans CJK SC", "Noto Sans CJK TC",

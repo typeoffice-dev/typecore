@@ -7,8 +7,9 @@
 //!
 //! The table covers the Office faces of all four CJK scripts (Korean,
 //! Japanese, Simplified and Traditional Chinese) with the same depth, the
-//! Latin Office faces, and the metric-compatible and Noto faces the renderer
-//! substitutes. Each face carries its vertical metrics and the advance of
+//! Latin Office faces, the symbol and math faces decks name (Wingdings,
+//! Symbol, Cambria Math), and the metric-compatible and Noto faces the
+//! renderer substitutes. Each face carries its vertical metrics and the advance of
 //! every character it maps in the covered blocks, and the characters it draws
 //! in a vertical form when they stand upright.
 //!
@@ -274,6 +275,51 @@ mod tests {
             let face = extracted_face(family, 400, false).expect(family);
             assert_eq!(face.weight, 400, "{family}");
             assert!(face.advance('A').is_some(), "{family}");
+        }
+    }
+
+    /// The metric-compatible faces the renderer substitutes are extracted
+    /// at every weight and slant, and set the Latin letters, digits and
+    /// space on the advances of the face they stand for: Arimo on Arial's,
+    /// Tinos on Times New Roman's, and Cousine on Courier New's 1229 units
+    /// for every printable ASCII character.
+    #[test]
+    fn the_metric_clones_set_their_office_faces_advances_at_every_style() {
+        const SAMPLE: &str = " 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for (weight, italic) in [(400, false), (400, true), (700, false), (700, true)] {
+            for (clone, office) in [("Arimo", "Arial"), ("Tinos", "Times New Roman")] {
+                let ours = extracted_face(clone, weight, italic).expect(clone);
+                let theirs = extracted_face(office, weight, italic).expect(office);
+                assert_eq!((ours.weight, ours.italic), (weight, italic), "{clone}");
+                for c in SAMPLE.chars() {
+                    assert_eq!(ours.advance(c), theirs.advance(c), "{clone} {weight} {c}");
+                }
+            }
+            let cousine = extracted_face("Cousine", weight, italic).expect("Cousine");
+            assert_eq!((cousine.weight, cousine.italic), (weight, italic));
+            for c in (0x20_u8..0x7F).map(char::from) {
+                assert_eq!(cousine.advance(c), Some(1229), "Cousine {weight} {c}");
+            }
+        }
+    }
+
+    /// The symbol and math faces the corpus decks name are extracted from
+    /// Office's copies: Wingdings sets its bullets `l` and `n` (a disc and
+    /// a square) on 1529 units and `§` on 937, Symbol its middle dot on
+    /// 942, and Cambria Math `=` on 1530, as their `hmtx` states.
+    #[test]
+    fn the_symbol_and_math_faces_decks_name_are_extracted() {
+        let cases = [
+            ("Wingdings", 'l', 1529),
+            ("Wingdings", 'n', 1529),
+            ("Wingdings", '§', 937),
+            ("Symbol", '·', 942),
+            ("Cambria Math", '=', 1530),
+        ];
+        for (family, c, advance) in cases {
+            let face = extracted_face(family, 400, false).expect(family);
+            assert_eq!(face.family, family);
+            assert_eq!(face.advance(c), Some(advance), "{family} {c}");
         }
     }
 

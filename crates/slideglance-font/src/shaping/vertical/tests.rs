@@ -111,11 +111,13 @@ fn the_extracted_forms_read_a_face_as_the_drawing_does() {
 /// equality: Korean (Malgun Gothic, Batang, Gulim), Japanese (Yu Gothic,
 /// Yu Mincho, Meiryo, MS Gothic, MS Mincho), Simplified (Microsoft YaHei,
 /// DengXian, SimSun) and Traditional Chinese (Microsoft JhengHei), and
-/// the Noto faces of the app set.
+/// the Noto faces of the app set and of `~/Library/Fonts`: the Simplified
+/// Chinese faces draw `？` as the vertical `：` leading its range, and the
+/// Traditional Chinese faces leave `。` and `，` lying.
 #[test]
 fn each_face_stands_the_marks_powerpoint_drew_in_vertical_forms() {
     const MARKS: &str = "「」、。，ー（）『』【】〈〉！？～";
-    let readings: [(&str, &str); 15] = [
+    let readings: [(&str, &str); 21] = [
         ("Malgun Gothic", "「 」 、 。 ， （ ） 『 』 【 】 〈 〉"),
         ("Batang", "「 」 、 。 ， （ ） 『 』 【 】 〈 〉"),
         ("Gulim", "「 」 、 。 ， （ ） 『 』 【 】 〈 〉"),
@@ -143,12 +145,47 @@ fn each_face_stands_the_marks_powerpoint_drew_in_vertical_forms() {
         ("Noto Sans CJK KR", "。>、 ， ）>（ 】>〈 ！ ？"),
         ("Noto Sans CJK JP", "。>、 ， ）>（ 】>〈"),
         ("Noto Serif CJK KR", "。>、 ， ）>（ 】>〈 ！ ？"),
+        ("Noto Sans CJK SC", "。>、 ， ）>（ 】>〈 ！ ？>："),
+        ("Noto Serif CJK SC", "。>、 ， ）>（ 】>〈 ！ ？>："),
+        ("Noto Sans SC", "。>、 ， ）>（ 】>〈 ！ ？>："),
+        ("Noto Sans CJK TC", "）>（ 】>〈"),
+        ("Noto Serif CJK TC", "）>（ 】>〈"),
+        ("Noto Sans TC", "）>（ 】>〈"),
     ];
+    assert_eq!(forms_against(MARKS, &readings), Vec::<String>::new());
+}
+
+/// The quotation marks, double angle and tortoise-shell brackets, colon
+/// and semicolon the Noto faces stand upright, PowerPoint 16.113.4 for Mac
+/// (`testing/powerpoint-probes/vertical-text`, `forms`, the `extra`
+/// boxes, alike in the three run languages): the Chinese faces draw `”`
+/// in its vertical form and every other mark lying, Noto Sans CJK KR draws
+/// `：` and `；` in theirs and Noto Sans CJK JP `：`. `…` is left out:
+/// PowerPoint turns it sideways with the line rather than standing it.
+#[test]
+fn the_noto_faces_stand_the_quotes_and_colons_as_powerpoint_drew_them() {
+    const MARKS: &str = "‘’“”《》〔〕：；";
+    let readings = [
+        ("Noto Sans CJK SC", "”"),
+        ("Noto Serif CJK SC", "”"),
+        ("Noto Sans SC", "”"),
+        ("Noto Sans CJK TC", "”"),
+        ("Noto Serif CJK TC", "”"),
+        ("Noto Sans TC", "”"),
+        ("Noto Sans CJK KR", "： ；"),
+        ("Noto Sans CJK JP", "："),
+    ];
+    assert_eq!(forms_against(MARKS, &readings), Vec::<String>::new());
+}
+
+/// Each family whose extracted forms of `marks` differ from PowerPoint's
+/// reading (`X` drawn in its own form, `X>Y` in the form of `Y`).
+fn forms_against(marks: &str, readings: &[(&str, &str)]) -> Vec<String> {
     let mut wrong = Vec::new();
-    for (family, read) in readings {
+    for &(family, read) in readings {
         let face = crate::extracted_metrics::extracted_face(family, 400, false)
             .unwrap_or_else(|| panic!("{family} is extracted"));
-        let ours: Vec<String> = MARKS
+        let ours: Vec<String> = marks
             .chars()
             .filter_map(|mark| {
                 let at = face.vertical_forms.binary_search_by_key(&mark, |&(c, _)| c);
@@ -165,5 +202,5 @@ fn each_face_stands_the_marks_powerpoint_drew_in_vertical_forms() {
             ));
         }
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    wrong
 }

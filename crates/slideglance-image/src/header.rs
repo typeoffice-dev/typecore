@@ -33,10 +33,9 @@ const PER_CENTIMETRE: u16 = 3;
 /// and 96.6 dpi), and so is one in no unit (`ResolutionUnit` 1) or with the
 /// unit left out; one per centimetre is converted at 2.54 to the whole
 /// number of dots per inch nearest (37 and 37.8 tile at 94 and 96 dpi). A
-/// file stating `XResolution` alone tiles at it down as well as across, and
-/// one stating neither states no resolution
-/// (`testing/powerpoint-probes/picture-tile`, the `res-tiff-` cases). A
-/// file stating `YResolution` alone was not measured and states none.
+/// file stating one of `XResolution` and `YResolution` alone tiles at it
+/// across as well as down, and one stating neither states no resolution
+/// (`testing/powerpoint-probes/picture-tile`, the `res-tiff-` cases).
 #[must_use]
 pub fn tiff_header(bytes: &[u8]) -> Option<Header> {
     if !(bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*")) {
@@ -53,7 +52,8 @@ pub fn tiff_header(bytes: &[u8]) -> Option<Header> {
         .find_tag_unsigned::<u16>(Tag::ResolutionUnit)
         .ok()
         .flatten();
-    let dpi = x.map(|x| (x, y.unwrap_or(x))).map(|(x, y)| {
+    let dpi = x.or(y).map(|stated| {
+        let (x, y) = (x.unwrap_or(stated), y.unwrap_or(stated));
         if unit == Some(PER_CENTIMETRE) {
             ((x * 2.54).round(), (y * 2.54).round())
         } else {

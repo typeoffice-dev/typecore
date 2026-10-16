@@ -398,6 +398,10 @@ def main(dirs):
                 if not listed:
                     continue
                 name = listed[0]
+                if member.getBestCmap() is None:
+                    # A face mapping no Unicode character (macOS's own Wingdings) records no advance.
+                    print(f"skip {path}: {name} maps no Unicode character", file=sys.stderr)
+                    continue
                 for font in instances(member, weights):
                     record = face_record(font, name, path)
                     key = (name, record["weight"], record["italic"])

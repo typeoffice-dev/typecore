@@ -11,10 +11,15 @@ Needs PyMuPDF (fitz), numpy and fontTools.
   size, against the column's centre (dx: right of it positive) and the midpoint between the
   two ideographs (dy: below it positive), its width and height; and the form it matches,
   `horizontal` or `vertical`, by the same figures of the face's own glyphs (the nominal glyph
-  and the one its GSUB `vert` feature substitutes), read from the face file found on this
-  machine; and the font name the PDF records.
+  and the one its GSUB `vert` feature substitutes) and the glyph PowerPoint's reading of the
+  `vert` lookups predicts (`powerpoint`, `vertical_forms` of
+  `crates/slideglance-font/data/extract-metrics.py`), read from the face file found on this
+  machine; the font name the PDF records; and each mark's name in the PDF and whether it is
+  the name of the glyph the rule predicts (`named_as_rule`, `rule_named`). A box's text is
+  FORMS unless it names its own.
 """
 
+import importlib.util
 import json
 import os
 import sys
@@ -25,6 +30,11 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTCollection, TTFont
 
 DECKS, OUT, DEST = sys.argv[1:4]
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+_spec = importlib.util.spec_from_file_location(
+    "extract_metrics", os.path.join(REPO, "crates/slideglance-font/data/extract-metrics.py"))
+extract_metrics = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(extract_metrics)
 BOXES = json.load(open(os.path.join(DECKS, "boxes.json")))
 ZOOM = 8
 FONT_DIRS = [
@@ -87,10 +97,15 @@ if os.path.exists(os.path.join(OUT, "turned", "deck.pdf")):
 # ── forms ──
 
 def face_file(family):
-    """The font (a TTFont) whose family or full name is `family`, from FONT_DIRS."""
+    """The font (a TTFont) whose family or full name is `family`, from the first of FONT_DIRS
+    holding one: its regular face of the highest revision there, else the first match. A folder
+    holding two versions of a face (`~/Library/Fonts`: Noto Sans CJK KR 1.004 as OTF files and
+    2.004 in `NotoSansCJK.ttc`) is drawn from by PowerPoint in the newer one: the PDF names `‘`
+    U+02BB, which only 2.004 maps to its glyph."""
     for d in FONT_DIRS:
+        found = []
         for root, _, files in os.walk(d):
-            for fn in files:
+            for fn in sorted(files):
                 if not fn.lower().endswith((".ttf", ".otf", ".ttc")):
                     continue
                 path = os.path.join(root, fn)
@@ -101,7 +116,12 @@ def face_file(family):
                 for f in fonts:
                     names = {f["name"].getDebugName(i) for i in (1, 4, 16)}
                     if family in names:
-                        return f
+                        found.append(f)
+        regular = [f for f in found if f["name"].getDebugName(1) == family]
+        if regular:
+            return max(regular, key=lambda f: f["head"].fontRevision)
+        if found:
+            return found[0]
     return None
 
 
@@ -145,6 +165,10 @@ def candidates(font, ch):
     vertical = vert_map(font).get(nominal)
     if vertical is not None and vertical != nominal:
         out["vertical"] = glyph_figures(font, vertical)
+    order = font.getGlyphOrder()
+    drawn = extract_metrics.substituted(extract_metrics.vert_lookups(font), order.index(nominal), True)
+    if order[drawn] not in (nominal, vertical):
+        out["powerpoint"] = glyph_figures(font, order[drawn])
     return out
 
 
@@ -200,6 +224,25 @@ def marks_in(pix, bx, size):
     return out
 
 
+def rule_named(font, ch, name):
+    """Whether the PDF names `ch`'s glyph as the rule's glyph would be named: PowerPoint names a
+    glyph by the lowest code point the face maps to it, and a glyph the face maps nothing to by
+    a code point of no relation to it (Noto Sans CJK JP's vertical `：` as U+FFAE), so a glyph
+    with a code point is matched by it and one without by a name other than the nominal
+    glyph's."""
+    cmap = font.getBestCmap()
+    order = font.getGlyphOrder()
+    gid = {n: i for i, n in enumerate(order)}
+    lowest = {}
+    for cp, n in sorted(cmap.items()):
+        lowest.setdefault(gid[n], cp)
+    nominal = gid[cmap[ord(ch)]]
+    drawn = extract_metrics.substituted(extract_metrics.vert_lookups(font), nominal, True)
+    if drawn in lowest:
+        return ord(name) == lowest[drawn]
+    return ord(name) != lowest[nominal]
+
+
 def classify(mark, cands):
     """The candidate form whose glyph's (dx, width, height) lies nearest the mark's."""
     best = None
@@ -217,8 +260,6 @@ def classify(mark, cands):
 
 
 if os.path.exists(os.path.join(OUT, "forms", "deck.pdf")):
-    text = BOXES["forms_text"]
-    marks = [c for c in text if c != "日"]
     fonts = {}
     forms = []
     pages = {}
@@ -227,12 +268,16 @@ if os.path.exists(os.path.join(OUT, "forms", "deck.pdf")):
             pg = page("forms", bx["slide"])
             pages[bx["slide"]] = (pg.get_pixmap(matrix=fitz.Matrix(ZOOM, ZOOM), alpha=False), chars(pg))
         pix, found = pages[bx["slide"]]
+        marks = [c for c in bx.get("text", BOXES["forms_text"]) if c != "日"]
         face = bx["face"]
         if face not in fonts:
             fonts[face] = face_file(face)
         font = fonts[face]
         inside = [c for c in found if bx["x"] - 1 <= c["x"] <= bx["x"] + bx["w"] + 1]
         pdf_fonts = sorted({c["font"] for c in inside})
+        # The PDF's names of the marks, in column order: every character but the ideograph,
+        # which PowerPoint names U+65E5 or U+2F47.
+        names = [c["c"] for c in sorted(inside, key=lambda c: c["y"]) if c["c"] not in "日⽇"]
         read = marks_in(pix, bx, bx["size"])
         entry = {"label": bx["label"], "face": face, "lang": bx["lang"], "pdf_fonts": pdf_fonts,
                  "face_file_found": font is not None, "marks": {}}
@@ -245,6 +290,10 @@ if os.path.exists(os.path.join(OUT, "forms", "deck.pdf")):
                 "form": classify(mark, cands),
                 "candidates": {k: [round(v, 3) for v in f] for k, f in cands.items() if f is not None},
             }
+            if len(names) == len(marks) and font is not None and ord(ch) in font.getBestCmap():
+                name = names[marks.index(ch)]
+                entry["marks"][ch] |= {"pdf_name": f"U+{ord(name):04X}",
+                                       "named_as_rule": rule_named(font, ch, name)}
         if len(read) != len(marks):
             entry["note"] = f"{len(read)} marks read for {len(marks)}"
         forms.append(entry)
