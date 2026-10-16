@@ -262,14 +262,17 @@ pub(crate) const CRISP: u8 = 128;
 
 /// `path` mapped through `at` onto the target, each point moved to the
 /// pixel edge that keeps exactly the pixels whose centres the original
-/// edge enclosed: an edge at `x` becomes `ceil(x - 0.5)`. A rectangle's
-/// coverage then is the centre rule `EdgeMode::Crisp` states, which a
-/// coverage threshold alone does not give where an edge runs through a
-/// pixel's corner on both axes.
+/// edge enclosed: an edge at `x` becomes `floor(x + 0.5)`, so a centre on
+/// a rectangle's left or top edge is outside and one on its right or
+/// bottom edge inside, as PowerPoint draws it
+/// (`testing/powerpoint-probes/axis-edges`). A rectangle's coverage then is
+/// the centre rule `EdgeMode::Crisp` states, which a coverage threshold
+/// alone does not give where an edge runs through a pixel's corner on both
+/// axes.
 pub(crate) fn snapped(path: &BezPath, at: kurbo::Affine) -> BezPath {
     let snap = |p: kurbo::Point| {
         let q = at * p;
-        kurbo::Point::new((q.x - 0.5).ceil(), (q.y - 0.5).ceil())
+        kurbo::Point::new((q.x + 0.5).floor(), (q.y + 0.5).floor())
     };
     path.elements()
         .iter()
