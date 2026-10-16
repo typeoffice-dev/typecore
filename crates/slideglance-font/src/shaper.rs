@@ -111,6 +111,7 @@ pub(crate) struct ShaperCache {
     parsed: OnceLock<Option<OwnedFace>>,
     shaper: OnceLock<Option<OwnedShaper>>,
     plans: Mutex<HashMap<PlanKey, Arc<ShapePlan>>>,
+    kerns: OnceLock<bool>,
 }
 
 impl fmt::Debug for ShaperCache {
@@ -173,6 +174,12 @@ impl ShaperCache {
             })
             .as_ref()
             .map(OwnedShaper::borrow_dependent)
+    }
+
+    /// Whether the face's kerning is read when a run asks for it,
+    /// decided by `decide` on the first call.
+    pub fn kerns(&self, decide: impl FnOnce() -> bool) -> bool {
+        *self.kerns.get_or_init(decide)
     }
 
     /// The plan for `key` on `shaper`, made from `features` on the first

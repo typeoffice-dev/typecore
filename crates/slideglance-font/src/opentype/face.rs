@@ -187,6 +187,59 @@ impl FontFace {
         self.shaper.plan(shaper, key, features)
     }
 
+    /// Whether PowerPoint kerns a run set in this face once the run asks
+    /// for kerning (`<a:rPr @kern>`, [`crate::KernThreshold`]): always for
+    /// a face with a TrueType `kern` table, and for a face without one
+    /// only when it is not East Asian ([`Self::is_east_asian`]), so an
+    /// East Asian face whose kerning is in its `GPOS` `kern` feature alone
+    /// is set unkerned.
+    ///
+    /// Measured in PowerPoint 16.113 for Mac on the text-metrics probe
+    /// (`testing/powerpoint-probes/text-metrics`): at 28 pt with
+    /// `kern="1200"`, Arial and Meiryo (both tables), Malgun Gothic and
+    /// Verdana (the table alone) and Noto Sans (`GPOS` alone, no CJK code
+    /// page) drew their face's kerning, and Yu Gothic, Noto Sans CJK KR
+    /// and Noto Serif CJK KR (`GPOS` alone, East Asian) drew none, in
+    /// Latin, kana and punctuation alike and in every language the run
+    /// named. A face holding both tables is shaped as it is, which
+    /// positions by `GPOS`: Meiryo's `GPOS` and table give the measured
+    /// pairs the same values, so the probe cannot tell which one
+    /// PowerPoint read there and nothing asks for the table alone. CJK
+    /// equality: the rule reads the face's tables, whatever the script.
+    #[must_use]
+    pub fn kerns(&self) -> bool {
+        self.shaper.kerns(|| {
+            let has_kern_table = self.has_table(Tag::from_bytes(b"kern"));
+            has_kern_table || !self.is_east_asian()
+        })
+    }
+
+    /// Whether the face is set for Chinese, Japanese or Korean text: its
+    /// `OS/2` table names a CJK code page (`ulCodePageRange1` bits 17 to
+    /// 21), or its `GPOS` table holds a script of Han (`hani`), kana
+    /// (`kana`) or Hangul (`hang`). Every East Asian face the kerning
+    /// probe read answers both alike; the `hang` script stands beside the
+    /// two the probe saw so that a Korean face is read as a Japanese or
+    /// Chinese one is (CJK equality).
+    #[must_use]
+    pub fn is_east_asian(&self) -> bool {
+        // The whole face: `GPOS` is not among the header's tables.
+        let face = self.face();
+        let code_pages = face
+            .raw_face()
+            .table(Tag::from_bytes(b"OS/2"))
+            .and_then(crate::decoration::code_page_range)
+            .is_some_and(crate::decoration::east_asian_code_page);
+        let scripts = face.tables().gpos.is_some_and(|gpos| {
+            gpos.scripts.into_iter().any(|script| {
+                [b"hani", b"kana", b"hang"]
+                    .iter()
+                    .any(|tag| script.tag == Tag::from_bytes(tag))
+            })
+        });
+        code_pages || scripts
+    }
+
     /// Returns `true` when the font contains the `fvar` table
     /// (OpenType Font Variations).
     ///

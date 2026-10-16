@@ -476,3 +476,78 @@ fn a_kept_shaper_shapes_what_a_fresh_one_shapes() {
         }
     }
 }
+
+/// An East Asian face whose kerning is in its `GPOS` `kern` feature alone
+/// is set unkerned when the run asks for kerning, as PowerPoint sets Noto
+/// Sans CJK KR, Yu Gothic and Noto Serif CJK KR: the four regional Noto
+/// Sans CJK faces kern `AV` and `To` in their `GPOS` and are read alike
+/// (CJK equality: `Jpan`, `Hang`, `Hans`, `Hant`), so a kerned run of each
+/// advances exactly as an unkerned one does.
+#[test]
+fn an_east_asian_face_kerned_by_gpos_alone_is_set_unkerned() {
+    for file in [
+        "NotoSansCJKjp-Regular.otf",
+        "NotoSansCJKkr-Regular.otf",
+        "NotoSansCJKsc-Regular.otf",
+        "NotoSansCJKtc-Regular.otf",
+    ] {
+        let bytes = crate::test_fonts::read(file).expect(file);
+        let face = FontFace::from_bytes(bytes, 0).expect(file);
+        assert!(face.is_east_asian(), "{file}: East Asian");
+        assert!(
+            !face.has_table(ttf_parser::Tag::from_bytes(b"kern")),
+            "{file}: the premise, no TrueType kern table"
+        );
+        let asked = ShapeOptions {
+            kern: true,
+            ..ShapeOptions::default()
+        };
+        // The premise: the face's `GPOS` would close the pairs, which a
+        // shaper handed the feature applies.
+        let gpos = rustybuzz::shape(&rustybuzz::Face::from_face(face.face()), &[], {
+            let mut buffer = UnicodeBuffer::new();
+            buffer.push_str("AVTo");
+            buffer
+        });
+        let gpos_width: i32 = gpos.glyph_positions().iter().map(|p| p.x_advance).sum();
+        let plain = shaped_advance(&face, "AVTo", ShapeOptions::default());
+        assert!(
+            i64::from(gpos_width) < plain,
+            "{file}: GPOS kerns AV and To"
+        );
+        assert!(!face.kerns(), "{file}");
+        assert_eq!(shaped_advance(&face, "AVTo", asked), plain, "{file}");
+        assert!(
+            shape(&face, "AVTo", asked).iter().all(|g| g.kerning == 0),
+            "{file}"
+        );
+    }
+}
+
+/// A face that is not East Asian is kerned by its `GPOS` once the run
+/// asks, and one with a TrueType `kern` table as well (the East Asian faces
+/// with one, Malgun Gothic, Meiryo and Microsoft JhengHei, are
+/// PowerPoint's own and are checked in `slideglance-text`'s
+/// `text_metrics_probe`).
+#[test]
+fn a_latin_face_is_kerned() {
+    let carlito = FontFace::from_bytes(
+        crate::test_fonts::read("Carlito-Regular.ttf").expect("Carlito-Regular.ttf"),
+        0,
+    )
+    .expect("Carlito-Regular.ttf");
+    assert!(!carlito.is_east_asian());
+    assert!(carlito.kerns());
+    let asked = ShapeOptions {
+        kern: true,
+        ..ShapeOptions::default()
+    };
+    assert!(
+        shaped_advance(&carlito, "AVTo", asked)
+            < shaped_advance(&carlito, "AVTo", ShapeOptions::default()),
+        "Carlito kerns AV and To"
+    );
+    let dejavu = load_dejavu();
+    assert!(dejavu.has_table(ttf_parser::Tag::from_bytes(b"kern")));
+    assert!(dejavu.kerns());
+}

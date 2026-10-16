@@ -205,14 +205,14 @@ where
 /// page: bits 17 to 21 (JIS/Japan, Chinese Simplified, Korean Wansung,
 /// Chinese Traditional, Korean Johab), every one of the four scripts
 /// alike.
-pub(super) fn east_asian_code_page(range: u32) -> bool {
+pub(crate) fn east_asian_code_page(range: u32) -> bool {
     const CJK_BITS: u32 = 0b1_1111 << 17;
     range & CJK_BITS != 0
 }
 
 /// An `OS/2` table's `ulCodePageRange1`, which exists from version 1 of
 /// the table.
-pub(super) fn code_page_range(os2: &[u8]) -> Option<u32> {
+pub(crate) fn code_page_range(os2: &[u8]) -> Option<u32> {
     let version = os2.get(0..2).map(|b| u16::from_be_bytes([b[0], b[1]]))?;
     if version < 1 {
         return None;

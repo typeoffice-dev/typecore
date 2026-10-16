@@ -70,7 +70,8 @@ pub enum MissingGlyphAdvance {
     Constant,
 }
 
-/// When a run is kerned.
+/// When a run asks for kerning; whether it is kerned then depends on the
+/// face as well ([`FontFace::kerns`]).
 ///
 /// A knob rather than a rule; the default is the deck's own word.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -90,7 +91,7 @@ pub enum KernThreshold {
 }
 
 impl KernThreshold {
-    /// Whether a run with `props` at `font_size_pt` is kerned.
+    /// Whether a run with `props` at `font_size_pt` asks for kerning.
     #[must_use]
     pub fn applies(self, props: &RunProperties, font_size_pt: f64) -> bool {
         match self {
@@ -107,10 +108,11 @@ impl KernThreshold {
 /// What a caller decides about a run before it is shaped.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ShapeOptions {
-    /// Whether the face's kerning applies. PowerPoint kerns a run only
-    /// at or above the size `<a:rPr @kern>` names, and a run without
-    /// the attribute is never kerned, so the feature is a decision of
-    /// the run and not of the face.
+    /// Whether the run asks for kerning. PowerPoint kerns a run only at
+    /// or above the size `<a:rPr @kern>` names, and a run without the
+    /// attribute is never kerned; a run that asks is then kerned only in
+    /// a face whose kerning PowerPoint reads ([`FontFace::kerns`]), which
+    /// [`shape`] asks of the face.
     pub kern: bool,
     /// Whether the text stands upright in a vertical line
     /// (`vert="eaVert"`). The face's vertical forms (`vert`, `vrt2`:
@@ -170,7 +172,8 @@ impl ShapeOptions {
 /// `text` is one segment of one script, which is what the renderer and
 /// the measurer both hand over; the direction and script are read from
 /// it. Ligatures, contextual forms, mark placement and reordering come
-/// from the face's tables; kerning does when `options.kern` says so. A
+/// from the face's tables; kerning does when `options.kern` asks for it
+/// and the face's kerning is read ([`FontFace::kerns`]). A
 /// character the face lacks comes back as glyph `0` with that glyph's
 /// own advance, which is the width [`FontFace::missing_glyph_advance`]
 /// answers, so the `.notdef` drawn for it is stepped over exactly.
@@ -281,7 +284,9 @@ fn shaped_by(
     // legacy `kern` table and no `GPOS` kerning for the script handed
     // back an Arabic run in logical order and it drew mirrored. A bounded
     // feature keeps the request and turns the pairs off glyph by glyph.
-    let mut features = if options.kern {
+    // The run asks for kerning; the face decides whether PowerPoint reads
+    // it ([`FontFace::kerns`]).
+    let mut features = if options.kern && face.kerns() {
         Vec::new()
     } else {
         vec![Feature::new(Tag::from_bytes(b"kern"), 0, 0..piece.len())]
