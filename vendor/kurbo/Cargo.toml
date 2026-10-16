@@ -6,8 +6,10 @@
 # library (macOS's natively, Rust's libm in wasm32) and differ in the last
 # bits. Each call is written `x.det_sin()` and so on, through the `DetFloat`
 # trait at the end of src/common.rs, which calls libm whatever features are
-# on; libm is a dependency always. Everything else, the features included,
-# is as published.
+# on; libm is a dependency always. Every `powi` outside the tests is
+# `det_powi`, multiplication in a fixed order, since an optimised build folds
+# `powi` of a constant with one rounding where an unoptimised one rounds after
+# each product. Everything else, the features included, is as published.
 # Patched in through [patch.crates-io] in each manifest that builds the
 # renderer. The examples, benches and dev-dependencies of the published crate
 # are left out.

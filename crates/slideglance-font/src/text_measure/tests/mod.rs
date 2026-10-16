@@ -1,4 +1,5 @@
 use super::*;
+use slideglance_units::float::det_powi;
 
 mod classification;
 mod codepoints;
@@ -75,7 +76,7 @@ fn neutral_marks_join_the_complex_part_they_follow() {
 }
 
 fn approx_eq(actual: f64, expected: f64, places: i32) {
-    let tolerance = 10f64.powi(-places) * 5.0;
+    let tolerance = det_powi(10.0, -places) * 5.0;
     assert!(
         (actual - expected).abs() < tolerance,
         "expected {expected}, got {actual} (tolerance={tolerance})"

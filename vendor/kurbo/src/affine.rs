@@ -548,8 +548,8 @@ impl Affine {
         //
         // => σ1 = 1/2 (S1 + S2)
         // and similarly σ2 = 1/2 |S1 - S2|
-        let s1 = ((a + d).powi(2) + (b - c).powi(2)).sqrt();
-        let s2 = ((a - d).powi(2) + (b + c).powi(2)).sqrt();
+        let s1 = ((a + d).det_powi(2) + (b - c).det_powi(2)).sqrt();
+        let s2 = ((a - d).det_powi(2) + (b + c).det_powi(2)).sqrt();
         (
             Vec2 {
                 x: 0.5 * (s1 + s2),

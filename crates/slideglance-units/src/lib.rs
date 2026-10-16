@@ -12,6 +12,7 @@
 
 pub mod authored;
 mod constants;
+pub mod float;
 pub mod js;
 pub mod lru;
 mod units;

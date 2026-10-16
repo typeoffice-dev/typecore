@@ -31,6 +31,7 @@ mod slots;
 mod style;
 
 use formulary::{Color, Item, LayoutOptions, ParseError, Warning, layout, parse};
+use slideglance_units::float::det_powi;
 
 pub use boxes::NARY_LIMITS_BESIDE_CLASS;
 pub use delimiter::DELIMITER_CLASS;
@@ -448,7 +449,7 @@ fn fine(value: f64) -> String {
 /// `value` rounded to `places` decimals, with trailing zeros, a trailing
 /// point and the sign of zero dropped.
 fn decimals(value: f64, places: u8) -> String {
-    let factor = 10f64.powi(i32::from(places));
+    let factor = det_powi(10.0, i32::from(places));
     let rounded = (value * factor).round() / factor;
     let rounded = if rounded == 0.0 { 0.0 } else { rounded };
     let mut s = format!("{rounded:.*}", usize::from(places));

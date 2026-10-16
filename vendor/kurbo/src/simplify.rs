@@ -34,6 +34,7 @@ use alloc::vec::Vec;
 
 use core::ops::Range;
 
+use crate::common::DetFloat;
 #[cfg(not(feature = "std"))]
 use crate::common::FloatFuncs;
 
@@ -107,15 +108,15 @@ pub fn moment_integrals(c: CubicBez) -> (f64, f64, f64) {
     let r12 = 45. * x3;
     let r13 = x2 * y1;
     let r14 = 45. * r3;
-    let r15 = x1.powi(2);
+    let r15 = x1.det_powi(2);
     let r16 = 18. * y3;
-    let r17 = x2.powi(2);
+    let r17 = x2.det_powi(2);
     let r18 = 45. * y3;
-    let r19 = x3.powi(2);
+    let r19 = x3.det_powi(2);
     let r20 = 30. * y1;
-    let r21 = y2.powi(2);
-    let r22 = y3.powi(2);
-    let r23 = y1.powi(2);
+    let r21 = y2.det_powi(2);
+    let r22 = y3.det_powi(2);
+    let r23 = y1.det_powi(2);
     let a = -r0 * y2 - r0 * y3 + r1 * x2 + r1 * x3 - 6. * r2 + 6. * r3 + 10. * r4;
 
     // Scale and add chord

@@ -430,7 +430,7 @@ pub fn fit_to_cubic(
 
     let chord2_inv = chord2.recip();
     let unit_area = area * chord2_inv;
-    let mx = moment * chord2_inv.powi(2);
+    let mx = moment * chord2_inv.det_powi(2);
     // `unit_area` is signed area scaled to unit chord; `mx` is scaled x moment
 
     let chord = chord2.sqrt();
@@ -444,7 +444,7 @@ pub fn fit_to_cubic(
             fn scale_f(d: f64) -> f64 {
                 1.0 + (d - D_PENALTY_ELBOW).max(0.0) * D_PENALTY_SLOPE
             }
-            let scale = scale_f(d0).max(scale_f(d1)).powi(2);
+            let scale = scale_f(d0).max(scale_f(d1)).det_powi(2);
             let err2 = err2 * scale;
             if err2 < acc2 && best_err2.map(|best| err2 < best).unwrap_or(true) {
                 best_c = Some(c);

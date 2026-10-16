@@ -330,9 +330,9 @@ pub fn solve_quartic(c0: f64, c1: f64, c2: f64, c3: f64, c4: f64) -> ArrayVec<f6
     for rescale in [false, true] {
         if let Some(result) = solve_quartic_inner(
             a / K_Q,
-            b / K_Q.powi(2),
-            c / K_Q.powi(3),
-            d / K_Q.powi(4),
+            b / K_Q.det_powi(2),
+            c / K_Q.det_powi(3),
+            d / K_Q.det_powi(4),
             rescale,
         ) {
             return result.iter().map(|x| x * K_Q).collect();
@@ -391,18 +391,18 @@ pub fn factor_quartic_inner(
         let b_prime_s = b_prime / K_C;
         let c_prime_s = c_prime / K_C;
         let d_prime_s = d_prime / K_C;
-        g_prime = a_prime_s * c_prime_s - (4. / K_C) * d_prime_s - (1. / 3.) * b_prime_s.powi(2);
-        h_prime = (a_prime_s * c_prime_s + (8. / K_C) * d_prime_s - (2. / 9.) * b_prime_s.powi(2))
+        g_prime = a_prime_s * c_prime_s - (4. / K_C) * d_prime_s - (1. / 3.) * b_prime_s.det_powi(2);
+        h_prime = (a_prime_s * c_prime_s + (8. / K_C) * d_prime_s - (2. / 9.) * b_prime_s.det_powi(2))
             * (1. / 3.)
             * b_prime_s
             - c_prime_s * (c_prime_s / K_C)
-            - a_prime_s.powi(2) * d_prime_s;
+            - a_prime_s.det_powi(2) * d_prime_s;
     } else {
-        g_prime = a_prime * c_prime - 4. * d_prime - (1. / 3.) * b_prime.powi(2);
+        g_prime = a_prime * c_prime - 4. * d_prime - (1. / 3.) * b_prime.det_powi(2);
         h_prime =
-            (a_prime * c_prime + 8. * d_prime - (2. / 9.) * b_prime.powi(2)) * (1. / 3.) * b_prime
-                - c_prime.powi(2)
-                - a_prime.powi(2) * d_prime;
+            (a_prime * c_prime + 8. * d_prime - (2. / 9.) * b_prime.det_powi(2)) * (1. / 3.) * b_prime
+                - c_prime.det_powi(2)
+                - a_prime.det_powi(2) * d_prime;
     }
     if !(g_prime.is_finite() && h_prime.is_finite()) {
         return None;
@@ -571,9 +571,9 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
     let k = if q.abs() < 1e102 && r.abs() < 1e154 {
         None
     } else if q.abs() < r.abs() {
-        Some(1. - q * (q / r).powi(2))
+        Some(1. - q * (q / r).det_powi(2))
     } else {
-        Some(q.signum() * ((r / q).powi(2) / q - 1.0))
+        Some(q.signum() * ((r / q).det_powi(2) / q - 1.0))
     };
     if k.is_some() && r == 0.0 {
         if g > 0.0 {
@@ -581,11 +581,11 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
         } else {
             phi_0 = (-g).sqrt();
         }
-    } else if k.map(|k| k < 0.0).unwrap_or_else(|| r * r < q.powi(3)) {
+    } else if k.map(|k| k < 0.0).unwrap_or_else(|| r * r < q.det_powi(3)) {
         let t = if k.is_some() {
             r / q / q.sqrt()
         } else {
-            r / q.powi(3).sqrt()
+            r / q.det_powi(3).sqrt()
         };
         phi_0 = -2. * q.sqrt() * (t.abs().det_acos() * (1. / 3.)).det_cos().copysign(t);
     } else {
@@ -596,7 +596,7 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
                 -r - (q.abs().sqrt() * q * k.sqrt()).copysign(r)
             }
         } else {
-            -r - (r * r - q.powi(3)).sqrt().copysign(r)
+            -r - (r * r - q.det_powi(3)).sqrt().copysign(r)
         }
         .det_cbrt();
         let b = if a == 0.0 { 0.0 } else { q / a };
@@ -607,7 +607,7 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
     let mut f = (x * x + g) * x + h;
     //println!("g = {:e}, h = {:e}, x = {:e}, f = {:e}", g, h, x, f);
     const EPS_M: f64 = 2.22045e-16;
-    if f.abs() < EPS_M * x.powi(3).max(g * x).max(h) {
+    if f.abs() < EPS_M * x.det_powi(3).max(g * x).max(h) {
         return x;
     }
     for _ in 0..8 {
@@ -717,7 +717,7 @@ pub(crate) fn solve_itp_fallible<E>(
         let xf = (yb * a - ya * b) / (yb - ya);
         let sigma = x1_2 - xf;
         // This has k2 = 2 hardwired for efficiency.
-        let delta = k1 * (b - a).powi(2);
+        let delta = k1 * (b - a).det_powi(2);
         let xt = if delta <= (x1_2 - xf).abs() {
             xf + delta.copysign(sigma)
         } else {
@@ -1124,7 +1124,14 @@ mod tests {
 /// every target: std's methods call the platform's math library (macOS's
 /// natively, Rust's libm in wasm32), whose last bits differ, and a curve, an
 /// arc, a rotation or a stroke outline would differ with them. `sqrt`,
-/// `floor`, `mul_add`, `powi` and the rest round exactly and stay std's.
+/// `floor`, `mul_add` and the rest round exactly and stay std's.
+///
+/// `det_powi` replaces std's `powi`, which is not the same in every build
+/// profile: an optimised build folds `powi` of a constant at compile time
+/// with one rounding, while an unoptimised one multiplies at run time and
+/// rounds after each product (`0.67f64.powi(4)` differs in the last bit).
+/// `det_powi` multiplies in a fixed order, and a multiplication folds to the
+/// same bits it computes.
 pub trait DetFloat: Sized {
     fn det_acos(self) -> Self;
     fn det_atan2(self, other: Self) -> Self;
@@ -1134,6 +1141,7 @@ pub trait DetFloat: Sized {
     fn det_ln(self) -> Self;
     fn det_log2(self) -> Self;
     fn det_powf(self, n: Self) -> Self;
+    fn det_powi(self, n: i32) -> Self;
     fn det_sin(self) -> Self;
     fn det_sin_cos(self) -> (Self, Self);
     fn det_tan(self) -> Self;
@@ -1163,6 +1171,28 @@ impl DetFloat for f64 {
     }
     fn det_powf(self, n: Self) -> Self {
         libm::pow(self, n)
+    }
+    fn det_powi(self, n: i32) -> Self {
+        // Square and multiply, the order compiler-rt's `__powidf2` takes at
+        // run time, so every profile and every target gives the same bits.
+        let mut base = self;
+        let mut e = n.unsigned_abs();
+        let mut r = 1.0;
+        loop {
+            if e & 1 == 1 {
+                r *= base;
+            }
+            e >>= 1;
+            if e == 0 {
+                break;
+            }
+            base *= base;
+        }
+        if n < 0 {
+            1.0 / r
+        } else {
+            r
+        }
     }
     fn det_sin(self) -> Self {
         libm::sin(self)
@@ -1199,6 +1229,28 @@ impl DetFloat for f32 {
     }
     fn det_powf(self, n: Self) -> Self {
         libm::powf(self, n)
+    }
+    fn det_powi(self, n: i32) -> Self {
+        // Square and multiply, the order compiler-rt's `__powidf2` takes at
+        // run time, so every profile and every target gives the same bits.
+        let mut base = self;
+        let mut e = n.unsigned_abs();
+        let mut r = 1.0;
+        loop {
+            if e & 1 == 1 {
+                r *= base;
+            }
+            e >>= 1;
+            if e == 0 {
+                break;
+            }
+            base *= base;
+        }
+        if n < 0 {
+            1.0 / r
+        } else {
+            r
+        }
     }
     fn det_sin(self) -> Self {
         libm::sinf(self)

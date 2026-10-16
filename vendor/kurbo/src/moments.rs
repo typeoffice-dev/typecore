@@ -1,6 +1,7 @@
 // Copyright 2025 the Kurbo Authors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
+use crate::common::DetFloat;
 use crate::{PathEl, Point};
 
 #[cfg(not(feature = "std"))]
@@ -51,22 +52,22 @@ impl Moments {
         let (x1, y1) = (p1.x, p1.y);
         let r0 = x1 * y0;
         let r1 = x1 * y1;
-        let r2 = x1.powi(2);
+        let r2 = x1.det_powi(2);
         let r3 = r2 * y1;
         let r4 = y0 - y1;
         let r5 = r4 * x0;
-        let r6 = x0.powi(2);
+        let r6 = x0.det_powi(2);
         let r7 = 2.0 * y0;
-        let r8 = y0.powi(2);
-        let r9 = y1.powi(2);
-        let r10 = x1.powi(3);
-        let r11 = y0.powi(3);
-        let r12 = y1.powi(3);
+        let r8 = y0.det_powi(2);
+        let r9 = y1.det_powi(2);
+        let r10 = x1.det_powi(3);
+        let r11 = y0.det_powi(3);
+        let r12 = y1.det_powi(3);
         self.moment_x += -r2 * y0 / 6.0 - r3 / 3.0 - r5 * x1 / 6.0 + r6 * (r7 + y1) / 6.0;
         self.moment_y +=
             -r0 * y1 / 6.0 - r8 * x1 / 6.0 - r9 * x1 / 6.0 + x0 * (r8 + r9 + y0 * y1) / 6.0;
         self.moment_xx += -r10 * y0 / 12.0 - r10 * y1 / 4.0 - r2 * r5 / 12.0 - r4 * r6 * x1 / 12.0
-            + x0.powi(3) * (3.0 * y0 + y1) / 12.0;
+            + x0.det_powi(3) * (3.0 * y0 + y1) / 12.0;
         self.moment_xy += -r2 * r8 / 24.0 - r2 * r9 / 8.0 - r3 * r7 / 24.0
             + r6 * (r7 * y1 + 3.0 * r8 + r9) / 24.0
             - x0 * x1 * (r8 - r9) / 12.0;
@@ -87,29 +88,29 @@ impl Moments {
         let r3 = 3.0 * r2;
         let r4 = 2.0 * x1;
         let r5 = 3.0 * y0;
-        let r6 = x1.powi(2);
-        let r7 = x2.powi(2);
+        let r6 = x1.det_powi(2);
+        let r7 = x2.det_powi(2);
         let r8 = 4.0 * y1;
         let r9 = 10.0 * y2;
         let r10 = 2.0 * y2;
         let r11 = r4 * x2;
-        let r12 = x0.powi(2);
+        let r12 = x0.det_powi(2);
         let r13 = 10.0 * y0;
         let r14 = r4 * y2;
         let r15 = x2 * y0;
         let r16 = 4.0 * x1;
         let r17 = r0 * x1 + r2;
         let r18 = r2 * r8;
-        let r19 = y1.powi(2);
+        let r19 = y1.det_powi(2);
         let r20 = 2.0 * r19;
-        let r21 = y2.powi(2);
+        let r21 = y2.det_powi(2);
         let r22 = r21 * x2;
         let r23 = 5.0 * r22;
-        let r24 = y0.powi(2);
+        let r24 = y0.det_powi(2);
         let r25 = y0 * y2;
         let r26 = 5.0 * r24;
-        let r27 = x1.powi(3);
-        let r28 = x2.powi(3);
+        let r27 = x1.det_powi(3);
+        let r28 = x2.det_powi(3);
         let r29 = 30.0 * y1;
         let r30 = 6.0 * y1;
         let r31 = 10.0 * r7 * x1;
@@ -130,9 +131,9 @@ impl Moments {
         let r46 = 12.0 * y2;
         let r47 = 6.0 * x1;
         let r48 = 8.0 * r19 * x1 + r23;
-        let r49 = 8.0 * y1.powi(3);
-        let r50 = y2.powi(3);
-        let r51 = y0.powi(3);
+        let r49 = 8.0 * y1.det_powi(3);
+        let r50 = y2.det_powi(3);
+        let r51 = y0.det_powi(3);
         let r52 = 10.0 * y1;
         let r53 = 12.0 * y1;
         self.moment_x += -r11 * (-r10 + y1) / 30.0 + r12 * (r13 + r8 + y2) / 30.0 + r6 * y2 / 15.0
@@ -150,7 +151,7 @@ impl Moments {
             - r28 * y2 / 4.0
             - r31 * (r0 - 3.0 * y2) / 420.0
             - r6 * x2 * (r0 - r32) / 105.0
-            + x0.powi(3) * (r30 + 21.0 * y0 + y2) / 84.0
+            + x0.det_powi(3) * (r30 + 21.0 * y0 + y2) / 84.0
             - x0 * (r0 * r7 + r15 * r37 - r2 * r37 - r33 * y2 + r38 * y0 - r39 - r40 + r5 * r7)
                 / 420.0
             - y0 * (8.0 * r27 + 5.0 * r28 + r31 + r33 * x2) / 420.0;
@@ -208,18 +209,18 @@ impl Moments {
         let r6 = 3.0 * x2;
         let r7 = 6.0 * y1;
         let r8 = 3.0 * y2;
-        let r9 = x2.powi(2);
+        let r9 = x2.det_powi(2);
         let r10 = 45.0 * r9;
         let r11 = r10 * y3;
-        let r12 = x3.powi(2);
+        let r12 = x3.det_powi(2);
         let r13 = r12 * y2;
         let r14 = r12 * y3;
         let r15 = 7.0 * y3;
         let r16 = 15.0 * x3;
         let r17 = r16 * x2;
-        let r18 = x1.powi(2);
+        let r18 = x1.det_powi(2);
         let r19 = 9.0 * r18;
-        let r20 = x0.powi(2);
+        let r20 = x0.det_powi(2);
         let r21 = 21.0 * y1;
         let r22 = 9.0 * r9;
         let r23 = r7 * x3;
@@ -247,14 +248,14 @@ impl Moments {
         let r45 = r41 + r43 + r44 * x1;
         let r46 = y2 * y3;
         let r47 = r46 * x3;
-        let r48 = y2.powi(2);
+        let r48 = y2.det_powi(2);
         let r49 = 45.0 * r48;
         let r50 = r49 * x3;
-        let r51 = y3.powi(2);
+        let r51 = y3.det_powi(2);
         let r52 = r51 * x3;
-        let r53 = y1.powi(2);
+        let r53 = y1.det_powi(2);
         let r54 = 9.0 * r53;
-        let r55 = y0.powi(2);
+        let r55 = y0.det_powi(2);
         let r56 = 21.0 * x1;
         let r57 = 6.0 * x2;
         let r58 = r16 * y2;
@@ -266,11 +267,11 @@ impl Moments {
         let r64 = y1 * y3;
         let r65 = 45.0 * r53;
         let r66 = 5.0 * r51;
-        let r67 = x2.powi(3);
-        let r68 = x3.powi(3);
+        let r67 = x2.det_powi(3);
+        let r68 = x3.det_powi(3);
         let r69 = 630.0 * y2;
         let r70 = 126.0 * x3;
-        let r71 = x1.powi(3);
+        let r71 = x1.det_powi(3);
         let r72 = 126.0 * x2;
         let r73 = 63.0 * r9;
         let r74 = r73 * x3;
@@ -324,10 +325,10 @@ impl Moments {
         let r122 = r64 * x1;
         let r123 = r81 * y3;
         let r124 = 30.0 * r27 * y1 + r49 * x2 + 14.0 * r52 + 126.0 * r53 * x1;
-        let r125 = y2.powi(3);
-        let r126 = y3.powi(3);
-        let r127 = y1.powi(3);
-        let r128 = y0.powi(3);
+        let r125 = y2.det_powi(3);
+        let r126 = y3.det_powi(3);
+        let r127 = y1.det_powi(3);
+        let r128 = y0.det_powi(3);
         let r129 = r51 * y2;
         let r130 = r112 * y3 + r21 * r51;
         let r131 = 189.0 * r53;
@@ -383,7 +384,7 @@ impl Moments {
             - r68 * y3 / 4.0
             - r70 * r9 * (-r62 + y2) / 9240.0
             + 3.0 * r71 * (r24 + r40) / 3080.0
-            + x0.powi(3) * (r24 + r44 + 165.0 * y0 + y3) / 660.0
+            + x0.det_powi(3) * (r24 + r44 + 165.0 * y0 + y3) / 660.0
             + x0 * (r100 * r27 + 162.0 * r101 + r102 + r11 + 63.0 * r18 * y3 + r27 * r91
                 - r33 * y0
                 - r37 * x3

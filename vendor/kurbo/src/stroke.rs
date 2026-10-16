@@ -466,7 +466,7 @@ impl StrokeCtx {
                         self.backward_path.line_to(p0 + norm);
                     }
                     Join::Miter => {
-                        if 2.0 * hypot < (hypot + dot) * style.miter_limit.powi(2) {
+                        if 2.0 * hypot < (hypot + dot) * style.miter_limit.det_powi(2) {
                             // TODO: maybe better to store last_norm or derive from path?
                             let last_scale = 0.5 * style.width / ab.hypot();
                             let last_norm = last_scale * Vec2::new(-ab.y, ab.x);
@@ -545,7 +545,7 @@ impl StrokeCtx {
             let x01 = d01.cross(chord_ref);
             let x23 = d23.cross(chord_ref);
             let x03 = chord.cross(chord_ref);
-            let thresh = tolerance.powi(2) * chord_ref_hypot2;
+            let thresh = tolerance.det_powi(2) * chord_ref_hypot2;
             if x01 * x01 < thresh && x23 * x23 < thresh && x03 * x03 < thresh {
                 // control points are nearly co-linear
                 let midpoint = c.p0.midpoint(c.p3);

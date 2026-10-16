@@ -132,7 +132,7 @@ impl Shape for Circle {
 
     #[inline]
     fn area(&self) -> f64 {
-        PI * self.radius.powi(2)
+        PI * self.radius.det_powi(2)
     }
 
     #[inline]
@@ -141,7 +141,7 @@ impl Shape for Circle {
     }
 
     fn winding(&self, pt: Point) -> i32 {
-        if (pt - self.center).hypot2() < self.radius.powi(2) {
+        if (pt - self.center).hypot2() < self.radius.det_powi(2) {
             1
         } else {
             0
@@ -350,7 +350,7 @@ impl Shape for CircleSegment {
 
     #[inline]
     fn area(&self) -> f64 {
-        0.5 * (self.outer_radius.powi(2) - self.inner_radius.powi(2)).abs() * self.sweep_angle
+        0.5 * (self.outer_radius.det_powi(2) - self.inner_radius.det_powi(2)).abs() * self.sweep_angle
     }
 
     #[inline]
@@ -365,9 +365,9 @@ impl Shape for CircleSegment {
             return 0;
         }
         let dist2 = (pt - self.center).hypot2();
-        if (dist2 < self.outer_radius.powi(2) && dist2 > self.inner_radius.powi(2)) ||
+        if (dist2 < self.outer_radius.det_powi(2) && dist2 > self.inner_radius.det_powi(2)) ||
             // case where outer_radius < inner_radius
-            (dist2 < self.inner_radius.powi(2) && dist2 > self.outer_radius.powi(2))
+            (dist2 < self.inner_radius.det_powi(2) && dist2 > self.outer_radius.det_powi(2))
         {
             1
         } else {

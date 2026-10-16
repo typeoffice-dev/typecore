@@ -7,6 +7,7 @@
 //! two Bézier curves", Chen et al., *Journal of Computational and Applied
 //! Mathematics* 229(2009), 294-301
 
+use crate::common::DetFloat;
 use crate::Vec2;
 use core::cmp::Ordering;
 
@@ -237,7 +238,7 @@ fn D_rk(r: u8, k: u8, bez1: &[Vec2], bez2: &[Vec2]) -> f64 {
 
 // Bézier basis function
 fn basis_function(n: u8, i: u8, u: f64) -> f64 {
-    choose(n, i) as f64 * (1.0 - u).powi((n - i) as i32) * u.powi(i as i32)
+    choose(n, i) as f64 * (1.0 - u).det_powi((n - i) as i32) * u.det_powi(i as i32)
 }
 
 // Binomial co-efficient, but returning zeros for values outside of domain

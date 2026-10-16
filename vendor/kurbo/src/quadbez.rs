@@ -204,7 +204,7 @@ pub(crate) struct FlattenParams {
 /// This is used for flattening curves.
 fn approx_parabola_integral(x: f64) -> f64 {
     const D: f64 = 0.67;
-    x / (1.0 - D + (D.powi(4) + 0.25 * x * x).sqrt().sqrt())
+    x / (1.0 - D + (D.det_powi(4) + 0.25 * x * x).sqrt().sqrt())
 }
 
 /// An approximation to the inverse parabola integral.
@@ -299,7 +299,7 @@ impl ParamCurveArclen for QuadBez {
 
         let sabc = (a + b + c).sqrt();
         let a2 = a.det_powf(-0.5);
-        let a32 = a2.powi(3);
+        let a32 = a2.det_powi(3);
         let c2 = 2.0 * c.sqrt();
         let ba_c2 = b * a2 + c2;
 

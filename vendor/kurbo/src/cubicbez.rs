@@ -445,7 +445,7 @@ impl CubicBez {
             let d = q.eval(nearest.t);
             let d2 = q.deriv().eval(nearest.t);
             let cross = d.to_vec2().cross(d2.to_vec2());
-            if nearest.distance_sq.powi(3) <= (cross * dimension).powi(2) {
+            if nearest.distance_sq.det_powi(3) <= (cross * dimension).det_powi(2) {
                 let a = 3. * det_012 + det_023 - 2. * det_013;
                 let b = -3. * det_012 + det_013;
                 let c = det_012;
@@ -650,15 +650,15 @@ fn arclen_rec(c: &CubicBez, accuracy: f64, depth: usize) -> f64 {
             }
         })
         .sum::<f64>();
-    let est_gauss8_error = (est.powi(3) * 2.5e-6).min(3e-2) * lp_lc;
+    let est_gauss8_error = (est.det_powi(3) * 2.5e-6).min(3e-2) * lp_lc;
     if est_gauss8_error < accuracy {
         return arclen_quadrature_core(GAUSS_LEGENDRE_COEFFS_8_HALF, dm, dm1, dm2);
     }
-    let est_gauss16_error = (est.powi(6) * 1.5e-11).min(9e-3) * lp_lc;
+    let est_gauss16_error = (est.det_powi(6) * 1.5e-11).min(9e-3) * lp_lc;
     if est_gauss16_error < accuracy {
         return arclen_quadrature_core(GAUSS_LEGENDRE_COEFFS_16_HALF, dm, dm1, dm2);
     }
-    let est_gauss24_error = (est.powi(9) * 3.5e-16).min(3.5e-3) * lp_lc;
+    let est_gauss24_error = (est.det_powi(9) * 3.5e-16).min(3.5e-3) * lp_lc;
     if est_gauss24_error < accuracy || depth >= 20 {
         return arclen_quadrature_core(GAUSS_LEGENDRE_COEFFS_24_HALF, dm, dm1, dm2);
     }

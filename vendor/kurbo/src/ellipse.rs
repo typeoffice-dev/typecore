@@ -9,6 +9,7 @@ use core::{
     ops::{Add, Mul, Sub},
 };
 
+use crate::common::DetFloat;
 use crate::{Affine, Arc, ArcAppendIter, Circle, PathEl, Point, Rect, Shape, Size, Vec2};
 
 #[cfg(not(feature = "std"))]
@@ -347,7 +348,7 @@ impl Shape for Ellipse {
 #[inline]
 fn kummer_elliptic_perimeter(radii: Vec2) -> f64 {
     let Vec2 { x, y } = radii;
-    let h = ((x - y) / (x + y)).powi(2);
+    let h = ((x - y) / (x + y)).det_powi(2);
     let h2 = h * h;
     let h3 = h2 * h;
     let h4 = h3 * h;
@@ -383,12 +384,12 @@ fn kummer_elliptic_perimeter(radii: Vec2) -> f64 {
 #[inline]
 fn kummer_elliptic_perimeter_range(radii: Vec2) -> f64 {
     let Vec2 { x, y } = radii;
-    let h = ((x - y) / (x + y)).powi(2);
+    let h = ((x - y) / (x + y)).det_powi(2);
 
     const BINOM_SQUARED_REMAINDER: f64 = 0.00101416479131503;
     // = 4. / PI - (1. + 1. / 4. + 1. / 64. + 1. / 256. + 25. / 16384. + 49. / 65536. + 441. / 1048576.)
 
-    PI * BINOM_SQUARED_REMAINDER * h.powi(7) * (x + y)
+    PI * BINOM_SQUARED_REMAINDER * h.det_powi(7) * (x + y)
 }
 
 /// Calculates circumference C of an ellipse with radii (x, y) using the arithmetic-geometric mean,
@@ -406,11 +407,11 @@ fn agm_elliptic_perimeter(accuracy: f64, radii: Vec2) -> f64 {
     let mut sum = 1.;
     let mut a = 1.;
     let mut g = y / x;
-    let mut c = (1. - g.powi(2)).sqrt();
+    let mut c = (1. - g.det_powi(2)).sqrt();
     let mut mul = 0.5;
 
     loop {
-        let c2 = c.powi(2);
+        let c2 = c.det_powi(2);
         // term = 2^(n-1) c_n^2
         let term = mul * c2;
         sum -= term;

@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+slideglance-units.workspace = true
 pulldown-latex.workspace = true
 roxmltree.workspace = true
 # The converters read and write with the 0.41 API (general references as their own events).
