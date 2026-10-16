@@ -44,7 +44,11 @@ fn rotations_and_skews_take_libms_bits() {
         let (sx, sy) = Affine::rotate(degrees, 0.0, 0.0).axis_scales();
         values.extend([sx, sy]);
     }
-    assert_eq!(fnv(values), 0xaecc7ed8a6db9958, "the transforms' bits moved");
+    assert_eq!(
+        fnv(values),
+        0xaecc7ed8a6db9958,
+        "the transforms' bits moved"
+    );
 }
 
 #[test]
@@ -55,11 +59,15 @@ fn an_arc_and_a_round_stroke_outline_take_libms_bits() {
         .arc_to((40.0, 25.0), 26.0, false, true, Point::new(70.0, 45.0))
         .arc_to((15.0, 15.0), 0.0, true, false, Point::new(30.0, 80.0));
     let arc = builder.finish().expect("a path");
-    let mut stroke = Stroke::new(Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))), 7.3)
-        .expect("a stroke");
+    let mut stroke =
+        Stroke::new(Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))), 7.3).expect("a stroke");
     stroke.join = LineJoin::Round;
     let outline = arc.stroke_outline(&stroke, 0.01).expect("an outline");
     let mut values = coordinates(arc.elements());
     values.extend(coordinates(outline.elements()));
-    assert_eq!(fnv(values), 0x1077dcc2bde9b46, "the arc's or the outline's bits moved");
+    assert_eq!(
+        fnv(values),
+        0x1077dcc2bde9b46,
+        "the arc's or the outline's bits moved"
+    );
 }

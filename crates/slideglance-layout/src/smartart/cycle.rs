@@ -100,10 +100,10 @@ mod tests {
 
     #[test]
     fn a_cycles_nodes_take_libms_bits() {
-    // Angles where macOS's own math library and libm give other bits (the sine
-    // of 26 degrees, the cosine of 33.1, the tangent of 1.1): a call that went
-    // back to std's float methods fails the pin here. The proof that every
-    // target computes the same bits is the consistency run (testing/consistency).
+        // Angles where macOS's own math library and libm give other bits (the sine
+        // of 26 degrees, the cosine of 33.1, the tangent of 1.1): a call that went
+        // back to std's float methods fails the pin here. The proof that every
+        // target computes the same bits is the consistency run (testing/consistency).
         let mut values = Vec::new();
         for n in 3..=24 {
             for (_, rect) in place(n, 640.0, 480.0, 90.0) {

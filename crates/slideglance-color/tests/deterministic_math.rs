@@ -24,5 +24,9 @@ fn the_srgb_curves_take_libms_bits() {
         .map(|i| f64::from(i) / 255.0)
         .flat_map(|v| [srgb_decode(v), srgb_encode(v)])
         .collect();
-    assert_eq!(fnv(values), 0x62ea0eb2a064f323, "the sRGB curves' bits moved");
+    assert_eq!(
+        fnv(values),
+        0x62ea0eb2a064f323,
+        "the sRGB curves' bits moved"
+    );
 }
