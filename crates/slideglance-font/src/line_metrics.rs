@@ -45,6 +45,12 @@ pub const SINGLE_LINE_PITCH_EM: f64 = 1.2;
 /// the unrounded line boxes. Rounding without the hundredths first misses
 /// Calibri 11 pt's second line (23.496 pt, drawn at 24); holding the
 /// offset to 1/50 or 1/64 of a point instead misses others.
+///
+/// An offset from 0.010 pt below a half to 0.002 pt above it is drawn on
+/// either point, at any size, and no rule tried settles which: Calibri
+/// draws 203.496 pt at 61 pt on 203 and 206.496 pt at 36 pt on 207
+/// (`testing/powerpoint-probes/text-metrics`, `Rounding near a half`). The
+/// hundredths rule is kept there.
 #[must_use]
 pub fn baseline_on_whole_point_pt(offset_pt: f64) -> f64 {
     let hundredths = (offset_pt * 100.0 + 0.5).floor() / 100.0;
