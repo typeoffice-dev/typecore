@@ -82,7 +82,13 @@ pub fn baseline_on_whole_point_pt(offset_pt: f64) -> f64 {
 /// CJK KR gives 0.94146, with Malgun Gothic 0.94573, with Yu Gothic
 /// 0.92233, with Meiryo 0.87208. Moving one face's share a quarter of the
 /// way toward a higher one misses 181 of them, the largest ascent and
-/// descent in em 1057.
+/// descent in em 1057. A line an `<a:br>` in another face ends
+/// (`Breaks in another face`: Arial text breaking in Malgun Gothic, Yu
+/// Gothic, Microsoft YaHei (`Hans`) and Microsoft JhengHei and each of
+/// them breaking in Arial, as a box's first line and its second, at 12 to
+/// 54 pt and 80, 100 and 150 %) stands where this rule puts it in all 936
+/// baselines, at 80 % too; a lift from the break's share toward the
+/// text's on the line alone misses 15 of them.
 #[must_use]
 pub fn line_ascender_ratio(shares: impl IntoIterator<Item = f64>) -> Option<f64> {
     let mut shares = shares.into_iter();
