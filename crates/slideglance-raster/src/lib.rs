@@ -34,6 +34,7 @@ mod convert;
 mod error;
 mod filter;
 mod group;
+mod outline;
 mod output;
 mod paint;
 mod picture;

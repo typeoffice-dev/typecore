@@ -225,3 +225,85 @@ fn a_crisp_stroke_keeps_whole_pixels() {
         assert_eq!(px(&raster, 20, y)[3], expected, "row {y}");
     }
 }
+
+/// `path` stroked black `width` wide with crisp edges, drawn on a 40 by
+/// 40 target.
+fn crisp_outline(path: Path, width: f64) -> Raster {
+    let stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), width).expect("a stroke");
+    let mut l = DisplayList::new(40.0, 40.0).expect("a list");
+    l.items = vec![Item::Path(PathItem {
+        edges: EdgeMode::Crisp,
+        ..PathItem::stroked(path, stroke)
+    })];
+    drawn(&l)
+}
+
+#[test]
+fn a_crisp_outline_is_whole_pixels_wide_at_every_phase() {
+    // PowerPoint draws an outline max(1, round(w)) pixels wide, its band
+    // starting at floor(c + 0.5) - floor(n / 2) for a side centred on c,
+    // at every phase (testing/powerpoint-probes/axis-edges).
+    for (width, n) in [
+        (0.333, 1),
+        (1.146, 1),
+        (1.45, 1),
+        (1.55, 2),
+        (2.45, 2),
+        (2.55, 3),
+        (4.583, 5),
+    ] {
+        for tenth in 0..10 {
+            let at = 10.0 + f64::from(tenth) / 10.0;
+            let raster = crisp_outline(rect(at, at, 16.0, 16.0), width);
+            for (side, centre) in [("left", at), ("right", at + 16.0)] {
+                let start = (centre + 0.5).floor() as i32 - n / 2;
+                for x in start - 3..start + n + 3 {
+                    let a = px(&raster, x as u32, 18)[3];
+                    let expected = if (start..start + n).contains(&x) {
+                        255
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        a, expected,
+                        "width {width} at {at}, {side} side, column {x}"
+                    );
+                    let a = px(&raster, 18, x as u32)[3];
+                    assert_eq!(a, expected, "width {width} at {at}, {side} side, row {x}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_crisp_outline_keeps_its_curves_anti_aliased() {
+    // A rounded rectangle's sides are crisp and its arcs smooth, as
+    // PowerPoint draws them.
+    let mut b = PathBuilder::new();
+    b.move_to(14.3, 10.3)
+        .line_to(26.3, 10.3)
+        .quad_to(Point::new(30.3, 10.3), Point::new(30.3, 14.3))
+        .line_to(30.3, 26.3)
+        .quad_to(Point::new(30.3, 30.3), Point::new(26.3, 30.3))
+        .line_to(14.3, 30.3)
+        .quad_to(Point::new(10.3, 30.3), Point::new(10.3, 26.3))
+        .line_to(10.3, 14.3)
+        .quad_to(Point::new(10.3, 10.3), Point::new(14.3, 10.3))
+        .close();
+    let raster = crisp_outline(b.finish().expect("a path"), 1.146);
+    for i in 8..13 {
+        let expected = if i == 10 { 255 } else { 0 };
+        assert_eq!(px(&raster, 20, i)[3], expected, "row {i} of the top side");
+        assert_eq!(
+            px(&raster, i, 20)[3],
+            expected,
+            "column {i} of the left side"
+        );
+    }
+    let partial = (0..40)
+        .flat_map(|x| (0..40).map(move |y| (x, y)))
+        .filter(|&(x, y)| (1..255).contains(&px(&raster, x, y)[3]))
+        .count();
+    assert!(partial > 8, "{partial} partly painted pixels on the arcs");
+}

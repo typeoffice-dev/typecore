@@ -105,7 +105,13 @@ impl<'l> Writer<'l> {
         if p.stroke_first && p.fill.is_some() && p.stroke.is_some() {
             out.push_str(" paint-order=\"stroke\"");
         }
-        Self::edge_attr(out, p.edges);
+        // `crispEdges` aliases a stroke by pixel centres, so a line under a
+        // pixel wide vanishes; a crisp outline's whole-pixel width is a
+        // rasterizer's rule SVG cannot state, and its stroke is written
+        // smooth.
+        if p.stroke.is_none() {
+            Self::edge_attr(out, p.edges);
+        }
         out.push_str("/>");
         Ok(())
     }

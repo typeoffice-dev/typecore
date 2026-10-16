@@ -13,6 +13,7 @@ use vello_cpu::{Level, Pixmap, RenderContext, RenderSettings, Resources};
 
 use crate::convert;
 use crate::error::RasterError;
+use crate::outline::snapped_stroke;
 use crate::{MAX_PIXELS, MAX_SIDE};
 
 /// A pixel area being drawn into.
@@ -205,25 +206,22 @@ impl<'f> Painter<'f> {
         }
         let ctx = &mut target.ctx;
         let style = convert::stroke(stroke);
-        if crisp {
-            // The outline the stroke covers, filled as a crisp area: a
-            // tolerance of a tenth of a target pixel in the path's space.
-            let [a, b, c, d, _, _] = at.as_coeffs();
-            let scale = libm::hypot(a, b)
-                .max(libm::hypot(c, d))
-                .max(f64::MIN_POSITIVE);
-            let outline = kurbo::stroke(
-                path.iter(),
-                &style,
-                &kurbo::StrokeOpts::default(),
-                0.1 / scale,
-            );
-            ctx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
-            fill_crisp(ctx, &snapped(&outline, at), at);
-        } else {
-            ctx.set_transform(at);
-            ctx.set_stroke(style);
-            ctx.stroke_path(path);
+        // A crisp stroke is drawn on the target's pixels as PowerPoint
+        // draws an outline ([`snapped_stroke`]); a map scaling the axes
+        // apart draws it smooth.
+        match crisp.then(|| snapped_stroke(path, &style, at)).flatten() {
+            Some((device, target_style)) => {
+                let paint = *ctx.paint_transform();
+                ctx.set_paint_transform(at * paint);
+                ctx.set_transform(kurbo::Affine::IDENTITY);
+                ctx.set_stroke(target_style);
+                ctx.stroke_path(&device);
+            }
+            None => {
+                ctx.set_transform(at);
+                ctx.set_stroke(style);
+                ctx.stroke_path(path);
+            }
         }
         Ok(())
     }
