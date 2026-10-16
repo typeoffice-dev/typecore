@@ -444,7 +444,7 @@ fn a_webp_decodes_to_its_pixels_and_its_size_is_read_first() {
 fn a_tiff_lays_at_the_resolution_powerpoint_tiles_it_at() {
     type Rational = Option<(u32, u32)>;
     type Case = (Rational, Rational, Option<u16>, Option<(f64, f64)>);
-    let cases: [Case; 14] = [
+    let cases: [Case; 18] = [
         (Some((96, 1)), Some((96, 1)), Some(2), Some((96.0, 96.0))),
         (Some((72, 1)), Some((72, 1)), Some(2), Some((72.0, 72.0))),
         (
@@ -489,6 +489,10 @@ fn a_tiff_lays_at_the_resolution_powerpoint_tiles_it_at() {
         (None, None, Some(2), None),
         (Some((150, 1)), None, Some(2), Some((150.0, 150.0))),
         (Some((96, 1)), Some((192, 1)), Some(2), Some((96.0, 192.0))),
+        (None, Some((150, 1)), Some(2), Some((150.0, 150.0))),
+        (None, Some((192, 1)), Some(2), Some((192.0, 192.0))),
+        (None, Some((150, 1)), None, Some((150.0, 150.0))),
+        (None, Some((378, 10)), Some(3), Some((96.0, 96.0))),
     ];
     for (x, y, unit, want) in cases {
         let mut fields = base(1, 1, vec![8], 1);
