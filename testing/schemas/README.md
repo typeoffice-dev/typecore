@@ -36,10 +36,14 @@ A `.pptx` written by PowerPoint follows the transitional schemas, taken from Par
 | `shared-additionalCharacteristics.xsd` | `http://schemas.openxmlformats.org/officeDocument/2006/characteristics` | `3c6709101c6aaa82888df5d8795c33f9e857196790eb320d9194e64be2b6bdd8` |
 | `opc-contentTypes.xsd` | `http://schemas.openxmlformats.org/package/2006/content-types` | `49ec1c03440a9b5590e69acdf92b200fe133697de0b05f43a129fb94d1885026` |
 | `opc-relationships.xsd` | `http://schemas.openxmlformats.org/package/2006/relationships` | `607ffb6879cf5d5d765bfdfb2548f3f427ea964ddee6d08a15f0dc781749866d` |
+| `mc.xsd` | `http://schemas.openxmlformats.org/markup-compatibility/2006` | `8adfe13647ff48d9536d89a6e24c1330a3cf269a18267163c05a2ad4a176bd65` |
 
-`mc.xsd` (`http://schemas.openxmlformats.org/markup-compatibility/2006`) is written from Part 3
-clauses 7.2 to 7.7, which define the namespace in prose and publish no schema file. Its SHA-256 is
-`8adfe13647ff48d9536d89a6e24c1330a3cf269a18267163c05a2ad4a176bd65`.
+`mc.xsd` is written from Part 3 clauses 7.2 to 7.7, which define the namespace in prose and
+publish no schema file; it is the one file in the table above that is not a copy.
+
+| File | Not a copy |
+| --- | --- |
+| `LICENSE.txt` | the notice on the origin and terms of the files in this directory |
 
 WordprocessingML, SpreadsheetML, VML and Part 1's strict schemas are left out. `shared-math.xsd`
 imports `wml.xsd` for the run properties of a math run inside a Word document; a tool reading these
@@ -101,7 +105,7 @@ shows as an unbound row. A namespace with no schema
 (`http://schemas.microsoft.com/office/mac/drawingml/2011/main`,
 `http://schemas.microsoft.com/office/powerpoint/2015/10/main` and others) is not listed, and the
 model keeps its content as opaque fragments. `namespaces.json` is the SDK's prefix table at the same
-commit (SHA-256 `75fa0b8096f2f7702eb7b482c0885d1ab630aaad9907a2570625503febce5377`).
+commit.
 
 ```bash
 python3 select_namespaces.py <Open-XML-SDK data directory> > selection.json
@@ -169,3 +173,105 @@ python3 select_namespaces.py <Open-XML-SDK data directory> > selection.json
 | `schemas_openxmlformats_org_drawingml_2006_picture.json` | `pic` | `http://schemas.openxmlformats.org/drawingml/2006/picture` | `4a46ae4893068706255ac07e2f91b38804eced21e9485880096396c951de88ee` |
 | `schemas_openxmlformats_org_officeDocument_2006_math.json` | `m` | `http://schemas.openxmlformats.org/officeDocument/2006/math` | `237395f1e5cee42e34ab12675251f5c01c212fe0dac5484aa36ffcbdfa58d892` |
 | `schemas_openxmlformats_org_presentationml_2006_main.json` | `p` | `http://schemas.openxmlformats.org/presentationml/2006/main` | `b1fef2102bb6d422f39f102110dfec4b1980dd4dcf8c0eee40600130c8aaa2b8` |
+
+| File | Upstream path | SHA-256 |
+| --- | --- | --- |
+| `LICENSE.txt` | `LICENSE` | `ed03ba352313a4ba7019d5bed4bd3218ac17f3e44442a3bb1aaff54dcca9a2bc` |
+| `namespaces.json` | `data/namespaces.json` | `75fa0b8096f2f7702eb7b482c0885d1ab630aaad9907a2570625503febce5377` |
+
+`parts/` holds the SDK's part descriptions (`data/parts/<file>` at the same commit), which name
+each part's root element and where an extension element may be placed. Every file is a byte-exact
+copy.
+
+| File | SHA-256 |
+| --- | --- |
+| `parts/ChartColorStylePart.json` | `8cda9bfe405725e44d842c54573118668a477b8e184f7dffdd405cb4994d57ff` |
+| `parts/ChartDrawingPart.json` | `2e3206819ebdf537ff3ce408787bd3f95b508f8d7c626d200efd47b03f3f64df` |
+| `parts/ChartPart.json` | `f40dca18594ddd544c4ad0f6e4394ebb71f15743c97b2ad45e7c401035ee32a8` |
+| `parts/ChartStylePart.json` | `d3e4463c46e4b260ba8eb76ab4b2a0683910702d47d890a4fbd4fdff58daba14` |
+| `parts/CommentAuthorsPart.json` | `81f9e4a7e9c9f72598f8722f0078015e30ff6706e2b8a0c20e57404e29a6f36a` |
+| `parts/ControlPropertiesPart.json` | `e7abcc752ade0100e76c3f1bca77e08f6606b49d8499e1d2427d4f9ef32d7240` |
+| `parts/CoreFilePropertiesPart.json` | `c4a54496664a65f044a940deb24ad1fc4d61df1a838a0f564223fe2c18011974` |
+| `parts/CustomFilePropertiesPart.json` | `48a49ecafd6018bb43195ccc21942b34f7b281aafb7959d9451bad534144cf06` |
+| `parts/CustomPropertyPart.json` | `bd906101c348bb6c829719ec39ec4765d2b7d286abc6570786f4b59b0f2f080a` |
+| `parts/CustomXmlPart.json` | `948d5dc671489df237536edfc2950952eb8deddc4a5c4b882192dd074173a542` |
+| `parts/CustomXmlPropertiesPart.json` | `63beac676cbf653c289f95c5ab97e14d3705e87eeb4bba68cbfe24e3a4faf3f3` |
+| `parts/DiagramColorsPart.json` | `1d4b253e577c216cd3e574fcd898c37f5523f2fda14b3cee75532f4bec549f98` |
+| `parts/DiagramDataPart.json` | `43f6fc43a1d53974a178876001e98de216742a91735c5eaf2a3876ff9ff35ca9` |
+| `parts/DiagramLayoutDefinitionPart.json` | `73341a38ade42dc2aa446be26ec0820a05bf7f209f81f8ec267abff9ad8543cc` |
+| `parts/DiagramPersistLayoutPart.json` | `27a5930d565389c70cbdcff2491c70a1660640954f6a434d57b6b22764478055` |
+| `parts/DiagramStylePart.json` | `c3b4c324fb62bdb9737c1aa07052bb7ca0700566dab22375955b039f5e08138e` |
+| `parts/DigitalSignatureOriginPart.json` | `45bc02b9ee3c439f1dd5d41c99f6d3839a81bc9d80e58cf1b49f78aca991f18f` |
+| `parts/DrawingsPart.json` | `cc0f3724bbb6c25d7fdd7a241843f5d708190cabc1ca6a9c16bd3adacdcce0d2` |
+| `parts/EmbeddedControlPersistenceBinaryDataPart.json` | `13c744f81a95ee868c5a05b9b29c7e5c4e0341b342f86ce34906cef2dbf39b73` |
+| `parts/EmbeddedControlPersistencePart.json` | `280bd38ee2ee2020377d045c57360184844474571c3cb48dca8f5887b0d7a2e8` |
+| `parts/EmbeddedObjectPart.json` | `75181d4a615e6e6190975bb3c8c4de5462da2cae83563b9f420695f2c30c013d` |
+| `parts/EmbeddedPackagePart.json` | `21c094afb4bd419e82ce893e62be2f4dae2e23d10e7297bf811b153fc6d123de` |
+| `parts/ExtendedChartPart.json` | `b17a32b010255d107d4ba62d33ab86de62aa8eeb9cbbf6df6a4900ea6bc97007` |
+| `parts/ExtendedFilePropertiesPart.json` | `1cc2153930ad466037860ab16a88b4d268bc3c991f2e4b0f1ae484618b4f24be` |
+| `parts/FontPart.json` | `ef64ad904084e3c6d2cdae7473e79a734e386f294346357bc5b742d7018a0dbc` |
+| `parts/HandoutMasterPart.json` | `7a781fd76e71a345114ea5ebe765c28722fa7d30aa5feea48bc2dc43a88e445d` |
+| `parts/ImagePart.json` | `0b5735d390596625a7a31d95db432880bdb25e480e08735a1d992273f76034c8` |
+| `parts/LabelInfoPart.json` | `b5fe4590c3cfe31200416b354e15bf6cc764e8ab5e8114c0cbe865fddb6251fd` |
+| `parts/LegacyDiagramTextInfoPart.json` | `9de976ca9daf6361254245cf72f289dc16a5c85969715f02d638226ae422035b` |
+| `parts/LegacyDiagramTextPart.json` | `d6b386c59c7a89c4855abe965a140273d4ede4c473abe2d9d82fae0248b54422` |
+| `parts/Model3DReferenceRelationshipPart.json` | `06798408f83d610a64cb6ff36af4d688e47ec7718499bd7c4799188c6ac1e323` |
+| `parts/NamedSheetViewsPart.json` | `509c333c95e5c604e4bd82e4e1168dc3aa03f0a7c249abaaafeb4e78470cb4c7` |
+| `parts/NotesMasterPart.json` | `7dd75d7099fbe071217e0ae7cd4fd0da194f1493bb07b2e76b543dec1bef7120` |
+| `parts/NotesSlidePart.json` | `abcd08fcc51414b2061813d9799e2ac5436a23fba0a1f215f2d27976c6a5676f` |
+| `parts/PivotTableCacheDefinitionPart.json` | `f2bea73ead0350dc9c8e3f93daebee9aab454bff6921b4be9768837ee87c7ca9` |
+| `parts/PivotTableCacheRecordsPart.json` | `24fede48071181604e7be17b74987bf6a6fc66e6555e9782e9e6909a77e394a2` |
+| `parts/PivotTablePart.json` | `c8c8b8b3dac1ed71fa7da34c1273a86dda96eaaf13d55d7b39fd1ab5ccb150dc` |
+| `parts/PowerPointAuthorsPart.json` | `1aa8a2d910751bebd269d010ad574944faa146e9e33c042ede5dd0c7c2d28b61` |
+| `parts/PowerPointCommentPart.json` | `2256b7291317cd64ecdbf20256f82b0caef8ecbe97da879005ff34c253e30092` |
+| `parts/PresentationDocument.json` | `113aeb0d25b4447d8563898a0ec080116e639ced93de4aeb8df1a675cca964b0` |
+| `parts/PresentationPart.json` | `7c7a727ee58af99d286d2b84f00e9f095907a5d0b15cab2c01fd5c482f2befcd` |
+| `parts/PresentationPropertiesPart.json` | `b4140d5e86b3214c722d7a9ae795660168ccd72c5d545e1b40ec4620e1366754` |
+| `parts/QueryTablePart.json` | `94f75fc6cbc284e40acbdd9b397303390282ac84f65da5b38059f07114e9c1d8` |
+| `parts/QuickAccessToolbarCustomizationsPart.json` | `85c2caa6ed4601b66d18a28cea370c84fea8dc02e55e5683b6ffe673843145a7` |
+| `parts/RibbonAndBackstageCustomizationsPart.json` | `dd6a2d5f51266b1bd7dac681346e88985491634bf436688f0313dd89f2e302b0` |
+| `parts/RibbonExtensibilityPart.json` | `61aea74f2f6cf1f448b8524a2b45f629b6203ea8e3d11ac084213b8b0a15002d` |
+| `parts/SingleCellTablePart.json` | `37999506bc52bd10afc54980a648d07ed98c4ab463028c74a264b82bded3b5ce` |
+| `parts/SlicersPart.json` | `d369f63b89fef21773852c53373e2fa7601637c8594d92adf8773b31e8172229` |
+| `parts/SlideCommentsPart.json` | `7a9b76363ca92cfb124d0c996a6b8d78543827e154fc457b3bd0970946ed3327` |
+| `parts/SlideLayoutPart.json` | `9ed94bad3a24086629da798eeeca88b00b6b30a4636b8fe8df9abf04d0a4be04` |
+| `parts/SlideMasterPart.json` | `d0d214b9405cc2bf625bb04f93ee9f4f275fb45f109b9f93c7654837aad922e6` |
+| `parts/SlidePart.json` | `a2d94efd4175783bb563a5834a86cadc5030c1dccd2e7abf252c79e75aeb777e` |
+| `parts/SlideSyncDataPart.json` | `ae602a0ebd2f41391359bf6bdba3aacd5e308d573fa57c829737a42fe4614afd` |
+| `parts/SpreadsheetPrinterSettingsPart.json` | `efdf4dd54b664433089e634310ebc79f80c6b83f490edb5db0e0b5ff8eebe52d` |
+| `parts/TableDefinitionPart.json` | `07279384e1993fda703169705f430f7fb3d11ce88355ad3e393ec3b9dc2f0fa4` |
+| `parts/TableStylesPart.json` | `22c03c85bcf7872a13a682dd58ec4ef947c1953431f28ec0253b7a441aa083e6` |
+| `parts/ThemeOverridePart.json` | `ec5864fbd2051f6e56fb7ca16e9ae16b9ec10a3e547ebf1c7a867a468ab81d88` |
+| `parts/ThemePart.json` | `90b37386e186f0ab2558cb3ab9a2e277515a273c808d2855a5ce4c38880b00f6` |
+| `parts/ThumbnailPart.json` | `c7ff91f2ae886a711263d43633f3055fca22c3e51c6dd67326ccf42184b67c7d` |
+| `parts/TimeLinePart.json` | `68bad9e0a4fc6a036384adb48be689a97d78f9af9b4f94ca4a0e229bb3b63fbd` |
+| `parts/UserDefinedTagsPart.json` | `de6a87997a5ef9bccdac51c46524ba13de3af4bc59a2ba6304378199da12818f` |
+| `parts/VbaDataPart.json` | `cbc3e074be2f2f6ffb4653f1777d1afd02b507e2690fe893560b4b9ba94bb251` |
+| `parts/VbaProjectPart.json` | `aea917be33d8bc6c7a828079040ccebec3cb859ab1936043b595b09caf66286f` |
+| `parts/ViewPropertiesPart.json` | `d41de585d0b076dd2edf0ac559b72e403cc00d427ee76830300446e478ff865b` |
+| `parts/VmlDrawingPart.json` | `cba18dca18f9cb7646ecbc03edd8d9a49d5e1a6ed0d80ed8605fc680234b6dcb` |
+| `parts/WebExTaskpanesPart.json` | `f77a05d28e7bfa079522a3c5c73709dccdefbd7403ee01c6ffd5e3f6a7237839` |
+| `parts/WebExtensionPart.json` | `ee0d2e5e95691ef204ced3886d8e63de0c3204e16fbca689bf788fb529798401` |
+| `parts/WorksheetCommentsPart.json` | `3d6a9826146f61470733127ada247336b03b9fcd6e3da532d5de010331bb14c6` |
+| `parts/WorksheetPart.json` | `452147533f34b0580df3fa8dbbc14062a1d2901bb7c914bb68d59b25526e6d24` |
+| `parts/WorksheetSortMapPart.json` | `fc130cae03a716f052d7735618aabcec87902ef154d1baadaef3fbbfd3e4a7a9` |
+| `parts/WorksheetThreadedCommentsPart.json` | `bf519385b6d23eb8b28cd78f23c63a7fa7d6dd7f48bb7de09b8e36ad6e22588e` |
+| `parts/XmlSignaturePart.json` | `ee0ae0ea09db0cdfae1bc11eef04ea2ff123c8dbdd548e7feec91b14689565f5` |
+
+| File | Not a copy |
+| --- | --- |
+| `select_namespaces.py` | the selection rule |
+| `selection.json` | the selection rule's output for the commit above |
+
+## Verification
+
+`verify.py` checks every file under the three directories above against the table that records it
+and fails on a changed byte, a recorded file that is missing and a file no table records.
+`rows.py` and `generate.py` run it on the directories they read and refuse to continue on a
+mismatch. A table row with a `File` column and a `SHA-256` column records a copy or a file written
+here; a `File` column and a `Not a copy` column lists a file that has no published original, so it
+is listed without a hash.
+
+```bash
+python3 testing/schemas/verify.py
+```
