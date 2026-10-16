@@ -425,6 +425,68 @@ fn a_paired_measurer_sums_the_drawn_faces_advances() {
     );
 }
 
+/// A family measured by its extracted row takes the row's advances where
+/// another face draws it, and the drawing face's advances otherwise.
+#[test]
+fn named_metrics_measure_a_substituted_family_by_its_row() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testing/fixtures/fonts/DejaVuSans.ttf"
+    ))
+    .unwrap();
+    let face = FontFace::from_bytes(bytes, 0).unwrap();
+    let mut buffer = BufferFontResolver::new();
+    buffer.insert("DejaVu Sans", face);
+    let chain = crate::font_resolver::standard_resolver_chain(
+        buffer,
+        FontMapping::new(),
+        CjkPlatform::Other,
+    );
+    let report = Arc::new(crate::font_report::FontReport::new());
+    let end = crate::font_resolver::LastResortResolver::new(chain, Vec::new(), report);
+    let script_fonts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let named = BTreeMap::from([("Malgun Gothic".to_string(), "Malgun Gothic".to_string())]);
+    let drawn = PairedTextMeasurer::new(&end, &script_fonts, &mapping, CjkPlatform::Other);
+    let by_row = PairedTextMeasurer::new(&end, &script_fonts, &mapping, CjkPlatform::Other)
+        .with_named_metrics(&named);
+    let props = RunProperties {
+        font_family: Some("Malgun Gothic".to_string()),
+        ..RunProperties::default()
+    };
+    let text = "Dark Background";
+    let row = crate::extracted_metrics::extracted_face("Malgun Gothic", 400, false).unwrap();
+    let scale = 40.0 * PX_PER_PT / f64::from(row.units_per_em);
+    let expected: f64 = text
+        .chars()
+        .map(|c| snap_advance_px(f64::from(row.advance(c).unwrap()) * scale))
+        .sum();
+    let style = FontStyle::default();
+    let measured = by_row.measure_run_width(text, 40.0, style, &props, None);
+    assert!(
+        (measured - expected).abs() < 0.01,
+        "measured {measured}, Malgun Gothic's row sums to {expected}"
+    );
+    let advances = by_row.measure_run_advances(text, 40.0, style, &props, None);
+    assert!((advances.iter().sum::<f64>() - expected).abs() < 0.01);
+    let glyphs = by_row.measure_run_glyphs(text, 40.0, style, &props, None);
+    assert_eq!(glyphs.advances, advances);
+    let plain = drawn.measure_run_width(text, 40.0, style, &props, None);
+    assert!(
+        (plain - measured).abs() > 1.0,
+        "DejaVu Sans draws it {plain} wide, the row {measured}"
+    );
+    // A family the set does not name keeps the drawing face's widths.
+    let other = RunProperties {
+        font_family: Some("Calibri".to_string()),
+        ..RunProperties::default()
+    };
+    assert_eq!(
+        by_row.measure_run_width(text, 40.0, style, &other, None),
+        drawn.measure_run_width(text, 40.0, style, &other, None)
+    );
+}
+
 /// A vertical body's columns: the pitch is [`VERTICAL_COLUMN_PITCH`]
 /// whatever the face's line height, and the first baseline is where a
 /// horizontal line puts it, the face's own single-line ascender ratio.

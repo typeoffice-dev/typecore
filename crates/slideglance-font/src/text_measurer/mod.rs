@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use crate::candidates::{ChainOrder, FontChain};
 use crate::cjk_fallback::CjkPlatform;
+use crate::extracted_metrics::Face as ExtractedFace;
 use crate::fallback::RunGlyphs;
 use crate::font_resolver::{
     BufferFontResolver, CjkFallbackResolver, FontResolver, FontVariantResolver, MappedFontResolver,

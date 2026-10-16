@@ -18,6 +18,11 @@ use super::*;
 /// no run, cannot know the symbol family, the language or the theme
 /// entry a run reaches, so it measures the text as one segment through
 /// the same walk with a run carrying only those two names.
+///
+/// [`Self::with_named_metrics`] measures the families it names by rows
+/// of the extracted table instead ([`crate::extracted_metrics`]), so a
+/// caller can lay text out as the named face would where another face
+/// draws it.
 pub struct PairedTextMeasurer<'a> {
     resolver: &'a dyn FontResolver,
     script_fonts: &'a ScriptFontContext,
@@ -27,6 +32,54 @@ pub struct PairedTextMeasurer<'a> {
     /// Where a line height is read from; [`LineHeightSource::PowerPoint`]
     /// unless [`Self::with_line_height_source`] said otherwise.
     line_height_source: LineHeightSource,
+    /// The families whose widths come from extracted rows, each with the
+    /// family whose row it reads ([`Self::with_named_metrics`]); none
+    /// unless asked.
+    named_metrics: Option<&'a BTreeMap<String, String>>,
+}
+
+/// One script part of a run as it is measured: its text, the segment
+/// that draws it (`None` where nothing does), and the extracted face its
+/// widths come from where the run names a family measured by its row.
+struct MeasuredPart {
+    text: String,
+    segment: Option<crate::fallback::FacedSegment>,
+    named: Option<&'static ExtractedFace>,
+}
+
+impl MeasuredPart {
+    /// Each character's advance in px at `font_size_pt`: the extracted
+    /// face's advance for a character it maps, placed on PowerPoint's
+    /// advance grid as a drawn advance is, else the drawn one.
+    fn advances(&self, font_size_pt: f64) -> Vec<f64> {
+        let drawn = match &self.segment {
+            Some(segment) => {
+                crate::fallback::character_advances(std::slice::from_ref(segment), font_size_pt)
+            }
+            // A part nothing draws advances nothing.
+            None => vec![0.0; self.text.chars().count()],
+        };
+        let Some(named) = self.named else {
+            return drawn;
+        };
+        let scale = font_size_pt * (96.0 / 72.0) / f64::from(named.units_per_em.max(1));
+        self.text
+            .chars()
+            .zip(drawn)
+            .map(|(c, px)| {
+                named.advance(c).map_or(px, |a| {
+                    crate::shaping::snap_advance_px(f64::from(a) * scale)
+                })
+            })
+            .collect()
+    }
+
+    fn width(&self, font_size_pt: f64) -> f64 {
+        match (&self.segment, self.named) {
+            (Some(segment), None) => segment.advance_px(font_size_pt),
+            _ => self.advances(font_size_pt).iter().sum(),
+        }
+    }
 }
 
 impl<'a> PairedTextMeasurer<'a> {
@@ -44,7 +97,48 @@ impl<'a> PairedTextMeasurer<'a> {
             script_fonts,
             chain: FontChain::new(mapping, cjk_platform),
             line_height_source: LineHeightSource::default(),
+            named_metrics: None,
         }
+    }
+
+    /// The same measurer taking the widths of text set in each family
+    /// `rows` names from the row of the family it maps to in the extracted
+    /// table, at the run's weight and slant: a character the row maps
+    /// advances by the row, any other by the face that draws it. Line
+    /// heights, glyphs and every family not named stay the drawing face's.
+    /// A row holds no kerning, so a kerned run measures unkerned.
+    #[must_use]
+    pub fn with_named_metrics(mut self, rows: &'a BTreeMap<String, String>) -> Self {
+        self.named_metrics = Some(rows);
+        self
+    }
+
+    /// The extracted face a part's widths come from: the row
+    /// [`Self::with_named_metrics`] maps the family the run's candidates
+    /// name first to, when it names that family and the table holds the
+    /// row.
+    fn named_face(
+        &self,
+        segment: &str,
+        script: text_measure::Script,
+        props: &RunProperties,
+        theme_fallback: Option<&str>,
+    ) -> Option<&'static ExtractedFace> {
+        let rows = self.named_metrics?;
+        let slots = crate::candidates::script_font_slots(script, segment, props, theme_fallback);
+        let candidates = crate::candidates::build_font_family_candidates_with(
+            &slots,
+            self.chain,
+            self.script_fonts,
+        );
+        let name = candidates.first()?.name.as_str();
+        let (_, row) = rows.iter().find(|(f, _)| f.eq_ignore_ascii_case(name))?;
+        let weight = if props.bold.unwrap_or(false) {
+            700
+        } else {
+            400
+        };
+        crate::extracted_metrics::extracted_face(row, weight, props.italic.unwrap_or(false))
     }
 
     /// The same measurer walking its chain in `order`, which is the
@@ -125,18 +219,17 @@ impl<'a> PairedTextMeasurer<'a> {
         Some((face, forms))
     }
 
-    /// Every script part of `text` as the segment it is drawn as, beside
-    /// its character count: the face the renderer draws the part in,
-    /// with a cluster that face lacks in the face that carries it, through
-    /// the call the drawer makes. `None` for a part the resolver finds no
-    /// face for, which draws nothing.
+    /// Every script part of `text` as the segment it is drawn as: the face
+    /// the renderer draws the part in, with a cluster that face lacks in
+    /// the face that carries it, through the call the drawer makes. `None`
+    /// for a part the resolver finds no face for, which draws nothing.
     fn faced_parts(
         &self,
         text: &str,
         font_size_pt: f64,
         style: FontStyle,
         props: &RunProperties,
-    ) -> Vec<(usize, Option<crate::fallback::FacedSegment>)> {
+    ) -> Vec<MeasuredPart> {
         // The renderer decides the theme entry once per run, from the
         // whole run's text, and the faces once per script segment.
         let theme_fallback = self.script_fonts.fallback_for_run(
@@ -175,7 +268,12 @@ impl<'a> PairedTextMeasurer<'a> {
                             options,
                         )
                     });
-                (part.text.chars().count(), segment)
+                let named = self.named_face(&part.text, part.script, &styled, theme_fallback);
+                MeasuredPart {
+                    text: part.text,
+                    segment,
+                    named,
+                }
             })
             .collect()
     }
@@ -232,8 +330,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     ) -> f64 {
         self.faced_parts(text, font_size_pt, style, props)
             .iter()
-            .filter_map(|(_, segment)| segment.as_ref())
-            .map(|segment| segment.advance_px(font_size_pt))
+            .map(|part| part.width(font_size_pt))
             .sum()
     }
 
@@ -245,18 +342,10 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         props: &RunProperties,
         _chain: Option<&str>,
     ) -> Vec<f64> {
-        let mut out = Vec::new();
-        for (characters, segment) in self.faced_parts(text, font_size_pt, style, props) {
-            match segment {
-                Some(segment) => out.extend(crate::fallback::character_advances(
-                    std::slice::from_ref(&segment),
-                    font_size_pt,
-                )),
-                // A part nothing draws advances nothing.
-                None => out.extend(std::iter::repeat_n(0.0, characters)),
-            }
-        }
-        out
+        self.faced_parts(text, font_size_pt, style, props)
+            .iter()
+            .flat_map(|part| part.advances(font_size_pt))
+            .collect()
     }
 
     fn measure_run_glyphs(
@@ -268,20 +357,17 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         _chain: Option<&str>,
     ) -> RunGlyphs {
         let mut out = RunGlyphs::default();
-        for (characters, segment) in self.faced_parts(text, font_size_pt, style, props) {
-            match segment {
-                Some(segment) => {
-                    let segments = std::slice::from_ref(&segment);
-                    out.advances
-                        .extend(crate::fallback::character_advances(segments, font_size_pt));
-                    out.glyphs
-                        .extend(crate::fallback::character_glyphs(segments, font_size_pt));
-                }
-                // A part nothing draws advances nothing and has no glyph.
-                None => {
-                    out.advances.extend(std::iter::repeat_n(0.0, characters));
-                    out.glyphs.extend(std::iter::repeat_n(None, characters));
-                }
+        for part in self.faced_parts(text, font_size_pt, style, props) {
+            out.advances.extend(part.advances(font_size_pt));
+            match &part.segment {
+                Some(segment) => out.glyphs.extend(crate::fallback::character_glyphs(
+                    std::slice::from_ref(segment),
+                    font_size_pt,
+                )),
+                // A part nothing draws has no glyph.
+                None => out
+                    .glyphs
+                    .extend(std::iter::repeat_n(None, part.text.chars().count())),
             }
         }
         out
@@ -469,13 +555,14 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         let size_pt = props.font_size.map_or(18.0, Pt::raw);
         let style = FontStyle::default();
         let parts = self.faced_parts(text, size_pt, style, props);
-        drawn_faces_metrics(parts.iter().filter_map(|(_, segment)| segment.as_ref()))
-            .unwrap_or_else(|| {
+        drawn_faces_metrics(parts.iter().filter_map(|part| part.segment.as_ref())).unwrap_or_else(
+            || {
                 vec![self.decoration_metrics(
                     props.font_family.as_deref(),
                     props.font_family_ea.as_deref(),
                 )]
-            })
+            },
+        )
     }
 
     fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
