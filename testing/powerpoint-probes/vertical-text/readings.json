@@ -7204,7 +7204,7 @@
       ]
      },
      "pdf_name": "U+3008",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "〉": {
      "dx": -0.286,
@@ -7225,7 +7225,7 @@
       ]
      },
      "pdf_name": "U+3009",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "！": {
      "dx": -0.004,
@@ -7278,7 +7278,7 @@
       ]
      },
      "pdf_name": "U+FF5E",
-     "named_as_rule": false
+     "named_as_rule": true
     }
    }
   },
@@ -13638,7 +13638,7 @@
       ]
      },
      "pdf_name": "U+3008",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "〉": {
      "dx": -0.286,
@@ -13659,7 +13659,7 @@
       ]
      },
      "pdf_name": "U+3009",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "！": {
      "dx": -0.004,
@@ -13712,7 +13712,7 @@
       ]
      },
      "pdf_name": "U+FF5E",
-     "named_as_rule": false
+     "named_as_rule": true
     }
    }
   },
@@ -20092,7 +20092,7 @@
       ]
      },
      "pdf_name": "U+3008",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "〉": {
      "dx": -0.286,
@@ -20113,7 +20113,7 @@
       ]
      },
      "pdf_name": "U+3009",
-     "named_as_rule": false
+     "named_as_rule": true
     },
     "！": {
      "dx": -0.004,
@@ -20166,7 +20166,7 @@
       ]
      },
      "pdf_name": "U+FF5E",
-     "named_as_rule": false
+     "named_as_rule": true
     }
    }
   },
@@ -33346,6 +33346,1073 @@
      },
      "pdf_name": "U+FF1B",
      "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Hiragino Sans ja-JP names",
+   "face": "Hiragino Sans",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "HiraginoSans-W3"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "〈": {
+     "dx": 0.286,
+     "dy": -0.022,
+     "w": 0.339,
+     "h": 0.92,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.297,
+       0.285,
+       0.92
+      ],
+      "vertical": [
+       0.0,
+       0.92,
+       0.285
+      ]
+     },
+     "pdf_name": "U+3008",
+     "named_as_rule": true
+    },
+    "〈": {
+     "dx": -0.004,
+     "dy": 0.268,
+     "w": 0.92,
+     "h": 0.339,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.297,
+       0.285,
+       0.92
+      ],
+      "vertical": [
+       0.0,
+       0.92,
+       0.285
+      ]
+     },
+     "pdf_name": "U+3008",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.286,
+     "dy": -0.022,
+     "w": 0.339,
+     "h": 0.92,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       -0.297,
+       0.285,
+       0.92
+      ],
+      "vertical": [
+       0.0,
+       0.92,
+       0.285
+      ]
+     },
+     "pdf_name": "U+3009",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.004,
+     "dy": -0.308,
+     "w": 0.92,
+     "h": 0.339,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.297,
+       0.285,
+       0.92
+      ],
+      "vertical": [
+       0.0,
+       0.92,
+       0.285
+      ]
+     },
+     "pdf_name": "U+3009",
+     "named_as_rule": true
+    },
+    "〜": {
+     "dx": 0.0,
+     "dy": -0.022,
+     "w": 0.893,
+     "h": 0.241,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.85,
+       0.205
+      ],
+      "vertical": [
+       0.001,
+       0.205,
+       0.85
+      ]
+     },
+     "pdf_name": "U+FF5E",
+     "named_as_rule": true
+    },
+    "～": {
+     "dx": 0.0,
+     "dy": -0.022,
+     "w": 0.893,
+     "h": 0.241,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.85,
+       0.205
+      ],
+      "vertical": [
+       0.001,
+       0.205,
+       0.85
+      ]
+     },
+     "pdf_name": "U+FF5E",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Hiragino Kaku Gothic ProN ja-JP names",
+   "face": "Hiragino Kaku Gothic ProN",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "CambriaMath",
+    "MalgunGothic",
+    "NotoSansKR-Thin_Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "〈": {
+     "dx": -0.009,
+     "dy": -0.254,
+     "w": 0.866,
+     "h": 0.393,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.288,
+       0.348,
+       0.922
+      ],
+      "vertical": [
+       -0.001,
+       0.921,
+       0.348
+      ]
+     },
+     "pdf_name": "U+FE3F",
+     "named_as_rule": false
+    },
+    "〈": {
+     "dx": -0.045,
+     "dy": -0.018,
+     "w": 0.902,
+     "h": 0.241,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.288,
+       0.348,
+       0.922
+      ],
+      "vertical": [
+       -0.001,
+       0.921,
+       0.348
+      ]
+     },
+     "pdf_name": "U+2329",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.009,
+     "dy": -0.254,
+     "w": 0.866,
+     "h": 0.393,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.288,
+       0.348,
+       0.922
+      ],
+      "vertical": [
+       -0.001,
+       0.921,
+       0.348
+      ]
+     },
+     "pdf_name": "U+FE40",
+     "named_as_rule": false
+    },
+    "〉": {
+     "dx": -0.049,
+     "dy": -0.04,
+     "w": 0.911,
+     "h": 0.241,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.288,
+       0.348,
+       0.922
+      ],
+      "vertical": [
+       -0.001,
+       0.921,
+       0.348
+      ]
+     },
+     "pdf_name": "U+232A",
+     "named_as_rule": true
+    },
+    "〜": {
+     "dx": -0.049,
+     "dy": -0.04,
+     "w": 0.911,
+     "h": 0.277,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.898,
+       0.239
+      ],
+      "vertical": [
+       -0.003,
+       0.239,
+       0.898
+      ]
+     },
+     "pdf_name": "U+301C",
+     "named_as_rule": true
+    },
+    "～": {
+     "dx": -0.004,
+     "dy": -0.036,
+     "w": 0.482,
+     "h": 0.152,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.898,
+       0.239
+      ],
+      "vertical": [
+       -0.003,
+       0.239,
+       0.898
+      ]
+     },
+     "pdf_name": "U+FF5E",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Hiragino Mincho ProN ja-JP names",
+   "face": "Hiragino Mincho ProN",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "HiraMinProN-W3"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "〈": {
+     "dx": 0.25,
+     "dy": -0.009,
+     "w": 0.33,
+     "h": 0.973,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.267,
+       0.333,
+       0.977
+      ],
+      "vertical": [
+       0.001,
+       0.977,
+       0.333
+      ]
+     },
+     "pdf_name": "U+3008",
+     "named_as_rule": true
+    },
+    "〈": {
+     "dx": -0.018,
+     "dy": 0.259,
+     "w": 0.973,
+     "h": 0.33,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.267,
+       0.333,
+       0.977
+      ],
+      "vertical": [
+       0.001,
+       0.977,
+       0.333
+      ]
+     },
+     "pdf_name": "U+3008",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.277,
+     "dy": -0.009,
+     "w": 0.33,
+     "h": 0.973,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       -0.267,
+       0.333,
+       0.977
+      ],
+      "vertical": [
+       0.001,
+       0.977,
+       0.333
+      ]
+     },
+     "pdf_name": "U+3009",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.018,
+     "dy": -0.272,
+     "w": 0.973,
+     "h": 0.33,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.267,
+       0.333,
+       0.977
+      ],
+      "vertical": [
+       0.001,
+       0.977,
+       0.333
+      ]
+     },
+     "pdf_name": "U+3009",
+     "named_as_rule": true
+    },
+    "〜": {
+     "dx": -0.013,
+     "dy": -0.004,
+     "w": 0.875,
+     "h": 0.268,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       -0.001,
+       0.885,
+       0.266
+      ],
+      "vertical": [
+       -0.001,
+       0.266,
+       0.885
+      ]
+     },
+     "pdf_name": "U+FF5E",
+     "named_as_rule": true
+    },
+    "～": {
+     "dx": -0.013,
+     "dy": -0.004,
+     "w": 0.875,
+     "h": 0.268,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       -0.001,
+       0.885,
+       0.266
+      ],
+      "vertical": [
+       -0.001,
+       0.266,
+       0.885
+      ]
+     },
+     "pdf_name": "U+FF5E",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Noto Sans CJK JP ja-JP names",
+   "face": "Noto Sans CJK JP",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSansCJKjp-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "〈": {
+     "dx": 0.263,
+     "dy": -0.036,
+     "w": 0.357,
+     "h": 0.929,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.268,
+       0.36,
+       0.932
+      ],
+      "vertical": [
+       0.0,
+       0.932,
+       0.36
+      ]
+     },
+     "pdf_name": "U+2329",
+     "named_as_rule": true
+    },
+    "〈": {
+     "dx": 0.004,
+     "dy": 0.241,
+     "w": 0.929,
+     "h": 0.357,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.268,
+       0.36,
+       0.932
+      ],
+      "vertical": [
+       0.0,
+       0.932,
+       0.36
+      ]
+     },
+     "pdf_name": "U+2329",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": -0.272,
+     "dy": -0.036,
+     "w": 0.357,
+     "h": 0.929,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       -0.268,
+       0.36,
+       0.932
+      ],
+      "vertical": [
+       0.0,
+       0.932,
+       0.36
+      ]
+     },
+     "pdf_name": "U+232A",
+     "named_as_rule": true
+    },
+    "〉": {
+     "dx": 0.004,
+     "dy": -0.299,
+     "w": 0.929,
+     "h": 0.357,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.268,
+       0.36,
+       0.932
+      ],
+      "vertical": [
+       0.0,
+       0.932,
+       0.36
+      ]
+     },
+     "pdf_name": "U+232A",
+     "named_as_rule": true
+    },
+    "〜": {
+     "dx": -0.004,
+     "dy": -0.031,
+     "w": 0.911,
+     "h": 0.277,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.916,
+       0.27
+      ],
+      "vertical": [
+       0.0,
+       0.27,
+       0.916
+      ]
+     },
+     "pdf_name": "U+301C",
+     "named_as_rule": true
+    },
+    "～": {
+     "dx": -0.004,
+     "dy": -0.031,
+     "w": 0.911,
+     "h": 0.277,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.916,
+       0.27
+      ],
+      "vertical": [
+       0.0,
+       0.27,
+       0.916
+      ]
+     },
+     "pdf_name": "U+301C",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Noto Sans CJK KR ja-JP ellipsis",
+   "face": "Noto Sans CJK KR",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSansCJKkr-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": 0.0,
+     "dy": -0.031,
+     "w": 0.134,
+     "h": 0.804,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.798,
+       0.132
+      ],
+      "vertical": [
+       0.0,
+       0.132,
+       0.798
+      ],
+      "powerpoint": [
+       0.0,
+       0.132,
+       0.632
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Noto Sans CJK SC ja-JP ellipsis",
+   "face": "Noto Sans CJK SC",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSansCJKsc-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.009,
+     "dy": -0.031,
+     "w": 0.134,
+     "h": 0.804,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.798,
+       0.132
+      ],
+      "vertical": [
+       0.0,
+       0.132,
+       0.798
+      ],
+      "powerpoint": [
+       0.0,
+       0.132,
+       0.632
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Noto Sans KR ja-JP ellipsis",
+   "face": "Noto Sans KR",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSansKR-Thin_Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.009,
+     "dy": -0.031,
+     "w": 0.634,
+     "h": 0.125,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.766,
+       0.1
+      ],
+      "vertical": [
+       0.0,
+       0.1,
+       0.766
+      ],
+      "powerpoint": [
+       0.0,
+       0.1,
+       0.6
+      ]
+     },
+     "pdf_name": "U+FE30",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Noto Sans SC ja-JP ellipsis",
+   "face": "Noto Sans SC",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSansSC-Thin_Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.009,
+     "dy": -0.031,
+     "w": 0.634,
+     "h": 0.125,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.766,
+       0.1
+      ],
+      "vertical": [
+       0.0,
+       0.1,
+       0.766
+      ],
+      "powerpoint": [
+       0.0,
+       0.1,
+       0.6
+      ]
+     },
+     "pdf_name": "U+FE30",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Noto Serif SC ja-JP ellipsis",
+   "face": "Noto Serif SC",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "NotoSerifSC-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.027,
+     "dy": -0.027,
+     "w": 0.616,
+     "h": 0.107,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.776,
+       0.11
+      ],
+      "vertical": [
+       0.0,
+       0.11,
+       0.776
+      ],
+      "powerpoint": [
+       0.0,
+       0.11,
+       0.61
+      ]
+     },
+     "pdf_name": "U+FE30",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Source Han Sans VF ja-JP ellipsis",
+   "face": "Source Han Sans VF",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "SourceHanSansVF-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": 0.0,
+     "dy": -0.049,
+     "w": 0.634,
+     "h": 0.125,
+     "form": "horizontal",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.766,
+       0.1
+      ],
+      "vertical": [
+       0.0,
+       0.1,
+       0.766
+      ],
+      "powerpoint": [
+       0.0,
+       0.1,
+       0.6
+      ]
+     },
+     "pdf_name": "U+FE30",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "NanumSquare Neo variable ja-JP ellipsis",
+   "face": "NanumSquare Neo variable",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "Calibri",
+    "MalgunGothic"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.299,
+     "dy": -0.027,
+     "w": 0.107,
+     "h": 0.545,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.589,
+       0.086
+      ],
+      "vertical": [
+       0.392,
+       0.086,
+       0.59
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Malgun Gothic ja-JP ellipsis",
+   "face": "Malgun Gothic",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "MalgunGothic"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.379,
+     "dy": -0.027,
+     "w": 0.107,
+     "h": 0.598,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.6,
+       0.108
+      ],
+      "vertical": [
+       -0.006,
+       0.108,
+       0.6
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Meiryo ja-JP ellipsis",
+   "face": "Meiryo",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "Meiryo"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": 0.04,
+     "dy": -0.009,
+     "w": 0.107,
+     "h": 0.759,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.004,
+       0.762,
+       0.109
+      ],
+      "vertical": [
+       -0.001,
+       0.109,
+       0.762
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Microsoft YaHei ja-JP ellipsis",
+   "face": "Microsoft YaHei",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "MicrosoftYaHei"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.348,
+     "dy": -0.022,
+     "w": 0.125,
+     "h": 0.67,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.667,
+       0.124
+      ],
+      "vertical": [
+       0.001,
+       0.124,
+       0.667
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "MS Gothic ja-JP ellipsis",
+   "face": "MS Gothic",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "MS-Gothic"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.013,
+     "dy": -0.027,
+     "w": 0.125,
+     "h": 0.795,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.002,
+       0.793,
+       0.121
+      ],
+      "vertical": [
+       -0.002,
+       0.121,
+       0.793
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Yu Gothic UI ja-JP ellipsis",
+   "face": "Yu Gothic UI",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "YuGothicUI-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.33,
+     "dy": -0.018,
+     "w": 0.107,
+     "h": 0.589,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.682,
+       0.132
+      ],
+      "vertical": [
+       -0.0,
+       0.163,
+       0.829
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Apple SD Gothic Neo ja-JP ellipsis",
+   "face": "Apple SD Gothic Neo",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "AppleSDGothicNeo-Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": 0.085,
+     "dy": 0.022,
+     "w": 0.107,
+     "h": 0.67,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       -0.003,
+       0.672,
+       0.102
+      ],
+      "vertical": [
+       -0.001,
+       0.117,
+       0.667
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
+    }
+   }
+  },
+  {
+   "label": "Hiragino Sans ja-JP ellipsis",
+   "face": "Hiragino Sans",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "HiraginoSans-W3"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": 0.004,
+     "dy": -0.022,
+     "w": 0.116,
+     "h": 0.786,
+     "form": "vertical",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.74,
+       0.074
+      ],
+      "vertical": [
+       0.0,
+       0.074,
+       0.74
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": true
+    }
+   }
+  },
+  {
+   "label": "Noto Sans SC ja-JP ellipsis latin Calibri",
+   "face": "Noto Sans SC",
+   "lang": "ja-JP",
+   "pdf_fonts": [
+    "Calibri",
+    "NotoSansSC-Thin_Regular"
+   ],
+   "face_file_found": true,
+   "marks": {
+    "…": {
+     "dx": -0.263,
+     "dy": -0.031,
+     "w": 0.107,
+     "h": 0.545,
+     "form": "powerpoint",
+     "candidates": {
+      "horizontal": [
+       0.0,
+       0.766,
+       0.1
+      ],
+      "vertical": [
+       0.0,
+       0.1,
+       0.766
+      ],
+      "powerpoint": [
+       0.0,
+       0.1,
+       0.6
+      ]
+     },
+     "pdf_name": "U+2026",
+     "named_as_rule": false
     }
    }
   }

@@ -8,7 +8,8 @@
   it is written there.
 - forms.pptx: `eaVert` boxes of `FORMS` (each mark between ideographs), one box per face, one
   slide per run language; then the Chinese Noto faces' boxes of `FORMS` and `EXTRA_FORMS`, with
-  the Korean and Japanese Noto faces' boxes of `EXTRA_FORMS`, one slide per run language.
+  the Korean and Japanese Noto faces' boxes of `EXTRA_FORMS`, one slide per run language; then
+  one slide of `NAMES` boxes and `ELLIPSIS` boxes in a Japanese run.
 
 Usage: python3 -I make_decks.py <out dir>
 Writes <out dir>/turned.pptx, <out dir>/forms.pptx and <out dir>/boxes.json.
@@ -60,6 +61,21 @@ CHINESE_NOTO = [
     "Noto Sans SC", "Noto Sans TC",
 ]
 EXTRA_ONLY = ["Noto Sans CJK KR", "Noto Sans CJK JP"]
+# How the PDF names a glyph the face maps two characters to: the angle brackets typed as U+3008
+# and U+2329, U+3009 and U+232A, the wave dash as U+301C and U+FF5E, in the Japan1-keyed
+# Hiragino faces and in an Identity-keyed Noto face.
+NAMES = "日\u3008日\u2329日\u3009日\u232A日\u301C日\uFF5E日"
+NAME_FACES = ["Hiragino Sans", "Hiragino Kaku Gothic ProN", "Hiragino Mincho ProN", "Noto Sans CJK JP"]
+# Which faces draw `…` turned in the glyph their `vert` lookups substitute: CFF and TrueType,
+# static and variable, Noto and others, each face's lookups substituting it (PowerPoint's
+# reading) but Hiragino Sans's; the last box names Calibri in the Latin slot and Noto Sans SC in
+# the East Asian one.
+ELLIPSIS = "日…日"
+ELLIPSIS_FACES = [
+    "Noto Sans CJK KR", "Noto Sans CJK SC", "Noto Sans KR", "Noto Sans SC", "Noto Serif SC",
+    "Source Han Sans VF", "NanumSquare Neo variable", "Malgun Gothic", "Meiryo", "Microsoft YaHei",
+    "MS Gothic", "Yu Gothic UI", "Apple SD Gothic Neo", "Hiragino Sans",
+]
 
 BOXES = {}
 
@@ -188,6 +204,21 @@ def forms_deck():
             shapes.append(box(len(boxes), x, 10, w, h, "eaVert",
                               [para(run(text, FORM_SIZE, face, lang))]))
         slides.append(slide(shapes))
+    # One slide of the names boxes and the ellipsis boxes, in a Japanese run.
+    columns = [(face, NAMES, None) for face in NAME_FACES] + [
+        (face, ELLIPSIS, None) for face in ELLIPSIS_FACES] + [("Noto Sans SC", ELLIPSIS, "Calibri")]
+    pitch = SLIDE_W / len(columns)
+    shapes = []
+    for i, (face, text, latin) in enumerate(columns):
+        x, w, h = 6 + i * pitch, pitch - 8, 200 if text == ELLIPSIS else 520
+        kind = "names" if text == NAMES else "ellipsis"
+        label = f"{face} ja-JP {kind}" + (f" latin {latin}" if latin else "")
+        boxes.append({"slide": len(slides) + 1, "label": label, "face": face, "lang": "ja-JP",
+                      "x": x, "y": 10, "w": w, "h": h, "size": FORM_SIZE, "text": text,
+                      **({"latin": latin} if latin else {})})
+        shapes.append(box(len(boxes), x, 10, w, h, "eaVert",
+                          [para(run(text, FORM_SIZE, face, "ja-JP", latin=latin))]))
+    slides.append(slide(shapes))
     write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, "forms.pptx"), slides)
     BOXES["forms"] = boxes
 
