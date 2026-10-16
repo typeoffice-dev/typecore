@@ -27,6 +27,9 @@ KEYWORDS = {"type", "ref", "in", "mod", "fn", "use", "match", "loop", "box", "im
             "become", "try", "gen", "unknown"}
 UNBOUNDED = 10**9
 CORRECTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdk-corrections.json")
+# Namespaces the Open XML SDK does not describe, one file each in its description form, written
+# from the Microsoft document that publishes their schema (each file's `Source` names the sections).
+SUPPLEMENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "testing", "schemas", "ms-pptx")
 XS = "{http://www.w3.org/2001/XMLSchema}"
 
 
@@ -78,7 +81,29 @@ class Sdk:
                 ct, _, elem = t["Name"].partition("/")
                 self.entries[ct].append(t)
                 self.by_class[t["ClassName"]] = t
+        for doc in supplements():
+            self.supplement(doc)
         self.correct(load(CORRECTIONS))
+
+    def supplement(self, doc):
+        """Adds a supplementary description: its namespace, types and enums as a selected
+        file's, and each `Placements` entry's element as an option of the choice holding
+        `Choice` in `Type`'s particle and among `Type`'s children."""
+        self.prefix_uri[doc["Prefix"]] = doc["TargetNamespace"]
+        self.modelled.add(doc["Prefix"])
+        for e in doc.get("Enums", []):
+            self.enums[e["Name"]].append(e)
+        for t in doc.get("Types", []):
+            self.entries[t["Name"].partition("/")[0]].append(t)
+            self.by_class[t["ClassName"]] = t
+        for pl in doc.get("Placements", []):
+            host = [t for t in self.entries.get(pl["Type"].partition("/")[0], []) if t["Name"] == pl["Type"]]
+            choice = next((c for t in host for c in choices_holding(t.get("Particle"), pl["Choice"])), None)
+            if choice is None:
+                raise Stop(f"supplement {doc['Prefix']}: {pl['Type']} has no choice holding {pl['Choice']}")
+            choice["Items"].append({"Name": pl["Add"]})
+            for t in host:
+                t.setdefault("Children", []).append({"Name": pl["Add"]})
 
     def correct(self, corrections):
         """Applies `sdk-corrections.json`: attribute types the descriptions leave as strings
@@ -355,6 +380,21 @@ class XsdDefs:
         kind = {XS + "sequence": "Sequence", XS + "choice": "Choice", XS + "all": "Sequence"}[tag]
         items = [self.particle(x) for x in c if x.tag in (XS + "element", XS + "group", XS + "sequence", XS + "choice", XS + "any")]
         return {"Kind": kind, "Occurs": self.occurs(c), "Items": items}
+
+
+def supplements():
+    """Every supplementary description in `SUPPLEMENTS`, by file name."""
+    return [load(path) for path in sorted(glob.glob(os.path.join(SUPPLEMENTS, "*.json")))]
+
+
+def choices_holding(p, name):
+    """The choice particles in `p` that hold an item named `name` directly."""
+    if not p or "Kind" not in p:
+        return []
+    found = [p] if p["Kind"] == "Choice" and any(i.get("Name") == name for i in p.get("Items", [])) else []
+    for i in p.get("Items", []):
+        found += choices_holding(i, name)
+    return found
 
 
 def has_any(p):

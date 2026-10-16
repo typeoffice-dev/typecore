@@ -1,26 +1,28 @@
-//! The namespace table is the Open XML SDK's, as `namespaces/mod.rs` says it is transcribed.
+//! The namespace table is the Open XML SDK's with the supplementary descriptions' namespaces, as
+//! `namespaces/mod.rs` says it is transcribed.
 
 use std::path::PathBuf;
 
 use slideglance_ooxml::NAMESPACES;
 
+fn schemas() -> PathBuf {
+    [env!("CARGO_MANIFEST_DIR"), "..", "..", "testing", "schemas"]
+        .iter()
+        .collect()
+}
+
+fn read_json(path: &PathBuf) -> serde_json::Value {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 #[test]
-fn the_table_is_the_sdk_namespace_list_sorted_by_prefix() {
-    let path: PathBuf = [
-        env!("CARGO_MANIFEST_DIR"),
-        "..",
-        "..",
-        "testing",
-        "schemas",
-        "open-xml-sdk",
-        "namespaces.json",
-    ]
-    .iter()
-    .collect();
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let entries: Vec<serde_json::Value> =
-        serde_json::from_str(text.trim_start_matches('\u{feff}')).expect("a JSON list");
-    let mut expected: Vec<(String, String)> = entries
+fn the_table_is_the_sdk_namespace_list_and_the_supplements_sorted_by_prefix() {
+    let sdk = read_json(&schemas().join("open-xml-sdk").join("namespaces.json"));
+    let mut expected: Vec<(String, String)> = sdk
+        .as_array()
+        .expect("a JSON list")
         .iter()
         .map(|e| {
             (
@@ -30,6 +32,23 @@ fn the_table_is_the_sdk_namespace_list_sorted_by_prefix() {
         })
         .filter(|(prefix, _)| !prefix.is_empty())
         .collect();
+    let mut supplements: Vec<PathBuf> = std::fs::read_dir(schemas().join("ms-pptx"))
+        .expect("the supplementary descriptions")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    supplements.sort();
+    assert!(!supplements.is_empty());
+    for path in &supplements {
+        let doc = read_json(path);
+        expected.push((
+            doc["Prefix"].as_str().expect("a prefix").to_owned(),
+            doc["TargetNamespace"]
+                .as_str()
+                .expect("a namespace")
+                .to_owned(),
+        ));
+    }
     expected.sort();
     let table: Vec<(String, String)> = NAMESPACES
         .iter()

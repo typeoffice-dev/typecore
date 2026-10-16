@@ -243,6 +243,10 @@ pub(super) const PAIRS: &[(&str, &str)] = &[
         "http://schemas.microsoft.com/office/powerpoint/2012/main",
     ),
     (
+        "p159",
+        "http://schemas.microsoft.com/office/powerpoint/2015/09/main",
+    ),
+    (
         "p16",
         "http://schemas.microsoft.com/office/powerpoint/2015/main",
     ),
