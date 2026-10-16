@@ -15,13 +15,15 @@ through `testing/reference render`, and `read.py` (PyMuPDF, numpy, fontTools) wr
 | Deck | Boxes | What is read |
 | --- | --- | --- |
 | `turned` | `vert` boxes with no insets, anchored at the top, three columns each, at 14, 16, 18, 22, 24, 32 and 40 pt in Noto Sans CJK KR, Malgun Gothic, Yu Gothic, Microsoft YaHei, Microsoft JhengHei and Calibri, wrapped from one paragraph and in three paragraphs of one line; `vert270` boxes of the first three faces at 16, 18, 24 and 32 pt; the feature deck's `text/vertical` `vert` box as written there (6 pt insets), and the same with Noto alone | each column's baseline from the box's leading edge, from the PDF's character origins |
-| `forms` | an `eaVert` box per face of `日「日」日、日。日，日ー日（日）日『日』日【日】日〈日〉日！日？日～日` at 14 pt, in Malgun Gothic, Yu Gothic, Noto Sans CJK KR and JP, Batang, Microsoft YaHei, Meiryo, MS Gothic, MS Mincho, SimSun, Microsoft JhengHei, Gulim, Yu Mincho, DengXian, Noto Serif CJK KR, Hiragino Sans, Apple SD Gothic Neo and PingFang SC; one slide per run language (Japanese, Korean, Simplified Chinese); then on slides of their own the same text and `日‘日’日“日”日《日》日〔日〕日…日：日；日` in a box each in Noto Sans CJK SC and TC, Noto Serif CJK SC and TC and Noto Sans SC and TC, and the second text in Noto Sans CJK KR and JP, one slide per run language | each mark's ink between the ideographs around it, from the page drawn at 576 dpi: its width, height and centre in em, and the form of the face's own glyphs it matches; each mark's name in the PDF and whether it names the glyph the forms rule predicts |
+| `forms` | an `eaVert` box per face of `日「日」日、日。日，日ー日（日）日『日』日【日】日〈日〉日！日？日～日` at 14 pt, in Malgun Gothic, Yu Gothic, Noto Sans CJK KR and JP, Batang, Microsoft YaHei, Meiryo, MS Gothic, MS Mincho, SimSun, Microsoft JhengHei, Gulim, Yu Mincho, DengXian, Noto Serif CJK KR, Hiragino Sans, Apple SD Gothic Neo and PingFang SC; one slide per run language (Japanese, Korean, Simplified Chinese); then on slides of their own the same text and `日‘日’日“日”日《日》日〔日〕日…日：日；日` in a box each in Noto Sans CJK SC and TC, Noto Serif CJK SC and TC and Noto Sans SC and TC, and the second text in Noto Sans CJK KR and JP, one slide per run language; then one slide in a Japanese run of `日〈日〈日〉日〉日〜日～日` typed with U+3008 and U+2329, U+3009 and U+232A, U+301C and U+FF5E in Hiragino Sans, Hiragino Kaku Gothic ProN, Hiragino Mincho ProN and Noto Sans CJK JP, and of `日…日` in Noto Sans CJK KR and SC, Noto Sans KR and SC, Noto Serif SC, Source Han Sans VF, NanumSquare Neo variable, Malgun Gothic, Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic UI, Apple SD Gothic Neo and Hiragino Sans, and once with Calibri in the Latin slot and Noto Sans SC in the East Asian one | each mark's ink between the ideographs around it, from the page drawn at 576 dpi: its width, height and centre in em, and the form of the face's own glyphs it matches; each mark's name in the PDF and whether it names the glyph the forms rule predicts |
 
-PowerPoint names a glyph in the PDF by the lowest code point the face's `cmap` maps to it (Noto
-and Yu Gothic name `日` U+2F47), and a glyph the face maps nothing to by a code point of no
-relation to it (Noto Sans CJK JP's vertical `：` U+FFAE), so a name tells which glyph was drawn
-where that glyph has a code point of its own and otherwise only that it is not the nominal
-glyph. The ink tells the vertical `、` from the vertical `。` no better than a few hundredths of
+PowerPoint names a glyph in the PDF by one of the code points the face's `cmap` maps to it, the
+same one for every occurrence in a face but not the same rule in every face: Noto and Yu Gothic
+name `日` U+2F47 and Noto Sans CJK JP names `〈` U+2329 and `～` U+301C (the lowest), Hiragino
+Sans and Hiragino Mincho ProN name `〈` U+3008 and `～` U+FF5E, whichever of the two the text
+holds. A glyph the face maps nothing to is named by a code point of no relation to it (Noto Sans
+CJK JP's vertical `：` U+FFAE). So a name tells which glyph was drawn where that glyph has a code
+point of its own and otherwise only that it is not the nominal glyph. The ink tells the vertical `、` from the vertical `。` no better than a few hundredths of
 an em, so for the Noto faces the names decide. `read.py` reads a face from the first font
 folder holding it and, where that folder holds two versions, from the newer:
 `~/Library/Fonts` holds Noto Sans CJK KR 1.004 as OTF files and 2.004 in `NotoSansCJK.ttc`, and
@@ -54,7 +56,10 @@ with the reference tool's build.
   height and centre of 263 of the 269 marks read (16 faces; PingFang SC drew in Malgun Gothic and
   Apple SD Gothic Neo wrapped into two columns); the other six (Yu Gothic `ー` and `？`, Hiragino
   Sans `『`, `』`, `！` and `？`) stand in the same form and centre with ink a few hundredths of
-  an em apart.
+  an em apart. Hiragino Sans draws `〈`, `〉` and `～` as they lie, as the rule reads its
+  lookups; the PDF names them U+3008, U+3009 and U+FF5E, code points of the same glyphs as the
+  lowest ones, U+2329, U+232A and U+301C, and typed as those they draw the same glyphs (the
+  angle brackets turned, below).
 - **Chinese Noto faces**: the forms rule names every mark of the first text in Noto Sans CJK SC
   and TC, Noto Serif CJK SC and TC and Noto Sans SC and TC (the variable faces of
   `~/Library/Fonts`), 270 marks over the three run languages. The SC faces draw `。` as the
@@ -64,17 +69,30 @@ with the reference tool's build.
   face draws `”` in its vertical form, Noto Sans CJK KR draws `：` and `；` in theirs and Noto
   Sans CJK JP `：`, and the other quotation marks and brackets lie, as the rule names them. `…`
   is turned sideways with the line, not stood upright: the OTF and OTC faces draw its own glyph
-  turned (named U+2026), the variable faces the vertical `‥` (U+FE30) turned. 1425 of the 1467
-  marks the PDF names in every face of the deck are named as the rule predicts; the others are those 18
-  `…`, the two faces read apart above (PingFang SC drawn in Malgun Gothic, Apple SD Gothic Neo
-  wrapped) and Hiragino Sans's `〈`, `〉` and `～`, which it names as their lying glyphs. The
-  forms deck took 77 s with the reference tool's build, and the faces of its first slides read the
-  same ink in two runs, mark for mark.
+  turned (named U+2026), the variable faces the vertical `‥` (U+FE30) turned.
+- **Turned `…`**: every face turns `…` with the line, and only a variable face draws it in the
+  glyph its lookups substitute as the forms rule reads them. Noto Sans KR and SC, Noto Serif SC
+  (TrueType outlines) and Source Han Sans VF (CFF2 outlines) draw the vertical `‥` (U+FE30)
+  turned; Noto Sans CJK KR and SC, Malgun Gothic, Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic UI
+  and Apple SD Gothic Neo, static faces whose lookups substitute `…` as well, draw its own glyph
+  turned, and so does Hiragino Sans, whose lookups leave it. With Calibri in the Latin slot the
+  box draws Calibri's `…`: the Latin face draws it. NanumSquare Neo variable and Hiragino Kaku
+  Gothic ProN were drawn in other faces (the PDF names Malgun Gothic and Calibri, and Cambria Math,
+  Malgun Gothic and Noto Sans KR), so they read nothing. A typed `〈` (U+2329) is turned with the
+  line where `〈` (U+3008) stands upright, in each of the three names faces drawn as named.
+- **Names**: 1461 of the 1506 marks the PDF names in every face of the deck are named as the rule
+  predicts; the others are 18 `…` of the extra boxes and 10 of the ellipsis boxes, turned in a
+  glyph the rule does not name, the two faces read apart above (PingFang SC drawn in Malgun
+  Gothic, Apple SD Gothic Neo wrapped) and Hiragino Kaku Gothic ProN drawn in other faces. The
+  forms deck took 71 s with the reference tool's build (77 s before the names and ellipsis slide
+  was added), and the marks of every earlier slide read the same ink and names in the two runs,
+  mark for mark.
 
 `readings.json` holds every reading. `crate::shaping::vertical` in `slideglance-font` reads a
 face by the forms rule, `data/extract-metrics.py` records each Office face's forms for the faces
 drawing in their stead, and `slideglance-text`'s `line_boxes` stands turned columns as horizontal
 lines; the tests `each_face_stands_the_marks_powerpoint_drew_in_vertical_forms`,
 `the_noto_faces_stand_the_quotes_and_colons_as_powerpoint_drew_them`,
+`a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face` (`upright_glyphs`),
 `powerpoint_reads_a_range_coverage_by_its_last_glyphs` and
 `turned_columns_stand_where_powerpoint_drew_them_for_every_script` pin the readings.

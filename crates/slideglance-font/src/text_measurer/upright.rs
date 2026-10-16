@@ -39,6 +39,41 @@ impl<'a> UprightMeasurer<'a> {
         }
         out
     }
+
+    /// The glyphs of a part turned with the line: those `inner` draws it
+    /// with lying down, each character a cluster of one glyph by itself
+    /// drawn as a variable face's vertical form of it ([`turned_glyph`]).
+    /// The advances stay the glyphs' lying down.
+    fn turned_glyphs(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> RunGlyphs {
+        let mut out = self
+            .inner
+            .measure_run_glyphs(text, font_size_pt, style, props, chain);
+        // A character inside a cluster names no glyph; one that names a
+        // single glyph and is followed by such a character starts a ligature.
+        let alone: Vec<bool> = (0..out.glyphs.len())
+            .map(|at| {
+                out.glyphs
+                    .get(at + 1)
+                    .is_none_or(|next| next.as_ref().is_none_or(|next| !next.glyphs.is_empty()))
+            })
+            .collect();
+        for (character, alone) in out.glyphs.iter_mut().zip(alone) {
+            if let Some(character) = character
+                && let [glyph] = character.glyphs.as_mut_slice()
+                && alone
+            {
+                glyph.id = turned_glyph(&character.face, GlyphId(glyph.id)).0;
+            }
+        }
+        out
+    }
 }
 
 impl TextMeasurer for UprightMeasurer<'_> {
@@ -137,23 +172,13 @@ impl TextMeasurer for UprightMeasurer<'_> {
                         KumimojiPiece::Digits(digits) => {
                             extend(self.kumimoji_glyphs(digits, font_size_pt, style, props));
                         }
-                        KumimojiPiece::Turned(turned) => extend(self.inner.measure_run_glyphs(
-                            turned,
-                            font_size_pt,
-                            style,
-                            props,
-                            chain,
-                        )),
+                        KumimojiPiece::Turned(turned) => {
+                            extend(self.turned_glyphs(turned, font_size_pt, style, props, chain))
+                        }
                     }
                 }
             } else {
-                extend(self.inner.measure_run_glyphs(
-                    &part.text,
-                    font_size_pt,
-                    style,
-                    props,
-                    chain,
-                ));
+                extend(self.turned_glyphs(&part.text, font_size_pt, style, props, chain));
             }
         }
         out

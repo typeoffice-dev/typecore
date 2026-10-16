@@ -23,6 +23,15 @@
 //! the ink of PowerPoint's PDF against each face's own glyphs and from the
 //! names the PDF gives the glyphs (`testing/powerpoint-probes/vertical-text`,
 //! `forms`).
+//!
+//! A character turned with the line in such a body (`…`, which is not East
+//! Asian) takes a vertical form only in a variable face: Noto Sans KR and SC,
+//! Noto Serif SC (TrueType outlines) and Source Han Sans VF (CFF2 outlines)
+//! draw `…` as their vertical `‥` (U+FE30), the glyph their lookups substitute
+//! as PowerPoint reads them, turned with the line; the static faces draw it in
+//! its own glyph turned, though their lookups substitute it as well (Noto Sans
+//! CJK KR and SC, Malgun Gothic, Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic
+//! UI, Apple SD Gothic Neo). [`turned_glyph`] reads a face so.
 
 use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
 use ttf_parser::opentype_layout::{Coverage, LayoutTable};
@@ -93,6 +102,19 @@ pub(crate) fn upright_glyph(
                 None => glyph,
             }
         }
+    }
+}
+
+/// The glyph `face` draws for a character turned with the line in a body
+/// standing East Asian characters upright, whose glyph lying down is
+/// `glyph`: in a variable face (one with an `fvar` table), the glyph its
+/// `vert` lookups substitute as PowerPoint reads them; in a static face,
+/// `glyph`.
+pub(crate) fn turned_glyph(face: &FontFace, glyph: GlyphId) -> GlyphId {
+    if face.is_variable() {
+        substituted(face, glyph, Reading::PowerPoint)
+    } else {
+        glyph
     }
 }
 
