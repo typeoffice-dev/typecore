@@ -669,17 +669,29 @@ class Gen:
         # Where one element name has several types of its own namespace (`cs:title` is a
         # chart style's `cs:CT_StyleEntry` and an orphan `cs:CT_TitleProps`), an extension
         # holds the declaration no particle places: the others stand in their own parents.
+        # Where every type of a name is such an orphan (`c16:filteredLitCache` is three
+        # types no particle places), the extension holds each, told apart by the children
+        # their types declare.
         placed = self.placed_items()
-        first = {}
+        first, orphans = {}, {}
         for n in names:
             ct, _, elem = n.partition("/")
             orphan = n not in placed and ct.split(":")[0] == elem.split(":")[0]
             if elem not in first or (orphan and first[elem] in placed):
                 first[elem] = n
+            orphans.setdefault(elem, []).append(n if orphan else None)
         out, seen = [], set()
         for n in names:
             elem = n.split("/", 1)[1]
-            if elem in declared or elem in seen or elem.split(":")[0] not in self.sdk.modelled:
+            if elem in declared or elem.split(":")[0] not in self.sdk.modelled:
+                continue
+            every = orphans[elem]
+            if None not in every and len(set(every)) > 1:
+                if n not in seen:
+                    seen.add(n)
+                    out.append({"Name": n})
+                continue
+            if elem in seen:
                 continue
             seen.add(elem)
             out.append({"Name": first[elem]})
@@ -794,10 +806,12 @@ class Gen:
             if t is None:
                 continue
             how, rust, elem = t
-            if elem in seen_elems:
+            if (elem, rust) in seen_elems:
                 continue
-            seen_elems.add(elem)
-            vname = camel(elem.split(":")[1])
+            # A name several types share (`open_content`) names its later variants by type.
+            shared = any(e == elem for e, _ in seen_elems)
+            seen_elems.add((elem, rust))
+            vname = camel(rust.split("::")[-1]) if shared else camel(elem.split(":")[1])
             base, i = vname, 2
             while vname in vused:
                 vname, i = f"{base}{i}", i + 1
