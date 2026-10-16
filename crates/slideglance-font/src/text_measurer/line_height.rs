@@ -1,6 +1,7 @@
 //! Line height and ascender ratios, and the stacked cells of vertical and kumimoji text.
 
 use super::*;
+use crate::decoration::{code_page_range, east_asian_code_page};
 
 /// Where a family's line height is read from.
 ///
@@ -122,6 +123,8 @@ pub struct FaceExtents {
     pub descent: f64,
     /// The `hhea` ascender, descender and line gap together.
     pub hhea_line: f64,
+    /// The face's `OS/2.ulCodePageRange1` names a Japanese, Chinese or Korean code page.
+    pub east_asian: bool,
 }
 
 /// [`FaceExtents`] of `face`, or `None` for an em of zero or a single-line extent that is
@@ -133,10 +136,17 @@ pub(crate) fn face_extents(face: &FontFace) -> Option<FaceExtents> {
     let hhea_line =
         (f64::from(hhea.ascender) + f64::from(hhea.descender).abs() + f64::from(hhea.line_gap))
             / upem;
+    let east_asian = face
+        .face()
+        .raw_face()
+        .table(Tag::from_bytes(b"OS/2"))
+        .and_then(code_page_range)
+        .is_some_and(east_asian_code_page);
     Some(FaceExtents {
         ascent,
         descent,
         hhea_line,
+        east_asian,
     })
 }
 
