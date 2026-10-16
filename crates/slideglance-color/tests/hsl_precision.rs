@@ -6,7 +6,9 @@
 //! from the PDF it saved, which states each channel as the byte over 255.
 //! Each row holds pairs of the colour given and the colour drawn, as hex.
 
-use slideglance_color::{ColorTransform, PerMille, ResolvedColor, Rgb, apply_color_transforms};
+use slideglance_color::{
+    ColorTransform, PerMille, ResolvedColor, Rgb, TransformKind, apply_color_transforms,
+};
 
 /// `(transforms in document order, pairs of given and drawn)`.
 const ROWS: &[(&str, &str)] = &[
@@ -390,27 +392,40 @@ fn hex(s: &str) -> Rgb {
 /// chart style's shaded outline reaches its line style's own `shade`.
 fn element(spec: &str) -> ColorTransform {
     let mut t = ColorTransform::default();
-    let mut hsl = false;
     for part in spec.split(',') {
         let (op, val) = part.split_once('=').expect("op=val");
         let n: i32 = val.parse().expect("number");
         let v = Some(PerMille(n));
         match op {
             "shade" => {
+                // The product keeps the first shade's place.
+                if t.shade.is_none() {
+                    t.order.push(TransformKind::Shade);
+                }
                 t.shade = Some(PerMille(t.shade.map_or(n, |s| s.0 / 100 * n / 1_000)));
-                t.blend_first = !hsl;
             }
             "tint" => {
                 t.tint = v;
-                t.blend_first = !hsl;
+                t.order.push(TransformKind::Tint);
             }
-            "satMod" => t.sat_mod = v,
-            "satOff" => t.sat_off = v,
-            "lumMod" => t.lum_mod = v,
-            "lumOff" => t.lum_off = v,
+            "satMod" => {
+                t.sat_mod = v;
+                t.order.push(TransformKind::SatMod);
+            }
+            "satOff" => {
+                t.sat_off = v;
+                t.order.push(TransformKind::SatOff);
+            }
+            "lumMod" => {
+                t.lum_mod = v;
+                t.order.push(TransformKind::LumMod);
+            }
+            "lumOff" => {
+                t.lum_off = v;
+                t.order.push(TransformKind::LumOff);
+            }
             other => panic!("unexpected transform {other}"),
         }
-        hsl |= !matches!(op, "shade" | "tint");
     }
     t
 }

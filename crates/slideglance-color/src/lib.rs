@@ -40,5 +40,6 @@ pub use scheme::{
     ColorMap, ColorRef, ColorScheme, SchemeColorKey, UnknownSchemeName, scrgb_channel,
 };
 pub use transforms::{
-    Angle60k, ColorTransform, PerMille, apply_color_transforms, srgb_decode, srgb_encode,
+    Angle60k, ColorTransform, PerMille, TransformKind, WrittenOrder, apply_color_transforms,
+    srgb_decode, srgb_encode,
 };

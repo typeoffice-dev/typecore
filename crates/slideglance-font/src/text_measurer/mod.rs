@@ -46,6 +46,7 @@ use ttf_parser::Tag;
 
 mod column;
 mod heuristic;
+mod ideographic;
 mod kumimoji;
 mod line_height;
 mod measurer;

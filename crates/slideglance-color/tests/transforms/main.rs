@@ -5,7 +5,10 @@
 //! need to preserve case for (lowercase for a transformed output, the
 //! input's own case for pass-through).
 
-use slideglance_color::{ColorTransform, PerMille, ResolvedColor, Rgb, apply_color_transforms};
+use slideglance_color::{
+    ColorTransform, PerMille, ResolvedColor, Rgb, TransformKind, WrittenOrder,
+    apply_color_transforms,
+};
 
 mod helpers;
 
@@ -192,23 +195,34 @@ fn shade_keeps_its_share_of_the_colour_in_linear_light() {
 #[test]
 fn a_blend_written_first_runs_before_the_hsl_stage() {
     let green = Rgb::new(0x9B, 0xBB, 0x59);
-    let both = |blend_first| ColorTransform {
-        tint: Some(PerMille::new(50_000)),
-        sat_mod: Some(PerMille::new(300_000)),
-        blend_first,
-        ..Default::default()
+    let both = |tint_first: bool| {
+        let mut order = WrittenOrder::default();
+        let kinds = [TransformKind::Tint, TransformKind::SatMod];
+        for k in if tint_first {
+            kinds
+        } else {
+            [kinds[1], kinds[0]]
+        } {
+            order.push(k);
+        }
+        ColorTransform {
+            tint: Some(PerMille::new(50_000)),
+            sat_mod: Some(PerMille::new(300_000)),
+            order,
+            ..Default::default()
+        }
     };
     // `tint` then `satMod`, and `satMod` then `tint`.
     assert_eq!(transformed(green, both(true)), Rgb::new(0xDA, 0xFD, 0xA7));
     assert_eq!(transformed(green, both(false)), Rgb::new(0xE1, 0xFF, 0xBC));
     // Each alone.
     let tint = ColorTransform {
-        sat_mod: None,
-        ..both(false)
+        tint: Some(PerMille::new(50_000)),
+        ..Default::default()
     };
     let sat_mod = ColorTransform {
-        tint: None,
-        ..both(false)
+        sat_mod: Some(PerMille::new(300_000)),
+        ..Default::default()
     };
     assert_eq!(transformed(green, tint), Rgb::new(0xD5, 0xE0, 0xC4));
     assert_eq!(transformed(green, sat_mod), Rgb::new(0xBD, 0xFF, 0x00));

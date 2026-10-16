@@ -230,16 +230,22 @@ pub fn upright_centre_of(face: &FontFace) -> Option<f64> {
 }
 
 /// How far above the baseline the middle of the em box an upright East
-/// Asian glyph is centred on stands, as a share of the font size: half the
-/// sum of the `hhea` ascender and descender (a negative number), or of the
+/// Asian glyph is centred on stands, as a share of the font size: the
+/// middle of the ideographic em box where the face's `BASE` table states
+/// its `ideo` baseline (that baseline and half an em), else half the sum
+/// of the `hhea` ascender and descender (a negative number), or of the
 /// `OS/2` typographic ones where the `hhea` table states a line gap.
 ///
 /// Measured on `testing/corpus/decks/probes/vertical.pptx` (slides 34 to
 /// 37), 12 to 48 pt: Malgun Gothic, Microsoft YaHei and Microsoft JhengHei,
-/// whose `hhea` line gap is zero, stand where their `hhea` extent puts
-/// them; Yu Gothic, whose `hhea` gap is 1024 units, where its typographic
-/// extent (0.380 of the size) does. CJK equality: the rule reads the
-/// face's tables, whatever the script.
+/// which state no `BASE` table and whose `hhea` line gap is zero, stand
+/// where their `hhea` extent puts them; Yu Gothic, whose ideographic em
+/// box runs from -246 units, at 0.380 of the size. Noto Sans CJK KR (`ideo`
+/// at -120 of 1000 units, 0.380; its `hhea` extent would give 0.436) stood
+/// its upright glyphs in `testing/fixtures/vertical-pitch.pptx` 12.16 and
+/// 14.88 pt from the box's right inset at 18 and 24 pt, where its column
+/// baselines of 19 and 24 pt less 0.380 of the size put them. CJK equality:
+/// the rule reads the face's tables, whatever the script.
 #[must_use]
 pub fn upright_glyph_centre_of(face: &FontFace) -> Option<f64> {
     let upem = f64::from(face.units_per_em());
@@ -247,6 +253,13 @@ pub fn upright_glyph_centre_of(face: &FontFace) -> Option<f64> {
         return None;
     }
     let tables = face.face();
+    if let Some(ideo) = tables
+        .raw_face()
+        .table(ttf_parser::Tag::from_bytes(b"BASE"))
+        .and_then(super::ideographic::ideographic_bottom)
+    {
+        return Some((f64::from(ideo) + upem / 2.0) / upem);
+    }
     let (ascent, descent) = match tables.tables().os2 {
         Some(os2) if tables.line_gap() != 0 => (
             f64::from(os2.typographic_ascender()),

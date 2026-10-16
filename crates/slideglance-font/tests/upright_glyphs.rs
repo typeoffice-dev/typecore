@@ -8,7 +8,7 @@ mod common;
 use slideglance_font::text_model::RunProperties;
 use slideglance_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, FontStyle, PairedTextMeasurer,
-    ScriptFontContext, ShapeOptions, TextMeasurer, UprightMeasurer, shape,
+    ScriptFontContext, ShapeOptions, TextMeasurer, UprightMeasurer, shape, upright_glyph_centre_of,
 };
 
 const SIZE_PT: f64 = 18.0;
@@ -142,4 +142,24 @@ fn kumimoji_digits_take_a_row_two_at_a_time() {
     assert!(glyphs.glyphs.iter().all(Option::is_some));
     let measured = upright.measure_run_width("12345", SIZE_PT, style, &props, None);
     assert!((3.0 * row - measured).abs() < 1e-6);
+}
+
+/// An upright glyph centres on the ideographic em box the face's `BASE` table states:
+/// Noto Sans CJK KR's `ideo` baseline stands 120 of 1000 units below, so the box's
+/// middle is 0.38 of the size above the baseline, where PowerPoint 16.113.4 for Mac
+/// stood its upright glyphs (`testing/fixtures/vertical-pitch.pptx`: 12.16 and 14.88 pt
+/// from the right inset at 18 and 24 pt); its `hhea` extent would give 0.436. A face
+/// with no `BASE` table centres on its `hhea` extent.
+#[test]
+fn an_upright_glyph_centres_on_the_ideographic_em_box() {
+    let noto = noto("NotoSansCJKkr-Regular.otf");
+    let centre = upright_glyph_centre_of(&noto).expect("a centre");
+    assert!((centre - 0.38).abs() < 1e-9, "{centre}");
+    let dejavu = FontFace::from_bytes(common::font("DejaVuSans.ttf"), 0).expect("DejaVu Sans");
+    let inner = dejavu.face();
+    let hhea = (f64::from(inner.ascender()) + f64::from(inner.descender()))
+        / 2.0
+        / f64::from(dejavu.units_per_em());
+    let centre = upright_glyph_centre_of(&dejavu).expect("a centre");
+    assert!((centre - hhea).abs() < 1e-9, "{centre} {hhea}");
 }
