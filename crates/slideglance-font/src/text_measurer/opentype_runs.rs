@@ -336,6 +336,16 @@ impl TextMeasurer for OpentypeTextMeasurer {
         face_ascender_ratio(face, self.line_height_source).unwrap_or(DEFAULT_ASCENDER_RATIO)
     }
 
+    fn face_extents(
+        &self,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> Option<FaceExtents> {
+        let latin = self.resolve_font(font_family);
+        let ea = self.resolve_font(font_family_ea);
+        face_extents(self.fallback_face(latin.as_ref(), ea.as_ref(), None)?)
+    }
+
     fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
         let latin = self.resolve_font(font_family);
         let ea = self.resolve_font(font_family_ea);

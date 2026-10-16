@@ -1,0 +1,7968 @@
+{
+ "bottom-title": [
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 8,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 337.65
+    },
+    "bottom": {
+     "x": 410.89,
+     "y": 352.32,
+     "w": 42.21,
+     "h": 17.01
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 414.89,
+     "y": 365.12,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 334.39
+    },
+    "bottom": {
+     "x": 406.62,
+     "y": 349.06,
+     "w": 50.76,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 410.62,
+     "y": 364.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 327.89
+    },
+    "bottom": {
+     "x": 398.17,
+     "y": 342.55,
+     "w": 67.66,
+     "h": 26.78
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 402.17,
+     "y": 361.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 321.38
+    },
+    "bottom": {
+     "x": 389.65,
+     "y": 336.05,
+     "w": 84.7,
+     "h": 33.29
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 393.65,
+     "y": 360.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 24,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 311.61
+    },
+    "bottom": {
+     "x": 376.86,
+     "y": 326.27,
+     "w": 110.27,
+     "h": 43.06
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 380.86,
+     "y": 359.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 298.59
+    },
+    "bottom": {
+     "x": 359.81,
+     "y": 313.26,
+     "w": 144.37,
+     "h": 56.07
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 363.81,
+     "y": 355.2,
+     "size": 32.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 8,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 338.41
+    },
+    "bottom": {
+     "x": 409.91,
+     "y": 353.07,
+     "w": 44.17,
+     "h": 16.26
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 413.91,
+     "y": 365.76,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 335.33
+    },
+    "bottom": {
+     "x": 405.4,
+     "y": 350.0,
+     "w": 53.2,
+     "h": 19.33
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 409.4,
+     "y": 363.84,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 14,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 329.2
+    },
+    "bottom": {
+     "x": 396.36,
+     "y": 343.87,
+     "w": 71.27,
+     "h": 25.47
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 400.36,
+     "y": 363.2,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 323.07
+    },
+    "bottom": {
+     "x": 387.32,
+     "y": 337.73,
+     "w": 89.36,
+     "h": 31.6
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 391.32,
+     "y": 362.24,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 24,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 313.87
+    },
+    "bottom": {
+     "x": 373.75,
+     "y": 328.54,
+     "w": 116.49,
+     "h": 40.79
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 377.75,
+     "y": 361.28,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Arial",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 301.61
+    },
+    "bottom": {
+     "x": 355.68,
+     "y": 316.27,
+     "w": 152.63,
+     "h": 53.06
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 359.68,
+     "y": 358.4,
+     "size": 32.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 8,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 338.86
+    },
+    "bottom": {
+     "x": 411.71,
+     "y": 353.53,
+     "w": 40.57,
+     "h": 15.81
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 415.71,
+     "y": 364.8,
+     "size": 8.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 335.91
+    },
+    "bottom": {
+     "x": 407.64,
+     "y": 350.57,
+     "w": 48.72,
+     "h": 18.76
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 411.64,
+     "y": 364.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 14,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 330.0
+    },
+    "bottom": {
+     "x": 399.5,
+     "y": 344.67,
+     "w": 65.0,
+     "h": 24.67
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 403.5,
+     "y": 362.56,
+     "size": 14.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 324.09
+    },
+    "bottom": {
+     "x": 391.35,
+     "y": 338.76,
+     "w": 81.29,
+     "h": 30.57
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 395.35,
+     "y": 362.24,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 24,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 315.23
+    },
+    "bottom": {
+     "x": 379.15,
+     "y": 329.9,
+     "w": 105.71,
+     "h": 39.43
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 383.15,
+     "y": 360.0,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Times New Roman",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 303.42
+    },
+    "bottom": {
+     "x": 362.85,
+     "y": 318.09,
+     "w": 138.29,
+     "h": 51.25
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 366.85,
+     "y": 358.72,
+     "size": 32.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Calibri",
+     "bold": true
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 321.37
+    },
+    "bottom": {
+     "x": 388.82,
+     "y": 336.03,
+     "w": 86.37,
+     "h": 33.3
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 392.82,
+     "y": 360.64,
+     "size": 18.0,
+     "font": "Calibri-Bold",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter"
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 334.39
+    },
+    "bottom": {
+     "x": 406.15,
+     "y": 349.06,
+     "w": 51.69,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 410.15,
+     "y": 364.48,
+     "size": 10.0,
+     "font": "Calibri-Bold",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "left-title": [
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 8,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 31.68,
+     "y": 14.67,
+     "w": 817.65,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 177.03,
+     "w": 17.01,
+     "h": 29.93
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 27.33,
+     "y": 202.88,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 10,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.94,
+     "y": 14.67,
+     "w": 814.39,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 174.29,
+     "w": 20.27,
+     "h": 35.42
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 30.0,
+     "y": 205.76,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 41.45,
+     "y": 14.67,
+     "w": 807.89,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 168.8,
+     "w": 26.78,
+     "h": 46.39
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 34.0,
+     "y": 211.2,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 18,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 47.95,
+     "y": 14.67,
+     "w": 801.38,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 163.32,
+     "w": 33.29,
+     "h": 57.35
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 39.33,
+     "y": 216.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 24,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 57.73,
+     "y": 14.67,
+     "w": 791.61,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 155.1,
+     "w": 43.06,
+     "h": 73.81
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 47.33,
+     "y": 224.96,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 32,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 70.74,
+     "y": 14.67,
+     "w": 778.59,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 144.12,
+     "w": 56.07,
+     "h": 95.75
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 56.67,
+     "y": 235.84,
+     "size": 32.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 8,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 30.93,
+     "y": 14.67,
+     "w": 818.41,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 174.66,
+     "w": 16.26,
+     "h": 34.68
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 27.33,
+     "y": 205.44,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 10,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.0,
+     "y": 14.67,
+     "w": 815.33,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 171.33,
+     "w": 19.33,
+     "h": 41.35
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 28.67,
+     "y": 208.64,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 14,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 40.13,
+     "y": 14.67,
+     "w": 809.2,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 164.65,
+     "w": 25.47,
+     "h": 54.69
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 34.0,
+     "y": 215.36,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 18,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 46.27,
+     "y": 14.67,
+     "w": 803.07,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 157.98,
+     "w": 31.6,
+     "h": 68.03
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 39.33,
+     "y": 222.08,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 24,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 55.46,
+     "y": 14.67,
+     "w": 793.87,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 147.97,
+     "w": 40.79,
+     "h": 88.05
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 47.33,
+     "y": 232.0,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales",
+     "size": 32,
+     "face": "Arial",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 67.73,
+     "y": 14.67,
+     "w": 781.61,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 134.64,
+     "w": 53.06,
+     "h": 114.73
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 56.67,
+     "y": 245.44,
+     "size": 32.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": {
+     "text": "Sales"
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.94,
+     "y": 14.67,
+     "w": 814.39,
+     "h": 354.67
+    },
+    "left": {
+     "x": 14.67,
+     "y": 173.91,
+     "w": 20.27,
+     "h": 36.19
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 30.0,
+     "y": 206.08,
+     "size": 10.0,
+     "font": "Calibri-Bold",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    }
+   ]
+  }
+ ],
+ "chart-title": [
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 8,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 39.68,
+     "w": 834.67,
+     "h": 329.65
+    },
+    "title": {
+     "x": 393.76,
+     "y": 8.0,
+     "w": 76.47,
+     "h": 17.01
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 397.76,
+     "y": 20.8,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 10,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 42.94,
+     "w": 834.67,
+     "h": 326.39
+    },
+    "title": {
+     "x": 385.21,
+     "y": 8.0,
+     "w": 93.58,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 389.21,
+     "y": 23.36,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 49.45,
+     "w": 834.67,
+     "h": 319.89
+    },
+    "title": {
+     "x": 368.21,
+     "y": 8.0,
+     "w": 127.57,
+     "h": 26.78
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 372.21,
+     "y": 27.2,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 18,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 55.95,
+     "w": 834.67,
+     "h": 313.38
+    },
+    "title": {
+     "x": 351.13,
+     "y": 8.0,
+     "w": 161.73,
+     "h": 33.29
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 355.13,
+     "y": 32.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 24,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 65.73,
+     "w": 834.67,
+     "h": 303.61
+    },
+    "title": {
+     "x": 325.51,
+     "y": 8.0,
+     "w": 212.98,
+     "h": 43.06
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 329.51,
+     "y": 40.64,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 32,
+     "face": "Calibri",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 78.74,
+     "w": 834.67,
+     "h": 290.59
+    },
+    "title": {
+     "x": 291.34,
+     "y": 8.0,
+     "w": 281.33,
+     "h": 56.07
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 295.34,
+     "y": 49.92,
+     "size": 32.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 8,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 38.93,
+     "w": 834.67,
+     "h": 330.41
+    },
+    "title": {
+     "x": 390.36,
+     "y": 8.0,
+     "w": 83.29,
+     "h": 16.26
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 394.36,
+     "y": 20.8,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 10,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 42.0,
+     "w": 834.67,
+     "h": 327.33
+    },
+    "title": {
+     "x": 380.95,
+     "y": 8.0,
+     "w": 102.09,
+     "h": 19.33
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 384.95,
+     "y": 22.08,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 14,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 48.13,
+     "w": 834.67,
+     "h": 321.2
+    },
+    "title": {
+     "x": 362.65,
+     "y": 8.0,
+     "w": 138.69,
+     "h": 25.47
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 366.65,
+     "y": 27.2,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 18,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 54.27,
+     "w": 834.67,
+     "h": 315.07
+    },
+    "title": {
+     "x": 343.97,
+     "y": 8.0,
+     "w": 176.05,
+     "h": 31.6
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 347.97,
+     "y": 32.64,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 24,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 63.46,
+     "w": 834.67,
+     "h": 305.87
+    },
+    "title": {
+     "x": 315.96,
+     "y": 8.0,
+     "w": 232.09,
+     "h": 40.79
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 319.96,
+     "y": 40.64,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here",
+     "size": 32,
+     "face": "Arial",
+     "bold": false
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 75.73,
+     "w": 834.67,
+     "h": 293.61
+    },
+    "title": {
+     "x": 278.63,
+     "y": 8.0,
+     "w": 306.75,
+     "h": 53.06
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 282.63,
+     "y": 49.92,
+     "size": 32.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": {
+     "text": "Chart Title Here"
+    },
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 42.94,
+     "w": 834.67,
+     "h": 326.39
+    },
+    "title": {
+     "x": 384.38,
+     "y": 8.0,
+     "w": 95.24,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Chart Title Here",
+     "x": 388.38,
+     "y": 23.36,
+     "size": 10.0,
+     "font": "Calibri-Bold",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "labels": [
+  {
+   "spec": {
+    "labels": {
+     "size": 8,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 29.37,
+     "y": 14.67,
+     "w": 819.96,
+     "h": 340.88
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 14.07,
+     "y": 358.72,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 273.6,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 188.48,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 17.92,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 125.57,
+     "y": 373.12,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 330.56,
+     "y": 373.12,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.55,
+     "y": 373.12,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 740.54,
+     "y": 373.12,
+     "size": 8.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.55,
+     "y": 14.8,
+     "w": 814.78,
+     "h": 335.79
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 15.43,
+     "y": 354.88,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 270.72,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 186.88,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 18.88,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 128.54,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 332.23,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.92,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.62,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 14,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 44.9,
+     "y": 18.06,
+     "w": 804.43,
+     "h": 322.65
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 18.13,
+     "y": 345.28,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 264.64,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 183.68,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 22.4,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 134.45,
+     "y": 369.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 335.55,
+     "y": 369.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.66,
+     "y": 369.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 737.77,
+     "y": 369.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 55.26,
+     "y": 21.31,
+     "w": 794.07,
+     "h": 309.51
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 20.83,
+     "y": 336.96,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 259.52,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 182.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 104.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 27.52,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 140.36,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 338.88,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.4,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 735.92,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 70.79,
+     "y": 26.2,
+     "w": 778.54,
+     "h": 289.77
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 24.89,
+     "y": 324.48,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 252.16,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 179.52,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 107.2,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 34.88,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 149.23,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 343.87,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 538.5,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 733.14,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 8,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 29.71,
+     "y": 14.67,
+     "w": 819.63,
+     "h": 342.32
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 14.6,
+     "y": 359.68,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 274.24,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 188.48,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 17.28,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 125.04,
+     "y": 372.8,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 329.95,
+     "y": 372.8,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 534.86,
+     "y": 372.8,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.76,
+     "y": 372.8,
+     "size": 8.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.97,
+     "y": 14.67,
+     "w": 814.37,
+     "h": 337.72
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 16.08,
+     "y": 356.16,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 272.0,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 187.52,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 18.56,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 127.87,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 331.46,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.05,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 738.64,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 14,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 45.49,
+     "y": 17.09,
+     "w": 803.85,
+     "h": 326.12
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 19.05,
+     "y": 349.44,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 267.84,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 186.56,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 104.96,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 23.36,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 133.52,
+     "y": 371.84,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 334.48,
+     "y": 371.84,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.44,
+     "y": 371.84,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 736.4,
+     "y": 371.84,
+     "size": 14.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 56.01,
+     "y": 20.07,
+     "w": 793.32,
+     "h": 313.96
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 22.01,
+     "y": 341.44,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 262.72,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 184.32,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 105.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 27.2,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 139.17,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 337.5,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.83,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 734.16,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 71.8,
+     "y": 24.54,
+     "w": 777.54,
+     "h": 295.74
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 26.47,
+     "y": 331.2,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 257.28,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 183.36,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 109.44,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 35.2,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 147.64,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 342.03,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.41,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 730.79,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": {
+     "text": "Sales",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 69.33,
+     "y": 14.8,
+     "w": 780.0,
+     "h": 301.01
+    },
+    "left": {
+     "x": 14.67,
+     "y": 142.11,
+     "w": 26.78,
+     "h": 46.39
+    },
+    "bottom": {
+     "x": 425.5,
+     "y": 342.55,
+     "w": 67.66,
+     "h": 26.78
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 50.21,
+     "y": 320.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 43.45,
+     "y": 244.8,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 43.45,
+     "y": 169.6,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 43.45,
+     "y": 94.08,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 43.45,
+     "y": 18.88,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 158.97,
+     "y": 337.6,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 353.97,
+     "y": 337.6,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 548.97,
+     "y": 337.6,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 743.97,
+     "y": 337.6,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Sales",
+     "x": 34.0,
+     "y": 184.64,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    },
+    {
+     "text": "Quarter",
+     "x": 429.5,
+     "y": 361.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    },
+    "left": {
+     "text": "Sales",
+     "size": 14,
+     "face": "Calibri",
+     "bold": false
+    }
+   },
+   "boxes": {
+    "plot": {
+     "x": 90.04,
+     "y": 21.31,
+     "w": 759.29,
+     "h": 274.73
+    },
+    "left": {
+     "x": 14.67,
+     "y": 135.48,
+     "w": 26.78,
+     "h": 46.39
+    },
+    "bottom": {
+     "x": 435.86,
+     "y": 342.55,
+     "w": 67.66,
+     "h": 26.78
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 55.61,
+     "y": 302.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 43.45,
+     "y": 233.6,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 43.45,
+     "y": 164.8,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 43.45,
+     "y": 96.0,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 43.45,
+     "y": 27.52,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 170.79,
+     "y": 334.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 360.62,
+     "y": 334.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 550.44,
+     "y": 334.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 740.26,
+     "y": 334.08,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Sales",
+     "x": 34.0,
+     "y": 177.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    },
+    {
+     "text": "Quarter",
+     "x": 439.86,
+     "y": 361.92,
+     "size": 14.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "title-faces": [
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Corbel",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 334.39
+    },
+    "bottom": {
+     "x": 406.26,
+     "y": 349.06,
+     "w": 51.48,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 410.26,
+     "y": 364.48,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Corbel",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 321.37
+    },
+    "bottom": {
+     "x": 388.87,
+     "y": 336.03,
+     "w": 86.27,
+     "h": 33.3
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 392.87,
+     "y": 360.64,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Corbel",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 298.58
+    },
+    "bottom": {
+     "x": 358.43,
+     "y": 313.25,
+     "w": 147.15,
+     "h": 56.09
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 362.43,
+     "y": 355.2,
+     "size": 32.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Consolas",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 335.05
+    },
+    "bottom": {
+     "x": 402.33,
+     "y": 349.72,
+     "w": 59.33,
+     "h": 19.61
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 406.33,
+     "y": 363.84,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Consolas",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 322.56
+    },
+    "bottom": {
+     "x": 381.82,
+     "y": 337.23,
+     "w": 100.35,
+     "h": 32.11
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 385.82,
+     "y": 361.92,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Consolas",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 300.71
+    },
+    "bottom": {
+     "x": 345.89,
+     "y": 315.37,
+     "w": 172.22,
+     "h": 53.96
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 349.89,
+     "y": 356.16,
+     "size": 32.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Aptos",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 334.39
+    },
+    "bottom": {
+     "x": 405.72,
+     "y": 349.06,
+     "w": 52.55,
+     "h": 20.27
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 409.72,
+     "y": 363.2,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Aptos",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 321.37
+    },
+    "bottom": {
+     "x": 387.96,
+     "y": 336.04,
+     "w": 88.08,
+     "h": 33.29
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 391.96,
+     "y": 360.64,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Aptos",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 298.59
+    },
+    "bottom": {
+     "x": 356.82,
+     "y": 313.25,
+     "w": 150.37,
+     "h": 56.08
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 360.82,
+     "y": 355.2,
+     "size": 32.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Verdana",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 334.46
+    },
+    "bottom": {
+     "x": 402.24,
+     "y": 349.13,
+     "w": 59.52,
+     "h": 20.21
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 406.24,
+     "y": 364.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Verdana",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 321.5
+    },
+    "bottom": {
+     "x": 381.63,
+     "y": 336.17,
+     "w": 100.73,
+     "h": 33.17
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 385.63,
+     "y": 362.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Verdana",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 298.81
+    },
+    "bottom": {
+     "x": 345.57,
+     "y": 313.48,
+     "w": 172.86,
+     "h": 55.85
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 349.57,
+     "y": 358.08,
+     "size": 32.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Cambria",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 335.04
+    },
+    "bottom": {
+     "x": 405.68,
+     "y": 349.71,
+     "w": 52.63,
+     "h": 19.63
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 409.68,
+     "y": 365.12,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Cambria",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 322.53
+    },
+    "bottom": {
+     "x": 387.94,
+     "y": 337.19,
+     "w": 88.12,
+     "h": 32.14
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 391.94,
+     "y": 361.92,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Cambria",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 300.65
+    },
+    "bottom": {
+     "x": 356.78,
+     "y": 315.31,
+     "w": 150.44,
+     "h": 54.02
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 360.78,
+     "y": 357.44,
+     "size": 32.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 10,
+     "face": "Malgun Gothic",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 327.62
+    },
+    "bottom": {
+     "x": 404.95,
+     "y": 342.29,
+     "w": 54.11,
+     "h": 27.05
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 408.95,
+     "y": 361.6,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 18,
+     "face": "Malgun Gothic",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 309.17
+    },
+    "bottom": {
+     "x": 386.22,
+     "y": 323.84,
+     "w": 91.56,
+     "h": 45.49
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 390.22,
+     "y": 356.48,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": {
+     "text": "Quarter",
+     "size": 32,
+     "face": "Malgun Gothic",
+     "bold": false
+    },
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 277.87
+    },
+    "bottom": {
+     "x": 353.73,
+     "y": 292.53,
+     "w": 156.55,
+     "h": 77.77
+    }
+   },
+   "spans": [
+    {
+     "text": "Quarter",
+     "x": 357.73,
+     "y": 349.12,
+     "size": 32.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "label-faces": [
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Times New Roman"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 33.34,
+     "y": 14.67,
+     "w": 815.99,
+     "h": 337.99
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 15.33,
+     "y": 356.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 272.0,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 187.52,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 18.56,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 127.19,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 331.19,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.19,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.19,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Times New Roman"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 53.08,
+     "y": 19.95,
+     "w": 796.25,
+     "h": 314.55
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 20.67,
+     "y": 341.12,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 262.4,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 184.0,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 105.28,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 26.56,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 137.95,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 337.01,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.07,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 735.14,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Times New Roman"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 67.89,
+     "y": 24.38,
+     "w": 781.45,
+     "h": 296.51
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 24.67,
+     "y": 329.28,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 255.36,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 181.12,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 106.88,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 32.96,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 146.02,
+     "y": 368.0,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 341.38,
+     "y": 368.0,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.74,
+     "y": 368.0,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 732.1,
+     "y": 368.0,
+     "size": 24.0,
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Corbel"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 34.77,
+     "y": 14.8,
+     "w": 814.57,
+     "h": 335.79
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 15.55,
+     "y": 354.88,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 9.58,
+     "y": 270.72,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.75,
+     "y": 186.88,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 9.51,
+     "y": 103.04,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 18.88,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 128.67,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 331.9,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.92,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.14,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Corbel"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 55.66,
+     "y": 21.32,
+     "w": 793.67,
+     "h": 309.48
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 21.07,
+     "y": 337.92,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 10.31,
+     "y": 260.48,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.81,
+     "y": 183.04,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 10.19,
+     "y": 105.6,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 28.16,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 140.62,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 338.29,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.4,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 735.05,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Corbel"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 71.33,
+     "y": 26.2,
+     "w": 778.01,
+     "h": 289.77
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 25.2,
+     "y": 326.08,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 10.85,
+     "y": 253.76,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.85,
+     "y": 181.12,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 10.7,
+     "y": 108.8,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 36.16,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 149.58,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 343.08,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 538.5,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 731.99,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Corbel",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Consolas"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 35.23,
+     "y": 14.67,
+     "w": 814.1,
+     "h": 336.88
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 16.0,
+     "y": 354.88,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 270.4,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 186.24,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 102.08,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 17.92,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 129.66,
+     "y": 371.84,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 333.18,
+     "y": 371.84,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.71,
+     "y": 371.84,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 740.24,
+     "y": 371.84,
+     "size": 10.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Consolas"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 56.47,
+     "y": 20.72,
+     "w": 792.87,
+     "h": 311.79
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 21.86,
+     "y": 340.16,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 262.08,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 184.32,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 106.24,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 28.48,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 142.38,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 340.6,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 538.81,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 737.03,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Consolas"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 72.4,
+     "y": 25.4,
+     "w": 776.93,
+     "h": 292.83
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 26.26,
+     "y": 328.0,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 254.72,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 181.44,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 108.16,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 34.88,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 151.93,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 346.16,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 540.39,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 734.62,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Consolas",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Aptos"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 35.22,
+     "y": 14.8,
+     "w": 814.12,
+     "h": 335.91
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 15.79,
+     "y": 353.6,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 269.76,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 185.6,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 101.76,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 17.6,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 128.54,
+     "y": 371.2,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 332.07,
+     "y": 371.2,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.6,
+     "y": 371.2,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.13,
+     "y": 371.2,
+     "size": 10.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Aptos"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 56.46,
+     "y": 21.31,
+     "w": 792.87,
+     "h": 309.7
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 21.49,
+     "y": 337.92,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 260.8,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 183.36,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 105.92,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 28.48,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 140.37,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 338.59,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.81,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 735.02,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Aptos"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 72.4,
+     "y": 26.2,
+     "w": 776.93,
+     "h": 290.05
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 25.76,
+     "y": 326.4,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 253.76,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 181.44,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 108.8,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 36.48,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 149.25,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 343.48,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.72,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 731.95,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Aptos",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 38.19,
+     "y": 14.77,
+     "w": 811.15,
+     "h": 335.42
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 17.14,
+     "y": 354.56,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 270.72,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 186.88,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.04,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 19.2,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 130.1,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 332.88,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.67,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 738.46,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 61.81,
+     "y": 21.25,
+     "w": 787.52,
+     "h": 308.83
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 23.93,
+     "y": 338.56,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 261.44,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 184.0,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 106.88,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 29.76,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 143.18,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 340.06,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.94,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 733.82,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 79.53,
+     "y": 26.11,
+     "w": 769.8,
+     "h": 288.88
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 29.01,
+     "y": 326.72,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 254.4,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 182.08,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 110.08,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 37.76,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 152.99,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 345.44,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.89,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 730.34,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Cambria"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 35.46,
+     "y": 14.67,
+     "w": 813.87,
+     "h": 336.6
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 16.05,
+     "y": 355.84,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 271.68,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 187.52,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.36,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 19.2,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 129.15,
+     "y": 373.12,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 332.62,
+     "y": 373.12,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 536.08,
+     "y": 373.12,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 739.55,
+     "y": 373.12,
+     "size": 10.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Cambria"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 56.91,
+     "y": 20.74,
+     "w": 792.42,
+     "h": 311.25
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 21.95,
+     "y": 339.52,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 261.76,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 184.0,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 106.24,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 28.48,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 141.48,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 339.59,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.69,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 735.8,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Cambria"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 73.0,
+     "y": 25.42,
+     "w": 776.33,
+     "h": 292.13
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 26.39,
+     "y": 328.64,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 255.36,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 182.4,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 109.44,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 36.48,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 150.73,
+     "y": 368.64,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 344.81,
+     "y": 368.64,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 538.89,
+     "y": 368.64,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 732.98,
+     "y": 368.64,
+     "size": 24.0,
+     "font": "Cambria",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Malgun Gothic"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 37.06,
+     "y": 15.53,
+     "w": 812.27,
+     "h": 332.41
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 16.01,
+     "y": 352.64,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 269.44,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 186.24,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 103.36,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 20.16,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 129.76,
+     "y": 372.16,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 332.83,
+     "y": 372.16,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 535.9,
+     "y": 372.16,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 738.97,
+     "y": 372.16,
+     "size": 10.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Malgun Gothic"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 59.77,
+     "y": 22.63,
+     "w": 789.56,
+     "h": 303.37
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 21.89,
+     "y": 334.4,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 258.56,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 182.72,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 106.88,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 31.04,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 142.58,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 339.97,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 537.36,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 734.75,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Malgun Gothic"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 76.81,
+     "y": 27.95,
+     "w": 772.52,
+     "h": 281.61
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 26.29,
+     "y": 320.0,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 8.67,
+     "y": 249.6,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 8.67,
+     "y": 179.2,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 8.67,
+     "y": 108.8,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 8.67,
+     "y": 38.4,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 152.18,
+     "y": 367.36,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 345.32,
+     "y": 367.36,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 538.45,
+     "y": 367.36,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 731.58,
+     "y": 367.36,
+     "size": 24.0,
+     "font": "MalgunGothic",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "writer-chart": [
+  {
+   "spec": {
+    "filled": false,
+    "legend": true
+   },
+   "boxes": {},
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 39.33,
+     "y": 318.08,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    },
+    {
+     "text": "Quarter",
+     "x": 407.12,
+     "y": 474.24,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "North",
+     "x": 375.69,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "South",
+     "x": 428.59,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "East",
+     "x": 481.37,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "filled": true,
+    "legend": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 46.27,
+     "y": 126.67,
+     "w": 803.07,
+     "h": 323.07
+    },
+    "left": {
+     "x": 14.67,
+     "y": 254.18,
+     "w": 31.6,
+     "h": 68.03
+    },
+    "bottom": {
+     "x": 403.12,
+     "y": 449.73,
+     "w": 89.36,
+     "h": 31.6
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 39.33,
+     "y": 318.08,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    },
+    {
+     "text": "Quarter",
+     "x": 407.12,
+     "y": 474.24,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "North",
+     "x": 375.69,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "South",
+     "x": 428.59,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "East",
+     "x": 481.37,
+     "y": 480.0,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "filled": true,
+    "legend": false
+   },
+   "boxes": {
+    "plot": {
+     "x": 46.27,
+     "y": 126.67,
+     "w": 803.07,
+     "h": 323.07
+    },
+    "left": {
+     "x": 14.67,
+     "y": 254.18,
+     "w": 31.6,
+     "h": 68.03
+    },
+    "bottom": {
+     "x": 403.12,
+     "y": 449.73,
+     "w": 89.36,
+     "h": 31.6
+    }
+   },
+   "spans": [
+    {
+     "text": "Sales",
+     "x": 39.33,
+     "y": 318.08,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      0.0,
+      -1.0
+     ]
+    },
+    {
+     "text": "Quarter",
+     "x": 407.12,
+     "y": 474.24,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "bar-labels": [
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 36.77,
+     "y": 14.67,
+     "w": 805.81,
+     "h": 335.93
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 33.39,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 231.46,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 432.91,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 634.36,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 835.81,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 312.64,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 228.8,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 144.64,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 60.8,
+     "size": 10.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 59.24,
+     "y": 14.67,
+     "w": 777.93,
+     "h": 316.15
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 53.16,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 241.55,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 436.04,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 630.52,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 825.0,
+     "y": 368.64,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 297.28,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 218.24,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 139.2,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 60.16,
+     "size": 18.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Calibri"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 76.11,
+     "y": 14.67,
+     "w": 757.01,
+     "h": 301.3
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 68.0,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 249.14,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 438.39,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 627.64,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 816.89,
+     "y": 367.04,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 286.72,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 211.52,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 136.32,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 60.8,
+     "size": 24.0,
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 37.93,
+     "y": 14.67,
+     "w": 803.99,
+     "h": 337.72
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 34.22,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 231.51,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 432.51,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 633.51,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 834.51,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 313.92,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 229.76,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 145.28,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 60.8,
+     "size": 10.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 61.33,
+     "y": 14.67,
+     "w": 774.66,
+     "h": 319.37
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 54.66,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 241.65,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 435.31,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 628.98,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 822.64,
+     "y": 369.92,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 301.44,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 221.44,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 141.76,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 61.76,
+     "size": 18.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Arial"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 78.89,
+     "y": 14.67,
+     "w": 752.64,
+     "h": 305.61
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 69.99,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 249.25,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 437.41,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 625.57,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 813.73,
+     "y": 368.96,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 292.8,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 216.64,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 140.16,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 63.68,
+     "size": 24.0,
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 10,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 40.21,
+     "y": 14.67,
+     "w": 800.65,
+     "h": 335.52
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 35.97,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 231.9,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 432.06,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 632.22,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 832.39,
+     "y": 372.48,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 312.64,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 228.8,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 144.64,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 60.8,
+     "size": 10.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 18,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 65.45,
+     "y": 14.67,
+     "w": 768.63,
+     "h": 315.42
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 57.82,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 242.34,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 434.5,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 626.66,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 818.81,
+     "y": 370.24,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 299.2,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 220.16,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 141.44,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 62.72,
+     "size": 18.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "spec": {
+    "labels": {
+     "size": 24,
+     "face": "Verdana"
+    },
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bar": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 84.37,
+     "y": 14.67,
+     "w": 744.62,
+     "h": 300.32
+    }
+   },
+   "spans": [
+    {
+     "text": "0",
+     "x": 74.2,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "10",
+     "x": 250.18,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "20",
+     "x": 436.33,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "30",
+     "x": 622.49,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "40",
+     "x": 808.64,
+     "y": 368.32,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q1",
+     "x": 8.67,
+     "y": 288.96,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q2",
+     "x": 8.67,
+     "y": 214.08,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q3",
+     "x": 8.67,
+     "y": 138.88,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "text": "Q4",
+     "x": 8.67,
+     "y": 63.68,
+     "size": 24.0,
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
+ ],
+ "bare-plot": [
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": null
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 14.67,
+     "w": 834.67,
+     "h": 354.67
+    }
+   },
+   "spans": []
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bare_plot": true
+   },
+   "boxes": {},
+   "spans": []
+  },
+  {
+   "spec": {
+    "labels": null,
+    "title": null,
+    "bottom": null,
+    "left": null,
+    "bare_plot": true,
+    "bare_space": true
+   },
+   "boxes": {},
+   "spans": []
+  }
+ ],
+ "gradient-chart": [
+  {
+   "spec": {
+    "filled": false
+   },
+   "boxes": {},
+   "spans": []
+  },
+  {
+   "spec": {
+    "filled": true
+   },
+   "boxes": {
+    "plot": {
+     "x": 14.67,
+     "y": 126.67,
+     "w": 850.67,
+     "h": 430.67
+    }
+   },
+   "spans": []
+  }
+ ]
+}

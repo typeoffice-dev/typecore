@@ -470,3 +470,42 @@ fn a_column_measurer_pitches_by_the_column_and_sets_the_line_s_baseline() {
     };
     assert!((width(&columns) - width(&inner)).abs() < 1e-9);
 }
+
+/// A measurer holding faces answers the face's own vertical metrics, which the chart layout
+/// reads where PowerPoint's single-line pitch does not apply: Liberation Sans carries
+/// Arial's metrics, its `hhea` line gap (67 units) setting its `hhea` line apart from its
+/// Windows extent, and a wrapper answers what the measurer it wraps does. A measurer
+/// holding no faces answers nothing.
+#[test]
+fn a_measurer_holding_faces_answers_the_faces_vertical_metrics() {
+    let face = FontFace::from_bytes(
+        crate::test_fonts::read("LiberationSans-Regular.ttf").expect("the app font set"),
+        0,
+    )
+    .unwrap();
+    let mut buffer = BufferFontResolver::new();
+    buffer.insert("Arial", face);
+    let chain = crate::font_resolver::standard_resolver_chain(
+        buffer,
+        FontMapping::new(),
+        CjkPlatform::Other,
+    );
+    let report = Arc::new(crate::font_report::FontReport::new());
+    let end = crate::font_resolver::LastResortResolver::new(chain, Vec::new(), report);
+    let script_fonts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let measurer = PairedTextMeasurer::new(&end, &script_fonts, &mapping, CjkPlatform::Other);
+    let want = FaceExtents {
+        ascent: 1854.0 / 2048.0,
+        descent: 434.0 / 2048.0,
+        hhea_line: 2355.0 / 2048.0,
+    };
+    assert_eq!(measurer.face_extents(Some("Arial"), None), Some(want));
+    let memo = crate::memoising::MemoisingMeasurer::new(Box::new(measurer));
+    assert_eq!(memo.face_extents(Some("Arial"), None), Some(want));
+    assert_eq!(empty_opentype().face_extents(Some("Arial"), None), None);
+    assert_eq!(
+        HeuristicTextMeasurer.face_extents(Some("Arial"), None),
+        None
+    );
+}
