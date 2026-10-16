@@ -27,7 +27,7 @@ pub(super) fn place(
         }
     }
     let (limit, columns, rows) = best;
-    let scale = settle_under(limit, false);
+    let scale = settle_under(limit);
     let w = scale * width;
     let h = node_height * w;
     let gap = space * w;

@@ -30,7 +30,7 @@ const SIZE_STEP: f64 = 1.0 / 512.0;
 pub(super) fn place(n: usize, width: f64, height: f64, node_width: f64) -> Vec<(Role, Rect)> {
     let full = node_width * width;
     if n == 1 {
-        let d = settle_under(width.min(height) / full, false) * full;
+        let d = settle_under(width.min(height) / full) * full;
         let rect = Rect {
             x: (width - d) / 2.0,
             y: (height - d) / 2.0,

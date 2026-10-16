@@ -163,14 +163,10 @@ pub(crate) fn settle(whole: bool, fits: impl Fn(f64) -> bool, slack: impl Fn(f64
     lo
 }
 
-/// [`settle`] against a threshold: a scale fits up to `limit` (or below it when
-/// `strict`), and its slack is how far under `limit` it is.
-pub(crate) fn settle_under(limit: f64, strict: bool) -> f64 {
-    settle(
-        true,
-        |m| if strict { m < limit } else { m <= limit },
-        |m| (limit - m) / limit,
-    )
+/// [`settle`] against a threshold: a scale fits up to `limit`, and its slack is
+/// how far under `limit` it is.
+pub(crate) fn settle_under(limit: f64) -> f64 {
+    settle(true, |m| m <= limit, |m| (limit - m) / limit)
 }
 
 #[cfg(test)]
@@ -182,11 +178,9 @@ mod tests {
         // The largest scale that fits is 7021.7/8192; PowerPoint keeps 7016/8192
         // (`list-tall-3`), the first midpoint leaving under 0.1% unused.
         let limit = 6_000_000.0 / 7_000_000.0;
-        assert_eq!(settle_under(limit, false) * 8192.0, 7016.0);
+        assert_eq!(settle_under(limit) * 8192.0, 7016.0);
         // A scale that fits whole is kept whole; one that fits exactly is reached.
-        assert_eq!(settle_under(1.5, false), 1.0);
-        assert_eq!(settle_under(0.3125, false), 0.3125);
-        // Strict: the exact limit does not fit, so the step below it is kept.
-        assert_eq!(settle_under(0.5, true) * 8192.0, 4092.0);
+        assert_eq!(settle_under(1.5), 1.0);
+        assert_eq!(settle_under(0.3125), 0.3125);
     }
 }
