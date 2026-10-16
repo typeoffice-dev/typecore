@@ -111,6 +111,35 @@ pub(crate) fn single_line_extent(face: &FontFace) -> Option<(f64, f64)> {
     (ascent + descent > 0.0).then(|| (ascent / upem, descent / upem))
 }
 
+/// A face's vertical metrics as shares of its em, for a layout that reads the face itself
+/// rather than the single-line pitch PowerPoint sets body text by: a chart's titles and tick
+/// labels ([`face_extents`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FaceExtents {
+    /// The single line's ascent ([`single_line_extent`]).
+    pub ascent: f64,
+    /// The single line's descent.
+    pub descent: f64,
+    /// The `hhea` ascender, descender and line gap together.
+    pub hhea_line: f64,
+}
+
+/// [`FaceExtents`] of `face`, or `None` for an em of zero or a single-line extent that is
+/// not positive.
+pub(crate) fn face_extents(face: &FontFace) -> Option<FaceExtents> {
+    let (ascent, descent) = single_line_extent(face)?;
+    let upem = f64::from(face.units_per_em());
+    let hhea = face.face().tables().hhea;
+    let hhea_line =
+        (f64::from(hhea.ascender) + f64::from(hhea.descender).abs() + f64::from(hhea.line_gap))
+            / upem;
+    Some(FaceExtents {
+        ascent,
+        descent,
+        hhea_line,
+    })
+}
+
 /// How far one cell of a stacked (`vert="wordArtVert"`) column steps
 /// down the column, and how far its baseline stands above the cell's
 /// bottom, both as shares of the font size.

@@ -7,7 +7,7 @@ use slideglance_units::lru::BytesLru;
 
 use crate::decoration::DecorationMetrics;
 use crate::fallback::RunGlyphs;
-use crate::text_measurer::{AtomicRunBox, FontStyle, StackedCell, TextMeasurer};
+use crate::text_measurer::{AtomicRunBox, FaceExtents, FontStyle, StackedCell, TextMeasurer};
 
 /// The bytes of run widths one memo keeps, letting go of the least
 /// recently read first.
@@ -232,6 +232,14 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
 
     fn get_ascender_ratio(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {
         self.inner.get_ascender_ratio(font_family, font_family_ea)
+    }
+
+    fn face_extents(
+        &self,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> Option<FaceExtents> {
+        self.inner.face_extents(font_family, font_family_ea)
     }
 
     fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {

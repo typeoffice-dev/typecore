@@ -196,6 +196,14 @@ impl TextMeasurer for UprightMeasurer<'_> {
         self.inner.get_ascender_ratio(font_family, font_family_ea)
     }
 
+    fn face_extents(
+        &self,
+        font_family: Option<&str>,
+        font_family_ea: Option<&str>,
+    ) -> Option<FaceExtents> {
+        self.inner.face_extents(font_family, font_family_ea)
+    }
+
     fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
         self.inner.stacked_cell(font_family, font_family_ea)
     }

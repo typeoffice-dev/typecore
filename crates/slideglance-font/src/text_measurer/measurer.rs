@@ -172,6 +172,18 @@ pub trait TextMeasurer {
     /// Defaults to `1.0` when no metrics resolve.
     fn get_ascender_ratio(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64;
 
+    /// The vertical metrics of the face the run's primary or EA font
+    /// resolves to, the face [`Self::get_ascender_ratio`] reads; `None`
+    /// for a measurer that holds no faces. A measurer that wraps another
+    /// answers for the one it wraps.
+    fn face_extents(
+        &self,
+        _font_family: Option<&str>,
+        _font_family_ea: Option<&str>,
+    ) -> Option<FaceExtents> {
+        None
+    }
+
     /// One cell of a stacked (`vert="wordArtVert"`) column for a run in
     /// these families, as shares of the font size ([`StackedCell`]).
     ///
