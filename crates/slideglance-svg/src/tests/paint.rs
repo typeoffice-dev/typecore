@@ -33,6 +33,20 @@ fn a_filled_path_writes_its_data_colour_opacity_rule_and_edges() {
 }
 
 #[test]
+fn a_crisp_stroke_is_written_smooth() {
+    // `crispEdges` would let a line under a pixel wide vanish; the crisp
+    // outline's whole-pixel width is the rasterizer's.
+    let stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), 0.25).expect("a stroke");
+    let mut item = PathItem::stroked(square(1.0, 2.0, 3.0), stroke);
+    item.edges = EdgeMode::Crisp;
+    let svg = written(vec![Item::Path(item)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let path = only(&doc, "path");
+    assert_eq!(path.attribute("stroke"), Some("#000000"));
+    assert_eq!(path.attribute("shape-rendering"), None);
+}
+
+#[test]
 fn every_path_element_kind_is_written() {
     let path = Path::new(vec![
         PathEl::MoveTo(Point::new(0.0, 0.0)),
