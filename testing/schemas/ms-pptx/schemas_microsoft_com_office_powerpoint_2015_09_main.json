@@ -1,0 +1,54 @@
+{
+  "Source": "[MS-PPTX] PowerPoint (.pptx) Extensions to the Office Open XML File Format, revision 25.0 (2024-08-20): section 2.6.1.1 (morph), 2.6.3.1 (CT_MorphTransition), 2.6.4.1 (ST_TransitionMorphOption), 5.4 (the namespace's full schema) and 2.2.1 (Slide Transition Extensions: morph is added to the xsd:choice of p:CT_SlideTransition). Written by hand in the Open XML SDK's description form, which publishes no description of this namespace.",
+  "Prefix": "p159",
+  "TargetNamespace": "http://schemas.microsoft.com/office/powerpoint/2015/09/main",
+  "Types": [
+    {
+      "Name": "p159:CT_MorphTransition/p159:morph",
+      "ClassName": "MorphTransition",
+      "Summary": "A morph transition.",
+      "BaseClass": "OpenXmlLeafElement",
+      "IsLeafElement": true,
+      "Attributes": [
+        {
+          "QName": ":option",
+          "PropertyName": "Option",
+          "Type": "EnumValue<SlideGlance.MsPptx.P159.TransitionMorphOptionValues>",
+          "PropertyComments": "The level of detail for matching objects on the slide.",
+          "Validators": [
+            {
+              "Name": "RequiredValidator"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "Enums": [
+    {
+      "Type": "p159:ST_TransitionMorphOption",
+      "Name": "TransitionMorphOptionValues",
+      "Facets": [
+        {
+          "Value": "byObject",
+          "Name": "ByObject"
+        },
+        {
+          "Value": "byWord",
+          "Name": "ByWord"
+        },
+        {
+          "Value": "byChar",
+          "Name": "ByChar"
+        }
+      ]
+    }
+  ],
+  "Placements": [
+    {
+      "Type": "p:CT_SlideTransition/p:transition",
+      "Choice": "p15:CT_PresetTransition/p15:prstTrans",
+      "Add": "p159:CT_MorphTransition/p159:morph"
+    }
+  ]
+}

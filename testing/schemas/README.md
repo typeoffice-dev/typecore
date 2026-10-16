@@ -2,7 +2,8 @@
 
 The schemas and definition files the coverage table, the schema instance round trip and the
 geometry code read. Every file is a byte-exact copy of a published archive, verified by the SHA-256
-below; `.gitattributes` keeps their line endings and byte order marks.
+below, except the descriptions under `ms-pptx/`, written by hand from a published document;
+`.gitattributes` keeps their line endings and byte order marks.
 
 ## `ecma-376/`: ECMA-376 XSDs
 
@@ -169,3 +170,21 @@ python3 select_namespaces.py <Open-XML-SDK data directory> > selection.json
 | `schemas_openxmlformats_org_drawingml_2006_picture.json` | `pic` | `http://schemas.openxmlformats.org/drawingml/2006/picture` | `4a46ae4893068706255ac07e2f91b38804eced21e9485880096396c951de88ee` |
 | `schemas_openxmlformats_org_officeDocument_2006_math.json` | `m` | `http://schemas.openxmlformats.org/officeDocument/2006/math` | `237395f1e5cee42e34ab12675251f5c01c212fe0dac5484aa36ffcbdfa58d892` |
 | `schemas_openxmlformats_org_presentationml_2006_main.json` | `p` | `http://schemas.openxmlformats.org/presentationml/2006/main` | `b1fef2102bb6d422f39f102110dfec4b1980dd4dcf8c0eee40600130c8aaa2b8` |
+
+## `ms-pptx/`: namespaces the SDK does not describe
+
+The Open XML SDK publishes no description of some extension namespaces whose schema [MS-PPTX]
+publishes. Each file here is one such namespace, written by hand in the SDK's description form from
+the [MS-PPTX] sections its `Source` field names, with the namespace's `Prefix` and
+`TargetNamespace`, and a `Placements` list for each element [MS-PPTX] adds to an ECMA-376 type's
+content model. `tools/model-gen/gen.py` reads every file here with the SDK descriptions (its
+`SUPPLEMENTS`), and `testing/coverage/rows.py` and `testing/schema-instances` read them through it;
+`slideglance-ooxml`'s namespace table holds each file's prefix.
+
+- Source: [MS-PPTX] PowerPoint (.pptx) Extensions to the Office Open XML File Format, revision 25.0
+  (2024-08-20), <https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/>; the DOCX
+  read was `[MS-PPTX]-240820.docx` (SHA-256 `7530fef0768c14bee58463c896718a90f020606a0677cab221a63080e93c8170`).
+
+| File | Prefix | Namespace | [MS-PPTX] sections |
+| --- | --- | --- | --- |
+| `schemas_microsoft_com_office_powerpoint_2015_09_main.json` | `p159` | `http://schemas.microsoft.com/office/powerpoint/2015/09/main` | 2.2.1 (`morph` in the choice of `p:CT_SlideTransition`), 2.6.1.1, 2.6.3.1, 2.6.4.1, 5.4 |
