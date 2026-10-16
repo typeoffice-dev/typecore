@@ -10,7 +10,15 @@ integer from 25000 to 400000). The ECMA-376 schemas give the facets of the attri
 leaves out. Only attributes the model binds (`#[ooxml(attr = ...)]` under a struct's
 `#[ooxml(ct = ...)]`) get a row. An attribute whose value type takes every lexical form
 (a string without facets, a union with such a member) or only a token enum's tokens (which the
-type already refuses) gets none.
+type already refuses) gets none. An attribute whose type is a list (`xsd:list`, the SDK's
+`ListValue`) gets a row in the list table, whose members are the forms of one item; its tokens
+are kept, since a list field's Rust type is a string that refuses nothing.
+
+A simple child element the SDK describes by a type it does not define (`cx:ST_AxisId`, read
+by a `NumberValidator` with no arguments) takes the base [`SDK_ONLY_TYPES`] gives that type; a
+new such type stops the generator until it is added there. A child element its owner does not
+declare (an extension's choice of every global element) takes the facets of the global
+element of that name.
 
 `--check` compares the output with the committed file and exits 1 when they differ.
 """
@@ -35,6 +43,17 @@ XSD_INTEGERS = {"int": (-2**31, 2**31 - 1), "long": (-2**63, 2**63 - 1), "short"
                 "nonPositiveInteger": (None, 0)}
 XSD_DECIMALS = {"double", "float", "decimal"}
 SHARED_TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/sharedTypes"
+# Simple types the SDK names in a validator but neither its descriptions nor the ECMA-376
+# schemas define, by the XSD type each restricts with no further facet.
+SDK_ONLY_TYPES = {
+    # [MS-ODRAWXML] 5.22: `<xsd:simpleType name="ST_AxisId"><xsd:restriction
+    # base="xsd:unsignedInt"/></xsd:simpleType>`.
+    "cx:ST_AxisId": "xsd:unsignedInt",
+    # The Open XML SDK's `LineSketchSeed` (`ask:seed`) reads its text as a `UInt32Value` and
+    # validates it as one.
+    "ask:ST_LineSketchSeed": "xsd:unsignedInt",
+}
+SDK_BOOLEAN = ["true", "false", "1", "0"]
 
 
 class Member:
@@ -152,6 +171,18 @@ def sdk_union_member(v, xsd):
     return None
 
 
+def sdk_list_item(attr):
+    """The members one item of an SDK list attribute (`ListValue<UInt32Value>`) takes, its
+    validators applying to each item; None when an item takes every lexical form or is an
+    enum's token, whose tokens the XSD gives."""
+    inner = attr.get("Type", "")[len("ListValue<"):-1]
+    plain = [v for v in attr.get("Validators", []) if v.get("Name") == "NumberValidator" and "UnionId" not in v]
+    if inner == "BooleanValue":
+        return [Member("tokens", tokens=list(SDK_BOOLEAN))]
+    m = sdk_member(inner, plain)
+    return None if m is None or m.free() else [m]
+
+
 def sdk_facets(attr, xsd):
     """The members an SDK attribute takes, or None when it takes every lexical form."""
     validators = [v for v in attr.get("Validators", []) if v.get("Name") in ("NumberValidator", "StringValidator")]
@@ -239,13 +270,42 @@ def xsd_members(xsd, st, node=None, depth=0):
                 return None
             out += ms
         return out
-    # A list takes items separated by spaces; its items are not checked one by one.
+    # A list takes items separated by spaces; `xsd_list_item` gives an item's members.
     return None
 
 
-def xsd_attributes(xsd, node, prefix, out):
+def xsd_list_item(xsd, st, node=None, depth=0):
+    """The members one item of a list simple type takes (by key, or an inline `node`), or
+    None when the type is not a list or an item takes every lexical form."""
+    if depth > 12 or (node is None and (st is None or st.startswith("xsd:"))):
+        return None
+    if node is None:
+        node = xsd.simple.get(st)
+        if node is None:
+            return None
+    lst = node.find(XS + "list")
+    if lst is None:
+        r = node.find(XS + "restriction")
+        # A restriction of a list type is that list (its facets count items, which no
+        # modelled type states).
+        if r is not None and r.get("base") and not r.findall(XS + "enumeration"):
+            return xsd_list_item(xsd, xsd.key(r, r.get("base")), None, depth + 1)
+        return None
+    inner = lst.find(XS + "simpleType")
+    if inner is not None:
+        ms = xsd_members(xsd, None, inner)
+    else:
+        ms = xsd_members(xsd, xsd.key(lst, lst.get("itemType")))
+    if ms is None or any(m.free() for m in ms):
+        return None
+    return ms
+
+
+def xsd_attributes(xsd, node, prefix, out, lists=None):
     """(qname, members) of every attribute a complex type declares, through its attribute
-    groups and its extension or restriction base."""
+    groups and its extension or restriction base; `lists` gets (qname, item members) of
+    those whose type is a list."""
+    lists = {} if lists is None else lists
     for c in node:
         tag = c.tag
         if tag == XS + "attribute" and c.get("name"):
@@ -254,19 +314,21 @@ def xsd_attributes(xsd, node, prefix, out):
             inner = c.find(XS + "simpleType")
             if c.get("type"):
                 out[qname] = xsd_members(xsd, xsd.key(c, c.get("type")))
+                lists[qname] = xsd_list_item(xsd, xsd.key(c, c.get("type")))
             elif inner is not None:
                 out[qname] = xsd_members(xsd, None, inner)
+                lists[qname] = xsd_list_item(xsd, None, inner)
         elif tag == XS + "attributeGroup" and c.get("ref"):
             g = xsd.agroups.get(xsd.key(c, c.get("ref")))
             if g is not None:
-                xsd_attributes(xsd, g, prefix, out)
+                xsd_attributes(xsd, g, prefix, out, lists)
         elif tag in (XS + "complexContent", XS + "simpleContent"):
             for ext in c:
                 if ext.tag in (XS + "extension", XS + "restriction"):
                     base = xsd.key(ext, ext.get("base"))
                     if base in xsd.complex:
-                        xsd_attributes(xsd, xsd.complex[base], prefix, out)
-                    xsd_attributes(xsd, ext, prefix, out)
+                        xsd_attributes(xsd, xsd.complex[base], prefix, out, lists)
+                    xsd_attributes(xsd, ext, prefix, out, lists)
 
 
 # The model's bindings and the output ------------------------------------------------------------
@@ -350,17 +412,24 @@ def child_facets(sdk, xsd, ct, child):
     lexical form: as the SDK's validators for the element's type state it, else as the XSD
     declares the element's type."""
     d = sdk.definition(ct)
-    for leaf in leaves_of(d.get("Particle") if d else None):
-        ty, _, elem = leaf["Name"].partition("/")
-        if elem != child:
-            continue
-        entry = next((t for t in sdk.entries.get(ty, []) if t["Name"] == leaf["Name"]), {})
+    names = [leaf["Name"] for leaf in leaves_of(d.get("Particle") if d else None)
+             if leaf["Name"].partition("/")[2] == child]
+    if not names and xsd_element_type(xsd, xsd.complex.get(ct), child) is None:
+        names = global_leaves(sdk, child)
+    for name in names:
+        ty = name.partition("/")[0]
+        entry = next((t for t in sdk.entries.get(ty, []) if t["Name"] == name), {})
         validators = [v for v in entry.get("Validators", []) if v.get("Name") in ("NumberValidator", "StringValidator")]
         base = xsd_members(xsd, ty) if ty.startswith("xsd:") else None
         for v in validators:
             vt = v.get("Type") or ""
             if base is None and vt.startswith("xsd:"):
                 base = xsd_members(xsd, vt)
+            elif base is None and vt and vt not in xsd.simple and not v.get("Arguments"):
+                if vt not in SDK_ONLY_TYPES:
+                    sys.exit(f"facets: {ct}/{child} is validated as {vt}, which no schema defines; "
+                             f"add its base to SDK_ONLY_TYPES")
+                base = xsd_members(xsd, SDK_ONLY_TYPES[vt])
         if base is None and any(v["Name"] == "StringValidator" for v in validators):
             base = [Member("text")]
         if base is not None:
@@ -374,6 +443,15 @@ def child_facets(sdk, xsd, ct, child):
     if ty is not None and (ty.startswith("xsd:") or ty in xsd.simple):
         return xsd_members(xsd, ty)
     return None
+
+
+def global_leaves(sdk, child):
+    """The SDK's simple-element entries (`ask:ST_LineSketchSeed/ask:seed`) for the global
+    element `child`, when they all name one type; an element its owner's particle does not
+    declare (an extension's choice) is that element wherever it stands."""
+    names = {t["Name"] for entries in sdk.entries.values() for t in entries
+             if t.get("IsLeafText") and t["Name"].partition("/")[2] == child}
+    return sorted(names) if len({n.partition("/")[0] for n in names}) == 1 else []
 
 
 def rust_str(s):
@@ -432,9 +510,10 @@ def render_rows(rows, patterns):
     return body
 
 
-def render(rows, child_rows):
+def render(rows, list_rows, child_rows):
     patterns = []
     attrs = render_rows(rows, patterns)
+    lists = render_rows(list_rows, patterns)
     children = render_rows(child_rows, patterns)
     out = ["// Generated by tools/model-gen/facets.py from the Open XML SDK schema descriptions and the",
            "// ECMA-376 schemas. Do not edit; rerun the generator.",
@@ -452,6 +531,13 @@ def render(rows, child_rows):
     out += attrs
     out += ["];",
             "",
+            "/// The facets of one item of every bound attribute whose type is a list, sorted by type",
+            "/// and attribute.",
+            "#[rustfmt::skip]",
+            "pub(super) const LIST_FACETS: &[Facets] = &["]
+    out += lists
+    out += ["];",
+            "",
             "/// The facets of every bound simple child element that has any, sorted by type and",
             "/// element; `attr` holds the element's qualified name.",
             "#[rustfmt::skip]",
@@ -459,7 +545,7 @@ def render(rows, child_rows):
     out += children
     out.append("];")
     text = "\n".join(out) + "\n"
-    if "Bound {" not in "\n".join(attrs + children):
+    if "Bound {" not in "\n".join(attrs + lists + children):
         text = text.replace("use super::{Bound, Facets, Kind, Member};", "use super::{Facets, Kind, Member};")
     return text
 
@@ -470,6 +556,12 @@ def keep(members):
     if not members or any(m.free() for m in members) or not any(m.has_facets() for m in members):
         return False
     return not all(m.kind == "tokens" for m in members)
+
+
+def keep_list(members):
+    """Whether a list row is worth checking: an item has a form that limits it and none
+    that takes everything. Tokens count, since a list field holds its value as a string."""
+    return bool(members) and not any(m.free() for m in members) and any(m.has_facets() for m in members)
 
 
 def main():
@@ -484,38 +576,49 @@ def main():
     bound_attrs = bound_attributes(schema_dir)
 
     facets = {}
+    list_items = {}
     described = set()
+    enum_lists = set()
     for ct in sorted(sdk.entries):
         d = sdk.definition(ct)
         for a in d.get("Attributes", []):
             q = a["QName"]
             key = (ct, q[1:] if q.startswith(":") else q)
             described.add(key)
-            facets[key] = sdk_facets(a, xsd)
+            if a.get("Type", "").startswith("ListValue<"):
+                list_items[key] = sdk_list_item(a)
+                if a["Type"].startswith("ListValue<EnumValue<"):
+                    enum_lists.add(key)
+            else:
+                facets[key] = sdk_facets(a, xsd)
     for ct, node in sorted(xsd.complex.items()):
-        attrs = {}
-        xsd_attributes(xsd, node, ct.split(":")[0], attrs)
+        attrs, lists = {}, {}
+        xsd_attributes(xsd, node, ct.split(":")[0], attrs, lists)
         for q, members in attrs.items():
             key = (ct, q)
             if key not in described:
                 facets[key] = members
+            # The SDK names a list of enum tokens by its .NET enum; the XSD gives the tokens.
+            if lists.get(q) is not None and (key not in described or key in enum_lists):
+                list_items[key] = lists[q]
 
     rows = [(key, facets[key]) for key in sorted(bound_attrs) if keep(facets.get(key))]
+    list_rows = [(key, list_items[key]) for key in sorted(bound_attrs) if keep_list(list_items.get(key))]
     child_rows = []
     for ct, child in sorted(bound_children(schema_dir)):
         members = child_facets(sdk, xsd, ct, child)
         if keep(members):
             child_rows.append(((ct, child), members))
-    text = render(rows, child_rows)
+    text = render(rows, list_rows, child_rows)
     if check:
         current = open(out_path, encoding="utf-8").read() if os.path.exists(out_path) else ""
         if current != text:
             sys.exit(f"facets: {out_path} is not current; rerun tools/model-gen/facets.py")
-        print(f"facets: {len(rows)} attribute rows, {len(child_rows)} child rows, current")
+        print(f"facets: {len(rows)} attribute rows, {len(list_rows)} list rows, {len(child_rows)} child rows, current")
         return
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(text)
-    print(f"facets: {len(rows)} attribute rows, {len(child_rows)} child rows")
+    print(f"facets: {len(rows)} attribute rows, {len(list_rows)} list rows, {len(child_rows)} child rows")
 
 
 if __name__ == "__main__":
