@@ -372,3 +372,57 @@ fn a_simple_element_with_a_value_attribute_reads_either_form_and_writes_the_attr
         None
     );
 }
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Latin")]
+struct WithLatin {
+    #[ooxml(child = "a:latin", required)]
+    latin: Option<Box<Font>>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Ea")]
+struct WithEa {
+    #[ooxml(child = "a:ea", required)]
+    ea: Option<Box<Font>>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(choice)]
+enum Shared {
+    #[ooxml(child = "a:cache")]
+    Latin(Box<WithLatin>),
+    #[ooxml(child = "a:cache")]
+    Ea(Box<WithEa>),
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Caches")]
+struct Caches {
+    #[ooxml(choice)]
+    cache: Vec<Shared>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+#[test]
+fn an_element_name_two_variants_share_reads_as_the_one_declaring_its_children() {
+    let xml = format!(
+        r#"<a:caches {A}><a:cache><a:ea typeface="E"/></a:cache><a:cache><a:latin typeface="L"/></a:cache></a:caches>"#
+    );
+    let caches: Caches = read_fragment(xml.as_bytes()).expect("reads");
+    assert!(matches!(caches.cache[0], Shared::Ea(_)), "{caches:?}");
+    assert!(matches!(caches.cache[1], Shared::Latin(_)), "{caches:?}");
+    assert!(caches.unknown.children.is_empty(), "{caches:?}");
+    let out = write_fragment(&caches, "a:caches");
+    let again: Caches = read_fragment(out.as_bytes()).expect("rereads");
+    assert_eq!(again, caches);
+    assert!(
+        out.contains(r#"<a:cache><a:ea typeface="E"/></a:cache>"#),
+        "{out}"
+    );
+}

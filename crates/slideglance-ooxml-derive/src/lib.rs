@@ -7,7 +7,9 @@
 //! element so a struct's size does not grow with the tree under it; a required value
 //! is still an `Option`, so input that lacks it reads and `missing_required` reports it.
 //! On an enum: `#[ooxml(choice)]`, and on each single-field variant `#[ooxml(child = "a:name")]`
-//! or `#[ooxml(child = "a:name", simple)]`.
+//! or `#[ooxml(child = "a:name", simple)]`. Complex variants may share an element name
+//! (`c16:filteredLitCache` is three types): such an element reads as the first of them
+//! whose type declares every child element it holds.
 //!
 //! A simple element takes `value_attr = "val"` where producers hold its value in that attribute
 //! instead of text, as PowerPoint writes `<cx:binCount val="5"/>`: it reads either form and
@@ -428,6 +430,21 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let mut checks = Vec::new();
     let mut walks = Vec::new();
     let mut variants = Vec::new();
+    // The complex variants of each element name: a name several variants share is read as
+    // the variant whose type declares the element's children.
+    let mut shared: Vec<(String, Vec<(Ident, Type)>)> = Vec::new();
+    for v in &data.variants {
+        let s = spec(&v.attrs)?;
+        if let (Some(cn), false, Fields::Unnamed(u)) = (&s.child, s.simple, &v.fields)
+            && let Some(f) = u.unnamed.first()
+        {
+            let entry = (v.ident.clone(), f.ty.clone());
+            match shared.iter_mut().find(|(n, _)| n == cn) {
+                Some((_, list)) => list.push(entry),
+                None => shared.push((cn.clone(), vec![entry])),
+            }
+        }
+    }
     for v in &data.variants {
         let s = spec(&v.attrs)?;
         let cn = s
@@ -460,7 +477,35 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
             checks.push(quote! { #name::#vid(_) => {} });
             walks.push(quote! { #name::#vid(_) => {} });
         } else {
-            reads.push(quote! { if #test_s { return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Element>::read(r, s)?)); } });
+            let group = shared
+                .iter()
+                .find(|(n, _)| *n == cn)
+                .map(|(_, list)| list.as_slice())
+                .unwrap_or_default();
+            if group.len() > 1 {
+                // Read once, by the first variant of the name.
+                if group[0].0 == *vid {
+                    let tys: Vec<&Type> = group.iter().map(|(_, t)| t).collect();
+                    let arms = group.iter().enumerate().map(|(k, (gid, gty))| {
+                        let read = quote! { Ok(#name::#gid(<#gty as ::slideglance_ooxml::Element>::read(&mut sub, &start)?)) };
+                        if k + 1 == group.len() {
+                            quote! { _ => #read, }
+                        } else {
+                            quote! { #k => #read, }
+                        }
+                    });
+                    reads.push(quote! {
+                        if #test_s {
+                            let (k, raw) = ::slideglance_ooxml::capture_by_content(r, s, &[#(<#tys as ::slideglance_ooxml::Bound>::binding()),*])?;
+                            let mut sub = r.branch(raw.xml.as_bytes());
+                            let start = sub.root()?;
+                            return match k { #(#arms)* };
+                        }
+                    });
+                }
+            } else {
+                reads.push(quote! { if #test_s { return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Element>::read(r, s)?)); } });
+            }
             writes
                 .push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::write(v, w, #cn), });
             checks.push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::missing_required(v, out), });

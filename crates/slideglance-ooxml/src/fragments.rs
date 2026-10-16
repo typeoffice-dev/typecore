@@ -44,6 +44,24 @@ pub trait Choice: Sized {
     fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
 }
 
+/// Captures an element several variants of a choice name alike, and picks the variant
+/// that reads it: the first of `candidates` whose type declares every child element the
+/// input holds, else the first. The caller reads the captured fragment with a reader
+/// [`Reader::branch`] makes.
+pub fn capture_by_content(
+    r: &mut Reader<'_>,
+    start: &Start,
+    candidates: &[TypeBinding],
+) -> Result<(usize, Opaque), ReadError> {
+    let raw = r.capture(start)?;
+    let children = top_level_children(&raw.xml)?;
+    let chosen = candidates
+        .iter()
+        .position(|b| b.declares_children(&children))
+        .unwrap_or(0);
+    Ok((chosen, raw))
+}
+
 impl Opaque {
     /// The namespace URI and local name of the fragment's root element.
     pub fn root_name(&self) -> Option<(String, String)> {

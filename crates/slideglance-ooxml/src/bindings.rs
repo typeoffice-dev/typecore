@@ -40,6 +40,38 @@ pub struct TypeBinding {
     pub fields: &'static [FieldBinding],
 }
 
+impl TypeBinding {
+    /// Whether the type declares a child element named `uri`/`local`, as a field or as a
+    /// variant of one of its choices.
+    pub fn declares_child(&self, uri: &str, local: &str) -> bool {
+        self.declares(|xml| match xml.split_once(':') {
+            Some((p, l)) => crate::uri_of(p) == Some(uri) && l == local,
+            None => uri.is_empty() && xml == local,
+        })
+    }
+
+    /// Whether the type declares a child element by the qualified name its binding gives
+    /// (`c16:numCache`), as a field or as a variant of one of its choices.
+    pub fn declares_qname(&self, qname: &str) -> bool {
+        self.declares(|xml| xml == qname)
+    }
+
+    fn declares(&self, named: impl Fn(&str) -> bool) -> bool {
+        self.fields.iter().any(|f| match f.kind {
+            FieldKind::Child => named(f.xml),
+            FieldKind::Choice => f
+                .choice
+                .is_some_and(|c| c().variants.iter().any(|v| named(v.xml))),
+            _ => false,
+        })
+    }
+
+    /// Whether the type declares every child element in `children` (`(uri, local)`).
+    pub fn declares_children(&self, children: &[(String, String)]) -> bool {
+        children.iter().all(|(u, l)| self.declares_child(u, l))
+    }
+}
+
 /// A choice enum's variants and the element each reads.
 #[derive(Debug, Clone, Copy)]
 pub struct ChoiceBinding {
