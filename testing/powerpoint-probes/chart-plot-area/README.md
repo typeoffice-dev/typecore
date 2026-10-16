@@ -66,7 +66,7 @@ size.
   the face's descent, rounded to the whole point, on every one of the 58 title slides in those
   eight faces.
 - **East Asian faces**: a Latin title set in any of the twelve East Asian faces stood its line at
-  1.3 times E whatever H, within 0.01 px; their `OS/2.ulCodePageRange1` names a Japanese, Chinese
+  1.3 times E whatever H, within 0.02 px; their `OS/2.ulCodePageRange1` names a Japanese, Chinese
   or Korean code page, and none of the Latin faces' does. Its baseline stood 1.5 pt below the box's
   top plus A and half of what the line adds to E, rounded to the whole point. A 32 pt title in
   Malgun Gothic or Meiryo, whose box exceeds a fifth of the frame's height, stood the plot's foot a
@@ -75,10 +75,11 @@ size.
   or without a fill on its area or the chart space, titled or not (`gradient-chart`: 14.667 to
   445.333 px of a 460 px frame); an axis title stands 11 pt from the frame's edge with the plot
   against it; the chart title stands 6 pt from the frame's top with the plot 11 pt below it.
-- **Gradient bars in the raster**: in `gradient-chart`'s PNG the bars' gradient fills end at
-  605.0 px where the plot's foot stands at 605.33 px in the PDF: pdftocairo snaps the shading's
-  clip to the pixel, so a bar's foot drawn where the PDF puts it differs from the reference by a
-  row of strong pixels.
+- **Gradient bars in the raster**: in `gradient-chart`'s PNG the bars' gradient fills end a row
+  above the plot's foot at 605.33 px: the PDF clips the shading at the plot area's clip, which
+  it writes rounded down to 0.24 pt (605.12 px; read in `effect-charts` from the
+  `chart-effects/gradients-1` bars, whose own clip runs to 605.33), so a bar's foot drawn where
+  the plot's foot stands differs from the reference by a row of strong pixels.
 - **Side labels at the top**: the plot's top stands at the greater of 11 pt and 5 pt plus half of
   E times the side labels' size, in all nine faces within 0.01 px.
 - **Labels along the bottom**: the plot's foot stands 6.5 pt plus E and two thirds of A times the
