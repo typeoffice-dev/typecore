@@ -83,10 +83,14 @@ pub(crate) fn face_ascender_ratio(face: &FontFace, source: LineHeightSource) -> 
 }
 
 /// The ascent and descent PowerPoint divides a face's single line by, as
-/// shares of the em: `usWinAscent` and `usWinDescent`, or the `hhea`
-/// ascender and descender for a face that sets `fsSelection` bit 7 or
-/// has no `OS/2` table ([`face_ascender_ratio`]). `None` for an em of
-/// zero or an extent that is not positive.
+/// shares of the em: `usWinAscent` and `usWinDescent`, or the `OS/2`
+/// typographic ascender and descender for a face that sets `fsSelection`
+/// bit 7 (`USE_TYPO_METRICS`, which `ttf-parser`'s ascender and descender
+/// read), or the `hhea` ones for a face with no `OS/2` table
+/// ([`face_ascender_ratio`]). Noto Sans, which sets the bit, stood its
+/// lines at its typographic share (0.94185) and not its Windows one
+/// (0.88795) on the text-metrics probe. `None` for an em of zero or an
+/// extent that is not positive.
 pub(crate) fn single_line_extent(face: &FontFace) -> Option<(f64, f64)> {
     let upem = f64::from(face.units_per_em());
     if upem == 0.0 {
@@ -160,7 +164,8 @@ impl StackedCell {
 /// rule gives. Line spacing of 80, 100, 150 and 200 % and of 30 pt left
 /// the cell where it was in all five faces it was set in. The first
 /// baseline of a column stands its cell less the descent below the
-/// column's top, to the 0.96 pt grid PowerPoint places a baseline on.
+/// column's top, within the whole point and the 0.24 pt grid of the PDF
+/// PowerPoint places a baseline on.
 /// CJK equality: the rule reads the face's tables, whatever the script,
 /// and the probe holds Japanese, Korean, Simplified and Traditional
 /// Chinese faces.

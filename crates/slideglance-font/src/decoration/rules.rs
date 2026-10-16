@@ -107,6 +107,15 @@ impl DecorationMetrics {
         highlight_below: SINGLE_LINE_PITCH_EM * 550.0 / 2500.0,
     };
 
+    /// The share of the face's single line above the baseline,
+    /// `SINGLE_LINE_PITCH_EM × ascent / (ascent + descent)`: the
+    /// [`SINGLE_LINE_PITCH_EM`] line less [`Self::highlight_below`], which
+    /// is the part of it below the baseline.
+    #[must_use]
+    pub fn ascender_share(&self) -> f64 {
+        SINGLE_LINE_PITCH_EM - self.highlight_below
+    }
+
     /// The figures `face` states, each taken from [`Self::FALLBACK`]
     /// where the face states none or states a thickness of zero, with
     /// the single underline placed by the face's [`UnderlineRule`].

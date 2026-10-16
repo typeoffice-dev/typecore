@@ -1,10 +1,9 @@
 //! Line metrics the font crate and the text layout share: the pt to px factor, the
-//! single line pitch, whole-point baselines, the ascender ratio of a line drawn in
+//! single line pitch, whole-point baselines, the ascender ratio of a line set in
 //! several faces, and the size a run that names none is drawn at.
 
 use slideglance_units::Pt;
 
-use crate::decoration::DecorationMetrics;
 use crate::text_model::Paragraph;
 
 /// Default font size when a run has no explicit size and no defaults
@@ -52,56 +51,54 @@ pub fn baseline_on_whole_point_pt(offset_pt: f64) -> f64 {
     (hundredths + 0.5).floor()
 }
 
-/// The share of a single-spaced line above the baseline for a line drawn
-/// in more than one face: `own`, the ratio of the face the run names
-/// (the face its Latin letters draw in), moved toward each other face's
-/// own ratio among `faces` (`SINGLE_LINE_PITCH_EM × ascent / (ascent +
-/// descent)`, each face's single-line extent) by a quarter of the way
-/// when that ratio is higher and by two thirds when it is lower, the
-/// slopes [`first_line_lift_pt`] measured for a break in another face;
-/// `own` where fewer than two faces are drawn
-/// ([`TextMeasurer::drawn_ascender_ratio`]).
+/// The share of a single-spaced line above the baseline for a line whose
+/// set of faces have the single-line shares `shares`, each face's
+/// `SINGLE_LINE_PITCH_EM × ascent / (ascent + descent)`
+/// ([`crate::decoration::DecorationMetrics::ascender_share`]); `None` for
+/// no face.
 ///
-/// Measured in PowerPoint 16 for Mac on the first-line probe deck: one
-/// Calibri run holding `Hxg` and Hangul, kana or Han text its face lacks
-/// (drawn from Malgun Gothic or Microsoft JhengHei), and `Hxg` in Calibri
-/// beside a run in Malgun Gothic, Yu Gothic, Microsoft YaHei or Microsoft
-/// JhengHei in either order, at 12, 24 and 48 pt. Calibri's 0.936 moved
-/// toward Malgun Gothic's 0.982 gives 0.948, toward Microsoft YaHei's
-/// 0.962 0.943 and toward Yu Gothic's 0.918 0.924; each sets every first
-/// baseline on the whole point PowerPoint drew it on, where the largest
-/// ascent and descent (0.962 with Malgun Gothic) set the 12 and 48 pt
-/// lines a point low. The same rule holds for the `한x` boxes in Yu
-/// Gothic, Microsoft YaHei and Microsoft JhengHei whose Hangul is drawn in
-/// Malgun Gothic ([`TextMeasurer::drawn_ascender_ratio`]). CJK equality:
-/// the probe holds a face of each of the four scripts. A line holding
-/// faces both above and below `own` takes both moves; no probe has
-/// measured that case.
+/// Each face splits its own single line at its share: the part above the
+/// baseline is the share and the part below the rest of the
+/// [`SINGLE_LINE_PITCH_EM`] line. The line takes the largest part above
+/// and the largest part below among its faces, and its share is
+/// `SINGLE_LINE_PITCH_EM` times the part above over the sum of the two. A
+/// line of one face, or of faces all at one share, keeps that share.
+///
+/// The faces are those the line's glyphs are drawn in and the Latin face
+/// of the mark that ends it: the paragraph mark on a paragraph's last
+/// line, the `<a:br>` on a line a break ends, none on a line that wraps; a
+/// face a run names but draws nothing in does not count.
+///
+/// Measured in PowerPoint 16.113 for Mac on the text-metrics probe
+/// (`testing/powerpoint-probes/text-metrics`, `Mixed faces`): stacks of
+/// one-line paragraphs in Calibri, Arial, Noto Sans, Noto Sans CJK KR,
+/// Malgun Gothic (`Hang`), Yu Gothic and Meiryo (`Jpan`) and Microsoft
+/// JhengHei (`Hant`) alone and in runs naming a Latin and an East Asian
+/// face, holding Han, Latin or both, at 10 to 72 pt and 90, 100 and
+/// 150 %, with the paragraph mark in another face, `<a:br/>`, wrapping and
+/// two runs on a line: this rule places all 3490 baselines of the
+/// whole-point sizes on the point PowerPoint drew. Calibri with Noto Sans
+/// CJK KR gives 0.94146, with Malgun Gothic 0.94573, with Yu Gothic
+/// 0.92233, with Meiryo 0.87208. Moving one face's share a quarter of the
+/// way toward a higher one misses 181 of them, the largest ascent and
+/// descent in em 1057.
 #[must_use]
-pub fn drawn_faces_ascender_ratio(own: f64, faces: &[DecorationMetrics]) -> f64 {
-    if faces.len() < 2 {
-        return own;
+pub fn line_ascender_ratio(shares: impl IntoIterator<Item = f64>) -> Option<f64> {
+    let mut parts: Option<(f64, f64, f64)> = None;
+    for share in shares {
+        let below = SINGLE_LINE_PITCH_EM - share;
+        parts = Some(match parts {
+            None => (share, below, share),
+            Some((above, deepest, first)) => (above.max(share), deepest.max(below), first),
+        });
     }
-    let ratios = faces.iter().filter_map(|face| {
-        let extent = face.highlight_above + face.highlight_below;
-        let below = face.highlight_below * extent / SINGLE_LINE_PITCH_EM;
-        let above = extent - below;
-        (above + below > 0.0).then(|| SINGLE_LINE_PITCH_EM * above / (above + below))
-    });
-    mixed_line_ascender_ratio(own, ratios)
-}
-
-/// `own` moved toward the highest of `others` above it by a quarter of
-/// the way and toward the lowest below it by two thirds
-/// ([`drawn_faces_ascender_ratio`]).
-#[must_use]
-pub fn mixed_line_ascender_ratio(own: f64, others: impl IntoIterator<Item = f64>) -> f64 {
-    let (mut highest, mut lowest) = (own, own);
-    for ratio in others {
-        highest = highest.max(ratio);
-        lowest = lowest.min(ratio);
+    let (above, below, first) = parts?;
+    // One share, or all alike, is kept as it is, so a line of one face
+    // sets the same float it always has.
+    if above == first && below == SINGLE_LINE_PITCH_EM - first {
+        return Some(first);
     }
-    own + (highest - own) * 0.25 + (lowest - own) * (2.0 / 3.0)
+    (above + below > 0.0).then(|| SINGLE_LINE_PITCH_EM * above / (above + below))
 }
 
 /// The size of the first run that names one, in pt; 18 pt when none does.

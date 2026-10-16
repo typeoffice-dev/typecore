@@ -34,7 +34,6 @@ use crate::fallback::RunGlyphs;
 use crate::font_resolver::{
     BufferFontResolver, CjkFallbackResolver, FontResolver, FontVariantResolver, MappedFontResolver,
 };
-use crate::line_metrics::drawn_faces_ascender_ratio;
 use crate::mapping::FontMapping;
 use crate::opentype::FontFace;
 use crate::script_context::ScriptFontContext;

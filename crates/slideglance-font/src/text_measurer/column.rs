@@ -159,8 +159,8 @@ impl TextMeasurer for ColumnMeasurer<'_> {
         self.inner.upright_glyph_centre(font_family, font_family_ea)
     }
 
-    fn drawn_ascender_ratio(&self, text: &str, props: &RunProperties) -> f64 {
-        self.inner.drawn_ascender_ratio(text, props)
+    fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
+        self.inner.drawn_ascender_shares(text, props)
     }
 
     fn decoration_metrics(

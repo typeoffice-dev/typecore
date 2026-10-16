@@ -444,4 +444,19 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                 )]
             })
     }
+
+    fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
+        // Another line height source is a sweep's knob and reads the
+        // families' ratio as it always has; an equation is set by its box.
+        if self.line_height_source != LineHeightSource::PowerPoint || props.math.is_some() {
+            return vec![self.get_ascender_ratio(
+                props.font_family.as_deref(),
+                props.font_family_ea.as_deref(),
+            )];
+        }
+        self.drawn_decoration_metrics(text, props)
+            .iter()
+            .map(crate::decoration::DecorationMetrics::ascender_share)
+            .collect()
+    }
 }

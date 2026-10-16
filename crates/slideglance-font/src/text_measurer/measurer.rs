@@ -265,46 +265,37 @@ pub trait TextMeasurer {
         )]
     }
 
-    /// The ascender ratio a run of `props` holding `text` sets its line
-    /// with: [`Self::get_ascender_ratio`] of its families, or, where the
-    /// text draws with more than one face ([`Self::drawn_decoration_metrics`],
-    /// a letter its face lacks drawn from a fallback), the share the
-    /// largest ascent and the largest descent among those faces give
-    /// ([`drawn_faces_ascender_ratio`]). An equation's
-    /// run, set by its own box, and a line break's text take the families'
-    /// ratio.
+    /// The single-line share above the baseline
+    /// ([`crate::decoration::DecorationMetrics::ascender_share`]) of each
+    /// face a run of `props` draws `text` in, which the line it stands on
+    /// takes its share from with the Latin face of the mark ending it
+    /// ([`crate::line_metrics::line_ascender_ratio`]). `text` holds what
+    /// the run draws: a caller leaves out the spaces and the line breaks,
+    /// in which no face draws anything.
     ///
-    /// Measured in PowerPoint 16.113 for Mac's own PDFs: boxes of `한x` in
-    /// Yu Gothic (`Jpan`), Microsoft YaHei (`Hans`) and Microsoft JhengHei
-    /// (`Hant`), whose Hangul PowerPoint draws in Malgun Gothic (`Hang`),
-    /// and in Malgun Gothic itself, at 12, 20, 32 and 54 pt and 80 %, 100 %
-    /// and 150 % spacing. Their first lines stand where ratios of 0.9248 to
-    /// 0.9350, 0.9648 to 0.9713 and 0.9722 to 0.9742 put them, where the
-    /// faces' own 0.9182, 0.9620 and 0.9705 set 5 of the 36 a point high;
-    /// the largest ascent and descent give 0.9392, 0.9674 and 0.9727, which
-    /// set one (Yu Gothic at 54 pt and 100 %). CJK equality: the rule reads
-    /// whichever faces the text draws with, whatever the script, and the
-    /// probe holds a face of each of the four scripts.
+    /// The default answers [`Self::get_ascender_ratio`] of the run's two
+    /// families, which is every measurer that reads no face per character.
+    /// The measurer paired to the renderer answers the faces path mode
+    /// draws ([`Self::drawn_decoration_metrics`]): a Hangul, kana or Han
+    /// letter the run's face lacks counts the face it falls back to, and a
+    /// run naming a Latin and an East Asian face counts only the one its
+    /// letters are drawn in (CJK equality: the four scripts are resolved
+    /// alike). An equation's run, set by its own box, answers the
+    /// families' ratio. A measurer that wraps another answers for the one
+    /// it wraps.
     ///
-    /// A measurer that answers its own ratio for a reason other than the
-    /// face (a vertical column) answers that; one that wraps another
-    /// answers for the one it wraps.
-    fn drawn_ascender_ratio(&self, text: &str, props: &RunProperties) -> f64 {
-        let own = self.get_ascender_ratio(
+    /// Measured in PowerPoint 16.113 for Mac on the text-metrics probe:
+    /// Latin letters in a run naming Calibri and Noto Sans CJK KR stand at
+    /// Calibri's share, Han letters in it at Noto Sans CJK KR's with the
+    /// mark's Latin face, and Hangul in a Calibri run whose East Asian face
+    /// is Yu Gothic or Meiryo, drawn in Malgun Gothic, at Calibri's with
+    /// Malgun Gothic's.
+    fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
+        let _ = text;
+        vec![self.get_ascender_ratio(
             props.font_family.as_deref(),
             props.font_family_ea.as_deref(),
-        );
-        if props.math.is_some() {
-            return own;
-        }
-        let letters: String = text
-            .chars()
-            .filter(|ch| !matches!(ch, '\n' | '\r' | '\u{b}'))
-            .collect();
-        if letters.is_empty() {
-            return own;
-        }
-        drawn_faces_ascender_ratio(own, &self.drawn_decoration_metrics(&letters, props))
+        )]
     }
 
     /// The box `props` occupies on its own, for a run this crate cannot
