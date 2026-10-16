@@ -160,8 +160,8 @@ pub enum GlyphLinkStyle {
 ///   were drawn in Malgun Gothic, which carries them, although MS Gothic
 ///   and Microsoft JhengHei carry the Han ones too. `简`, which Malgun
 ///   Gothic and MS Gothic lack, was drawn in Microsoft JhengHei (same
-///   slide, Hans). In a Malgun Gothic run, `縦` (`fixtures/vertical-text`
-///   slide 1, Jpan) and `划` (`fixtures/underlines` slide 1, Hans), which
+///   slide, Hans). In a Malgun Gothic run, `縦` (the feature deck's
+///   `text/vertical`, Jpan) and `划` (its `text/underlines-cjk`, Hans), which
 ///   Malgun Gothic lacks and both MS Gothic and Microsoft JhengHei carry,
 ///   were drawn in MS Gothic.
 /// - Serif: `Batang`, then `MS Mincho`. In a run whose East Asian face is

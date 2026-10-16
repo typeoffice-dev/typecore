@@ -287,7 +287,7 @@ fn broken_lines_to_mathml(lines: &[latex_breaks::Line]) -> Result<String, MathEr
         None
     };
     // PowerPoint 16.113 for Mac honours a break only where the next line
-    // opens with an operator (SlideGlance 1's `testing/corpus/probes/math_wrap.py`,
+    // opens with an operator (SlideGlance 1's `SlideGlance/slideglance:testing/corpus/probes/math_wrap.py`,
     // slide 9); one before a letter or a structure draws on one line.
     for (line, mathml) in lines.iter().zip(&rendered).skip(1) {
         if row_children(mathml)?.first().map(String::as_str) != Some("mo") {

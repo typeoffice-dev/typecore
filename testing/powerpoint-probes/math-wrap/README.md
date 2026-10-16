@@ -1,8 +1,8 @@
 # Equation width probe
 
 Settles where PowerPoint breaks a displayed equation wider than its column, and how wide it
-measures each line to decide: the long equation of the VRT case `equation-wrap`
-(`y=a+b-c+d-e+f-g+h-i+j-k+l-m`, one glyph a member) stands alone in a text box, one box a slide,
+measures each line to decide: the long equation of the fixture `equation-wrap.pptx` (the feature
+deck's `math/equation-wrap`, `y=a+b-c+d-e+f-g+h-i+j-k+l-m`, one glyph a member) stands alone in a text box, one box a slide,
 the box's column stepping across the widths where the equation breaks.
 
 ```bash
@@ -40,7 +40,7 @@ and `../emf-pen` in one session of 173 s, the reference tool's build included.
   `h`'s 13.3125 pt at 24 pt to 13.375.
 - **The comparison**: a line fits when its width, rounded to 1/8 pt, is no wider than the column
   rounded the same way: at 32 pt a line of 320.254 pt fits a column of 320.25 pt, at 18 pt a line of
-  213.275 pt breaks in a column of 213 pt (the VRT case `equation-wrap`) and fits one of 213.75 pt.
+  213.275 pt breaks in a column of 213 pt (`math/equation-wrap`) and fits one of 213.75 pt.
 
 `readings.json` holds every reading. `vendor/formulary` rounds the advances and compares the
 widths by the last two results (`LayoutOptions::advance_step`, set by `slideglance-math` to

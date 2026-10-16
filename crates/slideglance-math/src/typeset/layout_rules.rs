@@ -1,5 +1,5 @@
 //! The layout rules read off PowerPoint's own export of the probe decks
-//! (SlideGlance 1's `testing/corpus/probes/math.py`), each held on the typeset result.
+//! (SlideGlance 1's `SlideGlance/slideglance:testing/corpus/probes/math.py`), each held on the typeset result.
 
 use super::*;
 

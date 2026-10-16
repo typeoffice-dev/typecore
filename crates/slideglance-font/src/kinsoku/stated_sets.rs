@@ -157,7 +157,7 @@ fn a_set_with_no_language_and_a_run_with_none_take_the_deck_s_sets() {
     }
 }
 
-/// `altLang` first, as the `vertical-text` fixture measured in
+/// `altLang` first, as the feature deck's `text/vertical` measured in
 /// PowerPoint shows: its `ko-KR` runs with `altLang` `ja-JP` break
 /// their kana by character.
 #[test]

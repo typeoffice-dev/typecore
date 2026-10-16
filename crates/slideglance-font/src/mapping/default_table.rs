@@ -49,7 +49,7 @@ pub const DEFAULT_FONT_MAPPING: &[(&str, &str)] = &[
     // Aptos has no metric clone. Arial is the default it replaced and
     // what LibreOffice draws it in; the corpus reads a deck set in Aptos
     // closer to that page in Arial than in the platform's sans
-    // (`testing/corpus/sweeps/f15-four-families.md`, `aptos-arial`).
+    // (`SlideGlance/slideglance:testing/corpus/sweeps/f15-four-families.md`, `aptos-arial`).
     // Not metric-compatible: a line set in Aptos wraps where Arial
     // wraps it, which is the reading the sweep took, not a guarantee.
     ("Aptos", "Liberation Sans"),

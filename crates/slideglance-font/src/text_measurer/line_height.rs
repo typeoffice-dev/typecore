@@ -147,7 +147,7 @@ impl StackedCell {
 /// the baseline stands the single-line descent above the cell's bottom.
 ///
 /// Measured in PowerPoint 16.113 for Mac on the vertical probe deck
-/// (`testing/corpus/decks/probes/vertical.pptx`, slides 5, 6, 11, 12 and
+/// (`SlideGlance/slideglance:testing/corpus/decks/probes/vertical.pptx`, slides 5, 6, 11, 12 and
 /// 14 to 18), every face at 18 and 28 pt. Faces whose `hhea` gap is zero
 /// or held inside their Windows extent step 7/6 of that extent within
 /// 0.3 %: Calibri 1.4233 em, Arial 1.3033, Cambria 1.37, Meiryo 1.75,
@@ -193,7 +193,7 @@ fn stacked_extent(face: &FontFace) -> Option<(f64, f64)> {
 /// [`STACKED_GAP_ALLOWANCE_EM`]) above its single-line descent.
 ///
 /// Measured in PowerPoint 16.113 for Mac on the vertical probe deck
-/// (`testing/corpus/decks/probes/vertical.pptx`, slides 7 and 13), rows
+/// (`SlideGlance/slideglance:testing/corpus/decks/probes/vertical.pptx`, slides 7 and 13), rows
 /// of `12345` at 16, 24 and 36 pt: Arial 1.09 em, Microsoft YaHei 1.27,
 /// Malgun Gothic 1.3125, Microsoft JhengHei 1.30, Batang and Gulim 1.08,
 /// SimSun 1.07 within 1 %; Yu Gothic (1.455), whose `hhea` descent is
@@ -215,7 +215,7 @@ pub fn kumimoji_row_of(face: &FontFace) -> Option<f64> {
 /// PowerPoint 16.113 for Mac stands the first column of a vertical East
 /// Asian body `round(0.6 size) + round(centre * size)` points from the
 /// box's right edge, `0.6 size` being half the column's 1.2 size. Measured
-/// on `testing/corpus/decks/probes/vertical.pptx` (slides 34 to 37), one
+/// on `SlideGlance/slideglance:testing/corpus/decks/probes/vertical.pptx` (slides 34 to 37), one
 /// box a size from 12 to 34 pt: the centre is 0.424 for Malgun Gothic
 /// (Hangul), 0.342 for Yu Gothic (Japanese; its `OS/2` Windows extent, as
 /// its `hhea` carries a line gap), 0.400 for Microsoft YaHei (Simplified
@@ -236,13 +236,13 @@ pub fn upright_centre_of(face: &FontFace) -> Option<f64> {
 /// of the `hhea` ascender and descender (a negative number), or of the
 /// `OS/2` typographic ones where the `hhea` table states a line gap.
 ///
-/// Measured on `testing/corpus/decks/probes/vertical.pptx` (slides 34 to
+/// Measured on `SlideGlance/slideglance:testing/corpus/decks/probes/vertical.pptx` (slides 34 to
 /// 37), 12 to 48 pt: Malgun Gothic, Microsoft YaHei and Microsoft JhengHei,
 /// which state no `BASE` table and whose `hhea` line gap is zero, stand
 /// where their `hhea` extent puts them; Yu Gothic, whose ideographic em
 /// box runs from -246 units, at 0.380 of the size. Noto Sans CJK KR (`ideo`
 /// at -120 of 1000 units, 0.380; its `hhea` extent would give 0.436) stood
-/// its upright glyphs in `testing/fixtures/vertical-pitch.pptx` 12.16 and
+/// its upright glyphs on the feature deck's `text/vertical-pitch` slide 12.16 and
 /// 14.88 pt from the box's right inset at 18 and 24 pt, where its column
 /// baselines of 19 and 24 pt less 0.380 of the size put them. CJK equality:
 /// the rule reads the face's tables, whatever the script.

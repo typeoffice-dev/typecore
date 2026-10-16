@@ -129,7 +129,7 @@ impl EastAsianBreaking {
     /// Korean sentences mixing Latin words (`연계 API 개발 · 엔지니어링`)
     /// opened lines on it too, where a rule holding it would have moved
     /// the break to a space without a dot. The probe is
-    /// `testing/powerpoint-probes/middle-dot`. See [`Self::ends_line_on`]
+    /// `SlideGlance/slideglance:testing/powerpoint-probes/middle-dot`. See [`Self::ends_line_on`]
     /// for the other end. CJK equality: each script is measured, and the
     /// lists differ because PowerPoint's do.
     #[must_use]

@@ -1,4 +1,4 @@
-"""Writes the equation width probe decks: the long equation of the VRT case `equation-wrap`
+"""Writes the equation width probe decks: the long equation of the fixture `equation-wrap.pptx`
 (`y=a+b-c+d-e+f-g+h-i+j-k+l-m`) set alone in a text box, one box per slide, the box's column
 (its width less its insets) stepping across the widths where the equation breaks.
 

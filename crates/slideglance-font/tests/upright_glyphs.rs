@@ -147,7 +147,7 @@ fn kumimoji_digits_take_a_row_two_at_a_time() {
 /// An upright glyph centres on the ideographic em box the face's `BASE` table states:
 /// Noto Sans CJK KR's `ideo` baseline stands 120 of 1000 units below, so the box's
 /// middle is 0.38 of the size above the baseline, where PowerPoint 16.113.4 for Mac
-/// stood its upright glyphs (`testing/fixtures/vertical-pitch.pptx`: 12.16 and 14.88 pt
+/// stood its upright glyphs (the feature deck's `text/vertical-pitch`: 12.16 and 14.88 pt
 /// from the right inset at 18 and 24 pt); its `hhea` extent would give 0.436. A face
 /// with no `BASE` table centres on its `hhea` extent.
 #[test]

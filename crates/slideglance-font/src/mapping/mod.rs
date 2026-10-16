@@ -51,7 +51,7 @@
 //!   Aptos, Office's default since 2023, has no metric clone, and the
 //!   corpus reads a deck set in it closer to LibreOffice's page when it
 //!   is drawn in Arial, the default it replaced, than when it falls
-//!   through to the platform's sans (`testing/corpus/sweeps/
+//!   through to the platform's sans (`SlideGlance/slideglance:testing/corpus/sweeps/
 //!   f15-four-families.md` in SlideGlance 1, condition `aptos-arial`).
 //!   It therefore takes Arial's substitute, Liberation Sans.
 //!

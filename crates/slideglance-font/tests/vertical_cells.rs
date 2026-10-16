@@ -2,7 +2,7 @@
 //! faces: an upright punctuation mark's cell in `eaVert`, a stacked
 //! (`wordArtVert`) cell and a `kumimoji` row of digits, read from the
 //! vertical probe deck's PowerPoint export
-//! (`testing/corpus/decks/probes/vertical.pptx`).
+//! (`SlideGlance/slideglance:testing/corpus/decks/probes/vertical.pptx`).
 //!
 //! The faces are PowerPoint for Mac's, which this repository may use but
 //! not distribute, so every case reads them from where Office installs

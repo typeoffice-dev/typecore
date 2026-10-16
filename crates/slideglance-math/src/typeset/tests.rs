@@ -264,7 +264,7 @@ fn lines_of(t: &Typeset) -> Vec<(usize, f64)> {
 }
 
 /// PowerPoint 16.113 for Mac breaks an equation wider than its box
-/// before its operators (SlideGlance 1's `testing/corpus/probes/math_wrap.py`): a
+/// before its operators (SlideGlance 1's `SlideGlance/slideglance:testing/corpus/probes/math_wrap.py`): a
 /// relation opens a part of its own that does not follow a part it
 /// cannot share a line with, so `y` stands alone above `= a + b ...`,
 /// and a part wider than the box fills each line with as many binary
