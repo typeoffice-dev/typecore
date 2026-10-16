@@ -57,13 +57,30 @@ def run_props(size, face, bold):
     return attrs, latin
 
 
-def title(text, size, face, bold, rgb, turned=False):
-    """A title of `text` at `size` pt (unstated when None) in `face`, filled `rgb`."""
-    attrs, latin = run_props(size, face, bold)
+def title(text, size, face, bold, rgb, turned=False, lines=None, br=False, bare=False):
+    """A title of `text` at `size` pt (unstated when None) in `face`, filled `rgb`. `lines`, where
+    given, holds `(text, size)` for each paragraph in place of `text` and `size`; `br` sets the
+    lines in one paragraph broken by `a:br`; `bare` states no paragraph properties and nothing
+    but the language on the run, as the feature deck's writer charts do."""
     body = '<a:bodyPr rot="-5400000" vert="horz"/>' if turned else "<a:bodyPr/>"
+
+    def run(t, sz):
+        attrs, latin = run_props(sz, face, bold)
+        return f'<a:r><a:rPr lang="en-US"{attrs}>{latin}</a:rPr><a:t>{t}</a:t></a:r>'
+
+    def para(runs, sz):
+        attrs, latin = run_props(sz, face, bold)
+        return f"<a:p><a:pPr><a:defRPr{attrs}>{latin}</a:defRPr></a:pPr>{runs}</a:p>"
+
+    lines = lines or [(text, size)]
+    if bare:
+        paras = f'<a:p><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p>'
+    elif br:
+        paras = para('<a:br><a:rPr lang="en-US"/></a:br>'.join(run(t, sz) for t, sz in lines), lines[0][1])
+    else:
+        paras = "".join(para(run(t, sz), sz) for t, sz in lines)
     return (
-        f"<c:title><c:tx><c:rich>{body}<a:lstStyle/><a:p><a:pPr><a:defRPr{attrs}>{latin}</a:defRPr></a:pPr>"
-        f'<a:r><a:rPr lang="en-US"{attrs}>{latin}</a:rPr><a:t>{text}</a:t></a:r></a:p></c:rich></c:tx>'
+        f"<c:title><c:tx><c:rich>{body}<a:lstStyle/>{paras}</c:rich></c:tx>"
         f'<c:overlay val="0"/>{fill(rgb)}</c:title>'
     )
 
@@ -89,15 +106,30 @@ def num_ref(ref, values):
 SPACE_NO_FILL = "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>"
 
 
+def space_txpr(size):
+    """The chart space's text properties stating `size` pt, or nothing when None."""
+    if size is None:
+        return ""
+    return f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{size * 100}"/></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>'
+
+
 def chart(spec):
     """The chart part for one slide's `spec` (see `spec`)."""
     sers = ""
+    scale = spec.get("scale", 1)
+    categories = spec.get("categories") or CATEGORIES
+
+    def scaled(v):
+        v = round(v * scale, 6)
+        return int(v) if v == int(v) else v
+
     for i, (name, rgb, values) in enumerate(SERIES):
+        values = [scaled(v) for v in values]
         col = "BCD"[i]
         sers += (
             f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${col}$1", [name])}</c:tx>'
             f'<c:spPr><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></c:spPr>'
-            f'<c:invertIfNegative val="0"/><c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat>'
+            f'<c:invertIfNegative val="0"/><c:cat>{str_ref("Sheet1!$A$2:$A$5", categories)}</c:cat>'
             f'<c:val>{num_ref(f"Sheet1!${col}$2:${col}$5", values)}</c:val></c:ser>'
         )
     shown = spec["labels"] is not None
@@ -120,7 +152,8 @@ def chart(spec):
         t = spec.get(which)
         if not t:
             return ""
-        return title(t["text"], t.get("size"), t.get("face"), t.get("bold"), BOTTOM if which == "bottom" else LEFT, turned=which == "left")
+        return title(t["text"], t.get("size"), t.get("face"), t.get("bold"), BOTTOM if which == "bottom" else LEFT,
+                     turned=which == "left", lines=t.get("lines"), br=t.get("br", False), bare=t.get("bare", False))
 
     cat_ax = (
         f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling>{axis_tail("cat")}'
@@ -128,14 +161,16 @@ def chart(spec):
         '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
     )
     val_ax = (
-        f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+        f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="{scaled(40)}"/><c:min val="0"/></c:scaling>'
         f'{axis_tail("val")}<c:axPos val="{"b" if spec.get("bar") else "l"}"/><c:majorGridlines/>{axis_title("left")}'
-        f'<c:numFmt formatCode="General" sourceLinked="1"/>{ticks()}<c:crossAx val="1"/><c:crosses val="autoZero"/>'
-        '<c:crossBetween val="between"/><c:majorUnit val="10"/></c:valAx>'
+        f'<c:numFmt formatCode="{spec.get("format", "General")}" sourceLinked="{0 if spec.get("format") else 1}"/>{ticks()}'
+        f'<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="between"/><c:majorUnit val="{scaled(10)}"/></c:valAx>'
     )
     top = spec.get("title")
     chart_title = (
-        title(top["text"], top.get("size"), top.get("face"), top.get("bold"), TITLE) + "" if top else ""
+        title(top["text"], top.get("size"), top.get("face"), top.get("bold"), TITLE, lines=top.get("lines"), br=top.get("br", False),
+              bare=top.get("bare", False))
+        if top else ""
     )
     auto_deleted = '<c:autoTitleDeleted val="0"/>' if top else '<c:autoTitleDeleted val="1"/>'
     return (
@@ -145,7 +180,7 @@ def chart(spec):
         f'<c:gapWidth val="150"/><c:axId val="1"/><c:axId val="2"/></c:barChart>{cat_ax}{val_ax}'
         f'{"" if spec.get("bare_plot") else fill(PLOT)}</c:plotArea>'
         '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
-        f'{"" if spec.get("bare_space") else SPACE_NO_FILL}</c:chartSpace>'
+        f'{"" if spec.get("bare_space") else SPACE_NO_FILL}{space_txpr(spec.get("space_size"))}</c:chartSpace>'
     )
 
 
@@ -174,9 +209,10 @@ def rels(*entries):
     )
 
 
-def write_deck(name, specs, base=None, frame=FRAME, part=None):
+def write_deck(name, specs, base=None, frame=FRAME, part=None, default_style=None):
     """<name>.pptx over the base deck's masters (the fixture unless `base` names another), one
-    chart slide per spec in `frame`, its chart part `part(spec)` (`chart` unless given)."""
+    chart slide per spec in `frame`, its chart part `part(spec)` (`chart` unless given), its
+    presentation stating `default_style` as its `p:defaultTextStyle` where given."""
     zin = zipfile.ZipFile(base or deck_at(FIXTURES_COMMIT, BASE))
     zout = zipfile.ZipFile(os.path.join(OUT, name + ".pptx"), "w", zipfile.ZIP_DEFLATED)
     n = len(specs)
@@ -205,6 +241,9 @@ def write_deck(name, specs, base=None, frame=FRAME, part=None):
             assert k == 1
             # Sections name the base deck's slides.
             data = re.sub(r"<p:extLst>.*?</p:extLst>", "", data, flags=re.S)
+            if default_style is not None:
+                assert "<p:defaultTextStyle>" not in data
+                data = data.replace("</p:presentation>", f"<p:defaultTextStyle>{default_style}</p:defaultTextStyle></p:presentation>")
         zout.writestr(item, data.encode("utf-8") if isinstance(data, str) else data)
     for i, spec in enumerate(specs):
         zout.writestr(f"ppt/slides/slide{i + 1}.xml", slide_xml(frame))
@@ -293,5 +332,90 @@ def gradient_chart(spec):
 
 write_deck("gradient-chart", [{"filled": False}, {"filled": True}], base=FEATURE_DECK,
            frame=(457200, 1524000, 8382000, 4381500), part=gradient_chart)
+
+# Sizes no part states: a chart title, an axis title and tick labels stating none, over the
+# fixture's masters (whose presentation states no default text style) and over presentations whose
+# default text style states 14 or 24 pt at its first level, or 24 pt in `a:defPPr` alone; then the
+# chart title over a chart space stating 14 pt in its own text properties; then the two titles
+# stating no paragraph properties at all.
+UNSTATED = [spec(title={"text": "Chart Title Here"}), spec(bottom={"text": "Quarter"}), spec(labels={}),
+            spec(title={"text": "Chart Title Here"}, labels={}, space_size=14),
+            spec(title={"text": "Chart Title Here", "bare": True}), spec(bottom={"text": "Quarter", "bare": True})]
+
+
+def default_style(lvl1=None, defppr=None):
+    attrs = lambda sz: f' sz="{sz * 100}"' if sz else ""
+    return (f'<a:defPPr><a:defRPr lang="en-US"{attrs(defppr)}/></a:defPPr>'
+            f'<a:lvl1pPr marL="0" algn="l" defTabSz="914400"><a:defRPr{attrs(lvl1)} kern="1200">'
+            '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/>'
+            '<a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr>')
+
+
+write_deck("unstated-none", UNSTATED)
+write_deck("unstated-14", UNSTATED, default_style=default_style(lvl1=14))
+write_deck("unstated-24", UNSTATED, default_style=default_style(lvl1=24))
+write_deck("unstated-defppr-24", UNSTATED, default_style=default_style(defppr=24))
+
+# The value labels' band up the left with labels of other widths: one digit, two, four and six,
+# and two decimals, in four faces at three sizes; then a horizontal bar chart's category labels,
+# short and long.
+WIDTHS = [{"scale": 0.1}, {"scale": 1}, {"scale": 100}, {"scale": 10000}, {"scale": 1, "format": "0.00"}]
+write_deck("label-widths", [spec(labels={"size": s, "face": f}, **w) for f in ["Calibri", "Arial", "Verdana", "Times New Roman"]
+                            for s in [10, 18, 24] for w in WIDTHS]
+           + [spec(bar=True, labels={"size": s, "face": f}, categories=c) for f in ["Calibri", "Arial"] for s in [10, 18]
+              for c in [["A", "B", "C", "D"], ["North region", "South", "East coast", "West"]]])
+
+# A Latin axis title, and tick labels, set in East Asian faces PowerPoint bundles.
+EA_FACES = ["Malgun Gothic", "Batang", "Gulim", "Meiryo", "MingLiU", "MS Gothic", "MS PGothic", "MS Mincho",
+            "SimHei", "SimSun", "Yu Gothic", "Yu Mincho"]
+write_deck("ea-title-faces", [spec(bottom={"text": "Quarter", "size": s, "face": f, "bold": False}) for f in EA_FACES for s in [10, 18, 32]])
+write_deck("ea-label-faces", [spec(labels={"size": 18, "face": f}) for f in EA_FACES])
+
+# Titles of more than one line: two paragraphs at three sizes, three paragraphs, paragraphs of
+# two sizes, axis titles of two paragraphs, a line break inside one paragraph, and one long line.
+TWO = lambda s: [("Chart Title Here", s), ("Second Line", s)]
+write_deck("multi-line", [spec(title={"text": "", "face": f, "bold": False, "lines": TWO(s)}) for f in ["Calibri", "Arial"] for s in [10, 18, 32]]
+           + [spec(title={"text": "", "face": "Calibri", "bold": False, "lines": TWO(18) + [("Third Line", 18)]}),
+              spec(title={"text": "", "face": "Calibri", "bold": False, "lines": [("Chart Title Here", 12), ("Second Line", 24)]}),
+              spec(title={"text": "", "face": "Calibri", "bold": False, "lines": [("Chart Title Here", 24), ("Second Line", 12)]}),
+              spec(title={"text": "", "face": "Calibri", "bold": False, "lines": TWO(18), "br": True}),
+              spec(title={"text": "Quarterly sales by region for the whole of the financial year two thousand twenty six",
+                          "size": 32, "face": "Calibri", "bold": False})]
+           + [spec(**{k: {"text": "", "face": f, "bold": False, "lines": [("Quarter", 18), ("Second Line", 18)]}})
+              for k in ["bottom", "left"] for f in ["Calibri", "Arial"]])
+
+# Titles stating paragraph defaults but no size, and one stating no paragraph properties, under
+# chart spaces stating 8, 12, 18 and 24 pt in their text properties.
+write_deck("space-sizes", [spec(space_size=z, **part) for z in [8, 12, 18, 24]
+                           for part in [{"title": {"text": "Chart Title Here"}}, {"bottom": {"text": "Quarter"}},
+                                        {"left": {"text": "Sales"}}, {"title": {"text": "Chart Title Here", "bare": True}}]])
+
+# Chart titles long enough to break, made of one-letter words so the break falls within a word's
+# width of the limit: at 10 and 18 pt, in the 864 px frame and in one 480 px wide.
+LONG = " ".join(["i"] * 400)
+WRAPS = [spec(title={"text": LONG, "size": z, "face": "Calibri", "bold": False}) for z in [10, 18]]
+write_deck("title-wrap", WRAPS)
+write_deck("title-wrap-narrow", WRAPS, frame=(457200, 457200, 4572000, 3657600))
+
+# The feature deck's effect charts as they are and with their plot areas filled, to read where
+# PowerPoint ends their bars and clips their effects: chart-effects/style-3 (chart45),
+# series-column (chart46), soft-edge-column (chart49), scope-column (chart52) and gradients-1
+# (chart53).
+EFFECT_CHARTS = ["chart45", "chart46", "chart49", "chart52", "chart53"]
+
+
+def effect_chart(spec):
+    xml = zipfile.ZipFile(FEATURE_DECK).read(f"ppt/charts/{spec['chart']}.xml").decode("utf-8")
+    xml = re.sub(r'<c:externalData r:id="[^"]+">.*?</c:externalData>', "", xml, flags=re.S)
+    if spec["filled"]:
+        assert "</c:valAx><c:spPr>" not in xml
+        xml = xml.replace("</c:valAx>", "</c:valAx>" + fill(PLOT), 1)
+        if "xmlns:a=" not in xml:
+            xml = xml.replace("<c:chartSpace ", '<c:chartSpace xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" ', 1)
+    return xml
+
+
+write_deck("effect-charts", [{"chart": c, "filled": f} for c in EFFECT_CHARTS for f in [False, True]], base=FEATURE_DECK,
+           frame=(457200, 1524000, 8382000, 4381500), part=effect_chart)
 
 json.dump(SLIDES, open(os.path.join(OUT, "slides.json"), "w"), indent=1)

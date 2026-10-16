@@ -49,8 +49,32 @@ def spans(pg):
                         "size": round(s["size"], 2),
                         "font": s["font"],
                         "dir": [round(v, 3) for v in line["dir"]],
+                        "w": round((s["bbox"][2] - s["bbox"][0]) * 4 / 3, 2),
                     })
     return out
+
+
+# Decks whose every drawn path, clip and image is recorded, not only the filled boxes.
+RAW = {"effect-charts"}
+
+
+def colour(c):
+    return [round(v, 3) for v in c] if c else None
+
+
+def raw(pg):
+    paths, clips = [], []
+    for d in pg.get_drawings(extended=True):
+        r = d.get("scissor") if d["type"] == "clip" else d.get("rect")
+        box = [px(r.x0), px(r.y0), px(r.x1), px(r.y1)]
+        if d["type"] == "clip":
+            clips.append({"rect": box, "level": d.get("level")})
+        elif d["type"] != "group":
+            paths.append({"rect": box, "fill": colour(d.get("fill")), "stroke": colour(d.get("color")),
+                          "width": round((d.get("width") or 0) * 4 / 3, 3), "level": d.get("level")})
+    images = [{"rect": [px(i["bbox"][0]), px(i["bbox"][1]), px(i["bbox"][2]), px(i["bbox"][3])],
+               "size": [i["width"], i["height"]]} for i in pg.get_image_info()]
+    return {"paths": paths, "clips": clips, "images": images}
 
 
 readings = json.load(open(DEST)) if os.path.exists(DEST) else {}
@@ -63,6 +87,9 @@ for deck, specs in SLIDES.items():
     readings[deck] = []
     for i, spec in enumerate(specs):
         pg = pdf[pages.index(i + 1)]
-        readings[deck].append({"spec": spec, "boxes": boxes(pg), "spans": spans(pg)})
+        reading = {"spec": spec, "boxes": boxes(pg), "spans": spans(pg)}
+        if deck in RAW:
+            reading["raw"] = raw(pg)
+        readings[deck].append(reading)
 json.dump(readings, open(DEST, "w"), indent=1)
 print(f"wrote {DEST}")
