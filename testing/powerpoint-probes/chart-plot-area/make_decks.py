@@ -57,20 +57,22 @@ def run_props(size, face, bold):
     return attrs, latin
 
 
-def title(text, size, face, bold, rgb, turned=False, lines=None, br=False, bare=False):
+def title(text, size, face, bold, rgb, turned=False, lines=None, br=False, bare=False, run_bare=False, colour=None):
     """A title of `text` at `size` pt (unstated when None) in `face`, filled `rgb`. `lines`, where
     given, holds `(text, size)` for each paragraph in place of `text` and `size`; `br` sets the
     lines in one paragraph broken by `a:br`; `bare` states no paragraph properties and nothing
-    but the language on the run, as the feature deck's writer charts do."""
+    but the language on the run, as the feature deck's writer charts do; `run_bare` states the
+    size and face on the paragraph's `a:defRPr` alone; `colour` gives the `a:defRPr` a solid fill."""
     body = '<a:bodyPr rot="-5400000" vert="horz"/>' if turned else "<a:bodyPr/>"
 
     def run(t, sz):
-        attrs, latin = run_props(sz, face, bold)
+        attrs, latin = run_props(None, None, None) if run_bare else run_props(sz, face, bold)
         return f'<a:r><a:rPr lang="en-US"{attrs}>{latin}</a:rPr><a:t>{t}</a:t></a:r>'
 
     def para(runs, sz):
         attrs, latin = run_props(sz, face, bold)
-        return f"<a:p><a:pPr><a:defRPr{attrs}>{latin}</a:defRPr></a:pPr>{runs}</a:p>"
+        solid = f'<a:solidFill><a:srgbClr val="{colour}"/></a:solidFill>' if colour else ""
+        return f"<a:p><a:pPr><a:defRPr{attrs}>{solid}{latin}</a:defRPr></a:pPr>{runs}</a:p>"
 
     lines = lines or [(text, size)]
     if bare:
@@ -153,7 +155,8 @@ def chart(spec):
         if not t:
             return ""
         return title(t["text"], t.get("size"), t.get("face"), t.get("bold"), BOTTOM if which == "bottom" else LEFT,
-                     turned=which == "left", lines=t.get("lines"), br=t.get("br", False), bare=t.get("bare", False))
+                     turned=which == "left", lines=t.get("lines"), br=t.get("br", False), bare=t.get("bare", False),
+                     run_bare=t.get("run_bare", False), colour=t.get("colour"))
 
     cat_ax = (
         f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling>{axis_tail("cat")}'
@@ -169,7 +172,7 @@ def chart(spec):
     top = spec.get("title")
     chart_title = (
         title(top["text"], top.get("size"), top.get("face"), top.get("bold"), TITLE, lines=top.get("lines"), br=top.get("br", False),
-              bare=top.get("bare", False))
+              bare=top.get("bare", False), run_bare=top.get("run_bare", False), colour=top.get("colour"))
         if top else ""
     )
     auto_deleted = '<c:autoTitleDeleted val="0"/>' if top else '<c:autoTitleDeleted val="1"/>'
@@ -417,5 +420,82 @@ def effect_chart(spec):
 
 write_deck("effect-charts", [{"chart": c, "filled": f} for c in EFFECT_CHARTS for f in [False, True]], base=FEATURE_DECK,
            frame=(457200, 1524000, 8382000, 4381500), part=effect_chart)
+
+# Titles whose paragraph defaults state attributes but no `b`: a size, a face, both, a colour,
+# and the size and face on the paragraph alone with a bare run; then `b="0"` stated and nothing
+# stated, the two forms whose weight is read already.
+DEFAULTS = [{}] + [part for f in ["Calibri", "Arial"] for part in [
+    {"size": 14}, {"face": f}, {"size": 14, "face": f}, {"size": 14, "face": f, "run_bare": True},
+    {"size": 14, "face": f, "bold": False}]] + [{"colour": "C00000"}, {"size": 14, "colour": "C00000"}]
+write_deck("defrpr-bold", [spec(**{k: dict(text=text, **d)}) for k, text in [("title", "Chart Title Here"), ("bottom", "Quarter")]
+                           for d in DEFAULTS]
+           + [spec(left=dict(text="Sales", **d)) for d in [{"size": 14}, {"size": 14, "face": "Arial"}]])
+
+# Which of the series and the axis lines and tick marks PowerPoint draws on top: a column chart
+# (the T23 reading's kind), a horizontal bar chart, a line lying on both axes (first point on the
+# value axis with `crossBetween` midCat, the others at 0 on the category axis but one), an area
+# chart and a stacked area chart. The axis lines are 4 pt red with crossing tick marks, the
+# gridlines blue, the series green, and every path of the page is recorded.
+AXIS = "FF0000"
+GRID = "0000FF"
+SERIES_RGB = ["00B050", "00B0F0"]
+
+
+def ordered_chart(spec):
+    kind = spec["kind"]
+    line = kind == "line"
+    values = [[0, 0, 30, 0], [0, 10, 5, 0]] if line else [[18, 24, 21, 30], [12, 9, 15, 11]]
+    sers = ""
+    for i, vals in enumerate(values[: 1 if line else 2]):
+        look = (f'<c:spPr><a:ln w="76200" cap="flat"><a:solidFill><a:srgbClr val="{SERIES_RGB[i]}"/></a:solidFill></a:ln></c:spPr>'
+                '<c:marker><c:symbol val="none"/></c:marker>' if line else
+                f'<c:spPr><a:solidFill><a:srgbClr val="{SERIES_RGB[i]}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>')
+        tail = '<c:smooth val="0"/>' if line else ""
+        inv = '<c:invertIfNegative val="0"/>' if kind in ("col", "bar") else ""
+        sers += (f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${"BC"[i]}$1", [f"S{i + 1}"])}</c:tx>'
+                 f'{look}{inv}<c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat>'
+                 f'<c:val>{num_ref(f"Sheet1!${"BC"[i]}$2:${"BC"[i]}$5", vals)}</c:val>{tail}</c:ser>')
+    axes = '<c:axId val="1"/><c:axId val="2"/>'
+    if kind in ("col", "bar"):
+        plot = (f'<c:barChart><c:barDir val="{kind}"/><c:grouping val="clustered"/><c:varyColors val="0"/>{sers}'
+                f'<c:gapWidth val="150"/>{axes}</c:barChart>')
+    elif line:
+        plot = f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{sers}<c:marker val="1"/>{axes}</c:lineChart>'
+    else:
+        grouping = "stacked" if kind == "stacked-area" else "standard"
+        plot = f'<c:areaChart><c:grouping val="{grouping}"/><c:varyColors val="0"/>{sers}{axes}</c:areaChart>'
+    axis_ln = f'<c:spPr><a:ln w="50800"><a:solidFill><a:srgbClr val="{AXIS}"/></a:solidFill></a:ln></c:spPr>'
+    grid = f'<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{GRID}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>'
+    ticks = '<c:majorTickMark val="cross"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    bar = kind == "bar"
+    cat_ax = (f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>'
+              f'<c:axPos val="{"l" if bar else "b"}"/>{ticks}{axis_ln}<c:crossAx val="2"/><c:crosses val="autoZero"/>'
+              '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>')
+    between = "midCat" if line else "between"
+    val_ax = (f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+              f'<c:delete val="0"/><c:axPos val="{"b" if bar else "l"}"/>{grid}<c:numFmt formatCode="General" sourceLinked="1"/>'
+              f'{ticks}{axis_ln}<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="{between}"/>'
+              '<c:majorUnit val="10"/></c:valAx>')
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            f'<c:chartSpace {NS}><c:roundedCorners val="0"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+            f'{plot}{cat_ax}{val_ax}</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+            f'{SPACE_NO_FILL}</c:chartSpace>')
+
+
+write_deck("axis-order", [{"kind": k} for k in ["col", "bar", "line", "area", "stacked-area"]], part=ordered_chart)
+
+# Axis titles up the left taller than a fifth of the frame's height (76.8 px) or width (172.8 px
+# here, 96 px in a 480 px wide frame): 32 pt Latin text in Malgun Gothic of one, two and three
+# paragraphs and in Calibri of two, three and four; then titles along the bottom of three 18 pt
+# and two 32 pt paragraphs in Calibri, whose boxes pass a fifth of the height in a Latin face.
+TALL = ([spec(left={"text": "", "face": "Malgun Gothic", "bold": False, "lines": [("Sales", 32)] * n}) for n in [1, 2, 3]]
+        + [spec(left={"text": "", "face": "Calibri", "bold": False, "lines": [("Sales", 32)] * n}) for n in [2, 3, 4]]
+        + [spec(bottom={"text": "", "face": "Calibri", "bold": False, "lines": [("Quarter", z)] * n}) for z, n in [(18, 3), (32, 2)]])
+# In the 480 px wide frame, single lines taller than the cap: 48 pt in Malgun Gothic and 72 pt in
+# Calibri up the left, 48 pt in Calibri along the bottom.
+ONE = [spec(left={"text": "Sales", "size": z, "face": f, "bold": False}) for f, z in [("Malgun Gothic", 48), ("Calibri", 72)]] \
+    + [spec(bottom={"text": "Quarter", "size": 48, "face": "Calibri", "bold": False})]
+write_deck("left-cap", TALL)
+write_deck("left-cap-narrow", TALL + ONE, frame=(457200, 457200, 4572000, 3657600))
 
 json.dump(SLIDES, open(os.path.join(OUT, "slides.json"), "w"), indent=1)
