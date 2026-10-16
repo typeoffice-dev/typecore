@@ -41,6 +41,9 @@ compares it with these readings.
 | `multi-line` | titles of more than one line | two paragraphs at 10, 18 and 32 pt in Calibri and Arial; three paragraphs; paragraphs of 12 and 24 pt; a line broken by `a:br`; one long line; axis titles of two paragraphs |
 | `title-wrap`, `title-wrap-narrow` | a chart title of one-letter words long enough to break | 10 and 18 pt, in the 864 px frame and in one 480 px wide |
 | `effect-charts` | the feature deck's `chart-effects/style-3`, `series-column`, `soft-edge-column`, `scope-column` and `gradients-1` charts, each as it is and with its plot area filled; every path, clip and picture of the page is recorded | |
+| `defrpr-bold` | a chart title and an axis title along the bottom whose paragraph defaults state no `b`; two axis titles up the left | the defaults stating nothing, a size, a face, both, a fill, a size and a fill, the size and face on the paragraph alone over a bare run, and `b="0"`, in Calibri and Arial |
+| `axis-order` | 4 pt red axis lines with crossing tick marks, blue gridlines, green series; every path of the page is recorded | a column chart, a horizontal bar chart, a 6 pt line lying on both axes, an area chart and a stacked area chart |
+| `left-cap`, `left-cap-narrow` | axis titles up the left of 32 pt paragraphs (one to three in Malgun Gothic, two to four in Calibri) and along the bottom (three of 18 pt, two of 32 pt, Calibri); in the narrow deck also single lines of 48 pt Malgun Gothic and 72 pt Calibri up the left and 48 pt Calibri along the bottom | the frame: 864 and 480 px wide |
 
 The faces were chosen for where their metrics part: Arial's `hhea` line with its gap (1.1499 em)
 is larger than its Windows extent (1.1172 em), Corbel's the other way (1.2075 against 1.2207),
@@ -53,7 +56,9 @@ sessions (250 s and 243 s for everything in them) and read back the same to the 
 pixel; `title-faces` and `label-faces` came from the second session, `writer-chart` and
 `bar-labels`, `bare-plot` and `gradient-chart` from one session each; the `unstated-*`,
 `label-widths`, `ea-*`, `multi-line` and `effect-charts` decks from one session (260 s), and
-`space-sizes` and `title-wrap*` from another (82 s), in the same build. E is a face's single-line extent (`usWinAscent` plus
+`space-sizes` and `title-wrap*` from another (82 s), in the same build; `defrpr-bold`,
+`axis-order` and `left-cap*` from one session (125 s), and `left-cap-narrow` again with its single
+lines from another. E is a face's single-line extent (`usWinAscent` plus
 `usWinDescent`, or the `hhea` pair where `fsSelection` bit 7 asks for the typographic metrics),
 A its ascent, and H its `hhea` ascender, descender and line gap together, each as a share of the
 size.
@@ -103,5 +108,19 @@ size.
   edges, the styled bars of `c:style` 42) clipped to the plot area, and its PDF writes that clip
   rounded down to 0.24 pt: at 605.12 px of the page where the plot's foot and the solid bar fills
   stand at 605.33. It draws the gridlines, then the bars, then the axis lines and tick marks.
+- **Weight of a title**: a title paragraph whose `a:defRPr` states no `b` drew bold whatever else
+  it stated (a size, a face, a fill, or the size and face on the paragraph alone over a run stating
+  only its language), in the chart title and the axis titles; one stating `b="0"` drew regular.
+- **What draws over the series**: in a column, horizontal bar, area and stacked area chart the PDF
+  draws the gridlines, then the series, then the axis lines and tick marks; in a line chart the
+  gridlines, then the axis lines and tick marks, then the line.
+- **Tall axis titles**: an axis title keeps the whole lines whose box stands within a fifth of the
+  frame's side across it (its width for a title up the left, its height for one along the bottom),
+  at least one, and the last line kept ends in `…`: up the left, two 32 pt lines in Malgun Gothic
+  (151.5 px) and three in Calibri (160.2 px) of 172.8 px, one of each of 96 px; along the bottom,
+  two 18 pt lines (62.6 px) and one 32 pt line of 76.8 px. A single line taller than that keeps its
+  box, and the plot stands the fifth from the inset: along the bottom the box runs past the frame's
+  inset, up the left it stands at the inset and runs into the plot (48 pt Malgun Gothic and 72 pt
+  Calibri, boxes of 114.7 and 121.2 px, the plot from 110.67 px in the 480 px frame).
 - **The writer chart**: its titles are 18 pt Arial, the bottom one 31.6 px high, and the plot stands
   at 46.27, 14.67, 803.07 x 323.07 px with or without its legend, as the title box rule gives.
