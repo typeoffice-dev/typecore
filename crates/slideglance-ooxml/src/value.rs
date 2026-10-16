@@ -1,5 +1,7 @@
 //! Attribute values in their XSD value space.
 
+use std::hash::{Hash, Hasher};
+
 /// A value an attribute or a simple-content element holds.
 pub trait Value: Sized {
     fn parse(s: &str) -> Result<Self, String>;
@@ -52,6 +54,60 @@ impl Value for f64 {
     }
     fn format(&self) -> String {
         self.to_string()
+    }
+}
+
+/// An `xsd:double` a schema-bound field holds. Equality is total, so a model holding a
+/// `NaN` (a SmartArt layout's rule factors state `fact="NaN" max="NaN"`) equals itself:
+/// two values are equal when they are written the same, that is when both are `NaN`
+/// (every `NaN` is written `NaN`) or their bits are equal. `0` and `-0` are therefore
+/// different values, as the two texts they write are.
+#[derive(Debug, Clone, Copy)]
+pub struct XsdDouble(pub f64);
+
+impl XsdDouble {
+    /// The bits that name this value: every `NaN` is one value.
+    fn key(self) -> u64 {
+        if self.0.is_nan() {
+            f64::NAN.to_bits()
+        } else {
+            self.0.to_bits()
+        }
+    }
+}
+
+impl PartialEq for XsdDouble {
+    fn eq(&self, other: &Self) -> bool {
+        self.key() == other.key()
+    }
+}
+
+impl Eq for XsdDouble {}
+
+impl Hash for XsdDouble {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.key().hash(state);
+    }
+}
+
+impl From<f64> for XsdDouble {
+    fn from(value: f64) -> Self {
+        XsdDouble(value)
+    }
+}
+
+impl From<XsdDouble> for f64 {
+    fn from(value: XsdDouble) -> Self {
+        value.0
+    }
+}
+
+impl Value for XsdDouble {
+    fn parse(s: &str) -> Result<Self, String> {
+        f64::parse(s).map(XsdDouble)
+    }
+    fn format(&self) -> String {
+        self.0.format()
     }
 }
 
