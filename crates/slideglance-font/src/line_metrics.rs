@@ -62,7 +62,8 @@ pub fn baseline_on_whole_point_pt(offset_pt: f64) -> f64 {
 /// [`SINGLE_LINE_PITCH_EM`] line. The line takes the largest part above
 /// and the largest part below among its faces, and its share is
 /// `SINGLE_LINE_PITCH_EM` times the part above over the sum of the two. A
-/// line of one face, or of faces all at one share, keeps that share.
+/// line of one face, or of faces all at one share (within [`SAME_SHARE`]),
+/// keeps that share.
 ///
 /// The faces are those the line's glyphs are drawn in and the Latin face
 /// of the mark that ends it: the paragraph mark on a paragraph's last
@@ -84,22 +85,25 @@ pub fn baseline_on_whole_point_pt(offset_pt: f64) -> f64 {
 /// descent in em 1057.
 #[must_use]
 pub fn line_ascender_ratio(shares: impl IntoIterator<Item = f64>) -> Option<f64> {
-    let mut parts: Option<(f64, f64, f64)> = None;
+    let mut shares = shares.into_iter();
+    let first = shares.next()?;
+    let (mut highest, mut lowest) = (first, first);
     for share in shares {
-        let below = SINGLE_LINE_PITCH_EM - share;
-        parts = Some(match parts {
-            None => (share, below, share),
-            Some((above, deepest, first)) => (above.max(share), deepest.max(below), first),
-        });
+        highest = highest.max(share);
+        lowest = lowest.min(share);
     }
-    let (above, below, first) = parts?;
-    // One share, or all alike, is kept as it is, so a line of one face
+    // Faces at one share, read from a face's tables by two routes that may
+    // part in the last bits, keep the first as it is, so a line of one face
     // sets the same float it always has.
-    if above == first && below == SINGLE_LINE_PITCH_EM - first {
+    if highest - lowest <= SAME_SHARE {
         return Some(first);
     }
-    (above + below > 0.0).then(|| SINGLE_LINE_PITCH_EM * above / (above + below))
+    let below = SINGLE_LINE_PITCH_EM - lowest;
+    (highest + below > 0.0).then(|| SINGLE_LINE_PITCH_EM * highest / (highest + below))
 }
+
+/// How far apart two single-line shares may lie and still be one face's.
+pub const SAME_SHARE: f64 = 1e-9;
 
 /// The size of the first run that names one, in pt; 18 pt when none does.
 #[must_use]
