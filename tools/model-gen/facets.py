@@ -21,7 +21,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gen import XS, Sdk, XsdDefs  # noqa: E402
+from gen import XS, Sdk, XsdDefs, leaves_of  # noqa: E402
 
 # Bounds the built-in integer types imply, by SDK value class and by XSD type.
 SDK_INTEGERS = {"Int32Value": (-2**31, 2**31 - 1), "Int64Value": (-2**63, 2**63 - 1), "UInt32Value": (0, 2**32 - 1),
@@ -34,6 +34,7 @@ XSD_INTEGERS = {"int": (-2**31, 2**31 - 1), "long": (-2**63, 2**63 - 1), "short"
                 "nonNegativeInteger": (0, None), "positiveInteger": (1, None), "negativeInteger": (None, -1),
                 "nonPositiveInteger": (None, 0)}
 XSD_DECIMALS = {"double", "float", "decimal"}
+SHARED_TYPES = "http://schemas.openxmlformats.org/officeDocument/2006/sharedTypes"
 
 
 class Member:
@@ -283,6 +284,98 @@ def bound_attributes(schema_dir):
     return out
 
 
+def bound_children(schema_dir):
+    """(ct, child) for every simple child element the model's schema structs bind: a field
+    `#[ooxml(child = ..., simple)]`, or such a variant of a choice enum a struct's choice field
+    holds."""
+    out = set()
+    for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+        rel = os.path.relpath(path, schema_dir)
+        module = rel.split(os.sep)[0].removesuffix(".rs")
+        text = open(path, encoding="utf-8").read()
+        for block in re.split(r'(?=#\[ooxml\(ct = ")', text)[1:]:
+            ct = re.match(r'#\[ooxml\(ct = "([^"]+)"\)\]', block).group(1)
+            body = block.split("\n}\n", 1)[0]
+            for child in re.findall(r'#\[ooxml\(child = "([^"]+)", simple', body):
+                out.add((ct, child))
+            for enum in re.findall(r'#\[ooxml\(choice[^\]]*\]\s*pub \w+: (?:Option<|Vec<)(?:Box<)?(\w+)', body):
+                choice_owner.setdefault((module, enum), set()).add(ct)
+    for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+        rel = os.path.relpath(path, schema_dir)
+        module = rel.split(os.sep)[0].removesuffix(".rs")
+        text = open(path, encoding="utf-8").read()
+        for name, body in re.findall(r'pub enum (\w+) \{(.*?)\n\}', text, re.S):
+            for ct in choice_owner.get((module, name), ()):
+                for child in re.findall(r'#\[ooxml\(child = "([^"]+)", simple', body):
+                    out.add((ct, child))
+    return out
+
+
+choice_owner = {}
+
+
+def xsd_element_type(xsd, node, qname, depth=0):
+    """The type key of the element `qname` a complex type's particle declares, through its
+    groups and its extension base."""
+    if node is None or depth > 8:
+        return None
+    for c in node.iter():
+        if c.tag == XS + "element":
+            if c.get("ref"):
+                key = xsd.key(c, c.get("ref"))
+                if key == qname:
+                    decl = xsd.elements.get(key)
+                    if decl is not None and decl.get("type"):
+                        return xsd.key(decl, decl.get("type"))
+                    return None
+            elif c.get("name"):
+                tns = c.getroottree().getroot().get("targetNamespace")
+                if f"{xsd.prefix_of.get(tns, '?')}:{c.get('name')}" == qname:
+                    return xsd.key(c, c.get("type")) if c.get("type") else "xsd:string"
+        elif c.tag == XS + "group" and c.get("ref"):
+            found = xsd_element_type(xsd, xsd.groups.get(xsd.key(c, c.get("ref"))), qname, depth + 1)
+            if found:
+                return found
+        elif c.tag in (XS + "extension", XS + "restriction") and c.get("base"):
+            base = xsd.complex.get(xsd.key(c, c.get("base")))
+            if base is not None:
+                found = xsd_element_type(xsd, base, qname, depth + 1)
+                if found:
+                    return found
+    return None
+
+
+def child_facets(sdk, xsd, ct, child):
+    """The members a simple child element's value takes, or None when it takes every
+    lexical form: as the SDK's validators for the element's type state it, else as the XSD
+    declares the element's type."""
+    d = sdk.definition(ct)
+    for leaf in leaves_of(d.get("Particle") if d else None):
+        ty, _, elem = leaf["Name"].partition("/")
+        if elem != child:
+            continue
+        entry = next((t for t in sdk.entries.get(ty, []) if t["Name"] == leaf["Name"]), {})
+        validators = [v for v in entry.get("Validators", []) if v.get("Name") in ("NumberValidator", "StringValidator")]
+        base = xsd_members(xsd, ty) if ty.startswith("xsd:") else None
+        for v in validators:
+            vt = v.get("Type") or ""
+            if base is None and vt.startswith("xsd:"):
+                base = xsd_members(xsd, vt)
+        if base is None and any(v["Name"] == "StringValidator" for v in validators):
+            base = [Member("text")]
+        if base is not None:
+            for m in base:
+                for v in validators:
+                    apply_sdk(m, v)
+            if not any(m.free() for m in base):
+                return base
+        break
+    ty = xsd_element_type(xsd, xsd.complex.get(ct), child)
+    if ty is not None and (ty.startswith("xsd:") or ty in xsd.simple):
+        return xsd_members(xsd, ty)
+    return None
+
+
 def rust_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -331,12 +424,18 @@ def render_member(m, patterns):
     return f"Member {{ kind: {kind}, {lengths}, patterns: &[{', '.join(pattern_ids)}] }}"
 
 
-def render(rows):
-    patterns = []
+def render_rows(rows, patterns):
     body = []
     for (ct, attr), members in rows:
         rendered = ", ".join(render_member(m, patterns) for m in members)
         body.append(f"    Facets {{ ct: {rust_str(ct)}, attr: {rust_str(attr)}, any_of: &[{rendered}] }},")
+    return body
+
+
+def render(rows, child_rows):
+    patterns = []
+    attrs = render_rows(rows, patterns)
+    children = render_rows(child_rows, patterns)
     out = ["// Generated by tools/model-gen/facets.py from the Open XML SDK schema descriptions and the",
            "// ECMA-376 schemas. Do not edit; rerun the generator.",
            "",
@@ -350,13 +449,27 @@ def render(rows):
            "/// The facets of every bound attribute that has any, sorted by type and attribute.",
            "#[rustfmt::skip]",
            "pub(super) const FACETS: &[Facets] = &["]
-    out += body
+    out += attrs
+    out += ["];",
+            "",
+            "/// The facets of every bound simple child element that has any, sorted by type and",
+            "/// element; `attr` holds the element's qualified name.",
+            "#[rustfmt::skip]",
+            "pub(super) const CHILD_FACETS: &[Facets] = &["]
+    out += children
     out.append("];")
-    # Bound is used only when a decimal row has a bound.
     text = "\n".join(out) + "\n"
-    if "Bound {" not in "\n".join(body):
+    if "Bound {" not in "\n".join(attrs + children):
         text = text.replace("use super::{Bound, Facets, Kind, Member};", "use super::{Facets, Kind, Member};")
     return text
+
+
+def keep(members):
+    """Whether a row is worth checking: some member limits its values, none takes everything,
+    and not all are tokens a token enum already refuses."""
+    if not members or any(m.free() for m in members) or not any(m.has_facets() for m in members):
+        return False
+    return not all(m.kind == "tokens" for m in members)
 
 
 def main():
@@ -365,6 +478,8 @@ def main():
     sdk_dir, ecma_dir, schema_dir, out_path = args
     sdk = Sdk(sdk_dir)
     prefix_of = {u: p for p, u in sdk.prefix_uri.items()}
+    # The shared simple types (`s:ST_Guid`) the ECMA-376 schemas name.
+    prefix_of.setdefault(SHARED_TYPES, "s")
     xsd = XsdDefs(ecma_dir, prefix_of)
     bound_attrs = bound_attributes(schema_dir)
 
@@ -385,24 +500,22 @@ def main():
             if key not in described:
                 facets[key] = members
 
-    rows = []
-    for key in sorted(bound_attrs):
-        members = facets.get(key)
-        if not members or any(m.free() for m in members) or not any(m.has_facets() for m in members):
-            continue
-        if all(m.kind == "tokens" for m in members):
-            continue
-        rows.append((key, members))
-    text = render(rows)
+    rows = [(key, facets[key]) for key in sorted(bound_attrs) if keep(facets.get(key))]
+    child_rows = []
+    for ct, child in sorted(bound_children(schema_dir)):
+        members = child_facets(sdk, xsd, ct, child)
+        if keep(members):
+            child_rows.append(((ct, child), members))
+    text = render(rows, child_rows)
     if check:
         current = open(out_path, encoding="utf-8").read() if os.path.exists(out_path) else ""
         if current != text:
             sys.exit(f"facets: {out_path} is not current; rerun tools/model-gen/facets.py")
-        print(f"facets: {len(rows)} rows, current")
+        print(f"facets: {len(rows)} attribute rows, {len(child_rows)} child rows, current")
         return
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(text)
-    print(f"facets: {len(rows)} rows")
+    print(f"facets: {len(rows)} attribute rows, {len(child_rows)} child rows")
 
 
 if __name__ == "__main__":
