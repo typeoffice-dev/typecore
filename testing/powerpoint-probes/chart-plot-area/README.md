@@ -14,7 +14,11 @@ commit `f2cc0b84deaabf1144b6834ca70392c7f9a88b5e` holds it (`FIXTURES_COMMIT`); 
 
 `run.sh` writes the decks and `slides.json` (what each slide states), has PowerPoint draw them
 through `testing/reference render`, and `read.py` (PyMuPDF) writes `readings.json`: each slide's
-spec, its filled boxes and its text spans, in px at 96 dpi from the frame's top-left.
+spec, its filled boxes and its text spans (with each span's width from the decks that hold it),
+in px at 96 dpi from a frame standing 36 pt in from the page's top-left; the decks whose frame
+stands lower (`writer-chart`, `gradient-chart`, `effect-charts`) read 112 px lower than their
+frame's top. `read.py` replaces only the decks whose render folder it is given, so a run of some
+decks keeps the others' readings.
 `crates/slideglance-render/src/chart/layout/tests/probe.rs` lays every slide out again and
 compares it with these readings.
 
@@ -30,6 +34,13 @@ compares it with these readings.
 | `bare-plot` | nothing but the plot, axes deleted | its area filled; unfilled (read from its bars); unfilled in a chart space stating no `c:spPr` |
 | `writer-chart` | the feature deck's `charts/stacked-column` chart, as it is, filled, and filled with its legend taken out | |
 | `gradient-chart` | the feature deck's `chart-effects/gradients-2` chart, which states nothing but the plot, as it is and with its plot area filled | |
+| `unstated-none`, `unstated-14`, `unstated-24`, `unstated-defppr-24` | a chart title, an axis title and tick labels stating no size; the chart title under a chart space stating 14 pt; titles stating no paragraph properties | the presentation's default text style: none, 14 or 24 pt at its first level, 24 pt in `a:defPPr` alone |
+| `space-sizes` | a chart title, axis titles along the bottom and up the left stating paragraph defaults but no size, and a chart title stating no paragraph properties | the chart space's text size: 8, 12, 18 and 24 pt |
+| `label-widths` | value labels up the left; a horizontal bar chart's category labels | labels of one, two, four and six digits and of two decimals at 10, 18 and 24 pt in Calibri, Arial, Verdana and Times New Roman; short and long categories at 10 and 18 pt in Calibri and Arial |
+| `ea-title-faces`, `ea-label-faces` | a Latin axis title along the bottom; tick labels | 10, 18 and 32 pt (labels 18 pt) in Malgun Gothic, Batang, Gulim, Meiryo, MingLiU, MS Gothic, MS PGothic, MS Mincho, SimHei, SimSun, Yu Gothic and Yu Mincho |
+| `multi-line` | titles of more than one line | two paragraphs at 10, 18 and 32 pt in Calibri and Arial; three paragraphs; paragraphs of 12 and 24 pt; a line broken by `a:br`; one long line; axis titles of two paragraphs |
+| `title-wrap`, `title-wrap-narrow` | a chart title of one-letter words long enough to break | 10 and 18 pt, in the 864 px frame and in one 480 px wide |
+| `effect-charts` | the feature deck's `chart-effects/style-3`, `series-column`, `soft-edge-column`, `scope-column` and `gradients-1` charts, each as it is and with its plot area filled; every path, clip and picture of the page is recorded | |
 
 The faces were chosen for where their metrics part: Arial's `hhea` line with its gap (1.1499 em)
 is larger than its Windows extent (1.1172 em), Corbel's the other way (1.2075 against 1.2207),
@@ -40,7 +51,9 @@ Aptos asks for its typographic metrics, Consolas, Verdana and Cambria differ in 
 PowerPoint 16.113.4 (build 16.113.26100421), macOS 26.1. The first four decks were drawn in two
 sessions (250 s and 243 s for everything in them) and read back the same to the hundredth of a
 pixel; `title-faces` and `label-faces` came from the second session, `writer-chart` and
-`bar-labels`, `bare-plot` and `gradient-chart` from one session each. E is a face's single-line extent (`usWinAscent` plus
+`bar-labels`, `bare-plot` and `gradient-chart` from one session each; the `unstated-*`,
+`label-widths`, `ea-*`, `multi-line` and `effect-charts` decks from one session (260 s), and
+`space-sizes` and `title-wrap*` from another (82 s), in the same build. E is a face's single-line extent (`usWinAscent` plus
 `usWinDescent`, or the `hhea` pair where `fsSelection` bit 7 asks for the typographic metrics),
 A its ascent, and H its `hhea` ascender, descender and line gap together, each as a share of the
 size.
@@ -52,26 +65,43 @@ size.
 - **Title baselines**: a title's baseline stands 1.5 pt below its box's top plus the line less
   the face's descent, rounded to the whole point, on every one of the 58 title slides in those
   eight faces.
-- **Malgun Gothic titles**: a Latin title set in Malgun Gothic stood its box 1.3 times E high
-  (1.729 em at 10, 18 and 32 pt); one East Asian face does not settle a rule, so the layout does
-  not model it.
+- **East Asian faces**: a Latin title set in any of the twelve East Asian faces stood its line at
+  1.3 times E whatever H, within 0.02 px; their `OS/2.ulCodePageRange1` names a Japanese, Chinese
+  or Korean code page, and none of the Latin faces' does. Its baseline stood 1.5 pt below the box's
+  top plus A and half of what the line adds to E, rounded to the whole point. A 32 pt title in
+  Malgun Gothic or Meiryo, whose box exceeds a fifth of the frame's height, stood the plot's foot a
+  fifth of the frame over the inset and ran its box past it.
 - **Insets**: with the axes deleted, the plot stands 11 pt in from every edge of the frame, with
   or without a fill on its area or the chart space, titled or not (`gradient-chart`: 14.667 to
   445.333 px of a 460 px frame); an axis title stands 11 pt from the frame's edge with the plot
   against it; the chart title stands 6 pt from the frame's top with the plot 11 pt below it.
-- **Gradient bars in the raster**: in `gradient-chart`'s PNG the bars' gradient fills end at
-  605.0 px where the plot's foot stands at 605.33 px in the PDF: pdftocairo snaps the shading's
-  clip to the pixel, so a bar's foot drawn where the PDF puts it differs from the reference by a
-  row of strong pixels.
+- **Gradient bars in the raster**: in `gradient-chart`'s PNG the bars' gradient fills end a row
+  above the plot's foot at 605.33 px: the PDF clips the shading at the plot area's clip, which
+  it writes rounded down to 0.24 pt (605.12 px; read in `effect-charts` from the
+  `chart-effects/gradients-1` bars, whose own clip runs to 605.33), so a bar's foot drawn where
+  the plot's foot stands differs from the reference by a row of strong pixels.
 - **Side labels at the top**: the plot's top stands at the greater of 11 pt and 5 pt plus half of
   E times the side labels' size, in all nine faces within 0.01 px.
 - **Labels along the bottom**: the plot's foot stands 6.5 pt plus E and two thirds of A times the
   labels' size above the frame's foot, for column charts' categories and bar charts' values in all
   nine faces within 0.03 px; an axis title beneath them adds 8 px and its box.
-- **Side label band**: the plot's left edge stands past the widest value label by a gap that grows
-  with the size by a share differing from face to face (0.760 to 0.776 of E); not settled, and the
-  layout keeps its 10 pt Calibri readings for it.
-- **Unstated sizes**: titles stating no size drew at 10 pt over the fixture's masters and at 18 pt
-  (in Arial) over the feature deck's, whose default text style states 18 pt.
+- **Side label band**: value labels up the left start 6.5 pt in from the frame, and the plot's
+  left edge stands past the widest by five sixths of A plus half of the descent, times the size
+  (0.851 of the size in Times New Roman to 1.028 in Malgun Gothic), within 0.7 px of the widths
+  the PDF states over every slide of `label-widths` and `ea-label-faces`; a horizontal bar chart's
+  category labels the same.
+- **Unstated sizes**: the presentation's default text style decides nothing. A title paragraph
+  stating `a:defRPr` but no size drew bold in the theme's minor face, an axis title at the chart
+  space's text size and the chart title at 1.2 times it (its box standing that size's lines, its
+  PDF stating the text at the whole point), both at 10 pt under a chart space stating no size. A
+  title paragraph stating no properties drew at 18 pt in Arial, not bold, under every chart space
+  and default text style; the feature deck's writer charts are of that kind.
+- **Lines**: a title of several paragraphs, of paragraphs of two sizes or of lines broken by
+  `a:br` stood its lines summed, each line by the box rule, within 0.03 px. A chart title broke
+  where its next word would take the text past four fifths of the frame less 8 px.
+- **Effect charts**: PowerPoint draws gradient fills and effect pictures (glow, shadows, soft
+  edges, the styled bars of `c:style` 42) clipped to the plot area, and its PDF writes that clip
+  rounded down to 0.24 pt: at 605.12 px of the page where the plot's foot and the solid bar fills
+  stand at 605.33. It draws the gridlines, then the bars, then the axis lines and tick marks.
 - **The writer chart**: its titles are 18 pt Arial, the bottom one 31.6 px high, and the plot stands
   at 46.27, 14.67, 803.07 x 323.07 px with or without its legend, as the title box rule gives.
