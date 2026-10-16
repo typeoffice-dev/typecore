@@ -8,6 +8,10 @@
 //! is still an `Option`, so input that lacks it reads and `missing_required` reports it.
 //! On an enum: `#[ooxml(choice)]`, and on each single-field variant `#[ooxml(child = "a:name")]`
 //! or `#[ooxml(child = "a:name", simple)]`.
+//!
+//! A simple element takes `value_attr = "val"` where producers hold its value in that attribute
+//! instead of text, as PowerPoint writes `<cx:binCount val="5"/>`: it reads either form and
+//! writes the attribute.
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Ts;
@@ -23,6 +27,7 @@ struct Spec {
     attr: Option<String>,
     child: Option<String>,
     simple: bool,
+    value_attr: Option<String>,
     choice: bool,
     unknown: bool,
     required: bool,
@@ -41,6 +46,8 @@ fn spec(attrs: &[Attribute]) -> Result<Spec> {
                 s.child = Some(m.value()?.parse::<LitStr>()?.value());
             } else if m.path.is_ident("simple") {
                 s.simple = true;
+            } else if m.path.is_ident("value_attr") {
+                s.value_attr = Some(m.value()?.parse::<LitStr>()?.value());
             } else if m.path.is_ident("choice") {
                 s.choice = true;
             } else if m.path.is_ident("unknown") {
@@ -54,8 +61,19 @@ fn spec(attrs: &[Attribute]) -> Result<Spec> {
             }
             Ok(())
         })?;
+        if s.value_attr.is_some() && !s.simple {
+            return Err(Error::new_spanned(a, "value_attr needs simple"));
+        }
     }
     Ok(s)
+}
+
+/// `Some("name")` or `None`, as tokens, for a spec's value attribute.
+fn value_attr_tokens(s: &Spec) -> Ts {
+    match &s.value_attr {
+        Some(v) => quote!(Some(#v)),
+        None => quote!(None),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -148,7 +166,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
         if s.text {
             text_field = Some(id.clone());
             decls.push(quote! { let mut #tmp: Option<String> = None; });
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None, element: None, value: "String", many: false } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Text, xml: "", required: false, choice: None, element: None, value: "String", many: false, value_attr: None } });
             continue;
         }
         let (c, inner) = card(&f.ty)?;
@@ -174,7 +192,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                     quote! { if self.#id.is_none() { out.push(format!("{}@{}", #ct, #an)); } },
                 );
             }
-            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None, element: None, value: #value_name, many: false } });
+            bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: ::slideglance_ooxml::FieldKind::Attribute, xml: #an, required: #required, choice: None, element: None, value: #value_name, many: false, value_attr: None } });
             continue;
         }
         let idx = child_index;
@@ -184,16 +202,24 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
         } else if s.choice {
             declares.push(quote! { <#inner as ::slideglance_ooxml::Choice>::matches(uri, local) });
         }
+        let va = value_attr_tokens(&s);
         let (test, read_one, write_one, check_one, kind, xml_name, choice_binding, element, value) =
             if let Some(cn) = &s.child {
                 let test = name_test(cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
                 if s.simple {
+                    let write = match &s.value_attr {
+                        Some(va) => {
+                            quote! { c.simple_attr(#cn, #va, &::slideglance_ooxml::Value::format(v)); }
+                        }
+                        None => quote! { c.simple(#cn, &::slideglance_ooxml::Value::format(v)); },
+                    };
                     (
-                        // A simple element has no attributes to read; one carrying an
-                        // attribute is kept whole as an opaque fragment so nothing is lost.
-                        quote! { #test && s.attrs.is_empty() },
-                        quote! { { let t = r.text(&s)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
-                        quote! { { let mut c = w.child(); c.simple(#cn, &::slideglance_ooxml::Value::format(v)); c } },
+                        // A simple element has no attributes to read but its value attribute;
+                        // one carrying another is kept whole as an opaque fragment so nothing
+                        // is lost.
+                        quote! { #test && ::slideglance_ooxml::simple_start(&s, #va) },
+                        quote! { { let t = ::slideglance_ooxml::simple_text(r, &s, #cn, #va)?; <#inner as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))? } },
+                        quote! { { let mut c = w.child(); #write c } },
                         quote! { let _ = v; },
                         quote!(::slideglance_ooxml::FieldKind::Child),
                         cn.clone(),
@@ -264,7 +290,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
             }
         }
         let many = c == Card::Many;
-        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding, element: #element, value: #value, many: #many } });
+        bindings.push(quote! { ::slideglance_ooxml::FieldBinding { field: #field_name, kind: #kind, xml: #xml_name, required: #required, choice: #choice_binding, element: #element, value: #value, many: #many, value_attr: #va } });
     }
     let unknown =
         unknown_field.ok_or_else(|| Error::new_spanned(name, "missing #[ooxml(unknown)] field"))?;
@@ -406,6 +432,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
         let s = spec(&v.attrs)?;
         let cn = s
             .child
+            .clone()
             .ok_or_else(|| Error::new_spanned(v, "variant needs #[ooxml(child = ...)]"))?;
         let Fields::Unnamed(u) = &v.fields else {
             return Err(Error::new_spanned(v, "one unnamed field"));
@@ -418,16 +445,18 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
         let vid = &v.ident;
         tests.push(name_test(&cn, quote!(uri), quote!(local)));
         let test_s = name_test(&cn, quote!(s.uri.as_str()), quote!(s.local.as_str()));
+        let va = value_attr_tokens(&s);
         if s.simple {
-            start_tests.push(quote! { (#test_s && s.attrs.is_empty()) });
+            start_tests.push(quote! { (#test_s && ::slideglance_ooxml::simple_start(s, #va)) });
         } else {
             start_tests.push(quote! { (#test_s) });
         }
         if s.simple {
-            reads.push(quote! { if #test_s { let t = r.text(s)?; return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))?)); } });
-            writes.push(
-                quote! { #name::#vid(v) => w.simple(#cn, &::slideglance_ooxml::Value::format(v)), },
-            );
+            reads.push(quote! { if #test_s { let t = ::slideglance_ooxml::simple_text(r, s, #cn, #va)?; return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))?)); } });
+            writes.push(match &s.value_attr {
+                Some(a) => quote! { #name::#vid(v) => w.simple_attr(#cn, #a, &::slideglance_ooxml::Value::format(v)), },
+                None => quote! { #name::#vid(v) => w.simple(#cn, &::slideglance_ooxml::Value::format(v)), },
+            });
             checks.push(quote! { #name::#vid(_) => {} });
             walks.push(quote! { #name::#vid(_) => {} });
         } else {
@@ -446,7 +475,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
                 String::new(),
             )
         };
-        variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, element: #element, value: #value } });
+        variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, element: #element, value: #value, value_attr: #va } });
     }
     Ok(quote! {
         impl ::slideglance_ooxml::Choice for #name {

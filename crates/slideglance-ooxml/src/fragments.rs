@@ -84,6 +84,44 @@ pub fn write_fragment<T: Element>(value: &T, name: &str) -> String {
     w.finish()
 }
 
+/// Whether a simple element's start tag `s` carries nothing its field drops: no attribute or,
+/// for a field whose value sits in `value_attr`, that attribute alone. An element failing this
+/// is kept whole, so an attribute nothing reads is never lost.
+pub fn simple_start(s: &Start, value_attr: Option<&str>) -> bool {
+    match (s.attrs.as_slice(), value_attr) {
+        ([], _) => true,
+        ([a], Some(name)) => a.uri.is_empty() && a.local == name,
+        _ => false,
+    }
+}
+
+/// The lexical value of the simple element `s` opened: its `value_attr` attribute when the
+/// start tag carries it, otherwise its text. An element holding both is refused, since
+/// either reading would drop the other.
+pub fn simple_text(
+    r: &mut Reader<'_>,
+    s: &Start,
+    name: &str,
+    value_attr: Option<&str>,
+) -> Result<String, ReadError> {
+    let attr = value_attr.and_then(|v| {
+        s.attrs
+            .iter()
+            .find(|a| a.uri.is_empty() && a.local == v)
+            .map(|a| a.value.clone())
+    });
+    let text = r.text(s)?;
+    match attr {
+        None => Ok(text),
+        Some(a) if text.trim().is_empty() => Ok(a),
+        Some(a) => Err(bad_value(
+            name,
+            &a,
+            &format!("the element also holds the text {text:?}"),
+        )),
+    }
+}
+
 pub fn bad_value(attr: &str, value: &str, e: &str) -> ReadError {
     err(format!("@{attr}={value:?}: {e}"))
 }

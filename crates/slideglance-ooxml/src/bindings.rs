@@ -26,6 +26,10 @@ pub struct FieldBinding {
     pub value: &'static str,
     /// Whether the field holds any number of elements (a `Vec`) rather than one.
     pub many: bool,
+    /// For a simple element, the unqualified attribute that holds its value where producers
+    /// write one (`val` for PowerPoint's `<cx:binCount val="5"/>`); `None` for one that holds
+    /// its value as text, and for everything that is not a simple element.
+    pub value_attr: Option<&'static str>,
 }
 
 /// A struct's binding to a complex type.
@@ -51,6 +55,8 @@ pub struct ChoiceVariant {
     pub xml: &'static str,
     pub element: Option<fn() -> TypeBinding>,
     pub value: &'static str,
+    /// As [`FieldBinding::value_attr`].
+    pub value_attr: Option<&'static str>,
 }
 
 /// A token enum's binding to a simple type.

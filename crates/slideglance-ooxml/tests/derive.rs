@@ -314,3 +314,61 @@ fn a_simple_element_with_an_attribute_is_kept_whole_in_place() {
     assert_eq!(b.bins, Some(Bins::Count(5)));
     assert!(b.unknown.children.is_empty());
 }
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(choice)]
+enum ValBins {
+    #[ooxml(child = "a:binCount", simple, value_attr = "val")]
+    Count(i64),
+    #[ooxml(child = "a:binSize", simple, value_attr = "val")]
+    Size(f64),
+}
+
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(ct = "a:CT_Binning")]
+struct ValBinning {
+    #[ooxml(child = "a:axisId", simple, value_attr = "val")]
+    axis_id: Vec<i64>,
+    #[ooxml(choice)]
+    bins: Option<ValBins>,
+    #[ooxml(unknown)]
+    unknown: Unknown,
+}
+
+/// A simple element declared with `value_attr` reads its value from that attribute or, as
+/// the schema gives it, from its text, and writes it in the attribute; one carrying any
+/// other attribute is kept whole, as for any simple element.
+#[test]
+fn a_simple_element_with_a_value_attribute_reads_either_form_and_writes_the_attribute() {
+    let xml = format!(
+        r#"<a:binning {A}><a:axisId val="0"/><a:axisId>1</a:axisId><a:axisId val="2" b="x"/><a:binSize>2.5</a:binSize></a:binning>"#
+    );
+    let b: ValBinning = read_fragment(xml.as_bytes()).expect("reads");
+    assert_eq!(b.axis_id, vec![0, 1]);
+    assert_eq!(b.bins, Some(ValBins::Size(2.5)));
+    assert_eq!(b.unknown.children.len(), 1);
+    let out = write_fragment(&b, "a:binning");
+    assert!(
+        out.contains(r#"<a:axisId val="0"/><a:axisId val="1"/>"#),
+        "{out}"
+    );
+    assert!(out.contains(r#"<a:binSize val="2.5"/>"#), "{out}");
+    let again: ValBinning = read_fragment(out.as_bytes()).expect("rereads");
+    assert_eq!(again, b, "{out}");
+
+    let count = format!(r#"<a:binning {A}><a:binCount val="5"/></a:binning>"#);
+    let b: ValBinning = read_fragment(count.as_bytes()).expect("reads");
+    assert_eq!(b.bins, Some(ValBins::Count(5)));
+    assert!(b.unknown.children.is_empty());
+    let out = write_fragment(&b, "a:binning");
+    assert!(out.contains(r#"<a:binCount val="5"/>"#), "{out}");
+
+    let binding = <ValBinning as slideglance_ooxml::Bound>::binding();
+    assert_eq!(binding.fields[0].value_attr, Some("val"));
+    let choice = binding.fields[1].choice.expect("a choice")();
+    assert!(choice.variants.iter().all(|v| v.value_attr == Some("val")));
+    assert_eq!(
+        <Binning as slideglance_ooxml::Bound>::binding().fields[0].value_attr,
+        None
+    );
+}

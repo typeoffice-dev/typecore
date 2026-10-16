@@ -147,6 +147,14 @@ impl Writer {
         }
     }
 
+    /// Writes a simple element whose value sits in its attribute `attr`, as PowerPoint writes
+    /// `<cx:binCount val="5"/>`.
+    pub fn simple_attr(&mut self, name: &str, attr: &str, value: &str) {
+        self.open(name);
+        self.attr(attr, value);
+        self.close_empty();
+    }
+
     /// A writer for one child, whose output and namespaces join this one's.
     pub fn child(&self) -> Writer {
         Writer {
