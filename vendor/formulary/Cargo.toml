@@ -33,6 +33,10 @@ categories = ["mathematics", "text-processing"]
 repository = "https://github.com/SlideGlance/slideglance"
 include = ["src/**/*.rs", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
 
+# The crate this one forks, which scripts/dependency-audit.py compares its version with.
+[package.metadata]
+fork-of = "formulary"
+
 [lib]
 name = "formulary"
 
