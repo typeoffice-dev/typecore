@@ -92,6 +92,16 @@ impl DisplayList {
         &self.images
     }
 
+    /// Every image of the table `with` answers for replaced by its answer, so every picture
+    /// naming it draws the new one.
+    pub fn replace_images(&mut self, mut with: impl FnMut(&ImageData) -> Option<ImageData>) {
+        for slot in &mut self.images {
+            if let Some(image) = with(slot) {
+                *slot = image;
+            }
+        }
+    }
+
     /// The image `id` names; `None` when it is not this list's.
     #[must_use]
     pub fn image(&self, id: ImageId) -> Option<&ImageData> {

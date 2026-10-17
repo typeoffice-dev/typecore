@@ -1,4 +1,5 @@
-//! JPEG, decoded to RGBA on the decoder's scalar path.
+//! JPEG, decoded to RGBA on the decoder's scalar path; a file of a coding process
+//! `zune-jpeg` refuses goes to [`crate::jpeg`].
 
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -8,6 +9,12 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 use crate::{ImageError, MAX_SIDE, Pixels, Samples, check_size};
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
+    // A file neither decoder reads keeps `zune-jpeg`'s reason.
+    baseline(bytes).or_else(|refused| crate::jpeg::decode(bytes).map_err(|_| refused))
+}
+
+/// A baseline or progressive 8-bit Huffman coded JPEG, through `zune-jpeg`.
+fn baseline(bytes: &[u8]) -> Result<Pixels, ImageError> {
     let malformed = |e: zune_jpeg::errors::DecodeErrors| ImageError::Malformed(e.to_string());
     let side = usize::try_from(MAX_SIDE).unwrap_or(usize::MAX);
     // No SIMD at run time either: the same file decodes to the same pixels

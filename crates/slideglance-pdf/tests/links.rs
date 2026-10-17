@@ -127,7 +127,8 @@ fn a_link_that_runs_code_is_refused() {
 
 #[test]
 fn what_an_svg_picture_cannot_carry_is_counted() {
-    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feTurbulence baseFrequency="0.1"/></filter><rect width="10" height="10" fill="#ff0000" filter="url(#f)"/></svg>"##;
+    // A group's blend mode is something the display list does not carry.
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><g style="mix-blend-mode:multiply"><rect width="10" height="10" fill="#ff0000"/></g></svg>"##;
     let mut list = slide(Vec::new());
     let id = list
         .add_image(ImageData {

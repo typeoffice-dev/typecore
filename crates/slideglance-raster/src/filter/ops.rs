@@ -1,8 +1,8 @@
 //! The primitives that move, combine and reshape images: offset,
-//! composite, blend, merge and morphology, on premultiplied channels as
-//! Filter Effects 1 and Compositing 1 state them.
+//! composite, blend, merge, morphology, displacement and tiling, on
+//! premultiplied channels as Filter Effects 1 and Compositing 1 state them.
 
-use slideglance_draw::{BlendMode, CompositeOp, MorphologyOp};
+use slideglance_draw::{BlendMode, Channel, CompositeOp, MorphologyOp};
 
 use super::plane::Plane;
 
@@ -66,7 +66,8 @@ pub(crate) fn composite(a: &Plane, b: &Plane, op: CompositeOp) -> Plane {
     }
 }
 
-/// `top` blended over `bottom` by `mode`.
+/// `top` blended over `bottom` by `mode`: Compositing 1's source-over with the mode's
+/// mixing function, on straight colours for the modes past the first five.
 pub(crate) fn blend(top: &Plane, bottom: &Plane, mode: BlendMode) -> Plane {
     let px = top
         .px
@@ -74,25 +75,31 @@ pub(crate) fn blend(top: &Plane, bottom: &Plane, mode: BlendMode) -> Plane {
         .zip(&bottom.px)
         .map(|(s, b)| {
             let (as_, ab) = (s[3], b[3]);
-            let channel = |i: usize| -> f32 {
-                let (cs, cb) = (s[i], b[i]);
-                match mode {
-                    BlendMode::Normal => cs + cb * (1.0 - as_),
-                    BlendMode::Multiply => cs * cb + cs * (1.0 - ab) + cb * (1.0 - as_),
-                    BlendMode::Screen => cs + cb - cs * cb,
-                    BlendMode::Darken => {
-                        (cs * ab).min(cb * as_) + cs * (1.0 - ab) + cb * (1.0 - as_)
-                    }
-                    BlendMode::Lighten => {
-                        (cs * ab).max(cb * as_) + cs * (1.0 - ab) + cb * (1.0 - as_)
-                    }
+            let alpha = as_ + ab - as_ * ab;
+            let channel = |i: usize, mixed: f32| -> f32 {
+                s[i] * (1.0 - ab) + b[i] * (1.0 - as_) + as_ * ab * mixed
+            };
+            let out: [f32; 3] = match mode {
+                BlendMode::Normal => [0, 1, 2].map(|i| s[i] + b[i] * (1.0 - as_)),
+                BlendMode::Multiply => {
+                    [0, 1, 2].map(|i| s[i] * b[i] + s[i] * (1.0 - ab) + b[i] * (1.0 - as_))
+                }
+                BlendMode::Screen => [0, 1, 2].map(|i| s[i] + b[i] - s[i] * b[i]),
+                BlendMode::Darken => [0, 1, 2]
+                    .map(|i| (s[i] * ab).min(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
+                BlendMode::Lighten => [0, 1, 2]
+                    .map(|i| (s[i] * ab).max(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
+                _ => {
+                    let cs = Plane::straight(*s);
+                    let cb = Plane::straight(*b);
+                    let mixed = mix(mode, [cb[0], cb[1], cb[2]], [cs[0], cs[1], cs[2]]);
+                    [0, 1, 2].map(|i| channel(i, mixed[i]))
                 }
             };
-            let alpha = as_ + ab - as_ * ab;
             [
-                channel(0).clamp(0.0, alpha),
-                channel(1).clamp(0.0, alpha),
-                channel(2).clamp(0.0, alpha),
+                out[0].clamp(0.0, alpha),
+                out[1].clamp(0.0, alpha),
+                out[2].clamp(0.0, alpha),
                 alpha,
             ]
         })
@@ -102,6 +109,157 @@ pub(crate) fn blend(top: &Plane, bottom: &Plane, mode: BlendMode) -> Plane {
         height: top.height,
         px,
     }
+}
+
+/// The colour `mode` mixes from a bottom colour `cb` and a top colour `cs`, both straight
+/// (Compositing 1, 5.10 and 5.11); the first five modes are not asked here.
+fn mix(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
+    let separable = |f: fn(f32, f32) -> f32| [f(cb[0], cs[0]), f(cb[1], cs[1]), f(cb[2], cs[2])];
+    match mode {
+        BlendMode::Overlay => separable(|b, s| hard_light(s, b)),
+        BlendMode::HardLight => separable(hard_light),
+        BlendMode::ColorDodge => separable(|b, s| {
+            if b == 0.0 {
+                0.0
+            } else if s >= 1.0 {
+                1.0
+            } else {
+                (b / (1.0 - s)).min(1.0)
+            }
+        }),
+        BlendMode::ColorBurn => separable(|b, s| {
+            if b >= 1.0 {
+                1.0
+            } else if s <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - b) / s).min(1.0)
+            }
+        }),
+        BlendMode::SoftLight => separable(|b, s| {
+            if s <= 0.5 {
+                b - (1.0 - 2.0 * s) * b * (1.0 - b)
+            } else {
+                let d = if b <= 0.25 {
+                    ((16.0 * b - 12.0) * b + 4.0) * b
+                } else {
+                    b.sqrt()
+                };
+                b + (2.0 * s - 1.0) * (d - b)
+            }
+        }),
+        BlendMode::Difference => separable(|b, s| (b - s).abs()),
+        BlendMode::Exclusion => separable(|b, s| b + s - 2.0 * b * s),
+        BlendMode::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+        BlendMode::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+        BlendMode::Color => set_lum(cs, lum(cb)),
+        BlendMode::Luminosity => set_lum(cb, lum(cs)),
+        BlendMode::Normal
+        | BlendMode::Multiply
+        | BlendMode::Screen
+        | BlendMode::Darken
+        | BlendMode::Lighten => cs,
+    }
+}
+
+/// Compositing 1's hard light of a bottom value `b` and a top value `s`.
+fn hard_light(b: f32, s: f32) -> f32 {
+    if s <= 0.5 {
+        b * 2.0 * s
+    } else {
+        let s = 2.0 * s - 1.0;
+        b + s - b * s
+    }
+}
+
+fn lum(c: [f32; 3]) -> f32 {
+    0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+}
+
+fn clip_color(c: [f32; 3]) -> [f32; 3] {
+    let l = lum(c);
+    let n = c[0].min(c[1]).min(c[2]);
+    let x = c[0].max(c[1]).max(c[2]);
+    let mut out = c;
+    if n < 0.0 && l - n != 0.0 {
+        out = out.map(|v| l + (v - l) * l / (l - n));
+    }
+    if x > 1.0 && x - l != 0.0 {
+        out = out.map(|v| l + (v - l) * (1.0 - l) / (x - l));
+    }
+    out
+}
+
+fn set_lum(c: [f32; 3], l: f32) -> [f32; 3] {
+    let d = l - lum(c);
+    clip_color(c.map(|v| v + d))
+}
+
+fn sat(c: [f32; 3]) -> f32 {
+    c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+}
+
+fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
+    let max = c[0].max(c[1]).max(c[2]);
+    let min = c[0].min(c[1]).min(c[2]);
+    if max <= min {
+        return [0.0; 3];
+    }
+    c.map(|v| (v - min) * s / (max - min))
+}
+
+/// `plane` with each pixel moved by the channels of `map`'s pixel there, unpremultiplied,
+/// `(value - 0.5)` times `scale_x` and `scale_y` pixels, to the nearest pixel; a pixel moved
+/// in from past the edge is transparent.
+pub(crate) fn displace(
+    plane: &Plane,
+    map: &Plane,
+    scale_x: f32,
+    scale_y: f32,
+    channels: (Channel, Channel),
+) -> Plane {
+    let (w, h) = (plane.width, plane.height);
+    let mut out = Plane::clear(w, h);
+    let pick = |p: [f32; 4], c: Channel| match c {
+        Channel::R => p[0],
+        Channel::G => p[1],
+        Channel::B => p[2],
+        Channel::A => p[3],
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let m = Plane::straight(map.px[y * w + x]);
+            let dx = (pick(m, channels.0) - 0.5) * scale_x;
+            let dy = (pick(m, channels.1) - 0.5) * scale_y;
+            // Finite and within the buffer's reach, so the casts saturate at worst.
+            let sx = (x as f32 + dx).round() as isize;
+            let sy = (y as f32 + dy).round() as isize;
+            if sx >= 0 && sy >= 0 && (sx as usize) < w && (sy as usize) < h {
+                out.px[y * w + x] = plane.px[sy as usize * w + sx as usize];
+            }
+        }
+    }
+    out
+}
+
+/// The pixels of `plane` inside `cell` (x0, y0, x1, y1 in its pixels) repeated across the
+/// whole plane, the cell's origin a tile's.
+pub(crate) fn tile(plane: &Plane, cell: (usize, usize, usize, usize)) -> Plane {
+    let (w, h) = (plane.width, plane.height);
+    let (x0, y0, x1, y1) = cell;
+    let (cw, ch) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+    if cw == 0 || ch == 0 {
+        return Plane::clear(w, h);
+    }
+    let mut out = Plane::clear(w, h);
+    for y in 0..h {
+        let sy = y0 + (y + ch - y0 % ch) % ch;
+        for x in 0..w {
+            let sx = x0 + (x + cw - x0 % cw) % cw;
+            out.px[y * w + x] = plane.px[sy * w + sx];
+        }
+    }
+    out
 }
 
 /// `layers` drawn one over another, the first at the bottom.
@@ -204,6 +362,43 @@ mod tests {
             blend(&white, &grey, BlendMode::Darken).px[0],
             [0.5, 0.5, 0.5, 1.0]
         );
+    }
+
+    #[test]
+    fn the_modes_past_the_first_five_mix_straight_colours() {
+        let top = one([0.25, 0.75, 0.5, 1.0]);
+        let bottom = one([0.5, 0.5, 0.5, 1.0]);
+        assert_eq!(
+            blend(&top, &bottom, BlendMode::Difference).px[0],
+            [0.25, 0.25, 0.0, 1.0]
+        );
+        // Overlay on a mid grey bottom is the hard light of the bottom over the top.
+        let overlay = blend(&top, &bottom, BlendMode::Overlay).px[0];
+        assert!((overlay[0] - 0.25).abs() < 1e-6 && (overlay[1] - 0.75).abs() < 1e-6);
+        // Luminosity keeps the bottom's grey hue at the top's luminosity.
+        let l = blend(&top, &bottom, BlendMode::Luminosity).px[0];
+        assert!((l[0] - l[1]).abs() < 1e-6 && (l[1] - l[2]).abs() < 1e-6);
+        assert!((l[0] - (0.3 * 0.25 + 0.59 * 0.75 + 0.11 * 0.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_displacement_reads_the_maps_straight_channels() {
+        let mut plane = Plane::clear(4, 1);
+        plane.px[3] = [1.0; 4];
+        // Red 1.0 moves by half the scale: x 1 reads x 3 at a scale of 4.
+        let map = Plane::filled(4, 1, [0.5, 0.25, 0.0, 0.5]);
+        let moved = displace(&plane, &map, 4.0, 0.0, (Channel::R, Channel::G));
+        assert_eq!(moved.px[1], [1.0; 4]);
+        assert_eq!(moved.px[3], [0.0; 4]);
+    }
+
+    #[test]
+    fn a_tile_repeats_its_cell_from_the_cells_origin() {
+        let mut plane = Plane::clear(6, 1);
+        plane.px[2] = [1.0; 4];
+        let tiled = tile(&plane, (2, 0, 4, 1));
+        let lit: Vec<usize> = (0..6).filter(|&x| tiled.px[x][3] > 0.0).collect();
+        assert_eq!(lit, [0, 2, 4]);
     }
 
     #[test]
