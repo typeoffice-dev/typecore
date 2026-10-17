@@ -89,3 +89,14 @@ fn an_element_holding_nan_equals_itself_and_writes_it_back() {
         read_fragment(format!(r#"<dgm:rule {DGM} val="6" fact="NaN"/>"#).as_bytes()).unwrap();
     assert_ne!(other, rule);
 }
+
+#[test]
+fn a_value_prints_as_the_float_it_holds() {
+    for x in [f64::NAN, f64::INFINITY, -0.0, 1.5, 1e300, -2e-7] {
+        assert_eq!(format!("{:?}", XsdDouble(x)), format!("{x:?}"));
+        assert_eq!(
+            format!("{:#?}", Some(XsdDouble(x))),
+            format!("{:#?}", Some(x))
+        );
+    }
+}

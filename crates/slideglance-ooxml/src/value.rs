@@ -1,5 +1,6 @@
 //! Attribute values in their XSD value space.
 
+use std::fmt;
 use std::hash::{Hash, Hasher};
 
 /// A value an attribute or a simple-content element holds.
@@ -61,9 +62,15 @@ impl Value for f64 {
 /// `NaN` (a SmartArt layout's rule factors state `fact="NaN" max="NaN"`) equals itself:
 /// two values are equal when they are written the same, that is when both are `NaN`
 /// (every `NaN` is written `NaN`) or their bits are equal. `0` and `-0` are therefore
-/// different values, as the two texts they write are.
-#[derive(Debug, Clone, Copy)]
+/// different values, as the two texts they write are. It prints as the float it holds.
+#[derive(Clone, Copy)]
 pub struct XsdDouble(pub f64);
+
+impl fmt::Debug for XsdDouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
 
 impl XsdDouble {
     /// The bits that name this value: every `NaN` is one value.
