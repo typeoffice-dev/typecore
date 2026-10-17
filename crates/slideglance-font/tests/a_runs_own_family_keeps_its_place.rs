@@ -64,6 +64,7 @@ fn chain_for(measurer: &OpentypeTextMeasurer, bold: bool) -> Vec<String> {
         },
         font_family: Some(FAMILY),
         font_family_ea: None,
+        lang: None,
     });
     build_font_family_candidates_with(&[Some(FAMILY), None], chain, &ScriptFontContext::empty())
         .into_iter()
@@ -91,6 +92,7 @@ fn the_bold_file_lacks_what_the_regular_file_carries() {
                 italic: false
             },
             Some(FAMILY),
+            None,
             None
         ),
         [FAMILY],

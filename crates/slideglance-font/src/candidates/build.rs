@@ -224,6 +224,7 @@ fn lead_with_handed_faces(
                 run.style,
                 run.font_family,
                 run.font_family_ea,
+                run.lang,
             )
         });
         // A family the run names itself keeps its place: the run's bold

@@ -13,14 +13,23 @@ pub struct LinkedFaces {
 }
 
 impl LinkedFaces {
-    /// The lists `resolver` answers for a run whose face is of `style`,
-    /// for every script `text` holds.
+    /// The lists `resolver` answers for a run whose face is of `style`
+    /// and whose `lang` is `lang`, for every script `text` holds, each
+    /// character of the script the run's split gives it
+    /// ([`crate::split_run_by_script`]): under an East Asian language the
+    /// quotation marks are East Asian and ask the East Asian list.
     #[must_use]
-    pub fn new(resolver: &dyn FontResolver, style: GlyphLinkStyle, text: &str) -> Self {
+    pub fn new(
+        resolver: &dyn FontResolver,
+        style: GlyphLinkStyle,
+        text: &str,
+        lang: Option<&str>,
+    ) -> Self {
         let mut linked = Self::default();
         let mut east_asian_asked = false;
+        let east_asian_language = is_east_asian_language(lang);
         for ch in text.chars() {
-            let script = classify_script(ch as u32);
+            let script = classify_script_in(ch as u32, east_asian_language);
             if script.is_ea() && script != Script::Pua {
                 if !east_asian_asked {
                     east_asian_asked = true;

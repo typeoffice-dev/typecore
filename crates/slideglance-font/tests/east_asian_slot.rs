@@ -110,6 +110,84 @@ fn a_marks_slot_follows_lang_whatever_its_neighbours_and_alt_lang() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+fn east_asian_slot_readings() -> Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testing/powerpoint-probes/east-asian-slot/readings.json");
+    let text = std::fs::read_to_string(&path).expect("the readings are committed");
+    serde_json::from_str(&text).expect("the readings parse")
+}
+
+/// Every code point of U+24EB-24FF, U+2E80-2FFF and U+FE45-FE48 Noto Sans CJK KR and JP
+/// both carry, between ideographs, takes the slot PowerPoint 16.114 for Mac gave it with
+/// Noto Sans CJK KR or Yu Gothic in the Latin slot and Noto Sans CJK JP in the East Asian
+/// one, under `en-US`, `ko-KR` and `ja-JP` (`testing/powerpoint-probes/east-asian-slot`,
+/// `residue`): the East Asian slot for each, and the Latin slot for the controls `←` and
+/// `¶`.
+#[test]
+fn the_unread_east_asian_blocks_take_the_slot_powerpoint_gave_their_marks() {
+    let readings = east_asian_slot_readings();
+    let mut failures = Vec::new();
+    let mut compared = 0;
+    for (label, table) in readings["residue"].as_object().expect("residue") {
+        let lang = table["lang"].as_str().expect("a language");
+        assert!(
+            table["unread"].as_array().is_some_and(Vec::is_empty),
+            "{label}: lines left unread"
+        );
+        for (key, reading) in table["marks"].as_object().expect("marks") {
+            let slot = match reading.as_str() {
+                Some("E") => true,
+                Some("L") => false,
+                other => panic!("{label}: {key} read {other:?}"),
+            };
+            compared += 1;
+            if in_east_asian_slot(mark(key), '日', '日', lang) != slot {
+                failures.push(format!("{label}: {key} drawn in the {reading} slot"));
+            }
+        }
+    }
+    assert!(compared > 1_400, "{compared} marks compared");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The quotation marks take the slot of the language the run's chain gives it, whichever
+/// stage states it, and the Latin slot where no stage states one, on a machine whose system
+/// and Office language is Korean: PowerPoint 16.114 for Mac drew `‘ ’ ‚ “ ” „` in the East
+/// Asian face for a run stating no language under a list style or a paragraph `defRPr`
+/// naming an East Asian one, in the Latin face over masters stating `en-US` or nothing, and
+/// `altLang` alone moved none (`testing/powerpoint-probes/east-asian-slot`, `langs` and
+/// `nolang`). The language each case's chain gives is written out here; the chain itself is
+/// the model's (`a_paragraphs_default_run_properties_stand_between_the_run_and_the_list_style`).
+#[test]
+fn a_quote_takes_the_slot_of_the_language_its_chain_gives_the_run() {
+    let readings = east_asian_slot_readings();
+    let mut failures = Vec::new();
+    let mut compared = 0;
+    for (deck, master) in [("langs", Some("en-US")), ("nolang", None)] {
+        for (label, case) in readings[deck].as_object().expect("cases") {
+            let lang = case["lang"]
+                .as_str()
+                .or_else(|| case["paragraph_lang"].as_str())
+                .or_else(|| case["list_lang"].as_str())
+                .or(master);
+            for (key, reading) in case["marks"].as_object().expect("marks") {
+                let slot = reading.as_str() == Some("E");
+                compared += 1;
+                let text: String = ['日', mark(key), '日'].into_iter().collect();
+                let got = split_run_by_script(&text, lang)
+                    .iter()
+                    .find(|part| part.text.contains(mark(key)))
+                    .is_some_and(|part| part.script.is_ea());
+                if got != slot {
+                    failures.push(format!("{deck} {label}: {key} drawn in the {reading} slot"));
+                }
+            }
+        }
+    }
+    assert!(compared > 120, "{compared} marks compared");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The measurer draws a quotation mark in the face of the slot PowerPoint gave it: a run
 /// naming DejaVu Sans in the Latin slot and Noto Sans CJK KR in the East Asian one draws `“`
 /// and `±` in Noto under each East Asian language, and under `en-US` `±` in Noto and `“`
