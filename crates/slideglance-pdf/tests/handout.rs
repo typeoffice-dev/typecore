@@ -123,7 +123,7 @@ fn a_layout_fills_its_sheets_and_the_last_one_takes_what_is_left() {
         (HandoutSlots::Three, 3, 1),
         (HandoutSlots::Four, 7, 2),
         (HandoutSlots::Six, 13, 3),
-        (HandoutSlots::Nine, 10, 2),
+        (HandoutSlots::Nine, 13, 2),
     ] {
         let deck: Vec<PdfPage<'_>> = (0..count).map(|_| PdfPage::new(&svg, &[])).collect();
         let out = export(&deck, &handout(slots, Paper::A4)).expect("export");
@@ -204,6 +204,28 @@ fn a_slide_is_placed_where_its_frame_is_drawn() {
     bottoms.sort_by(f64::total_cmp);
     bottoms.dedup_by(|a, b| close(*a, *b));
     assert_eq!(bottoms.len(), 2, "{placed:?}");
+}
+
+#[test]
+fn nine_to_a_sheet_is_three_columns_by_three_rows() {
+    let svg = slide("#336699");
+    let deck: Vec<PdfPage<'_>> = (0..9).map(|_| PdfPage::new(&svg, &[])).collect();
+    let out = export(&deck, &handout(HandoutSlots::Nine, Paper::A4)).expect("export");
+    let objects = objects(&out.pdf);
+    let written = pages(&objects);
+    assert_eq!(written.len(), 1, "nine slides take one sheet");
+    let media = numbers_after(&written[0].dict, "MediaBox");
+    assert!(close(media[2], 595.2756), "the sheet is portrait: {media:?}");
+    let content = contents(&objects, written[0]);
+    let placed = matrices(content);
+    assert_eq!(placed.len(), 9, "one `cm` per slide");
+    let distinct = |mut values: Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        values.dedup_by(|a, b| close(*a, *b));
+        values.len()
+    };
+    assert_eq!(distinct(placed.iter().map(|m| m[4]).collect()), 3, "{placed:?}");
+    assert_eq!(distinct(placed.iter().map(|m| m[5]).collect()), 3, "{placed:?}");
 }
 
 #[test]
