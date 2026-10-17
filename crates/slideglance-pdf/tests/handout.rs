@@ -123,6 +123,7 @@ fn a_layout_fills_its_sheets_and_the_last_one_takes_what_is_left() {
         (HandoutSlots::Three, 3, 1),
         (HandoutSlots::Four, 7, 2),
         (HandoutSlots::Six, 13, 3),
+        (HandoutSlots::Nine, 10, 2),
     ] {
         let deck: Vec<PdfPage<'_>> = (0..count).map(|_| PdfPage::new(&svg, &[])).collect();
         let out = export(&deck, &handout(slots, Paper::A4)).expect("export");
@@ -213,6 +214,7 @@ fn every_slide_of_a_sheet_fits_inside_the_paper() {
         HandoutSlots::Three,
         HandoutSlots::Four,
         HandoutSlots::Six,
+        HandoutSlots::Nine,
     ] {
         let deck: Vec<PdfPage<'_>> = (0..slots_count(slots))
             .map(|_| PdfPage::new(&svg, &[]))
@@ -239,6 +241,7 @@ fn slots_count(slots: HandoutSlots) -> usize {
         HandoutSlots::Three => 3,
         HandoutSlots::Four => 4,
         HandoutSlots::Six => 6,
+        HandoutSlots::Nine => 9,
     }
 }
 
@@ -250,6 +253,7 @@ fn three_to_a_sheet_rules_the_column_beside_the_slides_and_no_other_layout_does(
         HandoutSlots::Three,
         HandoutSlots::Four,
         HandoutSlots::Six,
+        HandoutSlots::Nine,
     ] {
         let deck: Vec<PdfPage<'_>> = (0..slots_count(slots))
             .map(|_| PdfPage::new(&svg, &[]))
