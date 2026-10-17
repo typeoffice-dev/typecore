@@ -15,7 +15,7 @@ use vello_cpu::kurbo;
 use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, Pixmap};
 
-use crate::canvas::{Painter, Target, bytes_key};
+use crate::canvas::{Painter, Target, bytes_key, premultiplied_pixmap};
 use crate::convert;
 use crate::error::RasterError;
 
@@ -170,7 +170,7 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
         });
     };
     let opaque = data.iter().all(|px| px.a == 255);
-    Ok(Pixmap::from_parts_with_opacity(data, w, h, !opaque))
+    Ok(premultiplied_pixmap(&data, w, h, !opaque))
 }
 
 /// A straight pixel premultiplied, each colour rounded to the nearest level.
