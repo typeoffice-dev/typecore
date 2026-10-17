@@ -16,7 +16,8 @@ DECKS, OUT, DEST = sys.argv[1:4]
 SLIDES = json.load(open(os.path.join(DECKS, "slides.json")))
 # The frame's top-left on the page, pt (make_decks.FRAME).
 FRAME_PT = 36.0
-COLOURS = {"plot": (1.0, 0.0, 1.0), "title": (0.0, 1.0, 0.0), "bottom": (0.0, 1.0, 1.0), "left": (1.0, 1.0, 0.0)}
+COLOURS = {"plot": (1.0, 0.0, 1.0), "title": (0.0, 1.0, 0.0), "bottom": (0.0, 1.0, 1.0), "left": (1.0, 1.0, 0.0),
+           "right": (1.0, 128 / 255, 0.0)}
 
 
 def px(v):
@@ -55,7 +56,7 @@ def spans(pg):
 
 
 # Decks whose every drawn path, clip and image is recorded, not only the filled boxes.
-RAW = {"effect-charts", "axis-order"}
+RAW = {"effect-charts", "axis-order", "combo-order", "label-order"}
 
 
 def colour(c):
@@ -71,10 +72,14 @@ def raw(pg):
             clips.append({"rect": box, "level": d.get("level")})
         elif d["type"] != "group":
             paths.append({"rect": box, "fill": colour(d.get("fill")), "stroke": colour(d.get("color")),
-                          "width": round((d.get("width") or 0) * 4 / 3, 3), "level": d.get("level")})
+                          "width": round((d.get("width") or 0) * 4 / 3, 3), "level": d.get("level"),
+                          "seq": d.get("seqno")})
     images = [{"rect": [px(i["bbox"][0]), px(i["bbox"][1]), px(i["bbox"][2]), px(i["bbox"][3])],
                "size": [i["width"], i["height"]]} for i in pg.get_image_info()]
-    return {"paths": paths, "clips": clips, "images": images}
+    # Each text span with its place in the content stream, so text orders against the paths.
+    texts = [{"text": "".join(chr(c[0]) for c in t["chars"]), "rect": [px(v) for v in t["bbox"]],
+              "seq": t["seqno"]} for t in pg.get_texttrace() if t["chars"]]
+    return {"paths": paths, "clips": clips, "images": images, "texts": texts}
 
 
 readings = json.load(open(DEST)) if os.path.exists(DEST) else {}

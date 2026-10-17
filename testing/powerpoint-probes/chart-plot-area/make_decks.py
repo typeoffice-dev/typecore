@@ -498,4 +498,194 @@ ONE = [spec(left={"text": "Sales", "size": z, "face": f, "bold": False}) for f, 
 write_deck("left-cap", TALL)
 write_deck("left-cap-narrow", TALL + ONE, frame=(457200, 457200, 4572000, 3657600))
 
+# Combination charts' draw order: a column chart and a 6 pt line lying on the category axis
+# (values 0, 0, 30, 0, as `axis-order`'s line), and an area chart and the line, each pair on one
+# pair of axes and with the line on a second pair whose value axis stands on the right; then a
+# column chart over an area chart on one pair. The first pair's axis lines are 4 pt red with
+# crossing tick marks, the second pair's value axis line 4 pt orange, the gridlines blue, the
+# columns green, the areas violet, the line cyan; every path of the page is recorded.
+SECOND_AXIS = "FF8000"
+AREA_RGB = "7030A0"
+LINE_RGB = "00B0F0"
+
+
+def combo_chart(spec):
+    first, second = spec["kinds"]
+    secondary = spec["secondary"]
+
+    def ser(i, kind):
+        col = "BC"[i]
+        if kind == "line":
+            look = (f'<c:spPr><a:ln w="76200" cap="flat"><a:solidFill><a:srgbClr val="{LINE_RGB}"/></a:solidFill></a:ln></c:spPr>'
+                    '<c:marker><c:symbol val="none"/></c:marker>')
+            vals = [0, 0, 30, 0]
+        else:
+            rgb = SERIES_RGB[0] if kind == "col" else AREA_RGB
+            look = f'<c:spPr><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>'
+            vals = [18, 24, 21, 30] if kind == "col" else [12, 20, 26, 16]
+        inv = '<c:invertIfNegative val="0"/>' if kind == "col" else ""
+        tail = '<c:smooth val="0"/>' if kind == "line" else ""
+        return (f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${col}$1", [f"S{i + 1}"])}</c:tx>'
+                f'{look}{inv}<c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat>'
+                f'<c:val>{num_ref(f"Sheet1!${col}$2:${col}$5", vals)}</c:val>{tail}</c:ser>')
+
+    def group(i, kind, axes):
+        ids = "".join(f'<c:axId val="{a}"/>' for a in axes)
+        if kind == "col":
+            return (f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{ser(i, kind)}'
+                    f'<c:gapWidth val="150"/>{ids}</c:barChart>')
+        if kind == "line":
+            return f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{ser(i, kind)}<c:marker val="1"/>{ids}</c:lineChart>'
+        return f'<c:areaChart><c:grouping val="standard"/><c:varyColors val="0"/>{ser(i, kind)}{ids}</c:areaChart>'
+
+    def ln(rgb):
+        return f'<c:spPr><a:ln w="50800"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:ln></c:spPr>'
+
+    grid = f'<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{GRID}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>'
+    ticks = '<c:majorTickMark val="cross"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    plots = group(0, first, (1, 2)) + group(1, second, (3, 4) if secondary else (1, 2))
+    axes = (f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>'
+            f'<c:axPos val="b"/>{ticks}{ln(AXIS)}<c:crossAx val="2"/><c:crosses val="autoZero"/>'
+            '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+            f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+            f'<c:delete val="0"/><c:axPos val="l"/>{grid}<c:numFmt formatCode="General" sourceLinked="1"/>'
+            f'{ticks}{ln(AXIS)}<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="between"/>'
+            '<c:majorUnit val="10"/></c:valAx>')
+    if secondary:
+        axes += (f'<c:catAx><c:axId val="3"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/>'
+                 '<c:axPos val="b"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+                 '<c:crossAx val="4"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>'
+                 '<c:noMultiLvlLbl val="0"/></c:catAx>'
+                 f'<c:valAx><c:axId val="4"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+                 f'<c:delete val="0"/><c:axPos val="r"/><c:numFmt formatCode="General" sourceLinked="1"/>{ticks}{ln(SECOND_AXIS)}'
+                 '<c:crossAx val="3"/><c:crosses val="max"/><c:crossBetween val="between"/><c:majorUnit val="10"/></c:valAx>')
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            f'<c:chartSpace {NS}><c:roundedCorners val="0"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+            f'{plots}{axes}</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+            f'{SPACE_NO_FILL}</c:chartSpace>')
+
+
+write_deck("combo-order", [{"kinds": k, "secondary": s} for k, s in [
+    (("col", "line"), False), (("col", "line"), True), (("area", "line"), False), (("area", "line"), True),
+    (("area", "col"), False)]], part=combo_chart)
+
+# Data labels against the axis lines: an area chart, a stacked area chart, a column chart and a
+# line chart whose labels are filled yellow with a black border, so each label is a path of its
+# own, at values small enough (2 and 3 of 40) for the label to straddle the 4 pt red category
+# axis line; the area chart again under `midCat`, its first label straddling the value axis
+# line too. Every path and every text of the page is recorded with its place in the page's
+# content stream.
+LABEL_RGB = "FFFF00"
+
+
+def labelled_chart(spec):
+    kind = spec["kind"]
+    line = kind == "line"
+    values = [[2, 3, 2, 3], [3, 2, 3, 2]]
+    dlbls = (f'<c:dLbls><c:spPr><a:solidFill><a:srgbClr val="{LABEL_RGB}"/></a:solidFill>'
+             '<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>'
+             '<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
+             '<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+    sers = ""
+    count = 1 if kind in ("area", "line", "area-midcat") else 2
+    for i, vals in enumerate(values[:count]):
+        if line:
+            look = (f'<c:spPr><a:ln w="28575" cap="flat"><a:solidFill><a:srgbClr val="{SERIES_RGB[i]}"/></a:solidFill></a:ln></c:spPr>'
+                    '<c:marker><c:symbol val="none"/></c:marker>')
+        else:
+            look = f'<c:spPr><a:solidFill><a:srgbClr val="{SERIES_RGB[i]}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>'
+        inv = '<c:invertIfNegative val="0"/>' if kind == "col" else ""
+        tail = '<c:smooth val="0"/>' if line else ""
+        sers += (f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${"BC"[i]}$1", [f"S{i + 1}"])}</c:tx>'
+                 f'{look}{inv}{dlbls}<c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat>'
+                 f'<c:val>{num_ref(f"Sheet1!${"BC"[i]}$2:${"BC"[i]}$5", vals)}</c:val>{tail}</c:ser>')
+    axes = '<c:axId val="1"/><c:axId val="2"/>'
+    if kind == "col":
+        plot = (f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{sers}'
+                f'<c:gapWidth val="150"/>{axes}</c:barChart>')
+    elif line:
+        plot = f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{sers}<c:marker val="1"/>{axes}</c:lineChart>'
+    else:
+        grouping = "stacked" if kind == "stacked-area" else "standard"
+        plot = f'<c:areaChart><c:grouping val="{grouping}"/><c:varyColors val="0"/>{sers}{axes}</c:areaChart>'
+    axis_ln = f'<c:spPr><a:ln w="50800"><a:solidFill><a:srgbClr val="{AXIS}"/></a:solidFill></a:ln></c:spPr>'
+    grid = f'<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{GRID}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>'
+    ticks = '<c:majorTickMark val="cross"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    between = "midCat" if kind == "area-midcat" else "between"
+    cat_ax = (f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>'
+              f'<c:axPos val="b"/>{ticks}{axis_ln}<c:crossAx val="2"/><c:crosses val="autoZero"/>'
+              '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>')
+    val_ax = (f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+              f'<c:delete val="0"/><c:axPos val="l"/>{grid}<c:numFmt formatCode="General" sourceLinked="1"/>'
+              f'{ticks}{axis_ln}<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="{between}"/>'
+              '<c:majorUnit val="10"/></c:valAx>')
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            f'<c:chartSpace {NS}><c:roundedCorners val="0"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+            f'{plot}{cat_ax}{val_ax}</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+            f'{SPACE_NO_FILL}</c:chartSpace>')
+
+
+write_deck("label-order", [{"kind": k} for k in ["area", "stacked-area", "area-midcat", "col", "line"]], part=labelled_chart)
+
+# The title of a value axis on the right: a column chart on the first pair and a line on a second
+# pair whose value axis stands on the right with a title filled orange, read as the left title is.
+# Sizes 10, 18 and 32 pt in Calibri turned as PowerPoint writes it (`rot` -5400000); 18 pt turned
+# the other way (5400000) and stating no turn; the second axis's labels left out
+# (`tickLblPos` none); two, three and four 32 pt paragraphs (the cap at a fifth of the width);
+# and the 18 pt title beside a title up the left. In the 480 px frame, the paragraphs again and
+# one 72 pt line.
+RIGHT = "FF8000"
+
+
+def right_title_chart(spec):
+    t = spec["right"]
+    body = {None: "<a:bodyPr/>", -90: '<a:bodyPr rot="-5400000" vert="horz"/>', 90: '<a:bodyPr rot="5400000" vert="horz"/>'}[t.get("turn", -90)]
+    tx = title(t.get("text", ""), t.get("size"), "Calibri", False, RIGHT, turned=True, lines=t.get("lines"))
+    tx = tx.replace('<a:bodyPr rot="-5400000" vert="horz"/>', body, 1)
+    left = spec.get("left")
+    left_tx = title(left, 18, "Calibri", False, LEFT, turned=True) if left else ""
+    sers = ""
+    for i, (name, rgb, values) in enumerate(SERIES[:2]):
+        col = "BC"[i]
+        look = (f'<c:spPr><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></c:spPr><c:invertIfNegative val="0"/>' if i == 0 else
+                f'<c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:ln></c:spPr><c:marker><c:symbol val="none"/></c:marker>')
+        sers += (f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${col}$1", [name])}</c:tx>{look}'
+                 f'<c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat><c:val>{num_ref(f"Sheet1!${col}$2:${col}$5", values)}</c:val>'
+                 f'{"<c:smooth val=\"0\"/>" if i else ""}</c:ser>')
+    first, second = sers.split("</c:ser>", 1)
+    first += "</c:ser>"
+    lbl = labels_txpr(10, "Calibri")
+    right_pos = "none" if spec.get("no_labels") else "nextTo"
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            f'<c:chartSpace {NS}><c:roundedCorners val="0"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+            f'<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{first}'
+            '<c:gapWidth val="150"/><c:axId val="1"/><c:axId val="2"/></c:barChart>'
+            f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{second}<c:marker val="1"/>'
+            '<c:axId val="3"/><c:axId val="4"/></c:lineChart>'
+            '<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/>'
+            f'<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>{lbl}<c:crossAx val="2"/>'
+            '<c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+            '<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+            f'<c:delete val="0"/><c:axPos val="l"/><c:majorGridlines/>{left_tx}<c:numFmt formatCode="General" sourceLinked="1"/>'
+            f'<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>{lbl}<c:crossAx val="1"/>'
+            '<c:crosses val="autoZero"/><c:crossBetween val="between"/><c:majorUnit val="10"/></c:valAx>'
+            '<c:catAx><c:axId val="3"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/><c:axPos val="b"/>'
+            '<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="4"/>'
+            '<c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+            '<c:valAx><c:axId val="4"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/></c:scaling>'
+            f'<c:delete val="0"/><c:axPos val="r"/>{tx}<c:numFmt formatCode="General" sourceLinked="1"/>'
+            f'<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="{right_pos}"/>{lbl}<c:crossAx val="3"/>'
+            '<c:crosses val="max"/><c:crossBetween val="between"/><c:majorUnit val="10"/></c:valAx>'
+            f'{fill(PLOT)}</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+            f'{SPACE_NO_FILL}</c:chartSpace>')
+
+
+PARAS = [{"right": {"lines": [("Rate", 32)] * n}} for n in [2, 3, 4]]
+write_deck("right-title", [{"right": {"text": "Rate", "size": z}} for z in [10, 18, 32]]
+           + [{"right": {"text": "Rate", "size": 18, "turn": t}} for t in [90, None]]
+           + [{"right": {"text": "Rate", "size": 18}, "no_labels": True}]
+           + PARAS + [{"right": {"text": "Rate", "size": 18}, "left": "Sales"}], part=right_title_chart)
+write_deck("right-title-narrow", PARAS + [{"right": {"text": "Rate", "size": 72}}],
+           frame=(457200, 457200, 4572000, 3657600), part=right_title_chart)
+
 json.dump(SLIDES, open(os.path.join(OUT, "slides.json"), "w"), indent=1)
