@@ -57,6 +57,37 @@ pub fn visual_order(segments: &[&str], rtl: bool) -> Vec<usize> {
     reverse_runs(&segment_levels)
 }
 
+/// The embedding level of every character of `text`, one paragraph's
+/// characters in logical order, `rtl` its own direction as in
+/// [`visual_order`]: an odd level reads right to left. A tab takes the
+/// paragraph's level (rule L1), as [`visual_order`] places it.
+#[must_use]
+pub fn char_levels(text: &str, rtl: bool) -> Vec<u8> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let base = if rtl { Some(Level::rtl()) } else { None };
+    let info = BidiInfo::new(text, base);
+    let paragraph = paragraph_level(&info, rtl);
+    text.char_indices()
+        .map(|(at, c)| match c {
+            '\t' => paragraph,
+            _ => info.levels.get(at).map_or(paragraph, Level::number),
+        })
+        .collect()
+}
+
+/// Whether a paragraph of `text` reads right to left: `rtl`, its own
+/// `<a:pPr @rtl>`, or its first strong character (rules P2 and P3).
+#[must_use]
+pub fn base_is_rtl(text: &str, rtl: bool) -> bool {
+    if rtl {
+        return true;
+    }
+    let info = BidiInfo::new(text, None);
+    paragraph_level(&info, rtl) % 2 == 1
+}
+
 /// The paragraph's base level: the one the algorithm resolved for the
 /// first paragraph of `info`, or the direction asked for.
 fn paragraph_level(info: &BidiInfo<'_>, rtl: bool) -> u8 {
@@ -152,6 +183,20 @@ mod tests {
         assert_eq!(order, vec![4, 3, 2, 1, 0]);
         let order = visual_order(&["AB", "\t", "CD"], false);
         assert_eq!(order, vec![0, 1, 2]);
+    }
+
+    /// Each character's level: Hebrew odd inside a left-to-right line,
+    /// digits even inside a right-to-left one, a tab at the paragraph's.
+    #[test]
+    fn every_character_takes_its_own_level() {
+        let hebrew = "\u{05D0}\u{05D1}";
+        assert_eq!(
+            char_levels(&format!("ab {hebrew} c"), false),
+            [0, 0, 0, 1, 1, 0, 0]
+        );
+        assert_eq!(char_levels(&format!("{hebrew} 12"), true), [1, 1, 1, 2, 2]);
+        assert_eq!(char_levels("AB\tCD", true), [2, 2, 1, 2, 2]);
+        assert!(char_levels("", true).is_empty());
     }
 
     #[test]
