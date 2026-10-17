@@ -73,3 +73,38 @@ fn a_family_the_source_lacks_answers_absent_and_says_why() {
         "an unknown family is not a failed file"
     );
 }
+
+#[test]
+fn a_failure_names_the_folder_a_directory_source_reads() {
+    let dir = std::env::temp_dir().join("slideglance-no-such-font-folder");
+    assert!(!dir.exists(), "{} exists", dir.display());
+    let set = AppFonts::new(DirectorySource::new(dir.clone())).expect("the lock reads");
+    assert!(!set.reads_a_face());
+    assert!(set.last_resort_faces().is_empty());
+    let failures = set.failures();
+    assert_eq!(failures.len(), LAST_RESORT_FAMILIES.len(), "{failures:?}");
+    assert!(
+        failures.iter().all(|f| f.contains(&*dir.to_string_lossy())),
+        "{failures:?}"
+    );
+}
+
+#[test]
+fn a_set_over_the_fetched_folder_reads_a_face() {
+    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
+        std::path::PathBuf::from,
+    );
+    let set = AppFonts::new(DirectorySource::new(dir)).expect("the lock reads");
+    assert!(
+        set.reads_a_face(),
+        "run scripts/fetch-fonts.py: {:?}",
+        set.failures()
+    );
+}
+
+#[test]
+fn an_empty_source_reads_no_face() {
+    let set = AppFonts::new(MemorySource::new()).expect("the lock reads");
+    assert!(!set.reads_a_face());
+}
