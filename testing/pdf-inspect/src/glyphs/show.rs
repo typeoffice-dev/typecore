@@ -137,8 +137,8 @@ impl Reader<'_> {
             };
             let advance_end = apply(&device, advance_vector.0, advance_vector.1);
             let base = apply(&device, 0.0, 0.0);
-            let advance_pt = (advance_end.0 - base.0).hypot(advance_end.1 - base.1);
-            let size_pt = size * device[2].hypot(device[3]);
+            let advance_pt = libm::hypot(advance_end.0 - base.0, advance_end.1 - base.1);
+            let size_pt = size * libm::hypot(device[2], device[3]);
             let glyph_text = glyph_text(font, &code, spans);
             self.glyphs.push(Glyph {
                 code: code.value,
