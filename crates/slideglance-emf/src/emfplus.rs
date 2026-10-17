@@ -21,6 +21,12 @@ const BITMAP_DATA_TYPE_PIXEL: u32 = 0;
 /// `BitmapDataType.Compressed`: the `BitmapData` payload is a
 /// self-contained PNG / JPEG / GIF stream.
 const BITMAP_DATA_TYPE_COMPRESSED: u32 = 1;
+/// The `PixelFormat` flag of an indexed format (§2.1.1.25): an
+/// `EmfPlusPalette` (§2.2.2.28) precedes the pixels and each pixel is an
+/// index.
+const PIXEL_FORMAT_INDEXED: u32 = 0x0001_0000;
+/// `PixelFormat32bppARGB`, which an indexed bitmap is expanded to.
+const PIXEL_FORMAT_32BPP_ARGB: u32 = 0x0026_200A;
 
 /// Walk a (possibly cross-record-concatenated) EMF+ stream and return the
 /// bitmap of the first `EmfPlusObject` whose payload is an `Image` of
@@ -104,9 +110,97 @@ fn decode_emfplus_image(body: &[u8]) -> Option<Vec<u8>> {
         BITMAP_DATA_TYPE_COMPRESSED => {
             RasterFormat::sniff(bitmap_data).map(|_| bitmap_data.to_vec())
         }
+        BITMAP_DATA_TYPE_PIXEL if pixel_format & PIXEL_FORMAT_INDEXED != 0 => {
+            let (pixels, stride) =
+                expand_indexed(bitmap_data, width, height, stride, pixel_format)?;
+            pixels_to_bmp(&pixels, width, height, stride, PIXEL_FORMAT_32BPP_ARGB)
+        }
         BITMAP_DATA_TYPE_PIXEL => pixels_to_bmp(bitmap_data, width, height, stride, pixel_format),
         _ => None,
     }
+}
+
+/// The 16 system colours PowerPoint draws the first indices of a 4 or 8 bit
+/// indexed bitmap through, as RGB.
+const SYSTEM_COLOURS: [[u8; 3]; 16] = [
+    [0x00, 0x00, 0x00],
+    [0x80, 0x00, 0x00],
+    [0x00, 0x80, 0x00],
+    [0x80, 0x80, 0x00],
+    [0x00, 0x00, 0x80],
+    [0x80, 0x00, 0x80],
+    [0x00, 0x80, 0x80],
+    [0x80, 0x80, 0x80],
+    [0xC0, 0xC0, 0xC0],
+    [0xFF, 0x00, 0x00],
+    [0x00, 0xFF, 0x00],
+    [0xFF, 0xFF, 0x00],
+    [0x00, 0x00, 0xFF],
+    [0xFF, 0x00, 0xFF],
+    [0x00, 0xFF, 0xFF],
+    [0xFF, 0xFF, 0xFF],
+];
+
+/// The colour PowerPoint draws index `index` of a `bits` bit indexed bitmap
+/// in, as BGRA. PowerPoint ignores the palette the bitmap carries and draws
+/// through a fixed one (`testing/powerpoint-probes/frames-and-pictures`):
+/// black and white at 1 bit; the system colours at 4 bits and as the first 16
+/// entries at 8, then 24 transparent entries and the 6 x 6 x 6 cube of 0x33
+/// steps, red changing slowest.
+fn fixed_palette(bits: u32, index: usize) -> [u8; 4] {
+    let rgb = match (bits, index) {
+        (1, 0) => [0, 0, 0],
+        (1, _) => [0xFF, 0xFF, 0xFF],
+        (_, 0..16) => SYSTEM_COLOURS[index],
+        (_, 16..40) => return [0, 0, 0, 0],
+        _ => {
+            let cube = index - 40;
+            let step = |n: usize| u8::try_from(n % 6 * 0x33).unwrap_or(u8::MAX);
+            [step(cube / 36), step(cube / 6), step(cube)]
+        }
+    };
+    [rgb[2], rgb[1], rgb[0], 0xFF]
+}
+
+/// The pixels of an indexed bitmap (1, 4 or 8 bits a pixel, its palette
+/// first) as 32-bit BGRA rows through [`fixed_palette`], with their stride,
+/// which keeps the sign of `stride` so the rows keep their order.
+fn expand_indexed(
+    bitmap_data: &[u8],
+    width: i32,
+    height: i32,
+    stride: i32,
+    pixel_format: u32,
+) -> Option<(Vec<u8>, i32)> {
+    let bits = (pixel_format & 0xFF00) >> 8;
+    if !matches!(bits, 1 | 4 | 8) {
+        return None;
+    }
+    // The palette (PaletteStyleFlags, PaletteCount, the entries) is passed
+    // over: PowerPoint does not draw through it.
+    let count = read_u32_le(bitmap_data, 4)? as usize;
+    let pixels = bitmap_data.get(8usize.checked_add(count.checked_mul(4)?)?..)?;
+    let width = width.unsigned_abs() as usize;
+    let height = height.unsigned_abs() as usize;
+    let stride_abs = stride.unsigned_abs() as usize;
+    let per_pixel = bits as usize;
+    if width == 0 || height == 0 || width.checked_mul(per_pixel)?.div_ceil(8) > stride_abs {
+        return None;
+    }
+    let per_byte = 8 / per_pixel;
+    let mask = u8::MAX >> (8 - per_pixel);
+    let mut out = Vec::with_capacity(width.checked_mul(height)?.checked_mul(4)?);
+    for row in 0..height {
+        let line = pixels.get(row * stride_abs..row * stride_abs + stride_abs)?;
+        for x in 0..width {
+            let byte = line[x / per_byte];
+            // The first pixel of a byte is its high bits.
+            let shift = 8 - per_pixel * (x % per_byte + 1);
+            out.extend_from_slice(&fixed_palette(bits, usize::from((byte >> shift) & mask)));
+        }
+    }
+    let out_stride = i32::try_from(width * 4).ok()?;
+    Some((out, if stride < 0 { -out_stride } else { out_stride }))
 }
 
 /// Raw EMF+ pixel data as a BMP file.
@@ -127,16 +221,9 @@ fn pixels_to_bmp(
     if width_abs == 0 || height_abs == 0 || stride_abs == 0 {
         return None;
     }
-    // PixelFormat encoding (§2.1.1.20). Common values:
-    //   0x0021_0008 = 8bppIndexed     (not supported here)
-    //   0x0022_0010 = 16bppRGB555
-    //   0x0024_0010 = 16bppRGB565
-    //   0x0021_8200 = 16bppGrayScale
-    //   0x0028_1018 = 24bppRGB
-    //   0x0026_2020 = 32bppARGB     (high byte 0x26: PixelFormatAlpha bit set)
-    //   0x000E_2020 = 32bppRGB      (high byte 0x0E: no alpha, X channel is padding)
-    //   0x000F_2020 = 32bppPARGB    (high byte 0x0F: premultiplied alpha)
-    // Only the RGB / ARGB families map to a BMP.
+    // PixelFormat (§2.1.1.25): bits 8 to 15 are the bits a pixel. An
+    // indexed format reaches here expanded to 32bppARGB; of the others only
+    // the 24 and 32 bit families map to a BMP.
     let bpp = (pixel_format & 0xFF00) >> 8;
     if bpp != 24 && bpp != 32 {
         return None;
@@ -351,6 +438,92 @@ mod tests {
         // biBitCount 24, rows padded to four bytes: 6 bytes of BGR and 2 of pad.
         assert_eq!(&bmp[14 + 14..14 + 16], &24u16.to_le_bytes());
         assert_eq!(&bmp[14 + 40..], &[10, 20, 30, 40, 50, 60, 0, 0]);
+    }
+
+    /// An `EmfPlusPalette` of `style` holding `entries` (ARGB).
+    fn palette(style: u32, entries: &[u32]) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&style.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(entries.len()).expect("small").to_le_bytes());
+        for entry in entries {
+            out.extend_from_slice(&entry.to_le_bytes());
+        }
+        out
+    }
+
+    /// The pixel rows of a BMP whose bits start at the file's `bfOffBits`.
+    fn bmp_bits(bmp: &[u8]) -> &[u8] {
+        let offset = read_u32_le(bmp, 10).expect("bfOffBits") as usize;
+        &bmp[offset..]
+    }
+
+    #[test]
+    fn an_8_bit_indexed_bitmap_draws_through_the_fixed_palette_not_its_own() {
+        // A palette of magenta only: PowerPoint never draws it.
+        let mut data = palette(0, &[0xFFFF_00FF; 3]);
+        // One row: a system colour, the last cube entry, the first cube entry.
+        data.extend_from_slice(&[9, 255, 40, 0]);
+        let body = bitmap_body(3, 1, 4, 0x0003_0803, BITMAP_DATA_TYPE_PIXEL, &data);
+        let bmp = try_extract_emfplus_bitmap(&object_record(&body, false)).expect("a bitmap");
+        // Every pixel opaque: 24-bit BGR rows.
+        assert_eq!(&bmp[14 + 14..14 + 16], &24u16.to_le_bytes());
+        assert_eq!(
+            bmp_bits(&bmp),
+            &[0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn the_fixed_palette_matches_powerpoints_readings() {
+        // testing/powerpoint-probes/frames-and-pictures, emf-palette.
+        assert_eq!(fixed_palette(8, 7), [0x80, 0x80, 0x80, 0xFF]);
+        assert_eq!(fixed_palette(8, 8), [0xC0, 0xC0, 0xC0, 0xFF]);
+        assert_eq!(fixed_palette(8, 13), [0xFF, 0, 0xFF, 0xFF]);
+        assert_eq!(fixed_palette(8, 16), [0, 0, 0, 0]);
+        assert_eq!(fixed_palette(8, 39), [0, 0, 0, 0]);
+        // Index 41 is red 0, green 0, blue 0x33; index 46 is green 0x33.
+        assert_eq!(fixed_palette(8, 41), [0x33, 0, 0, 0xFF]);
+        assert_eq!(fixed_palette(8, 46), [0, 0x33, 0, 0xFF]);
+        // Index 76 is red 0x33.
+        assert_eq!(fixed_palette(8, 76), [0, 0, 0x33, 0xFF]);
+        assert_eq!(fixed_palette(4, 15), [0xFF, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(fixed_palette(1, 0), [0, 0, 0, 0xFF]);
+        assert_eq!(fixed_palette(1, 1), [0xFF, 0xFF, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn a_4_and_a_1_bit_indexed_bitmap_take_the_high_bits_first() {
+        let mut data = palette(0, &[]);
+        data.extend_from_slice(&[0x9C, 0, 0, 0]);
+        let body = bitmap_body(2, 1, 4, 0x0003_0402, BITMAP_DATA_TYPE_PIXEL, &data);
+        let bmp = try_extract_emfplus_bitmap(&object_record(&body, false)).expect("a bitmap");
+        // Index 9 red, then index 12 blue.
+        assert_eq!(bmp_bits(&bmp), &[0, 0, 0xFF, 0xFF, 0, 0, 0, 0]);
+
+        let mut data = palette(0, &[0xFFFF_00FF, 0xFFFF_00FF]);
+        data.extend_from_slice(&[0b1010_0000, 0, 0, 0]);
+        let body = bitmap_body(3, 1, 4, 0x0003_0101, BITMAP_DATA_TYPE_PIXEL, &data);
+        let bmp = try_extract_emfplus_bitmap(&object_record(&body, false)).expect("a bitmap");
+        assert_eq!(
+            bmp_bits(&bmp),
+            &[0xFF, 0xFF, 0xFF, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn a_reserved_index_is_transparent_and_a_short_row_is_no_bitmap() {
+        let mut data = palette(0, &[]);
+        data.extend_from_slice(&[20, 12, 0, 0]);
+        let body = bitmap_body(2, 1, 4, 0x0003_0803, BITMAP_DATA_TYPE_PIXEL, &data);
+        let bmp = try_extract_emfplus_bitmap(&object_record(&body, false)).expect("a bitmap");
+        // One transparent pixel beside an opaque one keeps the alpha mask.
+        assert_eq!(read_u32_le(&bmp, 14 + 16), Some(3));
+        assert_eq!(bmp_bits(&bmp), &[0, 0, 0, 0, 0xFF, 0, 0, 0xFF]);
+        let body = bitmap_body(8, 1, 4, 0x0003_0803, BITMAP_DATA_TYPE_PIXEL, &data);
+        assert_eq!(
+            try_extract_emfplus_bitmap(&object_record(&body, false)),
+            None
+        );
     }
 
     #[test]
