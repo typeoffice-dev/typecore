@@ -43,6 +43,50 @@ pub enum AutoNumScheme {
     CircleNumWdBlackPlain,
     /// `①`, `②`, ... (white-on-white plain circle, ASCII style).
     CircleNumWdWhitePlain,
+    /// `１．`, `２．`, ... (full-width digits and period).
+    ArabicDbPeriod,
+    /// `１`, `２`, ... (full-width digits).
+    ArabicDbPlain,
+    /// `一.`, `十一.`, `二十.`, ... (Simplified Chinese numerals).
+    Ea1ChsPeriod,
+    /// `一`, `十一`, `二十`, ...
+    Ea1ChsPlain,
+    /// `一.`, `十一.`, `二○.`, ... (Traditional Chinese numerals).
+    Ea1ChtPeriod,
+    /// `一`, `十一`, `二○`, ...
+    Ea1ChtPlain,
+    /// `一．`, `一○．`, ... (Japanese numerals, full-width period).
+    Ea1JpnChsDbPeriod,
+    /// `一`, `一○`, ... (Japanese and Korean numerals).
+    Ea1JpnKorPlain,
+    /// `一.`, `一○.`, ...
+    Ea1JpnKorPeriod,
+    /// `أ-`, `ب-`, ... (Arabic letters in alphabetical order).
+    Arabic1Minus,
+    /// `أ-`, `ب-`, `ج-`, ... (Arabic letters in abjad order).
+    Arabic2Minus,
+    /// `א-`, `ב-`, ... (Hebrew letters).
+    Hebrew2Minus,
+    /// `ก.`, `ข.`, ... (Thai letters).
+    ThaiAlphaPeriod,
+    /// `ก)`, `ข)`, ...
+    ThaiAlphaParenR,
+    /// `(ก)`, `(ข)`, ...
+    ThaiAlphaParenBoth,
+    /// `๑.`, `๒.`, ... (Thai digits).
+    ThaiNumPeriod,
+    /// `๑)`, `๒)`, ...
+    ThaiNumParenR,
+    /// `(๑)`, `(๒)`, ...
+    ThaiNumParenBoth,
+    /// `अ.`, `आ.`, ... (Devanagari vowels).
+    HindiAlphaPeriod,
+    /// `१.`, `२.`, ... (Devanagari digits).
+    HindiNumPeriod,
+    /// `१)`, `२)`, ...
+    HindiNumParenR,
+    /// `क.`, `ख.`, ... (Devanagari consonants).
+    HindiAlpha1Period,
 }
 
 /// `<a:buNone/>` / `<a:buChar/>` / `<a:buAutoNum/>` discriminator.
