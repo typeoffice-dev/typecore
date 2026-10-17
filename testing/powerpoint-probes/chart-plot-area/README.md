@@ -47,6 +47,10 @@ compares it with these readings.
 | `combo-order` | a column chart and a 6 pt line lying on the category axis, and an area chart and the line, on one pair of axes and with the line on a second pair whose value axis line is orange; an area under a column; every path of the page is recorded with its place in the content stream | |
 | `label-order` | data labels filled yellow, at values small enough to straddle the 4 pt category axis line; every path and text of the page is recorded with its place in the content stream | an area, a stacked area, a `midCat` area, a column and a line chart |
 | `right-title`, `right-title-narrow` | a column chart with a line on a second pair of axes whose value axis up the right carries a title filled orange | 10, 18 and 32 pt; turned by 5400000 and stating no turn; no labels on the second axis; two to four 32 pt paragraphs; beside a title up the left; in the 480 px frame the paragraphs and one 72 pt line |
+| `right-labels` | the `right-title` chart with the second value axis's labels and title varied, the left labels 10 pt Calibri | labels of 18 and 24 pt in Calibri and 18 pt in Arial under an 18 pt title; labels of 10 and 18 pt and no title; no labels under titles of 10 and 32 pt and under none |
+| `second-cat` | the `combo-order` chart with the line on a second pair whose category axis is drawn, its line 4 pt olive with crossing tick marks; every path and text is recorded with its place in the content stream | a column chart and an area chart under the line; the second category axis along the bottom and stating the top |
+| `scatter-stock` | a scatter chart (a 6 pt line through filled labels) or a stock chart (high-low lines) as the first pair's only chart, the first pair's axis lines 4 pt red; every path and text is recorded | with columns or an area on a second pair; the stock chart with columns on a second pair; columns with the stock chart on a second pair; each alone |
+| `line-labels` | 6 pt line series crossing each other, each series' labels filled a colour of their own; every path and text is recorded | two series without markers, two and three with square markers, two scatter series with markers |
 
 The faces were chosen for where their metrics part: Arial's `hhea` line with its gap (1.1499 em)
 is larger than its Windows extent (1.1172 em), Corbel's the other way (1.2075 against 1.2207),
@@ -62,7 +66,8 @@ pixel; `title-faces` and `label-faces` came from the second session, `writer-cha
 `space-sizes` and `title-wrap*` from another (82 s), in the same build; `defrpr-bold`,
 `axis-order` and `left-cap*` from one session (125 s), and `left-cap-narrow` again with its single
 lines from another. `combo-order`, `label-order` and `right-title*` were drawn by PowerPoint 16.114 in one
-session (78 s). E is a face's single-line extent (`usWinAscent` plus
+session (78 s), and `right-labels`, `second-cat`, `scatter-stock` and `line-labels` by
+PowerPoint 16.114 (build 16.114.26101123) in another (37 s). E is a face's single-line extent (`usWinAscent` plus
 `usWinDescent`, or the `hhea` pair where `fsSelection` bit 7 asks for the typographic metrics),
 A its ascent, and H its `hhea` ascender, descender and line gap together, each as a share of the
 size.
@@ -139,5 +144,22 @@ size.
   the 480 px frame, the last ending in `…`); a 72 pt line's box (121.2 px) stood its band at 96 px,
   the box from the band's inner edge past the frame. A title stating `rot` -5400000 or no turn
   reads bottom to top, one stating 5400000 top to bottom.
+- **Labels up the right**: the second value axis's labels lay their band out as the left
+  ones do at every size read (18 and 24 pt Calibri, 18 pt Arial), and the plot's top stands
+  clear of the taller side's labels: 5 pt plus half their line (21.31 px for 18 pt Calibri,
+  26.20 px for 24 pt, 20.07 px for 18 pt Arial, over 10 pt Calibri up the left). With no
+  title the labels end 6.5 pt in from the frame's right edge, as the left ones start; with a
+  title and no labels the plot ends at the title's box (10 and 32 pt), and with neither at
+  the frame's inset.
+- **Second category axis**: a drawn second category axis stands one label band under the
+  first one's labels whatever `c:axPos` states, and its line and tick marks draw after the
+  second value axis's and before the first pair's.
+- **Scatter and stock axes**: a scatter or stock chart that is the first pair's only chart
+  draws its axis lines and tick marks after the second pair's columns or area and the second
+  value axis line, then its own series, then the labels; alone, its gridlines, its axis lines
+  and tick marks, then its series. Columns with a stock chart on a second pair draw the same.
+- **Several series' labels**: two and three line series, and two scatter series, draw each
+  series' line and then its markers in turn, and every series' labels after the last series,
+  in series order.
 - **The writer chart**: its titles are 18 pt Arial, the bottom one 31.6 px high, and the plot stands
   at 46.27, 14.67, 803.07 x 323.07 px with or without its legend, as the title box rule gives.
