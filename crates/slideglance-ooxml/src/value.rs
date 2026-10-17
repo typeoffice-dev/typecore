@@ -49,12 +49,24 @@ impl Value for u64 {
     }
 }
 
+/// A float in the `xsd:double` lexical space: the infinities are `INF` and `-INF` (Rust's
+/// `Display` writes `inf`, which no schema reader accepts), `NaN` is `NaN`, and any other
+/// value the shortest decimal that reads back as it.
 impl Value for f64 {
     fn parse(s: &str) -> Result<Self, String> {
         s.trim().parse().map_err(|e| format!("{e}"))
     }
     fn format(&self) -> String {
-        self.to_string()
+        if self.is_infinite() {
+            if self.is_sign_negative() {
+                "-INF"
+            } else {
+                "INF"
+            }
+            .to_string()
+        } else {
+            self.to_string()
+        }
     }
 }
 
@@ -63,6 +75,38 @@ impl Value for f64 {
 /// two values are equal when they are written the same, that is when both are `NaN`
 /// (every `NaN` is written `NaN`) or their bits are equal. `0` and `-0` are therefore
 /// different values, as the two texts they write are. It prints as the float it holds.
+///
+/// A bound type is `Eq` (`#[derive(Ooxml)]` implements it and asserts it of every field), so a
+/// field holds an `xsd:double` as this type, never as a bare `f64`:
+///
+/// ```
+/// use slideglance_ooxml::Unknown;
+/// use slideglance_ooxml::value::XsdDouble;
+/// use slideglance_ooxml_derive::Ooxml;
+///
+/// #[derive(Debug, Clone, PartialEq, Ooxml)]
+/// #[ooxml(ct = "dgm:CT_NumericRule")]
+/// struct Rule {
+///     #[ooxml(attr = "fact")]
+///     fact: Option<XsdDouble>,
+///     #[ooxml(unknown)]
+///     unknown: Unknown,
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use slideglance_ooxml::Unknown;
+/// use slideglance_ooxml_derive::Ooxml;
+///
+/// #[derive(Debug, Clone, PartialEq, Ooxml)]
+/// #[ooxml(ct = "dgm:CT_NumericRule")]
+/// struct Rule {
+///     #[ooxml(attr = "fact")]
+///     fact: Option<f64>,
+///     #[ooxml(unknown)]
+///     unknown: Unknown,
+/// }
+/// ```
 #[derive(Clone, Copy)]
 pub struct XsdDouble(pub f64);
 
