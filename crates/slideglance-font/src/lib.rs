@@ -97,7 +97,7 @@ pub use app_fonts::{
     AppFontError, AppFontFile, AppFontSource, AppFonts, AppStyle, DeckFontResolver,
     DirectorySource, LAST_RESORT_FAMILIES, MemorySource, app_font_files,
 };
-pub use bidi::{effective_alignment, visual_order};
+pub use bidi::{base_is_rtl, char_levels, effective_alignment, visual_order};
 pub use candidates::{
     ChainOrder, ChainStep, FontCandidate, FontChain, MeasuredRun, build_font_family_candidates,
     build_font_family_candidates_with, build_font_family_chain, build_font_family_value,
