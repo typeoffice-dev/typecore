@@ -101,7 +101,7 @@ impl MathFontSource {
     /// for the `MATH` table and leaves possible for a file malformed
     /// elsewhere.
     pub fn face(&self) -> Result<MathFace<'_>, MathError> {
-        MathFace::new(&self.data, self.index)
+        MathFace::shared(&self.data, self.index)
     }
 }
 
@@ -172,6 +172,22 @@ impl<'a> MathFace<'a> {
     /// fraction and script by guesswork.
     pub fn new(data: &'a [u8], index: u32) -> Result<Self, MathError> {
         let layout = MathFont::new(data, index).map_err(|e| MathError::Font(e.to_string()))?;
+        Self::with_layout(layout, data, index)
+    }
+
+    /// [`MathFace::new`] over bytes shared with the caller: the shaper holds
+    /// another handle on `data` rather than a copy of it.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`MathFace::new`].
+    pub fn shared(data: &'a Arc<Vec<u8>>, index: u32) -> Result<Self, MathError> {
+        let layout = MathFont::new_shared(data, Arc::clone(data) as _, index)
+            .map_err(|e| MathError::Font(e.to_string()))?;
+        Self::with_layout(layout, data, index)
+    }
+
+    fn with_layout(layout: MathFont<'a>, data: &'a [u8], index: u32) -> Result<Self, MathError> {
         let outlines = Face::parse(data, index).map_err(|e| MathError::Font(e.to_string()))?;
         Ok(Self {
             layout,

@@ -1,6 +1,8 @@
 //! Math font access: a thin wrapper over `read-fonts`/`skrifa` that
 //! guarantees the face carries an OpenType MATH table.
 
+use std::sync::Arc;
+
 use read_fonts::tables::gsub::{AlternateSubstFormat1, SubstitutionSubtables};
 use read_fonts::tables::os2::SelectionFlags;
 use read_fonts::types::{GlyphId16, Tag};
@@ -86,10 +88,13 @@ const SSTY: Tag = Tag::new(b"ssty");
 /// Its interior caches are all write-once, so a panic can't leave them
 /// torn. A compile-time assertion below pins this.
 pub struct MathFont<'a> {
-    /// Kept for building shapers; every other accessor holds its own
-    /// pre-resolved table view.
+    /// The face as the shaper reads it, over its own handle on the bytes;
+    /// every other accessor holds its own pre-resolved table view.
+    /// `AssertUnwindSafe` upholds the type's documented unwind-safety despite
+    /// the face's `dyn` byte handle and its lazily built layout caches, which
+    /// are write-once.
     #[cfg(feature = "shaping")]
-    font: FontRef<'a>,
+    shaping_font: std::panic::AssertUnwindSafe<harfrust::Font>,
     units_per_em: f32,
     /// Font-wide ascent and descent in design units (descent positive).
     ascent: f32,
@@ -109,11 +114,6 @@ pub struct MathFont<'a> {
     /// The GSUB `ssty` alternate subtables, resolved once so per-glyph
     /// script-alternate lookups don't rescan the feature list.
     ssty: Vec<AlternateSubstFormat1<'a>>,
-    /// The shaper's per-font caches (lookup accelerators, cmap cache). A
-    /// `Shaper` borrows these, so one is built per run; that's cheap, the
-    /// expensive state lives here.
-    #[cfg(feature = "shaping")]
-    shaper: harfrust::ShaperData,
     /// Shape plans per script level (0, 1, 2+). Plan compilation walks the
     /// font's whole feature list and costs more than shaping a short run.
     /// `AssertUnwindSafe` upholds the type's documented unwind-safety
@@ -153,8 +153,30 @@ impl<'a> MathFont<'a> {
     }
 
     /// Parse `data` (face `index` for collections, 0 otherwise) and verify a
-    /// MATH table with constants is present.
+    /// MATH table with constants is present. The shaper keeps a copy of the
+    /// bytes; [`MathFont::new_shared`] shares them instead.
     pub fn new(data: &'a [u8], index: u32) -> Result<Self, FontError> {
+        Self::with_shaping_bytes(data, index, || Arc::new(data.to_vec()))
+    }
+
+    /// [`MathFont::new`] over bytes `shared` also holds, which the shaper
+    /// keeps rather than a copy of `data`. `shared` must hold the same bytes
+    /// as `data`.
+    pub fn new_shared(
+        data: &'a [u8],
+        shared: Arc<dyn AsRef<[u8]> + Send + Sync>,
+        index: u32,
+    ) -> Result<Self, FontError> {
+        debug_assert_eq!((*shared).as_ref(), data, "the shared bytes are the face's");
+        Self::with_shaping_bytes(data, index, || shared)
+    }
+
+    #[cfg_attr(not(feature = "shaping"), allow(unused_variables))]
+    fn with_shaping_bytes(
+        data: &'a [u8],
+        index: u32,
+        shaping_bytes: impl FnOnce() -> Arc<dyn AsRef<[u8]> + Send + Sync>,
+    ) -> Result<Self, FontError> {
         let font = FontRef::from_index(data, index).map_err(|e| FontError::Face(e.to_string()))?;
         let math = font
             .table_data(MATH)
@@ -178,19 +200,22 @@ impl<'a> MathFont<'a> {
             ink_boxes: std::sync::OnceLock::new(),
             ssty,
             #[cfg(feature = "shaping")]
-            shaper: harfrust::ShaperData::new(&font),
-            #[cfg(feature = "shaping")]
             plans: std::panic::AssertUnwindSafe([const { std::sync::OnceLock::new() }; 3]),
             #[cfg(feature = "shaping")]
-            font,
+            shaping_font: std::panic::AssertUnwindSafe(
+                harfrust::Font::new(harfrust::font::Blob::from(shaping_bytes()), index)
+                    .ok_or_else(|| {
+                        FontError::Face("the shaper cannot read the face".to_string())
+                    })?,
+            ),
         })
     }
 
-    /// A shaper over this font. Cheap to build: it borrows the per-font
-    /// caches rather than re-reading tables.
+    /// A shaper over this font. Cheap to build: it borrows the layout
+    /// caches the face keeps rather than re-reading tables.
     #[cfg(feature = "shaping")]
-    pub(crate) fn shaper(&self) -> harfrust::Shaper<'_> {
-        self.shaper.shaper(&self.font).build()
+    pub(crate) fn shaper(&self) -> harfrust::ShaperFont<'_, '_> {
+        harfrust::ShaperFont::new(&self.shaping_font)
     }
 
     /// The cached shape plan for a script level (LTR, DFLT script, `ssty`
@@ -202,7 +227,7 @@ impl<'a> MathFont<'a> {
     /// system empty, so selecting it would silently drop `kern` from every
     /// multi-letter run. DFLT keeps kerning, and [`Self::script_alternate`]
     /// applies `ssty` by hand, which also covers the non-shaping build and
-    /// single-glyph paths. Switching to `harfrust::script::MATH` here and in
+    /// single-glyph paths. Switching to `harfrust::Script::MATH` here and in
     /// `shape_text_run` is the one change needed to prefer the font's own
     /// math feature set.
     #[cfg(feature = "shaping")]
@@ -214,9 +239,9 @@ impl<'a> MathFont<'a> {
                 features.push(harfrust::Feature::new(SSTY, level as u32, ..));
             }
             harfrust::ShapePlan::new(
-                &self.shaper(),
+                &self.shaping_font,
                 harfrust::Direction::LeftToRight,
-                Some(harfrust::script::COMMON),
+                Some(harfrust::Script::COMMON),
                 None,
                 &features,
             )

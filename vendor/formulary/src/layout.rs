@@ -2469,7 +2469,7 @@ fn layout_text_run_unshaped(ctx: &Ctx, text: &str) -> MathBox {
 /// can swap in script-tuned alternates (primes being the classic case).
 #[cfg(feature = "shaping")]
 fn shape_text_run(ctx: &Ctx, text: &str) -> MathBox {
-    let mut buffer = harfrust::UnicodeBuffer::new();
+    let mut buffer = harfrust::Buffer::new();
     let mirrored: String;
     let text = if ctx.rtl {
         mirrored = text.chars().map(|c| directed_char(ctx, c)).collect();
@@ -2481,15 +2481,24 @@ fn shape_text_run(ctx: &Ctx, text: &str) -> MathBox {
     buffer.set_direction(harfrust::Direction::LeftToRight);
     // Common resolves to the DFLT script; see `MathFont::shape_plan` for why
     // not the OpenType `math` script.
-    buffer.set_script(harfrust::script::COMMON);
+    buffer.set_script(Some(harfrust::Script::COMMON));
     // Plans (which enable `ssty` at script levels) are cached on the font:
     // compiling one walks the entire feature list, which dwarfs the actual
     // shaping cost of a short run.
     let plan = ctx.font.shape_plan(ctx.script_level);
-    let shaped = ctx
-        .font
-        .shaper()
-        .shape(buffer, harfrust::ShapeOptions::new().plan(Some(plan)));
+    // The plan is built for this buffer's direction and script, the only
+    // properties `shape` refuses a plan over, so shaping fails only on a
+    // buffer it already shaped.
+    if harfrust::shape(
+        &ctx.font.shaper(),
+        &mut buffer,
+        harfrust::ShapeOptions::new().plan(Some(plan)),
+    )
+    .is_err()
+    {
+        return MathBox::empty();
+    }
+    let shaped = &buffer;
 
     let mut out = MathBox::empty();
     for (info, pos) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
