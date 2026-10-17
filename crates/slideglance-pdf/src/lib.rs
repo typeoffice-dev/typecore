@@ -160,6 +160,8 @@ pub enum HandoutSlots {
     Four,
     /// Six on a portrait sheet, two by three.
     Six,
+    /// Nine on a portrait sheet, three by three.
+    Nine,
 }
 
 /// Lay the slides out on paper rather than one page per slide.

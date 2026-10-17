@@ -123,6 +123,7 @@ fn a_layout_fills_its_sheets_and_the_last_one_takes_what_is_left() {
         (HandoutSlots::Three, 3, 1),
         (HandoutSlots::Four, 7, 2),
         (HandoutSlots::Six, 13, 3),
+        (HandoutSlots::Nine, 13, 2),
     ] {
         let deck: Vec<PdfPage<'_>> = (0..count).map(|_| PdfPage::new(&svg, &[])).collect();
         let out = export(&deck, &handout(slots, Paper::A4)).expect("export");
@@ -206,6 +207,28 @@ fn a_slide_is_placed_where_its_frame_is_drawn() {
 }
 
 #[test]
+fn nine_to_a_sheet_is_three_columns_by_three_rows() {
+    let svg = slide("#336699");
+    let deck: Vec<PdfPage<'_>> = (0..9).map(|_| PdfPage::new(&svg, &[])).collect();
+    let out = export(&deck, &handout(HandoutSlots::Nine, Paper::A4)).expect("export");
+    let objects = objects(&out.pdf);
+    let written = pages(&objects);
+    assert_eq!(written.len(), 1, "nine slides take one sheet");
+    let media = numbers_after(&written[0].dict, "MediaBox");
+    assert!(close(media[2], 595.2756), "the sheet is portrait: {media:?}");
+    let content = contents(&objects, written[0]);
+    let placed = matrices(content);
+    assert_eq!(placed.len(), 9, "one `cm` per slide");
+    let distinct = |mut values: Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        values.dedup_by(|a, b| close(*a, *b));
+        values.len()
+    };
+    assert_eq!(distinct(placed.iter().map(|m| m[4]).collect()), 3, "{placed:?}");
+    assert_eq!(distinct(placed.iter().map(|m| m[5]).collect()), 3, "{placed:?}");
+}
+
+#[test]
 fn every_slide_of_a_sheet_fits_inside_the_paper() {
     let svg = slide("#336699");
     for slots in [
@@ -213,6 +236,7 @@ fn every_slide_of_a_sheet_fits_inside_the_paper() {
         HandoutSlots::Three,
         HandoutSlots::Four,
         HandoutSlots::Six,
+        HandoutSlots::Nine,
     ] {
         let deck: Vec<PdfPage<'_>> = (0..slots_count(slots))
             .map(|_| PdfPage::new(&svg, &[]))
@@ -239,6 +263,7 @@ fn slots_count(slots: HandoutSlots) -> usize {
         HandoutSlots::Three => 3,
         HandoutSlots::Four => 4,
         HandoutSlots::Six => 6,
+        HandoutSlots::Nine => 9,
     }
 }
 
@@ -250,6 +275,7 @@ fn three_to_a_sheet_rules_the_column_beside_the_slides_and_no_other_layout_does(
         HandoutSlots::Three,
         HandoutSlots::Four,
         HandoutSlots::Six,
+        HandoutSlots::Nine,
     ] {
         let deck: Vec<PdfPage<'_>> = (0..slots_count(slots))
             .map(|_| PdfPage::new(&svg, &[]))

@@ -22,6 +22,17 @@ pub fn east_asian_language<'a>(
     })
 }
 
+/// The closing vertical and small forms the Chinese no-start sets list: the
+/// vertical brackets, colon and dashes, the wavy low line and the small
+/// punctuation. A `zh-TW` run holds them back; `ja-JP` and `zh-CN` runs open
+/// a line on them ([`EastAsianBreaking::opens_line_on`]).
+pub(super) const VERTICAL_CLOSING: &str = "︰︱︳︴︶︸︺︼︾﹀﹂﹄﹏﹐﹑﹒﹔﹕﹖﹗﹚﹜﹞";
+
+/// The opening vertical and small brackets the Chinese no-end sets list. A
+/// `zh-TW` run holds them; `ja-JP` and `zh-CN` runs end a line on them
+/// ([`EastAsianBreaking::ends_line_on`]).
+pub(super) const VERTICAL_OPENING: &str = "︵︷︹︻︽︿﹁﹃﹙﹛﹝";
+
 /// Which East Asian line-breaking a run takes, by the language
 /// [`east_asian_language`] reads off it.
 ///
@@ -118,6 +129,17 @@ impl EastAsianBreaking {
     ///
     /// The same held with Hangul before the mark.
     ///
+    /// Measured in PowerPoint 16.114 for Mac between ideographs (`日日日日`,
+    /// the mark, `日日日日`, Noto Sans CJK JP at 20 pt, in a column 1 pt wider
+    /// than the text before the mark; `testing/powerpoint-probes/east-asian-slot`,
+    /// `kinsoku`), the mark opened the second line:
+    ///
+    /// - `ja-JP`: the closing vertical and small forms the Chinese sets list
+    ///   ([`VERTICAL_CLOSING`]) and `¢`;
+    /// - `zh-CN`: those forms, `¢ ￠ ′ ″`;
+    /// - `zh-TW`: `¢ ￠ ″`. A `zh-TW` run held every one of those forms and
+    ///   `′` back.
+    ///
     /// The middle dot `·` (U+00B7), which only the two Chinese sets list
     /// as no-start, opens a line in `ko-KR` and `ja-JP` runs: measured in
     /// PowerPoint 16.113.3 for Mac with a presentation-level
@@ -137,14 +159,18 @@ impl EastAsianBreaking {
         let chinese = |ch: char| {
             matches!(
                 ch,
-                '>' | '〙' | '〛' | 'ー' | 'ｰ' | '｡' | '､' | '･' | 'ヽ' | 'ヾ' | 'ゝ' | 'ゞ'
+                '>' | '〙' | '〛' | 'ー' | 'ｰ' | '｡' | '､' | '･' | 'ヽ' | 'ヾ' | 'ゝ' | 'ゞ' | '¢' | '￠'
+                    | '″'
             ) || is_no_start_strict_only(ch)
         };
         match self {
             Self::Off => false,
             Self::Korean => ch == '·',
-            Self::Japanese => matches!(ch, '>' | '〗' | '〙' | '〛' | '～' | '·'),
-            Self::Chinese => chinese(ch),
+            Self::Japanese => {
+                matches!(ch, '>' | '〗' | '〙' | '〛' | '～' | '·' | '¢')
+                    || VERTICAL_CLOSING.contains(ch)
+            }
+            Self::Chinese => chinese(ch) || ch == '′' || VERTICAL_CLOSING.contains(ch),
             Self::TraditionalChinese => {
                 chinese(ch) || matches!(ch, '〗' | '］' | '｝' | '～' | '々')
             }
@@ -162,11 +188,18 @@ impl EastAsianBreaking {
     /// spaced text, and in none of 53 Simplified Chinese ones. CJK
     /// equality: all four scripts measured, each answered from its own
     /// set.
+    ///
+    /// The opening vertical and small forms the Chinese sets list
+    /// ([`VERTICAL_OPENING`]) ended a line between ideographs in `ja-JP` and
+    /// `zh-CN` runs and not in `zh-TW` ones, measured as the closing forms
+    /// were for [`Self::opens_line_on`].
     #[must_use]
     pub fn ends_line_on(self, ch: char) -> bool {
         match self {
-            Self::Off | Self::Chinese => false,
-            Self::Korean | Self::Japanese | Self::TraditionalChinese => ch == '·',
+            Self::Off => false,
+            Self::Chinese => VERTICAL_OPENING.contains(ch),
+            Self::Japanese => ch == '·' || VERTICAL_OPENING.contains(ch),
+            Self::Korean | Self::TraditionalChinese => ch == '·',
         }
     }
 
@@ -174,10 +207,24 @@ impl EastAsianBreaking {
     /// the character before it, whatever that character is. Measured as
     /// for [`Self::opens_line_on`]: a `ja-JP` run took `語` down with the
     /// `%` after it, where the other scripts hold `%` only after a digit;
-    /// across a space (`60 %`) it broke at the space.
+    /// across a space (`60 %`) it broke at the space. PowerPoint 16.114 for
+    /// Mac took the ideograph before `° ℃ ％ ‰` down with it in a `ja-JP` run
+    /// and opened the line on each in `zh-CN` and `zh-TW` runs
+    /// (`testing/powerpoint-probes/east-asian-slot`, `kinsoku`; `℉` opened it
+    /// in all three).
     #[must_use]
     pub fn never_opens_line(self, ch: char) -> bool {
-        self == Self::Japanese && ch == '%'
+        self == Self::Japanese && matches!(ch, '%' | '％' | '‰' | '°' | '℃')
+    }
+
+    /// Whether a run in this language never ends a line on `ch` touching the
+    /// character after it. PowerPoint 16.114 for Mac took `$ ＄ ￡ ￥` down
+    /// with the ideograph after them in a `ja-JP` run and ended the line on
+    /// each in `zh-CN` and `zh-TW` runs; `£` and `¥` ended it in all three
+    /// (`testing/powerpoint-probes/east-asian-slot`, `kinsoku`).
+    #[must_use]
+    pub fn never_ends_line(self, ch: char) -> bool {
+        self == Self::Japanese && matches!(ch, '$' | '＄' | '￡' | '￥')
     }
 
     /// Whether a run in some East Asian language hangs `ch` past its

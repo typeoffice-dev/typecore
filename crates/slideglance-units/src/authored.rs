@@ -23,12 +23,13 @@ pub fn emu_per(unit: &str) -> Option<f64> {
 }
 
 /// The EMU a length such as `2.5cm` names, unrounded; `None` when it is not a number
-/// followed by an authored length unit.
+/// followed by an authored length unit. The unit is the letters that end the text, so a
+/// number in exponent form (`1e2cm`) is read as TypeScript's `${number}cm` reads it.
 #[must_use]
 pub fn length_emu(s: &str) -> Option<f64> {
     let s = s.trim();
-    let split = s.find(|c: char| c.is_ascii_alphabetic())?;
-    let (number, unit) = s.split_at(split);
+    let number = s.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let unit = &s[number.len()..];
     Some(number.trim().parse::<f64>().ok()? * emu_per(unit)?)
 }
 
@@ -46,5 +47,8 @@ mod tests {
         assert_eq!(length_emu("12"), None);
         assert_eq!(length_emu("2em"), None);
         assert_eq!(length_emu("cm"), None);
+        assert_eq!(length_emu("1e2cm"), Some(36_000_000.0));
+        assert_eq!(length_emu("1.5e1pt"), Some(190_500.0));
+        assert_eq!(length_emu("Infinitycm"), None);
     }
 }

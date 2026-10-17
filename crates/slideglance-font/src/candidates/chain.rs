@@ -185,6 +185,8 @@ pub struct MeasuredRun<'a> {
     pub font_family: Option<&'a str>,
     /// The run's East Asian family.
     pub font_family_ea: Option<&'a str>,
+    /// The run's `lang`, which gives its quotation marks their slot.
+    pub lang: Option<&'a str>,
 }
 
 impl<'a> FontChain<'a> {

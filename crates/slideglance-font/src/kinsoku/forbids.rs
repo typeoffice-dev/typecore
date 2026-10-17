@@ -90,8 +90,10 @@ pub fn forbids_break_for(
     if let Some(sets) = rules.stated_for(language) {
         return sets.no_start_chars.contains(after) || sets.no_end_chars.contains(before);
     }
+    let breaking = EastAsianBreaking::of_language(language);
     if forbids_unconditionally(before, after, rules, language)
-        || EastAsianBreaking::of_language(language).never_opens_line(after)
+        || breaking.never_opens_line(after)
+        || breaking.never_ends_line(before)
     {
         return true;
     }

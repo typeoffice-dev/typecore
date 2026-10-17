@@ -240,6 +240,15 @@ pub fn classify_script(code_point: u32) -> Script {
 /// `slots`). Every block listed whole drew all its read marks so; `←` to
 /// `↓`, the box drawing, the mathematical operators, `¶ · ※ ‰ ′ ℃ №`,
 /// Greek, Cyrillic and the small form variants drew in the Latin face.
+///
+/// The marks those faces lack were read with Noto Sans CJK KR or Yu Gothic
+/// in the Latin slot and Noto Sans CJK JP in the East Asian one, under
+/// `en-US`, `ko-KR` and `ja-JP`: every code point of U+24EB-24FF,
+/// U+2E80-2FFF and U+FE45-FE48 the two Noto faces carry drew in the East
+/// Asian face (`testing/powerpoint-probes/east-asian-slot`, `residue`). The
+/// code points of those ranges neither carries stand in the block unread:
+/// U+2E9A, U+2EF4-2EFF and U+2FD6-2FEF, which Unicode leaves unassigned, and
+/// the ideographic description characters U+2FFC-2FFF of Unicode 15.1.
 pub const EAST_ASIAN_SYMBOLS: &[(u32, u32)] = &[
     (0x00A7, 0x00A8),
     (0x00B0, 0x00B1),

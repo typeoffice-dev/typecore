@@ -74,6 +74,7 @@ impl HandoutSlots {
             Self::Three => 3,
             Self::Four => 4,
             Self::Six => 6,
+            Self::Nine => 9,
         }
     }
 
@@ -92,6 +93,7 @@ impl HandoutSlots {
             Self::Three => (1, 3),
             Self::Four => (2, 2),
             Self::Six => (2, 3),
+            Self::Nine => (3, 3),
         };
         // Three-up keeps its slides in a column of their own so the rest
         // of the width is free for the lines.
