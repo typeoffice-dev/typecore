@@ -100,3 +100,38 @@ fn a_value_prints_as_the_float_it_holds() {
         );
     }
 }
+
+/// The infinities are written in the `xsd:double` lexical space, `INF` and `-INF`, which is
+/// not how Rust's `Display` spells them (`inf`), and read back as the same values.
+#[test]
+fn infinities_are_written_as_the_schema_spells_them() {
+    assert_eq!(XsdDouble(f64::INFINITY).format(), "INF");
+    assert_eq!(XsdDouble(f64::NEG_INFINITY).format(), "-INF");
+    assert_eq!(f64::INFINITY.format(), "INF");
+    assert_eq!(f64::NEG_INFINITY.format(), "-INF");
+    for x in [f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(XsdDouble::parse(&XsdDouble(x).format()), Ok(XsdDouble(x)));
+    }
+    // Every finite value keeps its shortest decimal form.
+    for (x, text) in [
+        (1.5, "1.5"),
+        (-2e-7, "-0.0000002"),
+        (0.0, "0"),
+        (-0.0, "-0"),
+    ] {
+        assert_eq!(XsdDouble(x).format(), text);
+    }
+}
+
+#[test]
+fn an_element_holding_an_infinity_writes_it_back_as_read() {
+    let xml = format!(r#"<dgm:rule {DGM} val="-INF" fact="INF"/>"#);
+    let rule: Rule = read_fragment(xml.as_bytes()).expect("reads");
+    assert_eq!(rule.val, Some(XsdDouble(f64::NEG_INFINITY)));
+    assert_eq!(rule.fact, Some(XsdDouble(f64::INFINITY)));
+    let written = write_fragment(&rule, "dgm:rule");
+    assert!(
+        written.contains(r#"val="-INF""#) && written.contains(r#"fact="INF""#),
+        "{written}"
+    );
+}

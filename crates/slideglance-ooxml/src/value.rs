@@ -49,12 +49,24 @@ impl Value for u64 {
     }
 }
 
+/// A float in the `xsd:double` lexical space: the infinities are `INF` and `-INF` (Rust's
+/// `Display` writes `inf`, which no schema reader accepts), `NaN` is `NaN`, and any other
+/// value the shortest decimal that reads back as it.
 impl Value for f64 {
     fn parse(s: &str) -> Result<Self, String> {
         s.trim().parse().map_err(|e| format!("{e}"))
     }
     fn format(&self) -> String {
-        self.to_string()
+        if self.is_infinite() {
+            if self.is_sign_negative() {
+                "-INF"
+            } else {
+                "INF"
+            }
+            .to_string()
+        } else {
+            self.to_string()
+        }
     }
 }
 
