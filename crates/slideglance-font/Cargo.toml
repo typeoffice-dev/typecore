@@ -26,6 +26,7 @@ sha2.workspace = true
 # The cases that read PowerPoint for Mac's own faces are trials listed in every build and
 # ignored, with the reason, where those faces are absent.
 libtest-mimic.workspace = true
+serde_json.workspace = true
 ttf-parser.workspace = true
 
 [[test]]

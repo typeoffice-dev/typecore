@@ -248,7 +248,7 @@ impl<'a> PairedTextMeasurer<'a> {
             self.chain.kern_threshold,
             self.chain.missing_glyph,
         );
-        text_measure::split_by_script(text)
+        text_measure::split_run_by_script(text, props.lang.as_deref())
             .into_iter()
             .map(|part| {
                 // The face comes back styled already: a bold or italic
@@ -295,7 +295,9 @@ impl<'a> PairedTextMeasurer<'a> {
             props.lang.as_deref(),
             props.alt_lang.as_deref(),
         );
-        let part = text_measure::split_by_script(text).into_iter().next();
+        let part = text_measure::split_run_by_script(text, props.lang.as_deref())
+            .into_iter()
+            .next();
         let script = part
             .as_ref()
             .map_or(text_measure::Script::Latin, |p| p.script);
@@ -392,7 +394,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
             ..props.clone()
         };
         let mut total = 0.0;
-        for part in text_measure::split_by_script(text) {
+        for part in text_measure::split_run_by_script(text, props.lang.as_deref()) {
             let Some((face, forms)) =
                 self.upright_face_for(&part.text, part.script, &styled, theme_fallback)
             else {
@@ -438,7 +440,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
             ..props.clone()
         };
         let mut out = RunGlyphs::default();
-        for part in text_measure::split_by_script(text) {
+        for part in text_measure::split_run_by_script(text, props.lang.as_deref()) {
             let face = self.upright_face_for(&part.text, part.script, &styled, theme_fallback);
             for ch in part.text.chars() {
                 let Some((face, forms)) = face.as_ref() else {

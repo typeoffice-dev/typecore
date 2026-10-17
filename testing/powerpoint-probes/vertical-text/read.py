@@ -295,10 +295,146 @@ if os.path.exists(os.path.join(OUT, "forms", "deck.pdf")):
                 name = names[marks.index(ch)]
                 entry["marks"][ch] |= {"pdf_name": f"U+{ord(name):04X}",
                                        "named_as_rule": rule_named(font, ch, name)}
+        if bx.get("advances"):
+            # Each mark's advance down the column in em, from the origins of the ideographs
+            # around it, with the PDF's font and the direction of its line.
+            column = sorted((c for c in inside if c["c"].strip()), key=lambda c: c["y"])
+            if len(column) == 2 * len(marks) + 1:
+                for k, ch in enumerate(marks):
+                    before, mark_c, after = column[2 * k:2 * k + 3]
+                    figures = entry["marks"].get(ch) or {}
+                    entry["marks"][ch] = figures | {
+                        "advance": round((after["y"] - before["y"]) / bx["size"] - 1, 3),
+                        "pdf_name": f"U+{ord(mark_c['c']):04X}",
+                        "pdf_font": mark_c["font"],
+                        "dir": [round(v, 3) for v in mark_c["dir"]],
+                    }
+            else:
+                entry["note_advances"] = f"{len(column)} characters for {len(marks)} marks"
         if len(read) != len(marks):
             entry["note"] = f"{len(read)} marks read for {len(marks)}"
         forms.append(entry)
     readings["forms"] = forms
+
+
+# ── slots ──
+
+def slot_letter(font):
+    """A PDF font name as the slot it is: L the Latin face (Arial Unicode MS, Times New Roman), E
+    the East Asian face (Noto Sans CJK, Malgun Gothic), o another face drawing in their stead."""
+    squeezed = font.replace(" ", "").lower()
+    if "notosanscjk" in squeezed or "malgun" in squeezed:
+        return "E"
+    if "arialunicode" in squeezed or "times" in squeezed:
+        return "L"
+    return "o"
+
+
+def mark_reading(c, vert):
+    """A mark's slot letter and, standing (`eaVert`), u for a glyph upright or t for one turned
+    with the line; another face's name follows an `o`."""
+    slot = slot_letter(c["font"])
+    turn = "" if vert == "horz" else ("u" if c["dir"][0] > 0.5 else "t")
+    return slot + turn + ("" if slot != "o" else " " + c["font"])
+
+
+if os.path.exists(os.path.join(OUT, "slots", "deck.pdf")):
+    slots = {}
+    pages = {}
+    for bx in BOXES["slots"]:
+        if bx["slide"] not in pages:
+            pages[bx["slide"]] = chars(page("slots", bx["slide"]))
+        inside = [c for c in pages[bx["slide"]] if c["c"].strip()
+                  and bx["x"] - 1 <= (c["bbox"][0] + c["bbox"][2]) / 2 <= bx["x"] + bx["w"] + 1
+                  and bx["y"] - 1 <= (c["bbox"][1] + c["bbox"][3]) / 2 <= bx["y"] + bx["h"] + 1]
+        axis = 0 if bx["vert"] == "horz" else 1
+        inside.sort(key=lambda c: (c["bbox"][axis] + c["bbox"][axis + 2]) / 2)
+        context = set(bx["context"].replace("{}", "")) | {"⽇"}
+        # The mark is what lies between the context characters; ™ standing between ideographs
+        # sorts past the second, and its reading is the first character not of the context.
+        if bx["mark"] in context:
+            # ⽇ between ideographs PowerPoint names ⽇ as well: the middle character is the mark.
+            drawn = inside[1:-1]
+        else:
+            drawn = [c for c in inside[1:-1] if c["c"] not in context] or [
+                c for c in inside if c["c"] not in context]
+        table = slots.setdefault(bx["label"], {
+            "lang": bx["lang"], "alt_lang": bx["alt_lang"], "vert": bx["vert"], "ea": bx["ea"],
+            "context": bx["context"], "marks": {}})
+        table["marks"][f"U+{ord(bx['mark']):04X}"] = (
+            mark_reading(drawn[0], bx["vert"]) if drawn else None)
+    readings["slots"] = slots
+
+
+# ── sweep ──
+
+if os.path.exists(os.path.join(OUT, "sweep", "deck.pdf")):
+    sweep = {}
+    pages = {}
+    for bx in BOXES["sweep"]:
+        if bx["slide"] not in pages:
+            pages[bx["slide"]] = chars(page("sweep", bx["slide"]))
+        inside = [c for c in pages[bx["slide"]] if c["c"].strip()
+                  and bx["x"] - 1 <= (c["bbox"][0] + c["bbox"][2]) / 2 <= bx["x"] + bx["w"] + 1
+                  and bx["y"] - 1 <= (c["bbox"][1] + c["bbox"][3]) / 2 <= bx["y"] + bx["h"] + 1]
+        axis = 0 if bx["vert"] == "horz" else 1
+        inside.sort(key=lambda c: (c["bbox"][axis] + c["bbox"][axis + 2]) / 2)
+        table = sweep.setdefault(bx["label"], {"lang": bx["lang"], "vert": bx["vert"],
+                                               "latin": bx["latin"], "marks": {}, "unread": ""})
+        # The marks are every second character; where a turned mark's box sorts it past an
+        # ideograph, they are the characters that are not the ideograph, in order.
+        drawn = inside[1::2] if len(inside) == 2 * len(bx["marks"]) + 1 else []
+        if any(c["c"] in "日⽇" for c in drawn) or not drawn:
+            drawn = [c for c in inside if c["c"] not in "日⽇"]
+        if len(drawn) != len(bx["marks"]):
+            # A blank glyph draws no character and ™ standing in a column is named twice: pair
+            # each mark with the first unpaired character of its own name, and leave the
+            # others unread.
+            named = []
+            for ch in bx["marks"]:
+                found = next((c for c in drawn if c["c"] == ch and not c.get("paired")), None)
+                if found is None:
+                    table["unread"] += ch
+                else:
+                    found["paired"] = True
+                    named.append((ch, found))
+        else:
+            named = list(zip(bx["marks"], drawn))
+        for ch, c in named:
+            table["marks"][f"U+{ord(ch):04X}"] = mark_reading(c, bx["vert"])
+    readings["sweep"] = sweep
+
+# ── bullets ──
+
+if os.path.exists(os.path.join(OUT, "bullets", "deck.pdf")):
+    found = chars(page("bullets", 1))
+    bullets = []
+    for bx in BOXES["bullets"]:
+        inside = [c for c in found if c["c"].strip() and c["c"] != "x"
+                  and bx["x"] - 1 <= c["x"] <= bx["x"] + bx["w"] + 1
+                  and bx["y"] - 1 <= c["y"] <= bx["y"] + bx["h"] + 1]
+        bullets.append({k: bx[k] for k in ("lang", "bullet_font", "char")}
+                       | {"drawn": [{"name": f"U+{ord(c['c']):04X}", "font": c["font"]} for c in inside]})
+    readings["bullets"] = bullets
+
+# ── cells ──
+
+if os.path.exists(os.path.join(OUT, "cells", "deck.pdf")):
+    found = chars(page("cells", 1))
+    cells = []
+    for bx in BOXES["cells"]:
+        column = sorted((c for c in found if c["c"].strip()
+                         and bx["x"] - 1 <= (c["bbox"][0] + c["bbox"][2]) / 2 <= bx["x"] + bx["w"] + 1),
+                        key=lambda c: (c["bbox"][1] + c["bbox"][3]) / 2)
+        ideographs = [c for c in column if c["c"] in "日⽇"]
+        marks = [c for c in column if c["c"] not in "日⽇"]
+        # Each mark's cell in em: the step between the ideographs around it, less the
+        # ideograph's own em.
+        steps = [round((b["y"] - a["y"]) / bx["size"] - 1, 3) for a, b in zip(ideographs, ideographs[1:])]
+        cells.append({"face": bx["face"], "cells": steps,
+                      "marks": [{"name": f"U+{ord(c['c']):04X}", "font": c["font"],
+                                 "dir": [round(v, 3) for v in c["dir"]]} for c in marks]})
+    readings["cells"] = cells
 
 with open(DEST, "w") as f:
     json.dump(readings, f, indent=1, ensure_ascii=False)

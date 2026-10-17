@@ -42,8 +42,17 @@ impl<'a> UprightMeasurer<'a> {
 
     /// The glyphs of a part turned with the line: those `inner` draws it
     /// with lying down, each character a cluster of one glyph by itself
-    /// drawn as a variable face's vertical form of it ([`turned_glyph`]).
-    /// The advances stay the glyphs' lying down.
+    /// drawn as a variable face's vertical form of it ([`turned_glyph`]),
+    /// at that form's own advance. Every other character keeps its glyphs
+    /// and advance lying down.
+    ///
+    /// PowerPoint 16.114 for Mac steps a turned substitute by its own
+    /// advance: Noto Sans KR, JP, SC and TC, Noto Serif KR and SC and
+    /// Source Han Sans VF draw `ˇ` and `˫` turned as the combining caron
+    /// and acute their lookups give them, of no advance, and the ideograph
+    /// after each follows one em after the one before
+    /// (`testing/powerpoint-probes/vertical-text`, `forms`, the turned
+    /// boxes).
     fn turned_glyphs(
         &self,
         text: &str,
@@ -64,15 +73,49 @@ impl<'a> UprightMeasurer<'a> {
                     .is_none_or(|next| next.as_ref().is_none_or(|next| !next.glyphs.is_empty()))
             })
             .collect();
-        for (character, alone) in out.glyphs.iter_mut().zip(alone) {
+        let px_per_em = font_size_pt * (96.0 / 72.0);
+        for ((character, alone), advance) in out
+            .glyphs
+            .iter_mut()
+            .zip(alone)
+            .zip(out.advances.iter_mut())
+        {
             if let Some(character) = character
                 && let [glyph] = character.glyphs.as_mut_slice()
                 && alone
             {
-                glyph.id = turned_glyph(&character.face, GlyphId(glyph.id)).0;
+                let turned = turned_glyph(&character.face, GlyphId(glyph.id));
+                if turned.0 == glyph.id {
+                    continue;
+                }
+                glyph.id = turned.0;
+                let upem = f64::from(character.face.units_per_em());
+                if let Some(units) = character.face.glyph_hor_advance(turned)
+                    && upem > 0.0
+                {
+                    let own = crate::shaping::snap_advance_px(f64::from(units) / upem * px_per_em);
+                    *advance += own - glyph.advance;
+                    glyph.advance = own;
+                }
             }
         }
         out
+    }
+
+    /// How far a part turned with the line advances: its glyphs' advances
+    /// as [`Self::turned_glyphs`] draws them.
+    fn turned_width(
+        &self,
+        text: &str,
+        font_size_pt: f64,
+        style: FontStyle,
+        props: &RunProperties,
+        chain: Option<&str>,
+    ) -> f64 {
+        self.turned_glyphs(text, font_size_pt, style, props, chain)
+            .advances
+            .iter()
+            .sum()
     }
 }
 
@@ -105,10 +148,11 @@ impl TextMeasurer for UprightMeasurer<'_> {
         props: &RunProperties,
         chain: Option<&str>,
     ) -> f64 {
-        text_measure::split_by_script(text)
+        text_measure::split_by_orientation(text, props.lang.as_deref())
             .iter()
-            .map(|part| {
-                if part.script.is_ea() {
+            .map(|oriented| {
+                let part = &oriented.part;
+                if oriented.upright {
                     self.inner.measure_upright_advance(
                         &part.text,
                         font_size_pt,
@@ -124,18 +168,13 @@ impl TextMeasurer for UprightMeasurer<'_> {
                                 kumimoji_rows(digits)
                                     * kumimoji_row_px(self.inner, font_size_pt, props)
                             }
-                            KumimojiPiece::Turned(text) => self.inner.measure_run_width(
-                                text,
-                                font_size_pt,
-                                style,
-                                props,
-                                chain,
-                            ),
+                            KumimojiPiece::Turned(text) => {
+                                self.turned_width(text, font_size_pt, style, props, chain)
+                            }
                         })
                         .sum()
                 } else {
-                    self.inner
-                        .measure_run_width(&part.text, font_size_pt, style, props, chain)
+                    self.turned_width(&part.text, font_size_pt, style, props, chain)
                 }
             })
             .sum()
@@ -149,7 +188,7 @@ impl TextMeasurer for UprightMeasurer<'_> {
         props: &RunProperties,
         chain: Option<&str>,
     ) -> RunGlyphs {
-        // Part by part, as `measure_run_width` measures them: an East Asian
+        // Part by part, as `measure_run_width` measures them: an upright
         // part stands upright, a `kumimoji` run's digits two to a row, every
         // other part turned with the line.
         let mut out = RunGlyphs::default();
@@ -157,8 +196,9 @@ impl TextMeasurer for UprightMeasurer<'_> {
             out.advances.extend(glyphs.advances);
             out.glyphs.extend(glyphs.glyphs);
         };
-        for part in text_measure::split_by_script(text) {
-            if part.script.is_ea() {
+        for oriented in text_measure::split_by_orientation(text, props.lang.as_deref()) {
+            let part = oriented.part;
+            if oriented.upright {
                 extend(self.inner.measure_upright_glyphs(
                     &part.text,
                     font_size_pt,

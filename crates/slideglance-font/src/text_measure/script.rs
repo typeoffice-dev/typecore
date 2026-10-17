@@ -25,8 +25,9 @@ pub enum Script {
     /// Private Use Area: U+E000–EFFF and U+F100–F8FF → EA font.
     Pua,
     /// CJK punctuation and symbols that belong to no one CJK language:
-    /// CJK Symbols and Punctuation, U+3000–303F, and the halfwidth forms
-    /// of the same marks, U+FF61–FF65. Unicode gives them
+    /// CJK Symbols and Punctuation, U+3000–303F, the halfwidth forms
+    /// of the same marks, U+FF61–FF65, and the symbols PowerPoint draws
+    /// in the East Asian slot ([`EAST_ASIAN_SYMBOLS`]). Unicode gives them
     /// `Script=Common` with script extensions over Han, Hiragana,
     /// Katakana, Hangul and Bopomofo, so a Korean, Japanese, Simplified
     /// or Traditional Chinese line writes them identically and none of
@@ -155,6 +156,7 @@ pub struct TextPart {
 /// CJK Symbols and Punctuation, U+3000–303F, and the halfwidth forms of
 /// the same marks, U+FF61–FF65 → [`Script::SharedCjk`]: all four CJK
 /// scripts write them and none owns them.
+/// The symbols of [`EAST_ASIAN_SYMBOLS`] → [`Script::SharedCjk`].
 /// CJK Unified Ideographs and other shared CJK → [`Script::SimplifiedChinese`].
 /// PUA U+E000–EFFF or U+F100–F8FF → [`Script::Pua`], and U+F000–F0FF →
 /// [`Script::Symbol`].
@@ -210,8 +212,59 @@ pub fn classify_script(code_point: u32) -> Script {
         }
         // PUA: U+E000–EFFF (General) and U+F100–F8FF.
         0xE000..=0xEFFF | 0xF100..=0xF8FF => Script::Pua,
+        // The symbols outside the East Asian blocks that PowerPoint draws
+        // in the East Asian slot whatever the run's language
+        // ([`EAST_ASIAN_SYMBOLS`]): shared by the four scripts as the CJK
+        // punctuation is.
+        _ if is_east_asian_symbol(code_point) => Script::SharedCjk,
         _ => Script::Latin,
     }
+}
+
+/// The code points outside the East Asian blocks PowerPoint 16.114 for Mac
+/// draws in a run's East Asian face whatever its language and its
+/// neighbours, lying or standing, and whichever face the Latin slot names:
+/// `§ ¨ ° ± ´ × ÷ ‼ ⁇ ⁈ ⁉ ™`, the two- and three-em dashes, the arrows `↔`
+/// to `↙`, the enclosed alphanumerics, the geometric shapes, the
+/// miscellaneous symbols and the dingbats, the CJK radicals and ideographic
+/// description characters, the vertical and CJK compatibility forms, the
+/// fullwidth and halfwidth signs `￠` to `￮` and the enclosed ideographic
+/// supplement.
+///
+/// Read from the PDF's font of each mark Arial Unicode MS and Noto Sans CJK
+/// JP both carry, between ideographs, Arial Unicode MS in the Latin slot,
+/// under `en-US`, `ko-KR`, `ja-JP`, `zh-CN` and `zh-TW`, of each mark Times
+/// New Roman and Noto Sans CJK JP both carry under `ja-JP`, and of marks
+/// between ideographs and between Latin letters with Malgun Gothic in the
+/// East Asian slot (`testing/powerpoint-probes/vertical-text`, `sweep` and
+/// `slots`). Every block listed whole drew all its read marks so; `←` to
+/// `↓`, the box drawing, the mathematical operators, `¶ · ※ ‰ ′ ℃ №`,
+/// Greek, Cyrillic and the small form variants drew in the Latin face.
+pub const EAST_ASIAN_SYMBOLS: &[(u32, u32)] = &[
+    (0x00A7, 0x00A8),
+    (0x00B0, 0x00B1),
+    (0x00B4, 0x00B4),
+    (0x00D7, 0x00D7),
+    (0x00F7, 0x00F7),
+    (0x203C, 0x203C),
+    (0x2047, 0x2049),
+    (0x2122, 0x2122),
+    (0x2194, 0x2199),
+    (0x2460, 0x24FF),
+    (0x25A0, 0x27BF),
+    (0x2E3A, 0x2E3B),
+    (0x2E80, 0x2FFF),
+    (0xFE10, 0xFE1F),
+    (0xFE30, 0xFE4F),
+    (0xFFE0, 0xFFEE),
+    (0x1_F200, 0x1_F2FF),
+];
+
+/// Whether `code_point` is one of [`EAST_ASIAN_SYMBOLS`].
+fn is_east_asian_symbol(code_point: u32) -> bool {
+    EAST_ASIAN_SYMBOLS
+        .iter()
+        .any(|&(start, end)| (start..=end).contains(&code_point))
 }
 
 /// Split `text` into runs of contiguous, uniformly-classified [`TextPart`]s.
@@ -230,8 +283,64 @@ pub fn classify_script(code_point: u32) -> Script {
 /// between Latin words or one standing as the whole text, keeps a
 /// segment of `SharedCjk`, which the `<a:ea>` slot still draws and
 /// whose theme entry the run's own language names.
+///
+/// This is the split of a run in no East Asian language; a run's own
+/// split, which reads its language, is [`split_run_by_script`].
 #[must_use]
 pub fn split_by_script(text: &str) -> Vec<TextPart> {
+    split_classified(text, classify_script)
+}
+
+/// [`split_by_script`] for a run whose `lang` is `lang`: under an East
+/// Asian language the quotation marks of [`EAST_ASIAN_QUOTES`] are
+/// [`Script::SharedCjk`], drawn in the East Asian slot, and under any
+/// other they are Latin.
+#[must_use]
+pub fn split_run_by_script(text: &str, lang: Option<&str>) -> Vec<TextPart> {
+    let east_asian = is_east_asian_language(lang);
+    split_classified(text, |code_point| {
+        classify_script_in(code_point, east_asian)
+    })
+}
+
+/// [`classify_script`] for a run whose language is East Asian or not:
+/// the quotation marks of [`EAST_ASIAN_QUOTES`] are
+/// [`Script::SharedCjk`] under an East Asian language.
+#[must_use]
+pub fn classify_script_in(code_point: u32, east_asian_language: bool) -> Script {
+    if east_asian_language
+        && EAST_ASIAN_QUOTES
+            .iter()
+            .any(|&quote| u32::from(quote) == code_point)
+    {
+        return Script::SharedCjk;
+    }
+    classify_script(code_point)
+}
+
+/// The quotation marks PowerPoint 16.114 for Mac draws in a run's East
+/// Asian face when the run's `lang` is Korean, Japanese or Chinese
+/// (`ko-KR`, `ja-JP`, `zh-CN`, `zh-TW` read) and in its Latin face under
+/// any other: `‘ ’ ‚ “ ” „`, lying or standing, between ideographs or
+/// Latin letters. `altLang` does not move them: a run of `lang="en-US"
+/// altLang="ko-KR"` drew them in Arial Unicode MS, its Latin face. No other
+/// mark of the probe moved with the language
+/// (`testing/powerpoint-probes/vertical-text`, `sweep` and `slots`).
+pub const EAST_ASIAN_QUOTES: [char; 6] = [
+    '\u{2018}', '\u{2019}', '\u{201A}', '\u{201C}', '\u{201D}', '\u{201E}',
+];
+
+/// Whether a run's `lang` names an East Asian language: Korean, Japanese
+/// or Chinese, by its primary subtag.
+#[must_use]
+pub fn is_east_asian_language(lang: Option<&str>) -> bool {
+    lang.and_then(crate::ScriptFontContext::script_code_of_language)
+        .is_some_and(|code| matches!(code, "Hang" | "Jpan" | "Hans" | "Hant"))
+}
+
+/// The split of [`split_by_script`] with `classify` naming each character's
+/// script.
+fn split_classified(text: &str, classify: impl Fn(u32) -> Script) -> Vec<TextPart> {
     let mut parts: Vec<TextPart> = Vec::new();
     let mut current = String::new();
     let mut current_script: Option<Script> = None;
@@ -239,7 +348,7 @@ pub fn split_by_script(text: &str) -> Vec<TextPart> {
     let mut pending = String::new();
 
     for ch in text.chars() {
-        let script = classify_script(ch as u32);
+        let script = classify(ch as u32);
         if script == Script::SharedCjk {
             if current_script.is_some_and(Script::is_ea) {
                 current.push(ch);
