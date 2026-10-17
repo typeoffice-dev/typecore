@@ -1,3 +1,4 @@
+use slideglance_ooxml::value::XsdDouble;
 use slideglance_ooxml::{Element, Unknown, read_fragment, write_fragment};
 use slideglance_ooxml_derive::Ooxml;
 
@@ -270,7 +271,7 @@ enum Bins {
     #[ooxml(child = "a:binCount", simple)]
     Count(i64),
     #[ooxml(child = "a:binSize", simple)]
-    Size(f64),
+    Size(XsdDouble),
 }
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
@@ -321,7 +322,7 @@ enum ValBins {
     #[ooxml(child = "a:binCount", simple, value_attr = "val")]
     Count(i64),
     #[ooxml(child = "a:binSize", simple, value_attr = "val")]
-    Size(f64),
+    Size(XsdDouble),
 }
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
@@ -345,7 +346,7 @@ fn a_simple_element_with_a_value_attribute_reads_either_form_and_writes_the_attr
     );
     let b: ValBinning = read_fragment(xml.as_bytes()).expect("reads");
     assert_eq!(b.axis_id, vec![0, 1]);
-    assert_eq!(b.bins, Some(ValBins::Size(2.5)));
+    assert_eq!(b.bins, Some(ValBins::Size(XsdDouble(2.5))));
     assert_eq!(b.unknown.children.len(), 1);
     let out = write_fragment(&b, "a:binning");
     assert!(

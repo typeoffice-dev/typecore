@@ -14,10 +14,14 @@
 //! A simple element takes `value_attr = "val"` where producers hold its value in that attribute
 //! instead of text, as PowerPoint writes `<cx:binCount val="5"/>`: it reads either form and
 //! writes the attribute.
+//!
+//! Both forms also implement `Eq` and assert it of every field's type, so a bound type never
+//! holds a bare float (an `xsd:double` is `XsdDouble`, whose equality is total).
 
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Ts;
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{
     Attribute, Data, DataEnum, DataStruct, DeriveInput, Error, Fields, GenericArgument, Ident,
     LitStr, PathArguments, Result, Type, parse_macro_input,
@@ -117,6 +121,25 @@ fn name_test(qname: &str, uri: Ts, local: Ts) -> Ts {
     }
 }
 
+/// `impl Eq for #name`, with an assertion that every field type is `Eq`: a bound type is
+/// compared with `==` (a deck with itself, a build with the one before), which is total only
+/// while no field holds a bare float, so a field typed `f64` fails to compile at that field.
+fn total_eq(name: &Ident, types: &[&Type]) -> Ts {
+    let asserts = types.iter().map(|ty| {
+        quote_spanned! { ty.span()=> __field_is_eq::<#ty>(); }
+    });
+    quote! {
+        impl ::core::cmp::Eq for #name {}
+        const _: () = {
+            fn __field_is_eq<T: ::core::cmp::Eq + ?Sized>() {}
+            #[allow(dead_code)]
+            fn __fields_are_eq() {
+                #(#asserts)*
+            }
+        };
+    }
+}
+
 #[proc_macro_derive(Ooxml, attributes(ooxml))]
 pub fn derive(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -152,6 +175,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
     let mut field_ids = Vec::new();
     let mut text_field: Option<Ident> = None;
 
+    let field_types: Vec<&Type> = fields.named.iter().map(|f| &f.ty).collect();
+    let eq = total_eq(name, &field_types);
     for f in &fields.named {
         let id = f
             .ident
@@ -417,6 +442,8 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
                 ::slideglance_ooxml::TypeBinding { rust: #rust, ct: #ct, fields: &[#(#bindings),*] }
             }
         }
+
+        #eq
     })
 }
 
@@ -430,6 +457,12 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let mut checks = Vec::new();
     let mut walks = Vec::new();
     let mut variants = Vec::new();
+    let variant_types: Vec<&Type> = data
+        .variants
+        .iter()
+        .flat_map(|v| v.fields.iter().map(|f| &f.ty))
+        .collect();
+    let eq = total_eq(name, &variant_types);
     // The complex variants of each element name: a name several variants share is read as
     // the variant whose type declares the element's children.
     let mut shared: Vec<(String, Vec<(Ident, Type)>)> = Vec::new();
@@ -545,5 +578,7 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
                 ::slideglance_ooxml::ChoiceBinding { rust: #rust, variants: &[#(#variants),*] }
             }
         }
+
+        #eq
     })
 }

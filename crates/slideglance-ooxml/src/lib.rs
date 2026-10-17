@@ -92,7 +92,7 @@ macro_rules! token_enum {
 #[macro_export]
 macro_rules! union_value {
     ($name:ident, $st:literal, { $($kind:ident $variant:ident($ty:ty)),+ $(,)? }) => {
-        #[derive(Debug, Clone, PartialEq)]
+        #[derive(Debug, Clone, PartialEq, Eq)]
         pub enum $name { $($variant($ty),)+ Unknown(String) }
 
         impl $name {

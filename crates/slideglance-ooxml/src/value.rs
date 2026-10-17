@@ -75,6 +75,38 @@ impl Value for f64 {
 /// two values are equal when they are written the same, that is when both are `NaN`
 /// (every `NaN` is written `NaN`) or their bits are equal. `0` and `-0` are therefore
 /// different values, as the two texts they write are. It prints as the float it holds.
+///
+/// A bound type is `Eq` (`#[derive(Ooxml)]` implements it and asserts it of every field), so a
+/// field holds an `xsd:double` as this type, never as a bare `f64`:
+///
+/// ```
+/// use slideglance_ooxml::Unknown;
+/// use slideglance_ooxml::value::XsdDouble;
+/// use slideglance_ooxml_derive::Ooxml;
+///
+/// #[derive(Debug, Clone, PartialEq, Ooxml)]
+/// #[ooxml(ct = "dgm:CT_NumericRule")]
+/// struct Rule {
+///     #[ooxml(attr = "fact")]
+///     fact: Option<XsdDouble>,
+///     #[ooxml(unknown)]
+///     unknown: Unknown,
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// use slideglance_ooxml::Unknown;
+/// use slideglance_ooxml_derive::Ooxml;
+///
+/// #[derive(Debug, Clone, PartialEq, Ooxml)]
+/// #[ooxml(ct = "dgm:CT_NumericRule")]
+/// struct Rule {
+///     #[ooxml(attr = "fact")]
+///     fact: Option<f64>,
+///     #[ooxml(unknown)]
+///     unknown: Unknown,
+/// }
+/// ```
 #[derive(Clone, Copy)]
 pub struct XsdDouble(pub f64);
 
