@@ -41,6 +41,19 @@ pub enum EdgeMode {
     /// Aliased: a pixel is painted whole or not at all, by whether its
     /// centre is inside.
     Crisp,
+    /// A connector's line as PowerPoint draws it: the path moved whole so
+    /// the top-left corner of its bounds lands where a crisp band's centre
+    /// would, the line whole device pixels wide and anti-aliased
+    /// (`testing/powerpoint-probes/axis-edges`, `outlines`). A fill draws
+    /// smooth.
+    Anchored,
+    /// A picture's line, its path the picture's frame moved out by half the
+    /// line's width, as PowerPoint draws it: whole device pixels wide, each
+    /// axis-aligned side centred on the frame's edge rounded to a whole pixel
+    /// and moved out by half the stated width, on a quarter pixel,
+    /// anti-aliased (`testing/powerpoint-probes/axis-edges`, `outlines`). A
+    /// fill draws smooth.
+    Outside,
 }
 
 /// The shape of a stroke's open ends.
