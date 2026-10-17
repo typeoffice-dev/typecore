@@ -491,7 +491,7 @@ class Gen:
         if base == "UInt64Value":
             return "u64"
         if base in ("DoubleValue", "SingleValue", "DecimalValue"):
-            return "f64"
+            return "units::XsdDouble"
         if base == "EnumValue":
             cls = attr_type[attr_type.index("<") + 1:-1].split(".")[-1]
             return self.token_enum(module, cls)
@@ -500,8 +500,8 @@ class Gen:
         return "String"
 
     PRIMITIVE = {"BooleanValue": "units::XsdBoolean", "Int64Value": "i64", "UInt64Value": "u64",
-                 "DoubleValue": "f64", "StringValue": "String"}
-    VARIANT = {"i64": "Integer", "u64": "Unsigned", "f64": "Double", "units::XsdBoolean": "Boolean",
+                 "DoubleValue": "units::XsdDouble", "StringValue": "String"}
+    VARIANT = {"i64": "Integer", "u64": "Unsigned", "units::XsdDouble": "Double", "units::XsdBoolean": "Boolean",
                "String": "String", "units::Measure": "Measure"}
 
     def union_type(self, module, key, name, st, members, is_list):
@@ -605,7 +605,7 @@ class Gen:
             if t in ("xsd:int", "xsd:long", "xsd:unsignedInt", "xsd:short", "xsd:unsignedShort", "xsd:byte", "xsd:unsignedByte", "xsd:integer"):
                 return "i64"
             if t in ("xsd:double", "xsd:float", "xsd:decimal"):
-                return "f64"
+                return "units::XsdDouble"
             if t == "xsd:boolean":
                 return "bool"
         return "String"
@@ -779,7 +779,7 @@ class Gen:
             leaf = next((e for e in entries if e["Name"] == item), None)
             if leaf is not None:
                 return ("simple", self.leaf_value(leaf), elem)
-            return ("simple", {"xsd:boolean": "bool", "xsd:long": "i64", "xsd:double": "f64"}.get(ct, "String"), elem)
+            return ("simple", {"xsd:boolean": "bool", "xsd:long": "i64", "xsd:double": "units::XsdDouble"}.get(ct, "String"), elem)
         d = self.merged(ct)
         if d is None:
             return None
