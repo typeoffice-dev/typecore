@@ -210,8 +210,9 @@ impl OpentypeTextMeasurer {
     }
 
     /// The families of the faces this measurer takes a character of
-    /// `text` from because the face its run was given lacks it (or the
-    /// run's family resolves to no face at all), each once, in the order the measurer looks for such a character
+    /// `text`, in a run whose `lang` is `lang`, from because the face its
+    /// run was given lacks it (or the run's family resolves to no face at
+    /// all), each once, in the order the measurer looks for such a character
     /// ([`crate::fallback::FallbackFaces`]); empty when every character
     /// is carried by the run's own face or nothing resolves.
     ///
@@ -229,6 +230,7 @@ impl OpentypeTextMeasurer {
         style: FontStyle,
         font_family: Option<&str>,
         font_family_ea: Option<&str>,
+        lang: Option<&str>,
     ) -> Vec<String> {
         let Some(faces) = self.run_faces(text, style, font_family, font_family_ea) else {
             return Vec::new();
@@ -237,14 +239,14 @@ impl OpentypeTextMeasurer {
         // them alone (`faced_segment` falls back only where shaping in the
         // slot's face gives `.notdef`), so no face is taken from elsewhere
         // and the answer is known without shaping the run a second time.
-        if faces.carry(text) {
+        if faces.carry(text, lang) {
             return Vec::new();
         }
         let options = ShapeOptions {
             missing_glyph: self.missing_glyph,
             ..ShapeOptions::default()
         };
-        let segments = self.segments_in(&faces, text, style, options);
+        let segments = self.segments_in(&faces, text, style, lang, options);
         let order = crate::fallback::FallbackFaces::from_faces(
             faces.own.clone(),
             // The run's East Asian face draws the clusters the linked faces
@@ -253,10 +255,12 @@ impl OpentypeTextMeasurer {
                 &*self.resolver,
                 crate::fallback::link_style_of(Some(&faces.ea)),
                 text,
+                lang,
             ),
             self.resolver.declared_faces(),
             self.default_fonts.clone(),
             style,
+            lang,
         );
         let mut picked: Vec<(usize, Arc<FontFace>)> = Vec::new();
         for segment in &segments {

@@ -2,14 +2,17 @@
 
 use super::*;
 
-/// Whether the OpenType measurer, which knows a run by its faces alone and
-/// not its language, shapes `ch` in the East Asian slot: a wide East Asian
-/// character, or a shared mark or symbol PowerPoint draws in that slot
-/// whatever the language ([`text_measure::EAST_ASIAN_SYMBOLS`]).
-fn in_east_asian_slot(ch: char) -> bool {
+/// Whether the OpenType measurer shapes `ch` of a run whose `lang` is East
+/// Asian or not (`east_asian_language`) in the East Asian slot: a wide East
+/// Asian character, a shared mark or symbol PowerPoint draws in that slot
+/// whatever the language ([`text_measure::EAST_ASIAN_SYMBOLS`]), or a
+/// quotation mark it draws there under an East Asian language
+/// ([`text_measure::EAST_ASIAN_QUOTES`]).
+fn in_east_asian_slot(ch: char, east_asian_language: bool) -> bool {
     let code_point = u32::from(ch);
     text_measure::is_cjk_codepoint(code_point)
-        || text_measure::classify_script(code_point) == text_measure::Script::SharedCjk
+        || text_measure::classify_script_in(code_point, east_asian_language)
+            == text_measure::Script::SharedCjk
 }
 
 /// The faces a run is measured in by [`OpentypeTextMeasurer`]: its own
@@ -39,12 +42,14 @@ impl RunFaces {
         })
     }
 
-    /// Whether every character of `text` is shaped in one of the run's
-    /// own faces: its slot face is the run's own and maps it to a glyph.
-    /// A control character is drawn by no face and is skipped.
-    pub(super) fn carry(&self, text: &str) -> bool {
+    /// Whether every character of `text`, in a run whose `lang` is `lang`,
+    /// is shaped in one of the run's own faces: its slot face is the run's
+    /// own and maps it to a glyph. A control character is drawn by no face
+    /// and is skipped.
+    pub(super) fn carry(&self, text: &str, lang: Option<&str>) -> bool {
+        let east_asian_language = text_measure::is_east_asian_language(lang);
         text.chars().filter(|ch| !ch.is_control()).all(|ch| {
-            let face = self.slot(in_east_asian_slot(ch));
+            let face = self.slot(in_east_asian_slot(ch, east_asian_language));
             self.is_own(face) && face.glyph_index(ch).is_some_and(|glyph| glyph.0 != 0)
         })
     }
@@ -95,12 +100,13 @@ impl OpentypeTextMeasurer {
         })
     }
 
-    /// `text` as the segments it is measured in: a segment per script
-    /// part and, inside a part, per stretch of East Asian or other
-    /// characters, each shaped in its slot's face with a character that
-    /// face lacks in the face that carries it
-    /// ([`crate::fallback::faced_segment`]). `None` when no face
-    /// resolves.
+    /// `text` of a run whose `lang` is `lang` as the segments it is
+    /// measured in: a segment per script part of the run's split
+    /// ([`text_measure::split_run_by_script`]) and, inside a part, per
+    /// stretch of East Asian or other characters, each shaped in its
+    /// slot's face with a character that face lacks in the face that
+    /// carries it ([`crate::fallback::faced_segment`]). `None` when no
+    /// face resolves.
     ///
     /// Shaped rather than read off `hmtx`, because the drawer shapes: a
     /// kerned pair or a ligature is measured at the width it is drawn at.
@@ -111,10 +117,11 @@ impl OpentypeTextMeasurer {
         style: FontStyle,
         font_family: Option<&str>,
         font_family_ea: Option<&str>,
+        lang: Option<&str>,
         options: ShapeOptions,
     ) -> Option<Vec<crate::fallback::FacedSegment>> {
         let faces = self.run_faces(text, style, font_family, font_family_ea)?;
-        Some(self.segments_in(&faces, text, style, options))
+        Some(self.segments_in(&faces, text, style, lang, options))
     }
 
     /// [`Self::faced_segments`] in faces already resolved for the run.
@@ -123,6 +130,7 @@ impl OpentypeTextMeasurer {
         faces: &RunFaces,
         text: &str,
         style: FontStyle,
+        lang: Option<&str>,
         options: ShapeOptions,
     ) -> Vec<crate::fallback::FacedSegment> {
         let fallbacks = || {
@@ -134,14 +142,17 @@ impl OpentypeTextMeasurer {
                     &*self.resolver,
                     crate::fallback::link_style_of(Some(&faces.ea)),
                     text,
+                    lang,
                 ),
                 self.resolver.declared_faces(),
                 self.default_fonts.clone(),
                 style,
+                lang,
             )
         };
+        let east_asian_language = text_measure::is_east_asian_language(lang);
         let mut out = Vec::new();
-        for part in text_measure::split_by_script(text) {
+        for part in text_measure::split_run_by_script(text, lang) {
             let mut stretch = String::new();
             let mut stretch_is_ea: Option<bool> = None;
             let mut flush = |stretch: &mut String, is_ea: bool| {
@@ -155,7 +166,7 @@ impl OpentypeTextMeasurer {
                 stretch.clear();
             };
             for ch in part.text.chars() {
-                let is_ea = in_east_asian_slot(ch);
+                let is_ea = in_east_asian_slot(ch, east_asian_language);
                 if stretch_is_ea.is_some_and(|held| held != is_ea) {
                     flush(&mut stretch, !is_ea);
                 }
@@ -169,10 +180,11 @@ impl OpentypeTextMeasurer {
         out
     }
 
-    /// The characters of `text` no face this measurer reaches carries:
-    /// neither the run's own faces, nor a face the set declares, nor the
-    /// chain's end. Each draws the run's face's `.notdef`. Empty when
-    /// every character is carried or no face resolves at all.
+    /// The characters of `text`, in a run whose `lang` is `lang`, no face
+    /// this measurer reaches carries: neither the run's own faces, nor a
+    /// face the set declares, nor the chain's end. Each draws the run's
+    /// face's `.notdef`. Empty when every character is carried or no face
+    /// resolves at all.
     #[must_use]
     pub fn uncovered_clusters(
         &self,
@@ -180,20 +192,22 @@ impl OpentypeTextMeasurer {
         style: FontStyle,
         font_family: Option<&str>,
         font_family_ea: Option<&str>,
+        lang: Option<&str>,
     ) -> Vec<String> {
         let options = ShapeOptions {
             missing_glyph: self.missing_glyph,
             ..ShapeOptions::default()
         };
-        self.faced_segments(text, style, font_family, font_family_ea, options)
+        self.faced_segments(text, style, font_family, font_family_ea, lang, options)
             .unwrap_or_default()
             .iter()
             .flat_map(|segment| segment.uncovered().map(str::to_owned).collect::<Vec<_>>())
             .collect()
     }
 
-    /// The width of `text` shaped with `options`, or the heuristic's when
-    /// no face resolves.
+    /// The width of `text`, in a run whose `lang` is `lang`, shaped with
+    /// `options`, or the heuristic's when no face resolves.
+    #[allow(clippy::too_many_arguments)]
     fn shaped_width(
         &self,
         text: &str,
@@ -201,9 +215,10 @@ impl OpentypeTextMeasurer {
         style: FontStyle,
         font_family: Option<&str>,
         font_family_ea: Option<&str>,
+        lang: Option<&str>,
         options: ShapeOptions,
     ) -> f64 {
-        match self.faced_segments(text, style, font_family, font_family_ea, options) {
+        match self.faced_segments(text, style, font_family, font_family_ea, lang, options) {
             Some(segments) => segments
                 .iter()
                 .map(|segment| segment.advance_px(font_size_pt))
@@ -230,7 +245,8 @@ impl OpentypeTextMeasurer {
 
 impl TextMeasurer for OpentypeTextMeasurer {
     /// A run named by its two families alone, which carries no kerning
-    /// request, so it is shaped unkerned.
+    /// request and no language, so it is shaped unkerned and its
+    /// quotation marks in the Latin slot.
     fn measure_text_width(
         &self,
         text: &str,
@@ -249,6 +265,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
             style,
             font_family,
             font_family_ea,
+            None,
             options,
         )
     }
@@ -268,6 +285,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
             style,
             props.font_family.as_deref(),
             props.font_family_ea.as_deref(),
+            props.lang.as_deref(),
             self.options_for(props, font_size_pt),
         )
     }
@@ -285,6 +303,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
             style,
             props.font_family.as_deref(),
             props.font_family_ea.as_deref(),
+            props.lang.as_deref(),
             self.options_for(props, font_size_pt),
         ) {
             Some(segments) => crate::fallback::character_advances(&segments, font_size_pt),
@@ -305,6 +324,7 @@ impl TextMeasurer for OpentypeTextMeasurer {
             style,
             props.font_family.as_deref(),
             props.font_family_ea.as_deref(),
+            props.lang.as_deref(),
             self.options_for(props, font_size_pt),
         ) {
             Some(segments) => RunGlyphs {
