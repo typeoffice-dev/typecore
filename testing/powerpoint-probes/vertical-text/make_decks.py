@@ -14,9 +14,11 @@
 - slots.pptx: one box per mark of `SLOT_MARKS`, Arial Unicode MS in the Latin slot, one slide
   per run language and variant (`SLOT_LANGS`, `SLOT_VARIANTS`).
 - sweep.pptx: every mark of `sweep_marks`, in `eaVert` columns and lying lines.
+- bullets.pptx: character bullets `BULLETS` beside a run naming Arial Unicode MS and Noto Sans
+  CJK JP, under en-US and ja-JP.
 
 Usage: python3 -I make_decks.py <out dir>
-Writes <out dir>/turned.pptx, forms.pptx, slots.pptx, sweep.pptx and boxes.json.
+Writes <out dir>/turned.pptx, forms.pptx, slots.pptx, sweep.pptx, bullets.pptx and boxes.json.
 """
 
 import json
@@ -384,9 +386,30 @@ def sweep_deck():
     BOXES["sweep"] = boxes
 
 
+# Which face draws a character bullet whose character the East Asian slot draws in a run: with
+# a `buFont` (a symbol face, a Latin face) and without, under en-US and ja-JP.
+BULLETS = [("Wingdings", "§"), ("Arial", "§"), ("Arial", "■"), (None, "§"), (None, "■")]
+
+
+def bullets_deck():
+    boxes, shapes = [], []
+    for row, lang in enumerate(("en-US", "ja-JP")):
+        for col, (font, char) in enumerate(BULLETS):
+            x, y, w, h = 10 + col * 140, 20 + row * 120, 130, 60
+            boxes.append({"slide": 1, "label": f"{lang} {font} {char}", "lang": lang,
+                          "bullet_font": font, "char": char, "x": x, "y": y, "w": w, "h": h})
+            bu = (f'<a:buFont typeface="{font}"/>' if font else "") + f'<a:buChar char="{char}"/>'
+            ppr = f'<a:pPr marL="342900" indent="-342900">{bu}</a:pPr>'
+            paras = [f"<a:p>{ppr}{run('x', 24, SLOT_EA, lang, latin=SLOT_LATIN)}</a:p>"]
+            shapes.append(box(len(boxes), x, y, w, h, "horz", paras))
+    write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, "bullets.pptx"), [slide(shapes)])
+    BOXES["bullets"] = boxes
+
+
 turned_deck()
 forms_deck()
 slots_deck()
 sweep_deck()
+bullets_deck()
 with open(os.path.join(OUT, "boxes.json"), "w") as f:
     json.dump({"forms_text": FORMS, **BOXES}, f, indent=1, ensure_ascii=False)

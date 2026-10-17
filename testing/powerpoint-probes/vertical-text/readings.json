@@ -65633,5 +65633,117 @@
    },
    "unread": ""
   }
- }
+ },
+ "bullets": [
+  {
+   "lang": "en-US",
+   "bullet_font": "Wingdings",
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "Wingdings-Regular"
+    }
+   ]
+  },
+  {
+   "lang": "en-US",
+   "bullet_font": "Arial",
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "ArialMT"
+    }
+   ]
+  },
+  {
+   "lang": "en-US",
+   "bullet_font": "Arial",
+   "char": "■",
+   "drawn": [
+    {
+     "name": "U+25A0",
+     "font": "ArialMT"
+    }
+   ]
+  },
+  {
+   "lang": "en-US",
+   "bullet_font": null,
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "NotoSansCJKjp-Regular"
+    }
+   ]
+  },
+  {
+   "lang": "en-US",
+   "bullet_font": null,
+   "char": "■",
+   "drawn": [
+    {
+     "name": "U+25A0",
+     "font": "NotoSansCJKjp-Regular"
+    }
+   ]
+  },
+  {
+   "lang": "ja-JP",
+   "bullet_font": "Wingdings",
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "Wingdings-Regular"
+    }
+   ]
+  },
+  {
+   "lang": "ja-JP",
+   "bullet_font": "Arial",
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "ArialMT"
+    }
+   ]
+  },
+  {
+   "lang": "ja-JP",
+   "bullet_font": "Arial",
+   "char": "■",
+   "drawn": [
+    {
+     "name": "U+25A0",
+     "font": "ArialMT"
+    }
+   ]
+  },
+  {
+   "lang": "ja-JP",
+   "bullet_font": null,
+   "char": "§",
+   "drawn": [
+    {
+     "name": "U+00A7",
+     "font": "NotoSansCJKjp-Regular"
+    }
+   ]
+  },
+  {
+   "lang": "ja-JP",
+   "bullet_font": null,
+   "char": "■",
+   "drawn": [
+    {
+     "name": "U+25A0",
+     "font": "NotoSansCJKjp-Regular"
+    }
+   ]
+  }
+ ]
 }

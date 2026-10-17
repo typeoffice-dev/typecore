@@ -404,6 +404,19 @@ if os.path.exists(os.path.join(OUT, "sweep", "deck.pdf")):
             table["marks"][f"U+{ord(ch):04X}"] = mark_reading(c, bx["vert"])
     readings["sweep"] = sweep
 
+# ── bullets ──
+
+if os.path.exists(os.path.join(OUT, "bullets", "deck.pdf")):
+    found = chars(page("bullets", 1))
+    bullets = []
+    for bx in BOXES["bullets"]:
+        inside = [c for c in found if c["c"].strip() and c["c"] != "x"
+                  and bx["x"] - 1 <= c["x"] <= bx["x"] + bx["w"] + 1
+                  and bx["y"] - 1 <= c["y"] <= bx["y"] + bx["h"] + 1]
+        bullets.append({k: bx[k] for k in ("lang", "bullet_font", "char")}
+                       | {"drawn": [{"name": f"U+{ord(c['c']):04X}", "font": c["font"]} for c in inside]})
+    readings["bullets"] = bullets
+
 with open(DEST, "w") as f:
     json.dump(readings, f, indent=1, ensure_ascii=False)
     f.write("\n")

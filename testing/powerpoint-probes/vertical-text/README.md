@@ -9,7 +9,7 @@ stands and which it turns.
 ./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/<work-dir>
 ```
 
-`make_decks.py` writes four decks over `kinsoku-strict.pptx`'s masters (read from commit
+`make_decks.py` writes five decks over `kinsoku-strict.pptx`'s masters (read from commit
 `f2cc0b84deaabf1144b6834ca70392c7f9a88b5e`) and `boxes.json`; `run.sh` has PowerPoint draw them
 through `testing/reference render`, one deck per call, and `read.py` (PyMuPDF, numpy, fontTools)
 writes `readings.json`. `make_decks.py` reads Arial Unicode MS (`/Library/Fonts`), Times New
@@ -21,6 +21,7 @@ marks of the sweep.
 | `turned` | `vert` boxes with no insets, anchored at the top, three columns each, at 14, 16, 18, 22, 24, 32 and 40 pt in Noto Sans CJK KR, Malgun Gothic, Yu Gothic, Microsoft YaHei, Microsoft JhengHei and Calibri, wrapped from one paragraph and in three paragraphs of one line; `vert270` boxes of the first three faces at 16, 18, 24 and 32 pt; the feature deck's `text/vertical` `vert` box as written there (6 pt insets), and the same with Noto alone | each column's baseline from the box's leading edge, from the PDF's character origins |
 | `forms` | an `eaVert` box per face of `日「日」日、日。日，日ー日（日）日『日』日【日】日〈日〉日！日？日～日` at 14 pt, in Malgun Gothic, Yu Gothic, Noto Sans CJK KR and JP, Batang, Microsoft YaHei, Meiryo, MS Gothic, MS Mincho, SimSun, Microsoft JhengHei, Gulim, Yu Mincho, DengXian, Noto Serif CJK KR, Hiragino Sans, Apple SD Gothic Neo and PingFang SC; one slide per run language (Japanese, Korean, Simplified Chinese); then on slides of their own the same text and `日‘日’日“日”日《日》日〔日〕日…日：日；日` in a box each in Noto Sans CJK SC and TC, Noto Serif CJK SC and TC and Noto Sans SC and TC, and the second text in Noto Sans CJK KR and JP, one slide per run language; then one slide in a Japanese run of `日〈日〈日〉日〉日〜日～日` typed with U+3008 and U+2329, U+3009 and U+232A, U+301C and U+FF5E in Hiragino Sans, Hiragino Kaku Gothic ProN, Hiragino Mincho ProN and Noto Sans CJK JP, and of `日…日` in Noto Sans CJK KR and SC, Noto Sans KR and SC, Noto Serif SC, Source Han Sans VF, NanumSquare Neo variable, Malgun Gothic, Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic UI, Apple SD Gothic Neo and Hiragino Sans, and once with Calibri in the Latin slot and Noto Sans SC in the East Asian one; then one slide per run language (English, Korean, Japanese, Simplified and Traditional Chinese) of `日ˇ日˫日―日⋯日⎱日￣日🈀日`, the marks outside the East Asian blocks the variable Noto faces' lookups substitute, in Noto Sans KR, JP, SC and TC, Noto Serif KR and SC, Source Han Sans VF, Noto Sans CJK KR, JP, SC and TC, Malgun Gothic, Microsoft YaHei and MS Gothic | each mark's ink between the ideographs around it, from the page drawn at 576 dpi: its width, height and centre in em, and the form of the face's own glyphs it matches; each mark's name in the PDF and whether it names the glyph the forms rule predicts; for the last slides each mark's advance down the column, from the origins of the ideographs around it, and the direction of its line |
 | `slots` | one box per mark of 139 (ASCII and Latin-1 punctuation, the General Punctuation marks, letterlike symbols, arrows, mathematical operators, enclosed alphanumerics, box drawing, shapes, Greek, Cyrillic, spacing modifiers, CJK radicals, the vertical, compatibility and small forms, the fullwidth signs and East Asian controls), Arial Unicode MS in the Latin slot and Noto Sans CJK JP in the East Asian one, between ideographs and between Latin letters, lying and standing, and lying with Malgun Gothic in the East Asian slot; one slide per run language (`en-US`, `ko-KR`, `ja-JP`, `zh-CN`, `zh-TW`, and `en-US` with `altLang` `ko-KR`) and variant | each mark's slot, from the font the PDF names for it, and standing, whether its line runs across (upright) or down (turned) |
+| `bullets` | a character bullet `§` with `buFont` Wingdings and Arial, `■` with Arial, and both with no `buFont`, beside a run naming Arial Unicode MS and Noto Sans CJK JP, under `en-US` and `ja-JP` | the font the PDF names for each bullet |
 | `sweep` | every mark Arial Unicode MS and Noto Sans CJK JP both carry outside the ideographs, Hangul, the Private Use Area and the supplementary planes, twenty to an `eaVert` column between ideographs under each of the five languages and twenty-five to a line under `en-US` and `ja-JP`; and every mark Times New Roman and Noto Sans CJK JP both carry under `ja-JP` with Times New Roman in the Latin slot, lying and standing | the same, one letter per mark: `L` or `E` for the slot (`o` and the font for another face), `u` or `t` for upright or turned |
 
 PowerPoint names a glyph in the PDF by one of the code points the face's `cmap` maps to it, the
@@ -107,6 +108,9 @@ slides read the same ink, form and name in every mark as on 16.113.4.
   `ja-JP`, `zh-CN` and `zh-TW` the same, but `‘ ’ ‚ “ ” „`, which the East Asian face draws; with
   `lang="en-US" altLang="ko-KR"` the Latin face draws them. Nothing the East Asian blocks hold was
   drawn in the Latin face.
+- **Bullets**: a `buFont` draws its bullet in both slots: `§` in Wingdings and in Arial, `■`
+  in Arial. With no `buFont` both are drawn in the run's East Asian face, under `en-US` as under
+  `ja-JP` (`bullets`, 16 s).
 - **Upright or turned**: the five languages stood every mark alike. An upright body stands what
   the East Asian face draws but `¨ ° ± ´ × ÷ ™`, `↔` to `↙`, `☜` to `☟`, `➡`, `⸺ ⸻`, the halfwidth
   katakana and Hangul and `￨` to `￮`, which it turns; it stands `‘ ’ “ ”` from either face and
@@ -128,6 +132,7 @@ horizontal lines; the tests `each_face_stands_the_marks_powerpoint_drew_in_verti
 `a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face` and
 `a_turned_substitute_steps_by_its_own_advance` (`upright_glyphs`), the slot and orientation
 tests of `east_asian_slot` (every reading of `slots` and `sweep`),
-`a_body_stands_upright_the_characters_powerpoint_stood` (`slideglance-text`),
+`a_body_stands_upright_the_characters_powerpoint_stood` and
+`a_bullet_font_draws_its_character_in_either_slot` (`slideglance-text`),
 `powerpoint_reads_a_range_coverage_by_its_last_glyphs` and
 `turned_columns_stand_where_powerpoint_drew_them_for_every_script` pin the readings.
