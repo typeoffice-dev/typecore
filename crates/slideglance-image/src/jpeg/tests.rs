@@ -80,7 +80,9 @@ fn the_baseline_decode_agrees_with_zune_jpeg() {
 fn a_grey_arithmetic_frame_is_grey() {
     let grey = eight(&decoded(fixture!("grey-arithmetic")));
     assert!(
-        grey.chunks_exact(4)
+        grey.as_chunks::<4>()
+            .0
+            .iter()
             .all(|p| p[0] == p[1] && p[1] == p[2] && p[3] == 255)
     );
 }

@@ -107,7 +107,7 @@ fn guid_of(part_name: &str) -> Option<[u8; 16]> {
         return None;
     }
     let mut guid = [0_u8; 16];
-    for (byte, pair) in guid.iter_mut().zip(digits.chunks_exact(2)) {
+    for (byte, pair) in guid.iter_mut().zip(digits.as_chunks::<2>().0) {
         *byte = (pair[0] << 4) | pair[1];
     }
     Some(guid)

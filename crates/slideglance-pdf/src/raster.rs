@@ -59,7 +59,7 @@ pub(crate) fn render_rasterized(
     let straight = raster.straight();
     let mut rgb = Vec::with_capacity(straight.len() / 4 * 3);
     let mut alpha = Vec::with_capacity(straight.len() / 4);
-    for p in straight.chunks_exact(4) {
+    for p in straight.as_chunks::<4>().0 {
         rgb.extend_from_slice(&p[..3]);
         alpha.push(p[3]);
     }
