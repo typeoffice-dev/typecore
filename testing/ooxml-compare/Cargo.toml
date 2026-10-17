@@ -10,10 +10,14 @@ description = "Compares OOXML parts and packages as normalized XML infosets"
 
 [dependencies]
 quick-xml = "0.42"
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+# Deflate through flate2 on miniz_oxide, as the builder workspace writes packages.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
-zip = { version = "2.2", default-features = false, features = ["deflate"] }
+# Deflate through flate2 on miniz_oxide, as the builder workspace writes packages.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
 [lints.rust]
 unsafe_code = "forbid"
