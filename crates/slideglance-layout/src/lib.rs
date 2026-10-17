@@ -19,11 +19,14 @@
 
 mod anchor;
 pub mod css;
+mod edit;
 pub mod smartart;
+pub mod snap;
 
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use edit::{Arrangement, Axis, Insertion, LaidNode, Shrunk};
 pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
 
@@ -139,11 +142,16 @@ pub struct GridTracks {
     pub rows: Vec<(i64, i64)>,
 }
 
-/// A laid-out tree: every node's frame, and every grid container's tracks.
+/// A laid-out tree: every node's frame, every grid container's tracks, and every node's place
+/// in the tree, which the answers an editor asks while dragging read ([`Laid::insertion`],
+/// [`Laid::container_at`], [`Laid::shrunk`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Laid<K> {
     pub frames: BTreeMap<K, Frame>,
     pub grids: BTreeMap<K, GridTracks>,
+    pub nodes: BTreeMap<K, LaidNode<K>>,
+    /// The root's key.
+    pub root: K,
 }
 
 /// What stops a tree being laid out.
@@ -202,6 +210,11 @@ impl<K, E> From<TaffyError> for LayoutError<K, E> {
 /// its anchor and its leaf context.
 struct Entry<'a, K, C> {
     key: &'a K,
+    style: &'a Style,
+    parent: Option<usize>,
+    /// The nearest positioned ancestor, or the root: what an `absolute` inset on this node is
+    /// measured from. `None` for the root.
+    positioned: Option<usize>,
     /// The node taffy measures this node's location from: its parent in flow, and for an
     /// out-of-flow node its containing block, the nearest positioned ancestor (`absolute`)
     /// or the root (`fixed`), as taffy hoists it there.
@@ -325,7 +338,13 @@ where
             (e.key.clone(), frame)
         })
         .collect();
-    Ok(Laid { frames, grids })
+    let nodes = edit::nodes(&entries, &mut measure)?;
+    Ok(Laid {
+        frames,
+        grids,
+        nodes,
+        root: root.key.clone(),
+    })
 }
 
 /// Adds `node` and its descendants to `tree` in pre-order, recording each in `entries`.
@@ -344,6 +363,7 @@ fn build<'a, K, C, E>(
         taffy::Position::Fixed => root,
         taffy::Position::Static | taffy::Position::Relative | taffy::Position::Sticky => parent,
     };
+    let positioned_ancestor = parent.map(|_| positioned.unwrap_or(0));
     // The root claims every out-of-flow box; below it, a positioned node claims the
     // absolute ones (taffy's `CoreStyle::is_containing_block`).
     let positioned = if parent.is_none() || node.style.position.is_positioned() {
@@ -353,6 +373,9 @@ fn build<'a, K, C, E>(
     };
     entries.push(Entry {
         key: &node.key,
+        style: &node.style,
+        parent,
+        positioned: positioned_ancestor,
         origin_from,
         anchor: node.anchor.as_ref(),
         out_of_flow: node.style.position.is_out_of_flow(),
