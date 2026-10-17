@@ -1,4 +1,4 @@
-# A fork of crates.io formulary 0.2.0 by Jeffrey T. Peckham (Ophymx),
+# A fork of crates.io formulary 0.3.0 by Jeffrey T. Peckham (Ophymx),
 # https://github.com/ophymx/formulary, MIT OR Apache-2.0; both licence
 # texts are kept beside this manifest and travel in the package. Published
 # under its own name so the slideglance crates on crates.io depend on the
@@ -10,19 +10,21 @@
 # glyph is drawn at while the layout keeps the exact sizes, which is how
 # PowerPoint draws them; `LayoutOptions::advance_step` rounds every glyph's
 # advance and compares a row's width with `max_width` in whole steps, which
-# is how PowerPoint measures a line it breaks; and the comments' em dashes
-# are spaced hyphens.
+# is how PowerPoint measures a line it breaks; `MathFont`'s line metrics take
+# the `OS/2` typo values only when `USE_TYPO_METRICS` is set in a version 4
+# or later table, which is how PowerPoint sets Cambria Math's broken lines;
+# and the comments' em dashes are spaced hyphens.
 # The README, fonts, tests and tools of the
 # upstream package are left out, so the crate example that reads a font
 # from fonts/ is marked no_run. The library keeps the name `formulary`.
 [package]
 name = "slideglance-formulary"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 authors = ["Jeffrey T. Peckham (Ophymx)", "Taehwan Kwag <dev@simplecore.kr>"]
-description = "Native MathML Core layout (a fork of formulary 0.2.0 with PowerPoint's script placement), for slideglance"
+description = "Native MathML Core layout (a fork of formulary 0.3.0 with PowerPoint's script placement), for slideglance"
 keywords = ["mathml", "math", "layout", "typesetting"]
 categories = ["mathematics", "text-processing"]
 repository = "https://github.com/SlideGlance/slideglance"
@@ -33,17 +35,21 @@ name = "formulary"
 
 [dependencies]
 roxmltree = "0.21"
-ttf-parser = "0.25"
-rustybuzz = { version = "0.20", optional = true }
+# read-fonts is the one font parser: skrifa (metrics, outlines) and harfrust
+# (shaping) both sit on it, so every table is parsed exactly once. Pinned to
+# the minor harfrust depends on so the tree carries a single copy.
+read-fonts = "0.43.3"
+skrifa = { version = "0.46", default-features = false, features = ["std"] }
+harfrust = { version = "0.13", optional = true }
 
 [features]
 default = ["svg", "shaping"]
 # SVG emission (debugging window and golden-test format). Core stays display-list only.
 svg = []
-# Text shaping via rustybuzz: kerning in multi-character token runs and the
+# Text shaping via harfrust: kerning in multi-character token runs and the
 # `ssty` script-alternates feature. Without it, glyphs are placed by plain
 # cmap lookup + advances (correct for isolated math glyphs).
-shaping = ["dep:rustybuzz"]
+shaping = ["dep:harfrust"]
 
 # The `svg` feature is off in this workspace, which leaves a helper only it
 # calls unused.

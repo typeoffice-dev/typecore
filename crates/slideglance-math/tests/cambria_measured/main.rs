@@ -92,6 +92,10 @@ fn checks() -> Vec<Check> {
             "a_long_equation_breaks_and_steps_where_powerpoint_set_it",
             a_long_equation_breaks_and_steps_where_powerpoint_set_it,
         ),
+        (
+            "a_broken_equation_s_lines_stand_as_far_apart_as_powerpoint_set_them",
+            a_broken_equation_s_lines_stand_as_far_apart_as_powerpoint_set_them,
+        ),
     ]
 }
 
