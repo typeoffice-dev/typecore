@@ -67,18 +67,66 @@ pub fn deck_resolver(
     app: &Arc<AppFonts>,
     report: &Arc<FontReport>,
 ) -> Result<impl FontVariantResolver + Send + Sync + 'static, FontError> {
-    let deck = DeckFontResolver::new(keyed_buffer(fonts)?, Arc::clone(app));
+    let parsed = parse_all(fonts)?;
+    Ok(deck_resolver_parsed(&parsed, app, report))
+}
+
+/// [`deck_resolver`] over files parsed before ([`ParsedSetFont::parse`]): a caller that builds
+/// the chain again from the same files keeps them parsed, and their faces keep what they
+/// computed for the chain before (the shaper and its plans).
+pub fn deck_resolver_parsed(
+    fonts: &[Arc<ParsedSetFont>],
+    app: &Arc<AppFonts>,
+    report: &Arc<FontReport>,
+) -> impl FontVariantResolver + Send + Sync + 'static + use<> {
+    let deck = DeckFontResolver::new(keyed_parsed(fonts), Arc::clone(app));
     let chain = standard_resolver_chain_reporting(
         deck,
         default_font_mapping(),
         CjkPlatform::MacOs,
         Arc::clone(report),
     );
-    Ok(LastResortResolver::new(
-        chain,
-        app.last_resort_faces(),
-        Arc::clone(report),
-    ))
+    LastResortResolver::new(chain, app.last_resort_faces(), Arc::clone(report))
+}
+
+/// One font file of a set with every face of it parsed, and the family it is registered
+/// under when the caller names one.
+#[derive(Clone, Debug)]
+pub struct ParsedSetFont {
+    /// Each face in file order, with whether it is italic.
+    faces: Vec<(FontFace, bool)>,
+    family: Option<String>,
+}
+
+impl ParsedSetFont {
+    /// Every face of `font`.
+    ///
+    /// # Errors
+    ///
+    /// [`FontError`] when a face does not parse.
+    pub fn parse(font: &SetFont) -> Result<Self, FontError> {
+        let face_count = ttf_parser::fonts_in_collection(&font.bytes).unwrap_or(1);
+        let faces = (0..face_count)
+            .map(|idx| {
+                let face = FontFace::from_shared(Arc::clone(&font.bytes), idx)?;
+                let italic = ttf_parser::Face::parse(&font.bytes, idx)
+                    .map_err(FontError::Parse)?
+                    .is_italic();
+                Ok((face, italic))
+            })
+            .collect::<Result<_, FontError>>()?;
+        Ok(ParsedSetFont {
+            faces,
+            family: font.family.clone(),
+        })
+    }
+}
+
+fn parse_all(fonts: &[SetFont]) -> Result<Vec<Arc<ParsedSetFont>>, FontError> {
+    fonts
+        .iter()
+        .map(|font| ParsedSetFont::parse(font).map(Arc::new))
+        .collect()
 }
 
 /// The measurer over `fonts` and nothing else.
@@ -100,6 +148,11 @@ pub fn deck_resolver(
 /// The set's faces keyed by every family name they report, the nearer
 /// weight winning each key.
 fn keyed_buffer(fonts: &[SetFont]) -> Result<BufferFontResolver, FontError> {
+    Ok(keyed_parsed(&parse_all(fonts)?))
+}
+
+/// [`keyed_buffer`] over parsed files.
+fn keyed_parsed(fonts: &[Arc<ParsedSetFont>]) -> BufferFontResolver {
     let mut regular: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
     let mut bold: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
     // Every face in file order, for `declared_faces`: the slots above
@@ -107,12 +160,8 @@ fn keyed_buffer(fonts: &[SetFont]) -> Result<BufferFontResolver, FontError> {
     // for in the faces in the order the files were handed over.
     let mut in_file_order: Vec<FontFace> = Vec::new();
     for font in fonts {
-        let face_count = ttf_parser::fonts_in_collection(&font.bytes).unwrap_or(1);
-        for idx in 0..face_count {
-            let face = FontFace::from_shared(Arc::clone(&font.bytes), idx)?;
-            let italic = ttf_parser::Face::parse(&font.bytes, idx)
-                .map_err(FontError::Parse)?
-                .is_italic();
+        for (face, italic) in &font.faces {
+            let (face, italic) = (face.clone(), *italic);
             let weight = face.weight();
             in_file_order.push(face.clone());
             let names = face.registered_names();
@@ -152,7 +201,7 @@ fn keyed_buffer(fonts: &[SetFont]) -> Result<BufferFontResolver, FontError> {
     for (key, (_, face)) in bold {
         buffer.insert_bold_variant(key, face);
     }
-    Ok(buffer)
+    buffer
 }
 
 /// A measurer over `fonts` and nothing else.
