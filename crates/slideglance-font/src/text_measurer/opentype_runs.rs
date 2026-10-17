@@ -2,6 +2,16 @@
 
 use super::*;
 
+/// Whether the OpenType measurer, which knows a run by its faces alone and
+/// not its language, shapes `ch` in the East Asian slot: a wide East Asian
+/// character, or a shared mark or symbol PowerPoint draws in that slot
+/// whatever the language ([`text_measure::EAST_ASIAN_SYMBOLS`]).
+fn in_east_asian_slot(ch: char) -> bool {
+    let code_point = u32::from(ch);
+    text_measure::is_cjk_codepoint(code_point)
+        || text_measure::classify_script(code_point) == text_measure::Script::SharedCjk
+}
+
 /// The faces a run is measured in by [`OpentypeTextMeasurer`]: its own
 /// Latin and East Asian faces where they resolve, and the face each of
 /// the two slots falls back to where one does not.
@@ -34,7 +44,7 @@ impl RunFaces {
     /// A control character is drawn by no face and is skipped.
     pub(super) fn carry(&self, text: &str) -> bool {
         text.chars().filter(|ch| !ch.is_control()).all(|ch| {
-            let face = self.slot(text_measure::is_cjk_codepoint(ch as u32));
+            let face = self.slot(in_east_asian_slot(ch));
             self.is_own(face) && face.glyph_index(ch).is_some_and(|glyph| glyph.0 != 0)
         })
     }
@@ -145,7 +155,7 @@ impl OpentypeTextMeasurer {
                 stretch.clear();
             };
             for ch in part.text.chars() {
-                let is_ea = text_measure::is_cjk_codepoint(ch as u32);
+                let is_ea = in_east_asian_slot(ch);
                 if stretch_is_ea.is_some_and(|held| held != is_ea) {
                     flush(&mut stretch, !is_ea);
                 }

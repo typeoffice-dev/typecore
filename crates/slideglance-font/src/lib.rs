@@ -150,9 +150,11 @@ pub use shaping::{
 };
 pub use text_engine::{RenderMode, TextEngine, TextEngineBuilder};
 pub use text_measure::{
-    HALFWIDTH_RATIO, Script, TextPart, classify_script, get_ascender_ratio, get_line_height_ratio,
-    is_cjk_codepoint, is_complex_script_codepoint, is_halfwidth_cjk_codepoint, is_hangul_codepoint,
-    is_pua_codepoint, is_sym_pua_codepoint, measure_text_width, split_by_script,
+    EAST_ASIAN_QUOTES, EAST_ASIAN_SYMBOLS, HALFWIDTH_RATIO, OrientedPart, Script, TextPart,
+    classify_script, classify_script_in, get_ascender_ratio, get_line_height_ratio,
+    is_cjk_codepoint, is_complex_script_codepoint, is_east_asian_language,
+    is_halfwidth_cjk_codepoint, is_hangul_codepoint, is_pua_codepoint, is_sym_pua_codepoint,
+    measure_text_width, split_by_orientation, split_by_script, split_run_by_script, stands_upright,
 };
 pub use text_measurer::{
     AtomicRunBox, ColumnMeasurer, FontStyle, HandedFace, HeuristicTextMeasurer, KumimojiPiece,

@@ -31,7 +31,14 @@
 //! as PowerPoint reads them, turned with the line; the static faces draw it in
 //! its own glyph turned, though their lookups substitute it as well (Noto Sans
 //! CJK KR and SC, Malgun Gothic, Meiryo, Microsoft YaHei, MS Gothic, Yu Gothic
-//! UI, Apple SD Gothic Neo). [`turned_glyph`] reads a face so.
+//! UI, Apple SD Gothic Neo). So does every turned character such a lookup
+//! covers: PowerPoint 16.114 drew `―` as U+FE31, `⋯` as U+FE30, `⎱` and `ˇ`
+//! and `˫` as their substitutes, the last two the combining caron and acute of
+//! no advance, in Noto Sans KR, JP, SC and TC, Noto Serif KR and SC and Source
+//! Han Sans VF, under Korean, Japanese, Simplified and Traditional Chinese and
+//! English runs alike, and each at its substitute's own advance; the static
+//! Noto Sans CJK faces drew all five in their own glyphs. [`turned_glyph`]
+//! reads a face so.
 
 use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
 use ttf_parser::opentype_layout::{Coverage, LayoutTable};

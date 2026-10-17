@@ -22,7 +22,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::text_measure::{Script, split_by_script};
+use crate::text_measure::{Script, split_run_by_script};
 
 /// Canonical ISO 15924 codes for the four CJK scripts the project's CJK
 /// Script Equality rule requires equal treatment for.
@@ -188,7 +188,7 @@ impl ScriptFontContext {
         lang: Option<&str>,
         alt_lang: Option<&str>,
     ) -> Option<&str> {
-        let parts = split_by_script(text);
+        let parts = split_run_by_script(text, lang);
         // Hangul first, then kana: a run holding both is Korean whatever
         // their order in the text. Each script answers through its own
         // code, the one place the four CJK codes are named.

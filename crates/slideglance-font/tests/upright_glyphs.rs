@@ -8,7 +8,8 @@ mod common;
 use slideglance_font::text_model::RunProperties;
 use slideglance_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, FontStyle, PairedTextMeasurer,
-    ScriptFontContext, ShapeOptions, TextMeasurer, UprightMeasurer, shape, upright_glyph_centre_of,
+    ScriptFontContext, ShapeOptions, TextMeasurer, UprightMeasurer, shape, snap_advance_px,
+    upright_glyph_centre_of,
 };
 
 const SIZE_PT: f64 = 18.0;
@@ -203,7 +204,7 @@ fn an_upright_glyph_centres_on_the_ideographic_em_box() {
 /// (`testing/powerpoint-probes/vertical-text`, `forms`, the `ellipsis`
 /// boxes). The two fixtures are one face with and without `fvar`, their
 /// lookup covering glyph ranges as Noto's does; `‥`, a range's first
-/// glyph, lies in both, and the advances are the glyphs' lying down.
+/// glyph, lies in both, and `…` and its form advance alike.
 #[test]
 fn a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face() {
     for (file, family, variable) in [
@@ -248,5 +249,71 @@ fn a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face() {
             (total - measured).abs() < 1e-6,
             "{family}: {total} {measured}"
         );
+    }
+}
+
+/// A turned substitute steps by its own advance: PowerPoint 16.114 for Mac drew `ˇ` and
+/// `˫` turned in Noto Sans KR, JP, SC and TC, Noto Serif KR and SC and Source Han Sans VF
+/// as the combining marks their lookups give them, and the ideograph after each followed
+/// one em after the one before, where the static Noto Sans CJK faces drew `ˇ` in its own
+/// glyph at its own 0.594 em (`testing/powerpoint-probes/vertical-text`, `forms`, the
+/// turned boxes). In the fixtures, `ˇ` advances 600 units and the combining acute it is
+/// drawn as in the variable face none.
+#[test]
+fn a_turned_substitute_steps_by_its_own_advance() {
+    for (file, family, variable) in [
+        (
+            "SlideglanceTest-VertVariable.ttf",
+            "Slideglance Test Vert Variable",
+            true,
+        ),
+        (
+            "SlideglanceTest-VertStatic.ttf",
+            "Slideglance Test Vert Static",
+            false,
+        ),
+    ] {
+        let face = FontFace::from_bytes(common::font(file), 0).expect("the face parses");
+        let mut resolver = BufferFontResolver::new();
+        resolver.insert(family, face.clone());
+        let scripts = ScriptFontContext::empty();
+        let mapping = FontMapping::new();
+        let paired = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+        let upright = UprightMeasurer::new(&paired);
+        let style = FontStyle::default();
+        let text = "日ˇ日";
+        for lang in ["ko-KR", "ja-JP", "zh-CN", "zh-TW"] {
+            let props = run(family, lang);
+            let glyphs = upright.measure_run_glyphs(text, SIZE_PT, style, &props, None);
+            let ids: Vec<Option<u16>> = glyphs
+                .glyphs
+                .iter()
+                .map(|g| g.as_ref().map(|g| g.glyphs[0].id))
+                .collect();
+            let glyph = |c: char| face.glyph_index(c).map(|g| g.0);
+            let (caron, units) = if variable {
+                ('\u{0301}', 0.0)
+            } else {
+                ('ˇ', 600.0)
+            };
+            assert_eq!(
+                ids,
+                [glyph('日'), glyph(caron), glyph('日')],
+                "{family} {lang}"
+            );
+            let em = SIZE_PT * 96.0 / 72.0;
+            let expected = snap_advance_px(units / 1000.0 * em);
+            assert!(
+                (glyphs.advances[1] - expected).abs() < 1e-9,
+                "{family} {lang}: {} for {expected}",
+                glyphs.advances[1]
+            );
+            let total: f64 = glyphs.advances.iter().sum();
+            let measured = upright.measure_run_width(text, SIZE_PT, style, &props, None);
+            assert!(
+                (total - measured).abs() < 1e-6,
+                "{family} {lang}: {total} {measured}"
+            );
+        }
     }
 }

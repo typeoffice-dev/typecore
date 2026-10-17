@@ -120,11 +120,12 @@ fn classify_cjk_punctuation_as_shared() {
 }
 
 /// The marks around the block keep the scripts they had: the
-/// classifier's Han range starts above the punctuation and the
-/// kana blocks are untouched.
+/// classifier's Han range starts above the punctuation, the kana
+/// blocks are untouched, and the ideographic description characters
+/// below it are shared symbols of their own ([`EAST_ASIAN_SYMBOLS`]).
 #[test]
 fn the_shared_block_does_not_reach_its_neighbours() {
-    assert_eq!(classify_script(0x2FFF), Script::Latin);
+    assert_eq!(classify_script(0x2FFF), Script::SharedCjk);
     assert_eq!(classify_script(0x3040), Script::Japanese);
     assert_eq!(classify_script(0x4E00), Script::SimplifiedChinese);
     assert_eq!(classify_script(0xFF60), Script::SimplifiedChinese);

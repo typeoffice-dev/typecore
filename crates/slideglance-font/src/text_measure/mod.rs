@@ -28,10 +28,12 @@ use crate::font_metric::metric_for_family;
 
 mod codepoints;
 mod measure;
+mod orientation;
 mod script;
 
 pub use codepoints::*;
 pub use measure::*;
+pub use orientation::*;
 pub use script::*;
 
 /// `96 / 72` - pixel per typographic point (CSS reference DPI).
