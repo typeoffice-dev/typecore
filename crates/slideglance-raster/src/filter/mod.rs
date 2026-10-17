@@ -57,9 +57,9 @@ pub(crate) struct Filtered {
     pub(crate) on_grid: bool,
 }
 
-/// Draws items into a fresh buffer of the filter's grid, as a plane.
+/// Draws items into a fresh buffer of the filter's grid.
 type DrawItems<'a, 'f> =
-    dyn Fn(&mut Painter<'f>, &[slideglance_draw::Item]) -> Result<Plane, RasterError> + 'a;
+    dyn Fn(&mut Painter<'f>, &[slideglance_draw::Item]) -> Result<Pixmap, RasterError> + 'a;
 
 /// How the group's user space maps onto the buffer.
 struct Grid {
@@ -173,7 +173,7 @@ impl<'f> Painter<'f> {
         let draw = |painter: &mut Self, items: &[slideglance_draw::Item]| {
             let mut buffer = Target::new(w, h)?;
             painter.items(&mut buffer, list, items, to_buffer)?;
-            Ok::<_, RasterError>(Plane::from_pixmap(&buffer.finish(), FilterSpace::Srgb))
+            Ok::<_, RasterError>(buffer.finish())
         };
         let source = draw(self, &group.items)?;
         let at = Placement {
@@ -181,7 +181,7 @@ impl<'f> Painter<'f> {
             scale_x: g.scale_x,
             scale_y: g.scale_y,
         };
-        let (result, space) = self.run(filter, source, &at, &draw)?;
+        let (result, space) = self.run(filter, &source, &at, &draw)?;
         let Some(pixels) = result.to_pixmap(space) else {
             return Ok(None);
         };
@@ -193,13 +193,12 @@ impl<'f> Painter<'f> {
         }))
     }
 
-    /// The filter's primitives run on `source` (computed in sRGB); the last one's result
-    /// and the colour space it is computed in. Each result is released after the last
-    /// primitive that reads it.
+    /// The filter's primitives run on `source`; the last one's result and the colour space
+    /// it is computed in. Each result is released after the last primitive that reads it.
     fn run(
         &mut self,
         filter: &Filter,
-        source: Plane,
+        source: &Pixmap,
         at: &Placement,
         draw: &DrawItems<'_, 'f>,
     ) -> Result<(Plane, FilterSpace), RasterError> {
@@ -212,12 +211,23 @@ impl<'f> Painter<'f> {
                 }
             }
         }
-        let (w, h) = (source.width, source.height);
+        // The group's drawing in each colour space a primitive reads it in, taken from its
+        // pixels once a space.
+        let mut sources: Vec<(FilterSpace, Plane)> = Vec::new();
+        for (i, p) in primitives.iter().enumerate() {
+            let space = filter.space_of(i);
+            let reads = p.inputs().contains(&Input::SourceGraphic);
+            if (reads || sources.is_empty()) && !sources.iter().any(|(s, _)| *s == space) {
+                sources.push((space, Plane::from_pixmap(source, space)));
+            }
+        }
+        let (w, h) = (usize::from(source.width()), usize::from(source.height()));
         let (sx, sy) = (at.scale_x, at.scale_y);
+        let first = &sources[0];
         let alpha = Plane {
             width: w,
             height: h,
-            px: source.px.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect(),
+            px: first.1.px.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect(),
         };
         let whole = (0, 0, w, h);
         let mut areas: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(primitives.len());
@@ -230,13 +240,16 @@ impl<'f> Painter<'f> {
             // An input in this primitive's colour space; the alpha has no colour to convert.
             let read = |input: Input| -> Cow<'_, Plane> {
                 let (plane, from) = match input {
-                    Input::SourceGraphic => (&source, FilterSpace::Srgb),
+                    Input::SourceGraphic => sources
+                        .iter()
+                        .find(|(s, _)| *s == space)
+                        .map_or((&first.1, first.0), |(s, p)| (p, *s)),
                     Input::SourceAlpha => return Cow::Borrowed(&alpha),
                     // `Filter::new` refuses a result read before it is made,
                     // and a result is kept until its last reader.
                     Input::Result(j) => results[j]
                         .as_ref()
-                        .map_or((&source, FilterSpace::Srgb), |(p, s)| (p, *s)),
+                        .map_or((&first.1, first.0), |(p, s)| (p, *s)),
                 };
                 if from == space {
                     Cow::Borrowed(plane)
@@ -307,9 +320,7 @@ impl<'f> Painter<'f> {
                         ops::morphology(&read(*input), *op, cap(rx, w), cap(ry, h))
                     }
                 }
-                Primitive::Image { items } => {
-                    draw(self, items)?.converted(FilterSpace::Srgb, space)
-                }
+                Primitive::Image { items } => Plane::from_pixmap(&draw(self, items)?, space),
                 Primitive::Turbulence {
                     kind,
                     base_frequency_x,
