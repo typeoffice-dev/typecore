@@ -65745,5 +65745,132 @@
     }
    ]
   }
+ ],
+ "cells": [
+  {
+   "face": "Arial",
+   "cells": [
+    0.937,
+    0.937
+   ],
+   "marks": [
+    {
+     "name": "U+201C",
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "name": "U+2019",
+     "font": "ArialMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "face": "Calibri",
+   "cells": [
+    1.006,
+    1.006
+   ],
+   "marks": [
+    {
+     "name": "U+201C",
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "name": "U+2019",
+     "font": "Calibri",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "face": "Times New Roman",
+   "cells": [
+    0.92,
+    0.903
+   ],
+   "marks": [
+    {
+     "name": "U+201C",
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "name": "U+2019",
+     "font": "TimesNewRomanPSMT",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "face": "Verdana",
+   "cells": [
+    0.971,
+    0.989
+   ],
+   "marks": [
+    {
+     "name": "U+201C",
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "name": "U+2019",
+     "font": "Verdana",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  },
+  {
+   "face": "Arial Unicode MS",
+   "cells": [
+    0.937,
+    0.937
+   ],
+   "marks": [
+    {
+     "name": "U+201C",
+     "font": "ArialUnicodeMS",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "name": "U+2019",
+     "font": "ArialUnicodeMS",
+     "dir": [
+      1.0,
+      0.0
+     ]
+    }
+   ]
+  }
  ]
 }

@@ -417,6 +417,25 @@ if os.path.exists(os.path.join(OUT, "bullets", "deck.pdf")):
                        | {"drawn": [{"name": f"U+{ord(c['c']):04X}", "font": c["font"]} for c in inside]})
     readings["bullets"] = bullets
 
+# ── cells ──
+
+if os.path.exists(os.path.join(OUT, "cells", "deck.pdf")):
+    found = chars(page("cells", 1))
+    cells = []
+    for bx in BOXES["cells"]:
+        column = sorted((c for c in found if c["c"].strip()
+                         and bx["x"] - 1 <= (c["bbox"][0] + c["bbox"][2]) / 2 <= bx["x"] + bx["w"] + 1),
+                        key=lambda c: (c["bbox"][1] + c["bbox"][3]) / 2)
+        ideographs = [c for c in column if c["c"] in "日⽇"]
+        marks = [c for c in column if c["c"] not in "日⽇"]
+        # Each mark's cell in em: the step between the ideographs around it, less the
+        # ideograph's own em.
+        steps = [round((b["y"] - a["y"]) / bx["size"] - 1, 3) for a, b in zip(ideographs, ideographs[1:])]
+        cells.append({"face": bx["face"], "cells": steps,
+                      "marks": [{"name": f"U+{ord(c['c']):04X}", "font": c["font"],
+                                 "dir": [round(v, 3) for v in c["dir"]]} for c in marks]})
+    readings["cells"] = cells
+
 with open(DEST, "w") as f:
     json.dump(readings, f, indent=1, ensure_ascii=False)
     f.write("\n")

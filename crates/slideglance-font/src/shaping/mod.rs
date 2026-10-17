@@ -361,7 +361,9 @@ fn shaped_by(
                 }
             }
             let y_advance = if options.upright && alone {
-                nominal_cell(face, piece, info.cluster, glyph).unwrap_or(shaped_y_advance)
+                nominal_cell(face, piece, info.cluster, glyph)
+                    .or_else(|| typographic_cell(face))
+                    .unwrap_or(shaped_y_advance)
             } else {
                 shaped_y_advance
             };
@@ -402,6 +404,29 @@ fn nominal_cell(face: &FontFace, piece: &str, cluster: u32, drawn: GlyphId) -> O
         return None;
     }
     face.face().glyph_ver_advance(nominal).map(i32::from)
+}
+
+/// How far an upright character's cell steps down a vertical line in a
+/// face with no `vmtx` table: its typographic ascender less its
+/// typographic descender (`OS/2`), not the `hhea` extent the shaper falls
+/// back to.
+///
+/// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/vertical-text`,
+/// `cells` and `slots`): `“` and `’` standing in an `eaVert` body under
+/// `en-US`, drawn from the Latin face, stepped 0.937 em in Arial and Arial
+/// Unicode MS (typographic 0.938, `hhea` 1.117 and 1.340), 1.006 in Calibri
+/// (1.000, 1.221), 0.903 and 0.920 in Times New Roman (0.909, 1.107) and
+/// 0.971 and 0.989 in Verdana (0.971, 1.215), each to the PDF's 0.24 pt.
+///
+/// `None` for a face with a `vmtx` table or no `OS/2` table.
+fn typographic_cell(face: &FontFace) -> Option<i32> {
+    let tables = face.face();
+    if tables.tables().vmtx.is_some() {
+        return None;
+    }
+    let ascender = tables.typographic_ascender()?;
+    let descender = tables.typographic_descender()?;
+    Some(i32::from(ascender) - i32::from(descender))
 }
 
 /// The direction `text` shapes in, read from its script: right to left

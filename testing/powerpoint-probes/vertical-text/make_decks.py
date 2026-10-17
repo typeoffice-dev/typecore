@@ -16,9 +16,12 @@
 - sweep.pptx: every mark of `sweep_marks`, in `eaVert` columns and lying lines.
 - bullets.pptx: character bullets `BULLETS` beside a run naming Arial Unicode MS and Noto Sans
   CJK JP, under en-US and ja-JP.
+- cells.pptx: `eaVert` boxes of `CELL_TEXT` under en-US, the Latin slot naming each of
+  `CELL_FACES`.
 
 Usage: python3 -I make_decks.py <out dir>
-Writes <out dir>/turned.pptx, forms.pptx, slots.pptx, sweep.pptx, bullets.pptx and boxes.json.
+Writes <out dir>/turned.pptx, forms.pptx, slots.pptx, sweep.pptx, bullets.pptx, cells.pptx and
+boxes.json.
 """
 
 import json
@@ -406,10 +409,29 @@ def bullets_deck():
     BOXES["bullets"] = boxes
 
 
+# The cell an upright body gives `“` and `’` drawn from the Latin face (under en-US): Latin faces
+# with no `vmtx` whose typographic and `hhea` extents differ.
+CELL_FACES = ["Arial", "Calibri", "Times New Roman", "Verdana", "Arial Unicode MS"]
+CELL_TEXT = "日“日’日"
+
+
+def cells_deck():
+    boxes, shapes = [], []
+    for i, face in enumerate(CELL_FACES):
+        x, w, h = 20 + i * 60, 40, 300
+        boxes.append({"slide": 1, "label": f"en-US {face}", "face": face, "x": x, "y": 20,
+                      "w": w, "h": h, "size": FORM_SIZE, "text": CELL_TEXT})
+        shapes.append(box(len(boxes), x, 20, w, h, "eaVert",
+                          [para(run(CELL_TEXT, FORM_SIZE, SLOT_EA, "en-US", latin=face))]))
+    write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, "cells.pptx"), [slide(shapes)])
+    BOXES["cells"] = boxes
+
+
 turned_deck()
 forms_deck()
 slots_deck()
 sweep_deck()
 bullets_deck()
+cells_deck()
 with open(os.path.join(OUT, "boxes.json"), "w") as f:
     json.dump({"forms_text": FORMS, **BOXES}, f, indent=1, ensure_ascii=False)
