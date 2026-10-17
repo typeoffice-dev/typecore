@@ -12,10 +12,9 @@
 pub mod elements;
 pub mod op_dict;
 
-use quick_xml::Error as QuickXmlError;
 use quick_xml::Reader;
-use quick_xml::escape::EscapeError;
-use quick_xml::events::{BytesStart, BytesText, Event};
+use quick_xml::events::{BytesRef, BytesStart, Event};
+use slideglance_ooxml::{attribute_value, reference_text};
 
 use crate::MathError;
 use elements::{Attrs, OmmlNode, RunKind, RunStyle, make_run_style};
@@ -55,17 +54,13 @@ fn resolve_entities(input: &str) -> String {
     result
 }
 
-/// The text of a text event with its references resolved: character references and the
-/// five predefined XML entities. The MathML names of [`MATH_ENTITIES`] were replaced before
-/// reading ([`resolve_entities`]), so any other name is one this converter does not know.
-fn unescaped(e: &BytesText<'_>) -> Result<String, MathError> {
-    match e.unescape() {
-        Ok(text) => Ok(text.into_owned()),
-        Err(QuickXmlError::Escape(EscapeError::UnrecognizedEntity(_, name))) => {
-            Err(MathError::Unsupported(format!("entity reference &{name};")))
-        }
-        Err(err) => Err(MathError::Xml(err.to_string())),
-    }
+/// The text of a reference the reader reports as its own event: a character reference or one
+/// of the five predefined XML entities. The MathML names of [`MATH_ENTITIES`] were replaced
+/// before reading ([`resolve_entities`]), so any other name is one this converter does not know.
+fn resolve_general_ref(r: &BytesRef<'_>) -> Result<String, MathError> {
+    reference_text(r)
+        .map_err(|e| MathError::Xml(e.to_string()))?
+        .ok_or_else(|| MathError::Unsupported(format!("entity reference &{};", &**r)))
 }
 
 /// Convert a MathML XML string to an Office MathML (OMML) XML string.
@@ -89,26 +84,28 @@ pub fn convert(mathml: &str) -> Result<String, MathError> {
             .map_err(|e| MathError::Xml(e.to_string()))?
         {
             Event::Start(e) => {
-                let name = local_name(&e)?;
+                let name = local_name(&e);
                 let attrs = collect_attrs(&e)?;
                 builder.start_element(&name, attrs);
             }
             Event::Empty(e) => {
-                let name = local_name(&e)?;
+                let name = local_name(&e);
                 let attrs = collect_attrs(&e)?;
                 builder.start_element(&name, attrs);
                 builder.end_element(&name)?;
             }
             Event::End(e) => {
-                let name = decode_name(e.local_name().as_ref())?;
+                let name = e.local_name().as_ref().to_string();
                 builder.end_element(&name)?;
             }
             Event::Text(e) => {
-                builder.characters(&unescaped(&e)?);
+                builder.characters(&e);
+            }
+            Event::GeneralRef(e) => {
+                builder.characters(&resolve_general_ref(&e)?);
             }
             Event::CData(e) => {
-                let text = e.decode().map_err(|err| MathError::Xml(err.to_string()))?;
-                builder.characters(&text);
+                builder.characters(&e);
             }
             Event::Eof => break,
             Event::Decl(_) | Event::PI(_) | Event::Comment(_) | Event::DocType(_) => {
@@ -121,16 +118,9 @@ pub fn convert(mathml: &str) -> Result<String, MathError> {
     Ok(root.to_omml())
 }
 
-/// Decode a tag or attribute name the reader has already stripped of its
-/// namespace prefix (`m:math` -> `math`, `mml:mrow` -> `mrow`).
-fn decode_name(raw: &[u8]) -> Result<String, MathError> {
-    std::str::from_utf8(raw)
-        .map(str::to_string)
-        .map_err(|e| MathError::Xml(format!("element name: {e}")))
-}
-
-fn local_name(e: &BytesStart<'_>) -> Result<String, MathError> {
-    decode_name(e.local_name().as_ref())
+/// A tag's name without its namespace prefix (`m:math` -> `math`, `mml:mrow` -> `mrow`).
+fn local_name(e: &BytesStart<'_>) -> String {
+    e.local_name().as_ref().to_string()
 }
 
 /// Collect attributes from a `BytesStart` (opening or empty-element tag).
@@ -138,10 +128,8 @@ fn collect_attrs(e: &BytesStart<'_>) -> Result<Attrs, MathError> {
     let mut map = Attrs::new();
     for attr in e.attributes() {
         let attr = attr.map_err(|err| MathError::Xml(format!("attribute: {err}")))?;
-        let key = decode_name(attr.key.local_name().as_ref())?;
-        let val = attr
-            .unescape_value()
-            .map_err(|err| MathError::Xml(err.to_string()))?;
+        let key = attr.key.local_name().as_ref().to_string();
+        let val = attribute_value(&attr).map_err(|err| MathError::Xml(err.to_string()))?;
         map.insert(key, val.into_owned());
     }
     Ok(map)

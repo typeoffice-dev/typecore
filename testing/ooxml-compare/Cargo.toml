@@ -9,7 +9,7 @@ description = "Compares OOXML parts and packages as normalized XML infosets"
 [workspace]
 
 [dependencies]
-quick-xml = "0.37"
+quick-xml = "0.42"
 zip = { version = "2.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
