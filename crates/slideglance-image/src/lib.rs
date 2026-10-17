@@ -21,13 +21,16 @@
 //!
 //! Decoding is deterministic: the JPEG decoder runs its scalar path on
 //! every target (the workspace builds it without its SIMD features), so the
-//! same file gives the same pixels on every platform.
+//! same file gives the same pixels on every platform. A JPEG of a coding
+//! process it refuses (12-bit, arithmetic coded, lossless) is decoded by this
+//! crate's own decoder, in integers only.
 
 mod from_gif;
 mod from_jpeg;
 mod from_png;
 mod from_tiff;
 mod header;
+mod jpeg;
 mod svg;
 mod tiff_jpeg;
 mod tiff_palette;

@@ -306,6 +306,20 @@ mod tests {
             ..jpeg
         };
         assert!(image_object(&mut Writer::new(), &refused).is_err());
+        // An arithmetic coded JPEG, which `DCTDecode` does not read, is decoded and written
+        // as samples (PowerPoint draws it: frames-and-pictures, jpeg).
+        let arithmetic = ImageData {
+            bytes: Arc::from(
+                &include_bytes!("../../slideglance-image/testdata/jpeg-processes/arithmetic.jpg")[..],
+            ),
+            width: 64,
+            height: 64,
+            ..jpeg
+        };
+        let (pdf, width, height) = written(&arithmetic);
+        assert_eq!((width, height), (64, 64));
+        assert!(pdf.windows(12).any(|w| w == b"/FlateDecode"));
+        assert!(!pdf.windows(10).any(|w| w == b"/DCTDecode"));
         let pixels = ImageData::rgba8(
             2,
             1,
