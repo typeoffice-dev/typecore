@@ -101,9 +101,9 @@ impl OpentypeTextMeasurer {
     }
 
     /// `text` of a run whose `lang` is `lang` as the segments it is
-    /// measured in: a segment per script part of the run's split
-    /// ([`text_measure::split_run_by_script`]) and, inside a part, per
-    /// stretch of East Asian or other characters, each shaped in its
+    /// measured in: a segment per script part and, inside a part, per
+    /// stretch of characters of the East Asian slot or the Latin one, the
+    /// slot `lang` gives each ([`in_east_asian_slot`]), each shaped in its
     /// slot's face with a character that face lacks in the face that
     /// carries it ([`crate::fallback::faced_segment`]). `None` when no
     /// face resolves.
@@ -152,7 +152,7 @@ impl OpentypeTextMeasurer {
         };
         let east_asian_language = text_measure::is_east_asian_language(lang);
         let mut out = Vec::new();
-        for part in text_measure::split_run_by_script(text, lang) {
+        for part in text_measure::split_by_script(text) {
             let mut stretch = String::new();
             let mut stretch_is_ea: Option<bool> = None;
             let mut flush = |stretch: &mut String, is_ea: bool| {
