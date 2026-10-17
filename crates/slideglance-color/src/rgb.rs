@@ -131,6 +131,24 @@ impl ResolvedColor {
     pub const fn opaque(rgb: Rgb) -> Self {
         Self { rgb, alpha: 1.0 }
     }
+
+    /// The color this one shows as when drawn over the opaque `below`: each channel is
+    /// the mean of the two weighted by the opacity, on the encoded sRGB values as the
+    /// renderers mix them, rounded to the nearest level.
+    #[must_use]
+    pub fn over(self, below: Rgb) -> Rgb {
+        let alpha = self.alpha.clamp(0.0, 1.0);
+        let mix = |top: u8, bottom: u8| {
+            (f64::from(top) * alpha + f64::from(bottom) * (1.0 - alpha))
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        Rgb::new(
+            mix(self.rgb.r, below.r),
+            mix(self.rgb.g, below.g),
+            mix(self.rgb.b, below.b),
+        )
+    }
 }
 
 #[cfg(test)]
@@ -164,6 +182,19 @@ mod tests {
             Rgb::from_hex("#GG0000"),
             Err(ColorParseError::InvalidDigit(_))
         ));
+    }
+
+    #[test]
+    fn a_translucent_color_shows_as_the_mix_with_what_is_below() {
+        let white = Rgb::new(255, 255, 255);
+        let blue = Rgb::new(0x1F, 0x4E, 0x79);
+        assert_eq!(ResolvedColor::opaque(blue).over(white), blue);
+        assert_eq!(ResolvedColor::new(blue, 0.0).over(white), white);
+        assert_eq!(
+            ResolvedColor::new(blue, 0.6).over(white),
+            Rgb::new(121, 149, 175)
+        );
+        assert_eq!(ResolvedColor::new(blue, 7.0).over(white), blue);
     }
 
     #[test]
