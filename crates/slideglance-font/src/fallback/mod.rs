@@ -47,7 +47,7 @@ use crate::script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 use crate::shaping::{
     ShapeOptions, ShapedGlyph, direction_of, glyph_advance_px, shape, shape_with_context,
 };
-use crate::text_measure::{Script, classify_script};
+use crate::text_measure::{Script, classify_script, classify_script_in, is_east_asian_language};
 use crate::text_measurer::FontStyle;
 
 mod faced;
@@ -136,8 +136,13 @@ pub struct FallbackFaces {
     /// The face [`MATH_FACE`] resolves to, which a math symbol the run's own
     /// face lacks is looked for in first ([`math_first`]).
     math: Option<Arc<FontFace>>,
-    /// Whether the run's language is Korean, Japanese or Chinese.
+    /// Whether the run's language is Korean, Japanese or Chinese, by
+    /// `lang` or `altLang`.
     east_asian_lang: bool,
+    /// Whether the run's `lang` alone is Korean, Japanese or Chinese,
+    /// which gives its quotation marks the East Asian script
+    /// ([`crate::split_run_by_script`]); `altLang` does not.
+    east_asian_quotes: bool,
 }
 
 /// The face PowerPoint draws a math symbol in when the run's face lacks it.
@@ -210,6 +215,7 @@ impl FallbackFaces {
             resolver,
             link_style_of(slots.first().map(AsRef::as_ref)),
             segment,
+            props.lang.as_deref(),
         );
         let mut codes: Vec<&'static str> = CJK_SCRIPT_CODES.to_vec();
         for part_script in segment.chars().map(|ch| classify_script(ch as u32)) {
@@ -241,15 +247,17 @@ impl FallbackFaces {
                 props.alt_lang.as_deref(),
             )
             .is_some(),
+            east_asian_quotes: is_east_asian_language(props.lang.as_deref()),
         }
     }
 
     /// A list with no theme and no math face: `slots`, `linked`, `declared`
     /// then `chain_end`, for a measurer that knows a run by its family names
-    /// alone, and so not its language.
+    /// and its `lang` alone.
     ///
     /// `slots` are the run's own faces, the Latin one and the East Asian
-    /// one, in that order; `linked` is [`LinkedFaces::new`] for the text.
+    /// one, in that order; `linked` is [`LinkedFaces::new`] for the text
+    /// and `lang`.
     #[must_use]
     pub fn from_faces(
         slots: Vec<Arc<FontFace>>,
@@ -257,6 +265,7 @@ impl FallbackFaces {
         declared: Vec<Arc<FontFace>>,
         chain_end: Vec<Arc<FontFace>>,
         style: FontStyle,
+        lang: Option<&str>,
     ) -> Self {
         Self {
             slots,
@@ -268,6 +277,7 @@ impl FallbackFaces {
             style,
             math: None,
             east_asian_lang: false,
+            east_asian_quotes: is_east_asian_language(lang),
         }
     }
 
@@ -297,12 +307,15 @@ impl FallbackFaces {
         })
     }
 
-    /// The faces `cluster` is looked for in, in order, each once.
+    /// The faces `cluster` is looked for in, in order, each once. The
+    /// cluster's script is the one the run's split gives it, so a
+    /// quotation mark of a run in an East Asian language asks the East
+    /// Asian linked faces.
     fn candidates_for(&self, cluster: &str) -> Vec<&Arc<FontFace>> {
         let cluster_script = cluster
             .chars()
             .find(|ch| !is_default_ignorable(*ch))
-            .map(|ch| classify_script(ch as u32));
+            .map(|ch| classify_script_in(ch as u32, self.east_asian_quotes));
         let linked: &[Arc<FontFace>] = cluster_script.map_or(&[], |script| self.linked.of(script));
         let own_code = cluster_script
             .filter(|script| {

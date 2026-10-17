@@ -181,6 +181,16 @@ impl FontReport {
         rows.clone()
     }
 
+    /// The rows recorded since the last take, emptying the report, so a
+    /// caller laying out part by part keeps each part's rows whole: a
+    /// family asked for again after a take is recorded again.
+    pub fn take_rows(&self) -> Vec<FontSubstitution> {
+        let Ok(mut rows) = self.rows.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut *rows)
+    }
+
     /// The rows where something other than the named face answered,
     /// what a build reports and a viewer's status bar names.
     #[must_use]
@@ -289,6 +299,17 @@ mod tests {
         assert_eq!(report.rows().len(), 1);
         assert!(report.substitutions().is_empty());
         assert!(!report.substituted());
+    }
+
+    #[test]
+    fn a_family_asked_for_again_after_a_take_is_recorded_again() {
+        let report = FontReport::new();
+        report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+        report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+        assert_eq!(report.take_rows().len(), 1);
+        assert!(report.rows().is_empty());
+        report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+        assert_eq!(report.take_rows().len(), 1);
     }
 
     #[test]

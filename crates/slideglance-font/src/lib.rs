@@ -127,7 +127,10 @@ pub use font_resolver::{
     FontVariantResolver, LastResortResolver, standard_resolver_chain,
     standard_resolver_chain_reporting,
 };
-pub use font_set::{SetFont, deck_resolver, font_set_measurer, font_set_measurer_reporting};
+pub use font_set::{
+    ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
+    font_set_measurer_reporting,
+};
 pub use kinsoku::{
     EastAsianBreaking, Kinsoku, KinsokuLevel, east_asian_language, forbids_break,
     forbids_break_for, forbids_break_in_run, forbids_spaced_break_in_run,
