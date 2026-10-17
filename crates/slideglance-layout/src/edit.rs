@@ -1,0 +1,493 @@
+//! What an editor asks of a laid-out tree while an element is dragged: the container under
+//! the pointer, where among its children the element would go, the node an inset is measured
+//! from, the grid cell under the pointer, the smallest size an item's contents allow, and the
+//! items laid out smaller than their authored size.
+//!
+//! Every answer reads the one tree [`crate::layout`] laid out, and no answer lays anything
+//! out again: an editor asks them on every pointer move, so each costs a walk of one part's
+//! nodes at most, never of the deck.
+
+use std::collections::BTreeMap;
+
+use taffy::{Display, FlexDirection, FlexWrap, GridAutoFlow, GridPlacement, Style};
+
+use crate::{Entry, Frame, GridTracks, Laid, LayoutError, LeafSize, MeasureConstraint};
+
+/// How a node arranges its children.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrangement {
+    /// A flex container: its main axis, whether it runs against reading order, and whether
+    /// its items wrap onto more lines.
+    Flex {
+        axis: Axis,
+        reverse: bool,
+        wrap: bool,
+    },
+    /// A grid container: the axis auto-placement fills first (rows for `row`), and whether
+    /// any item states its own line, where a drop picks a cell rather than a place in order.
+    Grid { fills: Axis, placed: bool },
+    /// Block flow, children one under the next.
+    Block,
+    /// A leaf, or a container laid out as `display: none`.
+    None,
+}
+
+/// An axis of the slide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Axis {
+    /// Across, along x.
+    Row,
+    /// Down, along y.
+    Column,
+}
+
+/// A node's place in the laid-out tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaidNode<K> {
+    pub parent: Option<K>,
+    /// Its children in the order they are written.
+    pub children: Vec<K>,
+    pub arrangement: Arrangement,
+    /// Whether it takes part in its parent's flow (`static` or `relative`), rather than being
+    /// placed by an inset (`absolute` or `fixed`).
+    pub in_flow: bool,
+    /// The nearest positioned ancestor, or the root: what an `absolute` inset on this node is
+    /// measured from. `None` for the root.
+    pub positioned_ancestor: Option<K>,
+    /// The element an out-of-flow node is placed against in place of its containing block.
+    pub anchor: Option<K>,
+    /// The width and height its style states as lengths, in whole EMU; `None` for `auto`, a
+    /// percent or a sizing keyword.
+    pub authored: (Option<i64>, Option<i64>),
+    /// For a leaf in a flex or grid container's flow, the size its contents take with no room
+    /// to fill (the min-content probe taffy sizes a shrinking item by), padding included, in
+    /// whole EMU raised from what was measured: an item is never laid out narrower than this
+    /// by shrinking.
+    pub min_content: Option<(i64, i64)>,
+}
+
+/// Where a dragged element would be inserted among a container's children.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Insertion<K> {
+    pub container: K,
+    /// The place among the container's in-flow children, the dragged element left out.
+    pub index: usize,
+    /// The child it would go before; `None` for the end.
+    pub before: Option<K>,
+    /// The line to draw at the place, from its first point to its second, in whole EMU.
+    pub line: ((i64, i64), (i64, i64)),
+}
+
+/// An item laid out smaller than the size its style states, on one axis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shrunk<K> {
+    pub key: K,
+    pub axis: Axis,
+    /// The authored length, in whole EMU.
+    pub authored: i64,
+    /// The length it was laid out at.
+    pub laid: i64,
+}
+
+/// Every node's place in the tree, from the flattened entries, with the min-content size of
+/// every leaf that a flex or grid container lays out in its flow, asked of `measure`: one
+/// probe a leaf, which a measure function caching its answers serves from the probe taffy
+/// made when it sized the item.
+pub(crate) fn nodes<K, C, E>(
+    entries: &[Entry<'_, K, C>],
+    measure: &mut impl FnMut(&C, MeasureConstraint) -> Result<LeafSize, E>,
+) -> Result<BTreeMap<K, LaidNode<K>>, LayoutError<K, E>>
+where
+    K: Ord + Clone,
+{
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
+    for (i, e) in entries.iter().enumerate() {
+        if let Some(p) = e.parent {
+            children[p].push(i);
+        }
+    }
+    let arrangement: Vec<Arrangement> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| arrangement_of(e, &children[i], entries))
+        .collect();
+    let mut out = BTreeMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        let shrinks = e.parent.is_some_and(|p| {
+            matches!(
+                arrangement[p],
+                Arrangement::Flex { .. } | Arrangement::Grid { .. }
+            )
+        }) && !e.out_of_flow;
+        let min_content = match e.leaf {
+            Some(leaf) if shrinks => {
+                let size = measure(leaf, MeasureConstraint::default()).map_err(|error| {
+                    LayoutError::Measure {
+                        key: e.key.clone(),
+                        error,
+                    }
+                })?;
+                let (px, py) = edges(e.style);
+                Some((
+                    (size.width.max(0.0).ceil() + px).ceil() as i64,
+                    (size.height.max(0.0).ceil() + py).ceil() as i64,
+                ))
+            }
+            _ => None,
+        };
+        let length = |d: taffy::Dimension| d.into_option().map(|v| f64::from(v).round() as i64);
+        out.insert(
+            e.key.clone(),
+            LaidNode {
+                parent: e.parent.map(|p| entries[p].key.clone()),
+                children: children[i]
+                    .iter()
+                    .map(|&c| entries[c].key.clone())
+                    .collect(),
+                arrangement: if e.leaf.is_some() {
+                    Arrangement::None
+                } else {
+                    arrangement[i]
+                },
+                in_flow: !e.out_of_flow,
+                positioned_ancestor: e.positioned.map(|p| entries[p].key.clone()),
+                anchor: e.anchor.cloned(),
+                authored: (length(e.style.size.width), length(e.style.size.height)),
+                min_content,
+            },
+        );
+    }
+    Ok(out)
+}
+
+/// A style's padding and border lengths across and down; a percent counts as nothing, since
+/// a min-content probe has no room for it to be a share of.
+fn edges(style: &Style) -> (f64, f64) {
+    let len = |v: taffy::LengthPercentage| match v.expand() {
+        taffy::style::ExpandedLengthPercentage::Length(l) => f64::from(l),
+        _ => 0.0,
+    };
+    let (p, b) = (style.padding, style.border);
+    (
+        len(p.left) + len(p.right) + len(b.left) + len(b.right),
+        len(p.top) + len(p.bottom) + len(b.top) + len(b.bottom),
+    )
+}
+
+fn arrangement_of<K, C>(
+    e: &Entry<'_, K, C>,
+    children: &[usize],
+    entries: &[Entry<'_, K, C>],
+) -> Arrangement {
+    let style = e.style;
+    match style.display {
+        Display::Flex => Arrangement::Flex {
+            axis: match style.flex_direction {
+                FlexDirection::Row | FlexDirection::RowReverse => Axis::Row,
+                FlexDirection::Column | FlexDirection::ColumnReverse => Axis::Column,
+            },
+            reverse: matches!(
+                style.flex_direction,
+                FlexDirection::RowReverse | FlexDirection::ColumnReverse
+            ),
+            wrap: !matches!(style.flex_wrap, FlexWrap::NoWrap),
+        },
+        Display::Grid => Arrangement::Grid {
+            fills: match style.grid_auto_flow {
+                GridAutoFlow::Row | GridAutoFlow::RowDense => Axis::Row,
+                GridAutoFlow::Column | GridAutoFlow::ColumnDense => Axis::Column,
+            },
+            placed: children.iter().any(|&c| {
+                let s = entries[c].style;
+                !entries[c].out_of_flow
+                    && [&s.grid_row.start, &s.grid_column.start]
+                        .into_iter()
+                        .any(|p| matches!(p, GridPlacement::Line(_) | GridPlacement::NamedLine(..)))
+            }),
+        },
+        Display::Block | Display::FlowRoot => Arrangement::Block,
+        Display::None => Arrangement::None,
+    }
+}
+
+impl<K: Ord + Clone> Laid<K> {
+    /// The innermost container whose frame holds the point `(x, y)` (EMU), the dragged node
+    /// `dragged` and everything inside it left out; the root when no container inside it
+    /// does. Where two sibling containers hold the point, the one written later, drawn on
+    /// top, is taken.
+    #[must_use]
+    pub fn container_at(&self, x: i64, y: i64, dragged: Option<&K>) -> &K {
+        let mut at = &self.root;
+        'down: loop {
+            let Some(node) = self.nodes.get(at) else {
+                return at;
+            };
+            for child in node.children.iter().rev() {
+                if Some(child) == dragged {
+                    continue;
+                }
+                let is_container = self
+                    .nodes
+                    .get(child)
+                    .is_some_and(|n| n.arrangement != Arrangement::None);
+                if is_container && self.frames.get(child).is_some_and(|f| holds(f, x, y)) {
+                    at = child;
+                    continue 'down;
+                }
+            }
+            return at;
+        }
+    }
+
+    /// Where an element dragged to `(x, y)` (EMU) would go among the in-flow children of
+    /// `container`, the dragged element `dragged` left out: before the first child whose
+    /// centre lies past the point along the container's flow, in the line of a wrapping
+    /// container nearest the point across it. `None` for a container that places its
+    /// children by cell (a grid whose items state their lines, where [`GridTracks::cell_at`]
+    /// answers), by no flow, or for a key the tree does not hold.
+    #[must_use]
+    pub fn insertion(
+        &self,
+        container: &K,
+        x: i64,
+        y: i64,
+        dragged: Option<&K>,
+    ) -> Option<Insertion<K>> {
+        let node = self.nodes.get(container)?;
+        let (axis, reverse, wraps) = match node.arrangement {
+            Arrangement::Flex {
+                axis,
+                reverse,
+                wrap,
+            } => (axis, reverse, wrap),
+            Arrangement::Grid {
+                fills,
+                placed: false,
+            } => (fills, false, true),
+            Arrangement::Block => (Axis::Column, false, false),
+            Arrangement::Grid { placed: true, .. } | Arrangement::None => return None,
+        };
+        let box_of = *self.frames.get(container)?;
+        let siblings: Vec<(&K, Frame)> = node
+            .children
+            .iter()
+            .filter(|c| Some(*c) != dragged)
+            .filter(|c| self.nodes.get(*c).is_some_and(|n| n.in_flow))
+            .filter_map(|c| self.frames.get(c).map(|f| (c, *f)))
+            .collect();
+        // Along the flow, and across it.
+        let (main, cross) = match axis {
+            Axis::Row => (x, y),
+            Axis::Column => (y, x),
+        };
+        let span = |f: &Frame| match axis {
+            Axis::Row => ((f.x, f.x + f.cx), (f.y, f.y + f.cy)),
+            Axis::Column => ((f.y, f.y + f.cy), (f.x, f.x + f.cx)),
+        };
+        // A wrapping container's lines: a new line starts where a child goes back against the
+        // flow.
+        let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut start = 0;
+        for i in 1..siblings.len() {
+            let (prev, _) = span(&siblings[i - 1].1);
+            let (next, _) = span(&siblings[i].1);
+            let back = if reverse {
+                next.0 > prev.0
+            } else {
+                next.0 < prev.0
+            };
+            if wraps && back {
+                lines.push(start..i);
+                start = i;
+            }
+        }
+        lines.push(start..siblings.len());
+        let line = lines
+            .iter()
+            .min_by_key(|range| {
+                let (lo, hi) = (*range)
+                    .clone()
+                    .map(|i| span(&siblings[i].1).1)
+                    .fold((i64::MAX, i64::MIN), |(lo, hi), (a, b)| {
+                        (lo.min(a), hi.max(b))
+                    });
+                if range.is_empty() {
+                    0
+                } else if cross < lo {
+                    lo - cross
+                } else if cross > hi {
+                    cross - hi
+                } else {
+                    0
+                }
+            })
+            .cloned()
+            .unwrap_or(0..0);
+        let past = |f: &Frame| {
+            let (m, _) = span(f);
+            let centre = (m.0 + m.1) as f64 / 2.0;
+            if reverse {
+                centre < main as f64
+            } else {
+                centre > main as f64
+            }
+        };
+        let index = line
+            .clone()
+            .find(|&i| past(&siblings[i].1))
+            .unwrap_or(line.end);
+        let before = siblings.get(index).map(|(k, _)| (*k).clone());
+        // The line sits between the facing edges of the two neighbours in the line, or at the
+        // edge of the one there is, across the line's extent.
+        let (prev, next) = (
+            (index > line.start).then(|| span(&siblings[index - 1].1)),
+            (index < line.end).then(|| span(&siblings[index].1)),
+        );
+        let facing = |a: (i64, i64), b: (i64, i64)| {
+            if (a.0 + a.1) <= (b.0 + b.1) {
+                (a.1 + b.0) / 2
+            } else {
+                (b.1 + a.0) / 2
+            }
+        };
+        let (container_main, container_cross) = span(&box_of);
+        let at = match (prev, next) {
+            (Some(p), Some(n)) => facing(p.0, n.0),
+            (Some(p), None) => {
+                if reverse {
+                    p.0.0
+                } else {
+                    p.0.1
+                }
+            }
+            (None, Some(n)) => {
+                if reverse {
+                    n.0.1
+                } else {
+                    n.0.0
+                }
+            }
+            (None, None) => {
+                if reverse {
+                    container_main.1
+                } else {
+                    container_main.0
+                }
+            }
+        };
+        let across = if line.is_empty() {
+            container_cross
+        } else {
+            line.clone()
+                .map(|i| span(&siblings[i].1).1)
+                .fold((i64::MAX, i64::MIN), |(lo, hi), (a, b)| {
+                    (lo.min(a), hi.max(b))
+                })
+        };
+        let segment = match axis {
+            Axis::Row => ((at, across.0), (at, across.1)),
+            Axis::Column => ((across.0, at), (across.1, at)),
+        };
+        Some(Insertion {
+            container: container.clone(),
+            index,
+            before,
+            line: segment,
+        })
+    }
+
+    /// The node an inset on `key` is measured from: its anchor where it has one, else its
+    /// nearest positioned ancestor (the root at the latest), which for an in-flow node is the
+    /// node its inset would be measured from once it is made `absolute`. `None` for the root
+    /// and a key the tree does not hold.
+    #[must_use]
+    pub fn inset_origin(&self, key: &K) -> Option<&K> {
+        let node = self.nodes.get(key)?;
+        node.anchor.as_ref().or(node.positioned_ancestor.as_ref())
+    }
+
+    /// Every node laid out smaller than the width or height its style states, in key order,
+    /// width first. A node whose size is not a length (`auto`, an equal share, a percent)
+    /// states none and is never listed.
+    #[must_use]
+    pub fn shrunk(&self) -> Vec<Shrunk<K>> {
+        let mut out = Vec::new();
+        for (key, node) in &self.nodes {
+            let Some(frame) = self.frames.get(key) else {
+                continue;
+            };
+            for (axis, authored, laid) in [
+                (Axis::Row, node.authored.0, frame.cx),
+                (Axis::Column, node.authored.1, frame.cy),
+            ] {
+                // A length taffy holds in `f32` is exact to one EMU at the lengths a slide uses.
+                if let Some(authored) = authored
+                    && laid < authored - 1
+                {
+                    out.push(Shrunk {
+                        key: key.clone(),
+                        axis,
+                        authored,
+                        laid,
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
+impl GridTracks {
+    /// The cell holding the point `(x, y)` (EMU), as its column and row from zero; a point in
+    /// the gap between two tracks belongs to the nearer of them. `None` outside the grid's
+    /// tracks.
+    #[must_use]
+    pub fn cell_at(&self, x: i64, y: i64) -> Option<(usize, usize)> {
+        Some((track_at(&self.columns, x)?, track_at(&self.rows, y)?))
+    }
+
+    /// The area the `columns` by `rows` cells from `(column, row)` cover, from the first
+    /// track's start to the last's end; `None` where it runs past the tracks.
+    #[must_use]
+    pub fn area(&self, column: usize, row: usize, columns: usize, rows: usize) -> Option<Frame> {
+        let across = self
+            .columns
+            .get(column)
+            .zip(self.columns.get(column + columns.max(1) - 1))?;
+        let down = self
+            .rows
+            .get(row)
+            .zip(self.rows.get(row + rows.max(1) - 1))?;
+        Some(Frame {
+            x: across.0.0,
+            y: down.0.0,
+            cx: across.1.1 - across.0.0,
+            cy: down.1.1 - down.0.0,
+        })
+    }
+}
+
+/// The track holding `v`, the nearer neighbour in a gap; `None` past the first or last.
+fn track_at(tracks: &[(i64, i64)], v: i64) -> Option<usize> {
+    let (first, last) = (tracks.first()?, tracks.last()?);
+    if v < first.0 || v > last.1 {
+        return None;
+    }
+    tracks
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, (a, b))| {
+            if v < *a {
+                a - v
+            } else if v > *b {
+                v - b
+            } else {
+                0
+            }
+        })
+        .map(|(i, _)| i)
+}
+
+fn holds(f: &Frame, x: i64, y: i64) -> bool {
+    x >= f.x && x <= f.x + f.cx && y >= f.y && y <= f.y + f.cy
+}

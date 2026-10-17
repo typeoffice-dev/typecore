@@ -8,7 +8,9 @@ use slideglance_layout::{Frame, LayoutError, LayoutNode, LeafSize, MeasureConstr
 use slideglance_text::body::{MeasureConstraint as TextConstraint, MeasureContext, TextRequest};
 use slideglance_units::Pt;
 
+mod edit;
 mod placement;
+mod snap;
 
 const EMU_PER_PX: f64 = 9525.0;
 
