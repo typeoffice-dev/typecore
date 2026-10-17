@@ -14,8 +14,10 @@ workspace = true
 slideglance-units.workspace = true
 pulldown-latex.workspace = true
 roxmltree.workspace = true
-# The converters read and write with the 0.41 API (general references as their own events).
+# The MathML reader takes general references as their own events and resolves them as the
+# codec does.
 quick-xml.workspace = true
+slideglance-ooxml.workspace = true
 formulary.workspace = true
 regex.workspace = true
 thiserror.workspace = true

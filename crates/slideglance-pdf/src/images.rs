@@ -101,16 +101,23 @@ pub(crate) fn write_samples(
 /// Decoded pixels written as samples: gray when every pixel is gray,
 /// RGB otherwise, with an alpha mask when any pixel is not opaque.
 fn write_pixels(writer: &mut Writer, width: u32, height: u32, rgba: &[u8]) -> Ref {
-    let gray = rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2]);
-    let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+    let gray = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .all(|p| p[0] == p[1] && p[1] == p[2]);
+    let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
     let samples: Vec<u8> = if gray {
-        rgba.chunks_exact(4).map(|p| p[0]).collect()
+        rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect()
     } else {
-        rgba.chunks_exact(4)
+        rgba.as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2]])
             .collect()
     };
-    let alpha: Option<Vec<u8>> = (!opaque).then(|| rgba.chunks_exact(4).map(|p| p[3]).collect());
+    let alpha: Option<Vec<u8>> =
+        (!opaque).then(|| rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect());
     write_samples(writer, width, height, gray, &samples, alpha.as_deref())
 }
 
@@ -136,7 +143,9 @@ pub(crate) fn image_object(
         ImageFormat::Rgba8(Alpha::Premultiplied) => {
             straight = image
                 .bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .flat_map(unpremultiply)
                 .collect();
             (image.width, image.height, &straight)

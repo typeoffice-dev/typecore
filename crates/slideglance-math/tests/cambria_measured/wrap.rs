@@ -18,6 +18,15 @@ fn readings() -> Value {
 /// Each line of an equation set `size` pt in a column `column` px wide: the
 /// origins of its glyphs, in pt.
 fn lines(bytes: &[u8], members: &[String], size: f64, column: f64) -> Vec<Vec<f64>> {
+    rows(bytes, members, size, column)
+        .into_iter()
+        .map(|(_, xs)| xs)
+        .collect()
+}
+
+/// Each line of an equation set `size` pt in a column `column` px wide: its
+/// baseline and the origins of its glyphs, in pt, top line first.
+fn rows(bytes: &[u8], members: &[String], size: f64, column: f64) -> Vec<(f64, Vec<f64>)> {
     let body: String = members.iter().map(|m| r(m)).collect();
     let index = math_index(bytes);
     let face = MathFace::new(bytes, index).expect("the face parses");
@@ -40,11 +49,38 @@ fn lines(bytes: &[u8], members: &[String], size: f64, column: f64) -> Vec<Vec<f6
     }
     rows.sort_by(|a, b| a.0.total_cmp(&b.0));
     rows.into_iter()
-        .map(|(_, mut xs)| {
+        .map(|(y, mut xs)| {
             xs.sort_by(f64::total_cmp);
-            xs
+            (y, xs)
         })
         .collect()
+}
+
+/// The boxes of the probe whose glyphs all reached the page: the deck, the
+/// size, the members, and the slide's reading.
+fn whole_boxes(readings: &Value) -> Vec<(String, f64, Vec<String>, Value)> {
+    let mut out = Vec::new();
+    for (deck, entry) in readings.as_object().expect("decks") {
+        let size = entry["size"].as_f64().unwrap_or(18.0);
+        let members: Vec<String> = entry["members"]
+            .as_array()
+            .expect("members")
+            .iter()
+            .map(|v| v.as_str().expect("a member").to_owned())
+            .collect();
+        for slide in entry["slides"].as_array().expect("slides") {
+            let held: u64 = slide["lines"]
+                .as_array()
+                .expect("lines")
+                .iter()
+                .map(|l| l["members"].as_u64().expect("a count"))
+                .sum();
+            if held == members.len() as u64 {
+                out.push((deck.clone(), size, members.clone(), slide.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// PowerPoint 16.113 for Mac breaks a displayed equation wider than its
@@ -112,6 +148,68 @@ pub(super) fn a_long_equation_breaks_and_steps_where_powerpoint_set_it(
     }
     if boxes < 250 {
         return Err(format!("only {boxes} boxes compared").into());
+    }
+    Ok(())
+}
+
+/// PowerPoint 16.113 for Mac sets the lines of a broken Cambria Math
+/// equation a line height of the face apart, by its `hhea` ascender and
+/// descender (1946 and 455 of 2048 units): the face sets `USE_TYPO_METRICS`
+/// in a version 3 `OS/2` table, which defines no such bit, and the typo
+/// values (1593, 455 and a 353 line gap) would stand the lines 1.45 pt
+/// further apart at 24 pt. PowerPoint's baselines are read from the page at
+/// 96 dpi and each sits up to a pixel off its line, so the steps are
+/// compared as the mean over every box of a size: ours stand within a
+/// quarter pixel of PowerPoint's.
+pub(super) fn a_broken_equation_s_lines_stand_as_far_apart_as_powerpoint_set_them(
+    bytes: &[u8],
+) -> Result<(), Failed> {
+    let readings = readings();
+    let boxes = whole_boxes(&readings);
+    // Per size: the summed spans of our lines and PowerPoint's, in px, and the steps in them.
+    let mut spans: Vec<(f64, f64, f64, usize)> = Vec::new();
+    for (_, size, members, slide) in &boxes {
+        let column = slide["column_px"].as_f64().expect("a column");
+        let theirs: Vec<f64> = slide["lines"]
+            .as_array()
+            .expect("lines")
+            .iter()
+            .map(|l| l["baseline_px"].as_f64().expect("a baseline"))
+            .collect();
+        let ours: Vec<f64> = rows(bytes, members, *size, column)
+            .iter()
+            .map(|(y, _)| y / 0.75)
+            .collect();
+        if theirs.len() < 2 || ours.len() != theirs.len() {
+            continue;
+        }
+        let at = match spans.iter().position(|s| s.0 == *size) {
+            Some(i) => i,
+            None => {
+                spans.push((*size, 0.0, 0.0, 0));
+                spans.len() - 1
+            }
+        };
+        spans[at].1 += ours[ours.len() - 1] - ours[0];
+        spans[at].2 += theirs[theirs.len() - 1] - theirs[0];
+        spans[at].3 += theirs.len() - 1;
+    }
+    for (size, ours, theirs, steps) in &spans {
+        let (ours, theirs) = (ours / *steps as f64, theirs / *steps as f64);
+        if (ours - theirs).abs() > 0.25 {
+            return Err(format!(
+                "at {size} pt the lines stand {ours:.2} px apart where PowerPoint set them {theirs:.2} px apart ({steps} steps)"
+            )
+            .into());
+        }
+    }
+    if boxes.len() < 250 || spans.len() < 4 {
+        return Err(format!(
+            "only {} boxes at {} sizes compared",
+            boxes.len(),
+            spans.len()
+        )
+        .into());
     }
     Ok(())
 }

@@ -133,7 +133,7 @@ pub(super) fn space(ids: &[u8], jfif: bool, adobe: Option<u8>) -> Space {
                 } else {
                     Space::YCbCr
                 }
-            } else if ids == [b'R', b'G', b'B'] {
+            } else if ids == *b"RGB" {
                 Space::Rgb
             } else {
                 Space::YCbCr

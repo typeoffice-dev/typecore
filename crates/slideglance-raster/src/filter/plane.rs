@@ -5,6 +5,8 @@ use slideglance_draw::FilterSpace;
 use vello_cpu::Pixmap;
 use vello_cpu::color::PremulRgba8;
 
+use crate::canvas::premultiplied_pixmap;
+
 /// Four premultiplied channels a pixel, red, green, blue and alpha, each
 /// from 0 to 1, rows top first.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +64,7 @@ impl Plane {
     /// The plane, computed in `space`, as engine pixels in sRGB, each
     /// channel rounded to the nearest level and no colour above its alpha.
     pub(crate) fn to_pixmap(&self, space: FilterSpace) -> Option<Pixmap> {
-        let data = self
+        let data: Vec<PremulRgba8> = self
             .px
             .iter()
             .map(|p| {
@@ -93,7 +95,7 @@ impl Plane {
             .collect();
         let width = u16::try_from(self.width).ok()?;
         let height = u16::try_from(self.height).ok()?;
-        Some(Pixmap::from_parts(data, width, height))
+        Some(premultiplied_pixmap(&data, width, height, true))
     }
 
     /// The plane, computed in `from`, with its colours in `to`.

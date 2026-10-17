@@ -15,7 +15,7 @@ use vello_cpu::kurbo;
 use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, Pixmap};
 
-use crate::canvas::{Painter, Target, bytes_key};
+use crate::canvas::{Painter, Target, bytes_key, premultiplied_pixmap};
 use crate::convert;
 use crate::error::RasterError;
 
@@ -137,7 +137,9 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
             image.height,
             image
                 .bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|px| PremulRgba8 {
                     r: px[0],
                     g: px[1],
@@ -150,13 +152,17 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
             let pixels = decode(image)?;
             let data = match &pixels.samples {
                 Samples::Eight(v) => v
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|px| premultiply([px[0], px[1], px[2], px[3]]))
                     .collect(),
                 // Sixteen bits rounded to eight before the multiply, as
                 // the SVG writer's PNG and every 8-bit compositor hold them.
                 Samples::Sixteen(v) => v
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .map(|px| premultiply([px[0], px[1], px[2], px[3]].map(sixteen_to_eight)))
                     .collect(),
             };
@@ -170,7 +176,7 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
         });
     };
     let opaque = data.iter().all(|px| px.a == 255);
-    Ok(Pixmap::from_parts_with_opacity(data, w, h, !opaque))
+    Ok(premultiplied_pixmap(&data, w, h, !opaque))
 }
 
 /// A straight pixel premultiplied, each colour rounded to the nearest level.

@@ -215,7 +215,10 @@ fn nine_to_a_sheet_is_three_columns_by_three_rows() {
     let written = pages(&objects);
     assert_eq!(written.len(), 1, "nine slides take one sheet");
     let media = numbers_after(&written[0].dict, "MediaBox");
-    assert!(close(media[2], 595.2756), "the sheet is portrait: {media:?}");
+    assert!(
+        close(media[2], 595.2756),
+        "the sheet is portrait: {media:?}"
+    );
     let content = contents(&objects, written[0]);
     let placed = matrices(content);
     assert_eq!(placed.len(), 9, "one `cm` per slide");
@@ -224,8 +227,16 @@ fn nine_to_a_sheet_is_three_columns_by_three_rows() {
         values.dedup_by(|a, b| close(*a, *b));
         values.len()
     };
-    assert_eq!(distinct(placed.iter().map(|m| m[4]).collect()), 3, "{placed:?}");
-    assert_eq!(distinct(placed.iter().map(|m| m[5]).collect()), 3, "{placed:?}");
+    assert_eq!(
+        distinct(placed.iter().map(|m| m[4]).collect()),
+        3,
+        "{placed:?}"
+    );
+    assert_eq!(
+        distinct(placed.iter().map(|m| m[5]).collect()),
+        3,
+        "{placed:?}"
+    );
 }
 
 #[test]

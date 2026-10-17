@@ -62,7 +62,12 @@ fn encode_png(width: u32, height: u32, alpha: Alpha, pixels: &[u8]) -> Result<Ve
     let data = match alpha {
         Alpha::Straight => pixels,
         Alpha::Premultiplied => {
-            straight = pixels.chunks_exact(4).flat_map(unpremultiply).collect();
+            straight = pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(unpremultiply)
+                .collect();
             &straight
         }
     };

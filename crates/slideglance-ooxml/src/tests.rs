@@ -78,3 +78,15 @@ fn a_recorded_order_is_restored_only_when_it_names_the_children_present() {
     assemble(&mut w, items(&["A", "B"]), &[1, 1], &[], &[]);
     assert_eq!(w.out, "AB");
 }
+
+#[test]
+fn text_with_references_reads_whole_and_attribute_space_stays_as_written() {
+    let xml = b"<r a=\"x\ty\nz &amp; &#x41;\">1 &lt; 2 &amp;&#65;&apos;</r>";
+    let mut r = Reader::new(xml);
+    let root = r.root().unwrap();
+    assert_eq!(root.attrs[0].value, "x\ty\nz & A");
+    assert_eq!(r.text(&root).unwrap(), "1 < 2 &A'");
+    let mut r = Reader::new(b"<r>&bogus;</r>");
+    let root = r.root().unwrap();
+    assert!(r.text(&root).is_err());
+}

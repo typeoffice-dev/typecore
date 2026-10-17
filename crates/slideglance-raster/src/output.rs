@@ -69,7 +69,9 @@ impl Raster {
     #[must_use]
     pub fn straight(&self) -> Vec<u8> {
         self.premultiplied()
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(slideglance_image::unpremultiply)
             .collect()
     }

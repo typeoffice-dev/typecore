@@ -184,7 +184,9 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
                 Alpha::Straight => image.bytes.to_vec(),
                 Alpha::Premultiplied => image
                     .bytes
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .flat_map(unpremultiply)
                     .collect(),
             };
@@ -206,13 +208,13 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
 
 /// One premultiplied pixel with its colour divided back out of its alpha,
 /// rounded to the nearest level; a transparent pixel stays black.
-pub fn unpremultiply(px: &[u8]) -> [u8; 4] {
-    let a = px.get(3).copied().unwrap_or(0);
+pub fn unpremultiply(px: &[u8; 4]) -> [u8; 4] {
+    let a = px[3];
     if a == 0 {
         return [0, 0, 0, 0];
     }
     let channel = |i: usize| {
-        let c = u32::from(px.get(i).copied().unwrap_or(0));
+        let c = u32::from(px[i]);
         u8::try_from((c * 255 + u32::from(a) / 2) / u32::from(a)).unwrap_or(u8::MAX)
     };
     [channel(0), channel(1), channel(2), a]
