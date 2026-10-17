@@ -44,6 +44,9 @@ compares it with these readings.
 | `defrpr-bold` | a chart title and an axis title along the bottom whose paragraph defaults state no `b`; two axis titles up the left | the defaults stating nothing, a size, a face, both, a fill, a size and a fill, the size and face on the paragraph alone over a bare run, and `b="0"`, in Calibri and Arial |
 | `axis-order` | 4 pt red axis lines with crossing tick marks, blue gridlines, green series; every path of the page is recorded | a column chart, a horizontal bar chart, a 6 pt line lying on both axes, an area chart and a stacked area chart |
 | `left-cap`, `left-cap-narrow` | axis titles up the left of 32 pt paragraphs (one to three in Malgun Gothic, two to four in Calibri) and along the bottom (three of 18 pt, two of 32 pt, Calibri); in the narrow deck also single lines of 48 pt Malgun Gothic and 72 pt Calibri up the left and 48 pt Calibri along the bottom | the frame: 864 and 480 px wide |
+| `combo-order` | a column chart and a 6 pt line lying on the category axis, and an area chart and the line, on one pair of axes and with the line on a second pair whose value axis line is orange; an area under a column; every path of the page is recorded with its place in the content stream | |
+| `label-order` | data labels filled yellow, at values small enough to straddle the 4 pt category axis line; every path and text of the page is recorded with its place in the content stream | an area, a stacked area, a `midCat` area, a column and a line chart |
+| `right-title`, `right-title-narrow` | a column chart with a line on a second pair of axes whose value axis up the right carries a title filled orange | 10, 18 and 32 pt; turned by 5400000 and stating no turn; no labels on the second axis; two to four 32 pt paragraphs; beside a title up the left; in the 480 px frame the paragraphs and one 72 pt line |
 
 The faces were chosen for where their metrics part: Arial's `hhea` line with its gap (1.1499 em)
 is larger than its Windows extent (1.1172 em), Corbel's the other way (1.2075 against 1.2207),
@@ -58,7 +61,8 @@ pixel; `title-faces` and `label-faces` came from the second session, `writer-cha
 `label-widths`, `ea-*`, `multi-line` and `effect-charts` decks from one session (260 s), and
 `space-sizes` and `title-wrap*` from another (82 s), in the same build; `defrpr-bold`,
 `axis-order` and `left-cap*` from one session (125 s), and `left-cap-narrow` again with its single
-lines from another. E is a face's single-line extent (`usWinAscent` plus
+lines from another. `combo-order`, `label-order` and `right-title*` were drawn by PowerPoint 16.114 in one
+session (78 s). E is a face's single-line extent (`usWinAscent` plus
 `usWinDescent`, or the `hhea` pair where `fsSelection` bit 7 asks for the typographic metrics),
 A its ascent, and H its `hhea` ascender, descender and line gap together, each as a share of the
 size.
@@ -122,5 +126,18 @@ size.
   box, and the plot stands the fifth from the inset: along the bottom the box runs past the frame's
   inset, up the left it stands at the inset and runs into the plot (48 pt Malgun Gothic and 72 pt
   Calibri, boxes of 114.7 and 121.2 px, the plot from 110.67 px in the 480 px frame).
+- **Combination charts**: the PDF draws the gridlines, the areas and the columns, the second
+  pair's value axis line and tick marks, the first pair's axis lines and tick marks, then the line,
+  on one pair of axes and with the line on a second; an area chart under a column chart the same,
+  the axis lines last. The value axis's tick marks come with the axis lines, after the series.
+- **Data labels**: in an area, a stacked area, a `midCat` area, a column and a line chart the
+  labels' boxes and texts come after the axis lines and tick marks; the tick labels come last.
+- **Title up the right**: the second value axis's title stands as the left one mirrored: its box
+  (the title box rule) against the frame's right inset, middled on the plot, the band between it
+  and the plot the left one's (27.89 px for 10 pt Calibri labels, none where the axis draws no
+  labels), kept to the whole lines within a fifth of the width (three of four 32 pt lines, one in
+  the 480 px frame, the last ending in `…`); a 72 pt line's box (121.2 px) stood its band at 96 px,
+  the box from the band's inner edge past the frame. A title stating `rot` -5400000 or no turn
+  reads bottom to top, one stating 5400000 top to bottom.
 - **The writer chart**: its titles are 18 pt Arial, the bottom one 31.6 px high, and the plot stands
   at 46.27, 14.67, 803.07 x 323.07 px with or without its legend, as the title box rule gives.
