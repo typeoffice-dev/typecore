@@ -97,10 +97,6 @@ pub struct FontReport {
     /// Latin family and each taking its own theme entry are, leaves
     /// two rows rather than the first.
     rows: Mutex<Vec<FontSubstitution>>,
-    /// The rows of the asks since [`FontReport::begin_scope`], one per distinct answer in
-    /// the order they arrived, whether or not `rows` already held them; `None` outside a
-    /// scope.
-    scoped: Mutex<Option<Vec<FontSubstitution>>>,
     /// Every ask that was answered by something other than the family
     /// named, counted again each time rather than once per family, so a
     /// caller can scope a slide by reading it before and after.
@@ -139,35 +135,9 @@ impl FontReport {
             step,
             used: used.map(ToString::to_string),
         };
-        if let Ok(mut scoped) = self.scoped.lock()
-            && let Some(scoped) = scoped.as_mut()
-            && !scoped.contains(&row)
-        {
-            scoped.push(row.clone());
-        }
         if !rows.contains(&row) {
             rows.push(row);
         }
-    }
-
-    /// Starts collecting the rows of every ask from here, those `rows` already holds
-    /// included, until [`FontReport::end_scope`]. A caller measuring one slide at a time
-    /// learns each slide's own answers, which stay the same whatever slide asked first.
-    pub fn begin_scope(&self) {
-        if let Ok(mut scoped) = self.scoped.lock() {
-            *scoped = Some(Vec::new());
-        }
-    }
-
-    /// The rows of the asks since [`FontReport::begin_scope`], in the order they arrived,
-    /// and the end of the scope; empty when no scope was begun.
-    #[must_use]
-    pub fn end_scope(&self) -> Vec<FontSubstitution> {
-        self.scoped
-            .lock()
-            .ok()
-            .and_then(|mut scoped| scoped.take())
-            .unwrap_or_default()
     }
 
     /// Every family the chain was asked for and what answered it, by
@@ -366,27 +336,6 @@ mod tests {
         assert!(lines[0].contains("the deck's own theme font"));
         assert!(lines[5].contains("was not drawn"));
         assert_eq!(report.substitution_events(), 6);
-    }
-
-    /// A scope holds every answer asked within it, the ones the report already held as
-    /// well, and nothing asked outside it.
-    #[test]
-    fn a_scope_holds_the_answers_asked_within_it_already_reported_or_not() {
-        let report = FontReport::new();
-        report.record("A", FontStep::Mapped, Some("Carlito"));
-        report.begin_scope();
-        report.record("B", FontStep::Supplied, Some("B"));
-        report.record("A", FontStep::Mapped, Some("Carlito"));
-        report.record("B", FontStep::Supplied, Some("B"));
-        let scoped: Vec<String> = report
-            .end_scope()
-            .into_iter()
-            .map(|r| r.requested)
-            .collect();
-        assert_eq!(scoped, ["B", "A"]);
-        report.record("C", FontStep::Mapped, Some("Carlito"));
-        assert!(report.end_scope().is_empty(), "no scope is open");
-        assert_eq!(report.rows().len(), 3);
     }
 
     /// One family answered two ways leaves two rows. A deck's four CJK
