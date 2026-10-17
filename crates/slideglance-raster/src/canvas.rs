@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, GlyphRun, Item, PathItem};
+use slideglance_draw::{DisplayList, EdgeMode, GlyphRun, Item, PathItem};
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
 use slideglance_text::outline::run_outline;
@@ -13,7 +13,7 @@ use vello_cpu::{Level, Pixmap, RenderContext, RenderSettings, Resources};
 
 use crate::convert;
 use crate::error::RasterError;
-use crate::outline::snapped_stroke;
+use crate::outline::{anchored_stroke, outside_stroke, snapped_stroke};
 use crate::{MAX_PIXELS, MAX_SIDE};
 
 /// A pixel area being drawn into.
@@ -149,10 +149,10 @@ impl<'f> Painter<'f> {
         at: kurbo::Affine,
     ) -> Result<(), RasterError> {
         let path = convert::path(&p.path);
-        let crisp = p.edges == slideglance_draw::EdgeMode::Crisp;
+        let crisp = p.edges == EdgeMode::Crisp;
         if p.stroke_first {
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, crisp)?;
+                self.stroke(target, list, &path, stroke, at, p.edges)?;
             }
             if let Some(fill) = &p.fill {
                 self.fill(target, list, &path, fill, at, crisp)?;
@@ -162,7 +162,7 @@ impl<'f> Painter<'f> {
                 self.fill(target, list, &path, fill, at, crisp)?;
             }
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, crisp)?;
+                self.stroke(target, list, &path, stroke, at, p.edges)?;
             }
         }
         Ok(())
@@ -199,17 +199,24 @@ impl<'f> Painter<'f> {
         path: &BezPath,
         stroke: &slideglance_draw::Stroke,
         at: kurbo::Affine,
-        crisp: bool,
+        edges: EdgeMode,
     ) -> Result<(), RasterError> {
         if !self.set_paint(target, list, &stroke.paint, at)? {
             return Ok(());
         }
         let ctx = &mut target.ctx;
         let style = convert::stroke(stroke);
-        // A crisp stroke is drawn on the target's pixels as PowerPoint
-        // draws an outline ([`snapped_stroke`]); a map scaling the axes
-        // apart draws it smooth.
-        match crisp.then(|| snapped_stroke(path, &style, at)).flatten() {
+        // A crisp, anchored or outside stroke is drawn on the target's
+        // pixels as PowerPoint draws an outline, a connector or a picture's
+        // line (`crate::outline`); a map scaling the axes apart draws it
+        // smooth.
+        let on_target = match edges {
+            EdgeMode::Smooth => None,
+            EdgeMode::Crisp => snapped_stroke(path, &style, at),
+            EdgeMode::Anchored => anchored_stroke(path, &style, at),
+            EdgeMode::Outside => outside_stroke(path, &style, at),
+        };
+        match on_target {
             Some((device, target_style)) => {
                 let paint = *ctx.paint_transform();
                 ctx.set_paint_transform(at * paint);
@@ -245,7 +252,7 @@ impl<'f> Painter<'f> {
             self.fill(target, list, &outline, fill, at, false)?;
         }
         if let Some(stroke) = &run.stroke {
-            self.stroke(target, list, &outline, stroke, at, false)?;
+            self.stroke(target, list, &outline, stroke, at, EdgeMode::Smooth)?;
         }
         Ok(())
     }

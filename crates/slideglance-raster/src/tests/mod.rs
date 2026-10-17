@@ -2,6 +2,7 @@
 
 mod filter;
 mod group;
+mod outline;
 mod paint;
 mod path;
 mod picture;
