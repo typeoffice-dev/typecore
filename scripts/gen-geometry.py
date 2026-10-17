@@ -7,8 +7,8 @@ presetShapeDefinitions.xml and presetTextWarpDefinitions.xml.
 The sources are testing/schemas/ecma-376-geometries/, corrected by
 scripts/geometry-errata.xml. With ``--check`` nothing is written and the exit status
 says whether the tables on disk are the ones the sources produce. Each table holds
-every preset's adjust values, guides, text rectangle, connection sites and paths, as
-the standard writes them, one entry per name.
+every preset's adjust values, guides, adjust handles, text rectangle, connection sites
+and paths, as the standard writes them, one entry per name.
 
 The errata file supplies a definition the published file leaves out (``<shape>``) and
 names a preset the published file defines more than once (``<duplicate>``). A name
@@ -92,6 +92,26 @@ def sites(shape: ET.Element) -> str:
     return "&[" + ", ".join(items) + "]"
 
 
+def handles(shape: ET.Element) -> str:
+    lst = shape.find(NS + "ahLst")
+    if lst is None:
+        return "&[]"
+    items = []
+    for ah in lst:
+        tag = ah.tag[len(NS):]
+        if tag == "ahXY":
+            polar, a, b = "false", ("gdRefX", "minX", "maxX"), ("gdRefY", "minY", "maxY")
+        elif tag == "ahPolar":
+            polar, a, b = "true", ("gdRefR", "minR", "maxR"), ("gdRefAng", "minAng", "maxAng")
+        else:
+            raise ValueError(f"unknown adjust handle {tag}")
+        pos = ah.find(NS + "pos")
+        axis = lambda names: "[" + ", ".join(q(ah.get(n, "")) for n in names) + "]"
+        items.append("StaticHandle {{ polar: {}, a: {}, b: {}, pos: [{}, {}] }}".format(
+            polar, axis(a), axis(b), q(pos.get("x")), q(pos.get("y"))))
+    return "&[" + ", ".join(items) + "]"
+
+
 def flag(path: ET.Element, name: str) -> str:
     return "false" if path.get(name) in ("0", "false") else "true"
 
@@ -156,7 +176,7 @@ def table(source: Path, errata_path: Path | None, const: str, what: str) -> str:
         out.append(f"// Errata: {errata_path.relative_to(ROOT)} (sha256 {errata_digest}).")
     out += [
         "",
-        "use super::{PathFill, StaticCmd, StaticDef, StaticPath};",
+        "use super::{PathFill, StaticCmd, StaticDef, StaticHandle, StaticPath};",
         "",
         f"/// Every ECMA-376 {what}, sorted by name.",
         f"pub(super) static {const}: &[StaticDef] = &[",
@@ -173,9 +193,9 @@ def table(source: Path, errata_path: Path | None, const: str, what: str) -> str:
                     p.get("w", "0") + ".0", p.get("h", "0") + ".0", FILL[p.get("fill", "norm")],
                     flag(p, "stroke"), flag(p, "extrusionOk"), cmds))
         out.append(
-            "    StaticDef {{ name: {}, av: {}, gd: {}, rect: {}, cxn: {}, paths: &[{}] }},".format(
+            "    StaticDef {{ name: {}, av: {}, gd: {}, ah: {}, rect: {}, cxn: {}, paths: &[{}] }},".format(
                 q(shape.tag), guides(shape.find(NS + "avLst")), guides(shape.find(NS + "gdLst")),
-                rect_s, sites(shape), ", ".join(paths)))
+                handles(shape), rect_s, sites(shape), ", ".join(paths)))
     out.append("];")
     return "\n".join(out) + "\n"
 
