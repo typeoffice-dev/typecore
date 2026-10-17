@@ -177,3 +177,97 @@ fn a_filter_in_linear_light_says_so() {
         Some("luminanceToAlpha")
     );
 }
+
+#[test]
+fn noise_light_displacement_convolution_and_tile_are_written_with_their_subregions() {
+    use slideglance_draw::{Channel, ConvolveEdge, Light, NoiseKind};
+    let primitives = vec![
+        Primitive::Turbulence {
+            kind: NoiseKind::FractalNoise,
+            base_frequency_x: 0.05,
+            base_frequency_y: 0.1,
+            octaves: 2,
+            seed: 3,
+            stitch_tiles: false,
+        },
+        Primitive::SpecularLighting {
+            input: Input::SourceAlpha,
+            surface_scale: 5.0,
+            specular_constant: 1.0,
+            specular_exponent: 20.0,
+            color: color("FFFFFF", 1.0),
+            light: Light::Spot {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+                points_at_x: 4.0,
+                points_at_y: 5.0,
+                points_at_z: 0.0,
+                specular_exponent: 1.0,
+                limiting_cone_angle: Some(30.0),
+            },
+        },
+        Primitive::DisplacementMap {
+            input: Input::SourceGraphic,
+            input2: Input::Result(0),
+            scale: 30.0,
+            x_channel: Channel::R,
+            y_channel: Channel::G,
+        },
+        Primitive::ConvolveMatrix {
+            input: Input::Result(2),
+            order_x: 3,
+            order_y: 1,
+            kernel: vec![1.0, 2.0, 1.0],
+            divisor: 4.0,
+            bias: 0.0,
+            target_x: 1,
+            target_y: 0,
+            edge: ConvolveEdge::Wrap,
+            preserve_alpha: true,
+        },
+        Primitive::Tile {
+            input: Input::Result(3),
+        },
+        Primitive::Blend {
+            input: Input::Result(4),
+            input2: Input::Result(1),
+            mode: BlendMode::ColorDodge,
+        },
+    ];
+    let filter = Filter::new(Rect::new(0.0, 0.0, 20.0, 20.0), primitives)
+        .expect("a filter")
+        .with_subregions(vec![
+            None,
+            None,
+            None,
+            Some(Rect::new(2.0, 3.0, 4.0, 5.0)),
+            None,
+            None,
+        ])
+        .expect("one a primitive")
+        .with_primitive_spaces(vec![None, Some(FilterSpace::Srgb), None, None, None, None])
+        .expect("one a primitive");
+    let svg = written(vec![filtered(filter)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let noise = only(&doc, "feTurbulence");
+    assert_eq!(noise.attribute("type"), Some("fractalNoise"));
+    assert_eq!(noise.attribute("baseFrequency"), Some("0.05 0.1"));
+    let light = only(&doc, "feSpecularLighting");
+    assert_eq!(light.attribute("color-interpolation-filters"), Some("sRGB"));
+    assert_eq!(
+        only(&doc, "feSpotLight").attribute("limitingConeAngle"),
+        Some("30")
+    );
+    let map = only(&doc, "feDisplacementMap");
+    assert_eq!(map.attribute("in2"), Some("r0"));
+    assert_eq!(map.attribute("xChannelSelector"), Some("R"));
+    let kernel = only(&doc, "feConvolveMatrix");
+    assert_eq!(kernel.attribute("kernelMatrix"), Some("1 2 1"));
+    assert_eq!(kernel.attribute("order"), Some("3 1"));
+    assert_eq!(kernel.attribute("edgeMode"), Some("wrap"));
+    assert_eq!(kernel.attribute("x"), Some("2"));
+    assert_eq!(kernel.attribute("height"), Some("5"));
+    assert_eq!(only(&doc, "feTile").attribute("in"), Some("r3"));
+    assert_eq!(only(&doc, "feBlend").attribute("mode"), Some("color-dodge"));
+}

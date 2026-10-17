@@ -10,14 +10,17 @@
 
 use slideglance_color::ResolvedColor;
 
+mod check;
 mod ops;
 
-pub use ops::{BlendMode, ColorMatrix, CompositeOp, MorphologyOp, Transfer};
+pub use ops::{
+    BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Light, MorphologyOp, NoiseKind,
+    Transfer,
+};
 
 use crate::error::{DrawError, finite, non_negative};
 use crate::geom::Rect;
 use crate::item::Item;
-use ops::check_transfer;
 
 /// What a filter primitive reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +119,93 @@ pub enum Primitive {
         /// What is drawn.
         items: Vec<Item>,
     },
+    /// Perlin noise, as SVG's `feTurbulence` states it, sampled at the group's user space
+    /// coordinates.
+    Turbulence {
+        /// Sums of absolute or of signed octaves.
+        kind: NoiseKind,
+        /// The base frequency along x, per user space unit.
+        base_frequency_x: f64,
+        /// The base frequency along y, per user space unit.
+        base_frequency_y: f64,
+        /// How many octaves are summed.
+        octaves: u32,
+        /// The seed of the noise's random lattice.
+        seed: i32,
+        /// Whether the noise is made to tile at the primitive's subregion.
+        stitch_tiles: bool,
+    },
+    /// The input's alpha as a height map lit by a light, matte (SVG's
+    /// `feDiffuseLighting`); the result is opaque.
+    DiffuseLighting {
+        /// The height map.
+        input: Input,
+        /// The height of an opaque pixel.
+        surface_scale: f64,
+        /// The share of the light reflected.
+        diffuse_constant: f64,
+        /// The light's colour, stated in sRGB.
+        color: ResolvedColor,
+        /// The light.
+        light: Light,
+    },
+    /// The input's alpha as a height map lit by a light, shiny (SVG's
+    /// `feSpecularLighting`); each pixel's alpha is its brightest channel.
+    SpecularLighting {
+        /// The height map.
+        input: Input,
+        /// The height of an opaque pixel.
+        surface_scale: f64,
+        /// The share of the light reflected.
+        specular_constant: f64,
+        /// How shiny the surface is.
+        specular_exponent: f64,
+        /// The light's colour, stated in sRGB.
+        color: ResolvedColor,
+        /// The light.
+        light: Light,
+    },
+    /// The input's pixels moved by a map's channels (SVG's `feDisplacementMap`).
+    DisplacementMap {
+        /// What is moved.
+        input: Input,
+        /// The map.
+        input2: Input,
+        /// The largest move, in user space units, for a channel's full range.
+        scale: f64,
+        /// The map's channel that moves along x.
+        x_channel: Channel,
+        /// The map's channel that moves along y.
+        y_channel: Channel,
+    },
+    /// The input convolved with a kernel (SVG's `feConvolveMatrix`), in pixels.
+    ConvolveMatrix {
+        /// What is convolved.
+        input: Input,
+        /// The kernel's columns.
+        order_x: u32,
+        /// The kernel's rows.
+        order_y: u32,
+        /// The kernel, row by row, `order_x * order_y` entries.
+        kernel: Vec<f64>,
+        /// What each sum is divided by; never zero.
+        divisor: f64,
+        /// What is added to each sum.
+        bias: f64,
+        /// The kernel column over the pixel computed.
+        target_x: u32,
+        /// The kernel row over the pixel computed.
+        target_y: u32,
+        /// What is read past the input's edge.
+        edge: ConvolveEdge,
+        /// Whether alpha is kept and colour convolved unpremultiplied.
+        preserve_alpha: bool,
+    },
+    /// The input's subregion repeated across this primitive's (SVG's `feTile`).
+    Tile {
+        /// What is repeated, as far as its subregion reaches.
+        input: Input,
+    },
 }
 
 impl Primitive {
@@ -127,74 +217,19 @@ impl Primitive {
             | Self::Offset { input, .. }
             | Self::ColorMatrix { input, .. }
             | Self::ComponentTransfer { input, .. }
-            | Self::Morphology { input, .. } => vec![*input],
-            Self::Composite { input, input2, .. } | Self::Blend { input, input2, .. } => {
+            | Self::Morphology { input, .. }
+            | Self::DiffuseLighting { input, .. }
+            | Self::SpecularLighting { input, .. }
+            | Self::ConvolveMatrix { input, .. }
+            | Self::Tile { input } => vec![*input],
+            Self::Composite { input, input2, .. }
+            | Self::Blend { input, input2, .. }
+            | Self::DisplacementMap { input, input2, .. } => {
                 vec![*input, *input2]
             }
             Self::Merge { inputs } => inputs.clone(),
-            Self::Flood { .. } | Self::Image { .. } => Vec::new(),
+            Self::Flood { .. } | Self::Image { .. } | Self::Turbulence { .. } => Vec::new(),
         }
-    }
-
-    /// `Ok` when the primitive's own numbers hold.
-    fn check(&self) -> Result<(), DrawError> {
-        match self {
-            Self::GaussianBlur {
-                std_dev_x,
-                std_dev_y,
-                ..
-            } => {
-                non_negative(*std_dev_x, "a blur's deviation")?;
-                non_negative(*std_dev_y, "a blur's deviation")?;
-            }
-            Self::Offset { dx, dy, .. } => {
-                finite(*dx, "an offset")?;
-                finite(*dy, "an offset")?;
-            }
-            Self::Flood { color } => {
-                if !(0.0..=1.0).contains(&color.alpha) {
-                    return Err(DrawError::OpacityOutOfRange(color.alpha));
-                }
-            }
-            Self::Composite {
-                op: CompositeOp::Arithmetic { k1, k2, k3, k4 },
-                ..
-            } => {
-                for k in [k1, k2, k3, k4] {
-                    finite(*k, "an arithmetic factor")?;
-                }
-            }
-            Self::Merge { inputs } if inputs.is_empty() => {
-                return Err(DrawError::EmptyList("a merge"));
-            }
-            Self::ColorMatrix { matrix, .. } => match matrix {
-                ColorMatrix::Matrix(values) => {
-                    for v in values.iter() {
-                        finite(*v, "a colour matrix entry")?;
-                    }
-                }
-                ColorMatrix::Saturate(v) | ColorMatrix::HueRotate(v) => {
-                    finite(*v, "a colour matrix factor")?;
-                }
-                ColorMatrix::LuminanceToAlpha => {}
-            },
-            Self::ComponentTransfer { r, g, b, a, .. } => {
-                for f in [r, g, b, a] {
-                    check_transfer(f)?;
-                }
-            }
-            Self::Morphology {
-                radius_x, radius_y, ..
-            } => {
-                non_negative(*radius_x, "a morphology radius")?;
-                non_negative(*radius_y, "a morphology radius")?;
-            }
-            Self::Composite { .. }
-            | Self::Blend { .. }
-            | Self::Merge { .. }
-            | Self::Image { .. } => {}
-        }
-        Ok(())
     }
 }
 
@@ -229,6 +264,11 @@ pub struct Filter {
     region: Rect,
     primitives: Vec<Primitive>,
     space: FilterSpace,
+    /// Each primitive's subregion, past which its result is transparent; `None` for the
+    /// region.
+    subregions: Vec<Option<Rect>>,
+    /// Each primitive's colour space; `None` for the filter's.
+    spaces: Vec<Option<FilterSpace>>,
 }
 
 impl Filter {
@@ -261,11 +301,76 @@ impl Filter {
                 }
             }
         }
+        let count = primitives.len();
         Ok(Self {
             region,
             primitives,
             space: FilterSpace::default(),
+            subregions: vec![None; count],
+            spaces: vec![None; count],
         })
+    }
+
+    /// The filter with each primitive's subregion, a rectangle in the filtered group's user
+    /// space, `None` standing for the region.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::CountMismatch`] when there is not one entry a primitive, and
+    /// [`DrawError::NotFinite`] or [`DrawError::Negative`] for a rectangle that is not one.
+    pub fn with_subregions(mut self, subregions: Vec<Option<Rect>>) -> Result<Self, DrawError> {
+        if subregions.len() != self.primitives.len() {
+            return Err(DrawError::CountMismatch {
+                what: "a filter's subregions",
+                expected: self.primitives.len(),
+                found: subregions.len(),
+            });
+        }
+        for r in subregions.iter().flatten() {
+            finite(r.x, "a filter subregion")?;
+            finite(r.y, "a filter subregion")?;
+            non_negative(r.width, "a filter subregion's width")?;
+            non_negative(r.height, "a filter subregion's height")?;
+        }
+        self.subregions = subregions;
+        Ok(self)
+    }
+
+    /// The filter with each primitive's colour space, `None` standing for the filter's.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::CountMismatch`] when there is not one entry a primitive.
+    pub fn with_primitive_spaces(
+        mut self,
+        spaces: Vec<Option<FilterSpace>>,
+    ) -> Result<Self, DrawError> {
+        if spaces.len() != self.primitives.len() {
+            return Err(DrawError::CountMismatch {
+                what: "a filter's colour spaces",
+                expected: self.primitives.len(),
+                found: spaces.len(),
+            });
+        }
+        self.spaces = spaces;
+        Ok(self)
+    }
+
+    /// The subregion primitive `index` states, in the filtered group's user space; `None`
+    /// when it states none and the region bounds it.
+    #[must_use]
+    pub fn subregion(&self, index: usize) -> Option<Rect> {
+        self.subregions.get(index).copied().flatten()
+    }
+
+    /// The colour space primitive `index` computes in.
+    #[must_use]
+    pub fn space_of(&self, index: usize) -> FilterSpace {
+        self.spaces
+            .get(index)
+            .copied()
+            .flatten()
+            .unwrap_or(self.space)
     }
 
     /// The region, in the filtered group's user space.
@@ -295,174 +400,4 @@ impl Filter {
 }
 
 #[cfg(test)]
-mod tests {
-    use slideglance_color::Rgb;
-
-    use super::*;
-
-    fn region() -> Rect {
-        Rect::new(-10.0, -10.0, 120.0, 120.0)
-    }
-
-    /// The outer shadow SlideGlance 1 draws: blur the alpha, move it, flood
-    /// a colour, keep the flood where the moved blur is, and merge the
-    /// drawing over it.
-    fn shadow() -> Vec<Primitive> {
-        vec![
-            Primitive::GaussianBlur {
-                input: Input::SourceAlpha,
-                std_dev_x: 2.0,
-                std_dev_y: 2.0,
-            },
-            Primitive::Offset {
-                input: Input::Result(0),
-                dx: 3.0,
-                dy: 3.0,
-            },
-            Primitive::Flood {
-                color: ResolvedColor::new(Rgb::new(0, 0, 0), 0.4),
-            },
-            Primitive::Composite {
-                input: Input::Result(2),
-                input2: Input::Result(1),
-                op: CompositeOp::In,
-            },
-            Primitive::Merge {
-                inputs: vec![Input::Result(3), Input::SourceGraphic],
-            },
-        ]
-    }
-
-    #[test]
-    fn a_shadow_graph_reads_only_results_before_each_primitive() {
-        let filter = Filter::new(region(), shadow()).expect("valid");
-        assert_eq!(filter.primitives().len(), 5);
-    }
-
-    #[test]
-    fn a_filter_computes_in_linear_light_unless_it_names_srgb() {
-        let filter = Filter::new(region(), shadow()).expect("valid");
-        assert_eq!(filter.space(), FilterSpace::LinearRgb);
-        let srgb = filter.clone().with_space(FilterSpace::Srgb);
-        assert_eq!(srgb.space(), FilterSpace::Srgb);
-        // The space is part of what the filter draws, so two filters that
-        // differ only in it are different filters.
-        assert_ne!(srgb, filter);
-    }
-
-    #[test]
-    fn a_primitive_reading_itself_or_a_later_result_is_refused() {
-        let mut graph = shadow();
-        graph[1] = Primitive::Offset {
-            input: Input::Result(1),
-            dx: 0.0,
-            dy: 0.0,
-        };
-        assert_eq!(
-            Filter::new(region(), graph),
-            Err(DrawError::FilterForwardReference {
-                primitive: 1,
-                input: 1
-            })
-        );
-        // A merge, which reads many inputs, is checked on each of them.
-        let mut graph = shadow();
-        graph[4] = Primitive::Merge {
-            inputs: vec![Input::SourceGraphic, Input::Result(7)],
-        };
-        assert_eq!(
-            Filter::new(region(), graph),
-            Err(DrawError::FilterForwardReference {
-                primitive: 4,
-                input: 7
-            })
-        );
-    }
-
-    #[test]
-    fn the_second_input_of_a_composite_or_a_blend_is_checked_too() {
-        let mut graph = shadow();
-        graph[3] = Primitive::Composite {
-            input: Input::Result(2),
-            input2: Input::Result(3),
-            op: CompositeOp::In,
-        };
-        assert_eq!(
-            Filter::new(region(), graph),
-            Err(DrawError::FilterForwardReference {
-                primitive: 3,
-                input: 3
-            })
-        );
-        let blend = Primitive::Blend {
-            input: Input::SourceGraphic,
-            input2: Input::Result(1),
-            mode: BlendMode::Multiply,
-        };
-        assert_eq!(
-            Filter::new(region(), vec![blend]),
-            Err(DrawError::FilterForwardReference {
-                primitive: 0,
-                input: 1
-            })
-        );
-    }
-
-    #[test]
-    fn a_filter_has_a_region_and_a_primitive() {
-        assert_eq!(
-            Filter::new(region(), Vec::new()),
-            Err(DrawError::EmptyFilter)
-        );
-        assert_eq!(
-            Filter::new(Rect::new(0.0, 0.0, 0.0, 10.0), shadow()),
-            Err(DrawError::NoArea("a filter region"))
-        );
-    }
-
-    #[test]
-    fn each_primitive_checks_its_own_numbers() {
-        let one = |p: Primitive| Filter::new(region(), vec![p]);
-        assert!(
-            one(Primitive::GaussianBlur {
-                input: Input::SourceGraphic,
-                std_dev_x: -1.0,
-                std_dev_y: 0.0,
-            })
-            .is_err()
-        );
-        assert!(one(Primitive::Merge { inputs: Vec::new() }).is_err());
-        assert!(
-            one(Primitive::ComponentTransfer {
-                input: Input::SourceGraphic,
-                r: Transfer::Identity,
-                g: Transfer::Identity,
-                b: Transfer::Identity,
-                a: Transfer::Table(Vec::new()),
-            })
-            .is_err()
-        );
-        assert!(
-            one(Primitive::Flood {
-                color: ResolvedColor::new(Rgb::new(0, 0, 0), 2.0),
-            })
-            .is_err()
-        );
-        assert!(
-            one(Primitive::ColorMatrix {
-                input: Input::SourceGraphic,
-                matrix: ColorMatrix::Saturate(f64::NAN),
-            })
-            .is_err()
-        );
-        assert!(
-            one(Primitive::Morphology {
-                input: Input::SourceAlpha,
-                op: MorphologyOp::Dilate,
-                radius_x: 2.0,
-                radius_y: 2.0,
-            })
-            .is_ok()
-        );
-    }
-}
+mod tests;

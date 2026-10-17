@@ -16,16 +16,26 @@
 //! The buffer covers the region rounded out to whole pixels, cut to what
 //! can reach the target: the target's area grown by every distance a
 //! primitive can carry a pixel (three deviations a blur, an offset's move,
-//! a morphology's radius).
+//! a morphology's radius, a displacement's largest move, a kernel's size),
+//! and not cut at all when a tile can bring pixels from anywhere.
+//!
+//! Each primitive computes in its own colour space, its inputs converted into
+//! it, and its result is transparent past its subregion, rounded out to whole
+//! pixels of the buffer. Noise is sampled at each pixel's point in the
+//! group's user space, and a light's position is mapped into the buffer.
 
 mod blur;
 mod color;
+mod convolve;
+mod lighting;
+mod noise;
 mod ops;
 mod plane;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, Filter, Group, Input, Primitive};
+use slideglance_draw::{DisplayList, Filter, FilterSpace, Group, Input, Light, Primitive};
 use vello_cpu::Pixmap;
 use vello_cpu::kurbo::{self, Rect};
 
@@ -103,6 +113,12 @@ fn reach(filter: &Filter, sx: f64, sy: f64) -> f64 {
             Primitive::Morphology {
                 radius_x, radius_y, ..
             } => (radius_x * sx).max(radius_y * sy) + 1.0,
+            Primitive::DisplacementMap { scale, .. } => scale.abs() * sx.max(sy) / 2.0 + 1.0,
+            Primitive::ConvolveMatrix {
+                order_x, order_y, ..
+            } => f64::from(*order_x.max(order_y)) + 1.0,
+            Primitive::DiffuseLighting { .. } | Primitive::SpecularLighting { .. } => 1.0,
+            Primitive::Tile { .. } => f64::INFINITY,
             _ => 0.0,
         })
         .sum()
@@ -154,14 +170,18 @@ impl<'f> Painter<'f> {
         let (w, h) = (w as u32, h as u32);
         let shift = kurbo::Affine::translate((-area.x0, -area.y0));
         let to_buffer = shift * g.user_to_space;
-        let space = filter.space();
         let draw = |painter: &mut Self, items: &[slideglance_draw::Item]| {
             let mut buffer = Target::new(w, h)?;
             painter.items(&mut buffer, list, items, to_buffer)?;
-            Ok::<_, RasterError>(Plane::from_pixmap(&buffer.finish(), space))
+            Ok::<_, RasterError>(Plane::from_pixmap(&buffer.finish(), FilterSpace::Srgb))
         };
         let source = draw(self, &group.items)?;
-        let result = self.run(filter, source, g.scale_x, g.scale_y, &draw)?;
+        let at = Placement {
+            to_buffer,
+            scale_x: g.scale_x,
+            scale_y: g.scale_y,
+        };
+        let (result, space) = self.run(filter, source, &at, &draw)?;
         let Some(pixels) = result.to_pixmap(space) else {
             return Ok(None);
         };
@@ -173,16 +193,16 @@ impl<'f> Painter<'f> {
         }))
     }
 
-    /// The filter's primitives run on `source`; the last one's result.
-    /// Each result is released after the last primitive that reads it.
+    /// The filter's primitives run on `source` (computed in sRGB); the last one's result
+    /// and the colour space it is computed in. Each result is released after the last
+    /// primitive that reads it.
     fn run(
         &mut self,
         filter: &Filter,
         source: Plane,
-        sx: f64,
-        sy: f64,
+        at: &Placement,
         draw: &DrawItems<'_, 'f>,
-    ) -> Result<Plane, RasterError> {
+    ) -> Result<(Plane, FilterSpace), RasterError> {
         let primitives = filter.primitives();
         let mut last_read = vec![0usize; primitives.len()];
         for (i, p) in primitives.iter().enumerate() {
@@ -193,20 +213,42 @@ impl<'f> Painter<'f> {
             }
         }
         let (w, h) = (source.width, source.height);
+        let (sx, sy) = (at.scale_x, at.scale_y);
         let alpha = Plane {
             width: w,
             height: h,
             px: source.px.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect(),
         };
-        let mut results: Vec<Option<Plane>> = vec![None; primitives.len()];
+        let whole = (0, 0, w, h);
+        let mut areas: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(primitives.len());
+        let mut results: Vec<Option<(Plane, FilterSpace)>> = vec![None; primitives.len()];
         for (i, primitive) in primitives.iter().enumerate() {
-            let read = |input: Input| -> &Plane {
-                match input {
-                    Input::SourceGraphic => &source,
-                    Input::SourceAlpha => &alpha,
+            let space = filter.space_of(i);
+            let area = filter
+                .subregion(i)
+                .map_or(whole, |r| at.pixels(convert::rect(r), w, h));
+            // An input in this primitive's colour space; the alpha has no colour to convert.
+            let read = |input: Input| -> Cow<'_, Plane> {
+                let (plane, from) = match input {
+                    Input::SourceGraphic => (&source, FilterSpace::Srgb),
+                    Input::SourceAlpha => return Cow::Borrowed(&alpha),
                     // `Filter::new` refuses a result read before it is made,
                     // and a result is kept until its last reader.
-                    Input::Result(j) => results[j].as_ref().unwrap_or(&source),
+                    Input::Result(j) => results[j]
+                        .as_ref()
+                        .map_or((&source, FilterSpace::Srgb), |(p, s)| (p, *s)),
+                };
+                if from == space {
+                    Cow::Borrowed(plane)
+                } else {
+                    Cow::Owned(plane.converted(from, space))
+                }
+            };
+            let in_space = |rgb: slideglance_color::Rgb| -> [f32; 3] {
+                let c = [rgb.r, rgb.g, rgb.b].map(|v| f32::from(v) / 255.0);
+                match space {
+                    FilterSpace::Srgb => c,
+                    FilterSpace::LinearRgb => c.map(plane::to_linear),
                 }
             };
             let out = match primitive {
@@ -214,46 +256,39 @@ impl<'f> Painter<'f> {
                     input,
                     std_dev_x,
                     std_dev_y,
-                } => blur::blur(read(*input), std_dev_x * sx, std_dev_y * sy),
+                } => blur::blur(&read(*input), std_dev_x * sx, std_dev_y * sy),
                 Primitive::Offset { input, dx, dy } => {
                     // Rounded to whole pixels; finite and within the
                     // buffer's reach, so the casts saturate at worst.
                     ops::offset(
-                        read(*input),
+                        &read(*input),
                         (dx * sx).round() as isize,
                         (dy * sy).round() as isize,
                     )
                 }
                 Primitive::Flood { color } => {
-                    let straight = [
-                        f32::from(color.rgb.r) / 255.0,
-                        f32::from(color.rgb.g) / 255.0,
-                        f32::from(color.rgb.b) / 255.0,
-                    ];
-                    let c = match filter.space() {
-                        slideglance_draw::FilterSpace::Srgb => straight,
-                        slideglance_draw::FilterSpace::LinearRgb => straight.map(plane::to_linear),
-                    };
+                    let c = in_space(color.rgb);
                     let a = color.alpha as f32;
                     Plane::filled(w, h, [c[0] * a, c[1] * a, c[2] * a, a])
                 }
                 Primitive::Composite { input, input2, op } => {
-                    ops::composite(read(*input), read(*input2), *op)
+                    ops::composite(&read(*input), &read(*input2), *op)
                 }
                 Primitive::Blend {
                     input,
                     input2,
                     mode,
-                } => ops::blend(read(*input), read(*input2), *mode),
+                } => ops::blend(&read(*input), &read(*input2), *mode),
                 Primitive::Merge { inputs } => {
-                    let layers: Vec<&Plane> = inputs.iter().map(|i| read(*i)).collect();
-                    ops::merge(w, h, &layers)
+                    let layers: Vec<Cow<'_, Plane>> = inputs.iter().map(|i| read(*i)).collect();
+                    let refs: Vec<&Plane> = layers.iter().map(AsRef::as_ref).collect();
+                    ops::merge(w, h, &refs)
                 }
                 Primitive::ColorMatrix { input, matrix } => {
-                    color::color_matrix(read(*input), matrix)
+                    color::color_matrix(&read(*input), matrix)
                 }
                 Primitive::ComponentTransfer { input, r, g, b, a } => {
-                    color::component_transfer(read(*input), [r, g, b, a])
+                    color::component_transfer(&read(*input), [r, g, b, a])
                 }
                 Primitive::Morphology {
                     input,
@@ -264,17 +299,122 @@ impl<'f> Painter<'f> {
                     let (rx, ry) = ((radius_x * sx).round(), (radius_y * sy).round());
                     if rx <= 0.0 && ry <= 0.0 {
                         // A radius of zero leaves the input as it is.
-                        read(*input).clone()
+                        read(*input).into_owned()
                     } else {
                         // Capped at the buffer's sides: a wider window
                         // reaches nothing more.
                         let cap = |r: f64, side: usize| r.min(side as f64) as usize;
-                        ops::morphology(read(*input), *op, cap(rx, w), cap(ry, h))
+                        ops::morphology(&read(*input), *op, cap(rx, w), cap(ry, h))
                     }
                 }
-                Primitive::Image { items } => draw(self, items)?,
+                Primitive::Image { items } => {
+                    draw(self, items)?.converted(FilterSpace::Srgb, space)
+                }
+                Primitive::Turbulence {
+                    kind,
+                    base_frequency_x,
+                    base_frequency_y,
+                    octaves,
+                    seed,
+                    stitch_tiles,
+                } => {
+                    let to_user = invert(at.to_buffer).unwrap_or(kurbo::Affine::IDENTITY);
+                    let settings = noise::Noise {
+                        kind: *kind,
+                        base_frequency_x: *base_frequency_x,
+                        base_frequency_y: *base_frequency_y,
+                        octaves: *octaves,
+                        seed: *seed,
+                        stitch_tiles: *stitch_tiles,
+                    };
+                    noise::turbulence(&settings, w, h, to_user, area)
+                }
+                Primitive::DiffuseLighting {
+                    input,
+                    surface_scale,
+                    diffuse_constant,
+                    color,
+                    light,
+                } => lighting::light(
+                    &read(*input),
+                    (surface_scale * at.height_scale()) as f32,
+                    lighting::Reflection::Diffuse {
+                        constant: *diffuse_constant as f32,
+                    },
+                    in_space(color.rgb),
+                    at.light(light),
+                ),
+                Primitive::SpecularLighting {
+                    input,
+                    surface_scale,
+                    specular_constant,
+                    specular_exponent,
+                    color,
+                    light,
+                } => lighting::light(
+                    &read(*input),
+                    (surface_scale * at.height_scale()) as f32,
+                    lighting::Reflection::Specular {
+                        constant: *specular_constant as f32,
+                        exponent: *specular_exponent as f32,
+                    },
+                    in_space(color.rgb),
+                    at.light(light),
+                ),
+                Primitive::DisplacementMap {
+                    input,
+                    input2,
+                    scale,
+                    x_channel,
+                    y_channel,
+                } => ops::displace(
+                    &read(*input),
+                    &read(*input2),
+                    (scale * sx) as f32,
+                    (scale * sy) as f32,
+                    (*x_channel, *y_channel),
+                ),
+                Primitive::ConvolveMatrix {
+                    input,
+                    order_x,
+                    order_y,
+                    kernel,
+                    divisor,
+                    bias,
+                    target_x,
+                    target_y,
+                    edge,
+                    preserve_alpha,
+                } => convolve::convolve(
+                    &read(*input),
+                    &convolve::Kernel {
+                        order_x: *order_x as usize,
+                        order_y: *order_y as usize,
+                        values: kernel,
+                        divisor: *divisor as f32,
+                        bias: *bias as f32,
+                        target_x: *target_x as usize,
+                        target_y: *target_y as usize,
+                        edge: *edge,
+                        preserve_alpha: *preserve_alpha,
+                    },
+                ),
+                Primitive::Tile { input } => {
+                    // The input's subregion is the tile; a source is the whole buffer.
+                    let cell = match input {
+                        Input::Result(j) => areas.get(*j).copied().unwrap_or(whole),
+                        Input::SourceGraphic | Input::SourceAlpha => whole,
+                    };
+                    ops::tile(&read(*input), cell)
+                }
             };
-            results[i] = Some(out);
+            let out = if area == whole {
+                out
+            } else {
+                out.clipped(area)
+            };
+            areas.push(area);
+            results[i] = Some((out, space));
             for (j, slot) in results.iter_mut().enumerate().take(i) {
                 if last_read[j] <= i {
                     *slot = None;
@@ -284,7 +424,69 @@ impl<'f> Painter<'f> {
         Ok(results
             .pop()
             .flatten()
-            .unwrap_or_else(|| Plane::clear(w, h)))
+            .unwrap_or_else(|| (Plane::clear(w, h), filter.space())))
+    }
+}
+
+/// How the filtered group's user space lands on the buffer.
+struct Placement {
+    /// User space to the buffer's pixels.
+    to_buffer: kurbo::Affine,
+    scale_x: f64,
+    scale_y: f64,
+}
+
+impl Placement {
+    /// The buffer pixels `rect` (in user space) covers, rounded out, within a `w` by `h`
+    /// buffer, as x0, y0, x1, y1.
+    fn pixels(&self, rect: Rect, w: usize, h: usize) -> (usize, usize, usize, usize) {
+        let r = self.to_buffer.transform_rect_bbox(rect);
+        // Clamped to the buffer's sides before the casts, so they are exact.
+        let side = |v: f64, max: usize| v.clamp(0.0, max as f64) as usize;
+        (
+            side(r.x0.floor(), w),
+            side(r.y0.floor(), h),
+            side(r.x1.ceil(), w),
+            side(r.y1.ceil(), h),
+        )
+    }
+
+    /// How many buffer pixels a user space unit of height is: the mean of the axes' scales,
+    /// as resvg scales a light's height.
+    fn height_scale(&self) -> f64 {
+        ((self.scale_x * self.scale_x + self.scale_y * self.scale_y) / 2.0).sqrt()
+    }
+
+    /// `light` in the buffer's pixels: a position mapped as a point, a height scaled by
+    /// [`Self::height_scale`].
+    fn light(&self, light: &Light) -> lighting::BufferLight {
+        let z_scale = self.height_scale();
+        let point = |x: f64, y: f64, z: f64| {
+            let p = self.to_buffer * kurbo::Point::new(x, y);
+            [p.x as f32, p.y as f32, (z * z_scale) as f32]
+        };
+        match *light {
+            Light::Distant { azimuth, elevation } => lighting::BufferLight::Distant {
+                azimuth: azimuth as f32,
+                elevation: elevation as f32,
+            },
+            Light::Point { x, y, z } => lighting::BufferLight::Point { at: point(x, y, z) },
+            Light::Spot {
+                x,
+                y,
+                z,
+                points_at_x,
+                points_at_y,
+                points_at_z,
+                specular_exponent,
+                limiting_cone_angle,
+            } => lighting::BufferLight::Spot {
+                at: point(x, y, z),
+                points_at: point(points_at_x, points_at_y, points_at_z),
+                specular_exponent: specular_exponent as f32,
+                limiting_cone_angle: limiting_cone_angle.map(|a| a as f32),
+            },
+        }
     }
 }
 

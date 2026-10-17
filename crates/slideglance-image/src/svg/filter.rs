@@ -1,39 +1,30 @@
-//! A `usvg` filter as a display list filter, primitive for primitive.
-//!
-//! The display list carries one region and one colour space per filter
-//! and no subregion per primitive: the filter's region is kept and each
-//! primitive's subregion is the region. A drop shadow, which SVG states as
-//! one primitive, becomes the blur, offset, flood, composite and merge it
-//! is defined as.
+//! A `usvg` filter as a display list filter, primitive for primitive, each
+//! with its subregion and its colour space. A drop shadow, which SVG states
+//! as one primitive, becomes the blur, offset, flood, composite and merge it
+//! is defined as, each taking the drop shadow's subregion and space.
 
 use slideglance_draw::{
-    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive,
-    Transfer,
+    BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterSpace, Input, Light,
+    MorphologyOp, NoiseKind, Primitive, Rect, Transfer,
 };
 use usvg::filter::{self as f, Kind};
 
-use super::SvgLoss;
 use super::node::{Reader, color, rect};
 use crate::ImageError;
 
 impl Reader<'_> {
-    /// `filter` as a display list filter; `None`, with the loss named,
-    /// when one of its primitives has no display list form.
+    /// `filter` as a display list filter; `None` for one with no primitive.
     pub(super) fn filter(&mut self, filter: &f::Filter) -> Result<Option<Filter>, ImageError> {
         let mut out: Vec<Primitive> = Vec::new();
+        let mut subregions: Vec<Option<Rect>> = Vec::new();
+        let mut spaces: Vec<Option<FilterSpace>> = Vec::new();
         // The index of the result each primitive's name stands for.
         let mut names: Vec<(&str, usize)> = Vec::new();
-        let mut space = None;
         for primitive in filter.primitives() {
             let this = match primitive.color_interpolation() {
                 f::ColorInterpolation::SRGB => FilterSpace::Srgb,
                 f::ColorInterpolation::LinearRGB => FilterSpace::LinearRgb,
             };
-            if space.is_some_and(|s| s != this) {
-                self.lose(SvgLoss::Filter("in two colour spaces"));
-                return Ok(None);
-            }
-            space = Some(this);
             let last = out.len().checked_sub(1);
             let input = |i: &f::Input| -> Input {
                 match i {
@@ -83,17 +74,11 @@ impl Reader<'_> {
                         }
                     },
                 }],
-                Kind::Blend(fe) => {
-                    let Some(mode) = blend(fe.mode()) else {
-                        self.lose(SvgLoss::Filter("feBlend in that mode"));
-                        return Ok(None);
-                    };
-                    vec![Primitive::Blend {
-                        input: input(fe.input1()),
-                        input2: input(fe.input2()),
-                        mode,
-                    }]
-                }
+                Kind::Blend(fe) => vec![Primitive::Blend {
+                    input: input(fe.input1()),
+                    input2: input(fe.input2()),
+                    mode: blend(fe.mode()),
+                }],
                 Kind::Merge(fe) => vec![Primitive::Merge {
                     inputs: fe.inputs().iter().map(input).collect(),
                 }],
@@ -169,38 +154,133 @@ impl Reader<'_> {
                         },
                     ]
                 }
-                Kind::ConvolveMatrix(_) => return self.unsupported("feConvolveMatrix"),
-                Kind::DiffuseLighting(_) => return self.unsupported("feDiffuseLighting"),
-                Kind::SpecularLighting(_) => return self.unsupported("feSpecularLighting"),
-                Kind::DisplacementMap(_) => return self.unsupported("feDisplacementMap"),
-                Kind::Tile(_) => return self.unsupported("feTile"),
-                Kind::Turbulence(_) => return self.unsupported("feTurbulence"),
+                Kind::ConvolveMatrix(fe) => {
+                    let m = fe.matrix();
+                    vec![Primitive::ConvolveMatrix {
+                        input: input(fe.input()),
+                        order_x: m.columns(),
+                        order_y: m.rows(),
+                        kernel: m.data().iter().map(|&k| f64::from(k)).collect(),
+                        divisor: f64::from(fe.divisor().get()),
+                        bias: f64::from(fe.bias()),
+                        target_x: m.target_x(),
+                        target_y: m.target_y(),
+                        edge: match fe.edge_mode() {
+                            f::EdgeMode::None => ConvolveEdge::None,
+                            f::EdgeMode::Duplicate => ConvolveEdge::Duplicate,
+                            f::EdgeMode::Wrap => ConvolveEdge::Wrap,
+                        },
+                        preserve_alpha: fe.preserve_alpha(),
+                    }]
+                }
+                Kind::DiffuseLighting(fe) => vec![Primitive::DiffuseLighting {
+                    input: input(fe.input()),
+                    surface_scale: f64::from(fe.surface_scale()),
+                    diffuse_constant: f64::from(fe.diffuse_constant()),
+                    color: color(fe.lighting_color(), 1.0),
+                    light: light(fe.light_source()),
+                }],
+                Kind::SpecularLighting(fe) => vec![Primitive::SpecularLighting {
+                    input: input(fe.input()),
+                    surface_scale: f64::from(fe.surface_scale()),
+                    specular_constant: f64::from(fe.specular_constant()),
+                    specular_exponent: f64::from(fe.specular_exponent()),
+                    color: color(fe.lighting_color(), 1.0),
+                    light: light(fe.light_source()),
+                }],
+                Kind::DisplacementMap(fe) => vec![Primitive::DisplacementMap {
+                    input: input(fe.input1()),
+                    input2: input(fe.input2()),
+                    scale: f64::from(fe.scale()),
+                    x_channel: channel(fe.x_channel_selector()),
+                    y_channel: channel(fe.y_channel_selector()),
+                }],
+                Kind::Tile(fe) => vec![Primitive::Tile {
+                    input: input(fe.input()),
+                }],
+                Kind::Turbulence(fe) => vec![Primitive::Turbulence {
+                    kind: match fe.kind() {
+                        f::TurbulenceKind::FractalNoise => NoiseKind::FractalNoise,
+                        f::TurbulenceKind::Turbulence => NoiseKind::Turbulence,
+                    },
+                    base_frequency_x: f64::from(fe.base_frequency_x().get()),
+                    base_frequency_y: f64::from(fe.base_frequency_y().get()),
+                    octaves: fe.num_octaves(),
+                    seed: fe.seed(),
+                    stitch_tiles: fe.stitch_tiles(),
+                }],
             };
+            let subregion = Some(rect(primitive.rect()));
+            subregions.extend(std::iter::repeat_n(subregion, added.len()));
+            spaces.extend(std::iter::repeat_n(Some(this), added.len()));
             out.extend(added);
             names.push((primitive.result(), out.len() - 1));
         }
         if out.is_empty() {
             return Ok(None);
         }
-        let filter = Filter::new(rect(filter.rect()), out)?;
-        Ok(Some(filter.with_space(space.unwrap_or_default())))
-    }
-
-    fn unsupported(&mut self, what: &'static str) -> Result<Option<Filter>, ImageError> {
-        self.lose(SvgLoss::Filter(what));
-        Ok(None)
+        // The filter's own space is its first primitive's; each primitive states its own.
+        let space = spaces.first().copied().flatten().unwrap_or_default();
+        let filter = Filter::new(rect(filter.rect()), out)?
+            .with_space(space)
+            .with_subregions(subregions)?
+            .with_primitive_spaces(spaces)?;
+        Ok(Some(filter))
     }
 }
 
-fn blend(mode: usvg::BlendMode) -> Option<BlendMode> {
-    Some(match mode {
+fn blend(mode: usvg::BlendMode) -> BlendMode {
+    match mode {
         usvg::BlendMode::Normal => BlendMode::Normal,
         usvg::BlendMode::Multiply => BlendMode::Multiply,
         usvg::BlendMode::Screen => BlendMode::Screen,
         usvg::BlendMode::Darken => BlendMode::Darken,
         usvg::BlendMode::Lighten => BlendMode::Lighten,
-        _ => return None,
-    })
+        usvg::BlendMode::Overlay => BlendMode::Overlay,
+        usvg::BlendMode::ColorDodge => BlendMode::ColorDodge,
+        usvg::BlendMode::ColorBurn => BlendMode::ColorBurn,
+        usvg::BlendMode::HardLight => BlendMode::HardLight,
+        usvg::BlendMode::SoftLight => BlendMode::SoftLight,
+        usvg::BlendMode::Difference => BlendMode::Difference,
+        usvg::BlendMode::Exclusion => BlendMode::Exclusion,
+        usvg::BlendMode::Hue => BlendMode::Hue,
+        usvg::BlendMode::Saturation => BlendMode::Saturation,
+        usvg::BlendMode::Color => BlendMode::Color,
+        usvg::BlendMode::Luminosity => BlendMode::Luminosity,
+    }
+}
+
+fn channel(c: f::ColorChannel) -> Channel {
+    match c {
+        f::ColorChannel::R => Channel::R,
+        f::ColorChannel::G => Channel::G,
+        f::ColorChannel::B => Channel::B,
+        f::ColorChannel::A => Channel::A,
+    }
+}
+
+fn light(source: f::LightSource) -> Light {
+    match source {
+        f::LightSource::DistantLight(l) => Light::Distant {
+            azimuth: f64::from(l.azimuth),
+            elevation: f64::from(l.elevation),
+        },
+        f::LightSource::PointLight(l) => Light::Point {
+            x: f64::from(l.x),
+            y: f64::from(l.y),
+            z: f64::from(l.z),
+        },
+        f::LightSource::SpotLight(l) => Light::Spot {
+            x: f64::from(l.x),
+            y: f64::from(l.y),
+            z: f64::from(l.z),
+            points_at_x: f64::from(l.points_at_x),
+            points_at_y: f64::from(l.points_at_y),
+            points_at_z: f64::from(l.points_at_z),
+            specular_exponent: f64::from(l.specular_exponent.get()),
+            limiting_cone_angle: l.limiting_cone_angle.map(f64::from),
+        },
+    }
 }
 
 fn transfer(f: &f::TransferFunction) -> Transfer {

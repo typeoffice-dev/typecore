@@ -138,17 +138,55 @@ fn a_drop_shadow_becomes_the_five_primitives_it_is_defined_as() {
     );
 }
 
-#[test]
-fn a_primitive_with_no_list_form_is_named_and_the_element_drawn_unfiltered() {
-    let picture = read(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f"><feTurbulence baseFrequency="0.1"/></filter><rect width="10" height="10" filter="url(#f)"/></svg>"##,
-    );
-    assert_eq!(picture.losses, vec![SvgLoss::Filter("feTurbulence")]);
-    let Item::Group(g) = only(&root(&picture).items) else {
+/// The filter of the only group `picture` draws.
+fn filter_of(picture: &SvgPicture) -> slideglance_draw::Filter {
+    let Item::Group(g) = only(&root(picture).items) else {
         panic!("a group")
     };
-    assert!(g.filter.is_none());
-    assert!(matches!(only(&g.items), Item::Path(_)));
+    *g.filter.clone().expect("a filter")
+}
+
+#[test]
+fn every_filter_primitive_svg_states_has_a_list_form() {
+    // PowerPoint applies each of these (frames-and-pictures, svg): none is lost.
+    for primitive in [
+        r#"<feTurbulence type="fractalNoise" baseFrequency="0.05 0.1" numOctaves="2" seed="3"/>"#,
+        r##"<feDiffuseLighting surfaceScale="5" lighting-color="#FFC000"><feDistantLight azimuth="45" elevation="45"/></feDiffuseLighting>"##,
+        r#"<feSpecularLighting specularExponent="20"><fePointLight x="60" y="40" z="80"/></feSpecularLighting>"#,
+        r#"<feSpecularLighting><feSpotLight x="1" y="2" z="3" pointsAtX="4" limitingConeAngle="30"/></feSpecularLighting>"#,
+        r#"<feDisplacementMap in2="SourceGraphic" scale="30" xChannelSelector="R" yChannelSelector="G"/>"#,
+        r#"<feConvolveMatrix order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true"/>"#,
+        r#"<feTile/>"#,
+        r#"<feBlend in2="SourceAlpha" mode="color-dodge"/>"#,
+    ] {
+        let picture = read(&format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f">{primitive}</filter><rect width="10" height="10" filter="url(#f)"/></svg>"##
+        ));
+        assert!(
+            picture.losses.is_empty(),
+            "{primitive}: {:?}",
+            picture.losses
+        );
+        assert_eq!(filter_of(&picture).primitives().len(), 1, "{primitive}");
+    }
+}
+
+#[test]
+fn each_primitive_keeps_its_subregion_and_colour_space() {
+    let picture = read(concat!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f" x="0" y="0" width="1" height="1" filterUnits="userSpaceOnUse">"##,
+        r##"<feFlood flood-color="#0070C0" x="20" y="20" width="20" height="20" result="a"/>"##,
+        r##"<feGaussianBlur stdDeviation="2" color-interpolation-filters="sRGB"/>"##,
+        r##"</filter><rect width="10" height="10" filter="url(#f)"/></svg>"##
+    ));
+    let filter = filter_of(&picture);
+    let flood = filter.subregion(0).expect("the flood's subregion");
+    assert_eq!(
+        (flood.x, flood.y, flood.width, flood.height),
+        (20.0, 20.0, 20.0, 20.0)
+    );
+    assert_eq!(filter.space_of(0), FilterSpace::LinearRgb);
+    assert_eq!(filter.space_of(1), FilterSpace::Srgb);
 }
 
 /// `bytes` as a data URL of the media type `media`.

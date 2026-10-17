@@ -96,6 +96,43 @@ impl Plane {
         Some(Pixmap::from_parts(data, width, height))
     }
 
+    /// The plane, computed in `from`, with its colours in `to`.
+    pub(crate) fn converted(&self, from: FilterSpace, to: FilterSpace) -> Self {
+        if from == to {
+            return self.clone();
+        }
+        let curve = match to {
+            FilterSpace::LinearRgb => to_linear,
+            FilterSpace::Srgb => to_srgb,
+        };
+        let px = self
+            .px
+            .iter()
+            .map(|p| {
+                let s = Self::straight(*p);
+                Self::premultiplied([curve(s[0]), curve(s[1]), curve(s[2]), s[3]])
+            })
+            .collect();
+        Self {
+            width: self.width,
+            height: self.height,
+            px,
+        }
+    }
+
+    /// The plane with every pixel outside `area` (x0, y0, x1, y1 in its pixels) transparent.
+    pub(crate) fn clipped(mut self, area: (usize, usize, usize, usize)) -> Self {
+        let (x0, y0, x1, y1) = area;
+        let w = self.width;
+        for (i, p) in self.px.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            if x < x0 || x >= x1 || y < y0 || y >= y1 {
+                *p = [0.0; 4];
+            }
+        }
+        self
+    }
+
     /// The plane with every colour divided by its alpha, as a channel
     /// function or a colour matrix reads it.
     pub(crate) fn straight(p: [f32; 4]) -> [f32; 4] {

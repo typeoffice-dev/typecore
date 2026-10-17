@@ -81,6 +81,16 @@ pub enum DrawError {
         /// The pixel's index, rows top first.
         pixel: usize,
     },
+    /// A list stated once a filter primitive (subregions, colour spaces) or once a
+    /// convolution kernel entry holds another number of entries.
+    CountMismatch {
+        /// What the list states.
+        what: &'static str,
+        /// The entries it needs.
+        expected: usize,
+        /// The entries it holds.
+        found: usize,
+    },
 }
 
 impl fmt::Display for DrawError {
@@ -133,6 +143,14 @@ impl fmt::Display for DrawError {
                     "premultiplied pixel {pixel} has a channel above its alpha"
                 )
             }
+            Self::CountMismatch {
+                what,
+                expected,
+                found,
+            } => write!(
+                f,
+                "{what} holds {found} entries where {expected} are needed"
+            ),
         }
     }
 }

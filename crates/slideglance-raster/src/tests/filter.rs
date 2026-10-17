@@ -217,3 +217,111 @@ fn an_image_primitive_draws_its_items_in_the_groups_space() {
     let raster = drawn(&list(vec![Item::Group(group)]));
     assert_eq!(px(&raster, 21, 11), [0, 0, 255, 255]);
 }
+
+#[test]
+fn a_flood_stops_at_its_subregion_and_a_tile_repeats_it() {
+    // A 10 px flood at the region's corner, tiled across the region.
+    let mut group = Group::new(Vec::new());
+    group.filter = Some(Box::new(
+        Filter::new(
+            region(),
+            vec![
+                Primitive::Flood {
+                    color: color("0070C0", 1.0),
+                },
+                Primitive::Tile {
+                    input: Input::Result(0),
+                },
+            ],
+        )
+        .expect("a filter")
+        .with_space(FilterSpace::Srgb)
+        .with_subregions(vec![Some(Rect::new(0.0, 0.0, 5.0, 5.0)), None])
+        .expect("one a primitive"),
+    ));
+    let raster = drawn(&list(vec![Item::Group(group)]));
+    // The tile is the flood's 5 px square: every pixel of the region is blue.
+    assert_eq!(px(&raster, 2, 2), [0x00, 0x70, 0xC0, 255]);
+    assert_eq!(px(&raster, 37, 17), [0x00, 0x70, 0xC0, 255]);
+
+    let mut alone = Group::new(Vec::new());
+    alone.filter = Some(Box::new(
+        Filter::new(
+            region(),
+            vec![Primitive::Flood {
+                color: color("0070C0", 1.0),
+            }],
+        )
+        .expect("a filter")
+        .with_subregions(vec![Some(Rect::new(0.0, 0.0, 5.0, 5.0))])
+        .expect("one a primitive"),
+    ));
+    let raster = drawn(&list(vec![Item::Group(alone)]));
+    assert_eq!(px(&raster, 7, 2), [0; 4]);
+}
+
+#[test]
+fn a_primitive_computes_in_its_own_colour_space() {
+    // Black over white blurred: lighter in linear light than in sRGB.
+    let blurred = |space: FilterSpace| {
+        let mut group = Group::new(vec![
+            filled(rect(0.0, 0.0, 40.0, 20.0), "FFFFFF"),
+            filled(rect(20.0, 0.0, 20.0, 20.0), "000000"),
+        ]);
+        group.filter = Some(Box::new(
+            Filter::new(
+                region(),
+                vec![Primitive::GaussianBlur {
+                    input: Input::SourceGraphic,
+                    std_dev_x: 3.0,
+                    std_dev_y: 0.0,
+                }],
+            )
+            .expect("a filter")
+            .with_space(FilterSpace::Srgb)
+            .with_primitive_spaces(vec![Some(space)])
+            .expect("one a primitive"),
+        ));
+        px(&drawn(&list(vec![Item::Group(group)])), 20, 10)[0]
+    };
+    assert!(blurred(FilterSpace::LinearRgb) > blurred(FilterSpace::Srgb) + 20);
+}
+
+#[test]
+fn noise_and_light_draw_where_the_region_is() {
+    let noise = filtered(
+        Vec::new(),
+        region(),
+        vec![Primitive::Turbulence {
+            kind: slideglance_draw::NoiseKind::Turbulence,
+            base_frequency_x: 0.1,
+            base_frequency_y: 0.1,
+            octaves: 2,
+            seed: 3,
+            stitch_tiles: false,
+        }],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![noise]));
+    let inked = (0..40).filter(|&x| px(&raster, x, 10)[3] > 0).count();
+    assert!(inked > 30, "{inked}");
+
+    let lit = filtered(
+        vec![filled(rect(5.0, 5.0, 30.0, 10.0), "000000")],
+        region(),
+        vec![Primitive::DiffuseLighting {
+            input: Input::SourceGraphic,
+            surface_scale: 5.0,
+            diffuse_constant: 1.0,
+            color: color("FFC000", 1.0),
+            light: slideglance_draw::Light::Distant {
+                azimuth: 0.0,
+                elevation: 90.0,
+            },
+        }],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![lit]));
+    // A flat surface lit from straight above reflects the light's whole colour.
+    assert_eq!(px(&raster, 20, 10), [0xFF, 0xC0, 0x00, 255]);
+}

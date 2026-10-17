@@ -17,9 +17,8 @@
 //! ([`SvgFonts`]); a family none of them carries falls back to the first.
 //!
 //! What has no display list form is drawn without it and named in
-//! [`SvgPicture::losses`]: a filter primitive past the ten the list
-//! carries, a blend mode past its five, a WebP picture, text when no face
-//! was given.
+//! [`SvgPicture::losses`]: a group's blend mode, a picture the decoder
+//! refuses, text when no face was given.
 
 mod filter;
 mod node;
@@ -88,12 +87,8 @@ impl SvgFonts {
 /// Something an SVG picture holds that its display list does not draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SvgLoss {
-    /// A filter primitive the display list has no form for (lighting,
-    /// turbulence, displacement, convolution, tiling), or primitives in two
-    /// colour spaces; the filtered element is drawn unfiltered.
-    Filter(&'static str),
-    /// A blend mode past normal, multiply, screen, darken and lighten; the
-    /// element is drawn as normal.
+    /// A group's blend mode (`mix-blend-mode`) other than normal; the group
+    /// is drawn as normal.
     Blend,
     /// An embedded raster picture the decoder refused.
     UnreadPicture,
@@ -104,10 +99,7 @@ pub enum SvgLoss {
 impl fmt::Display for SvgLoss {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Filter(what) => write!(f, "the filter primitive {what} is not drawn"),
-            Self::Blend => {
-                f.write_str("a blend mode past the display list's five is drawn as normal")
-            }
+            Self::Blend => f.write_str("a group's blend mode is drawn as normal"),
             Self::UnreadPicture => f.write_str("a picture inside the SVG could not be decoded"),
             Self::Text => f.write_str("text inside the SVG is not drawn: no face was given"),
         }

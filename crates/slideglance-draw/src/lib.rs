@@ -39,8 +39,8 @@ pub mod text;
 pub use curve::Polyline;
 pub use error::{DrawError, Opacity};
 pub use filter::{
-    BlendMode, ColorMatrix, CompositeOp, Filter, FilterSpace, Input, MorphologyOp, Primitive,
-    Transfer,
+    BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterSpace, Input, Light,
+    MorphologyOp, NoiseKind, Primitive, Transfer,
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
