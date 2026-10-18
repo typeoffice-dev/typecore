@@ -45,6 +45,11 @@ them confirms them. The URI under which `a14:isCanvas` is written,
 | `font-guid`, `font-guid-plain` | the EOT in a part named for a GUID, obfuscated with it and not | (repair prompt) |
 | `font-subset`, `font-listed`, `font-slots` | the face mapping only `Probe`; listed and run as `SG Listed Name`; named in the run's Latin, East Asian and complex script slots | `faces`, `same_as` |
 | `font-sg1` | SlideGlance 1's embedded face, a Hangul and Latin run in it | `faces` |
+| `canvas-box` | a canvas's rectangle beside ink of each frame size and place, a second rectangle, thin ink | `boxes` |
+| `canvas-ink-box` | inks of one trace beside a 40 pt mark past each corner | `boxes` |
+| `canvas-ink-alone` | inks alone in a canvas: pens of 0.05, 0.2 and 0.5 cm, frames of 140 to 560 pt, points spanning 4 to 16 cm, the corpus ink | `boxes` |
+| `fields-*` | rich labels of each field type: columns with and without a label range, a pie, a scatter, bubbles | `words` |
+| `save-*` | text in Verdana, Georgia and Courier New under `embedTrueTypeFonts`, with and without `saveSubsetFonts`, nothing embedded, for PowerPoint to save | (the saved packages) |
 
 ## Results
 
@@ -72,6 +77,33 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PNGs by pdftocair
   names, and in whichever slot the run names it. The subset face draws `Probe` and the characters
   it lacks in Calibri. A part named for a GUID stops PowerPoint at its repair prompt, obfuscated or
   not. PowerPoint embeds the face in its PDF under a number (`AAAAAB+13`), not its name.
+- **A fresh PowerPoint**, quit and started again hidden with no presentation open, drew
+  `font-attrs-both` in the embedded face in both exports (PDF faces `1` and `2`,
+  `font-attrs-both-relaunched`), so the rule does not wait on an earlier deck's face.
 - **Two earlier sessions** of the same day drew Calibri for EOT faces under both attributes
   (`font-eot-flag`, `font-eot2` as first written); every session after the first face PowerPoint
   drew (`font-sg1`) drew the face under `embedTrueTypeFonts`, in two repeats of four decks too.
+
+### Canvas boxes, label fields and saved faces
+
+- **Canvas box around ink**: a canvas holding one ink alone draws its strokes as though the box
+  reached past the strokes, on each side, by 3.3 pt and 0.68 of the pen's width: the strokes land
+  within 1.5 px of that for pens of 0.05, 0.2 and 0.5 cm, frames of 140 to 560 pt and points
+  spanning 4 to 16 cm (the fit over `canvas-ink-alone`). The reach does not grow with the frame or
+  with the points' span. For the corpus ink of three pens the side each pen's trace reaches takes
+  that pen's reach (its top, drawn by the 0.05 cm pen, lands as the thin ink's does). The marks of
+  `canvas-ink-box` are too small to read the reach to better than a few points.
+- **Label fields**: `CATEGORYNAME` shows the category (`Q1`), and on a scatter the x value
+  (`3.5`); `PERCENTAGE` a slice's share (`15%`, `Kb 25%`); `BUBBLESIZE` a bubble's size (`5`);
+  `XVALUE` and `YVALUE` a scatter's or a bubble's x and y (`1.5`, `22`, `2 ; 24`). A field the chart
+  has no value for shows its type in brackets: `[PERCENTAGE]` and `[BUBBLESIZE]` on a column,
+  `[PERCENTAGE]` on a bubble. `CELLRANGE` shows nothing on a point the range's cache leaves out
+  (the point draws no label) and `[CELLRANGE]` on a series stating no range.
+- **Saved faces**: PowerPoint saved none of the `save-*` decks with a face embedded. Saving as
+  (`save ... in ... as save as Open XML presentation`) dropped `embedTrueTypeFonts`; saving in place
+  kept it and wrote no font part; `font-attrs-embedtruetypefonts` saved as lost its embedded face
+  and the attribute. The three faces state `fsType` 8 (editable embedding allowed). With the
+  preference `embedFontsInDoc` set true and PowerPoint started again, saving as and saving in
+  place still embedded nothing; the preference was removed after (it was absent before). The
+  Save pane's font embedding is a document setting of the user interface, which these scripted
+  saves do not reach.
