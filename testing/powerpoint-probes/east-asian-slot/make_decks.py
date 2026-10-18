@@ -18,12 +18,21 @@
 
 - kinsoku.pptx: the boxes of breaks.pptx for each mark of `kinsoku_marks`, between Latin
   letters and between ideographs, under each language of `KINSOKU_LANGS`.
+- hangul.pptx: the boxes of breaks.pptx for each mark of `kinsoku_marks` plus the marks of
+  `HANGUL_EXTRA`, in spaced Hangul (a mark after a space, a mark inside one long word, a sign after
+  digits between Hangul words), under each language of `HANGUL_LANGS`.
+- spaced.pptx: the same marks standing alone between two spaces after ideographs, after digits
+  and after Latin letters, under each language of `HANGUL_LANGS`.
+- korean.pptx: every other character the kinsoku tables name, with `₩ ￦ £`, alone between two
+  spaces after spaced Hangul under `ko-KR`.
+- glued.pptx: the unit and currency signs after a space with the word after them touching,
+  after ideographs, digits and Latin letters, under the four languages of `HANGUL_LANGS`.
 - paragraph.pptx: a box per case of `PARAGRAPH_CASES`, a paragraph's `defRPr` stating size,
   weight, typeface or language, beside the body's list style and the run's own.
 
-Usage: python3 -I make_decks.py <out dir>
+Usage: python3 -I make_decks.py <out dir> [deck names]
 Writes <out dir>/residue.pptx, langs.pptx, nolang.pptx, breaks.pptx, kinsoku.pptx,
-paragraph.pptx and boxes.json.
+hangul.pptx, spaced.pptx, korean.pptx, glued.pptx, paragraph.pptx and boxes.json.
 """
 
 import json
@@ -48,7 +57,9 @@ EMU_PER_PT = 12700
 SLIDE_W, SLIDE_H = 720, 540
 NOTO_CJK = os.path.expanduser("~/Library/Fonts/NotoSansCJK.ttc")
 ARIAL_UNICODE = "/Library/Fonts/Arial Unicode.ttf"
-BOXES = {}
+BOXES_FILE = os.path.join(OUT, "boxes.json")
+# The boxes of the decks not written this time stay, so a deck read later still finds its own.
+BOXES = json.load(open(BOXES_FILE)) if os.path.exists(BOXES_FILE) else {}
 
 
 def esc(t):
@@ -254,9 +265,14 @@ def in_east_asian_slot(ch, lang):
 
 
 class Widths:
-    def __init__(self):
+    def __init__(self, ea=BREAK_EA):
         self.latin = TTFont(ARIAL_UNICODE, lazy=True)
-        self.ea = noto(BREAK_EA)
+        # One face in both slots when `ea` names Arial Unicode MS: a width then needs no slot.
+        self.ea = self.latin if ea == BREAK_LATIN else noto(ea)
+
+    def carries(self, text):
+        cmap = self.latin.getBestCmap()
+        return all(ord(ch) in cmap or ord(ch) in self.ea.getBestCmap() for ch in text)
 
     def of(self, text, lang):
         total = 0.0
@@ -270,10 +286,10 @@ class Widths:
         return total
 
 
-def kinsoku_marks():
-    """The vertical, compatibility and small forms Noto Sans CJK JP carries, and the signs
-    beside them that the kinsoku sets list."""
-    jp = noto(BREAK_EA).getBestCmap()
+def kinsoku_marks(cmap=None):
+    """The vertical, compatibility and small forms Noto Sans CJK JP (or the face whose `cmap` is
+    given) carries, and the signs beside them that the kinsoku sets list."""
+    jp = cmap if cmap is not None else noto(BREAK_EA).getBestCmap()
     forms = [chr(cp) for lo, hi in ((0xFE10, 0xFE19), (0xFE30, 0xFE4F), (0xFE50, 0xFE6B))
              for cp in range(lo, hi + 1)
              if cp in jp and unicodedata.category(chr(cp))[0] not in "CZM"]
@@ -285,24 +301,27 @@ KINSOKU_SIGNS = "°℃℉￠￡￥¢£¥%％‰′″$＄"
 KINSOKU_LANGS = ["en-US", "ja-JP", "zh-CN", "zh-TW"]
 
 
-def breaks_deck(name="breaks", marks=BREAK_MARKS, contexts=BREAK_CONTEXTS, langs=BREAK_LANGS):
-    widths = Widths()
+def breaks_deck(name="breaks", marks=BREAK_MARKS, contexts=BREAK_CONTEXTS, langs=BREAK_LANGS,
+                ea=BREAK_EA, cols=4, stride=178):
+    widths = Widths(ea)
     slides, boxes, shapes = [], [], []
-    per_slide, cols = 16, 4
+    per_slide = cols * 4
     ppr = '<a:pPr eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:buNone/></a:pPr>'
     for lang in langs:
         for mark in marks:
+            if not widths.carries(mark):
+                continue
             for context, before, after in contexts:
                 text = before + mark + after
                 for kind, fitted in (("through", before + mark), ("before", before)):
                     k = len(shapes)
-                    x, y = 8 + (k % cols) * 178, 8 + (k // cols) * 132
+                    x, y = 8 + (k % cols) * stride, 8 + (k // cols) * 132
                     w, h = widths.of(fitted, lang) + SLACK, 120
                     boxes.append({"slide": len(slides) + 1, "label": f"{lang} {context} {kind}",
                                   "lang": lang, "context": context, "kind": kind, "mark": mark,
                                   "text": text, "x": x, "y": y, "w": round(w, 3), "h": h})
                     shapes.append(box(len(boxes), x, y, w, h, [para(run(
-                        text, BREAK_SIZE, BREAK_LATIN, BREAK_EA, lang), ppr=ppr)]))
+                        text, BREAK_SIZE, BREAK_LATIN, ea, lang), ppr=ppr)]))
                     if len(shapes) == per_slide:
                         slides.append(slide(shapes))
                         shapes = []
@@ -314,6 +333,66 @@ def breaks_deck(name="breaks", marks=BREAK_MARKS, contexts=BREAK_CONTEXTS, langs
 
 def kinsoku_deck():
     breaks_deck("kinsoku", kinsoku_marks(), [BREAK_CONTEXTS[0], BREAK_CONTEXTS[2]], KINSOKU_LANGS)
+
+
+# (label, text before the mark, text after it) with Hangul between the spaces: the mark touches
+# the words either side, stands alone between two spaces, stands inside one long word, and follows
+# digits between Hangul words. Boxes stand 236 pt apart: the long word is 180 pt wide.
+HANGUL_CONTEXTS = [
+    ("hangul-attached", "가나다 라마바", "사아 자차"),
+    ("hangul-spaced", "가나다 라마바 ", " 사아 자차"),
+    ("hangul-word", "가나다라마바사아", "자차카타파하"),
+    ("hangul-digits", "가나다 1234", "5678 라마"),
+]
+HANGUL_LANGS = ["ko-KR", "ja-JP", "zh-CN", "zh-TW"]
+# Marks beside the forms: the quotation marks, brackets and punctuation of the kinsoku sets.
+HANGUL_EXTRA = "‘’“”、。「」『』（）［］！？：；，．…·ー々"
+
+
+def hangul_deck():
+    # Arial Unicode MS in both slots: the machine this was read on had no Noto Sans CJK installed,
+    # and Arial Unicode MS carries Hangul, the ideographs and the forms below.
+    breaks_deck("hangul",
+                kinsoku_marks(TTFont(ARIAL_UNICODE, lazy=True).getBestCmap()) + HANGUL_EXTRA, HANGUL_CONTEXTS, HANGUL_LANGS,
+                ea=BREAK_LATIN, cols=3, stride=236)
+
+
+# The mark between two spaces, after the three kinds of text a line holds besides Hangul.
+SPACED_CONTEXTS = [
+    ("spaced-ideographs", "日日日 日日日 ", " 日日 日日"),
+    ("spaced-digits", "日日日 60 ", " 日日 日日"),
+    ("spaced-latin", "xx aaaa ", " bbbb 日日"),
+]
+
+
+def spaced_deck():
+    breaks_deck("spaced",
+                kinsoku_marks(TTFont(ARIAL_UNICODE, lazy=True).getBestCmap()) + HANGUL_EXTRA,
+                SPACED_CONTEXTS, HANGUL_LANGS, ea=BREAK_LATIN, cols=3, stride=236)
+
+
+# A sign after a space with the next word touching it, where `spaced` has a space on both sides.
+GLUED_CONTEXTS = [
+    ("glued-ideographs", "日日日 日日日 ", "日日 日日"),
+    ("glued-digits", "日日日 60 ", "日日 日日"),
+    ("glued-latin", "xx aaaa ", "bbbb 日日"),
+]
+
+
+def glued_deck():
+    breaks_deck("glued", "%％℃°‰$＄￡￥￦₩", GLUED_CONTEXTS, HANGUL_LANGS, ea=BREAK_LATIN,
+                cols=3, stride=236)
+
+
+# The characters of slideglance-font's kinsoku tables (`predicates.rs`) the decks above do not
+# hold, with the won and pound signs.
+KOREAN_MARKS = ")]}〉》】〕｝〗〙〛｠⟩｣>＞›〞＂＇｀.,!?;:｡､∶・･‥⋯‧•–—―‖╴｜～¨ˇˉ゛゜ﾞﾟゝゞヽヾ〻〳〴〵〃" \
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶｧｨｩｪｫｬｭｮｯｰ([{〈《【〔｛〖〘〚｟⟨｢〝‵#＃\\€₽₹₩￦£"
+
+
+def korean_deck():
+    breaks_deck("korean", KOREAN_MARKS, [HANGUL_CONTEXTS[1]], ["ko-KR"], ea=BREAK_LATIN,
+                cols=3, stride=236)
 
 
 # ── paragraph ──
@@ -350,11 +429,10 @@ def paragraph_deck():
     BOXES["paragraph"] = boxes
 
 
-residue_deck()
-langs_deck()
-nolang_deck()
-breaks_deck()
-kinsoku_deck()
-paragraph_deck()
-with open(os.path.join(OUT, "boxes.json"), "w") as f:
+DECKS = {"residue": residue_deck, "langs": langs_deck, "nolang": nolang_deck,
+         "breaks": breaks_deck, "kinsoku": kinsoku_deck, "hangul": hangul_deck, "spaced": spaced_deck, "korean": korean_deck, "glued": glued_deck,
+         "paragraph": paragraph_deck}
+for wanted in sys.argv[2:] or DECKS:
+    DECKS[wanted]()
+with open(BOXES_FILE, "w") as f:
     json.dump(BOXES, f, indent=1, ensure_ascii=False)
