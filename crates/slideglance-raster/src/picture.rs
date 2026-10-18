@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use slideglance_draw::{Alpha, DisplayList, ImageData, ImageFormat, Picture};
-use slideglance_image::{Samples, SvgPicture, decode, read_svg, sixteen_to_eight};
+use slideglance_image::{Samples, decode, read_svg, sixteen_to_eight};
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo;
 use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
@@ -101,9 +101,6 @@ impl Painter<'_> {
             }
         };
         self.lose(&svg.losses);
-        if svg.filtered {
-            return self.printed_svg(target, image, &svg, picture, at, place, opacity);
-        }
         let ctx = &mut target.ctx;
         ctx.set_transform(at);
         ctx.set_fill_rule(Fill::NonZero);
@@ -117,53 +114,6 @@ impl Painter<'_> {
         let drawn = self.items(target, &svg.list, &svg.list.items, at * place);
         target.ctx.pop_layer();
         drawn
-    }
-
-    /// A filtered SVG picture as PowerPoint draws it: the whole picture
-    /// drawn into the raster [`crate::print_box`] gives for the box `place`
-    /// lays its image on, and that raster placed back on that box like a
-    /// decoded picture, cut to the destination.
-    #[allow(clippy::too_many_arguments)]
-    fn printed_svg(
-        &mut self,
-        target: &mut Target,
-        image: &ImageData,
-        svg: &SvgPicture,
-        picture: &Picture,
-        at: kurbo::Affine,
-        place: kurbo::Affine,
-        opacity: f32,
-    ) -> Result<(), RasterError> {
-        // The image's whole box on the slide: a cropped picture lays only
-        // its source rectangle on the destination.
-        let laid = place.transform_rect_bbox(convert::rect(svg.list.bounds()));
-        let print = crate::print_box(laid.x0, laid.y0, laid.width(), laid.height());
-        let pixmap = self.print_pixmap(image, svg, place, print)?;
-        let dest = picture.dest();
-        let to_slide =
-            kurbo::Affine::scale(1.0 / print.scale) * kurbo::Affine::translate((print.x, print.y));
-        let ctx = &mut target.ctx;
-        ctx.set_transform(at);
-        ctx.set_fill_rule(Fill::NonZero);
-        let faded = opacity < 1.0;
-        if faded {
-            ctx.push_opacity_layer(opacity);
-        }
-        ctx.set_paint_transform(to_slide);
-        ctx.set_paint(Image {
-            image: ImageSource::Pixmap(pixmap),
-            sampler: ImageSampler {
-                x_extend: Extend::Pad,
-                y_extend: Extend::Pad,
-                quality: ImageQuality::Medium,
-                alpha: 1.0,
-            },
-        });
-        ctx.fill_rect(&convert::rect(dest));
-        if faded {
-            ctx.pop_layer();
-        }
-        Ok(())
     }
 
     /// `image`'s pixels, premultiplied, decoded on first use.
