@@ -1,0 +1,580 @@
+{
+ "same-ink-comment": {
+  "cases": [
+   "ink content part",
+   "ink content part, cNvContentPartPr isComment 1",
+   "ink content part, cNvContentPartPr isComment 0",
+   "ink content part, cNvContentPartPr a14:cpLocks"
+  ],
+  "alike": [
+   [
+    1,
+    2,
+    3,
+    4
+   ]
+  ],
+  "status": "ok"
+ },
+ "same-gvml-ink": {
+  "cases": [
+   "locked canvas: a rectangle",
+   "locked canvas: the rectangle and an a14:contentPart of ink"
+  ],
+  "alike": [
+   [
+    1
+   ],
+   [
+    2
+   ]
+  ],
+  "status": "ok"
+ },
+ "same-gvml-canvas": {
+  "cases": [
+   "locked canvas: a rectangle",
+   "locked canvas: the rectangle, a14:isCanvas 1 in its cNvGrpSpPr"
+  ],
+  "alike": [
+   [
+    1,
+    2
+   ]
+  ],
+  "status": "ok"
+ },
+ "same-cdr-ink": {
+  "cases": [
+   "chart drawing: a rectangle",
+   "chart drawing: the rectangle and a cdr14:contentPart of ink"
+  ],
+  "alike": [
+   [
+    1
+   ],
+   [
+    2
+   ]
+  ],
+  "status": "ok"
+ },
+ "same-pic": {
+  "cases": [
+   "a rectangle",
+   "the rectangle and a graphic frame holding pic:pic of a picture"
+  ],
+  "alike": [],
+  "status": "failed"
+ },
+ "labels-range": {
+  "cases": [
+   "values",
+   "values and showDataLabelsRange 1 with a range cache of 5",
+   "showDataLabelsRange 1 alone, a range cache of 3 of 5 points",
+   "values and a range cache, showDataLabelsRange not stated",
+   "range, series name, category and value, separator '; '",
+   "rich labels: point 2 a CELLRANGE field stored [Stored]; point 3 a CELLREF field stored Oldref whose field table caches Cached; point 4 VALUE stored 999 and SERIESNAME stored Oldname"
+  ],
+  "alike": [
+   [
+    1,
+    4
+   ],
+   [
+    2
+   ],
+   [
+    3
+   ],
+   [
+    5
+   ],
+   [
+    6
+   ]
+  ],
+  "status": "ok",
+  "words": [
+   [
+    [
+     "26",
+     484.6,
+     134.7
+    ],
+    [
+     "18",
+     118.0,
+     194.2
+    ],
+    [
+     "12",
+     362.4,
+     238.6
+    ]
+   ],
+   [
+    [
+     "Rb,",
+     232.5,
+     105.2
+    ],
+    [
+     "Rd,",
+     476.9,
+     134.7
+    ],
+    [
+     "26",
+     492.3,
+     134.7
+    ],
+    [
+     "Re,",
+     599.2,
+     179.4
+    ],
+    [
+     "Ra,",
+     110.5,
+     194.2
+    ],
+    [
+     "18",
+     125.4,
+     194.2
+    ],
+    [
+     "Rc,",
+     355.2,
+     238.6
+    ],
+    [
+     "12",
+     369.6,
+     238.6
+    ]
+   ],
+   [
+    [
+     "Rb",
+     239.9,
+     105.2
+    ],
+    [
+     "Ra",
+     117.9,
+     194.2
+    ],
+    [
+     "Rc",
+     362.6,
+     238.6
+    ]
+   ],
+   [
+    [
+     "26",
+     484.6,
+     134.7
+    ],
+    [
+     "18",
+     118.0,
+     194.2
+    ],
+    [
+     "12",
+     362.4,
+     238.6
+    ]
+   ],
+   [
+    [
+     "Rb;",
+     211.2,
+     105.2
+    ],
+    [
+     "Sales;",
+     226.9,
+     105.2
+    ],
+    [
+     "Q2;",
+     252.4,
+     105.2
+    ],
+    [
+     "Rd;",
+     455.7,
+     134.7
+    ],
+    [
+     "Sales;",
+     471.3,
+     134.7
+    ],
+    [
+     "Q4;",
+     496.8,
+     134.7
+    ],
+    [
+     "26",
+     513.5,
+     134.7
+    ],
+    [
+     "Re;",
+     578.0,
+     179.4
+    ],
+    [
+     "Sales;",
+     593.4,
+     179.4
+    ],
+    [
+     "Q5;",
+     618.9,
+     179.4
+    ],
+    [
+     "Ra;",
+     89.3,
+     194.2
+    ],
+    [
+     "Sales;",
+     104.4,
+     194.2
+    ],
+    [
+     "Q1;",
+     129.9,
+     194.2
+    ],
+    [
+     "18",
+     146.6,
+     194.2
+    ],
+    [
+     "Rc;",
+     334.0,
+     238.6
+    ],
+    [
+     "Sales;",
+     348.6,
+     238.6
+    ],
+    [
+     "Q3;",
+     374.1,
+     238.6
+    ],
+    [
+     "12",
+     390.8,
+     238.6
+    ]
+   ],
+   [
+    [
+     "Rb",
+     239.9,
+     105.2
+    ],
+    [
+     "26",
+     470.1,
+     134.7
+    ],
+    [
+     "/",
+     482.5,
+     134.7
+    ],
+    [
+     "Sales",
+     488.7,
+     134.7
+    ],
+    [
+     "Re,",
+     599.2,
+     179.4
+    ],
+    [
+     "Ra,",
+     110.5,
+     194.2
+    ],
+    [
+     "18",
+     125.4,
+     194.2
+    ],
+    [
+     "At",
+     346.8,
+     238.6
+    ],
+    [
+     "Cached",
+     358.2,
+     238.6
+    ]
+   ]
+  ]
+ },
+ "font-none": {
+  "cases": [
+   "text in SG Probe Mono, no face embedded"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "Calibri"
+  ],
+  "same_as": [
+   "font-attrs-neither",
+   "font-attrs-savesubsetfonts",
+   "font-sfnt"
+  ]
+ },
+ "font-attrs-neither": {
+  "cases": [
+   "the face in an EOT container, the presentation stating neither"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "Calibri"
+  ],
+  "same_as": [
+   "font-attrs-savesubsetfonts",
+   "font-none",
+   "font-sfnt"
+  ]
+ },
+ "font-attrs-embedtruetypefonts": {
+  "cases": [
+   "the face in an EOT container, the presentation stating embedTrueTypeFonts"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "13"
+  ],
+  "same_as": [
+   "font-attrs-both",
+   "font-eot-xor",
+   "font-eot2",
+   "font-listed",
+   "font-slots"
+  ]
+ },
+ "font-attrs-savesubsetfonts": {
+  "cases": [
+   "the face in an EOT container, the presentation stating saveSubsetFonts"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "Calibri"
+  ],
+  "same_as": [
+   "font-attrs-neither",
+   "font-none",
+   "font-sfnt"
+  ]
+ },
+ "font-attrs-both": {
+  "cases": [
+   "the face in an EOT container, the presentation stating both"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "11"
+  ],
+  "same_as": [
+   "font-attrs-embedtruetypefonts",
+   "font-eot-xor",
+   "font-eot2",
+   "font-listed",
+   "font-slots"
+  ]
+ },
+ "font-sfnt": {
+  "cases": [
+   "the face embedded as a bare sfnt"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "Calibri"
+  ],
+  "same_as": [
+   "font-attrs-neither",
+   "font-attrs-savesubsetfonts",
+   "font-none"
+  ]
+ },
+ "font-eot2": {
+  "cases": [
+   "the face in a version 0x00020002 EOT container"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "17"
+  ],
+  "same_as": [
+   "font-attrs-both",
+   "font-attrs-embedtruetypefonts",
+   "font-eot-xor",
+   "font-listed",
+   "font-slots"
+  ]
+ },
+ "font-eot-xor": {
+  "cases": [
+   "the face in an EOT container under XORENCRYPTDATA"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "15"
+  ],
+  "same_as": [
+   "font-attrs-both",
+   "font-attrs-embedtruetypefonts",
+   "font-eot2",
+   "font-listed",
+   "font-slots"
+  ]
+ },
+ "font-guid": {
+  "cases": [
+   "the face in an EOT container, the part named for a GUID and obfuscated with it"
+  ],
+  "alike": [],
+  "status": "failed"
+ },
+ "font-guid-plain": {
+  "cases": [
+   "the face in an EOT container, the part named for a GUID and not obfuscated"
+  ],
+  "alike": [],
+  "status": "failed"
+ },
+ "font-subset": {
+  "cases": [
+   "the face in an EOT container mapping only the characters of 'Probe'"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "27",
+   "Calibri"
+  ],
+  "same_as": []
+ },
+ "font-listed": {
+  "cases": [
+   "the face (family SG Probe Mono) listed and run under the typeface SG Listed Name"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "19"
+  ],
+  "same_as": [
+   "font-attrs-both",
+   "font-attrs-embedtruetypefonts",
+   "font-eot-xor",
+   "font-eot2",
+   "font-slots"
+  ]
+ },
+ "font-slots": {
+  "cases": [
+   "the face in an EOT container, the run naming it in its Latin, East Asian and complex script slots"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "25"
+  ],
+  "same_as": [
+   "font-attrs-both",
+   "font-attrs-embedtruetypefonts",
+   "font-eot-xor",
+   "font-eot2",
+   "font-listed"
+  ]
+ },
+ "font-sg1": {
+  "cases": [
+   "SlideGlance 1's embedded Slideglance Probe Hangul, a Hangul and Latin run in it in every slot"
+  ],
+  "alike": [
+   [
+    1
+   ]
+  ],
+  "status": "ok",
+  "faces": [
+   "23"
+  ],
+  "same_as": []
+ }
+}
