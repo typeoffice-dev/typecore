@@ -104,6 +104,12 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PNGs by pdftocair
   kept it and wrote no font part; `font-attrs-embedtruetypefonts` saved as lost its embedded face
   and the attribute. The three faces state `fsType` 8 (editable embedding allowed). With the
   preference `embedFontsInDoc` set true and PowerPoint started again, saving as and saving in
-  place still embedded nothing; the preference was removed after (it was absent before). The
-  Save pane's font embedding is a document setting of the user interface, which these scripted
-  saves do not reach.
+  place still embedded nothing; the preference was removed after (it was absent before).
+- **A save from the user interface embeds**: `save-verdana` opened in PowerPoint brought
+  forward, its Save pane showing 「파일에 글꼴 포함」 on and 「모든 문자 포함」 chosen (the deck's
+  `embedTrueTypeFonts`, left as it was), and saved with Command-S, came back with Verdana's
+  regular, bold, italic and bold italic faces listed under `p:embeddedFontLst` (with `panose`,
+  `pitchFamily` 34 and `charset` 0), each part an Embedded OpenType container of version
+  0x00020002 whose payload is MicroType Express compressed (flags 0x4, no XOR), and
+  `embedTrueTypeFonts="1"` kept. `slideglance-font`'s decoder reads all four into faces that parse
+  (950 glyphs each; macOS's own Verdana holds 913). Only scripted saves leave the faces out.
