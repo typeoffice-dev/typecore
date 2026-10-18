@@ -448,17 +448,19 @@ struct Placement {
 }
 
 impl Placement {
-    /// The buffer pixels `rect` (in user space) covers, rounded out, within a `w` by `h`
-    /// buffer, as x0, y0, x1, y1.
+    /// The buffer pixels a primitive subregion `rect` (in user space) covers, each side
+    /// rounded to the nearest pixel, within a `w` by `h` buffer, as x0, y0, x1, y1.
+    /// PowerPoint 16.114 rounds them so: a 20 unit flood tiled every 40 units at 9.38 pixels
+    /// a unit is 188 pixels wide every 375 (`frames-and-pictures`, `tile`).
     fn pixels(&self, rect: Rect, w: usize, h: usize) -> (usize, usize, usize, usize) {
         let r = self.to_buffer.transform_rect_bbox(rect);
         // Clamped to the buffer's sides before the casts, so they are exact.
         let side = |v: f64, max: usize| v.clamp(0.0, max as f64) as usize;
         (
-            side(r.x0.floor(), w),
-            side(r.y0.floor(), h),
-            side(r.x1.ceil(), w),
-            side(r.y1.ceil(), h),
+            side(r.x0.round(), w),
+            side(r.y0.round(), h),
+            side(r.x1.round(), w),
+            side(r.y1.round(), h),
         )
     }
 

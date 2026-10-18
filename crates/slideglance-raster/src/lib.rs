@@ -25,9 +25,15 @@
 //! often the list draws it, and held until the call returns: one decoded
 //! copy per distinct picture of the list (at most
 //! `slideglance_image::MAX_PIXELS` pixels each), counted in
-//! [`Raster::decoded`]. Nothing is kept between calls: the faces and the
-//! picture bytes the caller hands over are referenced only while the call
-//! runs.
+//! [`Raster::decoded`]. The faces and the picture bytes the caller hands
+//! over are referenced only while the call runs. The one thing kept between
+//! calls is the raster of each filtered SVG picture at its print size
+//! ([`print_box`]), in a cache the process shares, bounded by
+//! [`PRINT_CACHE_BYTES`], the rasters used longest ago released first, and
+//! all released by [`release_print_rasters`]; keyed by the picture's bytes,
+//! its raster size and its faces, so an edit that leaves a picture as it
+//! was takes its raster from the cache, and one that changes it draws a
+//! new one.
 
 mod canvas;
 mod convert;
@@ -38,14 +44,46 @@ mod outline;
 mod output;
 mod paint;
 mod picture;
+mod print;
 
 pub use error::RasterError;
 pub use output::Raster;
+pub use print::{
+    PRINT_CACHE_BYTES, PRINT_DPI, PrintBox, print_box, print_raster_bytes, release_print_rasters,
+};
 
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, DisplayList, Item};
+use slideglance_draw::{Affine, DisplayList, ImageData, Item};
 use slideglance_font::FontFace;
+use slideglance_image::SvgPicture;
+
+/// `svg`, the filtered SVG picture `image` holds, drawn as PowerPoint
+/// draws it: into the raster [`print_box`] gives for the box `place` (the
+/// image's pixels to slide px) lays the image on, its text set in `faces`.
+/// The raster comes from the print raster cache when an earlier call drew
+/// it. Returns the raster and its box.
+///
+/// # Errors
+///
+/// The errors of [`render`].
+pub fn print_raster(
+    image: &ImageData,
+    svg: &SvgPicture,
+    faces: &[Arc<FontFace>],
+    place: Affine,
+) -> Result<(Raster, PrintBox), RasterError> {
+    svg.list.validate()?;
+    let laid = place.covering(svg.list.bounds());
+    let print = print_box(laid.x, laid.y, laid.width, laid.height);
+    let mut painter = canvas::Painter::new(faces);
+    let pixmap = painter.print_pixmap(image, svg, convert::affine(place), print)?;
+    let (losses, decoded, printed) = painter.finish();
+    Ok((
+        Raster::new(print.width, print.height, pixmap, losses, decoded, printed),
+        print,
+    ))
+}
 
 /// The most pixels a target or a filter's working area may hold:
 /// 2^26, 8192 by 8192.
@@ -117,13 +155,14 @@ pub fn render_items(
     let mut target = canvas::Target::new(width, height)?;
     painter.items(&mut target, list, items, convert::affine(transform))?;
     let pixels = target.finish();
-    let (losses, decoded) = painter.finish();
+    let (losses, decoded, printed) = painter.finish();
     Ok(Raster::new(
         u32::from(pixels.width()),
         u32::from(pixels.height()),
-        pixels,
+        Arc::new(pixels),
         losses,
         decoded,
+        printed,
     ))
 }
 

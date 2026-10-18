@@ -212,3 +212,60 @@ fn what_an_svg_picture_cannot_draw_is_reported() {
     // No glyph run, so no face to set the picture's text in.
     assert_eq!(drawn(&l).losses, vec![SvgLoss::Text]);
 }
+
+/// A 10 by 10 SVG picture: a red rectangle over its left half, every
+/// pixel spread one filter pixel to each side by a convolution, so how far
+/// the red reaches past x = 5 is one pixel of the raster the filter is
+/// computed on. `tag` makes the bytes, and so the print raster cache's
+/// entry, the calling test's own.
+pub(super) fn spread_svg(tag: &str) -> ImageData {
+    svg(
+        &format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" id="{tag}"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="10" height="10"><feConvolveMatrix order="3" kernelMatrix="0 0 0 1 1 1 0 0 0" divisor="1"/></filter><rect width="5" height="10" fill="#FF0000" filter="url(#f)"/></svg>"##
+        ),
+        10,
+        10,
+    )
+}
+
+#[test]
+fn a_filtered_svg_picture_is_drawn_through_its_print_raster() {
+    let (mut l, picture) = picture_list(
+        spread_svg("print-raster"),
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+        None,
+    );
+    l.items = vec![Item::Picture(picture)];
+    let raster = drawn(&l);
+    assert_eq!(raster.printed(), (1, 0));
+    // The filter's pixel is a third of a slide px (300 dpi over 96), so the
+    // red reaches a third of the way into the pixel past the rectangle and
+    // a bilinear sample at its centre reads a fraction of it; computed at
+    // the target's pixels it would fill it.
+    let past = px(&raster, 5, 5);
+    assert!(
+        (20..=120).contains(&past[3]),
+        "partly covered, got {past:?}"
+    );
+    assert_eq!(px(&raster, 2, 5), [255, 0, 0, 255]);
+    assert_eq!(px(&raster, 7, 5), [0; 4]);
+}
+
+#[test]
+fn a_print_raster_lies_on_the_300_dpi_grid_of_the_slide() {
+    // PowerPoint 16.114's rasters for these boxes, all at 180, 120 px.
+    for ((w, h), want) in [
+        ((600.0, 450.0), (1876, 1407)),
+        ((333.0, 251.0), (1042, 785)),
+        ((100.0, 77.0), (313, 241)),
+        ((601.0, 450.0), (1879, 1407)),
+    ] {
+        let print = crate::print_box(180.0, 120.0, w, h);
+        assert_eq!((print.width, print.height), want, "a {w} by {h} box");
+        assert_eq!((print.x, print.y), (562.0, 375.0));
+    }
+    // Past MAX_PIXELS the grid is coarser, the raster within the limit.
+    let big = crate::print_box(0.0, 0.0, 10_000.0, 10_000.0);
+    assert!(u64::from(big.width) * u64::from(big.height) <= crate::MAX_PIXELS);
+    assert!(big.scale < crate::PRINT_DPI / 96.0);
+}

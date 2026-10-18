@@ -1,5 +1,7 @@
 //! A drawn target: its pixels, premultiplied, and what was not drawn.
 
+use std::sync::Arc;
+
 use png::{BitDepth, ColorType, Compression, Encoder};
 use slideglance_image::SvgLoss;
 use vello_cpu::Pixmap;
@@ -11,21 +13,23 @@ use crate::error::RasterError;
 pub struct Raster {
     width: u32,
     height: u32,
-    pixmap: Pixmap,
+    pixmap: Arc<Pixmap>,
     /// What an SVG picture held that was not drawn, each kind once, in
     /// order (`slideglance_image::SvgPicture::losses` of every SVG picture
     /// drawn).
     pub losses: Vec<SvgLoss>,
     decoded: usize,
+    printed: (usize, usize),
 }
 
 impl Raster {
     pub(crate) fn new(
         width: u32,
         height: u32,
-        pixmap: Pixmap,
+        pixmap: Arc<Pixmap>,
         losses: Vec<SvgLoss>,
         decoded: usize,
+        printed: (usize, usize),
     ) -> Self {
         Self {
             width,
@@ -33,7 +37,16 @@ impl Raster {
             pixmap,
             losses,
             decoded,
+            printed,
         }
+    }
+
+    /// How many filtered SVG pictures the call drew into a print raster
+    /// (`print_size`), and how many it took from the print raster cache
+    /// instead, drawn by an earlier call.
+    #[must_use]
+    pub fn printed(&self) -> (usize, usize) {
+        self.printed
     }
 
     /// How many picture files the call decoded into pixels or read into

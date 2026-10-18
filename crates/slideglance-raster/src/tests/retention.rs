@@ -88,3 +88,61 @@ fn repeated_renders_keep_nothing_and_a_picture_drawn_often_is_decoded_once() {
         "nothing the call was handed is held"
     );
 }
+
+#[test]
+fn a_filtered_svg_pictures_print_raster_is_drawn_once_across_renders() {
+    let image = super::picture::spread_svg("k-repeat");
+    let mut l = list(Vec::new());
+    let id = l.add_image(image).expect("an image");
+    let picture = Picture::new(id, Rect::new(0.0, 0.0, 10.0, 10.0), None).expect("a picture");
+    l.items = vec![Item::Picture(picture)];
+    let first = render(&l, &[], 1.0).expect("drawn");
+    assert_eq!(first.printed(), (1, 0));
+    let held = crate::print_raster_bytes();
+    assert!(held >= 32 * 32 * 4, "the raster is kept, {held} bytes held");
+    for i in 0..K {
+        // An edit elsewhere on the slide: another item drawn beside it.
+        let mut edited = l.clone();
+        edited
+            .items
+            .push(filled(rect(20.0, 0.0, 1.0 + i as f64 / 8.0, 5.0), "0000FF"));
+        let again = render(&edited, &[], 1.0).expect("drawn");
+        assert_eq!(again.printed(), (0, 1), "render {i} reuses the raster");
+        // The picture's pixels, left of the edit.
+        for y in 0..10 {
+            let row = (y * 40 * 4) as usize;
+            assert_eq!(
+                &again.premultiplied()[row..row + 12 * 4],
+                &first.premultiplied()[row..row + 12 * 4]
+            );
+        }
+    }
+    // Moving the picture lays it on the grid anew.
+    let moved = Picture::new(id, Rect::new(0.5, 0.0, 10.0, 10.0), None).expect("a picture");
+    l.items = vec![Item::Picture(moved)];
+    assert_eq!(render(&l, &[], 1.0).expect("drawn").printed(), (1, 0));
+}
+
+#[test]
+fn a_print_raster_is_drawn_again_for_other_faces() {
+    let text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" id="faces-key"><filter id="f"><feGaussianBlur stdDeviation="0.5"/></filter><g filter="url(#f)"><text x="1" y="8" font-family="DejaVu Sans" font-size="8">Hi</text></g></svg>"##;
+    let mut l = list(Vec::new());
+    let id = l
+        .add_image(ImageData {
+            format: ImageFormat::Svg,
+            bytes: Arc::from(text.as_bytes()),
+            width: 20,
+            height: 10,
+        })
+        .expect("an image");
+    l.items = vec![Item::Picture(
+        Picture::new(id, Rect::new(0.0, 0.0, 20.0, 10.0), None).expect("a picture"),
+    )];
+    let faces = faces();
+    assert_eq!(render(&l, &faces, 1.0).expect("drawn").printed(), (1, 0));
+    assert_eq!(render(&l, &faces, 1.0).expect("drawn").printed(), (0, 1));
+    // Another face table (here one face more) may set the text otherwise:
+    // not the raster drawn with the first.
+    let more = [faces[0].clone(), faces[0].clone()];
+    assert_eq!(render(&l, &more, 1.0).expect("drawn").printed(), (1, 0));
+}

@@ -235,6 +235,9 @@ fn svg_picture(
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
     let svg = walk.svg_picture(image)?;
+    if svg.filtered {
+        return printed_svg(image, &svg, picture, at, place, opacity, canvas, walk);
+    }
     let dest = picture.dest();
     canvas.content.save_state();
     emit_rect(dest, Some(at), &mut canvas.content);
@@ -260,6 +263,62 @@ fn svg_picture(
         render_items(&svg.list.items, &svg.list, at.then(place), canvas, walk)?;
     }
     canvas.content.restore_state();
+    Ok(())
+}
+
+/// A filtered SVG picture as PowerPoint writes it into its PDF: the whole
+/// picture drawn by `slideglance-raster` into the raster
+/// `slideglance_raster::print_box` gives for the box `place` lays its image
+/// on, placed back on that box and cut to the destination. A PNG of the
+/// slide draws the same raster.
+#[allow(clippy::too_many_arguments)]
+fn printed_svg(
+    image: &ImageData,
+    svg: &SvgPicture,
+    picture: &Picture,
+    at: Affine,
+    place: Affine,
+    opacity: f32,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let dest = picture.dest();
+    let (raster, print) = slideglance_raster::print_raster(image, svg, walk.faces, place)
+        .map_err(PageError::Raster)?;
+    let id = write_pixels(
+        walk.writer,
+        raster.width(),
+        raster.height(),
+        &raster.straight(),
+    );
+    let name = canvas.x_object(id);
+    let gs = (opacity < 1.0).then(|| {
+        canvas.ext_g_state(
+            walk.writer,
+            opacity,
+            opacity,
+            pdf_writer::types::BlendMode::Normal,
+            None,
+        )
+    });
+    let content = &mut canvas.content;
+    push_transform(content, at);
+    emit_rect(dest, None, content);
+    content.clip_nonzero().end_path();
+    if let Some(gs) = gs {
+        content.set_parameters(Name(gs.as_bytes()));
+    }
+    // The raster covers its box on the print grid; an image XObject fills
+    // the unit square, its top row at y = 1.
+    let k = print.scale;
+    let (x, y) = ((print.x / k) as f32, (print.y / k) as f32);
+    let (w, h) = (
+        (f64::from(print.width) / k) as f32,
+        (f64::from(print.height) / k) as f32,
+    );
+    content.transform([w, 0.0, 0.0, -h, x, y + h]);
+    content.x_object(Name(name.as_bytes()));
+    content.restore_state();
     Ok(())
 }
 

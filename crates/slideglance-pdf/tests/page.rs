@@ -155,6 +155,34 @@ fn a_clip_path_clips_and_an_svg_picture_is_drawn_in_place() {
 }
 
 #[test]
+fn a_filtered_svg_picture_is_placed_as_its_300_dpi_raster() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##;
+    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+    let item = picture(
+        &mut list,
+        ImageData {
+            format: ImageFormat::Svg,
+            bytes: Arc::from(&svg[..]),
+            width: 10,
+            height: 10,
+        },
+        Rect::new(96.0, 48.0, 96.0, 48.0),
+    );
+    list.items = vec![item];
+    let out = export_one(&list);
+    let ops = page_content(&out.pdf, "75");
+    // The box on the 300 dpi grid: 300 by 150 pixels, placed back on the
+    // box (96 px at 0.75 pt a px is 72 pt).
+    assert_eq!(ops.matches(" Do").count(), 1, "one image XObject: {ops}");
+    assert!(contains(&out.pdf, b"/Width 300"), "a 300 pixel wide raster");
+    assert!(
+        contains(&out.pdf, b"/Height 150"),
+        "a 150 pixel high raster"
+    );
+    assert!(!ops.contains("0 1 0 rg"), "no vector fill: {ops}");
+}
+
+#[test]
 fn an_invalid_list_names_its_page() {
     let good = DisplayList::new(10.0, 10.0).expect("a list");
     let mut bad = DisplayList::new(10.0, 10.0).expect("a list");
