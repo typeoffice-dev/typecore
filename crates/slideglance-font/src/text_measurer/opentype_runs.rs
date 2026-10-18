@@ -180,31 +180,6 @@ impl OpentypeTextMeasurer {
         out
     }
 
-    /// The characters of `text`, in a run whose `lang` is `lang`, no face
-    /// this measurer reaches carries: neither the run's own faces, nor a
-    /// face the set declares, nor the chain's end. Each draws the run's
-    /// face's `.notdef`. Empty when every character is carried or no face
-    /// resolves at all.
-    #[must_use]
-    pub fn uncovered_clusters(
-        &self,
-        text: &str,
-        style: FontStyle,
-        font_family: Option<&str>,
-        font_family_ea: Option<&str>,
-        lang: Option<&str>,
-    ) -> Vec<String> {
-        let options = ShapeOptions {
-            missing_glyph: self.missing_glyph,
-            ..ShapeOptions::default()
-        };
-        self.faced_segments(text, style, font_family, font_family_ea, lang, options)
-            .unwrap_or_default()
-            .iter()
-            .flat_map(|segment| segment.uncovered().map(str::to_owned).collect::<Vec<_>>())
-            .collect()
-    }
-
     /// The width of `text`, in a run whose `lang` is `lang`, shaped with
     /// `options`, or the heuristic's when no face resolves.
     #[allow(clippy::too_many_arguments)]

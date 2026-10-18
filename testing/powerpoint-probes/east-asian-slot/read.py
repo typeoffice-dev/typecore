@@ -9,7 +9,7 @@ entry in readings.json; the entries of decks not rendered this time are kept.
   another face. Marks are the characters at the odd positions of a line, between its ideographs;
   a line whose character count is not twice its marks plus one is recorded whole instead.
 - langs, nolang: each quotation mark's slot, `L` Arial Unicode MS and `E` Noto Sans CJK JP.
-- breaks, kinsoku: each box's lines as PowerPoint broke them, top to bottom, spaces left out; a mark
+- breaks, kinsoku, hangul, spaced, korean, glued: each box's lines as PowerPoint broke them, top to bottom, spaces left out; a mark
   hanging up to `HANG` pt past the box's right edge ends the line it hangs from.
 - paragraph: each character of each box with the font the PDF names and its box's height in pt.
 """
@@ -136,7 +136,7 @@ def lines_of(found):
             for line in lines]
 
 
-for deck in ("breaks", "kinsoku"):
+for deck in ("breaks", "kinsoku", "hangul", "spaced", "korean", "glued"):
     if not rendered(deck):
         continue
     get = pages_of(deck)
