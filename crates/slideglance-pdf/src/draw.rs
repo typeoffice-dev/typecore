@@ -202,6 +202,7 @@ fn render_run(
             stroke: run.stroke.clone(),
             stroke_first: false,
             edges: EdgeMode::Smooth,
+            frame: None,
         };
         render_path(&item, scope, at, canvas, walk)?;
     }

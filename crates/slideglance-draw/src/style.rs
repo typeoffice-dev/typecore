@@ -39,7 +39,12 @@ pub enum EdgeMode {
     #[default]
     Smooth,
     /// Aliased: a pixel is painted whole or not at all, by whether its
-    /// centre is inside.
+    /// centre is inside. A stroke draws as PowerPoint draws a shape's
+    /// outline: the geometry fitted to its box with each of the box's
+    /// edges moved to where a band of whole device pixels about it centres,
+    /// the line whole device pixels wide and anti-aliased, so a side on the
+    /// box is crisp and one inside it lies where the fitted geometry puts it
+    /// (`testing/powerpoint-probes/axis-edges`, `remaining`).
     Crisp,
     /// A connector's line as PowerPoint draws it: the path moved whole so
     /// the top-left corner of its bounds lands where a crisp band's centre
@@ -54,6 +59,12 @@ pub enum EdgeMode {
     /// anti-aliased (`testing/powerpoint-probes/axis-edges`, `outlines`). A
     /// fill draws smooth.
     Outside,
+    /// A rectangle's inset line as PowerPoint draws it on its pixels: the
+    /// item's frame gives the rectangle, and each side is a band of whole
+    /// device pixels inside its edge rounded to a whole pixel
+    /// (`testing/powerpoint-probes/axis-edges`, `outlines`). A backend
+    /// drawing no pixels strokes the path as given. A fill draws smooth.
+    Inset,
 }
 
 /// The shape of a stroke's open ends.
