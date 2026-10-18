@@ -107,8 +107,63 @@ impl Value for f64 {
 ///     unknown: Unknown,
 /// }
 /// ```
+///
+/// A value read in a spelling other than the shortest one that reads back to it keeps that
+/// spelling ([`Spelling`]), so a part writes again the text it was read from: PowerPoint
+/// writes seventeen significant digits and an exponent below 0.1
+/// (`3.8646307333130334E-2`). The spelling is no part of the value: it takes no part in
+/// equality, and a value made in code writes the shortest form.
 #[derive(Clone, Copy)]
-pub struct XsdDouble(pub f64);
+pub struct XsdDouble(pub f64, pub Spelling);
+
+/// How an [`XsdDouble`] was spelled where that is not its shortest form: its count of
+/// significant digits, and whether it was written with an exponent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Spelling {
+    /// Zero for the shortest form.
+    pub digits: u8,
+    pub exponent: bool,
+}
+
+impl Spelling {
+    /// `value` written with this spelling, `None` for the shortest form.
+    fn write(self, value: f64) -> Option<String> {
+        if self.digits == 0 || !value.is_finite() {
+            return None;
+        }
+        let precision = usize::from(self.digits) - 1;
+        if self.exponent {
+            return Some(format!("{value:.precision$E}"));
+        }
+        // The decimal exponent of the leading digit, read from the exponent form so it
+        // agrees with how the digits round.
+        let rounded = format!("{value:.precision$E}");
+        let magnitude: i64 = rounded.rsplit_once('E')?.1.parse().ok()?;
+        let decimals = usize::try_from(precision as i64 - magnitude).ok()?;
+        Some(format!("{value:.decimals$}"))
+    }
+
+    /// The spelling of `text`, read as `value`, when it is not the shortest form and this
+    /// type writes it again exactly; the shortest form otherwise.
+    fn of(text: &str, value: f64) -> Spelling {
+        let text = text.trim();
+        if !value.is_finite() || value.format() == text {
+            return Spelling::default();
+        }
+        let exponent = text.contains(['E', 'e']);
+        let mantissa = text.split(['E', 'e']).next().unwrap_or_default();
+        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+        let significant = digits.trim_start_matches('0').len();
+        let spelling = u8::try_from(significant)
+            .ok()
+            .filter(|d| *d > 0)
+            .map(|digits| Spelling { digits, exponent });
+        match spelling {
+            Some(s) if s.write(value).as_deref() == Some(text) => s,
+            _ => Spelling::default(),
+        }
+    }
+}
 
 impl fmt::Debug for XsdDouble {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -143,7 +198,7 @@ impl Hash for XsdDouble {
 
 impl From<f64> for XsdDouble {
     fn from(value: f64) -> Self {
-        XsdDouble(value)
+        XsdDouble(value, Spelling::default())
     }
 }
 
@@ -155,10 +210,10 @@ impl From<XsdDouble> for f64 {
 
 impl Value for XsdDouble {
     fn parse(s: &str) -> Result<Self, String> {
-        f64::parse(s).map(XsdDouble)
+        f64::parse(s).map(|v| XsdDouble(v, Spelling::of(s, v)))
     }
     fn format(&self) -> String {
-        self.0.format()
+        self.1.write(self.0).unwrap_or_else(|| self.0.format())
     }
 }
 

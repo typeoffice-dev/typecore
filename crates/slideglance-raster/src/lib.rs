@@ -25,9 +25,14 @@
 //! often the list draws it, and held until the call returns: one decoded
 //! copy per distinct picture of the list (at most
 //! `slideglance_image::MAX_PIXELS` pixels each), counted in
-//! [`Raster::decoded`]. Nothing is kept between calls: the faces and the
-//! picture bytes the caller hands over are referenced only while the call
-//! runs.
+//! [`Raster::decoded`]. The faces and the picture bytes the caller hands
+//! over are referenced only while the call runs. [`render`] keeps nothing
+//! between calls. [`print_raster`], the PDF backend's raster of a filtered
+//! SVG picture, keeps each raster in a cache the process shares, bounded by
+//! [`PRINT_CACHE_BYTES`], the rasters used longest ago released first, and
+//! all released by [`release_print_rasters`]; keyed by the content ids of
+//! the picture and its faces and by the raster's size and place, so a
+//! picture an edit leaves as it was takes its raster from the cache.
 
 mod canvas;
 mod convert;
@@ -38,14 +43,64 @@ mod outline;
 mod output;
 mod paint;
 mod picture;
+mod print;
 
 pub use error::RasterError;
 pub use output::Raster;
+pub use print::{
+    PRINT_CACHE_BYTES, PRINT_DPI, PrintBox, PrintKey, print_area, print_box, print_raster_bytes,
+    release_print_rasters,
+};
 
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, DisplayList, Item};
+use slideglance_draw::{Affine, DisplayList, ImageData, Item, Rect};
 use slideglance_font::FontFace;
+use slideglance_image::SvgPicture;
+
+/// A filtered SVG picture as PowerPoint prints it: its raster, the box on
+/// the print grid it covers, and the key it is cached under (equal keys,
+/// equal pixels, so a writer places one image for each).
+#[derive(Clone, Debug)]
+pub struct PrintRaster {
+    /// The pixels.
+    pub raster: Raster,
+    /// Where they lie on the print grid.
+    pub print: PrintBox,
+    /// The cache key.
+    pub key: PrintKey,
+}
+
+/// `svg`, the filtered SVG picture `image` holds, drawn as PowerPoint
+/// prints it: into the raster [`print_area`] gives for the box `place` (the
+/// image's pixels to slide px) lays the image on, cut to `visible` (slide
+/// px), its text set in `faces`; `None` when none of it is visible. The
+/// raster comes from the print raster cache when an earlier call drew it.
+///
+/// # Errors
+///
+/// The errors of [`render`].
+pub fn print_raster(
+    image: &ImageData,
+    svg: &SvgPicture,
+    faces: &[Arc<FontFace>],
+    place: Affine,
+    visible: Rect,
+) -> Result<Option<PrintRaster>, RasterError> {
+    svg.list.validate()?;
+    let laid = place.covering(svg.list.bounds());
+    let Some(print) = print_area(laid, visible) else {
+        return Ok(None);
+    };
+    let mut painter = canvas::Painter::new(faces);
+    let (pixmap, key) = painter.print_pixmap(image, svg, convert::affine(place), print)?;
+    let (losses, decoded, printed) = painter.finish();
+    Ok(Some(PrintRaster {
+        raster: Raster::new(print.width, print.height, pixmap, losses, decoded, printed),
+        print,
+        key,
+    }))
+}
 
 /// The most pixels a target or a filter's working area may hold:
 /// 2^26, 8192 by 8192.
@@ -117,13 +172,14 @@ pub fn render_items(
     let mut target = canvas::Target::new(width, height)?;
     painter.items(&mut target, list, items, convert::affine(transform))?;
     let pixels = target.finish();
-    let (losses, decoded) = painter.finish();
+    let (losses, decoded, printed) = painter.finish();
     Ok(Raster::new(
         u32::from(pixels.width()),
         u32::from(pixels.height()),
-        pixels,
+        Arc::new(pixels),
         losses,
         decoded,
+        printed,
     ))
 }
 

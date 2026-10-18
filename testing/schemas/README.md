@@ -277,13 +277,14 @@ is listed without a hash.
 python3 testing/schemas/verify.py
 ```
 
-## `ms-pptx/`: namespaces the SDK does not describe
+## `ms-pptx/`: what the SDK does not describe
 
 The Open XML SDK publishes no description of some extension namespaces whose schema [MS-PPTX]
-publishes. Each file here is one such namespace, written by hand in the SDK's description form from
-the [MS-PPTX] sections its `Source` field names, with the namespace's `Prefix` and
-`TargetNamespace`, and a `Placements` list for each element [MS-PPTX] adds to an ECMA-376 type's
-content model. `tools/model-gen/gen.py` reads every file here with the SDK descriptions (its
+publishes, and places some elements it describes in none of the extensions [MS-PPTX] adds them
+to. Each file here is one namespace, written by hand in the SDK's description form from the
+[MS-PPTX] sections its `Source` field names, with the namespace's `Prefix` and `TargetNamespace`,
+its `Types` where the SDK describes none, and a `Placements` list for each element [MS-PPTX] adds
+to a type's content model. `tools/model-gen/gen.py` reads every file here with the SDK descriptions (its
 `SUPPLEMENTS`), and `testing/coverage/rows.py` and `testing/schema-instances` read them through it;
 `slideglance-ooxml`'s namespace table holds each file's prefix.
 
@@ -293,4 +294,5 @@ content model. `tools/model-gen/gen.py` reads every file here with the SDK descr
 
 | File | Prefix | Namespace | [MS-PPTX] sections | SHA-256 |
 | --- | --- | --- | --- | --- |
+| `schemas_microsoft_com_office_powerpoint_2015_main.json` | `p16` | `http://schemas.microsoft.com/office/powerpoint/2015/main` | 2.2.17 (`designElem` in the `ext` of `p:nvPr`'s extension list), 2.5.1.1, 2.5.3.1, 5.6; placement only, the SDK describes the type | `32fb31a97c7843126f4184abbe711001f669e774e7ddb7e3a804c7b58ddd84e7` |
 | `schemas_microsoft_com_office_powerpoint_2015_09_main.json` | `p159` | `http://schemas.microsoft.com/office/powerpoint/2015/09/main` | 2.2.1 (`morph` in the choice of `p:CT_SlideTransition`), 2.6.1.1, 2.6.3.1, 2.6.4.1, 5.4 | `af6c5ba014af6d5efc3a1ceab700f2a6c3c7967d357ea31c9df2dbebf77854d2` |

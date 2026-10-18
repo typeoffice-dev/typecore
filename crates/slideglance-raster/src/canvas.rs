@@ -92,6 +92,9 @@ pub(crate) struct Painter<'f> {
     losses: Vec<SvgLoss>,
     /// How many picture files were decoded or read, each once.
     pub(crate) decoded: usize,
+    /// How many filtered SVG pictures were drawn into a print raster, and
+    /// how many were taken from the print raster cache.
+    pub(crate) printed: (usize, usize),
 }
 
 impl<'f> Painter<'f> {
@@ -103,15 +106,21 @@ impl<'f> Painter<'f> {
             svg_fonts: None,
             losses: Vec::new(),
             decoded: 0,
+            printed: (0, 0),
         }
     }
 
-    /// What SVG pictures lost, each kind once, and how many picture files
-    /// were decoded or read.
-    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize) {
+    /// The faces glyph runs are drawn from.
+    pub(crate) fn faces(&self) -> &[Arc<FontFace>] {
+        self.faces
+    }
+
+    /// What SVG pictures lost, each kind once, how many picture files
+    /// were decoded or read, and the print rasters drawn and reused.
+    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize, (usize, usize)) {
         self.losses.sort();
         self.losses.dedup();
-        (self.losses, self.decoded)
+        (self.losses, self.decoded, self.printed)
     }
 
     pub(crate) fn lose(&mut self, losses: &[SvgLoss]) {
