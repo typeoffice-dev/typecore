@@ -135,11 +135,10 @@ impl Spelling {
         if self.exponent {
             return Some(format!("{value:.precision$E}"));
         }
-        let magnitude = if value == 0.0 {
-            0
-        } else {
-            value.abs().log10().floor() as i64
-        };
+        // The decimal exponent of the leading digit, read from the exponent form so it
+        // agrees with how the digits round.
+        let rounded = format!("{value:.precision$E}");
+        let magnitude: i64 = rounded.rsplit_once('E')?.1.parse().ok()?;
         let decimals = usize::try_from(precision as i64 - magnitude).ok()?;
         Some(format!("{value:.decimals$}"))
     }
