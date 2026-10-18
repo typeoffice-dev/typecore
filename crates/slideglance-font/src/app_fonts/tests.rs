@@ -149,3 +149,28 @@ fn a_checked_set_over_the_fetched_folder_is_kept() {
         .unwrap_or_else(|e| panic!("run scripts/fetch-fonts.py: {e}"));
     assert!(set.require_a_face().is_ok());
 }
+
+#[test]
+fn a_file_not_arrived_yet_is_pending_and_read_once_it_arrives() {
+    let files = app_font_files().expect("the lock reads");
+    let carlito = files
+        .iter()
+        .find(|f| f.family == "Carlito" && f.style == AppStyle::Regular)
+        .expect("Carlito is pinned");
+    let source = ArrivingSource::new();
+    let set = AppFonts::new(source.clone()).expect("the lock reads");
+    assert!(set.face("Carlito", FontStyle::default()).is_none());
+    assert_eq!(set.pending(), vec![carlito.file.clone()]);
+    assert!(set.failures().is_empty(), "{:?}", set.failures());
+    assert_eq!(set.generation(), 0);
+
+    let bytes = crate::test_fonts::read(&carlito.file).expect("run scripts/fetch-fonts.py");
+    source.insert(carlito.file.clone(), Arc::new(bytes.clone()));
+    assert_eq!(set.generation(), 1);
+    let face = set
+        .face("Carlito", FontStyle::default())
+        .expect("the face that arrived is read");
+    assert_eq!(face.data(), bytes.as_slice());
+    assert!(set.pending().is_empty(), "{:?}", set.pending());
+    assert!(set.failures().is_empty(), "{:?}", set.failures());
+}
