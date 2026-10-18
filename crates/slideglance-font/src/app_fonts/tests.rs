@@ -108,3 +108,41 @@ fn an_empty_source_reads_no_face() {
     let set = AppFonts::new(MemorySource::new()).expect("the lock reads");
     assert!(!set.reads_a_face());
 }
+
+#[test]
+fn a_checked_set_over_a_missing_folder_is_refused_with_the_first_file() {
+    let dir = std::env::temp_dir().join("slideglance-no-such-font-folder");
+    assert!(!dir.exists(), "{} exists", dir.display());
+    let Err(error) = AppFonts::checked(DirectorySource::new(dir.clone())) else {
+        panic!("a set that reads no face is refused");
+    };
+    assert!(matches!(error, AppFontError::NoFace { .. }), "{error:?}");
+    let text = error.to_string();
+    assert!(text.starts_with("the app font set reads no face: "), "{text}");
+    let first = dir.join("LiberationSans-Regular.ttf");
+    assert!(text.contains(&*first.to_string_lossy()), "{text}");
+}
+
+#[test]
+fn a_checked_set_over_an_empty_source_is_refused() {
+    let Err(error) = AppFonts::checked(MemorySource::new()) else {
+        panic!("a set that reads no face is refused");
+    };
+    assert!(error.to_string().contains("was not supplied"), "{error}");
+    let set = AppFonts::new(MemorySource::new()).expect("the lock reads");
+    assert!(matches!(
+        set.require_a_face(),
+        Err(AppFontError::NoFace { .. })
+    ));
+}
+
+#[test]
+fn a_checked_set_over_the_fetched_folder_is_kept() {
+    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
+        std::path::PathBuf::from,
+    );
+    let set = AppFonts::checked(DirectorySource::new(dir))
+        .unwrap_or_else(|e| panic!("run scripts/fetch-fonts.py: {e}"));
+    assert!(set.require_a_face().is_ok());
+}

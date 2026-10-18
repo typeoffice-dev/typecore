@@ -131,6 +131,12 @@ pub enum AppFontError {
         /// What the parser said.
         error: FontError,
     },
+    /// The set reads none of the [`LAST_RESORT_FAMILIES`] faces: its folder is missing or
+    /// holds none of the files, so no run finds a face.
+    NoFace {
+        /// The first failure the set recorded, or empty when it recorded none.
+        first: String,
+    },
 }
 
 impl fmt::Display for AppFontError {
@@ -140,6 +146,7 @@ impl fmt::Display for AppFontError {
             Self::Read { file, error } => write!(f, "app font {file} could not be read: {error}"),
             Self::Hash { file } => write!(f, "app font {file} is not the file fonts.lock pins"),
             Self::Parse { file, error } => write!(f, "app font {file} does not parse: {error}"),
+            Self::NoFace { first } => write!(f, "the app font set reads no face: {first}"),
         }
     }
 }
@@ -319,6 +326,21 @@ impl AppFonts {
         })
     }
 
+    /// The set the lock pins, read through `source`, refused when it reads none of the
+    /// [`LAST_RESORT_FAMILIES`] faces ([`require_a_face`](Self::require_a_face)). Every command
+    /// that lays out or draws text builds its set here, so a missing or empty folder stops it at
+    /// startup with the first file that did not read.
+    ///
+    /// # Errors
+    ///
+    /// [`AppFontError::Lock`] when the compiled-in lock does not read, and
+    /// [`AppFontError::NoFace`] when the set reads no face.
+    pub fn checked(source: impl AppFontSource + 'static) -> Result<Self, AppFontError> {
+        let set = Self::new(source)?;
+        set.require_a_face()?;
+        Ok(set)
+    }
+
     /// The files the set holds, as the lock lists them.
     #[must_use]
     pub fn files(&self) -> &[AppFontFile] {
@@ -382,6 +404,22 @@ impl AppFonts {
         LAST_RESORT_FAMILIES
             .iter()
             .any(|family| self.face(family, FontStyle::default()).is_some())
+    }
+
+    /// Fails when the set reads no face ([`reads_a_face`](Self::reads_a_face)), naming the first
+    /// file that did not read. Measuring text through such a set walks the whole failing chain for
+    /// every fragment, which takes minutes and shows nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`AppFontError::NoFace`] carrying the first failure the set recorded.
+    pub fn require_a_face(&self) -> Result<(), AppFontError> {
+        if self.reads_a_face() {
+            return Ok(());
+        }
+        Err(AppFontError::NoFace {
+            first: self.failures().into_iter().next().unwrap_or_default(),
+        })
     }
 
     /// The bytes of every face read so far: what this set holds in memory.
