@@ -71,9 +71,12 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PDFs read at 0.01
   at 1 or less is the `autoZero` layout. A line within a label band of the low edge (1.01 of
   five categories) pushes the plot in by what the labels overhang, a band and 1.5 pt less the
   distance. Past the last category the line stands on the far edge with the labels inside the
-  plot beside it. With `c:axPos` `r` a crossing at 1 or less drew the line on the plot's edge
-  over the first axis's labels, and one at 6 of five categories drew the labels in the low
-  side's band while the line stood on the far edge; those two are not drawn.
+  plot beside it. That is for an axis written for the category axis's low side (`c:axPos` `l`
+  on a `minMax` axis, `r` on a `maxMin` one). Written for the other side, a crossing after the
+  last category drew the line on the far edge and the labels in the low side's band as `low`
+  does, and a crossing at 1 or less on a `minMax` axis (`r`) drew the line on the plot's edge
+  with the labels beside it over the first axis's, the room of a stacked axis; a `maxMin` axis
+  written for `l` at 1 or less is the `autoZero` layout.
 - **`tickMarkSkip` n over a multi-level axis**: the tick marks and the leaf-row dividers stand
   at every nth boundary from the start (with tick marks none only the groups' dividers); an
   outer group's divider stands n - 1 boundaries after the group's first point (the first group's
