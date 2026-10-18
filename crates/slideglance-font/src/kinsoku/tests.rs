@@ -209,23 +209,20 @@ fn units_move_only_when_they_follow_a_number() {
 fn a_space_frees_a_sign_from_its_number_except_in_korean() {
     // Measured in PowerPoint 16.113 for Mac: `ja-JP`, `zh-CN` and
     // `zh-TW` runs broke `₩ 300` and `25 ℃` at the space; a `ko-KR`
-    // run kept `25 ℃` and `60 %` and broke `₩ 300`.
+    // run kept `25 ℃` and `60 %` and broke `₩ 300`. In 16.114 a `ja-JP`
+    // run kept `60 %` and the other signs of its list with the word before.
     let rules = Kinsoku::level(KinsokuLevel::Strict);
     for lang in ["ja-JP", "zh-CN", "zh-TW"] {
-        assert!(!forbids_spaced_break_in_run(
-            '5',
-            '℃',
-            &rules,
-            Some(lang),
-            false
-        ));
-        assert!(!forbids_spaced_break_in_run(
-            '0',
-            '%',
-            &rules,
-            Some(lang),
-            false
-        ));
+        assert_eq!(
+            forbids_spaced_break_in_run('5', '℃', &rules, Some(lang), false),
+            lang == "ja-JP",
+            "{lang}: 25 ℃"
+        );
+        assert_eq!(
+            forbids_spaced_break_in_run('0', '%', &rules, Some(lang), false),
+            lang == "ja-JP",
+            "{lang}: 60 %"
+        );
         assert!(!forbids_spaced_break_in_run(
             '￦',
             '3',
@@ -266,11 +263,11 @@ fn a_space_frees_a_sign_from_its_number_except_in_korean() {
 }
 
 #[test]
-fn a_chinese_run_lets_a_degree_sign_open_a_line() {
+fn a_chinese_run_lets_a_degree_or_percent_sign_open_a_line() {
     let rules = Kinsoku::level(KinsokuLevel::Strict);
     for lang in ["zh-CN", "zh-TW"] {
         assert!(!forbids_break_for('５', '℃', &rules, Some(lang)), "{lang}");
-        assert!(forbids_break_for('５', '％', &rules, Some(lang)), "{lang}");
+        assert!(!forbids_break_for('５', '％', &rules, Some(lang)), "{lang}");
     }
     for lang in ["ja-JP", "ko-KR"] {
         assert!(forbids_break_for('５', '℃', &rules, Some(lang)), "{lang}");
@@ -313,4 +310,105 @@ fn the_default_level_is_the_schema_default() {
     assert_eq!(KinsokuLevel::default(), KinsokuLevel::Strict);
     assert_eq!(KinsokuLevel::from_strict(true), KinsokuLevel::Strict);
     assert_eq!(KinsokuLevel::from_strict(false), KinsokuLevel::Standard);
+}
+
+/// Measured in PowerPoint 16.114 for Mac (`east-asian-slot` probe, `hangul`, `spaced` and
+/// `korean` decks): in a Korean run the vertical and small forms, `¢ ‰ ′ ″ ℉`, the ellipsis
+/// and dashes, `ー` and `々` open a line, and the opening vertical and small forms, `〖 〘 〚 〝 ‵ #
+/// ₩ £ ¥` end one.
+#[test]
+fn a_korean_line_opens_and_ends_on_what_its_lists_leave_out() {
+    let rules = Kinsoku::level(KinsokuLevel::Strict);
+    let ko = Some("ko-KR");
+    for after in
+        "︰︱︳︴︶︸︺︼︾﹀﹂﹄﹏﹐﹑﹒﹔﹕﹖﹗﹚﹜﹞¢‰′″℉…‥⋯‧•–—―‖ー々ぁっ・｡､∶＞›〙〛｣".chars()
+    {
+        assert!(
+            !forbids_break_for('바', after, &rules, ko),
+            "a line opens on {after}"
+        );
+    }
+    for before in "︵︷︹︻︽︿﹁﹃﹙﹛﹝〖〘〚｢〝‵#＃₩£¥₽₹¢".chars() {
+        assert!(
+            !forbids_break_for(before, '사', &rules, ko),
+            "a line ends on {before}"
+        );
+    }
+}
+
+#[test]
+fn a_korean_line_keeps_off_its_start_and_end_what_its_lists_hold() {
+    let rules = Kinsoku::level(KinsokuLevel::Strict);
+    let ko = Some("ko-KR");
+    // The unit signs hold with a Hangul word before them as they do after a number.
+    for after in ">°℃￠%％)]}.,!?;:」』）］！？：；、。，．’”".chars() {
+        assert!(
+            forbids_break_for('바', after, &rules, ko),
+            "a line keeps off {after}"
+        );
+    }
+    // The currency signs hold whether a number follows or not.
+    for before in "([{〈《【〔｛‘“「『（［\\€￦$＄￡￥".chars() {
+        for after in ['사', '3'] {
+            assert!(
+                forbids_break_for(before, after, &rules, ko),
+                "a line keeps off ending on {before} before {after}"
+            );
+        }
+    }
+}
+
+/// CJK equality for the same characters: the closing vertical and small forms open a line
+/// in `ko-KR`, `ja-JP` and `zh-CN` runs and are held in `zh-TW` ones; `° ℃ % ％` are held by
+/// `ko-KR` and `ja-JP` and opened on by `zh-CN` and `zh-TW`.
+#[test]
+fn the_korean_lists_differ_from_the_other_scripts_where_powerpoint_differs() {
+    let rules = Kinsoku::level(KinsokuLevel::Strict);
+    for (lang, before, closing_forms_held, units_held) in [
+        ("ko-KR", '바', false, true),
+        ("ja-JP", '日', false, true),
+        ("zh-CN", '日', false, false),
+        ("zh-TW", '日', true, false),
+    ] {
+        assert_eq!(
+            forbids_break_for(before, '﹐', &rules, Some(lang)),
+            closing_forms_held,
+            "{lang}: ﹐"
+        );
+        for unit in ['°', '℃', '％'] {
+            assert_eq!(
+                forbids_break_for(before, unit, &rules, Some(lang)),
+                units_held,
+                "{lang}: {unit}"
+            );
+        }
+    }
+}
+
+/// Measured in PowerPoint 16.114 for Mac with Hangul, ideographs, digits and Latin letters
+/// around the mark (`east-asian-slot` probe, `hangul`, `spaced` and `glued` decks), where the
+/// earlier decks held no `…`, `．`, `［` or `＄`.
+#[test]
+fn some_marks_are_held_by_one_chinese_or_japanese_run_and_not_by_another() {
+    let rules = Kinsoku::level(KinsokuLevel::Strict);
+    // A line opens on the ellipsis in a Japanese run and keeps off it in the Chinese ones.
+    assert!(!forbids_break_for('日', '…', &rules, Some("ja-JP")));
+    assert!(forbids_break_for('日', '…', &rules, Some("zh-CN")));
+    assert!(forbids_break_for('漢', '…', &rules, Some("zh-TW")));
+    // A Simplified Chinese line does not end on the fullwidth full stop.
+    assert!(forbids_break_for('．', '日', &rules, Some("zh-CN")));
+    assert!(!forbids_break_for('．', '日', &rules, Some("zh-TW")));
+    assert!(!forbids_break_for('．', '日', &rules, Some("ja-JP")));
+    // A Traditional Chinese line ends on the fullwidth left square bracket.
+    assert!(!forbids_break_for('［', '漢', &rules, Some("zh-TW")));
+    assert!(forbids_break_for('［', '汉', &rules, Some("zh-CN")));
+    assert!(forbids_break_for('［', 'あ', &rules, Some("ja-JP")));
+    // A Chinese line ends on the fullwidth dollar sign before a number and keeps the number
+    // with `$` and with the yen and pound signs.
+    for lang in ["zh-CN", "zh-TW"] {
+        assert!(!forbids_break_for('＄', '5', &rules, Some(lang)), "{lang}");
+        assert!(forbids_break_for('$', '5', &rules, Some(lang)), "{lang}");
+        assert!(forbids_break_for('￥', '5', &rules, Some(lang)), "{lang}");
+    }
+    assert!(forbids_break_for('＄', '5', &rules, Some("ja-JP")));
 }

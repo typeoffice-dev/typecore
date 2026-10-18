@@ -47,17 +47,24 @@
 //! the run's language is the measured one below, where PowerPoint sets
 //! Korean apart from the other three.
 //!
-//! Four departures from the documented strings, each on purpose. The
-//! unit signs `%‰℃°` and the currency signs are held only beside a
-//! digit, where the documented sets hold them everywhere, and across a
-//! space only in a Korean run ([`forbids_spaced_break_in_run`]), and a
-//! Chinese run does not hold `℃` after a digit at all; the
-//! Korean set's fullwidth won sign `￦` is held in a Korean run only,
-//! since PowerPoint ends a Japanese or Chinese line on it; the Simplified
-//! Chinese no-end set lists the fullwidth full stop `．`, which would
-//! drag every sentence ending at a line's end onto the next line, and
-//! it is left out; and the ASCII quotes are left out of the no-start
-//! set because they open Latin tokens.
+//! A Korean run answers from lists of its own
+//! ([`EastAsianBreaking::korean_keeps_off_start`] and
+//! [`EastAsianBreaking::korean_keeps_off_end`]), because PowerPoint opens a
+//! Korean line on the vertical and small forms, on `¢ ‰ ′ ″`, on the dashes
+//! and on the iteration marks, which the documented Korean set names or the
+//! union adds, and keeps off its starts and ends only the marks those lists
+//! hold. It applies them at the break between two words, with or without a
+//! digit beside the sign.
+//!
+//! Two departures from the documented strings for the other three
+//! languages, each on purpose. The unit signs `%‰℃°` and the currency signs
+//! are held only beside a digit, where the documented sets hold them
+//! everywhere, and across a space only in the classes that do not name a
+//! number ([`forbids_spaced_break_in_run`]); a Japanese run holds its own
+//! list of them beside any character ([`EastAsianBreaking::never_opens_line`]
+//! and [`EastAsianBreaking::never_ends_line`]), and a Chinese run does not
+//! hold `℃` or `％` after a digit, nor `＄` before one. And the ASCII quotes
+//! are left out of the no-start set because they open Latin tokens.
 //!
 //! [`forbids_break`] is the whole interface: it answers whether a break
 //! between two adjacent characters is allowed. It is a pure function of
