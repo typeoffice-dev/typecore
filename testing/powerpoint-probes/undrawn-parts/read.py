@@ -4,6 +4,10 @@
   numbers), and the PDF's status in `reference.json`;
 - `labels-range`: per slide, the words of the chart's labels as PowerPoint's PDF holds them, left
   to right and top to bottom (`words`), the axis labels left out;
+- `fields-*`: the words of the chart's labels, as `labels-range`, nothing left out (the
+  charts' axes are deleted);
+- `canvas-*`: per slide, the pixel box (left, top, right, bottom, exclusive) of each probe colour
+  that slide shows (`boxes`), read from its PNG;
 - `font-*`: the faces PowerPoint's PDF embeds (`faces`, subset prefixes removed), and which other
   font deck the slide matches pixel for pixel (`same_as`).
 
@@ -18,8 +22,10 @@ import hashlib
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
+import zlib
 
 DECKS, ROOT, OUT = sys.argv[1:4]
 CASES = json.load(open(os.path.join(DECKS, "cases.json")))
@@ -50,13 +56,72 @@ def pdf(deck):
 WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="[\d.]+" yMax="[\d.]+">([^<]*)</word>')
 
 
-def words(path):
+def words(path, leave_out=AXIS_WORDS):
     html = subprocess.run(["pdftotext", "-bbox", path, "-"], check=True, capture_output=True, text=True).stdout
     out = []
     for page in html.split("<page ")[1:]:
         found = sorted(((float(x), float(y), t) for x, y, t in WORD.findall(page)), key=lambda w: (round(w[1]), w[0]))
-        out.append([[t, round(x, 1), round(y, 1)] for x, y, t in found if t not in AXIS_WORDS])
+        out.append([[t, round(x, 1), round(y, 1)] for x, y, t in found if t not in leave_out])
     return out
+
+
+def png_rows(path):
+    """The rows of an 8-bit RGB or RGBA PNG, unfiltered, and its bytes a pixel."""
+    data = open(path, "rb").read()
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, tag = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if tag == b"IHDR":
+            w, h, _, ctype = struct.unpack(">IIBB", body[:10])
+        elif tag == b"IDAT":
+            idat += body
+        pos += 12 + n
+    bpp = {2: 3, 6: 4}[ctype]
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    rows, prev = [], bytearray(stride)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line)
+        prev = line
+    return rows, bpp
+
+
+# The probe's colours, each with how far a pixel may stray from it and still count (the ink's
+# strokes are smoothed at their edges, the shapes' fills are flat).
+COLOURS = {"C0E0FF": 3, "FFE0C0": 3, "0000FF": 3, "FF0000": 120, "E71224": 60, "0070C0": 60, "00B050": 60}
+
+
+def boxes(path):
+    rows, bpp = png_rows(path)
+    found = {}
+    for name, tol in COLOURS.items():
+        want = [int(name[i:i + 2], 16) for i in (0, 2, 4)]
+        xs, ys = [], []
+        for y, r in enumerate(rows):
+            for x in range(len(r) // bpp):
+                if all(abs(r[x * bpp + k] - want[k]) <= tol for k in range(3)):
+                    xs.append(x)
+                    ys.append(y)
+        if xs:
+            found[name] = [min(xs), min(ys), max(xs) + 1, max(ys) + 1]
+    return found
 
 
 def faces(path):
@@ -80,6 +145,10 @@ for deck in CASES:
     doc = pdf(deck)
     if doc is not None and deck == "labels-range":
         entry["words"] = words(doc)
+    if doc is not None and deck.startswith("fields-"):
+        entry["words"] = words(doc, ())
+    if deck.startswith("canvas-"):
+        entry["boxes"] = [boxes(os.path.join(ROOT, deck, f"slide-{i + 1}.png")) for i in range(len(CASES[deck]))]
     if doc is not None and deck.startswith("font-"):
         entry["faces"] = faces(doc)
         entry["same_as"] = sorted(d for d, h in font_digests.items() if d != deck and h and h == font_digests[deck])
