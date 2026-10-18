@@ -6,7 +6,7 @@ use slideglance_draw::{EdgeMode, PathBuilder, Stroke};
 use vello_cpu::kurbo::{self, Shape};
 
 use super::*;
-use crate::outline::{outside_stroke, snapped_stroke};
+use crate::outline::line_fit;
 
 /// `path` stroked black `width` wide with `edges`, drawn on a 40 by 40
 /// target.
@@ -140,8 +140,10 @@ fn a_crisp_outline_keeps_the_dash_lengths_of_its_stated_width() {
         kurbo::PathEl::LineTo(kurbo::Point::new(40.0, 10.3)),
     ]);
     for scale in [1.0, 2.0] {
-        let (_, target) = snapped_stroke(&path, &style, kurbo::Affine::scale(scale), None)
-            .expect("a uniform scale");
+        let at = kurbo::Affine::scale(scale);
+        let (_, target) = line_fit(EdgeMode::Crisp, &path, style.width, at, None)
+            .expect("a uniform scale")
+            .stroke(&path, &style, at);
         assert_eq!(target.width, (2.55 * scale).round());
         assert_eq!(
             target.dash_pattern.as_slice(),
@@ -158,8 +160,10 @@ fn a_crisp_outline_rounds_the_width_of_its_curves() {
     let circle = kurbo::Circle::new((20.0, 20.0), 12.0).to_path(0.01);
     for (width, n) in [(1.2, 1.0), (2.45, 2.0), (2.55, 3.0), (3.3, 3.0)] {
         let style = kurbo::Stroke::new(width);
-        let (_, target) = snapped_stroke(&circle, &style, kurbo::Affine::IDENTITY, None)
-            .expect("a uniform scale");
+        let at = kurbo::Affine::IDENTITY;
+        let (_, target) = line_fit(EdgeMode::Crisp, &circle, width, at, None)
+            .expect("a uniform scale")
+            .stroke(&circle, &style, at);
         assert_eq!(target.width, n, "width {width}");
     }
 }
@@ -262,8 +266,10 @@ fn a_picture_line_on_other_geometry_fits_the_box_of_the_rectangle_rule() {
     let width = 2.45;
     let circle = kurbo::Circle::new((18.3, 18.3), 8.0 + width / 2.0).to_path(0.001);
     let style = kurbo::Stroke::new(width);
-    let (moved, target) =
-        outside_stroke(&circle, &style, kurbo::Affine::IDENTITY).expect("a uniform scale");
+    let at = kurbo::Affine::IDENTITY;
+    let (moved, target) = line_fit(EdgeMode::Outside, &circle, width, at, None)
+        .expect("a uniform scale")
+        .stroke(&circle, &style, at);
     let b = moved.bounding_box();
     for (got, want) in [(b.x0, 8.75), (b.y0, 8.75), (b.x1, 27.25), (b.y1, 27.25)] {
         assert!((got - want).abs() < 1e-6, "{b:?}");

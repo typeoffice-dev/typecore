@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, EdgeMode, GlyphRun, Item, PathItem};
+use slideglance_draw::{DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
 use slideglance_text::outline::run_outline;
@@ -15,7 +15,7 @@ use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Res
 
 use crate::convert;
 use crate::error::RasterError;
-use crate::outline::{anchored_stroke, inset_stroke, outside_stroke, snapped_stroke};
+use crate::outline::{Fit, line_fit};
 use crate::{MAX_PIXELS, MAX_SIDE};
 
 /// A pixel area being drawn into.
@@ -95,6 +95,10 @@ pub(crate) struct Painter<'f> {
     /// How many filtered SVG pictures were drawn into a print raster, and
     /// how many were taken from the print raster cache.
     pub(crate) printed: (usize, usize),
+    /// The fit of the line the items being drawn are moved with
+    /// (`slideglance_draw::Snap`): every point they draw goes through its
+    /// map, and a line drawn on the pixels takes the fit itself.
+    pub(crate) fit: Option<Fit>,
 }
 
 impl<'f> Painter<'f> {
@@ -107,6 +111,7 @@ impl<'f> Painter<'f> {
             losses: Vec::new(),
             decoded: 0,
             printed: (0, 0),
+            fit: None,
         }
     }
 
@@ -145,6 +150,11 @@ impl<'f> Painter<'f> {
         fonts
     }
 
+    /// `at` with the map of the line the items are moved with, if any.
+    pub(crate) fn moved(&self, at: kurbo::Affine) -> kurbo::Affine {
+        self.fit.map_or(at, |fit| fit.map * at)
+    }
+
     /// `items`, bottom first, through `at` (their space to the target's
     /// pixels), their faces and images `list`'s.
     pub(crate) fn items(
@@ -158,7 +168,7 @@ impl<'f> Painter<'f> {
             match item {
                 Item::Path(p) => self.path(target, list, p, at)?,
                 Item::Glyphs(run) => self.glyphs(target, list, run, at)?,
-                Item::Picture(picture) => self.picture(target, list, picture, at)?,
+                Item::Picture(picture) => self.picture(target, list, picture, self.moved(at))?,
                 Item::Group(group) => self.group(target, list, group, at)?,
             }
         }
@@ -179,17 +189,31 @@ impl<'f> Painter<'f> {
             .map(|f| kurbo::Rect::new(f.x, f.y, f.right(), f.bottom()));
         if p.stroke_first {
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, (p.edges, frame))?;
+                self.stroke(
+                    target,
+                    list,
+                    &path,
+                    stroke,
+                    at,
+                    (p.edges, frame, p.growth.as_deref()),
+                )?;
             }
             if let Some(fill) = &p.fill {
-                self.fill(target, list, &path, fill, at, crisp)?;
+                self.fill(target, list, &path, fill, self.moved(at), crisp)?;
             }
         } else {
             if let Some(fill) = &p.fill {
-                self.fill(target, list, &path, fill, at, crisp)?;
+                self.fill(target, list, &path, fill, self.moved(at), crisp)?;
             }
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, (p.edges, frame))?;
+                self.stroke(
+                    target,
+                    list,
+                    &path,
+                    stroke,
+                    at,
+                    (p.edges, frame, p.growth.as_deref()),
+                )?;
             }
         }
         Ok(())
@@ -228,36 +252,64 @@ impl<'f> Painter<'f> {
         path: &BezPath,
         stroke: &slideglance_draw::Stroke,
         at: kurbo::Affine,
-        (edges, frame): (EdgeMode, Option<kurbo::Rect>),
+        (edges, frame, growth): (EdgeMode, Option<kurbo::Rect>, Option<&Growth>),
     ) -> Result<(), RasterError> {
         if !self.set_paint(target, list, &stroke.paint, at)? {
             return Ok(());
         }
-        let ctx = &mut target.ctx;
         let style = convert::stroke(stroke);
         // A crisp, anchored, outside or inset stroke is drawn on the
         // target's pixels as PowerPoint draws an outline, a connector, a
-        // picture's line or an inset line (`crate::outline`); a map scaling
-        // the axes apart draws it smooth.
-        let on_target = match edges {
-            EdgeMode::Smooth => None,
-            EdgeMode::Crisp => snapped_stroke(path, &style, at, frame),
-            EdgeMode::Anchored => anchored_stroke(path, &style, at),
-            EdgeMode::Outside => outside_stroke(path, &style, at),
-            EdgeMode::Inset => inset_stroke(path, &style, at, frame),
+        // picture's line or an inset line (`crate::outline`), by the fit of
+        // the line it is moved with when there is one; a map scaling the
+        // axes apart draws it smooth.
+        let on_target = match (edges, self.fit) {
+            (EdgeMode::Smooth, _) => None,
+            (_, Some(fit)) => Some(fit),
+            (_, None) => line_fit(edges, path, style.width, at, frame),
         };
+        let ctx = &mut target.ctx;
         match on_target {
-            Some((device, target_style)) => {
+            Some(fit) => {
+                // A crisp outline whose geometry does not stretch with its
+                // frame is laid out again in the moved box.
+                let regrown = match (edges, growth, frame) {
+                    (EdgeMode::Crisp, Some(g), Some(f)) => fit
+                        .regrown(
+                            path,
+                            (&convert::path(&g.wider), &convert::path(&g.taller)),
+                            at,
+                            f,
+                        )
+                        .map(|device| (device, fit.style(&style))),
+                    _ => None,
+                };
+                let (device, target_style) =
+                    regrown.unwrap_or_else(|| fit.stroke(path, &style, at));
+                let through = fit.drawn_through();
                 let paint = *ctx.paint_transform();
-                ctx.set_paint_transform(at * paint);
-                ctx.set_transform(kurbo::Affine::IDENTITY);
+                ctx.set_paint_transform(through.inverse() * at * paint);
+                ctx.set_transform(through);
                 ctx.set_stroke(target_style);
                 ctx.stroke_path(&device);
             }
             None => {
-                ctx.set_transform(at);
-                ctx.set_stroke(style);
-                ctx.stroke_path(path);
+                // A stroke moved with a line drawn on the pixels goes
+                // through the line's map at a width the map leaves alone.
+                match self.fit.and_then(|fit| fit.moved_stroke(path, &style, at)) {
+                    Some((device, moved)) => {
+                        let paint = *ctx.paint_transform();
+                        ctx.set_paint_transform(at * paint);
+                        ctx.set_transform(kurbo::Affine::IDENTITY);
+                        ctx.set_stroke(moved);
+                        ctx.stroke_path(&device);
+                    }
+                    None => {
+                        ctx.set_transform(self.moved(at));
+                        ctx.set_stroke(style);
+                        ctx.stroke_path(path);
+                    }
+                }
             }
         }
         Ok(())
@@ -279,10 +331,17 @@ impl<'f> Painter<'f> {
             return Ok(());
         }
         if let Some(fill) = &run.fill {
-            self.fill(target, list, &outline, fill, at, false)?;
+            self.fill(target, list, &outline, fill, self.moved(at), false)?;
         }
         if let Some(stroke) = &run.stroke {
-            self.stroke(target, list, &outline, stroke, at, (EdgeMode::Smooth, None))?;
+            self.stroke(
+                target,
+                list,
+                &outline,
+                stroke,
+                at,
+                (EdgeMode::Smooth, None, None),
+            )?;
         }
         Ok(())
     }
