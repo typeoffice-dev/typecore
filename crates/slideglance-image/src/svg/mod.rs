@@ -115,6 +115,10 @@ pub struct SvgPicture {
     /// What the document holds that the list does not draw, each kind once,
     /// in order.
     pub losses: Vec<SvgLoss>,
+    /// True when an element of the document is drawn through a filter.
+    /// PowerPoint draws such a picture as a raster at a fixed resolution of
+    /// its box rather than as vectors (`slideglance-raster`'s print raster).
+    pub filtered: bool,
 }
 
 /// The SVG document `bytes` as a display list `width` by `height` px: the
@@ -142,6 +146,7 @@ pub fn read_svg(
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree =
         Tree::from_data(bytes, &options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
+    let filtered = !tree.filters().is_empty();
     let size = tree.size();
     let scale = slideglance_draw::Affine::scale(
         width / f64::from(size.width()),
@@ -163,7 +168,11 @@ pub fn read_svg(
         vec![Item::Group(root)]
     };
     list.validate()?;
-    Ok(SvgPicture { list, losses })
+    Ok(SvgPicture {
+        list,
+        losses,
+        filtered,
+    })
 }
 
 /// The ids of the elements whose stroke does not scale with the document

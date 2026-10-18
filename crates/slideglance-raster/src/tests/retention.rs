@@ -2,6 +2,8 @@
 //! draws many times is decoded once in the call.
 
 use slideglance_draw::{FaceRef, ImageData, ImageFormat, Picture};
+use slideglance_font::FontFace;
+use slideglance_image::{SvgFonts, SvgPicture, read_svg};
 
 use super::path::run;
 use super::picture::green_png;
@@ -15,7 +17,7 @@ const SVG_WITH_TEXT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="2
 
 /// A list drawing a glyph run, one PNG `K` times and one SVG picture
 /// with text twice.
-fn busy_list(faces: &[Arc<slideglance_font::FontFace>]) -> DisplayList {
+fn busy_list(faces: &[Arc<FontFace>]) -> DisplayList {
     let mut l = list(Vec::new());
     let face = l
         .add_face(FaceRef {
@@ -62,7 +64,7 @@ fn busy_list(faces: &[Arc<slideglance_font::FontFace>]) -> DisplayList {
 }
 
 /// The references held to the caller's faces, font file and picture bytes.
-fn holders(faces: &[Arc<slideglance_font::FontFace>], l: &DisplayList) -> Vec<usize> {
+fn holders(faces: &[Arc<FontFace>], l: &DisplayList) -> Vec<usize> {
     let file = faces[0].shared_data();
     let mut counts = vec![Arc::strong_count(&faces[0]), Arc::strong_count(&file) - 1];
     counts.extend(l.images().iter().map(|i| Arc::strong_count(&i.bytes)));
@@ -86,5 +88,81 @@ fn repeated_renders_keep_nothing_and_a_picture_drawn_often_is_decoded_once() {
         holders(&faces, &l),
         before,
         "nothing the call was handed is held"
+    );
+}
+
+/// `image` read as the SVG picture it holds, with no faces or `faces`.
+fn svg_of(image: &ImageData, faces: &[Arc<FontFace>]) -> SvgPicture {
+    let files: Vec<Arc<Vec<u8>>> = faces.iter().map(|f| f.shared_data()).collect();
+    read_svg(
+        &image.bytes,
+        f64::from(image.width),
+        f64::from(image.height),
+        &SvgFonts::new(&files),
+    )
+    .expect("a picture")
+}
+
+/// The print raster of `image` laid by `place`, its text set in `faces`.
+fn printed(image: &ImageData, faces: &[Arc<FontFace>], place: Affine) -> PrintRaster {
+    print_raster(
+        image,
+        &svg_of(image, faces),
+        faces,
+        place,
+        Rect::new(0.0, 0.0, 400.0, 400.0),
+    )
+    .expect("drawn")
+    .expect("visible")
+}
+
+#[test]
+fn a_filtered_svg_pictures_print_raster_is_drawn_once_across_exports() {
+    let image = super::picture::spread_svg("k-repeat");
+    let first = printed(&image, &[], Affine::IDENTITY);
+    assert_eq!(first.raster.printed(), (1, 0));
+    let held = print_raster_bytes();
+    assert!(held >= 32 * 32 * 4, "the raster is kept, {held} bytes held");
+    for i in 0..K {
+        // An edit elsewhere leaves the picture's bytes and place as they were.
+        let again = printed(&image, &[], Affine::IDENTITY);
+        assert_eq!(
+            again.raster.printed(),
+            (0, 1),
+            "export {i} reuses the raster"
+        );
+        assert_eq!(again.key, first.key);
+        assert_eq!(again.raster.premultiplied(), first.raster.premultiplied());
+    }
+    // Moving the picture lays it on the grid anew.
+    let moved = printed(&image, &[], Affine::translate(0.5, 0.0));
+    assert_eq!(moved.raster.printed(), (1, 0));
+    assert_ne!(moved.key, first.key);
+}
+
+#[test]
+fn a_print_raster_is_drawn_again_for_other_faces() {
+    let text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" id="faces-key"><filter id="f"><feGaussianBlur stdDeviation="0.5"/></filter><g filter="url(#f)"><text x="1" y="8" font-family="DejaVu Sans" font-size="8">Hi</text></g></svg>"##;
+    let image = ImageData {
+        format: ImageFormat::Svg,
+        bytes: Arc::from(text.as_bytes()),
+        width: 20,
+        height: 10,
+    };
+    let faces = faces();
+    assert_eq!(
+        printed(&image, &faces, Affine::IDENTITY).raster.printed(),
+        (1, 0)
+    );
+    assert_eq!(
+        printed(&image, &faces, Affine::IDENTITY).raster.printed(),
+        (0, 1)
+    );
+    // Another face table (here one face more) may set the text otherwise:
+    // not the raster drawn with the first.
+    let more = [faces[0].clone(), faces[0].clone()];
+    assert_eq!(
+        printed(&image, &more, Affine::IDENTITY).raster.printed(),
+        (1, 0)
     );
 }

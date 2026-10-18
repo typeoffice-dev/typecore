@@ -20,6 +20,8 @@ vello_cpu.workspace = true
 fearless_simd.workspace = true
 libm.workspace = true
 png.workspace = true
+# The content id the print raster cache keys a picture and a face file by.
+sha2.workspace = true
 
 [dev-dependencies]
 # A TIFF and a lossless WebP written for the picture tests.

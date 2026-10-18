@@ -281,7 +281,7 @@ pub(crate) fn walk_page(
     let flip = Affine::new([PT_PER_PX, 0.0, 0.0, -PT_PER_PX, 0.0, f64::from(height_pt)]);
     let mut canvas = Canvas::new(flip);
     canvas.content.transform(pdf_matrix(flip));
-    let mut walk = Walk::new(writer, page.faces, fonts);
+    let mut walk = Walk::new(writer, page.faces, fonts, bounds);
     render_items(
         &page.list.items,
         page.list,

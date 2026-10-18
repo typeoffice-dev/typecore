@@ -5,7 +5,7 @@ use std::io::Cursor;
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{Alpha, ImageData, ImageFormat, Opacity, Picture};
-use slideglance_image::SvgLoss;
+use slideglance_image::{SvgFonts, SvgLoss, read_svg};
 use tiff::encoder::{TiffEncoder, colortype};
 
 use super::*;
@@ -211,4 +211,67 @@ fn what_an_svg_picture_cannot_draw_is_reported() {
     l.items = vec![Item::Picture(picture)];
     // No glyph run, so no face to set the picture's text in.
     assert_eq!(drawn(&l).losses, vec![SvgLoss::Text]);
+}
+
+/// A 10 by 10 SVG picture: a red rectangle over its left half, every
+/// pixel spread one filter pixel to each side by a convolution, so how far
+/// the red reaches past x = 5 is one pixel of the raster the filter is
+/// computed on. `tag` makes the bytes, and so the print raster cache's
+/// entry, the calling test's own.
+pub(super) fn spread_svg(tag: &str) -> ImageData {
+    svg(
+        &format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" id="{tag}"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="10" height="10"><feConvolveMatrix order="3" kernelMatrix="0 0 0 1 1 1 0 0 0" divisor="1"/></filter><rect width="5" height="10" fill="#FF0000" filter="url(#f)"/></svg>"##
+        ),
+        10,
+        10,
+    )
+}
+
+#[test]
+fn a_filtered_svg_picture_is_drawn_as_vectors_and_printed_on_the_300_dpi_grid() {
+    let image = spread_svg("print-raster");
+    let (mut l, picture) = picture_list(image.clone(), Rect::new(0.0, 0.0, 10.0, 10.0), None);
+    l.items = vec![Item::Picture(picture)];
+    // A PNG draws the picture's items at its own pixels: the red fills the
+    // pixel past the rectangle.
+    let raster = drawn(&l);
+    assert_eq!(raster.printed(), (0, 0));
+    assert_eq!(px(&raster, 5, 5)[3], 255);
+    // The print raster computes the filter on the 300 dpi grid: 32 pixels
+    // over the 10 px box, the red one grid pixel past x = 15.6.
+    let svg = read_svg(&image.bytes, 10.0, 10.0, &SvgFonts::new(&[])).expect("a picture");
+    let printed = print_raster(
+        &image,
+        &svg,
+        &[],
+        Affine::IDENTITY,
+        Rect::new(0.0, 0.0, 40.0, 20.0),
+    )
+    .expect("drawn")
+    .expect("visible");
+    let (w, h) = (printed.raster.width(), printed.raster.height());
+    assert_eq!((w, h), (32, 32));
+    assert_eq!(printed.raster.printed(), (1, 0));
+    assert!(px(&printed.raster, 16, 16)[3] > 0, "spread one grid pixel");
+    assert_eq!(px(&printed.raster, 18, 16), [0; 4], "and no further");
+}
+
+#[test]
+fn a_print_raster_lies_on_the_300_dpi_grid_of_the_slide() {
+    // PowerPoint 16.114's rasters for these boxes, all at 180, 120 px.
+    for ((w, h), want) in [
+        ((600.0, 450.0), (1876, 1407)),
+        ((333.0, 251.0), (1042, 785)),
+        ((100.0, 77.0), (313, 241)),
+        ((601.0, 450.0), (1879, 1407)),
+    ] {
+        let print = print_box(180.0, 120.0, w, h);
+        assert_eq!((print.width, print.height), want, "a {w} by {h} box");
+        assert_eq!((print.x, print.y), (562.0, 375.0));
+    }
+    // Past MAX_PIXELS the grid is coarser, the raster within the limit.
+    let big = print_box(0.0, 0.0, 10_000.0, 10_000.0);
+    assert!(u64::from(big.width) * u64::from(big.height) <= MAX_PIXELS);
+    assert!(big.scale < PRINT_DPI / 96.0);
 }
