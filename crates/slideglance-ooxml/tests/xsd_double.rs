@@ -42,11 +42,20 @@ fn a_nan_equals_every_nan_and_nothing_else() {
 fn values_are_equal_when_they_are_written_the_same() {
     assert_eq!(XsdDouble::from(1.5), XsdDouble::from(1.5));
     assert_ne!(XsdDouble::from(1.5), XsdDouble::from(2.5));
-    assert_eq!(XsdDouble::from(f64::INFINITY), XsdDouble::from(f64::INFINITY));
-    assert_ne!(XsdDouble::from(f64::INFINITY), XsdDouble::from(f64::NEG_INFINITY));
+    assert_eq!(
+        XsdDouble::from(f64::INFINITY),
+        XsdDouble::from(f64::INFINITY)
+    );
+    assert_ne!(
+        XsdDouble::from(f64::INFINITY),
+        XsdDouble::from(f64::NEG_INFINITY)
+    );
     // `0` and `-0` write as different texts, so an edit from one to the other is a change.
     assert_ne!(XsdDouble::from(0.0), XsdDouble::from(-0.0));
-    assert_ne!(XsdDouble::from(0.0).format(), XsdDouble::from(-0.0).format());
+    assert_ne!(
+        XsdDouble::from(0.0).format(),
+        XsdDouble::from(-0.0).format()
+    );
 }
 
 #[test]
@@ -110,7 +119,10 @@ fn infinities_are_written_as_the_schema_spells_them() {
     assert_eq!(f64::INFINITY.format(), "INF");
     assert_eq!(f64::NEG_INFINITY.format(), "-INF");
     for x in [f64::INFINITY, f64::NEG_INFINITY] {
-        assert_eq!(XsdDouble::parse(&XsdDouble::from(x).format()), Ok(XsdDouble::from(x)));
+        assert_eq!(
+            XsdDouble::parse(&XsdDouble::from(x).format()),
+            Ok(XsdDouble::from(x))
+        );
     }
     // Every finite value keeps its shortest decimal form.
     for (x, text) in [
@@ -157,5 +169,8 @@ fn a_double_writes_again_the_spelling_it_was_read_in() {
     // A spelling this type cannot write again reads as the shortest form.
     assert_eq!(XsdDouble::parse("5e0").unwrap().format(), "5");
     assert_eq!(XsdDouble::parse(" 1.50 ").unwrap().format(), "1.50");
-    assert_eq!(XsdDouble::from(0.038646307333130334).format(), "0.038646307333130334");
+    assert_eq!(
+        XsdDouble::from(0.038646307333130334).format(),
+        "0.038646307333130334"
+    );
 }
