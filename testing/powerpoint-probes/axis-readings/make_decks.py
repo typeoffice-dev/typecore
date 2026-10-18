@@ -222,6 +222,108 @@ deck("side-width", [
 ])
 
 
+MORE = [
+    ("minMax, crossesAt 6", side("minMax", 6)),
+    ("minMax, crossesAt 3.5", side("minMax", 3.5)),
+    ("minMax, crossesAt 0", side("minMax", 0)),
+    ("maxMin, crossesAt 6", side("maxMin", 6)),
+    ("maxMin, crossesAt 3", side("maxMin", 3)),
+    ("minMax, crossesAt 3, 18 pt labels, title SECOND", combo(
+        second_cat=cat_axis(3, 4, delete=True), second_val=val_axis(
+            4, 3, 80, crosses_=3, rgb=GREEN, label_rgb=GREEN, size=1800, head=title("SECOND", GREEN, 1400)))),
+    ("minMax, crossesAt 1, 18 pt labels, title SECOND", combo(
+        second_cat=cat_axis(3, 4, delete=True), second_val=val_axis(
+            4, 3, 80, crosses_=1, rgb=GREEN, label_rgb=GREEN, size=1800, head=title("SECOND", GREEN, 1400)))),
+    ("minMax, crossesAt 3, first labels none", combo(
+        first_val=val_axis(2, 1, 40, labels="none"), second_cat=cat_axis(3, 4, delete=True),
+        second_val=val_axis(4, 3, 80, crosses_=3, rgb=GREEN, label_rgb=GREEN))),
+    ("minMax, crosses max, tickLblPos low", side("minMax", "max", labels="low")),
+    ("minMax, crosses autoZero, tickLblPos low", side("minMax", "autoZero", labels="low")),
+    ("maxMin, crosses autoZero, tickLblPos low", side("maxMin", "autoZero", labels="low")),
+    ("maxMin, crosses max, tickLblPos low, 18 pt labels, title SECOND", combo(
+        second_cat=cat_axis(3, 4, delete=True, orientation="maxMin"), second_val=val_axis(
+            4, 3, 80, crosses_="max", rgb=GREEN, label_rgb=GREEN, size=1800, labels="low",
+            head=title("SECOND", GREEN, 1400)))),
+    ("minMax, crosses max, tickLblPos low, first labels none", combo(
+        first_val=val_axis(2, 1, 40, labels="none"), second_cat=cat_axis(3, 4, delete=True),
+        second_val=val_axis(4, 3, 80, crosses_="max", rgb=GREEN, label_rgb=GREEN, labels="low"))),
+    ("maxMin, crosses max, tickLblPos low, first labels at 18 pt", combo(
+        first_val=val_axis(2, 1, 40, size=1800), second_cat=cat_axis(3, 4, delete=True, orientation="maxMin"),
+        second_val=val_axis(4, 3, 80, crosses_="max", rgb=GREEN, label_rgb=GREEN, labels="low"))),
+]
+deck("side-more", MORE)
+
+
+def at(k, orientation="minMax", size=1000, titled=False, first_labels=True):
+    head = title("SECOND", GREEN, 1400) if titled else ""
+    return combo(
+        first_val=val_axis(2, 1, 40) if first_labels else val_axis(2, 1, 40, labels="none"),
+        second_cat=cat_axis(3, 4, delete=True, orientation=orientation),
+        second_val=val_axis(4, 3, 80, crosses_=k, rgb=GREEN, label_rgb=GREEN, size=size, head=head))
+
+
+deck("side-at", [
+    ("minMax, crossesAt 1, 18 pt labels", at(1, size=1800)),
+    ("minMax, crossesAt 1, 10 pt labels, title", at(1, titled=True)),
+    ("minMax, crossesAt 2, 18 pt labels, title", at(2, size=1800, titled=True)),
+    ("minMax, crossesAt 7", at(7)),
+    ("maxMin, crossesAt 7", at(7, "maxMin")),
+    ("maxMin, crossesAt 1, 18 pt labels, title", at(1, "maxMin", 1800, True)),
+    ("maxMin, crossesAt 6, 18 pt labels, title", at(6, "maxMin", 1800, True)),
+    ("minMax, crossesAt 6, 18 pt labels, title", at(6, size=1800, titled=True)),
+    ("minMax, crossesAt 100", at(100)),
+    ("minMax, crossesAt 1, first labels none", at(1, first_labels=False)),
+    ("minMax, crossesAt 1.5", at(1.5)),
+    ("minMax, crossesAt 1.01", at(1.01)),
+    ("minMax, crossesAt 5.5", at(5.5)),
+    ("minMax, crossesAt 6, first labels none", at(6, first_labels=False)),
+    ("maxMin, crossesAt 2", at(2, "maxMin")),
+])
+
+
+def at2(k, second_size, first_size=1000, second_head="", first_head=""):
+    return combo(
+        first_val=val_axis(2, 1, 40, size=first_size, head=first_head),
+        second_cat=cat_axis(3, 4, delete=True),
+        second_val=val_axis(4, 3, 80, crosses_=k, rgb=GREEN, label_rgb=GREEN, size=second_size, head=second_head))
+
+
+deck("side-at2", [
+    ("crossesAt 1: second 10, first 10", at2(1, 1000)),
+    ("crossesAt 1: second 11, first 10", at2(1, 1100)),
+    ("crossesAt 1: second 12, first 10", at2(1, 1200)),
+    ("crossesAt 1: second 14, first 10", at2(1, 1400)),
+    ("crossesAt 1: second 10, first 8", at2(1, 1000, 800)),
+    ("crossesAt 1: second 10, first 12", at2(1, 1000, 1200)),
+    ("crossesAt 1: second 10, first 18", at2(1, 1000, 1800)),
+    ("crossesAt 1: second 8, first 10", at2(1, 800)),
+    ("crossesAt 1: second 10, first 10, first title", at2(1, 1000, first_head=title("FIRST", "000000", 1400))),
+    ("crossesAt 1: second 10, first 10, second title", at2(1, 1000, second_head=title("SECOND", GREEN, 1400))),
+    ("crossesAt 1: second 10 (80), first 10 four digits", combo(
+        first_val=val_axis(2, 1, 4000), second_cat=cat_axis(3, 4, delete=True),
+        second_val=val_axis(4, 3, 80, crosses_=1, rgb=GREEN, label_rgb=GREEN))),
+    ("crossesAt 1: second 10 (8000), first 10", combo(
+        second_cat=cat_axis(3, 4, delete=True),
+        second_val=val_axis(4, 3, 8000, crosses_=1, rgb=GREEN, label_rgb=GREEN))),
+])
+
+
+def sec(orientation, crosses_, labels, titled=False, size=1000):
+    head = title("SECOND", GREEN, 1400, "-5400000") if titled else ""
+    return combo(second_cat=cat_axis(3, 4, delete=True, orientation=orientation),
+                 second_val=val_axis(4, 3, 80, crosses_=crosses_, rgb=GREEN, label_rgb=GREEN, labels=labels,
+                                     head=head, size=size))
+
+
+deck("side-high", [
+    ("minMax, crosses autoZero, tickLblPos high", sec("minMax", "autoZero", "high")),
+    ("maxMin, crosses autoZero, tickLblPos high", sec("maxMin", "autoZero", "high")),
+    ("minMax, crosses max, tickLblPos low, title", sec("minMax", "max", "low", True)),
+    ("minMax, crosses autoZero, tickLblPos high, title", sec("minMax", "autoZero", "high", True)),
+    ("minMax, crosses max, tickLblPos low, 18 pt, title", sec("minMax", "max", "low", True, 1800)),
+])
+
+
 # Multi-level category labels: columns over two (and three) levels, the axis stating each tick mark.
 def multi_ref(levels, count):
     """`levels` lists the outer levels, each a list of `(idx, label)`."""
@@ -236,8 +338,16 @@ TWO = [[(0, "H1"), (3, "H2")]]
 THREE = [[(0, "A"), (2, "B"), (4, "C")], [(0, "X"), (4, "Y")]]
 
 
-def levels(ticks="none", minor="none", outer=TWO, bar=False, axis_line=True, extra="", skip="", lines=True):
-    cat = multi_ref(outer, 5)
+def levels(ticks="none", minor="none", outer=TWO, bar=False, axis_line=True, extra="", skip="", lines=True, count=5):
+    if count == 6 and len(cd.CATEGORIES) == 5:
+        saved = cd.CATEGORIES, cd.VALUES
+        cd.CATEGORIES = cd.CATEGORIES + ["Q6"]
+        cd.VALUES = [v + [v[0]] for v in cd.VALUES]
+        try:
+            return levels(ticks, minor, outer, bar, axis_line, extra, skip, lines, 6)
+        finally:
+            cd.CATEGORIES, cd.VALUES = saved
+    cat = multi_ref(outer, count)
     if bar:
         group = ('<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
                  + cd.bar_series(cat)
@@ -255,6 +365,24 @@ def levels(ticks="none", minor="none", outer=TWO, bar=False, axis_line=True, ext
     val_ax = val_axis(2, 1, 40, pos=vpos, ticks="none", label_rgb="404040")
     return cd.space(group + cat_ax + val_ax + plot_fill())
 
+
+SIX = [[(0, "H1"), (3, "H2")]]
+SKIP = [
+    ("6 categories, tick out, tickMarkSkip 2", levels("out", skip='<c:tickMarkSkip val="2"/>', count=6, outer=SIX)),
+    ("6 categories, tick out, tickMarkSkip 3", levels("out", skip='<c:tickMarkSkip val="3"/>', count=6, outer=SIX)),
+    ("6 categories, tick none, tickMarkSkip 3", levels("none", skip='<c:tickMarkSkip val="3"/>', count=6, outer=SIX)),
+    ("5 categories, tick out, tickMarkSkip 3", levels("out", skip='<c:tickMarkSkip val="3"/>')),
+    ("5 categories, tick out, tickMarkSkip 5", levels("out", skip='<c:tickMarkSkip val="5"/>')),
+    ("5 categories, tick out, tickMarkSkip 1", levels("out", skip='<c:tickMarkSkip val="1"/>')),
+    ("5 categories, three levels, tick out, tickMarkSkip 2", levels("out", skip='<c:tickMarkSkip val="2"/>', outer=THREE)),
+    ("5 categories, three levels, tick none, tickMarkSkip 3", levels("none", skip='<c:tickMarkSkip val="3"/>', outer=THREE)),
+    ("5 categories, tick cross, tickMarkSkip 2", levels("cross", skip='<c:tickMarkSkip val="2"/>')),
+    ("5 categories, tick out, tickMarkSkip 2, minor out", levels("out", "out", skip='<c:tickMarkSkip val="2"/>')),
+    ("bar, 5 categories, tick out, tickMarkSkip 2", levels("out", skip='<c:tickMarkSkip val="2"/>', bar=True)),
+    ("bar, 5 categories, tick none, tickMarkSkip 2", levels("none", skip='<c:tickMarkSkip val="2"/>', bar=True)),
+    ("5 categories, one level, tick out, tickMarkSkip 2", levels("out", skip='<c:tickMarkSkip val="2"/>', outer=[])),
+]
+deck("levels-skip", SKIP)
 
 LEVELS = [
     ("two levels, majorTickMark none", levels("none")),

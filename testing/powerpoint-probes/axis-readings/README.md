@@ -24,7 +24,12 @@ span with its colour, all in pt from the frame's top-left.
 | `side` | the second category axis `minMax` or `maxMin` against the second value axis crossing `max`, `autoZero`, `min`, `crossesAt` 1 and 5, or stating nothing, and `c:axPos` `l` and `r`; the second category axis deleted and drawn |
 | `side-room` | the second value axis on the left with its labels left out, at 18 pt, over a first axis with no labels, with a title, both titled; on the right with a title; both pairs on the right; the first on the right and the second on the left; `tickLblPos` `high` and `low`; crossing tick marks |
 | `side-step` | the first axis's labels at 18 pt and at four digits, the second's at four digits; tick marks none and crossing; a title on the first axis alone, with and without its labels; a title on the second axis without labels; both pairs on the right with titles and 18 pt labels on the second; gridlines on both |
+| `side-more` | `crossesAt` 6, 3.5 and 0 on a `minMax` category axis, 6 and 3 on a `maxMin` one, with 18 pt labels and a title, with no first labels; `tickLblPos` `low` on each crossing and orientation, with a title, with 18 pt labels |
+| `side-at` | `crossesAt` 1, 1.01, 1.5, 2, 5.5, 6, 7 and 100 on a `minMax` category axis, 1, 2, 6 and 7 on a `maxMin` one, with `c:axPos` `l`, with 18 pt labels, a title, no first labels |
+| `side-at2` | `crossesAt` 1 with the labels of the two axes at 8 to 18 pt, titled, with four-digit labels |
+| `side-high` | `tickLblPos` `high` on `autoZero` crossings, `low` on `max` with a title and 18 pt labels |
 | `side-width` | line widths of 0.75 and 6 pt on either value axis |
+| `levels-skip` | `tickMarkSkip` 1, 2, 3 and 5 over 5 and 6 points with two and three levels, tick marks none, out and cross, minor tick marks, one level, a horizontal bar chart |
 | `levels` | a two-level category axis with `majorTickMark` `none`, `out`, `in` and `cross`, with `minorTickMark` `out`, without an axis line, with `tickMarkSkip` 2; a three-level axis with `none` and `out`; a horizontal bar chart's two-level axis with each mark |
 
 ## Results
@@ -55,6 +60,23 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PDFs read at 0.01
   marks alone bring none. No axis line, no dividers. A three-level axis (`none`) runs a divider
   through the rows of each level that starts a group there. The bar chart's left axis is the
   same turned.
-- **Not drawn**: `tickMarkSkip` 2 over five categories put the tick marks and the leaf dividers
-  at boundaries 0, 2 and 4, and the outer-row dividers at 0 and 4 only (not at the second
-  group's start, not at the end).
+- **Tick label position**: `low` and `high` put the labels at the category axis's low or high
+  end and leave the line on the edge it crosses: `max` on a `minMax` category axis with `low`
+  has the line on the right edge and the labels left, in the band beside (outside) the first
+  axis's, without the step; `autoZero` with `high` the mirror. A title stays on the line's side.
+  The side the labels stand on gives the room, and the line takes none.
+- **`crossesAt`**: the line stands at the start of category k along the axis (k - 1 slots of the
+  plot, 0 for k of 1 or less, all of it past the last), the labels beside it toward the axis's
+  low end, with no room in the frame; a title takes its box and 6 pt on that side. A crossing
+  at 1 or less is the `autoZero` layout. A line within a label band of the low edge (1.01 of
+  five categories) pushes the plot in by what the labels overhang, a band and 1.5 pt less the
+  distance. Past the last category the line stands on the far edge with the labels inside the
+  plot beside it. With `c:axPos` `r` a crossing at 1 or less drew the line on the plot's edge
+  over the first axis's labels, and one at 6 of five categories drew the labels in the low
+  side's band while the line stood on the far edge; those two are not drawn.
+- **`tickMarkSkip` n over a multi-level axis**: the tick marks and the leaf-row dividers stand
+  at every nth boundary from the start (with tick marks none only the groups' dividers); an
+  outer group's divider stands n - 1 boundaries after the group's first point (the first group's
+  at the start), through the outer rows only, and none past the last boundary: 5 points, n of 2:
+  at 0 and 4; n of 3: at 0 and 5; n of 5: at 0 only; 6 points, n of 2: at 0 and 4, n of 3: at
+  0 and 5; three levels, n of 2: the second level's at 0 and 3, the third's at 0 and 5.
