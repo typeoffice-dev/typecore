@@ -280,9 +280,9 @@ def range_ext(values=RANGE):
             f'{str_cache(values, "c15:dlblRangeCache")}</c15:datalabelsRange></c:ext></c:extLst>')
 
 
-def rich_label(idx, runs, flags, table="", show_range=None):
+def rich_label(idx, runs, flags, table="", show_range=None, pos="outEnd"):
     return (f'<c:dLbl><c:idx val="{idx}"/><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>{runs}</a:p></c:rich></c:tx>'
-            f'<c:dLblPos val="outEnd"/>{flags}{labels_ext(show_range, table)}</c:dLbl>')
+            f'<c:dLblPos val="{pos}"/>{flags}{labels_ext(show_range, table)}</c:dLbl>')
 
 
 def fld(kind, text, guid):
@@ -380,6 +380,223 @@ font_deck("font-sg1", "SlideGlance 1's embedded Slideglance Probe Hangul, a Hang
           "font1.fntdata", open(os.path.join(HERE, "sg1-probe-hangul.fntdata"), "rb").read(),
           listed="Slideglance Probe Hangul", run_face="Slideglance Probe Hangul", slots=("latin", "ea", "cs"),
           text="한글 Probe")
+
+
+# ── T16k: the canvas box around ink, the other label fields, faces PowerPoint embeds ──────────
+INK2 = (b"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+        b'<inkml:ink xmlns:inkml="http://www.w3.org/2003/InkML"><inkml:definitions><inkml:context xml:id="ctx0">'
+        b'<inkml:inkSource xml:id="inkSrc0"><inkml:traceFormat><inkml:channel name="X" type="integer" max="32767" units="cm"/>'
+        b'<inkml:channel name="Y" type="integer" max="32767" units="cm"/></inkml:traceFormat><inkml:channelProperties>'
+        b'<inkml:channelProperty channel="X" name="resolution" value="1000" units="1/cm"/>'
+        b'<inkml:channelProperty channel="Y" name="resolution" value="1000" units="1/cm"/></inkml:channelProperties>'
+        b'</inkml:inkSource></inkml:context><inkml:brush xml:id="br0"><inkml:brushProperty name="width" value="0.01" units="cm"/>'
+        b'<inkml:brushProperty name="height" value="0.01" units="cm"/><inkml:brushProperty name="color" value="#E71224"/>'
+        b'</inkml:brush></inkml:definitions><inkml:trace contextRef="#ctx0" brushRef="#br0">0 0, 8000 4000</inkml:trace></inkml:ink>')
+
+
+def canvas_ink_at(box, rid="rId3"):
+    return (f'<mc:AlternateContent xmlns:mc="{MC}"><mc:Choice xmlns:a14="{A14}" Requires="a14">'
+            f'<a14:contentPart r:id="{rid}"><a14:nvContentPartPr><a14:cNvPr id="4" name="Ink 4"/>'
+            f'<a14:cNvContentPartPr/></a14:nvContentPartPr>{xfrm(*box, tag="a14:xfrm")}</a14:contentPart>'
+            '</mc:Choice><mc:Fallback/></mc:AlternateContent>')
+
+
+OTHER_RECT = ('<a:sp><a:nvSpPr><a:cNvPr id="5" name="Other"/><a:cNvSpPr/></a:nvSpPr><a:spPr>'
+              f'{xfrm(0, 0, 280, 140)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{solid("FFE0C0")}</a:spPr></a:sp>')
+BOX_CASES = [
+    ("the rectangle alone", CANVAS_RECT, "rId3"),
+    ("the rectangle and ink 280 x 140 pt at 0, 0", CANVAS_RECT + canvas_ink_at((0, 0, 280, 140)), "rId3"),
+    ("the rectangle and ink 140 x 70 pt at 0, 0", CANVAS_RECT + canvas_ink_at((0, 0, 140, 70)), "rId3"),
+    ("the rectangle and ink 280 x 140 pt at 100, 40", CANVAS_RECT + canvas_ink_at((100, 40, 280, 140)), "rId3"),
+    ("the rectangle and an orange rectangle 280 x 140 pt at 0, 0", CANVAS_RECT + OTHER_RECT, "rId3"),
+    ("the rectangle and a thin one-trace ink 280 x 140 pt at 0, 0", CANVAS_RECT + canvas_ink_at((0, 0, 280, 140), "rId4"), "rId4"),
+    ("the rectangle and ink 560 x 280 pt at 0, 0", CANVAS_RECT + canvas_ink_at((0, 0, 560, 280)), "rId3"),
+]
+deck("canvas-box", [
+    Slide(slide_xml(canvas_frame(children)),
+          layout_rels(("rId3", INK_REL, "../ink/ink1.xml"), ("rId4", INK_REL, "../ink/ink2.xml")),
+          parts={**INK_PART, "ppt/ink/ink2.xml": (INK_TYPE, INK2)})
+    for _, children, _ in BOX_CASES], [d for d, _, _ in BOX_CASES])
+
+
+def inkml(trace, width_cm):
+    """An InkML part of one red trace `trace` (points in thousandths of a centimetre) drawn
+    with a round pen `width_cm` wide."""
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            '<inkml:ink xmlns:inkml="http://www.w3.org/2003/InkML"><inkml:definitions><inkml:context xml:id="ctx0">'
+            '<inkml:inkSource xml:id="inkSrc0"><inkml:traceFormat><inkml:channel name="X" type="integer" max="32767" units="cm"/>'
+            '<inkml:channel name="Y" type="integer" max="32767" units="cm"/></inkml:traceFormat><inkml:channelProperties>'
+            '<inkml:channelProperty channel="X" name="resolution" value="1000" units="1/cm"/>'
+            '<inkml:channelProperty channel="Y" name="resolution" value="1000" units="1/cm"/></inkml:channelProperties>'
+            '</inkml:inkSource></inkml:context><inkml:brush xml:id="br0">'
+            f'<inkml:brushProperty name="width" value="{width_cm}" units="cm"/>'
+            f'<inkml:brushProperty name="height" value="{width_cm}" units="cm"/>'
+            '<inkml:brushProperty name="color" value="#FF0000"/></inkml:brush></inkml:definitions>'
+            f'<inkml:trace contextRef="#ctx0" brushRef="#br0">{trace}</inkml:trace></inkml:ink>').encode()
+
+
+def small_rect(box):
+    return ('<a:sp><a:nvSpPr><a:cNvPr id="3" name="Mark"/><a:cNvSpPr/></a:nvSpPr><a:spPr>'
+            f'{xfrm(*box)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{solid("0000FF")}</a:spPr></a:sp>')
+
+
+# Each ink beside a 40 pt mark past its far corner, then past its near corner, so the box laid
+# on the frame reads each side of the box the ink adds.
+INK_VARIANTS = [
+    ("a thin horizontal trace", "0 0, 8000 0", 0.01, (100, 50, 280, 140)),
+    ("a thin diagonal trace", "0 0, 8000 4000", 0.01, (100, 50, 280, 140)),
+    ("a 0.2 cm diagonal trace", "0 0, 8000 4000", 0.2, (100, 50, 280, 140)),
+    ("a 0.5 cm diagonal trace", "0 0, 8000 4000", 0.5, (100, 50, 280, 140)),
+    ("a 0.2 cm diagonal trace in a frame twice as large", "0 0, 8000 4000", 0.2, (100, 50, 560, 280)),
+    ("a thin diagonal trace of points 4 cm by 2 cm", "0 0, 4000 2000", 0.01, (100, 50, 280, 140)),
+]
+slides, cases = [], []
+parts = {}
+for i, (label, trace, width, box) in enumerate(INK_VARIANTS):
+    part = f"ppt/ink/ink{10 + i}.xml"
+    parts[part] = (INK_TYPE, inkml(trace, width))
+    x, y, w, h = box
+    for where, mark in (("far", (x + w + 60, y + h + 60, 40, 40)), ("near", (x - 100, y - 100, 40, 40))):
+        children = small_rect(mark) + canvas_ink_at(box, f"rId{10 + i}")
+        slides.append(Slide(slide_xml(canvas_frame(children)),
+                            layout_rels((f"rId{10 + i}", INK_REL, f"../ink/ink{10 + i}.xml")), parts={part: parts[part]}))
+        cases.append(f"{label}, frame {box}, a mark at {mark} ({where})")
+deck("canvas-ink-box", slides, cases)
+
+
+# Each ink alone in a canvas: the box is the ink's alone, so where its strokes land in the
+# frame reads how far that box reaches past the ink's frame on each side.
+ALONE = [
+    ("0.05 cm diagonal, frame 280 x 140", "0 0, 8000 4000", 0.05, (0, 0, 280, 140)),
+    ("0.05 cm diagonal, frame 560 x 280", "0 0, 8000 4000", 0.05, (0, 0, 560, 280)),
+    ("0.05 cm diagonal, frame 140 x 140", "0 0, 8000 4000", 0.05, (0, 0, 140, 140)),
+    ("0.2 cm diagonal, frame 280 x 140", "0 0, 8000 4000", 0.2, (0, 0, 280, 140)),
+    ("0.5 cm diagonal, frame 280 x 140", "0 0, 8000 4000", 0.5, (0, 0, 280, 140)),
+    ("0.05 cm diagonal of points 4 x 2 cm, frame 280 x 140", "0 0, 4000 2000", 0.05, (0, 0, 280, 140)),
+    ("0.05 cm diagonal of points 16 x 8 cm, frame 280 x 140", "0 0, 16000 8000", 0.05, (0, 0, 280, 140)),
+]
+slides, cases = [], []
+for i, (label, trace, width, box) in enumerate(ALONE):
+    part = f"ppt/ink/ink{30 + i}.xml"
+    slides.append(Slide(slide_xml(canvas_frame(canvas_ink_at(box, f"rId{30 + i}"))),
+                        layout_rels((f"rId{30 + i}", INK_REL, f"../ink/ink{30 + i}.xml")),
+                        parts={part: (INK_TYPE, inkml(trace, width))}))
+    cases.append(label)
+for box in ((0, 0, 280, 140), (0, 0, 560, 280)):
+    slides.append(Slide(slide_xml(canvas_frame(canvas_ink_at(box))), layout_rels(("rId3", INK_REL, "../ink/ink1.xml")),
+                        parts=INK_PART))
+    cases.append(f"the corpus ink of three pens 0.05, 0.1 and 0.2 cm, frame {box[2]} x {box[3]}")
+slides.append(Slide(slide_xml(canvas_frame(canvas_ink_at((0, 0, 280, 140), "rId40"))),
+                    layout_rels(("rId40", INK_REL, "../ink/ink40.xml")),
+                    parts={"ppt/ink/ink40.xml": (INK_TYPE, inkml("0 0, 8000 0, 8000 4000", 0.2))}))
+cases.append("0.2 cm trace right then down, frame 280 x 140")
+deck("canvas-ink-alone", slides, cases)
+
+
+def nums(values):
+    pts = "".join(f'<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>' for i, v in enumerate(values))
+    return f'<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{len(values)}"/>{pts}</c:numCache>'
+
+
+def num_ref(col, values):
+    return f'<c:numRef><c:f>Sheet1!${col}$2:${col}${len(values) + 1}</c:f>{nums(values)}</c:numRef>'
+
+
+def cat_ref(values):
+    return f'<c:strRef><c:f>Sheet1!$A$2:$A${len(values) + 1}</c:f>{str_cache(values)}</c:strRef>'
+
+
+SER_TX = f'<c:tx><c:strRef><c:f>Sheet1!$B$1</c:f>{str_cache(["Sales"])}</c:strRef></c:tx>'
+HIDDEN_AXES = ''.join(
+    f'<c:valAx><c:axId val="{i}"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/>'
+    f'<c:axPos val="{pos}"/><c:numFmt formatCode="General" sourceLinked="1"/><c:majorTickMark val="none"/>'
+    f'<c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="{3 - i}"/><c:crosses val="autoZero"/>'
+    '<c:crossBetween val="midCat"/></c:valAx>' for i, pos in ((1, "b"), (2, "l")))
+HIDDEN_CAT = (
+    '<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="1"/><c:axPos val="b"/>'
+    '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="2"/>'
+    '<c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/>'
+    '</c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/>'
+    '</c:scaling><c:delete val="1"/><c:axPos val="l"/><c:numFmt formatCode="General" sourceLinked="1"/>'
+    '<c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:crossAx val="1"/>'
+    '<c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>')
+
+
+def space(plot):
+    return ("<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\n"
+            f'<c:chartSpace {C_NS}><c:roundedCorners val="0"/><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+            f'{plot}</c:plotArea><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+            '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>').encode()
+
+
+def field_labels(points, pos="outEnd"):
+    """Rich labels for points `[(idx, runs)]` at `pos`, each showing the value otherwise."""
+    return "".join(rich_label(i, r, label_flags(val=1), pos=pos) for i, r in points)
+
+
+def G(i):
+    return f"{{0F0E0D0C-0000-4000-8000-0000000001{i:02d}}}"
+
+
+BAR_FIELDS = field_labels([
+    (0, fld("CATEGORYNAME", "OldCat", G(1))),
+    (1, fld("CELLRANGE", "[InCache]", G(2))),
+    (3, fld("CELLRANGE", "[OutOfCache]", G(3))),
+    (4, fld("PERCENTAGE", "OldPct", G(4)) + run(" | ") + fld("BUBBLESIZE", "OldB", G(5))),
+])
+BAR = space('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/>'
+            f'<c:order val="0"/>{SER_TX}<c:spPr>{solid("4472C4")}</c:spPr><c:invertIfNegative val="0"/>'
+            f'{dlbls(label_flags(val=1), 1, per_point=BAR_FIELDS)}<c:cat>{cat_ref(CATEGORIES)}</c:cat>'
+            f'<c:val>{num_ref("B", VALUES)}</c:val>{range_ext(RANGE[:3])}</c:ser><c:gapWidth val="150"/>'
+            f'<c:axId val="1"/><c:axId val="2"/></c:barChart>{HIDDEN_CAT}')
+BAR_NO_RANGE = space('<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/><c:ser><c:idx val="0"/>'
+                     f'<c:order val="0"/>{SER_TX}<c:spPr>{solid("4472C4")}</c:spPr><c:invertIfNegative val="0"/>'
+                     f'{dlbls(label_flags(val=1), None, per_point=field_labels([(1, fld("CELLRANGE", "[NoRange]", G(6)))]))}'
+                     f'<c:cat>{cat_ref(CATEGORIES)}</c:cat><c:val>{num_ref("B", VALUES)}</c:val></c:ser><c:gapWidth val="150"/>'
+                     f'<c:axId val="1"/><c:axId val="2"/></c:barChart>{HIDDEN_CAT}')
+PIE_CATS = ["Ka", "Kb", "Kc"]
+PIE = space('<c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+            f'{SER_TX}{dlbls(label_flags(val=1), None, per_point=field_labels([(0, fld("PERCENTAGE", "OldPct", G(7))), (1, fld("CATEGORYNAME", "OldCat", G(8)) + run(" ") + fld("PERCENTAGE", "OldPct", G(9))), (2, fld("VALUE", "999", G(10)))]), pos="outEnd")}'
+            f'<c:cat>{cat_ref(PIE_CATS)}</c:cat><c:val>{num_ref("B", [15, 25, 60])}</c:val></c:ser><c:firstSliceAng val="0"/></c:pieChart>')
+SCATTER = space('<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+                f'{SER_TX}<c:spPr><a:ln><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val="circle"/><c:size val="7"/></c:marker>'
+                f'{dlbls(label_flags(val=1), None, per_point=field_labels([(0, fld("XVALUE", "OldX", G(11))), (1, fld("YVALUE", "OldY", G(12))), (2, fld("XVALUE", "OldX", G(13)) + run(" ; ") + fld("YVALUE", "OldY", G(14)) + run(" ; ") + fld("CATEGORYNAME", "OldCat", G(15)))], pos="r"), pos="r")}'
+                f'<c:xVal>{num_ref("A", [1.5, 2.5, 3.5])}</c:xVal><c:yVal>{num_ref("B", [11, 22, 33])}</c:yVal><c:smooth val="0"/></c:ser>'
+                f'<c:axId val="1"/><c:axId val="2"/></c:scatterChart>{HIDDEN_AXES}')
+BUBBLE = space('<c:bubbleChart><c:varyColors val="0"/><c:ser><c:idx val="0"/><c:order val="0"/>'
+               f'{SER_TX}<c:spPr>{solid("4472C4")}</c:spPr><c:invertIfNegative val="0"/>'
+               f'{dlbls(label_flags(val=1), None, per_point=field_labels([(0, fld("BUBBLESIZE", "OldB", G(16))), (1, fld("XVALUE", "OldX", G(17)) + run(" ; ") + fld("YVALUE", "OldY", G(18))), (2, fld("BUBBLESIZE", "OldB", G(19)) + run(" ; ") + fld("PERCENTAGE", "OldPct", G(20)))], pos="r"), pos="r")}'
+               f'<c:xVal>{num_ref("A", [1, 2, 3])}</c:xVal><c:yVal>{num_ref("B", [14, 24, 34])}</c:yVal>'
+               f'<c:bubbleSize>{num_ref("C", [5, 7, 9])}</c:bubbleSize><c:bubble3D val="0"/></c:ser><c:bubbleScale val="100"/>'
+               f'<c:showNegBubbles val="0"/><c:axId val="1"/><c:axId val="2"/></c:bubbleChart>{HIDDEN_AXES}')
+FIELD_CASES = [
+    ("columns: CATEGORYNAME at point 1, CELLRANGE in the 3-point cache at 2 and outside it at 4, PERCENTAGE | BUBBLESIZE at 5", BAR),
+    ("columns without a label range: CELLRANGE at point 2", BAR_NO_RANGE),
+    ("pie of 15, 25, 60: PERCENTAGE; CATEGORYNAME PERCENTAGE; VALUE", PIE),
+    ("scatter: XVALUE; YVALUE; XVALUE ; YVALUE ; CATEGORYNAME", SCATTER),
+    ("bubbles: BUBBLESIZE; XVALUE ; YVALUE; BUBBLESIZE ; PERCENTAGE", BUBBLE),
+]
+# One deck a chart, so a deck PowerPoint asks to repair names its chart.
+for name, (label, part) in zip(["bar", "bar-no-range", "pie", "scatter", "bubble"], FIELD_CASES):
+    deck(f"fields-{name}", [chart_slide(part, 1)], [label])
+
+
+def save_deck(name, case, face, attrs=' embedTrueTypeFonts="1"'):
+    """A deck of text in `face`, its presentation stating `attrs` in place of the fixture's
+    saveSubsetFonts, for PowerPoint to open and save with the faces it embeds."""
+    base = deck_at(FIXTURES_COMMIT, BASE)
+    pres = zipfile.ZipFile(base).read("ppt/presentation.xml").decode().replace(' saveSubsetFonts="1"', attrs, 1)
+    tree = rect(2, (36, 120, 648, 120), "FFFFFF", "Embed WWW iii 0123", typeface=face)
+    write_deck(base, os.path.join(OUT, name + ".pptx"), [Slide(slide_xml(tree), layout_rels())],
+               {"ppt/presentation.xml": pres.encode()})
+    CASES[name] = [case]
+
+
+for face in ("Verdana", "Georgia", "Courier New"):
+    slug = face.lower().replace(" ", "-")
+    save_deck(f"save-{slug}", f"text in {face}, embedTrueTypeFonts, nothing embedded", face)
+    save_deck(f"save-{slug}-subset", f"text in {face}, embedTrueTypeFonts and saveSubsetFonts, nothing embedded", face,
+              ' embedTrueTypeFonts="1" saveSubsetFonts="1"')
 
 with open(os.path.join(OUT, "cases.json"), "w") as f:
     json.dump(CASES, f, indent=1)
