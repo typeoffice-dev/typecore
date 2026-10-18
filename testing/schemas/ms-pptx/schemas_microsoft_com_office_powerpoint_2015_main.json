@@ -1,0 +1,13 @@
+{
+  "Source": "[MS-PPTX] PowerPoint (.pptx) Extensions to the Office Open XML File Format, revision 25.0 (2024-08-20): section 2.2.17 (Design Element Extensions: the extLst of nvPr gains an ext of uri {386F3935-93C4-4BCD-93E2-E3B085C9AB24} holding designElem), 2.5.1.1 (designElem), 2.5.3.1 (CT_DesignElement) and 5.6 (the namespace's full schema). The Open XML SDK describes the namespace's type but places it in no extension of p:CT_ApplicationNonVisualDrawingProps; this file adds that placement only.",
+  "Prefix": "p16",
+  "TargetNamespace": "http://schemas.microsoft.com/office/powerpoint/2015/main",
+  "Types": [],
+  "Placements": [
+    {
+      "Type": "p:CT_ApplicationNonVisualDrawingPropsExtension/p:ext",
+      "Choice": "p14:CT_Media/p14:media",
+      "Add": "p16:CT_DesignElement/p16:designElem"
+    }
+  ]
+}

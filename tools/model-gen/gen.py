@@ -106,16 +106,39 @@ class Sdk:
                 t.setdefault("Children", []).append({"Name": pl["Add"]})
 
     def correct(self, corrections):
-        """Applies `sdk-corrections.json`: attribute types the descriptions leave as strings
-        and MS-ODRAWXML gives a token type. An entry whose attribute the descriptions no
-        longer type as it says stops the run, so a correction never outlives its cause."""
+        """Applies `sdk-corrections.json`, where the descriptions differ from the document
+        that publishes the schema: an attribute's type (`corrected`, a token type the
+        descriptions leave as a string) or its qualified name (`corrected_qname`), and a
+        child's element and type (`child` → `corrected_child`). An entry whose attribute or
+        child the descriptions no longer state as it says stops the run, so a correction
+        never outlives its cause."""
         for c in corrections:
+            if "child" in c:
+                hosts = self.entries.get(c["type"], [])
+                found = [t for t in hosts if any(ch["Name"] == c["child"] for ch in t.get("Children", []))]
+                if not found:
+                    raise Stop(f"sdk-corrections.json: {c['type']} has no child {c['child']}")
+                for t in found:
+                    for ch in t.get("Children", []):
+                        if ch["Name"] == c["child"]:
+                            ch["Name"] = c["corrected_child"]
+                    rename_items(t.get("Particle"), c["child"], c["corrected_child"])
+                # The wrong declaration goes with its last reference, so no extension takes
+                # its children as its own.
+                ct, _, _ = c["child"].partition("/")
+                if not any(ch["Name"] == c["child"] for ts in self.entries.values() for t in ts
+                           for ch in t.get("Children", [])):
+                    self.entries[ct] = [t for t in self.entries[ct] if t["Name"] != c["child"]]
+                continue
             attrs = [a for t in self.entries.get(c["type"], []) for a in t.get("Attributes", [])
                      if a["QName"] == c["attribute"]]
             if not attrs or any(a.get("Type") != c["sdk_type"] for a in attrs):
                 raise Stop(f"sdk-corrections.json: {c['type']}@{c['attribute']} is not {c['sdk_type']}")
             for a in attrs:
-                a["Type"] = c["corrected"]
+                if "corrected" in c:
+                    a["Type"] = c["corrected"]
+                if "corrected_qname" in c:
+                    a["QName"] = c["corrected_qname"]
 
     def definition(self, ct):
         """A type's attributes and particle, merged from every entry the SDK keeps for it.
@@ -385,6 +408,16 @@ class XsdDefs:
 def supplements():
     """Every supplementary description in `SUPPLEMENTS`, by file name."""
     return [load(path) for path in sorted(glob.glob(os.path.join(SUPPLEMENTS, "*.json")))]
+
+
+def rename_items(p, name, new):
+    """Renames every item of particle `p` named `name` to `new`."""
+    if not p:
+        return
+    if p.get("Name") == name and "Kind" not in p:
+        p["Name"] = new
+    for i in p.get("Items", []):
+        rename_items(i, name, new)
 
 
 def choices_holding(p, name):
