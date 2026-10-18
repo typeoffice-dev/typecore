@@ -94,7 +94,7 @@ pub mod web_font;
 pub mod word_bounds;
 
 pub use app_fonts::{
-    AppFontError, AppFontFile, AppFontSource, AppFonts, AppStyle, DeckFontResolver,
+    AppFontError, AppFontFile, AppFontSource, AppFonts, AppStyle, ArrivingSource, DeckFontResolver,
     DirectorySource, LAST_RESORT_FAMILIES, MemorySource, app_font_files,
 };
 pub use bidi::{base_is_rtl, char_levels, effective_alignment, visual_chars, visual_order};
