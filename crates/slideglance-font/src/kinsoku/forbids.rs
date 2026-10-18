@@ -28,17 +28,23 @@ pub fn forbids_break_in_run(
 
 /// [`forbids_break_in_run`] for a break at a space between `before` and
 /// `after`. A Korean run, which breaks between words, holds the rules
-/// across the space as it holds them anywhere. The other runs hold only
-/// the unconditional classes there: a unit sign after a digit and a
-/// currency sign before one bind characters that touch, so a space
-/// between the sign and the number frees the break.
+/// across the space as it holds them anywhere. The other runs hold the
+/// unconditional classes there and the signs a language never lets open
+/// or end a line ([`EastAsianBreaking::never_opens_line`] and
+/// [`EastAsianBreaking::never_ends_line`]); a unit sign after a digit and a
+/// currency sign before one bind characters that touch, so a space between
+/// the sign and the number frees the break.
 ///
 /// Measured in PowerPoint 16.113 for Mac, 12 pt, columns swept from 0.9
 /// to 2.85 in by 0.13 in: `ja-JP`, `zh-CN` and `zh-TW` runs ended a line
 /// on the `₩` of `₩ 300`, and the Chinese runs opened a line on the `℃`
 /// of `25 ℃` and on the `%` of `60 %`; a `ko-KR` run kept `25 ℃` and
 /// `60 %` whole and ended a line on `₩` (which no Korean set names, see
-/// [`forbids_break_for`]). CJK equality: the four scripts go through this
+/// [`forbids_break_for`]). In 16.114 a `ja-JP` run kept `60 %`, `60 ℃` and
+/// the other signs of its lists with the word before them, after
+/// ideographs, digits, Latin letters and Hangul alike, with the next word
+/// touching the sign or not (`testing/powerpoint-probes/east-asian-slot`,
+/// `spaced` and `glued`). CJK equality: the four scripts go through this
 /// one rule, and where they differ it is the measured difference between
 /// breaking by word and breaking by character.
 #[must_use]
@@ -60,7 +66,10 @@ pub fn forbids_spaced_break_in_run(
     if let Some(sets) = rules.stated_for(language) {
         return sets.no_start_chars.contains(after) || sets.no_end_chars.contains(before);
     }
+    let breaking = EastAsianBreaking::of_language(language);
     forbids_unconditionally(before, after, rules, language)
+        || breaking.never_opens_line(after)
+        || breaking.never_ends_line(before)
 }
 
 /// Whether a line break between `before` and `after` is forbidden, in a
@@ -91,24 +100,36 @@ pub fn forbids_break_for(
         return sets.no_start_chars.contains(after) || sets.no_end_chars.contains(before);
     }
     let breaking = EastAsianBreaking::of_language(language);
+    // A Korean run keeps its own, shorter lists ([`EastAsianBreaking::korean_keeps_off_start`]),
+    // whatever a number or a space stands beside the character.
+    if breaking == EastAsianBreaking::Korean {
+        return EastAsianBreaking::korean_keeps_off_start(after)
+            || EastAsianBreaking::korean_keeps_off_end(before);
+    }
     if forbids_unconditionally(before, after, rules, language)
         || breaking.never_opens_line(after)
         || breaking.never_ends_line(before)
     {
         return true;
     }
-    // A Chinese run opens a line on `℃` after a number: measured in
+    // A Chinese run opens a line on `℃` and `％` after a number: measured in
     // PowerPoint 16.113 for Mac, `zh-CN` and `zh-TW` runs set `２５` /
-    // `℃也有` where `ja-JP` and `ko-KR` runs kept `５℃` together.
-    let chinese = EastAsianBreaking::of_language(language).is_chinese();
-    if is_no_start_after_digit(after) && is_digit(before) && !(chinese && after == '℃') {
+    // `℃也有` where `ja-JP` and `ko-KR` runs kept `５℃` together, and in 16.114
+    // they set `1234` / `％5678` as well.
+    let chinese = breaking.is_chinese();
+    if is_no_start_after_digit(after)
+        && is_digit(before)
+        && !(chinese && matches!(after, '℃' | '％'))
+    {
         return true;
     }
     if !is_digit(after) {
         return false;
     }
-    is_no_end_before_digit(before)
-        || (before == '￦' && EastAsianBreaking::of_language(language) == EastAsianBreaking::Korean)
+    // The fullwidth dollar sign does not hold a number in a Chinese run: `1234` /
+    // `＄5678` ended its line on the sign in 16.114, where `$` and the yen and pound
+    // signs kept the number.
+    is_no_end_before_digit(before) && !(chinese && before == '＄')
 }
 
 /// The default tables' classes that hold whatever the characters are
@@ -124,4 +145,7 @@ fn forbids_unconditionally(
         || (rules.level == KinsokuLevel::Strict && is_no_start_strict_only(after));
     (no_start && !breaking.opens_line_on(after))
         || (is_no_end(before) && !breaking.ends_line_on(before))
+        // The Simplified Chinese no-end set lists the fullwidth full stop, and a line ended
+        // on it in none of the 16.114 readings: `바．` came down with the sign.
+        || (breaking == EastAsianBreaking::Chinese && before == '．')
 }
