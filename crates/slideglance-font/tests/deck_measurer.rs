@@ -14,7 +14,10 @@ use slideglance_font::{
 const SIZE_PT: f64 = 18.0;
 
 fn app() -> Arc<AppFonts> {
-    Arc::new(AppFonts::new(DirectorySource::new(common::app_font_dir())).expect("the lock reads"))
+    Arc::new(
+        AppFonts::checked(DirectorySource::new(common::app_font_dir()))
+            .expect("the app font set reads a face; run scripts/fetch-fonts.py"),
+    )
 }
 
 /// What the layout measures with: the renderer's chain walked by the renderer's rule.
