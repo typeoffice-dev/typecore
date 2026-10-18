@@ -331,6 +331,7 @@ mod tests {
             stroke: None,
             stroke_first: false,
             edges: EdgeMode::Smooth,
+            frame: None,
         })];
         assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
         list.items = vec![Item::Path(PathItem::filled(square, black()))];

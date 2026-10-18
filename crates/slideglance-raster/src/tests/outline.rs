@@ -6,7 +6,7 @@ use slideglance_draw::{EdgeMode, PathBuilder, Stroke};
 use vello_cpu::kurbo::{self, Shape};
 
 use super::*;
-use crate::outline::snapped_stroke;
+use crate::outline::{outside_stroke, snapped_stroke};
 
 /// `path` stroked black `width` wide with `edges`, drawn on a 40 by 40
 /// target.
@@ -140,8 +140,8 @@ fn a_crisp_outline_keeps_the_dash_lengths_of_its_stated_width() {
         kurbo::PathEl::LineTo(kurbo::Point::new(40.0, 10.3)),
     ]);
     for scale in [1.0, 2.0] {
-        let (_, target) =
-            snapped_stroke(&path, &style, kurbo::Affine::scale(scale)).expect("a uniform scale");
+        let (_, target) = snapped_stroke(&path, &style, kurbo::Affine::scale(scale), None)
+            .expect("a uniform scale");
         assert_eq!(target.width, (2.55 * scale).round());
         assert_eq!(
             target.dash_pattern.as_slice(),
@@ -158,8 +158,115 @@ fn a_crisp_outline_rounds_the_width_of_its_curves() {
     let circle = kurbo::Circle::new((20.0, 20.0), 12.0).to_path(0.01);
     for (width, n) in [(1.2, 1.0), (2.45, 2.0), (2.55, 3.0), (3.3, 3.0)] {
         let style = kurbo::Stroke::new(width);
-        let (_, target) =
-            snapped_stroke(&circle, &style, kurbo::Affine::IDENTITY).expect("a uniform scale");
+        let (_, target) = snapped_stroke(&circle, &style, kurbo::Affine::IDENTITY, None)
+            .expect("a uniform scale");
         assert_eq!(target.width, n, "width {width}");
     }
+}
+
+/// `path` stroked black `width` wide with `edges` against `frame`, drawn
+/// on a 40 by 40 target.
+fn framed(path: Path, width: f64, edges: EdgeMode, frame: Rect) -> Raster {
+    let stroke = Stroke::new(Paint::Solid(color("000000", 1.0)), width).expect("a stroke");
+    let mut l = DisplayList::new(40.0, 40.0).expect("a list");
+    l.items = vec![Item::Path(PathItem {
+        edges,
+        frame: Some(frame),
+        ..PathItem::stroked(path, stroke)
+    })];
+    drawn(&l)
+}
+
+#[test]
+fn a_crisp_outline_fits_its_geometry_to_the_box_on_the_grid() {
+    // A box from 10.3 to 30.3 across and 10.3 to 20.0 down, its line 2.55
+    // px wide (3 whole pixels): the top edge's band centres on 10.5, the
+    // bottom's on 20.5, so the box grows from 9.7 to 10 px. A side inside it
+    // at 14.55 lands where the fitted box puts it, on 10.5 + 4.25 * 10 / 9.7
+    // = 14.881, its band 13.381 to 16.381 with a partly painted pixel at
+    // each end: not crisp on 15.5 as a side moved on its own would be, nor
+    // on 14.75 where moving the box without fitting it would put it
+    // (`remaining`: an unfilled arrow's shaft).
+    let frame = Rect::new(10.3, 10.3, 20.0, 9.7);
+    let mut b = PathBuilder::new();
+    b.move_to(10.3, 10.3)
+        .line_to(30.3, 10.3)
+        .line_to(30.3, 20.0)
+        .line_to(10.3, 20.0)
+        .close()
+        .move_to(10.3, 14.55)
+        .line_to(25.0, 14.55);
+    let raster = framed(b.finish().expect("a path"), 2.55, EdgeMode::Crisp, frame);
+    covers(&raster, 20, 8, &[0, 255, 255, 255, 0], false, "top side");
+    covers(
+        &raster,
+        20,
+        12,
+        &[0, 158, 255, 255, 97, 0],
+        false,
+        "inner side",
+    );
+    covers(
+        &raster,
+        20,
+        18,
+        &[0, 255, 255, 255, 0],
+        false,
+        "bottom side",
+    );
+}
+
+#[test]
+fn an_inset_line_lies_on_whole_pixels_inside_its_frame() {
+    // A frame from 10.3 to 30.3, its inset line 2.55 px wide (3 whole
+    // pixels) given on the path PowerPoint's PDF strokes: the left side
+    // centres on the whole pixel 10 + 1, its band 9.5 to 12.5, the right on
+    // 30 + 1 - 1, its band 28.5 to 31.5 (`outlines`).
+    let frame = Rect::new(10.3, 10.3, 20.0, 20.0);
+    let by = 2.55 / 2.0 - 3048.0 / 9525.0;
+    let path = rect(10.3 + by, 10.3 + by, 20.0 - 2.0 * by, 20.0 - 2.0 * by);
+    let raster = framed(path, 2.55, EdgeMode::Inset, frame);
+    covers(
+        &raster,
+        20,
+        8,
+        &[0, 127, 255, 255, 127, 0],
+        true,
+        "left side",
+    );
+    covers(
+        &raster,
+        20,
+        27,
+        &[0, 127, 255, 255, 127, 0],
+        true,
+        "right side",
+    );
+    covers(
+        &raster,
+        20,
+        8,
+        &[0, 127, 255, 255, 127, 0],
+        false,
+        "top side",
+    );
+}
+
+#[test]
+fn a_picture_line_on_other_geometry_fits_the_box_of_the_rectangle_rule() {
+    // A circle picture over a frame from 10.3 to 26.3, its line 2.45 px wide
+    // (2 whole pixels) on the circle moved out by half the width, from 9.075
+    // to 27.525: the line's box takes the edges a rectangle's line would,
+    // 10 - 1.225 and 26 + 1.225 on quarter pixels, 8.75 and 27.25
+    // (`remaining`: a picture's ellipse).
+    let width = 2.45;
+    let circle = kurbo::Circle::new((18.3, 18.3), 8.0 + width / 2.0).to_path(0.001);
+    let style = kurbo::Stroke::new(width);
+    let (moved, target) =
+        outside_stroke(&circle, &style, kurbo::Affine::IDENTITY).expect("a uniform scale");
+    let b = moved.bounding_box();
+    for (got, want) in [(b.x0, 8.75), (b.y0, 8.75), (b.x1, 27.25), (b.y1, 27.25)] {
+        assert!((got - want).abs() < 1e-6, "{b:?}");
+    }
+    assert_eq!(target.width, 2.0);
 }

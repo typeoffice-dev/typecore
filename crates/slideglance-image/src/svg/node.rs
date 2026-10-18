@@ -186,6 +186,7 @@ impl<'l> Reader<'l> {
             stroke,
             stroke_first,
             edges,
+            frame: None,
         };
         let faded = |item: PathItem, opacity: Option<Opacity>| match opacity {
             Some(opacity) => Item::Group(Group {

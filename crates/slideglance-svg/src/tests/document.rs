@@ -98,6 +98,7 @@ fn a_list_breaking_its_rules_is_refused() {
         stroke: None,
         stroke_first: false,
         edges: EdgeMode::Smooth,
+        frame: None,
     };
     assert_eq!(
         write_svg(&list(vec![Item::Path(nothing)]), &[]),
