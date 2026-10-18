@@ -124,6 +124,16 @@ pub struct BodyProperties {
     /// It never crosses the wire: a model read back from JSON has it
     /// `None`, which costs a measurement and changes no drawing.
     pub laid_out_text_height: Option<f64>,
+    /// Whether every line is set by its face's own line
+    /// ([`crate::text_measurer::FaceExtents::face_line`]) rather than 1.2 of
+    /// its size: the line's height, the part below its baseline and the
+    /// percent its line spacing and paragraph spacing take.
+    ///
+    /// No file states it. The renderer sets it for the text of a diagram's
+    /// drawing (`dsp:drawing`), which PowerPoint 16.114 sets so where a text
+    /// box holding the same body takes 1.2 of the size
+    /// (`testing/powerpoint-probes/smartart-lines`).
+    pub face_lines: bool,
 }
 
 impl Default for BodyProperties {
@@ -155,6 +165,7 @@ impl Default for BodyProperties {
             anchor_center: false,
             flat_text_z: None,
             laid_out_text_height: None,
+            face_lines: false,
         }
     }
 }

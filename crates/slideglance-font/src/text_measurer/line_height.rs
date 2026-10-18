@@ -114,7 +114,7 @@ pub(crate) fn single_line_extent(face: &FontFace) -> Option<(f64, f64)> {
 
 /// A face's vertical metrics as shares of its em, for a layout that reads the face itself
 /// rather than the single-line pitch PowerPoint sets body text by: a chart's titles and tick
-/// labels ([`face_extents`]).
+/// labels and a diagram's node text ([`face_extents`], [`FaceExtents::face_line`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FaceExtents {
     /// The single line's ascent ([`single_line_extent`]).
@@ -125,6 +125,51 @@ pub struct FaceExtents {
     pub hhea_line: f64,
     /// The face's `OS/2.ulCodePageRange1` names a Japanese, Chinese or Korean code page.
     pub east_asian: bool,
+}
+
+/// The share of an East Asian face's single-line extent its own line takes
+/// ([`FaceExtents::face_line`]).
+pub const EAST_ASIAN_LINE_PER_EXTENT: f64 = 1.3;
+
+/// A face's own line as shares of the size: how tall a single-spaced line of it is, and how
+/// far of that lies below the baseline ([`FaceExtents::face_line`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FaceLine {
+    /// The single-spaced line's height.
+    pub line: f64,
+    /// The part of the line below the baseline.
+    pub descent: f64,
+}
+
+impl FaceExtents {
+    /// The face's own line: the larger of its single-line extent and its `hhea` line, gap
+    /// included, with the single-line descent below the baseline; in an East Asian face
+    /// [`EAST_ASIAN_LINE_PER_EXTENT`] times the single-line extent, what that adds to the
+    /// extent split evenly above and below it.
+    ///
+    /// PowerPoint 16.113.4 for Mac sets chart titles by this line
+    /// (`testing/powerpoint-probes/chart-plot-area`), and PowerPoint 16.114 sets the node text
+    /// of a diagram's drawing by it where a text box takes 1.2 of the size
+    /// (`testing/powerpoint-probes/smartart-lines`: 1652 baselines in Calibri, Arial, Aptos,
+    /// Candara, Times New Roman, Verdana, Tahoma, Yu Gothic, Malgun Gothic, Meiryo, MS
+    /// Gothic, Batang, Gulim and Microsoft YaHei). CJK equality: the rule reads the face's
+    /// code pages, whatever the script.
+    #[must_use]
+    pub fn face_line(&self) -> FaceLine {
+        let extent = self.ascent + self.descent;
+        if self.east_asian {
+            let line = EAST_ASIAN_LINE_PER_EXTENT * extent;
+            FaceLine {
+                line,
+                descent: self.descent + (line - extent) / 2.0,
+            }
+        } else {
+            FaceLine {
+                line: extent.max(self.hhea_line),
+                descent: self.descent,
+            }
+        }
+    }
 }
 
 /// [`FaceExtents`] of `face`, or `None` for an em of zero or a single-line extent that is
