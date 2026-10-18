@@ -57,6 +57,24 @@ pub fn visual_order(segments: &[&str], rtl: bool) -> Vec<usize> {
     reverse_runs(&segment_levels)
 }
 
+/// The order a line of a paragraph reading `rtl` shows the characters of `text` in, left to
+/// right, as indexes into its characters: rules X to L2 with the paragraph's level given
+/// rather than found, since a list's number reads in its paragraph's direction.
+///
+/// PowerPoint 16.114 for Mac drew the Hebrew number 23, `את-`, as `ת`, `א`, `-` left to right
+/// in a left-to-right paragraph and as `-`, `ת`, `א` in a right-to-left one
+/// (`testing/powerpoint-probes/unprobed-rows`, `effects` slide 16).
+#[must_use]
+pub fn visual_chars(text: &str, rtl: bool) -> Vec<usize> {
+    let base = if rtl { Level::rtl() } else { Level::ltr() };
+    let info = BidiInfo::new(text, Some(base));
+    let levels: Vec<u8> = text
+        .char_indices()
+        .map(|(at, _)| info.levels.get(at).map_or(base.number(), Level::number))
+        .collect();
+    reverse_runs(&levels)
+}
+
 /// The embedding level of every character of `text`, one paragraph's
 /// characters in logical order, `rtl` its own direction as in
 /// [`visual_order`]: an odd level reads right to left. A tab takes the
@@ -145,6 +163,15 @@ pub fn effective_alignment(props: &ParagraphProperties) -> Option<ParagraphAlign
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Hebrew number, `את-`, laid out in a left-to-right and a right-to-left
+    /// paragraph (`testing/powerpoint-probes/unprobed-rows`, `effects` slide 16).
+    #[test]
+    fn a_number_reads_in_the_direction_it_is_given() {
+        let number = "\u{05D0}\u{05EA}-";
+        assert_eq!(visual_chars(number, false), vec![1, 0, 2]);
+        assert_eq!(visual_chars(number, true), vec![2, 1, 0]);
+    }
 
     #[test]
     fn a_left_to_right_line_keeps_its_order() {
