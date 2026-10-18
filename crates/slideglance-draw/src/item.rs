@@ -8,7 +8,7 @@
 
 use crate::error::{DrawError, Opacity};
 use crate::filter::{Filter, Primitive};
-use crate::geom::Affine;
+use crate::geom::{Affine, Rect};
 use crate::node::{Link, NodeKey};
 use crate::paint::Paint;
 use crate::path::Path;
@@ -46,6 +46,12 @@ pub struct PathItem {
     pub stroke_first: bool,
     /// How the fill's and the stroke's edges are drawn.
     pub edges: EdgeMode,
+    /// The box a shape's geometry was laid out in, in the path's
+    /// coordinates: a crisp outline is drawn with the geometry fitted to
+    /// that box's edges moved onto the pixel grid, an inset one inside its
+    /// edges (`testing/powerpoint-probes/axis-edges`). `None` takes the
+    /// path's bounds.
+    pub frame: Option<Rect>,
 }
 
 impl PathItem {
@@ -58,6 +64,7 @@ impl PathItem {
             stroke: None,
             stroke_first: false,
             edges: EdgeMode::Smooth,
+            frame: None,
         }
     }
 
@@ -70,6 +77,7 @@ impl PathItem {
             stroke: Some(stroke),
             stroke_first: false,
             edges: EdgeMode::Smooth,
+            frame: None,
         }
     }
 
@@ -275,6 +283,7 @@ mod tests {
             stroke: None,
             stroke_first: false,
             edges: EdgeMode::Smooth,
+            frame: None,
         };
         assert!(!bare.paints_anything());
     }

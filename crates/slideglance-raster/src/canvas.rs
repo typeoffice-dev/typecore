@@ -15,7 +15,7 @@ use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Res
 
 use crate::convert;
 use crate::error::RasterError;
-use crate::outline::{anchored_stroke, outside_stroke, snapped_stroke};
+use crate::outline::{anchored_stroke, inset_stroke, outside_stroke, snapped_stroke};
 use crate::{MAX_PIXELS, MAX_SIDE};
 
 /// A pixel area being drawn into.
@@ -165,9 +165,12 @@ impl<'f> Painter<'f> {
     ) -> Result<(), RasterError> {
         let path = convert::path(&p.path);
         let crisp = p.edges == EdgeMode::Crisp;
+        let frame = p
+            .frame
+            .map(|f| kurbo::Rect::new(f.x, f.y, f.right(), f.bottom()));
         if p.stroke_first {
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, p.edges)?;
+                self.stroke(target, list, &path, stroke, at, (p.edges, frame))?;
             }
             if let Some(fill) = &p.fill {
                 self.fill(target, list, &path, fill, at, crisp)?;
@@ -177,7 +180,7 @@ impl<'f> Painter<'f> {
                 self.fill(target, list, &path, fill, at, crisp)?;
             }
             if let Some(stroke) = &p.stroke {
-                self.stroke(target, list, &path, stroke, at, p.edges)?;
+                self.stroke(target, list, &path, stroke, at, (p.edges, frame))?;
             }
         }
         Ok(())
@@ -207,6 +210,8 @@ impl<'f> Painter<'f> {
         Ok(())
     }
 
+    /// `path` stroked with `stroke` through `at`, its edges drawn by the
+    /// mode given beside the box a crisp or inset line is fitted to.
     fn stroke(
         &mut self,
         target: &mut Target,
@@ -214,22 +219,23 @@ impl<'f> Painter<'f> {
         path: &BezPath,
         stroke: &slideglance_draw::Stroke,
         at: kurbo::Affine,
-        edges: EdgeMode,
+        (edges, frame): (EdgeMode, Option<kurbo::Rect>),
     ) -> Result<(), RasterError> {
         if !self.set_paint(target, list, &stroke.paint, at)? {
             return Ok(());
         }
         let ctx = &mut target.ctx;
         let style = convert::stroke(stroke);
-        // A crisp, anchored or outside stroke is drawn on the target's
-        // pixels as PowerPoint draws an outline, a connector or a picture's
-        // line (`crate::outline`); a map scaling the axes apart draws it
-        // smooth.
+        // A crisp, anchored, outside or inset stroke is drawn on the
+        // target's pixels as PowerPoint draws an outline, a connector, a
+        // picture's line or an inset line (`crate::outline`); a map scaling
+        // the axes apart draws it smooth.
         let on_target = match edges {
             EdgeMode::Smooth => None,
-            EdgeMode::Crisp => snapped_stroke(path, &style, at),
+            EdgeMode::Crisp => snapped_stroke(path, &style, at, frame),
             EdgeMode::Anchored => anchored_stroke(path, &style, at),
             EdgeMode::Outside => outside_stroke(path, &style, at),
+            EdgeMode::Inset => inset_stroke(path, &style, at, frame),
         };
         match on_target {
             Some((device, target_style)) => {
@@ -267,7 +273,7 @@ impl<'f> Painter<'f> {
             self.fill(target, list, &outline, fill, at, false)?;
         }
         if let Some(stroke) = &run.stroke {
-            self.stroke(target, list, &outline, stroke, at, EdgeMode::Smooth)?;
+            self.stroke(target, list, &outline, stroke, at, (EdgeMode::Smooth, None))?;
         }
         Ok(())
     }
