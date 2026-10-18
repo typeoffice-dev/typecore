@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use pdf_writer::types::PageMode;
 use pdf_writer::{Date, Filter, Finish, Pdf, Ref, TextStr};
+use slideglance_raster::{MAX_PIXELS, PrintKey};
 
 use crate::fonts::Fonts;
 use crate::handout::write_sheet;
@@ -28,7 +29,22 @@ pub(crate) struct Writer {
     /// object. The pages borrowed for the export hold the bytes, so no
     /// address comes back as another picture's while this lives.
     pub(crate) images: BTreeMap<(usize, usize), (Ref, u32, u32)>,
+    /// The image object of every filtered SVG picture's print raster, by
+    /// its cache key, so a picture laid the same way on many pages is one
+    /// object.
+    pub(crate) prints: BTreeMap<PrintKey, Ref>,
+    /// The pixels of the print rasters drawn so far, held to
+    /// `print_budget`.
+    pub(crate) print_pixels: u64,
+    /// The most print raster pixels this export draws ([`PRINT_BUDGET`]).
+    pub(crate) print_budget: u64,
 }
+
+/// The most print raster pixels one export draws: [`MAX_PIXELS`], eight
+/// full-slide rasters at 300 dpi. A filtered SVG picture past it is written
+/// as vectors, its filtered groups as rasters at the page's own raster
+/// scale, as every other filtered group is.
+pub(crate) const PRINT_BUDGET: u64 = MAX_PIXELS;
 
 impl Writer {
     pub(crate) fn new() -> Self {
@@ -36,6 +52,9 @@ impl Writer {
             pdf: Pdf::new(),
             next_ref: 1,
             images: BTreeMap::new(),
+            prints: BTreeMap::new(),
+            print_pixels: 0,
+            print_budget: PRINT_BUDGET,
         }
     }
 
@@ -82,7 +101,17 @@ pub(crate) fn export_document(
     pages: &[PdfPage<'_>],
     options: &PdfOptions,
 ) -> Result<PdfOutput, PdfError> {
+    export_within(pages, options, PRINT_BUDGET)
+}
+
+/// [`export_document`], drawing at most `print_budget` print raster pixels.
+pub(crate) fn export_within(
+    pages: &[PdfPage<'_>],
+    options: &PdfOptions,
+    print_budget: u64,
+) -> Result<PdfOutput, PdfError> {
     let mut writer = Writer::new();
+    writer.print_budget = print_budget;
     let catalog_id = writer.alloc();
     let page_tree_id = writer.alloc();
     let info_id = writer.alloc();
@@ -244,4 +273,47 @@ fn write_handout(
         ids.push(page_id);
     }
     (ids, destinations)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use slideglance_draw::{DisplayList, ImageData, ImageFormat, Item, Picture, Rect};
+
+    use super::*;
+
+    /// A list holding `n` filtered SVG pictures of their own, each over the
+    /// whole 32 by 32 px page.
+    fn pictures(n: usize) -> DisplayList {
+        let mut list = DisplayList::new(32.0, 32.0).expect("a list");
+        for i in 0..n {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" id="p{i}"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##
+            );
+            let id = list
+                .add_image(ImageData {
+                    format: ImageFormat::Svg,
+                    bytes: Arc::from(svg.as_bytes()),
+                    width: 10,
+                    height: 10,
+                })
+                .expect("an image");
+            list.items.push(Item::Picture(
+                Picture::new(id, Rect::new(0.0, 0.0, 32.0, 32.0), None).expect("a picture"),
+            ));
+        }
+        list
+    }
+
+    #[test]
+    fn print_rasters_past_the_budget_are_written_as_vectors() {
+        // Each picture's raster is 100 by 100 pixels; the budget takes two.
+        let list = pictures(3);
+        let out = export_within(&[PdfPage::new(&list, &[])], &PdfOptions::default(), 25_000)
+            .expect("exported");
+        let rasters = out.pdf.windows(10).filter(|w| w == b"/Width 100").count();
+        assert_eq!(rasters, 4, "two rasters and their masks");
+        assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+    }
 }

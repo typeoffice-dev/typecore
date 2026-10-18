@@ -182,6 +182,45 @@ fn a_filtered_svg_picture_is_placed_as_its_300_dpi_raster() {
     assert!(!ops.contains("0 1 0 rg"), "no vector fill: {ops}");
 }
 
+/// A filtered 10 by 10 SVG picture: a blurred green square.
+fn blurred_svg() -> ImageData {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##;
+    ImageData {
+        format: ImageFormat::Svg,
+        bytes: Arc::from(&svg[..]),
+        width: 10,
+        height: 10,
+    }
+}
+
+#[test]
+fn a_print_raster_placed_twice_is_one_image_object() {
+    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+    let image = blurred_svg();
+    let a = picture(&mut list, image.clone(), Rect::new(0.0, 0.0, 48.0, 48.0));
+    let b = picture(&mut list, image, Rect::new(0.0, 0.0, 48.0, 48.0));
+    list.items = vec![a, b];
+    let out = export_one(&list);
+    let ops = page_content(&out.pdf, "75");
+    assert_eq!(ops.matches(" Do").count(), 2, "placed twice: {ops}");
+    assert_eq!(count(&out.pdf, b"/Width 150"), 2, "one raster and its mask");
+}
+
+#[test]
+fn a_print_raster_holds_only_what_shows_on_the_page() {
+    // A 960 px box of which the page shows 200 by 100 px.
+    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+    let item = picture(&mut list, blurred_svg(), Rect::new(0.0, 0.0, 960.0, 960.0));
+    list.items = vec![item];
+    let out = export_one(&list);
+    assert!(contains(&out.pdf, b"/Width 625"), "200 px at 300 dpi");
+    assert!(
+        contains(&out.pdf, b"/Height 313"),
+        "100 px at 300 dpi, one more"
+    );
+    assert!(!contains(&out.pdf, b"/Width 3000"), "not the whole box");
+}
+
 #[test]
 fn an_invalid_list_names_its_page() {
     let good = DisplayList::new(10.0, 10.0).expect("a list");

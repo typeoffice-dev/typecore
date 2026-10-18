@@ -5,7 +5,7 @@ use std::io::Cursor;
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{Alpha, ImageData, ImageFormat, Opacity, Picture};
-use slideglance_image::SvgLoss;
+use slideglance_image::{SvgFonts, SvgLoss, read_svg};
 use tiff::encoder::{TiffEncoder, colortype};
 
 use super::*;
@@ -229,26 +229,32 @@ pub(super) fn spread_svg(tag: &str) -> ImageData {
 }
 
 #[test]
-fn a_filtered_svg_picture_is_drawn_through_its_print_raster() {
-    let (mut l, picture) = picture_list(
-        spread_svg("print-raster"),
-        Rect::new(0.0, 0.0, 10.0, 10.0),
-        None,
-    );
+fn a_filtered_svg_picture_is_drawn_as_vectors_and_printed_on_the_300_dpi_grid() {
+    let image = spread_svg("print-raster");
+    let (mut l, picture) = picture_list(image.clone(), Rect::new(0.0, 0.0, 10.0, 10.0), None);
     l.items = vec![Item::Picture(picture)];
+    // A PNG draws the picture's items at its own pixels: the red fills the
+    // pixel past the rectangle.
     let raster = drawn(&l);
-    assert_eq!(raster.printed(), (1, 0));
-    // The filter's pixel is a third of a slide px (300 dpi over 96), so the
-    // red reaches a third of the way into the pixel past the rectangle and
-    // a bilinear sample at its centre reads a fraction of it; computed at
-    // the target's pixels it would fill it.
-    let past = px(&raster, 5, 5);
-    assert!(
-        (20..=120).contains(&past[3]),
-        "partly covered, got {past:?}"
-    );
-    assert_eq!(px(&raster, 2, 5), [255, 0, 0, 255]);
-    assert_eq!(px(&raster, 7, 5), [0; 4]);
+    assert_eq!(raster.printed(), (0, 0));
+    assert_eq!(px(&raster, 5, 5)[3], 255);
+    // The print raster computes the filter on the 300 dpi grid: 32 pixels
+    // over the 10 px box, the red one grid pixel past x = 15.6.
+    let svg = read_svg(&image.bytes, 10.0, 10.0, &SvgFonts::new(&[])).expect("a picture");
+    let printed = print_raster(
+        &image,
+        &svg,
+        &[],
+        Affine::IDENTITY,
+        Rect::new(0.0, 0.0, 40.0, 20.0),
+    )
+    .expect("drawn")
+    .expect("visible");
+    let (w, h) = (printed.raster.width(), printed.raster.height());
+    assert_eq!((w, h), (32, 32));
+    assert_eq!(printed.raster.printed(), (1, 0));
+    assert!(px(&printed.raster, 16, 16)[3] > 0, "spread one grid pixel");
+    assert_eq!(px(&printed.raster, 18, 16), [0; 4], "and no further");
 }
 
 #[test]
@@ -260,12 +266,12 @@ fn a_print_raster_lies_on_the_300_dpi_grid_of_the_slide() {
         ((100.0, 77.0), (313, 241)),
         ((601.0, 450.0), (1879, 1407)),
     ] {
-        let print = crate::print_box(180.0, 120.0, w, h);
+        let print = print_box(180.0, 120.0, w, h);
         assert_eq!((print.width, print.height), want, "a {w} by {h} box");
         assert_eq!((print.x, print.y), (562.0, 375.0));
     }
     // Past MAX_PIXELS the grid is coarser, the raster within the limit.
-    let big = crate::print_box(0.0, 0.0, 10_000.0, 10_000.0);
-    assert!(u64::from(big.width) * u64::from(big.height) <= crate::MAX_PIXELS);
-    assert!(big.scale < crate::PRINT_DPI / 96.0);
+    let big = print_box(0.0, 0.0, 10_000.0, 10_000.0);
+    assert!(u64::from(big.width) * u64::from(big.height) <= MAX_PIXELS);
+    assert!(big.scale < PRINT_DPI / 96.0);
 }

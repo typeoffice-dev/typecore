@@ -11,8 +11,9 @@
 use std::sync::Arc;
 
 use pdf_writer::{Filter, Finish, Name, Ref};
-use slideglance_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture};
-use slideglance_image::{ImageError, SvgPicture, decode, read_svg, unpremultiply};
+use slideglance_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect};
+use slideglance_image::{ImageError, SvgFonts, SvgPicture, decode, read_svg, unpremultiply};
+use slideglance_raster::{print_area, print_raster};
 
 use crate::draw::{Walk, render_items};
 use crate::error::PageError;
@@ -235,8 +236,8 @@ fn svg_picture(
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
     let svg = walk.svg_picture(image)?;
-    if svg.filtered {
-        return printed_svg(image, &svg, picture, at, place, opacity, canvas, walk);
+    if svg.filtered && printed_svg(image, &svg, picture, at, place, opacity, canvas, walk)? {
+        return Ok(());
     }
     let dest = picture.dest();
     canvas.content.save_state();
@@ -266,11 +267,13 @@ fn svg_picture(
     Ok(())
 }
 
-/// A filtered SVG picture as PowerPoint writes it into its PDF: the whole
-/// picture drawn by `slideglance-raster` into the raster
-/// `slideglance_raster::print_box` gives for the box `place` lays its image
-/// on, placed back on that box and cut to the destination. A PNG of the
-/// slide draws the same raster.
+/// A filtered SVG picture as PowerPoint writes it into its PDF: the part of
+/// the picture that shows on the page, drawn by `slideglance-raster` into
+/// the raster `print_area` gives on the 300 dpi grid, placed back on its box
+/// and cut to the destination; one image object for each raster however
+/// often it is placed. False, with nothing written, when the raster would
+/// take the export past its print budget (`PRINT_BUDGET`): the caller writes the picture as
+/// vectors.
 #[allow(clippy::too_many_arguments)]
 fn printed_svg(
     image: &ImageData,
@@ -281,16 +284,44 @@ fn printed_svg(
     opacity: f32,
     canvas: &mut Canvas,
     walk: &mut Walk<'_, '_>,
-) -> Result<(), PageError> {
+) -> Result<bool, PageError> {
     let dest = picture.dest();
-    let (raster, print) = slideglance_raster::print_raster(image, svg, walk.faces, place)
-        .map_err(PageError::Raster)?;
-    let id = write_pixels(
-        walk.writer,
-        raster.width(),
-        raster.height(),
-        &raster.straight(),
-    );
+    // What of the picture can show: its destination on the page.
+    let page = at
+        .inverse()
+        .map_or(dest, |to_user| to_user.covering(walk.page));
+    let Some(visible) = intersection(dest, page) else {
+        return Ok(true);
+    };
+    let laid = place.covering(svg.list.bounds());
+    let Some(area) = print_area(laid, visible) else {
+        return Ok(true);
+    };
+    let pixels = u64::from(area.width) * u64::from(area.height);
+    if walk.writer.print_pixels + pixels > walk.writer.print_budget {
+        return Ok(false);
+    }
+    let Some(printed) =
+        print_raster(image, svg, walk.faces, place, visible).map_err(PageError::Raster)?
+    else {
+        return Ok(true);
+    };
+    let print = printed.print;
+    let id = match walk.writer.prints.get(&printed.key) {
+        Some(id) => *id,
+        None => {
+            walk.writer.print_pixels += pixels;
+            let raster = &printed.raster;
+            let id = write_pixels(
+                walk.writer,
+                raster.width(),
+                raster.height(),
+                &raster.straight(),
+            );
+            walk.writer.prints.insert(printed.key, id);
+            id
+        }
+    };
     let name = canvas.x_object(id);
     let gs = (opacity < 1.0).then(|| {
         canvas.ext_g_state(
@@ -319,14 +350,24 @@ fn printed_svg(
     content.transform([w, 0.0, 0.0, -h, x, y + h]);
     content.x_object(Name(name.as_bytes()));
     content.restore_state();
-    Ok(())
+    Ok(true)
+}
+
+/// The part `a` and `b` share; `None` when it has no area.
+fn intersection(a: Rect, b: Rect) -> Option<Rect> {
+    let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
+    let (x1, y1) = (
+        (a.x + a.width).min(b.x + b.width),
+        (a.y + a.height).min(b.y + b.height),
+    );
+    (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
 /// `image` read as an SVG document into a display list the size its
 /// picture states, its text set in `fonts`.
 pub(crate) fn read_svg_picture(
     image: &ImageData,
-    fonts: &slideglance_image::SvgFonts,
+    fonts: &SvgFonts,
 ) -> Result<SvgPicture, ImageError> {
     read_svg(
         &image.bytes,

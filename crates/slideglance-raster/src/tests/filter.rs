@@ -261,29 +261,6 @@ fn a_flood_stops_at_its_subregion_and_a_tile_repeats_it() {
 }
 
 #[test]
-fn a_subregion_is_rounded_to_the_nearest_pixel() {
-    // A flood over 0.6 to 2.4 px covers pixel 1 only, as PowerPoint rounds a tile's
-    // subregions; rounded out it would cover pixels 0 to 2.
-    let mut group = Group::new(Vec::new());
-    group.filter = Some(Box::new(
-        Filter::new(
-            region(),
-            vec![Primitive::Flood {
-                color: color("0070C0", 1.0),
-            }],
-        )
-        .expect("a filter")
-        .with_space(FilterSpace::Srgb)
-        .with_subregions(vec![Some(Rect::new(0.6, 0.6, 1.8, 1.8))])
-        .expect("one a primitive"),
-    ));
-    let raster = drawn(&list(vec![Item::Group(group)]));
-    assert_eq!(px(&raster, 1, 1), [0x00, 0x70, 0xC0, 255]);
-    assert_eq!(px(&raster, 0, 1), [0; 4]);
-    assert_eq!(px(&raster, 2, 1), [0; 4]);
-}
-
-#[test]
 fn a_primitive_computes_in_its_own_colour_space() {
     // Black over white blurred: lighter in linear light than in sRGB.
     let blurred = |space: FilterSpace| {

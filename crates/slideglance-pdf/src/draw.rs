@@ -9,7 +9,7 @@ use pdf_writer::types::BlendMode;
 use pdf_writer::{Content, Name, Ref};
 use slideglance_draw::{
     Affine, Clip, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item, Link, Mask,
-    MaskKind, Path, PathEl, PathItem, Point,
+    MaskKind, Path, PathEl, PathItem, Point, Rect,
 };
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgPicture};
@@ -43,6 +43,8 @@ pub(crate) struct Walk<'w, 'f> {
     /// what is drawn is not where it lands on the page: no text layer and
     /// no link is planned there.
     hidden: usize,
+    /// The page's box in its px, what a picture's print raster is cut to.
+    pub(crate) page: Rect,
 }
 
 impl<'w, 'f> Walk<'w, 'f> {
@@ -50,6 +52,7 @@ impl<'w, 'f> Walk<'w, 'f> {
         writer: &'w mut Writer,
         faces: &'f [Arc<FontFace>],
         fonts: &'w mut Fonts,
+        page: Rect,
     ) -> Self {
         Self {
             writer,
@@ -61,6 +64,7 @@ impl<'w, 'f> Walk<'w, 'f> {
             svgs: BTreeMap::new(),
             svg_fonts: None,
             hidden: 0,
+            page,
         }
     }
 
@@ -116,7 +120,7 @@ impl<'w, 'f> Walk<'w, 'f> {
 
     /// Place `link` over `area`, a box in page px; a link that runs code
     /// is refused.
-    fn link(&mut self, link: &Link, area: slideglance_draw::Rect) -> Result<(), PageError> {
+    fn link(&mut self, link: &Link, area: Rect) -> Result<(), PageError> {
         if self.hidden > 0 {
             return Ok(());
         }
@@ -275,6 +279,7 @@ fn render_group(
 
 /// The page box of what `items` draw under `at`, as a form's bounding box;
 /// an empty box when they draw nothing.
+// `pdf_writer::Rect` is written out: `slideglance_draw::Rect`, the box the walk works in, holds the name.
 fn bbox(items: &[Item], at: Affine, walk: &Walk<'_, '_>) -> Result<pdf_writer::Rect, PageError> {
     Ok(covering(items, walk.faces)
         .map_err(no_face)?
