@@ -118,7 +118,10 @@ fn a_checked_set_over_a_missing_folder_is_refused_with_the_first_file() {
     };
     assert!(matches!(error, AppFontError::NoFace { .. }), "{error:?}");
     let text = error.to_string();
-    assert!(text.starts_with("the app font set reads no face: "), "{text}");
+    assert!(
+        text.starts_with("the app font set reads no face: "),
+        "{text}"
+    );
     let first = dir.join("LiberationSans-Regular.ttf");
     assert!(text.contains(&*first.to_string_lossy()), "{text}");
 }
