@@ -33,6 +33,14 @@ pub(super) const VERTICAL_CLOSING: &str = "︰︱︳︴︶︸︺︼︾﹀﹂﹄�
 /// ([`EastAsianBreaking::ends_line_on`]).
 pub(super) const VERTICAL_OPENING: &str = "︵︷︹︻︽︿﹁﹃﹙﹛﹝";
 
+/// The characters besides the hanging marks ([`EastAsianBreaking::hangs`]) that a Korean run
+/// keeps from opening a line, at the break between two words.
+pub(super) const KOREAN_NO_START: &str = ">°℃￠%％";
+
+/// The characters a Korean run keeps from ending a line, at the break between two words: the
+/// opening brackets, the opening quotes, the currency signs and the backslash.
+pub(super) const KOREAN_NO_END: &str = "([{〈《【〔｛‘“「『（［\\€￦$＄￡￥";
+
 /// Which East Asian line-breaking a run takes, by the language
 /// [`east_asian_language`] reads off it.
 ///
@@ -177,9 +185,9 @@ impl EastAsianBreaking {
         };
         match self {
             Self::Off => false,
-            Self::Korean => ch == '·',
+            Self::Korean => !Self::korean_keeps_off_start(ch),
             Self::Japanese => {
-                matches!(ch, '>' | '〗' | '〙' | '〛' | '～' | '·' | '¢')
+                matches!(ch, '>' | '〗' | '〙' | '〛' | '～' | '·' | '¢' | '…')
                     || VERTICAL_CLOSING.contains(ch)
             }
             Self::Chinese => chinese(ch) || ch == '′' || VERTICAL_CLOSING.contains(ch),
@@ -211,7 +219,8 @@ impl EastAsianBreaking {
             Self::Off => false,
             Self::Chinese => VERTICAL_OPENING.contains(ch),
             Self::Japanese => ch == '·' || VERTICAL_OPENING.contains(ch),
-            Self::Korean | Self::TraditionalChinese => ch == '·',
+            Self::Korean => !Self::korean_keeps_off_end(ch),
+            Self::TraditionalChinese => matches!(ch, '·' | '［'),
         }
     }
 
@@ -237,6 +246,44 @@ impl EastAsianBreaking {
     #[must_use]
     pub fn never_ends_line(self, ch: char) -> bool {
         self == Self::Japanese && matches!(ch, '$' | '＄' | '￡' | '￥')
+    }
+
+    /// Whether a Korean run keeps `ch` from opening a line: the marks it hangs past the column
+    /// ([`Self::hangs`]) and [`KOREAN_NO_START`].
+    ///
+    /// A Korean run breaks between words, so the rule reads the last character of the word that
+    /// ends the line and the first of the word that opens the next; every other character a
+    /// kinsoku table names opened a line.
+    ///
+    /// Measured in PowerPoint 16.114 for Mac (`testing/powerpoint-probes/east-asian-slot`,
+    /// `hangul`, `spaced` and `korean`; Arial Unicode MS at 20 pt, `가나다 라마바 ` then the
+    /// mark and ` 사아 자차`, in a column 1 pt wider than the text before the mark and in one 1
+    /// pt wider than the text through it; the mark also read after ideographs, digits and
+    /// Latin letters with the same result). The mark opened the second line, with no word
+    /// taken down with it, for the vertical, compatibility and small forms
+    /// ([`VERTICAL_CLOSING`] and the rest), `¢ ‰ ′ ″ ℉`, `… ‥ ⋯ ‧ •`, the dashes `– — ―`,
+    /// `‖ ｜ ～ ╴`, `ー ｰ` and the small kana, `ゝ ゞ ヽ ヾ 々 〻 〳 〴 〵 〃`, `゛ ゜ ﾞ ﾟ`,
+    /// `¨ ˇ ˉ`, `・ ･ ｡ ､ ∶`, `＞ › 〙 〛 ｣ 〞 ＂ ＇ ｀`. The word before it came down with it for
+    /// `> ° ℃ ￠ % ％`, and the closing marks of [`Self::hangs`] hung past the column.
+    ///
+    /// CJK equality, read for the same characters between ideographs (the `kinsoku` deck): the
+    /// closing vertical and small forms open a line in `ko-KR`, `ja-JP` and `zh-CN` runs and
+    /// are held in `zh-TW` ones, and so for the opening forms at a line's end; `¢` opens a line
+    /// in all four; `′ ″ ￠` are held by `ja-JP`, opened on by `zh-CN`, and `ko-KR` opens on
+    /// `′ ″` and holds `￠`, `zh-TW` holds `′` and opens on `″ ￠`; `° ℃ % ％` are held by
+    /// `ko-KR` and `ja-JP` and opened on by `zh-CN` and `zh-TW`; `‰` is held by `ja-JP` only.
+    #[must_use]
+    pub fn korean_keeps_off_start(ch: char) -> bool {
+        Self::Korean.hangs(ch) || KOREAN_NO_START.contains(ch)
+    }
+
+    /// Whether a Korean run keeps `ch` from ending a line ([`KOREAN_NO_END`]); measured as
+    /// [`Self::korean_keeps_off_start`] was. The word after it came down with `( [ { 〈 《 【
+    /// 〔 ｛ ‘ “ 「 『 （ ［ \ € ￦ $ ＄ ￡ ￥`, with a number after it or not; the line ended on
+    /// `〖 〘 〚 ｢ 〝 ‵ # ＃ ₩ £ ¥ ₽ ₹ ¢`.
+    #[must_use]
+    pub fn korean_keeps_off_end(ch: char) -> bool {
+        KOREAN_NO_END.contains(ch)
     }
 
     /// Whether a run in some East Asian language hangs `ch` past its

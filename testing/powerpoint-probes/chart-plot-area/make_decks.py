@@ -750,7 +750,7 @@ def furniture_chart(spec):
                 '<c:marker><c:symbol val="none"/></c:marker>')
         body = (f'{dlbls}<c:xVal>{num_ref("Sheet1!$A$2:$A$5", [1, 2, 3, 4])}</c:xVal>'
                 f'<c:yVal>{num_ref("Sheet1!$B$2:$B$5", [0, 0, 30, 0])}</c:yVal>')
-        return (f'<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{ser(0, look, body, "<c:smooth val=\"0\"/>")}'
+        return (f'<c:scatterChart><c:scatterStyle val="{spec.get("style", "lineMarker")}"/><c:varyColors val="0"/>{ser(0, look, body, "<c:smooth val=\"0\"/>")}'
                 f'<c:axId val="{axes[0]}"/><c:axId val="{axes[1]}"/></c:scatterChart>')
 
     def column(i, axes):
@@ -828,10 +828,16 @@ def line_labels_chart(spec):
         col = "BCD"[i]
         marker = (f'<c:marker><c:symbol val="square"/><c:size val="9"/><c:spPr><a:solidFill><a:srgbClr val="{MARKER_RGB}"/>'
                   '</a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>' if markers else '<c:marker><c:symbol val="none"/></c:marker>')
-        look = f'<c:spPr><a:ln w="76200" cap="flat"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:ln></c:spPr>{marker}'
+        if spec.get("marker") == "unstated":
+            marker = ""
+        elif spec.get("marker") == "none":
+            marker = '<c:marker><c:symbol val="none"/></c:marker>'
+        look = f'<c:spPr><a:ln w="{spec.get("lw", 76200)}" cap="flat"><a:solidFill><a:srgbClr val="{rgb}"/></a:solidFill></a:ln></c:spPr>{marker}'
+        if spec.get("bare"):
+            look = marker
         dlbls = (f'<c:dLbls><c:spPr><a:solidFill><a:srgbClr val="{label}"/></a:solidFill>'
                  '<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln></c:spPr>'
-                 '<c:dLblPos val="ctr"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
+                 f'<c:dLblPos val="{spec.get("pos", "ctr")}"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/>'
                  '<c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
         if scatter:
             data = (f'<c:xVal>{num_ref("Sheet1!$A$2:$A$5", [1, 2, 3, 4])}</c:xVal>'
@@ -839,7 +845,7 @@ def line_labels_chart(spec):
         else:
             data = f'<c:cat>{str_ref("Sheet1!$A$2:$A$5", CATEGORIES)}</c:cat><c:val>{num_ref(f"Sheet1!${col}$2:${col}$5", vals)}</c:val>'
         sers += (f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/><c:tx>{str_ref(f"Sheet1!${col}$1", [f"S{i + 1}"])}</c:tx>'
-                 f'{look}{dlbls}{data}<c:smooth val="0"/></c:ser>')
+                 f'{look}{dlbls}{data}<c:smooth val="{1 if spec.get("style") in ("smooth", "smoothMarker") else 0}"/></c:ser>')
     axis_ln = f'<c:spPr><a:ln w="50800"><a:solidFill><a:srgbClr val="{AXIS}"/></a:solidFill></a:ln></c:spPr>'
     grid = f'<c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{GRID}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>'
     ticks = '<c:majorTickMark val="cross"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
@@ -848,7 +854,7 @@ def line_labels_chart(spec):
             f'{ticks}{axis_ln}<c:crossAx val="1"/><c:crosses val="autoZero"/><c:crossBetween val="{"midCat" if scatter else "between"}"/>'
             '<c:majorUnit val="10"/></c:valAx>')
     if scatter:
-        plot = f'<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{sers}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>'
+        plot = f'<c:scatterChart><c:scatterStyle val="{spec.get("style", "lineMarker")}"/><c:varyColors val="0"/>{sers}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>'
         x_ax = (f'<c:valAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/><c:max val="5"/><c:min val="0"/></c:scaling>'
                 f'<c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="1"/>{ticks}{axis_ln}'
                 '<c:crossAx val="2"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/><c:majorUnit val="1"/></c:valAx>')
@@ -865,5 +871,23 @@ def line_labels_chart(spec):
 
 write_deck("line-labels", [{"series": n, "markers": m} for n, m in [(2, False), (2, True), (3, True)]]
            + [{"series": 2, "markers": True, "scatter": True}], part=line_labels_chart)
+
+# Scatter labels without markers: two scatter series (6 pt lines, labels filled) under each
+# scatterStyle with the series' markers unstated, `none` or square, and the label positions.
+SCATTER_LABEL_SPECS = (
+    [{"series": 2, "markers": False, "scatter": True, "style": st, "marker": mk}
+     for st in ("line", "smooth", "lineMarker", "smoothMarker", "marker")
+     for mk in ("unstated", "none", "square")]
+    + [{"series": 2, "markers": False, "scatter": True, "style": "line", "marker": "none", "pos": pos}
+       for pos in ("t", "b", "l", "r")]
+    + [{"series": 2, "markers": False, "scatter": True, "style": st, "marker": "unstated", "bare": True}
+       for st in ("line", "smooth", "lineMarker", "smoothMarker", "marker")]
+    # Label clearance above a point: the line's width and the marker, in a scatter and a line chart.
+    + [{"series": 2, "markers": False, "scatter": sc, "style": "lineMarker", "marker": mk, "pos": "t", "lw": lw}
+       for sc in (True, False) for mk in ("none", "unstated", "square") for lw in (9525, 28575, 76200, 127000)])
+for spec in SCATTER_LABEL_SPECS:
+    if spec["marker"] == "square":
+        spec["markers"] = True
+write_deck("scatter-labels", SCATTER_LABEL_SPECS, part=line_labels_chart)
 
 json.dump(SLIDES, open(os.path.join(OUT, "slides.json"), "w"), indent=1)
