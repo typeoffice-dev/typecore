@@ -74,7 +74,12 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
             check_complete(v.len(), layout.complete_len)?;
             let mut out = widen(&v, colour, 8, &layout_of)?;
             if associated {
-                out = out.chunks_exact(4).flat_map(unpremultiply).collect();
+                out = out
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(unpremultiply)
+                    .collect();
             }
             Samples::Eight(out)
         }
@@ -82,7 +87,12 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
             check_complete(v.len() * 2, layout.complete_len)?;
             let mut out = widen(&v, colour, 16, &layout_of)?;
             if associated {
-                out = out.chunks_exact(4).flat_map(unpremultiply16).collect();
+                out = out
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(unpremultiply16)
+                    .collect();
             }
             Samples::Sixteen(out)
         }
@@ -245,13 +255,13 @@ fn packed_grey(v: &[u8], bits: u8, layout: &Layout) -> Result<Vec<u8>, ImageErro
 
 /// One premultiplied 16-bit pixel with its colour divided back out of its
 /// alpha, rounded to the nearest level; a transparent pixel stays black.
-fn unpremultiply16(px: &[u16]) -> [u16; 4] {
-    let a = px.get(3).copied().unwrap_or(0);
+fn unpremultiply16(px: &[u16; 4]) -> [u16; 4] {
+    let a = px[3];
     if a == 0 {
         return [0, 0, 0, 0];
     }
     let channel = |i: usize| {
-        let c = u32::from(px.get(i).copied().unwrap_or(0));
+        let c = u32::from(px[i]);
         u16::try_from((c * 65_535 + u32::from(a) / 2) / u32::from(a)).unwrap_or(u16::MAX)
     };
     [channel(0), channel(1), channel(2), a]

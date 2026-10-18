@@ -1,9 +1,31 @@
 //! The pull reader over an element and its children.
 
+use std::borrow::Cow;
+
+use quick_xml::escape::EscapeError;
+use quick_xml::events::BytesRef;
+use quick_xml::events::attributes::Attribute;
+
 use super::*;
 
 pub(super) fn err(m: impl Into<String>) -> ReadError {
     ReadError(m.into())
+}
+
+/// The text a general reference (`&name;`, `&#n;`, `&#xh;`) stands for: the character of a
+/// character reference or one of the five predefined entities; `None` for any other name,
+/// which no OOXML part declares.
+pub fn reference_text(r: &BytesRef<'_>) -> Result<Option<String>, quick_xml::Error> {
+    if let Some(ch) = r.resolve_char_ref()? {
+        return Ok(Some(ch.to_string()));
+    }
+    Ok(quick_xml::escape::resolve_predefined_entity(r).map(str::to_string))
+}
+
+/// An attribute's value with its references resolved and its white space as written: the
+/// value the parts were read with before quick-xml normalised attribute values.
+pub fn attribute_value<'v>(a: &'v Attribute<'_>) -> Result<Cow<'v, str>, EscapeError> {
+    quick_xml::escape::unescape(&a.value)
 }
 
 /// An attribute as read: namespace URI (empty for none), local name, the source's
@@ -187,9 +209,8 @@ impl<'a> Reader<'a> {
         let mut raw = Vec::new();
         for a in s.attributes().with_checks(false) {
             let a = a.map_err(|e| err(e.to_string()))?;
-            let key = String::from_utf8_lossy(a.key.as_ref()).into_owned();
-            let value = a
-                .unescape_value()
+            let key = a.key.as_ref().to_string();
+            let value = attribute_value(&a)
                 .map_err(|e| err(e.to_string()))?
                 .into_owned();
             if key == "xmlns" {
@@ -202,7 +223,7 @@ impl<'a> Reader<'a> {
         }
         self.scopes.push(decls);
         let scope = self.in_scope();
-        let name = String::from_utf8_lossy(s.name().as_ref()).into_owned();
+        let name = s.name().as_ref().to_string();
         let (prefix, local) = match name.split_once(':') {
             Some((p, l)) => (p.to_string(), l.to_string()),
             None => (String::new(), name.clone()),
@@ -266,16 +287,14 @@ impl<'a> Reader<'a> {
                     self.scopes.pop();
                     return Ok(Item::End);
                 }
-                Event::Text(t) => {
-                    return Ok(Item::Text(
-                        t.unescape().map_err(|e| err(e.to_string()))?.into_owned(),
-                    ));
-                }
-                Event::CData(c) => {
-                    return Ok(Item::Text(
-                        String::from_utf8_lossy(&c.into_inner()).into_owned(),
-                    ));
-                }
+                // A reference is its own event, so a text with references in it arrives in
+                // pieces; every reader of an item appends the pieces.
+                Event::Text(t) => return Ok(Item::Text(t.into_inner().into_owned())),
+                Event::GeneralRef(r) => match reference_text(&r).map_err(|e| err(e.to_string()))? {
+                    Some(text) => return Ok(Item::Text(text)),
+                    None => return Err(err(format!("unknown entity reference &{};", &*r))),
+                },
+                Event::CData(c) => return Ok(Item::Text(c.into_inner().into_owned())),
                 Event::Eof => return Err(err("unexpected end of input")),
                 _ => {}
             }

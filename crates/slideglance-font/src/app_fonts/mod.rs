@@ -251,7 +251,10 @@ impl DirectorySource {
 
 impl AppFontSource for DirectorySource {
     fn read(&self, file: &str) -> io::Result<Arc<Vec<u8>>> {
-        std::fs::read(self.dir.join(file)).map(Arc::new)
+        let path = self.dir.join(file);
+        std::fs::read(&path)
+            .map(Arc::new)
+            .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
     }
 }
 
@@ -369,6 +372,16 @@ impl AppFonts {
             .iter()
             .filter_map(|family| self.face(family, FontStyle::default()))
             .collect()
+    }
+
+    /// Whether the set reads at least one of [`LAST_RESORT_FAMILIES`], the faces every resolver
+    /// chain ends in. A set over a missing folder or a source with none of the files reads
+    /// none: no run finds a face, and [`failures`](Self::failures) says why.
+    #[must_use]
+    pub fn reads_a_face(&self) -> bool {
+        LAST_RESORT_FAMILIES
+            .iter()
+            .any(|family| self.face(family, FontStyle::default()).is_some())
     }
 
     /// The bytes of every face read so far: what this set holds in memory.

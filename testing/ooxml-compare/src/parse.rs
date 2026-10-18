@@ -1,5 +1,7 @@
 //! Parsing XML into the comparison tree.
 
+use quick_xml::escape::{resolve_predefined_entity, unescape};
+
 use super::*;
 
 /// Parses XML into a normalized tree. `rels` resolves `r:` attribute values.
@@ -26,19 +28,19 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
             Event::Start(ref s) | Event::Empty(ref s) => {
                 let name = Name {
                     ns: ns_of(&resolved)?,
-                    local: utf8(s.local_name().as_ref())?,
+                    local: s.local_name().as_ref().to_owned(),
                 };
                 let mut attributes = BTreeMap::new();
                 for a in s.attributes() {
                     let a = a.map_err(|e| Error::Xml(e.to_string()))?;
                     let key = a.key;
-                    if key.as_ref() == b"xmlns" || key.as_ref().starts_with(b"xmlns:") {
+                    if key.as_ref() == "xmlns" || key.as_ref().starts_with("xmlns:") {
                         continue;
                     }
-                    let (res, local) = reader.resolve_attribute(key);
+                    let (res, local) = reader.resolver().resolve_attribute(key);
                     let ns = ns_of(&res)?;
-                    let raw = a
-                        .unescape_value()
+                    // Unescaped with the white space as written, not normalised.
+                    let raw = unescape(&a.value)
                         .map_err(|e| Error::Xml(e.to_string()))?
                         .into_owned();
                     let value = if ns == RELATIONSHIPS_NS {
@@ -54,7 +56,7 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                     attributes.insert(
                         Name {
                             ns,
-                            local: utf8(local.as_ref())?,
+                            local: local.as_ref().to_owned(),
                         },
                         value,
                     );
@@ -77,14 +79,21 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                 finish(&mut element);
                 attach(&mut stack, &mut root, element);
             }
-            Event::Text(t) => {
-                let text = t
-                    .unescape()
+            Event::Text(t) => push_text(&mut stack, t.into_inner().into_owned()),
+            // A reference is its own event; push_text joins it to the text around it.
+            Event::GeneralRef(r) => {
+                let text = match r
+                    .resolve_char_ref()
                     .map_err(|e| Error::Xml(e.to_string()))?
-                    .into_owned();
+                {
+                    Some(ch) => ch.to_string(),
+                    None => resolve_predefined_entity(&r)
+                        .ok_or_else(|| Error::Xml(format!("unknown entity reference &{};", &*r)))?
+                        .to_owned(),
+                };
                 push_text(&mut stack, text);
             }
-            Event::CData(c) => push_text(&mut stack, utf8(&c.into_inner())?),
+            Event::CData(c) => push_text(&mut stack, c.into_inner().into_owned()),
             Event::Eof => break,
             _ => {}
         }
@@ -95,17 +104,10 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
 
 fn ns_of(r: &ResolveResult<'_>) -> Result<String, Error> {
     match r {
-        ResolveResult::Bound(ns) => utf8(ns.as_ref()),
+        ResolveResult::Bound(ns) => Ok(ns.as_ref().to_owned()),
         ResolveResult::Unbound => Ok(String::new()),
-        ResolveResult::Unknown(p) => Err(Error::Xml(format!(
-            "undeclared prefix {}",
-            String::from_utf8_lossy(p)
-        ))),
+        ResolveResult::Unknown(p) => Err(Error::Xml(format!("undeclared prefix {}", p))),
     }
-}
-
-fn utf8(b: &[u8]) -> Result<String, Error> {
-    String::from_utf8(b.to_vec()).map_err(|e| Error::Xml(e.to_string()))
 }
 
 fn push_text(stack: &mut [Element], text: String) {

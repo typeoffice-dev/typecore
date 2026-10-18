@@ -197,7 +197,9 @@ fn decode_stream(stream: &[u8], photometric: Photometric) -> Result<Chunk, Image
         )));
     }
     let rgba = if unconverted {
-        raw.chunks_exact(3)
+        raw.as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2], u8::MAX])
             .collect()
     } else {

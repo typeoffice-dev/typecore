@@ -158,7 +158,11 @@ fn read_package(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, Error> {
         }
         let mut data = Vec::new();
         f.read_to_end(&mut data)?;
-        parts.insert(f.name().to_string(), data);
+        let name = f
+            .name()
+            .map_err(|e| Error::Zip(e.to_string()))?
+            .into_owned();
+        parts.insert(name, data);
     }
     Ok(parts)
 }

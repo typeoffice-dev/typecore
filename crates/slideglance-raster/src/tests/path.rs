@@ -152,7 +152,9 @@ fn a_glyph_run_is_drawn_as_its_outlines_from_the_face_given() {
     let raster = render(&l, &faces, 1.0).expect("drawn");
     let inked = raster
         .premultiplied()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[3] > 0)
         .count();
     assert!(inked > 40, "{inked} pixels inked");

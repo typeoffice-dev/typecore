@@ -8,8 +8,10 @@ use slideglance_draw::{DisplayList, EdgeMode, GlyphRun, Item, PathItem};
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
 use slideglance_text::outline::run_outline;
+use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo::{self, BezPath};
-use vello_cpu::{Level, Pixmap, RenderContext, RenderSettings, Resources};
+use vello_cpu::peniko::ImageAlphaType;
+use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Resources};
 
 use crate::convert;
 use crate::error::RasterError;
@@ -61,6 +63,19 @@ impl Target {
         self.ctx.render(&mut pixmap, &mut Resources::new());
         pixmap
     }
+}
+
+/// A pixmap of the premultiplied pixels `data`, `width` by `height` in row-major order;
+/// `may_have_transparency` is false only when every pixel is opaque.
+pub(crate) fn premultiplied_pixmap(
+    data: &[PremulRgba8],
+    width: u16,
+    height: u16,
+    may_have_transparency: bool,
+) -> Pixmap {
+    let bytes = data.iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+    let metadata = PixelMetadata::new(ImageAlphaType::AlphaPremultiplied, may_have_transparency);
+    Pixmap::from_parts(bytes, width, height, metadata)
 }
 
 /// What a walk keeps while it draws: the faces glyph runs are drawn from,

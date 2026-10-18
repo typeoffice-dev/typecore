@@ -296,7 +296,12 @@ fn pack_bgr(pixels: &[u8], width: usize, height: usize, stride: usize) -> Vec<u8
         let Some(src) = pixels.get(start..start + width * 4) else {
             break;
         };
-        for (dst, px) in dst_row.chunks_exact_mut(3).zip(src.chunks_exact(4)) {
+        for (dst, px) in dst_row
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(src.as_chunks::<4>().0)
+        {
             dst.copy_from_slice(&px[..3]);
         }
     }
@@ -325,7 +330,7 @@ fn detect_alpha_state(pixels: &[u8], width: usize, height: usize, stride: usize)
         let Some(line) = pixels.get(start..start + width * 4) else {
             break;
         };
-        for px in line.chunks_exact(4) {
+        for px in line.as_chunks::<4>().0 {
             match px[3] {
                 0 => saw_zero = true,
                 0xFF => saw_full = true,

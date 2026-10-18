@@ -118,7 +118,7 @@ fn a_jpeg_decodes_to_opaque_rgba_the_same_every_time() {
     assert_eq!((p.width, p.height), (8, 8));
     let px = eight(&p);
     assert_eq!(px.len(), 8 * 8 * 4);
-    for c in px.chunks_exact(4) {
+    for c in px.as_chunks::<4>().0 {
         assert!(c[0].abs_diff(200) <= 2 && c[1].abs_diff(100) <= 2 && c[2].abs_diff(50) <= 2);
         assert_eq!(c[3], 255);
     }
@@ -129,7 +129,9 @@ fn a_jpeg_decodes_to_opaque_rgba_the_same_every_time() {
     let p = decode(&image(ImageFormat::Jpeg, grey)).expect("a grey JPEG");
     assert!(
         eight(&p)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|c| c[0] == c[1] && c[1] == c[2] && c[0].abs_diff(90) <= 1 && c[3] == 255)
     );
 }

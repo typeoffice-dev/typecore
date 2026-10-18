@@ -319,30 +319,32 @@ fn abbreviated(jpeg: &[u8]) -> (Vec<u8>, Vec<u8>) {
 #[test]
 fn a_jpeg_compressed_tiff_is_decoded_strip_by_strip() {
     let flat = include_bytes!("../testdata/flat-8x8.jpg");
-    let near = |c: &[u8]| {
+    let near = |c: &[u8; 4]| {
         c[0].abs_diff(200) <= 2 && c[1].abs_diff(100) <= 2 && c[2].abs_diff(50) <= 2 && c[3] == 255
     };
     // Two 8-row strips of the flat colour, YCbCr.
     let p = tiff(jpeg_tiff((8, 16, 8), 3, 6, None, &[flat, flat])).expect("a JPEG TIFF");
     assert_eq!((p.width, p.height), (8, 16));
-    assert!(eight(&p).chunks_exact(4).all(near));
+    assert!(eight(&p).as_chunks::<4>().0.iter().all(near));
     // The same strips with their tables moved into JPEGTables.
     let (tables, stream) = abbreviated(flat);
     let p = tiff(jpeg_tiff((8, 8, 8), 3, 6, Some(tables), &[&stream])).expect("abbreviated strips");
-    assert!(eight(&p).chunks_exact(4).all(near));
+    assert!(eight(&p).as_chunks::<4>().0.iter().all(near));
     // Grey.
     let grey = include_bytes!("../testdata/grey-4x4.jpg");
     let p = tiff(jpeg_tiff((4, 4, 4), 1, 1, None, &[grey])).expect("a grey JPEG TIFF");
     assert!(
         eight(&p)
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .all(|c| c[0] == c[1] && c[1] == c[2] && c[0].abs_diff(90) <= 1 && c[3] == 255)
     );
     // Samples stated as RGB are the stream's components as coded, with no
     // colour conversion: the flat colour's Y, Cb and Cr.
     let p = tiff(jpeg_tiff((8, 8, 8), 3, 2, None, &[flat])).expect("an RGB JPEG TIFF");
     assert!(
-        eight(&p).chunks_exact(4).all(|c| {
+        eight(&p).as_chunks::<4>().0.iter().all(|c| {
             c[0].abs_diff(124) <= 2
                 && c[1].abs_diff(86) <= 2
                 && c[2].abs_diff(182) <= 2

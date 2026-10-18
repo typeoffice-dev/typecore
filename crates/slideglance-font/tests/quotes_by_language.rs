@@ -88,7 +88,10 @@ fn a_quote_the_runs_face_lacks_asks_the_linked_faces_of_the_slot_its_language_gi
     let linked = face("NotoSansCJKkr-Regular.otf").family_name();
     let declared = face("DejaVuSans.ttf").family_name();
     for ch in ['‘', '’', '‚', '“', '”', '„'] {
-        assert!(pair.glyph_index(ch).is_none(), "the run's face carries {ch}");
+        assert!(
+            pair.glyph_index(ch).is_none(),
+            "the run's face carries {ch}"
+        );
         for lang in ["ko-KR", "ja-JP", "zh-CN", "zh-TW"] {
             assert_eq!(drawn_in(ch, lang, None), linked, "{ch} in {lang}");
         }
@@ -140,9 +143,15 @@ fn the_opentype_measurer_shapes_a_quote_in_the_slot_its_language_gives_it() {
         );
         for lang in ["ko-KR", "ja-JP", "zh-CN", "zh-TW"] {
             let got = width(ch, "Liberation Sans", "Noto Sans CJK JP", lang);
-            assert!((got - east_asian).abs() < 1e-9, "{ch} in {lang}: {got} against {east_asian}");
+            assert!(
+                (got - east_asian).abs() < 1e-9,
+                "{ch} in {lang}: {got} against {east_asian}"
+            );
         }
         let got = width(ch, "Liberation Sans", "Noto Sans CJK JP", "en-US");
-        assert!((got - latin).abs() < 1e-9, "{ch} in en-US: {got} against {latin}");
+        assert!(
+            (got - latin).abs() < 1e-9,
+            "{ch} in en-US: {got} against {latin}"
+        );
     }
 }

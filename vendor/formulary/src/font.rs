@@ -1,5 +1,19 @@
-//! Math font access: a thin wrapper over `ttf-parser` that guarantees the
-//! face carries an OpenType MATH table.
+//! Math font access: a thin wrapper over `read-fonts`/`skrifa` that
+//! guarantees the face carries an OpenType MATH table.
+
+use std::sync::Arc;
+
+use read_fonts::tables::gsub::{AlternateSubstFormat1, SubstitutionSubtables};
+use read_fonts::tables::os2::SelectionFlags;
+use read_fonts::types::{GlyphId16, Tag};
+use read_fonts::{FontRef, TableProvider};
+use skrifa::charmap::Charmap;
+use skrifa::instance::{LocationRef, Size};
+use skrifa::metrics::{BoundingBox, GlyphMetrics, Metrics};
+use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
+use skrifa::MetadataProvider;
+
+use crate::math::{self, Math, MathKernCorner};
 
 /// A glyph index in the math font - the same 16-bit id the font's own
 /// tables use; `0` is `.notdef`.
@@ -11,9 +25,15 @@
 pub struct GlyphId(pub u16);
 
 impl GlyphId {
-    /// The equivalent id in `ttf_parser`'s terms, for internal table access.
-    pub(crate) fn raw(self) -> ttf_parser::GlyphId {
-        ttf_parser::GlyphId(self.0)
+    /// The equivalent id in the font parser's terms, for internal table access.
+    pub(crate) fn raw(self) -> GlyphId16 {
+        GlyphId16::new(self.0)
+    }
+}
+
+impl From<GlyphId16> for GlyphId {
+    fn from(g: GlyphId16) -> Self {
+        GlyphId(g.to_u16())
     }
 }
 
@@ -40,13 +60,7 @@ impl core::fmt::Display for FontError {
 impl std::error::Error for FontError {}
 
 /// A corner of a glyph for MathKern lookups.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum KernCorner {
-    TopRight,
-    TopLeft,
-    BottomRight,
-    BottomLeft,
-}
+pub(crate) type KernCorner = MathKernCorner;
 
 /// A stretched glyph: a single (possibly variant) glyph, or a stack of
 /// assembly parts along the stretch axis.
@@ -61,6 +75,9 @@ pub(crate) enum Stretched {
     },
 }
 
+const MATH: Tag = Tag::new(b"MATH");
+const SSTY: Tag = Tag::new(b"ssty");
+
 /// A font validated to contain an OpenType MATH table.
 ///
 /// Borrows the caller's font bytes; the crate does no I/O.
@@ -71,25 +88,39 @@ pub(crate) enum Stretched {
 /// Its interior caches are all write-once, so a panic can't leave them
 /// torn. A compile-time assertion below pins this.
 pub struct MathFont<'a> {
-    face: ttf_parser::Face<'a>,
+    /// The face as the shaper reads it, over its own handle on the bytes;
+    /// every other accessor holds its own pre-resolved table view.
+    /// `AssertUnwindSafe` upholds the type's documented unwind-safety despite
+    /// the face's `dyn` byte handle and its lazily built layout caches, which
+    /// are write-once.
+    #[cfg(feature = "shaping")]
+    shaping_font: std::panic::AssertUnwindSafe<harfrust::Font>,
     units_per_em: f32,
-    /// Lazily-computed ink boxes, indexed by glyph id. `glyph_bounding_box`
-    /// re-parses the outline (a CFF charstring walk in OTF fonts) on every
-    /// call, and layout asks per glyph placed. The table itself is also
-    /// lazy, so constructing a font that never renders stays allocation-light.
-    ink_boxes: std::sync::OnceLock<Vec<std::sync::OnceLock<Option<ttf_parser::Rect>>>>,
+    /// Font-wide ascent and descent in design units (descent positive).
+    ascent: f32,
+    descent: f32,
+    /// The line gap in design units.
+    line_gap: f32,
+    x_height: Option<f32>,
+    charmap: Charmap<'a>,
+    metrics: GlyphMetrics<'a>,
+    outlines: OutlineGlyphCollection<'a>,
+    math: Math<'a>,
+    /// Lazily-computed ink boxes, indexed by glyph id. Bounds of a CFF glyph
+    /// come from walking its charstring on every call, and layout asks per
+    /// glyph placed. The table itself is also lazy, so constructing a font
+    /// that never renders stays allocation-light.
+    ink_boxes: std::sync::OnceLock<Vec<std::sync::OnceLock<Option<BoundingBox>>>>,
     /// The GSUB `ssty` alternate subtables, resolved once so per-glyph
     /// script-alternate lookups don't rescan the feature list.
-    ssty: Vec<ttf_parser::gsub::AlternateSubstitution<'a>>,
-    #[cfg(feature = "shaping")]
-    shaper: Option<rustybuzz::Face<'a>>,
+    ssty: Vec<AlternateSubstFormat1<'a>>,
     /// Shape plans per script level (0, 1, 2+). Plan compilation walks the
     /// font's whole feature list and costs more than shaping a short run.
     /// `AssertUnwindSafe` upholds the type's documented unwind-safety
     /// despite the plan's internal `dyn Any`; the cache is write-once, so a
     /// panic can't leave it torn.
     #[cfg(feature = "shaping")]
-    plans: std::panic::AssertUnwindSafe<[std::sync::OnceLock<rustybuzz::ShapePlan>; 3]>,
+    plans: std::panic::AssertUnwindSafe<[std::sync::OnceLock<harfrust::ShapePlan>; 3]>,
 }
 
 // Pin the documented auto-trait guarantees: adding a field that silently
@@ -112,67 +143,109 @@ impl<'a> MathFont<'a> {
     /// for scanning font lists. `true` means the precondition holds;
     /// construction can still fail if the font is malformed in other ways.
     pub fn probe(data: &[u8], index: u32) -> bool {
-        let Ok(raw) = ttf_parser::RawFace::parse(data, index) else {
-            return false;
-        };
-        let Some(math) = raw.table(ttf_parser::Tag::from_bytes(b"MATH")) else {
-            return false;
-        };
-        // The same parse `new` performs via `Face`, so probe can't bless a
-        // MATH table construction would reject.
-        ttf_parser::math::Table::parse(math).is_some_and(|m| m.constants.is_some())
+        FontRef::from_index(data, index)
+            .ok()
+            .and_then(|font| font.table_data(MATH))
+            // The same parse `new` performs, so probe can't bless a MATH
+            // table construction would reject.
+            .and_then(Math::read)
+            .is_some()
     }
 
     /// Parse `data` (face `index` for collections, 0 otherwise) and verify a
-    /// MATH table with constants is present.
+    /// MATH table with constants is present. The shaper keeps a copy of the
+    /// bytes; [`MathFont::new_shared`] shares them instead.
     pub fn new(data: &'a [u8], index: u32) -> Result<Self, FontError> {
-        let face =
-            ttf_parser::Face::parse(data, index).map_err(|e| FontError::Face(e.to_string()))?;
-        if face.tables().math.and_then(|m| m.constants).is_none() {
-            return Err(FontError::NoMathTable);
-        }
-        let units_per_em = face.units_per_em() as f32;
-        let ssty = ssty_subtables(&face);
+        Self::with_shaping_bytes(data, index, || Arc::new(data.to_vec()))
+    }
+
+    /// [`MathFont::new`] over bytes `shared` also holds, which the shaper
+    /// keeps rather than a copy of `data`. `shared` must hold the same bytes
+    /// as `data`.
+    pub fn new_shared(
+        data: &'a [u8],
+        shared: Arc<dyn AsRef<[u8]> + Send + Sync>,
+        index: u32,
+    ) -> Result<Self, FontError> {
+        debug_assert_eq!((*shared).as_ref(), data, "the shared bytes are the face's");
+        Self::with_shaping_bytes(data, index, || shared)
+    }
+
+    #[cfg_attr(not(feature = "shaping"), allow(unused_variables))]
+    fn with_shaping_bytes(
+        data: &'a [u8],
+        index: u32,
+        shaping_bytes: impl FnOnce() -> Arc<dyn AsRef<[u8]> + Send + Sync>,
+    ) -> Result<Self, FontError> {
+        let font = FontRef::from_index(data, index).map_err(|e| FontError::Face(e.to_string()))?;
+        let math = font
+            .table_data(MATH)
+            .and_then(Math::read)
+            .ok_or(FontError::NoMathTable)?;
+        let head = font.head().map_err(|e| FontError::Face(e.to_string()))?;
+        let units_per_em = f32::from(head.units_per_em());
+        let metrics = font.metrics(Size::unscaled(), LocationRef::default());
+        let (ascent, descent, line_gap) = line_metrics(&font, &metrics);
+        let ssty = ssty_subtables(&font);
         Ok(MathFont {
-            face,
             units_per_em,
+            ascent,
+            descent,
+            line_gap,
+            x_height: metrics.x_height,
+            charmap: font.charmap(),
+            metrics: font.glyph_metrics(Size::unscaled(), LocationRef::default()),
+            outlines: font.outline_glyphs(),
+            math,
             ink_boxes: std::sync::OnceLock::new(),
             ssty,
             #[cfg(feature = "shaping")]
-            shaper: rustybuzz::Face::from_slice(data, index),
-            #[cfg(feature = "shaping")]
             plans: std::panic::AssertUnwindSafe([const { std::sync::OnceLock::new() }; 3]),
+            #[cfg(feature = "shaping")]
+            shaping_font: std::panic::AssertUnwindSafe(
+                harfrust::Font::new(harfrust::font::Blob::from(shaping_bytes()), index)
+                    .ok_or_else(|| {
+                        FontError::Face("the shaper cannot read the face".to_string())
+                    })?,
+            ),
         })
     }
 
+    /// A shaper over this font. Cheap to build: it borrows the layout
+    /// caches the face keeps rather than re-reading tables.
     #[cfg(feature = "shaping")]
-    pub(crate) fn shaper(&self) -> Option<&rustybuzz::Face<'a>> {
-        self.shaper.as_ref()
+    pub(crate) fn shaper(&self) -> harfrust::ShaperFont<'_, '_> {
+        harfrust::ShaperFont::new(&self.shaping_font)
     }
 
-    /// The cached shape plan for a script level (LTR, `math` script, `ssty`
+    /// The cached shape plan for a script level (LTR, DFLT script, `ssty`
     /// enabled at levels 1 and 2).
+    ///
+    /// Runs are shaped under DFLT rather than the OpenType `math` script on
+    /// purpose. Math fonts register `ssty`/`dtls` under `math`, but STIX Two
+    /// Math (and fonts built the same way) leave `math`'s GPOS language
+    /// system empty, so selecting it would silently drop `kern` from every
+    /// multi-letter run. DFLT keeps kerning, and [`Self::script_alternate`]
+    /// applies `ssty` by hand, which also covers the non-shaping build and
+    /// single-glyph paths. Switching to `harfrust::Script::MATH` here and in
+    /// `shape_text_run` is the one change needed to prefer the font's own
+    /// math feature set.
     #[cfg(feature = "shaping")]
-    pub(crate) fn shape_plan(&self, script_level: u8) -> Option<&rustybuzz::ShapePlan> {
-        let shaper = self.shaper.as_ref()?;
+    pub(crate) fn shape_plan(&self, script_level: u8) -> &harfrust::ShapePlan {
         let level = usize::from(script_level.min(2));
-        Some(self.plans[level].get_or_init(|| {
+        self.plans[level].get_or_init(|| {
             let mut features = Vec::new();
             if level > 0 {
-                features.push(rustybuzz::Feature::new(
-                    rustybuzz::ttf_parser::Tag::from_bytes(b"ssty"),
-                    level as u32,
-                    ..,
-                ));
+                features.push(harfrust::Feature::new(SSTY, level as u32, ..));
             }
-            rustybuzz::ShapePlan::new(
-                shaper,
-                rustybuzz::Direction::LeftToRight,
-                Some(rustybuzz::script::SCRIPT_MATH),
+            harfrust::ShapePlan::new(
+                &self.shaping_font,
+                harfrust::Direction::LeftToRight,
+                Some(harfrust::Script::COMMON),
                 None,
                 &features,
             )
-        }))
+        })
     }
 
     pub fn units_per_em(&self) -> f32 {
@@ -180,40 +253,57 @@ impl<'a> MathFont<'a> {
     }
 
     /// The MATH constants table. Present by construction.
-    pub(crate) fn constants(&self) -> ttf_parser::math::Constants<'a> {
-        self.face
-            .tables()
-            .math
-            .and_then(|m| m.constants)
-            .expect("verified at construction")
-    }
-
-    pub(crate) fn face(&self) -> &ttf_parser::Face<'a> {
-        &self.face
+    pub(crate) fn constants(&self) -> math::MathConstants<'a> {
+        self.math.constants()
     }
 
     pub(crate) fn glyph_index(&self, c: char) -> Option<GlyphId> {
-        self.face.glyph_index(c).map(|g| GlyphId(g.0))
+        let id = self.charmap.map(c)?;
+        u16::try_from(id.to_u32()).ok().map(GlyphId)
     }
 
     /// Horizontal advance in font design units.
     pub(crate) fn advance(&self, glyph: GlyphId) -> f32 {
-        self.face.glyph_hor_advance(glyph.raw()).unwrap_or(0) as f32
+        self.metrics
+            .advance_width(glyph.raw().into())
+            .unwrap_or(0.0)
     }
 
     /// Ink bounding box in font design units (y-up), if the glyph has outlines.
-    pub(crate) fn ink_box(&self, glyph: GlyphId) -> Option<ttf_parser::Rect> {
+    pub(crate) fn ink_box(&self, glyph: GlyphId) -> Option<BoundingBox> {
         let table = self.ink_boxes.get_or_init(|| {
             std::iter::repeat_with(std::sync::OnceLock::new)
-                .take(usize::from(self.face.number_of_glyphs()))
+                .take(self.metrics.glyph_count() as usize)
                 .collect()
         });
         match table.get(usize::from(glyph.0)) {
-            Some(slot) => *slot.get_or_init(|| self.face.glyph_bounding_box(glyph.raw())),
+            Some(slot) => *slot.get_or_init(|| self.bounds(glyph)),
             // Out of range: a corrupt font's GSUB/MATH subtables can name
             // glyph ids beyond the glyph count, so fall through uncached.
-            None => self.face.glyph_bounding_box(glyph.raw()),
+            None => self.bounds(glyph),
         }
+    }
+
+    fn bounds(&self, glyph: GlyphId) -> Option<BoundingBox> {
+        self.metrics
+            .bounds(glyph.raw().into())
+            // A `glyf` glyph with no contours reports an all-zero box; treat
+            // it as inkless like an empty CFF charstring.
+            .filter(|b| b.x_min < b.x_max || b.y_min < b.y_max)
+    }
+
+    /// Emit `glyph`'s outline in design units (y-up) to `pen`. `false` when
+    /// the glyph has no outline.
+    pub(crate) fn outline(&self, glyph: GlyphId, pen: &mut impl OutlinePen) -> bool {
+        let Some(outline) = self.outlines.get(glyph.raw().into()) else {
+            return false;
+        };
+        outline
+            .draw(
+                DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                pen,
+            )
+            .is_ok()
     }
 
     /// A glyph stretched vertically to at least `target` design units.
@@ -230,27 +320,24 @@ impl<'a> MathFont<'a> {
     /// extender parts; falls back to the largest variant (or the base glyph)
     /// when neither can reach the target.
     fn stretch(&self, glyph: GlyphId, target: f32, horizontal: bool) -> Stretched {
-        let Some(variants) = self.face.tables().math.and_then(|m| m.variants) else {
+        let Some(variants) = self.math.variants() else {
             return Stretched::Glyph(glyph);
         };
-        let constructions = if horizontal {
-            variants.horizontal_constructions
-        } else {
-            variants.vertical_constructions
-        };
-        let Some(construction) = constructions.get(glyph.raw()) else {
+        let Some(construction) = variants.construction(glyph.raw(), horizontal) else {
             return Stretched::Glyph(glyph);
         };
         let mut best = glyph;
-        for v in construction.variants {
-            best = GlyphId(v.variant_glyph.0);
+        for v in construction.variants() {
+            best = v.variant_glyph.into();
             if f32::from(v.advance_measurement) >= target {
                 return Stretched::Glyph(best);
             }
         }
         construction
-            .assembly
-            .and_then(|asm| self.assemble(&asm, f32::from(variants.min_connector_overlap), target))
+            .glyph_assembly()
+            .and_then(|asm| {
+                self.assemble(&asm, f32::from(variants.min_connector_overlap()), target)
+            })
             .unwrap_or(Stretched::Glyph(best))
     }
 
@@ -259,20 +346,17 @@ impl<'a> MathFont<'a> {
     /// distributing a uniform connector overlap.
     fn assemble(
         &self,
-        asm: &ttf_parser::math::GlyphAssembly,
+        asm: &math::GlyphAssembly,
         min_overlap: f32,
         target: f32,
     ) -> Option<Stretched> {
+        let asm_parts: Vec<math::GlyphPart> = asm.parts().collect();
         for repeats in 1..=32u32 {
-            let mut seq: Vec<ttf_parser::math::GlyphPart> = Vec::new();
-            for part in asm.parts {
-                let n = if part.part_flags.extender() {
-                    repeats
-                } else {
-                    1
-                };
+            let mut seq: Vec<math::GlyphPart> = Vec::new();
+            for part in &asm_parts {
+                let n = if part.extender { repeats } else { 1 };
                 for _ in 0..n {
-                    seq.push(part);
+                    seq.push(*part);
                 }
             }
             if seq.len() < 2 {
@@ -295,7 +379,7 @@ impl<'a> MathFont<'a> {
             let mut parts = Vec::with_capacity(seq.len());
             let mut bottom = 0.0;
             for p in &seq {
-                parts.push((GlyphId(p.glyph_id.0), bottom));
+                parts.push((p.glyph_id.into(), bottom));
                 bottom += f32::from(p.full_advance) - overlap;
             }
             let extent = bottom + overlap;
@@ -307,23 +391,29 @@ impl<'a> MathFont<'a> {
     /// The font's `ssty` alternate for `glyph` at script depth `level` (1 or
     /// 2): script-tuned glyph variants, primes being the classic case.
     ///
-    /// Applied manually from GSUB rather than through shaping: math fonts
-    /// register `ssty` under the OpenType `math` script, which rustybuzz
-    /// (as of 0.20) never selects - it lowercases the Unicode script tag
-    /// `Zmth` to `zmth` instead of HarfBuzz's special-cased `math`.
+    /// Applied manually from GSUB: runs are shaped under DFLT, where math
+    /// fonts don't register `ssty` (see [`Self::shape_plan`]), and the
+    /// non-shaping build and single-glyph paths (stretchy operators,
+    /// accents) need script alternates too.
     pub(crate) fn script_alternate(&self, glyph: GlyphId, level: u16) -> Option<GlyphId> {
         debug_assert!(level >= 1);
         for alt in &self.ssty {
-            if let Some(idx) = alt.coverage.get(glyph.raw()) {
-                let set = alt.alternate_sets.get(idx)?;
-                // Deeper nesting takes the furthest available
-                // alternate (ssty1, then ssty2 when the font has it).
-                let last = set.alternates.len().checked_sub(1)?;
-                return set
-                    .alternates
-                    .get(level.saturating_sub(1).min(last))
-                    .map(|g| GlyphId(g.0));
-            }
+            // A malformed subtable is skipped, not allowed to hide the rest.
+            let Some(idx) = alt.coverage().ok().and_then(|c| c.get(glyph.raw())) else {
+                continue;
+            };
+            let Ok(set) = alt.alternate_sets().get(usize::from(idx)) else {
+                continue;
+            };
+            let alternates = set.alternate_glyph_ids();
+            // Deeper nesting takes the furthest available
+            // alternate (ssty1, then ssty2 when the font has it).
+            let Some(last) = alternates.len().checked_sub(1) else {
+                continue;
+            };
+            return alternates
+                .get(usize::from(level.saturating_sub(1)).min(last))
+                .map(|g| g.get().into());
         }
         None
     }
@@ -332,24 +422,18 @@ impl<'a> MathFont<'a> {
     /// the glyph's ink slants past its advance, used to attach superscripts
     /// (add) and subscripts (subtract) around slanted glyphs.
     pub(crate) fn italic_correction(&self, glyph: GlyphId) -> f32 {
-        self.face
-            .tables()
-            .math
-            .and_then(|m| m.glyph_info)
-            .and_then(|gi| gi.italic_corrections)
-            .and_then(|ic| ic.get(glyph.raw()))
+        self.math
+            .glyph_info()
+            .and_then(|gi| gi.italics_correction()?.get(glyph.raw()))
             .map_or(0.0, |v| f32::from(v.value))
     }
 
     /// The font's preferred horizontal accent position for `glyph`, in
     /// design units from the glyph origin, when the MATH table provides one.
     pub(crate) fn top_accent_attachment(&self, glyph: GlyphId) -> Option<f32> {
-        self.face
-            .tables()
-            .math
-            .and_then(|m| m.glyph_info)
-            .and_then(|gi| gi.top_accent_attachments)
-            .and_then(|t| t.get(glyph.raw()))
+        self.math
+            .glyph_info()
+            .and_then(|gi| gi.top_accent_attachment()?.get(glyph.raw()))
             .map(|v| f32::from(v.value))
     }
 
@@ -359,22 +443,11 @@ impl<'a> MathFont<'a> {
     /// The kern table is a staircase: `kern[i]` applies up to `height[i]`,
     /// with `kern[count]` above the last step.
     pub(crate) fn math_kern(&self, glyph: GlyphId, corner: KernCorner, height: f32) -> f32 {
-        let Some(info) = self
-            .face
-            .tables()
+        let Some(kern) = self
             .math
-            .and_then(|m| m.glyph_info)
-            .and_then(|gi| gi.kern_infos)
-            .and_then(|k| k.get(glyph.raw()))
+            .glyph_info()
+            .and_then(|gi| gi.kern_info()?.get(glyph.raw(), corner))
         else {
-            return 0.0;
-        };
-        let Some(kern) = (match corner {
-            KernCorner::TopRight => info.top_right,
-            KernCorner::TopLeft => info.top_left,
-            KernCorner::BottomRight => info.bottom_right,
-            KernCorner::BottomLeft => info.bottom_left,
-        }) else {
             return 0.0;
         };
         let count = kern.count();
@@ -391,49 +464,75 @@ impl<'a> MathFont<'a> {
 
     /// x-height in design units, with a common fallback when the OS/2 table
     /// doesn't provide one.
-    /// The face's line height in design units: its `hhea` ascender to its
-    /// descender, plus its line gap.
+    /// The face's line height in design units: its ascender to its descender
+    /// (`hhea`, or `OS/2` typo values when the face says to use them), plus its
+    /// line gap.
     pub(crate) fn line_height_units(&self) -> f32 {
-        f32::from(self.face.ascender()) - f32::from(self.face.descender())
-            + f32::from(self.face.line_gap())
+        self.ascent + self.descent + self.line_gap
     }
 
     pub(crate) fn x_height(&self) -> f32 {
-        self.face
-            .x_height()
-            .map(f32::from)
-            .unwrap_or(self.units_per_em * 0.5)
+        self.x_height.unwrap_or(self.units_per_em * 0.5)
     }
 
     /// Font-wide ascent/descent in design units (descent returned positive).
     pub(crate) fn line_metrics(&self) -> (f32, f32) {
-        (self.face.ascender() as f32, -(self.face.descender() as f32))
+        (self.ascent, self.descent)
     }
+}
+
+/// The face's ascender, descender (positive) and line gap in design units.
+/// The `OS/2` typo values stand in for the `hhea` ones when the face sets
+/// `USE_TYPO_METRICS` in an `OS/2` table of version 4 or later, the versions
+/// that define the bit; skrifa's metrics honour the bit at any version.
+/// Cambria Math sets it in a version 3 table, and PowerPoint sets its broken
+/// lines by the `hhea` values (1946 and 455 units).
+fn line_metrics(font: &FontRef<'_>, metrics: &Metrics) -> (f32, f32, f32) {
+    let undefined_flag = font.os2().ok().is_some_and(|os2| {
+        os2.version() < 4
+            && os2
+                .fs_selection()
+                .contains(SelectionFlags::USE_TYPO_METRICS)
+    });
+    if undefined_flag {
+        if let Ok(hhea) = font.hhea() {
+            let (ascender, descender) = (hhea.ascender().to_i16(), hhea.descender().to_i16());
+            if ascender != 0 || descender != 0 {
+                return (
+                    f32::from(ascender),
+                    -f32::from(descender),
+                    f32::from(hhea.line_gap().to_i16()),
+                );
+            }
+        }
+    }
+    (metrics.ascent, -metrics.descent, metrics.leading)
 }
 
 /// The alternate-substitution subtables reachable from the GSUB `ssty`
 /// feature, in feature order.
-fn ssty_subtables<'a>(
-    face: &ttf_parser::Face<'a>,
-) -> Vec<ttf_parser::gsub::AlternateSubstitution<'a>> {
+fn ssty_subtables<'a>(font: &FontRef<'a>) -> Vec<AlternateSubstFormat1<'a>> {
     let mut out = Vec::new();
-    let Some(gsub) = face.tables().gsub else {
+    let Ok(gsub) = font.gsub() else {
         return out;
     };
-    let Some(feature) = gsub.features.find(ttf_parser::Tag::from_bytes(b"ssty")) else {
+    let (Ok(features), Ok(lookups)) = (gsub.feature_list(), gsub.lookup_list()) else {
         return out;
     };
-    for li in feature.lookup_indices {
-        let Some(lookup) = gsub.lookups.get(li) else {
+    let Some(feature) = features
+        .feature_records()
+        .iter()
+        .find(|r| r.feature_tag() == SSTY)
+        .and_then(|r| r.feature(features.offset_data()).ok())
+    else {
+        return out;
+    };
+    for li in feature.lookup_list_indices() {
+        let Ok(lookup) = lookups.lookups().get(usize::from(li.get())) else {
             continue;
         };
-        for sub in lookup
-            .subtables
-            .into_iter::<ttf_parser::gsub::SubstitutionSubtable>()
-        {
-            if let ttf_parser::gsub::SubstitutionSubtable::Alternate(alt) = sub {
-                out.push(alt);
-            }
+        if let Ok(SubstitutionSubtables::Alternate(subs)) = lookup.subtables() {
+            out.extend(subs.iter().flatten());
         }
     }
     out

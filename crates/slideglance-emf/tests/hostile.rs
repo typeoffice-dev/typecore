@@ -192,7 +192,9 @@ fn drawing_wmf() -> Vec<u8> {
     out.extend(1440u16.to_le_bytes());
     out.extend(0u32.to_le_bytes());
     let checksum = out
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .fold(0u16, |x, c| x ^ u16::from_le_bytes([c[0], c[1]]));
     out.extend(checksum.to_le_bytes());
     for w in [1u16, 9, 0x0300] {

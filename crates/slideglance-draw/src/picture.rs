@@ -125,7 +125,9 @@ impl ImageData {
         if alpha == Alpha::Premultiplied
             && let Some(index) = self
                 .bytes
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .position(|px| px[..3].iter().any(|&c| c > px[3]))
         {
             return Err(DrawError::NotPremultiplied { pixel: index });
