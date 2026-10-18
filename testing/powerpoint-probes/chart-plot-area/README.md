@@ -51,6 +51,7 @@ compares it with these readings.
 | `second-cat` | the `combo-order` chart with the line on a second pair whose category axis is drawn, its line 4 pt olive with crossing tick marks; every path and text is recorded with its place in the content stream | a column chart and an area chart under the line; the second category axis along the bottom and stating the top |
 | `scatter-stock` | a scatter chart (a 6 pt line through filled labels) or a stock chart (high-low lines) as the first pair's only chart, the first pair's axis lines 4 pt red; every path and text is recorded | with columns or an area on a second pair; the stock chart with columns on a second pair; columns with the stock chart on a second pair; each alone |
 | `line-labels` | 6 pt line series crossing each other, each series' labels filled a colour of their own; every path and text is recorded | two series without markers, two and three with square markers, two scatter series with markers |
+| `scatter-labels` | two 6 pt scatter series with labels filled a colour of their own, every point at the same place | the five `c:scatterStyle` values with the series' marker unstated, `none` and square; label positions `t`, `b`, `l`, `r` with marker `none`; the same five styles with the series stating no `c:spPr` and no marker; labels above the points of a scatter and a line chart with the marker unstated, `none` and square at line widths of 0.75, 2.25, 6 and 10 pt |
 
 The faces were chosen for where their metrics part: Arial's `hhea` line with its gap (1.1499 em)
 is larger than its Windows extent (1.1172 em), Corbel's the other way (1.2075 against 1.2207),
@@ -67,7 +68,7 @@ pixel; `title-faces` and `label-faces` came from the second session, `writer-cha
 `axis-order` and `left-cap*` from one session (125 s), and `left-cap-narrow` again with its single
 lines from another. `combo-order`, `label-order` and `right-title*` were drawn by PowerPoint 16.114 in one
 session (78 s), and `right-labels`, `second-cat`, `scatter-stock` and `line-labels` by
-PowerPoint 16.114 (build 16.114.26101123) in another (37 s). E is a face's single-line extent (`usWinAscent` plus
+PowerPoint 16.114 (build 16.114.26101123) in another (37 s); `scatter-labels` by the same build in one session. E is a face's single-line extent (`usWinAscent` plus
 `usWinDescent`, or the `hhea` pair where `fsSelection` bit 7 asks for the typographic metrics),
 A its ascent, and H its `hhea` ascender, descender and line gap together, each as a share of the
 size.
@@ -163,3 +164,15 @@ size.
   in series order.
 - **The writer chart**: its titles are 18 pt Arial, the bottom one 31.6 px high, and the plot stands
   at 46.27, 14.67, 803.07 x 323.07 px with or without its legend, as the title box rule gives.
+- **Scatter styles**: PowerPoint 16.114 ignores `c:scatterStyle`. Under all five values a
+  series drew its line as its `c:spPr` states it (a 1.5 pt line in the series' accent colour
+  where it states none, whatever the style, `marker` included), its markers as its `c:marker`
+  states them (the automatic marker, sized by the line's width, where it states none, under
+  `line` and `smooth` too).
+- **Scatter labels**: a series stating the marker `none` drew its data labels, at the
+  positions of the same series with a marker, in all five styles and at `ctr`, `t`, `b`, `l`
+  and `r`.
+- **Label clearance**: a label above a point stood its marker's half width plus 3.9 px over
+  it (a 9 pt square: 9.86 px; the automatic marker: 6.52, 8.52, 13.86 and 19.19 px at 0.75,
+  2.25, 6 and 10 pt lines), and 7.19 px over a point whose series states the marker `none`
+  at every line width, as over a 5 pt marker, in a scatter chart and in a line chart.

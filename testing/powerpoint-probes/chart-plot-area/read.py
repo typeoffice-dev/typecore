@@ -56,7 +56,7 @@ def spans(pg):
 
 
 # Decks whose every drawn path, clip and image is recorded, not only the filled boxes.
-RAW = {"effect-charts", "axis-order", "combo-order", "label-order", "second-cat", "scatter-stock", "line-labels"}
+RAW = {"effect-charts", "axis-order", "combo-order", "label-order", "second-cat", "scatter-stock", "line-labels", "scatter-labels"}
 
 
 def colour(c):
