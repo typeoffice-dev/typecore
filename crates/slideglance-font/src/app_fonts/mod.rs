@@ -17,11 +17,21 @@
 //! in that lifetime have asked for, at most the whole set; [`AppFonts::held_bytes`] reports it.
 //! The last-resort list ([`LAST_RESORT_FAMILIES`]) is read when a chain is built over the set,
 //! about 20 MB, most of it the one CJK face in it.
+//!
+//! **Faces that arrive later.** A source may answer that a file has not arrived yet
+//! ([`io::ErrorKind::WouldBlock`]): a browser host fetches each file when a deck's text first
+//! asks for it ([`ArrivingSource`]). Such an answer is neither held nor recorded as a failure;
+//! the family answers as absent for now, the file is listed in [`AppFonts::pending`], and it is
+//! read again on the next request. The source's [`generation`](AppFontSource::generation)
+//! counts the files that arrived, so a build measured before an arrival is known to be stale
+//! and the next build measures again with the faces that arrived.
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
@@ -238,8 +248,15 @@ pub trait AppFontSource: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Whatever kept the source from reading it; `NotFound` when it holds no such file.
+    /// Whatever kept the source from reading it; `NotFound` when it holds no such file, and
+    /// `WouldBlock` when the file has not arrived yet and may be asked for again.
     fn read(&self, file: &str) -> io::Result<Arc<Vec<u8>>>;
+
+    /// How many files have arrived since the source was made: changes when a file it answered
+    /// `WouldBlock` for can now be read. A source that never answers `WouldBlock` keeps 0.
+    fn generation(&self) -> u64 {
+        0
+    }
 }
 
 /// The files in a directory, as `scripts/fetch-fonts.py` leaves them.
@@ -293,6 +310,66 @@ impl AppFontSource for MemorySource {
     }
 }
 
+/// Files that arrive one by one while the set is in use, keyed by file name: what a browser
+/// host builds while it fetches each file a deck's text asks for. A file not supplied yet
+/// answers `WouldBlock`. Clones share the files, so the host keeps one to supply them while
+/// the set reads through another.
+#[derive(Debug, Clone, Default)]
+pub struct ArrivingSource {
+    shared: Arc<Arriving>,
+}
+
+#[derive(Debug, Default)]
+struct Arriving {
+    files: Mutex<BTreeMap<String, Arc<Vec<u8>>>>,
+    arrivals: AtomicU64,
+}
+
+impl ArrivingSource {
+    /// A source to which nothing has arrived.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Supplies `bytes` under `file`, replacing what was there, and counts the arrival.
+    pub fn insert(&self, file: impl Into<String>, bytes: Arc<Vec<u8>>) {
+        self.shared
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(file.into(), bytes);
+        self.shared.arrivals.fetch_add(1, Ordering::Release);
+    }
+
+    /// Whether `file` has arrived.
+    #[must_use]
+    pub fn holds(&self, file: &str) -> bool {
+        self.shared
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains_key(file)
+    }
+}
+
+impl AppFontSource for ArrivingSource {
+    fn read(&self, file: &str) -> io::Result<Arc<Vec<u8>>> {
+        let files = self
+            .shared
+            .files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        files.get(file).cloned().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::WouldBlock, format!("{file} has not arrived"))
+        })
+    }
+
+    fn generation(&self) -> u64 {
+        self.shared.arrivals.load(Ordering::Acquire)
+    }
+}
+
 /// The app font set over one source, reading each file on first request.
 pub struct AppFonts {
     files: Vec<AppFontFile>,
@@ -300,6 +377,9 @@ pub struct AppFonts {
     /// Parsed faces by index into `files`; `None` records a file that failed.
     held: Mutex<BTreeMap<usize, Option<Arc<FontFace>>>>,
     failures: Mutex<Vec<AppFontError>>,
+    /// Files asked for that the source answered `WouldBlock` for and that have not been read
+    /// since.
+    pending: Mutex<BTreeSet<String>>,
 }
 
 impl fmt::Debug for AppFonts {
@@ -323,6 +403,7 @@ impl AppFonts {
             source: Box::new(source),
             held: Mutex::new(BTreeMap::new()),
             failures: Mutex::new(Vec::new()),
+            pending: Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -445,6 +526,24 @@ impl AppFonts {
             .collect()
     }
 
+    /// The files asked for that have not arrived yet, by file name: what a host fetches next.
+    #[must_use]
+    pub fn pending(&self) -> Vec<String> {
+        self.pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// The source's [`generation`](AppFontSource::generation): a build measured at another
+    /// generation may have drawn a family in a face that stood in for one that arrived since.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.source.generation()
+    }
+
     fn load(&self, index: usize) -> Option<Arc<FontFace>> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(face) = held.get(&index) {
@@ -452,7 +551,21 @@ impl AppFonts {
         }
         let file = &self.files[index];
         let face = match self.read_checked(file) {
-            Ok(face) => Some(Arc::new(face)),
+            Ok(face) => {
+                self.pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&file.file);
+                Some(Arc::new(face))
+            }
+            Err(AppFontError::Read { error, .. }) if error.kind() == io::ErrorKind::WouldBlock => {
+                // Not arrived yet: asked again on the next request.
+                self.pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(file.file.clone());
+                return None;
+            }
             Err(error) => {
                 self.failures
                     .lock()
