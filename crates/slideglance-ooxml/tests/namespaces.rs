@@ -49,7 +49,9 @@ fn the_table_is_the_sdk_namespace_list_and_the_supplements_sorted_by_prefix() {
                 .to_owned(),
         ));
     }
+    // A supplement for a namespace the SDK lists adds placements only, not another entry.
     expected.sort();
+    expected.dedup();
     let table: Vec<(String, String)> = NAMESPACES
         .iter()
         .map(|(p, u)| ((*p).to_owned(), (*u).to_owned()))
