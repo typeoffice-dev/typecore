@@ -1523,5 +1523,18 @@
     ]
    }
   ]
+ },
+ "font-attrs-both-relaunched": {
+  "cases": [
+   "font-attrs-both exported twice right after PowerPoint was quit and started again hidden, no presentation open"
+  ],
+  "faces_per_export": [
+   [
+    "1"
+   ],
+   [
+    "2"
+   ]
+  ]
  }
 }
