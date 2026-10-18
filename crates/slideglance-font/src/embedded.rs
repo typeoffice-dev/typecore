@@ -58,7 +58,7 @@ pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, Emb
     if let Some(guid) = guid_of(part_name) {
         deobfuscate(&mut bytes, &guid);
     }
-    if read_u16(&bytes, EOT_OFFSET_MAGIC) != Some(EOT_MAGIC) {
+    if !is_embedded_open_type(&bytes) {
         return if has_sfnt_tag(&bytes) {
             Ok(bytes)
         } else {
@@ -90,6 +90,14 @@ pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, Emb
     } else {
         Err(EmbeddedFaceError::Malformed)
     }
+}
+
+/// Whether the embedded font part `bytes` is an Embedded OpenType container rather than a
+/// bare sfnt. The magic lies past the 32 bytes a GUID obfuscates, so the part's name does
+/// not matter.
+#[must_use]
+pub fn is_embedded_open_type(bytes: &[u8]) -> bool {
+    read_u16(bytes, EOT_OFFSET_MAGIC) == Some(EOT_MAGIC)
 }
 
 /// The 16 bytes of the last `{…}` GUID in `part_name`, in the order its hex digits are
