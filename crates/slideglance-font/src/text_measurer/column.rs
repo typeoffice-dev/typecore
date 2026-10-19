@@ -151,6 +151,10 @@ impl TextMeasurer for ColumnMeasurer<'_> {
         self.inner.face_extents(font_family, font_family_ea)
     }
 
+    fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
+        self.inner.text_face_extents(text, props)
+    }
+
     fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
         self.inner.stacked_cell(font_family, font_family_ea)
     }
