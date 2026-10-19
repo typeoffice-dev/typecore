@@ -209,3 +209,125 @@ fn a_geometry_is_laid_out_again_in_the_moved_box() {
         "inner side",
     );
 }
+
+fn sampled(mut item: PathItem) -> PathItem {
+    if let Some(stroke) = item.stroke.as_mut() {
+        stroke.coverage = slideglance_draw::Coverage::Eighths;
+    }
+    item
+}
+
+fn vertical(x: f64) -> Path {
+    let mut b = PathBuilder::new();
+    b.move_to(x, 5.0).line_to(x, 30.0);
+    b.finish().expect("a path")
+}
+
+#[test]
+fn a_sampled_line_counts_eight_samples_a_pixel() {
+    // A smooth line 4 px wide about 12.3, from 10.3 to 14.3: pixel 10 holds
+    // the six samples right of 0.3 (192), pixel 14 the two left of it (64),
+    // where the area would paint 178 and 77 (`coverage`: 99.4 % of the
+    // pixels a slanted line's edge crosses).
+    let raster = drawn40(vec![Item::Path(sampled(line_item(
+        vertical(12.3),
+        4.0,
+        EdgeMode::Smooth,
+        None,
+    )))]);
+    assert_run(
+        &run(&raster, 20, 9, 7, true),
+        &[0, 192, 255, 255, 255, 64, 0],
+        "across",
+    );
+}
+
+#[test]
+fn a_sampled_line_halfway_between_two_widths_takes_the_lower() {
+    // A crisp line 2.5 px wide about 10.3: its band is placed as one 3 px
+    // wide, about 10.5, and drawn 2 px wide, from 9.5 to 11.5, as PowerPoint
+    // draws a 6 pt line at 330 dpi 27 px wide (`residue2`).
+    let raster = drawn40(vec![Item::Path(sampled(line_item(
+        vertical(10.3),
+        2.5,
+        EdgeMode::Anchored,
+        None,
+    )))]);
+    assert_run(
+        &run(&raster, 20, 8, 5, true),
+        &[0, 128, 255, 128, 0],
+        "across",
+    );
+}
+
+#[test]
+fn an_open_arrowhead_widens_with_its_line_and_keeps_its_tip() {
+    // A connector at 10.0 from 5.0 to 29.5, 2.6 px wide (3 whole pixels),
+    // moved 0.5 on each axis to the band centres, with an open head whose
+    // arms meet at 45 degrees, mitred, so the miter's outer point is the
+    // line's end. Moved and widened to 3 px with the line, the arms cross a
+    // row 3 * sqrt 2 px wide, not 2.6 * sqrt 2, and move back so the outer
+    // point stays on the moved end, 30.0: the column right of it stays
+    // empty (`residue2`: open arrowheads' arms the whole width wide, the tip
+    // on the line's end).
+    let path = flat_line(5.0, 29.5, 10.0);
+    let tip = 29.5 - 1.3 / std::f64::consts::FRAC_1_SQRT_2;
+    let mut arms = PathBuilder::new();
+    arms.move_to(tip - 6.0, 4.0)
+        .line_to(tip, 10.0)
+        .line_to(tip - 6.0, 16.0);
+    let mut stroke = Stroke::new(black(), 2.6)
+        .expect("a stroke")
+        .with_miter_limit(10.0)
+        .expect("a limit");
+    stroke.join = slideglance_draw::LineJoin::Miter;
+    let mut head = Group::new(vec![Item::Path(PathItem::stroked(
+        arms.finish().expect("a path"),
+        stroke,
+    ))]);
+    head.snap = Some(Box::new(Snap {
+        edges: EdgeMode::Anchored,
+        path,
+        width: 2.6,
+        frame: None,
+    }));
+    let raster = drawn40(vec![Item::Group(head)]);
+    let arm: u32 = run(&raster, 6, 15, 12, true)
+        .iter()
+        .map(|&v| u32::from(v))
+        .sum();
+    let want = 3.0 * std::f64::consts::SQRT_2 * 255.0;
+    assert!(
+        (f64::from(arm) - want).abs() < 0.15 * 255.0,
+        "arm {arm}, not {want}"
+    );
+    let row = run(&raster, 10, 28, 3, true);
+    assert!(row[1] > 150 && row[2] < 8, "around the tip: {row:?}");
+}
+
+#[test]
+fn an_inset_line_in_a_3d_scene_takes_the_nearest_whole_pixels() {
+    // A rectangle from 10.3 to 30.3, its inset line 3 px wide on the path
+    // PowerPoint's PDF strokes: the line's outer box, 10.3 - 3048 EMU, 9.98,
+    // lands on the nearest whole pixel, 10, and the line, 3 px wide and
+    // stretched with the box from 20.64 to 21 px, ends at 13.05 (`residue2`:
+    // inset lines in a 3D scene, the same at every phase).
+    let frame = Rect::new(10.3, 10.3, 20.0, 20.0);
+    let by = 1.5 - 3048.0 / 9525.0;
+    let path = rect(10.3 + by, 10.3 + by, 20.0 - 2.0 * by, 20.0 - 2.0 * by);
+    let raster = drawn40(vec![Item::Path(line_item(
+        path,
+        3.0,
+        EdgeMode::SceneInset,
+        Some(frame),
+    ))]);
+    let left = run(&raster, 20, 9, 5, true);
+    assert!(
+        left[0] < 3
+            && left[1] > 250
+            && left[2] > 250
+            && left[3] > 250
+            && (5..25).contains(&left[4]),
+        "{left:?}"
+    );
+}

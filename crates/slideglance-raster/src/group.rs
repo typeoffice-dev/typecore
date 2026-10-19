@@ -40,8 +40,14 @@ impl Painter<'_> {
                 .map(|f| kurbo::Rect::new(f.x, f.y, f.right(), f.bottom()));
             self.fit = line_fit(snap.edges, &path, snap.width, at, frame);
         }
+        // A line's mask and its open arrowheads widen as the line does,
+        // an arrowhead keeping its tip on the line's end.
         let mask_fit = match (&group.snap, self.fit) {
-            (Some(snap), Some(fit)) => Some(fit.widened(snap.width)),
+            (Some(snap), Some(fit)) => {
+                let widened = fit.widened(snap.width, true);
+                self.fit = Some(widened);
+                Some(fit.widened(snap.width, false))
+            }
             (_, fit) => fit,
         };
         let drawn = self.group_items(target, list, group, at, (opacity, mask_fit));

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
+use slideglance_draw::{Coverage, DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
 use slideglance_text::outline::run_outline;
@@ -16,6 +16,7 @@ use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Res
 use crate::convert;
 use crate::error::RasterError;
 use crate::outline::{Fit, line_fit};
+use crate::sampled;
 use crate::{MAX_PIXELS, MAX_SIDE};
 
 /// A pixel area being drawn into.
@@ -258,6 +259,7 @@ impl<'f> Painter<'f> {
             return Ok(());
         }
         let style = convert::stroke(stroke);
+        let sampled = stroke.coverage == Coverage::Eighths;
         // A crisp, anchored, outside or inset stroke is drawn on the
         // target's pixels as PowerPoint draws an outline, a connector, a
         // picture's line or an inset line (`crate::outline`), by the fit of
@@ -284,14 +286,20 @@ impl<'f> Painter<'f> {
                         .map(|device| (device, fit.style(&style))),
                     _ => None,
                 };
-                let (device, target_style) =
+                let (device, mut target_style) =
                     regrown.unwrap_or_else(|| fit.stroke(path, &style, at));
+                // A sampled line whose width lies halfway between two whole
+                // widths takes the lower one where the band about it is placed
+                // by the upper: PowerPoint 16.114 draws a 6 pt line at 330 dpi
+                // (27.5 device pixels) 27 pixels wide about a pixel's edge
+                // (`testing/powerpoint-probes/axis-edges`, `residue2`).
+                if sampled && !fit.stretched {
+                    target_style.width = (style.width * fit.scale - 0.5).ceil().max(1.0);
+                }
                 let through = fit.drawn_through();
                 let paint = *ctx.paint_transform();
                 ctx.set_paint_transform(through.inverse() * at * paint);
-                ctx.set_transform(through);
-                ctx.set_stroke(target_style);
-                ctx.stroke_path(&device);
+                draw_stroke(target, through, target_style, &device, sampled);
             }
             None => {
                 // A stroke moved with a line drawn on the pixels goes
@@ -300,14 +308,10 @@ impl<'f> Painter<'f> {
                     Some((device, moved)) => {
                         let paint = *ctx.paint_transform();
                         ctx.set_paint_transform(at * paint);
-                        ctx.set_transform(kurbo::Affine::IDENTITY);
-                        ctx.set_stroke(moved);
-                        ctx.stroke_path(&device);
+                        draw_stroke(target, kurbo::Affine::IDENTITY, moved, &device, sampled);
                     }
                     None => {
-                        ctx.set_transform(self.moved(at));
-                        ctx.set_stroke(style);
-                        ctx.stroke_path(path);
+                        draw_stroke(target, self.moved(at), style, path, sampled);
                     }
                 }
             }
@@ -346,6 +350,68 @@ impl<'f> Painter<'f> {
         Ok(())
     }
 }
+
+/// `path` stroked with `style` through `at`: anti-aliased by area, or, when
+/// `sampled`, each pixel painted by how many of the eight samples
+/// `crate::sampled` places the stroke's outline holds.
+fn draw_stroke(
+    target: &mut Target,
+    at: kurbo::Affine,
+    style: kurbo::Stroke,
+    path: &BezPath,
+    sampled: bool,
+) {
+    let ctx = &mut target.ctx;
+    if !sampled {
+        ctx.set_transform(at);
+        ctx.set_stroke(style);
+        ctx.stroke_path(path);
+        return;
+    }
+    let outline = at
+        * kurbo::stroke(
+            path.iter(),
+            &style,
+            &kurbo::StrokeOpts::default(),
+            STROKE_TOLERANCE,
+        );
+    let runs = sampled::runs(&outline, target.width, target.height);
+    // The runs of each level as one path of whole-pixel rectangles, filled
+    // aliased at the level's opacity.
+    let paint = *ctx.paint_transform();
+    ctx.set_paint_transform(at * paint);
+    ctx.set_transform(kurbo::Affine::IDENTITY);
+    ctx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
+    ctx.set_aliasing_threshold(Some(CRISP));
+    for level in 1..=8u8 {
+        let mut cells = BezPath::new();
+        for &(_, y, x0, x1) in runs.iter().filter(|r| r.0 == level) {
+            let r = kurbo::Rect::new(
+                f64::from(x0),
+                f64::from(y),
+                f64::from(x1),
+                f64::from(y) + 1.0,
+            );
+            cells.extend(kurbo::Shape::path_elements(&r, 0.1));
+        }
+        if cells.elements().is_empty() {
+            continue;
+        }
+        let opacity = sampled::opacity(level);
+        if opacity < 1.0 {
+            ctx.push_layer(None, None, Some(opacity), None, None);
+            ctx.fill_path(&cells);
+            ctx.pop_layer();
+        } else {
+            ctx.fill_path(&cells);
+        }
+    }
+    ctx.set_aliasing_threshold(None);
+}
+
+/// How finely a sampled stroke's outline follows its curves, in the
+/// stroke's own units.
+const STROKE_TOLERANCE: f64 = 0.01;
 
 /// The aliasing threshold of a crisp edge: a pixel is painted whole when
 /// the shape covers more than half of it. A crisp area's points are first

@@ -52,5 +52,5 @@ pub use node::{Link, NodeKey, SlideJump};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture};
-pub use style::{Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
+pub use style::{Coverage, Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};
