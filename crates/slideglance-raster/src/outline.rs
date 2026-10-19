@@ -40,12 +40,15 @@ pub(crate) struct Fit {
     pub(crate) width: f64,
     pub(crate) scale: f64,
     /// What the widths of the strokes moved with the line are multiplied
-    /// by: the whole width over the stated one for the mask splitting a
-    /// compound line, whose gaps PowerPoint 16.114 places at their fractions
-    /// of the whole width (`testing/powerpoint-probes/axis-edges`,
-    /// `residue`), and 1 for the line's arrowheads, which keep the stated
-    /// width.
+    /// by: the whole width over the stated one, as PowerPoint 16.114 draws
+    /// a compound line's gaps at their fractions of the whole width and an
+    /// open arrowhead's arms the whole width wide
+    /// (`testing/powerpoint-probes/axis-edges`, `residue` and `residue2`).
     pub(crate) widen: f64,
+    /// True when a widened stroke of two segments mitred where they meet
+    /// (an open arrowhead) is moved so its miter's outer point stays where
+    /// it was: the arrow's tip stays on the line's end.
+    pub(crate) keep_tip: bool,
     /// True when the line is stroked before the map and stretched with it,
     /// as a line PowerPoint draws into a 3D scene's raster is.
     pub(crate) stretched: bool,
@@ -146,17 +149,26 @@ impl Fit {
         at: kurbo::Affine,
     ) -> Option<(BezPath, kurbo::Stroke)> {
         let scale = uniform_scale(at)?;
-        let target = target_style(style, scale, style.width * scale * self.widen);
-        Some((self.map * at * path.clone(), target))
+        let width = style.width * scale;
+        let target = target_style(style, scale, width * self.widen);
+        let mut device = self.map * at * path.clone();
+        if self.keep_tip
+            && style.join == kurbo::Join::Miter
+            && let Some(shift) = tip_shift(&device, width, target.width)
+        {
+            device.apply_affine(kurbo::Affine::translate(shift));
+        }
+        Some((device, target))
     }
 }
 
 impl Fit {
     /// The fit with the strokes moved with the line widened as the line
-    /// is, for the mask splitting it.
-    pub(crate) fn widened(self, stated: f64) -> Self {
+    /// is: for its mask, or, with `keep_tip`, for its arrowheads.
+    pub(crate) fn widened(self, stated: f64, keep_tip: bool) -> Self {
         Self {
             widen: self.width / (stated * self.scale),
+            keep_tip,
             ..self
         }
     }
@@ -179,6 +191,9 @@ impl Fit {
 /// - [`EdgeMode::Scene`]: `frame` (the path's bounds when `None`) grown by
 ///   half the line's width fitted to that box rounded out to whole pixels,
 ///   the line stroked at its stated width and stretched with the box.
+/// - [`EdgeMode::SceneInset`]: the path's box grown by half the line's width
+///   fitted to that box with each edge on the nearest whole pixel, stroked
+///   and stretched as [`EdgeMode::Scene`] is.
 pub(crate) fn line_fit(
     edges: EdgeMode,
     path: &BezPath,
@@ -187,7 +202,7 @@ pub(crate) fn line_fit(
     frame: Option<kurbo::Rect>,
 ) -> Option<Fit> {
     let scale = uniform_scale(at)?;
-    let n = if edges == EdgeMode::Scene {
+    let n = if matches!(edges, EdgeMode::Scene | EdgeMode::SceneInset) {
         width * scale
     } else {
         (width * scale).round().max(1.0)
@@ -235,6 +250,15 @@ pub(crate) fn line_fit(
             );
             fit_box(from, to)
         }
+        EdgeMode::SceneInset => {
+            let half = n / 2.0;
+            let from = bounds.inflate(half, half);
+            let near = |c: f64| (c + 0.5).floor();
+            fit_box(
+                from,
+                kurbo::Rect::new(near(from.x0), near(from.y0), near(from.x1), near(from.y1)),
+            )
+        }
         EdgeMode::Inset | EdgeMode::InsetCompound => {
             let b = device_box(frame, bounds, at);
             // A compound line lies a whole pixel further in than one line.
@@ -256,7 +280,8 @@ pub(crate) fn line_fit(
         width: n,
         scale,
         widen: 1.0,
-        stretched: edges == EdgeMode::Scene,
+        keep_tip: false,
+        stretched: matches!(edges, EdgeMode::Scene | EdgeMode::SceneInset),
     })
 }
 
@@ -318,4 +343,33 @@ fn target_style(style: &kurbo::Stroke, scale: f64, n: f64) -> kurbo::Stroke {
         *length *= scale;
     }
     target
+}
+
+/// How far a stroke of two segments `a -> t -> b` mitred at `t` moves when
+/// it widens from `from` to `to` so its miter's outer point stays put:
+/// along the bisector into the opening, half the growth over the sine of
+/// half the opening's angle. `None` for another path.
+fn tip_shift(path: &BezPath, from: f64, to: f64) -> Option<kurbo::Vec2> {
+    let [
+        kurbo::PathEl::MoveTo(a),
+        kurbo::PathEl::LineTo(t),
+        kurbo::PathEl::LineTo(b),
+    ] = path.elements()
+    else {
+        return None;
+    };
+    let (ua, ub) = ((*a - *t), (*b - *t));
+    if ua.hypot() <= SAME || ub.hypot() <= SAME {
+        return None;
+    }
+    let (ua, ub) = (ua / ua.hypot(), ub / ub.hypot());
+    let bisector = ua + ub;
+    if bisector.hypot() <= SAME {
+        return None;
+    }
+    let sin_half = ua.cross(ub).abs() / bisector.hypot();
+    if sin_half <= SAME {
+        return None;
+    }
+    Some(bisector / bisector.hypot() * ((to - from) / 2.0 / sin_half))
 }

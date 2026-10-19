@@ -79,6 +79,30 @@ pub enum EdgeMode {
     /// A backend drawing no pixels strokes the path as given. A fill draws
     /// smooth.
     Scene,
+    /// A rectangle's inset line in a 3D scene as PowerPoint draws it into
+    /// the scene's raster: on the path its PDF strokes an inset line on
+    /// (`Inset`), the line's outer box fitted to that box with each edge on
+    /// the nearest whole pixel, at its stated width, anti-aliased
+    /// (`testing/powerpoint-probes/axis-edges`, `residue2`: its outer edge
+    /// 1/300 inch outside the rectangle's in the PDF's 300 dpi raster of
+    /// the scene, and on the same whole pixel at every phase in the
+    /// pictures). A backend drawing no pixels strokes the path as given. A
+    /// fill draws smooth.
+    SceneInset,
+}
+
+/// How a backend drawing pixels counts a stroke's coverage of a pixel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Coverage {
+    /// The area of the pixel the stroke covers.
+    #[default]
+    Area,
+    /// Which of eight sample points the stroke holds, as PowerPoint 16.114
+    /// covers a shape's line in its pictures: 32 levels a sample
+    /// (`testing/powerpoint-probes/axis-edges`, `coverage`). A line it draws
+    /// as a filled outline, split into compound lines or stopped under its
+    /// arrowheads, takes the area. A backend drawing no pixels ignores it.
+    Eighths,
 }
 
 /// The shape of a stroke's open ends.
@@ -165,6 +189,8 @@ pub struct Stroke {
     miter_limit: f64,
     /// The dash pattern; `None` for a solid stroke.
     pub dash: Option<Dash>,
+    /// How a backend drawing pixels counts the stroke's coverage.
+    pub coverage: Coverage,
 }
 
 impl Stroke {
@@ -184,6 +210,7 @@ impl Stroke {
             join: LineJoin::Miter,
             miter_limit: 4.0,
             dash: None,
+            coverage: Coverage::Area,
         })
     }
 

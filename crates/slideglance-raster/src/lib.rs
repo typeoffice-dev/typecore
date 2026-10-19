@@ -44,6 +44,7 @@ mod output;
 mod paint;
 mod picture;
 mod print;
+mod sampled;
 
 pub use error::RasterError;
 pub use output::Raster;
