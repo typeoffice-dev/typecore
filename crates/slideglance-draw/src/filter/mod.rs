@@ -269,6 +269,23 @@ pub struct Filter {
     subregions: Vec<Option<Rect>>,
     /// Each primitive's colour space; `None` for the filter's.
     spaces: Vec<Option<FilterSpace>>,
+    kind: FilterKind,
+}
+
+/// Whose filter it is, which decides how some primitives are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FilterKind {
+    /// One of PowerPoint's own effects (a shadow, a glow, a soft edge): a Gaussian blur of 2
+    /// pixels' deviation or more is three box blurs of the width Filter Effects 1 gives, some
+    /// 6 % narrower than stated.
+    #[default]
+    Effect,
+    /// An SVG picture's filter, drawn as PowerPoint 16.114 draws it
+    /// (`testing/powerpoint-probes/frames-and-pictures`, decks `svg`, `svg-filters` and
+    /// `svg-maps`): a Gaussian blur is a Gaussian kernel of the stated deviation (a 6 unit blur
+    /// at 9.375 raster pixels a unit fits 56.4 pixels against 56.25 stated, where the
+    /// specification's boxes give 53).
+    SvgPicture,
 }
 
 impl Filter {
@@ -308,6 +325,7 @@ impl Filter {
             space: FilterSpace::default(),
             subregions: vec![None; count],
             spaces: vec![None; count],
+            kind: FilterKind::default(),
         })
     }
 
@@ -395,6 +413,19 @@ impl Filter {
     #[must_use]
     pub fn with_space(mut self, space: FilterSpace) -> Self {
         self.space = space;
+        self
+    }
+
+    /// Whose filter it is.
+    #[must_use]
+    pub fn kind(&self) -> FilterKind {
+        self.kind
+    }
+
+    /// The filter drawn as `kind`'s.
+    #[must_use]
+    pub fn with_kind(mut self, kind: FilterKind) -> Self {
+        self.kind = kind;
         self
     }
 }

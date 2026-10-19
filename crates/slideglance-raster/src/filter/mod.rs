@@ -278,7 +278,7 @@ impl<'f> Painter<'f> {
                     input,
                     std_dev_x,
                     std_dev_y,
-                } => blur::blur(&read(*input), std_dev_x * sx, std_dev_y * sy),
+                } => blur::blur(&read(*input), std_dev_x * sx, std_dev_y * sy, filter.kind()),
                 Primitive::Offset { input, dx, dy } => {
                     // Rounded to whole pixels; finite and within the
                     // buffer's reach, so the casts saturate at worst.
@@ -395,6 +395,7 @@ impl<'f> Painter<'f> {
                     (scale * sx) as f32,
                     (scale * sy) as f32,
                     (*x_channel, *y_channel),
+                    space,
                 ),
                 Primitive::ConvolveMatrix {
                     input,

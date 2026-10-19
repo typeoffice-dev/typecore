@@ -119,18 +119,39 @@ fn text_frame(preset_name: &str, frame: Frame) -> Frame {
 /// The shapes of `boxes` with their text: every node's at the largest whole point from
 /// the definition's maximum down to its minimum at which `fits` says every node's
 /// paragraphs fit their text rectangle, the minimum when none does.
+///
+/// A node's text is fitted no taller than the text rectangle of a node at `constrained`,
+/// the width and height its constraints give it before the row is scaled to the frame:
+/// PowerPoint 16.114 fits a node grown narrower than it is tall in that rectangle's
+/// height, not its own (`testing/powerpoint-probes/smartart-lines`, `fit-readings.json`:
+/// one node of seven sub-items keeps 40 pt in Arial and 38 pt in Calibri whether its frame
+/// is 4700000, 5400000 or 6100000 EMU tall, and the size follows the frame's width).
 pub(super) fn with_text(
     definition: &Definition,
     boxes: &[(Role, Rect)],
     items: &[Item],
+    constrained: (f64, f64),
     fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
 ) -> Vec<Shape> {
+    let (cx, cy) = constrained;
+    let tallest = text_rect(
+        definition.node_preset,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            cx,
+            cy,
+        },
+    )
+    .cy;
     let nodes: Vec<(Rect, &Item)> = boxes
         .iter()
         .filter_map(|(role, rect)| match role {
-            Role::Node(i) => items
-                .get(*i)
-                .map(|item| (text_rect(definition.node_preset, *rect), item)),
+            Role::Node(i) => items.get(*i).map(|item| {
+                let mut room = text_rect(definition.node_preset, *rect);
+                room.cy = room.cy.min(tallest);
+                (room, item)
+            }),
             Role::Arrow(_) => None,
         })
         .collect();

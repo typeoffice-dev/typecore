@@ -2,11 +2,12 @@
 //! with its subregion and its colour space. A drop shadow, which SVG states
 //! as one primitive, becomes the blur, offset, flood, composite and merge it
 //! is defined as, each taking the drop shadow's subregion and space. A
-//! composite and a merge work in sRGB, as PowerPoint draws them.
+//! composite and a merge work in sRGB, as PowerPoint draws them, and the filter is
+//! marked as an SVG picture's ([`FilterKind::SvgPicture`]).
 
 use slideglance_draw::{
-    BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterSpace, Input, Light,
-    MorphologyOp, NoiseKind, Primitive, Rect, Transfer,
+    BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterKind, FilterSpace,
+    Input, Light, MorphologyOp, NoiseKind, Primitive, Rect, Transfer,
 };
 use usvg::filter::{self as f, Kind};
 
@@ -21,6 +22,11 @@ impl Reader<'_> {
         let mut spaces: Vec<Option<FilterSpace>> = Vec::new();
         // The index of the result each primitive's name stands for.
         let mut names: Vec<(&str, usize)> = Vec::new();
+        // A deviation past the filter region's larger side blurs it no further: the
+        // document is untrusted, and a deviation stays within what can show.
+        let region = filter.rect();
+        let reach = f64::from(region.width().max(region.height()));
+        let deviation = |d: f32| f64::from(d).min(reach);
         for primitive in filter.primitives() {
             let this = match primitive.color_interpolation() {
                 f::ColorInterpolation::SRGB => FilterSpace::Srgb,
@@ -45,8 +51,8 @@ impl Reader<'_> {
             let added = match primitive.kind() {
                 Kind::GaussianBlur(fe) => vec![Primitive::GaussianBlur {
                     input: input(fe.input()),
-                    std_dev_x: f64::from(fe.std_dev_x().get()),
-                    std_dev_y: f64::from(fe.std_dev_y().get()),
+                    std_dev_x: deviation(fe.std_dev_x().get()),
+                    std_dev_y: deviation(fe.std_dev_y().get()),
                 }],
                 Kind::Offset(fe) => vec![Primitive::Offset {
                     input: input(fe.input()),
@@ -134,8 +140,8 @@ impl Reader<'_> {
                     vec![
                         Primitive::GaussianBlur {
                             input: alpha,
-                            std_dev_x: f64::from(fe.std_dev_x().get()),
-                            std_dev_y: f64::from(fe.std_dev_y().get()),
+                            std_dev_x: deviation(fe.std_dev_x().get()),
+                            std_dev_y: deviation(fe.std_dev_y().get()),
                         },
                         Primitive::Offset {
                             input: Input::Result(at),
@@ -233,6 +239,7 @@ impl Reader<'_> {
         let space = spaces.first().copied().flatten().unwrap_or_default();
         let filter = Filter::new(rect(filter.rect()), out)?
             .with_space(space)
+            .with_kind(FilterKind::SvgPicture)
             .with_subregions(subregions)?
             .with_primitive_spaces(spaces)?;
         Ok(Some(filter))

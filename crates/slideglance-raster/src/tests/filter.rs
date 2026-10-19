@@ -327,6 +327,35 @@ fn a_subregion_on_the_regions_edge_keeps_the_regions_pixels() {
 }
 
 #[test]
+fn a_translucent_flood_map_moves_by_the_level_powerpoint_holds() {
+    // Black over x 0 to 20 moved by a flood of #C08080 at half opacity in linearRGB at scale
+    // 200: held, its red reads 132 of 255 and moves 3.5 px, where the flood's own 134.4 would
+    // move 5.4; pixel 15 reads the black, pixel 16 past it.
+    let mut group = Group::new(vec![filled(rect(0.0, 0.0, 20.0, 20.0), "000000")]);
+    group.filter = Some(Box::new(
+        Filter::new(
+            region(),
+            vec![
+                Primitive::Flood {
+                    color: color("C08080", 0.5),
+                },
+                Primitive::DisplacementMap {
+                    input: Input::SourceGraphic,
+                    input2: Input::Result(0),
+                    scale: 200.0,
+                    x_channel: slideglance_draw::Channel::R,
+                    y_channel: slideglance_draw::Channel::A,
+                },
+            ],
+        )
+        .expect("a filter"),
+    ));
+    let raster = drawn(&list(vec![Item::Group(group)]));
+    assert_eq!(px(&raster, 15, 10)[3], 255);
+    assert_eq!(px(&raster, 16, 10)[3], 0);
+}
+
+#[test]
 fn a_primitive_computes_in_its_own_colour_space() {
     // Black over white blurred: lighter in linear light than in sRGB.
     let blurred = |space: FilterSpace| {

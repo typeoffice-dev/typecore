@@ -123,6 +123,13 @@ pub fn lay_out(
     if n == 0 || width <= 0.0 || height <= 0.0 {
         return Vec::new();
     }
+    // A node's width and height by its constraints, before the row is scaled.
+    let constrained = match definition.algorithm {
+        Algorithm::Snake { node_height, .. } | Algorithm::Lin { node_height, .. } => {
+            (width, node_height * width)
+        }
+        Algorithm::Cycle { node_width } => (node_width * width, node_width * width),
+    };
     let boxes: Vec<(Role, Rect)> = match definition.algorithm {
         Algorithm::Snake { node_height, space } => {
             snake::place(n, width, height, node_height, space)
@@ -134,7 +141,7 @@ pub fn lay_out(
         } => lin::place(n, width, height, node_height, arrow_width, arrow_height),
         Algorithm::Cycle { node_width } => cycle::place(n, width, height, node_width),
     };
-    tx::with_text(definition, &boxes, items, fits)
+    tx::with_text(definition, &boxes, items, constrained, fits)
 }
 
 /// The share of the room PowerPoint leaves unused when it stops shrinking: the first
