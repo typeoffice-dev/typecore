@@ -41,9 +41,7 @@ mod plane;
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use slideglance_draw::{
-    DisplayList, Filter, FilterSpace, Group, Input, Light, Primitive,
-};
+use slideglance_draw::{DisplayList, Filter, FilterSpace, Group, Input, Light, Primitive};
 use vello_cpu::Pixmap;
 use vello_cpu::kurbo::{self, Rect};
 
