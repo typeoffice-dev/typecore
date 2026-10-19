@@ -4,10 +4,14 @@
 //! approximated by three box blurs of the width the specification gives;
 //! a smaller one is a Gaussian kernel three deviations wide on each side.
 //! Under [`FilterKind::SvgPicture`] a deviation up to [`KERNEL_MAX_DEV`] is
-//! such a kernel, and a larger one three box blurs whose widths make the
-//! stated deviation (P. Kovesi's construction), so a pass costs the same
-//! however large the deviation an untrusted picture states. A kernel
-//! reaches no further than the line it blurs.
+//! such a kernel, and a larger one R. Deriche's fourth-order recursive
+//! Gaussian, within 0.04 levels of the kernel at any deviation, so a pass
+//! costs the same however large the deviation an untrusted picture states.
+//! PowerPoint 16.114 blurs an SVG picture by a Gaussian at every deviation:
+//! edges blurred by 48, 75, 100, 150 and 200 raster pixels fit Gaussians of
+//! 47.9, 74.8, 99.9, 149.0 and 200.1 pixels within 0.4 levels
+//! (`testing/powerpoint-probes/frames-and-pictures`, deck `svg-blurs`). A
+//! kernel reaches no further than the line it blurs.
 //! Pixels past the plane are transparent black. The two axes are blurred
 //! one after the other.
 
@@ -58,12 +62,14 @@ enum Pass {
     /// A weighted sum of the pixels within `weights.len() - 1` on each
     /// side, `weights[k]` for a pixel `k` away.
     Kernel { weights: Vec<f32> },
+    /// A Gaussian of deviation `dev` pixels by Deriche's recursive filter.
+    Recursive { dev: f64 },
 }
 
 /// The passes of a blur of deviation `dev` pixels along lines of `len`.
 fn passes(dev: f64, shape: FilterKind, len: usize) -> Vec<Pass> {
     if dev > KERNEL_MAX_DEV && shape == FilterKind::SvgPicture {
-        exact_boxes(dev)
+        vec![Pass::Recursive { dev }]
     } else if dev >= 2.0 && shape == FilterKind::Effect {
         // d = floor(s * 3 * sqrt(2 * pi) / 4 + 0.5).
         const SQRT_TAU: f64 = 2.506_628_274_631_000_2;
@@ -111,27 +117,66 @@ fn passes(dev: f64, shape: FilterKind, len: usize) -> Vec<Pass> {
     }
 }
 
-/// Three centred boxes of odd widths `w` and `w + 2`, as many of the narrower
-/// as makes their variance, `(width^2 - 1) / 12` a box, `dev` squared.
-fn exact_boxes(dev: f64) -> Vec<Pass> {
-    let variance = dev * dev;
-    let mut narrow = (4.0 * variance + 1.0).sqrt().floor();
-    if narrow % 2.0 == 0.0 {
-        narrow -= 1.0;
+/// Deriche's fourth-order fit of the Gaussian ("Recursively implementing the
+/// Gaussian and its derivatives", 1993): for x of at least 0 in deviations,
+/// `(a cos(w x) + b sin(w x)) e^(-c x)` summed over the two rows, as `(a, b, c, w)`.
+const DERICHE: [(f64, f64, f64, f64); 2] = [
+    (1.680, 3.735, 1.783, 0.6318),
+    (-0.6803, -0.2598, 1.723, 1.997),
+];
+
+/// A complex number as the recursion needs it.
+#[derive(Clone, Copy)]
+struct Complex(f64, f64);
+
+impl Complex {
+    fn mul(self, o: Self) -> Self {
+        Self(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
     }
-    let narrow = narrow.max(1.0);
-    let count = ((12.0 * variance - 3.0 * narrow * narrow - 12.0 * narrow - 9.0)
-        / (-4.0 * narrow - 4.0))
-        .round()
-        .clamp(0.0, 3.0) as usize;
-    // As the specification's boxes: past any plane's side a box blurs no further.
-    let half = |w: f64| ((w - 1.0) / 2.0).min(f64::from(u16::MAX)) as usize;
-    (0..3)
-        .map(|i| {
-            let h = half(if i < count { narrow } else { narrow + 2.0 });
-            Pass::Box { left: h, right: h }
-        })
-        .collect()
+
+    fn add(self, o: Self) -> Self {
+        Self(self.0 + o.0, self.1 + o.1)
+    }
+
+    fn scale(self, k: f64) -> Self {
+        Self(self.0 * k, self.1 * k)
+    }
+}
+
+/// `src` blurred by a Gaussian of `dev` pixels into `dst`: each row of
+/// [`DERICHE`] is the real part of a complex first-order recursion
+/// `s = alpha x + z s` run forward (the centre and the pixels before it) and
+/// backward (the pixels after it), divided by the filter's total weight.
+/// Pixels past the line are zero, so each recursion starts from rest.
+fn recursive_pass(src: &[[f32; 4]], dst: &mut [[f32; 4]], dev: f64) {
+    let n = src.len();
+    let mut acc = vec![[0.0f64; 4]; n];
+    let mut total = 0.0;
+    for (a, b, c, w) in DERICHE {
+        // z = e^((-c + i w) / dev), alpha = a - i b.
+        let r = libm::exp(-c / dev);
+        let z = Complex(r * libm::cos(w / dev), r * libm::sin(w / dev));
+        let alpha = Complex(a, -b);
+        // alpha (1 + z) / (1 - z): the weight of every pixel, the centre once.
+        let (num, den) = (alpha.mul(Complex(1.0 + z.0, z.1)), Complex(1.0 - z.0, -z.1));
+        let d2 = den.0 * den.0 + den.1 * den.1;
+        total += (num.0 * den.0 + num.1 * den.1) / d2;
+        for ch in 0..4 {
+            let mut state = Complex(0.0, 0.0);
+            for (k, p) in src.iter().enumerate() {
+                state = alpha.scale(f64::from(p[ch])).add(z.mul(state));
+                acc[k][ch] += state.0;
+            }
+            let mut state = Complex(0.0, 0.0);
+            for (k, p) in src.iter().enumerate().rev() {
+                acc[k][ch] += state.0;
+                state = z.mul(alpha.scale(f64::from(p[ch])).add(state));
+            }
+        }
+    }
+    for (d, a) in dst.iter_mut().zip(&acc) {
+        *d = a.map(|v| (v / total) as f32);
+    }
 }
 
 fn run(line: &mut Vec<[f32; 4]>, scratch: &mut Vec<[f32; 4]>, passes: &[Pass]) {
@@ -141,6 +186,7 @@ fn run(line: &mut Vec<[f32; 4]>, scratch: &mut Vec<[f32; 4]>, passes: &[Pass]) {
         match pass {
             Pass::Box { left, right } => box_pass(line, scratch, *left, *right),
             Pass::Kernel { weights } => kernel_pass(line, scratch, weights),
+            Pass::Recursive { dev } => recursive_pass(line, scratch, *dev),
         }
         std::mem::swap(line, scratch);
     }
@@ -237,11 +283,11 @@ mod tests {
 
     #[test]
     fn a_huge_deviation_blurs_in_bounded_time() {
-        // An untrusted picture may state any deviation: past KERNEL_MAX_DEV it is three
-        // boxes of the stated deviation, and a kernel never reaches past its line.
+        // An untrusted picture may state any deviation: past KERNEL_MAX_DEV it is the
+        // recursive Gaussian, and a kernel never reaches past its line.
         let passes_huge = passes(1.0e7, FilterKind::SvgPicture, 2000);
         assert!(
-            matches!(passes_huge[0], Pass::Box { .. }),
+            matches!(passes_huge[0], Pass::Recursive { .. }),
             "{passes_huge:?}"
         );
         let Pass::Kernel { weights } = &passes(60.0, FilterKind::SvgPicture, 50)[0] else {
@@ -254,28 +300,34 @@ mod tests {
         let out = blur(&plane, 1.0e7, 1.0e7, FilterKind::SvgPicture);
         assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
         assert!(out.px.iter().all(|p| p[3].is_finite()));
-        // Three boxes of the stated deviation spread the dot over the line.
+        // A deviation far past the line spreads the dot over all of it.
         assert!(out.px[0][3] > 0.0);
     }
 
+    /// The cumulative normal distribution.
+    fn phi(x: f64) -> f64 {
+        0.5 * (1.0 + libm::erf(x / core::f64::consts::SQRT_2))
+    }
+
     #[test]
-    fn exact_boxes_make_the_stated_deviation() {
-        for dev in [65.0, 100.0, 1000.0] {
-            let variance: f64 = exact_boxes(dev)
-                .iter()
-                .map(|p| match p {
-                    Pass::Box { left, right } => {
-                        let w = (left + right + 1) as f64;
-                        (w * w - 1.0) / 12.0
-                    }
-                    Pass::Kernel { .. } => unreachable!("boxes only"),
+    fn a_large_svg_blur_is_a_gaussian() {
+        // An edge blurred by 100 and 200 px, as PowerPoint drew it: within half a level of
+        // the Gaussian at every pixel (three boxes of the deviation are 2.4 levels off).
+        for dev in [100.0, 200.0] {
+            let n = (dev * 12.0) as usize;
+            let edge = n / 2;
+            let mut plane = Plane::clear(n, 1);
+            for p in &mut plane.px[edge..] {
+                *p = [1.0; 4];
+            }
+            let out = blur(&plane, dev, 0.0, FilterKind::SvgPicture);
+            let worst = (edge - 3 * dev as usize..edge + 3 * dev as usize)
+                .map(|x| {
+                    let want = phi((x as f64 + 0.5 - edge as f64) / dev);
+                    (f64::from(out.px[x][3]) - want).abs() * 255.0
                 })
-                .sum();
-            assert!(
-                (variance.sqrt() - dev).abs() < 0.01 * dev,
-                "{dev}: {}",
-                variance.sqrt()
-            );
+                .fold(0.0, f64::max);
+            assert!(worst < 0.5, "{dev}: {worst} levels");
         }
     }
 
