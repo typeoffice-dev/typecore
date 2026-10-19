@@ -1,20 +1,24 @@
 //! The Gaussian blur, as Filter Effects 1 states it for `feGaussianBlur`.
 //!
-//! A deviation of 2 pixels or more is approximated by three box blurs of
-//! the width the specification gives; a smaller one is a Gaussian kernel
-//! three deviations wide on each side. Pixels past the plane are
-//! transparent black. The two axes are blurred one after the other.
+//! Under [`FilterKind::Effect`] a deviation of 2 pixels or more is
+//! approximated by three box blurs of the width the specification gives;
+//! a smaller one, and every one under [`FilterKind::SvgPicture`], is a Gaussian
+//! kernel three deviations wide on each side.
+//! Pixels past the plane are transparent black. The two axes are blurred
+//! one after the other.
+
+use slideglance_draw::FilterKind;
 
 use super::plane::Plane;
 
-/// `plane` blurred by `dev_x` and `dev_y` pixels; an axis of no
-/// deviation is left as it is.
-pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64) -> Plane {
+/// `plane` blurred by `dev_x` and `dev_y` pixels as `shape` says; an axis of
+/// no deviation is left as it is.
+pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind) -> Plane {
     let mut out = plane.clone();
     let mut line = Vec::new();
     let mut scratch = Vec::new();
     if dev_x > 0.0 {
-        let passes = passes(dev_x);
+        let passes = passes(dev_x, shape);
         for y in 0..out.height {
             line.clear();
             line.extend_from_slice(&out.px[y * out.width..(y + 1) * out.width]);
@@ -23,7 +27,7 @@ pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64) -> Plane {
         }
     }
     if dev_y > 0.0 {
-        let passes = passes(dev_y);
+        let passes = passes(dev_y, shape);
         for x in 0..out.width {
             line.clear();
             line.extend((0..out.height).map(|y| out.px[y * out.width + x]));
@@ -47,8 +51,8 @@ enum Pass {
 }
 
 /// The passes of a blur of deviation `dev` pixels.
-fn passes(dev: f64) -> Vec<Pass> {
-    if dev >= 2.0 {
+fn passes(dev: f64, shape: FilterKind) -> Vec<Pass> {
+    if dev >= 2.0 && shape == FilterKind::Effect {
         // d = floor(s * 3 * sqrt(2 * pi) / 4 + 0.5).
         const SQRT_TAU: f64 = 2.506_628_274_631_000_2;
         let d = (dev * 3.0 * SQRT_TAU / 4.0 + 0.5).floor().max(1.0);
@@ -165,7 +169,7 @@ mod tests {
         // s = 2: d = floor(2 * 1.88 + 0.5) = 4, even: two offset boxes of 4
         // and one centred box of 5.
         assert_eq!(
-            passes(2.0),
+            passes(2.0, FilterKind::Effect),
             vec![
                 Pass::Box { left: 2, right: 1 },
                 Pass::Box { left: 1, right: 2 },
@@ -173,7 +177,27 @@ mod tests {
             ]
         );
         // s = 3: d = floor(5.64 + 0.5) = 6. s = 2.5: d = floor(4.7 + 0.5) = 5, odd.
-        assert_eq!(passes(2.5), vec![Pass::Box { left: 2, right: 2 }; 3]);
+        assert_eq!(
+            passes(2.5, FilterKind::Effect),
+            vec![Pass::Box { left: 2, right: 2 }; 3]
+        );
+    }
+
+    #[test]
+    fn an_exact_blur_is_a_gaussian_kernel_at_any_deviation() {
+        // 56.25 px, a 6 unit blur at 300 dpi: a kernel 169 pixels to each side, where the
+        // specification's boxes are three of 106 (53.0 px).
+        let Pass::Kernel { weights } = &passes(56.25, FilterKind::SvgPicture)[0] else {
+            panic!("a kernel");
+        };
+        assert_eq!(weights.len(), 170);
+        assert_eq!(
+            passes(56.25, FilterKind::Effect)[2],
+            Pass::Box {
+                left: 53,
+                right: 53
+            }
+        );
     }
 
     #[test]
@@ -181,7 +205,7 @@ mod tests {
         let mut plane = Plane::clear(21, 1);
         plane.px[10] = [1.0; 4];
         for dev in [0.8, 3.0] {
-            let out = blur(&plane, dev, 0.0);
+            let out = blur(&plane, dev, 0.0, FilterKind::Effect);
             let total: f32 = out.px.iter().map(|p| p[3]).sum();
             assert!((total - 1.0).abs() < 1e-4, "{dev}: {total}");
             assert!(out.px[10][3] < 1.0 && out.px[9][3] > 0.0);
