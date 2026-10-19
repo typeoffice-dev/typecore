@@ -207,6 +207,20 @@ fn a_composite_and_a_merge_work_in_srgb() {
     assert_eq!(filter.kind(), FilterKind::SvgPicture);
 }
 
+#[test]
+fn a_blur_deviation_is_kept_within_the_filter_region() {
+    // The region of a 10 by 10 rectangle is 12 by 12: a deviation of 1e9 blurs as 12.
+    let picture = read(concat!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f">"##,
+        r##"<feGaussianBlur stdDeviation="1000000000"/>"##,
+        r##"</filter><rect width="10" height="10" filter="url(#f)"/></svg>"##
+    ));
+    let Primitive::GaussianBlur { std_dev_x, .. } = filter_of(&picture).primitives()[0] else {
+        panic!("a blur");
+    };
+    assert!((std_dev_x - 12.0).abs() < 1e-3, "{std_dev_x}");
+}
+
 /// `bytes` as a data URL of the media type `media`.
 pub(crate) fn data_url(media: &str, bytes: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
