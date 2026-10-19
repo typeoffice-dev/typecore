@@ -376,3 +376,30 @@ fn a_sampled_line_with_too_many_dashes_is_covered_by_area() {
     let ordinary = kurbo::Stroke::new(1.0).with_dashes(0.0, [4.0, 2.0]);
     assert!(crate::sampled::dashes_bounded(&short, &ordinary));
 }
+
+#[test]
+fn an_inset_line_placed_by_the_frame_lies_where_a_compound_one_would() {
+    // A shape's inset line 2.55 px wide (3 whole pixels) on its geometry
+    // moved in by 1.275 inside a frame from 10.3 to 30.3: the frame moved in,
+    // 11.575 to 29.025, is fitted to the compound rule's band centres, 12
+    // and 28, so the left side's band runs 10.5 to 13.5, as a rectangle's
+    // compound line does (`residue3`: a right arrow's, a star's and a
+    // chevron's single inset lines, a pixel further in than a rectangle's).
+    let frame = Rect::new(10.3, 10.3, 20.0, 20.0);
+    let half = 1.275;
+    let path = rect(
+        10.3 + half,
+        10.3 + half,
+        20.0 - 2.0 * half,
+        20.0 - 2.0 * half,
+    );
+    let raster = drawn40(vec![Item::Path(line_item(
+        path,
+        2.55,
+        EdgeMode::InsetShape,
+        Some(frame),
+    ))]);
+    let band = [0, 127, 255, 255, 127, 0];
+    assert_run(&run(&raster, 20, 9, 6, true), &band, "left side");
+    assert_run(&run(&raster, 20, 26, 6, true), &band, "right side");
+}
