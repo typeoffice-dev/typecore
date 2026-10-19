@@ -41,7 +41,7 @@ impl Raster {
         }
     }
 
-    /// How many filtered SVG pictures the call drew into a print raster
+    /// How many SVG pictures the call drew into a print raster
     /// (`print_size`), and how many it took from the print raster cache
     /// instead, drawn by an earlier call.
     #[must_use]

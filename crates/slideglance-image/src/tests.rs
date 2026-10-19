@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use png::{BitDepth, ColorType, Encoder};
+use slideglance_draw::SvgOrigin;
 
 use super::*;
 
@@ -277,8 +278,8 @@ fn decoded_pixels_pass_through_and_premultiplied_ones_are_straightened() {
 #[test]
 fn svg_is_not_decoded_into_pixels_and_a_broken_file_says_so() {
     assert_eq!(
-        decode(&image(ImageFormat::Svg, b"x".to_vec())),
-        Err(ImageError::Unsupported(ImageFormat::Svg))
+        decode(&image(ImageFormat::Svg(SvgOrigin::Blip), b"x".to_vec())),
+        Err(ImageError::Unsupported(ImageFormat::Svg(SvgOrigin::Blip)))
     );
     for format in [
         ImageFormat::Png,

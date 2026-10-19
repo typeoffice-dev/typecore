@@ -260,6 +260,72 @@ fn a_flood_stops_at_its_subregion_and_a_tile_repeats_it() {
     assert_eq!(px(&raster, 7, 2), [0; 4]);
 }
 
+/// A blue flood over `flood` tiled by an offset of nothing over `cell`, across the region.
+fn tiled_flood(flood: Rect, cell: Rect) -> Item {
+    let mut group = Group::new(Vec::new());
+    group.filter = Some(Box::new(
+        Filter::new(
+            region(),
+            vec![
+                Primitive::Flood {
+                    color: color("0070C0", 1.0),
+                },
+                Primitive::Offset {
+                    input: Input::Result(0),
+                    dx: 0.0,
+                    dy: 0.0,
+                },
+                Primitive::Tile {
+                    input: Input::Result(1),
+                },
+            ],
+        )
+        .expect("a filter")
+        .with_space(FilterSpace::Srgb)
+        .with_subregions(vec![Some(flood), Some(cell), None])
+        .expect("one a primitive"),
+    ));
+    Item::Group(group)
+}
+
+#[test]
+fn a_subregion_holds_the_pixels_whose_corner_lies_inside_it() {
+    // The flood from 2.4 to 4.9 px covers pixels 3 and 4; the cell from 2.4 to 7.4 px is
+    // pixels 3 to 7, so the tile repeats every 5 pixels, not every 6.
+    let raster = drawn(&list(vec![tiled_flood(
+        Rect::new(2.4, 0.0, 2.5, 20.0),
+        Rect::new(2.4, 0.0, 5.0, 20.0),
+    )]));
+    let blue = [0x00, 0x70, 0xC0, 255];
+    let row: Vec<bool> = (0..20).map(|x| px(&raster, x, 5) == blue).collect();
+    let expected: Vec<bool> = (0..20).map(|x| matches!(x % 5, 3 | 4)).collect();
+    assert_eq!(row, expected);
+}
+
+#[test]
+fn a_subregion_on_the_regions_edge_keeps_the_regions_pixels() {
+    // A region from 0.5 px reaches pixel 0, and so does a flood over the whole region.
+    let item = filtered(
+        Vec::new(),
+        Rect::new(0.5, 0.0, 39.5, 20.0),
+        vec![Primitive::Flood {
+            color: color("0070C0", 1.0),
+        }],
+        FilterSpace::Srgb,
+    );
+    let Item::Group(mut group) = item else {
+        unreachable!("filtered makes a group")
+    };
+    let filter = group.filter.take().expect("a filter");
+    group.filter = Some(Box::new(
+        (*filter)
+            .with_subregions(vec![Some(Rect::new(0.5, 0.0, 39.5, 20.0))])
+            .expect("one a primitive"),
+    ));
+    let raster = drawn(&list(vec![Item::Group(group)]));
+    assert_ne!(px(&raster, 0, 5)[3], 0);
+}
+
 #[test]
 fn a_primitive_computes_in_its_own_colour_space() {
     // Black over white blurred: lighter in linear light than in sRGB.
@@ -324,4 +390,34 @@ fn noise_and_light_draw_where_the_region_is() {
     let raster = drawn(&list(vec![lit]));
     // A flat surface lit from straight above reflects the light's whole colour.
     assert_eq!(px(&raster, 20, 10), [0xFF, 0xC0, 0x00, 255]);
+    // Past what the group drew the source is not lit.
+    assert_eq!(px(&raster, 2, 10), [0; 4]);
+}
+
+#[test]
+fn a_lighting_of_a_blurred_source_lights_the_whole_region() {
+    let lit = filtered(
+        vec![filled(rect(5.0, 5.0, 30.0, 10.0), "000000")],
+        region(),
+        vec![
+            Primitive::GaussianBlur {
+                input: Input::SourceAlpha,
+                std_dev_x: 0.5,
+                std_dev_y: 0.5,
+            },
+            Primitive::DiffuseLighting {
+                input: Input::Result(0),
+                surface_scale: 5.0,
+                diffuse_constant: 1.0,
+                color: color("FFC000", 1.0),
+                light: slideglance_draw::Light::Distant {
+                    azimuth: 0.0,
+                    elevation: 90.0,
+                },
+            },
+        ],
+        FilterSpace::Srgb,
+    );
+    let raster = drawn(&list(vec![lit]));
+    assert_eq!(px(&raster, 0, 0), [0xFF, 0xC0, 0x00, 255]);
 }

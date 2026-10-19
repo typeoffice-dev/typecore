@@ -4,7 +4,7 @@ use std::io::Cursor;
 
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
-use slideglance_draw::{Alpha, ImageData, ImageFormat, Opacity, Picture};
+use slideglance_draw::{Alpha, ImageData, ImageFormat, Opacity, Picture, SvgOrigin};
 use slideglance_image::{SvgFonts, SvgLoss, read_svg};
 use tiff::encoder::{TiffEncoder, colortype};
 
@@ -162,7 +162,7 @@ fn a_picture_that_does_not_decode_is_refused() {
 
 fn svg(text: &str, width: u32, height: u32) -> ImageData {
     ImageData {
-        format: ImageFormat::Svg,
+        format: ImageFormat::Svg(SvgOrigin::Blip),
         bytes: Arc::from(text.as_bytes()),
         width,
         height,
