@@ -188,6 +188,9 @@ impl Fit {
 ///   out by half the stated width, on a quarter pixel.
 /// - [`EdgeMode::Inset`] and [`EdgeMode::InsetCompound`]: the path, a
 ///   rectangle, fitted to the band centres inside `frame`'s edges.
+/// - [`EdgeMode::InsetShape`]: `frame` moved in by half the line's width
+///   fitted to the band centres [`EdgeMode::InsetCompound`] places inside
+///   its edges, the path (the geometry moved in by half the width) with it.
 /// - [`EdgeMode::Scene`]: `frame` (the path's bounds when `None`) grown by
 ///   half the line's width fitted to that box rounded out to whole pixels,
 ///   the line stroked at its stated width and stretched with the box.
@@ -257,6 +260,16 @@ pub(crate) fn line_fit(
             fit_box(
                 from,
                 kurbo::Rect::new(near(from.x0), near(from.y0), near(from.x1), near(from.y1)),
+            )
+        }
+        EdgeMode::InsetShape => {
+            let b = device_box(frame, bounds, at);
+            let low = |e: f64| (e + 0.5).floor() + ((n - 1.0) / 2.0).floor() + 1.0;
+            let high = |e: f64| (e + 0.5).floor() - (n / 2.0).floor();
+            let half = width * scale / 2.0;
+            fit_box(
+                b.inset(-half),
+                kurbo::Rect::new(low(b.x0), low(b.y0), high(b.x1), high(b.y1)),
             )
         }
         EdgeMode::Inset | EdgeMode::InsetCompound => {

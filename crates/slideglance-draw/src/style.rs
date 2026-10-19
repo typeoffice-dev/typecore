@@ -71,6 +71,16 @@ pub enum EdgeMode {
     /// `remaining`). A backend drawing no pixels strokes the path as given.
     /// A fill draws smooth.
     InsetCompound,
+    /// An inset line on geometry other than a rectangle as PowerPoint places
+    /// a compound one on any and a single one on geometry with a corner
+    /// bending in. The path is the geometry moved in by half
+    /// the line's width, and the frame moved in by half the width is fitted
+    /// to the box [`EdgeMode::InsetCompound`] places a rectangle's compound
+    /// line on, so a side on the frame lies where a rectangle's would and a
+    /// curve or a slanted side moves with it
+    /// (`testing/powerpoint-probes/axis-edges`, `residue3`). A backend
+    /// drawing no pixels strokes the path as given. A fill draws smooth.
+    InsetShape,
     /// The line of a shape PowerPoint draws in a 3D scene, which it renders
     /// into a raster of its own on whole device pixels: the line's outer box
     /// fitted to that box rounded out to whole pixels, the line at its
