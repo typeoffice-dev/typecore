@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use slideglance_draw::{
-    Group, ImageData, ImageFormat, Item, Link, Picture, Point, Rect, SlideJump,
+    Group, ImageData, ImageFormat, Item, Link, Picture, Point, Rect, SlideJump, SvgOrigin,
 };
 use slideglance_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
 use slideglance_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
@@ -132,7 +132,7 @@ fn what_an_svg_picture_cannot_carry_is_counted() {
     let mut list = slide(Vec::new());
     let id = list
         .add_image(ImageData {
-            format: ImageFormat::Svg,
+            format: ImageFormat::Svg(SvgOrigin::Blip),
             bytes: Arc::from(&svg[..]),
             width: 10,
             height: 10,
