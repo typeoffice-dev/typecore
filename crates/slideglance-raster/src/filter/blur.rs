@@ -2,14 +2,24 @@
 //!
 //! Under [`FilterKind::Effect`] a deviation of 2 pixels or more is
 //! approximated by three box blurs of the width the specification gives;
-//! a smaller one, and every one under [`FilterKind::SvgPicture`], is a Gaussian
-//! kernel three deviations wide on each side.
+//! a smaller one is a Gaussian kernel three deviations wide on each side.
+//! Under [`FilterKind::SvgPicture`] a deviation up to [`KERNEL_MAX_DEV`] is
+//! such a kernel, and a larger one three box blurs whose widths make the
+//! stated deviation (P. Kovesi's construction), so a pass costs the same
+//! however large the deviation an untrusted picture states. A kernel
+//! reaches no further than the line it blurs.
 //! Pixels past the plane are transparent black. The two axes are blurred
 //! one after the other.
 
 use slideglance_draw::FilterKind;
 
 use super::plane::Plane;
+
+/// The largest deviation, in pixels, an SVG picture's blur draws by a
+/// Gaussian kernel: PowerPoint 16.114 blurred by a Gaussian at 56.25 px
+/// (`testing/powerpoint-probes/frames-and-pictures`, deck `svg`), and a
+/// kernel of 64 px weighs 385 pixels for each one.
+pub(crate) const KERNEL_MAX_DEV: f64 = 64.0;
 
 /// `plane` blurred by `dev_x` and `dev_y` pixels as `shape` says; an axis of
 /// no deviation is left as it is.
@@ -18,7 +28,7 @@ pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind) -> 
     let mut line = Vec::new();
     let mut scratch = Vec::new();
     if dev_x > 0.0 {
-        let passes = passes(dev_x, shape);
+        let passes = passes(dev_x, shape, out.width);
         for y in 0..out.height {
             line.clear();
             line.extend_from_slice(&out.px[y * out.width..(y + 1) * out.width]);
@@ -27,7 +37,7 @@ pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind) -> 
         }
     }
     if dev_y > 0.0 {
-        let passes = passes(dev_y, shape);
+        let passes = passes(dev_y, shape, out.height);
         for x in 0..out.width {
             line.clear();
             line.extend((0..out.height).map(|y| out.px[y * out.width + x]));
@@ -50,9 +60,11 @@ enum Pass {
     Kernel { weights: Vec<f32> },
 }
 
-/// The passes of a blur of deviation `dev` pixels.
-fn passes(dev: f64, shape: FilterKind) -> Vec<Pass> {
-    if dev >= 2.0 && shape == FilterKind::Effect {
+/// The passes of a blur of deviation `dev` pixels along lines of `len`.
+fn passes(dev: f64, shape: FilterKind, len: usize) -> Vec<Pass> {
+    if dev > KERNEL_MAX_DEV && shape == FilterKind::SvgPicture {
+        exact_boxes(dev)
+    } else if dev >= 2.0 && shape == FilterKind::Effect {
         // d = floor(s * 3 * sqrt(2 * pi) / 4 + 0.5).
         const SQRT_TAU: f64 = 2.506_628_274_631_000_2;
         let d = (dev * 3.0 * SQRT_TAU / 4.0 + 0.5).floor().max(1.0);
@@ -86,7 +98,8 @@ fn passes(dev: f64, shape: FilterKind) -> Vec<Pass> {
             ]
         }
     } else {
-        let radius = (dev * 3.0).ceil() as usize;
+        // Within the line: a pixel farther than the line is long weighs nothing in it.
+        let radius = ((dev * 3.0).ceil() as usize).min(len.max(1));
         let two_var = 2.0 * dev * dev;
         let raw: Vec<f64> = (0..=radius)
             .map(|k| libm::exp(-((k * k) as f64) / two_var))
@@ -96,6 +109,29 @@ fn passes(dev: f64, shape: FilterKind) -> Vec<Pass> {
             weights: raw.iter().map(|w| (w / total) as f32).collect(),
         }]
     }
+}
+
+/// Three centred boxes of odd widths `w` and `w + 2`, as many of the narrower
+/// as makes their variance, `(width^2 - 1) / 12` a box, `dev` squared.
+fn exact_boxes(dev: f64) -> Vec<Pass> {
+    let variance = dev * dev;
+    let mut narrow = (4.0 * variance + 1.0).sqrt().floor();
+    if narrow % 2.0 == 0.0 {
+        narrow -= 1.0;
+    }
+    let narrow = narrow.max(1.0);
+    let count = ((12.0 * variance - 3.0 * narrow * narrow - 12.0 * narrow - 9.0)
+        / (-4.0 * narrow - 4.0))
+        .round()
+        .clamp(0.0, 3.0) as usize;
+    // As the specification's boxes: past any plane's side a box blurs no further.
+    let half = |w: f64| ((w - 1.0) / 2.0).min(f64::from(u16::MAX)) as usize;
+    (0..3)
+        .map(|i| {
+            let h = half(if i < count { narrow } else { narrow + 2.0 });
+            Pass::Box { left: h, right: h }
+        })
+        .collect()
 }
 
 fn run(line: &mut Vec<[f32; 4]>, scratch: &mut Vec<[f32; 4]>, passes: &[Pass]) {
@@ -145,12 +181,9 @@ fn kernel_pass(src: &[[f32; 4]], dst: &mut [[f32; 4]], weights: &[f32]) {
     let radius = weights.len() as isize - 1;
     for i in 0..n {
         let mut acc = [0.0f32; 4];
-        for k in -radius..=radius {
-            let j = i + k;
-            if j < 0 || j >= n {
-                continue;
-            }
-            let w = weights[k.unsigned_abs()];
+        // Only the pixels of the line: past it is transparent black.
+        for j in (i - radius).max(0)..=(i + radius).min(n - 1) {
+            let w = weights[(j - i).unsigned_abs()];
             let p = src[j as usize];
             for c in 0..4 {
                 acc[c] += p[c] * w;
@@ -162,6 +195,8 @@ fn kernel_pass(src: &[[f32; 4]], dst: &mut [[f32; 4]], weights: &[f32]) {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
 
     #[test]
@@ -169,7 +204,7 @@ mod tests {
         // s = 2: d = floor(2 * 1.88 + 0.5) = 4, even: two offset boxes of 4
         // and one centred box of 5.
         assert_eq!(
-            passes(2.0, FilterKind::Effect),
+            passes(2.0, FilterKind::Effect, 100),
             vec![
                 Pass::Box { left: 2, right: 1 },
                 Pass::Box { left: 1, right: 2 },
@@ -178,7 +213,7 @@ mod tests {
         );
         // s = 3: d = floor(5.64 + 0.5) = 6. s = 2.5: d = floor(4.7 + 0.5) = 5, odd.
         assert_eq!(
-            passes(2.5, FilterKind::Effect),
+            passes(2.5, FilterKind::Effect, 100),
             vec![Pass::Box { left: 2, right: 2 }; 3]
         );
     }
@@ -187,17 +222,61 @@ mod tests {
     fn an_exact_blur_is_a_gaussian_kernel_at_any_deviation() {
         // 56.25 px, a 6 unit blur at 300 dpi: a kernel 169 pixels to each side, where the
         // specification's boxes are three of 106 (53.0 px).
-        let Pass::Kernel { weights } = &passes(56.25, FilterKind::SvgPicture)[0] else {
+        let Pass::Kernel { weights } = &passes(56.25, FilterKind::SvgPicture, 2000)[0] else {
             panic!("a kernel");
         };
         assert_eq!(weights.len(), 170);
         assert_eq!(
-            passes(56.25, FilterKind::Effect)[2],
+            passes(56.25, FilterKind::Effect, 2000)[2],
             Pass::Box {
                 left: 53,
                 right: 53
             }
         );
+    }
+
+    #[test]
+    fn a_huge_deviation_blurs_in_bounded_time() {
+        // An untrusted picture may state any deviation: past KERNEL_MAX_DEV it is three
+        // boxes of the stated deviation, and a kernel never reaches past its line.
+        let passes_huge = passes(1.0e7, FilterKind::SvgPicture, 2000);
+        assert!(
+            matches!(passes_huge[0], Pass::Box { .. }),
+            "{passes_huge:?}"
+        );
+        let Pass::Kernel { weights } = &passes(60.0, FilterKind::SvgPicture, 50)[0] else {
+            panic!("a kernel");
+        };
+        assert_eq!(weights.len(), 51);
+        let mut plane = Plane::clear(2000, 2);
+        plane.px[1000] = [1.0; 4];
+        let start = Instant::now();
+        let out = blur(&plane, 1.0e7, 1.0e7, FilterKind::SvgPicture);
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert!(out.px.iter().all(|p| p[3].is_finite()));
+        // Three boxes of the stated deviation spread the dot over the line.
+        assert!(out.px[0][3] > 0.0);
+    }
+
+    #[test]
+    fn exact_boxes_make_the_stated_deviation() {
+        for dev in [65.0, 100.0, 1000.0] {
+            let variance: f64 = exact_boxes(dev)
+                .iter()
+                .map(|p| match p {
+                    Pass::Box { left, right } => {
+                        let w = (left + right + 1) as f64;
+                        (w * w - 1.0) / 12.0
+                    }
+                    Pass::Kernel { .. } => unreachable!("boxes only"),
+                })
+                .sum();
+            assert!(
+                (variance.sqrt() - dev).abs() < 0.01 * dev,
+                "{dev}: {}",
+                variance.sqrt()
+            );
+        }
     }
 
     #[test]

@@ -22,6 +22,11 @@ impl Reader<'_> {
         let mut spaces: Vec<Option<FilterSpace>> = Vec::new();
         // The index of the result each primitive's name stands for.
         let mut names: Vec<(&str, usize)> = Vec::new();
+        // A deviation past the filter region's larger side blurs it no further: the
+        // document is untrusted, and a deviation stays within what can show.
+        let region = filter.rect();
+        let reach = f64::from(region.width().max(region.height()));
+        let deviation = |d: f32| f64::from(d).min(reach);
         for primitive in filter.primitives() {
             let this = match primitive.color_interpolation() {
                 f::ColorInterpolation::SRGB => FilterSpace::Srgb,
@@ -46,8 +51,8 @@ impl Reader<'_> {
             let added = match primitive.kind() {
                 Kind::GaussianBlur(fe) => vec![Primitive::GaussianBlur {
                     input: input(fe.input()),
-                    std_dev_x: f64::from(fe.std_dev_x().get()),
-                    std_dev_y: f64::from(fe.std_dev_y().get()),
+                    std_dev_x: deviation(fe.std_dev_x().get()),
+                    std_dev_y: deviation(fe.std_dev_y().get()),
                 }],
                 Kind::Offset(fe) => vec![Primitive::Offset {
                     input: input(fe.input()),
@@ -135,8 +140,8 @@ impl Reader<'_> {
                     vec![
                         Primitive::GaussianBlur {
                             input: alpha,
-                            std_dev_x: f64::from(fe.std_dev_x().get()),
-                            std_dev_y: f64::from(fe.std_dev_y().get()),
+                            std_dev_x: deviation(fe.std_dev_x().get()),
+                            std_dev_y: deviation(fe.std_dev_y().get()),
                         },
                         Primitive::Offset {
                             input: Input::Result(at),
