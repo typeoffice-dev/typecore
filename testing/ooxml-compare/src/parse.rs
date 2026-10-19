@@ -6,16 +6,33 @@ use super::*;
 
 /// Parses XML into a normalized tree. `rels` resolves `r:` attribute values.
 pub fn parse(xml: &[u8], rels: Option<&Relationships>) -> Result<Element, Error> {
-    parse_with(xml, rels, true)
+    parse_with(xml, rels, None, true)
+}
+
+/// Parses a part of a package into a normalized tree: `rels` resolves its `r:` attribute
+/// values and `referrer` the `dsp:dataModelExt/@relId` of a diagram's data part, which
+/// names a relationship of the part that relates the data part (the slide), not one of
+/// its own.
+pub fn parse_part(
+    xml: &[u8],
+    rels: Option<&Relationships>,
+    referrer: Option<&Relationships>,
+) -> Result<Element, Error> {
+    parse_with(xml, rels, referrer, true)
 }
 
 /// Parses XML with attribute values as written, for a comparison whose expected side
 /// already holds the canonical form of every value.
 pub fn parse_exact(xml: &[u8]) -> Result<Element, Error> {
-    parse_with(xml, None, false)
+    parse_with(xml, None, None, false)
 }
 
-fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Result<Element, Error> {
+fn parse_with(
+    xml: &[u8],
+    rels: Option<&Relationships>,
+    referrer: Option<&Relationships>,
+    normalize: bool,
+) -> Result<Element, Error> {
     let mut reader = NsReader::from_reader(xml);
     let mut stack: Vec<Element> = Vec::new();
     let mut root: Option<Element> = None;
@@ -43,8 +60,19 @@ fn parse_with(xml: &[u8], rels: Option<&Relationships>, normalize: bool) -> Resu
                     let raw = unescape(&a.value)
                         .map_err(|e| Error::Xml(e.to_string()))?
                         .into_owned();
-                    let value = if ns == RELATIONSHIPS_NS {
-                        match rels.and_then(|r| r.get(&raw)) {
+                    let names_rel = if ns == RELATIONSHIPS_NS {
+                        rels
+                    } else if ns.is_empty()
+                        && local.as_ref() == "relId"
+                        && name.ns == DIAGRAM_2008_NS
+                        && name.local == "dataModelExt"
+                    {
+                        referrer
+                    } else {
+                        None
+                    };
+                    let value = if ns == RELATIONSHIPS_NS || names_rel.is_some() {
+                        match names_rel.and_then(|r| r.get(&raw)) {
                             Some((ty, target)) => format!("rel({ty} -> {target})"),
                             None => raw,
                         }

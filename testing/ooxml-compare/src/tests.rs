@@ -120,3 +120,40 @@ fn relative_targets_resolve_against_the_source_part() {
         "ppt/theme/theme1.xml"
     );
 }
+
+/// A package holding one slide that shows a diagram: the slide relates the data part as
+/// `data_id` and the drawing as `drawing_id`, and the data part's `dsp:dataModelExt` names
+/// the slide relationship `named`.
+fn diagram_package(drawing_id: &str, data_id: &str, named: &str) -> Vec<u8> {
+    use std::io::Write;
+    let slide_rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="{data_id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" Target="../diagrams/data1.xml"/><Relationship Id="{drawing_id}" Type="http://schemas.microsoft.com/office/2007/relationships/diagramDrawing" Target="../diagrams/drawing1.xml"/></Relationships>"#
+    );
+    let data = format!(
+        r#"<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst/><dgm:extLst><a:ext uri="http://schemas.microsoft.com/office/drawing/2008/diagram"><dsp:dataModelExt xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" relId="{named}" minVer="http://schemas.openxmlformats.org/drawingml/2006/diagram"/></a:ext></dgm:extLst></dgm:dataModel>"#
+    );
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, content) in [
+        ("ppt/slides/_rels/slide1.xml.rels", slide_rels.as_str()),
+        ("ppt/diagrams/data1.xml", data.as_str()),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[test]
+fn a_diagram_data_part_names_its_drawing_by_the_slide_relationship_not_its_id() {
+    let a = diagram_package("rId8", "rId4", "rId8");
+    let b = diagram_package("rId2", "rIdA3", "rId2");
+    assert_eq!(diff_packages(&a, &b).unwrap(), vec![]);
+}
+
+#[test]
+fn a_diagram_data_part_naming_another_relationship_differs() {
+    let a = diagram_package("rId8", "rId4", "rId8");
+    let b = diagram_package("rId2", "rIdA3", "rIdA3");
+    assert!(!diff_packages(&a, &b).unwrap().is_empty());
+}

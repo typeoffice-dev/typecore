@@ -102,8 +102,12 @@ fn diff_packages_with(
             }
         };
         if is_xml(name) {
-            let ta = relationships_of(&pa, name).and_then(|r| parse(x, Some(&r)));
-            let tb = relationships_of(&pb, name).and_then(|r| parse(y, Some(&r)));
+            let ta = relationships_of(&pa, name).and_then(|r| {
+                parse_part(x, Some(&r), referrer_relationships(&pa, name, x)?.as_ref())
+            });
+            let tb = relationships_of(&pb, name).and_then(|r| {
+                parse_part(y, Some(&r), referrer_relationships(&pb, name, y)?.as_ref())
+            });
             match (ta, tb) {
                 (Ok(ta), Ok(tb)) => {
                     let (ta, tb) = match normalize {
@@ -199,6 +203,38 @@ fn relationships_of(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> Result<Rel
         out.insert(get("Id"), (get("Type"), target));
     }
     Ok(out)
+}
+
+/// The relationships of the part that relates `part` as a diagram's data part, when `part`
+/// names one of them in a `dsp:dataModelExt`.
+fn referrer_relationships(
+    parts: &BTreeMap<String, Vec<u8>>,
+    part: &str,
+    xml: &[u8],
+) -> Result<Option<Relationships>, Error> {
+    if !xml.windows(12).any(|w| w == b"dataModelExt") {
+        return Ok(None);
+    }
+    for rels_name in parts.keys().filter(|n| n.ends_with(".rels")) {
+        let Some((dir, file)) = rels_name
+            .rsplit_once("/_rels/")
+            .or_else(|| rels_name.strip_prefix("_rels/").map(|file| ("", file)))
+        else {
+            continue;
+        };
+        let source = match dir {
+            "" => file.trim_end_matches(".rels").to_string(),
+            dir => format!("{dir}/{}", file.trim_end_matches(".rels")),
+        };
+        let rels = relationships_of(parts, &source)?;
+        if rels
+            .values()
+            .any(|(ty, target)| ty == DIAGRAM_DATA_REL && target == part)
+        {
+            return Ok(Some(rels));
+        }
+    }
+    Ok(None)
 }
 
 pub(super) fn resolve(dir: &str, target: &str) -> String {

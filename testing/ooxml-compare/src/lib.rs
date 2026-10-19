@@ -6,7 +6,9 @@
 //! dropped inside an element that has element children; and attribute values
 //! compare in their value space, so `true`/`1`, `50%`/`50000`, `1in`/`914400` and
 //! `05`/`5` are equal. In a package, an `r:` attribute that names a relationship
-//! compares by the relationship's type and target, not by its id.
+//! compares by the relationship's type and target, not by its id, and so does the
+//! `dsp:dataModelExt/@relId` of a diagram's data part, which names a relationship of the
+//! part that relates the data part.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -26,6 +28,12 @@ pub use parse::*;
 
 const RELATIONSHIPS_NS: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/// The namespace of `dsp:dataModelExt`, whose `relId` names a relationship of the part that
+/// relates the diagram's data part.
+const DIAGRAM_2008_NS: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
+/// The relationship type that relates a diagram's data part.
+const DIAGRAM_DATA_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData";
 
 /// A qualified name: namespace URI (empty for none) and local name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
