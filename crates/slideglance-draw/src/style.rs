@@ -65,6 +65,20 @@ pub enum EdgeMode {
     /// (`testing/powerpoint-probes/axis-edges`, `outlines`). A backend
     /// drawing no pixels strokes the path as given. A fill draws smooth.
     Inset,
+    /// A rectangle's inset compound line as PowerPoint draws it on its
+    /// pixels: as [`EdgeMode::Inset`] places one line, a whole device pixel
+    /// further in on every side (`testing/powerpoint-probes/axis-edges`,
+    /// `remaining`). A backend drawing no pixels strokes the path as given.
+    /// A fill draws smooth.
+    InsetCompound,
+    /// The line of a shape PowerPoint draws in a 3D scene, which it renders
+    /// into a raster of its own on whole device pixels: the line's outer box
+    /// fitted to that box rounded out to whole pixels, the line at its
+    /// stated width and anti-aliased, an inset line drawn about the edge as
+    /// a centred one is (`testing/powerpoint-probes/axis-edges`, `residue`).
+    /// A backend drawing no pixels strokes the path as given. A fill draws
+    /// smooth.
+    Scene,
 }
 
 /// The shape of a stroke's open ends.

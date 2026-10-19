@@ -52,6 +52,26 @@ pub struct PathItem {
     /// edges (`testing/powerpoint-probes/axis-edges`). `None` takes the
     /// path's bounds.
     pub frame: Option<Rect>,
+    /// The geometry laid out in a frame one unit wider and one unit taller,
+    /// for a crisp outline whose geometry does not stretch with its frame;
+    /// `None` for one that does.
+    pub growth: Option<Box<Growth>>,
+}
+
+/// A shape's geometry laid out one unit wider and one unit taller than its
+/// path, element for element, so a backend can lay it out again in a frame
+/// it moves: PowerPoint 16.114 evaluates a shape's guides in the box it
+/// moves onto the pixel grid, so a side placed by the box's shorter side (a
+/// cube's depth) lands where that box puts it, up to 0.126 px from where
+/// stretching each axis would (`testing/powerpoint-probes/axis-edges`,
+/// `remaining`). Between two sizes a pixel apart the geometry is taken to
+/// move in proportion.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Growth {
+    /// The path in a frame one unit wider.
+    pub wider: Path,
+    /// The path in a frame one unit taller.
+    pub taller: Path,
 }
 
 impl PathItem {
@@ -65,6 +85,7 @@ impl PathItem {
             stroke_first: false,
             edges: EdgeMode::Smooth,
             frame: None,
+            growth: None,
         }
     }
 
@@ -78,6 +99,7 @@ impl PathItem {
             stroke_first: false,
             edges: EdgeMode::Smooth,
             frame: None,
+            growth: None,
         }
     }
 
@@ -120,6 +142,26 @@ pub struct Mask {
     pub items: Vec<Item>,
 }
 
+/// The line a group's items are moved with where a backend draws a line on
+/// its pixels: a line's arrowheads and the mask that splits it into
+/// compound lines or stops it under its heads go where the line goes.
+///
+/// PowerPoint 16.114 moves a connector's arrowheads with its line, and
+/// draws a compound line's bands where it puts one line of the same width,
+/// the gaps at their fractions of it (`testing/powerpoint-probes/axis-edges`,
+/// `residue`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snap {
+    /// How the line's edges are drawn; [`EdgeMode::Smooth`] moves nothing.
+    pub edges: EdgeMode,
+    /// The line's path, in the group's user space.
+    pub path: Path,
+    /// The line's width as stated, in the group's user space.
+    pub width: f64,
+    /// The line item's frame ([`PathItem::frame`]).
+    pub frame: Option<Rect>,
+}
+
 /// Items drawn together.
 ///
 /// The group's `transform` maps its own space to its parent's; the clip,
@@ -142,6 +184,9 @@ pub struct Group {
     /// The deck element the group draws, for a per-node cache and a hit
     /// test; `None` for a group that is part of an element.
     pub key: Option<NodeKey>,
+    /// The line the items are moved with on a target's pixels; `None` for
+    /// none. A backend drawing no pixels ignores it.
+    pub snap: Option<Box<Snap>>,
     /// Where a click on what the group draws goes (an element's
     /// `p:cNvPr` `a:hlinkClick`, a picture's and a shape's alike); `None`
     /// for none.
@@ -162,7 +207,7 @@ impl Group {
 
     /// True when the group changes nothing about how its items draw and
     /// carries nothing a backend must keep: no transform, clip, mask,
-    /// filter, key or link, and full opacity. A backend may draw such a
+    /// filter, snap, key or link, and full opacity. A backend may draw such a
     /// group's items as if they were its parent's.
     #[must_use]
     pub fn is_plain(&self) -> bool {
@@ -171,6 +216,7 @@ impl Group {
             && self.clip.is_none()
             && self.mask.is_none()
             && self.filter.is_none()
+            && self.snap.is_none()
             && self.key.is_none()
             && self.link.is_none()
     }
@@ -284,6 +330,7 @@ mod tests {
             stroke_first: false,
             edges: EdgeMode::Smooth,
             frame: None,
+            growth: None,
         };
         assert!(!bare.paints_anything());
     }
