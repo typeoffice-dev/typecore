@@ -361,9 +361,27 @@ fn draw_stroke(
     path: &BezPath,
     sampled: bool,
 ) {
-    // A line whose dashes or outline exceed the sampled scan's bounds
+    // A dash pattern too dense to stroke within `sampled::MAX_DASHES` is
+    // drawn as its solid line at the share of the pattern the dashes cover,
+    // before any stroker sees it: PowerPoint 16.114 draws a pattern far
+    // finer than a pixel at that density (`testing/powerpoint-probes/
+    // axis-edges`, `dense`: a 1:1 pattern of 0.1 % to 0.001 % of the width
+    // half the solid line's ink, a 1:3 one a quarter).
+    if !sampled::dashes_bounded(path, &style) {
+        let duty = sampled::duty(&style);
+        let mut solid = style;
+        solid.dash_pattern.clear();
+        solid.dash_offset = 0.0;
+        target
+            .ctx
+            .push_layer(None, None, Some(duty as f32), None, None);
+        draw_stroke(target, at, solid, path, sampled);
+        target.ctx.pop_layer();
+        return;
+    }
+    // A line whose outline exceeds the sampled scan's bounds
     // (`crate::sampled`) is covered by area.
-    let runs = if sampled && sampled::dashes_bounded(path, &style) {
+    let runs = if sampled {
         let outline = at
             * kurbo::stroke(
                 path.iter(),
