@@ -5,7 +5,9 @@ mod common;
 
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, ImageData, ImageFormat, Item, Picture, Point, Rect};
+use slideglance_draw::{
+    DisplayList, ImageData, ImageFormat, Item, Picture, Point, Rect, SvgOrigin,
+};
 use slideglance_font::FontFace;
 use slideglance_pdf::{PdfOptions, PdfOutput, PdfPage, export};
 use slideglance_pdf_inspect::count;
@@ -34,7 +36,12 @@ fn busy_slide(face: &FontFace) -> DisplayList {
         .expect("an image")
     };
     let green = image(ImageFormat::Png, png(1, 1, &[0, 255, 0, 255]), 1, 1);
-    let svg = image(ImageFormat::Svg, SVG_WITH_TEXT.as_bytes().to_vec(), 40, 20);
+    let svg = image(
+        ImageFormat::Svg(SvgOrigin::Blip),
+        SVG_WITH_TEXT.as_bytes().to_vec(),
+        40,
+        20,
+    );
     let picture = |id, x| {
         Item::Picture(Picture::new(id, Rect::new(x, 100.0, 40.0, 20.0), None).expect("a picture"))
     };

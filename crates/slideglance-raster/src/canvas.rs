@@ -92,7 +92,7 @@ pub(crate) struct Painter<'f> {
     losses: Vec<SvgLoss>,
     /// How many picture files were decoded or read, each once.
     pub(crate) decoded: usize,
-    /// How many filtered SVG pictures were drawn into a print raster, and
+    /// How many SVG pictures were drawn into a print raster, and
     /// how many were taken from the print raster cache.
     pub(crate) printed: (usize, usize),
 }

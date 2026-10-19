@@ -5,7 +5,9 @@
 //! [`ImageFormat::Svg`](slideglance_draw::ImageFormat::Svg). The SVG writer
 //! embeds it as it is; the raster and PDF backends draw it through their own
 //! path, paint, clip and filter code instead, so a PNG holds pixels from one
-//! rasterizer only and a PDF keeps the picture as vectors. This module turns
+//! rasterizer only and a PDF draws a metafile's picture as vectors and an
+//! `asvg:svgBlip` through the raster's 300 dpi print raster, as PowerPoint
+//! does. This module turns
 //! the document into those items once: `usvg` parses it (CSS, `<use>`,
 //! units and inheritance resolved), and each node of its tree maps onto a
 //! display list item.
@@ -115,10 +117,6 @@ pub struct SvgPicture {
     /// What the document holds that the list does not draw, each kind once,
     /// in order.
     pub losses: Vec<SvgLoss>,
-    /// True when an element of the document is drawn through a filter.
-    /// PowerPoint draws such a picture as a raster at a fixed resolution of
-    /// its box rather than as vectors (`slideglance-raster`'s print raster).
-    pub filtered: bool,
 }
 
 /// The SVG document `bytes` as a display list `width` by `height` px: the
@@ -146,7 +144,6 @@ pub fn read_svg(
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     let tree =
         Tree::from_data(bytes, &options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
-    let filtered = !tree.filters().is_empty();
     let size = tree.size();
     let scale = slideglance_draw::Affine::scale(
         width / f64::from(size.width()),
@@ -168,11 +165,7 @@ pub fn read_svg(
         vec![Item::Group(root)]
     };
     list.validate()?;
-    Ok(SvgPicture {
-        list,
-        losses,
-        filtered,
-    })
+    Ok(SvgPicture { list, losses })
 }
 
 /// The ids of the elements whose stroke does not scale with the document

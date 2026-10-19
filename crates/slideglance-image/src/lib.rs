@@ -202,7 +202,7 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
         ImageFormat::Bmp => via_image::decode(&image.bytes, Codec::Bmp),
         ImageFormat::Webp => via_image::decode(&image.bytes, Codec::WebP),
         ImageFormat::Tiff => from_tiff::decode(&image.bytes),
-        ImageFormat::Svg => Err(ImageError::Unsupported(ImageFormat::Svg)),
+        ImageFormat::Svg(origin) => Err(ImageError::Unsupported(ImageFormat::Svg(origin))),
     }
 }
 

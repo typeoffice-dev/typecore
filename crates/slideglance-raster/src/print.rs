@@ -1,4 +1,4 @@
-//! Filtered SVG pictures as PowerPoint prints them: the picture drawn into a
+//! SVG pictures as PowerPoint prints them: the picture drawn into a
 //! raster on a 300 dpi grid of the slide, which a PDF places like any other
 //! picture.
 //!
@@ -36,7 +36,7 @@ use crate::MAX_PIXELS;
 use crate::canvas::{Painter, Target};
 use crate::error::RasterError;
 
-/// The resolution PowerPoint draws a filtered SVG picture at, in pixels an
+/// The resolution PowerPoint prints an SVG picture at, in pixels an
 /// inch.
 pub const PRINT_DPI: f64 = 300.0;
 
