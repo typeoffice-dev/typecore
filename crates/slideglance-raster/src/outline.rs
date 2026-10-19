@@ -2,58 +2,267 @@
 //! a whole number of target pixels wide, at least one, the dashes keeping
 //! the lengths of the stated width.
 //!
-//! - A shape's outline ([`snapped_stroke`]): the geometry fitted to its box
+//! - A shape's outline ([`EdgeMode::Crisp`]): the geometry fitted to its box
 //!   with each of the box's edges moved to `floor(c + 0.5) - floor(n / 2) +
 //!   n / 2`, where a band of `n` pixels about an edge at `c` centres, then
 //!   anti-aliased: a side on the box is crisp at every phase, a side inside
 //!   it lies where the fitted geometry puts it, a fraction of a pixel off
 //!   the grid as often as not.
-//! - A connector's line ([`anchored_stroke`]): the path moved whole so the
+//! - A connector's line ([`EdgeMode::Anchored`]): the path moved whole so the
 //!   top-left corner of its bounds lands where a band's centre would, then
 //!   anti-aliased: its first segment is crisp, a segment a fractional number
 //!   of pixels from the corner is not.
-//! - A picture's line ([`outside_stroke`]): the line's path fitted to a box
+//! - A picture's line ([`EdgeMode::Outside`]): the line's path fitted to a box
 //!   whose every edge is centred on the frame's edge rounded to a whole
 //!   pixel and moved out by half the stated width, on a quarter pixel, then
 //!   anti-aliased.
-//! - A rectangle's inset line ([`inset_stroke`]): each side a band of `n`
-//!   pixels centred on `E + floor((n - 1) / 2)` on the left and top and
+//! - A rectangle's inset line ([`EdgeMode::Inset`]): each side a band of
+//!   `n` pixels centred on `E + floor((n - 1) / 2)` on the left and top and
 //!   `E + 1 - floor(n / 2)` on the right and bottom, `E` the edge rounded
-//!   to a whole pixel.
+//!   to a whole pixel; a compound one ([`EdgeMode::InsetCompound`]) a whole
+//!   pixel further in.
+//!
+//! A line's arrowheads and the mask splitting it into compound lines move
+//! with it ([`Fit`], `slideglance_draw::Snap`).
 
+use slideglance_draw::EdgeMode;
 use vello_cpu::kurbo::{self, BezPath};
 
 /// How near two target coordinates or scales are to be one.
 const SAME: f64 = 1e-6;
 
-/// `path` mapped through `at` onto the target and fitted to `frame`, the
-/// box its geometry was laid out in (its bounds when `None`), with each of
-/// the box's edges moved to where its band centres, and `style` as the
-/// target draws it: its width rounded to whole pixels, at least one, its
-/// dashes scaled with the path. `None` when `at` scales the two axes
-/// apart, which gives a stroke two widths.
-pub(crate) fn snapped_stroke(
-    path: &BezPath,
-    style: &kurbo::Stroke,
-    at: kurbo::Affine,
-    frame: Option<kurbo::Rect>,
-) -> Option<(BezPath, kurbo::Stroke)> {
-    let sx = uniform_scale(at)?;
-    let n = whole_width(style, sx);
-    let device = at * path.clone();
-    let from = device_box(frame, &device, at);
-    let to = kurbo::Rect::new(
-        band_centre(from.x0, n),
-        band_centre(from.y0, n),
-        band_centre(from.x1, n),
-        band_centre(from.y1, n),
-    );
-    Some((fit_box(device, from, to), target_style(style, sx, n)))
+/// Where a line drawn on the target's pixels goes: the map that moves its
+/// path, once mapped through the item's transform, onto the target's
+/// pixels, the whole width it is drawn at, and the scale its dashes take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Fit {
+    pub(crate) map: kurbo::Affine,
+    pub(crate) width: f64,
+    pub(crate) scale: f64,
+    /// What the widths of the strokes moved with the line are multiplied
+    /// by: the whole width over the stated one for the mask splitting a
+    /// compound line, whose gaps PowerPoint 16.114 places at their fractions
+    /// of the whole width (`testing/powerpoint-probes/axis-edges`,
+    /// `residue`), and 1 for the line's arrowheads, which keep the stated
+    /// width.
+    pub(crate) widen: f64,
+    /// True when the line is stroked before the map and stretched with it,
+    /// as a line PowerPoint draws into a 3D scene's raster is.
+    pub(crate) stretched: bool,
 }
 
-/// `device` mapped on each axis so `from`'s edges land on `to`'s; a box
-/// with no extent on an axis is moved along it.
-fn fit_box(device: BezPath, from: kurbo::Rect, to: kurbo::Rect) -> BezPath {
+impl Fit {
+    /// `path` and `style` as the target draws them under this fit, `at`
+    /// mapping the path's space onto the target.
+    pub(crate) fn stroke(
+        &self,
+        path: &BezPath,
+        style: &kurbo::Stroke,
+        at: kurbo::Affine,
+    ) -> (BezPath, kurbo::Stroke) {
+        let device = at * path.clone();
+        (
+            if self.stretched {
+                device
+            } else {
+                self.map * device
+            },
+            target_style(style, self.scale, self.width),
+        )
+    }
+
+    /// The transform a stroke from [`Fit::stroke`] or [`Fit::regrown`] is
+    /// drawn through: the map for a stretched line, none otherwise.
+    pub(crate) fn drawn_through(&self) -> kurbo::Affine {
+        if self.stretched {
+            self.map
+        } else {
+            kurbo::Affine::IDENTITY
+        }
+    }
+
+    /// `path` laid out again in the box this fit moves `frame` to, from
+    /// the same geometry laid out one unit `wider` and one unit `taller`
+    /// (`slideglance_draw::Growth`), mapped through `at` onto the target:
+    /// where PowerPoint evaluates the geometry, in the moved box, rather
+    /// than the geometry stretched on each axis. `None` when the three
+    /// paths are not laid out element for element alike.
+    pub(crate) fn regrown(
+        &self,
+        path: &BezPath,
+        (wider, taller): (&BezPath, &BezPath),
+        at: kurbo::Affine,
+        frame: kurbo::Rect,
+    ) -> Option<BezPath> {
+        use kurbo::PathEl as E;
+        let moved = at
+            .inverse()
+            .transform_rect_bbox((self.map * at).transform_rect_bbox(frame));
+        let (dw, dh) = (
+            moved.width() - frame.width(),
+            moved.height() - frame.height(),
+        );
+        let shift = kurbo::Vec2::new(moved.x0 - frame.x0, moved.y0 - frame.y0);
+        let point = |p: kurbo::Point, a: kurbo::Point, b: kurbo::Point| {
+            p + (a - p) * dw + (b - p) * dh + shift
+        };
+        let (els, ws, ts) = (path.elements(), wider.elements(), taller.elements());
+        if els.len() != ws.len() || els.len() != ts.len() {
+            return None;
+        }
+        let mut out = BezPath::new();
+        for ((el, w), t) in els.iter().zip(ws).zip(ts) {
+            out.push(match (*el, *w, *t) {
+                (E::MoveTo(p), E::MoveTo(a), E::MoveTo(b)) => E::MoveTo(point(p, a, b)),
+                (E::LineTo(p), E::LineTo(a), E::LineTo(b)) => E::LineTo(point(p, a, b)),
+                (E::QuadTo(c, p), E::QuadTo(ca, a), E::QuadTo(cb, b)) => {
+                    E::QuadTo(point(c, ca, cb), point(p, a, b))
+                }
+                (E::CurveTo(c1, c2, p), E::CurveTo(c1a, c2a, a), E::CurveTo(c1b, c2b, b)) => {
+                    E::CurveTo(point(c1, c1a, c1b), point(c2, c2a, c2b), point(p, a, b))
+                }
+                (E::ClosePath, E::ClosePath, E::ClosePath) => E::ClosePath,
+                _ => return None,
+            });
+        }
+        Some(at * out)
+    }
+
+    /// `style` as the target draws it under this fit.
+    pub(crate) fn style(&self, style: &kurbo::Stroke) -> kurbo::Stroke {
+        target_style(style, self.scale, self.width)
+    }
+
+    /// `path` and `style` of a stroke moved with the line (a mask's band
+    /// that cuts a compound line's gap, an open arrowhead) as the target
+    /// draws them: the path through the fit's map, the width `widen` times
+    /// the stated one on the target, unscaled by the map, so a gap keeps its
+    /// fraction of the line's whole width across a box the map stretches.
+    /// `None` when `at` scales the two axes apart.
+    pub(crate) fn moved_stroke(
+        &self,
+        path: &BezPath,
+        style: &kurbo::Stroke,
+        at: kurbo::Affine,
+    ) -> Option<(BezPath, kurbo::Stroke)> {
+        let scale = uniform_scale(at)?;
+        let target = target_style(style, scale, style.width * scale * self.widen);
+        Some((self.map * at * path.clone(), target))
+    }
+}
+
+impl Fit {
+    /// The fit with the strokes moved with the line widened as the line
+    /// is, for the mask splitting it.
+    pub(crate) fn widened(self, stated: f64) -> Self {
+        Self {
+            widen: self.width / (stated * self.scale),
+            ..self
+        }
+    }
+}
+
+/// The fit of a line `width` wide along `path` whose edges are drawn by
+/// `edges`, `at` mapping its space onto the target and `frame` the box its
+/// geometry was laid out in: `None` for a smooth line, or when `at` scales
+/// the two axes apart, which gives a stroke two widths.
+///
+/// - [`EdgeMode::Crisp`]: the geometry fitted to `frame` (the path's bounds
+///   when `None`) with each of its edges moved to where its band centres.
+/// - [`EdgeMode::Anchored`]: the path moved whole so the top-left corner of
+///   its bounds lands on a band's centre.
+/// - [`EdgeMode::Outside`]: the path's box fitted to the box whose every
+///   edge is centred on the frame's edge rounded to a whole pixel and moved
+///   out by half the stated width, on a quarter pixel.
+/// - [`EdgeMode::Inset`] and [`EdgeMode::InsetCompound`]: the path, a
+///   rectangle, fitted to the band centres inside `frame`'s edges.
+/// - [`EdgeMode::Scene`]: `frame` (the path's bounds when `None`) grown by
+///   half the line's width fitted to that box rounded out to whole pixels,
+///   the line stroked at its stated width and stretched with the box.
+pub(crate) fn line_fit(
+    edges: EdgeMode,
+    path: &BezPath,
+    width: f64,
+    at: kurbo::Affine,
+    frame: Option<kurbo::Rect>,
+) -> Option<Fit> {
+    let scale = uniform_scale(at)?;
+    let n = if edges == EdgeMode::Scene {
+        width * scale
+    } else {
+        (width * scale).round().max(1.0)
+    };
+    let bounds = kurbo::Shape::bounding_box(&(at * path.clone()));
+    let map = match edges {
+        EdgeMode::Smooth => return None,
+        EdgeMode::Crisp => {
+            let from = device_box(frame, bounds, at);
+            let to = kurbo::Rect::new(
+                band_centre(from.x0, n),
+                band_centre(from.y0, n),
+                band_centre(from.x1, n),
+                band_centre(from.y1, n),
+            );
+            fit_box(from, to)
+        }
+        EdgeMode::Anchored => kurbo::Affine::translate((
+            band_centre(bounds.x0, n) - bounds.x0,
+            band_centre(bounds.y0, n) - bounds.y0,
+        )),
+        EdgeMode::Outside => {
+            let half = width * scale / 2.0;
+            // Each edge of the line's box is centred on the frame's edge
+            // rounded to a whole pixel and moved out by half the stated
+            // width.
+            let low = |c: f64| quarter((c + half + 0.5).floor() - half);
+            let high = |c: f64| quarter((c - half + 0.5).floor() + half);
+            let to = kurbo::Rect::new(
+                low(bounds.x0),
+                low(bounds.y0),
+                high(bounds.x1),
+                high(bounds.y1),
+            );
+            fit_box(bounds, to)
+        }
+        EdgeMode::Scene => {
+            let half = n / 2.0;
+            let from = device_box(frame, bounds, at).inflate(half, half);
+            let to = kurbo::Rect::new(
+                from.x0.floor(),
+                from.y0.floor(),
+                from.x1.ceil(),
+                from.y1.ceil(),
+            );
+            fit_box(from, to)
+        }
+        EdgeMode::Inset | EdgeMode::InsetCompound => {
+            let b = device_box(frame, bounds, at);
+            // A compound line lies a whole pixel further in than one line.
+            let inward = if edges == EdgeMode::InsetCompound {
+                1.0
+            } else {
+                0.0
+            };
+            let low = |e: f64| (e + 0.5).floor() + ((n - 1.0) / 2.0).floor() + inward;
+            let high = |e: f64| (e + 0.5).floor() + 1.0 - (n / 2.0).floor() - inward;
+            fit_box(
+                bounds,
+                kurbo::Rect::new(low(b.x0), low(b.y0), high(b.x1), high(b.y1)),
+            )
+        }
+    };
+    Some(Fit {
+        map,
+        width: n,
+        scale,
+        widen: 1.0,
+        stretched: edges == EdgeMode::Scene,
+    })
+}
+
+/// The map taking `from`'s edges onto `to`'s on each axis; a box with no
+/// extent on an axis is moved along it.
+fn fit_box(from: kurbo::Rect, to: kurbo::Rect) -> kurbo::Affine {
     let fit = |lo: f64, hi: f64, a: f64, b: f64| {
         if hi - lo > SAME {
             let k = (b - a) / (hi - lo);
@@ -64,90 +273,16 @@ fn fit_box(device: BezPath, from: kurbo::Rect, to: kurbo::Rect) -> BezPath {
     };
     let (kx, ox) = fit(from.x0, from.x1, to.x0, to.x1);
     let (ky, oy) = fit(from.y0, from.y1, to.y0, to.y1);
-    kurbo::Affine::new([kx, 0.0, 0.0, ky, ox, oy]) * device
+    kurbo::Affine::new([kx, 0.0, 0.0, ky, ox, oy])
 }
 
-/// A rectangle's inset line on the target: `frame` (the path's bounds when
-/// `None`) mapped through `at`, each side's band of `n` pixels inside its
-/// edge rounded to a whole pixel, traced from the bottom-left corner up the
-/// left side as the rectangle's dashes run, and `style` as the target draws
-/// it (see [`snapped_stroke`]). `None` when `at` scales the two axes apart.
-pub(crate) fn inset_stroke(
-    path: &BezPath,
-    style: &kurbo::Stroke,
-    at: kurbo::Affine,
-    frame: Option<kurbo::Rect>,
-) -> Option<(BezPath, kurbo::Stroke)> {
-    let sx = uniform_scale(at)?;
-    let n = whole_width(style, sx);
-    let device = at * path.clone();
-    let b = device_box(frame, &device, at);
-    let low = |e: f64| (e + 0.5).floor() + ((n - 1.0) / 2.0).floor();
-    let high = |e: f64| (e + 0.5).floor() + 1.0 - (n / 2.0).floor();
-    let (x0, y0, x1, y1) = (low(b.x0), low(b.y0), high(b.x1), high(b.y1));
-    let mut line = BezPath::new();
-    line.move_to((x0, y1));
-    line.line_to((x0, y0));
-    line.line_to((x1, y0));
-    line.line_to((x1, y1));
-    line.close_path();
-    Some((line, target_style(style, sx, n)))
-}
-
-/// The target box of `frame` mapped through `at`, or of `device`'s bounds
-/// when there is no frame.
-fn device_box(frame: Option<kurbo::Rect>, device: &BezPath, at: kurbo::Affine) -> kurbo::Rect {
+/// The target box of `frame` mapped through `at`, or `bounds` when there
+/// is no frame.
+fn device_box(frame: Option<kurbo::Rect>, bounds: kurbo::Rect, at: kurbo::Affine) -> kurbo::Rect {
     match frame {
         Some(f) => at.transform_rect_bbox(f),
-        None => kurbo::Shape::bounding_box(device),
+        None => bounds,
     }
-}
-
-/// `path` mapped through `at` onto the target and moved whole so the
-/// top-left corner of its bounds lands on a band's centre, with `style` as
-/// the target draws it (see [`snapped_stroke`]); `None` when `at` scales the
-/// two axes apart.
-pub(crate) fn anchored_stroke(
-    path: &BezPath,
-    style: &kurbo::Stroke,
-    at: kurbo::Affine,
-) -> Option<(BezPath, kurbo::Stroke)> {
-    let sx = uniform_scale(at)?;
-    let n = whole_width(style, sx);
-    let device = at * path.clone();
-    let corner = kurbo::Shape::bounding_box(&device).origin();
-    let shift = kurbo::Vec2::new(
-        band_centre(corner.x, n) - corner.x,
-        band_centre(corner.y, n) - corner.y,
-    );
-    Some((
-        kurbo::Affine::translate(shift) * device,
-        target_style(style, sx, n),
-    ))
-}
-
-/// `path`, a picture's outline moved out by half the line's width, mapped
-/// through `at` onto the target and fitted to the box whose every edge is
-/// centred on the frame's edge rounded to a whole pixel and moved out by
-/// half the stated width, on a quarter pixel, and `style` as the target
-/// draws it (see [`snapped_stroke`]); `None` when `at` scales the two axes
-/// apart.
-pub(crate) fn outside_stroke(
-    path: &BezPath,
-    style: &kurbo::Stroke,
-    at: kurbo::Affine,
-) -> Option<(BezPath, kurbo::Stroke)> {
-    let sx = uniform_scale(at)?;
-    let n = whole_width(style, sx);
-    let half = style.width * sx / 2.0;
-    let device = at * path.clone();
-    let from = kurbo::Shape::bounding_box(&device);
-    // Each edge of the line's box is centred on the frame's edge rounded to
-    // a whole pixel and moved out by half the stated width.
-    let low = |c: f64| quarter((c + half + 0.5).floor() - half);
-    let high = |c: f64| quarter((c - half + 0.5).floor() + half);
-    let to = kurbo::Rect::new(low(from.x0), low(from.y0), high(from.x1), high(from.y1));
-    Some((fit_box(device, from, to), target_style(style, sx, n)))
 }
 
 /// The scale `at` maps both axes by; `None` when it scales them apart,
@@ -159,11 +294,6 @@ fn uniform_scale(at: kurbo::Affine) -> Option<f64> {
         return None;
     }
     Some(sx)
-}
-
-/// The stroke's width on the target, rounded to whole pixels, at least one.
-fn whole_width(style: &kurbo::Stroke, scale: f64) -> f64 {
-    (style.width * scale).round().max(1.0)
 }
 
 /// The centre line of a band of `n` pixels about `c`, the band starting at
