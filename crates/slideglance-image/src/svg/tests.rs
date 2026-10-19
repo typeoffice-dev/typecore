@@ -6,7 +6,8 @@ use std::sync::Arc;
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 use slideglance_draw::{
-    Affine, CompositeOp, FilterSpace, Input, Item, MaskKind, Paint, PathEl, Point, Primitive,
+    Affine, CompositeOp, FilterKind, FilterSpace, Input, Item, MaskKind, Paint, PathEl, Point,
+    Primitive,
 };
 
 use super::*;
@@ -202,6 +203,8 @@ fn a_composite_and_a_merge_work_in_srgb() {
     assert_eq!(filter.space_of(0), FilterSpace::LinearRgb);
     assert_eq!(filter.space_of(1), FilterSpace::Srgb);
     assert_eq!(filter.space_of(2), FilterSpace::Srgb);
+    // And it is drawn as an SVG picture's.
+    assert_eq!(filter.kind(), FilterKind::SvgPicture);
 }
 
 /// `bytes` as a data URL of the media type `media`.
