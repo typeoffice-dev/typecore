@@ -1,5 +1,6 @@
-//! A global allocator that counts the allocations alive across every thread, for tests that
-//! check what a long-running component holds stays level:
+//! A global allocator that counts the allocations alive across every thread and the bytes
+//! they hold, for tests that check what a long-running component holds stays level and what
+//! one call holds at most:
 //!
 //! ```ignore
 //! #[global_allocator]
@@ -7,9 +8,11 @@
 //! ```
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
+static BYTES: AtomicUsize = AtomicUsize::new(0);
+static PEAK: AtomicUsize = AtomicUsize::new(0);
 
 /// The system allocator, counting each allocation made and freed.
 pub struct Counting;
@@ -19,29 +22,61 @@ pub fn alive() -> isize {
     LIVE.load(Ordering::Relaxed)
 }
 
+/// The bytes the allocations alive now hold.
+pub fn bytes_alive() -> usize {
+    BYTES.load(Ordering::SeqCst)
+}
+
+/// The most bytes held at once since the last [`reset_peak`].
+pub fn peak_bytes() -> usize {
+    PEAK.load(Ordering::SeqCst)
+}
+
+/// Starts [`peak_bytes`] again from the bytes held now.
+pub fn reset_peak() {
+    PEAK.store(BYTES.load(Ordering::SeqCst), Ordering::SeqCst);
+}
+
+fn grown(by: usize) {
+    let now = BYTES.fetch_add(by, Ordering::SeqCst) + by;
+    PEAK.fetch_max(now, Ordering::SeqCst);
+}
+
+fn shrunk(by: usize) {
+    BYTES.fetch_sub(by, Ordering::SeqCst);
+}
+
 // SAFETY: every call goes to the system allocator with the arguments it was given; the
 // count beside it changes nothing the allocator relies on.
 #[allow(unsafe_code)]
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         LIVE.fetch_add(1, Ordering::Relaxed);
+        grown(layout.size());
         // SAFETY: the caller's contract for `alloc` is the system allocator's.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         LIVE.fetch_add(1, Ordering::Relaxed);
+        grown(layout.size());
         // SAFETY: as for `alloc`.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         LIVE.fetch_sub(1, Ordering::Relaxed);
+        shrunk(layout.size());
         // SAFETY: `ptr` came from this allocator, which is the system's.
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        if size > layout.size() {
+            grown(size - layout.size());
+        } else {
+            shrunk(layout.size() - size);
+        }
         // SAFETY: as for `dealloc`; one allocation stays one allocation.
         unsafe { System.realloc(ptr, layout, size) }
     }
