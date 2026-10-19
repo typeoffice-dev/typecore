@@ -189,6 +189,21 @@ fn each_primitive_keeps_its_subregion_and_colour_space() {
     assert_eq!(filter.space_of(1), FilterSpace::Srgb);
 }
 
+#[test]
+fn a_composite_and_a_merge_work_in_srgb() {
+    let picture = read(concat!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f">"##,
+        r##"<feGaussianBlur in="SourceAlpha" stdDeviation="2" result="b"/>"##,
+        r##"<feComposite in="b" in2="SourceAlpha" operator="in" result="c"/>"##,
+        r##"<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="c"/></feMerge>"##,
+        r##"</filter><rect width="10" height="10" filter="url(#f)"/></svg>"##
+    ));
+    let filter = filter_of(&picture);
+    assert_eq!(filter.space_of(0), FilterSpace::LinearRgb);
+    assert_eq!(filter.space_of(1), FilterSpace::Srgb);
+    assert_eq!(filter.space_of(2), FilterSpace::Srgb);
+}
+
 /// `bytes` as a data URL of the media type `media`.
 pub(crate) fn data_url(media: &str, bytes: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
