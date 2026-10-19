@@ -279,7 +279,7 @@ fn write_handout(
 mod tests {
     use std::sync::Arc;
 
-    use slideglance_draw::{DisplayList, ImageData, ImageFormat, Item, Picture, Rect};
+    use slideglance_draw::{DisplayList, ImageData, ImageFormat, Item, Picture, Rect, SvgOrigin};
 
     use super::*;
 
@@ -293,7 +293,7 @@ mod tests {
             );
             let id = list
                 .add_image(ImageData {
-                    format: ImageFormat::Svg,
+                    format: ImageFormat::Svg(SvgOrigin::Blip),
                     bytes: Arc::from(svg.as_bytes()),
                     width: 10,
                     height: 10,
