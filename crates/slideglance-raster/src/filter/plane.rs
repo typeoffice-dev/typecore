@@ -122,6 +122,26 @@ impl Plane {
         }
     }
 
+    /// The smallest box holding every pixel that is not transparent, as x0, y0, x1, y1 in
+    /// its pixels; empty, at the origin, when every pixel is.
+    pub(crate) fn covered(&self) -> (usize, usize, usize, usize) {
+        let (mut x0, mut y0, mut x1, mut y1) = (self.width, self.height, 0, 0);
+        for (i, p) in self.px.iter().enumerate() {
+            if p[3] > 0.0 {
+                let (x, y) = (i % self.width, i / self.width);
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+        if x1 == 0 {
+            (0, 0, 0, 0)
+        } else {
+            (x0, y0, x1, y1)
+        }
+    }
+
     /// The plane with every pixel outside `area` (x0, y0, x1, y1 in its pixels) transparent.
     pub(crate) fn clipped(mut self, area: (usize, usize, usize, usize)) -> Self {
         let (x0, y0, x1, y1) = area;
@@ -155,6 +175,12 @@ impl Plane {
             a,
         ]
     }
+}
+
+/// A value from 0 to 1 at the nearest 8-bit level, as a pixel PowerPoint
+/// keeps between two filter primitives holds it.
+pub(crate) fn at_level(v: f32) -> f32 {
+    f32::from(level(v)) / 255.0
 }
 
 /// A value from 0 to 1 as the nearest 8-bit level.

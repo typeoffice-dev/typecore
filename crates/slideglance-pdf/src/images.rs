@@ -1,7 +1,8 @@
 //! Pictures: a JPEG's bytes as a `DCTDecode` stream, every other format
 //! decoded by `slideglance-image` and written as `FlateDecode` samples with
-//! an `SMask` for alpha, and an SVG picture read into display list items
-//! and drawn in place as vectors.
+//! an `SMask` for alpha, and an SVG picture read into display list items:
+//! a metafile played to SVG drawn in place as vectors, an `asvg:svgBlip`
+//! drawn from them into a 300 dpi raster, as PowerPoint 16.114 writes each.
 //!
 //! A picture maps its source rectangle of pixels onto its destination:
 //! the image is drawn whole through that map, cut to the destination, so
@@ -11,7 +12,9 @@
 use std::sync::Arc;
 
 use pdf_writer::{Filter, Finish, Name, Ref};
-use slideglance_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect};
+use slideglance_draw::{
+    Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect, SvgOrigin,
+};
 use slideglance_image::{ImageError, SvgFonts, SvgPicture, decode, read_svg, unpremultiply};
 use slideglance_raster::{print_area, print_raster};
 
@@ -182,7 +185,7 @@ pub(crate) fn render_picture(
         ))
         .then(Affine::translate(-source.x, -source.y));
     let opacity = picture.opacity.get() as f32;
-    if image.format == ImageFormat::Svg {
+    if image.format.is_svg() {
         return svg_picture(image, picture, at, place, opacity, canvas, walk);
     }
     let key = (
@@ -224,7 +227,8 @@ pub(crate) fn render_picture(
     Ok(())
 }
 
-/// An SVG picture: its own list's items drawn through `place`, cut to the
+/// An SVG picture: an `asvg:svgBlip` as its print raster ([`printed_svg`]),
+/// otherwise its own list's items drawn through `place`, cut to the
 /// destination, faded by the picture's opacity as one transparency group.
 fn svg_picture(
     image: &ImageData,
@@ -236,7 +240,9 @@ fn svg_picture(
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
     let svg = walk.svg_picture(image)?;
-    if svg.filtered && printed_svg(image, &svg, picture, at, place, opacity, canvas, walk)? {
+    if image.format == ImageFormat::Svg(SvgOrigin::Blip)
+        && printed_svg(image, &svg, picture, at, place, opacity, canvas, walk)?
+    {
         return Ok(());
     }
     let dest = picture.dest();
@@ -267,13 +273,15 @@ fn svg_picture(
     Ok(())
 }
 
-/// A filtered SVG picture as PowerPoint writes it into its PDF: the part of
+/// An `asvg:svgBlip` picture as PowerPoint writes it into its PDF: the part of
 /// the picture that shows on the page, drawn by `slideglance-raster` into
-/// the raster `print_area` gives on the 300 dpi grid, placed back on its box
-/// and cut to the destination; one image object for each raster however
-/// often it is placed. False, with nothing written, when the raster would
-/// take the export past its print budget (`PRINT_BUDGET`): the caller writes the picture as
-/// vectors.
+/// the raster `print_area` gives on the page's 300 dpi grid (so a picture in
+/// a group lands on the grid the slide's origin starts, as PowerPoint 16.114
+/// placed a 600 by 450 px box at 180, 120 as 1876 by 1407 pixels from 562,
+/// 375), placed back on the page and cut to the destination; one image
+/// object for each raster however often it is placed. False, with nothing
+/// written, when the raster would take the export past its print budget
+/// (`PRINT_BUDGET`): the caller writes the picture as vectors.
 #[allow(clippy::too_many_arguments)]
 fn printed_svg(
     image: &ImageData,
@@ -286,14 +294,13 @@ fn printed_svg(
     walk: &mut Walk<'_, '_>,
 ) -> Result<bool, PageError> {
     let dest = picture.dest();
-    // What of the picture can show: its destination on the page.
-    let page = at
-        .inverse()
-        .map_or(dest, |to_user| to_user.covering(walk.page));
-    let Some(visible) = intersection(dest, page) else {
+    // The image's pixels to the page, and what of the picture can show: its
+    // destination on the page.
+    let on_page = at.then(place);
+    let Some(visible) = intersection(at.covering(dest), walk.page) else {
         return Ok(true);
     };
-    let laid = place.covering(svg.list.bounds());
+    let laid = on_page.covering(svg.list.bounds());
     let Some(area) = print_area(laid, visible) else {
         return Ok(true);
     };
@@ -302,7 +309,7 @@ fn printed_svg(
         return Ok(false);
     }
     let Some(printed) =
-        print_raster(image, svg, walk.faces, place, visible).map_err(PageError::Raster)?
+        print_raster(image, svg, walk.faces, on_page, visible).map_err(PageError::Raster)?
     else {
         return Ok(true);
     };
@@ -333,14 +340,14 @@ fn printed_svg(
         )
     });
     let content = &mut canvas.content;
-    push_transform(content, at);
-    emit_rect(dest, None, content);
+    content.save_state();
+    emit_rect(dest, Some(at), content);
     content.clip_nonzero().end_path();
     if let Some(gs) = gs {
         content.set_parameters(Name(gs.as_bytes()));
     }
-    // The raster covers its box on the print grid; an image XObject fills
-    // the unit square, its top row at y = 1.
+    // The raster covers its box on the page's print grid; an image XObject
+    // fills the unit square, its top row at y = 1.
     let k = print.scale;
     let (x, y) = ((print.x / k) as f32, (print.y / k) as f32);
     let (w, h) = (

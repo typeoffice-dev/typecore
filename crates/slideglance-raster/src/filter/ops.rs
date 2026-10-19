@@ -4,7 +4,7 @@
 
 use slideglance_draw::{BlendMode, Channel, CompositeOp, MorphologyOp};
 
-use super::plane::Plane;
+use super::plane::{Plane, at_level};
 
 /// `plane` moved by whole pixels; what moves in from past the edge is
 /// transparent.
@@ -208,9 +208,12 @@ fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
     c.map(|v| (v - min) * s / (max - min))
 }
 
-/// `plane` with each pixel moved by the channels of `map`'s pixel there, unpremultiplied,
-/// `(value - 0.5)` times `scale_x` and `scale_y` pixels, to the nearest pixel; a pixel moved
-/// in from past the edge is transparent.
+/// `plane` with each pixel moved by the channels of `map`'s pixel there, unpremultiplied
+/// and at 8-bit levels, `(value - 0.5)` times `scale_x` and `scale_y` pixels, to the nearest
+/// pixel; a pixel moved in from past the edge is transparent. PowerPoint 16.114 moves by the
+/// map as it keeps it in 8 bits: a flood of #C08040 in linearRGB (red 0.527, 134 of 255)
+/// at scale 30 moved stripes by 0.765 user units, not 0.813
+/// (`testing/powerpoint-probes/frames-and-pictures`, deck `svg-filters`).
 pub(crate) fn displace(
     plane: &Plane,
     map: &Plane,
@@ -228,7 +231,7 @@ pub(crate) fn displace(
     };
     for y in 0..h {
         for x in 0..w {
-            let m = Plane::straight(map.px[y * w + x]);
+            let m = Plane::straight(map.px[y * w + x]).map(at_level);
             let dx = (pick(m, channels.0) - 0.5) * scale_x;
             let dy = (pick(m, channels.1) - 0.5) * scale_y;
             // Finite and within the buffer's reach, so the casts saturate at worst.
@@ -390,6 +393,18 @@ mod tests {
         let moved = displace(&plane, &map, 4.0, 0.0, (Channel::R, Channel::G));
         assert_eq!(moved.px[1], [1.0; 4]);
         assert_eq!(moved.px[3], [0.0; 4]);
+    }
+
+    #[test]
+    fn a_displacement_moves_by_the_map_at_8_bit_levels() {
+        // Red 0.5271 (#C0 in linear light) is 134 of 255, 0.5255: at a scale of 19 it moves
+        // 0.48 pixels, which rounds to none, where 0.5271 moves 0.51.
+        let mut plane = Plane::clear(4, 1);
+        plane.px[1] = [1.0; 4];
+        let map = Plane::filled(4, 1, [0.5271, 0.5, 0.5, 1.0]);
+        let moved = displace(&plane, &map, 19.0, 0.0, (Channel::R, Channel::G));
+        assert_eq!(moved.px[1], [1.0; 4]);
+        assert_eq!(moved.px[0], [0.0; 4]);
     }
 
     #[test]

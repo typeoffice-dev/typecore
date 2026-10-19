@@ -189,6 +189,21 @@ fn each_primitive_keeps_its_subregion_and_colour_space() {
     assert_eq!(filter.space_of(1), FilterSpace::Srgb);
 }
 
+#[test]
+fn a_composite_and_a_merge_work_in_srgb() {
+    let picture = read(concat!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><filter id="f">"##,
+        r##"<feGaussianBlur in="SourceAlpha" stdDeviation="2" result="b"/>"##,
+        r##"<feComposite in="b" in2="SourceAlpha" operator="in" result="c"/>"##,
+        r##"<feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="c"/></feMerge>"##,
+        r##"</filter><rect width="10" height="10" filter="url(#f)"/></svg>"##
+    ));
+    let filter = filter_of(&picture);
+    assert_eq!(filter.space_of(0), FilterSpace::LinearRgb);
+    assert_eq!(filter.space_of(1), FilterSpace::Srgb);
+    assert_eq!(filter.space_of(2), FilterSpace::Srgb);
+}
+
 /// `bytes` as a data URL of the media type `media`.
 pub(crate) fn data_url(media: &str, bytes: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -335,31 +350,4 @@ fn a_non_scaling_stroke_keeps_its_width_on_the_list() {
     assert_eq!(widths.len(), 2, "{widths:?}");
     assert!((widths[0] - 2.0).abs() < 1e-9, "{widths:?}");
     assert!((widths[1] - 20.0).abs() < 1e-9, "{widths:?}");
-}
-
-#[test]
-fn a_picture_is_filtered_when_an_element_draws_through_a_filter() {
-    let head = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">"#;
-    let plain = read(&format!(
-        r#"{head}<rect width="100" height="50" fill="red"/></svg>"#
-    ));
-    assert!(!plain.filtered);
-    // A filter defined and never applied draws nothing through it.
-    let unused = read(&format!(
-        r#"{head}<filter id="f"><feGaussianBlur stdDeviation="2"/></filter><rect width="100" height="50" fill="red"/></svg>"#
-    ));
-    assert!(!unused.filtered);
-    let applied = read(&format!(
-        r#"{head}<filter id="f"><feGaussianBlur stdDeviation="2"/></filter><g><rect width="100" height="50" fill="red" filter="url(#f)"/></g></svg>"#
-    ));
-    assert!(applied.filtered);
-}
-
-#[test]
-fn text_drawn_through_a_filter_is_filtered() {
-    let file =
-        Arc::new(include_bytes!("../../../../testing/fixtures/fonts/DejaVuSans.ttf").to_vec());
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><filter id="f"><feGaussianBlur stdDeviation="0.5"/></filter><g filter="url(#f)"><text x="1" y="8" font-family="DejaVu Sans" font-size="8">Hi</text></g></svg>"##;
-    let picture = read_svg(svg.as_bytes(), 20.0, 10.0, &SvgFonts::new(&[file])).expect("a picture");
-    assert!(picture.filtered);
 }

@@ -42,7 +42,7 @@ impl Painter<'_> {
             )
             * kurbo::Affine::translate((-source.x, -source.y));
         let opacity = picture.opacity.get() as f32;
-        if image.format == ImageFormat::Svg {
+        if image.format.is_svg() {
             return self.svg_picture(target, image, picture, at, place, opacity);
         }
         let pixmap = self.pixmap(image)?;

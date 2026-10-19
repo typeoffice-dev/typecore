@@ -1,5 +1,7 @@
 //! Pictures, refusals and the document as a whole.
 
+use slideglance_draw::SvgOrigin;
+
 use super::*;
 
 #[test]
@@ -47,7 +49,7 @@ fn an_svg_picture_is_written_at_the_size_it_is_drawn() {
     let mut list = DisplayList::new(500.0, 300.0).expect("a list");
     let id = list
         .add_image(ImageData {
-            format: ImageFormat::Svg,
+            format: ImageFormat::Svg(SvgOrigin::Blip),
             bytes: Arc::from(&b"<svg/>"[..]),
             width: 199,
             height: 119,

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use slideglance_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
-    Opacity, Paint, PathItem, Picture, Rect, Stroke,
+    Opacity, Paint, PathItem, Picture, Rect, Stroke, SvgOrigin,
 };
 use slideglance_pdf::{PdfError, PdfOptions, PdfPage, export};
 use slideglance_pdf_inspect::{contains, count, inflated_streams, page_content};
@@ -117,7 +117,7 @@ fn a_slide_becomes_a_page_with_its_paths_and_images() {
 }
 
 #[test]
-fn a_clip_path_clips_and_an_svg_picture_is_drawn_in_place() {
+fn a_clip_path_clips_and_a_played_metafile_is_drawn_in_place() {
     let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="10" height="10"><rect width="10" height="10" fill="#00ff00"/></svg>"##;
     let mut list = DisplayList::new(200.0, 100.0).expect("a list");
     let mut clipped = Group::new(vec![filled(rect(0.0, 0.0, 200.0, 100.0), "123456")]);
@@ -129,7 +129,7 @@ fn a_clip_path_clips_and_an_svg_picture_is_drawn_in_place() {
     let vector = picture(
         &mut list,
         ImageData {
-            format: ImageFormat::Svg,
+            format: ImageFormat::Svg(SvgOrigin::Metafile),
             bytes: Arc::from(&svg[..]),
             width: 10,
             height: 10,
@@ -155,42 +155,59 @@ fn a_clip_path_clips_and_an_svg_picture_is_drawn_in_place() {
 }
 
 #[test]
-fn a_filtered_svg_picture_is_placed_as_its_300_dpi_raster() {
-    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##;
-    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
-    let item = picture(
-        &mut list,
-        ImageData {
-            format: ImageFormat::Svg,
-            bytes: Arc::from(&svg[..]),
-            width: 10,
-            height: 10,
-        },
-        Rect::new(96.0, 48.0, 96.0, 48.0),
-    );
-    list.items = vec![item];
-    let out = export_one(&list);
-    let ops = page_content(&out.pdf, "75");
-    // The box on the 300 dpi grid: 300 by 150 pixels, placed back on the
-    // box (96 px at 0.75 pt a px is 72 pt).
-    assert_eq!(ops.matches(" Do").count(), 1, "one image XObject: {ops}");
-    assert!(contains(&out.pdf, b"/Width 300"), "a 300 pixel wide raster");
-    assert!(
-        contains(&out.pdf, b"/Height 150"),
-        "a 150 pixel high raster"
-    );
-    assert!(!ops.contains("0 1 0 rg"), "no vector fill: {ops}");
+fn an_svg_blip_filtered_or_not_is_placed_as_its_300_dpi_raster() {
+    let plain = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect x="2" y="2" width="6" height="6" fill="#00ff00"/></svg>"##;
+    let blurred = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##;
+    for svg in [&plain[..], &blurred[..]] {
+        let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+        let item = picture(
+            &mut list,
+            ImageData {
+                format: ImageFormat::Svg(SvgOrigin::Blip),
+                bytes: Arc::from(svg),
+                width: 10,
+                height: 10,
+            },
+            Rect::new(96.0, 48.0, 96.0, 48.0),
+        );
+        list.items = vec![item];
+        let out = export_one(&list);
+        let ops = page_content(&out.pdf, "75");
+        // The box on the 300 dpi grid: 300 by 150 pixels, placed back on the
+        // box (96 px at 0.75 pt a px is 72 pt).
+        assert_eq!(ops.matches(" Do").count(), 1, "one image XObject: {ops}");
+        assert!(contains(&out.pdf, b"/Width 300"), "a 300 pixel wide raster");
+        assert!(
+            contains(&out.pdf, b"/Height 150"),
+            "a 150 pixel high raster"
+        );
+        assert!(!ops.contains("0 1 0 rg"), "no vector fill: {ops}");
+    }
 }
 
 /// A filtered 10 by 10 SVG picture: a blurred green square.
 fn blurred_svg() -> ImageData {
     let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><filter id="f"><feGaussianBlur stdDeviation="1"/></filter><rect x="2" y="2" width="6" height="6" fill="#00ff00" filter="url(#f)"/></svg>"##;
     ImageData {
-        format: ImageFormat::Svg,
+        format: ImageFormat::Svg(SvgOrigin::Blip),
         bytes: Arc::from(&svg[..]),
         width: 10,
         height: 10,
     }
+}
+
+#[test]
+fn a_print_raster_in_a_moved_group_lies_on_the_pages_grid() {
+    // Moved 10 px, the 96 px box spans 31.25 to 331.25 pixels of the page's
+    // 300 dpi grid: 301 pixels from 31, not the 300 of its own space.
+    let mut list = DisplayList::new(200.0, 100.0).expect("a list");
+    let item = picture(&mut list, blurred_svg(), Rect::new(0.0, 0.0, 96.0, 48.0));
+    let mut moved = Group::new(vec![item]);
+    moved.transform = Affine::translate(10.0, 0.0);
+    list.items = vec![Item::Group(moved)];
+    let out = export_one(&list);
+    assert!(contains(&out.pdf, b"/Width 301"), "301 pixels wide");
+    assert!(!contains(&out.pdf, b"/Width 300"), "not the box's own grid");
 }
 
 #[test]

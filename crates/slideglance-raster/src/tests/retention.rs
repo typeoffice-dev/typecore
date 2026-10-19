@@ -1,7 +1,7 @@
 //! Memory: a call keeps nothing once it returns, and a picture the list
 //! draws many times is decoded once in the call.
 
-use slideglance_draw::{FaceRef, ImageData, ImageFormat, Picture};
+use slideglance_draw::{FaceRef, ImageData, ImageFormat, Picture, SvgOrigin};
 use slideglance_font::FontFace;
 use slideglance_image::{SvgFonts, SvgPicture, read_svg};
 
@@ -36,7 +36,7 @@ fn busy_list(faces: &[Arc<FontFace>]) -> DisplayList {
         .expect("an image");
     let svg = l
         .add_image(ImageData {
-            format: ImageFormat::Svg,
+            format: ImageFormat::Svg(SvgOrigin::Blip),
             bytes: Arc::from(SVG_WITH_TEXT.as_bytes()),
             width: 20,
             height: 10,
@@ -144,7 +144,7 @@ fn a_filtered_svg_pictures_print_raster_is_drawn_once_across_exports() {
 fn a_print_raster_is_drawn_again_for_other_faces() {
     let text = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" id="faces-key"><filter id="f"><feGaussianBlur stdDeviation="0.5"/></filter><g filter="url(#f)"><text x="1" y="8" font-family="DejaVu Sans" font-size="8">Hi</text></g></svg>"##;
     let image = ImageData {
-        format: ImageFormat::Svg,
+        format: ImageFormat::Svg(SvgOrigin::Blip),
         bytes: Arc::from(text.as_bytes()),
         width: 20,
         height: 10,

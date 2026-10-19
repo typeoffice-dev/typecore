@@ -32,7 +32,7 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             media = "image/gif";
             &image.bytes
         }
-        ImageFormat::Svg => {
+        ImageFormat::Svg(_) => {
             media = "image/svg+xml";
             &image.bytes
         }
@@ -93,6 +93,7 @@ mod tests {
     use image::ExtendedColorType;
     use image::codecs::webp::WebPEncoder;
     use png::Decoder;
+    use slideglance_draw::SvgOrigin;
     use tiff::encoder::{TiffEncoder, colortype};
 
     use super::*;
@@ -113,7 +114,7 @@ mod tests {
             Ok("data:image/jpeg;base64,YWJj".to_owned())
         );
         assert_eq!(
-            data_url(&image(ImageFormat::Svg, b"<svg/>")),
+            data_url(&image(ImageFormat::Svg(SvgOrigin::Blip), b"<svg/>")),
             Ok("data:image/svg+xml;base64,PHN2Zy8+".to_owned())
         );
     }

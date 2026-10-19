@@ -20,9 +20,15 @@
 //! and not cut at all when a tile can bring pixels from anywhere.
 //!
 //! Each primitive computes in its own colour space, its inputs converted into
-//! it, and its result is transparent past its subregion, rounded out to whole
-//! pixels of the buffer. Noise is sampled at each pixel's point in the
-//! group's user space, and a light's position is mapped into the buffer.
+//! it, and its result is transparent past its subregion: the pixels whose top
+//! left corner lies inside it, while an edge on or past the filter region's
+//! keeps the region's pixels. PowerPoint 16.114 cuts a subregion so: a flood
+//! from 234.875 to 422.375 pixels covered 235 to 422, and tiles from 190.81,
+//! 94.25 and 234.875 repeated every 379, 131 and 375 pixels, where rounding out
+//! repeats one pixel later (`testing/powerpoint-probes/frames-and-pictures`,
+//! deck `svg-filters`), and a tile over the whole region reached its first
+//! column. Noise is sampled at each pixel's point in the group's user space,
+//! and a light's position is mapped into the buffer.
 
 mod blur;
 mod color;
@@ -178,6 +184,7 @@ impl<'f> Painter<'f> {
         let source = draw(self, &group.items)?;
         let at = Placement {
             to_buffer,
+            region: shift.transform_rect_bbox(region),
             scale_x: g.scale_x,
             scale_y: g.scale_y,
         };
@@ -230,6 +237,8 @@ impl<'f> Painter<'f> {
             px: first.1.px.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect(),
         };
         let whole = (0, 0, w, h);
+        // Where the group drew anything: a lighting that reads the source lights only there.
+        let drawn = alpha.covered();
         let mut areas: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(primitives.len());
         let mut results: Vec<Option<(Plane, FilterSpace)>> = vec![None; primitives.len()];
         for (i, primitive) in primitives.iter().enumerate() {
@@ -354,6 +363,7 @@ impl<'f> Painter<'f> {
                     },
                     in_space(color.rgb),
                     at.light(light),
+                    space,
                 ),
                 Primitive::SpecularLighting {
                     input,
@@ -371,6 +381,7 @@ impl<'f> Painter<'f> {
                     },
                     in_space(color.rgb),
                     at.light(light),
+                    space,
                 ),
                 Primitive::DisplacementMap {
                     input,
@@ -419,6 +430,20 @@ impl<'f> Painter<'f> {
                     ops::tile(&read(*input), cell)
                 }
             };
+            // PowerPoint 16.114 lights the source only within the box of what was drawn: a
+            // rectangle's own alpha lit by a point light was lit inside the rectangle and
+            // transparent past it, across the filter region's margin, while a blurred alpha
+            // was lit across the whole region (`testing/powerpoint-probes/frames-and-pictures`,
+            // deck `svg-filters`).
+            let out = match primitive {
+                Primitive::DiffuseLighting { input, .. }
+                | Primitive::SpecularLighting { input, .. }
+                    if matches!(input, Input::SourceGraphic | Input::SourceAlpha) =>
+                {
+                    out.clipped(drawn)
+                }
+                _ => out,
+            };
             let out = if area == whole {
                 out
             } else {
@@ -443,20 +468,24 @@ impl<'f> Painter<'f> {
 struct Placement {
     /// User space to the buffer's pixels.
     to_buffer: kurbo::Affine,
+    /// The filter region in the buffer's pixels.
+    region: Rect,
     scale_x: f64,
     scale_y: f64,
 }
 
 impl Placement {
-    /// The buffer pixels `rect` (in user space) covers, rounded out, within a `w` by `h`
-    /// buffer, as x0, y0, x1, y1.
+    /// The buffer pixels a subregion `rect` (in user space) holds within a `w` by `h`
+    /// buffer, as x0, y0, x1, y1: those whose top left corner lies inside it, an edge on or
+    /// past the filter region's taking the region's pixels.
     fn pixels(&self, rect: Rect, w: usize, h: usize) -> (usize, usize, usize, usize) {
         let r = self.to_buffer.transform_rect_bbox(rect);
+        let start = |v: f64, region: f64| if v <= region { v.floor() } else { v.ceil() };
         // Clamped to the buffer's sides before the casts, so they are exact.
         let side = |v: f64, max: usize| v.clamp(0.0, max as f64) as usize;
         (
-            side(r.x0.floor(), w),
-            side(r.y0.floor(), h),
+            side(start(r.x0, self.region.x0), w),
+            side(start(r.y0, self.region.y0), h),
             side(r.x1.ceil(), w),
             side(r.y1.ceil(), h),
         )

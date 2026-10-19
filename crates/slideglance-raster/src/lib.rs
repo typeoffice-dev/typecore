@@ -27,7 +27,7 @@
 //! `slideglance_image::MAX_PIXELS` pixels each), counted in
 //! [`Raster::decoded`]. The faces and the picture bytes the caller hands
 //! over are referenced only while the call runs. [`render`] keeps nothing
-//! between calls. [`print_raster`], the PDF backend's raster of a filtered
+//! between calls. [`print_raster`], the PDF backend's raster of an
 //! SVG picture, keeps each raster in a cache the process shares, bounded by
 //! [`PRINT_CACHE_BYTES`], the rasters used longest ago released first, and
 //! all released by [`release_print_rasters`]; keyed by the content ids of
@@ -59,7 +59,7 @@ use slideglance_draw::{Affine, DisplayList, ImageData, Item, Rect};
 use slideglance_font::FontFace;
 use slideglance_image::SvgPicture;
 
-/// A filtered SVG picture as PowerPoint prints it: its raster, the box on
+/// An SVG picture as PowerPoint prints it: its raster, the box on
 /// the print grid it covers, and the key it is cached under (equal keys,
 /// equal pixels, so a writer places one image for each).
 #[derive(Clone, Debug)]
@@ -72,7 +72,7 @@ pub struct PrintRaster {
     pub key: PrintKey,
 }
 
-/// `svg`, the filtered SVG picture `image` holds, drawn as PowerPoint
+/// `svg`, the SVG picture `image` holds, drawn as PowerPoint
 /// prints it: into the raster [`print_area`] gives for the box `place` (the
 /// image's pixels to slide px) lays the image on, cut to `visible` (slide
 /// px), its text set in `faces`; `None` when none of it is visible. The
