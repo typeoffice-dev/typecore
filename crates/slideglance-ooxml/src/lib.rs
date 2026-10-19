@@ -35,6 +35,16 @@ pub use value::{Angle, Emu, FontSize, Measure, Percent, Value};
 
 /// The markup compatibility namespace (ECMA-376 Part 3).
 pub const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/// The namespace of namespace declarations, which an [`Attr`] kept for a declaration takes.
+pub const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+/// The markup compatibility attributes whose values list prefixes.
+pub const MC_PREFIX_LISTS: &[&str] = &[
+    "Ignorable",
+    "ProcessContent",
+    "MustUnderstand",
+    "PreserveElements",
+    "PreserveAttributes",
+];
 
 /// The namespace URI of a prefix in [`NAMESPACES`].
 pub fn uri_of(prefix: &str) -> Option<&'static str> {
