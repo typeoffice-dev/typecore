@@ -505,6 +505,27 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         face_extents(self.first_face(&props, "")?.as_ref())
     }
 
+    fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
+        if text.is_empty() {
+            return self
+                .first_face(props, "")
+                .and_then(|face| face_extents(&face))
+                .into_iter()
+                .collect();
+        }
+        let theme_fallback = self.script_fonts.fallback_for_run(
+            text,
+            props.lang.as_deref(),
+            props.alt_lang.as_deref(),
+        );
+        text_measure::split_run_by_script(text, props.lang.as_deref())
+            .iter()
+            .filter(|part| !part.text.trim().is_empty())
+            .filter_map(|part| self.face_for(&part.text, part.script, props, theme_fallback))
+            .filter_map(|face| face_extents(&face))
+            .collect()
+    }
+
     fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
         let props = Self::run_of(font_family, font_family_ea);
         self.first_face(&props, "")
