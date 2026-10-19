@@ -4,6 +4,7 @@
 //! (`testing/powerpoint-probes/axis-edges`, `remaining` and `residue`).
 
 use slideglance_draw::{EdgeMode, Group, Growth, Mask, MaskKind, PathBuilder, Snap, Stroke};
+use vello_cpu::kurbo;
 
 use super::*;
 
@@ -330,4 +331,48 @@ fn an_inset_line_in_a_3d_scene_takes_the_nearest_whole_pixels() {
             && (5..25).contains(&left[4]),
         "{left:?}"
     );
+}
+
+#[test]
+fn a_sampled_outline_of_many_segments_is_scanned_by_its_active_ones() {
+    // A tall outline whose right side zigzags through 150 000 segments over
+    // 4000 px: each sample row meets the two or three segments spanning
+    // it, so the scan finishes in moments where meeting every segment on
+    // each of the 32 000 sample rows would not.
+    let (segments, height) = (150_000_u32, 4000.0);
+    let mut b = kurbo::BezPath::new();
+    b.move_to((0.0, 0.0));
+    for i in 0..segments {
+        let x = if i % 2 == 0 { 10.0 } else { 30.0 };
+        b.line_to((x, f64::from(i) * height / f64::from(segments)));
+    }
+    b.line_to((0.0, height));
+    b.close_path();
+    let started = std::time::Instant::now();
+    let runs = crate::sampled::runs(&b, 40, 4000).expect("within the segment bound");
+    assert!(!runs.is_empty());
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn a_sampled_line_with_too_many_dashes_is_covered_by_area() {
+    // A line 10^6 px long dashed every 0.002 px would be stroked into 10^9
+    // dashes before its outline could be scanned; past the bound it is
+    // covered by area, and an ordinary dashed line is still sampled.
+    let line = kurbo::BezPath::from_vec(vec![
+        kurbo::PathEl::MoveTo(kurbo::Point::new(0.0, 10.0)),
+        kurbo::PathEl::LineTo(kurbo::Point::new(1.0e6, 10.0)),
+    ]);
+    let dense = kurbo::Stroke::new(1.0).with_dashes(0.0, [0.001, 0.001]);
+    assert!(!crate::sampled::dashes_bounded(&line, &dense));
+    let short = kurbo::BezPath::from_vec(vec![
+        kurbo::PathEl::MoveTo(kurbo::Point::new(0.0, 10.0)),
+        kurbo::PathEl::LineTo(kurbo::Point::new(40.0, 10.0)),
+    ]);
+    let ordinary = kurbo::Stroke::new(1.0).with_dashes(0.0, [4.0, 2.0]);
+    assert!(crate::sampled::dashes_bounded(&short, &ordinary));
 }

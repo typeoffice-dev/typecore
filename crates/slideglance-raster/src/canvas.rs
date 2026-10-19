@@ -361,21 +361,27 @@ fn draw_stroke(
     path: &BezPath,
     sampled: bool,
 ) {
+    // A line whose dashes or outline exceed the sampled scan's bounds
+    // (`crate::sampled`) is covered by area.
+    let runs = if sampled && sampled::dashes_bounded(path, &style) {
+        let outline = at
+            * kurbo::stroke(
+                path.iter(),
+                &style,
+                &kurbo::StrokeOpts::default(),
+                STROKE_TOLERANCE,
+            );
+        sampled::runs(&outline, target.width, target.height)
+    } else {
+        None
+    };
     let ctx = &mut target.ctx;
-    if !sampled {
+    let Some(runs) = runs else {
         ctx.set_transform(at);
         ctx.set_stroke(style);
         ctx.stroke_path(path);
         return;
-    }
-    let outline = at
-        * kurbo::stroke(
-            path.iter(),
-            &style,
-            &kurbo::StrokeOpts::default(),
-            STROKE_TOLERANCE,
-        );
-    let runs = sampled::runs(&outline, target.width, target.height);
+    };
     // The runs of each level as one path of whole-pixel rectangles, filled
     // aliased at the level's opacity.
     let paint = *ctx.paint_transform();
