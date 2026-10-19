@@ -43,7 +43,7 @@ pub use filter::{
     MorphologyOp, NoiseKind, Primitive, Transfer,
 };
 pub use geom::{Affine, Point, Rect};
-pub use item::{Clip, Group, Item, Mask, MaskKind, PathItem};
+pub use item::{Clip, Group, Growth, Item, Mask, MaskKind, PathItem, Snap};
 /// The `kurbo` [`Path::to_kurbo`] and [`Path::from_kurbo`] speak, so a caller
 /// names its types through this crate and the version stays the one draw uses.
 pub use kurbo;
