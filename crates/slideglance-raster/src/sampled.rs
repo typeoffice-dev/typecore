@@ -70,6 +70,17 @@ pub(crate) fn dashes_bounded(path: &BezPath, style: &kurbo::Stroke) -> bool {
     dashes.is_finite() && dashes <= MAX_DASHES
 }
 
+/// The share of `style`'s dash pattern its dashes cover, from 0 to 1; 1
+/// for a solid line.
+pub(crate) fn duty(style: &kurbo::Stroke) -> f64 {
+    let period: f64 = style.dash_pattern.iter().sum();
+    if !(period > 0.0 && period.is_finite()) {
+        return 1.0;
+    }
+    let on: f64 = style.dash_pattern.iter().step_by(2).sum();
+    (on / period).clamp(0.0, 1.0)
+}
+
 /// The pixels `outline` (a stroke's outline on the target, filled by the
 /// non-zero rule) covers within `width` by `height` pixels, as runs on
 /// each row: `(level, y, x0, x1)`, `level` the samples held, 1 to 8, and

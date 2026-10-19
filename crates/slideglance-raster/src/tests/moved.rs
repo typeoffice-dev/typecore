@@ -403,3 +403,30 @@ fn an_inset_line_placed_by_the_frame_lies_where_a_compound_one_would() {
     assert_run(&run(&raster, 20, 9, 6, true), &band, "left side");
     assert_run(&run(&raster, 20, 26, 6, true), &band, "right side");
 }
+
+#[test]
+fn an_over_dense_dash_is_drawn_as_its_line_at_the_dashes_share() {
+    // A line 10^6 px long dashed every 0.002 px, half on: no stroker is
+    // handed its 5 x 10^8 dashes; the solid line is drawn at half its
+    // opacity, as PowerPoint draws a pattern far finer than a pixel
+    // (`dense`), by area and by samples alike.
+    for coverage in [
+        slideglance_draw::Coverage::Area,
+        slideglance_draw::Coverage::Eighths,
+    ] {
+        let mut stroke = Stroke::new(black(), 4.0).expect("a stroke");
+        stroke.dash = Some(slideglance_draw::Dash::new(vec![0.001, 0.001], 0.0).expect("a dash"));
+        stroke.coverage = coverage;
+        let started = std::time::Instant::now();
+        let raster = drawn40(vec![Item::Path(PathItem::stroked(
+            flat_line(0.0, 1.0e6, 20.0),
+            stroke,
+        ))]);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "took {:?}",
+            started.elapsed()
+        );
+        assert_run(&run(&raster, 20, 10, 1, true), &[128], "the line's middle");
+    }
+}
