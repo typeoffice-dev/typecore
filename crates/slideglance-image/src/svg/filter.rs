@@ -1,7 +1,8 @@
 //! A `usvg` filter as a display list filter, primitive for primitive, each
 //! with its subregion and its colour space. A drop shadow, which SVG states
 //! as one primitive, becomes the blur, offset, flood, composite and merge it
-//! is defined as, each taking the drop shadow's subregion and space.
+//! is defined as, each taking the drop shadow's subregion and space. A
+//! composite and a merge work in sRGB, as PowerPoint draws them.
 
 use slideglance_draw::{
     BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterSpace, Input, Light,
@@ -212,7 +213,16 @@ impl Reader<'_> {
             };
             let subregion = Some(rect(primitive.rect()));
             subregions.extend(std::iter::repeat_n(subregion, added.len()));
-            spaces.extend(std::iter::repeat_n(Some(this), added.len()));
+            // PowerPoint 16.114 composites and merges in sRGB whatever the primitive's
+            // `color-interpolation-filters`: a specular highlight merged over its picture in
+            // linearRGB drew within 2.7 levels of the sRGB blend and 11.6 of the linear one
+            // (`testing/powerpoint-probes/frames-and-pictures`, deck `svg`).
+            spaces.extend(added.iter().map(|p| {
+                Some(match p {
+                    Primitive::Composite { .. } | Primitive::Merge { .. } => FilterSpace::Srgb,
+                    _ => this,
+                })
+            }));
             out.extend(added);
             names.push((primitive.result(), out.len() - 1));
         }

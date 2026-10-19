@@ -203,6 +203,7 @@ fn render_run(
             stroke_first: false,
             edges: EdgeMode::Smooth,
             frame: None,
+            growth: None,
         };
         render_path(&item, scope, at, canvas, walk)?;
     }

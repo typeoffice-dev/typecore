@@ -15,6 +15,7 @@ use vello_cpu::{Image, ImageSource, Mask};
 use crate::canvas::{CRISP, Painter, Target, snapped};
 use crate::convert;
 use crate::error::RasterError;
+use crate::outline::{Fit, line_fit};
 
 impl Painter<'_> {
     pub(crate) fn group(
@@ -29,10 +30,42 @@ impl Painter<'_> {
             return Ok(());
         }
         let at = at * convert::affine(group.transform);
+        // A group moved with a line takes the line's fit for its mask and
+        // its items, the fit of an enclosing one giving way to it.
+        let outer = self.fit;
+        if let Some(snap) = &group.snap {
+            let path = convert::path(&snap.path);
+            let frame = snap
+                .frame
+                .map(|f| kurbo::Rect::new(f.x, f.y, f.right(), f.bottom()));
+            self.fit = line_fit(snap.edges, &path, snap.width, at, frame);
+        }
+        let mask_fit = match (&group.snap, self.fit) {
+            (Some(snap), Some(fit)) => Some(fit.widened(snap.width)),
+            (_, fit) => fit,
+        };
+        let drawn = self.group_items(target, list, group, at, (opacity, mask_fit));
+        self.fit = outer;
+        drawn
+    }
+
+    /// The group's mask, filter, clip and items through `at`, its mask
+    /// drawn by `mask_fit`.
+    fn group_items(
+        &mut self,
+        target: &mut Target,
+        list: &DisplayList,
+        group: &Group,
+        at: kurbo::Affine,
+        (opacity, mask_fit): (f64, Option<Fit>),
+    ) -> Result<(), RasterError> {
         let mask = match &group.mask {
             Some(mask) => {
                 let mut buffer = Target::new(u32::from(target.width), u32::from(target.height))?;
-                self.items(&mut buffer, list, &mask.items, at)?;
+                let fit = std::mem::replace(&mut self.fit, mask_fit);
+                let drawn = self.items(&mut buffer, list, &mask.items, at);
+                self.fit = fit;
+                drawn?;
                 let pixels = buffer.finish();
                 Some(match mask.kind {
                     MaskKind::Luminance => Mask::new_luminance(&pixels),
@@ -57,14 +90,19 @@ impl Painter<'_> {
             .clip
             .as_ref()
             .is_some_and(|c| c.edges == slideglance_draw::EdgeMode::Crisp);
+        let clip_at = self.moved(at);
         let clip = group.clip.as_ref().map(|clip| {
             let path = convert::path(&clip.path);
-            if crisp { snapped(&path, at) } else { path }
+            if crisp { snapped(&path, clip_at) } else { path }
         });
         let layered = clip.is_some() || mask.is_some() || opacity < 1.0;
         if layered {
             let ctx = &mut target.ctx;
-            ctx.set_transform(if crisp { kurbo::Affine::IDENTITY } else { at });
+            ctx.set_transform(if crisp {
+                kurbo::Affine::IDENTITY
+            } else {
+                clip_at
+            });
             if let Some(c) = &group.clip {
                 ctx.set_fill_rule(convert::fill_rule(c.rule));
                 ctx.set_aliasing_threshold(crisp.then_some(CRISP));

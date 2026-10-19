@@ -3,8 +3,21 @@
 //! for interior, edge and corner pixels, ported from resvg's `filter/lighting.rs`
 //! (Apache-2.0 OR MIT). Lengths are the buffer's pixels: a light's position comes mapped
 //! into the buffer.
+//!
+//! Specular lighting is drawn as PowerPoint 16.114 draws it, apart from the specification
+//! (`testing/powerpoint-probes/frames-and-pictures`, deck `svg-filters`): a flat surface
+//! under a red point light, read from the alpha its PDF raster holds, gives
+//! `1.5 * specularConstant * (N.H)^(1.5 * specularExponent)` for exponents 5, 20 and 40,
+//! constants 0.5 and 1, light heights 40, 80 and 160 and surface scales 5 and 20, within
+//! 0.02 in the logarithm; its colour is straight, not premultiplied, and its alpha is the
+//! brightest channel as sRGB holds it, also when the primitive works in linearRGB.
 
-use super::plane::Plane;
+use super::plane::{Plane, to_srgb};
+use slideglance_draw::FilterSpace;
+
+/// How much brighter PowerPoint's specular term is than the specification's, and how
+/// much faster it falls off: both its constant and its exponent are taken 1.5 times.
+const SPECULAR_GAIN: f32 = 1.5;
 
 /// A light in the buffer's pixels.
 #[derive(Clone, Copy, Debug)]
@@ -31,15 +44,17 @@ pub(crate) enum Reflection {
     Specular { constant: f32, exponent: f32 },
 }
 
-/// `input`'s alpha lit by `light` of colour `color` (straight, in the primitive's colour
-/// space), premultiplied: a diffuse result is opaque, a specular one takes its brightest
-/// channel as its alpha. An input under 3 by 3 pixels lights nothing.
+/// `input`'s alpha lit by `light` of colour `color` (straight, in `space`, the primitive's
+/// colour space), premultiplied: a diffuse result is opaque, a specular one is its colour
+/// at the alpha of its brightest channel as sRGB holds it. An input under 3 by 3 pixels
+/// lights nothing.
 pub(crate) fn light(
     input: &Plane,
     surface_scale: f32,
     reflection: Reflection,
     color: [f32; 3],
     light: BufferLight,
+    space: FilterSpace,
 ) -> Plane {
     let (w, h) = (input.width, input.height);
     let mut out = Plane::clear(w, h);
@@ -75,7 +90,14 @@ pub(crate) fn light(
             let c = lit.map(|c| (c * factor).clamp(0.0, 1.0));
             out.px[y * w + x] = match reflection {
                 Reflection::Diffuse { .. } => [c[0], c[1], c[2], 1.0],
-                Reflection::Specular { .. } => [c[0], c[1], c[2], c[0].max(c[1]).max(c[2])],
+                Reflection::Specular { .. } => {
+                    let brightest = c[0].max(c[1]).max(c[2]);
+                    let a = match space {
+                        FilterSpace::Srgb => brightest,
+                        FilterSpace::LinearRgb => to_srgb(brightest),
+                    };
+                    [c[0] * a, c[1] * a, c[2] * a, a]
+                }
             };
         }
     }
@@ -203,12 +225,7 @@ fn factor(reflection: Reflection, normal: Normal, surface_scale: f32, l: [f32; 3
             let n_dot_h = n.map_or(half[2] / half_length, |n| {
                 dot(n, half) / length(n) / half_length
             });
-            let k = if exponent == 1.0 {
-                n_dot_h
-            } else {
-                libm::powf(n_dot_h, exponent)
-            };
-            constant * k
+            SPECULAR_GAIN * constant * libm::powf(n_dot_h.max(0.0), SPECULAR_GAIN * exponent)
         }
     }
 }
@@ -272,6 +289,7 @@ mod tests {
                 azimuth: 0.0,
                 elevation: 90.0,
             },
+            FilterSpace::Srgb,
         );
         for p in &lit.px {
             assert!((p[0] - 0.5).abs() < 1e-5 && p[3] == 1.0, "{p:?}");
@@ -292,6 +310,7 @@ mod tests {
                     azimuth,
                     elevation: 30.0,
                 },
+                FilterSpace::Srgb,
             )
             .px[12][0]
         };
@@ -299,13 +318,13 @@ mod tests {
     }
 
     #[test]
-    fn a_specular_result_takes_its_brightest_channel_as_alpha() {
+    fn a_specular_result_is_its_straight_colour_at_its_brightest_channel() {
         let flat = Plane::filled(3, 3, [0.0, 0.0, 0.0, 1.0]);
         let lit = light(
             &flat,
             1.0,
             Reflection::Specular {
-                constant: 1.0,
+                constant: 0.5,
                 exponent: 1.0,
             },
             [1.0, 0.5, 0.0],
@@ -313,9 +332,55 @@ mod tests {
                 azimuth: 0.0,
                 elevation: 90.0,
             },
+            FilterSpace::Srgb,
         );
-        let p = lit.px[4];
-        assert!((p[3] - p[0]).abs() < 1e-6 && p[1] < p[0], "{p:?}");
+        // Straight under the light: red 0.75, green half of it, the alpha red's.
+        let p = Plane::straight(lit.px[4]);
+        assert!((p[3] - 0.75).abs() < 1e-5, "{p:?}");
+        assert!(
+            (p[0] - 0.75).abs() < 1e-5 && (p[1] - 0.375).abs() < 1e-5,
+            "{p:?}"
+        );
+    }
+
+    /// The specular alpha of a flat surface 75 units below a point light, `offset`
+    /// units across from the point under it, as `light` draws it in `space`.
+    fn flat_specular(offset: f32, exponent: f32, space: FilterSpace) -> f32 {
+        let flat = Plane::filled(3, 3, [0.0, 0.0, 0.0, 1.0]);
+        let lit = light(
+            &flat,
+            5.0,
+            Reflection::Specular {
+                constant: 1.0,
+                exponent,
+            },
+            [1.0, 0.0, 0.0],
+            BufferLight::Point {
+                at: [1.0 + offset, 1.0, 80.0],
+            },
+            space,
+        );
+        lit.px[4][3]
+    }
+
+    #[test]
+    fn specular_light_falls_off_as_powerpoint_draws_it() {
+        // PowerPoint 16.114, sRGB, exponent 20, a light 75 units up: 32.2 units across
+        // (theta 23.2 degrees) the alpha read 0.81, 47.3 units 0.46, 77.3 units 0.13;
+        // the specification's cos(theta/2)^20 gives 0.66, 0.45 and 0.19.
+        for (offset, read) in [(32.2, 0.808), (47.3, 0.455), (77.3, 0.125)] {
+            let a = flat_specular(offset, 20.0, FilterSpace::Srgb);
+            assert!((a - read).abs() < 0.02, "{offset}: {a} against {read}");
+        }
+        // Read saturated 23 units across.
+        assert_eq!(flat_specular(23.0, 20.0, FilterSpace::Srgb), 1.0);
+    }
+
+    #[test]
+    fn a_linear_specular_alpha_is_its_brightest_channel_in_srgb() {
+        // Read 47.3 units across in linearRGB: 0.70, the sRGB of the linear term's 0.45.
+        let a = flat_specular(47.3, 20.0, FilterSpace::LinearRgb);
+        assert!((a - 0.702).abs() < 0.02, "{a}");
     }
 
     #[test]
@@ -332,6 +397,7 @@ mod tests {
                 specular_exponent: 1.0,
                 limiting_cone_angle: Some(20.0),
             },
+            FilterSpace::Srgb,
         );
         assert!(lit.px[4 * 9 + 4][0] > 0.5);
         assert_eq!(lit.px[0][0], 0.0);

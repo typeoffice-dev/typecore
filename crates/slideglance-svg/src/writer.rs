@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use slideglance_draw::{
-    Affine, DisplayList, FillRule, GlyphRun, Group, ImageFormat, Item, Link, MaskKind, PathEl,
-    PathItem, Picture, SlideJump,
+    Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
+    Picture, SlideJump,
 };
 use slideglance_font::FontFace;
 use slideglance_text::outline::{MissingFace, covering, run_outline};
@@ -53,7 +53,7 @@ impl<'l> Writer<'l> {
         for (index, image) in self.list.images().iter().enumerate() {
             // An SVG picture is written where it is drawn, at its drawn size
             // ([`Writer::picture`]).
-            if image.format == ImageFormat::Svg {
+            if image.format.is_svg() {
                 continue;
             }
             let url = data_url(image)?;
@@ -158,7 +158,7 @@ impl<'l> Writer<'l> {
         // (rsvg-convert drew one stated at its 199 by 119 intrinsic size
         // and mapped onto a 400 by 240 box as a scaled-up bitmap), so a
         // shared definition mapped by the viewport would draw it blurred.
-        if let Some(image) = image.filter(|i| i.format == ImageFormat::Svg)
+        if let Some(image) = image.filter(|i| i.format.is_svg())
             && let Ok(url) = data_url(image)
             && source.width > 0.0
             && source.height > 0.0

@@ -61,8 +61,28 @@ pub enum ImageFormat {
     Tiff,
     /// WebP.
     Webp,
-    /// An SVG document: an `<asvg:svgBlip>`, or a metafile played to SVG.
-    Svg,
+    /// An SVG document, and where it came from.
+    Svg(SvgOrigin),
+}
+
+impl ImageFormat {
+    /// Whether the bytes are an SVG document, whatever its origin.
+    #[must_use]
+    pub fn is_svg(self) -> bool {
+        matches!(self, Self::Svg(_))
+    }
+}
+
+/// Where an SVG picture's document came from, which decides how a PDF holds
+/// it: PowerPoint 16.114 writes an `<asvg:svgBlip>` picture into its PDF as
+/// a 300 dpi raster and a metafile's records as vectors
+/// (`testing/powerpoint-probes/frames-and-pictures`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SvgOrigin {
+    /// The SVG original of a blip (`<asvg:svgBlip>`).
+    Blip,
+    /// An EMF or WMF played to SVG (`slideglance-emf`).
+    Metafile,
 }
 
 /// An image's bytes and its size in pixels.
