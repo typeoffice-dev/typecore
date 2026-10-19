@@ -58,6 +58,11 @@ impl Writer {
     }
 
     pub fn unknown_attr(&mut self, a: &Attr) {
+        // A declaration kept with the markup compatibility attributes naming its prefix.
+        if a.uri == XMLNS {
+            self.attr(&a.qname, &a.value);
+            return;
+        }
         if let Some((p, _)) = a.qname.split_once(':') {
             if p != "xml" && uri_of(p) != Some(a.uri.as_str()) {
                 self.out

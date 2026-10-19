@@ -90,3 +90,41 @@ fn text_with_references_reads_whole_and_attribute_space_stays_as_written() {
     let root = r.root().unwrap();
     assert!(r.text(&root).is_err());
 }
+
+#[test]
+fn a_prefix_only_an_ignorable_list_names_stays_declared() {
+    // Office for Mac declares `mv` on its parts' roots and lists it as ignorable, though no
+    // element uses it; the namespace table does not know the prefix.
+    let xml = format!(
+        r#"<p:sld xmlns:p="{}" xmlns:mc="{MC}" xmlns:mv="urn:schemas-microsoft-com:mac:vml" mc:Ignorable="mv" mc:PreserveAttributes="mv:*"/>"#,
+        uri_of("p").unwrap()
+    );
+    let mut r = Reader::new(xml.as_bytes());
+    let root = r.root().unwrap();
+    let mut w = Writer::default();
+    w.open("p:sld");
+    for a in &root.attrs {
+        w.unknown_attr(a);
+    }
+    w.close_empty();
+    let out = w.finish();
+    assert!(
+        out.contains(r#"xmlns:mv="urn:schemas-microsoft-com:mac:vml""#),
+        "{out}"
+    );
+    assert_eq!(out.matches("xmlns:mv=").count(), 1, "{out}");
+    assert!(out.contains(r#"mc:Ignorable="mv""#), "{out}");
+    // A prefix the table binds to the namespace in scope needs no declaration of its own.
+    let xml = format!(
+        r#"<p:sld xmlns:p="{}" xmlns:mc="{MC}" xmlns:p14="{}" mc:Ignorable="p14"/>"#,
+        uri_of("p").unwrap(),
+        uri_of("p14").unwrap()
+    );
+    let mut r = Reader::new(xml.as_bytes());
+    let root = r.root().unwrap();
+    assert!(
+        root.attrs.iter().all(|a| a.uri != XMLNS),
+        "{:?}",
+        root.attrs
+    );
+}

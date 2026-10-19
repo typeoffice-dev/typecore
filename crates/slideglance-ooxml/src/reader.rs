@@ -250,6 +250,32 @@ impl<'a> Reader<'a> {
                 value,
             });
         }
+        // A prefix a markup compatibility attribute names is declared where it stands, even
+        // when nothing in the element uses it: the declaration is kept with the attributes
+        // when the namespace table does not bind the prefix to the same namespace, so the
+        // element is written with it.
+        let named: BTreeSet<String> = attrs
+            .iter()
+            .filter(|a| a.uri == MC && MC_PREFIX_LISTS.contains(&a.local.as_str()))
+            .flat_map(|a| {
+                a.value
+                    .split_whitespace()
+                    .map(|t| t.split(':').next().unwrap_or(t).to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for p in named {
+            if let Some(u) = self.lookup(&p)
+                && uri_of(&p) != Some(u.as_str())
+            {
+                attrs.push(Attr {
+                    uri: XMLNS.to_string(),
+                    local: p.clone(),
+                    qname: format!("xmlns:{p}"),
+                    value: u,
+                });
+            }
+        }
         if empty {
             self.scopes.pop();
         }
