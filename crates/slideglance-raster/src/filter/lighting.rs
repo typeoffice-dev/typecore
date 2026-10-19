@@ -10,7 +10,11 @@
 //! `1.5 * specularConstant * (N.H)^(1.5 * specularExponent)` for exponents 5, 20 and 40,
 //! constants 0.5 and 1, light heights 40, 80 and 160 and surface scales 5 and 20, within
 //! 0.02 in the logarithm; its colour is straight, not premultiplied, and its alpha is the
-//! brightest channel as sRGB holds it, also when the primitive works in linearRGB.
+//! brightest channel as sRGB holds it, also when the primitive works in linearRGB. Both
+//! lightings read the height from the input's alpha at 8-bit levels, as PowerPoint keeps a
+//! primitive's result: across a blurred edge its diffuse light steps between the levels a
+//! Sobel sum of whole alpha levels gives (186, 168, 149, 130 on the probe's point light),
+//! which this draws level for level.
 
 use super::plane::{Plane, to_srgb};
 use slideglance_draw::FilterSpace;
@@ -61,7 +65,7 @@ pub(crate) fn light(
     if w < 3 || h < 3 {
         return out;
     }
-    let alpha = |x: usize, y: usize| input.px[y * w + x][3];
+    let alpha = |x: usize, y: usize| (input.px[y * w + x][3] * 255.0).round() / 255.0;
     let distant = match light {
         BufferLight::Distant { azimuth, elevation } => {
             let (az, el) = (azimuth.to_radians(), elevation.to_radians());
@@ -381,6 +385,30 @@ mod tests {
         // Read 47.3 units across in linearRGB: 0.70, the sRGB of the linear term's 0.45.
         let a = flat_specular(47.3, 20.0, FilterSpace::LinearRgb);
         assert!((a - 0.702).abs() < 0.02, "{a}");
+    }
+
+    #[test]
+    fn a_height_is_read_at_8_bit_levels() {
+        // Alphas 0.5, 0.5015 and 0.503 are all level 128 of 255: the surface is flat, and a
+        // light overhead lights it by its constant however steep the scale.
+        let mut plane = Plane::clear(3, 3);
+        for y in 0..3 {
+            for x in 0..3 {
+                plane.px[y * 3 + x] = [0.0, 0.0, 0.0, 0.5 + 0.0015 * x as f32];
+            }
+        }
+        let lit = light(
+            &plane,
+            1000.0,
+            Reflection::Diffuse { constant: 1.0 },
+            [1.0, 1.0, 1.0],
+            BufferLight::Distant {
+                azimuth: 0.0,
+                elevation: 90.0,
+            },
+            FilterSpace::Srgb,
+        );
+        assert!((lit.px[4][0] - 1.0).abs() < 1e-6, "{:?}", lit.px[4]);
     }
 
     #[test]

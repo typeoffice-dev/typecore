@@ -177,12 +177,6 @@ impl Plane {
     }
 }
 
-/// A value from 0 to 1 at the nearest 8-bit level, as a pixel PowerPoint
-/// keeps between two filter primitives holds it.
-pub(crate) fn at_level(v: f32) -> f32 {
-    f32::from(level(v)) / 255.0
-}
-
 /// A value from 0 to 1 as the nearest 8-bit level.
 fn level(v: f32) -> u8 {
     // Clamped to 0..=255 before the cast, so it is exact.

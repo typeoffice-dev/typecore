@@ -2,9 +2,9 @@
 //! composite, blend, merge, morphology, displacement and tiling, on
 //! premultiplied channels as Filter Effects 1 and Compositing 1 state them.
 
-use slideglance_draw::{BlendMode, Channel, CompositeOp, MorphologyOp};
+use slideglance_draw::{BlendMode, Channel, CompositeOp, FilterSpace, MorphologyOp};
 
-use super::plane::{Plane, at_level};
+use super::plane::{Plane, to_linear, to_srgb};
 
 /// `plane` moved by whole pixels; what moves in from past the edge is
 /// transparent.
@@ -208,18 +208,17 @@ fn set_sat(c: [f32; 3], s: f32) -> [f32; 3] {
     c.map(|v| (v - min) * s / (max - min))
 }
 
-/// `plane` with each pixel moved by the channels of `map`'s pixel there, unpremultiplied
-/// and at 8-bit levels, `(value - 0.5)` times `scale_x` and `scale_y` pixels, to the nearest
-/// pixel; a pixel moved in from past the edge is transparent. PowerPoint 16.114 moves by the
-/// map as it keeps it in 8 bits: a flood of #C08040 in linearRGB (red 0.527, 134 of 255)
-/// at scale 30 moved stripes by 0.765 user units, not 0.813
-/// (`testing/powerpoint-probes/frames-and-pictures`, deck `svg-filters`).
+/// `plane` with each pixel moved by the channels of `map`'s pixel there as PowerPoint holds
+/// the map ([`held_map`]), `(value - 0.5)` times `scale_x` and `scale_y` pixels, to the
+/// nearest pixel; a pixel moved in from past the edge is transparent. `space` is the colour
+/// space the map is read in.
 pub(crate) fn displace(
     plane: &Plane,
     map: &Plane,
     scale_x: f32,
     scale_y: f32,
     channels: (Channel, Channel),
+    space: FilterSpace,
 ) -> Plane {
     let (w, h) = (plane.width, plane.height);
     let mut out = Plane::clear(w, h);
@@ -231,7 +230,7 @@ pub(crate) fn displace(
     };
     for y in 0..h {
         for x in 0..w {
-            let m = Plane::straight(map.px[y * w + x]).map(at_level);
+            let m = held_map(map.px[y * w + x], space);
             let dx = (pick(m, channels.0) - 0.5) * scale_x;
             let dy = (pick(m, channels.1) - 0.5) * scale_y;
             // Finite and within the buffer's reach, so the casts saturate at worst.
@@ -243,6 +242,42 @@ pub(crate) fn displace(
         }
     }
     out
+}
+
+/// A map pixel (premultiplied, in `space`) as PowerPoint 16.114 holds and reads it, straight:
+/// held as an 8-bit sRGB pixel, each channel's level times the alpha rounded to a level and
+/// the alpha rounded to a level, divided back to the nearest level; read in linearRGB at the
+/// level below its value in linear light. A displacement by floods of #C080 and #9080 at
+/// opacities 0.15 to 0.85 in both colour spaces moved an edge as this predicts in 44 of 44
+/// slides (`testing/powerpoint-probes/frames-and-pictures`, deck `svg-maps`): #C0 at 0.5 reads
+/// 191 in sRGB and 132 in linearRGB, at 0.4 193 and 135, at 1 192 and 134. Fractal noise in
+/// linearRGB read so moved stripes nearer PowerPoint's (60303 pixels over 32 levels of
+/// 2639532) than at its own nearest levels (75816).
+pub(crate) fn held_map(p: [f32; 4], space: FilterSpace) -> [f32; 4] {
+    let s = Plane::straight(p);
+    let a = s[3].clamp(0.0, 1.0);
+    let alpha = (a * 255.0).round();
+    if alpha <= 0.0 {
+        return [0.0; 4];
+    }
+    let read = |c: f32| {
+        // The colour's own 8-bit level: f32 brings white back from linear light a hair
+        // under 255, which the premultiplication would round down.
+        let level = (match space {
+            FilterSpace::Srgb => c,
+            FilterSpace::LinearRgb => to_srgb(c),
+        }
+        .clamp(0.0, 1.0)
+            * 255.0)
+            .round();
+        let straight = ((level * a).round() * 255.0 / alpha).round().min(255.0) / 255.0;
+        match space {
+            FilterSpace::Srgb => straight,
+            // A hair over the level below, so a level f32 brings back a hair under it stays.
+            FilterSpace::LinearRgb => (to_linear(straight) * 255.0 + 1e-3).floor() / 255.0,
+        }
+    };
+    [read(s[0]), read(s[1]), read(s[2]), alpha / 255.0]
 }
 
 /// The pixels of `plane` inside `cell` (x0, y0, x1, y1 in its pixels) repeated across the
@@ -390,7 +425,14 @@ mod tests {
         plane.px[3] = [1.0; 4];
         // Red 1.0 moves by half the scale: x 1 reads x 3 at a scale of 4.
         let map = Plane::filled(4, 1, [0.5, 0.25, 0.0, 0.5]);
-        let moved = displace(&plane, &map, 4.0, 0.0, (Channel::R, Channel::G));
+        let moved = displace(
+            &plane,
+            &map,
+            4.0,
+            0.0,
+            (Channel::R, Channel::G),
+            FilterSpace::Srgb,
+        );
         assert_eq!(moved.px[1], [1.0; 4]);
         assert_eq!(moved.px[3], [0.0; 4]);
     }
@@ -402,9 +444,43 @@ mod tests {
         let mut plane = Plane::clear(4, 1);
         plane.px[1] = [1.0; 4];
         let map = Plane::filled(4, 1, [0.5271, 0.5, 0.5, 1.0]);
-        let moved = displace(&plane, &map, 19.0, 0.0, (Channel::R, Channel::G));
+        let moved = displace(
+            &plane,
+            &map,
+            19.0,
+            0.0,
+            (Channel::R, Channel::G),
+            FilterSpace::Srgb,
+        );
         assert_eq!(moved.px[1], [1.0; 4]);
         assert_eq!(moved.px[0], [0.0; 4]);
+    }
+
+    /// The red level PowerPoint reads from a flood of red #C0 at `opacity`, computed and
+    /// read in `space`.
+    fn read_red(opacity: f32, space: FilterSpace) -> f32 {
+        let c = match space {
+            FilterSpace::Srgb => 192.0 / 255.0,
+            FilterSpace::LinearRgb => to_linear(192.0 / 255.0),
+        };
+        held_map([c * opacity, 0.0, 0.0, opacity], space)[0] * 255.0
+    }
+
+    #[test]
+    fn a_map_is_held_as_8_bit_srgb_premultiplied() {
+        for (opacity, srgb, linear) in [
+            (0.5, 191.0, 132.0),
+            (0.4, 193.0, 135.0),
+            (1.0, 192.0, 134.0),
+        ] {
+            let s = read_red(opacity, FilterSpace::Srgb);
+            let l = read_red(opacity, FilterSpace::LinearRgb);
+            assert!((s - srgb).abs() < 1e-3, "{opacity}: {s}");
+            assert!((l - linear).abs() < 1e-3, "{opacity}: {l}");
+        }
+        // White at half opacity reads white in linear light too.
+        let white = held_map([0.5, 0.5, 0.5, 0.5], FilterSpace::LinearRgb);
+        assert_eq!(white[0], 1.0);
     }
 
     #[test]
