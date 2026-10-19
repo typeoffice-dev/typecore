@@ -184,6 +184,22 @@ pub trait TextMeasurer {
         None
     }
 
+    /// The vertical metrics of every face `text`, set in a run of `props`, is drawn in: one
+    /// for each part of the text in one script, in their order, each the face that part
+    /// draws in, so Hangul in a run naming a Latin and an East Asian family answers for the
+    /// East Asian face. Empty text answers for the face [`Self::face_extents`] reads. The
+    /// default answers that face for any text; a measurer that wraps another answers for
+    /// the one it wraps.
+    fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
+        let _ = text;
+        self.face_extents(
+            props.font_family.as_deref(),
+            props.font_family_ea.as_deref(),
+        )
+        .into_iter()
+        .collect()
+    }
+
     /// One cell of a stacked (`vert="wordArtVert"`) column for a run in
     /// these families, as shares of the font size ([`StackedCell`]).
     ///
