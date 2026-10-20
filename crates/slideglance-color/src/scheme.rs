@@ -337,30 +337,29 @@ pub fn scrgb_channel(per_mille: i32) -> u8 {
 mod tests {
     use super::*;
 
-    /// The place of a slot in `<a:clrScheme>`. The match has no wildcard, so a slot added
-    /// to the enum stops this test from compiling until it is placed here and in `ALL`.
-    fn place(key: SchemeColorKey) -> usize {
-        match key {
-            SchemeColorKey::Dk1 => 0,
-            SchemeColorKey::Lt1 => 1,
-            SchemeColorKey::Dk2 => 2,
-            SchemeColorKey::Lt2 => 3,
-            SchemeColorKey::Accent1 => 4,
-            SchemeColorKey::Accent2 => 5,
-            SchemeColorKey::Accent3 => 6,
-            SchemeColorKey::Accent4 => 7,
-            SchemeColorKey::Accent5 => 8,
-            SchemeColorKey::Accent6 => 9,
-            SchemeColorKey::Hlink => 10,
-            SchemeColorKey::FolHlink => 11,
-        }
+    /// The variants of `enum SchemeColorKey` as the source declares them, in order.
+    fn declared() -> Vec<String> {
+        let source = include_str!("scheme.rs");
+        let start = source.find("pub enum SchemeColorKey {").expect("the enum");
+        let body = &source[start..];
+        body[..body.find("\n}").expect("the enum ends")]
+            .lines()
+            .skip(1)
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with('#'))
+            .map(|l| l.trim_end_matches(',').to_string())
+            .collect()
     }
 
     #[test]
-    fn all_lists_every_slot_once_in_scheme_order_and_each_reads_back_by_name() {
-        for (i, key) in SchemeColorKey::ALL.iter().enumerate() {
-            assert_eq!(place(*key), i);
-            assert_eq!(key.as_str().parse::<SchemeColorKey>(), Ok(*key));
+    fn all_lists_every_declared_slot_once_in_scheme_order_and_each_reads_back_by_name() {
+        let all: Vec<String> = SchemeColorKey::ALL
+            .iter()
+            .map(|k| format!("{k:?}"))
+            .collect();
+        assert_eq!(all, declared());
+        for key in SchemeColorKey::ALL {
+            assert_eq!(key.as_str().parse::<SchemeColorKey>(), Ok(key));
         }
     }
 }
