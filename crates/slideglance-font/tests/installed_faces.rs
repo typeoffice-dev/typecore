@@ -122,6 +122,18 @@ fn a_family_the_deck_names_is_measured_in_the_installed_face_and_reported_with_i
         record.asked
     );
 
+    // Asked by name alone, the family is one installed row too, not a supplied one beside it.
+    let report = Arc::new(FontReport::new());
+    let chain = deck_resolver(&[], &on, &report).expect("no deck faces to parse");
+    assert!(chain.resolve("Slideglance Test").is_some());
+    let steps: Vec<FontStep> = report
+        .rows()
+        .into_iter()
+        .filter(|row| row.requested == "Slideglance Test")
+        .map(|row| row.step)
+        .collect();
+    assert_eq!(steps, vec![FontStep::Installed]);
+
     // The same set without the installed faces draws the family in the last resort.
     let off = Arc::new(app());
     let report = Arc::new(FontReport::new());
