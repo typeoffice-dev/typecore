@@ -68,6 +68,7 @@ impl InstalledSeen {
         #[cfg(not(target_arch = "wasm32"))]
         {
             match (&self.index, &now.index) {
+                (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Some(BTreeSet::new()),
                 (Some(a), Some(b)) => Some(a.changed_families(b)),
                 (None, None) => Some(BTreeSet::new()),
                 _ => None,
