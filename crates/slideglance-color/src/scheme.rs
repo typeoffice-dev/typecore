@@ -41,6 +41,23 @@ pub enum SchemeColorKey {
 }
 
 impl SchemeColorKey {
+    /// Every slot, in the order of `<a:clrScheme>`: the closed list a screen that names
+    /// slots covers.
+    pub const ALL: [SchemeColorKey; 12] = [
+        Self::Dk1,
+        Self::Lt1,
+        Self::Dk2,
+        Self::Lt2,
+        Self::Accent1,
+        Self::Accent2,
+        Self::Accent3,
+        Self::Accent4,
+        Self::Accent5,
+        Self::Accent6,
+        Self::Hlink,
+        Self::FolHlink,
+    ];
+
     /// Returns the canonical OOXML attribute string for this key
     /// (e.g. `"accent1"`, `"folHlink"`).
     #[must_use]
@@ -314,4 +331,35 @@ pub enum ColorRef {
 pub fn scrgb_channel(per_mille: i32) -> u8 {
     let v = f64::from(per_mille) / 100_000.0 * 255.0;
     v.round().clamp(0.0, 255.0) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The variants of `enum SchemeColorKey` as the source declares them, in order.
+    fn declared() -> Vec<String> {
+        let source = include_str!("scheme.rs");
+        let start = source.find("pub enum SchemeColorKey {").expect("the enum");
+        let body = &source[start..];
+        body[..body.find("\n}").expect("the enum ends")]
+            .lines()
+            .skip(1)
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with('#'))
+            .map(|l| l.trim_end_matches(',').to_string())
+            .collect()
+    }
+
+    #[test]
+    fn all_lists_every_declared_slot_once_in_scheme_order_and_each_reads_back_by_name() {
+        let all: Vec<String> = SchemeColorKey::ALL
+            .iter()
+            .map(|k| format!("{k:?}"))
+            .collect();
+        assert_eq!(all, declared());
+        for key in SchemeColorKey::ALL {
+            assert_eq!(key.as_str().parse::<SchemeColorKey>(), Ok(key));
+        }
+    }
 }
