@@ -177,6 +177,10 @@ pub struct Grid {
     pub rows: Vec<Vec<Value>>,
 }
 
+/// The cells one reference may name: `table()`, `rows()` and a row's read go through every
+/// cell of their range.
+pub const AREA_CELLS: u64 = 100_000;
+
 /// The cells [`Data::grid`] reads at most.
 pub const GRID_CELLS: u64 = 10_000;
 
@@ -191,6 +195,11 @@ pub enum RowRead<'a> {
 
 fn general(n: f64) -> String {
     format!("{n}")
+}
+
+/// A date cell as `YYYY-MM-DD`, or its number where it is no date.
+fn date_text(serial: f64, date1904: bool) -> String {
+    iso_date(serial, date1904).unwrap_or_else(|_| general(serial))
 }
 
 /// A sheet by name, matched as Excel matches it: ignoring ASCII case.
@@ -212,7 +221,17 @@ fn reference(message: impl Into<String>, candidates: Vec<String>) -> Problem {
 impl Workbook {
     /// The sheet and cells `text` names.
     pub fn resolve(&self, text: &str) -> Result<(usize, Area), Problem> {
-        self.resolve_in(text, true)
+        let (sheet, area) = self.resolve_in(text, true)?;
+        if area.count() > AREA_CELLS {
+            return Err(reference(
+                format!(
+                    "{text:?} is {area}, {} cells; a read takes at most {AREA_CELLS}",
+                    area.count()
+                ),
+                Vec::new(),
+            ));
+        }
+        Ok((sheet, area))
     }
 
     fn resolve_in(&self, text: &str, names: bool) -> Result<(usize, Area), Problem> {
@@ -327,7 +346,7 @@ fn cell_value(
             })
         }
         Some(Cell::Date(serial)) => formatted(*serial, problems)
-            .unwrap_or_else(|| Value::Text(iso_date(*serial, book.date1904))),
+            .unwrap_or_else(|| Value::Text(date_text(*serial, book.date1904))),
         Some(Cell::Text(t)) => {
             if options.divide.is_some() {
                 problems.push(Problem::Type {
@@ -335,7 +354,7 @@ fn cell_value(
                     message: format!("{t:?} is text, which `divide` cannot divide"),
                 });
             }
-            Value::Text(t.clone())
+            Value::Text(t.to_string())
         }
         Some(Cell::Bool(b)) => match options.format {
             Some(_) => Value::text(if *b { "TRUE" } else { "FALSE" }),
@@ -357,9 +376,9 @@ fn as_text(value: Value) -> Value {
 /// A header cell's text: what names a column.
 fn header_text(cell: Option<&Cell>, date1904: bool) -> Option<String> {
     match cell? {
-        Cell::Text(t) => Some(t.clone()),
+        Cell::Text(t) => Some(t.to_string()),
         Cell::Number(n) => Some(general(*n)),
-        Cell::Date(s) => Some(iso_date(*s, date1904)),
+        Cell::Date(s) => Some(date_text(*s, date1904)),
         Cell::Bool(b) => Some(if *b { "TRUE" } else { "FALSE" }.to_string()),
         Cell::Error(e) => Some(e.clone()),
         Cell::NoValue => None,
@@ -460,8 +479,8 @@ impl Data {
                 Value::Text(e.clone())
             }
             Some(Cell::Number(n)) => Value::Number(*n),
-            Some(Cell::Date(s)) => Value::Text(iso_date(*s, book.date1904)),
-            Some(Cell::Text(t)) => Value::Text(t.clone()),
+            Some(Cell::Date(s)) => Value::Text(date_text(*s, book.date1904)),
+            Some(Cell::Text(t)) => Value::Text(t.to_string()),
             Some(Cell::Bool(b)) => Value::text(if *b { "TRUE" } else { "FALSE" }),
         };
         let point = |at: At, problems: &mut Vec<Problem>| match sheet.get(at) {
@@ -638,13 +657,14 @@ impl Data {
                 header: header.into_iter().map(|(_, h)| h).collect(),
             });
         };
-        let row = area.first.0 + 1 + index as u32;
         if index >= (area.rows() as usize).saturating_sub(1) {
             return failed(reference(
                 format!("{range:?} has no row {index} after its header row"),
                 Vec::new(),
             ));
         }
+        // Below the range's row count, so within the sheet.
+        let row = area.first.0 + 1 + index as u32;
         let at = (row, *col);
         let sheet = &book.sheets[sheet_index];
         let mut problems = Vec::new();

@@ -25,6 +25,10 @@ pub struct DataLimits {
     pub entries: u64,
     /// Cells every sheet of the file holds together, empty cells of a CSV row included.
     pub cells: u64,
+    /// Bytes of the text every cell of the file holds together, each cell counted whole: a
+    /// shared string as often as cells name it, inline strings and error values too. A read
+    /// writes out at most this much text whatever cells it goes through.
+    pub text_bytes: u64,
 }
 
 /// [`DataLimits::input_bytes`]'s default: 64 MiB.
@@ -39,6 +43,8 @@ pub const END_RECORDS: u64 = 8;
 pub const ENTRIES: u64 = 65_535;
 /// [`DataLimits::cells`]'s default: 4,000,000.
 pub const CELLS: u64 = 4_000_000;
+/// [`DataLimits::text_bytes`]'s default: 64 MiB.
+pub const TEXT_BYTES: u64 = 64 << 20;
 
 impl Default for DataLimits {
     fn default() -> Self {
@@ -49,6 +55,7 @@ impl Default for DataLimits {
             end_records: END_RECORDS,
             entries: ENTRIES,
             cells: CELLS,
+            text_bytes: TEXT_BYTES,
         }
     }
 }
@@ -62,6 +69,7 @@ pub enum Limit {
     EndRecords,
     Entries,
     Cells,
+    TextBytes,
 }
 
 /// A file past one of its [`DataLimits`].
@@ -96,6 +104,10 @@ impl fmt::Display for LimitExceeded {
                 "read limit: the workbook holds more than {bound} entries"
             ),
             Limit::Cells => write!(f, "read limit: the file holds more than {bound} cells"),
+            Limit::TextBytes => write!(
+                f,
+                "read limit: the cells of the file hold more than {bound} bytes of text"
+            ),
         }
     }
 }
@@ -197,4 +209,28 @@ fn inflate<R: Read>(f: &mut ZipFile<'_, R>, bound: u64) -> Result<Option<Vec<u8>
         .read_to_end(&mut data)
         .map_err(|e| UnzipError::Zip(e.to_string()))?;
     Ok((data.len() as u64 <= bound).then_some(data))
+}
+
+/// The text bytes the cells of one file hold so far, against [`DataLimits::text_bytes`].
+pub(crate) struct TextBudget {
+    left: u64,
+    bound: u64,
+}
+
+impl TextBudget {
+    pub(crate) fn new(limits: &DataLimits) -> Self {
+        TextBudget {
+            left: limits.text_bytes,
+            bound: limits.text_bytes,
+        }
+    }
+
+    /// Counts a cell of `len` bytes of text.
+    pub(crate) fn take(&mut self, len: usize) -> Result<(), LimitExceeded> {
+        self.left = self
+            .left
+            .checked_sub(len as u64)
+            .ok_or_else(|| exceeded(Limit::TextBytes, None, self.bound))?;
+        Ok(())
+    }
 }

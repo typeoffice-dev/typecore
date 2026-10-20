@@ -5,6 +5,7 @@
 //! value it stored; nothing is calculated.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
@@ -12,7 +13,7 @@ use slideglance_ooxml::{attribute_value, reference_text};
 
 use crate::cell::parse_cell;
 use crate::format::{is_date_format, serial_of_iso};
-use crate::limits::{DataLimits, Entries, Limit, UnzipError, exceeded};
+use crate::limits::{DataLimits, Entries, Limit, TextBudget, UnzipError, exceeded};
 use crate::{Cell, DataError, DefinedName, Sheet, Workbook};
 
 const OFFICE_DOCUMENT: &str = "/officeDocument";
@@ -241,7 +242,7 @@ fn date_formats(part: &str, bytes: &[u8]) -> Result<Vec<bool>, DataError> {
 
 /// What a sheet's cells are read with.
 struct Context<'c> {
-    strings: &'c [String],
+    strings: &'c [Arc<str>],
     dates: &'c [bool],
     date1904: bool,
     limits: &'c DataLimits,
@@ -275,13 +276,13 @@ impl Raw {
                     xml(part, format!("shared string {i} is not in the workbook"))
                 })?))
             }
-            ("inlineStr", _) => self.inline.map(Cell::Text),
-            ("str", Some(v)) => Some(Cell::Text(v)),
+            ("inlineStr", _) => self.inline.map(|t| Cell::Text(t.into())),
+            ("str", Some(v)) => Some(Cell::Text(v.into())),
             ("b", Some(v)) => Some(Cell::Bool(matches!(v.trim(), "1" | "true"))),
             ("e", Some(v)) => Some(Cell::Error(v)),
             ("d", Some(v)) => Some(match serial_of_iso(v.trim(), cx.date1904) {
                 Some(serial) => Cell::Date(serial),
-                None => Cell::Text(v),
+                None => Cell::Text(v.into()),
             }),
             ("n", Some(v)) => {
                 let n = number(&v)?;
@@ -300,12 +301,13 @@ impl Raw {
     }
 }
 
-/// A sheet part's cells; `count` adds them to the cells read so far.
+/// A sheet part's cells; `count` adds them to the cells read so far and `text` their text.
 fn sheet_cells(
     part: &str,
     bytes: &[u8],
     cx: &Context<'_>,
     count: &mut u64,
+    text_budget: &mut TextBudget,
 ) -> Result<BTreeMap<(u32, u32), Cell>, DataError> {
     let mut reader = Reader::from_reader(bytes);
     let mut buf = Vec::new();
@@ -389,6 +391,12 @@ fn sheet_cells(
                                     cx.limits.cells,
                                 )));
                             }
+                            match &cell {
+                                Cell::Text(t) => text_budget.take(t.len()),
+                                Cell::Error(e) => text_budget.take(e.len()),
+                                _ => Ok(()),
+                            }
+                            .map_err(DataError::Limit)?;
                             cells.insert(at, cell);
                         }
                     }
@@ -445,7 +453,10 @@ pub(crate) fn read(bytes: &[u8], limits: &DataLimits) -> Result<Workbook, DataEr
     };
     let strings = match target_of(SHARED_STRINGS) {
         Some(part) => match entry(&part)? {
-            Some(b) => shared_strings(&part, &b)?,
+            Some(b) => shared_strings(&part, &b)?
+                .into_iter()
+                .map(Arc::from)
+                .collect(),
             None => Vec::new(),
         },
         None => Vec::new(),
@@ -468,6 +479,7 @@ pub(crate) fn read(bytes: &[u8], limits: &DataLimits) -> Result<Workbook, DataEr
         limits,
     };
     let mut count = 0;
+    let mut text_budget = TextBudget::new(limits);
     let mut out = Vec::new();
     for (name, id) in sheets {
         let part = targets
@@ -475,7 +487,7 @@ pub(crate) fn read(bytes: &[u8], limits: &DataLimits) -> Result<Workbook, DataEr
             .ok_or_else(|| DataError::format(format!("sheet {name:?} names no part ({id})")))?;
         let bytes = entry(part)?
             .ok_or_else(|| DataError::format(format!("sheet {name:?}: no part {part}")))?;
-        let cells = sheet_cells(part, &bytes, &cx, &mut count)?;
+        let cells = sheet_cells(part, &bytes, &cx, &mut count, &mut text_budget)?;
         out.push(Sheet { name, cells });
     }
     Ok(Workbook {

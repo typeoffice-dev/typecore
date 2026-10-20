@@ -80,9 +80,13 @@ const DOC: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relatio
 /// The workbook `book` as an `.xlsx` package.
 pub fn xlsx(book: &BookSpec) -> Vec<u8> {
     let mut strings: Vec<String> = Vec::new();
-    let mut string = |xml: String| {
-        strings.push(xml);
-        strings.len() - 1
+    // A text written twice is one shared string, as Excel writes it.
+    let mut string = |xml: String| match strings.iter().position(|s| *s == xml) {
+        Some(i) => i,
+        None => {
+            strings.push(xml);
+            strings.len() - 1
+        }
     };
     let mut sheets_xml = Vec::new();
     for spec in &book.sheets {
