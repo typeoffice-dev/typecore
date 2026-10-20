@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use encoding_rs::{Encoding, UTF_8};
 
-use crate::limits::{DataLimits, Limit, exceeded};
+use crate::limits::{DataLimits, Limit, TextBudget, exceeded};
 use crate::{Cell, DataError, Sheet, Workbook, sheet_of_file};
 
 /// The text of `bytes`: by the BOM, else by `label`, else UTF-8.
@@ -64,7 +64,7 @@ fn field(text: &str) -> Option<Cell> {
     {
         return Some(Cell::Number(n));
     }
-    Some(Cell::Text(text.to_string()))
+    Some(Cell::Text(text.into()))
 }
 
 /// Whether `text` is a decimal number: a sign, digits with a point, an exponent.
@@ -114,6 +114,7 @@ pub(crate) fn read(
         .from_reader(text.as_bytes());
     let mut cells = BTreeMap::new();
     let mut count: u64 = 0;
+    let mut text_budget = TextBudget::new(limits);
     for (row, record) in reader.records().enumerate() {
         let record = record.map_err(|e| DataError::format(format!("{path}: {e}")))?;
         count += record.len() as u64;
@@ -123,6 +124,9 @@ pub(crate) fn read(
         let row = u32::try_from(row).map_err(|_| DataError::format("too many rows"))?;
         for (col, text) in record.iter().enumerate() {
             if let Some(cell) = field(text) {
+                if let Cell::Text(t) = &cell {
+                    text_budget.take(t.len()).map_err(DataError::Limit)?;
+                }
                 cells.insert((row, col as u32), cell);
             }
         }

@@ -23,6 +23,7 @@ mod workbook;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 pub use cell::{
     Area, At, Reference, Target, cell_name, column_name, parse_area, parse_cell, parse_reference,
@@ -31,7 +32,8 @@ pub use cell::{
 pub use format::{FormatError, format_number, iso_date, serial_of_iso};
 pub use limits::{DataLimits, Limit, LimitExceeded};
 pub use read::{
-    CellOptions, GRID_CELLS, Grid, Header, Located, Problem, REF, Read, Row, RowRead, Table, Value,
+    AREA_CELLS, CellOptions, GRID_CELLS, Grid, Header, Located, Problem, REF, Read, Row, RowRead,
+    Table, Value,
 };
 
 /// One cell's content as a file holds it.
@@ -40,7 +42,8 @@ pub enum Cell {
     Number(f64),
     /// A number whose cell format is a date: a serial number in the workbook's date system.
     Date(f64),
-    Text(String),
+    /// Text; the cells naming one shared string hold it once.
+    Text(Arc<str>),
     Bool(bool),
     /// An Excel error value: `#DIV/0!`, `#N/A`, `#REF!`.
     Error(String),

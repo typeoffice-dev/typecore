@@ -365,3 +365,72 @@ fn json_is_read_by_path() {
         [Problem::Reference { .. }]
     ));
 }
+
+#[test]
+fn cells_naming_one_large_shared_string_count_its_text_each_time_against_the_bound() {
+    // 2,000 cells naming one 1,000-byte shared string: 2 MB of text from a small package.
+    let big = "가".repeat(334);
+    let rows = (0..200)
+        .map(|_| (0..10).map(|_| s(&big)).collect())
+        .collect();
+    let book = BookSpec {
+        sheets: vec![sheet("a", rows)],
+        ..BookSpec::default()
+    };
+    let bytes = xlsx(&book);
+    let limits = DataLimits {
+        text_bytes: 1_000_000,
+        ..DataLimits::default()
+    };
+    match read("a.xlsx", &bytes, None, &limits) {
+        Err(DataError::Limit(e)) => assert_eq!(e.limit, Limit::TextBytes),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    // Within the bound the cells hold the string once.
+    let Data::Workbook(book) = read("a.xlsx", &bytes, None, &DataLimits::default()).unwrap() else {
+        panic!("a workbook")
+    };
+    let (Some(Cell::Text(a)), Some(Cell::Text(b))) =
+        (book.sheets[0].get((0, 0)), book.sheets[0].get((199, 9)))
+    else {
+        panic!("text cells")
+    };
+    assert!(std::sync::Arc::ptr_eq(a, b), "one shared string, held once");
+    let csv_limits = DataLimits {
+        text_bytes: 3,
+        ..DataLimits::default()
+    };
+    assert!(matches!(
+        read("a.csv", b"abcd\n", None, &csv_limits),
+        Err(DataError::Limit(e)) if e.limit == Limit::TextBytes
+    ));
+}
+
+#[test]
+fn a_read_past_the_area_bound_is_refused_before_it_goes_through_the_cells() {
+    let data = sales();
+    let start = std::time::Instant::now();
+    for range in ["실적!A1:B60000", "A1:XFD1048576"] {
+        let table = data.table(range, Header::Row);
+        assert!(
+            matches!(&table.problems[..], [Problem::Reference { message, .. }] if message.contains("at most")),
+            "{range}: {} problems",
+            table.problems.len()
+        );
+        let rows = data.rows(range, None);
+        assert!(rows.value.is_empty(), "{range}");
+        assert!(
+            matches!(&rows.problems[..], [Problem::Reference { .. }]),
+            "{range}"
+        );
+        assert!(data.header(range).is_err(), "{range}");
+        let cell = data.row_cell(range, 0, "지역", RowRead::Value);
+        assert!(
+            matches!(&cell.problems[..], [Problem::Reference { .. }]),
+            "{range}"
+        );
+    }
+    let past = data.row_cell("실적!A1:C4", usize::MAX, "지역", RowRead::Value);
+    assert!(matches!(&past.problems[..], [Problem::Reference { .. }]));
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}

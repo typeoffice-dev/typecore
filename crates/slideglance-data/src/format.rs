@@ -412,9 +412,19 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// The largest serial number a date takes: 9999-12-31 in the 1900 date system, the last day
+/// Excel writes.
+pub const MAX_SERIAL: f64 = 2_958_465.0;
+
 /// The date and time of a serial number: year, month, day, and seconds into the day,
-/// rounded to the nearest second.
-fn date_of(serial: f64, date1904: bool) -> (i64, u32, u32, u32) {
+/// rounded to the nearest second. A serial outside 0 to [`MAX_SERIAL`] (and before its next
+/// day) is no date.
+fn date_of(serial: f64, date1904: bool) -> Result<(i64, u32, u32, u32), FormatError> {
+    if !(serial.is_finite() && (0.0..MAX_SERIAL + 1.0).contains(&serial)) {
+        return Err(FormatError(format!(
+            "{serial} is not a date: a date is a serial number from 0 to {MAX_SERIAL}"
+        )));
+    }
     let mut days = serial.floor() as i64;
     let mut seconds = ((serial - serial.floor()) * 86_400.0).round() as u32;
     if seconds >= 86_400 {
@@ -432,13 +442,13 @@ fn date_of(serial: f64, date1904: bool) -> (i64, u32, u32, u32) {
     } else {
         civil_from_days(days + days_from_civil(1899, 12, 30))
     };
-    (y, m, d, seconds)
+    Ok((y, m, d, seconds))
 }
 
-/// A serial number as `YYYY-MM-DD`.
-pub fn iso_date(serial: f64, date1904: bool) -> String {
-    let (y, m, d, _) = date_of(serial, date1904);
-    format!("{y:04}-{m:02}-{d:02}")
+/// A serial number as `YYYY-MM-DD`; a serial that is no date answers why.
+pub fn iso_date(serial: f64, date1904: bool) -> Result<String, FormatError> {
+    let (y, m, d, _) = date_of(serial, date1904)?;
+    Ok(format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// The serial number of an ISO 8601 date and time (`2024-03-15`, `2024-03-15T10:30:00`), as
@@ -449,7 +459,11 @@ pub fn serial_of_iso(text: &str, date1904: bool) -> Option<f64> {
     let y: i64 = parts.next()?.parse().ok()?;
     let m: u32 = parts.next()?.parse().ok()?;
     let d: u32 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+    if parts.next().is_some()
+        || !(1..=9999).contains(&y)
+        || !(1..=12).contains(&m)
+        || !(1..=31).contains(&d)
+    {
         return None;
     }
     let days = days_from_civil(y, m, d);
@@ -467,13 +481,17 @@ pub fn serial_of_iso(text: &str, date1904: bool) -> Option<f64> {
         let h: f64 = t.next()?.parse().ok()?;
         let min: f64 = t.next().unwrap_or("0").parse().ok()?;
         let s: f64 = t.next().unwrap_or("0").parse().ok()?;
+        if !((0.0..24.0).contains(&h) && (0.0..60.0).contains(&min) && (0.0..61.0).contains(&s)) {
+            return None;
+        }
         fraction = (h * 3600.0 + min * 60.0 + s) / 86_400.0;
     }
-    Some(serial as f64 + fraction)
+    let serial = serial as f64 + fraction;
+    (0.0..MAX_SERIAL + 1.0).contains(&serial).then_some(serial)
 }
 
 fn format_date(serial: f64, tokens: &[Token], date1904: bool) -> Result<String, FormatError> {
-    let (y, mo, d, seconds) = date_of(serial, date1904);
+    let (y, mo, d, seconds) = date_of(serial, date1904)?;
     let (h, mi, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     let dates: Vec<usize> = tokens
         .iter()
@@ -586,17 +604,43 @@ mod tests {
 
     #[test]
     fn dates_count_from_1900_with_its_day_60_or_from_1904() {
-        assert_eq!(iso_date(1.0, false), "1900-01-01");
-        assert_eq!(iso_date(59.0, false), "1900-02-28");
-        assert_eq!(iso_date(60.0, false), "1900-02-29");
-        assert_eq!(iso_date(61.0, false), "1900-03-01");
-        assert_eq!(iso_date(45366.0, false), "2024-03-15");
-        assert_eq!(iso_date(0.0, true), "1904-01-01");
-        assert_eq!(iso_date(43904.0, true), "2024-03-15");
+        let iso = |n, d1904| iso_date(n, d1904).unwrap();
+        assert_eq!(iso(1.0, false), "1900-01-01");
+        assert_eq!(iso(59.0, false), "1900-02-28");
+        assert_eq!(iso(60.0, false), "1900-02-29");
+        assert_eq!(iso(61.0, false), "1900-03-01");
+        assert_eq!(iso(45366.0, false), "2024-03-15");
+        assert_eq!(iso(0.0, true), "1904-01-01");
+        assert_eq!(iso(43904.0, true), "2024-03-15");
+        assert_eq!(iso(MAX_SERIAL, false), "9999-12-31");
         assert_eq!(serial_of_iso("2024-03-15", false), Some(45366.0));
         assert_eq!(serial_of_iso("1900-01-01", false), Some(1.0));
         assert_eq!(serial_of_iso("1900-03-01", false), Some(61.0));
         assert_eq!(serial_of_iso("2024-03-15T12:00:00", false), Some(45366.5));
+    }
+
+    #[test]
+    fn a_serial_outside_the_dates_excel_writes_is_refused_without_overflow() {
+        for serial in [
+            f64::NAN,
+            f64::INFINITY,
+            -1.0,
+            1e300,
+            -1e300,
+            MAX_SERIAL + 1.0,
+        ] {
+            assert!(iso_date(serial, false).is_err(), "{serial}");
+            assert!(iso_date(serial, true).is_err(), "{serial}");
+            assert!(
+                format_number(serial, "yyyy-mm-dd", false).is_err(),
+                "{serial}"
+            );
+        }
+        assert_eq!(serial_of_iso("10000-01-01", false), None);
+        assert_eq!(serial_of_iso("0000-01-01", false), None);
+        assert_eq!(serial_of_iso("-9223372036854775808-01-01", false), None);
+        assert_eq!(serial_of_iso("2024-01-01T1e300:00:00", false), None);
+        assert_eq!(serial_of_iso("1899-12-30", false), None);
     }
 
     #[test]
