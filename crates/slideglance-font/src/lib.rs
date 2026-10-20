@@ -1,14 +1,17 @@
 //! Fonts for SlideGlance: the faces a deck is measured and drawn in, the chain that picks one
 //! for every run, shaping, and advance measurement.
 //!
-//! Only faces handed in are ever read: the deck's own (embedded and from its `fonts/` folder)
-//! and the app font set pinned in `fonts/fonts.lock` ([`app_fonts`]). Nothing installed on the
-//! machine is read, so a deck measures alike natively, in WASM and on every machine.
+//! The faces read are the deck's own (embedded and from its `fonts/` folder), the faces
+//! installed on the machine where the host turns them on ([`installed`], never in the wasm
+//! build), and the app font set pinned in `fonts/fonts.lock` ([`app_fonts`]). With installed
+//! faces off, a deck measures alike natively, in WASM and on every machine.
 //!
 //! ## Modules
 //!
 //! - [`app_fonts`] - the app font set, read on first request and checked against its pinned
 //!   SHA-256, and [`DeckFontResolver`], the deck's faces ahead of the set's.
+//! - [`installed`] - the faces installed on the machine, indexed once per process
+//!   ([`InstalledFonts`]), step 3 of the chain (not in the wasm build).
 //! - [`font_set`] - [`deck_resolver`], the chain a deck is measured and drawn through.
 //! - [`mapping`] - the substitution table from Office families to the set's families.
 //! - [`cjk_fallback`] - the glyph-link lists PowerPoint for Mac was measured to use for a
@@ -68,6 +71,8 @@ pub mod font_metric;
 pub mod font_report;
 pub mod font_resolver;
 pub mod font_set;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod installed;
 pub mod item_breaks;
 pub mod kinsoku;
 pub mod last_resort;
@@ -95,7 +100,7 @@ pub mod word_bounds;
 
 pub use app_fonts::{
     AppFontError, AppFontFile, AppFontSource, AppFonts, AppStyle, ArrivingSource, DeckFontResolver,
-    DirectorySource, LAST_RESORT_FAMILIES, MemorySource, app_font_files,
+    DirectorySource, InstalledSeen, LAST_RESORT_FAMILIES, MemorySource, app_font_files,
 };
 pub use bidi::{base_is_rtl, char_levels, effective_alignment, visual_chars, visual_order};
 pub use candidates::{
@@ -121,7 +126,7 @@ pub use font_metric::{
     FontMetricVector, MetricResolver, Panose, family_of, find_best_metric_match,
     known_metric_fonts, metric_distance, metric_for_family,
 };
-pub use font_report::{FontReport, FontStep, FontSubstitution};
+pub use font_report::{FontReport, FontStep, FontSubstitution, InstalledRecord};
 pub use font_resolver::{
     Answer, BareFamilyClaims, BufferFontResolver, ChainFontResolver, FontResolver,
     FontVariantResolver, LastResortResolver, standard_resolver_chain,
@@ -131,6 +136,8 @@ pub use font_set::{
     ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
     font_set_measurer_reporting,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use installed::{InstalledFonts, InstalledIndex, os_font_directories};
 pub use kinsoku::{
     EastAsianBreaking, Kinsoku, KinsokuLevel, east_asian_language, forbids_break,
     forbids_break_for, forbids_break_in_run, forbids_spaced_break_in_run,

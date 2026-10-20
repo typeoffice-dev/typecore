@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
+use sha2::{Digest, Sha256};
 use ttf_parser::Tag;
 
 use crate::{FontError, FontFace};
@@ -78,6 +79,8 @@ pub struct FontFile {
     /// The whole file once read; `None` inside when it could not be read
     /// again as it was when opened.
     bytes: OnceLock<Option<Arc<Vec<u8>>>>,
+    /// The SHA-256 of [`Self::bytes`], computed the first time it is asked.
+    sha256: OnceLock<Option<[u8; 32]>>,
 }
 
 impl fmt::Debug for FontFile {
@@ -129,6 +132,7 @@ impl FontFile {
             modified: meta.modified().ok(),
             faces,
             bytes: OnceLock::new(),
+            sha256: OnceLock::new(),
         })
     }
 
@@ -170,6 +174,16 @@ impl FontFile {
                 fs::read(&self.path).ok().map(Arc::new)
             })
             .as_ref()
+    }
+
+    /// The SHA-256 of the whole file, reading it on the first call; `None`
+    /// when [`Self::bytes`] is.
+    #[must_use]
+    pub fn sha256(&self) -> Option<[u8; 32]> {
+        *self.sha256.get_or_init(|| {
+            self.bytes()
+                .map(|bytes| Sha256::digest(bytes.as_slice()).into())
+        })
     }
 
     pub(crate) fn face(&self, index: u32) -> Option<&FaceHeader> {
