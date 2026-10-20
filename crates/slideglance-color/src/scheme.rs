@@ -41,6 +41,23 @@ pub enum SchemeColorKey {
 }
 
 impl SchemeColorKey {
+    /// Every slot, in the order of `<a:clrScheme>`: the closed list a screen that names
+    /// slots covers.
+    pub const ALL: [SchemeColorKey; 12] = [
+        Self::Dk1,
+        Self::Lt1,
+        Self::Dk2,
+        Self::Lt2,
+        Self::Accent1,
+        Self::Accent2,
+        Self::Accent3,
+        Self::Accent4,
+        Self::Accent5,
+        Self::Accent6,
+        Self::Hlink,
+        Self::FolHlink,
+    ];
+
     /// Returns the canonical OOXML attribute string for this key
     /// (e.g. `"accent1"`, `"folHlink"`).
     #[must_use]
@@ -314,4 +331,36 @@ pub enum ColorRef {
 pub fn scrgb_channel(per_mille: i32) -> u8 {
     let v = f64::from(per_mille) / 100_000.0 * 255.0;
     v.round().clamp(0.0, 255.0) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The place of a slot in `<a:clrScheme>`. The match has no wildcard, so a slot added
+    /// to the enum stops this test from compiling until it is placed here and in `ALL`.
+    fn place(key: SchemeColorKey) -> usize {
+        match key {
+            SchemeColorKey::Dk1 => 0,
+            SchemeColorKey::Lt1 => 1,
+            SchemeColorKey::Dk2 => 2,
+            SchemeColorKey::Lt2 => 3,
+            SchemeColorKey::Accent1 => 4,
+            SchemeColorKey::Accent2 => 5,
+            SchemeColorKey::Accent3 => 6,
+            SchemeColorKey::Accent4 => 7,
+            SchemeColorKey::Accent5 => 8,
+            SchemeColorKey::Accent6 => 9,
+            SchemeColorKey::Hlink => 10,
+            SchemeColorKey::FolHlink => 11,
+        }
+    }
+
+    #[test]
+    fn all_lists_every_slot_once_in_scheme_order_and_each_reads_back_by_name() {
+        for (i, key) in SchemeColorKey::ALL.iter().enumerate() {
+            assert_eq!(place(*key), i);
+            assert_eq!(key.as_str().parse::<SchemeColorKey>(), Ok(*key));
+        }
+    }
 }
