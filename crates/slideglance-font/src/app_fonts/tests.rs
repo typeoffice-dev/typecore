@@ -174,3 +174,127 @@ fn a_file_not_arrived_yet_is_pending_and_read_once_it_arrives() {
     assert!(set.pending().is_empty(), "{:?}", set.pending());
     assert!(set.failures().is_empty(), "{:?}", set.failures());
 }
+
+#[test]
+fn every_font_file_has_a_group_and_the_essential_set_is_the_one_the_apps_ship() {
+    let files = app_font_files().expect("the lock reads");
+    let cjk =
+        |family: &str| family.starts_with("Noto Sans CJK") || family.starts_with("Noto Serif CJK");
+    for file in &files {
+        // D11: every face that is not CJK, and the Korean sans regular and bold.
+        let essential = !cjk(&file.family) || file.family == "Noto Sans CJK KR";
+        assert_eq!(file.essential, essential, "{}", file.file);
+        assert!(file.bytes > 0, "{}", file.file);
+    }
+    let groups = app_font_groups().expect("the lock reads");
+    let ids: Vec<&str> = groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "base", "sans-kr", "sans-jp", "sans-sc", "sans-tc", "serif-kr", "serif-jp", "serif-sc",
+            "serif-tc"
+        ]
+    );
+    for group in &groups {
+        assert!(
+            files
+                .iter()
+                .filter(|f| f.group == group.id)
+                .all(|f| f.essential == group.essential),
+            "the files of {} disagree on whether it ships",
+            group.id
+        );
+    }
+    let essential: u64 = groups.iter().filter(|g| g.essential).map(|g| g.bytes).sum();
+    let fetched: u64 = groups
+        .iter()
+        .filter(|g| !g.essential)
+        .map(|g| g.bytes)
+        .sum();
+    // The sizes the viewer design states: 44.3 MB shipped, 301 MB more fetched.
+    assert_eq!(essential.div_ceil(100_000), 443, "{essential}");
+    assert_eq!((fetched + 500_000) / 1_000_000, 301, "{fetched}");
+    let size = |id: &str| groups.iter().find(|g| g.id == id).map(|g| g.bytes);
+    assert_eq!(size("sans-jp").map(|b| (b + 50_000) / 100_000), Some(335));
+}
+
+#[test]
+fn the_sizes_the_lock_states_are_the_fetched_files_sizes() {
+    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+        || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
+        std::path::PathBuf::from,
+    );
+    for file in app_font_files().expect("the lock reads") {
+        let meta = std::fs::metadata(dir.join(&file.file))
+            .unwrap_or_else(|e| panic!("run scripts/fetch-fonts.py: {}: {e}", file.file));
+        assert_eq!(meta.len(), file.bytes, "{}", file.file);
+    }
+}
+
+#[test]
+fn a_face_whose_file_has_not_arrived_answers_waiting_with_its_group() {
+    let set = AppFonts::new(ArrivingSource::new()).expect("the lock reads");
+    match set.lookup("Noto Sans JP", FontStyle::default()) {
+        AppLookup::Waiting(w) => {
+            assert_eq!(w.file, "NotoSansCJKjp-Regular.otf");
+            assert_eq!(w.group, "sans-jp");
+        }
+        other => panic!("expected a wait, got {other:?}"),
+    }
+    assert!(matches!(
+        set.lookup("No Such Family", FontStyle::default()),
+        AppLookup::Absent
+    ));
+    let failed = AppFonts::new(MemorySource::new()).expect("the lock reads");
+    assert!(
+        matches!(
+            failed.lookup("Noto Sans JP", FontStyle::default()),
+            AppLookup::Absent
+        ),
+        "a file the source does not hold is a failure, not a wait"
+    );
+}
+
+#[test]
+fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
+    let app = Arc::new(AppFonts::new(ArrivingSource::new()).expect("the lock reads"));
+    let report = Arc::new(FontReport::new());
+    let resolver = DeckFontResolver::reporting(
+        BufferFontResolver::new(),
+        Arc::clone(&app),
+        Arc::clone(&report),
+    );
+    {
+        // One candidate: the Japanese serif is missing, so the lookup goes on to the Chinese
+        // one. The run would have been drawn in the first.
+        let _walk = report.walk();
+        assert!(resolver.resolve("Noto Serif CJK JP").is_none());
+        assert!(resolver.resolve("Noto Serif CJK SC").is_none());
+    }
+    {
+        let _walk = report.walk();
+        let bold = FontStyle {
+            bold: true,
+            italic: false,
+        };
+        assert!(
+            resolver
+                .resolve_variant("Noto Serif CJK JP", bold)
+                .is_none()
+        );
+    }
+    // A face asked for outside a candidate's lookup, as a fallback list gathered ahead of
+    // need asks, is not waited for.
+    assert!(resolver.resolve("Noto Sans CJK TC").is_none());
+    let files: Vec<String> = report.waiting().into_iter().map(|w| w.file).collect();
+    assert_eq!(
+        files,
+        ["NotoSerifCJKjp-Regular.otf", "NotoSerifCJKjp-Bold.otf"]
+    );
+    let silent = DeckFontResolver::new(BufferFontResolver::new(), app);
+    let _walk = report.walk();
+    assert!(silent.resolve("Noto Sans CJK SC").is_none());
+    drop(_walk);
+    assert_eq!(report.take_waiting().len(), 2);
+    assert!(report.waiting().is_empty());
+}
