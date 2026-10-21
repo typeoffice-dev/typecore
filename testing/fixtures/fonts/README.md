@@ -105,6 +105,6 @@ panic at runtime, but the surrounding crate still compiles.
 
 `SlideglanceTest-Shape-*.ttf` carry the `name` tables, weights and slant
 bits of Malgun Gothic, Yu Gothic, Microsoft YaHei and Microsoft JhengHei
-(regular and their Light or Semilight) and of Calibri (regular, Light,
-Light Italic), over the Regular's outlines, so a test registers those
+(regular and their Light or Semilight), of Calibri (regular, Light,
+Light Italic) and of Arial (regular), over the Regular's outlines, so a test registers those
 families as a machine holds them; `make-family-shapes.py` derives them.
