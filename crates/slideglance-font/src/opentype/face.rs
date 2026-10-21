@@ -107,6 +107,23 @@ impl FontFace {
         self.face()
     }
 
+    /// The file a face made by [`Self::from_file`] reads; `None` for a face
+    /// made from bytes.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn source_file(&self) -> Option<&Arc<FontFile>> {
+        match &self.source {
+            FaceSource::File(file) => Some(file),
+            FaceSource::Bytes(_) => None,
+        }
+    }
+
+    /// Whether `OS/2` marks the face italic, read from its header tables
+    /// so a face made from a file is not read whole to answer it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn header_is_italic(&self) -> bool {
+        self.header_face().is_italic()
+    }
+
     /// Borrows the underlying bytes (e.g. for serialization), reading the
     /// file of a face made from one.
     #[must_use]

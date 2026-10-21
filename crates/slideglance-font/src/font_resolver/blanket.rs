@@ -33,8 +33,20 @@ impl<T: FontResolver + ?Sized> FontResolver for &T {
         (**self).resolve_answered(name)
     }
 
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_added(name)
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_added_answered(name)
+    }
+
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         (**self).resolve_variant_face(name, style)
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face_added(name, style)
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
@@ -80,8 +92,20 @@ impl<T: FontResolver + ?Sized> FontResolver for Box<T> {
         (**self).resolve_answered(name)
     }
 
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_added(name)
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_added_answered(name)
+    }
+
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         (**self).resolve_variant_face(name, style)
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face_added(name, style)
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
@@ -127,8 +151,20 @@ impl<T: FontResolver + ?Sized> FontResolver for Arc<T> {
         (**self).resolve_answered(name)
     }
 
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_added(name)
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        (**self).resolve_added_answered(name)
+    }
+
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         (**self).resolve_variant_face(name, style)
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        (**self).resolve_variant_face_added(name, style)
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {

@@ -9,7 +9,9 @@
 //!
 //! 1. The faces handed in ([`BufferFontResolver`], and
 //!    [`crate::DeckFontResolver`] for a deck): the deck's own embedded
-//!    faces and its `fonts/` folder, then the app font set.
+//!    faces and its `fonts/` folder, the faces installed on the machine
+//!    where the host turns them on (for a family the deck names alone,
+//!    [`FontResolver::resolve_added`]), then the app font set.
 //! 2. The deck's own `<a:fontScheme>` entry for the run's script, via
 //!    [`FontResolver::resolve_theme`].
 //! 3. The substitution table (via [`crate::mapping::get_mapped_font`]) →
@@ -27,9 +29,12 @@
 //!
 //! ## Which render reproduces
 //!
-//! No step reads anything off the machine, so every render is
-//! reproducible on any machine and in WASM given the same faces.
-//! [`crate::FontReport`] names the step each family took.
+//! With the installed faces off, no step reads anything off the machine,
+//! so every render is reproducible on any machine and in WASM given the
+//! same faces. With them on, only the families the deck names may answer
+//! differently on another machine, and [`crate::FontReport`] names each
+//! one ([`FontStep::Installed`]) with its file, as it names the step every
+//! other family took.
 //!
 //! ## Thread-safety: why `Send + Sync`
 //!
@@ -95,6 +100,7 @@ mod bare_family;
 mod blanket;
 mod buffer;
 mod chain;
+mod chosen;
 mod cjk;
 mod last_resort;
 mod mapped;
@@ -102,6 +108,7 @@ mod mapped;
 pub use bare_family::*;
 pub use buffer::*;
 pub use chain::*;
+pub use chosen::*;
 pub use cjk::*;
 pub use last_resort::*;
 pub(crate) use mapped::*;
@@ -128,10 +135,19 @@ pub struct Answer {
 
 impl Answer {
     /// The name resolving as itself.
-    fn supplied(face: Arc<FontFace>, name: &str) -> Self {
+    pub(crate) fn supplied(face: Arc<FontFace>, name: &str) -> Self {
         Self {
             face,
             step: FontStep::Supplied,
+            used: name.to_owned(),
+        }
+    }
+
+    /// The name resolving as itself in a face installed on the machine.
+    pub(crate) fn installed(face: Arc<FontFace>, name: &str) -> Self {
+        Self {
+            face,
+            step: FontStep::Installed,
             used: name.to_owned(),
         }
     }
@@ -234,12 +250,40 @@ pub trait FontResolver {
         self.resolve(name).map(|face| Answer::supplied(face, name))
     }
 
+    /// [`Self::resolve`] for a name the chain put in place of the one the
+    /// deck named: a mapping target, a platform fallback, one of
+    /// PowerPoint's substitutes, a glyph-link entry.
+    ///
+    /// The faces installed on the machine answer only the families the
+    /// deck names ([`crate::DeckFontResolver`]); a substitute is taken
+    /// from the deck's own faces and the app set, so what a family the
+    /// deck's faces, the machine and the app set all lack is drawn in is
+    /// the same on every machine. The default answers as [`Self::resolve`],
+    /// and every wrapper forwards, recording what its `resolve` records.
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.resolve(name)
+    }
+
+    /// [`Self::resolve_answered`] for a name the chain added, as
+    /// [`Self::resolve_added`] is [`Self::resolve`] for one. The default
+    /// answers as [`Self::resolve_answered`].
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        self.resolve_answered(name)
+    }
+
     /// A face this resolver holds as `name`'s `style` variant, where a
     /// host registered one by family rather than under the style's own
     /// name. The default holds none; [`BufferFontResolver`] answers from
     /// its variant slots, and every wrapper forwards.
     fn resolve_variant_face(&self, _name: &str, _style: FontStyle) -> Option<Arc<FontFace>> {
         None
+    }
+
+    /// [`Self::resolve_variant_face`] for a name the chain or the renderer
+    /// added ([`Self::resolve_added`]). The default answers as
+    /// [`Self::resolve_variant_face`], and every wrapper forwards.
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolve_variant_face(name, style)
     }
 
     /// Every face this resolver holds, in the order the host declared
@@ -297,6 +341,23 @@ pub trait FontResolver {
 pub trait FontVariantResolver: FontResolver {
     /// Resolves a variant face for `name` matching the requested style.
     fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>>;
+
+    /// [`Self::resolve_variant`] for a name the chain added
+    /// ([`FontResolver::resolve_added`]). The default answers as
+    /// [`Self::resolve_variant`].
+    fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolve_variant(name, style)
+    }
+}
+
+/// Whether a candidate the chain builder put in a run's chain under `step`
+/// is a family the deck itself names (the run's own typeface, the theme's
+/// entry for its script) rather than one the chain added in its place.
+pub(crate) fn names_own_family(step: FontStep) -> bool {
+    matches!(
+        step,
+        FontStep::Supplied | FontStep::Installed | FontStep::ThemeScript
+    )
 }
 
 #[cfg(test)]
