@@ -37,6 +37,27 @@ impl<R: FontResolver> MappedFontResolver<R> {
     }
 }
 
+impl<R: FontResolver> MappedFontResolver<R> {
+    /// The face of `name`'s mapping target, which the chain added in its
+    /// place, recorded as the mapping.
+    fn mapped(&self, name: &str) -> Option<Arc<FontFace>> {
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        let face = self.inner.resolve_added(&mapped)?;
+        if let Some(report) = &self.report {
+            report.record(name, FontStep::Mapped, Some(&mapped));
+        }
+        Some(face)
+    }
+
+    /// [`Self::mapped`], saying what answered and recording nothing.
+    fn mapped_answered(&self, name: &str) -> Option<Answer> {
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        self.inner
+            .resolve_added_answered(&mapped)
+            .map(|answer| answer.through(FontStep::Mapped, &mapped))
+    }
+}
+
 impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
     fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
         if let Some(face) = self.inner.resolve(name) {
@@ -47,12 +68,17 @@ impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
             }
             return Some(face);
         }
-        let mapped = get_mapped_font(name, &self.mapping)?;
-        let face = self.inner.resolve(&mapped)?;
-        if let Some(report) = &self.report {
-            report.record(name, FontStep::Mapped, Some(&mapped));
+        self.mapped(name)
+    }
+
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve_added(name) {
+            if let Some(report) = &self.report {
+                report.record(name, FontStep::Supplied, Some(name));
+            }
+            return Some(face);
         }
-        Some(face)
+        self.mapped(name)
     }
 
     fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
@@ -95,14 +121,22 @@ impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
         if let Some(answer) = self.inner.resolve_answered(name) {
             return Some(answer);
         }
-        let mapped = get_mapped_font(name, &self.mapping)?;
-        self.inner
-            .resolve_answered(&mapped)
-            .map(|answer| answer.through(FontStep::Mapped, &mapped))
+        self.mapped_answered(name)
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        if let Some(answer) = self.inner.resolve_added_answered(name) {
+            return Some(answer);
+        }
+        self.mapped_answered(name)
     }
 
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         self.inner.resolve_variant_face(name, style)
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_face_added(name, style)
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
@@ -128,6 +162,14 @@ impl<R: FontVariantResolver> FontVariantResolver for MappedFontResolver<R> {
         // Calibri renders / measures as Bold Carlito instead of falling
         // through to synthetic bold.
         let mapped = get_mapped_font(name, &self.mapping)?;
-        self.inner.resolve_variant(&mapped, style)
+        self.inner.resolve_variant_added(&mapped, style)
+    }
+
+    fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve_variant_added(name, style) {
+            return Some(face);
+        }
+        let mapped = get_mapped_font(name, &self.mapping)?;
+        self.inner.resolve_variant_added(&mapped, style)
     }
 }
