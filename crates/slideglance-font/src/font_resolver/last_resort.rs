@@ -1,6 +1,7 @@
 //! The resolver that answers when every other one has not.
 
 use super::*;
+use crate::drawn_fonts::Walk;
 
 /// The outermost link of the chain: it ends the chain with a face, and
 /// it labels what the links inside it did.
@@ -88,7 +89,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
 
     fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
         let face = {
-            let _walk = self.report.walk();
+            let _walk = Walk::start();
             self.inner.resolve(theme_family)
         }?;
         self.report
@@ -131,7 +132,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         // A candidate the chain added in place of the deck's own families
         // is asked as one, so the machine's faces do not answer it.
         let answer = {
-            let _walk = self.report.walk();
+            let _walk = Walk::start();
             if names_own_family(step) {
                 self.inner.resolve_answered(candidate)
             } else {
