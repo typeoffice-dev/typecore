@@ -1,4 +1,6 @@
 use super::*;
+use crate::font_report::FontReport;
+use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
 
 #[test]
 fn the_lock_reads_and_every_family_has_a_regular_face() {
@@ -259,11 +261,8 @@ fn a_face_whose_file_has_not_arrived_answers_waiting_with_its_group() {
 fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
     let app = Arc::new(AppFonts::new(ArrivingSource::new()).expect("the lock reads"));
     let report = Arc::new(FontReport::new());
-    let resolver = DeckFontResolver::reporting(
-        BufferFontResolver::new(),
-        Arc::clone(&app),
-        Arc::clone(&report),
-    );
+    let resolver =
+        DeckFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
     {
         // One candidate: the Japanese serif is missing, so the lookup goes on to the Chinese
         // one. The run would have been drawn in the first.

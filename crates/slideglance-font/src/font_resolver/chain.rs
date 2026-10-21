@@ -93,10 +93,28 @@ impl FontResolver for ChainFontResolver {
             .find_map(|resolver| resolver.resolve_answered(name))
     }
 
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.resolvers
+            .iter()
+            .find_map(|resolver| resolver.resolve_added(name))
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        self.resolvers
+            .iter()
+            .find_map(|resolver| resolver.resolve_added_answered(name))
+    }
+
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         self.resolvers
             .iter()
             .find_map(|resolver| resolver.resolve_variant_face(name, style))
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolvers
+            .iter()
+            .find_map(|resolver| resolver.resolve_variant_face_added(name, style))
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {

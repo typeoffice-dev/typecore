@@ -17,6 +17,7 @@
 //! caller that wants per-slide granularity reads it before and after
 //! each slide.
 
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -29,6 +30,11 @@ pub enum FontStep {
     /// embedded fonts, a registered font set, or a host font scan the
     /// caller performed itself. Nothing was substituted.
     Supplied,
+    /// A face installed on the machine answered for the family the deck
+    /// named ([`crate::InstalledFonts`]): read only where the host turns
+    /// installed faces on, and the one step whose answer depends on the
+    /// machine. Nothing was substituted.
+    Installed,
     /// The deck's own theme answered: an `<a:font script="…">` entry of
     /// `<a:fontScheme>` named a family that was supplied. Deterministic,
     /// because the name came out of the deck rather than off the machine.
@@ -53,10 +59,11 @@ pub enum FontStep {
 
 impl FontStep {
     /// Whether this step drew something other than the face the deck
-    /// named. [`FontStep::Supplied`] is the only one that did not.
+    /// named. [`FontStep::Supplied`] and [`FontStep::Installed`] are the
+    /// ones that did not.
     #[must_use]
     pub fn is_substitution(self) -> bool {
-        self != FontStep::Supplied
+        !matches!(self, FontStep::Supplied | FontStep::Installed)
     }
 
     /// The step as a page names it (the viewer's status bar): one string
@@ -65,6 +72,7 @@ impl FontStep {
     pub fn wire_name(self) -> &'static str {
         match self {
             FontStep::Supplied => "supplied",
+            FontStep::Installed => "installed",
             FontStep::ThemeScript => "theme-script",
             FontStep::Mapped => "mapped",
             FontStep::CjkFallback => "cjk-fallback",
@@ -85,6 +93,43 @@ pub struct FontSubstitution {
     /// The family that was actually drawn with. `None` for
     /// [`FontStep::Unresolved`], where nothing was.
     pub used: Option<String>,
+    /// The SHA-256 of the file the face was read from, for
+    /// [`FontStep::Installed`]: the machine's file is not one the deck or
+    /// the app set pins, so the row names its bytes. `None` for every
+    /// other step.
+    pub file: Option<[u8; 32]>,
+}
+
+/// What laying out one part asked of the faces installed on the machine:
+/// the families they answered for, and every family name looked up there,
+/// answered or not.
+///
+/// A part whose names are all outside the families an installed font
+/// change added or removed lays out as it did, so a host keeps it
+/// ([`Self::touches`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstalledRecord {
+    /// The [`FontStep::Installed`] rows, one per distinct answer, in the
+    /// order they arrived.
+    pub used: Vec<FontSubstitution>,
+    /// Every family name asked of the installed faces, as
+    /// [`crate::font_resolver::normalize_font_name`] spells it.
+    pub asked: BTreeSet<String>,
+}
+
+impl InstalledRecord {
+    /// Whether any name this part asked for is among `families`, spelled
+    /// as [`Self::asked`] spells them.
+    #[must_use]
+    pub fn touches(&self, families: &BTreeSet<String>) -> bool {
+        !self.asked.is_disjoint(families)
+    }
+
+    /// Whether the part asked nothing of the installed faces.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.used.is_empty() && self.asked.is_empty()
+    }
 }
 
 /// Collects, for one render, which step of the chain answered for each
@@ -118,6 +163,9 @@ pub struct FontReport {
     /// Every app-set file asked for that had not arrived, by any lookup,
     /// once each in the order first asked.
     asked: Mutex<Vec<WaitingFace>>,
+    /// What the installed faces were asked and answered since the last
+    /// [`FontReport::take_installed`].
+    installed: Mutex<InstalledRecord>,
 }
 
 /// A candidate lookup under way ([`FontReport::walk`]); dropping it ends the
@@ -159,8 +207,16 @@ impl FontReport {
             requested: requested.to_string(),
             step,
             used: used.map(ToString::to_string),
+            file: None,
         };
-        if !rows.contains(&row) {
+        // A face installed on the machine is recorded where it answers,
+        // with its file; a link further out that saw the name answer as
+        // itself does not add a second row calling it supplied.
+        let installed = step == FontStep::Supplied
+            && rows
+                .iter()
+                .any(|held| held.step == FontStep::Installed && held.requested == requested);
+        if !installed && !rows.contains(&row) {
             rows.push(row);
         }
     }
@@ -238,6 +294,52 @@ impl FontReport {
             .lock()
             .map(|mut l| std::mem::take(&mut *l))
             .unwrap_or_default()
+    }
+
+    /// Record that a face installed on the machine answered for
+    /// `requested`, drawing with the family `used` read from the file whose
+    /// SHA-256 is `file`. The row is a [`FontStep::Installed`] row of
+    /// [`Self::rows`] and of [`Self::take_installed`].
+    pub fn record_installed(&self, requested: &str, used: &str, file: [u8; 32]) {
+        let row = FontSubstitution {
+            requested: requested.to_string(),
+            step: FontStep::Installed,
+            used: Some(used.to_string()),
+            file: Some(file),
+        };
+        // A poisoned lock loses a diagnostic row, as in `record`.
+        if let Ok(mut rows) = self.rows.lock()
+            && !rows.contains(&row)
+        {
+            rows.push(row.clone());
+        }
+        if let Ok(mut installed) = self.installed.lock()
+            && !installed.used.contains(&row)
+        {
+            installed.used.push(row);
+        }
+    }
+
+    /// Record that `normalized`, a family name spelled as
+    /// [`crate::font_resolver::normalize_font_name`] spells it, was looked
+    /// up among the faces installed on the machine, whether they answered
+    /// or not.
+    pub fn note_installed_ask(&self, normalized: &str) {
+        if let Ok(mut installed) = self.installed.lock()
+            && !installed.asked.contains(normalized)
+        {
+            installed.asked.insert(normalized.to_string());
+        }
+    }
+
+    /// What the installed faces were asked and answered since the last
+    /// take, emptying it, so a caller laying out part by part keeps each
+    /// part's record whole. The rows stay in [`Self::rows`].
+    pub fn take_installed(&self) -> InstalledRecord {
+        let Ok(mut installed) = self.installed.lock() else {
+            return InstalledRecord::default();
+        };
+        std::mem::take(&mut *installed)
     }
 
     /// Every family the chain was asked for and what answered it, by
@@ -341,7 +443,9 @@ impl FontReport {
                             FontStep::CjkFallback => "a platform CJK fallback",
                             FontStep::System => "PowerPoint's substitute for an absent face",
                             FontStep::LastResort => "the app set's last resort",
-                            FontStep::Supplied | FontStep::Unresolved => "the supplied set",
+                            FontStep::Supplied | FontStep::Installed | FontStep::Unresolved => {
+                                "the supplied set"
+                            }
                         }
                     ),
                 }),

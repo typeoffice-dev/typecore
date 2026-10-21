@@ -8,12 +8,18 @@
 //! platform.
 
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
 use crate::app_fonts::{AppFonts, DeckFontResolver};
 use crate::cjk_fallback::CjkPlatform;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::font_file::FontFile;
 use crate::font_report::FontReport;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::font_resolver::normalize_font_name;
 use crate::font_resolver::{
     BufferFontResolver, FontVariantResolver, LastResortResolver, standard_resolver_chain,
     standard_resolver_chain_reporting,
@@ -45,16 +51,20 @@ pub struct SetFont {
     pub family: Option<String>,
 }
 
-/// The resolver chain a deck is measured and drawn through: the deck's own faces, then the app
-/// set reached through the substitution table, then the app set's last-resort faces.
+/// The resolver chain a deck is measured and drawn through: the deck's own faces, the faces
+/// installed on the machine where `app` reads them, then the app set reached through the
+/// substitution table, then the app set's last-resort faces.
 ///
 /// `fonts` are the deck's faces (its `fonts/` folder and its embedded faces), each registered
 /// under every name it reports; of two faces equally near for one name the later one wins,
-/// so the faces of higher priority come last. A family they do not carry is mapped through
-/// [`crate::mapping::default_font_mapping`] onto an app family and read from `app`; the
-/// glyph-link lists measured in PowerPoint for Mac follow; a run nothing answers for ends in
-/// [`AppFonts::last_resort_faces`]. Every step reads only the faces handed in, so the same deck
-/// and the same set resolve alike on every machine and in WASM.
+/// so the faces of higher priority come last. A family they do not carry is looked up among
+/// the installed faces ([`AppFonts::with_installed`]) and then in `app`; one neither carries
+/// is mapped through [`crate::mapping::default_font_mapping`] onto an app family and read from
+/// `app`; the glyph-link lists measured in PowerPoint for Mac follow; a run nothing answers for
+/// ends in [`AppFonts::last_resort_faces`]. Without installed faces every step reads only the
+/// faces handed in, so the same deck and the same set resolve alike on every machine and in
+/// WASM; a substitute is never taken from the installed faces, so with them only the families
+/// the deck names may resolve otherwise elsewhere.
 ///
 /// A layout measures through [`crate::PairedTextMeasurer`] over this chain and the renderer
 /// draws through the same chain, so one name reaches one face on both sides. `report` records
@@ -80,8 +90,7 @@ pub fn deck_resolver_parsed(
     app: &Arc<AppFonts>,
     report: &Arc<FontReport>,
 ) -> impl FontVariantResolver + Send + Sync + 'static + use<> {
-    let deck =
-        DeckFontResolver::reporting(keyed_parsed(fonts), Arc::clone(app), Arc::clone(report));
+    let deck = DeckFontResolver::new(keyed_parsed(fonts), Arc::clone(app)).with_report(report);
     let chain = standard_resolver_chain_reporting(
         deck,
         default_font_mapping(),
@@ -175,6 +184,38 @@ impl ParsedSetFont {
             family: font.family.clone(),
         })
     }
+
+    /// Every face of `file` from its header tables, registered under its own names: the
+    /// file itself is read when a face is first measured or drawn with.
+    ///
+    /// # Errors
+    ///
+    /// [`FontError`] when a face's header tables do not parse.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_file(file: &Arc<FontFile>) -> Result<Self, FontError> {
+        let faces = (0..file.face_count())
+            .map(|idx| {
+                let face = FontFace::from_file(Arc::clone(file), idx)?;
+                let italic = face.header_is_italic();
+                Ok((face, italic))
+            })
+            .collect::<Result<_, FontError>>()?;
+        Ok(ParsedSetFont {
+            faces,
+            family: None,
+        })
+    }
+
+    /// Every name the file's faces are registered under, as [`normalize_font_name`] spells
+    /// them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn normalized_names(&self) -> BTreeSet<String> {
+        self.faces
+            .iter()
+            .flat_map(|(face, _)| face.registered_names())
+            .map(|name| normalize_font_name(&name))
+            .collect()
+    }
 }
 
 fn parse_all(fonts: &[SetFont]) -> Result<Vec<Arc<ParsedSetFont>>, FontError> {
@@ -207,7 +248,7 @@ fn keyed_buffer(fonts: &[SetFont]) -> Result<BufferFontResolver, FontError> {
 }
 
 /// [`keyed_buffer`] over parsed files.
-fn keyed_parsed(fonts: &[Arc<ParsedSetFont>]) -> BufferFontResolver {
+pub(crate) fn keyed_parsed(fonts: &[Arc<ParsedSetFont>]) -> BufferFontResolver {
     let mut regular: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
     let mut bold: BTreeMap<String, (u32, FontFace)> = BTreeMap::new();
     // Every face in file order, for `declared_faces`: the slots above

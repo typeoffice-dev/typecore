@@ -36,15 +36,12 @@ impl<R: FontResolver> CjkFallbackResolver<R> {
     }
 }
 
-impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
-    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
-        if let Some(face) = self.inner.resolve(name) {
-            // Whatever answered inside recorded itself, so this step
-            // stays quiet rather than overwriting a finer label.
-            return Some(face);
-        }
+impl<R: FontResolver> CjkFallbackResolver<R> {
+    /// The face of the first of `name`'s platform fallbacks that answers,
+    /// each one a name the chain added, recorded as the fallback.
+    fn fallback(&self, name: &str) -> Option<Arc<FontFace>> {
         for fallback in get_cjk_fallback_fonts(self.platform, name) {
-            if let Some(face) = self.inner.resolve(fallback) {
+            if let Some(face) = self.inner.resolve_added(fallback) {
                 if let Some(report) = &self.report {
                     report.record(name, FontStep::CjkFallback, Some(fallback));
                 }
@@ -52,6 +49,35 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
             }
         }
         None
+    }
+
+    /// [`Self::fallback`], saying what answered and recording nothing.
+    fn fallback_answered(&self, name: &str) -> Option<Answer> {
+        get_cjk_fallback_fonts(self.platform, name)
+            .iter()
+            .find_map(|fallback| {
+                self.inner
+                    .resolve_added_answered(fallback)
+                    .map(|answer| answer.through(FontStep::CjkFallback, fallback))
+            })
+    }
+}
+
+impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve(name) {
+            // Whatever answered inside recorded itself, so this step
+            // stays quiet rather than overwriting a finer label.
+            return Some(face);
+        }
+        self.fallback(name)
+    }
+
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve_added(name) {
+            return Some(face);
+        }
+        self.fallback(name)
     }
 
     fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
@@ -95,17 +121,22 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
         if let Some(answer) = self.inner.resolve_answered(name) {
             return Some(answer);
         }
-        get_cjk_fallback_fonts(self.platform, name)
-            .iter()
-            .find_map(|fallback| {
-                self.inner
-                    .resolve_answered(fallback)
-                    .map(|answer| answer.through(FontStep::CjkFallback, fallback))
-            })
+        self.fallback_answered(name)
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        if let Some(answer) = self.inner.resolve_added_answered(name) {
+            return Some(answer);
+        }
+        self.fallback_answered(name)
     }
 
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         self.inner.resolve_variant_face(name, style)
+    }
+
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_face_added(name, style)
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
@@ -123,7 +154,11 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
     fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
         let mut out: Vec<Arc<FontFace>> = get_glyph_link_fonts(self.platform, style, script)
             .iter()
-            .filter_map(|name| self.inner.resolve_answered(name).map(|answer| answer.face))
+            .filter_map(|name| {
+                self.inner
+                    .resolve_added_answered(name)
+                    .map(|answer| answer.face)
+            })
             .collect();
         for face in self.inner.linked_faces(style, script) {
             if !out.iter().any(|held| held.same_face(&face)) {
@@ -139,12 +174,24 @@ impl<R: FontVariantResolver> FontVariantResolver for CjkFallbackResolver<R> {
         if let Some(face) = self.inner.resolve_variant(name, style) {
             return Some(face);
         }
-        for fallback in get_cjk_fallback_fonts(self.platform, name) {
-            if let Some(face) = self.inner.resolve_variant(fallback, style) {
-                return Some(face);
-            }
+        self.fallback_variant(name, style)
+    }
+
+    fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        if let Some(face) = self.inner.resolve_variant_added(name, style) {
+            return Some(face);
         }
-        None
+        self.fallback_variant(name, style)
+    }
+}
+
+impl<R: FontVariantResolver> CjkFallbackResolver<R> {
+    /// The `style` variant of the first of `name`'s platform fallbacks that
+    /// has one.
+    fn fallback_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        get_cjk_fallback_fonts(self.platform, name)
+            .iter()
+            .find_map(|fallback| self.inner.resolve_variant_added(fallback, style))
     }
 }
 

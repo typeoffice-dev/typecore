@@ -164,6 +164,7 @@ mod tests {
             requested: requested.into(),
             step,
             used: Some(used.into()),
+            file: None,
         }
     }
 
