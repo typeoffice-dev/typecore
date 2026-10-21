@@ -15,6 +15,7 @@ Light. Modelled on PowerPoint for Mac's bundled files:
 * Microsoft JhengHei: `MSJH.ttf` (400) and Windows' `msjhl.ttc` (Light, 290).
 * Calibri: `Calibri.ttf` (400), `calibril.ttf` (Light, 300) and
   `calibrili.ttf` (Light Italic, 300).
+* Arial: `Arial.ttf` (400).
 
 Each of the five families also has its Bold (700), named as the bundled
 `malgunbd.ttf`, `YuGothB.ttc`, `msyhbd.ttc`, `MSJHBD.ttf` and
@@ -67,6 +68,7 @@ FACES = [
     ("Calibri-Regular", 400, False, {EN: ("Calibri", "Regular", None, None)}),
     ("Calibri-Light", 300, False, {EN: ("Calibri Light", "Regular", "Calibri", "Light")}),
     ("Calibri-LightItalic", 300, True, {EN: ("Calibri Light", "Italic", "Calibri", "Light Italic")}),
+    ("Arial-Regular", 400, False, {EN: ("Arial", "Regular", None, None)}),
 ]
 
 
