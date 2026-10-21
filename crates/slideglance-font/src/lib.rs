@@ -112,7 +112,7 @@ pub use candidates::{
     script_font_slots,
 };
 pub use cjk_fallback::{CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts};
-pub use drawn_fonts::{DeckFontUse, SlideFonts, SubstitutedFamily, WaitingGroup};
+pub use drawn_fonts::{DeckFontUse, SlideFonts, SubstitutedFamily, WaitingGroup, Walk};
 pub use extracted_metrics::{
     Face as ExtractedFace, extracted_face, extracted_faces, width_change_percent,
 };
@@ -136,7 +136,7 @@ pub use font_resolver::{
     standard_resolver_chain_reporting,
 };
 pub use font_set::{
-    DeckFaceSet, ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
+    ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
     font_set_measurer_reporting,
 };
 #[cfg(not(target_arch = "wasm32"))]

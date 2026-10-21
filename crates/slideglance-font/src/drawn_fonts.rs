@@ -4,13 +4,139 @@
 //! What a slide's text was drawn in, per slide and for the deck: the families drawn in a face
 //! other than the one the deck names, and the app-set groups the text waits for.
 //!
-//! One drawing records its answers in a [`FontReport`] of its own ([`SlideFonts::take`]), so
-//! a slide's answer is that slide's alone and is made again only when the slide is drawn
-//! again. The deck's answer ([`DeckFontUse::of`]) gathers the slides' answers without asking
-//! anything of the faces, so one edit changes it by the one slide it redrew.
+//! A drawing records its answers on the thread that makes it ([`SlideFonts::recording`]),
+//! whatever chain and report it draws through: two slides drawn at once through one chain
+//! keep apart, and a slide's answer is made again only when the slide is drawn again. The
+//! deck's answer ([`DeckFontUse::of`]) gathers the slides' answers without asking anything of
+//! the faces, so one edit changes it by the one slide it redrew.
+
+use std::cell::RefCell;
 
 use crate::app_fonts::{AppFontGroup, WaitingFace};
-use crate::font_report::{FontReport, FontStep, FontSubstitution};
+use crate::font_report::{FontStep, FontSubstitution};
+
+thread_local! {
+    /// The drawings under way on this thread, innermost last.
+    static DRAWINGS: RefCell<Vec<Recording>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One drawing under way.
+#[derive(Default)]
+struct Recording {
+    fonts: SlideFonts,
+    /// The first file the candidate lookup under way asked for that had not arrived.
+    walking: Option<WaitingFace>,
+    /// How many candidate lookups are under way ([`Walk`]).
+    walks: usize,
+}
+
+/// Keeps `row`, a family a face of another family answered, in the drawing under way.
+pub(crate) fn note_row(row: &FontSubstitution) {
+    if !row.step.is_substitution() {
+        return;
+    }
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && !top.fonts.substituted.contains(row)
+        {
+            top.fonts.substituted.push(row.clone());
+        }
+    });
+}
+
+/// Gives the drawing under way an app-set file asked for that has not arrived. Only a
+/// lookup of one of a run's own candidates counts ([`Walk`]): the first file it waits for is
+/// the face the run would be drawn in, and the files it asks after it are asked only because
+/// that one is missing. A fallback list a measurer gathers ahead of need asks for faces a run
+/// draws with only where the faces before them lack a character, and is not a wait.
+pub(crate) fn note_waiting(waiting: &WaitingFace) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && top.walks > 0
+        {
+            top.walking.get_or_insert_with(|| waiting.clone());
+        }
+    });
+}
+
+/// The lookup of one of a run's candidates, under way until dropped
+/// ([`crate::LastResortResolver`] opens one for each candidate and theme font it asks).
+pub struct Walk {
+    /// The drawing it counts in, by its place among the drawings under way.
+    at: Option<usize>,
+}
+
+impl Walk {
+    /// Starts a candidate lookup in the drawing under way on this thread, if any.
+    #[must_use]
+    pub fn start() -> Self {
+        let at = DRAWINGS.with(|d| {
+            let mut d = d.borrow_mut();
+            let at = d.len().checked_sub(1)?;
+            d[at].walks += 1;
+            Some(at)
+        });
+        Self { at }
+    }
+}
+
+impl Drop for Walk {
+    fn drop(&mut self) {
+        let Some(at) = self.at else { return };
+        DRAWINGS.with(|d| {
+            let mut d = d.borrow_mut();
+            let Some(top) = d.get_mut(at) else { return };
+            top.walks = top.walks.saturating_sub(1);
+            if top.walks == 0
+                && let Some(waiting) = top.walking.take()
+                && !top.fonts.waiting.contains(&waiting)
+            {
+                top.fonts.waiting.push(waiting);
+            }
+        });
+    }
+}
+
+/// Ends the innermost drawing under way, handing what it recorded to the drawing around it
+/// too, when one is: the drawing of a picture inside a slide is part of the slide's.
+struct Pop {
+    finished: bool,
+}
+
+impl Pop {
+    fn finish(mut self) -> SlideFonts {
+        self.finished = true;
+        let fonts = DRAWINGS.with(|d| {
+            let mut d = d.borrow_mut();
+            let fonts = d.pop().map(|r| r.fonts).unwrap_or_default();
+            if let Some(outer) = d.last_mut() {
+                for row in &fonts.substituted {
+                    if !outer.fonts.substituted.contains(row) {
+                        outer.fonts.substituted.push(row.clone());
+                    }
+                }
+                for w in &fonts.waiting {
+                    if !outer.fonts.waiting.contains(w) {
+                        outer.fonts.waiting.push(w.clone());
+                    }
+                }
+            }
+            fonts
+        });
+        fonts
+    }
+}
+
+impl Drop for Pop {
+    /// A drawing that unwound still leaves the list as it found it.
+    fn drop(&mut self) {
+        if !self.finished {
+            DRAWINGS.with(|d| {
+                d.borrow_mut().pop();
+            });
+        }
+    }
+}
 
 /// What one slide's text was drawn in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,20 +150,14 @@ pub struct SlideFonts {
 }
 
 impl SlideFonts {
-    /// What `report` recorded since it was last read, emptying it: the answers of the
-    /// drawing made since.
-    #[must_use]
-    pub fn take(report: &FontReport) -> Self {
-        let mut substituted: Vec<FontSubstitution> = Vec::new();
-        for row in report.take_rows() {
-            if row.step.is_substitution() && !substituted.contains(&row) {
-                substituted.push(row);
-            }
-        }
-        Self {
-            substituted,
-            waiting: report.take_waiting(),
-        }
+    /// `draw` run as one drawing, with what its text was drawn in: every family a face of
+    /// another family answered and every file it waits for, through whatever chain it draws
+    /// on this thread, in the order first asked.
+    pub fn recording<R>(draw: impl FnOnce() -> R) -> (R, Self) {
+        DRAWINGS.with(|d| d.borrow_mut().push(Recording::default()));
+        let pop = Pop { finished: false };
+        let out = draw();
+        (out, pop.finish())
     }
 
     /// Whether the slide waits for a group: its text asked for a face whose file has not
@@ -158,6 +278,10 @@ impl DeckFontUse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::thread;
+
+    use crate::font_report::FontReport;
 
     fn row(requested: &str, step: FontStep, used: &str) -> FontSubstitution {
         FontSubstitution {
@@ -185,30 +309,57 @@ mod tests {
     }
 
     #[test]
-    fn a_slide_takes_only_its_own_drawing_and_leaves_the_named_faces_out() {
+    fn a_drawing_keeps_only_what_it_asked_and_leaves_the_named_faces_out() {
         let report = FontReport::new();
-        report.record("Calibri", FontStep::Mapped, Some("Carlito"));
-        report.record("Carlito", FontStep::Supplied, Some("Carlito"));
-        {
-            let _walk = report.walk();
+        let ((), first) = SlideFonts::recording(|| {
+            report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+            report.record("Carlito", FontStep::Supplied, Some("Carlito"));
+            // Outside a candidate lookup: a fallback list gathered ahead of need.
+            report.record_waiting(waiting("NotoSansCJKtc-Regular.otf", "sans-tc"));
+            let _walk = Walk::start();
             report.record_waiting(waiting("NotoSansCJKjp-Regular.otf", "sans-jp"));
-        }
-        let first = SlideFonts::take(&report);
+            report.record_waiting(waiting("NotoSansCJKsc-Regular.otf", "sans-sc"));
+        });
         assert_eq!(
             first.substituted,
             vec![row("Calibri", FontStep::Mapped, "Carlito")]
         );
         assert_eq!(first.groups(), vec!["sans-jp"]);
-        report.record("Cambria", FontStep::Mapped, Some("Caladea"));
-        let second = SlideFonts::take(&report);
+        // The same report, a second drawing: the rows it already holds are this drawing's too.
+        let ((), second) = SlideFonts::recording(|| {
+            report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+        });
         assert_eq!(
             second.substituted,
-            vec![row("Cambria", FontStep::Mapped, "Caladea")]
+            vec![row("Calibri", FontStep::Mapped, "Carlito")]
         );
-        assert!(
-            !second.waits(),
-            "the first drawing's wait was taken with it"
-        );
+        assert!(!second.waits(), "the first drawing's wait stays with it");
+        assert_eq!(report.take_asked().len(), 3);
+    }
+
+    #[test]
+    fn a_drawing_inside_another_is_part_of_it_and_drawings_on_two_threads_keep_apart() {
+        let report = FontReport::new();
+        let ((inner, ()), outer) = SlideFonts::recording(|| {
+            let inner = SlideFonts::recording(|| {
+                report.record("Cambria", FontStep::Mapped, Some("Caladea"));
+            });
+            report.record("Calibri", FontStep::Mapped, Some("Carlito"));
+            (inner.1, ())
+        });
+        assert_eq!(inner.substituted.len(), 1);
+        assert_eq!(outer.substituted.len(), 2);
+        let report = Arc::new(report);
+        let other = Arc::clone(&report);
+        let ((), here) = SlideFonts::recording(|| {
+            let there = thread::spawn(move || {
+                SlideFonts::recording(|| other.record("Arial", FontStep::Mapped, None)).1
+            })
+            .join()
+            .expect("the thread draws");
+            assert_eq!(there.substituted.len(), 1);
+        });
+        assert!(here.substituted.is_empty(), "{here:?}");
     }
 
     #[test]

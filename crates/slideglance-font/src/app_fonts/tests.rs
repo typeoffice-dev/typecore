@@ -1,4 +1,5 @@
 use super::*;
+use crate::drawn_fonts::{SlideFonts, Walk};
 use crate::font_report::FontReport;
 use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
 
@@ -263,37 +264,42 @@ fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
     let report = Arc::new(FontReport::new());
     let resolver =
         DeckFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
-    {
-        // One candidate: the Japanese serif is missing, so the lookup goes on to the Chinese
-        // one. The run would have been drawn in the first.
-        let _walk = report.walk();
-        assert!(resolver.resolve("Noto Serif CJK JP").is_none());
-        assert!(resolver.resolve("Noto Serif CJK SC").is_none());
-    }
-    {
-        let _walk = report.walk();
-        let bold = FontStyle {
-            bold: true,
-            italic: false,
-        };
-        assert!(
-            resolver
-                .resolve_variant("Noto Serif CJK JP", bold)
-                .is_none()
-        );
-    }
-    // A face asked for outside a candidate's lookup, as a fallback list gathered ahead of
-    // need asks, is not waited for.
-    assert!(resolver.resolve("Noto Sans CJK TC").is_none());
-    let files: Vec<String> = report.waiting().into_iter().map(|w| w.file).collect();
+    let bold = FontStyle {
+        bold: true,
+        italic: false,
+    };
+    let ((), drawn) = SlideFonts::recording(|| {
+        {
+            // One candidate: the Japanese serif is missing, so the lookup goes on to the
+            // Chinese one. The run would have been drawn in the first.
+            let _walk = Walk::start();
+            assert!(resolver.resolve("Noto Serif CJK JP").is_none());
+            assert!(resolver.resolve("Noto Serif CJK SC").is_none());
+        }
+        {
+            let _walk = Walk::start();
+            assert!(
+                resolver
+                    .resolve_variant("Noto Serif CJK JP", bold)
+                    .is_none()
+            );
+        }
+        // A face asked for outside a candidate's lookup, as a fallback list gathered ahead
+        // of need asks, is not waited for.
+        assert!(resolver.resolve("Noto Sans CJK TC").is_none());
+    });
+    let files: Vec<String> = drawn.waiting.into_iter().map(|w| w.file).collect();
     assert_eq!(
         files,
         ["NotoSerifCJKjp-Regular.otf", "NotoSerifCJKjp-Bold.otf"]
     );
+    // Every ask is kept for the layout memo, waits or not.
+    assert_eq!(report.take_asked().len(), 4);
     let silent = DeckFontResolver::new(BufferFontResolver::new(), app);
-    let _walk = report.walk();
-    assert!(silent.resolve("Noto Sans CJK SC").is_none());
-    drop(_walk);
-    assert_eq!(report.take_waiting().len(), 2);
-    assert!(report.waiting().is_empty());
+    let ((), unreported) = SlideFonts::recording(|| {
+        let _walk = Walk::start();
+        assert!(silent.resolve("Noto Sans CJK SC").is_none());
+    });
+    assert!(!unreported.waits());
+    assert!(report.take_asked().is_empty());
 }
