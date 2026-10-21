@@ -40,6 +40,10 @@ pub enum FontStep {
     /// `<a:fontScheme>` named a family that was supplied. Deterministic,
     /// because the name came out of the deck rather than off the machine.
     ThemeScript,
+    /// A later family of the element's own family list answered: an SVG
+    /// picture's `font-family` names several families and the first one
+    /// is absent. Deterministic, because the list came out of the deck.
+    Listed,
     /// A metric-compatible replacement from the mapping table answered
     /// (`Calibri` → `Carlito`).
     Mapped,
@@ -77,6 +81,7 @@ impl FontStep {
             FontStep::ThemeScript => "theme-script",
             FontStep::Mapped => "mapped",
             FontStep::CjkFallback => "cjk-fallback",
+            FontStep::Listed => "listed",
             FontStep::System => "system",
             FontStep::LastResort => "last-resort",
             FontStep::Unresolved => "unresolved",
@@ -374,6 +379,7 @@ impl FontReport {
                             FontStep::ThemeScript => "the deck's own theme font",
                             FontStep::Mapped => "a metric-compatible replacement",
                             FontStep::CjkFallback => "a platform CJK fallback",
+                            FontStep::Listed => "a later family of its own family list",
                             FontStep::System => "PowerPoint's substitute for an absent face",
                             FontStep::LastResort => "the app set's last resort",
                             FontStep::Supplied | FontStep::Installed | FontStep::Unresolved => {
