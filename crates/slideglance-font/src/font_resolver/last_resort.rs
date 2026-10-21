@@ -103,13 +103,35 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         answer
     }
 
+    fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
+        let face = self.inner.resolve_added(name);
+        if face.is_none() && self.last_resort.is_empty() {
+            self.report.record(name, FontStep::Unresolved, None);
+        }
+        face
+    }
+
+    fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
+        let answer = self.inner.resolve_added_answered(name);
+        if answer.is_none() && self.last_resort.is_empty() {
+            self.report.record(name, FontStep::Unresolved, None);
+        }
+        answer
+    }
+
     fn resolve_candidate(
         &self,
         requested: &str,
         candidate: &str,
         step: FontStep,
     ) -> Option<Arc<FontFace>> {
-        let answer = self.inner.resolve_answered(candidate)?;
+        // A candidate the chain added in place of the deck's own families
+        // is asked as one, so the machine's faces do not answer it.
+        let answer = if names_own_family(step) {
+            self.inner.resolve_answered(candidate)
+        } else {
+            self.inner.resolve_added_answered(candidate)
+        }?;
         // The run's own family answering as itself is not a
         // substitution. Anything else is one, whether the chain builder
         // put the candidate there (its `step`) or the inner chain
@@ -161,6 +183,10 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         self.inner.resolve_variant_face(name, style)
     }
 
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_face_added(name, style)
+    }
+
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
         self.inner.declared_faces()
     }
@@ -184,5 +210,9 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
 impl<R: FontVariantResolver> FontVariantResolver for LastResortResolver<R> {
     fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         self.inner.resolve_variant(name, style)
+    }
+
+    fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_added(name, style)
     }
 }

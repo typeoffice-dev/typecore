@@ -13,7 +13,10 @@
 //! TrueType outlines become `FontFile2` under `CIDFontType2`, CFF
 //! outlines the subset's `CFF ` table in `FontFile3` under
 //! `CIDFontType0`. A face `subsetter` refuses is embedded not at all and
-//! its runs keep their outlines alone.
+//! its runs keep their outlines alone, and so is a face whose `OS/2`
+//! `fsType` does not permit embedding it: restricted-license embedding, or
+//! bitmap embedding only ([`embedding_permitted`]). Such a face is often
+//! one installed on the machine, which a deck neither carries nor pins.
 //!
 //! A face carrying variation axes is embedded at its default instance,
 //! because `subsetter` is built without `variable-fonts`. What that
@@ -38,7 +41,7 @@ use pdf_writer::types::{CidFontType, FontFlags, SystemInfo};
 use pdf_writer::{Filter, Finish, Name, Rect, Ref, Str};
 use slideglance_font::FontFace;
 use subsetter::GlyphRemapper;
-use ttf_parser::{Face, GlyphId, RawFace, Tag};
+use ttf_parser::{Face, GlyphId, Permissions, RawFace, Tag};
 
 use crate::writer::{Writer, deflate};
 
@@ -176,6 +179,17 @@ impl Embedded {
     }
 }
 
+/// Whether the face's license, as its `OS/2` `fsType` states it, lets its
+/// outlines be embedded in a document: not where it asks for
+/// restricted-license embedding (nothing may be embedded) or allows
+/// bitmaps alone. `ttf-parser` reads the bits by the table's version, the
+/// most permissive bit winning before version 3. A face with no `OS/2`
+/// table states no restriction.
+pub(crate) fn embedding_permitted(face: &Face<'_>) -> bool {
+    !matches!(face.permissions(), Some(Permissions::Restricted))
+        && face.is_outline_embedding_allowed()
+}
+
 /// How many 1/1000 of the em `units` font units are.
 fn thousandths(units: f64, upem: f64) -> f32 {
     (units * 1000.0 / upem) as f32
@@ -185,6 +199,9 @@ fn thousandths(units: f64, upem: f64) -> f32 {
 /// `ToUnicode` map and one or two `Type0` dictionaries.
 fn embed_face(writer: &mut Writer, position: usize, face: &Collected) -> Option<EmbeddedFace> {
     let parsed = Face::parse(&face.data, face.index).ok()?;
+    if !embedding_permitted(&parsed) {
+        return None;
+    }
     let upem = f64::from(parsed.units_per_em());
     if upem <= 0.0 {
         return None;

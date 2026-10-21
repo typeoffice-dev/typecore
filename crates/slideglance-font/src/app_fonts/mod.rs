@@ -36,9 +36,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
-use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::installed::InstalledFonts;
 use crate::opentype::{FontError, FontFace};
 use crate::text_measurer::FontStyle;
+
+mod deck;
+
+pub use deck::{DeckFontResolver, InstalledSeen};
 
 const LOCK: &str = include_str!("../../../../fonts/fonts.lock");
 
@@ -380,6 +385,10 @@ pub struct AppFonts {
     /// Files asked for that the source answered `WouldBlock` for and that have not been read
     /// since.
     pending: Mutex<BTreeSet<String>>,
+    /// The faces installed on the machine, read between the deck's faces and the set's
+    /// where the host turned them on ([`Self::with_installed`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    installed: Option<Arc<InstalledFonts>>,
 }
 
 impl fmt::Debug for AppFonts {
@@ -404,7 +413,40 @@ impl AppFonts {
             held: Mutex::new(BTreeMap::new()),
             failures: Mutex::new(Vec::new()),
             pending: Mutex::new(BTreeSet::new()),
+            #[cfg(not(target_arch = "wasm32"))]
+            installed: None,
         })
+    }
+
+    /// The set reading `installed` between the deck's own faces and its own: the step a
+    /// desktop app turns on from 「컴퓨터에 설치된 글꼴 사용」 and the CLI from
+    /// `--system-fonts`. Only the families a deck names are looked up there
+    /// ([`crate::installed`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn with_installed(mut self, installed: Arc<InstalledFonts>) -> Self {
+        self.installed = Some(installed);
+        self
+    }
+
+    /// The installed faces the set reads, when the host turned them on.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn installed(&self) -> Option<&Arc<InstalledFonts>> {
+        self.installed.as_ref()
+    }
+
+    /// The installed faces as they stand: what a build measuring now reads.
+    #[must_use]
+    pub fn installed_seen(&self) -> InstalledSeen {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            InstalledSeen::of(self.installed.as_ref().map(|i| i.index()))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            InstalledSeen::default()
+        }
     }
 
     /// The set the lock pins, read through `source`, refused when it reads none of the
@@ -596,56 +638,6 @@ impl AppFonts {
             file: file.file.clone(),
             error,
         })
-    }
-}
-
-/// The deck's own faces, then the app set: the first link of every chain a deck is measured
-/// and drawn with.
-///
-/// The deck's faces (embedded and from its `fonts/` folder) answer first, by every name they
-/// report; a family they do not carry is read from the app set. The substitution table, the
-/// glyph-link lists and the last resort wrap this from outside
-/// ([`crate::font_resolver::standard_resolver_chain`]).
-pub struct DeckFontResolver {
-    deck: BufferFontResolver,
-    app: Arc<AppFonts>,
-}
-
-impl DeckFontResolver {
-    /// `deck`'s faces ahead of `app`'s.
-    #[must_use]
-    pub fn new(deck: BufferFontResolver, app: Arc<AppFonts>) -> Self {
-        Self { deck, app }
-    }
-}
-
-impl FontResolver for DeckFontResolver {
-    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
-        self.deck
-            .resolve(name)
-            .or_else(|| self.app.face(name, FontStyle::default()))
-    }
-
-    fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
-        self.resolve_variant(name, style)
-    }
-
-    fn declared_faces(&self) -> Vec<Arc<FontFace>> {
-        self.deck.declared_faces()
-    }
-}
-
-impl FontVariantResolver for DeckFontResolver {
-    fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
-        // A deck that carries the family answers for all of its styles, so a bold run of a
-        // deck face is never drawn in the app set's bold of a same-named family.
-        if self.deck.resolve(name).is_some() {
-            return self.deck.resolve_variant(name, style);
-        }
-        if !style.bold && !style.italic {
-            return None;
-        }
-        self.app.face(name, style)
     }
 }
 
