@@ -87,7 +87,10 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
     }
 
     fn resolve_theme(&self, requested: &str, theme_family: &str) -> Option<Arc<FontFace>> {
-        let face = self.inner.resolve(theme_family)?;
+        let face = {
+            let _walk = self.report.walk();
+            self.inner.resolve(theme_family)
+        }?;
         self.report
             .record(requested, FontStep::ThemeScript, Some(theme_family));
         Some(face)
@@ -109,7 +112,10 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         candidate: &str,
         step: FontStep,
     ) -> Option<Arc<FontFace>> {
-        let answer = self.inner.resolve_answered(candidate)?;
+        let answer = {
+            let _walk = self.report.walk();
+            self.inner.resolve_answered(candidate)
+        }?;
         // The run's own family answering as itself is not a
         // substitution. Anything else is one, whether the chain builder
         // put the candidate there (its `step`) or the inner chain

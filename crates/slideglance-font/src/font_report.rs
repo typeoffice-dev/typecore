@@ -20,6 +20,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::app_fonts::WaitingFace;
+
 /// The step of the chain that answered for one family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FontStep {
@@ -105,6 +107,29 @@ pub struct FontReport {
     /// lines with the ratio-based measurer. See
     /// [`FontReport::note_heuristic_measurement`].
     heuristic_measurement: AtomicBool,
+    /// The app-set files text waits for, once each, in the order they were
+    /// first asked for.
+    waiting: Mutex<Vec<WaitingFace>>,
+    /// The first file the candidate lookup under way asked for that had
+    /// not arrived.
+    walking: Mutex<Option<WaitingFace>>,
+    /// How many candidate lookups are under way ([`FontReport::walk`]).
+    walks: AtomicUsize,
+    /// Every app-set file asked for that had not arrived, by any lookup,
+    /// once each in the order first asked.
+    asked: Mutex<Vec<WaitingFace>>,
+}
+
+/// A candidate lookup under way ([`FontReport::walk`]); dropping it ends the
+/// lookup.
+pub struct Walk<'r> {
+    report: &'r FontReport,
+}
+
+impl Drop for Walk<'_> {
+    fn drop(&mut self) {
+        self.report.end_walk();
+    }
 }
 
 impl FontReport {
@@ -138,6 +163,81 @@ impl FontReport {
         if !rows.contains(&row) {
             rows.push(row);
         }
+    }
+
+    /// Record that an app-set face was asked for whose file has not
+    /// arrived. Only a lookup of one of a run's own candidates counts
+    /// ([`walk`](Self::walk)): the first file it waits for is the face the
+    /// run would be drawn in, and the files it asks after it are asked only
+    /// because that one is missing. A fallback list a measurer gathers ahead
+    /// of need asks for faces a run draws with only where the faces before
+    /// them lack a character, and is not counted as a wait; every ask is
+    /// kept for [`take_asked`](Self::take_asked).
+    pub fn record_waiting(&self, waiting: WaitingFace) {
+        if let Ok(mut asked) = self.asked.lock()
+            && !asked.contains(&waiting)
+        {
+            asked.push(waiting.clone());
+        }
+        if self.walks.load(Ordering::Acquire) == 0 {
+            return;
+        }
+        let Ok(mut walking) = self.walking.lock() else {
+            // As in `record`: a lost row is not a reason to fail the render.
+            return;
+        };
+        walking.get_or_insert(waiting);
+    }
+
+    /// Marks the lookup of one of a run's candidates until the guard drops:
+    /// the first file it waits for is recorded then
+    /// ([`record_waiting`](Self::record_waiting)).
+    #[must_use]
+    pub fn walk(&self) -> Walk<'_> {
+        self.walks.fetch_add(1, Ordering::AcqRel);
+        Walk { report: self }
+    }
+
+    /// Keeps the file the lookup ending now waited for.
+    fn end_walk(&self) {
+        if self.walks.fetch_sub(1, Ordering::AcqRel) != 1 {
+            return;
+        }
+        let Some(waiting) = self.walking.lock().ok().and_then(|mut w| w.take()) else {
+            return;
+        };
+        if let Ok(mut list) = self.waiting.lock()
+            && !list.contains(&waiting)
+        {
+            list.push(waiting);
+        }
+    }
+
+    /// The app-set files text waits for, in the order they were first
+    /// asked for.
+    #[must_use]
+    pub fn waiting(&self) -> Vec<WaitingFace> {
+        self.waiting.lock().map(|l| l.clone()).unwrap_or_default()
+    }
+
+    /// Every app-set file asked for since the last take that had not
+    /// arrived, by any lookup, emptying the list: what text measured since
+    /// may be measured otherwise once one of them arrives, whether or not it
+    /// waits for it ([`waiting`](Self::waiting)).
+    pub fn take_asked(&self) -> Vec<WaitingFace> {
+        self.asked
+            .lock()
+            .map(|mut l| std::mem::take(&mut *l))
+            .unwrap_or_default()
+    }
+
+    /// [`waiting`](Self::waiting), emptying the list: what one part's or
+    /// one drawing's text waits for since the last take.
+    pub fn take_waiting(&self) -> Vec<WaitingFace> {
+        self.waiting
+            .lock()
+            .map(|mut l| std::mem::take(&mut *l))
+            .unwrap_or_default()
     }
 
     /// Every family the chain was asked for and what answered it, by

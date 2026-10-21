@@ -58,6 +58,7 @@ pub mod candidates;
 pub mod caps;
 pub mod cjk_fallback;
 pub mod decoration;
+pub mod drawn_fonts;
 pub mod embedded;
 pub mod extracted_metrics;
 pub mod fallback;
@@ -94,8 +95,9 @@ pub mod web_font;
 pub mod word_bounds;
 
 pub use app_fonts::{
-    AppFontError, AppFontFile, AppFontSource, AppFonts, AppStyle, ArrivingSource, DeckFontResolver,
-    DirectorySource, LAST_RESORT_FAMILIES, MemorySource, app_font_files,
+    AppFontError, AppFontFile, AppFontGroup, AppFontSource, AppFonts, AppLookup, AppStyle,
+    ArrivingSource, DeckFontResolver, DirectorySource, LAST_RESORT_FAMILIES, MemorySource,
+    WaitingFace, app_font_files, app_font_groups,
 };
 pub use bidi::{base_is_rtl, char_levels, effective_alignment, visual_chars, visual_order};
 pub use candidates::{
@@ -105,6 +107,7 @@ pub use candidates::{
     script_font_slots,
 };
 pub use cjk_fallback::{CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts};
+pub use drawn_fonts::{DeckFontUse, SlideFonts, SubstitutedFamily, WaitingGroup};
 pub use extracted_metrics::{
     Face as ExtractedFace, extracted_face, extracted_faces, width_change_percent,
 };
@@ -128,7 +131,7 @@ pub use font_resolver::{
     standard_resolver_chain_reporting,
 };
 pub use font_set::{
-    ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
+    DeckFaceSet, ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
     font_set_measurer_reporting,
 };
 pub use kinsoku::{

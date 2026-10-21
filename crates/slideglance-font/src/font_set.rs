@@ -8,6 +8,7 @@
 //! platform.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use crate::app_fonts::{AppFonts, DeckFontResolver};
@@ -79,7 +80,8 @@ pub fn deck_resolver_parsed(
     app: &Arc<AppFonts>,
     report: &Arc<FontReport>,
 ) -> impl FontVariantResolver + Send + Sync + 'static + use<> {
-    let deck = DeckFontResolver::new(keyed_parsed(fonts), Arc::clone(app));
+    let deck =
+        DeckFontResolver::reporting(keyed_parsed(fonts), Arc::clone(app), Arc::clone(report));
     let chain = standard_resolver_chain_reporting(
         deck,
         default_font_mapping(),
@@ -87,6 +89,59 @@ pub fn deck_resolver_parsed(
         Arc::clone(report),
     );
     LastResortResolver::new(chain, app.last_resort_faces(), Arc::clone(report))
+}
+
+/// What a deck's chain is made of ([`deck_resolver_parsed`]): its own parsed faces, the app
+/// set and the substitution table. A caller that wants one drawing's answers alone makes a
+/// chain for that drawing ([`DeckFaceSet::chain`]) with a report of its own: the faces are
+/// shared, so making it costs a lookup table of the deck's own faces and no parsing.
+#[derive(Clone)]
+pub struct DeckFaceSet {
+    fonts: Vec<Arc<ParsedSetFont>>,
+    app: Arc<AppFonts>,
+    mapping: FontMapping,
+}
+
+impl DeckFaceSet {
+    /// The deck's own faces `fonts` (its `fonts/` folder's and its embedded ones, of higher
+    /// priority last) ahead of `app`.
+    #[must_use]
+    pub fn new(fonts: Vec<Arc<ParsedSetFont>>, app: Arc<AppFonts>) -> Self {
+        Self {
+            fonts,
+            app,
+            mapping: default_font_mapping(),
+        }
+    }
+
+    /// A chain over the set recording into `report`, as [`deck_resolver_parsed`] makes it.
+    #[must_use]
+    pub fn chain(
+        &self,
+        report: &Arc<FontReport>,
+    ) -> impl FontVariantResolver + Send + Sync + 'static + use<> {
+        deck_resolver_parsed(&self.fonts, &self.app, report)
+    }
+
+    /// The substitution table the chain maps an Office family through.
+    #[must_use]
+    pub fn mapping(&self) -> &FontMapping {
+        &self.mapping
+    }
+
+    /// The app set the chain reads.
+    #[must_use]
+    pub fn app(&self) -> &Arc<AppFonts> {
+        &self.app
+    }
+}
+
+impl fmt::Debug for DeckFaceSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DeckFaceSet")
+            .field("fonts", &self.fonts.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// One font file of a set with every face of it parsed, and the family it is registered

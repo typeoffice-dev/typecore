@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
+use crate::font_report::FontReport;
 use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
 use crate::opentype::{FontError, FontFace};
 use crate::text_measurer::FontStyle;
@@ -108,8 +109,31 @@ pub struct AppFontFile {
     pub also: Option<String>,
     /// Which face of the family it is.
     pub style: AppStyle,
+    /// The group the apps fetch the file with ([`AppFontGroup`]).
+    pub group: String,
+    /// Whether the file's group ships with the apps rather than being fetched on request.
+    pub essential: bool,
+    /// The file's size in bytes.
+    pub bytes: u64,
     /// The SHA-256 the bytes must have.
     pub sha256: [u8; 32],
+}
+
+/// A group of the set's files that the apps ship or fetch together: a language and design of
+/// the CJK faces (`sans-jp`, `serif-kr`), or `base`, every face that is not CJK. The lock
+/// names each file's group; a group's size is the sum of its files'.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppFontGroup {
+    /// The group's identifier as the lock spells it: stable, and what the apps key the
+    /// group's localized name by.
+    pub id: String,
+    /// Whether the apps ship the group: the essential set (plan 04, D11). Every other group
+    /// is fetched only on the user's confirmation.
+    pub essential: bool,
+    /// The sum of its files' sizes, in bytes.
+    pub bytes: u64,
+    /// Its files, by file name, in lock order.
+    pub files: Vec<String>,
 }
 
 /// Why the set or one of its files could not be used.
@@ -172,6 +196,37 @@ pub fn app_font_files() -> Result<Vec<AppFontFile>, AppFontError> {
     parse_lock(LOCK)
 }
 
+/// The groups of the set's files, in the order the lock first names each.
+///
+/// # Errors
+///
+/// [`AppFontError::Lock`] when the lock does not read.
+pub fn app_font_groups() -> Result<Vec<AppFontGroup>, AppFontError> {
+    Ok(groups_of(&app_font_files()?))
+}
+
+fn groups_of(files: &[AppFontFile]) -> Vec<AppFontGroup> {
+    let mut groups: Vec<AppFontGroup> = Vec::new();
+    for file in files {
+        let at = match groups.iter().position(|g| g.id == file.group) {
+            Some(at) => at,
+            None => {
+                groups.push(AppFontGroup {
+                    id: file.group.clone(),
+                    essential: file.essential,
+                    bytes: 0,
+                    files: Vec::new(),
+                });
+                groups.len() - 1
+            }
+        };
+        let group = &mut groups[at];
+        group.bytes += file.bytes;
+        group.files.push(file.file.clone());
+    }
+    groups
+}
+
 fn parse_lock(text: &str) -> Result<Vec<AppFontFile>, AppFontError> {
     let mut entries: Vec<(usize, BTreeMap<&str, &str>)> = Vec::new();
     for (index, raw) in text.lines().enumerate() {
@@ -191,11 +246,23 @@ fn parse_lock(text: &str) -> Result<Vec<AppFontFile>, AppFontError> {
         let (key, value) = line
             .split_once('=')
             .ok_or_else(|| bad("expected key = \"value\""))?;
-        let value = value
-            .trim()
-            .strip_prefix('"')
-            .and_then(|rest| rest.strip_suffix('"'))
-            .ok_or_else(|| bad("the value is not a quoted string"))?;
+        let value = value.trim();
+        let value = match value.strip_prefix('"') {
+            Some(rest) => rest
+                .strip_suffix('"')
+                .ok_or_else(|| bad("the quoted string does not end"))?,
+            None if value == "true"
+                || value == "false"
+                || (!value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())) =>
+            {
+                value
+            }
+            None => {
+                return Err(bad(
+                    "the value is not a quoted string, an integer or a boolean",
+                ));
+            }
+        };
         let (_, fields) = entries
             .last_mut()
             .ok_or_else(|| bad("a key before the first [[file]]"))?;
@@ -219,11 +286,23 @@ fn parse_lock(text: &str) -> Result<Vec<AppFontFile>, AppFontError> {
         let style = AppStyle::parse(style).ok_or_else(|| bad(format!("unknown style {style}")))?;
         let sha256 = decode_sha256(field("sha256")?)
             .ok_or_else(|| bad("sha256 is not 64 hexadecimal digits".to_string()))?;
+        let group = field("group")?;
+        let essential = match fields.get("essential").copied() {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(other) => return Err(bad(format!("essential is not a boolean: {other}"))),
+        };
+        let bytes = field("bytes")?
+            .parse::<u64>()
+            .map_err(|_| bad("bytes is not an integer".to_string()))?;
         files.push(AppFontFile {
             file: file.to_string(),
             family: family.to_string(),
             also: fields.get("also").map(|name| (*name).to_string()),
             style,
+            group: group.to_string(),
+            essential,
+            bytes,
             sha256,
         });
     }
@@ -256,6 +335,14 @@ pub trait AppFontSource: Send + Sync {
     /// `WouldBlock` for can now be read. A source that never answers `WouldBlock` keeps 0.
     fn generation(&self) -> u64 {
         0
+    }
+
+    /// Whether `file`, which the source answered `WouldBlock` for, may be read now. A build
+    /// that measured text waiting for it measures that text again once it has; the default
+    /// answers yes, so a source that cannot tell has every waiting text measured again at each
+    /// arrival.
+    fn has_arrived(&self, _file: &str) -> bool {
+        true
     }
 }
 
@@ -368,6 +455,10 @@ impl AppFontSource for ArrivingSource {
     fn generation(&self) -> u64 {
         self.shared.arrivals.load(Ordering::Acquire)
     }
+
+    fn has_arrived(&self, file: &str) -> bool {
+        self.holds(file)
+    }
 }
 
 /// The app font set over one source, reading each file on first request.
@@ -437,20 +528,37 @@ impl AppFonts {
     /// without regard to ASCII case.
     #[must_use]
     pub fn face(&self, family: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        match self.lookup(family, style) {
+            AppLookup::Face(face) => Some(face),
+            AppLookup::Waiting(_) | AppLookup::Absent => None,
+        }
+    }
+
+    /// [`face`](Self::face), saying why a family the set holds answers no face: its file has
+    /// not arrived ([`AppLookup::Waiting`]), as against the set holding no such face or its
+    /// file failing ([`AppLookup::Absent`]).
+    #[must_use]
+    pub fn lookup(&self, family: &str, style: FontStyle) -> AppLookup {
         let wanted = AppStyle::of(style);
         let pick = |accept: AppStyle| {
             self.files
                 .iter()
                 .position(|file| file.style == accept && Self::answers_to(file, family))
         };
-        let index = pick(wanted).or_else(|| {
+        let Some(index) = pick(wanted).or_else(|| {
             if wanted == AppStyle::Regular {
                 pick(AppStyle::Variable)
             } else {
                 None
             }
-        })?;
-        self.load(index)
+        }) else {
+            return AppLookup::Absent;
+        };
+        match self.load(index) {
+            Loaded::Face(face) => AppLookup::Face(face),
+            Loaded::Waiting => AppLookup::Waiting(WaitingFace::of(&self.files[index])),
+            Loaded::Failed => AppLookup::Absent,
+        }
     }
 
     fn answers_to(file: &AppFontFile, family: &str) -> bool {
@@ -544,10 +652,17 @@ impl AppFonts {
         self.source.generation()
     }
 
-    fn load(&self, index: usize) -> Option<Arc<FontFace>> {
+    /// Whether a file the source answered `WouldBlock` for may be read now
+    /// ([`AppFontSource::has_arrived`]).
+    #[must_use]
+    pub fn has_arrived(&self, file: &str) -> bool {
+        self.source.has_arrived(file)
+    }
+
+    fn load(&self, index: usize) -> Loaded {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(face) = held.get(&index) {
-            return face.clone();
+            return Loaded::of(face.clone());
         }
         let file = &self.files[index];
         let face = match self.read_checked(file) {
@@ -564,7 +679,7 @@ impl AppFonts {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(file.file.clone());
-                return None;
+                return Loaded::Waiting;
             }
             Err(error) => {
                 self.failures
@@ -575,7 +690,7 @@ impl AppFonts {
             }
         };
         held.insert(index, face.clone());
-        face
+        Loaded::of(face)
     }
 
     fn read_checked(&self, file: &AppFontFile) -> Result<FontFace, AppFontError> {
@@ -599,6 +714,50 @@ impl AppFonts {
     }
 }
 
+/// What [`AppFonts::lookup`] answers for a family in a style.
+#[derive(Debug, Clone)]
+pub enum AppLookup {
+    /// The face, read and checked.
+    Face(Arc<FontFace>),
+    /// The set holds the face, and its file has not arrived: the source answered
+    /// [`io::ErrorKind::WouldBlock`] (a group the apps fetch only on the user's
+    /// confirmation, or a file a browser is still fetching).
+    Waiting(WaitingFace),
+    /// The set holds no such face, or its file could not be used.
+    Absent,
+}
+
+/// A file of the set that text asked for and that has not arrived.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WaitingFace {
+    /// The file, by file name.
+    pub file: String,
+    /// Its group ([`AppFontGroup::id`]).
+    pub group: String,
+}
+
+impl WaitingFace {
+    fn of(file: &AppFontFile) -> Self {
+        Self {
+            file: file.file.clone(),
+            group: file.group.clone(),
+        }
+    }
+}
+
+/// What reading one file of the set gave.
+enum Loaded {
+    Face(Arc<FontFace>),
+    Waiting,
+    Failed,
+}
+
+impl Loaded {
+    fn of(face: Option<Arc<FontFace>>) -> Self {
+        face.map_or(Self::Failed, Self::Face)
+    }
+}
+
 /// The deck's own faces, then the app set: the first link of every chain a deck is measured
 /// and drawn with.
 ///
@@ -609,13 +768,49 @@ impl AppFonts {
 pub struct DeckFontResolver {
     deck: BufferFontResolver,
     app: Arc<AppFonts>,
+    /// Where an app-set face asked for whose file has not arrived is recorded
+    /// ([`FontReport::record_waiting`]).
+    report: Option<Arc<FontReport>>,
 }
 
 impl DeckFontResolver {
     /// `deck`'s faces ahead of `app`'s.
     #[must_use]
     pub fn new(deck: BufferFontResolver, app: Arc<AppFonts>) -> Self {
-        Self { deck, app }
+        Self {
+            deck,
+            app,
+            report: None,
+        }
+    }
+
+    /// [`new`](Self::new), recording into `report` every app-set face asked for whose file
+    /// has not arrived, so the text that asked for it is known to wait for its group.
+    #[must_use]
+    pub fn reporting(
+        deck: BufferFontResolver,
+        app: Arc<AppFonts>,
+        report: Arc<FontReport>,
+    ) -> Self {
+        Self {
+            deck,
+            app,
+            report: Some(report),
+        }
+    }
+
+    /// The app set's face of `family` in `style`, recording a file that has not arrived.
+    fn app_face(&self, family: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        match self.app.lookup(family, style) {
+            AppLookup::Face(face) => Some(face),
+            AppLookup::Waiting(waiting) => {
+                if let Some(report) = &self.report {
+                    report.record_waiting(waiting);
+                }
+                None
+            }
+            AppLookup::Absent => None,
+        }
     }
 }
 
@@ -623,7 +818,7 @@ impl FontResolver for DeckFontResolver {
     fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
         self.deck
             .resolve(name)
-            .or_else(|| self.app.face(name, FontStyle::default()))
+            .or_else(|| self.app_face(name, FontStyle::default()))
     }
 
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
@@ -645,7 +840,7 @@ impl FontVariantResolver for DeckFontResolver {
         if !style.bold && !style.italic {
             return None;
         }
-        self.app.face(name, style)
+        self.app_face(name, style)
     }
 }
 
