@@ -41,7 +41,7 @@ use ttf_parser::Face;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::cjk_fallback::GlyphLinkStyle;
-use crate::font_resolver::FontResolver;
+use crate::font_resolver::{ChosenFaces, FontResolver};
 use crate::opentype::FontFace;
 use crate::script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 use crate::shaping::{
@@ -241,7 +241,13 @@ impl FallbackFaces {
             declared: by_style(resolver.declared_faces(), style),
             chain_end: resolver.chain_end_faces(),
             style,
-            math: resolve(MATH_FACE),
+            // The family PowerPoint looks a math symbol up in, whatever the run names: asked
+            // as a chosen one, so no face installed on the machine answers it.
+            math: {
+                let chosen = ChosenFaces::all(resolver);
+                crate::variants::resolve_styled(&chosen, MATH_FACE, style)
+                    .or_else(|| chosen.resolve_answered(MATH_FACE).map(|answer| answer.face))
+            },
             east_asian_lang: crate::kinsoku::east_asian_language(
                 props.lang.as_deref(),
                 props.alt_lang.as_deref(),

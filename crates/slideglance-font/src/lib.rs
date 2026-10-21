@@ -128,7 +128,7 @@ pub use font_metric::{
 };
 pub use font_report::{FontReport, FontStep, FontSubstitution, InstalledRecord};
 pub use font_resolver::{
-    Answer, BareFamilyClaims, BufferFontResolver, ChainFontResolver, FontResolver,
+    Answer, BareFamilyClaims, BufferFontResolver, ChainFontResolver, ChosenFaces, FontResolver,
     FontVariantResolver, LastResortResolver, standard_resolver_chain,
     standard_resolver_chain_reporting,
 };

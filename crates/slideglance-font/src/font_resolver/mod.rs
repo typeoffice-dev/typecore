@@ -100,6 +100,7 @@ mod bare_family;
 mod blanket;
 mod buffer;
 mod chain;
+mod chosen;
 mod cjk;
 mod last_resort;
 mod mapped;
@@ -107,6 +108,7 @@ mod mapped;
 pub use bare_family::*;
 pub use buffer::*;
 pub use chain::*;
+pub use chosen::*;
 pub use cjk::*;
 pub use last_resort::*;
 pub(crate) use mapped::*;
@@ -275,6 +277,13 @@ pub trait FontResolver {
     /// its variant slots, and every wrapper forwards.
     fn resolve_variant_face(&self, _name: &str, _style: FontStyle) -> Option<Arc<FontFace>> {
         None
+    }
+
+    /// [`Self::resolve_variant_face`] for a name the chain or the renderer
+    /// added ([`Self::resolve_added`]). The default answers as
+    /// [`Self::resolve_variant_face`], and every wrapper forwards.
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolve_variant_face(name, style)
     }
 
     /// Every face this resolver holds, in the order the host declared
