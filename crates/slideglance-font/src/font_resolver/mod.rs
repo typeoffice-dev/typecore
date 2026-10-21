@@ -352,11 +352,12 @@ pub trait FontVariantResolver: FontResolver {
 
 /// Whether a candidate the chain builder put in a run's chain under `step`
 /// is a family the deck itself names (the run's own typeface, the theme's
-/// entry for its script) rather than one the chain added in its place.
+/// entry for its script, a later family of an SVG picture's own list)
+/// rather than one the chain added in its place.
 pub(crate) fn names_own_family(step: FontStep) -> bool {
     matches!(
         step,
-        FontStep::Supplied | FontStep::Installed | FontStep::ThemeScript
+        FontStep::Supplied | FontStep::Installed | FontStep::ThemeScript | FontStep::Listed
     )
 }
 
