@@ -106,7 +106,7 @@ struct Pop {
 impl Pop {
     fn finish(mut self) -> SlideFonts {
         self.finished = true;
-        let fonts = DRAWINGS.with(|d| {
+        DRAWINGS.with(|d| {
             let mut d = d.borrow_mut();
             let fonts = d.pop().map(|r| r.fonts).unwrap_or_default();
             if let Some(outer) = d.last_mut() {
@@ -122,8 +122,7 @@ impl Pop {
                 }
             }
             fonts
-        });
-        fonts
+        })
     }
 }
 
