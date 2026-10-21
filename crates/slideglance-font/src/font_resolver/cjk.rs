@@ -135,6 +135,10 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
         self.inner.resolve_variant_face(name, style)
     }
 
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.inner.resolve_variant_face_added(name, style)
+    }
+
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
         self.inner.declared_faces()
     }

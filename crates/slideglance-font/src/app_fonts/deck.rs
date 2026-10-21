@@ -222,6 +222,10 @@ impl FontResolver for DeckFontResolver {
         self.resolve_variant(name, style)
     }
 
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolve_variant_added(name, style)
+    }
+
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
         self.deck.declared_faces()
     }

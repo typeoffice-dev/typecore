@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use slideglance_font::{
-    AppFonts, CjkPlatform, DirectorySource, FontMapping, FontReport, FontResolver, FontStep,
-    FontStyle, InstalledFonts, PairedTextMeasurer, ScriptFontContext, SetFont, TextMeasurer,
-    deck_resolver, default_font_mapping,
+    AppFonts, ChosenFaces, CjkPlatform, DirectorySource, FontMapping, FontReport, FontResolver,
+    FontStep, FontStyle, InstalledFonts, PairedTextMeasurer, ScriptFontContext, SetFont,
+    TextMeasurer, deck_resolver, default_font_mapping,
 };
 
 const SIZE_PT: f64 = 18.0;
@@ -227,4 +227,25 @@ fn a_substitute_is_taken_from_the_app_set_and_not_from_the_machine() {
         .map(|row| row.step)
         .collect();
     assert_eq!(carlito, vec![FontStep::Installed]);
+}
+
+/// A family the renderer chose is asked as a substitute, though the machine has it, and so
+/// is its style-suffixed spelling; the same name asked plainly is answered by the machine.
+#[test]
+fn a_chosen_family_is_not_asked_of_the_machine() {
+    let folder = Folder::new("chosen");
+    folder.put("Carlito-Regular.ttf");
+    let app = with_installed(&folder);
+    let report = Arc::new(FontReport::new());
+    let chain = deck_resolver(&[], &app, &report).expect("no deck faces to parse");
+    let chosen = ChosenFaces::of(&chain, ["Carlito"]);
+    assert!(chosen.resolve("Carlito").is_some());
+    // The suffixed spelling a styled lookup asks first is not asked of the machine either.
+    let _ = chosen.resolve("Carlito Bold");
+    let record = report.take_installed();
+    assert!(record.is_empty(), "{record:?}");
+    assert!(ChosenFaces::all(&chain).resolve("Carlito").is_some());
+    assert!(report.take_installed().is_empty());
+    assert!(chain.resolve("Carlito").is_some());
+    assert_eq!(report.take_installed().used.len(), 1);
 }

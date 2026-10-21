@@ -111,6 +111,12 @@ impl FontResolver for ChainFontResolver {
             .find_map(|resolver| resolver.resolve_variant_face(name, style))
     }
 
+    fn resolve_variant_face_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.resolvers
+            .iter()
+            .find_map(|resolver| resolver.resolve_variant_face_added(name, style))
+    }
+
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
         // Each link's faces in the order the links are asked, so a face
         // of an earlier link is tried before a later one's.
