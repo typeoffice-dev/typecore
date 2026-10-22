@@ -6,13 +6,14 @@
 # this in lockf), and reads the result into readings.json. `$REFERENCE` names a built reference
 # binary to use instead of `cargo run`. With --save, PowerPoint opens each named deck and saves a
 # copy into <work-dir>/saved under the PowerPoint lock instead (a save still running after 120 s
-# is stopped and its dialog cancelled).
+# is stopped and its dialog cancelled; the deck is closed on every way out, ../lib/powerpoint.sh).
 set -u
 save=0
 if [ "${1:-}" = "--save" ]; then save=1; shift; fi
 dir="$1"
 shift
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/../lib/powerpoint.sh"
 repo="$(cd "$here/../../.." && pwd)"
 mkdir -p "$dir/decks" "$dir/saved"
 python3 -I "$here/make_decks.py" "$dir/decks" || exit 1
@@ -26,11 +27,17 @@ start=$(date +%s)
 for deck in "${decks[@]}"; do
   name="$(basename "$deck")"
   if [ $save -eq 1 ]; then
-    lockf -k /tmp/slideglance-powerpoint.lock /bin/bash -c '
-      osascript "$1/../smartart-drawing/save_copy.applescript" "$2" "$3/saved/$4" "$4" "$4" &
-      pid=$!
-      for i in $(seq 1 120); do kill -0 $pid 2>/dev/null || break; sleep 1; done
-      if kill -0 $pid 2>/dev/null; then kill $pid; echo "TIMEOUT on $4: $(osascript "$1/../cancel-dialog.applescript")"; fi
+    sg_ppt_locked /bin/bash -c '
+      . "$SG_PPT_LIB/powerpoint.sh"
+      sg_ppt_lock
+      sg_ppt_launch
+      sg_ppt_refuse_if_blocked "$4" || exit 3
+      sg_ppt_watch "$4"
+      SG_PPT_PENDING_OUTPUT="$3/saved/$4" sg_ppt_osascript 120 "$3/$4.out" \
+        "$1/../smartart-drawing/save_copy.applescript" "$2" "$3/saved/$4" "$4" "$4"
+      if [ $? -eq 124 ]; then echo "TIMEOUT on $4: $(osascript "$1/../cancel-dialog.applescript" "$4")"
+      fi
+      sg_ppt_close_left || exit 4
     ' _ "$here" "$deck" "$dir" "$name"
   elif [ -n "${REFERENCE:-}" ]; then
     "$REFERENCE" render "$deck" --out "$dir/out" --repo-root "$dir/decks" || echo "undrawn-parts: $name failed"
