@@ -81,6 +81,10 @@ pub enum DrawError {
         /// The pixel's index, rows top first.
         pixel: usize,
     },
+    /// A warp holds more cells than `warp::MAX_WARP_CELLS`.
+    TooManyCells(usize),
+    /// A warp cell's source triangle reaches past the warp's area.
+    CellOutsideSource(usize),
     /// A list stated once a filter primitive (subregions, colour spaces) or once a
     /// convolution kernel entry holds another number of entries.
     CountMismatch {
@@ -142,6 +146,10 @@ impl fmt::Display for DrawError {
                     f,
                     "premultiplied pixel {pixel} has a channel above its alpha"
                 )
+            }
+            Self::TooManyCells(n) => write!(f, "a warp holds {n} cells, past its bound"),
+            Self::CellOutsideSource(index) => {
+                write!(f, "warp cell {index} reads past the warp's area")
             }
             Self::CountMismatch {
                 what,

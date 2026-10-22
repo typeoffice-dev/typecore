@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use crate::error::{DrawError, positive};
 use crate::geom::Rect;
-use crate::item::{Item, visit_all};
+use crate::item::{Group, Item, visit_all};
 use crate::node::{Link, NodeKey};
 use crate::picture::{ImageData, ImageId};
 use crate::text::{FaceId, FaceRef};
@@ -152,7 +152,7 @@ impl DisplayList {
                     Err(DrawError::SourceOutsideImage(id))
                 }
             }
-            Item::Path(_) | Item::Group(_) => Ok(()),
+            Item::Path(_) | Item::Group(_) | Item::Warp(_) => Ok(()),
         }
     }
 }
@@ -163,15 +163,8 @@ impl DisplayList {
 fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawError> {
     let link = match item {
         Item::Glyphs(run) => run.link.as_ref(),
-        Item::Group(group) => {
-            // A key is a shared string, so holding it costs a count.
-            if let Some(key) = &group.key
-                && !keys.insert(key.clone())
-            {
-                return Err(DrawError::DuplicateKey(key.clone()));
-            }
-            group.link.as_ref()
-        }
+        Item::Group(group) => keyed(group, keys)?,
+        Item::Warp(warp) => keyed(warp.source(), keys)?,
         Item::Path(_) | Item::Picture(_) => None,
     };
     match link {
@@ -182,6 +175,20 @@ fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawE
         }
         _ => Ok(()),
     }
+}
+
+/// The group's link, once its key, if any, is in `keys` and was not before.
+fn keyed<'g>(
+    group: &'g Group,
+    keys: &mut BTreeSet<NodeKey>,
+) -> Result<Option<&'g Link>, DrawError> {
+    // A key is a shared string, so holding it costs a count.
+    if let Some(key) = &group.key
+        && !keys.insert(key.clone())
+    {
+        return Err(DrawError::DuplicateKey(key.clone()));
+    }
+    Ok(group.link.as_ref())
 }
 
 #[cfg(test)]

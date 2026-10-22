@@ -12,7 +12,8 @@
 //!   of [`curve`].
 //! - Paints are in user space; render resolves bounding-box units ([`paint`]).
 //! - Arrowheads and text decorations are paths; there are no markers ([`style`]).
-//! - A drawing used twice is two subtrees; there are no references ([`item`]).
+//! - A drawing used twice is two subtrees; there are no references ([`item`]), but for a
+//!   warp, which lays one drawing onto the plane a triangle at a time ([`warp`]).
 //! - Effects are filter graphs of SVG's primitives ([`filter`]).
 //! - Text is glyphs `slideglance-text` placed, never shaped again ([`text`]).
 //! - Pictures map a source rectangle of pixels onto a destination ([`picture`]).
@@ -35,6 +36,7 @@ pub mod path;
 pub mod picture;
 pub mod style;
 pub mod text;
+pub mod warp;
 
 pub use curve::Polyline;
 pub use error::{DrawError, Opacity};
@@ -54,3 +56,4 @@ pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture, SvgOrigin};
 pub use style::{Coverage, Dash, EdgeMode, Fill, FillRule, LineCap, LineJoin, Stroke};
 pub use text::{FaceId, FaceRef, Glyph, GlyphRun};
+pub use warp::{MAX_WARP_CELLS, Warp, WarpCell};

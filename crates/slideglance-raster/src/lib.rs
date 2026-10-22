@@ -46,6 +46,7 @@ mod paint;
 mod picture;
 mod print;
 mod sampled;
+mod warp;
 
 pub use error::RasterError;
 pub use image_cache::{IMAGE_CACHE_BYTES, ImageCache};

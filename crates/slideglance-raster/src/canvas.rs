@@ -214,6 +214,7 @@ impl<'f> Painter<'f> {
                 Item::Glyphs(run) => self.glyphs(target, list, run, at)?,
                 Item::Picture(picture) => self.picture(target, list, picture, self.moved(at))?,
                 Item::Group(group) => self.group(target, list, group, at)?,
+                Item::Warp(warp) => self.warp(target, list, warp, at)?,
             }
         }
         Ok(())

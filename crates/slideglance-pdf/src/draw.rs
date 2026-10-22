@@ -9,7 +9,7 @@ use pdf_writer::types::BlendMode;
 use pdf_writer::{Content, Name, Ref};
 use slideglance_draw::{
     Affine, Clip, DisplayList, EdgeMode, FillRule, GlyphRun, Group, ImageData, Item, Link, Mask,
-    MaskKind, Path, PathEl, PathItem, Point, Rect,
+    MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Warp,
 };
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgPicture};
@@ -20,7 +20,7 @@ use crate::error::PageError;
 use crate::fonts::Fonts;
 use crate::images::{read_svg_picture, render_picture};
 use crate::links::PlacedLink;
-use crate::page::{Canvas, GroupColor, SoftMask, pdf_rect, write_form};
+use crate::page::{Canvas, GroupColor, SoftMask, pdf_matrix, pdf_rect, write_form};
 use crate::paths::{emit_path, render_path};
 use crate::raster::render_rasterized;
 use crate::text::{PlannedRun, plan_run};
@@ -161,6 +161,7 @@ pub(crate) fn render_items(
             Item::Glyphs(run) => render_run(run, scope, at, canvas, walk)?,
             Item::Picture(picture) => render_picture(picture, scope, at, canvas, walk)?,
             Item::Group(group) => render_group(group, scope, at, canvas, walk)?,
+            Item::Warp(warp) => render_warp(warp, scope, at, canvas, walk)?,
         }
     }
     Ok(())
@@ -282,6 +283,66 @@ fn render_group(
     };
     canvas.content.restore_state();
     drawn
+}
+
+/// A warp: its source drawn once into a form in its own space, then for each cell that form
+/// under the cell's map, clipped to the cell's target triangle, and the cell's shade over it.
+fn render_warp(
+    warp: &Warp,
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    if warp.cells().is_empty() {
+        return Ok(());
+    }
+    // The form is drawn under each cell's map on top of the page's own, so its default
+    // space is the source's: patterns inside it are placed from there.
+    let mut inner = Canvas::new(Affine::IDENTITY);
+    hidden(walk, |walk| {
+        render_group(warp.source(), scope, Affine::IDENTITY, &mut inner, walk)
+    })?;
+    let form = write_form(
+        walk.writer,
+        inner,
+        pdf_rect(warp.area()),
+        GroupColor::Parent,
+    );
+    let name = canvas.x_object(form);
+    for cell in warp.cells() {
+        let Some(map) = cell.map() else {
+            continue;
+        };
+        let mut b = PathBuilder::new();
+        b.move_to(cell.to[0].x, cell.to[0].y)
+            .line_to(cell.to[1].x, cell.to[1].y)
+            .line_to(cell.to[2].x, cell.to[2].y)
+            .close();
+        let Ok(triangle) = b.finish() else {
+            continue;
+        };
+        let content = &mut canvas.content;
+        content.save_state();
+        emit_path(&triangle, Some(at), content);
+        content.clip_nonzero();
+        content.end_path();
+        content.transform(pdf_matrix(at.then(map)));
+        content.x_object(Name(name.as_bytes()));
+        content.restore_state();
+        if cell.shade > 0.0 {
+            let shade = cell.shade as f32;
+            let gs = canvas.ext_g_state(walk.writer, shade, shade, BlendMode::Normal, None);
+            let content = &mut canvas.content;
+            content.save_state();
+            content.set_parameters(Name(gs.as_bytes()));
+            content.set_fill_rgb(0.0, 0.0, 0.0);
+            emit_path(&triangle, Some(at), content);
+            content.fill_nonzero();
+            content.restore_state();
+        }
+    }
+    Ok(())
 }
 
 /// The page box of what `items` draw under `at`, as a form's bounding box;
