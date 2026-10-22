@@ -59,6 +59,16 @@ pub enum HyperlinkAction {
     LastSlide,
     /// `ppaction://hlinkshowjump?jump=endshow`.
     EndShow,
+    /// `ppaction://hlinkshowjump?jump=lastslideviewed`.
+    LastSlideViewed,
+    /// `ppaction://customshow?id=..&return=..`: play custom show `id`, and with `back` return
+    /// to the slide that held the link after it.
+    CustomShow {
+        /// The custom show's `p:custShow@id`.
+        id: u32,
+        /// Whether the show returns to the slide that held the link (`return=true`).
+        back: bool,
+    },
     /// `ppaction://hlinkfile`: open the file at `url`.
     File,
     /// `ppaction://hlinkpres`: open the presentation at `url`.

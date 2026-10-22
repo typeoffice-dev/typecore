@@ -1,9 +1,13 @@
 //! Links: an annotation over what a linked group or glyph run draws.
 //!
-//! A URL is a URI action. A slide jump is a go-to to the page that slide
-//! became, the next or the previous page, or the first or the last. The
-//! end of the show writes no annotation: it has no page to go to, and PDF
-//! has no action that ends a presentation or closes the document. ISO
+//! A URL, a file and another presentation are URI actions with the path
+//! the deck states. A slide jump is a go-to to the page that slide became,
+//! the next or the previous page, or the first or the last. The end of the
+//! show, the last slide viewed and a custom show write no annotation: a
+//! PDF has no show to end, no history of slides viewed and no custom show,
+//! and no action that ends a presentation or closes the document. An
+//! action to run (a program, a macro, an OLE verb) never reaches this
+//! module. ISO
 //! 32000 standardises four named actions (`NextPage`, `PrevPage`,
 //! `FirstPage`, `LastPage`), all page moves; any other name is the viewer's
 //! own and a conforming reader may ignore it, so writing one would make the
@@ -34,9 +38,9 @@ fn target(jump: SlideJump, page_no: usize, pages: &[Ref]) -> Option<Ref> {
         SlideJump::Previous => page_no.checked_sub(2)?,
         SlideJump::First => 0,
         SlideJump::Last => pages.len().checked_sub(1)?,
-        // No page and no portable action ends a show (the module states
-        // why), so the end of the show goes nowhere.
-        SlideJump::EndShow => return None,
+        // No page and no portable action ends a show, keeps a history or
+        // plays a custom show (the module states why), so these go nowhere.
+        SlideJump::EndShow | SlideJump::LastViewed | SlideJump::CustomShow { .. } => return None,
     };
     pages.get(index).copied()
 }
@@ -53,11 +57,12 @@ pub(crate) fn write_links(
     let mut out = Vec::new();
     for placed in links {
         let destination = match &placed.link {
-            Link::Url(_) => None,
+            Link::Url(_) | Link::File(_) | Link::Presentation { .. } => None,
             Link::Slide(jump) => match target(*jump, page_no, pages) {
                 Some(page) => Some(page),
                 None => continue,
             },
+            Link::Run(_) => continue,
         };
         let a = placed.area;
         let (k, h) = (PT_PER_PX, f64::from(height_pt));
@@ -74,7 +79,7 @@ pub(crate) fn write_links(
             .rect(rect)
             .border(0.0, 0.0, 0.0, None);
         match (&placed.link, destination) {
-            (Link::Url(url), _) => {
+            (Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. }, _) => {
                 annotation
                     .action()
                     .action_type(ActionType::Uri)
@@ -88,7 +93,7 @@ pub(crate) fn write_links(
                     .page(page)
                     .fit();
             }
-            (Link::Slide(_), None) => {}
+            (Link::Slide(_), None) | (Link::Run(_), _) => {}
         }
         annotation.finish();
         out.push(id);
@@ -114,5 +119,8 @@ mod tests {
         assert_eq!(target(SlideJump::Previous, 2, &pages), Some(Ref::new(10)));
         assert_eq!(target(SlideJump::Last, 1, &pages), Some(Ref::new(12)));
         assert_eq!(target(SlideJump::EndShow, 1, &pages), None);
+        assert_eq!(target(SlideJump::LastViewed, 2, &pages), None);
+        let show = SlideJump::CustomShow { id: 0, back: true };
+        assert_eq!(target(show, 2, &pages), None);
     }
 }

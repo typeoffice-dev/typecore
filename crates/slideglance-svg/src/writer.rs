@@ -125,7 +125,7 @@ impl<'l> Writer<'l> {
         if outline.is_empty() {
             return Ok(());
         }
-        let link = run.link.as_ref().map(href).transpose()?;
+        let link = run.link.as_ref().map(href).transpose()?.flatten();
         if let Some(href) = &link {
             let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
         }
@@ -206,7 +206,7 @@ impl<'l> Writer<'l> {
         if group.is_plain() {
             return self.items(out, &group.items);
         }
-        let link = group.link.as_ref().map(href).transpose()?;
+        let link = group.link.as_ref().map(href).transpose()?.flatten();
         if let Some(href) = &link {
             let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
         }
@@ -296,12 +296,19 @@ fn path_data(out: &mut String, els: &[PathEl]) {
     }
 }
 
-/// Where `link` goes, as an `href`: a URL as stated, a slide jump as a
-/// fragment the page holding the SVG can answer.
-fn href(link: &Link) -> Result<String, SvgError> {
-    Ok(match link {
-        Link::Url(url) if link.runs_code() => return Err(SvgError::UnsafeLink(url.clone())),
-        Link::Url(url) => url.clone(),
+/// Where `link` goes, as an `href`: a URL, a file or another presentation
+/// as stated, a slide jump as a fragment the page holding the SVG can
+/// answer; `None` for an action to run (a program, a macro, an OLE verb),
+/// which no SVG link may start.
+fn href(link: &Link) -> Result<Option<String>, SvgError> {
+    if link.runs_code()
+        && let Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } = link
+    {
+        return Err(SvgError::UnsafeLink(url.clone()));
+    }
+    Ok(Some(match link {
+        Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } => url.clone(),
+        Link::Run(_) => return Ok(None),
         Link::Slide(jump) => match jump {
             SlideJump::Number(n) => format!("#slide-{n}"),
             SlideJump::Next => "#next-slide".to_owned(),
@@ -309,6 +316,9 @@ fn href(link: &Link) -> Result<String, SvgError> {
             SlideJump::First => "#first-slide".to_owned(),
             SlideJump::Last => "#last-slide".to_owned(),
             SlideJump::EndShow => "#end-show".to_owned(),
+            SlideJump::LastViewed => "#last-viewed-slide".to_owned(),
+            SlideJump::CustomShow { id, back: false } => format!("#custom-show-{id}"),
+            SlideJump::CustomShow { id, back: true } => format!("#custom-show-{id}-return"),
         },
-    })
+    }))
 }
