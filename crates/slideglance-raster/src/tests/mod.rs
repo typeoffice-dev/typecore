@@ -9,6 +9,7 @@ mod path;
 mod picture;
 mod retention;
 mod target;
+mod warp;
 
 use std::sync::Arc;
 
