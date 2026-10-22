@@ -131,7 +131,7 @@ pub struct PrintKey {
 }
 
 /// The SHA-256 of `bytes`: `slideglance-model`'s `AssetId` of the same bytes.
-fn content_id(bytes: &[u8]) -> [u8; 32] {
+pub(crate) fn content_id(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
@@ -227,7 +227,7 @@ fn face_file_id(file: &Arc<Vec<u8>>) -> [u8; 32] {
 /// What the faces a picture's text is set in are: the SHA-256 over each
 /// face's file content id, its index in the file and its weight at its
 /// variation.
-fn faces_key(faces: &[Arc<FontFace>]) -> [u8; 32] {
+pub(crate) fn faces_key(faces: &[Arc<FontFace>]) -> [u8; 32] {
     let mut h = Sha256::new();
     for face in faces {
         h.update(face_file_id(&face.shared_data()));

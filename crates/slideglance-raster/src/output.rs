@@ -20,6 +20,7 @@ pub struct Raster {
     pub losses: Vec<SvgLoss>,
     decoded: usize,
     printed: (usize, usize),
+    warped: (usize, usize),
 }
 
 impl Raster {
@@ -28,8 +29,7 @@ impl Raster {
         height: u32,
         pixmap: Arc<Pixmap>,
         losses: Vec<SvgLoss>,
-        decoded: usize,
-        printed: (usize, usize),
+        (decoded, printed, warped): (usize, (usize, usize), (usize, usize)),
     ) -> Self {
         Self {
             width,
@@ -38,7 +38,15 @@ impl Raster {
             losses,
             decoded,
             printed,
+            warped,
         }
+    }
+
+    /// How many warp sources the call drew into a buffer, and how many it took from the
+    /// warp source cache instead, drawn by an earlier call.
+    #[must_use]
+    pub fn warped(&self) -> (usize, usize) {
+        self.warped
     }
 
     /// How many SVG pictures the call drew into a print raster

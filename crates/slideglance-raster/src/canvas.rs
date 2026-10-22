@@ -138,6 +138,9 @@ pub(crate) struct Painter<'f> {
     /// How many SVG pictures were drawn into a print raster, and
     /// how many were taken from the print raster cache.
     pub(crate) printed: (usize, usize),
+    /// How many warp sources were drawn into a buffer, and how many were taken from the
+    /// warp source cache instead, drawn by an earlier call.
+    pub(crate) warped: (usize, usize),
     /// The fit of the line the items being drawn are moved with
     /// (`slideglance_draw::Snap`): every point they draw goes through its
     /// map, and a line drawn on the pixels takes the fit itself.
@@ -155,6 +158,7 @@ impl<'f> Painter<'f> {
             losses: Vec::new(),
             decoded: 0,
             printed: (0, 0),
+            warped: (0, 0),
             fit: None,
         }
     }
@@ -165,11 +169,12 @@ impl<'f> Painter<'f> {
     }
 
     /// What SVG pictures lost, each kind once, how many picture files
-    /// were decoded or read, and the print rasters drawn and reused.
-    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize, (usize, usize)) {
+    /// were decoded or read, the print rasters drawn and reused, and the
+    /// warp sources drawn and reused.
+    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize, (usize, usize), (usize, usize)) {
         self.losses.sort();
         self.losses.dedup();
-        (self.losses, self.decoded, self.printed)
+        (self.losses, self.decoded, self.printed, self.warped)
     }
 
     pub(crate) fn lose(&mut self, losses: &[SvgLoss]) {
