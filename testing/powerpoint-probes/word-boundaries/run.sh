@@ -6,11 +6,17 @@
 set -u
 dir="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/../lib/powerpoint.sh"
 mkdir -p "$dir"
 python3 -I "$here/make_deck.py" "$dir/word-boundaries.pptx" "$dir/cases.json" || exit 1
 start=$(date +%s)
-lockf -k /tmp/slideglance-powerpoint.lock /bin/bash -c '
+sg_ppt_locked /bin/bash -c '
   here="$1"; dir="$2"
+  . "$SG_PPT_LIB/powerpoint.sh"
+  sg_ppt_lock
+  sg_ppt_launch
+  sg_ppt_refuse_if_blocked word-boundaries.pptx || exit 3
+  sg_ppt_watch word-boundaries.pptx
   osascript "$here/read_words.applescript" "$dir/word-boundaries.pptx" word-boundaries.pptx \
     > "$dir/raw.txt" 2> "$dir/error.txt" &
   pid=$!
@@ -20,15 +26,17 @@ lockf -k /tmp/slideglance-powerpoint.lock /bin/bash -c '
   done
   if kill -0 $pid 2>/dev/null; then
     kill $pid
-    echo "TIMEOUT: $(osascript "$here/../cancel-dialog.applescript")"
+    sg_ppt_pending
+    echo "TIMEOUT: $(osascript "$here/../cancel-dialog.applescript" word-boundaries.pptx)"
   fi
   wait $pid 2>/dev/null
   status=$?
+  grep -q -e -1712 "$dir/error.txt" && sg_ppt_pending
   if [ $status -ne 0 ]; then
     echo "read failed ($status): $(cat "$dir/error.txt")"
-    osascript "$here/../cancel-dialog.applescript" >/dev/null 2>&1
-    osascript -e "tell application \"Microsoft PowerPoint\" to if (name of every presentation) contains \"word-boundaries.pptx\" then close presentation \"word-boundaries.pptx\" saving no" >/dev/null 2>&1
+    osascript "$here/../cancel-dialog.applescript" word-boundaries.pptx >/dev/null 2>&1
   fi
+  sg_ppt_close_left || echo "STUCK: a window of word-boundaries.pptx is still open in PowerPoint"
 ' _ "$here" "$dir"
 echo "word-boundaries: $(( $(date +%s) - start )) s with the lock"
 [ -s "$dir/raw.txt" ] || { echo "no readings"; exit 1; }
