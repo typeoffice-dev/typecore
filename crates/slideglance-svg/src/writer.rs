@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use slideglance_draw::{
     Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
-    Picture, SlideJump,
+    Picture, SlideJump, Warp,
 };
 use slideglance_font::FontFace;
 use slideglance_text::outline::{MissingFace, covering, run_outline};
@@ -93,7 +93,52 @@ impl<'l> Writer<'l> {
                 Ok(())
             }
             Item::Group(group) => self.group(out, group),
+            Item::Warp(warp) => self.warp(out, warp),
         }
+    }
+
+    /// A warp: its source defined once, then each cell a `<use>` of it under the cell's
+    /// matrix, clipped to the cell's target triangle, and the cell's shade over it.
+    fn warp(&mut self, out: &mut String, warp: &Warp) -> Result<(), SvgError> {
+        let id = self.mint("w");
+        let mut def = format!("<g id=\"{id}\">");
+        self.group(&mut def, warp.source())?;
+        def.push_str("</g>");
+        self.defs.push_str(&def);
+        for cell in warp.cells() {
+            let Some(map) = cell.map() else {
+                continue;
+            };
+            let clip = self.mint("c");
+            let mut triangle = String::new();
+            for (i, p) in cell.to.iter().enumerate() {
+                let _ = write!(
+                    triangle,
+                    "{}{} {}",
+                    if i == 0 { "M" } else { " L" },
+                    Num(p.x),
+                    Num(p.y)
+                );
+            }
+            triangle.push_str(" Z");
+            let _ = write!(
+                self.defs,
+                "<clipPath id=\"{clip}\" clipPathUnits=\"userSpaceOnUse\"><path d=\"{triangle}\"/></clipPath>"
+            );
+            let _ = write!(
+                out,
+                "<g clip-path=\"url(#{clip})\"><use href=\"#{id}\" transform=\"{}\"/></g>",
+                matrix(map)
+            );
+            if cell.shade > 0.0 {
+                let _ = write!(
+                    out,
+                    "<path d=\"{triangle}\" fill=\"#000\" fill-opacity=\"{}\"/>",
+                    Num(cell.shade)
+                );
+            }
+        }
+        Ok(())
     }
 
     fn path(&mut self, out: &mut String, p: &PathItem) -> Result<(), SvgError> {

@@ -15,6 +15,7 @@ use crate::path::Path;
 use crate::picture::Picture;
 use crate::style::{EdgeMode, Fill, FillRule, Stroke};
 use crate::text::GlyphRun;
+use crate::warp::Warp;
 
 /// One thing a display list draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +28,8 @@ pub enum Item {
     Picture(Picture),
     /// Items placed, clipped, masked, filtered and faded together.
     Group(Group),
+    /// A group laid onto the plane a triangle at a time ([`crate::warp`]).
+    Warp(Warp),
 }
 
 /// A path with its fill and stroke.
@@ -265,9 +268,28 @@ impl Item {
                 }
                 visit_all(&g.items, f)?;
             }
+            Self::Warp(w) => visit_group(w.source(), f)?,
         }
         Ok(())
     }
+}
+
+/// Every item a warp's source group holds, as [`Item::visit`] walks a group's.
+fn visit_group(
+    g: &Group,
+    f: &mut dyn FnMut(&Item) -> Result<(), DrawError>,
+) -> Result<(), DrawError> {
+    if let Some(mask) = &g.mask {
+        visit_all(&mask.items, f)?;
+    }
+    if let Some(filter) = &g.filter {
+        for primitive in filter.primitives() {
+            if let Primitive::Image { items } = primitive {
+                visit_all(items, f)?;
+            }
+        }
+    }
+    visit_all(&g.items, f)
 }
 
 fn visit_paint(
