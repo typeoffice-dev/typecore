@@ -175,7 +175,11 @@ fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawE
         Item::Path(_) | Item::Picture(_) => None,
     };
     match link {
-        Some(Link::Url(url)) if url.is_empty() => Err(DrawError::EmptyLink),
+        Some(Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. })
+            if url.is_empty() =>
+        {
+            Err(DrawError::EmptyLink)
+        }
         _ => Ok(()),
     }
 }

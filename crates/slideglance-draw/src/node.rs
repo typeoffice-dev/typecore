@@ -56,6 +56,28 @@ pub enum SlideJump {
     Last,
     /// The end of the show.
     EndShow,
+    /// The slide the show displayed before the one shown
+    /// (`ppaction://hlinkshowjump?jump=lastslideviewed`).
+    LastViewed,
+    /// The custom show with this `id` (`p:custShow@id`), played from its
+    /// first slide; with `back`, the show returns to the slide that held the
+    /// link once the custom show ends (`ppaction://customshow?id=..&return=true`).
+    CustomShow { id: u32, back: bool },
+}
+
+/// An action a link asks the viewer to run rather than to open. A viewer
+/// never runs one: it tells the person what the link asked for. A backend
+/// writes no link for it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Run {
+    /// A program at this path or URL, with its arguments as the deck states
+    /// them (`ppaction://program`).
+    Program(String),
+    /// A macro of the deck's VBA project by name (`ppaction://macro?name=`).
+    Macro(String),
+    /// An OLE verb of the object the link is on, by number
+    /// (`ppaction://ole?verb=`).
+    OleVerb(i32),
 }
 
 /// Where a click goes: a deck's `a:hlinkClick`, resolved by render.
@@ -71,19 +93,34 @@ pub enum Link {
     Url(String),
     /// A move through the show.
     Slide(SlideJump),
+    /// A file to open in the program the system gives it, as the deck
+    /// states its path (`ppaction://hlinkfile`). The display list's
+    /// `validate` refuses an empty one.
+    File(String),
+    /// Another presentation, shown from slide `slide` (1-based) when given
+    /// (`ppaction://hlinkpres?slideindex=`). The display list's `validate`
+    /// refuses an empty path.
+    Presentation {
+        path: String,
+        slide: Option<NonZeroU32>,
+    },
+    /// An action to run.
+    Run(Run),
 }
 
 /// Schemes a viewer runs or opens as a document when a link is followed.
 const UNSAFE_SCHEMES: [&str; 3] = ["javascript:", "vbscript:", "data:"];
 
 impl Link {
-    /// True when the link is a URL whose scheme runs code or carries a
-    /// document when followed (`javascript:`, `vbscript:`, `data:`), which
-    /// a backend refuses to write. The scheme is read as a browser reads
-    /// it: leading spaces and control characters dropped, case ignored.
+    /// True when the link is a URL, a file or a presentation path whose
+    /// scheme runs code or carries a document when followed (`javascript:`,
+    /// `vbscript:`, `data:`), which a backend refuses to write. The scheme
+    /// is read as a browser reads it: leading spaces and control characters
+    /// dropped, case ignored. An action to run ([`Link::Run`]) is never
+    /// written as a link at all, so it is not counted here.
     #[must_use]
     pub fn runs_code(&self) -> bool {
-        let Self::Url(url) = self else {
+        let (Self::Url(url) | Self::File(url) | Self::Presentation { path: url, .. }) = self else {
             return false;
         };
         let scheme: String = url
@@ -111,6 +148,15 @@ mod tests {
         assert!(!url("https://example.com/javascript:").runs_code());
         assert!(!url("mailto:someone@example.com").runs_code());
         assert!(!Link::Slide(SlideJump::Next).runs_code());
+        assert!(Link::File("javascript:x".to_owned()).runs_code());
+        assert!(
+            Link::Presentation {
+                path: "data:x".to_owned(),
+                slide: None
+            }
+            .runs_code()
+        );
+        assert!(!Link::Run(Run::Program("javascript:x".to_owned())).runs_code());
     }
 
     #[test]

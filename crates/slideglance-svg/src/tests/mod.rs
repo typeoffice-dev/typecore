@@ -16,7 +16,7 @@ use slideglance_draw::{
     EdgeMode, FaceRef, Fill, FillRule, Filter, FilterSpace, Glyph, GlyphRun, GradientStop, Group,
     ImageData, ImageFormat, Input, Item, LineCap, LineJoin, LinearGradient, Link, Mask, MaskKind,
     MorphologyOp, NodeKey, Opacity, Paint, Path, PathEl, PathItem, Pattern, Picture, Point,
-    Primitive, RadialGradient, Rect, SlideJump, Spread, Stops, Stroke, Transfer,
+    Primitive, RadialGradient, Rect, Run, SlideJump, Spread, Stops, Stroke, Transfer,
 };
 
 use super::*;
