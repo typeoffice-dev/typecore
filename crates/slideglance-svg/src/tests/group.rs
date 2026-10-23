@@ -112,11 +112,38 @@ fn a_slide_jump_is_a_fragment() {
         (SlideJump::First, "#first-slide"),
         (SlideJump::Last, "#last-slide"),
         (SlideJump::EndShow, "#end-show"),
+        (SlideJump::LastViewed, "#last-viewed-slide"),
+        (
+            SlideJump::CustomShow { id: 2, back: true },
+            "#custom-show-2-return",
+        ),
+        (
+            SlideJump::CustomShow { id: 2, back: false },
+            "#custom-show-2",
+        ),
     ];
     for (jump, fragment) in cases {
         let svg = linked(Link::Slide(jump)).expect("written");
         assert!(svg.contains(&format!("<a href=\"{fragment}\">")), "{svg}");
     }
+}
+
+#[test]
+fn an_action_to_run_writes_no_link_and_a_file_writes_its_path() {
+    for run in [
+        Run::Program("/Applications/Calculator.app".to_owned()),
+        Run::Macro("Module1.Show".to_owned()),
+        Run::OleVerb(0),
+    ] {
+        let svg = linked(Link::Run(run.clone())).expect("written");
+        assert!(!svg.contains("<a "), "{run:?}: {svg}");
+    }
+    let svg = linked(Link::File("report.xlsx".to_owned())).expect("written");
+    assert!(svg.contains("<a href=\"report.xlsx\">"), "{svg}");
+    assert_eq!(
+        linked(Link::File("javascript:x".to_owned())),
+        Err(SvgError::UnsafeLink("javascript:x".to_owned()))
+    );
 }
 
 #[test]

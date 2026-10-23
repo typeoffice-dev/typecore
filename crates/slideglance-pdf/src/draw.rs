@@ -119,15 +119,20 @@ impl<'w, 'f> Walk<'w, 'f> {
     }
 
     /// Place `link` over `area`, a box in page px; a link that runs code
-    /// is refused.
+    /// is refused, and an action to run is left out.
     fn link(&mut self, link: &Link, area: Rect) -> Result<(), PageError> {
         if self.hidden > 0 {
             return Ok(());
         }
-        if let Link::Url(url) = link
-            && link.runs_code()
+        if link.runs_code()
+            && let Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } = link
         {
             return Err(PageError::UnsafeLink(url.clone()));
+        }
+        // A PDF reader may launch what a link names; an action the deck asks
+        // to run (a program, a macro, an OLE verb) is never written.
+        if matches!(link, Link::Run(_)) {
+            return Ok(());
         }
         self.links.push(PlacedLink {
             area,
