@@ -87,6 +87,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::app_fonts::WaitingFace;
 use crate::cjk_fallback::{
     CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts,
 };
@@ -310,6 +311,16 @@ pub trait FontResolver {
     /// it was built with, and every wrapper forwards.
     fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
         Vec::new()
+    }
+
+    /// The first of the faces the chain would end in whose file has not arrived: a character
+    /// none of [`chain_end_faces`](Self::chain_end_faces) carries may be carried by it, so text
+    /// holding one waits for it rather than drawing `.notdef` (viewer.md D11).
+    ///
+    /// The default is none; [`LastResortResolver`] answers with the files it was told wait
+    /// ([`LastResortResolver::waiting_for`]), and every wrapper forwards.
+    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+        None
     }
 
     /// The faces the platform draws a character of `script` in when the

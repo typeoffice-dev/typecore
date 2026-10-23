@@ -35,6 +35,8 @@ pub struct LastResortResolver<R: FontResolver> {
     inner: R,
     last_resort: Vec<Arc<FontFace>>,
     last_resort_families: Vec<String>,
+    /// The chain-end files that have not arrived, in chain order ([`Self::waiting_for`]).
+    waiting: Vec<WaitingFace>,
     report: Arc<FontReport>,
 }
 
@@ -57,8 +59,17 @@ impl<R: FontResolver> LastResortResolver<R> {
             inner,
             last_resort,
             last_resort_families,
+            waiting: Vec::new(),
             report,
         }
+    }
+
+    /// Ends the chain also in the files of `waiting`, which have not arrived: a character
+    /// none of the faces carries waits for the first of them ([`FontResolver::chain_end_waiting`]).
+    #[must_use]
+    pub fn waiting_for(mut self, waiting: Vec<WaitingFace>) -> Self {
+        self.waiting = waiting;
+        self
     }
 
     /// Records `face` as the step that answered for `requested` and
@@ -196,6 +207,13 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
         self.inner.declared_faces()
+    }
+
+    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+        self.waiting
+            .first()
+            .cloned()
+            .or_else(|| self.inner.chain_end_waiting())
     }
 
     fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
