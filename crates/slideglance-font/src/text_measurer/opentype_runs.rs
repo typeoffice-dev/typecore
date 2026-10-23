@@ -177,6 +177,10 @@ impl OpentypeTextMeasurer {
                 flush(&mut stretch, is_ea);
             }
         }
+        // A character no face of the chain carries waits for a chain-end face not arrived.
+        for segment in &out {
+            crate::fallback::wait_for_uncovered(&*self.resolver, segment);
+        }
         out
     }
 

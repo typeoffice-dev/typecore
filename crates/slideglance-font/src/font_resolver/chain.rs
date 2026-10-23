@@ -126,6 +126,12 @@ impl FontResolver for ChainFontResolver {
             .collect()
     }
 
+    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+        self.resolvers
+            .iter()
+            .find_map(FontResolver::chain_end_waiting)
+    }
+
     fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
         self.resolvers
             .iter()

@@ -167,7 +167,23 @@ pub fn faced_run_segment(
     theme_fallback: Option<&str>,
     options: ShapeOptions,
 ) -> FacedSegment {
-    faced_segment(primary, text, options, || {
+    let segment = faced_segment(primary, text, options, || {
         FallbackFaces::for_run(resolver, props, script, text, script_fonts, theme_fallback)
-    })
+    });
+    wait_for_uncovered(resolver, &segment);
+    segment
+}
+
+/// Makes the drawing under way wait when `segment` holds a character no face of the chain
+/// carries and a chain-end face of `resolver` has not arrived ([`FontResolver::chain_end_waiting`]):
+/// that face may carry it, so the text waits for it rather than drawing `.notdef` in its place
+/// (viewer.md D11). A character no face of the whole set carries draws `.notdef` once every
+/// chain-end face has arrived.
+pub(crate) fn wait_for_uncovered(resolver: &dyn FontResolver, segment: &FacedSegment) {
+    if segment.uncovered().next().is_some()
+        && let Some(waiting) = resolver.chain_end_waiting()
+    {
+        let _walk = crate::drawn_fonts::Walk::start();
+        crate::drawn_fonts::note_waiting(&waiting);
+    }
 }

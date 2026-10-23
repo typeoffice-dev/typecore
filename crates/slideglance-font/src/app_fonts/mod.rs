@@ -665,6 +665,19 @@ impl AppFonts {
             .collect()
     }
 
+    /// The files of [`LAST_RESORT_FAMILIES`] that have not arrived, in that order: what a
+    /// character none of [`last_resort_faces`](Self::last_resort_faces) carries waits for.
+    #[must_use]
+    pub fn last_resort_waiting(&self) -> Vec<WaitingFace> {
+        LAST_RESORT_FAMILIES
+            .iter()
+            .filter_map(|family| match self.lookup(family, FontStyle::default()) {
+                AppLookup::Waiting(waiting) => Some(waiting),
+                AppLookup::Face(_) | AppLookup::Absent => None,
+            })
+            .collect()
+    }
+
     /// Whether a chain over the set ends in at least one face
     /// ([`last_resort_faces`](Self::last_resort_faces)). A set over a missing folder or a source
     /// with none of the files reads none of its own, and without installed faces no run finds a

@@ -147,6 +147,10 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
         self.inner.chain_end_faces()
     }
 
+    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+        self.inner.chain_end_waiting()
+    }
+
     /// The platform's list, each name looked up through this resolver,
     /// so a name the machine holds under a mapped or a CJK fallback name
     /// is found as the run's own families are. An inner link's own list
