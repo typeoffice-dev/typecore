@@ -140,7 +140,7 @@ pub use font_set::{
     font_set_measurer_reporting,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use installed::{InstalledFonts, InstalledIndex, os_font_directories};
+pub use installed::{InstalledFonts, InstalledIndex, os_font_directories, os_last_resort_families};
 pub use kinsoku::{
     EastAsianBreaking, Kinsoku, KinsokuLevel, east_asian_language, forbids_break,
     forbids_break_for, forbids_break_in_run, forbids_spaced_break_in_run,

@@ -1,9 +1,11 @@
-//! Where the operating system keeps the font files it has installed.
+//! Where the operating system keeps the font files it has installed, and
+//! which of its own families end a chain that has no app set to end in.
 //!
-//! The one place that knows a platform's font folders. Each branch names
-//! the source of its list; a folder that does not exist on a machine is
-//! listed anyway and simply holds nothing. Folders are read recursively, so
-//! a list names the roots only.
+//! The one place that knows a platform's font folders and families. Each
+//! branch names the source of its list; a folder that does not exist on a
+//! machine is listed anyway and simply holds nothing, and a family not
+//! installed is passed over. Folders are read recursively, so a list names
+//! the roots only.
 
 use std::env;
 use std::path::PathBuf;
@@ -83,3 +85,57 @@ fn platform_directories() -> Vec<PathBuf> {
     }
     dirs
 }
+
+/// The families the operating system installs with itself that end a chain
+/// whose app set reads none of its last-resort faces, in the order they are
+/// tried: a Latin family first, then families for the scripts it lacks, as
+/// [`crate::app_fonts::LAST_RESORT_FAMILIES`] orders the app set's.
+#[must_use]
+pub fn os_last_resort_families() -> &'static [&'static str] {
+    PLATFORM_LAST_RESORT
+}
+
+/// macOS: the families of the files macOS installs in `/System/Library/Fonts`
+/// and its `Supplemental` folder (Apple's 「Fonts included with macOS」,
+/// support.apple.com/en-us/103203).
+#[cfg(target_os = "macos")]
+const PLATFORM_LAST_RESORT: &[&str] = &[
+    "Helvetica",
+    "Apple SD Gothic Neo",
+    "Hiragino Sans GB",
+    "Geeza Pro",
+    "Arial Hebrew",
+    "Kohinoor Devanagari",
+    "Thonburi",
+    "STIX Two Math",
+    "Arial Unicode MS",
+];
+
+/// Windows: the families of Microsoft's 「Windows 10 font list」 (learn.microsoft.com,
+/// typography/fonts/windows_10_font_list) that every edition installs.
+#[cfg(target_os = "windows")]
+const PLATFORM_LAST_RESORT: &[&str] = &[
+    "Arial",
+    "Malgun Gothic",
+    "Yu Gothic",
+    "Microsoft YaHei",
+    "Microsoft JhengHei",
+    "Nirmala UI",
+    "Leelawadee UI",
+    "Cambria Math",
+    "Segoe UI Symbol",
+];
+
+/// Linux and the other Unix systems: the families the common distributions
+/// install with their desktop (DejaVu with fontconfig's default
+/// configuration, Noto with GNOME and KDE).
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const PLATFORM_LAST_RESORT: &[&str] = &[
+    "DejaVu Sans",
+    "Noto Sans",
+    "Noto Sans CJK KR",
+    "Noto Sans Arabic",
+    "Noto Sans Hebrew",
+    "Noto Sans Devanagari",
+    "Noto Sans Thai",
+];

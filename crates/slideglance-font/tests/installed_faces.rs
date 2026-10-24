@@ -249,3 +249,65 @@ fn a_chosen_family_is_not_asked_of_the_machine() {
     assert!(chain.resolve("Carlito").is_some());
     assert_eq!(report.take_installed().used.len(), 1);
 }
+
+#[test]
+fn without_an_app_set_the_installed_last_resort_ends_the_chain() {
+    let folder = Folder::new("no-app-set");
+    folder.put("SlideglanceTest-Regular.ttf");
+    let missing = folder.0.join("no-such-app-set");
+    let installed = InstalledFonts::in_directories(vec![folder.0.clone()])
+        .with_last_resort(&["Slideglance Test"]);
+    let set = Arc::new(
+        AppFonts::new(DirectorySource::new(missing.clone()))
+            .expect("the lock reads")
+            .with_installed(Arc::new(installed)),
+    );
+    assert!(!set.reads_an_own_face());
+    assert!(set.reads_a_face(), "{:?}", set.failures());
+    set.require_a_face()
+        .expect("the installed faces end the chain");
+    let faces = set.last_resort_faces();
+    assert_eq!(faces.len(), 1);
+    assert_eq!(faces[0].family_name().as_deref(), Some("Slideglance Test"));
+
+    // A family neither the deck, the machine nor the absent set carries is measured in the
+    // installed last resort, as the same face measures it when named.
+    let report = Arc::new(FontReport::new());
+    let unknown = width(&set, &report, "No Such Family", false);
+    assert!(unknown > 0.0);
+    assert_eq!(
+        unknown,
+        width(
+            &set,
+            &Arc::new(FontReport::new()),
+            "Slideglance Test",
+            false
+        )
+    );
+
+    // The same absent set without the installed faces ends in nothing.
+    let bare = AppFonts::new(DirectorySource::new(missing)).expect("the lock reads");
+    assert!(!bare.reads_a_face());
+    assert!(bare.last_resort_faces().is_empty());
+}
+
+#[test]
+fn an_app_set_that_reads_keeps_its_own_last_resort_with_the_installed_faces_on() {
+    let folder = Folder::new("own-last-resort");
+    folder.put("SlideglanceTest-Regular.ttf");
+    let installed = InstalledFonts::in_directories(vec![folder.0.clone()])
+        .with_last_resort(&["Slideglance Test"]);
+    let on = app().with_installed(Arc::new(installed));
+    let own: Vec<Option<String>> = app()
+        .last_resort_faces()
+        .iter()
+        .map(|f| f.family_name())
+        .collect();
+    let with: Vec<Option<String>> = on
+        .last_resort_faces()
+        .iter()
+        .map(|f| f.family_name())
+        .collect();
+    assert_eq!(own, with);
+    assert!(on.reads_an_own_face());
+}
