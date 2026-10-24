@@ -45,9 +45,7 @@ impl Target {
             return Err(too_large);
         };
         let settings = RenderSettings {
-            // The scalar level on every target: the SIMD level a machine
-            // detects may round differently.
-            level: Level::fallback(),
+            level: level(),
             num_threads: 0,
         };
         Ok(Self {
@@ -64,6 +62,20 @@ impl Target {
         self.ctx.render(&mut pixmap, &mut Resources::new());
         pixmap
     }
+}
+
+/// The engine's level: wasm32's simd128, which gives the scalar level's pixels on every deck of
+/// `testing/consistency` and draws the web viewer's layers about three times faster; the scalar
+/// level on every other target, whose SIMD level a machine detects is not measured yet.
+#[cfg(target_arch = "wasm32")]
+fn level() -> Level {
+    Level::new()
+}
+
+/// The engine's level: wasm32's simd128 (see its own), the scalar level elsewhere.
+#[cfg(not(target_arch = "wasm32"))]
+fn level() -> Level {
+    Level::fallback()
 }
 
 /// A pixmap of the premultiplied pixels `data`, `width` by `height` in row-major order;
