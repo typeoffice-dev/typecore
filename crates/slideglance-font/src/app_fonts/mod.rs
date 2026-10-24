@@ -169,8 +169,9 @@ pub enum AppFontError {
         /// What the parser said.
         error: FontError,
     },
-    /// The set reads none of the [`LAST_RESORT_FAMILIES`] faces: its folder is missing or
-    /// holds none of the files, so no run finds a face.
+    /// A chain over the set ends in no face ([`AppFonts::last_resort_faces`]): its folder is
+    /// missing or holds none of the files, and it reads no installed face in their place, so
+    /// no run finds a face.
     NoFace {
         /// The first failure the set recorded, or empty when it recorded none.
         first: String,
@@ -617,20 +618,44 @@ impl AppFonts {
     }
 
     /// The regular faces of [`LAST_RESORT_FAMILIES`] in order, leaving out any that fail to
-    /// read.
+    /// read. When the set reads none of them and reads the installed faces
+    /// ([`Self::with_installed`]), the installed faces of those families and then of the
+    /// operating system's own ([`InstalledFonts::last_resort_faces`]): a desktop app whose app
+    /// set is missing still draws every run.
     #[must_use]
     pub fn last_resort_faces(&self) -> Vec<Arc<FontFace>> {
+        let own = self.own_last_resort_faces();
+        #[cfg(not(target_arch = "wasm32"))]
+        if own.is_empty()
+            && let Some(installed) = &self.installed
+        {
+            return installed.last_resort_faces(LAST_RESORT_FAMILIES);
+        }
+        own
+    }
+
+    /// The set's own regular faces of [`LAST_RESORT_FAMILIES`], the installed faces left out.
+    fn own_last_resort_faces(&self) -> Vec<Arc<FontFace>> {
         LAST_RESORT_FAMILIES
             .iter()
             .filter_map(|family| self.face(family, FontStyle::default()))
             .collect()
     }
 
-    /// Whether the set reads at least one of [`LAST_RESORT_FAMILIES`], the faces every resolver
-    /// chain ends in. A set over a missing folder or a source with none of the files reads
-    /// none: no run finds a face, and [`failures`](Self::failures) says why.
+    /// Whether a chain over the set ends in at least one face
+    /// ([`last_resort_faces`](Self::last_resort_faces)). A set over a missing folder or a source
+    /// with none of the files reads none of its own, and without installed faces no run finds a
+    /// face; [`failures`](Self::failures) says why.
     #[must_use]
     pub fn reads_a_face(&self) -> bool {
+        !self.last_resort_faces().is_empty()
+    }
+
+    /// Whether the set reads at least one of its own [`LAST_RESORT_FAMILIES`] faces, the
+    /// installed faces left out: false when its files are missing, whatever the machine has
+    /// installed.
+    #[must_use]
+    pub fn reads_an_own_face(&self) -> bool {
         LAST_RESORT_FAMILIES
             .iter()
             .any(|family| self.face(family, FontStyle::default()).is_some())

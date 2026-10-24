@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
-pub use platform::os_font_directories;
+pub use platform::{os_font_directories, os_last_resort_families};
 
 use crate::font_file::{FontFile, FontFileError};
 use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
@@ -71,6 +71,9 @@ type Stamp = (u64, Option<SystemTime>);
 /// when [`Self::refresh`] finds the folders changed.
 pub struct InstalledFonts {
     directories: Vec<PathBuf>,
+    /// The families that end a chain whose app set reads none of its last-resort faces
+    /// ([`Self::last_resort_faces`]).
+    last_resort: Vec<String>,
     index: Mutex<Arc<InstalledIndex>>,
 }
 
@@ -93,8 +96,17 @@ impl InstalledFonts {
         let index = InstalledIndex::read(&directories, None, 0);
         Self {
             directories,
+            last_resort: Vec::new(),
             index: Mutex::new(Arc::new(index)),
         }
+    }
+
+    /// These faces, ending a chain whose app set reads none of its last-resort faces in
+    /// `families`, tried in order.
+    #[must_use]
+    pub fn with_last_resort(mut self, families: &[&str]) -> Self {
+        self.last_resort = families.iter().map(|f| (*f).to_string()).collect();
+        self
     }
 
     /// The faces the operating system has installed ([`os_font_directories`]), indexed the
@@ -102,7 +114,31 @@ impl InstalledFonts {
     #[must_use]
     pub fn system() -> Arc<Self> {
         static SYSTEM: OnceLock<Arc<InstalledFonts>> = OnceLock::new();
-        Arc::clone(SYSTEM.get_or_init(|| Arc::new(Self::in_directories(os_font_directories()))))
+        Arc::clone(SYSTEM.get_or_init(|| {
+            Arc::new(
+                Self::in_directories(os_font_directories())
+                    .with_last_resort(os_last_resort_families()),
+            )
+        }))
+    }
+
+    /// The regular faces of `families` and then of [`Self::with_last_resort`]'s families that
+    /// the index as it stands holds, in that order, each once: what a chain ends in when the
+    /// app set reads none of its own ([`crate::AppFonts::last_resort_faces`]).
+    #[must_use]
+    pub fn last_resort_faces(&self, families: &[&str]) -> Vec<Arc<FontFace>> {
+        let index = self.index();
+        let mut faces: Vec<Arc<FontFace>> = Vec::new();
+        let names = families
+            .iter()
+            .copied()
+            .chain(self.last_resort.iter().map(String::as_str));
+        for face in names.filter_map(|name| index.face(name)) {
+            if !faces.iter().any(|f| Arc::ptr_eq(f, &face)) {
+                faces.push(face);
+            }
+        }
+        faces
     }
 
     /// The folders read, as given.
