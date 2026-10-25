@@ -17,6 +17,7 @@
 
 use slideglance_draw::FilterKind;
 
+use super::parallel;
 use super::plane::Plane;
 
 /// The largest deviation, in pixels, an SVG picture's blur draws by a
@@ -27,31 +28,38 @@ pub(crate) const KERNEL_MAX_DEV: f64 = 64.0;
 
 /// `plane` blurred by `dev_x` and `dev_y` pixels as `shape` says; an axis of
 /// no deviation is left as it is.
+///
+/// Each line is blurred on its own, so the lines are split among threads, and
+/// the columns are blurred as the rows of the plane transposed, which reads
+/// memory in order. A line's arithmetic is the same whichever thread runs it
+/// and however the plane is laid out, so the pixels are too.
 pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind) -> Plane {
     let mut out = plane.clone();
-    let mut line = Vec::new();
-    let mut scratch = Vec::new();
     if dev_x > 0.0 {
         let passes = passes(dev_x, shape, out.width);
-        for y in 0..out.height {
-            line.clear();
-            line.extend_from_slice(&out.px[y * out.width..(y + 1) * out.width]);
-            run(&mut line, &mut scratch, &passes);
-            out.px[y * out.width..(y + 1) * out.width].copy_from_slice(&line);
-        }
+        blur_rows(&mut out.px, out.width, &passes);
     }
     if dev_y > 0.0 {
         let passes = passes(dev_y, shape, out.height);
-        for x in 0..out.width {
-            line.clear();
-            line.extend((0..out.height).map(|y| out.px[y * out.width + x]));
-            run(&mut line, &mut scratch, &passes);
-            for (y, p) in line.iter().enumerate() {
-                out.px[y * out.width + x] = *p;
-            }
-        }
+        let mut columns = parallel::transpose(&out.px, out.width, out.height);
+        blur_rows(&mut columns, out.height, &passes);
+        out.px = parallel::transpose(&columns, out.height, out.width);
     }
     out
+}
+
+/// Every row of `px`, `width` pixels each, run through `passes`.
+fn blur_rows(px: &mut [[f32; 4]], width: usize, passes: &[Pass]) {
+    parallel::row_chunks(px, width, |_, rows| {
+        let mut line = Vec::with_capacity(width);
+        let mut scratch = Vec::with_capacity(width);
+        for row in rows.chunks_exact_mut(width) {
+            line.clear();
+            line.extend_from_slice(row);
+            run(&mut line, &mut scratch, passes);
+            row.copy_from_slice(&line);
+        }
+    });
 }
 
 /// One pass along a line.
@@ -302,6 +310,44 @@ mod tests {
         assert!(out.px.iter().all(|p| p[3].is_finite()));
         // A deviation far past the line spreads the dot over all of it.
         assert!(out.px[0][3] > 0.0);
+    }
+
+    #[test]
+    fn a_large_plane_blurs_as_line_by_line() {
+        // Split among threads and the columns transposed, each line is blurred by the
+        // arithmetic a line read in place gets.
+        let (w, h) = (613, 419);
+        let mut plane = Plane::clear(w, h);
+        for (i, p) in plane.px.iter_mut().enumerate() {
+            let v = ((i * 7919) % 1000) as f32 / 1000.0;
+            *p = [v * 0.5, v * 0.25, v, v];
+        }
+        for (dev, shape) in [
+            (1.5, FilterKind::Effect),
+            (6.0, FilterKind::Effect),
+            (9.0, FilterKind::SvgPicture),
+            (80.0, FilterKind::SvgPicture),
+        ] {
+            let mut want = plane.clone();
+            let (mut line, mut scratch) = (Vec::new(), Vec::new());
+            let passes_x = passes(dev, shape, w);
+            for y in 0..h {
+                line.clear();
+                line.extend_from_slice(&want.px[y * w..(y + 1) * w]);
+                run(&mut line, &mut scratch, &passes_x);
+                want.px[y * w..(y + 1) * w].copy_from_slice(&line);
+            }
+            let passes_y = passes(dev, shape, h);
+            for x in 0..w {
+                line.clear();
+                line.extend((0..h).map(|y| want.px[y * w + x]));
+                run(&mut line, &mut scratch, &passes_y);
+                for (y, p) in line.iter().enumerate() {
+                    want.px[y * w + x] = *p;
+                }
+            }
+            assert!(blur(&plane, dev, dev, shape) == want, "{dev} {shape:?}");
+        }
     }
 
     /// The cumulative normal distribution.

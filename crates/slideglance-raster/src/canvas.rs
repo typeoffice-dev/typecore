@@ -46,7 +46,7 @@ impl Target {
         };
         let settings = RenderSettings {
             level: level(),
-            num_threads: 0,
+            num_threads: threads(u64::from(width) * u64::from(height)),
         };
         Ok(Self {
             ctx: RenderContext::new_with(w, h, settings),
@@ -70,6 +70,33 @@ impl Target {
 #[cfg(target_arch = "wasm32")]
 fn level() -> Level {
     Level::new()
+}
+
+/// The fewest pixels a target is drawn on worker threads for: a smaller one, such as most
+/// of the buffers a filter draws its group into, costs more to start the workers for than
+/// they save.
+#[cfg(not(target_arch = "wasm32"))]
+const MIN_THREADED_PIXELS: u64 = 1 << 20;
+
+/// The engine's worker threads for a target of `pixels`: up to one fewer than the machine's
+/// cores and at most 7, none for a small target. The engine's threaded dispatcher gives the
+/// pixels its single-threaded one gives: the 203 slides of `testing/feature-deck` drawn at
+/// scale 2.418 hash the same with 0, 3 and 7 workers. `testing/consistency` draws at scale 1,
+/// below the threshold, so it does not reach the threaded dispatcher.
+#[cfg(not(target_arch = "wasm32"))]
+fn threads(pixels: u64) -> u16 {
+    if pixels < MIN_THREADED_PIXELS {
+        return 0;
+    }
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    // At most 7, so the cast is exact.
+    cores.saturating_sub(1).min(7) as u16
+}
+
+/// wasm32 has no threads to draw on.
+#[cfg(target_arch = "wasm32")]
+fn threads(_pixels: u64) -> u16 {
+    0
 }
 
 /// The engine's level: wasm32's simd128 (see its own), the scalar level elsewhere.

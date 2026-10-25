@@ -4,6 +4,7 @@
 
 use slideglance_draw::{BlendMode, Channel, CompositeOp, FilterSpace, MorphologyOp};
 
+use super::parallel;
 use super::plane::{Plane, to_linear, to_srgb};
 
 /// `plane` moved by whole pixels; what moves in from past the edge is
@@ -11,99 +12,93 @@ use super::plane::{Plane, to_linear, to_srgb};
 pub(crate) fn offset(plane: &Plane, dx: isize, dy: isize) -> Plane {
     let mut out = Plane::clear(plane.width, plane.height);
     let (w, h) = (plane.width as isize, plane.height as isize);
-    for y in 0..h {
-        let sy = y - dy;
-        if sy < 0 || sy >= h {
-            continue;
-        }
-        for x in 0..w {
-            let sx = x - dx;
-            if sx < 0 || sx >= w {
+    // The columns of a row that a source pixel lands on, and where they come from.
+    let (x0, x1) = ((dx.max(0)).min(w), (w + dx.min(0)).max(0));
+    if x0 >= x1 {
+        return out;
+    }
+    let (from, len) = ((x0 - dx) as usize, (x1 - x0) as usize);
+    parallel::row_chunks(&mut out.px, plane.width, |first, rows| {
+        for (k, row) in rows.chunks_exact_mut(plane.width).enumerate() {
+            let sy = (first + k) as isize - dy;
+            if sy < 0 || sy >= h {
                 continue;
             }
-            out.px[(y * w + x) as usize] = plane.px[(sy * w + sx) as usize];
+            let src = sy as usize * plane.width + from;
+            row[x0 as usize..x1 as usize].copy_from_slice(&plane.px[src..src + len]);
         }
-    }
+    });
     out
 }
 
 /// `a` combined with `b` by `op`.
 pub(crate) fn composite(a: &Plane, b: &Plane, op: CompositeOp) -> Plane {
-    let px = a
-        .px
-        .iter()
-        .zip(&b.px)
-        .map(|(a, b)| {
-            let (aa, ab) = (a[3], b[3]);
-            let mix = |fa: f32, fb: f32| -> [f32; 4] {
-                [
-                    a[0] * fa + b[0] * fb,
-                    a[1] * fa + b[1] * fb,
-                    a[2] * fa + b[2] * fb,
-                    a[3] * fa + b[3] * fb,
-                ]
-            };
-            match op {
-                CompositeOp::Over => mix(1.0, 1.0 - aa),
-                CompositeOp::In => mix(ab, 0.0),
-                CompositeOp::Out => mix(1.0 - ab, 0.0),
-                CompositeOp::Atop => mix(ab, 1.0 - aa),
-                CompositeOp::Xor => mix(1.0 - ab, 1.0 - aa),
-                CompositeOp::Arithmetic { k1, k2, k3, k4 } => {
-                    let (k1, k2, k3, k4) = (k1 as f32, k2 as f32, k3 as f32, k4 as f32);
-                    let f =
-                        |i: usize| (k1 * a[i] * b[i] + k2 * a[i] + k3 * b[i] + k4).clamp(0.0, 1.0);
-                    let alpha = f(3);
-                    [f(0).min(alpha), f(1).min(alpha), f(2).min(alpha), alpha]
-                }
-            }
-        })
-        .collect();
     Plane {
         width: a.width,
         height: a.height,
-        px,
+        px: parallel::zip_map(&a.px, &b.px, a.width, |a, b| composite_px(a, b, op)),
+    }
+}
+
+/// One pixel of [`composite`].
+fn composite_px(a: &[f32; 4], b: &[f32; 4], op: CompositeOp) -> [f32; 4] {
+    let (aa, ab) = (a[3], b[3]);
+    let mix = |fa: f32, fb: f32| -> [f32; 4] {
+        [
+            a[0] * fa + b[0] * fb,
+            a[1] * fa + b[1] * fb,
+            a[2] * fa + b[2] * fb,
+            a[3] * fa + b[3] * fb,
+        ]
+    };
+    match op {
+        CompositeOp::Over => mix(1.0, 1.0 - aa),
+        CompositeOp::In => mix(ab, 0.0),
+        CompositeOp::Out => mix(1.0 - ab, 0.0),
+        CompositeOp::Atop => mix(ab, 1.0 - aa),
+        CompositeOp::Xor => mix(1.0 - ab, 1.0 - aa),
+        CompositeOp::Arithmetic { k1, k2, k3, k4 } => {
+            let (k1, k2, k3, k4) = (k1 as f32, k2 as f32, k3 as f32, k4 as f32);
+            let f = |i: usize| (k1 * a[i] * b[i] + k2 * a[i] + k3 * b[i] + k4).clamp(0.0, 1.0);
+            let alpha = f(3);
+            [f(0).min(alpha), f(1).min(alpha), f(2).min(alpha), alpha]
+        }
     }
 }
 
 /// `top` blended over `bottom` by `mode`: Compositing 1's source-over with the mode's
 /// mixing function, on straight colours for the modes past the first five.
 pub(crate) fn blend(top: &Plane, bottom: &Plane, mode: BlendMode) -> Plane {
-    let px = top
-        .px
-        .iter()
-        .zip(&bottom.px)
-        .map(|(s, b)| {
-            let (as_, ab) = (s[3], b[3]);
-            let alpha = as_ + ab - as_ * ab;
-            let channel = |i: usize, mixed: f32| -> f32 {
-                s[i] * (1.0 - ab) + b[i] * (1.0 - as_) + as_ * ab * mixed
-            };
-            let out: [f32; 3] = match mode {
-                BlendMode::Normal => [0, 1, 2].map(|i| s[i] + b[i] * (1.0 - as_)),
-                BlendMode::Multiply => {
-                    [0, 1, 2].map(|i| s[i] * b[i] + s[i] * (1.0 - ab) + b[i] * (1.0 - as_))
-                }
-                BlendMode::Screen => [0, 1, 2].map(|i| s[i] + b[i] - s[i] * b[i]),
-                BlendMode::Darken => [0, 1, 2]
-                    .map(|i| (s[i] * ab).min(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
-                BlendMode::Lighten => [0, 1, 2]
-                    .map(|i| (s[i] * ab).max(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
-                _ => {
-                    let cs = Plane::straight(*s);
-                    let cb = Plane::straight(*b);
-                    let mixed = mix(mode, [cb[0], cb[1], cb[2]], [cs[0], cs[1], cs[2]]);
-                    [0, 1, 2].map(|i| channel(i, mixed[i]))
-                }
-            };
-            [
-                out[0].clamp(0.0, alpha),
-                out[1].clamp(0.0, alpha),
-                out[2].clamp(0.0, alpha),
-                alpha,
-            ]
-        })
-        .collect();
+    let px = parallel::zip_map(&top.px, &bottom.px, top.width, |s, b| {
+        let (as_, ab) = (s[3], b[3]);
+        let alpha = as_ + ab - as_ * ab;
+        let channel = |i: usize, mixed: f32| -> f32 {
+            s[i] * (1.0 - ab) + b[i] * (1.0 - as_) + as_ * ab * mixed
+        };
+        let out: [f32; 3] = match mode {
+            BlendMode::Normal => [0, 1, 2].map(|i| s[i] + b[i] * (1.0 - as_)),
+            BlendMode::Multiply => {
+                [0, 1, 2].map(|i| s[i] * b[i] + s[i] * (1.0 - ab) + b[i] * (1.0 - as_))
+            }
+            BlendMode::Screen => [0, 1, 2].map(|i| s[i] + b[i] - s[i] * b[i]),
+            BlendMode::Darken => [0, 1, 2]
+                .map(|i| (s[i] * ab).min(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
+            BlendMode::Lighten => [0, 1, 2]
+                .map(|i| (s[i] * ab).max(b[i] * as_) + s[i] * (1.0 - ab) + b[i] * (1.0 - as_)),
+            _ => {
+                let cs = Plane::straight(*s);
+                let cb = Plane::straight(*b);
+                let mixed = mix(mode, [cb[0], cb[1], cb[2]], [cs[0], cs[1], cs[2]]);
+                [0, 1, 2].map(|i| channel(i, mixed[i]))
+            }
+        };
+        [
+            out[0].clamp(0.0, alpha),
+            out[1].clamp(0.0, alpha),
+            out[2].clamp(0.0, alpha),
+            alpha,
+        ]
+    });
     Plane {
         width: top.width,
         height: top.height,
@@ -302,53 +297,98 @@ pub(crate) fn tile(plane: &Plane, cell: (usize, usize, usize, usize)) -> Plane {
 
 /// `layers` drawn one over another, the first at the bottom.
 pub(crate) fn merge(width: usize, height: usize, layers: &[&Plane]) -> Plane {
-    let mut out = Plane::clear(width, height);
-    for layer in layers {
-        out = composite(layer, &out, CompositeOp::Over);
-    }
-    out
+    let px = parallel::generate(width * height, width, |i| {
+        layers.iter().fold([0.0f32; 4], |below, layer| {
+            composite_px(&layer.px[i], &below, CompositeOp::Over)
+        })
+    });
+    Plane { width, height, px }
 }
 
 /// `plane` grown or shrunk by `rx` and `ry` pixels: each channel the
 /// largest or smallest within the window, pixels past the edge transparent.
 pub(crate) fn morphology(plane: &Plane, op: MorphologyOp, rx: usize, ry: usize) -> Plane {
-    let pick = |a: f32, b: f32| match op {
-        MorphologyOp::Erode => a.min(b),
-        MorphologyOp::Dilate => a.max(b),
-    };
     let (w, h) = (plane.width, plane.height);
-    let window = |line: &[[f32; 4]], r: usize| -> Vec<[f32; 4]> {
-        let n = line.len();
-        (0..n)
-            .map(|i| {
-                let mut acc = line[i];
-                for k in 1..=r {
-                    let before = i.checked_sub(k).map_or([0.0; 4], |j| line[j]);
-                    let after = line.get(i + k).copied().unwrap_or([0.0; 4]);
-                    for c in 0..4 {
-                        acc[c] = pick(pick(acc[c], before[c]), after[c]);
-                    }
-                }
-                acc
-            })
-            .collect()
-    };
     let mut out = plane.clone();
     if rx > 0 {
-        for y in 0..h {
-            let row = window(&out.px[y * w..(y + 1) * w], rx);
-            out.px[y * w..(y + 1) * w].copy_from_slice(&row);
-        }
+        window_rows(&mut out.px, w, rx, op);
     }
     if ry > 0 {
-        for x in 0..w {
-            let column: Vec<[f32; 4]> = (0..h).map(|y| out.px[y * w + x]).collect();
-            for (y, p) in window(&column, ry).into_iter().enumerate() {
-                out.px[y * w + x] = p;
-            }
-        }
+        let mut columns = parallel::transpose(&out.px, w, h);
+        window_rows(&mut columns, h, ry, op);
+        out.px = parallel::transpose(&columns, h, w);
     }
     out
+}
+
+/// Every row of `px`, `width` pixels each, replaced by the largest or
+/// smallest of each channel within `r` pixels on either side.
+fn window_rows(px: &mut [[f32; 4]], width: usize, r: usize, op: MorphologyOp) {
+    parallel::row_chunks(px, width, |_, rows| {
+        let mut window = Window::default();
+        for row in rows.chunks_exact_mut(width) {
+            window.run(row, r, op);
+        }
+    });
+}
+
+/// The buffers of van Herk and Gil and Werman's running extreme: the line
+/// padded with transparent pixels, cut into blocks as wide as the window,
+/// and the extreme of each block from its start and from its end, so any
+/// window is the extreme of one block's tail and the next one's head. The
+/// largest and smallest of a set are the same in any order, so this gives
+/// the pixels the window read pixel by pixel gives.
+#[derive(Default)]
+struct Window {
+    padded: Vec<[f32; 4]>,
+    head: Vec<[f32; 4]>,
+    tail: Vec<[f32; 4]>,
+}
+
+impl Window {
+    fn run(&mut self, line: &mut [[f32; 4]], r: usize, op: MorphologyOp) {
+        let pick = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] {
+            match op {
+                MorphologyOp::Erode => [
+                    a[0].min(b[0]),
+                    a[1].min(b[1]),
+                    a[2].min(b[2]),
+                    a[3].min(b[3]),
+                ],
+                MorphologyOp::Dilate => [
+                    a[0].max(b[0]),
+                    a[1].max(b[1]),
+                    a[2].max(b[2]),
+                    a[3].max(b[3]),
+                ],
+            }
+        };
+        let n = line.len();
+        let k = 2 * r + 1;
+        // Pixels past the line are transparent; padded out to whole blocks.
+        let len = (n + 2 * r).div_ceil(k) * k;
+        self.padded.clear();
+        self.padded.resize(len, [0.0; 4]);
+        self.padded[r..r + n].copy_from_slice(line);
+        self.head.clear();
+        self.head.resize(len, [0.0; 4]);
+        self.tail.clear();
+        self.tail.resize(len, [0.0; 4]);
+        for block in (0..len).step_by(k) {
+            self.head[block] = self.padded[block];
+            for i in block + 1..block + k {
+                self.head[i] = pick(self.head[i - 1], self.padded[i]);
+            }
+            self.tail[block + k - 1] = self.padded[block + k - 1];
+            for i in (block..block + k - 1).rev() {
+                self.tail[i] = pick(self.tail[i + 1], self.padded[i]);
+            }
+        }
+        // Pixel i's window is padded[i ..= i + 2r].
+        for (i, p) in line.iter_mut().enumerate() {
+            *p = pick(self.tail[i], self.head[i + k - 1]);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -357,6 +397,90 @@ mod tests {
 
     fn one(p: [f32; 4]) -> Plane {
         Plane::filled(1, 1, p)
+    }
+
+    /// A plane of reproducible values from 0 to 1, large enough to be split among threads.
+    fn noisy(width: usize, height: usize) -> Plane {
+        let mut state = 0x2545_f491_u32;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let px = (0..width * height)
+            .map(|_| [next(), next(), next(), next()])
+            .collect();
+        Plane { width, height, px }
+    }
+
+    #[test]
+    fn morphology_is_the_extreme_of_every_window() {
+        let plane = noisy(301, 263);
+        for op in [MorphologyOp::Erode, MorphologyOp::Dilate] {
+            for (rx, ry) in [(1, 0), (0, 2), (3, 5), (40, 1), (400, 300)] {
+                let out = morphology(&plane, op, rx, ry);
+                // Each pixel the extreme over the rectangle around it read pixel by pixel,
+                // transparent past the edges (rows first, then columns, as both axes are
+                // separable for the largest and the smallest).
+                let at = |x: isize, y: isize| -> [f32; 4] {
+                    if x < 0 || y < 0 || x >= 301 || y >= 263 {
+                        [0.0; 4]
+                    } else {
+                        plane.px[y as usize * 301 + x as usize]
+                    }
+                };
+                for (x, y) in [(0, 0), (150, 131), (300, 262), (7, 250), (299, 3)] {
+                    let mut want = at(x, y);
+                    for dy in -(ry as isize)..=ry as isize {
+                        for dx in -(rx as isize)..=rx as isize {
+                            let p = at(x + dx, y + dy);
+                            for c in 0..4 {
+                                want[c] = match op {
+                                    MorphologyOp::Erode => want[c].min(p[c]),
+                                    MorphologyOp::Dilate => want[c].max(p[c]),
+                                };
+                            }
+                        }
+                    }
+                    assert_eq!(
+                        out.px[y as usize * 301 + x as usize],
+                        want,
+                        "{op:?} {rx} {ry} at {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_offset_moves_every_row() {
+        let plane = noisy(500, 300);
+        for (dx, dy) in [(0, 0), (7, -3), (-499, 12), (600, 0), (-2, 299)] {
+            let out = offset(&plane, dx, dy);
+            for y in 0..300isize {
+                for x in 0..500isize {
+                    let (sx, sy) = (x - dx, y - dy);
+                    let want = if (0..500).contains(&sx) && (0..300).contains(&sy) {
+                        plane.px[(sy * 500 + sx) as usize]
+                    } else {
+                        [0.0; 4]
+                    };
+                    assert_eq!(out.px[(y * 500 + x) as usize], want, "{dx} {dy} at {x},{y}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_merge_is_each_layer_over_the_ones_below() {
+        let layers = [noisy(400, 250), noisy(400, 250), noisy(400, 250)];
+        let refs: Vec<&Plane> = layers.iter().collect();
+        let mut want = Plane::clear(400, 250);
+        for layer in &layers {
+            want = composite(layer, &want, CompositeOp::Over);
+        }
+        assert_eq!(merge(400, 250, &refs), want);
     }
 
     #[test]

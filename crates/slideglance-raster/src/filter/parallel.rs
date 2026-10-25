@@ -1,0 +1,117 @@
+//! Work on the rows of a filter's plane split among threads.
+//!
+//! A filter's result never depends on how its rows are split: each row is
+//! computed by the same arithmetic on whichever thread runs it. wasm32 has no
+//! threads to split among, and a plane too small to repay starting them is
+//! worked on the calling thread.
+
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::OnceLock;
+
+/// The fewest pixels a thread is given: below this, starting it costs more
+/// than it saves.
+#[cfg(not(target_arch = "wasm32"))]
+const MIN_PIXELS_PER_THREAD: usize = 1 << 16;
+
+/// The most threads one plane is split among, so that the viewer's drawing
+/// threads, each of which may be filtering, do not multiply past the machine.
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_THREADS: usize = 8;
+
+/// `work(first, rows)` over consecutive chunks of whole rows of `px`, each row
+/// `width` pixels, `first` being the chunk's first row; the chunks together
+/// cover every row once.
+pub(crate) fn row_chunks<T, F>(px: &mut [T], width: usize, work: F)
+where
+    T: Send,
+    F: Fn(usize, &mut [T]) + Sync,
+{
+    if width == 0 || px.is_empty() {
+        return;
+    }
+    let rows = px.len() / width;
+    let threads = threads(px.len()).min(rows);
+    if threads <= 1 {
+        work(0, px);
+        return;
+    }
+    let per = rows.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let mut chunks = px.chunks_mut(per * width).enumerate();
+        // The calling thread takes the first chunk itself.
+        let own = chunks.next();
+        for (i, chunk) in chunks {
+            let work = &work;
+            scope.spawn(move || work(i * per, chunk));
+        }
+        if let Some((_, chunk)) = own {
+            work(0, chunk);
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn threads(pixels: usize) -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, usize::from));
+    cores
+        .min(MAX_THREADS)
+        .min(pixels / MIN_PIXELS_PER_THREAD)
+        .max(1)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn threads(_pixels: usize) -> usize {
+    1
+}
+
+/// A plane of `len` pixels, rows `width` pixels, pixel `i` being `f(i)`.
+pub(crate) fn generate<F>(len: usize, width: usize, f: F) -> Vec<[f32; 4]>
+where
+    F: Fn(usize) -> [f32; 4] + Sync,
+{
+    let mut out = vec![[0.0f32; 4]; len];
+    row_chunks(&mut out, width, |first, rows| {
+        let start = first * width;
+        for (k, o) in rows.iter_mut().enumerate() {
+            *o = f(start + k);
+        }
+    });
+    out
+}
+
+/// `f(pixel of a, pixel of b)` for every pair of pixels of `a` and `b`, which
+/// are the same size, rows `width` pixels, in order.
+pub(crate) fn zip_map<F>(a: &[[f32; 4]], b: &[[f32; 4]], width: usize, f: F) -> Vec<[f32; 4]>
+where
+    F: Fn(&[f32; 4], &[f32; 4]) -> [f32; 4] + Sync,
+{
+    generate(a.len().min(b.len()), width, |i| f(&a[i], &b[i]))
+}
+
+/// The side of the square tiles a transpose copies, so a tile's rows and
+/// columns both stay in cache.
+const TILE: usize = 32;
+
+/// `px`, `width` by `height`, transposed into a plane `height` by `width`.
+pub(crate) fn transpose(px: &[[f32; 4]], width: usize, height: usize) -> Vec<[f32; 4]> {
+    let mut out = vec![[0.0f32; 4]; px.len()];
+    // Row `x` of the result is column `x` of `px`.
+    row_chunks(&mut out, height, |first, rows| {
+        let count = rows.len() / height;
+        for x0 in (0..count).step_by(TILE) {
+            let x1 = (x0 + TILE).min(count);
+            for y0 in (0..height).step_by(TILE) {
+                let y1 = (y0 + TILE).min(height);
+                for x in x0..x1 {
+                    let column = first + x;
+                    let dst = &mut rows[x * height..(x + 1) * height];
+                    for y in y0..y1 {
+                        dst[y] = px[y * width + column];
+                    }
+                }
+            }
+        }
+    });
+    out
+}
