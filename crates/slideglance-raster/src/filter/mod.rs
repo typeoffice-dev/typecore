@@ -36,6 +36,7 @@ mod convolve;
 mod lighting;
 mod noise;
 mod ops;
+mod parallel;
 mod plane;
 
 use std::borrow::Cow;
