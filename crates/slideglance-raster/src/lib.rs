@@ -39,6 +39,7 @@ mod convert;
 mod error;
 mod filter;
 mod group;
+mod image_cache;
 mod outline;
 mod output;
 mod paint;
@@ -47,6 +48,7 @@ mod print;
 mod sampled;
 
 pub use error::RasterError;
+pub use image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 pub use output::Raster;
 pub use print::{
     PRINT_CACHE_BYTES, PRINT_DPI, PrintBox, PrintKey, print_area, print_box, print_raster_bytes,
@@ -127,6 +129,21 @@ pub fn render(
     faces: &[Arc<FontFace>],
     scale: f64,
 ) -> Result<Raster, RasterError> {
+    render_cached(list, faces, scale, None)
+}
+
+/// [`render`], taking decoded pictures from `cache` and keeping the ones it decodes there;
+/// the pixels are the same as without it.
+///
+/// # Errors
+///
+/// The errors of [`render`].
+pub fn render_cached(
+    list: &DisplayList,
+    faces: &[Arc<FontFace>],
+    scale: f64,
+    cache: Option<&ImageCache>,
+) -> Result<Raster, RasterError> {
     if !scale.is_finite() || scale <= 0.0 {
         return Err(RasterError::Scale(scale));
     }
@@ -141,13 +158,14 @@ pub fn render(
         }
     };
     let (width, height) = (side(bounds.width), side(bounds.height));
-    render_items(
+    render_items_cached(
         list,
         faces,
         &list.items,
         Affine::scale(scale, scale),
         width,
         height,
+        cache,
     )
 }
 
@@ -168,8 +186,26 @@ pub fn render_items(
     width: u32,
     height: u32,
 ) -> Result<Raster, RasterError> {
+    render_items_cached(list, faces, items, transform, width, height, None)
+}
+
+/// [`render_items`] with the decoded pictures of `cache`, as [`render_cached`] takes them.
+///
+/// # Errors
+///
+/// The errors of [`render_items`].
+pub fn render_items_cached(
+    list: &DisplayList,
+    faces: &[Arc<FontFace>],
+    items: &[Item],
+    transform: Affine,
+    width: u32,
+    height: u32,
+    cache: Option<&ImageCache>,
+) -> Result<Raster, RasterError> {
     list.validate()?;
     let mut painter = canvas::Painter::new(faces);
+    painter.cache = cache;
     let mut target = canvas::Target::new(width, height)?;
     painter.items(&mut target, list, items, convert::affine(transform))?;
     let pixels = target.finish();
