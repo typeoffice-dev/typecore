@@ -122,9 +122,17 @@ impl Painter<'_> {
         if let Some(pixmap) = self.pixmaps.get(&key) {
             return Ok(pixmap.clone());
         }
+        let cached = self.cache.map(|cache| (cache, cache.key(image)));
+        if let Some(pixmap) = cached.as_ref().and_then(|(cache, k)| cache.get(k)) {
+            self.pixmaps.insert(key, pixmap.clone());
+            return Ok(pixmap);
+        }
         let pixmap = Arc::new(premultiplied(image)?);
         self.decoded += 1;
         self.pixmaps.insert(key, pixmap.clone());
+        if let Some((cache, k)) = cached {
+            cache.put(k, pixmap.clone());
+        }
         Ok(pixmap)
     }
 }

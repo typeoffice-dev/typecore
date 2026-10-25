@@ -1,0 +1,130 @@
+//! Decoded pictures kept between raster calls by a caller that owns the cache.
+//!
+//! A raster call keeps nothing of its own once it returns; a caller that draws the same
+//! pictures again (a viewer redrawing a slide after an edit) passes an [`ImageCache`], and a
+//! picture already decoded is taken from it. A picture is keyed by the SHA-256 of its bytes,
+//! its format and its decoded size, so a changed picture is a new key and an edit needs no
+//! invalidation. The least recently used pictures are dropped past the byte budget.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use sha2::{Digest, Sha256};
+use slideglance_draw::{ImageData, ImageFormat};
+use vello_cpu::Pixmap;
+
+use crate::canvas::bytes_key;
+
+/// The byte budget of [`ImageCache::default`]: the pixels of about thirty 12-megapixel photos.
+pub const IMAGE_CACHE_BYTES: usize = 1536 << 20;
+
+/// How many pictures' digests are remembered by where their bytes live, so bytes drawn
+/// again are not hashed again; past it the memo starts over.
+const DIGEST_MEMO: usize = 1024;
+
+/// A picture's identity: the digest of its bytes, their format and the decoded size.
+type Key = ([u8; 32], ImageFormat, u32, u32);
+
+/// Bytes by where they live, held, and their digest.
+type Digested = (Arc<[u8]>, [u8; 32]);
+
+/// Decoded pictures shared by raster calls, bounded by a byte budget. It may be shared
+/// among threads; a lookup holds its lock only to find or insert, never while decoding.
+#[derive(Debug)]
+pub struct ImageCache {
+    budget: usize,
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug, Default)]
+struct Inner {
+    /// Digests by where the bytes live; the bytes are held, so the address is not reused
+    /// by other bytes while the entry stands.
+    digests: HashMap<(usize, usize), Digested>,
+    /// Pictures and the use they were last taken at.
+    pictures: HashMap<Key, (Arc<Pixmap>, u64)>,
+    bytes: usize,
+    clock: u64,
+}
+
+impl Default for ImageCache {
+    fn default() -> Self {
+        Self::new(IMAGE_CACHE_BYTES)
+    }
+}
+
+impl ImageCache {
+    /// An empty cache holding at most `budget` bytes of pixels.
+    pub fn new(budget: usize) -> Self {
+        Self {
+            budget,
+            inner: Mutex::new(Inner::default()),
+        }
+    }
+
+    /// The bytes of pixels the cache holds.
+    pub fn bytes(&self) -> usize {
+        self.lock().bytes
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        // A panic while holding the lock leaves the maps consistent: every change is one
+        // insert or remove.
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The key of `image`, its digest computed once for the bytes it points at.
+    pub(crate) fn key(&self, image: &ImageData) -> Key {
+        let at = bytes_key(&image.bytes);
+        if let Some((_, digest)) = self.lock().digests.get(&at) {
+            return (*digest, image.format, image.width, image.height);
+        }
+        let digest: [u8; 32] = Sha256::digest(&image.bytes).into();
+        let mut inner = self.lock();
+        if inner.digests.len() >= DIGEST_MEMO {
+            inner.digests.clear();
+        }
+        inner.digests.insert(at, (image.bytes.clone(), digest));
+        (digest, image.format, image.width, image.height)
+    }
+
+    /// The picture under `key`, if the cache holds it.
+    pub(crate) fn get(&self, key: &Key) -> Option<Arc<Pixmap>> {
+        let mut inner = self.lock();
+        inner.clock += 1;
+        let now = inner.clock;
+        inner.pictures.get_mut(key).map(|(pixmap, used)| {
+            *used = now;
+            pixmap.clone()
+        })
+    }
+
+    /// Keeps `pixmap` under `key`, dropping the least recently used pictures past the
+    /// budget; a picture larger than the whole budget is not kept.
+    pub(crate) fn put(&self, key: Key, pixmap: Arc<Pixmap>) {
+        let size = pixmap.data().len() * 4;
+        if size > self.budget {
+            return;
+        }
+        let mut inner = self.lock();
+        inner.clock += 1;
+        let now = inner.clock;
+        if let Some((old, _)) = inner.pictures.insert(key, (pixmap, now)) {
+            inner.bytes -= old.data().len() * 4;
+        }
+        inner.bytes += size;
+        while inner.bytes > self.budget {
+            let Some(oldest) = inner
+                .pictures
+                .iter()
+                .min_by_key(|(_, (_, used))| *used)
+                .map(|(k, _)| *k)
+            else {
+                break;
+            };
+            if let Some((gone, _)) = inner.pictures.remove(&oldest) {
+                inner.bytes -= gone.data().len() * 4;
+            }
+        }
+    }
+}

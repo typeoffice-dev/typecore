@@ -15,6 +15,7 @@ use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Res
 
 use crate::convert;
 use crate::error::RasterError;
+use crate::image_cache::ImageCache;
 use crate::outline::{Fit, line_fit};
 use crate::sampled;
 use crate::{MAX_PIXELS, MAX_SIDE};
@@ -122,6 +123,8 @@ pub(crate) fn premultiplied_pixmap(
 /// pictures decoded so far, and what SVG pictures lost.
 pub(crate) struct Painter<'f> {
     faces: &'f [Arc<FontFace>],
+    /// The caller's decoded pictures kept between calls, if it passed one.
+    pub(crate) cache: Option<&'f ImageCache>,
     /// Decoded pictures, keyed by where their bytes live, so a picture
     /// drawn twice is decoded once. Released with the painter.
     pub(crate) pixmaps: BTreeMap<(usize, usize), Arc<Pixmap>>,
@@ -145,6 +148,7 @@ impl<'f> Painter<'f> {
     pub(crate) fn new(faces: &'f [Arc<FontFace>]) -> Self {
         Self {
             faces,
+            cache: None,
             pixmaps: BTreeMap::new(),
             svgs: BTreeMap::new(),
             svg_fonts: None,

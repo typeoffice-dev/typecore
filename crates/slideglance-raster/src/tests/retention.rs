@@ -91,6 +91,34 @@ fn repeated_renders_keep_nothing_and_a_picture_drawn_often_is_decoded_once() {
     );
 }
 
+#[test]
+fn a_callers_image_cache_decodes_a_picture_once_across_calls() {
+    let faces = faces();
+    let l = busy_list(&faces);
+    let plain = render(&l, &faces, 1.0).expect("drawn");
+    let cache = ImageCache::default();
+    let first = render_cached(&l, &faces, 1.0, Some(&cache)).expect("drawn");
+    // The PNG is decoded into the cache; the SVG picture is read each call.
+    assert_eq!(first.decoded(), 2);
+    assert!(cache.bytes() > 0);
+    let again = render_cached(&l, &faces, 1.0, Some(&cache)).expect("drawn");
+    assert_eq!(again.decoded(), 1, "the PNG is taken from the cache");
+    assert_eq!(again.premultiplied(), plain.premultiplied());
+    // The same bytes behind another address are the same picture.
+    let copy = busy_list(&faces);
+    let moved = render_cached(&copy, &faces, 1.0, Some(&cache)).expect("drawn");
+    assert_eq!(moved.decoded(), 1);
+    // A budget smaller than the picture keeps nothing.
+    let none = ImageCache::new(0);
+    render_cached(&l, &faces, 1.0, Some(&none)).expect("drawn");
+    assert_eq!(
+        render_cached(&l, &faces, 1.0, Some(&none))
+            .expect("drawn")
+            .decoded(),
+        2
+    );
+}
+
 /// `image` read as the SVG picture it holds, with no faces or `faces`.
 fn svg_of(image: &ImageData, faces: &[Arc<FontFace>]) -> SvgPicture {
     let files: Vec<Arc<Vec<u8>>> = faces.iter().map(|f| f.shared_data()).collect();
