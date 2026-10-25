@@ -15,8 +15,8 @@ use vello_cpu::Pixmap;
 
 use crate::canvas::bytes_key;
 
-/// The byte budget of [`ImageCache::default`]: the pixels of about thirty 12-megapixel photos.
-pub const IMAGE_CACHE_BYTES: usize = 1536 << 20;
+/// The byte budget of [`ImageCache::default`]: the pixels of about five 12-megapixel photos.
+pub const IMAGE_CACHE_BYTES: usize = 256 << 20;
 
 /// How many pictures' digests are remembered by where their bytes live, so bytes drawn
 /// again are not hashed again; past it the memo starts over.
