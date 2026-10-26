@@ -184,14 +184,14 @@ pub fn embed_face(
     let names = eot::Names::of(&face).ok_or(EmbedRefusal::Malformed)?;
     let cff = tables.contains_key(&CFF) || tables.contains_key(&CFF2);
     let (sfnt_bytes, subset, whole_because) = match characters {
-        None => (rewritten(version, &tables, None), false, None),
+        None => (rewritten(version, &tables, None)?, false, None),
         Some(_) if licence.no_subsetting => (
-            rewritten(version, &tables, None),
+            rewritten(version, &tables, None)?,
             false,
             Some(WholeReason::NoSubsetting),
         ),
         Some(_) if cff || !tables.contains_key(&GLYF) => (
-            rewritten(version, &tables, None),
+            rewritten(version, &tables, None)?,
             false,
             Some(WholeReason::Cff),
         ),
@@ -199,7 +199,11 @@ pub fn embed_face(
             let wanted = wanted_characters(chars, &names.family, tables.get(&OS2).copied());
             let subset_tables =
                 subset::subset(&face, &tables, &wanted).ok_or(EmbedRefusal::Malformed)?;
-            (rewritten(version, &tables, Some(subset_tables)), true, None)
+            (
+                rewritten(version, &tables, Some(subset_tables))?,
+                true,
+                None,
+            )
         }
     };
     Ok(EmbeddedPart {
@@ -231,19 +235,19 @@ fn wanted_characters(
 }
 
 /// The face's tables written again without the signature, with `replaced` in place of the
-/// tables it names.
+/// tables it names; [`EmbedRefusal::Malformed`] past the tables an sfnt directory holds.
 fn rewritten(
     version: u32,
     tables: &BTreeMap<Tag, &[u8]>,
     replaced: Option<BTreeMap<Tag, Vec<u8>>>,
-) -> Vec<u8> {
+) -> Result<Vec<u8>, EmbedRefusal> {
     let mut out: BTreeMap<Tag, Vec<u8>> = tables
         .iter()
         .filter(|(tag, _)| **tag != DSIG)
         .map(|(tag, data)| (*tag, data.to_vec()))
         .collect();
     out.extend(replaced.unwrap_or_default());
-    sfnt::write(version, &out)
+    sfnt::write(version, &out).ok_or(EmbedRefusal::Malformed)
 }
 
 /// What `p:embeddedFont`'s `p:font` states of a face beside its typeface, as PowerPoint

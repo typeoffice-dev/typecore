@@ -389,6 +389,11 @@ mod tests {
         // one, whose count doubled passes 16 bits.
         let map: BTreeMap<u32, u16> = (0..32_767u32).map(|i| (i * 2, 1)).collect();
         assert_eq!(format_4(&map), None);
+        // 8189 segments (8188 and the closing one) fit the 16-bit length; 8190 do not.
+        let fits: BTreeMap<u32, u16> = (0..8188u32).map(|i| (i * 2, 1)).collect();
+        assert!(format_4(&fits).is_some());
+        let past: BTreeMap<u32, u16> = (0..8189u32).map(|i| (i * 2, 1)).collect();
+        assert_eq!(format_4(&past), None);
         let small: BTreeMap<u32, u16> = [(0x41, 3), (0x42, 4), (0x44, 9)].into();
         let table = format_4(&small).unwrap();
         // Two segments for A-B and D, then the closing one.

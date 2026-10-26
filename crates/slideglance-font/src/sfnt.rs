@@ -43,9 +43,16 @@ pub(crate) fn tables(data: &[u8]) -> Option<(u32, BTreeMap<Tag, &[u8]>)> {
     Some((version, out))
 }
 
+/// The most tables an sfnt directory holds here: `numTables * 16`, the range shift's bound,
+/// fits its 16-bit field.
+pub(crate) const MAX_TABLES: usize = 4095;
+
 /// `tables` as an sfnt of `version` in tag order, each table 4-byte aligned, with the
-/// directory's checksums and `head`'s checksum adjustment.
-pub(crate) fn write(version: u32, tables: &BTreeMap<Tag, Vec<u8>>) -> Vec<u8> {
+/// directory's checksums and `head`'s checksum adjustment; `None` past [`MAX_TABLES`] tables.
+pub(crate) fn write(version: u32, tables: &BTreeMap<Tag, Vec<u8>>) -> Option<Vec<u8>> {
+    if tables.len() > MAX_TABLES {
+        return None;
+    }
     let (count, search_range, entry_selector, range_shift) = search_fields(tables.len(), 16);
     let mut out = Vec::new();
     out.extend_from_slice(&version.to_be_bytes());
@@ -82,7 +89,7 @@ pub(crate) fn write(version: u32, tables: &BTreeMap<Tag, Vec<u8>>) -> Vec<u8> {
         out[at + HEAD_CHECKSUM_ADJUSTMENT..at + HEAD_CHECKSUM_ADJUSTMENT + 4]
             .copy_from_slice(&adjustment.to_be_bytes());
     }
-    out
+    Some(out)
 }
 
 /// The binary search fields of a table of `count` records of `size` bytes (the sfnt directory,
@@ -127,6 +134,19 @@ mod tests {
         assert_eq!(search_fields(1, 16), (1, 16, 0, 0));
         assert_eq!(search_fields(12, 16), (12, 128, 3, 64));
         assert_eq!(search_fields(16, 2), (16, 32, 4, 0));
+    }
+
+    #[test]
+    fn a_directory_past_its_sixteen_bit_fields_is_refused() {
+        let many: BTreeMap<Tag, Vec<u8>> = (0..=MAX_TABLES as u32)
+            .map(|i| (i.to_be_bytes(), vec![0]))
+            .collect();
+        assert_eq!(many.len(), MAX_TABLES + 1);
+        assert_eq!(write(TRUETYPE, &many), None);
+        let mut fit = many;
+        fit.pop_first();
+        let font = write(TRUETYPE, &fit).expect("4095 tables fit");
+        assert_eq!(u16::from_be_bytes([font[4], font[5]]), 4095);
     }
 
     #[test]

@@ -62,7 +62,7 @@ pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, 
     }
     head[HEAD_CHECKSUM_ADJUSTMENT..HEAD_CHECKSUM_ADJUSTMENT + 4].fill(0);
     out.insert(HEAD, head);
-    Ok(sfnt::write(sfnt::TRUETYPE, &out))
+    sfnt::write(sfnt::TRUETYPE, &out).ok_or(MtxError::Malformed("table count"))
 }
 
 /// Block 1's tables by tag. A table stated with no length (`loca`) is left out.
