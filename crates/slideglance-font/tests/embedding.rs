@@ -187,10 +187,11 @@ fn a_face_with_apple_layout_tables_is_refused() {
 #[test]
 fn a_face_with_no_windows_character_map_is_refused() {
     let mut face = common::font("DejaVuSans.ttf");
-    let parsed = Face::parse(&face, 0).unwrap();
-    let cmap = parsed.raw_face().table(Tag::from_bytes(b"cmap")).unwrap();
-    let start = cmap.as_ptr() as usize - face.as_ptr() as usize;
-    drop(parsed);
+    let start = {
+        let parsed = Face::parse(&face, 0).unwrap();
+        let cmap = parsed.raw_face().table(Tag::from_bytes(b"cmap")).unwrap();
+        cmap.as_ptr() as usize - face.as_ptr() as usize
+    };
     let records = usize::from(u16::from_be_bytes([face[start + 2], face[start + 3]]));
     for i in 0..records {
         let at = start + 4 + 8 * i;
