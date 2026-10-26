@@ -7,9 +7,10 @@ use std::collections::BTreeSet;
 
 use slideglance_font::embedded::{embedded_face_bytes, is_embedded_open_type};
 use slideglance_font::embedding::{
-    EmbedRefusal, Permission, REQUIRED_CHARACTERS, WholeReason, embed_face, licence,
+    EmbedRefusal, Permission, REQUIRED_CHARACTERS, WholeReason, embed_face, font_attributes,
+    licence,
 };
-use ttf_parser::{Face, GlyphId};
+use ttf_parser::{Face, GlyphId, Tag};
 
 const PART: &str = "ppt/fonts/font1.fntdata";
 
@@ -171,4 +172,19 @@ fn a_collection_member_is_embedded_alone() {
         embed_face(&source, count, None),
         Err(EmbedRefusal::Malformed)
     );
+}
+
+#[test]
+fn the_list_entry_states_the_panose_pitch_and_character_set() {
+    let source = common::font("DejaVuSans.ttf");
+    let attributes = font_attributes(&source, 0).expect("DejaVu Sans parses");
+    let face = Face::parse(&source, 0).unwrap();
+    let os2 = face.raw_face().table(Tag::from_bytes(b"OS/2")).unwrap();
+    let panose: String = os2[32..42].iter().map(|b| format!("{b:02X}")).collect();
+    assert_eq!(attributes.panose, panose);
+    // A sans text face (PANOSE family 2, serif style 11) of variable pitch, as Verdana's
+    // `pitchFamily="34"` in PowerPoint's save.
+    assert_eq!(&panose[..4], "020B");
+    assert_eq!(attributes.pitch_family, 34);
+    assert_eq!(attributes.charset, 0);
 }
