@@ -152,6 +152,17 @@ impl ParsedSetFont {
         })
     }
 
+    /// Each face of the file in file order, with whether it is italic.
+    pub fn faces(&self) -> impl Iterator<Item = (&FontFace, bool)> {
+        self.faces.iter().map(|(face, italic)| (face, *italic))
+    }
+
+    /// The family the caller registered the file under, if it named one.
+    #[must_use]
+    pub fn family(&self) -> Option<&str> {
+        self.family.as_deref()
+    }
+
     /// Every name the file's faces are registered under, as [`normalize_font_name`] spells
     /// them.
     #[cfg(not(target_arch = "wasm32"))]

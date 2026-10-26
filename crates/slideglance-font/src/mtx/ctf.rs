@@ -8,9 +8,8 @@ use super::MtxError;
 use super::reader::Reader;
 use super::{glyf, tables};
 
-type Tag = [u8; 4];
+use crate::sfnt::{self, HEAD, HEAD_CHECKSUM_ADJUSTMENT, HEAD_INDEX_TO_LOC_FORMAT, Tag};
 
-const HEAD: Tag = *b"head";
 const MAXP: Tag = *b"maxp";
 const HHEA: Tag = *b"hhea";
 const HMTX: Tag = *b"hmtx";
@@ -20,10 +19,8 @@ const CVT: Tag = *b"cvt ";
 const HDMX: Tag = *b"hdmx";
 const VDMX: Tag = *b"VDMX";
 
-/// `head`'s fields this rebuild writes.
-const HEAD_CHECKSUM_ADJUSTMENT: usize = 8;
+/// `head.unitsPerEm`.
 const HEAD_UNITS_PER_EM: usize = 18;
-const HEAD_INDEX_TO_LOC_FORMAT: usize = 50;
 
 /// The sfnt the three decompressed blocks describe.
 pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, MtxError> {
@@ -65,7 +62,7 @@ pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, 
     }
     head[HEAD_CHECKSUM_ADJUSTMENT..HEAD_CHECKSUM_ADJUSTMENT + 4].fill(0);
     out.insert(HEAD, head);
-    Ok(write_sfnt(&out))
+    Ok(sfnt::write(sfnt::TRUETYPE, &out))
 }
 
 /// Block 1's tables by tag. A table stated with no length (`loca`) is left out.
@@ -113,52 +110,4 @@ fn advances(
         out.push(last);
     }
     Ok(out)
-}
-
-fn checksum(data: &[u8]) -> u32 {
-    data.chunks(4).fold(0u32, |sum, chunk| {
-        let mut word = [0u8; 4];
-        word[..chunk.len()].copy_from_slice(chunk);
-        sum.wrapping_add(u32::from_be_bytes(word))
-    })
-}
-
-/// `tables` as an sfnt in tag order, each table 4-byte aligned, with the directory's
-/// checksums and `head`'s checksum adjustment.
-fn write_sfnt(tables: &BTreeMap<Tag, Vec<u8>>) -> Vec<u8> {
-    let count = tables.len() as u16;
-    let mut power = 1u16;
-    while power * 2 <= count {
-        power *= 2;
-    }
-    let search_range = power * 16;
-    let entry_selector = power.trailing_zeros() as u16;
-    let range_shift = count * 16 - search_range;
-    let mut out = Vec::new();
-    out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
-    for v in [count, search_range, entry_selector, range_shift] {
-        out.extend_from_slice(&v.to_be_bytes());
-    }
-    let mut offset = 12 + 16 * tables.len();
-    let mut head_at = None;
-    for (tag, data) in tables {
-        out.extend_from_slice(tag);
-        out.extend_from_slice(&checksum(data).to_be_bytes());
-        out.extend_from_slice(&(offset as u32).to_be_bytes());
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        if *tag == HEAD {
-            head_at = Some(offset);
-        }
-        offset += data.len().div_ceil(4) * 4;
-    }
-    for data in tables.values() {
-        out.extend_from_slice(data);
-        out.resize(out.len().div_ceil(4) * 4, 0);
-    }
-    if let Some(at) = head_at {
-        let adjustment = 0xB1B0_AFBAu32.wrapping_sub(checksum(&out));
-        out[at + HEAD_CHECKSUM_ADJUSTMENT..at + HEAD_CHECKSUM_ADJUSTMENT + 4]
-            .copy_from_slice(&adjustment.to_be_bytes());
-    }
-    out
 }

@@ -63,6 +63,7 @@ pub mod cjk_fallback;
 pub mod decoration;
 pub mod drawn_fonts;
 pub mod embedded;
+pub mod embedding;
 pub mod extracted_metrics;
 pub mod fallback;
 pub mod fallback_metrics;
@@ -85,6 +86,7 @@ pub mod mtx;
 pub mod name_table;
 pub mod opentype;
 pub mod script_context;
+mod sfnt;
 mod shaper;
 pub mod shaping;
 #[cfg(test)]

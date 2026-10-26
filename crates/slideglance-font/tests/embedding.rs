@@ -1,0 +1,174 @@
+//! The embedded font parts the writer makes: what a subset holds, which licences refuse a
+//! face, and that the reader reads back what was written.
+
+mod common;
+
+use std::collections::BTreeSet;
+
+use slideglance_font::embedded::{embedded_face_bytes, is_embedded_open_type};
+use slideglance_font::embedding::{
+    EmbedRefusal, Permission, REQUIRED_CHARACTERS, WholeReason, embed_face, licence,
+};
+use ttf_parser::{Face, GlyphId};
+
+const PART: &str = "ppt/fonts/font1.fntdata";
+
+/// `face` with its OS/2 `fsType` set to `fs_type` (the checksums are left stale, which no
+/// reader of the part checks).
+fn with_fs_type(face: &[u8], fs_type: u16) -> Vec<u8> {
+    let mut out = face.to_vec();
+    let count = usize::from(u16::from_be_bytes([face[4], face[5]]));
+    for i in 0..count {
+        let record = &face[12 + 16 * i..28 + 16 * i];
+        if &record[..4] == b"OS/2" {
+            let at = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize + 8;
+            out[at..at + 2].copy_from_slice(&fs_type.to_be_bytes());
+        }
+    }
+    out
+}
+
+fn chars(text: &str) -> BTreeSet<char> {
+    text.chars().collect()
+}
+
+/// Whether glyph `gid` of `face` draws anything.
+fn has_outline(face: &Face<'_>, gid: u16) -> bool {
+    face.glyph_bounding_box(GlyphId(gid)).is_some()
+}
+
+#[test]
+fn a_subset_maps_exactly_the_used_and_required_characters() {
+    let source = common::font("DejaVuSans.ttf");
+    let used = chars("Žluťoučký kůň ﬁ ∑");
+    let part = embed_face(&source, 0, Some(&used)).expect("DejaVu Sans embeds");
+    assert!(part.subset);
+    let sfnt = embedded_face_bytes(&part.bytes, PART).expect("the part reads back");
+    let subset = Face::parse(&sfnt, 0).expect("the subset parses");
+    let original = Face::parse(&source, 0).unwrap();
+
+    let mut wanted = used.clone();
+    wanted.extend(REQUIRED_CHARACTERS.chars());
+    wanted.extend("DejaVu Sans".chars());
+    let expected: BTreeSet<char> = wanted
+        .iter()
+        .copied()
+        .filter(|c| original.glyph_index(*c).is_some())
+        .collect();
+    let mapped: BTreeSet<char> = (0..=0x10FFFFu32)
+        .filter_map(char::from_u32)
+        .filter(|c| subset.glyph_index(*c).is_some_and(|g| g.0 != 0))
+        .collect();
+    assert_eq!(mapped, expected);
+    // Glyph IDs are kept: every mapped character reaches the glyph it reached before.
+    for c in &expected {
+        assert_eq!(subset.glyph_index(*c), original.glyph_index(*c), "{c}");
+    }
+    assert_eq!(subset.number_of_glyphs(), original.number_of_glyphs());
+    // The outlines left go: the tables kept whole (post, GPOS, hmtx, kern, name) hold the rest.
+    assert!(
+        sfnt.len() < source.len() / 3,
+        "{} of {}",
+        sfnt.len(),
+        source.len()
+    );
+}
+
+#[test]
+fn a_subset_keeps_outlines_only_for_reached_glyphs() {
+    let source = common::font("DejaVuSans.ttf");
+    let original = Face::parse(&source, 0).unwrap();
+    // `Ž` is a composite of `Z` and the caron in DejaVu Sans; `f` `i` forms the `fi` ligature.
+    let part = embed_face(&source, 0, Some(&chars("Žfi"))).unwrap();
+    let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
+    let subset = Face::parse(&sfnt, 0).unwrap();
+    let gid = |c: char| original.glyph_index(c).unwrap().0;
+    assert!(has_outline(&subset, gid('Ž')));
+    assert!(has_outline(&subset, gid('Z')));
+    // The ligature `ﬁ` is no character of the set but a substitution reaches it.
+    let fi = gid('ﬁ');
+    assert!(has_outline(&subset, fi), "the fi ligature is kept");
+    // A character outside the set and the required ones loses its outline.
+    let sigma = gid('∑');
+    assert!(has_outline(&original, sigma));
+    assert!(!has_outline(&subset, sigma));
+    assert!(subset.glyph_index('∑').is_none());
+}
+
+#[test]
+fn a_face_embedded_whole_reads_back_to_its_own_glyphs() {
+    let source = common::font("DejaVuSans.ttf");
+    let part = embed_face(&source, 0, None).unwrap();
+    assert!(!part.subset);
+    assert_eq!(part.whole_because, None);
+    assert!(is_embedded_open_type(&part.bytes));
+    // Version 0x00020002, no compression and no XOR.
+    assert_eq!(&part.bytes[8..12], &0x0002_0002u32.to_le_bytes());
+    assert_eq!(&part.bytes[12..16], &0u32.to_le_bytes());
+    let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
+    let face = Face::parse(&sfnt, 0).unwrap();
+    let original = Face::parse(&source, 0).unwrap();
+    for c in ['A', '∑', 'Ж'] {
+        let g = original.glyph_index(c).unwrap();
+        assert_eq!(face.glyph_index(c), Some(g));
+        assert_eq!(face.glyph_bounding_box(g), original.glyph_bounding_box(g));
+    }
+}
+
+#[test]
+fn restricted_and_bitmap_only_licences_refuse_the_face() {
+    let source = common::font("DejaVuSans.ttf");
+    for fs_type in [0x0002, 0x0208, 0x0200] {
+        let face = with_fs_type(&source, fs_type);
+        assert!(
+            matches!(embed_face(&face, 0, None), Err(EmbedRefusal::Licence(_))),
+            "fsType {fs_type:#06x}"
+        );
+    }
+    for fs_type in [0x0000, 0x0004, 0x0008, 0x000C] {
+        let face = with_fs_type(&source, fs_type);
+        assert!(embed_face(&face, 0, None).is_ok(), "fsType {fs_type:#06x}");
+    }
+    assert_eq!(
+        licence(&with_fs_type(&source, 0x0004), 0).map(|l| l.permission),
+        Some(Permission::PreviewPrint)
+    );
+}
+
+#[test]
+fn a_face_forbidding_subsets_is_embedded_whole() {
+    let face = with_fs_type(&common::font("DejaVuSans.ttf"), 0x0108);
+    let part = embed_face(&face, 0, Some(&chars("abc"))).unwrap();
+    assert!(!part.subset);
+    assert_eq!(part.whole_because, Some(WholeReason::NoSubsetting));
+    let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
+    assert!(Face::parse(&sfnt, 0).unwrap().glyph_index('∑').is_some());
+}
+
+#[test]
+fn a_cff_face_is_embedded_whole() {
+    let source = common::font("SlideglanceTest-FallbackC.otf");
+    let part = embed_face(&source, 0, Some(&chars("abc"))).unwrap();
+    assert_eq!(part.whole_because, Some(WholeReason::Cff));
+    let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
+    assert_eq!(&sfnt[..4], b"OTTO");
+}
+
+#[test]
+fn a_collection_member_is_embedded_alone() {
+    let source = common::font("SlideglanceTest-MacNames.ttc");
+    let count = ttf_parser::fonts_in_collection(&source).unwrap();
+    assert!(count >= 2);
+    for index in 0..count {
+        let part = embed_face(&source, index, None).unwrap();
+        let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
+        assert_ne!(&sfnt[..4], b"ttcf");
+        let face = Face::parse(&sfnt, 0).unwrap();
+        let member = Face::parse(&source, index).unwrap();
+        assert_eq!(face.number_of_glyphs(), member.number_of_glyphs());
+    }
+    assert_eq!(
+        embed_face(&source, count, None),
+        Err(EmbedRefusal::Malformed)
+    );
+}
