@@ -19,6 +19,7 @@ mod subset;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use ttf_parser::cmap::Format;
 use ttf_parser::{Face, PlatformId};
 
 use crate::sfnt::{self, Tag};
@@ -42,7 +43,6 @@ const CODE_PAGE_KOREAN: u32 = 1 << 19;
 const CODE_PAGE_TRADITIONAL_CHINESE: u32 = 1 << 20;
 const OS2_PANOSE: usize = 32;
 
-const FS_TYPE_RESTRICTED: u16 = 0x0002;
 const FS_TYPE_PREVIEW_PRINT: u16 = 0x0004;
 const FS_TYPE_EDITABLE: u16 = 0x0008;
 const FS_TYPE_NO_SUBSETTING: u16 = 0x0100;
@@ -73,21 +73,20 @@ pub struct Licence {
 }
 
 impl Licence {
-    /// The licence `fs_type` states. Where several usage bits are set the least restrictive
-    /// applies, as the OpenType specification says.
+    /// The licence `fs_type` states, read as PowerPoint 16.114 reads it (REA ev_919ce7da,
+    /// mso40ui `0x3b246d`): installable where no bit of `0x00FE` is set (bit 0 and the
+    /// subsetting and bitmap flags aside), else editable where `0x0008` is set, else preview and
+    /// print where `0x0004` is set, else restricted. fsType 6 is therefore preview and print.
     #[must_use]
     pub fn of(fs_type: u16) -> Self {
-        let permission = if fs_type & 0x000F == 0 {
+        let permission = if fs_type & 0x00FE == 0 {
             Permission::Installable
         } else if fs_type & FS_TYPE_EDITABLE != 0 {
             Permission::Editable
         } else if fs_type & FS_TYPE_PREVIEW_PRINT != 0 {
             Permission::PreviewPrint
-        } else if fs_type & FS_TYPE_RESTRICTED != 0 {
-            Permission::Restricted
         } else {
-            // Bit 0 alone is reserved; it grants nothing past installable embedding.
-            Permission::Installable
+            Permission::Restricted
         };
         Licence {
             permission,
@@ -96,10 +95,11 @@ impl Licence {
         }
     }
 
-    /// Whether the outlines of a face under this licence may be embedded.
+    /// Whether a face under this licence may be embedded. PowerPoint masks the bitmap flag out
+    /// and embeds the outlines of such a face, so only a restricted face is refused.
     #[must_use]
     pub fn allows_outlines(self) -> bool {
-        self.permission != Permission::Restricted && !self.bitmap_only
+        self.permission != Permission::Restricted
     }
 }
 
@@ -108,6 +108,13 @@ impl Licence {
 pub enum EmbedRefusal {
     /// The face's licence allows no embedding of its outlines.
     Licence(Licence),
+    /// The face carries Apple Advanced Typography layout (`morx` or `mort`), which PowerPoint
+    /// does not embed.
+    AppleLayout,
+    /// The face's character map has no Windows record and no Macintosh format 0 one.
+    NoWindowsMap,
+    /// The face has no OS/2 table, or one of no known version's length.
+    NoOs2,
     /// The bytes hold no face at that index, or its tables do not read.
     Malformed,
 }
@@ -115,12 +122,14 @@ pub enum EmbedRefusal {
 impl fmt::Display for EmbedRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Licence(l) if l.bitmap_only => {
-                f.write_str("its licence (OS/2 fsType) allows embedding its bitmaps only")
-            }
             Self::Licence(_) => {
                 f.write_str("its licence (OS/2 fsType) is restricted: it may not be embedded")
             }
+            Self::AppleLayout => f.write_str(
+                "it lays out with Apple Advanced Typography (morx), which PowerPoint does not embed",
+            ),
+            Self::NoWindowsMap => f.write_str("its character map has no Windows encoding"),
+            Self::NoOs2 => f.write_str("it has no valid OS/2 table"),
             Self::Malformed => f.write_str("the font file does not read"),
         }
     }
@@ -178,6 +187,7 @@ pub fn embed_face(
     let face = face_sfnt(data, index).ok_or(EmbedRefusal::Malformed)?;
     let (version, tables) = sfnt::tables(&face).ok_or(EmbedRefusal::Malformed)?;
     let licence = licence(&face, 0).unwrap_or(Licence::of(0));
+    eligible(&face, &tables)?;
     if !licence.allows_outlines() {
         return Err(EmbedRefusal::Licence(licence));
     }
@@ -232,6 +242,36 @@ fn wanted_characters(
         wanted.extend(JAPANESE_CHARACTERS.chars());
     }
     wanted
+}
+
+/// Refuses a face PowerPoint 16.114 does not embed whatever its licence (REA ev_819606ea and
+/// ev_a74a698a, mso40ui `0x32785a` and `0x3280c6`): one with a non-empty `morx` or `mort`
+/// table, one whose character map has neither a Windows (platform 3) record nor a Macintosh
+/// record of format 0, and one with no OS/2 table of a known version's length.
+fn eligible(face: &[u8], tables: &BTreeMap<Tag, &[u8]>) -> Result<(), EmbedRefusal> {
+    if [*b"morx", *b"mort"]
+        .iter()
+        .any(|tag| tables.get(tag).is_some_and(|t| !t.is_empty()))
+    {
+        return Err(EmbedRefusal::AppleLayout);
+    }
+    let parsed = Face::parse(face, 0).map_err(|_| EmbedRefusal::Malformed)?;
+    let windows_map = parsed.tables().cmap.is_some_and(|cmap| {
+        cmap.subtables.into_iter().any(|t| {
+            t.platform_id == PlatformId::Windows
+                || (t.platform_id == PlatformId::Macintosh
+                    && matches!(t.format, Format::ByteEncodingTable(_)))
+        })
+    });
+    if !windows_map {
+        return Err(EmbedRefusal::NoWindowsMap);
+    }
+    let os2_len = tables.get(&OS2).map_or(0, |t| t.len());
+    // OS/2 versions 0 to 5 are 78, 86, 96, 96, 96 and 100 bytes long.
+    if os2_len < 78 {
+        return Err(EmbedRefusal::NoOs2);
+    }
+    Ok(())
 }
 
 /// The face's tables written again without the signature, with `replaced` in place of the
@@ -379,7 +419,10 @@ mod tests {
         assert_eq!(Licence::of(0x000A).permission, Permission::Editable);
         assert_eq!(Licence::of(0x0006).permission, Permission::PreviewPrint);
         assert!(!Licence::of(0x0002).allows_outlines());
-        assert!(!Licence::of(0x0208).allows_outlines());
+        assert!(Licence::of(0x0208).allows_outlines());
+        assert_eq!(Licence::of(0x0006).permission, Permission::PreviewPrint);
+        assert_eq!(Licence::of(0x0010).permission, Permission::Restricted);
+        assert_eq!(Licence::of(0x0301).permission, Permission::Installable);
         assert!(Licence::of(0x0108).allows_outlines());
         assert!(Licence::of(0x0108).no_subsetting);
     }
