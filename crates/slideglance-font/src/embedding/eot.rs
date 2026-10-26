@@ -11,8 +11,10 @@ const VERSION: u32 = 0x0002_0002;
 const MAGIC: u16 = 0x504C;
 /// `TTEMBED_SUBSET`: the font data is a subset.
 const FLAG_SUBSET: u32 = 0x0000_0001;
-/// `DEFAULT_CHARSET`.
-const CHARSET_DEFAULT: u8 = 1;
+/// The header's character set: PowerPoint writes `ANSI_CHARSET` whatever the face.
+const CHARSET: u8 = 0;
+/// The header's italic flag as PowerPoint writes it for an italic face.
+const ITALIC: u8 = 0xFF;
 
 const OS2: Tag = *b"OS/2";
 const HEAD: Tag = *b"head";
@@ -79,9 +81,9 @@ pub(super) fn container(face: &[u8], names: &Names, subset: bool) -> Option<Vec<
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&(if subset { FLAG_SUBSET } else { 0 }).to_le_bytes());
     out.extend_from_slice(&field(os2, 32, 10)); // PANOSE
-    out.push(CHARSET_DEFAULT);
+    out.push(CHARSET);
     let italic = be16(os2, 62) & 0x0001 != 0;
-    out.push(u8::from(italic));
+    out.push(if italic { ITALIC } else { 0 });
     out.extend_from_slice(&u32::from(be16(os2, 4)).to_le_bytes()); // usWeightClass
     out.extend_from_slice(&be16(os2, 8).to_le_bytes()); // fsType
     out.extend_from_slice(&MAGIC.to_le_bytes());

@@ -19,7 +19,7 @@ mod subset;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use ttf_parser::Face;
+use ttf_parser::{Face, PlatformId};
 
 use crate::sfnt::{self, Tag};
 use crate::ttc;
@@ -37,7 +37,10 @@ const OS2_CODE_PAGE_RANGE_1: usize = 78;
 /// `ulCodePageRange1` bits: JIS/Japan (932) and Korean Wansung (949), the character sets
 /// PowerPoint adds characters to a subset for.
 const CODE_PAGE_JAPANESE: u32 = 1 << 17;
+const CODE_PAGE_SIMPLIFIED_CHINESE: u32 = 1 << 18;
 const CODE_PAGE_KOREAN: u32 = 1 << 19;
+const CODE_PAGE_TRADITIONAL_CHINESE: u32 = 1 << 20;
+const OS2_PANOSE: usize = 32;
 
 const FS_TYPE_RESTRICTED: u16 = 0x0002;
 const FS_TYPE_PREVIEW_PRINT: u16 = 0x0004;
@@ -217,13 +220,7 @@ fn wanted_characters(
     let mut wanted = characters.clone();
     wanted.extend(REQUIRED_CHARACTERS.chars());
     wanted.extend(family.chars());
-    let code_pages = os2
-        .filter(|os2| {
-            os2.get(..2)
-                .is_some_and(|v| u16::from_be_bytes([v[0], v[1]]) >= 1)
-        })
-        .and_then(|os2| os2.get(OS2_CODE_PAGE_RANGE_1..OS2_CODE_PAGE_RANGE_1 + 4))
-        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let code_pages = code_pages(os2);
     if code_pages & CODE_PAGE_KOREAN != 0 {
         wanted.extend(KOREAN_CHARACTERS.chars());
     }
@@ -247,6 +244,78 @@ fn rewritten(
         .collect();
     out.extend(replaced.unwrap_or_default());
     sfnt::write(version, &out)
+}
+
+/// What `p:embeddedFont`'s `p:font` states of a face beside its typeface, as PowerPoint
+/// writes it (`testing/powerpoint-probes/embedded-fonts`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontAttributes {
+    /// The OS/2 PANOSE classification, twenty uppercase hex digits.
+    pub panose: String,
+    /// The pitch (1 fixed, 2 variable) and the family class (`FF_ROMAN` 0x10, `FF_SWISS`
+    /// 0x20, `FF_MODERN` 0x30, `FF_SCRIPT` 0x40, `FF_DECORATIVE` 0x50) the PANOSE gives, as
+    /// Windows derives a `LOGFONT`'s.
+    pub pitch_family: u8,
+    /// The Windows character set: 2 for a symbol face, 129 (Hangul), 128 (Shift JIS),
+    /// 134 (GB2312) or 136 (Big5) for the first East Asian code page the face covers, else 0.
+    pub charset: u8,
+}
+
+/// The [`FontAttributes`] of face `index` of the font file `data`; `None` where it does not
+/// parse.
+#[must_use]
+pub fn font_attributes(data: &[u8], index: u32) -> Option<FontAttributes> {
+    let face = face_sfnt(data, index)?;
+    let (_, tables) = sfnt::tables(&face)?;
+    let os2 = tables.get(&OS2).copied();
+    let panose: [u8; 10] = os2
+        .and_then(|os2| os2.get(OS2_PANOSE..OS2_PANOSE + 10))
+        .and_then(|p| p.try_into().ok())
+        .unwrap_or([0; 10]);
+    let parsed = Face::parse(&face, 0).ok()?;
+    let pitch = if parsed.is_monospaced() { 1 } else { 2 };
+    let family = match (panose[0], panose[1]) {
+        (3, _) => 0x40,
+        (4, _) => 0x50,
+        (2, _) if panose[3] == 9 => 0x30,
+        (2, 11..=15) => 0x20,
+        (2, 2..=10) => 0x10,
+        _ => 0,
+    };
+    let symbol = parsed.tables().cmap.is_some_and(|cmap| {
+        cmap.subtables
+            .into_iter()
+            .any(|t| t.platform_id == PlatformId::Windows && t.encoding_id == 0)
+    });
+    let code_pages = code_pages(os2);
+    let charset = if symbol {
+        2
+    } else if code_pages & CODE_PAGE_KOREAN != 0 {
+        129
+    } else if code_pages & CODE_PAGE_JAPANESE != 0 {
+        128
+    } else if code_pages & CODE_PAGE_SIMPLIFIED_CHINESE != 0 {
+        134
+    } else if code_pages & CODE_PAGE_TRADITIONAL_CHINESE != 0 {
+        136
+    } else {
+        0
+    };
+    Some(FontAttributes {
+        panose: panose.iter().map(|b| format!("{b:02X}")).collect(),
+        pitch_family: pitch | family,
+        charset,
+    })
+}
+
+/// `ulCodePageRange1` of an OS/2 table of version 1 or later; 0 for an earlier one or none.
+fn code_pages(os2: Option<&[u8]>) -> u32 {
+    os2.filter(|os2| {
+        os2.get(..2)
+            .is_some_and(|v| u16::from_be_bytes([v[0], v[1]]) >= 1)
+    })
+    .and_then(|os2| os2.get(OS2_CODE_PAGE_RANGE_1..OS2_CODE_PAGE_RANGE_1 + 4))
+    .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
 }
 
 /// Whether face `index` of the font file `data` is italic (OS/2 `fsSelection`); `false` for
