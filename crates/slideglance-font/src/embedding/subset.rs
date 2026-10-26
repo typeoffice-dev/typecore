@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
 use ttf_parser::{Face, GlyphId, PlatformId};
 
-use crate::sfnt::{HEAD, HEAD_INDEX_TO_LOC_FORMAT, Tag};
+use crate::sfnt::{self, HEAD, HEAD_INDEX_TO_LOC_FORMAT, Tag};
 
 /// The characters every subset holds besides the deck's: the printable ASCII characters.
 pub const REQUIRED_CHARACTERS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
@@ -320,21 +320,19 @@ fn format_4(map: &BTreeMap<u32, u16>) -> Option<Vec<u8>> {
     }
     // The closing segment maps U+FFFF to `.notdef` (an idDelta of 1).
     segments.push((0xFFFF, 0xFFFF, 0));
-    let count = u16::try_from(segments.len()).ok()?;
-    let length = 16 + 8 * usize::from(count);
-    let mut power = 1u16;
-    while power * 2 <= count {
-        power *= 2;
-    }
-    let mut out = Vec::with_capacity(length);
+    // segCountX2 and the subtable's length are 16-bit fields.
+    let length = u16::try_from(16 + 8 * segments.len()).ok()?;
+    let (_, search_range, entry_selector, range_shift) = sfnt::search_fields(segments.len(), 2);
+    let seg_count_x2 = u16::try_from(segments.len() * 2).ok()?;
+    let mut out = Vec::with_capacity(usize::from(length));
     for v in [
         4,
-        u16::try_from(length).ok()?,
+        length,
         0,
-        count * 2,
-        power * 2,
-        power.trailing_zeros() as u16,
-        count * 2 - power * 2,
+        seg_count_x2,
+        search_range,
+        entry_selector,
+        range_shift,
     ] {
         out.extend_from_slice(&v.to_be_bytes());
     }
@@ -379,4 +377,21 @@ fn format_12(map: &BTreeMap<u32, u16>) -> Vec<u8> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_format_4_map_past_its_sixteen_bit_size_is_refused() {
+        // Every other code, so no two codes share a segment: 32 767 segments and the closing
+        // one, whose count doubled passes 16 bits.
+        let map: BTreeMap<u32, u16> = (0..32_767u32).map(|i| (i * 2, 1)).collect();
+        assert_eq!(format_4(&map), None);
+        let small: BTreeMap<u32, u16> = [(0x41, 3), (0x42, 4), (0x44, 9)].into();
+        let table = format_4(&small).unwrap();
+        // Two segments for A-B and D, then the closing one.
+        assert_eq!(u16::from_be_bytes([table[6], table[7]]), 6);
+    }
 }

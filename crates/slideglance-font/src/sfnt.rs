@@ -46,14 +46,7 @@ pub(crate) fn tables(data: &[u8]) -> Option<(u32, BTreeMap<Tag, &[u8]>)> {
 /// `tables` as an sfnt of `version` in tag order, each table 4-byte aligned, with the
 /// directory's checksums and `head`'s checksum adjustment.
 pub(crate) fn write(version: u32, tables: &BTreeMap<Tag, Vec<u8>>) -> Vec<u8> {
-    let count = tables.len() as u16;
-    let mut power = 1u16;
-    while power * 2 <= count {
-        power *= 2;
-    }
-    let search_range = power * 16;
-    let entry_selector = power.trailing_zeros() as u16;
-    let range_shift = count * 16 - search_range;
+    let (count, search_range, entry_selector, range_shift) = search_fields(tables.len(), 16);
     let mut out = Vec::new();
     out.extend_from_slice(&version.to_be_bytes());
     for v in [count, search_range, entry_selector, range_shift] {
@@ -92,6 +85,30 @@ pub(crate) fn write(version: u32, tables: &BTreeMap<Tag, Vec<u8>>) -> Vec<u8> {
     out
 }
 
+/// The binary search fields of a table of `count` records of `size` bytes (the sfnt directory,
+/// a `cmap` format 4 subtable): the count, the search range, the entry selector and the range
+/// shift, each as its 16-bit field holds it. The largest power of two not above `count` is
+/// taken in 32 bits, so no count overflows the arithmetic; a field past 16 bits keeps its low
+/// bits, which a reader of a table that large does not rely on.
+pub(crate) fn search_fields(count: usize, size: u32) -> (u16, u16, u16, u16) {
+    let count = u32::try_from(count)
+        .unwrap_or(u32::MAX)
+        .min(u32::from(u16::MAX));
+    let power = if count == 0 {
+        1
+    } else {
+        1u32 << (31 - count.leading_zeros())
+    };
+    let search_range = power * size;
+    let range_shift = (count * size).saturating_sub(search_range);
+    (
+        count as u16,
+        search_range as u16,
+        power.trailing_zeros() as u16,
+        range_shift as u16,
+    )
+}
+
 /// `head` with its checksum adjustment zeroed, as its checksum is taken.
 fn zeroed_adjustment(head: &[u8]) -> Vec<u8> {
     let mut head = head.to_vec();
@@ -99,4 +116,24 @@ fn zeroed_adjustment(head: &[u8]) -> Vec<u8> {
         field.fill(0);
     }
     head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_fields_follow_the_largest_power_of_two() {
+        assert_eq!(search_fields(1, 16), (1, 16, 0, 0));
+        assert_eq!(search_fields(12, 16), (12, 128, 3, 64));
+        assert_eq!(search_fields(16, 2), (16, 32, 4, 0));
+    }
+
+    #[test]
+    fn a_count_past_sixteen_bits_takes_no_overflowing_step() {
+        // 40 000 records: the power of two is 32 768, whose search range passes 16 bits.
+        let (count, _, selector, _) = search_fields(40_000, 16);
+        assert_eq!((count, selector), (40_000, 15));
+        assert_eq!(search_fields(usize::MAX, 2).0, u16::MAX);
+    }
 }
