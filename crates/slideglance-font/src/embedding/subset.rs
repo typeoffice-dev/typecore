@@ -24,6 +24,14 @@ use crate::sfnt::{HEAD, HEAD_INDEX_TO_LOC_FORMAT, Tag};
 /// The characters every subset holds besides the deck's: the printable ASCII characters.
 pub const REQUIRED_CHARACTERS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
+/// The characters a subset of a Korean face holds besides: the date words PowerPoint adds to a
+/// face of the Hangul character set (measured on PowerPoint 16.114's Gowun Dodum subset).
+pub const KOREAN_CHARACTERS: &str = "년월일요화수목금토오전후";
+
+/// The characters a subset of a Japanese face holds besides: the era, date, weekday and numeral
+/// characters PowerPoint adds to a face of the Shift JIS character set.
+pub const JAPANESE_CHARACTERS: &str = "昭和曜午後前上下日月火水木金土亍三四五六七八九十";
+
 const GLYF: Tag = *b"glyf";
 const LOCA: Tag = *b"loca";
 const CMAP: Tag = *b"cmap";

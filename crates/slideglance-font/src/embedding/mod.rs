@@ -24,7 +24,7 @@ use ttf_parser::Face;
 use crate::sfnt::{self, Tag};
 use crate::ttc;
 
-pub use subset::REQUIRED_CHARACTERS;
+pub use subset::{JAPANESE_CHARACTERS, KOREAN_CHARACTERS, REQUIRED_CHARACTERS};
 
 const OS2: Tag = *b"OS/2";
 const CFF: Tag = *b"CFF ";
@@ -33,6 +33,11 @@ const GLYF: Tag = *b"glyf";
 /// The digital signature, which no longer holds once the face is rewritten.
 const DSIG: Tag = *b"DSIG";
 const OS2_FS_TYPE: usize = 8;
+const OS2_CODE_PAGE_RANGE_1: usize = 78;
+/// `ulCodePageRange1` bits: JIS/Japan (932) and Korean Wansung (949), the character sets
+/// PowerPoint adds characters to a subset for.
+const CODE_PAGE_JAPANESE: u32 = 1 << 17;
+const CODE_PAGE_KOREAN: u32 = 1 << 19;
 
 const FS_TYPE_RESTRICTED: u16 = 0x0002;
 const FS_TYPE_PREVIEW_PRINT: u16 = 0x0004;
@@ -153,7 +158,9 @@ pub fn licence(data: &[u8], index: u32) -> Option<Licence> {
 }
 
 /// Face `index` of the font file `data` as the embedded part a deck saves: subset to
-/// `characters` (with [`REQUIRED_CHARACTERS`] and the characters of the face's family name)
+/// `characters` (with [`REQUIRED_CHARACTERS`], the characters of the face's family name and,
+/// for a face covering the Korean or the Japanese code page, [`KOREAN_CHARACTERS`] or
+/// [`JAPANESE_CHARACTERS`])
 /// where they are given and the face allows it, whole where they are not.
 ///
 /// # Errors
@@ -186,9 +193,7 @@ pub fn embed_face(
             Some(WholeReason::Cff),
         ),
         Some(chars) => {
-            let mut wanted: BTreeSet<char> = chars.clone();
-            wanted.extend(REQUIRED_CHARACTERS.chars());
-            wanted.extend(names.family.chars());
+            let wanted = wanted_characters(chars, &names.family, tables.get(&OS2).copied());
             let subset_tables =
                 subset::subset(&face, &tables, &wanted).ok_or(EmbedRefusal::Malformed)?;
             (rewritten(version, &tables, Some(subset_tables)), true, None)
@@ -199,6 +204,33 @@ pub fn embed_face(
         subset,
         whole_because,
     })
+}
+
+/// The characters a subset keeps: `characters`, [`REQUIRED_CHARACTERS`], the characters of
+/// `family` and, for a face whose `os2` table covers the Korean or the Japanese code page,
+/// [`KOREAN_CHARACTERS`] or [`JAPANESE_CHARACTERS`].
+fn wanted_characters(
+    characters: &BTreeSet<char>,
+    family: &str,
+    os2: Option<&[u8]>,
+) -> BTreeSet<char> {
+    let mut wanted = characters.clone();
+    wanted.extend(REQUIRED_CHARACTERS.chars());
+    wanted.extend(family.chars());
+    let code_pages = os2
+        .filter(|os2| {
+            os2.get(..2)
+                .is_some_and(|v| u16::from_be_bytes([v[0], v[1]]) >= 1)
+        })
+        .and_then(|os2| os2.get(OS2_CODE_PAGE_RANGE_1..OS2_CODE_PAGE_RANGE_1 + 4))
+        .map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    if code_pages & CODE_PAGE_KOREAN != 0 {
+        wanted.extend(KOREAN_CHARACTERS.chars());
+    }
+    if code_pages & CODE_PAGE_JAPANESE != 0 {
+        wanted.extend(JAPANESE_CHARACTERS.chars());
+    }
+    wanted
 }
 
 /// The face's tables written again without the signature, with `replaced` in place of the
@@ -238,6 +270,32 @@ fn face_sfnt(data: &[u8], index: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An OS/2 table of version 1 whose first code page range is `range`.
+    fn os2(range: u32) -> Vec<u8> {
+        let mut table = vec![0; 86];
+        table[1] = 1;
+        table[OS2_CODE_PAGE_RANGE_1..OS2_CODE_PAGE_RANGE_1 + 4]
+            .copy_from_slice(&range.to_be_bytes());
+        table
+    }
+
+    #[test]
+    fn a_korean_or_japanese_face_keeps_powerpoints_date_characters() {
+        let used = BTreeSet::from(['가']);
+        let plain = wanted_characters(&used, "Face", Some(&os2(1)));
+        let korean = wanted_characters(&used, "Face", Some(&os2(CODE_PAGE_KOREAN)));
+        let japanese = wanted_characters(&used, "Face", Some(&os2(CODE_PAGE_JAPANESE)));
+        assert!(plain.contains(&'가') && plain.contains(&'F') && plain.contains(&'~'));
+        assert!(!plain.contains(&'년') && !plain.contains(&'昭'));
+        assert!(KOREAN_CHARACTERS.chars().all(|c| korean.contains(&c)));
+        assert!(!korean.contains(&'昭'));
+        assert!(JAPANESE_CHARACTERS.chars().all(|c| japanese.contains(&c)));
+        // A version 0 table states no code page range.
+        let mut old = os2(CODE_PAGE_KOREAN);
+        old[1] = 0;
+        assert!(!wanted_characters(&used, "Face", Some(&old)).contains(&'년'));
+    }
 
     #[test]
     fn the_least_restrictive_usage_bit_applies() {
