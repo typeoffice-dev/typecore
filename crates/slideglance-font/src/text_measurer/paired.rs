@@ -1,6 +1,11 @@
 //! The measurer that pairs a primary face with a drawn one.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
 use super::*;
+use crate::candidates::RunFaceChoice;
+use crate::fallback::{FallbackFaces, FallbackTextKey};
 
 /// A measurer that sizes a run in the face the renderer will draw it in.
 ///
@@ -36,6 +41,52 @@ pub struct PairedTextMeasurer<'a> {
     /// family whose row it reads ([`Self::with_named_metrics`]); none
     /// unless asked.
     named_metrics: Option<&'a BTreeMap<String, String>>,
+    /// The chain's answer for each set of slots this measurer was asked,
+    /// kept for its life ([`ChoiceKey`]).
+    choices: Mutex<HashMap<ChoiceKey, Chosen>>,
+    /// The faces each kind of segment falls back to, kept for the
+    /// measurer's life ([`FallbackKey`]).
+    fallbacks: Mutex<HashMap<FallbackKey, FallbackFaces>>,
+}
+
+/// What [`FallbackFaces::for_run`] reads: the run's families, style and
+/// languages, the segment's script and what it reads of the segment's
+/// text ([`FallbackTextKey`]), and the theme entry.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct FallbackKey {
+    families: [Option<String>; 4],
+    bold: bool,
+    italic: bool,
+    lang: Option<String>,
+    alt_lang: Option<String>,
+    script: text_measure::Script,
+    text: FallbackTextKey,
+    theme_fallback: Option<String>,
+}
+
+/// What the chain's answer for a segment reads besides its text: the
+/// families its script's slots name, the run's Latin and East Asian
+/// families, the theme entry and the style. The resolver, the chain and
+/// the theme's script faces are the measurer's own and stay as they are
+/// for its life, so a measurer made for a slide asks the chain once per
+/// style the slide's text uses rather than once per word; the faces a
+/// segment's characters fall back to are still found per segment.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ChoiceKey {
+    slots: Vec<Option<String>>,
+    font_family: Option<String>,
+    font_family_ea: Option<String>,
+    theme_fallback: Option<String>,
+    bold: bool,
+    italic: bool,
+}
+
+/// One answer of the chain: the family its candidates name first and
+/// what it chose before reading the text.
+#[derive(Clone)]
+struct Chosen {
+    first: Option<String>,
+    choice: RunFaceChoice,
 }
 
 /// One script part of a run as it is measured: its text, the segment
@@ -98,6 +149,8 @@ impl<'a> PairedTextMeasurer<'a> {
             chain: FontChain::new(mapping, cjk_platform),
             line_height_source: LineHeightSource::default(),
             named_metrics: None,
+            choices: Mutex::new(HashMap::new()),
+            fallbacks: Mutex::new(HashMap::new()),
         }
     }
 
@@ -125,13 +178,8 @@ impl<'a> PairedTextMeasurer<'a> {
         theme_fallback: Option<&str>,
     ) -> Option<&'static ExtractedFace> {
         let rows = self.named_metrics?;
-        let slots = crate::candidates::script_font_slots(script, segment, props, theme_fallback);
-        let candidates = crate::candidates::build_font_family_candidates_with(
-            &slots,
-            self.chain,
-            self.script_fonts,
-        );
-        let name = candidates.first()?.name.as_str();
+        let chosen = self.chosen(segment, script, props, theme_fallback);
+        let name = chosen.first.as_deref()?;
         let (_, row) = rows.iter().find(|(f, _)| f.eq_ignore_ascii_case(name))?;
         let weight = if props.bold.unwrap_or(false) {
             700
@@ -146,6 +194,11 @@ impl<'a> PairedTextMeasurer<'a> {
     #[must_use]
     pub fn with_chain_order(mut self, order: &'a ChainOrder) -> Self {
         self.chain = self.chain.with_order(order);
+        // Another order builds other candidates.
+        self.choices
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         self
     }
 
@@ -179,8 +232,10 @@ impl<'a> PairedTextMeasurer<'a> {
         props: &RunProperties,
         theme_fallback: Option<&str>,
     ) -> Option<Arc<FontFace>> {
-        self.upright_face_for(segment, script, props, theme_fallback)
-            .map(|(face, _)| face)
+        self.chosen(segment, script, props, theme_fallback)
+            .choice
+            .face_for(self.resolver, segment)
+            .0
     }
 
     /// [`Self::face_for`] with the vertical forms an upright character of
@@ -195,28 +250,104 @@ impl<'a> PairedTextMeasurer<'a> {
         props: &RunProperties,
         theme_fallback: Option<&str>,
     ) -> Option<(Arc<FontFace>, VerticalForms)> {
+        let chosen = self.chosen(segment, script, props, theme_fallback);
+        let face = chosen.choice.face_for(self.resolver, segment).0?;
+        let forms =
+            VerticalForms::for_family(chosen.first.as_deref(), &face, props.italic.unwrap_or(false));
+        Some((face, forms))
+    }
+
+    /// The chain's answer for `segment` before it reads the text, asked
+    /// once per [`ChoiceKey`]: the candidate list
+    /// ([`crate::candidates::build_font_family_candidates_with`]) and the
+    /// walk through it ([`crate::candidates::choose_run_face`]) that
+    /// [`crate::candidates::resolve_run_face`] makes.
+    fn chosen(
+        &self,
+        segment: &str,
+        script: text_measure::Script,
+        props: &RunProperties,
+        theme_fallback: Option<&str>,
+    ) -> Chosen {
         let slots = crate::candidates::script_font_slots(script, segment, props, theme_fallback);
+        let key = ChoiceKey {
+            slots: slots.iter().map(|s| s.map(str::to_owned)).collect(),
+            font_family: props.font_family.clone(),
+            font_family_ea: props.font_family_ea.clone(),
+            theme_fallback: theme_fallback.map(str::to_owned),
+            bold: props.bold.unwrap_or(false),
+            italic: props.italic.unwrap_or(false),
+        };
+        // An answer kept by a holder that panicked was a finished answer.
+        let choices = || self.choices.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = choices().get(&key) {
+            return known.clone();
+        }
         let candidates = crate::candidates::build_font_family_candidates_with(
             &slots,
             self.chain,
             self.script_fonts,
         );
-        let face = crate::candidates::resolve_run_face(
-            self.resolver,
-            props,
-            props.font_family.as_deref(),
-            props.font_family_ea.as_deref(),
-            theme_fallback,
-            &candidates,
-            segment,
-        )
-        .0?;
-        let forms = VerticalForms::for_family(
-            candidates.first().map(|c| c.name.as_str()),
-            &face,
-            props.italic.unwrap_or(false),
-        );
-        Some((face, forms))
+        let chosen = Chosen {
+            first: candidates.first().map(|c| c.name.clone()),
+            choice: crate::candidates::choose_run_face(
+                self.resolver,
+                props,
+                props.font_family.as_deref(),
+                props.font_family_ea.as_deref(),
+                theme_fallback,
+                &candidates,
+            ),
+        };
+        choices().insert(key, chosen.clone());
+        chosen
+    }
+
+    /// `text` of `script` drawn in `face` as the drawer draws it
+    /// ([`crate::fallback::faced_run_segment`]), the faces a character
+    /// `face` lacks falls back to asked once per [`FallbackKey`].
+    #[allow(clippy::too_many_arguments)] // The drawer's own arguments.
+    fn segment(
+        &self,
+        face: &Arc<FontFace>,
+        props: &RunProperties,
+        script: text_measure::Script,
+        text: &str,
+        theme_fallback: Option<&str>,
+        options: ShapeOptions,
+    ) -> crate::fallback::FacedSegment {
+        crate::fallback::faced_segment(face, text, options, || {
+            let key = FallbackKey {
+                families: [
+                    props.font_family.clone(),
+                    props.font_family_ea.clone(),
+                    props.font_family_cs.clone(),
+                    props.font_family_sym.clone(),
+                ],
+                bold: props.bold.unwrap_or(false),
+                italic: props.italic.unwrap_or(false),
+                lang: props.lang.clone(),
+                alt_lang: props.alt_lang.clone(),
+                script,
+                text: FallbackFaces::text_key(props, text),
+                theme_fallback: theme_fallback.map(str::to_owned),
+            };
+            // Faces kept by a holder that panicked were a finished list.
+            let fallbacks = || self.fallbacks.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(known) = fallbacks().get(&key) {
+                return known.clone();
+            }
+            let found = FallbackFaces::for_run(
+                self.resolver,
+                props,
+                script,
+                text,
+                self.script_fonts,
+                theme_fallback,
+            );
+            fallbacks().insert(key, found.clone());
+            found
+        })
     }
 
     /// Every script part of `text` as the segment it is drawn as: the face
@@ -257,13 +388,11 @@ impl<'a> PairedTextMeasurer<'a> {
                 let segment = self
                     .face_for(&part.text, part.script, &styled, theme_fallback)
                     .map(|face| {
-                        crate::fallback::faced_run_segment(
-                            self.resolver,
+                        self.segment(
                             &face,
                             &styled,
                             part.script,
                             &part.text,
-                            self.script_fonts,
                             theme_fallback,
                             options,
                         )
@@ -405,16 +534,15 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
             // face lacks stands in the face that carries it.
             for ch in part.text.chars() {
                 let mut buf = [0_u8; 4];
-                total += crate::fallback::faced_run_segment(
-                    self.resolver,
-                    &face,
-                    &styled,
-                    part.script,
-                    ch.encode_utf8(&mut buf),
-                    self.script_fonts,
-                    theme_fallback,
-                    ShapeOptions::upright_with(forms),
-                )
+                total += self
+                    .segment(
+                        &face,
+                        &styled,
+                        part.script,
+                        ch.encode_utf8(&mut buf),
+                        theme_fallback,
+                        ShapeOptions::upright_with(forms),
+                    )
                 .upright_advance_px(font_size_pt);
             }
         }
@@ -451,13 +579,11 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                 // Each character its own cell, shaped upright in the face
                 // that carries it, as the upright advance is measured.
                 let mut buf = [0_u8; 4];
-                let segment = crate::fallback::faced_run_segment(
-                    self.resolver,
+                let segment = self.segment(
                     face,
                     &styled,
                     part.script,
                     ch.encode_utf8(&mut buf),
-                    self.script_fonts,
                     theme_fallback,
                     ShapeOptions::upright_with(*forms),
                 );

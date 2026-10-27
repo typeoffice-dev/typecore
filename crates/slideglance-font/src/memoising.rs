@@ -59,6 +59,11 @@ pub const RUN_CACHE_BYTES: usize = 4 << 20;
 pub struct MemoisingMeasurer<M: TextMeasurer + ?Sized = dyn TextMeasurer> {
     inner: Box<M>,
     widths: Mutex<BytesLru<String, f64>>,
+    /// Each character's advance of a run, the decoration figures and the
+    /// ascender shares of the faces drawing it: the questions a line asks
+    /// beside its width, keyed as the widths are.
+    advances: Mutex<BytesLru<String, Vec<f64>>>,
+    decorations: Mutex<BytesLru<String, Vec<DecorationMetrics>>>,
 }
 
 impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<M> {
@@ -68,6 +73,8 @@ impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<M> {
         Self {
             inner,
             widths: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            advances: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            decorations: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
         }
     }
 
@@ -78,23 +85,39 @@ impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<M> {
         &self.inner
     }
 
-    /// The memo, taken over from a holder that panicked while it held
-    /// it: every entry in it was a finished measurement.
-    fn memo(&self) -> MutexGuard<'_, BytesLru<String, f64>> {
-        self.widths.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// The width of `key`, measured by `measure` when it is new.
     fn remembered(&self, key: String, measure: impl FnOnce() -> f64) -> f64 {
-        if let Some(known) = self.memo().get(&key) {
-            return *known;
-        }
-        let width = measure();
-        // The key's text, the width, and the map's own entry.
-        let bytes = key.capacity() + std::mem::size_of::<(String, f64)>() + 64;
-        self.memo().insert(key, width, bytes);
-        width
+        recalled(&self.widths, key, measure, |_| 0)
     }
+}
+
+/// A memo, taken over from a holder that panicked while it held it:
+/// every entry in it was a finished measurement.
+fn lock<V>(memo: &Mutex<BytesLru<String, V>>) -> MutexGuard<'_, BytesLru<String, V>> {
+    memo.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The answer `memo` holds for `key`, measured by `measure` when it is
+/// new; `heap` counts the bytes the answer holds outside itself.
+fn recalled<V: Clone>(
+    memo: &Mutex<BytesLru<String, V>>,
+    key: String,
+    measure: impl FnOnce() -> V,
+    heap: impl FnOnce(&V) -> usize,
+) -> V {
+    if let Some(known) = lock(memo).get(&key) {
+        return known.clone();
+    }
+    let value = measure();
+    // The key's text, the answer, and the map's own entry.
+    let bytes = key.capacity() + heap(&value) + std::mem::size_of::<(String, V)>() + 64;
+    lock(memo).insert(key, value.clone(), bytes);
+    value
+}
+
+/// The bytes a list answer holds outside itself.
+fn list_bytes<T>(list: &Vec<T>) -> usize {
+    list.capacity() * std::mem::size_of::<T>()
 }
 
 impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
@@ -173,8 +196,21 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         props: &RunProperties,
         chain: Option<&str>,
     ) -> Vec<f64> {
-        self.inner
-            .measure_run_advances(text, font_size_pt, style, props, chain)
+        let key = format!(
+            "a\u{1}{text}\u{1}{}\u{1}{}{}\u{1}{props:?}\u{1}{chain:?}",
+            font_size_pt.to_bits(),
+            u8::from(style.bold),
+            u8::from(style.italic),
+        );
+        recalled(
+            &self.advances,
+            key,
+            || {
+                self.inner
+                    .measure_run_advances(text, font_size_pt, style, props, chain)
+            },
+            list_bytes,
+        )
     }
 
     fn measure_run_glyphs(
@@ -275,11 +311,23 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         text: &str,
         props: &RunProperties,
     ) -> Vec<DecorationMetrics> {
-        self.inner.drawn_decoration_metrics(text, props)
+        let key = format!("d\u{1}{text}\u{1}{props:?}");
+        recalled(
+            &self.decorations,
+            key,
+            || self.inner.drawn_decoration_metrics(text, props),
+            list_bytes,
+        )
     }
 
     fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
-        self.inner.drawn_ascender_shares(text, props)
+        let key = format!("s\u{1}{text}\u{1}{props:?}");
+        recalled(
+            &self.advances,
+            key,
+            || self.inner.drawn_ascender_shares(text, props),
+            list_bytes,
+        )
     }
 
     fn atomic_run_box(&self, props: &RunProperties, font_size_pt: f64) -> Option<AtomicRunBox> {
@@ -437,5 +485,27 @@ mod tests {
         assert_eq!(memo.inner.runs.get(), 2, "another language is measured");
         memo.measure_run_width("같은 말", 13.0, style, &props, None);
         assert_eq!(memo.inner.runs.get(), 3, "another size is measured");
+    }
+
+    #[test]
+    fn the_advances_and_the_drawn_figures_of_a_run_asked_again_come_from_memory() {
+        let memo = MemoisingMeasurer::new(Box::new(Counting { runs: Cell::new(0) }));
+        let props = RunProperties::default();
+        let style = FontStyle::default();
+        let first = memo.measure_run_advances("같은 말", 12.0, style, &props, None);
+        let asked = memo.inner.runs.get();
+        let again = memo.measure_run_advances("같은 말", 12.0, style, &props, None);
+        assert_eq!(first, again, "the same advances");
+        assert_eq!(memo.inner.runs.get(), asked, "the second ask reached no face");
+        memo.measure_run_advances("같은 말", 13.0, style, &props, None);
+        assert!(memo.inner.runs.get() > asked, "another size is measured");
+        assert_eq!(
+            memo.drawn_ascender_shares("같은 말", &props),
+            memo.inner.drawn_ascender_shares("같은 말", &props)
+        );
+        assert_eq!(
+            memo.drawn_decoration_metrics("같은 말", &props),
+            memo.inner.drawn_decoration_metrics("같은 말", &props)
+        );
     }
 }

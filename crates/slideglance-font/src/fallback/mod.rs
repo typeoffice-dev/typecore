@@ -169,7 +169,39 @@ pub fn math_first(ch: char, east_asian_lang: bool) -> bool {
     }
 }
 
+/// What [`FallbackFaces::for_run`] reads of a segment's text: whether
+/// every character is in the Symbol range, and each character's script as
+/// the run's language splits it and as it stands alone. Two segments of
+/// one run whose keys are equal fall back to the same faces.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct FallbackTextKey {
+    symbol: bool,
+    scripts: Vec<(Script, Script)>,
+}
+
 impl FallbackFaces {
+    /// The [`FallbackTextKey`] of `segment` in a run with `props`.
+    #[must_use]
+    pub fn text_key(props: &RunProperties, segment: &str) -> FallbackTextKey {
+        let east_asian = is_east_asian_language(props.lang.as_deref());
+        let mut scripts: Vec<(Script, Script)> = Vec::new();
+        for ch in segment.chars() {
+            let pair = (
+                classify_script_in(ch as u32, east_asian),
+                classify_script(ch as u32),
+            );
+            if !scripts.contains(&pair) {
+                scripts.push(pair);
+            }
+        }
+        FallbackTextKey {
+            symbol: segment
+                .chars()
+                .all(|c| crate::text_measure::is_sym_pua_codepoint(c as u32)),
+            scripts,
+        }
+    }
+
     /// The faces a segment of `script` in a run with `props` falls back
     /// to, looked up through `resolver`: the same resolver the segment's
     /// own face came from, so a measurer and a drawer holding one
