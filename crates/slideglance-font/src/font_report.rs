@@ -87,6 +87,25 @@ impl FontStep {
             FontStep::Unresolved => "unresolved",
         }
     }
+
+    /// Every step, in the order the chain reaches them.
+    pub const ALL: [FontStep; 9] = [
+        FontStep::Supplied,
+        FontStep::Installed,
+        FontStep::ThemeScript,
+        FontStep::Listed,
+        FontStep::Mapped,
+        FontStep::CjkFallback,
+        FontStep::System,
+        FontStep::LastResort,
+        FontStep::Unresolved,
+    ];
+
+    /// The step [`Self::wire_name`] names `name`, or `None` for a name no step has.
+    #[must_use]
+    pub fn from_wire_name(name: &str) -> Option<FontStep> {
+        Self::ALL.into_iter().find(|step| step.wire_name() == name)
+    }
 }
 
 /// One family a render asked for, and what answered it.
@@ -123,7 +142,34 @@ pub struct InstalledRecord {
     pub asked: BTreeSet<String>,
 }
 
+/// Adds `row` to `rows` as a report keeps the rows it records: once, and a
+/// family a face installed on the machine answered is not recorded again as
+/// supplied, since a link further out that saw the name answer as itself
+/// does not add a second row calling it supplied. Rows taken from several
+/// reports in the order they arrived join into the rows one report would
+/// hold.
+pub fn keep_row(rows: &mut Vec<FontSubstitution>, row: FontSubstitution) {
+    let installed = row.step == FontStep::Supplied
+        && rows
+            .iter()
+            .any(|held| held.step == FontStep::Installed && held.requested == row.requested);
+    if !installed && !rows.contains(&row) {
+        rows.push(row);
+    }
+}
+
 impl InstalledRecord {
+    /// Adds what `other` asked and was answered, as one record taken over
+    /// both would hold it.
+    pub fn extend(&mut self, other: &InstalledRecord) {
+        for row in &other.used {
+            if !self.used.contains(row) {
+                self.used.push(row.clone());
+            }
+        }
+        self.asked.extend(other.asked.iter().cloned());
+    }
+
     /// Whether any name this part asked for is among `families`, spelled
     /// as [`Self::asked`] spells them.
     #[must_use]
@@ -198,16 +244,7 @@ impl FontReport {
         // The drawing under way on this thread keeps the row whatever this
         // report already holds.
         drawn_fonts::note_row(&row);
-        // A face installed on the machine is recorded where it answers,
-        // with its file; a link further out that saw the name answer as
-        // itself does not add a second row calling it supplied.
-        let installed = step == FontStep::Supplied
-            && rows
-                .iter()
-                .any(|held| held.step == FontStep::Installed && held.requested == requested);
-        if !installed && !rows.contains(&row) {
-            rows.push(row);
-        }
+        keep_row(&mut rows, row);
     }
 
     /// Record that an app-set face was asked for whose file has not
@@ -246,10 +283,8 @@ impl FontReport {
             file: Some(file),
         };
         // A poisoned lock loses a diagnostic row, as in `record`.
-        if let Ok(mut rows) = self.rows.lock()
-            && !rows.contains(&row)
-        {
-            rows.push(row.clone());
+        if let Ok(mut rows) = self.rows.lock() {
+            keep_row(&mut rows, row.clone());
         }
         if let Ok(mut installed) = self.installed.lock()
             && !installed.used.contains(&row)
@@ -500,5 +535,15 @@ mod tests {
             ],
             "the rows are one per distinct answer, in order"
         );
+    }
+
+    #[test]
+    fn every_step_reads_back_from_its_wire_name() {
+        for step in FontStep::ALL {
+            assert_eq!(FontStep::from_wire_name(step.wire_name()), Some(step));
+        }
+        let names: BTreeSet<&str> = FontStep::ALL.iter().map(|s| s.wire_name()).collect();
+        assert_eq!(names.len(), FontStep::ALL.len(), "one name per step");
+        assert_eq!(FontStep::from_wire_name("nothing"), None);
     }
 }

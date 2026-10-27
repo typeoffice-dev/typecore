@@ -45,6 +45,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
+use sha2::{Digest, Sha256};
+
 pub use platform::{os_font_directories, os_last_resort_families};
 
 use crate::font_file::{FontFile, FontFileError};
@@ -244,6 +246,24 @@ impl InstalledIndex {
     /// had then. A refused file is read again once its stamp changes.
     fn same_listing(&self, listing: &Listing) -> bool {
         self.listed == listing.files
+    }
+
+    /// The SHA-256 of the files the folders listed, each with its size and modification
+    /// time: two readings with one digest list the same files unchanged, so every family
+    /// answers alike in both.
+    #[must_use]
+    pub fn listing_digest(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        for (path, (size, modified)) in &self.listed {
+            hash.update(path.as_os_str().as_encoded_bytes());
+            hash.update([0]);
+            hash.update(size.to_le_bytes());
+            let nanos = modified
+                .and_then(|m| m.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(u128::MAX, |d| d.as_nanos());
+            hash.update(nanos.to_le_bytes());
+        }
+        hash.finalize().into()
     }
 
     /// How many times the folders were found changed before this index was made.

@@ -131,7 +131,7 @@ pub use font_metric::{
     FontMetricVector, MetricResolver, Panose, family_of, find_best_metric_match,
     known_metric_fonts, metric_distance, metric_for_family,
 };
-pub use font_report::{FontReport, FontStep, FontSubstitution, InstalledRecord};
+pub use font_report::{FontReport, FontStep, FontSubstitution, InstalledRecord, keep_row};
 pub use font_resolver::{
     Answer, BareFamilyClaims, BufferFontResolver, ChainFontResolver, ChosenFaces, FontResolver,
     FontVariantResolver, LastResortResolver, standard_resolver_chain,
