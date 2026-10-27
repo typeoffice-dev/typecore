@@ -540,6 +540,29 @@ impl AppFonts {
         }
     }
 
+    /// The SHA-256 of what a text measured with the set reads of it beside the faces the deck
+    /// names: every file's pinned SHA-256 and whether it reads now, and the listing of the
+    /// installed faces where the set reads them
+    /// ([`crate::installed::InstalledIndex::listing_digest`]). Two
+    /// sets with one digest measure every text alike.
+    #[must_use]
+    pub fn measure_digest(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        for file in self.files() {
+            hash.update(file.sha256);
+            hash.update([u8::from(self.has_arrived(&file.file))]);
+        }
+        for failure in self.failures().iter().chain(&self.pending()) {
+            hash.update(failure.as_bytes());
+            hash.update([0]);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(installed) = &self.installed {
+            hash.update(installed.index().listing_digest());
+        }
+        hash.finalize().into()
+    }
+
     /// The set the lock pins, read through `source`, refused when it reads none of the
     /// [`LAST_RESORT_FAMILIES`] faces ([`require_a_face`](Self::require_a_face)). Every command
     /// that lays out or draws text builds its set here, so a missing or empty folder stops it at
