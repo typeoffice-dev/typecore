@@ -507,6 +507,46 @@ fn glowing(shape: Rect, radius: f64, hex: &str) -> Item {
 }
 
 #[test]
+fn an_offset_past_any_plane_draws_nothing_of_the_moved_layer() {
+    // A picture may state any finite offset: merged after its moves or computed on its
+    // own, an offset far past the plane leaves the drawing whole. One not a number or
+    // infinite is refused before it is drawn.
+    for d in [f64::INFINITY, f64::NAN] {
+        let moved = Primitive::Offset {
+            input: Input::SourceAlpha,
+            dx: d,
+            dy: 0.0,
+        };
+        assert!(Filter::new(region(), vec![moved]).is_err(), "{d}");
+    }
+    for d in [f64::MAX, -f64::MAX, 1.0e300, 9.3e18, -9.3e18] {
+        let moves = vec![
+            Primitive::Offset {
+                input: Input::SourceAlpha,
+                dx: d,
+                dy: -d,
+            },
+            Primitive::Offset {
+                input: Input::SourceGraphic,
+                dx: d,
+                dy: d,
+            },
+            Primitive::Merge {
+                inputs: vec![Input::Result(0), Input::Result(1), Input::SourceGraphic],
+            },
+        ];
+        let item = filtered(
+            vec![filled(rect(5.0, 5.0, 10.0, 5.0), "FF0000")],
+            region(),
+            moves,
+            FilterSpace::Srgb,
+        );
+        let raster = drawn(&list(vec![item]));
+        assert_eq!(px(&raster, 7, 7), [255, 0, 0, 255], "{d}");
+    }
+}
+
+#[test]
 fn a_glow_computed_where_it_shows_matches_one_computed_everywhere() {
     // A primitive the demand does not follow, read by nothing, makes the filter compute
     // every primitive everywhere; the glow's pixels are the same either way, at edges of

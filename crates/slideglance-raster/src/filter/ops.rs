@@ -9,9 +9,18 @@ use super::plane::{Plane, to_linear, to_srgb};
 use super::pool;
 use super::roi::TILE;
 
+/// A move of `d` pixels along a side `side` pixels long, held within the side: a
+/// move past it leaves nothing of the plane either way, and holding it keeps the
+/// arithmetic on it from overflowing whatever move an untrusted filter states.
+pub(crate) fn held(d: isize, side: usize) -> isize {
+    let side = isize::try_from(side).unwrap_or(isize::MAX);
+    d.clamp(-side, side)
+}
+
 /// `plane` moved by whole pixels; what moves in from past the edge is
 /// transparent.
 pub(crate) fn offset(plane: &Plane, dx: isize, dy: isize) -> Plane {
+    let (dx, dy) = (held(dx, plane.width), held(dy, plane.height));
     let mut out = Plane::clear(plane.width, plane.height);
     let (w, h) = (plane.width as isize, plane.height as isize);
     // The columns of a row that a source pixel lands on, and where they come from.
@@ -329,6 +338,7 @@ pub(crate) fn merge(
             for &(span0, span1) in &spans[(first + k) / TILE] {
                 row[span0..span1].fill([0.0; 4]);
                 for &(layer, dx, dy) in layers {
+                    let (dx, dy) = (held(dx, width), held(dy, height));
                     let sy = (first + k) as isize - dy;
                     let (x0, x1) = (
                         dx.max(0).min(w).max(span0 as isize),
@@ -366,6 +376,7 @@ pub(crate) fn merge_alpha(
             for &(span0, span1) in &spans[(first + k) / TILE] {
                 row[span0..span1].fill(0.0);
                 for &(layer, dx, dy) in layers {
+                    let (dx, dy) = (held(dx, width), held(dy, height));
                     let sy = (first + k) as isize - dy;
                     let (x0, x1) = (
                         dx.max(0).min(w).max(span0 as isize),
@@ -539,6 +550,29 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_move_of_any_size_leaves_the_plane_or_moves_within_it() {
+        let plane = noisy(40, 30);
+        let empty = Plane::clear(40, 30);
+        let spans = Roi::all(40, 30).spans();
+        for (dx, dy) in [
+            (isize::MAX, 0),
+            (isize::MIN, 0),
+            (0, isize::MAX),
+            (0, isize::MIN),
+            (isize::MIN, isize::MAX),
+        ] {
+            assert!(offset(&plane, dx, dy) == empty, "{dx} {dy}");
+            assert!(
+                merge(40, 30, &[(&plane, dx, dy)], &spans) == empty,
+                "{dx} {dy}"
+            );
+            let alpha: Vec<f32> = plane.px.iter().map(|p| p[3]).collect();
+            let merged = merge_alpha(40, 30, &[(&alpha, dx, dy)], &spans);
+            assert!(merged.iter().all(|a| *a == 0.0), "{dx} {dy}");
         }
     }
 
