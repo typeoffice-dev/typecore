@@ -5,6 +5,7 @@
 
 use slideglance_draw::{ColorMatrix, Transfer};
 
+use super::parallel;
 use super::plane::Plane;
 
 /// The 4 by 5 matrix `matrix` stands for, rows R, G, B, A.
@@ -72,21 +73,18 @@ fn rows(matrix: &ColorMatrix) -> [f32; 20] {
 /// `plane` through `matrix`.
 pub(crate) fn color_matrix(plane: &Plane, matrix: &ColorMatrix) -> Plane {
     let m = rows(matrix);
-    let px = plane
-        .px
-        .iter()
-        .map(|p| {
-            let s = Plane::straight(*p);
-            let row = |r: usize| {
-                m[r * 5] * s[0]
-                    + m[r * 5 + 1] * s[1]
-                    + m[r * 5 + 2] * s[2]
-                    + m[r * 5 + 3] * s[3]
-                    + m[r * 5 + 4]
-            };
-            Plane::premultiplied([row(0), row(1), row(2), row(3)])
-        })
-        .collect();
+    let px = parallel::generate(plane.px.len(), plane.width, |i| {
+        let p = &plane.px[i];
+        let s = Plane::straight(*p);
+        let row = |r: usize| {
+            m[r * 5] * s[0]
+                + m[r * 5 + 1] * s[1]
+                + m[r * 5 + 2] * s[2]
+                + m[r * 5 + 3] * s[3]
+                + m[r * 5 + 4]
+        };
+        Plane::premultiplied([row(0), row(1), row(2), row(3)])
+    });
     Plane {
         width: plane.width,
         height: plane.height,
@@ -96,18 +94,15 @@ pub(crate) fn color_matrix(plane: &Plane, matrix: &ColorMatrix) -> Plane {
 
 /// `plane` with each channel through its function.
 pub(crate) fn component_transfer(plane: &Plane, functions: [&Transfer; 4]) -> Plane {
-    let px = plane
-        .px
-        .iter()
-        .map(|p| {
-            let s = Plane::straight(*p);
-            let mut out = [0.0; 4];
-            for (c, f) in functions.iter().enumerate() {
-                out[c] = apply(f, s[c]);
-            }
-            Plane::premultiplied(out)
-        })
-        .collect();
+    let px = parallel::generate(plane.px.len(), plane.width, |i| {
+        let p = &plane.px[i];
+        let s = Plane::straight(*p);
+        let mut out = [0.0; 4];
+        for (c, f) in functions.iter().enumerate() {
+            out[c] = apply(f, s[c]);
+        }
+        Plane::premultiplied(out)
+    });
     Plane {
         width: plane.width,
         height: plane.height,

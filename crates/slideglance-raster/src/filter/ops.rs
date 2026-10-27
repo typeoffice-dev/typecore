@@ -6,6 +6,8 @@ use slideglance_draw::{BlendMode, Channel, CompositeOp, FilterSpace, MorphologyO
 
 use super::parallel;
 use super::plane::{Plane, to_linear, to_srgb};
+use super::pool;
+use super::roi::TILE;
 
 /// `plane` moved by whole pixels; what moves in from past the edge is
 /// transparent.
@@ -31,12 +33,20 @@ pub(crate) fn offset(plane: &Plane, dx: isize, dy: isize) -> Plane {
     out
 }
 
-/// `a` combined with `b` by `op`.
-pub(crate) fn composite(a: &Plane, b: &Plane, op: CompositeOp) -> Plane {
+/// `a` combined with `b` by `op` on the spans `spans` gives for each row of tiles;
+/// past them a pixel is any finite value.
+pub(crate) fn composite(
+    a: &Plane,
+    b: &Plane,
+    op: CompositeOp,
+    spans: &[Vec<(usize, usize)>],
+) -> Plane {
     Plane {
         width: a.width,
         height: a.height,
-        px: parallel::zip_map(&a.px, &b.px, a.width, |a, b| composite_px(a, b, op)),
+        px: parallel::generate_in(a.px.len().min(b.px.len()), a.width, spans, |i| {
+            composite_px(&a.px[i], &b.px[i], op)
+        }),
     }
 }
 
@@ -295,14 +305,87 @@ pub(crate) fn tile(plane: &Plane, cell: (usize, usize, usize, usize)) -> Plane {
     out
 }
 
-/// `layers` drawn one over another, the first at the bottom.
-pub(crate) fn merge(width: usize, height: usize, layers: &[&Plane]) -> Plane {
-    let px = parallel::generate(width * height, width, |i| {
-        layers.iter().fold([0.0f32; 4], |below, layer| {
-            composite_px(&layer.px[i], &below, CompositeOp::Over)
-        })
+/// `layers` drawn one over another, the first at the bottom, each moved by its
+/// whole pixels `(plane, dx, dy)` as [`offset`] moves it.
+///
+/// A layer is drawn row by row over the part of the row it covers: a pixel moved
+/// in from past the edge is transparent, and over leaves what is below a
+/// transparent pixel exactly as it is, so skipping it gives the pixels a moved
+/// copy merged would.
+pub(crate) fn merge(
+    width: usize,
+    height: usize,
+    layers: &[(&Plane, isize, isize)],
+    spans: &[Vec<(usize, usize)>],
+) -> Plane {
+    let mut out = Plane {
+        width,
+        height,
+        px: pool::take(width * height),
+    };
+    let (w, h) = (width as isize, height as isize);
+    parallel::row_chunks(&mut out.px, width, |first, rows| {
+        for (k, row) in rows.chunks_exact_mut(width).enumerate() {
+            for &(span0, span1) in &spans[(first + k) / TILE] {
+                row[span0..span1].fill([0.0; 4]);
+                for &(layer, dx, dy) in layers {
+                    let sy = (first + k) as isize - dy;
+                    let (x0, x1) = (
+                        dx.max(0).min(w).max(span0 as isize),
+                        (w + dx.min(0)).max(0).min(span1 as isize),
+                    );
+                    if sy < 0 || sy >= h || x0 >= x1 {
+                        continue;
+                    }
+                    let src = sy as usize * width + (x0 - dx) as usize;
+                    let len = (x1 - x0) as usize;
+                    let dst = &mut row[x0 as usize..x1 as usize];
+                    for (below, top) in dst.iter_mut().zip(&layer.px[src..src + len]) {
+                        *below = composite_px(top, below, CompositeOp::Over);
+                    }
+                }
+            }
+        }
     });
-    Plane { width, height, px }
+    out
+}
+
+/// The alpha of [`merge`] of layers whose colour channels are all zero, each
+/// given by its alpha alone: over adds each channel on its own, so the alpha is
+/// the merge's and the colour stays zero.
+pub(crate) fn merge_alpha(
+    width: usize,
+    height: usize,
+    layers: &[(&[f32], isize, isize)],
+    spans: &[Vec<(usize, usize)>],
+) -> Vec<f32> {
+    let mut out = pool::take(width * height);
+    let (w, h) = (width as isize, height as isize);
+    parallel::row_chunks(&mut out, width, |first, rows| {
+        for (k, row) in rows.chunks_exact_mut(width).enumerate() {
+            for &(span0, span1) in &spans[(first + k) / TILE] {
+                row[span0..span1].fill(0.0);
+                for &(layer, dx, dy) in layers {
+                    let sy = (first + k) as isize - dy;
+                    let (x0, x1) = (
+                        dx.max(0).min(w).max(span0 as isize),
+                        (w + dx.min(0)).max(0).min(span1 as isize),
+                    );
+                    if sy < 0 || sy >= h || x0 >= x1 {
+                        continue;
+                    }
+                    let src = sy as usize * width + (x0 - dx) as usize;
+                    let len = (x1 - x0) as usize;
+                    let dst = &mut row[x0 as usize..x1 as usize];
+                    for (below, top) in dst.iter_mut().zip(&layer[src..src + len]) {
+                        // Over's alpha, as `composite_px` computes it.
+                        *below = top * 1.0 + *below * (1.0 - top);
+                    }
+                }
+            }
+        }
+    });
+    out
 }
 
 /// `plane` grown or shrunk by `rx` and `ry` pixels: each channel the
@@ -393,7 +476,13 @@ impl Window {
 
 #[cfg(test)]
 mod tests {
+    use super::super::roi::Roi;
     use super::*;
+
+    /// [`composite`] on every pixel.
+    fn composite_all(a: &Plane, b: &Plane, op: CompositeOp) -> Plane {
+        composite(a, b, op, &Roi::all(a.width, a.height).spans())
+    }
 
     fn one(p: [f32; 4]) -> Plane {
         Plane::filled(1, 1, p)
@@ -475,12 +564,33 @@ mod tests {
     #[test]
     fn a_merge_is_each_layer_over_the_ones_below() {
         let layers = [noisy(400, 250), noisy(400, 250), noisy(400, 250)];
-        let refs: Vec<&Plane> = layers.iter().collect();
+        let refs: Vec<(&Plane, isize, isize)> = layers.iter().map(|l| (l, 0, 0)).collect();
         let mut want = Plane::clear(400, 250);
         for layer in &layers {
-            want = composite(layer, &want, CompositeOp::Over);
+            want = composite_all(layer, &want, CompositeOp::Over);
         }
-        assert_eq!(merge(400, 250, &refs), want);
+        assert_eq!(merge(400, 250, &refs, &Roi::all(400, 250).spans()), want);
+    }
+
+    #[test]
+    fn a_merge_of_moved_layers_is_the_merge_of_their_offsets() {
+        let layers = [noisy(300, 170), noisy(300, 170), noisy(300, 170)];
+        for (dx, dy) in [(0, 0), (7, -3), (-12, 25), (400, 0), (0, -170)] {
+            let moved: Vec<(&Plane, isize, isize)> = layers
+                .iter()
+                .enumerate()
+                .map(|(k, l)| (l, dx * k as isize, dy - k as isize))
+                .collect();
+            let offsets: Vec<Plane> = moved.iter().map(|(l, x, y)| offset(l, *x, *y)).collect();
+            let mut want = Plane::clear(300, 170);
+            for layer in &offsets {
+                want = composite_all(layer, &want, CompositeOp::Over);
+            }
+            assert!(
+                merge(300, 170, &moved, &Roi::all(300, 170).spans()) == want,
+                "{dx} {dy}"
+            );
+        }
     }
 
     #[test]
@@ -488,28 +598,37 @@ mod tests {
         let red = one([0.5, 0.0, 0.0, 0.5]);
         let blue = one([0.0, 0.0, 1.0, 1.0]);
         assert_eq!(
-            composite(&red, &blue, CompositeOp::Over).px[0],
+            composite_all(&red, &blue, CompositeOp::Over).px[0],
             [0.5, 0.0, 0.5, 1.0]
         );
         assert_eq!(
-            composite(&red, &blue, CompositeOp::In).px[0],
+            composite_all(&red, &blue, CompositeOp::In).px[0],
             [0.5, 0.0, 0.0, 0.5]
         );
-        assert_eq!(composite(&red, &blue, CompositeOp::Out).px[0], [0.0; 4]);
+        assert_eq!(composite_all(&red, &blue, CompositeOp::Out).px[0], [0.0; 4]);
         let sum = CompositeOp::Arithmetic {
             k1: 0.0,
             k2: 1.0,
             k3: 1.0,
             k4: 0.0,
         };
-        assert_eq!(composite(&red, &blue, sum).px[0], [0.5, 0.0, 1.0, 1.0]);
+        assert_eq!(composite_all(&red, &blue, sum).px[0], [0.5, 0.0, 1.0, 1.0]);
     }
 
     #[test]
     fn a_merge_draws_the_last_input_on_top() {
         let red = one([1.0, 0.0, 0.0, 1.0]);
         let blue = one([0.0, 0.0, 1.0, 1.0]);
-        assert_eq!(merge(1, 1, &[&red, &blue]).px[0], [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(
+            merge(
+                1,
+                1,
+                &[(&red, 0, 0), (&blue, 0, 0)],
+                &Roi::all(1, 1).spans()
+            )
+            .px[0],
+            [0.0, 0.0, 1.0, 1.0]
+        );
     }
 
     #[test]

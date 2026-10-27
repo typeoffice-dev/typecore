@@ -17,7 +17,9 @@
 //! can reach the target: the target's area grown by every distance a
 //! primitive can carry a pixel (three deviations a blur, an offset's move,
 //! a morphology's radius, a displacement's largest move, a kernel's size),
-//! and not cut at all when a tile can bring pixels from anywhere.
+//! and not cut at all when a tile can bring pixels from anywhere. Within the
+//! buffer each primitive computes only the tiles a later one reads ([`roi`]),
+//! and offsets merged and alpha-only results are computed together ([`fuse`]).
 //!
 //! Each primitive computes in its own colour space, its inputs converted into
 //! it, and its result is transparent past its subregion: the pixels whose top
@@ -33,11 +35,14 @@
 mod blur;
 mod color;
 mod convolve;
+mod fuse;
 mod lighting;
 mod noise;
 mod ops;
 mod parallel;
 mod plane;
+mod pool;
+mod roi;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -51,6 +56,9 @@ use crate::canvas::{Painter, Target};
 use crate::convert;
 use crate::error::RasterError;
 use plane::Plane;
+use roi::Roi;
+
+pub(crate) use pool::scope as keeping_planes;
 
 /// A filter's result and where it lands.
 pub(crate) struct Filtered {
@@ -189,8 +197,11 @@ impl<'f> Painter<'f> {
             scale_x: g.scale_x,
             scale_y: g.scale_y,
         };
-        let (result, space) = self.run(filter, &source, &at, &draw)?;
-        let Some(pixels) = result.to_pixmap(space) else {
+        let need = roi::demand(filter, &source, g.scale_x, g.scale_y);
+        let (result, space) = pool::scope(|| self.run(filter, &source, &at, &need, &draw))?;
+        // The tiles the result leaves as the drawing's own pixels come from the drawing.
+        let copied = (!need.copied.is_none()).then_some((&source, &need.copied));
+        let Some(pixels) = result.to_pixmap(space, copied) else {
             return Ok(None);
         };
         Ok(Some(Filtered {
@@ -208,38 +219,52 @@ impl<'f> Painter<'f> {
         filter: &Filter,
         source: &Pixmap,
         at: &Placement,
+        need: &roi::Demand,
         draw: &DrawItems<'_, 'f>,
     ) -> Result<(Plane, FilterSpace), RasterError> {
         let primitives = filter.primitives();
+        let (sx, sy) = (at.scale_x, at.scale_y);
         let mut last_read = vec![0usize; primitives.len()];
+        let mut readers: Vec<Vec<usize>> = vec![Vec::new(); primitives.len()];
         for (i, p) in primitives.iter().enumerate() {
             for input in p.inputs() {
                 if let Input::Result(j) = input {
                     last_read[j] = i;
+                    readers[j].push(i);
                 }
             }
         }
+        let fused = fuse::Fusion::of(filter, &readers, (sx, sy), &mut last_read);
         // The group's drawing in each colour space a primitive reads it in, taken from its
         // pixels once a space.
+        let graphic_spans = need.graphic.spans();
         let mut sources: Vec<(FilterSpace, Plane)> = Vec::new();
         for (i, p) in primitives.iter().enumerate() {
             let space = filter.space_of(i);
             let reads = p.inputs().contains(&Input::SourceGraphic);
             if (reads || sources.is_empty()) && !sources.iter().any(|(s, _)| *s == space) {
-                sources.push((space, Plane::from_pixmap(source, space)));
+                sources.push((space, Plane::from_pixmap(source, space, &graphic_spans)));
             }
         }
         let (w, h) = (usize::from(source.width()), usize::from(source.height()));
-        let (sx, sy) = (at.scale_x, at.scale_y);
         let first = &sources[0];
+        let data = source.data();
         let alpha = Plane {
             width: w,
             height: h,
-            px: first.1.px.iter().map(|p| [0.0, 0.0, 0.0, p[3]]).collect(),
+            px: parallel::generate_in(w * h, w, &need.alpha.spans(), |i| {
+                [0.0, 0.0, 0.0, f32::from(data[i].a) / 255.0]
+            }),
         };
         let whole = (0, 0, w, h);
         // Where the group drew anything: a lighting that reads the source lights only there.
-        let drawn = alpha.covered();
+        let lights = primitives.iter().any(|p| {
+            matches!(
+                p,
+                Primitive::DiffuseLighting { .. } | Primitive::SpecularLighting { .. }
+            )
+        });
+        let drawn = if lights { alpha.covered() } else { whole };
         let mut areas: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(primitives.len());
         let mut results: Vec<Option<(Plane, FilterSpace)>> = vec![None; primitives.len()];
         for (i, primitive) in primitives.iter().enumerate() {
@@ -275,11 +300,30 @@ impl<'f> Painter<'f> {
                 }
             };
             let out = match primitive {
+                // Read nowhere: no later primitive takes a pixel of it.
+                _ if need.results[i].is_none() => Plane {
+                    width: w,
+                    height: h,
+                    px: pool::take(w * h),
+                },
                 Primitive::GaussianBlur {
                     input,
                     std_dev_x,
                     std_dev_y,
-                } => blur::blur(&read(*input), std_dev_x * sx, std_dev_y * sy, filter.kind()),
+                } => {
+                    let plane = read(*input);
+                    let (dx, dy) = (std_dev_x * sx, std_dev_y * sy);
+                    let bare_input = fused.is_bare(input);
+                    match bare_input
+                        .then(|| blur::blur_alpha(&plane, dx, dy, filter.kind(), &need.results[i]))
+                        .flatten()
+                    {
+                        Some(out) => out,
+                        None => blur::blur(&plane, dx, dy, filter.kind(), &need.results[i]),
+                    }
+                }
+                // Drawn by the merges that read it.
+                Primitive::Offset { .. } if fused.is_moved(i) => Plane::clear(0, 0),
                 Primitive::Offset { input, dx, dy } => {
                     // Rounded to whole pixels; finite and within the
                     // buffer's reach, so the casts saturate at worst.
@@ -292,21 +336,28 @@ impl<'f> Painter<'f> {
                 Primitive::Flood { color } => {
                     let c = in_space(color.rgb);
                     let a = color.alpha as f32;
-                    Plane::filled(w, h, [c[0] * a, c[1] * a, c[2] * a, a])
+                    let color = [c[0] * a, c[1] * a, c[2] * a, a];
+                    if need.results[i].is_all() {
+                        Plane::filled(w, h, color)
+                    } else {
+                        Plane {
+                            width: w,
+                            height: h,
+                            px: parallel::generate_in(w * h, w, &need.results[i].spans(), |_| {
+                                color
+                            }),
+                        }
+                    }
                 }
                 Primitive::Composite { input, input2, op } => {
-                    ops::composite(&read(*input), &read(*input2), *op)
+                    ops::composite(&read(*input), &read(*input2), *op, &need.results[i].spans())
                 }
                 Primitive::Blend {
                     input,
                     input2,
                     mode,
                 } => ops::blend(&read(*input), &read(*input2), *mode),
-                Primitive::Merge { inputs } => {
-                    let layers: Vec<Cow<'_, Plane>> = inputs.iter().map(|i| read(*i)).collect();
-                    let refs: Vec<&Plane> = layers.iter().map(AsRef::as_ref).collect();
-                    ops::merge(w, h, &refs)
-                }
+                Primitive::Merge { inputs } => fused.merge(i, inputs, need, (w, h), &read),
                 Primitive::ColorMatrix { input, matrix } => {
                     color::color_matrix(&read(*input), matrix)
                 }
@@ -330,7 +381,9 @@ impl<'f> Painter<'f> {
                         ops::morphology(&read(*input), *op, cap(rx, w), cap(ry, h))
                     }
                 }
-                Primitive::Image { items } => Plane::from_pixmap(&draw(self, items)?, space),
+                Primitive::Image { items } => {
+                    Plane::from_pixmap(&draw(self, items)?, space, &Roi::all(w, h).spans())
+                }
                 Primitive::Turbulence {
                     kind,
                     base_frequency_x,

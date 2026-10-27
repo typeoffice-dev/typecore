@@ -207,7 +207,8 @@ pub fn render_items_cached(
     let mut painter = canvas::Painter::new(faces);
     painter.cache = cache;
     let mut target = canvas::Target::new(width, height)?;
-    painter.items(&mut target, list, items, convert::affine(transform))?;
+    // The planes one filter frees are kept for the next until the drawing ends.
+    filter::keeping_planes(|| painter.items(&mut target, list, items, convert::affine(transform)))?;
     let pixels = target.finish();
     let (losses, decoded, printed) = painter.finish();
     Ok(Raster::new(
