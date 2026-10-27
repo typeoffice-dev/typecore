@@ -12,6 +12,7 @@ use slideglance_draw::{Filter, FilterSpace, Input, Primitive};
 use vello_cpu::Pixmap;
 
 use super::blur;
+use super::ops;
 
 /// The side of a tile, in pixels.
 pub(crate) const TILE: usize = 64;
@@ -98,6 +99,7 @@ impl Roi {
         let mut out = Self::none(self.width, self.height);
         // Pixels a..b of a tile come from a - d..b - d, cut to the plane.
         let span = |t: usize, d: isize, side: usize| {
+            let d = ops::held(d, side);
             let lo = ((t * TILE) as isize - d).max(0);
             let hi = (((t + 1) * TILE).min(side) as isize - d).min(side as isize);
             if lo >= hi {
@@ -316,8 +318,10 @@ mod tests {
         // Moved by exactly a tile, they come from one tile.
         let from = roi.moved_from(0, -64);
         assert!(from.get(5, 6) && !from.get(5, 5) && !from.get(5, 7));
-        // From past the plane, nothing is read.
+        // From past the plane, nothing is read, however far the move.
         assert!(roi.moved_from(1000, 0).is_none());
+        assert!(roi.moved_from(isize::MAX, isize::MIN).is_none());
+        assert!(roi.moved_from(isize::MIN, 0).is_none());
     }
 
     #[test]

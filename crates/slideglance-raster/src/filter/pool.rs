@@ -41,19 +41,40 @@ impl Kept for f32 {
     }
 }
 
-/// `run` with the pool open on this thread; what it kept is freed after.
+/// `run` with the pool open on this thread; what it kept is freed after, and the
+/// pool closed, even when `run` unwinds.
 pub(crate) fn scope<R>(run: impl FnOnce() -> R) -> R {
-    let was_open = POOL.with(|p| std::mem::replace(&mut p.borrow_mut().open, true));
-    let out = run();
-    if !was_open {
-        POOL.with(|p| {
-            let mut p = p.borrow_mut();
-            p.open = false;
-            p.rgba.clear();
-            p.alpha.clear();
+    let _open = Open::new();
+    run()
+}
+
+/// The pool held open; the outermost one closes it and frees what it kept when
+/// dropped.
+struct Open {
+    was_open: bool,
+}
+
+impl Open {
+    fn new() -> Self {
+        let was_open = POOL.with(|p| std::mem::replace(&mut p.borrow_mut().open, true));
+        Self { was_open }
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        if self.was_open {
+            return;
+        }
+        // A thread being torn down has no pool left to close.
+        let _ = POOL.try_with(|p| {
+            if let Ok(mut p) = p.try_borrow_mut() {
+                p.open = false;
+                p.rgba.clear();
+                p.alpha.clear();
+            }
         });
     }
-    out
 }
 
 /// A buffer of `len` pixels whose values are any finite ones: a freed plane's
@@ -106,6 +127,21 @@ mod tests {
             assert_eq!(take::<f32>(8), vec![0.0; 8]);
             give(vec![2.0f32; 8]);
         });
+        assert_eq!(take::<f32>(8), vec![0.0; 8]);
+    }
+
+    #[test]
+    fn a_run_that_unwinds_closes_the_pool() {
+        let unwound = std::panic::catch_unwind(|| {
+            scope(|| {
+                give(vec![3.0f32; 8]);
+                panic!("a primitive failed");
+            })
+        });
+        assert!(unwound.is_err());
+        // Nothing kept, and the pool closed: a buffer given now is not kept either.
+        assert_eq!(take::<f32>(8), vec![0.0; 8]);
+        give(vec![4.0f32; 8]);
         assert_eq!(take::<f32>(8), vec![0.0; 8]);
     }
 }
