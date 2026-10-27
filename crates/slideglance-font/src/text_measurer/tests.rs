@@ -586,3 +586,64 @@ fn a_measurer_holding_faces_answers_the_faces_vertical_metrics() {
         None
     );
 }
+
+/// A resolver counting the names it is asked for.
+struct CountingResolver {
+    inner: BufferFontResolver,
+    asked: std::cell::Cell<usize>,
+}
+
+impl FontResolver for CountingResolver {
+    fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.asked.set(self.asked.get() + 1);
+        self.inner.resolve(name)
+    }
+}
+
+/// A paired measurer asks the chain once per style its text uses: the
+/// words of a paragraph after the first reach no resolver, and each
+/// measures as a measurer asking afresh measures it.
+#[test]
+fn a_paired_measurer_asks_the_chain_once_per_style() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testing/fixtures/fonts/DejaVuSans.ttf"
+    ))
+    .unwrap();
+    let mut buffer = BufferFontResolver::new();
+    buffer.insert("Calibri Light", FontFace::from_bytes(bytes, 0).unwrap());
+    let resolver = CountingResolver {
+        inner: buffer,
+        asked: std::cell::Cell::new(0),
+    };
+    let script_fonts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let measurer = PairedTextMeasurer::new(&resolver, &script_fonts, &mapping, CjkPlatform::Other);
+    let props = RunProperties {
+        font_family: Some("Calibri Light".to_string()),
+        ..RunProperties::default()
+    };
+    let style = FontStyle::default();
+    let words = ["Dark ", "Background ", "words ", "after ", "words"];
+    let first = measurer.measure_run_width(words[0], 18.0, style, &props, None);
+    let asked = resolver.asked.get();
+    assert!(asked > 0, "the first word asks the chain");
+    let rest: Vec<f64> = words[1..]
+        .iter()
+        .map(|w| measurer.measure_run_width(w, 18.0, style, &props, None))
+        .collect();
+    assert_eq!(resolver.asked.get(), asked, "no later word asks the chain");
+    for (word, width) in words.iter().zip(std::iter::once(first).chain(rest)) {
+        let fresh = PairedTextMeasurer::new(&resolver, &script_fonts, &mapping, CjkPlatform::Other);
+        let want = fresh.measure_run_width(word, 18.0, style, &props, None);
+        assert_eq!(width.to_bits(), want.to_bits(), "{word}");
+    }
+    // Another style is another question.
+    let bold = RunProperties {
+        bold: Some(true),
+        ..props.clone()
+    };
+    let before = resolver.asked.get();
+    measurer.measure_run_width("Dark", 18.0, style, &bold, None);
+    assert!(resolver.asked.get() > before, "a bold run asks the chain");
+}

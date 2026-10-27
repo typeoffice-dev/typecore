@@ -6,7 +6,7 @@
 ///
 /// Used by `split_by_script` and the renderer's font-selection pass.
 /// CJK Script Equality rule: all four CJK scripts are treated symmetrically.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Script {
     /// Latin / non-CJK - uses the run's primary (`latin`) font.
     Latin,

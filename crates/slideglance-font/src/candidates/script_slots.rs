@@ -143,9 +143,69 @@ pub fn resolve_run_face(
     candidates: &[FontCandidate],
     text: &str,
 ) -> (Option<Arc<FontFace>>, bool) {
+    choose_run_face(
+        resolver,
+        props,
+        font_family,
+        font_family_ea,
+        theme_fallback,
+        candidates,
+    )
+    .face_for(resolver, text)
+}
+
+/// What [`resolve_run_face`] decides before it reads the segment's text.
+///
+/// Every lookup of the chain answers for a family name and a style, so a
+/// run's segments that share their families, their theme entry and their
+/// style reach the same answer whatever they say; only the two steps that
+/// read the characters ([`Self::face_for`]) are taken per segment. A
+/// measurer asking word after word of one paragraph keeps this and asks
+/// the chain once.
+#[derive(Clone)]
+pub struct RunFaceChoice {
+    requested: String,
+    style: crate::text_measurer::FontStyle,
+    chosen: Chosen,
+}
+
+#[derive(Clone)]
+enum Chosen {
+    /// A face of the run's own family that draws the style itself.
+    Styled(Arc<FontFace>),
+    /// A candidate answered: its face with the style's axes pinned, and
+    /// the styled face of its family where the face does not draw the
+    /// style, which takes over where it draws every character the face
+    /// draws.
+    Candidate {
+        face: Arc<FontFace>,
+        styled: Option<Arc<FontFace>>,
+    },
+    /// No candidate answered: the end of the chain picks by the text.
+    LastResort,
+}
+
+/// [`resolve_run_face`] up to the steps that read the segment's text.
+pub fn choose_run_face(
+    resolver: &dyn FontResolver,
+    props: &RunProperties,
+    font_family: Option<&str>,
+    font_family_ea: Option<&str>,
+    theme_fallback: Option<&str>,
+    candidates: &[FontCandidate],
+) -> RunFaceChoice {
     let style = crate::text_measurer::FontStyle {
         bold: props.bold.unwrap_or(false),
         italic: props.italic.unwrap_or(false),
+    };
+    // The name the deck asked for, which is what a substitution is
+    // recorded against. An empty string stands for a run that names no
+    // family at all, so the row still says a face was replaced.
+    let requested = font_family.or(font_family_ea).unwrap_or_default();
+    let choice = |chosen| RunFaceChoice {
+        requested: requested.to_owned(),
+        style,
+        chosen,
     };
     // A face that draws the style itself, the run's Latin family first
     // and its East Asian family second, answers before any candidate:
@@ -154,15 +214,10 @@ pub fn resolve_run_face(
     if style.bold || style.italic {
         for family in [font_family, font_family_ea].into_iter().flatten() {
             if let Some(face) = crate::variants::resolve_styled(resolver, family, style) {
-                let italic_drawn = face.draws_italic();
-                return (Some(face), italic_drawn);
+                return choice(Chosen::Styled(face));
             }
         }
     }
-    // The name the deck asked for, which is what a substitution is
-    // recorded against. An empty string stands for a run that names no
-    // family at all, so the row still says a face was replaced.
-    let requested = font_family.or(font_family_ea).unwrap_or_default();
     let mut face = None;
     let mut hit_name: Option<&str> = None;
     for candidate in candidates {
@@ -180,6 +235,9 @@ pub fn resolve_run_face(
             break;
         }
     }
+    let Some(found) = face else {
+        return choice(Chosen::LastResort);
+    };
     // A bold or italic run drawn in a candidate face draws in that
     // family's own styled face where one is installed, as it does in the
     // family it names: PowerPoint draws a bold run whose Hangul, kana or
@@ -192,33 +250,51 @@ pub fn resolve_run_face(
     // family the hit face reports, so a localized name (`맑은 고딕`) finds
     // the bold face registered under the English one. Every script is
     // asked alike (CJK equality: Hang, Jpan, Hans, Hant).
-    if let (Some(found), true) = (face.as_ref(), style.bold || style.italic) {
-        let already = (!style.bold || found.effective_weight() >= 600)
-            && (!style.italic || found.draws_italic());
-        if !already {
-            let family = found.family_name();
-            let styled = hit_name
-                .into_iter()
-                .chain(family.as_deref())
-                .find_map(|name| crate::variants::resolve_styled(resolver, name, style))
-                // The styled face takes over only where it draws every
-                // character the face it replaces draws.
-                .filter(|styled| {
-                    text.chars()
-                        .filter(|&c| found.glyph_index(c).is_some())
-                        .all(|c| styled.glyph_index(c).is_some())
-                });
-            if let Some(styled) = styled {
-                face = Some(styled);
-            }
-        }
+    let already = (!style.bold || found.effective_weight() >= 600)
+        && (!style.italic || found.draws_italic());
+    let styled = if (style.bold || style.italic) && !already {
+        let family = found.family_name();
+        hit_name
+            .into_iter()
+            .chain(family.as_deref())
+            .find_map(|name| crate::variants::resolve_styled(resolver, name, style))
+    } else {
+        None
+    };
+    // A variable face pinned to the style's axes is the styled face;
+    // a static one comes back as it is and its weight tells the
+    // renderer to embolden or skew.
+    choice(Chosen::Candidate {
+        face: crate::variants::pin_axes(found, style),
+        styled: styled.map(|styled| crate::variants::pin_axes(styled, style)),
+    })
+}
+
+impl RunFaceChoice {
+    /// The face a segment saying `text` draws with, and whether a real
+    /// italic face took the place of the skew: the styled face of the
+    /// candidate's family where it draws every character of `text` the
+    /// candidate draws, and the end of the chain's face for the text
+    /// where no candidate answered.
+    pub fn face_for(&self, resolver: &dyn FontResolver, text: &str) -> (Option<Arc<FontFace>>, bool) {
+        let face = match &self.chosen {
+            Chosen::Styled(face) => Some(Arc::clone(face)),
+            Chosen::Candidate { face, styled } => Some(Arc::clone(
+                styled
+                    .as_ref()
+                    // Pinning the axes leaves the character map as it is.
+                    .filter(|styled| {
+                        text.chars()
+                            .filter(|&c| face.glyph_index(c).is_some())
+                            .all(|c| styled.glyph_index(c).is_some())
+                    })
+                    .unwrap_or(face),
+            )),
+            Chosen::LastResort => resolver
+                .last_resort_for_text(&self.requested, text)
+                .map(|face| crate::variants::pin_axes(face, self.style)),
+        };
+        let italic_drawn = face.as_ref().is_some_and(|f| f.draws_italic());
+        (face, italic_drawn)
     }
-    let face = face
-        .or_else(|| resolver.last_resort_for_text(requested, text))
-        // A variable face pinned to the style's axes is the styled face;
-        // a static one comes back as it is and its weight tells the
-        // renderer to embolden or skew.
-        .map(|face| crate::variants::pin_axes(face, style));
-    let italic_drawn = face.as_ref().is_some_and(|f| f.draws_italic());
-    (face, italic_drawn)
 }
