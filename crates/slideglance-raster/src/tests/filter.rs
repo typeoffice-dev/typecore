@@ -450,3 +450,121 @@ fn a_lighting_of_a_blurred_source_lights_the_whole_region() {
     let raster = drawn(&list(vec![lit]));
     assert_eq!(px(&raster, 0, 0), [0xFF, 0xC0, 0x00, 255]);
 }
+
+/// A shape's glow as the effect chain builds it: the alpha dilated by copies moved round
+/// two circles, blurred, painted in the colour and merged under the drawing. `lead`
+/// primitives no other reads come first.
+fn glowing_after(lead: Vec<Primitive>, shape: Rect, radius: f64, hex: &str) -> Item {
+    let (grow, soften) = (radius * 0.473, radius * 0.166);
+    let at = lead.len();
+    let mut primitives = lead;
+    for reach in [grow, grow / 2.0] {
+        for k in 0..16 {
+            let angle = std::f64::consts::TAU * f64::from(k) / 16.0;
+            primitives.push(Primitive::Offset {
+                input: Input::SourceAlpha,
+                dx: (reach * libm::cos(angle) * 1000.0).round() / 1000.0,
+                dy: (reach * libm::sin(angle) * 1000.0).round() / 1000.0,
+            });
+        }
+    }
+    let mut inputs = vec![Input::SourceAlpha];
+    inputs.extend((at..at + 32).map(Input::Result));
+    primitives.push(Primitive::Merge { inputs });
+    primitives.push(Primitive::GaussianBlur {
+        input: Input::Result(at + 32),
+        std_dev_x: soften,
+        std_dev_y: soften,
+    });
+    primitives.push(Primitive::Flood {
+        color: color(hex, 0.6),
+    });
+    primitives.push(Primitive::Composite {
+        input: Input::Result(at + 34),
+        input2: Input::Result(at + 33),
+        op: CompositeOp::In,
+    });
+    primitives.push(Primitive::Merge {
+        inputs: vec![Input::Result(at + 35), Input::SourceGraphic],
+    });
+    let region = Rect::new(
+        shape.x - radius * 1.5,
+        shape.y - radius * 1.5,
+        shape.width + radius * 3.0,
+        shape.height + radius * 3.0,
+    );
+    let path = Path::rect(shape).expect("a rectangle");
+    filtered(
+        vec![filled(path, "4472C4")],
+        region,
+        primitives,
+        FilterSpace::Srgb,
+    )
+}
+
+fn glowing(shape: Rect, radius: f64, hex: &str) -> Item {
+    glowing_after(Vec::new(), shape, radius, hex)
+}
+
+#[test]
+fn a_glow_computed_where_it_shows_matches_one_computed_everywhere() {
+    // A primitive the demand does not follow, read by nothing, makes the filter compute
+    // every primitive everywhere; the glow's pixels are the same either way, at edges of
+    // fractional coverage too.
+    let unread = || vec![Primitive::Image { items: Vec::new() }];
+    for shape in [
+        Rect::new(40.0, 30.0, 320.0, 240.0),
+        Rect::new(40.3, 30.6, 319.5, 239.2),
+    ] {
+        let drawn = |lead: Vec<Primitive>| {
+            let mut slide = DisplayList::new(400.0, 300.0).expect("a list");
+            slide.items.push(glowing_after(lead, shape, 26.7, "FFC000"));
+            render(&slide, &[], 2.0).expect("drawn")
+        };
+        let (fast, whole) = (drawn(Vec::new()), drawn(unread()));
+        let worst = fast
+            .premultiplied()
+            .iter()
+            .zip(whole.premultiplied())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert_eq!(worst, Some(0), "{shape:?}");
+    }
+}
+
+/// A full-screen slide of large shapes with glows, drawn at twice its size: the time
+/// each takes and a hash of its pixels, which a faster filter keeps.
+#[test]
+#[ignore = "a timing, run by hand"]
+fn glow_slides_draw_quickly() {
+    use std::time::Instant;
+    let mut empty = DisplayList::new(1920.0, 1080.0).expect("a list");
+    empty
+        .items
+        .push(filled(rect(160.0, 120.0, 1600.0, 840.0), "4472C4"));
+    let start = Instant::now();
+    render(&empty, &[], 2.0).expect("drawn");
+    eprintln!("no glow: {:?}", start.elapsed());
+    for count in [1usize, 7] {
+        let mut slide = DisplayList::new(1920.0, 1080.0).expect("a list");
+        for k in 0..count {
+            let k = k as f64;
+            let shape = if count == 1 {
+                Rect::new(160.0, 120.0, 1600.0, 840.0)
+            } else {
+                Rect::new(60.0 + k * 40.0, 60.0 + k * 50.0, 1300.0, 600.0)
+            };
+            slide.items.push(glowing(shape, 26.7, "FFC000"));
+        }
+        let start = Instant::now();
+        let raster = render(&slide, &[], 2.0).expect("drawn");
+        let took = start.elapsed();
+        let hash = raster
+            .premultiplied()
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3)
+            });
+        eprintln!("{count} glows: {took:?} hash {hash:016x}");
+    }
+}

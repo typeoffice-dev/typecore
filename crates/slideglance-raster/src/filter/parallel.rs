@@ -8,6 +8,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
 
+use super::pool::{self, Kept};
+use super::roi;
+
 /// The fewest pixels a thread is given: below this, starting it costs more
 /// than it saves.
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +53,40 @@ where
     });
 }
 
+/// `work(k, item)` for every item of `items`, each standing for `pixels_each`
+/// pixels of work; the items are split among threads as rows are.
+pub(crate) fn each<T, F>(items: &mut [T], pixels_each: usize, work: F)
+where
+    T: Send,
+    F: Fn(usize, &mut T) + Sync,
+{
+    if items.is_empty() {
+        return;
+    }
+    let threads = threads(items.len().saturating_mul(pixels_each)).min(items.len());
+    let per = items.len().div_ceil(threads);
+    let run = |first: usize, chunk: &mut [T]| {
+        for (k, item) in chunk.iter_mut().enumerate() {
+            work(first + k, item);
+        }
+    };
+    if threads <= 1 {
+        run(0, items);
+        return;
+    }
+    std::thread::scope(|scope| {
+        let mut chunks = items.chunks_mut(per).enumerate();
+        let own = chunks.next();
+        for (i, chunk) in chunks {
+            let run = &run;
+            scope.spawn(move || run(i * per, chunk));
+        }
+        if let Some((_, chunk)) = own {
+            run(0, chunk);
+        }
+    });
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn threads(pixels: usize) -> usize {
     static CORES: OnceLock<usize> = OnceLock::new();
@@ -66,15 +103,43 @@ fn threads(_pixels: usize) -> usize {
 }
 
 /// A plane of `len` pixels, rows `width` pixels, pixel `i` being `f(i)`.
-pub(crate) fn generate<F>(len: usize, width: usize, f: F) -> Vec<[f32; 4]>
+pub(crate) fn generate<T, F>(len: usize, width: usize, f: F) -> Vec<T>
 where
-    F: Fn(usize) -> [f32; 4] + Sync,
+    T: Copy + Default + Send,
+    F: Fn(usize) -> T + Sync,
 {
-    let mut out = vec![[0.0f32; 4]; len];
+    let mut out = vec![T::default(); len];
     row_chunks(&mut out, width, |first, rows| {
         let start = first * width;
         for (k, o) in rows.iter_mut().enumerate() {
             *o = f(start + k);
+        }
+    });
+    out
+}
+
+/// A plane of `len` pixels, rows `width` pixels, pixel `i` being `f(i)` within
+/// the spans `spans` gives for each row of tiles; past them a pixel is any finite
+/// value, as [`pool::take`] gives it.
+pub(crate) fn generate_in<T, F>(
+    len: usize,
+    width: usize,
+    spans: &[Vec<(usize, usize)>],
+    f: F,
+) -> Vec<T>
+where
+    T: Kept,
+    F: Fn(usize) -> T + Sync,
+{
+    let mut out = pool::take(len);
+    row_chunks(&mut out, width, |first, rows| {
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + r;
+            for &(x0, x1) in &spans[y / roi::TILE] {
+                for (x, o) in row[x0..x1].iter_mut().enumerate() {
+                    *o = f(y * width + x0 + x);
+                }
+            }
         }
     });
     out

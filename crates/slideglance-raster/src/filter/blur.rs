@@ -19,6 +19,8 @@ use slideglance_draw::FilterKind;
 
 use super::parallel;
 use super::plane::Plane;
+use super::pool::{self, Kept};
+use super::roi::{Roi, TILE};
 
 /// The largest deviation, in pixels, an SVG picture's blur draws by a
 /// Gaussian kernel: PowerPoint 16.114 blurred by a Gaussian at 56.25 px
@@ -26,26 +28,311 @@ use super::plane::Plane;
 /// kernel of 64 px weighs 385 pixels for each one.
 pub(crate) const KERNEL_MAX_DEV: f64 = 64.0;
 
-/// `plane` blurred by `dev_x` and `dev_y` pixels as `shape` says; an axis of
-/// no deviation is left as it is.
+/// `plane` blurred by `dev_x` and `dev_y` pixels as `shape` says, on the tiles
+/// `roi` needs; an axis of no deviation is left as it is.
 ///
-/// Each line is blurred on its own, so the lines are split among threads, and
-/// the columns are blurred as the rows of the plane transposed, which reads
-/// memory in order. A line's arithmetic is the same whichever thread runs it
-/// and however the plane is laid out, so the pixels are too.
-pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind) -> Plane {
-    let mut out = plane.clone();
-    if dev_x > 0.0 {
-        let passes = passes(dev_x, shape, out.width);
-        blur_rows(&mut out.px, out.width, &passes);
+/// Each line is blurred on its own, so the lines are split among threads. Box
+/// passes are slid down the columns in bands ([`box_columns`]) and work only on
+/// the needed tiles; a kernel or the recursive Gaussian blurs every pixel, the
+/// columns as the rows of the plane transposed, which reads memory in order. A
+/// line's arithmetic is the same whichever thread runs it and however the plane
+/// is laid out, so the pixels are too.
+pub(crate) fn blur(plane: &Plane, dev_x: f64, dev_y: f64, shape: FilterKind, roi: &Roi) -> Plane {
+    let along_x = (dev_x > 0.0).then(|| passes(dev_x, shape, plane.width));
+    let along_y = (dev_y > 0.0).then(|| passes(dev_y, shape, plane.height));
+    let (w, h) = (plane.width, plane.height);
+    if boxes(along_x.as_deref()) && boxes(along_y.as_deref()) {
+        return Plane {
+            width: w,
+            height: h,
+            px: box_blur(&plane.px, w, h, along_x.as_deref(), along_y.as_deref(), roi),
+        };
     }
-    if dev_y > 0.0 {
-        let passes = passes(dev_y, shape, out.height);
+    let mut out = plane.clone();
+    if let Some(passes) = &along_x {
+        blur_rows(&mut out.px, out.width, passes);
+    }
+    if let Some(passes) = &along_y {
         let mut columns = parallel::transpose(&out.px, out.width, out.height);
-        blur_rows(&mut columns, out.height, &passes);
+        blur_rows(&mut columns, out.height, passes);
         out.px = parallel::transpose(&columns, out.height, out.width);
     }
     out
+}
+
+/// How far a blur of `dev_x` and `dev_y` pixels reads around a pixel, along x and
+/// y, when its result is needed only on some tiles; `None` when it is not boxes,
+/// which reach the whole line.
+pub(crate) fn reach(
+    dev_x: f64,
+    dev_y: f64,
+    shape: FilterKind,
+    w: usize,
+    h: usize,
+) -> Option<(usize, usize)> {
+    let along = |dev: f64, len: usize| {
+        if dev > 0.0 {
+            let p = passes(dev, shape, len);
+            boxes(Some(&p)).then(|| box_reach(&p))
+        } else {
+            Some(0)
+        }
+    };
+    Some((along(dev_x, w)?, along(dev_y, h)?))
+}
+
+/// True when every pass is a box.
+fn boxes(passes: Option<&[Pass]>) -> bool {
+    passes
+        .into_iter()
+        .flatten()
+        .all(|p| matches!(p, Pass::Box { .. }))
+}
+
+/// The farthest box `passes` carry a pixel to either side.
+fn box_reach(passes: &[Pass]) -> usize {
+    passes
+        .iter()
+        .map(|p| match p {
+            Pass::Box { left, right } => (*left).max(*right),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// `plane`, whose colour channels are all zero, blurred as [`blur`] blurs it, or
+/// `None` when a pass is not a box.
+///
+/// Only the alpha is carried through the passes: a channel is blurred on its own,
+/// so the alpha comes out as [`blur`] makes it, and zero colour blurs to zero. A
+/// glow blurs its grown silhouette so, at a quarter of the memory.
+pub(crate) fn blur_alpha(
+    plane: &Plane,
+    dev_x: f64,
+    dev_y: f64,
+    shape: FilterKind,
+    roi: &Roi,
+) -> Option<Plane> {
+    let (w, h) = (plane.width, plane.height);
+    let along_x = (dev_x > 0.0).then(|| passes(dev_x, shape, w));
+    let along_y = (dev_y > 0.0).then(|| passes(dev_y, shape, h));
+    if !boxes(along_x.as_deref()) || !boxes(along_y.as_deref()) {
+        return None;
+    }
+    let reach = (
+        along_x.as_deref().map_or(0, box_reach),
+        along_y.as_deref().map_or(0, box_reach),
+    );
+    let read = roi.grown(reach.0, reach.1).spans();
+    let alpha = parallel::generate_in(w * h, w, &read, |i| plane.px[i][3]);
+    let blurred = box_blur(&alpha, w, h, along_x.as_deref(), along_y.as_deref(), roi);
+    pool::give(alpha);
+    let out = Plane {
+        width: w,
+        height: h,
+        px: parallel::generate_in(w * h, w, &roi.spans(), |i| [0.0, 0.0, 0.0, blurred[i]]),
+    };
+    pool::give(blurred);
+    Some(out)
+}
+
+/// `px`, `width` by `height`, run through box passes along its rows and then its
+/// columns, on the tiles `roi` needs.
+///
+/// A needed span of a line is blurred from as far before and after it as the
+/// passes reach, cut to the line, which past it is transparent; a pixel outside
+/// the tiles is left as it was. When every tile is needed each line is blurred
+/// whole, by the arithmetic [`box_pass`] runs on it.
+fn box_blur<L: Lanes>(
+    src: &[L],
+    width: usize,
+    height: usize,
+    along_x: Option<&[Pass]>,
+    along_y: Option<&[Pass]>,
+    roi: &Roi,
+) -> Vec<L> {
+    // The columns' passes read the rows' result as far above and below.
+    let rows_roi = match along_y {
+        Some(p) => roi.grown(0, box_reach(p)),
+        None => roi.clone(),
+    };
+    let spans = rows_roi.spans();
+    let reach = along_x.map_or(0, box_reach);
+    let mut out = pool::take(src.len());
+    parallel::row_chunks(&mut out, width, |first, rows| {
+        let (mut line, mut scratch) = (Vec::with_capacity(width), Vec::with_capacity(width));
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + r;
+            let original = &src[y * width..(y + 1) * width];
+            for &(x0, x1) in &spans[y / TILE] {
+                let Some(passes) = along_x else {
+                    row[x0..x1].copy_from_slice(&original[x0..x1]);
+                    continue;
+                };
+                let (s0, s1) = (x0.saturating_sub(reach), (x1 + reach).min(width));
+                line.clear();
+                line.extend_from_slice(&original[s0..s1]);
+                run_boxes(&mut line, &mut scratch, passes);
+                row[x0..x1].copy_from_slice(&line[x0 - s0..x1 - s0]);
+            }
+        }
+    });
+    if let Some(passes) = along_y {
+        box_columns(&mut out, width, height, passes, &roi.runs());
+    }
+    out
+}
+
+/// `line` through box `passes`, `scratch` holding each pass's result.
+fn run_boxes<L: Lanes>(line: &mut Vec<L>, scratch: &mut Vec<L>, passes: &[Pass]) {
+    for pass in passes {
+        if let Pass::Box { left, right } = *pass {
+            scratch.clear();
+            scratch.resize(line.len(), L::ZERO);
+            box_pass(line, scratch, left, right);
+            std::mem::swap(line, scratch);
+        }
+    }
+}
+
+/// A pixel's channels as a box blur sums them: each channel added, taken away
+/// and divided on its own, in the same order whatever the number of channels.
+trait Lanes: Kept + Sync {
+    const ZERO: Self;
+    fn add(&mut self, o: &Self);
+    fn sub(&mut self, o: &Self);
+    fn div(&self, by: f32) -> Self;
+}
+
+impl Lanes for [f32; 4] {
+    const ZERO: Self = [0.0; 4];
+    fn add(&mut self, o: &Self) {
+        for c in 0..4 {
+            self[c] += o[c];
+        }
+    }
+    fn sub(&mut self, o: &Self) {
+        for c in 0..4 {
+            self[c] -= o[c];
+        }
+    }
+    fn div(&self, by: f32) -> Self {
+        self.map(|v| v / by)
+    }
+}
+
+impl Lanes for f32 {
+    const ZERO: Self = 0.0;
+    fn add(&mut self, o: &Self) {
+        *self += o;
+    }
+    fn sub(&mut self, o: &Self) {
+        *self -= o;
+    }
+    fn div(&self, by: f32) -> Self {
+        self / by
+    }
+}
+
+/// How many columns [`box_columns`] slides its sums down at once: a band's row
+/// of pixels and its sums stay in cache however tall the plane is.
+const BAND: usize = TILE;
+
+/// Every column of `px`, `width` by `height`, run through box `passes` on the
+/// rows `runs` names for each band.
+///
+/// The columns are taken in bands, each band's sums slid down its rows
+/// together, so memory is read in order without transposing the plane. A
+/// column's sums are added and divided in the order [`box_pass`] adds and
+/// divides a line's, so the pixels are a line's blurred on its own. A run is
+/// blurred from as far above and below as the passes reach, cut to the plane.
+fn box_columns<L: Lanes>(
+    px: &mut [L],
+    width: usize,
+    height: usize,
+    passes: &[Pass],
+    runs: &[Vec<(usize, usize)>],
+) {
+    let reach = box_reach(passes);
+    let mut bands: Vec<Vec<(usize, usize, Vec<L>)>> = vec![Vec::new(); width.div_ceil(BAND)];
+    {
+        let src: &[L] = px;
+        parallel::each(&mut bands, BAND * height, |k, band| {
+            let (c0, c1) = (k * BAND, ((k + 1) * BAND).min(width));
+            let bw = c1 - c0;
+            let mut sum = vec![L::ZERO; bw];
+            for &(y0, y1) in &runs[k] {
+                let (s0, s1) = (y0.saturating_sub(reach), (y1 + reach).min(height));
+                let mut line: Vec<L> = Vec::with_capacity(bw * (s1 - s0));
+                for y in s0..s1 {
+                    line.extend_from_slice(&src[y * width + c0..y * width + c1]);
+                }
+                let mut scratch = vec![L::ZERO; line.len()];
+                for pass in passes {
+                    if let Pass::Box { left, right } = *pass {
+                        box_band(&line, &mut scratch, &mut sum, bw, (left, right));
+                        std::mem::swap(&mut line, &mut scratch);
+                    }
+                }
+                line.drain(..(y0 - s0) * bw);
+                line.truncate((y1 - y0) * bw);
+                band.push((y0, y1, line));
+            }
+        });
+    }
+    parallel::row_chunks(px, width, |first, rows| {
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + r;
+            for (k, band) in bands.iter().enumerate() {
+                let (c0, c1) = (k * BAND, ((k + 1) * BAND).min(width));
+                let bw = c1 - c0;
+                for (y0, y1, line) in band {
+                    if (*y0..*y1).contains(&y) {
+                        row[c0..c1].copy_from_slice(&line[(y - y0) * bw..(y - y0 + 1) * bw]);
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// [`box_pass`] down each column of a band `bw` pixels wide, rows in order.
+fn box_band<L: Lanes>(
+    src: &[L],
+    dst: &mut [L],
+    sum: &mut [L],
+    bw: usize,
+    (left, right): (usize, usize),
+) {
+    let n = src.len() / bw;
+    let width = (left + right + 1) as f32;
+    sum.fill(L::ZERO);
+    for row in src.chunks_exact(bw).take((right + 1).min(n)) {
+        for (s, p) in sum.iter_mut().zip(row) {
+            s.add(p);
+        }
+    }
+    for i in 0..n {
+        for (d, s) in dst[i * bw..(i + 1) * bw].iter_mut().zip(sum.iter()) {
+            *d = s.div(width);
+        }
+        if i >= left {
+            for (s, p) in sum
+                .iter_mut()
+                .zip(&src[(i - left) * bw..(i - left + 1) * bw])
+            {
+                s.sub(p);
+            }
+        }
+        if i + right + 1 < n {
+            for (s, p) in sum
+                .iter_mut()
+                .zip(&src[(i + right + 1) * bw..(i + right + 2) * bw])
+            {
+                s.add(p);
+            }
+        }
+    }
 }
 
 /// Every row of `px`, `width` pixels each, run through `passes`.
@@ -201,31 +488,22 @@ fn run(line: &mut Vec<[f32; 4]>, scratch: &mut Vec<[f32; 4]>, passes: &[Pass]) {
 }
 
 /// A running sum over the window, divided by the box's width.
-fn box_pass(src: &[[f32; 4]], dst: &mut [[f32; 4]], left: usize, right: usize) {
+fn box_pass<L: Lanes>(src: &[L], dst: &mut [L], left: usize, right: usize) {
     let n = src.len();
     let width = (left + right + 1) as f32;
-    let mut sum = [0.0f32; 4];
+    let mut sum = L::ZERO;
     // The window of pixel 0: from -left to right.
     for p in src.iter().take((right + 1).min(n)) {
-        for c in 0..4 {
-            sum[c] += p[c];
-        }
+        sum.add(p);
     }
     for i in 0..n {
-        for c in 0..4 {
-            dst[i][c] = sum[c] / width;
-        }
+        dst[i] = sum.div(width);
         // Slide: pixel i - left leaves, pixel i + right + 1 enters.
         if i >= left {
-            let leaving = src[i - left];
-            for c in 0..4 {
-                sum[c] -= leaving[c];
-            }
+            sum.sub(&src[i - left]);
         }
         if let Some(entering) = src.get(i + right + 1) {
-            for c in 0..4 {
-                sum[c] += entering[c];
-            }
+            sum.add(entering);
         }
     }
 }
@@ -252,6 +530,10 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    fn all(plane: &Plane) -> Roi {
+        Roi::all(plane.width, plane.height)
+    }
 
     #[test]
     fn the_box_width_is_the_specifications() {
@@ -305,7 +587,7 @@ mod tests {
         let mut plane = Plane::clear(2000, 2);
         plane.px[1000] = [1.0; 4];
         let start = Instant::now();
-        let out = blur(&plane, 1.0e7, 1.0e7, FilterKind::SvgPicture);
+        let out = blur(&plane, 1.0e7, 1.0e7, FilterKind::SvgPicture, &all(&plane));
         assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
         assert!(out.px.iter().all(|p| p[3].is_finite()));
         // A deviation far past the line spreads the dot over all of it.
@@ -346,7 +628,10 @@ mod tests {
                     want.px[y * w + x] = *p;
                 }
             }
-            assert!(blur(&plane, dev, dev, shape) == want, "{dev} {shape:?}");
+            assert!(
+                blur(&plane, dev, dev, shape, &all(&plane)) == want,
+                "{dev} {shape:?}"
+            );
         }
     }
 
@@ -366,7 +651,7 @@ mod tests {
             for p in &mut plane.px[edge..] {
                 *p = [1.0; 4];
             }
-            let out = blur(&plane, dev, 0.0, FilterKind::SvgPicture);
+            let out = blur(&plane, dev, 0.0, FilterKind::SvgPicture, &all(&plane));
             let worst = (edge - 3 * dev as usize..edge + 3 * dev as usize)
                 .map(|x| {
                     let want = phi((x as f64 + 0.5 - edge as f64) / dev);
@@ -382,7 +667,7 @@ mod tests {
         let mut plane = Plane::clear(21, 1);
         plane.px[10] = [1.0; 4];
         for dev in [0.8, 3.0] {
-            let out = blur(&plane, dev, 0.0, FilterKind::Effect);
+            let out = blur(&plane, dev, 0.0, FilterKind::Effect, &all(&plane));
             let total: f32 = out.px.iter().map(|p| p[3]).sum();
             assert!((total - 1.0).abs() < 1e-4, "{dev}: {total}");
             assert!(out.px[10][3] < 1.0 && out.px[9][3] > 0.0);
