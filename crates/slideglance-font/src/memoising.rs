@@ -496,7 +496,11 @@ mod tests {
         let asked = memo.inner.runs.get();
         let again = memo.measure_run_advances("같은 말", 12.0, style, &props, None);
         assert_eq!(first, again, "the same advances");
-        assert_eq!(memo.inner.runs.get(), asked, "the second ask reached no face");
+        assert_eq!(
+            memo.inner.runs.get(),
+            asked,
+            "the second ask reached no face"
+        );
         memo.measure_run_advances("같은 말", 13.0, style, &props, None);
         assert!(memo.inner.runs.get() > asked, "another size is measured");
         assert_eq!(

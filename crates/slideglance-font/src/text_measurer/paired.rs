@@ -252,8 +252,11 @@ impl<'a> PairedTextMeasurer<'a> {
     ) -> Option<(Arc<FontFace>, VerticalForms)> {
         let chosen = self.chosen(segment, script, props, theme_fallback);
         let face = chosen.choice.face_for(self.resolver, segment).0?;
-        let forms =
-            VerticalForms::for_family(chosen.first.as_deref(), &face, props.italic.unwrap_or(false));
+        let forms = VerticalForms::for_family(
+            chosen.first.as_deref(),
+            &face,
+            props.italic.unwrap_or(false),
+        );
         Some((face, forms))
     }
 
@@ -333,7 +336,11 @@ impl<'a> PairedTextMeasurer<'a> {
                 theme_fallback: theme_fallback.map(str::to_owned),
             };
             // Faces kept by a holder that panicked were a finished list.
-            let fallbacks = || self.fallbacks.lock().unwrap_or_else(PoisonError::into_inner);
+            let fallbacks = || {
+                self.fallbacks
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+            };
             if let Some(known) = fallbacks().get(&key) {
                 return known.clone();
             }
@@ -543,7 +550,7 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
                         theme_fallback,
                         ShapeOptions::upright_with(forms),
                     )
-                .upright_advance_px(font_size_pt);
+                    .upright_advance_px(font_size_pt);
             }
         }
         total

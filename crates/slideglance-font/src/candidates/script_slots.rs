@@ -250,8 +250,8 @@ pub fn choose_run_face(
     // family the hit face reports, so a localized name (`맑은 고딕`) finds
     // the bold face registered under the English one. Every script is
     // asked alike (CJK equality: Hang, Jpan, Hans, Hant).
-    let already = (!style.bold || found.effective_weight() >= 600)
-        && (!style.italic || found.draws_italic());
+    let already =
+        (!style.bold || found.effective_weight() >= 600) && (!style.italic || found.draws_italic());
     let styled = if (style.bold || style.italic) && !already {
         let family = found.family_name();
         hit_name
@@ -276,7 +276,11 @@ impl RunFaceChoice {
     /// candidate's family where it draws every character of `text` the
     /// candidate draws, and the end of the chain's face for the text
     /// where no candidate answered.
-    pub fn face_for(&self, resolver: &dyn FontResolver, text: &str) -> (Option<Arc<FontFace>>, bool) {
+    pub fn face_for(
+        &self,
+        resolver: &dyn FontResolver,
+        text: &str,
+    ) -> (Option<Arc<FontFace>>, bool) {
         let face = match &self.chosen {
             Chosen::Styled(face) => Some(Arc::clone(face)),
             Chosen::Candidate { face, styled } => Some(Arc::clone(
