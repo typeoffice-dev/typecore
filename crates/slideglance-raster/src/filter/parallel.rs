@@ -145,6 +145,64 @@ where
     out
 }
 
+/// How many columns [`down_bands`] works down at once: a band's row of pixels
+/// stays in cache however tall the plane is. A band is a column of tiles.
+const BAND: usize = roi::TILE;
+
+/// `work(line, bw)` on every run of `runs` (rows `y0..y1` of each band of
+/// columns), `line` holding the band's rows from `reach` above the run to `reach`
+/// below it, cut to the plane, `bw` pixels a row; the run's rows of what `work`
+/// leaves in `line` replace the plane's.
+///
+/// The bands are split among threads and memory is read in order, without
+/// transposing the plane; a column's arithmetic is whatever `work` does to it.
+pub(crate) fn down_bands<T, F>(
+    px: &mut [T],
+    width: usize,
+    height: usize,
+    runs: &[Vec<(usize, usize)>],
+    reach: usize,
+    work: F,
+) where
+    T: Copy + Send + Sync,
+    F: Fn(&mut Vec<T>, usize) + Sync,
+{
+    let mut bands: Vec<Vec<(usize, usize, Vec<T>)>> =
+        (0..width.div_ceil(BAND)).map(|_| Vec::new()).collect();
+    {
+        let src: &[T] = px;
+        each(&mut bands, BAND * height, |k, band| {
+            let (c0, c1) = (k * BAND, ((k + 1) * BAND).min(width));
+            let bw = c1 - c0;
+            for &(y0, y1) in &runs[k] {
+                let (s0, s1) = (y0.saturating_sub(reach), (y1 + reach).min(height));
+                let mut line: Vec<T> = Vec::with_capacity(bw * (s1 - s0));
+                for y in s0..s1 {
+                    line.extend_from_slice(&src[y * width + c0..y * width + c1]);
+                }
+                work(&mut line, bw);
+                line.drain(..(y0 - s0) * bw);
+                line.truncate((y1 - y0) * bw);
+                band.push((y0, y1, line));
+            }
+        });
+    }
+    row_chunks(px, width, |first, rows| {
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + r;
+            for (k, band) in bands.iter().enumerate() {
+                let (c0, c1) = (k * BAND, ((k + 1) * BAND).min(width));
+                let bw = c1 - c0;
+                for (y0, y1, line) in band {
+                    if (*y0..*y1).contains(&y) {
+                        row[c0..c1].copy_from_slice(&line[(y - y0) * bw..(y - y0 + 1) * bw]);
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// `f(pixel of a, pixel of b)` for every pair of pixels of `a` and `b`, which
 /// are the same size, rows `width` pixels, in order.
 pub(crate) fn zip_map<F>(a: &[[f32; 4]], b: &[[f32; 4]], width: usize, f: F) -> Vec<[f32; 4]>

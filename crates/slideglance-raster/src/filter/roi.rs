@@ -4,14 +4,15 @@
 //! A primitive computes its result only on the tiles a later primitive reads,
 //! so the work follows what can show. The last primitive's result is needed
 //! everywhere; a merge needs nothing of a layer under a tile its source graphic
-//! covers opaquely, since over leaves an opaque top as it is; a blur needs its
-//! input as far around as its passes reach, an offset where its pixels come
-//! from, and a pixel-by-pixel primitive where its own result is needed.
+//! covers opaquely, since over leaves an opaque top as it is; a blur, whose
+//! running sums carry their rounding along whole lines, needs its input
+//! everywhere; a morphology needs it as far around as its window reaches, an
+//! offset where its pixels come from, and a pixel-by-pixel primitive where its
+//! own result is needed.
 
 use slideglance_draw::{Filter, FilterSpace, Input, Primitive};
 use vello_cpu::Pixmap;
 
-use super::blur;
 use super::ops;
 
 /// The side of a tile, in pixels.
@@ -53,6 +54,21 @@ impl Roi {
 
     pub(crate) fn is_none(&self) -> bool {
         !self.bits.iter().any(|b| *b)
+    }
+
+    /// How many tiles across and down.
+    pub(crate) fn grid(&self) -> (usize, usize) {
+        (self.cols, self.rows)
+    }
+
+    /// True when tile `tx`, `ty` is needed.
+    pub(crate) fn has(&self, tx: usize, ty: usize) -> bool {
+        self.get(tx, ty)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set(&mut self, tx: usize, ty: usize) {
+        self.bits[ty * self.cols + tx] = true;
     }
 
     fn get(&self, tx: usize, ty: usize) -> bool {
@@ -186,20 +202,19 @@ pub(crate) fn demand(filter: &Filter, source: &Pixmap, sx: f64, sy: f64) -> Dema
         alpha: Roi::all(w, h),
         copied: Roi::none(w, h),
     };
-    let covered = primitives.iter().all(|p| match p {
-        Primitive::GaussianBlur {
-            std_dev_x,
-            std_dev_y,
-            ..
-        } => blur::reach(std_dev_x * sx, std_dev_y * sy, filter.kind(), w, h).is_some(),
-        Primitive::Offset { .. }
-        | Primitive::Merge { .. }
-        | Primitive::Composite { .. }
-        | Primitive::Blend { .. }
-        | Primitive::Flood { .. }
-        | Primitive::ColorMatrix { .. }
-        | Primitive::ComponentTransfer { .. } => true,
-        _ => false,
+    let covered = primitives.iter().all(|p| {
+        matches!(
+            p,
+            Primitive::GaussianBlur { .. }
+                | Primitive::Offset { .. }
+                | Primitive::Morphology { .. }
+                | Primitive::Merge { .. }
+                | Primitive::Composite { .. }
+                | Primitive::Blend { .. }
+                | Primitive::Flood { .. }
+                | Primitive::ColorMatrix { .. }
+                | Primitive::ComponentTransfer { .. }
+        )
     });
     if !covered || primitives.is_empty() {
         return all();
@@ -251,15 +266,19 @@ pub(crate) fn demand(filter: &Filter, source: &Pixmap, sx: f64, sy: f64) -> Dema
                 input,
                 &need.moved_from((dx * sx).round() as isize, (dy * sy).round() as isize),
             ),
-            Primitive::GaussianBlur {
+            // A box's running sum carries what it has added and taken away along the
+            // whole line, rounding included, so a blur is computed on every line from its
+            // start and reads its input everywhere.
+            Primitive::GaussianBlur { input, .. } => add(input, &Roi::all(w, h)),
+            Primitive::Morphology {
                 input,
-                std_dev_x,
-                std_dev_y,
-            } => {
-                let reach = blur::reach(std_dev_x * sx, std_dev_y * sy, filter.kind(), w, h);
-                let (rx, ry) = reach.unwrap_or((w, h));
-                add(input, &need.grown(rx, ry));
-            }
+                radius_x,
+                radius_y,
+                ..
+            } => match ops::morphology_window((*radius_x, *radius_y), (sx, sy), (w, h)) {
+                Some((rx, ry)) => add(input, &need.grown(rx, ry)),
+                None => add(input, &need),
+            },
             Primitive::Merge { inputs } => {
                 for (k, input) in inputs.iter().enumerate() {
                     if inputs[k + 1..].contains(&Input::SourceGraphic) {
