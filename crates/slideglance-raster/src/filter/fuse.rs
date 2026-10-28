@@ -4,18 +4,17 @@
 //! is not made: each merge draws its input moved instead, and the input is kept
 //! as long as the offset would have been. A glow's dilation merges dozens of such
 //! offsets. A result whose colour channels are all zero (the source alpha, its
-//! moves, merges and box blurs, and a colour matrix giving no colour) is merged
-//! and blurred by its alpha alone. Both give the pixels the primitives one by one
+//! moves, merges, composites, morphologies and box blurs, and a colour matrix
+//! giving no colour) is merged, grown or shrunk and blurred by its alpha alone. Both give the pixels the primitives one by one
 //! give.
 
 use std::borrow::Cow;
 
-use slideglance_draw::{ColorMatrix, Filter, Input, Primitive};
+use slideglance_draw::{ColorMatrix, CompositeOp, Filter, Input, Primitive};
 
+use super::blur;
 use super::ops;
-use super::parallel;
 use super::plane::Plane;
-use super::pool;
 use super::roi::Demand;
 
 /// Which primitives of a filter are computed together.
@@ -46,8 +45,15 @@ impl Fusion {
                 Input::SourceGraphic => false,
             };
             bare[i] = match p {
-                Primitive::Offset { input, .. } | Primitive::GaussianBlur { input, .. } => {
-                    input_bare(input)
+                Primitive::Offset { input, .. }
+                | Primitive::GaussianBlur { input, .. }
+                | Primitive::Morphology { input, .. } => input_bare(input),
+                // Over, in, out, atop and xor weigh the inputs' channels, so zero colour
+                // stays zero; arithmetic adds a constant.
+                Primitive::Composite { input, input2, op } => {
+                    !matches!(op, CompositeOp::Arithmetic { .. })
+                        && input_bare(input)
+                        && input_bare(input2)
                 }
                 Primitive::Merge { inputs } => !inputs.is_empty() && inputs.iter().all(input_bare),
                 Primitive::ColorMatrix {
@@ -82,15 +88,6 @@ impl Fusion {
         Self { bare, moved }
     }
 
-    /// True when `input`'s colour channels are all zero.
-    pub(crate) fn is_bare(&self, input: &Input) -> bool {
-        match input {
-            Input::SourceAlpha => true,
-            Input::Result(j) => self.bare[*j],
-            Input::SourceGraphic => false,
-        }
-    }
-
     /// True when offset `i` is drawn by the merges reading it.
     pub(crate) fn is_moved(&self, i: usize) -> bool {
         self.moved[i].is_some()
@@ -106,59 +103,96 @@ impl Fusion {
         (w, h): (usize, usize),
         read: &dyn Fn(Input) -> Cow<'a, Plane>,
     ) -> Plane {
-        let spans = need.results[i].spans();
-        let layers: Vec<(Input, isize, isize)> = inputs
+        let planes: Vec<(Cow<'_, Plane>, isize, isize)> = self
+            .layers(inputs)
+            .iter()
+            .map(|(input, dx, dy)| (read(*input), *dx, *dy))
+            .collect();
+        let refs: Vec<(&Plane, isize, isize)> = planes
+            .iter()
+            .map(|(p, dx, dy)| (p.as_ref(), *dx, *dy))
+            .collect();
+        ops::merge(w, h, &refs, &need.results[i].spans())
+    }
+
+    /// A merge's layers: each input, or the input of a moved offset, and its move.
+    fn layers(&self, inputs: &[Input]) -> Vec<(Input, isize, isize)> {
+        inputs
             .iter()
             .map(|input| match input {
                 Input::Result(j) => self.moved[*j].unwrap_or((*input, 0, 0)),
                 _ => (*input, 0, 0),
             })
-            .collect();
+            .collect()
+    }
+
+    /// The alpha of primitive `p` (result `i`), whose colour channels are all zero, on
+    /// the tiles `need` asks of it in a `w` by `h` buffer, lengths scaled by `scale`,
+    /// `alpha` giving an input's alpha; `None` when `p` is not computed so (a blur that
+    /// is not boxes, an arithmetic composite, any other primitive).
+    pub(crate) fn alpha<'a>(
+        &self,
+        (i, p): (usize, &Primitive),
+        filter: &Filter,
+        need: &Demand,
+        (w, h): (usize, usize),
+        (sx, sy): (f64, f64),
+        alpha: &dyn Fn(Input) -> Cow<'a, [f32]>,
+    ) -> Option<Vec<f32>> {
         if !self.bare[i] {
-            let planes: Vec<(Cow<'_, Plane>, isize, isize)> = layers
-                .iter()
-                .map(|(input, dx, dy)| (read(*input), *dx, *dy))
-                .collect();
-            let refs: Vec<(&Plane, isize, isize)> = planes
-                .iter()
-                .map(|(p, dx, dy)| (p.as_ref(), *dx, *dy))
-                .collect();
-            return ops::merge(w, h, &refs, &spans);
+            return None;
         }
-        // Each input's alpha taken once, however many layers move it, where it is needed.
-        let mut alphas: Vec<(Input, Vec<f32>)> = Vec::new();
-        for (input, _, _) in &layers {
-            if !alphas.iter().any(|(a, _)| a == input) {
-                let plane = read(*input);
-                let read_spans = match input {
-                    Input::Result(j) => need.results[*j].spans(),
-                    Input::SourceAlpha => need.alpha.spans(),
-                    Input::SourceGraphic => need.graphic.spans(),
-                };
-                let alpha = parallel::generate_in(w * h, w, &read_spans, |k| plane.px[k][3]);
-                alphas.push((*input, alpha));
+        let roi = &need.results[i];
+        match p {
+            Primitive::GaussianBlur {
+                input,
+                std_dev_x,
+                std_dev_y,
+            } => blur::blur_alpha(
+                &alpha(*input),
+                (w, h),
+                (std_dev_x * sx, std_dev_y * sy),
+                filter.kind(),
+            ),
+            Primitive::Morphology {
+                input,
+                op,
+                radius_x,
+                radius_y,
+            } => {
+                let window = ops::morphology_window((*radius_x, *radius_y), (sx, sy), (w, h))?;
+                Some(ops::morphology_alpha(
+                    &alpha(*input),
+                    (w, h),
+                    *op,
+                    window,
+                    roi,
+                ))
             }
-        }
-        let refs: Vec<(&[f32], isize, isize)> = layers
-            .iter()
-            .filter_map(|(input, dx, dy)| {
-                alphas
+            Primitive::Composite { input, input2, op } => {
+                ops::composite_alpha(&alpha(*input), &alpha(*input2), *op, w, &roi.spans())
+            }
+            Primitive::Merge { inputs } => {
+                let layers = self.layers(inputs);
+                // Each input's alpha read once, however many layers move it.
+                let mut alphas: Vec<(Input, Cow<'_, [f32]>)> = Vec::new();
+                for (input, _, _) in &layers {
+                    if !alphas.iter().any(|(a, _)| a == input) {
+                        alphas.push((*input, alpha(*input)));
+                    }
+                }
+                let refs: Vec<(&[f32], isize, isize)> = layers
                     .iter()
-                    .find(|(a, _)| a == input)
-                    .map(|(_, a)| (a.as_slice(), *dx, *dy))
-            })
-            .collect();
-        let alpha = ops::merge_alpha(w, h, &refs, &spans);
-        drop(refs);
-        for (_, a) in alphas {
-            pool::give(a);
+                    .filter_map(|(input, dx, dy)| {
+                        alphas
+                            .iter()
+                            .find(|(a, _)| a == input)
+                            .map(|(_, a)| (a.as_ref(), *dx, *dy))
+                    })
+                    .collect();
+                Some(ops::merge_alpha(w, h, &refs, &roi.spans()))
+            }
+            _ => None,
         }
-        let out = Plane {
-            width: w,
-            height: h,
-            px: parallel::generate_in(w * h, w, &spans, |k| [0.0, 0.0, 0.0, alpha[k]]),
-        };
-        pool::give(alpha);
-        out
     }
 }

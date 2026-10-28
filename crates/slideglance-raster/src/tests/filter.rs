@@ -572,6 +572,139 @@ fn a_glow_computed_where_it_shows_matches_one_computed_everywhere() {
     }
 }
 
+/// A shape with a soft edge and a glow as the effect chain builds them, in a region
+/// half its box past each side: the alpha eroded by four rectangles multiplied together,
+/// blurred, the drawing kept in it, and that silhouette dilated, blurred and painted
+/// under it. `lead` primitives no other reads come first; `pad` merges a transparent
+/// flood under the result, which leaves its pixels as they are.
+fn softened(lead: Vec<Primitive>, pad: bool, shape: Rect, turn: f64) -> Item {
+    let (erode, soften, grow, glow) = (11.47, 4.4, 11.3, 4.0);
+    let at = lead.len();
+    let r = |k: usize| Input::Result(at + k);
+    let mut p = lead;
+    for (a, b) in [
+        (0.981, 0.195),
+        (0.831, 0.556),
+        (0.556, 0.831),
+        (0.195, 0.981),
+    ] {
+        p.push(Primitive::Morphology {
+            input: Input::SourceAlpha,
+            op: slideglance_draw::MorphologyOp::Erode,
+            radius_x: erode * a,
+            radius_y: erode * b,
+        });
+    }
+    p.push(Primitive::Composite {
+        input: r(0),
+        input2: r(1),
+        op: CompositeOp::In,
+    });
+    p.push(Primitive::Composite {
+        input: r(4),
+        input2: r(2),
+        op: CompositeOp::In,
+    });
+    p.push(Primitive::Composite {
+        input: r(5),
+        input2: r(3),
+        op: CompositeOp::In,
+    });
+    p.push(Primitive::GaussianBlur {
+        input: r(6),
+        std_dev_x: soften,
+        std_dev_y: soften,
+    });
+    p.push(Primitive::Composite {
+        input: Input::SourceGraphic,
+        input2: r(7),
+        op: CompositeOp::In,
+    });
+    let mut alpha = [0.0; 20];
+    alpha[18] = 1.0;
+    p.push(Primitive::ColorMatrix {
+        input: r(8),
+        matrix: ColorMatrix::Matrix(Box::new(alpha)),
+    });
+    let mut grown = vec![r(9)];
+    for k in 0..16 {
+        let angle = std::f64::consts::TAU * f64::from(k) / 16.0;
+        p.push(Primitive::Offset {
+            input: r(9),
+            dx: grow * libm::cos(angle),
+            dy: grow * libm::sin(angle),
+        });
+        grown.push(r(10 + k as usize));
+    }
+    p.push(Primitive::Merge { inputs: grown });
+    p.push(Primitive::GaussianBlur {
+        input: r(26),
+        std_dev_x: glow,
+        std_dev_y: glow,
+    });
+    p.push(Primitive::Flood {
+        color: color("FFC000", 0.6),
+    });
+    p.push(Primitive::Composite {
+        input: r(28),
+        input2: r(27),
+        op: CompositeOp::In,
+    });
+    p.push(Primitive::Merge {
+        inputs: vec![r(29), r(8)],
+    });
+    if pad {
+        p.push(Primitive::Flood {
+            color: color("000000", 0.0),
+        });
+        p.push(Primitive::Merge {
+            inputs: vec![r(31), r(30)],
+        });
+    }
+    let region = Rect::new(
+        shape.x - shape.width / 2.0,
+        shape.y - shape.height / 2.0,
+        shape.width * 2.0,
+        shape.height * 2.0,
+    );
+    let mut group = Group::new(vec![filled(Path::rect(shape).expect("a box"), "4472C4")]);
+    group.filter = Some(Box::new(
+        Filter::new(region, p)
+            .expect("a filter")
+            .with_space(FilterSpace::Srgb),
+    ));
+    group.transform = Affine::rotate(turn, shape.x, shape.y);
+    Item::Group(group)
+}
+
+#[test]
+fn a_soft_edge_cut_to_its_reach_matches_one_computed_over_its_region() {
+    // The result cut to the drawing grown by the effect's reach, computed only where it
+    // shows, against the whole region computed everywhere: a primitive the demand does not
+    // follow turns the demand off, and a transparent flood merged under the result keeps
+    // the region. Edges of fractional coverage and a turned group, whose result is
+    // resampled, draw the same pixels.
+    let unread = || vec![Primitive::Image { items: Vec::new() }];
+    for (shape, turn) in [
+        (Rect::new(120.0, 90.0, 160.0, 110.0), 0.0),
+        (Rect::new(120.3, 90.6, 159.5, 110.2), 0.0),
+        (Rect::new(120.0, 90.0, 160.0, 110.0), 17.0),
+    ] {
+        let drawn = |lead: Vec<Primitive>, pad: bool| {
+            let mut slide = DisplayList::new(400.0, 300.0).expect("a list");
+            slide.items.push(softened(lead, pad, shape, turn));
+            render(&slide, &[], 2.0).expect("drawn")
+        };
+        let fast = drawn(Vec::new(), false);
+        let whole = drawn(unread(), true);
+        assert!(fast.premultiplied().iter().any(|v| *v != 0));
+        assert!(
+            fast.premultiplied() == whole.premultiplied(),
+            "{shape:?} {turn}"
+        );
+    }
+}
+
 /// A full-screen slide of large shapes with glows, drawn at twice its size: the time
 /// each takes and a hash of its pixels, which a faster filter keeps.
 #[test]

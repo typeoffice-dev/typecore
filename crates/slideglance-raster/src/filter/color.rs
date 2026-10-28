@@ -70,10 +70,15 @@ fn rows(matrix: &ColorMatrix) -> [f32; 20] {
     }
 }
 
-/// `plane` through `matrix`.
-pub(crate) fn color_matrix(plane: &Plane, matrix: &ColorMatrix) -> Plane {
+/// `plane` through `matrix` on the spans `spans` gives for each row of tiles;
+/// past them a pixel is any finite value.
+pub(crate) fn color_matrix(
+    plane: &Plane,
+    matrix: &ColorMatrix,
+    spans: &[Vec<(usize, usize)>],
+) -> Plane {
     let m = rows(matrix);
-    let px = parallel::generate(plane.px.len(), plane.width, |i| {
+    let px = parallel::generate_in(plane.px.len(), plane.width, spans, |i| {
         let p = &plane.px[i];
         let s = Plane::straight(*p);
         let row = |r: usize| {
@@ -92,9 +97,14 @@ pub(crate) fn color_matrix(plane: &Plane, matrix: &ColorMatrix) -> Plane {
     }
 }
 
-/// `plane` with each channel through its function.
-pub(crate) fn component_transfer(plane: &Plane, functions: [&Transfer; 4]) -> Plane {
-    let px = parallel::generate(plane.px.len(), plane.width, |i| {
+/// `plane` with each channel through its function, on the spans `spans` gives for
+/// each row of tiles; past them a pixel is any finite value.
+pub(crate) fn component_transfer(
+    plane: &Plane,
+    functions: [&Transfer; 4],
+    spans: &[Vec<(usize, usize)>],
+) -> Plane {
+    let px = parallel::generate_in(plane.px.len(), plane.width, spans, |i| {
         let p = &plane.px[i];
         let s = Plane::straight(*p);
         let mut out = [0.0; 4];
@@ -111,7 +121,7 @@ pub(crate) fn component_transfer(plane: &Plane, functions: [&Transfer; 4]) -> Pl
 }
 
 /// `f` of the channel value `c`, from 0 to 1.
-fn apply(f: &Transfer, c: f32) -> f32 {
+pub(crate) fn apply(f: &Transfer, c: f32) -> f32 {
     let c = c.clamp(0.0, 1.0);
     match f {
         Transfer::Identity => c,
@@ -142,12 +152,17 @@ fn apply(f: &Transfer, c: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::roi::Roi;
     use super::*;
+
+    fn whole(plane: &Plane) -> Vec<Vec<(usize, usize)>> {
+        Roi::all(plane.width, plane.height).spans()
+    }
 
     #[test]
     fn a_saturate_of_zero_greys_by_luminance() {
         let red = Plane::filled(1, 1, [1.0, 0.0, 0.0, 1.0]);
-        let grey = color_matrix(&red, &ColorMatrix::Saturate(0.0));
+        let grey = color_matrix(&red, &ColorMatrix::Saturate(0.0), &whole(&red));
         let [r, g, b, a] = grey.px[0];
         assert!((r - 0.213).abs() < 1e-6 && (g - 0.213).abs() < 1e-6 && (b - 0.213).abs() < 1e-6);
         assert_eq!(a, 1.0);
@@ -156,7 +171,7 @@ mod tests {
     #[test]
     fn a_hue_turn_of_a_full_circle_changes_nothing() {
         let colour = Plane::filled(1, 1, [0.2, 0.4, 0.6, 1.0]);
-        let turned = color_matrix(&colour, &ColorMatrix::HueRotate(360.0));
+        let turned = color_matrix(&colour, &ColorMatrix::HueRotate(360.0), &whole(&colour));
         for (a, b) in turned.px[0].iter().zip(colour.px[0]) {
             assert!((a - b).abs() < 1e-3);
         }
@@ -187,7 +202,11 @@ mod tests {
             slope: -1.0,
             intercept: 1.0,
         };
-        let out = component_transfer(&white, [&invert, &invert, &invert, &Transfer::Identity]);
+        let out = component_transfer(
+            &white,
+            [&invert, &invert, &invert, &Transfer::Identity],
+            &whole(&white),
+        );
         assert_eq!(out.px[0], [0.0, 0.0, 0.0, 0.5]);
     }
 }

@@ -6,8 +6,8 @@ use slideglance_draw::{BlendMode, Channel, CompositeOp, FilterSpace, MorphologyO
 
 use super::parallel;
 use super::plane::{Plane, to_linear, to_srgb};
-use super::pool;
-use super::roi::TILE;
+use super::pool::{self, Kept};
+use super::roi::{Roi, TILE};
 
 /// A move of `d` pixels along a side `side` pixels long, held within the side: a
 /// move past it leaves nothing of the plane either way, and holding it keeps the
@@ -83,6 +83,59 @@ fn composite_px(a: &[f32; 4], b: &[f32; 4], op: CompositeOp) -> [f32; 4] {
             [f(0).min(alpha), f(1).min(alpha), f(2).min(alpha), alpha]
         }
     }
+}
+
+/// [`composite`] of `a` with a plane whose colour channels are all zero, given by
+/// its alpha `b`, by in or out (`None` for another operator), on the spans `spans`
+/// gives for each row of tiles: these weigh only `a`'s channels, by `b`'s alpha, as
+/// `composite_px` weighs them.
+pub(crate) fn composite_by_alpha(
+    a: &Plane,
+    b: &[f32],
+    op: CompositeOp,
+    spans: &[Vec<(usize, usize)>],
+) -> Option<Plane> {
+    let weight: fn(f32) -> f32 = match op {
+        CompositeOp::In => |ab| ab,
+        CompositeOp::Out => |ab| 1.0 - ab,
+        _ => return None,
+    };
+    Some(Plane {
+        width: a.width,
+        height: a.height,
+        px: parallel::generate_in(a.px.len().min(b.len()), a.width, spans, |i| {
+            let fa = weight(b[i]);
+            // The other plane's colour is zero and weighs nothing.
+            a.px[i].map(|c| c * fa + 0.0)
+        }),
+    })
+}
+
+/// The alpha of [`composite`] of two planes whose colour channels are all zero,
+/// each given by its alpha, for any operator but arithmetic (`None` for it): each
+/// channel is weighed on its own, so the alpha is the composite's, computed as
+/// `composite_px` computes it, and zero colour stays zero.
+pub(crate) fn composite_alpha(
+    a: &[f32],
+    b: &[f32],
+    op: CompositeOp,
+    width: usize,
+    spans: &[Vec<(usize, usize)>],
+) -> Option<Vec<f32>> {
+    let mix: fn(f32, f32) -> f32 = match op {
+        CompositeOp::Over => |a, b| a * 1.0 + b * (1.0 - a),
+        CompositeOp::In => |a, b| a * b + b * 0.0,
+        CompositeOp::Out => |a, b| a * (1.0 - b) + b * 0.0,
+        CompositeOp::Atop => |a, b| a * b + b * (1.0 - a),
+        CompositeOp::Xor => |a, b| a * (1.0 - b) + b * (1.0 - a),
+        CompositeOp::Arithmetic { .. } => return None,
+    };
+    Some(parallel::generate_in(
+        a.len().min(b.len()),
+        width,
+        spans,
+        |i| mix(a[i], b[i]),
+    ))
 }
 
 /// `top` blended over `bottom` by `mode`: Compositing 1's source-over with the mode's
@@ -400,30 +453,202 @@ pub(crate) fn merge_alpha(
 }
 
 /// `plane` grown or shrunk by `rx` and `ry` pixels: each channel the
-/// largest or smallest within the window, pixels past the edge transparent.
-pub(crate) fn morphology(plane: &Plane, op: MorphologyOp, rx: usize, ry: usize) -> Plane {
+/// largest or smallest within the window, pixels past the edge transparent;
+/// computed on the tiles `roi` needs.
+///
+/// A needed span of a line is taken from as far before and after it as the
+/// window reaches, cut to the line, so each pixel's window is the one the whole
+/// line gives it; the largest and smallest of a set do not depend on how it is
+/// read, so the pixels are the same however the plane is split.
+/// A morphology's window, in pixels each side, of radii `radius_x` and `radius_y`
+/// scaled by `sx` and `sy` in a `w` by `h` buffer: rounded, and capped at the
+/// buffer's sides, as a wider window reaches nothing more; `None` when both are
+/// zero, which leaves the input as it is.
+pub(crate) fn morphology_window(
+    (radius_x, radius_y): (f64, f64),
+    (sx, sy): (f64, f64),
+    (w, h): (usize, usize),
+) -> Option<(usize, usize)> {
+    let (rx, ry) = ((radius_x * sx).round(), (radius_y * sy).round());
+    if rx <= 0.0 && ry <= 0.0 {
+        return None;
+    }
+    let cap = |r: f64, side: usize| r.clamp(0.0, side as f64) as usize;
+    Some((cap(rx, w), cap(ry, h)))
+}
+
+pub(crate) fn morphology(
+    plane: &Plane,
+    op: MorphologyOp,
+    window: (usize, usize),
+    roi: &Roi,
+) -> Plane {
     let (w, h) = (plane.width, plane.height);
-    let mut out = plane.clone();
-    if rx > 0 {
-        window_rows(&mut out.px, w, rx, op);
+    Plane {
+        width: w,
+        height: h,
+        px: extremes(&plane.px, w, h, op, window, roi),
     }
+}
+
+/// The alpha of a plane whose colour channels are all zero, `width` by `height`,
+/// through [`morphology`]: the extreme of zeros is zero, so the alpha alone is
+/// the plane's.
+pub(crate) fn morphology_alpha(
+    alpha: &[f32],
+    (width, height): (usize, usize),
+    op: MorphologyOp,
+    window: (usize, usize),
+    roi: &Roi,
+) -> Vec<f32> {
+    extremes(alpha, width, height, op, window, roi)
+}
+
+/// `src`, `width` by `height`, through the window of `rx` columns and then `ry`
+/// rows on each side, on the tiles `roi` needs; past them a pixel is any finite
+/// value.
+fn extremes<L: Extreme>(
+    src: &[L],
+    width: usize,
+    height: usize,
+    op: MorphologyOp,
+    (rx, ry): (usize, usize),
+    roi: &Roi,
+) -> Vec<L> {
+    // A tile whose window reaches only tiles of one value inside the plane is that
+    // value: the extreme of a set of one value is it. Those tiles are filled, and the
+    // windows slide over the rest.
+    let level = levels(src, width, height, &roi.grown(rx, ry));
+    let (cols, rows) = roi.grid();
+    let (gx, gy) = (rx.div_ceil(TILE), ry.div_ceil(TILE));
+    let mut filled: Vec<Option<L>> = vec![None; cols * rows];
+    for ty in 0..rows {
+        for tx in 0..cols {
+            if !roi.has(tx, ty) {
+                continue;
+            }
+            // The window of a tile's pixels reaches gx tiles across and gy down, and the
+            // plane past its sides is transparent, which an edge tile's window reads.
+            let (x0, y0) = (tx.checked_sub(gx), ty.checked_sub(gy));
+            let (x1, y1) = (tx + gx + 1, ty + gy + 1);
+            let (Some(x0), Some(y0)) = (x0, y0) else {
+                continue;
+            };
+            if x1 > cols || y1 > rows || (x1 == cols && !width.is_multiple_of(TILE) && rx > 0) {
+                continue;
+            }
+            if y1 == rows && !height.is_multiple_of(TILE) && ry > 0 {
+                continue;
+            }
+            let first = level[y0 * cols + x0];
+            let same =
+                first.is_some() && (y0..y1).all(|y| (x0..x1).all(|x| level[y * cols + x] == first));
+            if same {
+                filled[ty * cols + tx] = first;
+            }
+        }
+    }
+    let skip: Vec<bool> = filled.iter().map(Option::is_some).collect();
+    let roi = &roi.without(&skip);
+    // The columns' windows read the rows' result as far above and below.
+    let spans = roi.grown(0, ry).spans();
+    let mut out: Vec<L> = pool::take(src.len());
+    parallel::row_chunks(&mut out, width, |first, rows| {
+        let mut window = Window::default();
+        let mut line = Vec::with_capacity(width);
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + r;
+            let original = &src[y * width..(y + 1) * width];
+            for &(x0, x1) in &spans[y / TILE] {
+                if rx == 0 {
+                    row[x0..x1].copy_from_slice(&original[x0..x1]);
+                    continue;
+                }
+                let (s0, s1) = (x0.saturating_sub(rx), (x1 + rx).min(width));
+                line.clear();
+                line.extend_from_slice(&original[s0..s1]);
+                window.run(&mut line, 1, rx, op);
+                row[x0..x1].copy_from_slice(&line[x0 - s0..x1 - s0]);
+            }
+        }
+    });
     if ry > 0 {
-        let mut columns = parallel::transpose(&out.px, w, h);
-        window_rows(&mut columns, h, ry, op);
-        out.px = parallel::transpose(&columns, h, w);
+        parallel::down_bands(&mut out, width, height, &roi.runs(), ry, |line, bw| {
+            Window::default().run(line, bw, ry, op);
+        });
     }
+    parallel::row_chunks(&mut out, width, |first, rows| {
+        for (r, row) in rows.chunks_exact_mut(width).enumerate() {
+            let ty = (first + r) / TILE;
+            for (tx, value) in filled[ty * cols..(ty + 1) * cols].iter().enumerate() {
+                if let Some(v) = value {
+                    row[tx * TILE..((tx + 1) * TILE).min(width)].fill(*v);
+                }
+            }
+        }
+    });
     out
 }
 
-/// Every row of `px`, `width` pixels each, replaced by the largest or
-/// smallest of each channel within `r` pixels on either side.
-fn window_rows(px: &mut [[f32; 4]], width: usize, r: usize, op: MorphologyOp) {
-    parallel::row_chunks(px, width, |_, rows| {
-        let mut window = Window::default();
-        for row in rows.chunks_exact_mut(width) {
-            window.run(row, r, op);
-        }
+/// For each tile of `roi` in `src`, `width` by `height`, its one value when every
+/// pixel of it holds the same; `None` for a tile of several values or not in `roi`.
+fn levels<L: Extreme>(src: &[L], width: usize, height: usize, roi: &Roi) -> Vec<Option<L>> {
+    let (cols, rows) = roi.grid();
+    let mut level: Vec<Vec<Option<L>>> = vec![Vec::new(); rows];
+    parallel::each(&mut level, width * TILE, |ty, row| {
+        *row = (0..cols)
+            .map(|tx| {
+                if !roi.has(tx, ty) {
+                    return None;
+                }
+                let (x0, x1) = (tx * TILE, ((tx + 1) * TILE).min(width));
+                let first = src[ty * TILE * width + x0];
+                let same = (ty * TILE..((ty + 1) * TILE).min(height)).all(|y| {
+                    src[y * width + x0..y * width + x1]
+                        .iter()
+                        .all(|p| *p == first)
+                });
+                same.then_some(first)
+            })
+            .collect();
     });
+    level.concat()
+}
+
+/// A pixel's channels as a window's extreme takes them: each channel on its own.
+trait Extreme: Kept + Sync + PartialEq {
+    const ZERO: Self;
+    fn pick(a: Self, b: Self, op: MorphologyOp) -> Self;
+}
+
+impl Extreme for [f32; 4] {
+    const ZERO: Self = [0.0; 4];
+    fn pick(a: Self, b: Self, op: MorphologyOp) -> Self {
+        match op {
+            MorphologyOp::Erode => [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].min(b[2]),
+                a[3].min(b[3]),
+            ],
+            MorphologyOp::Dilate => [
+                a[0].max(b[0]),
+                a[1].max(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ],
+        }
+    }
+}
+
+impl Extreme for f32 {
+    const ZERO: Self = 0.0;
+    fn pick(a: Self, b: Self, op: MorphologyOp) -> Self {
+        match op {
+            MorphologyOp::Erode => a.min(b),
+            MorphologyOp::Dilate => a.max(b),
+        }
+    }
 }
 
 /// The buffers of van Herk and Gil and Werman's running extreme: the line
@@ -432,55 +657,68 @@ fn window_rows(px: &mut [[f32; 4]], width: usize, r: usize, op: MorphologyOp) {
 /// window is the extreme of one block's tail and the next one's head. The
 /// largest and smallest of a set are the same in any order, so this gives
 /// the pixels the window read pixel by pixel gives.
-#[derive(Default)]
-struct Window {
-    padded: Vec<[f32; 4]>,
-    head: Vec<[f32; 4]>,
-    tail: Vec<[f32; 4]>,
+struct Window<L> {
+    padded: Vec<L>,
+    head: Vec<L>,
+    tail: Vec<L>,
 }
 
-impl Window {
-    fn run(&mut self, line: &mut [[f32; 4]], r: usize, op: MorphologyOp) {
-        let pick = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] {
-            match op {
-                MorphologyOp::Erode => [
-                    a[0].min(b[0]),
-                    a[1].min(b[1]),
-                    a[2].min(b[2]),
-                    a[3].min(b[3]),
-                ],
-                MorphologyOp::Dilate => [
-                    a[0].max(b[0]),
-                    a[1].max(b[1]),
-                    a[2].max(b[2]),
-                    a[3].max(b[3]),
-                ],
-            }
-        };
-        let n = line.len();
+impl<L> Default for Window<L> {
+    fn default() -> Self {
+        Self {
+            padded: Vec::new(),
+            head: Vec::new(),
+            tail: Vec::new(),
+        }
+    }
+}
+
+impl<L: Extreme> Window<L> {
+    /// Each of the `bw` lines interleaved in `line` (pixel `i` of line `c` at
+    /// `i * bw + c`) replaced by the extreme within `r` pixels on either side.
+    fn run(&mut self, line: &mut [L], bw: usize, r: usize, op: MorphologyOp) {
+        let n = line.len() / bw;
         let k = 2 * r + 1;
         // Pixels past the line are transparent; padded out to whole blocks.
         let len = (n + 2 * r).div_ceil(k) * k;
-        self.padded.clear();
-        self.padded.resize(len, [0.0; 4]);
-        self.padded[r..r + n].copy_from_slice(line);
-        self.head.clear();
-        self.head.resize(len, [0.0; 4]);
-        self.tail.clear();
-        self.tail.resize(len, [0.0; 4]);
-        for block in (0..len).step_by(k) {
-            self.head[block] = self.padded[block];
-            for i in block + 1..block + k {
-                self.head[i] = pick(self.head[i - 1], self.padded[i]);
+        for v in [&mut self.padded, &mut self.head, &mut self.tail] {
+            v.clear();
+            v.resize(len * bw, L::ZERO);
+        }
+        self.padded[r * bw..(r + n) * bw].copy_from_slice(line);
+        let pick = |out: &mut [L], a: &[L], b: &[L]| {
+            for ((o, a), b) in out.iter_mut().zip(a).zip(b) {
+                *o = L::pick(*a, *b, op);
             }
-            self.tail[block + k - 1] = self.padded[block + k - 1];
-            for i in (block..block + k - 1).rev() {
-                self.tail[i] = pick(self.tail[i + 1], self.padded[i]);
+        };
+        let padded = &self.padded;
+        for (block, head) in self.head.chunks_exact_mut(k * bw).enumerate() {
+            let src = &padded[block * k * bw..(block + 1) * k * bw];
+            head[..bw].copy_from_slice(&src[..bw]);
+            for i in 1..k {
+                let (done, rest) = head.split_at_mut(i * bw);
+                pick(
+                    &mut rest[..bw],
+                    &done[(i - 1) * bw..],
+                    &src[i * bw..(i + 1) * bw],
+                );
+            }
+        }
+        for (block, tail) in self.tail.chunks_exact_mut(k * bw).enumerate() {
+            let src = &padded[block * k * bw..(block + 1) * k * bw];
+            tail[(k - 1) * bw..].copy_from_slice(&src[(k - 1) * bw..]);
+            for i in (0..k - 1).rev() {
+                let (rest, done) = tail.split_at_mut((i + 1) * bw);
+                pick(&mut rest[i * bw..], &done[..bw], &src[i * bw..(i + 1) * bw]);
             }
         }
         // Pixel i's window is padded[i ..= i + 2r].
-        for (i, p) in line.iter_mut().enumerate() {
-            *p = pick(self.tail[i], self.head[i + k - 1]);
+        for i in 0..n {
+            pick(
+                &mut line[i * bw..(i + 1) * bw],
+                &self.tail[i * bw..(i + 1) * bw],
+                &self.head[(i + k - 1) * bw..(i + k) * bw],
+            );
         }
     }
 }
@@ -515,11 +753,84 @@ mod tests {
     }
 
     #[test]
+    fn tiles_of_one_value_are_filled_as_their_windows_give() {
+        // A silhouette: opaque inside, transparent outside, noisy along its edge, on
+        // planes whose sides are and are not whole tiles, and one opaque up to the
+        // plane's sides, past which a window reads transparency; every pixel against
+        // the window read pixel by pixel.
+        for (w, h, margin) in [(256usize, 192usize, 60), (301, 263, 60), (301, 263, 0)] {
+            let mut plane = Plane::clear(w, h);
+            for y in 0..h {
+                for x in 0..w {
+                    let (inside, edge) = if margin == 0 {
+                        // Opaque to every side but a noisy patch in the middle.
+                        let patch = (100..140).contains(&x) && (100..140).contains(&y);
+                        (!patch, patch)
+                    } else {
+                        (
+                            (margin + 10..w - margin).contains(&x)
+                                && (margin + 6..h - margin).contains(&y),
+                            (margin..w - margin + 10).contains(&x)
+                                && (margin - 4..h - margin + 10).contains(&y),
+                        )
+                    };
+                    let a = if inside {
+                        1.0
+                    } else if edge {
+                        ((x * 7 + y * 13) % 10) as f32 / 10.0
+                    } else {
+                        0.0
+                    };
+                    plane.px[y * w + x] = [0.0, 0.0, 0.0, a];
+                }
+            }
+            let alpha: Vec<f32> = plane.px.iter().map(|p| p[3]).collect();
+            for op in [MorphologyOp::Erode, MorphologyOp::Dilate] {
+                for (rx, ry) in [(3, 0), (0, 9), (11, 2), (23, 23), (70, 5)] {
+                    let pick = |a: f32, b: f32| match op {
+                        MorphologyOp::Erode => a.min(b),
+                        MorphologyOp::Dilate => a.max(b),
+                    };
+                    let at = |v: &[f32], x: isize, y: isize| {
+                        if x < 0 || y < 0 || x >= w as isize || y >= h as isize {
+                            0.0
+                        } else {
+                            v[y as usize * w + x as usize]
+                        }
+                    };
+                    let mut rows = alpha.clone();
+                    for y in 0..h as isize {
+                        for x in 0..w as isize {
+                            let mut v = at(&alpha, x, y);
+                            for d in -(rx as isize)..=rx as isize {
+                                v = pick(v, at(&alpha, x + d, y));
+                            }
+                            rows[y as usize * w + x as usize] = v;
+                        }
+                    }
+                    let mut want = rows.clone();
+                    for y in 0..h as isize {
+                        for x in 0..w as isize {
+                            let mut v = at(&rows, x, y);
+                            for d in -(ry as isize)..=ry as isize {
+                                v = pick(v, at(&rows, x, y + d));
+                            }
+                            want[y as usize * w + x as usize] = v;
+                        }
+                    }
+                    let got = morphology_alpha(&alpha, (w, h), op, (rx, ry), &Roi::all(w, h));
+                    assert!(got == want, "{w}x{h} {margin} {op:?} {rx} {ry}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn morphology_is_the_extreme_of_every_window() {
         let plane = noisy(301, 263);
         for op in [MorphologyOp::Erode, MorphologyOp::Dilate] {
             for (rx, ry) in [(1, 0), (0, 2), (3, 5), (40, 1), (400, 300)] {
-                let out = morphology(&plane, op, rx, ry);
+                let out = morphology(&plane, op, (rx, ry), &Roi::all(301, 263));
                 // Each pixel the extreme over the rectangle around it read pixel by pixel,
                 // transparent past the edges (rows first, then columns, as both axes are
                 // separable for the largest and the smallest).
@@ -770,12 +1081,41 @@ mod tests {
     }
 
     #[test]
+    fn morphology_on_some_tiles_or_by_the_alpha_matches_the_whole_plane() {
+        let (w, h) = (300, 230);
+        let mut bare = noisy(w, h);
+        for p in &mut bare.px {
+            *p = [0.0, 0.0, 0.0, p[3]];
+        }
+        let mut roi = Roi::none(w, h);
+        roi.set(2, 1);
+        roi.set(4, 3);
+        for op in [MorphologyOp::Erode, MorphologyOp::Dilate] {
+            for window in [(3, 0), (0, 70), (11, 9), (65, 130)] {
+                let whole = morphology(&bare, op, window, &Roi::all(w, h));
+                let some = morphology(&bare, op, window, &roi);
+                let alphas: Vec<f32> = bare.px.iter().map(|p| p[3]).collect();
+                let alpha = morphology_alpha(&alphas, (w, h), op, window, &roi);
+                for (ty, tx) in [(1, 2), (3, 4)] {
+                    for y in ty * TILE..((ty + 1) * TILE).min(h) {
+                        for x in tx * TILE..((tx + 1) * TILE).min(w) {
+                            let i = y * w + x;
+                            assert_eq!(some.px[i], whole.px[i], "{window:?} {x},{y}");
+                            assert_eq!(alpha[i], whole.px[i][3], "{window:?} {x},{y}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_dilate_grows_a_dot_into_its_window_and_an_erode_removes_it() {
         let mut plane = Plane::clear(5, 5);
         plane.px[12] = [1.0; 4];
-        let grown = morphology(&plane, MorphologyOp::Dilate, 1, 1);
+        let grown = morphology(&plane, MorphologyOp::Dilate, (1, 1), &Roi::all(5, 5));
         assert_eq!(grown.px.iter().filter(|p| p[3] > 0.0).count(), 9);
-        let shrunk = morphology(&plane, MorphologyOp::Erode, 1, 0);
+        let shrunk = morphology(&plane, MorphologyOp::Erode, (1, 0), &Roi::all(5, 5));
         assert!(shrunk.px.iter().all(|p| p[3] == 0.0));
     }
 

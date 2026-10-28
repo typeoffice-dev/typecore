@@ -35,6 +35,7 @@
 mod blur;
 mod color;
 mod convolve;
+mod extent;
 mod fuse;
 mod lighting;
 mod noise;
@@ -45,14 +46,16 @@ mod pool;
 mod roi;
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use slideglance_draw::{DisplayList, Filter, FilterSpace, Group, Input, Light, Primitive};
 use vello_cpu::Pixmap;
+use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo::{self, Rect};
 
 use crate::MAX_PIXELS;
-use crate::canvas::{Painter, Target};
+use crate::canvas::{Painter, Target, premultiplied_pixmap};
 use crate::convert;
 use crate::error::RasterError;
 use plane::Plane;
@@ -66,7 +69,8 @@ pub(crate) struct Filtered {
     pub(crate) pixels: Arc<Pixmap>,
     /// The map from the result's pixels to the target's.
     pub(crate) to_device: kurbo::Affine,
-    /// The result's pixels to draw, in its own pixels.
+    /// The area to draw, in the result's pixels: past them the result is padded
+    /// with its edge, which a result cut to what it draws keeps transparent.
     pub(crate) area: Rect,
     /// True when the result lies on the target's pixel grid.
     pub(crate) on_grid: bool,
@@ -115,28 +119,48 @@ fn grid(at: kurbo::Affine) -> Grid {
 /// The farthest a primitive of `filter` can carry a pixel, in buffer
 /// pixels: the sum over every primitive, since each may read the last.
 fn reach(filter: &Filter, sx: f64, sy: f64) -> f64 {
-    filter
-        .primitives()
-        .iter()
-        .map(|p| match p {
-            Primitive::GaussianBlur {
-                std_dev_x,
-                std_dev_y,
-                ..
-            } => 3.0 * (std_dev_x * sx).max(std_dev_y * sy) + 2.0,
-            Primitive::Offset { dx, dy, .. } => (dx * sx).abs() + (dy * sy).abs() + 1.0,
-            Primitive::Morphology {
-                radius_x, radius_y, ..
-            } => (radius_x * sx).max(radius_y * sy) + 1.0,
-            Primitive::DisplacementMap { scale, .. } => scale.abs() * sx.max(sy) / 2.0 + 1.0,
-            Primitive::ConvolveMatrix {
-                order_x, order_y, ..
-            } => f64::from(*order_x.max(order_y)) + 1.0,
-            Primitive::DiffuseLighting { .. } | Primitive::SpecularLighting { .. } => 1.0,
-            Primitive::Tile { .. } => f64::INFINITY,
-            _ => 0.0,
-        })
-        .sum()
+    filter.primitives().iter().map(|p| carry(p, sx, sy)).sum()
+}
+
+/// The farthest a pixel of `filter`'s last result reads from, in buffer pixels:
+/// the longest chain of primitives reading one another, each carrying a pixel as
+/// far as [`carry`] says.
+fn chain_reach(filter: &Filter, sx: f64, sy: f64) -> f64 {
+    let mut chains: Vec<f64> = Vec::with_capacity(filter.primitives().len());
+    for p in filter.primitives() {
+        let before = p
+            .inputs()
+            .iter()
+            .map(|input| match input {
+                Input::Result(j) => chains[*j],
+                Input::SourceGraphic | Input::SourceAlpha => 0.0,
+            })
+            .fold(0.0, f64::max);
+        chains.push(before + carry(p, sx, sy));
+    }
+    chains.last().copied().unwrap_or(0.0)
+}
+
+/// How far `p` carries a pixel, in buffer pixels.
+fn carry(p: &Primitive, sx: f64, sy: f64) -> f64 {
+    match p {
+        Primitive::GaussianBlur {
+            std_dev_x,
+            std_dev_y,
+            ..
+        } => 3.0 * (std_dev_x * sx).max(std_dev_y * sy) + 2.0,
+        Primitive::Offset { dx, dy, .. } => (dx * sx).abs() + (dy * sy).abs() + 1.0,
+        Primitive::Morphology {
+            radius_x, radius_y, ..
+        } => (radius_x * sx).max(radius_y * sy) + 1.0,
+        Primitive::DisplacementMap { scale, .. } => scale.abs() * sx.max(sy) / 2.0 + 1.0,
+        Primitive::ConvolveMatrix {
+            order_x, order_y, ..
+        } => f64::from(*order_x.max(order_y)) + 1.0,
+        Primitive::DiffuseLighting { .. } | Primitive::SpecularLighting { .. } => 1.0,
+        Primitive::Tile { .. } => f64::INFINITY,
+        _ => 0.0,
+    }
 }
 
 impl<'f> Painter<'f> {
@@ -182,15 +206,70 @@ impl<'f> Painter<'f> {
             });
         }
         // Whole numbers within the engine's side, so the casts are exact.
-        let (w, h) = (w as u32, h as u32);
-        let shift = kurbo::Affine::translate((-area.x0, -area.y0));
-        let to_buffer = shift * g.user_to_space;
-        let draw = |painter: &mut Self, items: &[slideglance_draw::Item]| {
+        let (mut w, mut h) = (w as u32, h as u32);
+        let draw_into = |painter: &mut Self, items: &[slideglance_draw::Item], w, h, to_buffer| {
             let mut buffer = Target::new(w, h)?;
             painter.items(&mut buffer, list, items, to_buffer)?;
             Ok::<_, RasterError>(buffer.finish())
         };
-        let source = draw(self, &group.items)?;
+        // The region's pixels, which the result is drawn over whatever it is cut to.
+        let full = area;
+        let mut shift = kurbo::Affine::translate((-area.x0, -area.y0));
+        let mut source = draw_into(self, &group.items, w, h, shift * g.user_to_space)?;
+        // An effect draws nothing past its source grown by its reach: the buffer is cut
+        // to that box grown by the farthest its last result reads, and holding every
+        // pixel a blur adds, so every pixel of the cut is computed from the pixels, and
+        // by the sums, it was computed from before.
+        // A turned or skewed result is resampled from where its pixels lie, and moving
+        // them moves where the samples fall by rounding: only a result on the target's
+        // grid is cut.
+        let cut = g
+            .on_grid
+            .then(|| extent::extent(filter, &source, (g.scale_x, g.scale_y)))
+            .flatten();
+        if let Some((drawn, blurred)) = cut {
+            // The result is padded with its edge over the rest of the region: a margin of
+            // a transparent pixel keeps that edge transparent, so the region draws as
+            // before, over the same pixels.
+            let reach = chain_reach(filter, g.scale_x, g.scale_y).ceil() + 1.0;
+            let keep = extent::union(extent::grown(drawn, reach, reach), blurred);
+            let keep = (
+                keep.0.max(0) as u32,
+                keep.1.max(0) as u32,
+                keep.2.clamp(0, w as isize) as u32,
+                keep.3.clamp(0, h as isize) as u32,
+            );
+            // Nothing drawn: one transparent pixel, padded over the region.
+            if extent::is_empty(drawn) || keep.0 >= keep.2 || keep.1 >= keep.3 {
+                let clear = PremulRgba8 {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 0,
+                };
+                return Ok(Some(Filtered {
+                    pixels: Arc::new(premultiplied_pixmap(&[clear], 1, 1, true)),
+                    to_device: g.space_to_device * kurbo::Affine::translate((area.x0, area.y0)),
+                    area: full - kurbo::Vec2::new(area.x0, area.y0),
+                    on_grid: g.on_grid,
+                }));
+            }
+            if keep != (0, 0, w, h) {
+                source = cropped(&source, keep);
+                area = Rect::new(
+                    area.x0 + f64::from(keep.0),
+                    area.y0 + f64::from(keep.1),
+                    area.x0 + f64::from(keep.2),
+                    area.y0 + f64::from(keep.3),
+                );
+                (w, h) = (keep.2 - keep.0, keep.3 - keep.1);
+                shift = kurbo::Affine::translate((-area.x0, -area.y0));
+            }
+        }
+        let to_buffer = shift * g.user_to_space;
+        let draw = |painter: &mut Self, items: &[slideglance_draw::Item]| {
+            draw_into(painter, items, w, h, to_buffer)
+        };
         let at = Placement {
             to_buffer,
             region: shift.transform_rect_bbox(region),
@@ -207,7 +286,8 @@ impl<'f> Painter<'f> {
         Ok(Some(Filtered {
             pixels: Arc::new(pixels),
             to_device: g.space_to_device * kurbo::Affine::translate((area.x0, area.y0)),
-            area: Rect::new(0.0, 0.0, f64::from(w), f64::from(h)),
+            // The whole region, in the result's pixels.
+            area: full - kurbo::Vec2::new(area.x0, area.y0),
             on_grid: g.on_grid,
         }))
     }
@@ -249,13 +329,12 @@ impl<'f> Painter<'f> {
         let (w, h) = (usize::from(source.width()), usize::from(source.height()));
         let first = &sources[0];
         let data = source.data();
-        let alpha = Plane {
-            width: w,
-            height: h,
-            px: parallel::generate_in(w * h, w, &need.alpha.spans(), |i| {
-                [0.0, 0.0, 0.0, f32::from(data[i].a) / 255.0]
-            }),
-        };
+        // The source's alpha, and the plane of it a primitive reading planes takes.
+        let source_alpha: Vec<f32> = parallel::generate_in(w * h, w, &need.alpha.spans(), |i| {
+            f32::from(data[i].a) / 255.0
+        });
+        let alpha_plane: OnceCell<Plane> = OnceCell::new();
+        let alpha = || alpha_plane.get_or_init(|| bare_plane(&source_alpha, w, &need.alpha));
         let whole = (0, 0, w, h);
         // Where the group drew anything: a lighting that reads the source lights only there.
         let lights = primitives.iter().any(|p| {
@@ -264,9 +343,11 @@ impl<'f> Painter<'f> {
                 Primitive::DiffuseLighting { .. } | Primitive::SpecularLighting { .. }
             )
         });
-        let drawn = if lights { alpha.covered() } else { whole };
+        let drawn = if lights { alpha().covered() } else { whole };
         let mut areas: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(primitives.len());
         let mut results: Vec<Option<(Plane, FilterSpace)>> = vec![None; primitives.len()];
+        // The results whose colour channels are all zero, held by their alpha.
+        let mut alphas: Vec<Option<Vec<f32>>> = vec![None; primitives.len()];
         for (i, primitive) in primitives.iter().enumerate() {
             let space = filter.space_of(i);
             let area = filter
@@ -279,18 +360,38 @@ impl<'f> Painter<'f> {
                         .iter()
                         .find(|(s, _)| *s == space)
                         .map_or((&first.1, first.0), |(s, p)| (p, *s)),
-                    Input::SourceAlpha => return Cow::Borrowed(&alpha),
+                    Input::SourceAlpha => return Cow::Borrowed(alpha()),
                     // `Filter::new` refuses a result read before it is made,
                     // and a result is kept until its last reader.
-                    Input::Result(j) => results[j]
-                        .as_ref()
-                        .map_or((&first.1, first.0), |(p, s)| (p, *s)),
+                    Input::Result(j) => match (&results[j], &alphas[j]) {
+                        (Some((p, s)), _) => (p, *s),
+                        // No colour to convert.
+                        (None, Some(a)) => {
+                            return Cow::Owned(bare_plane(a, w, &need.results[j]));
+                        }
+                        (None, None) => (&first.1, first.0),
+                    },
                 };
                 if from == space {
                     Cow::Borrowed(plane)
                 } else {
                     Cow::Owned(plane.converted(from, space))
                 }
+            };
+            // An input's alpha, where it is needed.
+            let read_alpha = |input: Input| -> Cow<'_, [f32]> {
+                let (plane, roi) = match input {
+                    Input::SourceAlpha => return Cow::Borrowed(&source_alpha),
+                    Input::Result(j) => match (&alphas[j], &results[j]) {
+                        (Some(a), _) => return Cow::Borrowed(a),
+                        (None, Some((p, _))) => (p, &need.results[j]),
+                        (None, None) => (&first.1, &need.graphic),
+                    },
+                    Input::SourceGraphic => (&first.1, &need.graphic),
+                };
+                Cow::Owned(parallel::generate_in(w * h, w, &roi.spans(), |k| {
+                    plane.px[k][3]
+                }))
             };
             let in_space = |rgb: slideglance_color::Rgb| -> [f32; 3] {
                 let c = [rgb.r, rgb.g, rgb.b].map(|v| f32::from(v) / 255.0);
@@ -299,6 +400,20 @@ impl<'f> Painter<'f> {
                     FilterSpace::LinearRgb => c.map(plane::to_linear),
                 }
             };
+            let made = if need.results[i].is_none() {
+                None
+            } else {
+                fused.alpha((i, primitive), filter, need, (w, h), (sx, sy), &read_alpha)
+            };
+            if let Some(mut made) = made {
+                if area != whole {
+                    clip_alpha(&mut made, w, area);
+                }
+                areas.push(area);
+                alphas[i] = Some(made);
+                release(&mut results, &mut alphas, &last_read, i);
+                continue;
+            }
             let out = match primitive {
                 // Read nowhere: no later primitive takes a pixel of it.
                 _ if need.results[i].is_none() => Plane {
@@ -310,18 +425,7 @@ impl<'f> Painter<'f> {
                     input,
                     std_dev_x,
                     std_dev_y,
-                } => {
-                    let plane = read(*input);
-                    let (dx, dy) = (std_dev_x * sx, std_dev_y * sy);
-                    let bare_input = fused.is_bare(input);
-                    match bare_input
-                        .then(|| blur::blur_alpha(&plane, dx, dy, filter.kind(), &need.results[i]))
-                        .flatten()
-                    {
-                        Some(out) => out,
-                        None => blur::blur(&plane, dx, dy, filter.kind(), &need.results[i]),
-                    }
-                }
+                } => blur::blur(&read(*input), std_dev_x * sx, std_dev_y * sy, filter.kind()),
                 // Drawn by the merges that read it.
                 Primitive::Offset { .. } if fused.is_moved(i) => Plane::clear(0, 0),
                 Primitive::Offset { input, dx, dy } => {
@@ -350,7 +454,18 @@ impl<'f> Painter<'f> {
                     }
                 }
                 Primitive::Composite { input, input2, op } => {
-                    ops::composite(&read(*input), &read(*input2), *op, &need.results[i].spans())
+                    let spans = need.results[i].spans();
+                    let by_alpha = match input2 {
+                        Input::Result(j) => alphas[*j].as_deref(),
+                        Input::SourceAlpha => Some(source_alpha.as_slice()),
+                        Input::SourceGraphic => None,
+                    };
+                    match by_alpha
+                        .and_then(|b| ops::composite_by_alpha(&read(*input), b, *op, &spans))
+                    {
+                        Some(out) => out,
+                        None => ops::composite(&read(*input), &read(*input2), *op, &spans),
+                    }
                 }
                 Primitive::Blend {
                     input,
@@ -359,28 +474,21 @@ impl<'f> Painter<'f> {
                 } => ops::blend(&read(*input), &read(*input2), *mode),
                 Primitive::Merge { inputs } => fused.merge(i, inputs, need, (w, h), &read),
                 Primitive::ColorMatrix { input, matrix } => {
-                    color::color_matrix(&read(*input), matrix)
+                    color::color_matrix(&read(*input), matrix, &need.results[i].spans())
                 }
                 Primitive::ComponentTransfer { input, r, g, b, a } => {
-                    color::component_transfer(&read(*input), [r, g, b, a])
+                    color::component_transfer(&read(*input), [r, g, b, a], &need.results[i].spans())
                 }
                 Primitive::Morphology {
                     input,
                     op,
                     radius_x,
                     radius_y,
-                } => {
-                    let (rx, ry) = ((radius_x * sx).round(), (radius_y * sy).round());
-                    if rx <= 0.0 && ry <= 0.0 {
-                        // A radius of zero leaves the input as it is.
-                        read(*input).into_owned()
-                    } else {
-                        // Capped at the buffer's sides: a wider window
-                        // reaches nothing more.
-                        let cap = |r: f64, side: usize| r.min(side as f64) as usize;
-                        ops::morphology(&read(*input), *op, cap(rx, w), cap(ry, h))
-                    }
-                }
+                } => match ops::morphology_window((*radius_x, *radius_y), (sx, sy), (w, h)) {
+                    // A radius of zero leaves the input as it is.
+                    None => read(*input).into_owned(),
+                    Some(window) => ops::morphology(&read(*input), *op, window, &need.results[i]),
+                },
                 Primitive::Image { items } => {
                     Plane::from_pixmap(&draw(self, items)?, space, &Roi::all(w, h).spans())
                 }
@@ -506,17 +614,77 @@ impl<'f> Painter<'f> {
             };
             areas.push(area);
             results[i] = Some((out, space));
-            for (j, slot) in results.iter_mut().enumerate().take(i) {
-                if last_read[j] <= i {
-                    *slot = None;
-                }
+            release(&mut results, &mut alphas, &last_read, i);
+        }
+        let last = primitives.len() - 1;
+        Ok(match (results.pop().flatten(), alphas.pop().flatten()) {
+            (Some(out), _) => out,
+            (None, Some(a)) => (
+                bare_plane(&a, w, &need.results[last]),
+                filter.space_of(last),
+            ),
+            (None, None) => (Plane::clear(w, h), filter.space()),
+        })
+    }
+}
+
+/// Frees each result before `i` whose last reader is `i` or earlier.
+fn release(
+    results: &mut [Option<(Plane, FilterSpace)>],
+    alphas: &mut [Option<Vec<f32>>],
+    last_read: &[usize],
+    i: usize,
+) {
+    for j in 0..i {
+        if last_read[j] <= i {
+            results[j] = None;
+            if let Some(a) = alphas[j].take() {
+                pool::give(a);
             }
         }
-        Ok(results
-            .pop()
-            .flatten()
-            .unwrap_or_else(|| (Plane::clear(w, h), filter.space())))
     }
+}
+
+/// The plane of colourless pixels of alpha `alpha`, rows `width` pixels, on the
+/// tiles `roi` needs.
+fn bare_plane(alpha: &[f32], width: usize, roi: &Roi) -> Plane {
+    Plane {
+        width,
+        height: alpha.len() / width.max(1),
+        px: parallel::generate_in(alpha.len(), width, &roi.spans(), |k| {
+            [0.0, 0.0, 0.0, alpha[k]]
+        }),
+    }
+}
+
+/// `alpha`, rows `width` pixels, transparent outside `area` (x0, y0, x1, y1).
+fn clip_alpha(alpha: &mut [f32], width: usize, area: (usize, usize, usize, usize)) {
+    let (x0, y0, x1, y1) = area;
+    parallel::row_chunks(alpha, width, |first, rows| {
+        for (k, row) in rows.chunks_exact_mut(width).enumerate() {
+            let y = first + k;
+            if y < y0 || y >= y1 || x0 >= x1 {
+                row.fill(0.0);
+            } else {
+                row[..x0.min(width)].fill(0.0);
+                row[x1.min(width)..].fill(0.0);
+            }
+        }
+    });
+}
+
+/// The pixels `keep` (x0, y0, x1, y1) of `source`, within it.
+fn cropped(source: &Pixmap, keep: (u32, u32, u32, u32)) -> Pixmap {
+    let (x0, y0, x1, y1) = keep;
+    let width = usize::from(source.width());
+    let data = source.data();
+    let mut px = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
+    for y in y0..y1 {
+        let row = y as usize * width;
+        px.extend_from_slice(&data[row + x0 as usize..row + x1 as usize]);
+    }
+    // Within the source's sides, so the casts are exact.
+    premultiplied_pixmap(&px, (x1 - x0) as u16, (y1 - y0) as u16, true)
 }
 
 /// How the filtered group's user space lands on the buffer.
