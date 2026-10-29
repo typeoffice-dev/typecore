@@ -282,6 +282,7 @@ impl FontReport {
             used: Some(used.to_string()),
             file: Some(file),
         };
+        drawn_fonts::note_installed(&row);
         // A poisoned lock loses a diagnostic row, as in `record`.
         if let Ok(mut rows) = self.rows.lock() {
             keep_row(&mut rows, row.clone());
@@ -298,6 +299,7 @@ impl FontReport {
     /// up among the faces installed on the machine, whether they answered
     /// or not.
     pub fn note_installed_ask(&self, normalized: &str) {
+        drawn_fonts::note_installed_ask(normalized);
         if let Ok(mut installed) = self.installed.lock()
             && !installed.asked.contains(normalized)
         {

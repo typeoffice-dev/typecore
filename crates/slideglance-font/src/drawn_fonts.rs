@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 
 use crate::app_fonts::{AppFontGroup, WaitingFace};
-use crate::font_report::{FontStep, FontSubstitution};
+use crate::font_report::{FontStep, FontSubstitution, InstalledRecord};
 
 thread_local! {
     /// The drawings under way on this thread, innermost last.
@@ -55,6 +55,30 @@ pub(crate) fn note_waiting(waiting: &WaitingFace) {
             && top.walks > 0
         {
             top.walking.get_or_insert_with(|| waiting.clone());
+        }
+    });
+}
+
+/// Gives the drawing under way on this thread `row`, a family a face installed on the machine
+/// answered.
+pub(crate) fn note_installed(row: &FontSubstitution) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && !top.fonts.installed.used.contains(row)
+        {
+            top.fonts.installed.used.push(row.clone());
+        }
+    });
+}
+
+/// Gives the drawing under way on this thread `normalized`, a family name looked up among
+/// the faces installed on the machine, answered or not.
+pub(crate) fn note_installed_ask(normalized: &str) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && !top.fonts.installed.asked.contains(normalized)
+        {
+            top.fonts.installed.asked.insert(normalized.to_owned());
         }
     });
 }
@@ -120,6 +144,7 @@ impl Pop {
                         outer.fonts.waiting.push(w.clone());
                     }
                 }
+                outer.fonts.installed.extend(&fonts.installed);
             }
             fonts
         })
@@ -146,6 +171,10 @@ pub struct SlideFonts {
     /// The app-set files its text asked for that have not arrived, once each in the order
     /// first asked: the slide waits for their groups and is not drawn in another face.
     pub waiting: Vec<WaitingFace>,
+    /// What its text asked of the faces installed on the machine and which of them drew it:
+    /// the slide is drawn again when an installed font change touches one of the names it
+    /// asked ([`InstalledRecord::touches`]).
+    pub installed: InstalledRecord,
 }
 
 impl SlideFonts {
@@ -203,14 +232,29 @@ pub struct WaitingGroup {
     pub slides: Vec<usize>,
 }
 
-/// What a deck's slides were drawn in: the families drawn in another face and the groups the
-/// slides wait for, each with its slides.
+/// A family the deck's text named that a face installed on the machine drew, and the slides
+/// it was drawn on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledFamily {
+    /// The family the deck named.
+    pub requested: String,
+    /// The family of the installed face that drew it.
+    pub used: String,
+    /// The slides it was drawn on, by index from 0, ascending.
+    pub slides: Vec<usize>,
+}
+
+/// What a deck's slides were drawn in: the families drawn in another face, the families drawn
+/// in a face installed on the machine and the groups the slides wait for, each with its slides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeckFontUse {
     /// One row per family and the face that drew it, ordered by family, then by the face.
     pub substituted: Vec<SubstitutedFamily>,
     /// One row per group, in the order the lock lists the groups.
     pub waiting: Vec<WaitingGroup>,
+    /// One row per family and the installed face that drew it, ordered by family, then by
+    /// the face.
+    pub installed: Vec<InstalledFamily>,
 }
 
 impl DeckFontUse {
@@ -222,6 +266,7 @@ impl DeckFontUse {
         groups: &[AppFontGroup],
     ) -> Self {
         let mut substituted: Vec<SubstitutedFamily> = Vec::new();
+        let mut installed: Vec<InstalledFamily> = Vec::new();
         let mut waiting: Vec<WaitingGroup> = groups
             .iter()
             .map(|g| WaitingGroup {
@@ -250,6 +295,20 @@ impl DeckFontUse {
                 };
                 family.slides.push(index);
             }
+            for row in &fonts.installed.used {
+                let Some(used) = &row.used else { continue };
+                match installed
+                    .iter_mut()
+                    .find(|f| f.requested == row.requested && f.used == *used)
+                {
+                    Some(family) => family.slides.push(index),
+                    None => installed.push(InstalledFamily {
+                        requested: row.requested.clone(),
+                        used: used.clone(),
+                        slides: vec![index],
+                    }),
+                }
+            }
             for group in fonts.groups() {
                 if let Some(row) = waiting.iter_mut().find(|w| w.group == group) {
                     row.slides.push(index);
@@ -267,9 +326,15 @@ impl DeckFontUse {
             w.slides.dedup();
             !w.slides.is_empty()
         });
+        for family in &mut installed {
+            family.slides.sort_unstable();
+            family.slides.dedup();
+        }
+        installed.sort_by(|a, b| (&a.requested, &a.used).cmp(&(&b.requested, &b.used)));
         Self {
             substituted,
             waiting,
+            installed,
         }
     }
 }
@@ -277,6 +342,7 @@ impl DeckFontUse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
     use std::sync::Arc;
     use std::thread;
 
@@ -373,10 +439,12 @@ mod tests {
                 waiting("NotoSansCJKjp-Regular.otf", "sans-jp"),
                 waiting("NotoSansCJKjp-Bold.otf", "sans-jp"),
             ],
+            installed: InstalledRecord::default(),
         };
         let b = SlideFonts {
             substituted: vec![row("Calibri", FontStep::Mapped, "Carlito")],
             waiting: vec![waiting("NotoSansCJKjp-Regular.otf", "sans-jp")],
+            installed: InstalledRecord::default(),
         };
         let groups = [group("base", 1), group("sans-jp", 2), group("serif-jp", 3)];
         let deck = DeckFontUse::of([(8, &b), (3, &a), (8, &b)], &groups);
@@ -412,5 +480,49 @@ mod tests {
                 },
             ]
         );
+    }
+
+    /// A drawing keeps what its text asked of the installed faces and which of them drew it,
+    /// a picture drawn inside it included, and the deck lists each installed family with its
+    /// slides apart from the families drawn in another face.
+    #[test]
+    fn a_drawing_keeps_its_installed_answers_and_the_deck_lists_them_with_their_slides() {
+        let report = FontReport::new();
+        let ((), first) = SlideFonts::recording(|| {
+            report.note_installed_ask("pretendard");
+            report.record_installed("Pretendard", "Pretendard", [7; 32]);
+            let ((), inner) = SlideFonts::recording(|| {
+                report.note_installed_ask("montserrat");
+                report.record_installed("Montserrat", "Montserrat", [9; 32]);
+            });
+            assert_eq!(inner.installed.used.len(), 1);
+        });
+        assert_eq!(first.installed.used.len(), 2, "{first:?}");
+        assert!(first.substituted.is_empty(), "{first:?}");
+        assert!(
+            first
+                .installed
+                .touches(&BTreeSet::from(["montserrat".to_owned()]))
+        );
+        let ((), second) = SlideFonts::recording(|| {
+            report.record_installed("Pretendard", "Pretendard", [7; 32]);
+        });
+        let deck = DeckFontUse::of([(4, &second), (0, &first)], &[]);
+        assert_eq!(
+            deck.installed,
+            vec![
+                InstalledFamily {
+                    requested: "Montserrat".into(),
+                    used: "Montserrat".into(),
+                    slides: vec![0],
+                },
+                InstalledFamily {
+                    requested: "Pretendard".into(),
+                    used: "Pretendard".into(),
+                    slides: vec![0, 4],
+                },
+            ]
+        );
+        assert!(deck.substituted.is_empty());
     }
 }
