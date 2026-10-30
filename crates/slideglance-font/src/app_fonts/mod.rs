@@ -119,6 +119,10 @@ pub struct AppFontFile {
     pub essential: bool,
     /// The file's size in bytes.
     pub bytes: u64,
+    /// Where the file is published: the file itself for every group the apps fetch on
+    /// confirmation, which is where an app fetches it from unless it is given another
+    /// address; an archive holding it for some files of the essential groups.
+    pub url: String,
     /// The SHA-256 the bytes must have.
     pub sha256: [u8; 32],
 }
@@ -300,6 +304,7 @@ fn parse_lock(text: &str) -> Result<Vec<AppFontFile>, AppFontError> {
         let bytes = field("bytes")?
             .parse::<u64>()
             .map_err(|_| bad("bytes is not an integer".to_string()))?;
+        let url = field("url")?;
         files.push(AppFontFile {
             file: file.to_string(),
             family: family.to_string(),
@@ -308,6 +313,7 @@ fn parse_lock(text: &str) -> Result<Vec<AppFontFile>, AppFontError> {
             group: group.to_string(),
             essential,
             bytes,
+            url: url.to_string(),
             sha256,
         });
     }
