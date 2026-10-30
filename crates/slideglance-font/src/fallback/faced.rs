@@ -1,6 +1,7 @@
 //! Cutting a run into segments by the face that draws each character.
 
 use super::*;
+use crate::drawn_fonts::{Walk, note_waiting};
 
 /// `text` cut into the faces that carry it: [`FacedSegment`] for a
 /// segment `primary` was chosen to draw.
@@ -174,16 +175,16 @@ pub fn faced_run_segment(
     segment
 }
 
-/// Makes the drawing under way wait when `segment` holds a character no face of the chain
-/// carries and a chain-end face of `resolver` has not arrived ([`FontResolver::chain_end_waiting`]):
-/// that face may carry it, so the text waits for it rather than drawing `.notdef` in its place
-/// (viewer.md D11). A character no face of the whole set carries draws `.notdef` once every
+/// Makes the drawing under way wait when `segment` holds characters no face of the chain carries
+/// and the chain-end face of their script in `resolver` has not arrived
+/// ([`FontResolver::chain_end_waiting`]): that face may carry them, so the text waits for it
+/// rather than drawing `.notdef` in its place (viewer.md D11), and only that face is asked for. A character no face of the whole set carries draws `.notdef` once every
 /// chain-end face has arrived.
 pub(crate) fn wait_for_uncovered(resolver: &dyn FontResolver, segment: &FacedSegment) {
-    if segment.uncovered().next().is_some()
-        && let Some(waiting) = resolver.chain_end_waiting()
-    {
-        let _walk = crate::drawn_fonts::Walk::start();
-        crate::drawn_fonts::note_waiting(&waiting);
+    for text in segment.uncovered() {
+        if let Some(waiting) = resolver.chain_end_waiting(text) {
+            let _walk = Walk::start();
+            note_waiting(&waiting);
+        }
     }
 }

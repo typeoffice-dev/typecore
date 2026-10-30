@@ -319,7 +319,7 @@ impl<'a> PairedTextMeasurer<'a> {
         theme_fallback: Option<&str>,
         options: ShapeOptions,
     ) -> crate::fallback::FacedSegment {
-        crate::fallback::faced_segment(face, text, options, || {
+        let segment = crate::fallback::faced_segment(face, text, options, || {
             let key = FallbackKey {
                 families: [
                     props.font_family.clone(),
@@ -354,7 +354,11 @@ impl<'a> PairedTextMeasurer<'a> {
             );
             fallbacks().insert(key, found.clone());
             found
-        })
+        });
+        // A character no face of the chain carries waits for the chain-end face of its script
+        // not arrived, as the drawer's segments do.
+        crate::fallback::wait_for_uncovered(self.resolver, &segment);
+        segment
     }
 
     /// Every script part of `text` as the segment it is drawn as: the face

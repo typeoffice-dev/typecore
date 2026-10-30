@@ -35,8 +35,9 @@ pub struct LastResortResolver<R: FontResolver> {
     inner: R,
     last_resort: Vec<Arc<FontFace>>,
     last_resort_families: Vec<String>,
-    /// The chain-end files that have not arrived, in chain order ([`Self::waiting_for`]).
-    waiting: Vec<WaitingFace>,
+    /// The chain-end files that have not arrived, each with its family, in chain order
+    /// ([`Self::waiting_for`]).
+    waiting: Vec<(&'static str, WaitingFace)>,
     report: Arc<FontReport>,
 }
 
@@ -64,10 +65,11 @@ impl<R: FontResolver> LastResortResolver<R> {
         }
     }
 
-    /// Ends the chain also in the files of `waiting`, which have not arrived: a character
-    /// none of the faces carries waits for the first of them ([`FontResolver::chain_end_waiting`]).
+    /// Ends the chain also in the files of `waiting`, each with the family it is, which have
+    /// not arrived: a character none of the faces carries waits for the one of its script
+    /// ([`FontResolver::chain_end_waiting`]).
     #[must_use]
-    pub fn waiting_for(mut self, waiting: Vec<WaitingFace>) -> Self {
+    pub fn waiting_for(mut self, waiting: Vec<(&'static str, WaitingFace)>) -> Self {
         self.waiting = waiting;
         self
     }
@@ -209,11 +211,14 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         self.inner.declared_faces()
     }
 
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+    fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
+        let family = text.chars().next().map(chain_end_family);
         self.waiting
-            .first()
-            .cloned()
-            .or_else(|| self.inner.chain_end_waiting())
+            .iter()
+            .find(|(f, _)| Some(*f) == family)
+            .or_else(|| self.waiting.first())
+            .map(|(_, waiting)| waiting.clone())
+            .or_else(|| self.inner.chain_end_waiting(text))
     }
 
     fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
@@ -239,5 +244,40 @@ impl<R: FontVariantResolver> FontVariantResolver for LastResortResolver<R> {
 
     fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         self.inner.resolve_variant_added(name, style)
+    }
+}
+
+/// The family of [`crate::app_fonts::LAST_RESORT_FAMILIES`] that carries the script of `c`: the
+/// Korean CJK face for Han, Hangul, Kana, Bopomofo and the CJK symbols and full-width forms,
+/// the Noto face of Arabic, Hebrew, Devanagari and Thai, the math face for the mathematical
+/// operators, arrows and alphanumerics, and Liberation Sans for every other character.
+fn chain_end_family(c: char) -> &'static str {
+    match u32::from(c) {
+        0x1100..=0x11FF
+        | 0x2E80..=0x2FDF
+        | 0x3000..=0x303F
+        | 0x3040..=0x30FF
+        | 0x3100..=0x312F
+        | 0x3130..=0x318F
+        | 0x31A0..=0x31FF
+        | 0x3200..=0x9FFF
+        | 0xA960..=0xA97F
+        | 0xAC00..=0xD7FF
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFFEF
+        | 0x20000..=0x3FFFF => "Noto Sans CJK KR",
+        0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF => {
+            "Noto Sans Arabic"
+        }
+        0x0590..=0x05FF | 0xFB1D..=0xFB4F => "Noto Sans Hebrew",
+        0x0900..=0x097F | 0xA8E0..=0xA8FF => "Noto Sans Devanagari",
+        0x0E00..=0x0E7F => "Noto Sans Thai",
+        0x2190..=0x21FF
+        | 0x2200..=0x22FF
+        | 0x27C0..=0x27EF
+        | 0x2980..=0x2AFF
+        | 0x1D400..=0x1D7FF => "STIX Two Math",
+        _ => "Liberation Sans",
     }
 }
