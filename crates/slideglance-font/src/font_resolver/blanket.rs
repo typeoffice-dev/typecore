@@ -57,8 +57,8 @@ impl<T: FontResolver + ?Sized> FontResolver for &T {
         (**self).chain_end_faces()
     }
 
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
-        (**self).chain_end_waiting()
+    fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
+        (**self).chain_end_waiting(text)
     }
 
     fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
@@ -120,8 +120,8 @@ impl<T: FontResolver + ?Sized> FontResolver for Box<T> {
         (**self).chain_end_faces()
     }
 
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
-        (**self).chain_end_waiting()
+    fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
+        (**self).chain_end_waiting(text)
     }
 
     fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
@@ -183,8 +183,8 @@ impl<T: FontResolver + ?Sized> FontResolver for Arc<T> {
         (**self).chain_end_faces()
     }
 
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
-        (**self).chain_end_waiting()
+    fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
+        (**self).chain_end_waiting(text)
     }
 
     fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {

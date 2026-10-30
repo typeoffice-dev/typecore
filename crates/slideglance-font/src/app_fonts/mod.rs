@@ -671,14 +671,15 @@ impl AppFonts {
             .collect()
     }
 
-    /// The files of [`LAST_RESORT_FAMILIES`] that have not arrived, in that order: what a
-    /// character none of [`last_resort_faces`](Self::last_resort_faces) carries waits for.
+    /// The files of [`LAST_RESORT_FAMILIES`] that have not arrived, each with its family, in
+    /// that order: what a character none of [`last_resort_faces`](Self::last_resort_faces)
+    /// carries waits for, the one of its script.
     #[must_use]
-    pub fn last_resort_waiting(&self) -> Vec<WaitingFace> {
+    pub fn last_resort_waiting(&self) -> Vec<(&'static str, WaitingFace)> {
         LAST_RESORT_FAMILIES
             .iter()
             .filter_map(|family| match self.lookup(family, FontStyle::default()) {
-                AppLookup::Waiting(waiting) => Some(waiting),
+                AppLookup::Waiting(waiting) => Some((*family, waiting)),
                 AppLookup::Face(_) | AppLookup::Absent => None,
             })
             .collect()

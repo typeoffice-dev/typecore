@@ -147,8 +147,8 @@ impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
         self.inner.chain_end_faces()
     }
 
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
-        self.inner.chain_end_waiting()
+    fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
+        self.inner.chain_end_waiting(text)
     }
 
     fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {

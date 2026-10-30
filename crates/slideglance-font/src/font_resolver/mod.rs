@@ -313,13 +313,15 @@ pub trait FontResolver {
         Vec::new()
     }
 
-    /// The first of the faces the chain would end in whose file has not arrived: a character
-    /// none of [`chain_end_faces`](Self::chain_end_faces) carries may be carried by it, so text
-    /// holding one waits for it rather than drawing `.notdef` (viewer.md D11).
+    /// The face the chain would end in for `text`, characters none of
+    /// [`chain_end_faces`](Self::chain_end_faces) carries, when its file has not arrived: the
+    /// chain-end face of the script of the text's first character, or the first chain-end face
+    /// not arrived when no face is that script's. The text waits for it rather than drawing
+    /// `.notdef` (viewer.md D11), and only that face's file is asked for.
     ///
-    /// The default is none; [`LastResortResolver`] answers with the files it was told wait
+    /// The default is none; [`LastResortResolver`] answers from the files it was told wait
     /// ([`LastResortResolver::waiting_for`]), and every wrapper forwards.
-    fn chain_end_waiting(&self) -> Option<WaitingFace> {
+    fn chain_end_waiting(&self, _text: &str) -> Option<WaitingFace> {
         None
     }
 
