@@ -27,6 +27,19 @@ fn the_lock_reads_and_every_family_has_a_regular_face() {
 }
 
 #[test]
+fn every_file_the_apps_fetch_is_published_as_itself() {
+    for file in app_font_files().expect("the lock reads") {
+        assert!(file.url.starts_with("https://"), "{}", file.file);
+        assert!(
+            file.essential || file.url.ends_with(&format!("/{}", file.file)),
+            "{}: {}",
+            file.file,
+            file.url
+        );
+    }
+}
+
+#[test]
 fn a_malformed_lock_is_refused_with_its_line() {
     let text = "[[file]]\nfile = \"A.ttf\"\nfamily = \"A\"\nstyle = \"heavy\"\nsha256 = \"00\"\n";
     match parse_lock(text) {
