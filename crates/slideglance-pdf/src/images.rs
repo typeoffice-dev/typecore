@@ -15,7 +15,9 @@ use pdf_writer::{Filter, Finish, Name, Ref};
 use slideglance_draw::{
     Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect, SvgOrigin,
 };
-use slideglance_image::{ImageError, SvgFonts, SvgPicture, decode, read_svg, unpremultiply};
+use slideglance_image::{
+    ImageError, SvgFonts, SvgPicture, decode, read_svg, reduced_size, unpremultiply,
+};
 use slideglance_raster::{print_area, print_raster};
 
 use crate::draw::{Walk, render_items};
@@ -160,7 +162,15 @@ pub(crate) fn image_object(
             (pixels.width, pixels.height, &straight)
         }
     };
-    Ok((write_pixels(writer, width, height, rgba), width, height))
+    let id = write_pixels(writer, width, height, rgba);
+    // A picture past the decoder's budget is decoded reduced and drawn over
+    // its own size, which its source rectangle is measured in.
+    let reduced = (width, height) != (image.width, image.height)
+        && reduced_size(image.width, image.height) == Some((width, height));
+    if reduced {
+        return Ok((id, image.width, image.height));
+    }
+    Ok((id, width, height))
 }
 
 /// Draw one picture under `at`, its image one of `scope`'s.
@@ -397,6 +407,34 @@ mod tests {
         let mut writer = Writer::new();
         let (_, width, height) = image_object(&mut writer, image).expect("written");
         (writer.pdf.finish(), width, height)
+    }
+
+    #[test]
+    fn a_picture_decoded_reduced_is_drawn_over_its_own_size() {
+        // A grey PNG of 4097 by 3072, past the decoder's budget: written at 2049 by 1536,
+        // its image object placed over the picture's own size.
+        let mut png = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png, 4097, 3072);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_compression(png::Compression::Fastest);
+            let mut writer = encoder.write_header().expect("a header");
+            let mut stream = writer.stream_writer().expect("a stream");
+            let row = vec![90u8; 4097];
+            for _ in 0..3072 {
+                std::io::Write::write_all(&mut stream, &row).expect("a row");
+            }
+            stream.finish().expect("the end");
+        }
+        let image = ImageData {
+            format: ImageFormat::Png,
+            bytes: Arc::from(png),
+            width: 4097,
+            height: 3072,
+        };
+        let (pdf, width, height) = written(&image);
+        assert_eq!((width, height), (4097, 3072));
+        assert!(pdf.windows(11).any(|w| w == b"/Width 2049"));
     }
 
     #[test]
