@@ -21,26 +21,35 @@ use super::engine::{EPS, Engine};
 use super::model::Kind;
 use super::place::param;
 
-/// How a one-dimensional connector is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Route {
-    #[default]
-    Straight,
-    Bent,
-    Curved,
+/// One step of a one-dimensional connector's path, in EMU from its box's top left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PathCmd {
+    Move(f64, f64),
+    Line(f64, f64),
+    /// An arc of an ellipse `wr` by `hr` from `start` sweeping `sweep`, degrees clockwise
+    /// from the positive x axis.
+    Arc {
+        wr: f64,
+        hr: f64,
+        start: f64,
+        sweep: f64,
+    },
 }
 
 /// What routing decided for a connector node.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Routed {
     /// A line rather than a shape.
     pub line: bool,
-    pub route: Route,
-    pub flip_h: bool,
-    pub flip_v: bool,
     pub head: bool,
     pub tail: bool,
+    pub path: Option<Vec<PathCmd>>,
 }
+
+/// The width PowerPoint gives the box of a straight vertical or horizontal line, which
+/// would otherwise have none (measurement `testing/powerpoint-probes/smartart-algorithms`,
+/// `hier-small-hang`).
+const LINE_BOX: f64 = 91_440.0;
 
 /// A two-dimensional connector's height against its length when no constraint sets it.
 const DEFAULT_THICKNESS: f64 = 0.6;
@@ -144,10 +153,43 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_>, routed: &mut [Routed]) {
         let dim = param(e, c, P::Dim, "2D").to_string();
         let beg_sty = param(e, c, P::BegSty, "noArr").to_string();
         let end_sty = param(e, c, P::EndSty, "arr").to_string();
-        let one = dim == "1D" || e.tree.nodes[c].shape.as_ref().is_some_and(|s| s.conn);
+        let one = dim == "1D";
         routed[c].head = beg_sty == "arr";
         routed[c].tail = end_sty != "noArr";
-        if parent.is_some_and(|p| e.in_flow(p)) && !one {
+        if parent.is_some_and(|p| e.in_flow(p)) {
+            // In a flow the connector keeps its slot less its pads (`begPad` and `endPad`,
+            // read against the slot's length as `connDist`); a line runs through its middle
+            // along the flow (measurement `conn-lin`).
+            let turn = parent.map(|p| super::lin::turn(e, p)).unwrap_or(0.0);
+            let along_x = turn == 0.0 || turn == 180.0;
+            let slot = if along_x { e.st[c].w } else { e.st[c].h };
+            let v = e.values_with(c, &[(C::ConnDist, slot)]);
+            let (beg, end) = (
+                v.get(&C::BegPad).copied().unwrap_or(0.0),
+                v.get(&C::EndPad).copied().unwrap_or(0.0),
+            );
+            let back = turn == 180.0 || turn == 270.0;
+            let (lead, trail) = if back { (end, beg) } else { (beg, end) };
+            let st = &mut e.st[c];
+            if along_x {
+                st.x += lead;
+                st.w = (st.w - lead - trail).max(0.0);
+            } else {
+                st.y += lead;
+                st.h = (st.h - lead - trail).max(0.0);
+            }
+            if one {
+                let (w, h) = (e.st[c].w, e.st[c].h);
+                let (a, b) = match turn as i64 {
+                    180 => ((w, h / 2.0), (0.0, h / 2.0)),
+                    90 => ((w / 2.0, 0.0), (w / 2.0, h)),
+                    270 => ((w / 2.0, h), (w / 2.0, 0.0)),
+                    _ => ((0.0, h / 2.0), (w, h / 2.0)),
+                };
+                e.st[c].rot = 0.0;
+                routed[c].line = true;
+                routed[c].path = Some(vec![PathCmd::Move(a.0, a.1), PathCmd::Line(b.0, b.1)]);
+            }
             continue;
         }
         let src_name = param(e, c, P::SrcNode, "").to_string();
@@ -195,49 +237,109 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_>, routed: &mut [Routed]) {
                 _ => "midR",
             };
             let first = |list: &str| list.split_whitespace().next().unwrap_or("auto").to_string();
-            let b = point_of(sb, &first(&beg_pt))
-                .or(point_of(sb, auto_beg))
-                .unwrap_or(sc);
-            let t = point_of(db, &first(&end_pt))
-                .or(point_of(db, auto_end))
-                .unwrap_or(dc);
-            let route = match param(e, c, P::ConnRout, "stra") {
-                "bend" => Route::Bent,
-                "curve" | "longCurve" => Route::Curved,
-                _ => Route::Straight,
+            let (bn, en) = (first(&beg_pt), first(&end_pt));
+            let b = point_of(sb, &bn).or(point_of(sb, auto_beg)).unwrap_or(sc);
+            let t = point_of(db, &en).or(point_of(db, auto_end)).unwrap_or(dc);
+            let exit = if point_of(sb, &bn).is_some() {
+                bn.as_str()
+            } else {
+                auto_beg
             };
+            let route = param(e, c, P::ConnRout, "stra").to_string();
             let (lx, ly) = (t.0 - b.0, t.1 - b.1);
-            let (cx, cy) = ((b.0 + t.0) / 2.0, (b.1 + t.1) / 2.0);
-            // An elbow leaving a top or bottom point runs down first.
-            let exit = point_of(sb, &first(&beg_pt)).map_or(vertical, |_| {
-                matches!(
-                    first(&beg_pt).as_str(),
-                    "tCtr" | "bCtr" | "tL" | "tR" | "bL" | "bR"
-                )
-            });
-            let turned = route != Route::Straight && exit;
-            let (w, h) = if turned {
-                (ly.abs(), lx.abs())
-            } else {
-                (lx.abs(), ly.abs())
-            };
+            let len = (lx * lx + ly * ly).sqrt();
+            let (mx, my) = ((b.0 + t.0) / 2.0, (b.1 + t.1) / 2.0);
             let s = &mut e.st[c];
-            s.w = w;
-            s.h = h;
-            s.x = cx - w / 2.0 - px;
-            s.y = cy - h / 2.0 - py;
-            if turned {
-                // A vertical elbow is the horizontal one turned a quarter clockwise.
-                s.rot = 90.0;
-                routed[c].flip_h = ly < 0.0;
-                routed[c].flip_v = lx > 0.0;
-            } else {
-                s.rot = 0.0;
-                routed[c].flip_h = lx < 0.0;
-                routed[c].flip_v = ly < 0.0;
-            }
             routed[c].line = true;
-            routed[c].route = route;
+            match route.as_str() {
+                // A straight line is a level line as long as the two points are apart,
+                // turned to run from one to the other (measurement `hier-small-stra`).
+                "stra" => {
+                    s.w = len;
+                    s.h = 0.0;
+                    s.x = mx - len / 2.0 - px;
+                    s.y = my - py;
+                    s.rot = libm::atan2(ly, lx).to_degrees().rem_euclid(360.0);
+                    routed[c].path = Some(vec![PathCmd::Move(0.0, 0.0), PathCmd::Line(len, 0.0)]);
+                }
+                // A curve is the half circle over the two points, clockwise from the first
+                // (measurement `hier-small-curve`).
+                "curve" | "longCurve" => {
+                    let r = len / 2.0;
+                    s.w = len;
+                    s.h = len;
+                    s.x = mx - r - px;
+                    s.y = my - r - py;
+                    s.rot = 0.0;
+                    let start = libm::atan2(b.1 - my, b.0 - mx)
+                        .to_degrees()
+                        .rem_euclid(360.0);
+                    routed[c].path = Some(vec![
+                        PathCmd::Move(b.0 - mx + r, b.1 - my + r),
+                        PathCmd::Arc {
+                            wr: r,
+                            hr: r,
+                            start,
+                            sweep: 180.0,
+                        },
+                    ]);
+                }
+                // An elbow leaves the first point the way its point faces and turns halfway;
+                // when the second point is not ahead of that way the line runs straight
+                // across the box the two points span (measurement `hier-small-lCtrCh`).
+                _ => {
+                    let down = matches!(exit, "bCtr" | "bL" | "bR");
+                    let up = matches!(exit, "tCtr" | "tL" | "tR");
+                    let right = exit == "midR";
+                    let left = exit == "midL";
+                    let ahead = (down && ly > EPS)
+                        || (up && ly < -EPS)
+                        || (right && lx > EPS)
+                        || (left && lx < -EPS);
+                    let (x0, y0) = (b.0.min(t.0), b.1.min(t.1));
+                    let (mut w, mut h) = (lx.abs(), ly.abs());
+                    let (mut ox, mut oy) = (x0, y0);
+                    // A box thinner than `LINE_BOX` is widened to it from half of it before
+                    // its nearer edge (measurement `hier-deep-lCtrCh`).
+                    if w < LINE_BOX {
+                        w = LINE_BOX;
+                        ox = x0 - LINE_BOX / 2.0;
+                    }
+                    if h < LINE_BOX {
+                        h = LINE_BOX;
+                        oy = y0 - LINE_BOX / 2.0;
+                    }
+                    let local = |p: (f64, f64)| (p.0 - ox, p.1 - oy);
+                    let (p0, p3) = (local(b), local(t));
+                    let path = if ahead && lx.abs() > EPS && ly.abs() > EPS {
+                        if down || up {
+                            let mid = (p0.1 + (p3.1 - p0.1) / 2.0).floor();
+                            vec![
+                                PathCmd::Move(p0.0, p0.1),
+                                PathCmd::Line(p0.0, mid),
+                                PathCmd::Line(p3.0, mid),
+                                PathCmd::Line(p3.0, p3.1),
+                            ]
+                        } else {
+                            let mid = (p0.0 + (p3.0 - p0.0) / 2.0).floor();
+                            vec![
+                                PathCmd::Move(p0.0, p0.1),
+                                PathCmd::Line(mid, p0.1),
+                                PathCmd::Line(mid, p3.1),
+                                PathCmd::Line(p3.0, p3.1),
+                            ]
+                        }
+                    } else {
+                        vec![PathCmd::Move(p0.0, p0.1), PathCmd::Line(p3.0, p3.1)]
+                    };
+                    s.w = w;
+                    s.h = h;
+                    s.x = ox - px;
+                    s.y = oy - py;
+                    s.rot = 0.0;
+                    routed[c].path = Some(path);
+                }
+            }
             continue;
         }
         let ts = reach(sb.2, sb.3, ux, uy, is_round(e, s));

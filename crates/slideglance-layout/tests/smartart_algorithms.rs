@@ -2,7 +2,7 @@
 //! the nodes by the rules `slideglance_layout::smartart` documents (the REA evidence in each
 //! module), on small definitions whose numbers can be checked by hand.
 
-use slideglance_layout::smartart::{Shape, lay_out};
+use slideglance_layout::smartart::{PathCmd, Shape, lay_out};
 use slideglance_model::read_part;
 use slideglance_model::schema::dgm;
 
@@ -261,11 +261,16 @@ fn hierarchy_connectors_are_bent_lines_from_parent_to_child() {
     let shapes = run(&items, &root, 3_600_000.0, 3_600_000.0);
     let lines: Vec<&Shape> = shapes.iter().filter(|s| s.name == "line").collect();
     assert_eq!(lines.len(), 2);
+    // PowerPoint writes each as a custom geometry: down from the boss's foot, across at
+    // half the gap, down to the child's top (measurement `hier-small-hang`).
     for l in &lines {
-        assert_eq!(l.preset, "bentConnector3");
+        assert_eq!(l.preset, "");
         assert!(l.line.is_some());
-        assert_eq!(l.rotation, 90.0);
+        assert_eq!(l.rotation, 0.0);
+        let path = l.path.as_ref().unwrap();
+        assert_eq!(path.len(), 4);
+        assert!(matches!(path[1], PathCmd::Line(_, y) if y == 54_000.0));
     }
     // Their box spans the 108000 between the boss's foot and the children's tops.
-    assert_eq!(lines[0].frame.cx, 108_000);
+    assert_eq!(lines[0].frame.cy, 108_000);
 }

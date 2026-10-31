@@ -88,8 +88,14 @@ pub(crate) struct Laid {
     pub offset: f64,
     /// Set when its cross size was cut to the room of a `lin` parent.
     pub clamp: Option<(bool, f64)>,
-    /// The first adjust value its algorithm sets, as a fraction (a pyramid level's slant).
-    pub adj: Option<f64>,
+    /// The adjust values its algorithm sets, as fractions (a pyramid level's slant).
+    pub adj: Vec<f64>,
+    /// A rotation its algorithm sets, in degrees, kept through later placements.
+    pub turn: f64,
+    /// Where a parent centred on its children meets it along its flow (a hierChild line).
+    pub ch_centre: Option<f64>,
+    /// Values its algorithm fixes, over anything its lists give it (a pyramid's levels).
+    pub fixed: HashMap<C, f64>,
 }
 
 impl Default for Laid {
@@ -110,7 +116,10 @@ impl Default for Laid {
             unscaled: (0.0, 0.0),
             offset: 0.0,
             clamp: None,
-            adj: None,
+            adj: Vec::new(),
+            turn: 0.0,
+            fixed: HashMap::new(),
+            ch_centre: None,
         }
     }
 }
@@ -300,6 +309,9 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 bound(&mut view, c, x);
             }
         }
+        for (k, x) in &s.fixed {
+            v.insert(k.clone(), *x);
+        }
         for (k, lo) in &s.lower {
             if let Some(x) = v.get_mut(k) {
                 *x = x.max(*lo);
@@ -320,7 +332,10 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         own.insert(C::W, w);
         own.insert(C::H, h);
         let list = self.tree.nodes[owner].constraints.clone();
-        for (i, c) in list.iter().enumerate() {
+        // A constraint may read a value the list sets after it (measurement `hier-two-roots`:
+        // a `sibSp` from the boxes' width, written before that width), so the list is
+        // evaluated twice and the second reading stands.
+        for (i, c) in list.iter().enumerate().chain(list.iter().enumerate()) {
             if c.for_ == R::SelfValue || c.kind == C::None {
                 continue;
             }
@@ -520,6 +535,10 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         for c in children {
             self.st[c].x -= x0;
             self.st[c].y -= y0;
+        }
+        let horizontal = self.horizontal_flow(n);
+        if let Some(c) = self.st[n].ch_centre.as_mut() {
+            *c -= if horizontal { x0 } else { y0 };
         }
         if self.st[n].offset != 0.0 {
             self.st[n].offset -= match self.kind(n) {

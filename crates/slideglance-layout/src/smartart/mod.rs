@@ -27,7 +27,7 @@ mod pyra;
 mod tree;
 mod tx;
 
-pub use conn::Route;
+pub use conn::PathCmd;
 pub use model::{Words, words};
 pub use tx::{Align, Anchor, Paragraph, Text, TextFit};
 
@@ -61,8 +61,11 @@ pub struct Shape {
     pub flip_v: bool,
     /// False for a shape that only carries text: no fill and no line.
     pub geometry: bool,
-    /// A one-dimensional connector, drawn as a line with these arrowheads.
-    pub line: Option<(Route, bool, bool)>,
+    /// A one-dimensional connector, drawn as a line with these arrowheads at its start and
+    /// its end.
+    pub line: Option<(bool, bool)>,
+    /// A custom geometry's path, in EMU from the box's top left; `preset` is then empty.
+    pub path: Option<Vec<PathCmd>>,
     /// The rectangle the text is laid out in (`dsp:txXfrm`), before the insets.
     pub text_frame: Frame,
     pub text: Option<Text>,
@@ -143,6 +146,7 @@ pub fn lay_out(
     let mut texts = tx::texts(&e, fits);
     let mut order: Vec<usize> = Vec::new();
     preorder(&tree, 0, &mut order);
+    let merged = merges(&tree, &e);
     let mut shapes: Vec<(i64, usize, Shape)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
@@ -150,24 +154,25 @@ pub fn lay_out(
         if s.w <= 0.0 && s.h <= 0.0 {
             continue;
         }
+        if merged.values().any(|t| *t == n) {
+            continue;
+        }
         let def = node.shape.clone().unwrap_or_default();
-        let text = texts.remove(&n);
+        let carrier = merged.get(&n).copied();
+        let text = match carrier {
+            Some(t) => texts.remove(&t),
+            None => texts.remove(&n),
+        };
         let has_words = text
             .as_ref()
             .is_some_and(|t| t.paragraphs.iter().any(|p| !p.text.is_empty()));
-        let line = routed[n]
-            .line
-            .then_some((routed[n].route, routed[n].head, routed[n].tail));
-        let (preset_name, geometry) = match (&def.preset, line) {
-            (_, Some((route, _, _))) => (
-                match route {
-                    Route::Straight => "straightConnector1",
-                    Route::Bent => "bentConnector3",
-                    Route::Curved => "curvedConnector3",
-                }
-                .to_string(),
-                true,
-            ),
+        let r = &routed[n];
+        let line = r.line.then_some((r.head, r.tail));
+        let (preset_name, geometry) = match (&def.preset, &r.path) {
+            (_, Some(_)) => (String::new(), true),
+            // A connector shape drawn in two dimensions is an arrow (measurement
+            // `conn-lin-2D`).
+            (None, None) if def.conn => ("rightArrow".to_string(), true),
             (Some(p), None) if !def.hide_geom => (p.clone(), true),
             (Some(p), None) if has_words => (p.clone(), false),
             (None, None) if has_words => ("rect".to_string(), false),
@@ -190,8 +195,8 @@ pub fn lay_out(
                 adjust.insert(*idx as usize - 1, (val * 100_000.0).round() as i64);
             }
         }
-        if let Some(a) = s.adj {
-            adjust.insert(0, (a * 100_000.0).round() as i64);
+        for (i, a) in s.adj.iter().enumerate() {
+            adjust.insert(i, (a * 100_000.0).round() as i64);
         }
         let adjust = adjust
             .into_iter()
@@ -202,21 +207,37 @@ pub fn lay_out(
             .pres_point(point, &node.name)
             .map(|p| model.points[p].id.clone())
             .unwrap_or_else(|| model.points[point].id.clone());
+        // A text node that draws no geometry lays its text out in its own box on the shape
+        // it is merged into.
+        let text_frame = match carrier {
+            Some(t) => {
+                let (tx_, ty_) = e.origin(t);
+                Rect {
+                    x: tx_,
+                    y: ty_,
+                    cx: e.st[t].w,
+                    cy: e.st[t].h,
+                }
+                .frame()
+            }
+            None => tx::text_frame(&preset_name, frame),
+        };
         let shape = Shape {
             model_id,
             name: node.name.clone(),
             style_label: node.style_lbl.clone(),
             style_index: 0,
             style_count: 0,
-            preset: preset_name.clone(),
+            preset: preset_name,
             adjust,
             frame,
-            rotation: s.rot + def.rot,
-            flip_h: routed[n].flip_h,
-            flip_v: routed[n].flip_v,
+            rotation: s.rot + s.turn + def.rot,
+            flip_h: false,
+            flip_v: false,
             geometry,
             line,
-            text_frame: tx::text_frame(&preset_name, frame),
+            path: r.path.clone(),
+            text_frame,
             text: if line.is_some() { None } else { text },
         };
         shapes.push((def.z_order_off, rank, shape));
@@ -237,6 +258,44 @@ pub fn lay_out(
         }
     }
     Some(shapes)
+}
+
+/// The text nodes whose text a geometry node carries, by the geometry node: a text node
+/// that draws no geometry (`hideGeom`, or no shape type) merges into a sibling that draws
+/// one, shows the same points and has no text of its own (measurement
+/// `testing/powerpoint-probes/smartart-algorithms`, `pyra-acct`).
+fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_>) -> BTreeMap<usize, usize> {
+    use slideglance_model::schema::dgm::AlgorithmType as A;
+    let mut out = BTreeMap::new();
+    for (t, node) in tree.nodes.iter().enumerate() {
+        if node.kind() != Some(A::Tx) || node.shown.is_empty() {
+            continue;
+        }
+        let draws = node
+            .shape
+            .as_ref()
+            .is_some_and(|s| s.preset.is_some() && !s.hide_geom);
+        if draws {
+            continue;
+        }
+        let Some(parent) = node.parent else { continue };
+        let points: Vec<usize> = node.shown.iter().map(|(p, _)| *p).collect();
+        let target = tree.nodes[parent].children.iter().copied().find(|g| {
+            let n = &tree.nodes[*g];
+            *g != t
+                && n.kind() != Some(A::Tx)
+                && n.shape
+                    .as_ref()
+                    .is_some_and(|s| s.preset.is_some() && !s.hide_geom)
+                && n.shown.iter().map(|(p, _)| *p).collect::<Vec<_>>() == points
+                && !out.contains_key(g)
+                && (e.st[*g].w > 0.0 || e.st[*g].h > 0.0)
+        });
+        if let Some(g) = target {
+            out.insert(g, t);
+        }
+    }
+    out
 }
 
 fn preorder(tree: &tree::Tree, n: usize, out: &mut Vec<usize>) {
