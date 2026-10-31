@@ -89,9 +89,6 @@ impl SvgFonts {
 /// Something an SVG picture holds that its display list does not draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SvgLoss {
-    /// A group's blend mode (`mix-blend-mode`) other than normal; the group
-    /// is drawn as normal.
-    Blend,
     /// An embedded raster picture the decoder refused.
     UnreadPicture,
     /// Text, when no face was given to set it in.
@@ -101,7 +98,6 @@ pub enum SvgLoss {
 impl fmt::Display for SvgLoss {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Blend => f.write_str("a group's blend mode is drawn as normal"),
             Self::UnreadPicture => f.write_str("a picture inside the SVG could not be decoded"),
             Self::Text => f.write_str("text inside the SVG is not drawn: no face was given"),
         }

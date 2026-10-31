@@ -89,9 +89,9 @@ impl<'l> Reader<'l> {
         for child in g.children() {
             self.node(child, &mut items)?;
         }
-        if g.blend_mode() != usvg::BlendMode::Normal {
-            self.lose(SvgLoss::Blend);
-        }
+        // A group's blend mode (`mix-blend-mode`) is drawn as normal: PowerPoint 16.114 drew
+        // every one of the sixteen modes, isolated or not, as normal over orange, blue and
+        // white (testing/powerpoint-probes/pictures-text, `svgblend`).
         // Each filter reads the result of the one before it: the first is
         // the innermost group, and the last is the element's own.
         // SVG draws nothing for an element whose filter cannot be applied;
