@@ -175,16 +175,35 @@ pub fn lay_out(
             // the arrows' empty `connectorText` is not drawn).
             (None, None) if def.conn && !def.hide_geom => ("rightArrow".to_string(), true),
             (Some(p), None) if !def.hide_geom => (p.clone(), true),
-            (Some(p), None) if has_words => (p.clone(), false),
+            // A text node that hides its geometry draws its text frame while it shows a
+            // point, words or not (`numberedtitlecardlist`: the number box of a transition).
+            (Some(p), None)
+                if has_words
+                    || node.kind() == Some(dgm::AlgorithmType::Tx) && !node.shown.is_empty() =>
+            {
+                (p.clone(), false)
+            }
             (None, None) if has_words => ("rect".to_string(), false),
             _ => continue,
         };
         let (x, y) = e.origin(n);
-        let rect = Rect {
-            x,
-            y,
-            cx: s.w,
-            cy: s.h,
+        // A shape the definition turns a quarter turn keeps the box its constraints give as
+        // what it covers: its own box is that one turned about the centre (`target1`: the
+        // callout line `rot="90"`).
+        let rect = if (def.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9 {
+            Rect {
+                x: x + (s.w - s.h) / 2.0,
+                y: y + (s.h - s.w) / 2.0,
+                cx: s.h,
+                cy: s.w,
+            }
+        } else {
+            Rect {
+                x,
+                y,
+                cx: s.w,
+                cy: s.h,
+            }
         };
         let frame = rect.frame();
         let names: Vec<String> = preset(&preset_name)
