@@ -293,8 +293,15 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
     if full <= 0.0 {
         return;
     }
+    // A start past a whole turn is taken within one and a span is at most a whole turn
+    // either way, which also bounds the quarter turns `arc_start` steps through.
     let st_ang = number(e, n, P::StAng, 0.0);
-    let span_ang = number(e, n, P::SpanAng, 360.0);
+    let st_ang = if st_ang.abs() >= 360.0 {
+        st_ang.rem_euclid(360.0)
+    } else {
+        st_ang
+    };
+    let span_ang = number(e, n, P::SpanAng, 360.0).clamp(-360.0, 360.0);
     let half = param(e, n, P::StElem, "node") == "trans";
     let mut r = Ring::new(members.len(), st_ang, span_ang, half);
     r.sib = e.space(n, C::SibSp);
