@@ -102,7 +102,7 @@ pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
     }
     let across = width.div_ceil(chunk_w) as usize;
     let down = height.div_ceil(chunk_h) as usize;
-    let chunks = across.checked_mul(down).unwrap_or(usize::MAX);
+    let chunks = across.saturating_mul(down);
     if offsets.len() < chunks || counts.len() < chunks {
         return Err(ImageError::Malformed(String::from(
             "fewer strips or tiles than the image needs",
