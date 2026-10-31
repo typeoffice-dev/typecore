@@ -60,8 +60,9 @@ impl GifAnimation {
     }
 }
 
-/// The shortest delay a frame shows for, in ms: a GIF stating less (0 or 10 ms) shows each such
-/// frame for 100 ms, as the system image decoders and the browsers do.
+/// How long a frame stating no delay (0) shows for, in ms. PowerPoint 16.114 shows such a frame
+/// for 100 ms and keeps every stated delay, 10 ms too (a movie export of GIFs of 0, 10, 20, 50 and
+/// 100 ms frames, testing/powerpoint-probes/media).
 pub const SHORT_DELAY: u32 = 100;
 
 /// The animation of the GIF `bytes`; `None` for a still GIF or one whose frames would hold more
@@ -114,7 +115,7 @@ pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>
         let delay = u32::from(frame.delay) * 10;
         frames.push(GifFrame {
             pixels: Arc::from(canvas.as_slice()),
-            delay: if delay <= 10 { SHORT_DELAY } else { delay },
+            delay: if delay == 0 { SHORT_DELAY } else { delay },
         });
         match frame.dispose {
             DisposalMethod::Background => {
@@ -195,7 +196,7 @@ mod tests {
             &[
                 (0, 1, 20, DisposalMethod::Keep),
                 (1, 2, 0, DisposalMethod::Background),
-                (1, 1, 5, DisposalMethod::Keep),
+                (1, 1, 1, DisposalMethod::Keep),
             ],
             Some(Repeat::Finite(1)),
         );
@@ -216,12 +217,16 @@ mod tests {
             "the second frame's area was cleared, then drawn again"
         );
         let delays: Vec<u32> = animation.frames.iter().map(|f| f.delay).collect();
-        assert_eq!(delays, vec![200, SHORT_DELAY, 50]);
+        assert_eq!(
+            delays,
+            vec![200, SHORT_DELAY, 10],
+            "no delay shows 100 ms, 10 ms is kept"
+        );
         assert_eq!(animation.plays, Some(2));
-        assert_eq!(animation.run(), 350);
+        assert_eq!(animation.run(), 310);
         assert_eq!(animation.at(0), (0, Some(200)));
         assert_eq!(animation.at(250), (1, Some(50)));
-        assert_eq!(animation.at(360), (0, Some(190)), "the second play");
+        assert_eq!(animation.at(360), (0, Some(150)), "the second play");
         assert_eq!(animation.at(700), (2, None), "rests on the last frame");
     }
 
