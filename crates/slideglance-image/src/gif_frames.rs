@@ -1,0 +1,242 @@
+//! The frames of an animated GIF, each composited on the logical screen as the frames before
+//! it leave it (the disposal methods of GIF89a, section 23), with how long each shows and how
+//! many times the animation runs. A still GIF (one frame) is not an animation.
+
+use std::num::NonZeroU64;
+use std::sync::Arc;
+
+use gif::{ColorOutput, DecodeOptions, DisposalMethod, MemoryLimit, Repeat};
+
+use crate::{ImageError, MAX_PIXELS, check_size};
+
+/// One frame of an animation: the whole screen's straight RGBA pixels and how long it shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GifFrame {
+    pub pixels: Arc<[u8]>,
+    /// In ms.
+    pub delay: u32,
+}
+
+/// An animated GIF's frames.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GifAnimation {
+    pub width: u32,
+    pub height: u32,
+    pub frames: Vec<GifFrame>,
+    /// How many times the frames play (the NETSCAPE2.0 loop count, plus the first play);
+    /// `None` without end. A GIF without the extension plays once.
+    pub plays: Option<u32>,
+}
+
+impl GifAnimation {
+    /// One run through the frames, in ms.
+    #[must_use]
+    pub fn run(&self) -> u64 {
+        self.frames.iter().map(|f| u64::from(f.delay)).sum()
+    }
+
+    /// The frame shown `ms` after the animation started, and how long until the next one
+    /// (`None` once the last play has ended on its last frame).
+    #[must_use]
+    pub fn at(&self, ms: u64) -> (usize, Option<u64>) {
+        let run = self.run();
+        if run == 0 || self.frames.is_empty() {
+            return (0, None);
+        }
+        if let Some(plays) = self.plays
+            && ms >= run * u64::from(plays)
+        {
+            return (self.frames.len() - 1, None);
+        }
+        let mut t = ms % run;
+        for (i, frame) in self.frames.iter().enumerate() {
+            let delay = u64::from(frame.delay);
+            if t < delay {
+                return (i, Some(delay - t));
+            }
+            t -= delay;
+        }
+        (self.frames.len() - 1, None)
+    }
+}
+
+/// The shortest delay a frame shows for, in ms: a GIF stating less (0 or 10 ms) shows each such
+/// frame for 100 ms, as the system image decoders and the browsers do.
+pub const SHORT_DELAY: u32 = 100;
+
+/// The animation of the GIF `bytes`; `None` for a still GIF or one whose frames would hold more
+/// than `budget` bytes of pixels, which is drawn still.
+///
+/// # Errors
+///
+/// [`ImageError::Malformed`] when the file does not read, [`ImageError::TooLarge`] past the
+/// pixel budget.
+pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>, ImageError> {
+    let malformed = |e: gif::DecodingError| ImageError::Malformed(e.to_string());
+    let mut options = DecodeOptions::new();
+    options.set_color_output(ColorOutput::RGBA);
+    if let Some(limit) = NonZeroU64::new(MAX_PIXELS * 4) {
+        options.set_memory_limit(MemoryLimit::Bytes(limit));
+    }
+    let mut decoder = options.read_info(bytes).map_err(malformed)?;
+    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    check_size(width, height)?;
+    let stride = width as usize * 4;
+    let size = stride * height as usize;
+    let mut canvas = vec![0u8; size];
+    let mut frames: Vec<GifFrame> = Vec::new();
+    let mut held = 0usize;
+    while let Some(frame) = decoder.read_next_frame().map_err(malformed)? {
+        held = held.saturating_add(size);
+        if held > budget {
+            return Ok(None);
+        }
+        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+        let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
+        let before = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
+        let frame_stride = fw * 4;
+        for (row, line) in frame.buffer.chunks_exact(frame_stride.max(1)).enumerate() {
+            let y = top + row;
+            if y >= height as usize || left >= width as usize {
+                continue;
+            }
+            let kept = frame_stride.min(stride - left * 4);
+            let at = y * stride + left * 4;
+            // A transparent pixel of the frame leaves what is beneath.
+            let (dst, _) = canvas[at..at + kept].as_chunks_mut::<4>();
+            let (src, _) = line[..kept].as_chunks::<4>();
+            for (dst, src) in dst.iter_mut().zip(src) {
+                if src[3] != 0 {
+                    *dst = *src;
+                }
+            }
+        }
+        let delay = u32::from(frame.delay) * 10;
+        frames.push(GifFrame {
+            pixels: Arc::from(canvas.as_slice()),
+            delay: if delay <= 10 { SHORT_DELAY } else { delay },
+        });
+        match frame.dispose {
+            DisposalMethod::Background => {
+                for y in top..(top + fh).min(height as usize) {
+                    if left >= width as usize {
+                        break;
+                    }
+                    let end = (left + fw).min(width as usize);
+                    canvas[y * stride + left * 4..y * stride + end * 4].fill(0);
+                }
+            }
+            DisposalMethod::Previous => {
+                if let Some(before) = before {
+                    canvas = before;
+                }
+            }
+            DisposalMethod::Any | DisposalMethod::Keep => {}
+        }
+    }
+    if frames.len() < 2 {
+        return Ok(None);
+    }
+    let plays = match decoder.repeat() {
+        Repeat::Infinite => None,
+        Repeat::Finite(n) => Some(u32::from(n) + 1),
+    };
+    Ok(Some(GifAnimation {
+        width,
+        height,
+        frames,
+        plays,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+
+    use super::*;
+
+    /// A 2 by 1 GIF of `frames`, each `(left, colour index, delay in 1/100 s, disposal)` drawing
+    /// one pixel, looping `repeat`.
+    fn gif(frames: &[(u16, u8, u16, DisposalMethod)], repeat: Option<Repeat>) -> Vec<u8> {
+        let palette = [0, 0, 0, 255, 0, 0, 0, 255, 0];
+        let mut out = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut out, 2, 1, &palette).expect("a header");
+            if let Some(repeat) = repeat {
+                encoder.set_repeat(repeat).expect("the loop extension");
+            }
+            for &(left, index, delay, dispose) in frames {
+                let mut frame = gif::Frame {
+                    left,
+                    top: 0,
+                    width: 1,
+                    height: 1,
+                    delay,
+                    dispose,
+                    buffer: Cow::Owned(vec![index]),
+                    ..gif::Frame::default()
+                };
+                frame.transparent = None;
+                encoder.write_frame(&frame).expect("a frame");
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_still_gif_is_no_animation() {
+        let still = gif(&[(0, 1, 0, DisposalMethod::Keep)], None);
+        assert_eq!(gif_animation(&still, usize::MAX), Ok(None));
+    }
+
+    #[test]
+    fn frames_are_composited_and_disposed_and_timed() {
+        let bytes = gif(
+            &[
+                (0, 1, 20, DisposalMethod::Keep),
+                (1, 2, 0, DisposalMethod::Background),
+                (1, 1, 5, DisposalMethod::Keep),
+            ],
+            Some(Repeat::Finite(1)),
+        );
+        let animation = gif_animation(&bytes, usize::MAX)
+            .expect("reads")
+            .expect("animated");
+        assert_eq!(animation.frames.len(), 3);
+        let px = |f: usize| animation.frames[f].pixels.to_vec();
+        assert_eq!(px(0), vec![255, 0, 0, 255, 0, 0, 0, 0]);
+        assert_eq!(
+            px(1),
+            vec![255, 0, 0, 255, 0, 255, 0, 255],
+            "the first frame is kept"
+        );
+        assert_eq!(
+            px(2),
+            vec![255, 0, 0, 255, 255, 0, 0, 255],
+            "the second frame's area was cleared, then drawn again"
+        );
+        let delays: Vec<u32> = animation.frames.iter().map(|f| f.delay).collect();
+        assert_eq!(delays, vec![200, SHORT_DELAY, 50]);
+        assert_eq!(animation.plays, Some(2));
+        assert_eq!(animation.run(), 350);
+        assert_eq!(animation.at(0), (0, Some(200)));
+        assert_eq!(animation.at(250), (1, Some(50)));
+        assert_eq!(animation.at(360), (0, Some(190)), "the second play");
+        assert_eq!(animation.at(700), (2, None), "rests on the last frame");
+    }
+
+    #[test]
+    fn an_animation_past_its_budget_is_drawn_still() {
+        let bytes = gif(
+            &[
+                (0, 1, 20, DisposalMethod::Keep),
+                (1, 2, 20, DisposalMethod::Keep),
+            ],
+            Some(Repeat::Infinite),
+        );
+        assert_eq!(gif_animation(&bytes, 8), Ok(None));
+        let animation = gif_animation(&bytes, 16).expect("reads").expect("animated");
+        assert_eq!(animation.plays, None);
+        assert!(animation.at(10_000_000).1.is_some(), "plays without end");
+    }
+}
