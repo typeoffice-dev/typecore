@@ -884,6 +884,7 @@ mod tests {
         // A 20 mm width as a font is 20 pt, as a margin 20 pt.
         assert_eq!(convert(720_000.0, &C::W, &C::PrimFontSz), 20.0);
         assert_eq!(convert(720_000.0, &C::W, &C::LMarg), 254_000.0);
-        assert_eq!(convert(0.5, &C::AlignOff, &C::W), 0.5);
+        // A factor carries its number too: 0.5 as a width is 0.5 mm.
+        assert_eq!(convert(0.5, &C::AlignOff, &C::W), 18_000.0);
     }
 }
