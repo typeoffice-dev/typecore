@@ -141,6 +141,12 @@ pub(super) fn idct_scaled(
     }
 }
 
+/// The sample every position of a block of zero coefficients transforms to: the centre of
+/// `precision` bits.
+pub(super) fn zero_block_sample(precision: u8) -> u16 {
+    clamp_sample(0, precision)
+}
+
 /// `x` centred and clamped to the samples of `precision` bits.
 fn clamp_sample(x: i64, precision: u8) -> u16 {
     let max = (1i64 << precision) - 1;
