@@ -39,6 +39,29 @@ fn a_picture_maps_its_pixels_onto_its_destination() {
 }
 
 #[test]
+fn a_picture_decoded_reduced_still_fills_its_destination() {
+    // 4097 by 3072 pixels, past the decoder's budget: decoded at 2049 by 1536 and
+    // stretched back over the picture's own size. Red left of x = 2048, blue from it.
+    let (w, h) = (4097usize, 3072usize);
+    let row: Vec<u8> = (0..w)
+        .flat_map(|x| {
+            if x < 2048 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            }
+        })
+        .collect();
+    let bytes: Vec<u8> = row.iter().copied().cycle().take(w * h * 4).collect();
+    let image = ImageData::rgba8(4097, 3072, Alpha::Straight, Arc::from(bytes)).expect("pixels");
+    let (mut l, picture) = picture_list(image, Rect::new(0.0, 0.0, 40.0, 20.0), None);
+    l.items = vec![Item::Picture(picture)];
+    let raster = drawn(&l);
+    assert_eq!(px(&raster, 15, 10), [255, 0, 0, 255]);
+    assert_eq!(px(&raster, 25, 10), [0, 0, 255, 255]);
+}
+
+#[test]
 fn a_source_rectangle_crops_the_picture() {
     // Red, blue, blue, red: the middle two kept.
     let image = ImageData::rgba8(

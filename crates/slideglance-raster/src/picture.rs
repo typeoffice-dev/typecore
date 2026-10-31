@@ -46,6 +46,12 @@ impl Painter<'_> {
             return self.svg_picture(target, image, picture, at, place, opacity);
         }
         let pixmap = self.pixmap(image)?;
+        // A picture past the decoder's budget is decoded reduced: its pixels
+        // stretched back over the picture's own size.
+        let reduced = kurbo::Affine::scale_non_uniform(
+            f64::from(image.width.max(1)) / f64::from(pixmap.width().max(1)),
+            f64::from(image.height.max(1)) / f64::from(pixmap.height().max(1)),
+        );
         let ctx = &mut target.ctx;
         ctx.set_transform(at);
         ctx.set_fill_rule(Fill::NonZero);
@@ -55,7 +61,7 @@ impl Painter<'_> {
         if faded {
             ctx.push_opacity_layer(opacity);
         }
-        ctx.set_paint_transform(place);
+        ctx.set_paint_transform(place * reduced);
         ctx.set_paint(Image {
             image: ImageSource::Pixmap(pixmap),
             sampler: ImageSampler {
