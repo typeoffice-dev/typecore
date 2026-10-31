@@ -377,8 +377,13 @@ pub(crate) fn texts(
             .iter()
             .map(|m| nodes[*m].floor)
             .fold(f64::MAX, f64::min);
-        let mut all = |size: f64| {
-            members.iter().all(|m| {
+        // A countdown, not a bisection: the sizes that fit do not run from the bottom up
+        // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
+        // Gothic), and the start and the floor lie within the sizes a run states, so it ends
+        // within 4000 steps.
+        let mut size = start.floor();
+        while size > floor {
+            let all = members.iter().all(|m| {
                 let node = &nodes[*m];
                 let ps = paragraphs(e, node, size);
                 let (width, height) = room(e, node, size);
@@ -387,9 +392,13 @@ pub(crate) fn texts(
                     width,
                     height,
                 })
-            })
-        };
-        let size = largest_fitting(start.floor(), floor, &mut all);
+            });
+            if all {
+                break;
+            }
+            size -= 1.0;
+        }
+        let size = size.max(floor);
         for m in members {
             sizes.insert(nodes[m].id, size);
         }
@@ -419,67 +428,9 @@ pub(crate) fn texts(
     out
 }
 
-/// The size a group's countdown reaches: the first whole size from `top` down that fits
-/// while it stays above `floor`, else `floor`. A smaller size never needs more room, so the
-/// sizes that fit run from the bottom up and a bisection finds the same one in at most a
-/// dozen trials over the sizes a run may state.
-fn largest_fitting(top: f64, floor: f64, fits: &mut dyn FnMut(f64) -> bool) -> f64 {
-    let lowest = floor.floor() + 1.0;
-    if top < lowest {
-        return top.max(floor);
-    }
-    if fits(top) {
-        return top;
-    }
-    // Every size from `hi` up fails; the answer is below it.
-    let (mut lo, mut hi) = (lowest, top);
-    let mut best = floor;
-    while lo < hi {
-        let mid = ((lo + hi) / 2.0).floor();
-        if fits(mid) {
-            best = mid;
-            lo = mid + 1.0;
-        } else {
-            hi = mid;
-        }
-    }
-    best
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The countdown the bisection stands for.
-    fn countdown(top: f64, floor: f64, fits: &dyn Fn(f64) -> bool) -> f64 {
-        let mut size = top;
-        while size > floor {
-            if fits(size) {
-                break;
-            }
-            size -= 1.0;
-        }
-        size.max(floor)
-    }
-
-    #[test]
-    fn the_bisection_lands_where_the_countdown_does() {
-        for top in [1.0, 2.0, 7.0, 65.0, 4000.0] {
-            for floor in [1.0, 5.5, 6.0, 64.0, 65.0] {
-                let floor = f64::min(floor, top);
-                for limit in [0.0, 1.0, 5.0, 6.0, 30.0, 64.0, 65.0, 66.0, 5000.0] {
-                    let fits = |s: f64| s <= limit;
-                    let mut trials = 0;
-                    let got = largest_fitting(top, floor, &mut |s| {
-                        trials += 1;
-                        fits(s)
-                    });
-                    assert_eq!(got, countdown(top, floor, &fits), "{top} {floor} {limit}");
-                    assert!(trials <= 14, "{trials} trials");
-                }
-            }
-        }
-    }
 
     #[test]
     fn a_size_past_what_a_run_states_is_taken_at_the_end() {
