@@ -177,21 +177,64 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     }
 
     /// The value constraint `c` written on `owner` gives, `own` holding the values `owner`
-    /// has so far.
+    /// has so far, and whether it was read from a node no point made.
     fn evaluate(&self, owner: usize, c: &Constr, own: &HashMap<C, f64>) -> Option<f64> {
+        self.evaluate_at(owner, c, own, 0).map(|(v, _)| v)
+    }
+
+    fn evaluate_at(
+        &self,
+        owner: usize,
+        c: &Constr,
+        own: &HashMap<C, f64>,
+        depth: usize,
+    ) -> Option<(f64, bool)> {
         if c.ref_kind != C::None {
             let source = self
                 .targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
                 .first()
-                .copied()?;
-            let r = self.read(source, &c.ref_kind, owner, own).unwrap_or(0.0);
-            return Some(c.fact.unwrap_or(1.0) * convert(r, &c.ref_kind, &c.kind));
+                .copied();
+            let (r, virtual_) = match source {
+                Some(source) => (
+                    self.read(source, &c.ref_kind, owner, own).unwrap_or(0.0),
+                    false,
+                ),
+                // A name no node of the walk took is still read through the constraints the
+                // owner writes for it (measurement `choose-5`: a space between nodes that
+                // `step` left out still sets the snake's `sp`).
+                None => (self.declared(owner, c, own, depth)?, true),
+            };
+            return Some((
+                c.fact.unwrap_or(1.0) * convert(r, &c.ref_kind, &c.kind),
+                virtual_,
+            ));
         }
         let v = c.val?;
-        Some(match unit(&c.kind) {
-            Unit::Length => v * EMU_PER_MM,
-            Unit::Font | Unit::Factor => v,
-        })
+        Some((
+            match unit(&c.kind) {
+                Unit::Length => v * EMU_PER_MM,
+                Unit::Font | Unit::Factor => v,
+            },
+            false,
+        ))
+    }
+
+    /// The value the list of `owner` declares for `c`'s reference when no node carries it.
+    fn declared(
+        &self,
+        owner: usize,
+        c: &Constr,
+        own: &HashMap<C, f64>,
+        depth: usize,
+    ) -> Option<f64> {
+        if depth > 8 || c.ref_for == R::SelfValue {
+            return None;
+        }
+        let list = &self.tree.nodes[owner].constraints;
+        let d = list.iter().rev().find(|d| {
+            d.kind == c.ref_kind && d.for_ == c.ref_for && d.for_name == c.ref_for_name
+        })?;
+        self.evaluate_at(owner, d, own, depth + 1).map(|(v, _)| v)
     }
 
     /// A value of `n`: what its ancestors' lists gave it, scaled, then its own list, then
@@ -219,6 +262,13 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         for (k, x) in overrides {
             v.insert(k.clone(), *x);
         }
+        // What the node's own constraints read: its values, and its laid-out box for a width
+        // or height no list gave it.
+        let mut view = v.clone();
+        if s.w > 0.0 || s.h > 0.0 {
+            view.entry(C::W).or_insert(s.w);
+            view.entry(C::H).or_insert(s.h);
+        }
         for c in &self.tree.nodes[n].constraints {
             if c.for_ != R::SelfValue
                 || c.kind == C::None
@@ -226,8 +276,28 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             {
                 continue;
             }
-            if let Some(x) = self.evaluate(n, c, &v) {
+            if let Some((mut x, virtual_)) = self.evaluate_at(n, c, &view, 0) {
+                // A spacing read from a node no point made shrinks with the nodes the
+                // search scales, as a real one would.
+                if virtual_ && spacing(&c.kind) {
+                    x *= s.space_scale;
+                }
+                // A length the search scales, taken from one of the node's own lengths it
+                // leaves alone, is scaled with its axis: a vertical `lin`'s arrow as tall as
+                // its width shrinks with the flow (measurement `lin-fromT`).
+                let axis = |k: &C| match k {
+                    C::W => Some(s.scale.0),
+                    C::H => Some(s.scale.1),
+                    _ => None,
+                };
+                if c.ref_for == R::SelfValue
+                    && let (Some(to), Some(from)) = (axis(&c.kind), axis(&c.ref_kind))
+                    && from == 1.0
+                {
+                    x *= to;
+                }
                 bound(&mut v, c, x);
+                bound(&mut view, c, x);
             }
         }
         for (k, lo) in &s.lower {
@@ -255,6 +325,12 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 continue;
             }
             let Some(x) = self.evaluate(owner, c, &own) else {
+                // An `op="equ"` without a value still ties its targets into one group.
+                if c.op == BoolOperator::Equ {
+                    for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                        self.st[t].groups.insert(c.kind.clone(), (owner, i));
+                    }
+                }
                 continue;
             };
             for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
@@ -289,8 +365,7 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     /// Whether `n` takes its size from what it holds rather than from its constraints.
     pub fn auto_sized(&self, n: usize) -> bool {
         match self.kind(n) {
-            Some(A::HierRoot | A::HierChild) => true,
-            Some(A::Composite) => {
+            Some(A::HierRoot | A::HierChild | A::Composite) => {
                 let v = self.values(n);
                 !(v.contains_key(&C::W) && v.contains_key(&C::H))
             }
@@ -505,10 +580,16 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         if !fx || !fy {
             super::lin::clamp_cross(self, n, w, h);
         }
+        // An axis the search does not scale never binds (ev_086ad05d).
         let probe = |e: &mut Self, s: f64| {
-            let (sx, sy) = (if fx { s } else { 0.001 }, if fy { s } else { 0.001 });
+            let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
             e.scale_under(n, sx, sy, s);
-            e.arrange(n, w, h) && e.within(n, w, h)
+            e.arrange(n, w, h)
+                && e.within(
+                    n,
+                    if fx { w } else { f64::INFINITY },
+                    if fy { h } else { f64::INFINITY },
+                )
         };
         let s = super::search(|s| probe(self, s));
         let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });

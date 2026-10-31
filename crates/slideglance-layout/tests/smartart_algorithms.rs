@@ -84,12 +84,12 @@ fn snake_breaks_lines_at_a_fixed_count_and_grows_from_the_top_right() {
     );
     let shapes = run(&three(), &root, 3_600_000.0, 3_600_000.0);
     let b = boxes(&shapes, "n");
-    // Two in the first line, the third below them, right-aligned: the block is
-    // 720000 by 396000 centred in the frame.
-    let (x0, y0) = ((3_600_000 - 720_000) / 2, (3_600_000 - 396_000) / 2);
-    assert_eq!(b[0], (x0 + 360_000, y0, 360_000, 180_000));
+    // Two in the first line `sp` apart, the third below them, right-aligned: the block
+    // is 756000 by 396000 centred in the frame.
+    let (x0, y0) = ((3_600_000 - 756_000) / 2, (3_600_000 - 396_000) / 2);
+    assert_eq!(b[0], (x0 + 396_000, y0, 360_000, 180_000));
     assert_eq!(b[1], (x0, y0, 360_000, 180_000));
-    assert_eq!(b[2], (x0 + 360_000, y0 + 216_000, 360_000, 180_000));
+    assert_eq!(b[2], (x0 + 396_000, y0 + 216_000, 360_000, 180_000));
 }
 
 #[test]

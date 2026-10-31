@@ -34,19 +34,28 @@ pub(crate) struct Ring {
     pub sib: f64,
     /// The centre node's size and the room it keeps from the ring (`sp`).
     pub centre: Option<(f64, f64)>,
+    /// An arc's start and span, radians; `None` for a full circle.
+    pub arc: Option<(f64, f64)>,
 }
 
 impl Ring {
     /// Angles of `n` nodes from `start` over `span` degrees.
+    /// A negative `span` runs counter-clockwise (measurement `cycle-ccw`).
     pub(crate) fn new(n: usize, start: f64, span: f64, half_step: bool) -> Self {
         let full = span.rem_euclid(360.0) == 0.0;
         let span = if span == 0.0 { 360.0 } else { span };
+        let back = span < 0.0;
         let start = start.to_radians();
         let angles: Vec<f64> = (0..n)
             .map(|i| {
                 if full {
                     let half = if half_step { PI / n as f64 } else { 0.0 };
-                    start + half + 2.0 * PI * i as f64 / n as f64
+                    let turn = 2.0 * PI * i as f64 / n as f64;
+                    if back {
+                        start - half - turn
+                    } else {
+                        start + half + turn
+                    }
                 } else if n > 1 {
                     start + span.to_radians() * i as f64 / (n - 1) as f64
                 } else {
@@ -66,7 +75,50 @@ impl Ring {
             touching,
             sib: 0.0,
             centre: None,
+            arc: (!full).then(|| (start, span.to_radians())),
         }
+    }
+
+    /// The radius the search starts from for an arc in a `width` by `height` box: half the
+    /// largest diameter whose arc fits (ev_fe4fab94). Of `k` = nodes less one, fewer than
+    /// two take `2w + 2h`, two take `w + h`, more the box over the unit arc's box.
+    fn arc_start(&self, start: f64, span: f64, width: f64, height: f64) -> f64 {
+        let k = self.angles.len().saturating_sub(1);
+        let diam = match k {
+            0 | 1 => 2.0 * width + 2.0 * height,
+            2 => width + height,
+            _ => {
+                let mut xs = vec![libm::sin(start), libm::sin(start + span)];
+                let mut ys = vec![-libm::cos(start), -libm::cos(start + span)];
+                // The arc's extremes at the quarter turns it passes.
+                let (lo, hi) = if span >= 0.0 {
+                    (start, start + span)
+                } else {
+                    (start + span, start)
+                };
+                let mut q = (lo / (PI / 2.0)).ceil() * (PI / 2.0);
+                while q <= hi {
+                    xs.push(libm::sin(q));
+                    ys.push(-libm::cos(q));
+                    q += PI / 2.0;
+                }
+                let spread = |v: &[f64]| {
+                    let (a, b) = v
+                        .iter()
+                        .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+                    b - a
+                };
+                let (aw, ah) = (spread(&xs), spread(&ys));
+                let fw = if aw > FLAT { width / aw } else { f64::INFINITY };
+                let fh = if ah > FLAT {
+                    height / ah
+                } else {
+                    f64::INFINITY
+                };
+                2.0 * fw.min(fh)
+            }
+        };
+        diam / 2.0
     }
 }
 
@@ -128,7 +180,9 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
             .is_none_or(|(dc, sp)| r >= (dc * scale + d) / 2.0 + sp * scale);
         neighbours && centre
     };
-    let start = if across > FLAT {
+    let start = if let Some((a0, span)) = ring.arc {
+        ring.arc_start(a0, span, width, height)
+    } else if across > FLAT {
         let binding = if room(width, across, full) < room(height, down, full) {
             width
         } else {
@@ -241,11 +295,6 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
     }
     let st_ang = number(e, n, P::StAng, 0.0);
     let span_ang = number(e, n, P::SpanAng, 360.0);
-    let span_ang = if span_ang < 0.0 {
-        360.0 + span_ang
-    } else {
-        span_ang
-    };
     let half = param(e, n, P::StElem, "node") == "trans";
     let mut r = Ring::new(members.len(), st_ang, span_ang, half);
     r.sib = e.space(n, C::SibSp);
