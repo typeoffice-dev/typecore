@@ -7,7 +7,7 @@
 //! value until every node's text fits. A run that states its own size keeps it and leaves
 //! the group (SmartArt.framework `CTextAlgorithm`, REA ev_c530e3bd).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use slideglance_model::geometry::preset;
 use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
@@ -306,6 +306,7 @@ fn room(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
 pub(crate) fn texts(
     e: &Engine<'_, '_, '_>,
     fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
+    merged: &BTreeSet<usize>,
 ) -> HashMap<usize, Text> {
     let mut nodes = Vec::new();
     for (id, node) in e.tree.nodes.iter().enumerate() {
@@ -326,10 +327,13 @@ pub(crate) fn texts(
         let v = e.values(id);
         let start = run_size(v.get(&var).copied().unwrap_or(DEFAULT_PT), DEFAULT_PT);
         let floor = run_size(e.st[id].floor.get(&var).copied().unwrap_or(start), start).min(start);
+        // Text merged into another node's shape is laid out in its own whole box
+        // (measurement `pyra-acct`).
         let preset = node
             .shape
             .as_ref()
             .and_then(|s| s.preset.clone())
+            .filter(|_| !merged.contains(&id))
             .unwrap_or_else(|| "rect".to_string());
         nodes.push(Node {
             id,

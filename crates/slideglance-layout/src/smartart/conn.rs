@@ -111,7 +111,7 @@ fn point_of(b: (f64, f64, f64, f64), name: &str) -> Option<(f64, f64)> {
 }
 
 /// How far from the centre of a box `w` by `h` its outline is along `(ux, uy)`.
-fn reach(w: f64, h: f64, ux: f64, uy: f64, round: bool) -> f64 {
+pub(crate) fn reach(w: f64, h: f64, ux: f64, uy: f64, round: bool) -> f64 {
     let (a, b) = (w / 2.0, h / 2.0);
     if a <= EPS || b <= EPS {
         return 0.0;
@@ -134,7 +134,7 @@ fn reach(w: f64, h: f64, ux: f64, uy: f64, round: bool) -> f64 {
     }
 }
 
-fn is_round(e: &Engine<'_, '_, '_>, n: usize) -> bool {
+pub(crate) fn is_round(e: &Engine<'_, '_, '_>, n: usize) -> bool {
     e.tree.nodes[n]
         .shape
         .as_ref()

@@ -379,6 +379,10 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
 
     /// Whether `n` takes its size from what it holds rather than from its constraints.
     pub fn auto_sized(&self, n: usize) -> bool {
+        // The root's box is the frame.
+        if self.tree.nodes[n].parent.is_none() {
+            return false;
+        }
         match self.kind(n) {
             Some(A::HierRoot | A::HierChild | A::Composite) => {
                 let v = self.values(n);

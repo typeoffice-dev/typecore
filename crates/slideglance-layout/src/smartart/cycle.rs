@@ -10,7 +10,8 @@ use std::f64::consts::PI;
 use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
 
 use super::Rect;
-use super::engine::Engine;
+use super::conn::{is_round, reach};
+use super::engine::{Engine, Laid};
 use super::place::{number, param};
 
 /// Below this a span of sines or cosines is zero: two nodes stand on one vertical line.
@@ -36,6 +37,14 @@ pub(crate) struct Ring {
     pub centre: Option<(f64, f64)>,
     /// An arc's start and span, radians; `None` for a full circle.
     pub arc: Option<(f64, f64)>,
+    /// The nodes' width and height as shares of their larger side: the box of nodes is
+    /// fitted with their own sides (measurement `testing/powerpoint-probes/smartart-algorithms`,
+    /// `conn-cycle-2D-4`: nodes 1625600 by 975360 reach 1799 EMU from the frame's top).
+    pub aspect: (f64, f64),
+    /// Whether the nodes are round: neighbours keep `sibSp` between their outlines along
+    /// the line joining their centres, an ellipse's or a box's (`conn-cycle-2D-6`: boxes
+    /// 1625600 by 975360 shrink to 0.949 where circles that size would not).
+    pub round: bool,
 }
 
 impl Ring {
@@ -76,6 +85,8 @@ impl Ring {
             sib: 0.0,
             centre: None,
             arc: (!full).then(|| (start, span.to_radians())),
+            aspect: (1.0, 1.0),
+            round: true,
         }
     }
 
@@ -170,11 +181,24 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
             f64::INFINITY
         }
     };
-    let fit = |d: f64| room(width, across, d).min(room(height, down, d));
+    let (aw, ah) = ring.aspect;
+    let fit = |d: f64| room(width, across, d * aw).min(room(height, down, d * ah));
+    // Each node with the next one round the ring, the last with the first on a circle.
+    let mut pairs: Vec<(usize, usize)> = (1..n).map(|i| (i - 1, i)).collect();
+    if ring.arc.is_none() && n > 2 {
+        pairs.push((n - 1, 0));
+    }
     // Whether nodes `d` wide stand apart on a circle of radius `r`.
     let apart = |d: f64, r: f64| {
         let scale = d / full;
-        let neighbours = ring.touching.is_none_or(|t| r > (d + ring.sib * scale) * t);
+        let neighbours = ring.touching.is_none() || {
+            pairs.iter().all(|&(i, j)| {
+                let (dx, dy) = (xs[j] - xs[i], ys[j] - ys[i]);
+                let len = dx.hypot(dy);
+                let outlines = 2.0 * reach(d * aw, d * ah, dx / len, dy / len, ring.round);
+                len > FLAT && r * len > outlines + ring.sib * scale
+            })
+        };
         let centre = ring
             .centre
             .is_none_or(|(dc, sp)| r >= (dc * scale + d) / 2.0 + sp * scale);
@@ -183,7 +207,7 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
     let start = if let Some((a0, span)) = ring.arc {
         ring.arc_start(a0, span, width, height)
     } else if across > FLAT {
-        let binding = if room(width, across, full) < room(height, down, full) {
+        let binding = if room(width, across, full * aw) < room(height, down, full * ah) {
             width
         } else {
             height
@@ -309,6 +333,13 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
         r.centre = Some((e.st[c].w.max(e.st[c].h), e.space(n, C::Sp)));
     }
     let along = param(e, n, P::RotPath, "none") == "alongPath";
+    // Nodes turned along the path keep the square of their larger side.
+    if !along {
+        let side =
+            |f: fn(&Laid) -> f64| members.iter().map(|c| f(&e.st[*c])).fold(0.0, f64::max) / full;
+        r.aspect = (side(|s| s.w), side(|s| s.h));
+        r.round = members.iter().all(|c| is_round(e, *c));
+    }
     let (d, rects) = ring(&r, w, h, full);
     let s = d / full;
     e.scale_under(n, s, s, s);

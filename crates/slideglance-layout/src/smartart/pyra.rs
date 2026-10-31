@@ -128,10 +128,14 @@ fn geometry(e: &Engine<'_, '_, '_>, n: usize, rows: &[Row], w: f64, h: f64) -> V
     let mut top = 0.0;
     for lh in heights {
         let bottom = top + lh;
-        let (tw, bw) = (slope * top, slope * bottom);
-        // The inverted pyramid of `fromT` turns each level half a turn, widest at the top
-        // (`pyra-fromT`).
-        let y = if from_top { h - bottom } else { top };
+        // The level's narrow and wide edges. The inverted pyramid of `fromT` stacks the
+        // levels from the top, the first the widest, each turned half a turn (`pyra-fromT`).
+        let (tw, bw) = if from_top {
+            (slope * (h - bottom), slope * (h - top))
+        } else {
+            (slope * top, slope * bottom)
+        };
+        let y = top;
         let inset = (bw - tw) / 2.0;
         let level = Placed {
             x: centre - bw / 2.0,

@@ -143,10 +143,10 @@ pub fn lay_out(
     e.lay_out(0, width, height);
     let mut routed = vec![conn::Routed::default(); tree.nodes.len()];
     conn::route(&mut e, &mut routed);
-    let mut texts = tx::texts(&e, fits);
     let mut order: Vec<usize> = Vec::new();
     preorder(&tree, 0, &mut order);
     let merged = merges(&tree, &e);
+    let mut texts = tx::texts(&e, fits, &merged.values().copied().collect());
     let mut shapes: Vec<(i64, usize, Shape)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
