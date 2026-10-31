@@ -203,6 +203,18 @@ pub fn sixteen_to_eight(sample: u16) -> u8 {
     u8::try_from((u32::from(sample) * 255 + 32_767) / 65_535).unwrap_or(u8::MAX)
 }
 
+/// Refuses a picture of no pixels or of more than [`MAX_PIXELS`]: an animation's frames are
+/// each held whole, and an animation is not decoded reduced.
+fn check_size(width: u32, height: u32) -> Result<(), ImageError> {
+    if width == 0 || height == 0 {
+        return Err(ImageError::Empty);
+    }
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(ImageError::TooLarge { width, height });
+    }
+    Ok(())
+}
+
 /// Refuses a picture whose decoder holds it whole past [`MAX_HELD_PIXELS`].
 fn check_held(width: u32, height: u32) -> Result<(), ImageError> {
     if u64::from(width) * u64::from(height) > MAX_HELD_PIXELS {
