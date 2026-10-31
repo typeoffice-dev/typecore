@@ -19,11 +19,11 @@ pub enum VectorError {
     Unreadable(String),
     /// The interpreter read the stream and drew nothing.
     ///
-    /// An EMF+ metafile with no down-level EMF records reaches this:
-    /// its drawing lives in records the interpreter skips, so the
-    /// document it produces is empty. Drawing an empty picture would
-    /// lose the reader the fact that something is there, so the caller
-    /// keeps the placeholder instead.
+    /// A metafile whose records draw nothing reaches this (an EMF+
+    /// metafile holding only its header, say), and so does one whose
+    /// drawing lives in records the interpreter skips. Drawing an empty
+    /// picture would lose the reader the fact that something is there,
+    /// so the caller keeps the placeholder instead.
     Empty,
 }
 

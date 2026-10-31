@@ -32,13 +32,17 @@
 //! # What EMF+ does here
 //!
 //! `emf-core` routes the EMF+ records carried in `EMR_COMMENT` to an
-//! EMF+ player, which reads the header, the object table, the clear and
-//! the end-of-file records and draws an image object. It skips the EMF+
-//! drawing records. A dual metafile, the shape Office exports, carries
-//! ordinary EMF records beside its EMF+ ones for exactly this reason, so
-//! those draw and the picture is right. A metafile that is EMF+ only
-//! plays to an empty document, which [`to_svg`] reports as
-//! [`VectorError::Empty`] rather than drawing nothing at all.
+//! EMF+ player. A metafile that is EMF+ only (its EMF+ header has no dual
+//! flag) is drawn from those records: brushes, pens, paths, regions,
+//! fonts and bitmaps from the object table, the fill and draw records,
+//! text, images, the world and page transforms, saved states and
+//! containers, and clipping. A dual metafile, the shape Office exports,
+//! carries ordinary EMF records beside its EMF+ ones and is drawn from
+//! the EMF records alone, as `PowerPoint` 16.114 for Mac draws it
+//! (`testing/powerpoint-probes/pictures-text`, deck `emfplus`). A
+//! metafile whose records draw nothing plays to an empty document, which
+//! [`to_svg`] reports as [`VectorError::Empty`] rather than drawing
+//! nothing at all.
 //!
 //! # The raster shape
 //!

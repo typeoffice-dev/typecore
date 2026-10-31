@@ -111,13 +111,13 @@ fn eof() -> Vec<u8> {
 }
 
 #[test]
-fn an_emf_plus_only_metafile_is_reported_rather_than_drawn_empty() {
+fn an_emf_plus_only_metafile_with_no_drawing_is_reported_rather_than_drawn_empty() {
     // An `EMR_COMMENT` whose private data starts with `EMF+` carries
-    // EMF+ records. The interpreter routes them to its EMF+ player,
-    // which reads the control records and skips the drawing ones, so a
-    // metafile with no down-level EMF records beside them plays to an
-    // empty document. Reporting that is the point: drawing it would put
-    // a blank rectangle on the slide and say nothing about why.
+    // EMF+ records. The interpreter routes them to its EMF+ player; a
+    // metafile whose EMF+ records are only the header draws nothing and
+    // has no down-level EMF records beside them, so it plays to an empty
+    // document. Reporting that is the point: drawing it would put a blank
+    // rectangle on the slide and say nothing about why.
     let mut comment = Vec::new();
     // An EMF+ header record: type 0x4001, flags, size, data size, then
     // its version, its flags, and the two DPI fields.
@@ -150,9 +150,8 @@ fn an_emf_plus_only_metafile_is_reported_rather_than_drawn_empty() {
 
 #[test]
 fn a_metafile_that_draws_nothing_is_told_apart_from_one_that_draws() {
-    // A header and an end-of-file record and nothing between them: the
-    // shape an EMF+-only metafile takes once its EMF+ records are
-    // skipped. Drawing it would put an empty picture on the slide and
+    // A header and an end-of-file record and nothing between them.
+    // Drawing it would put an empty picture on the slide and
     // say nothing about why, so it is an error the caller can act on.
     let total = u32::try_from(88 + eof().len()).expect("small");
     let mut emf = header(total, 2);
