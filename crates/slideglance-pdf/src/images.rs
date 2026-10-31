@@ -128,14 +128,18 @@ fn write_pixels(writer: &mut Writer, width: u32, height: u32, rgba: &[u8]) -> Re
 }
 
 /// The image object for `image`, with its size in pixels: a JPEG's bytes
-/// under `DCTDecode` when its frame is one `DCTDecode` reads; otherwise its
-/// decoded samples, straight alpha.
+/// under `DCTDecode` when its frame is one `DCTDecode` reads and the decoder
+/// takes it whole; otherwise its decoded samples, straight alpha. A JPEG past
+/// the decoder's budget is written reduced, as PowerPoint 16.114's PDF holds a
+/// 6000 by 4000 one at 3000 by 2000 (`testing/powerpoint-probes/pictures-text`,
+/// `big`).
 pub(crate) fn image_object(
     writer: &mut Writer,
     image: &ImageData,
 ) -> Result<(Ref, u32, u32), ImageError> {
     if image.format == ImageFormat::Jpeg
         && let Ok(info) = probe_jpeg(&image.bytes)
+        && reduced_size(info.width, info.height) == Some((info.width, info.height))
     {
         return Ok((
             write_jpeg(writer, &image.bytes, info),
@@ -407,6 +411,28 @@ mod tests {
         let mut writer = Writer::new();
         let (_, width, height) = image_object(&mut writer, image).expect("written");
         (writer.pdf.finish(), width, height)
+    }
+
+    /// A JPEG past the budget is not passed through: its reduced samples are written.
+    #[test]
+    fn a_jpeg_past_the_budget_is_written_reduced() {
+        let mut big = encoded_jpeg();
+        let at = big
+            .windows(2)
+            .position(|w| w == [0xFF, 0xC0])
+            .expect("a frame header");
+        big[at + 5..at + 7].copy_from_slice(&4000u16.to_be_bytes());
+        big[at + 7..at + 9].copy_from_slice(&6000u16.to_be_bytes());
+        let image = ImageData {
+            format: ImageFormat::Jpeg,
+            bytes: Arc::from(big),
+            width: 6000,
+            height: 4000,
+        };
+        let (pdf, width, height) = written(&image);
+        assert_eq!((width, height), (6000, 4000));
+        assert!(pdf.windows(11).any(|w| w == b"/Width 3000"));
+        assert!(!pdf.windows(10).any(|w| w == b"/DCTDecode"));
     }
 
     #[test]
