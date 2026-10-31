@@ -23,6 +23,19 @@ const SUB_ITEM: f64 = 0.78;
 const DEFAULT_PT: f64 = 36.0;
 /// A text margin with no constraint, as a share of the text size.
 const DEFAULT_MARGIN: f64 = 0.56;
+/// The sizes a run may state (`ST_TextFontSize`, ECMA-376 Part 1 §20.1.10.72), in points:
+/// a font-size constraint or rule outside them is taken at the nearer end.
+const MIN_PT: f64 = 1.0;
+const MAX_PT: f64 = 4000.0;
+
+/// `pt` within the sizes a run may state; a value that is no number takes `default`.
+fn run_size(pt: f64, default: f64) -> f64 {
+    if pt.is_finite() {
+        pt.clamp(MIN_PT, MAX_PT)
+    } else {
+        default
+    }
+}
 
 /// How a paragraph is aligned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,13 +324,8 @@ pub(crate) fn texts(
         }
         let var = font_var(e, id);
         let v = e.values(id);
-        let start = v.get(&var).copied().unwrap_or(DEFAULT_PT);
-        let floor = e.st[id]
-            .floor
-            .get(&var)
-            .copied()
-            .unwrap_or(start)
-            .min(start);
+        let start = run_size(v.get(&var).copied().unwrap_or(DEFAULT_PT), DEFAULT_PT);
+        let floor = run_size(e.st[id].floor.get(&var).copied().unwrap_or(start), start).min(start);
         let preset = node
             .shape
             .as_ref()
@@ -365,9 +373,8 @@ pub(crate) fn texts(
             .iter()
             .map(|m| nodes[*m].floor)
             .fold(f64::MAX, f64::min);
-        let mut size = start.floor();
-        while size > floor {
-            let all = members.iter().all(|m| {
+        let mut all = |size: f64| {
+            members.iter().all(|m| {
                 let node = &nodes[*m];
                 let ps = paragraphs(e, node, size);
                 let (width, height) = room(e, node, size);
@@ -376,13 +383,9 @@ pub(crate) fn texts(
                     width,
                     height,
                 })
-            });
-            if all {
-                break;
-            }
-            size -= 1.0;
-        }
-        let size = size.max(floor);
+            })
+        };
+        let size = largest_fitting(start.floor(), floor, &mut all);
         for m in members {
             sizes.insert(nodes[m].id, size);
         }
@@ -412,9 +415,76 @@ pub(crate) fn texts(
     out
 }
 
+/// The size a group's countdown reaches: the first whole size from `top` down that fits
+/// while it stays above `floor`, else `floor`. A smaller size never needs more room, so the
+/// sizes that fit run from the bottom up and a bisection finds the same one in at most a
+/// dozen trials over the sizes a run may state.
+fn largest_fitting(top: f64, floor: f64, fits: &mut dyn FnMut(f64) -> bool) -> f64 {
+    let lowest = floor.floor() + 1.0;
+    if top < lowest {
+        return top.max(floor);
+    }
+    if fits(top) {
+        return top;
+    }
+    // Every size from `hi` up fails; the answer is below it.
+    let (mut lo, mut hi) = (lowest, top);
+    let mut best = floor;
+    while lo < hi {
+        let mid = ((lo + hi) / 2.0).floor();
+        if fits(mid) {
+            best = mid;
+            lo = mid + 1.0;
+        } else {
+            hi = mid;
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The countdown the bisection stands for.
+    fn countdown(top: f64, floor: f64, fits: &dyn Fn(f64) -> bool) -> f64 {
+        let mut size = top;
+        while size > floor {
+            if fits(size) {
+                break;
+            }
+            size -= 1.0;
+        }
+        size.max(floor)
+    }
+
+    #[test]
+    fn the_bisection_lands_where_the_countdown_does() {
+        for top in [1.0, 2.0, 7.0, 65.0, 4000.0] {
+            for floor in [1.0, 5.5, 6.0, 64.0, 65.0] {
+                let floor = f64::min(floor, top);
+                for limit in [0.0, 1.0, 5.0, 6.0, 30.0, 64.0, 65.0, 66.0, 5000.0] {
+                    let fits = |s: f64| s <= limit;
+                    let mut trials = 0;
+                    let got = largest_fitting(top, floor, &mut |s| {
+                        trials += 1;
+                        fits(s)
+                    });
+                    assert_eq!(got, countdown(top, floor, &fits), "{top} {floor} {limit}");
+                    assert!(trials <= 14, "{trials} trials");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_size_past_what_a_run_states_is_taken_at_the_end() {
+        assert_eq!(run_size(1e300, DEFAULT_PT), MAX_PT);
+        assert_eq!(run_size(f64::INFINITY, DEFAULT_PT), DEFAULT_PT);
+        assert_eq!(run_size(f64::NAN, DEFAULT_PT), DEFAULT_PT);
+        assert_eq!(run_size(-5.0, DEFAULT_PT), MIN_PT);
+        assert_eq!(run_size(65.0, DEFAULT_PT), 65.0);
+    }
 
     #[test]
     fn a_bullet_steps_in_by_its_band() {
