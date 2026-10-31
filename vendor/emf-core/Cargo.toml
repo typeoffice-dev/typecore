@@ -1,4 +1,4 @@
-# emf-core 0.1.1 as published, with one change in src/converter/svg/util.rs:
+# emf-core 0.1.1 as published, with two changes. In src/converter/svg/util.rs,
 # a stroke is drawn at the width PowerPoint 16.113 for Mac draws a pen at
 # (testing/powerpoint-probes/emf-pen). A geometric pen (EMR_EXTCREATEPEN with
 # PS_GEOMETRIC) of a width above zero strokes at that width in logical units
@@ -8,8 +8,8 @@
 # `vector-effect="non-scaling-stroke"` at 0.32 px. Upstream truncates the
 # width to a whole number of at least 1. src/lib.rs allows unused variables
 # without the `tracing` feature, whose spans alone read the record numbers.
-# The SVG player draws an EMF+-only metafile from its EMF+ records
-# (src/converter/svg/emf_plus/): the object table, the drawing and text
+# In src/converter/svg/, the SVG player draws an EMF+-only metafile from
+# its EMF+ records (emf_plus/): the object table, the drawing and text
 # records, transforms, saved states and containers, and clipping; a dual
 # metafile stays drawn from its EMF records. Upstream draws only EMF+
 # images.

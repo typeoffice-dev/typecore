@@ -1150,3 +1150,30 @@ fn unusable_records_are_skipped() {
         "{svg}"
     );
 }
+
+#[test]
+fn many_combined_clips_stay_shallow() {
+    // Every intersecting clip record nests the region one level deeper;
+    // walking a region tens of thousands of levels deep would exhaust
+    // the stack.
+    let mut records = vec![clip_rect(0, 0.0, 0.0, 100.0, 100.0)];
+    for i in 0..60_000_u16 {
+        records.push(clip_rect(1, f32::from(i % 7), 0.0, 100.0, 100.0));
+    }
+    records.push(plus(0x4035, 0, &lef(&[1.0, 2.0]))); // OffsetClip
+    records.push(fill_rect(&red(), 0.0, 0.0, 10.0, 10.0));
+    let svg = svg_of(&records);
+
+    assert!(
+        has(
+            &svg,
+            "path",
+            &[("d", "M 0 0 L 10 0 L 10 10 L 0 10 Z"), ("fill", "#DC1E1E")]
+        ),
+        "the fill is drawn"
+    );
+    assert!(
+        has(&svg, "path", &[("transform", "translate(1 2)")]),
+        "the written clip is moved"
+    );
+}

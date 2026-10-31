@@ -9,6 +9,13 @@
 //! clip-path form, so a region using them is written as a luminance
 //! `<mask>` that paints the kept area white and the removed area black,
 //! which draws the same pixels.
+//!
+//! Each clip record with a combine mode other than replace nests the
+//! current region one level deeper. A region nested more than
+//! [`MAX_DEPTH`] levels is written into the definitions at once and kept
+//! as that written clip, so the region a metafile builds stays shallow
+//! however many clip records it holds and walking it cannot exhaust the
+//! stack.
 
 use super::{
     geometry::{Matrix, Outline, num, path_outline},
@@ -26,6 +33,10 @@ use crate::{
 /// The extent written for an infinite region, in device pixels on each
 /// side of the origin; far beyond any picture's frame.
 const INFINITE: f64 = 1.0e7;
+
+/// The nesting depth beyond which a region is written out and kept as a
+/// written clip.
+const MAX_DEPTH: usize = 32;
 
 /// The boolean operation joining two regions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,11 +57,20 @@ pub(super) enum Region {
     Empty,
     Outline(Outline),
     Combine(Op, Box<Region>, Box<Region>),
+    /// A region already written into the definitions.
+    Written(Clip),
 }
 
 impl Region {
-    /// `self` combined with `next` by a clip record's combine mode.
-    pub fn combine(self, mode: CombineMode, next: Region) -> Region {
+    /// `self` combined with `next` by a clip record's combine mode. A
+    /// result nested deeper than [`MAX_DEPTH`] is written into `defs` and
+    /// kept as the written clip.
+    pub fn combine(
+        self,
+        mode: CombineMode,
+        next: Region,
+        defs: &mut Vec<Node>,
+    ) -> Region {
         let op = match mode {
             CombineMode::CombineModeReplace => return next,
             CombineMode::CombineModeIntersect => Op::Intersect,
@@ -60,7 +80,20 @@ impl Region {
             CombineMode::CombineModeComplement => Op::Complement,
         };
 
-        Region::Combine(op, Box::new(self), Box::new(next))
+        let combined = Region::Combine(op, Box::new(self), Box::new(next));
+        if combined.depth() > MAX_DEPTH {
+            return Region::Written(emit(&combined, defs));
+        }
+
+        combined
+    }
+
+    /// The nesting depth of the region: 1 for a leaf.
+    fn depth(&self) -> usize {
+        match self {
+            Region::Combine(_, a, b) => 1 + a.depth().max(b.depth()),
+            _ => 1,
+        }
     }
 
     /// An EmfPlusRegion object mapped through `device`.
@@ -110,8 +143,9 @@ impl Region {
         }
     }
 
-    /// The region moved by `(dx, dy)` device pixels.
-    pub fn offset(&self, dx: f64, dy: f64) -> Region {
+    /// The region moved by `(dx, dy)` device pixels. A written clip is
+    /// moved by a new definition that applies it under a translation.
+    pub fn offset(&self, dx: f64, dy: f64, defs: &mut Vec<Node>) -> Region {
         match self {
             Region::Infinite | Region::Empty => self.clone(),
             Region::Outline(o) => {
@@ -119,9 +153,10 @@ impl Region {
             }
             Region::Combine(op, a, b) => Region::Combine(
                 *op,
-                Box::new(a.offset(dx, dy)),
-                Box::new(b.offset(dx, dy)),
+                Box::new(a.offset(dx, dy, defs)),
+                Box::new(b.offset(dx, dy, defs)),
             ),
+            Region::Written(clip) => Region::Written(moved(clip, dx, dy, defs)),
         }
     }
 }
@@ -170,9 +205,44 @@ fn painted(clip: &Clip, colour: &str) -> Option<Node> {
     clip.wrap(Node::new("path").set("d", infinite_data()).set("fill", colour))
 }
 
+/// `clip` moved by `(dx, dy)` device pixels: an element's clip path or
+/// mask applies in the element's own user space, so one drawn under a
+/// translation is moved by it.
+fn moved(clip: &Clip, dx: f64, dy: f64, defs: &mut Vec<Node>) -> Clip {
+    let translate = format!("translate({} {})", num(dx), num(dy));
+    match clip {
+        Clip::All | Clip::Nothing => clip.clone(),
+        Clip::Path(id) => {
+            let clip_path = Node::new("clipPath")
+                .set("clipPathUnits", "userSpaceOnUse")
+                .add(
+                    Node::new("path")
+                        .set("d", infinite_data())
+                        .set("transform", translate)
+                        .set("clip-path", format!("url(#{id})")),
+                );
+
+            Clip::Path(push_definition(defs, clip_path))
+        }
+        Clip::Mask(_) => {
+            let layer = clip.wrap(
+                Node::new("path")
+                    .set("d", infinite_data())
+                    .set("fill", "#FFFFFF"),
+            );
+            let layer = layer.map(|node| {
+                Node::new("g").set("transform", translate).add(node)
+            });
+
+            mask(defs, [layer])
+        }
+    }
+}
+
 /// Writes `region` into the definitions and returns how it clips.
 pub(super) fn emit(region: &Region, defs: &mut Vec<Node>) -> Clip {
     match region {
+        Region::Written(clip) => clip.clone(),
         Region::Infinite => Clip::All,
         Region::Empty => Clip::Nothing,
         Region::Outline(o) => match o.to_data() {
