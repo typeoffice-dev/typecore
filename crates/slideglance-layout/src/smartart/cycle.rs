@@ -194,7 +194,7 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
         let neighbours = ring.touching.is_none() || {
             pairs.iter().all(|&(i, j)| {
                 let (dx, dy) = (xs[j] - xs[i], ys[j] - ys[i]);
-                let len = dx.hypot(dy);
+                let len = libm::hypot(dx, dy);
                 let outlines = 2.0 * reach(d * aw, d * ah, dx / len, dy / len, ring.round);
                 len > FLAT && r * len > outlines + ring.sib * scale
             })
