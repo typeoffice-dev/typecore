@@ -214,8 +214,10 @@ fn render_run(
         render_path(&item, scope, at, canvas, walk)?;
     }
     if walk.hidden == 0 && !run.glyphs().is_empty() {
-        let planned = plan_run(run, &face, at, walk.fonts);
-        walk.runs.push(planned);
+        if run.text_layer {
+            let planned = plan_run(run, &face, at, walk.fonts);
+            walk.runs.push(planned);
+        }
         if let (Some(link), Some(bounds)) = (&run.link, outline_bounds(&commands)) {
             walk.link(link, at.covering(bounds))?;
         }

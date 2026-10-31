@@ -87,6 +87,10 @@ pub struct GlyphRun {
     /// Where a click on the glyphs goes (a run's `a:rPr` `a:hlinkClick`);
     /// `None` for none.
     pub link: Option<Link>,
+    /// Whether a backend that keeps a page's characters beside its outlines (a PDF's text
+    /// layer, an SVG path's label) keeps this run's. False for text drawn as shapes only, as
+    /// PowerPoint draws a body stating `forceAA`; the outlines are drawn either way.
+    pub text_layer: bool,
 }
 
 impl GlyphRun {
@@ -129,6 +133,7 @@ impl GlyphRun {
             fill: None,
             stroke: None,
             link: None,
+            text_layer: true,
         })
     }
 

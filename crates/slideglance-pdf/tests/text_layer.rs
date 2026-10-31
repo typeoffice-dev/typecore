@@ -82,6 +82,26 @@ fn a_horizontal_runs_text_stands_on_its_outline() {
     assert_eq!(text, "Wavering");
 }
 
+/// A run drawn as shapes only (a body stating `forceAA`) draws its outlines and leaves no text
+/// to select, as PowerPoint 16.114's PDF does (`testing/powerpoint-probes/text-gaps`,
+/// `wordart-flags`).
+#[test]
+fn a_run_drawn_as_shapes_keeps_no_text() {
+    let face = dejavu();
+    let mut list = slide(Vec::new());
+    let mut shapes = run(&mut list, &face, "Shapes", 32.0, Point::new(100.0, 200.0));
+    shapes.text_layer = false;
+    list.items = vec![Item::Glyphs(shapes)];
+    let out = export_runs(&list, &[face]);
+    let objects = objects(&out.pdf);
+    let stream = page_stream(&objects);
+    assert!(text_objects(&stream).is_empty(), "no text object");
+    let filled = tokens(&stream)
+        .into_iter()
+        .any(|t| matches!(t, Token::Op(ref op) if op == "f" || op == "f*"));
+    assert!(filled, "the outlines are filled");
+}
+
 #[test]
 fn every_text_layer_glyph_stands_at_its_outlines_origin() {
     // A run inside a scaled and moved group, glyphs lifted off the line
