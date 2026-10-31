@@ -216,10 +216,15 @@ impl State {
 
     // Clipping records (MS-EMFPLUS 2.3.1).
 
-    fn combine_clip(&mut self, mode: CombineMode, region: Region) {
+    fn combine_clip(
+        &mut self,
+        mode: CombineMode,
+        region: Region,
+        defs: &mut Vec<Node>,
+    ) {
         let current =
             core::mem::replace(&mut self.graphics.clip, Region::Infinite);
-        self.set_clip(current.combine(mode, region));
+        self.set_clip(current.combine(mode, region, defs));
     }
 
     pub fn reset_clip(
@@ -235,11 +240,11 @@ impl State {
     pub fn set_clip_rect(
         &mut self,
         record: &EmfPlusSetClipRect,
-        _defs: &mut Vec<Node>,
+        defs: &mut Vec<Node>,
     ) -> Vec<Node> {
         let outline =
             Outline::rect(&record.clip_rect).transform(&self.device());
-        self.combine_clip(record.combine_mode, Region::Outline(outline));
+        self.combine_clip(record.combine_mode, Region::Outline(outline), defs);
 
         vec![]
     }
@@ -247,13 +252,13 @@ impl State {
     pub fn set_clip_path(
         &mut self,
         record: &EmfPlusSetClipPath,
-        _defs: &mut Vec<Node>,
+        defs: &mut Vec<Node>,
     ) -> Vec<Node> {
         let Some(outline) = self.path(record.object_id) else {
             return vec![];
         };
         let outline = outline.transform(&self.device());
-        self.combine_clip(record.combine_mode, Region::Outline(outline));
+        self.combine_clip(record.combine_mode, Region::Outline(outline), defs);
 
         vec![]
     }
@@ -261,7 +266,7 @@ impl State {
     pub fn set_clip_region(
         &mut self,
         record: &EmfPlusSetClipRegion,
-        _defs: &mut Vec<Node>,
+        defs: &mut Vec<Node>,
     ) -> Vec<Node> {
         let Some(Object::Region(region)) = self.objects.get(&record.object_id)
         else {
@@ -270,7 +275,7 @@ impl State {
             return vec![];
         };
         let region = Region::from_object(region, &self.device());
-        self.combine_clip(record.combine_mode, region);
+        self.combine_clip(record.combine_mode, region, defs);
 
         vec![]
     }
@@ -279,7 +284,7 @@ impl State {
     pub fn offset_clip(
         &mut self,
         record: &EmfPlusOffsetClip,
-        _defs: &mut Vec<Node>,
+        defs: &mut Vec<Node>,
     ) -> Vec<Node> {
         let (dx, dy) = self
             .device()
@@ -289,7 +294,7 @@ impl State {
 
             return vec![];
         }
-        let moved = self.graphics.clip.offset(dx, dy);
+        let moved = self.graphics.clip.offset(dx, dy, defs);
         self.set_clip(moved);
 
         vec![]
