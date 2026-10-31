@@ -184,7 +184,8 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         if n == owner {
             return own.get(k).copied();
         }
-        self.values(n).get(k).copied()
+        let v = self.values(n);
+        v.get(k).copied().or_else(|| edge(&v, k))
     }
 
     /// The value constraint `c` written on `owner` gives, `own` holding the values `owner`
@@ -404,12 +405,16 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     /// The size of child `c` of a node `pw` by `ph` before it is placed.
     pub fn size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
         let v = self.values(c);
-        // A space in a flow takes no room unless its constraints give it some; in a
-        // composite it fills the box like any other child (`balance1`: `dummyMaxCanvas`).
-        let in_composite = self.tree.nodes[c]
-            .parent
-            .is_some_and(|p| self.kind(p) == Some(A::Composite));
-        let space = self.kind(c) == Some(A::Sp) && !in_composite;
+        // A space in a flow takes no room unless its constraints give it some; elsewhere it
+        // fills its owner's box like any other child (`balance1`: `dummyMaxCanvas` in a
+        // composite; `hexagoncluster`: an accent hexagon under an `sp`).
+        let in_flow = self.tree.nodes[c].parent.is_some_and(|p| {
+            matches!(
+                self.kind(p),
+                Some(A::Lin | A::Snake | A::HierChild | A::HierRoot | A::Cycle)
+            )
+        });
+        let space = self.kind(c) == Some(A::Sp) && in_flow;
         let w = v
             .get(&C::W)
             .copied()
@@ -729,6 +734,40 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             at = self.tree.nodes[m].parent;
         }
         (x, y)
+    }
+}
+
+/// An edge, centre or side of a box its values give only through the others (`target1`: a
+/// callout line ends at the left of a text placed by its right edge and width).
+fn edge(v: &HashMap<C, f64>, k: &C) -> Option<f64> {
+    let g = |k: C| v.get(&k).copied();
+    let axis = |lo: C, mid: C, hi: C, size: C| -> [Option<f64>; 4] {
+        let (l, c, r, w) = (g(lo), g(mid), g(hi), g(size));
+        let w = w.or(match (l, c, r) {
+            (Some(l), _, Some(r)) => Some(r - l),
+            (Some(l), Some(c), _) => Some(2.0 * (c - l)),
+            (_, Some(c), Some(r)) => Some(2.0 * (r - c)),
+            _ => None,
+        });
+        let l = l.or(match (c, r, w) {
+            (Some(c), _, Some(w)) => Some(c - w / 2.0),
+            (_, Some(r), Some(w)) => Some(r - w),
+            _ => None,
+        });
+        let c = c.or(l.zip(w).map(|(l, w)| l + w / 2.0));
+        let r = r.or(l.zip(w).map(|(l, w)| l + w));
+        [l, c, r, w]
+    };
+    match k {
+        C::L => axis(C::L, C::CtrX, C::R, C::W)[0],
+        C::CtrX => axis(C::L, C::CtrX, C::R, C::W)[1],
+        C::R => axis(C::L, C::CtrX, C::R, C::W)[2],
+        C::W => axis(C::L, C::CtrX, C::R, C::W)[3],
+        C::T => axis(C::T, C::CtrY, C::B, C::H)[0],
+        C::CtrY => axis(C::T, C::CtrY, C::B, C::H)[1],
+        C::B => axis(C::T, C::CtrY, C::B, C::H)[2],
+        C::H => axis(C::T, C::CtrY, C::B, C::H)[3],
+        _ => None,
     }
 }
 

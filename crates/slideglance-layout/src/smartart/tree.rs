@@ -348,7 +348,9 @@ impl<'a> Walk<'a> {
                     .filter(|p| model.is(*p, &t))
                     .filter(|p| model.kind(*p) != Kind::Pres || t == dgm::ElementType::Pres)
                     .collect();
-                if hide && t != dgm::ElementType::Pres {
+                // The last transition is hidden from a step that moves (`hexagoncluster`: a
+                // reference over `self` standing on the last sibling transition draws it).
+                if hide && t != dgm::ElementType::Pres && *axis != dgm::AxisType::SelfValue {
                     found.retain(|p| !model.last_transition(*p));
                 }
                 let picked = select(
