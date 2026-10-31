@@ -1,0 +1,746 @@
+//! The layout tree: `dgm:layoutDef` walked over the data model (ECMA-376 Part 1 §21.4.2).
+//!
+//! Every `dgm:layoutNode` the walk reaches makes one node of the tree, tied to the data
+//! point the walk stands on there. `dgm:forEach` repeats its content for each point its
+//! axes reach, `dgm:choose` takes the first `dgm:if` whose test holds (else
+//! `dgm:else`), and the algorithm, shape, `presOf`, constraints, rules and variables met on
+//! the way belong to the layout node they are written in.
+
+use std::collections::HashMap;
+
+use slideglance_model::schema::dgm;
+use slideglance_ooxml::Value;
+
+use super::model::{Kind, Model};
+
+/// How deep `forEach` references and nested layout nodes may go before the walk stops: a
+/// definition that refers to itself would otherwise never end.
+const MAX_DEPTH: usize = 64;
+
+/// A layout node's algorithm and the parameters written for it, as written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alg {
+    pub kind: dgm::AlgorithmType,
+    pub params: HashMap<dgm::ParameterId, String>,
+}
+
+impl Alg {
+    pub fn param(&self, id: dgm::ParameterId) -> Option<&str> {
+        self.params.get(&id).map(String::as_str)
+    }
+
+    pub fn number(&self, id: dgm::ParameterId) -> Option<f64> {
+        self.param(id).and_then(|v| v.trim().parse().ok())
+    }
+}
+
+/// The shape a layout node draws (`dgm:shape`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ShapeDef {
+    /// The preset (`ST_ShapeType`); `None` draws no geometry.
+    pub preset: Option<String>,
+    /// `type="conn"`: the connector the `conn` algorithm routes.
+    pub conn: bool,
+    /// Degrees, clockwise.
+    pub rot: f64,
+    pub z_order_off: i64,
+    pub hide_geom: bool,
+    /// Adjust values by index (1-based), as fractions.
+    pub adj: Vec<(i64, f64)>,
+}
+
+/// A constraint (`dgm:constr`) or a rule (`dgm:rule`) as the resolver reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Constr {
+    pub kind: dgm::ConstraintType,
+    pub for_: dgm::ConstraintRelationship,
+    pub for_name: Option<String>,
+    pub pt_type: dgm::ElementType,
+    pub ref_kind: dgm::ConstraintType,
+    pub ref_for: dgm::ConstraintRelationship,
+    pub ref_for_name: Option<String>,
+    pub ref_pt_type: dgm::ElementType,
+    pub op: dgm::BoolOperator,
+    pub val: Option<f64>,
+    pub fact: Option<f64>,
+    /// Rules only.
+    pub max: Option<f64>,
+}
+
+/// The layout variables (`dgm:varLst`) that are set, as written.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Vars(pub HashMap<dgm::VariableType, String>);
+
+impl Vars {
+    fn read(set: &dgm::LayoutVariablePropertySet) -> Self {
+        use dgm::VariableType as V;
+        let mut m = HashMap::new();
+        let mut put = |k: V, v: Option<String>| {
+            if let Some(v) = v {
+                m.insert(k, v);
+            }
+        };
+        put(
+            V::OrgChart,
+            set.org_chart
+                .as_ref()
+                .map(|v| bool_text(v.val.unwrap_or(false))),
+        );
+        put(
+            V::ChMax,
+            set.ch_max.as_ref().map(|v| v.val.unwrap_or(-1).to_string()),
+        );
+        put(
+            V::ChPref,
+            set.ch_pref
+                .as_ref()
+                .map(|v| v.val.unwrap_or(-1).to_string()),
+        );
+        put(
+            V::BulEnabled,
+            set.bullet_enabled
+                .as_ref()
+                .map(|v| bool_text(v.val.unwrap_or(false))),
+        );
+        put(
+            V::Dir,
+            set.dir
+                .as_ref()
+                .map(|v| v.val.clone().map_or("norm".into(), |d| d.format())),
+        );
+        put(
+            V::HierBranch,
+            set.hier_branch
+                .as_ref()
+                .map(|v| v.val.clone().map_or("std".into(), |d| d.format())),
+        );
+        put(
+            V::AnimOne,
+            set.anim_one
+                .as_ref()
+                .map(|v| v.val.clone().map_or("one".into(), |d| d.format())),
+        );
+        put(
+            V::AnimLvl,
+            set.anim_lvl
+                .as_ref()
+                .map(|v| v.val.clone().map_or("none".into(), |d| d.format())),
+        );
+        put(
+            V::ResizeHandles,
+            set.resize_handles
+                .as_ref()
+                .map(|v| v.val.clone().map_or("rel".into(), |d| d.format())),
+        );
+        Vars(m)
+    }
+
+    /// The value a variable takes when nothing sets it (§21.4.5).
+    fn default_of(v: dgm::VariableType) -> &'static str {
+        use dgm::VariableType as V;
+        match v {
+            V::OrgChart | V::BulEnabled => "false",
+            V::ChMax | V::ChPref => "-1",
+            V::Dir => "norm",
+            V::HierBranch => "std",
+            V::AnimOne => "one",
+            V::AnimLvl | V::None => "none",
+            V::ResizeHandles => "rel",
+            V::Unknown(_) => "",
+        }
+    }
+}
+
+fn bool_text(b: bool) -> String {
+    if b { "true" } else { "false" }.to_string()
+}
+
+/// One node of the layout tree.
+#[derive(Debug, Clone)]
+pub struct LNode {
+    pub name: String,
+    pub style_lbl: Option<String>,
+    /// The data point the walk stood on when it made this node.
+    pub point: usize,
+    pub alg: Option<Alg>,
+    pub shape: Option<ShapeDef>,
+    /// The points whose text this node shows, each with its level under the first.
+    pub shown: Vec<(usize, usize)>,
+    pub constraints: Vec<Constr>,
+    pub rules: Vec<Constr>,
+    pub vars: Vars,
+    pub children: Vec<usize>,
+    pub parent: Option<usize>,
+}
+
+impl LNode {
+    pub fn kind(&self) -> Option<dgm::AlgorithmType> {
+        self.alg.as_ref().map(|a| a.kind.clone())
+    }
+}
+
+/// The layout tree; node 0 is the root.
+#[derive(Debug, Clone)]
+pub struct Tree {
+    pub nodes: Vec<LNode>,
+}
+
+impl Tree {
+    /// A variable of `node`: its own, its ancestors', or the default.
+    pub fn var(&self, node: usize, v: dgm::VariableType) -> String {
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if let Some(val) = self.nodes[n].vars.0.get(&v) {
+                return val.clone();
+            }
+            at = self.nodes[n].parent;
+        }
+        Vars::default_of(v).to_string()
+    }
+}
+
+/// The content of a layout node, `forEach`, `if` or `else`, in document order.
+enum Item<'a> {
+    Alg(&'a dgm::Algorithm),
+    Shape(&'a dgm::Shape),
+    PresOf(&'a dgm::PresentationOf),
+    Constr(&'a dgm::Constraints),
+    Rules(&'a dgm::Rules),
+    Vars(&'a dgm::LayoutVariablePropertySet),
+    ForEach(&'a dgm::ForEach),
+    Node(&'a dgm::LayoutNode),
+    Choose(&'a dgm::Choose),
+}
+
+macro_rules! items_of {
+    ($name:ident, $ty:ty) => {
+        fn $name(list: &[$ty]) -> Vec<Item<'_>> {
+            use $ty as C;
+            list.iter()
+                .filter_map(|c| match c {
+                    C::Alg(x) => Some(Item::Alg(x)),
+                    C::Shape(x) => Some(Item::Shape(x)),
+                    C::PresOf(x) => Some(Item::PresOf(x)),
+                    C::ConstrLst(x) => Some(Item::Constr(x)),
+                    C::RuleLst(x) => Some(Item::Rules(x)),
+                    C::ForEach(x) => Some(Item::ForEach(x)),
+                    C::LayoutNode(x) => Some(Item::Node(x)),
+                    C::Choose(x) => Some(Item::Choose(x)),
+                    #[allow(unreachable_patterns)]
+                    _ => None,
+                })
+                .collect()
+        }
+    };
+}
+
+items_of!(for_each_items, dgm::ForEachChoiceChoice);
+items_of!(when_items, dgm::WhenChoiceChoice);
+items_of!(otherwise_items, dgm::OtherwiseChoiceChoice);
+
+fn node_items(list: &[dgm::LayoutNodeChoiceChoice]) -> Vec<Item<'_>> {
+    use dgm::LayoutNodeChoiceChoice as C;
+    list.iter()
+        .filter_map(|c| match c {
+            C::Alg(x) => Some(Item::Alg(x)),
+            C::Shape(x) => Some(Item::Shape(x)),
+            C::PresOf(x) => Some(Item::PresOf(x)),
+            C::ConstrLst(x) => Some(Item::Constr(x)),
+            C::RuleLst(x) => Some(Item::Rules(x)),
+            C::VarLst(x) => Some(Item::Vars(x)),
+            C::ForEach(x) => Some(Item::ForEach(x)),
+            C::LayoutNode(x) => Some(Item::Node(x)),
+            C::Choose(x) => Some(Item::Choose(x)),
+            C::ExtLst(_) => None,
+        })
+        .collect()
+}
+
+/// The integers of a space-separated list attribute.
+fn ints(s: Option<&str>) -> Vec<i64> {
+    s.map(|s| {
+        s.split_whitespace()
+            .filter_map(|t| t.parse().ok())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn bools(s: Option<&str>) -> Vec<bool> {
+    s.map(|s| {
+        s.split_whitespace()
+            .map(|t| matches!(t, "true" | "1"))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// The `i`th entry of a per-step list, the last one standing for the steps after it.
+fn nth<T: Clone>(list: &[T], i: usize) -> Option<T> {
+    list.get(i).or(list.last()).cloned()
+}
+
+/// An axis walk as `forEach`, `presOf` and `if` write it.
+struct Walk<'a> {
+    axis: &'a [dgm::AxisType],
+    pt_type: &'a [dgm::ElementType],
+    st: Vec<i64>,
+    cnt: Vec<i64>,
+    step: Vec<i64>,
+    hide_last: Vec<bool>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(
+        axis: Option<&'a dgm::AxisTypes>,
+        pt_type: Option<&'a dgm::ElementTypes>,
+        st: Option<&str>,
+        cnt: Option<&str>,
+        step: Option<&str>,
+        hide_last: Option<&str>,
+    ) -> Self {
+        Walk {
+            axis: axis.map(|a| a.0.as_slice()).unwrap_or_default(),
+            pt_type: pt_type.map(|a| a.0.as_slice()).unwrap_or_default(),
+            st: ints(st),
+            cnt: ints(cnt),
+            step: ints(step),
+            hide_last: bools(hide_last),
+        }
+    }
+
+    /// The points the walk reaches from `from`.
+    fn run(&self, model: &Model<'_>, from: usize, ch_max: Option<usize>) -> Vec<usize> {
+        let mut here = vec![from];
+        if self.axis.is_empty() {
+            return Vec::new();
+        }
+        for (i, axis) in self.axis.iter().enumerate() {
+            let t = nth(self.pt_type, i).unwrap_or(dgm::ElementType::All);
+            let hide = nth(&self.hide_last, i).unwrap_or(true);
+            let mut next = Vec::new();
+            for at in &here {
+                let mut found: Vec<usize> = model
+                    .axis(*at, axis, ch_max)
+                    .into_iter()
+                    .filter(|p| model.is(*p, &t))
+                    .filter(|p| model.kind(*p) != Kind::Pres || t == dgm::ElementType::Pres)
+                    .collect();
+                if hide && t != dgm::ElementType::Pres {
+                    found.retain(|p| !model.last_transition(*p));
+                }
+                next.extend(select(
+                    &found,
+                    nth(&self.st, i).unwrap_or(1),
+                    nth(&self.cnt, i).unwrap_or(0),
+                    nth(&self.step, i).unwrap_or(1),
+                ));
+            }
+            here = next;
+        }
+        here
+    }
+}
+
+/// The entries of `found` from the 1-based `st` (counted from the end when negative), every
+/// `step`th, at most `cnt` of them (all when 0).
+fn select(found: &[usize], st: i64, cnt: i64, step: i64) -> Vec<usize> {
+    let n = found.len() as i64;
+    let start = if st < 0 { n + st } else { (st - 1).max(0) };
+    let step = if step == 0 { 1 } else { step };
+    let mut out = Vec::new();
+    let mut i = start;
+    while i >= 0 && i < n {
+        out.push(found[i as usize]);
+        if cnt > 0 && out.len() as i64 >= cnt {
+            break;
+        }
+        i += step;
+    }
+    out
+}
+
+fn relationship(r: Option<dgm::ConstraintRelationship>) -> dgm::ConstraintRelationship {
+    r.unwrap_or(dgm::ConstraintRelationship::SelfValue)
+}
+
+fn finite(v: Option<slideglance_ooxml::value::XsdDouble>) -> Option<f64> {
+    v.map(|v| v.0).filter(|v| v.is_finite())
+}
+
+fn constr(c: &dgm::Constraint) -> Constr {
+    Constr {
+        kind: c.type_.clone().unwrap_or(dgm::ConstraintType::None),
+        for_: relationship(c.for_.clone()),
+        for_name: c.for_name.clone(),
+        pt_type: c.pt_type.clone().unwrap_or(dgm::ElementType::All),
+        ref_kind: c.ref_type.clone().unwrap_or(dgm::ConstraintType::None),
+        ref_for: relationship(c.ref_for.clone()),
+        ref_for_name: c.ref_for_name.clone(),
+        ref_pt_type: c.ref_pt_type.clone().unwrap_or(dgm::ElementType::All),
+        op: c.op.clone().unwrap_or(dgm::BoolOperator::None),
+        val: finite(c.val),
+        fact: finite(c.fact),
+        max: None,
+    }
+}
+
+fn rule(r: &dgm::NumericRule) -> Constr {
+    Constr {
+        kind: r.type_.clone().unwrap_or(dgm::ConstraintType::None),
+        for_: relationship(r.for_.clone()),
+        for_name: r.for_name.clone(),
+        pt_type: r.pt_type.clone().unwrap_or(dgm::ElementType::All),
+        ref_kind: dgm::ConstraintType::None,
+        ref_for: dgm::ConstraintRelationship::SelfValue,
+        ref_for_name: None,
+        ref_pt_type: dgm::ElementType::All,
+        op: dgm::BoolOperator::None,
+        val: finite(r.val),
+        fact: finite(r.fact),
+        max: finite(r.max),
+    }
+}
+
+fn shape(s: &dgm::Shape) -> ShapeDef {
+    let (preset, conn) = match &s.type_ {
+        Some(dgm::LayoutShapeType::ShapeType(t)) => (Some(t.format()), false),
+        Some(dgm::LayoutShapeType::OutputShapeType(dgm::OutputShapeType::Conn)) => (None, true),
+        _ => (None, false),
+    };
+    ShapeDef {
+        preset,
+        conn,
+        rot: s.rot.map(|r| r.0).filter(|r| r.is_finite()).unwrap_or(0.0),
+        z_order_off: s.z_order_off.unwrap_or(0),
+        hide_geom: s.hide_geom.unwrap_or(false),
+        adj: s
+            .adj_lst
+            .as_deref()
+            .map(|l| {
+                l.adj
+                    .iter()
+                    .filter_map(|a| Some((a.idx?, a.val?.0)))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+struct Builder<'m, 'a> {
+    model: &'m Model<'a>,
+    nodes: Vec<LNode>,
+    named: HashMap<String, &'a dgm::ForEach>,
+}
+
+/// Where the walk stands: the point, and its place in the `forEach` that reached it.
+#[derive(Clone, Copy)]
+struct At {
+    point: usize,
+    pos: usize,
+    cnt: usize,
+}
+
+fn collect_named<'a>(items: Vec<Item<'a>>, out: &mut HashMap<String, &'a dgm::ForEach>) {
+    for item in items {
+        match item {
+            Item::ForEach(f) => {
+                if let Some(n) = &f.name {
+                    out.insert(n.clone(), f);
+                }
+                collect_named(for_each_items(&f.choice), out);
+            }
+            Item::Node(n) => collect_named(node_items(&n.choice), out),
+            Item::Choose(c) => {
+                for w in &c.if_ {
+                    collect_named(when_items(&w.choice), out);
+                }
+                if let Some(e) = &c.else_ {
+                    collect_named(otherwise_items(&e.choice), out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl<'a> Builder<'_, 'a> {
+    fn layout_node(
+        &mut self,
+        def: &'a dgm::LayoutNode,
+        at: At,
+        parent: Option<usize>,
+        depth: usize,
+    ) -> usize {
+        let id = self.nodes.len();
+        self.nodes.push(LNode {
+            name: def.name.clone().unwrap_or_default(),
+            style_lbl: def.style_lbl.clone(),
+            point: at.point,
+            alg: None,
+            shape: None,
+            shown: Vec::new(),
+            constraints: Vec::new(),
+            rules: Vec::new(),
+            vars: Vars::default(),
+            children: Vec::new(),
+            parent,
+        });
+        if let Some(p) = parent {
+            self.nodes[p].children.push(id);
+        }
+        // The variables PowerPoint keeps on the presentation point override the definition's.
+        let items = node_items(&def.choice);
+        self.content(items, id, at, depth);
+        let name = self.nodes[id].name.clone();
+        if let Some(set) = self
+            .model
+            .pres_point(at.point, &name)
+            .and_then(|p| self.model.points[p].set)
+            .and_then(|s| s.pres_layout_vars.as_deref())
+        {
+            let over = Vars::read(set);
+            self.nodes[id].vars.0.extend(over.0);
+        }
+        id
+    }
+
+    fn content(&mut self, items: Vec<Item<'a>>, node: usize, at: At, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for item in items {
+            match item {
+                Item::Alg(a) => {
+                    let mut params = HashMap::new();
+                    for p in &a.param {
+                        if let (Some(t), Some(v)) = (p.type_.clone(), &p.val) {
+                            params.insert(t, v.format());
+                        }
+                    }
+                    self.nodes[node].alg = Some(Alg {
+                        kind: a.type_.clone().unwrap_or(dgm::AlgorithmType::Composite),
+                        params,
+                    });
+                }
+                Item::Shape(s) => self.nodes[node].shape = Some(shape(s)),
+                Item::PresOf(p) => {
+                    let walk = Walk::new(
+                        p.axis.as_ref(),
+                        p.pt_type.as_ref(),
+                        p.st.as_deref(),
+                        p.cnt.as_deref(),
+                        p.step.as_deref(),
+                        p.hide_last_trans.as_deref(),
+                    );
+                    let found = walk.run(self.model, at.point, None);
+                    let top = found
+                        .iter()
+                        .map(|p| self.model.depth(*p))
+                        .min()
+                        .unwrap_or(0);
+                    self.nodes[node].shown = found
+                        .iter()
+                        .map(|p| (*p, (self.model.depth(*p) - top).max(0) as usize))
+                        .collect();
+                }
+                Item::Constr(c) => {
+                    let list = c.constr.iter().map(constr);
+                    self.nodes[node].constraints.extend(list);
+                }
+                Item::Rules(r) => {
+                    let list = r.rule.iter().map(rule);
+                    self.nodes[node].rules.extend(list);
+                }
+                Item::Vars(v) => self.nodes[node].vars.0.extend(Vars::read(v).0),
+                Item::Node(n) => {
+                    self.layout_node(n, at, Some(node), depth + 1);
+                }
+                Item::ForEach(f) => {
+                    let f = f
+                        .ref_
+                        .as_ref()
+                        .and_then(|r| self.named.get(r).copied())
+                        .unwrap_or(f);
+                    let walk = Walk::new(
+                        f.axis.as_ref(),
+                        f.pt_type.as_ref(),
+                        f.st.as_deref(),
+                        f.cnt.as_deref(),
+                        f.step.as_deref(),
+                        f.hide_last_trans.as_deref(),
+                    );
+                    let found = walk.run(self.model, at.point, self.ch_max(node));
+                    let cnt = found.len();
+                    for (i, p) in found.into_iter().enumerate() {
+                        let here = At {
+                            point: p,
+                            pos: i + 1,
+                            cnt,
+                        };
+                        self.content(for_each_items(&f.choice), node, here, depth + 1);
+                    }
+                }
+                Item::Choose(c) => {
+                    let picked = c.if_.iter().find(|w| self.holds(w, node, at));
+                    match picked {
+                        Some(w) => self.content(when_items(&w.choice), node, at, depth + 1),
+                        None => {
+                            if let Some(e) = &c.else_ {
+                                self.content(otherwise_items(&e.choice), node, at, depth + 1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn ch_max(&self, node: usize) -> Option<usize> {
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if let Some(v) = self.nodes[n].vars.0.get(&dgm::VariableType::ChMax) {
+                return v
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|v| *v >= 0)
+                    .map(|v| v as usize);
+            }
+            at = self.nodes[n].parent;
+        }
+        None
+    }
+
+    fn var(&self, node: usize, v: dgm::VariableType, point: usize) -> String {
+        let name = &self.nodes[node].name;
+        if let Some(set) = self
+            .model
+            .pres_point(point, name)
+            .and_then(|p| self.model.points[p].set)
+            .and_then(|s| s.pres_layout_vars.as_deref())
+            && let Some(val) = Vars::read(set).0.get(&v)
+        {
+            return val.clone();
+        }
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if let Some(val) = self.nodes[n].vars.0.get(&v) {
+                return val.clone();
+            }
+            at = self.nodes[n].parent;
+        }
+        Vars::default_of(v).to_string()
+    }
+
+    /// Whether the test of `w` holds where the walk stands.
+    fn holds(&self, w: &dgm::When, node: usize, at: At) -> bool {
+        let Some(func) = w.func.clone() else {
+            return false;
+        };
+        let want = w.val.as_ref().map(|v| v.format()).unwrap_or_default();
+        let op = w.op.clone().unwrap_or(dgm::FunctionOperator::Equ);
+        use dgm::FunctionType as F;
+        let got: String = match func {
+            F::Cnt => {
+                let walk = Walk::new(
+                    w.axis.as_ref(),
+                    w.pt_type.as_ref(),
+                    w.st.as_deref(),
+                    w.cnt.as_deref(),
+                    w.step.as_deref(),
+                    w.hide_last_trans.as_deref(),
+                );
+                walk.run(self.model, at.point, self.ch_max(node))
+                    .len()
+                    .to_string()
+            }
+            F::Pos => at.pos.to_string(),
+            F::RevPos => (at.cnt + 1).saturating_sub(at.pos).to_string(),
+            F::PosEven => bool_text(at.pos.is_multiple_of(2)),
+            F::PosOdd => bool_text(!at.pos.is_multiple_of(2)),
+            F::Depth => self.model.depth(at.point).to_string(),
+            F::MaxDepth => self.model.max_depth(at.point).to_string(),
+            F::Unknown(_) => return false,
+            F::Var => {
+                let Some(dgm::FunctionArgument::VariableType(v)) = w.arg.clone() else {
+                    return false;
+                };
+                self.var(node, v, at.point)
+            }
+        };
+        compare(&got, op, &want)
+    }
+}
+
+/// `got op want`, as numbers when both read as numbers or booleans, otherwise as words.
+fn compare(got: &str, op: dgm::FunctionOperator, want: &str) -> bool {
+    let num = |s: &str| match s {
+        "true" => Some(1.0),
+        "false" => Some(0.0),
+        _ => s.parse::<f64>().ok(),
+    };
+    use dgm::FunctionOperator as O;
+    match (num(got), num(want)) {
+        (Some(g), Some(v)) => match op {
+            O::Equ => g == v,
+            O::Neq => g != v,
+            O::Gt => g > v,
+            O::Lt => g < v,
+            O::Gte => g >= v,
+            O::Lte => g <= v,
+            O::Unknown(_) => false,
+        },
+        _ => match op {
+            O::Equ => got == want,
+            O::Neq => got != want,
+            _ => false,
+        },
+    }
+}
+
+/// The layout tree `def` makes of `model`, or `None` when the definition has no root.
+pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
+    let root = def.layout_node.as_deref()?;
+    let mut named = HashMap::new();
+    collect_named(vec![Item::Node(root)], &mut named);
+    let mut b = Builder {
+        model,
+        nodes: Vec::new(),
+        named,
+    };
+    b.layout_node(
+        root,
+        At {
+            point: model.doc,
+            pos: 1,
+            cnt: 1,
+        },
+        None,
+        0,
+    );
+    Some(Tree { nodes: b.nodes })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn select_counts_from_either_end() {
+        let f = [10, 11, 12, 13, 14];
+        assert_eq!(select(&f, 1, 0, 1), f.to_vec());
+        assert_eq!(select(&f, 2, 2, 1), vec![11, 12]);
+        assert_eq!(select(&f, -1, 1, 1), vec![14]);
+        assert_eq!(select(&f, 1, 0, 2), vec![10, 12, 14]);
+        assert_eq!(select(&f, -1, 0, -1), vec![14, 13, 12, 11, 10]);
+    }
+
+    #[test]
+    fn tests_compare_numbers_and_words() {
+        use dgm::FunctionOperator as O;
+        assert!(compare("3", O::Gte, "2"));
+        assert!(compare("true", O::Equ, "1"));
+        assert!(compare("rev", O::Equ, "rev"));
+        assert!(!compare("norm", O::Gt, "rev"));
+    }
+}

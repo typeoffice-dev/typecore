@@ -1,0 +1,665 @@
+//! Constraints, rules and the driver that sizes and places the layout tree.
+//!
+//! A constraint holds either a value (`val`) or a factor (`fact`, 1 when absent) times the
+//! value of the constraint it refers to (`refType` on `refFor`, `refForName`,
+//! `refPtType`); `op="gte"` and `op="lte"` make it a bound the value is clamped to
+//! (SmartArt.framework `CNumericConstraint`, REA ev_afcd8058). A layout node's list is
+//! evaluated in document order when the node is laid out, against the node's laid-out size,
+//! and each child's own list (`for="self"`) after its parent's.
+//!
+//! The driver places a node's children with its algorithm; when they overflow the node, its
+//! rules move their constraints toward their targets in document order (ev_01387878) and
+//! then the children are scaled by the shared search ([`super::search`], ev_e3442d00).
+
+use std::collections::HashMap;
+
+use slideglance_model::schema::dgm::{
+    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C, ElementType,
+};
+
+use super::model::Model;
+use super::tree::{Constr, Tree};
+
+/// EMU in a millimetre: a constraint's own value for a length is in millimetres.
+pub(crate) const EMU_PER_MM: f64 = 36_000.0;
+/// EMU in a point: a font size is in points.
+pub(crate) const EMU_PER_PT: f64 = 12_700.0;
+/// The tolerance every fit test compares with (ev_e3442d00, ev_f34b98d3).
+pub(crate) const EPS: f64 = 1e-9;
+
+/// What a constraint type measures.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unit {
+    Length,
+    Font,
+    Factor,
+}
+
+pub(crate) fn unit(k: &C) -> Unit {
+    match k {
+        C::PrimFontSz | C::SecFontSz => Unit::Font,
+        C::AlignOff | C::PyraAcctRatio | C::HArH | C::WArH => Unit::Factor,
+        _ => Unit::Length,
+    }
+}
+
+/// `v` measured as `from` read as `to`: points and EMU convert, factors pass through.
+fn convert(v: f64, from: &C, to: &C) -> f64 {
+    match (unit(from), unit(to)) {
+        (Unit::Font, Unit::Length) => v * EMU_PER_PT,
+        (Unit::Length, Unit::Font) => v / EMU_PER_PT,
+        _ => v,
+    }
+}
+
+/// The spacing constraints the shared search scales with the children (snake `sp`
+/// ev_93db9174, cycle `sibSp` and `sp` ev_e5e7282f, hierChild `sibSp` and `secSibSp`
+/// ev_ff952cd9, hierRoot `sp` ev_ff952cd9).
+fn spacing(k: &C) -> bool {
+    matches!(
+        k,
+        C::Sp | C::SibSp | C::SecSibSp | C::BegPad | C::EndPad | C::Diam
+    )
+}
+
+/// A node's state as the driver lays it out.
+#[derive(Debug, Clone)]
+pub(crate) struct Laid {
+    /// Values the lists of its ancestors gave it, before scaling.
+    pub assigned: HashMap<C, f64>,
+    /// The constraint (owner node, index) that set a value with `op="equ"`.
+    pub groups: HashMap<C, (usize, usize)>,
+    pub lower: HashMap<C, f64>,
+    pub upper: HashMap<C, f64>,
+    /// The lowest value a rule lets a constraint reach.
+    pub floor: HashMap<C, f64>,
+    /// The factors the search scales its width and height by, and its spacing.
+    pub scale: (f64, f64),
+    pub space_scale: f64,
+    /// Its box from its parent's top left, in EMU, and its rotation in degrees.
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub rot: f64,
+    /// The size its constraints give it before any scaling.
+    pub unscaled: (f64, f64),
+    /// Where a parent's connector meets it along its flow, 0 for its centre (ev_e9c9e321).
+    pub offset: f64,
+    /// Set when its cross size was cut to the room of a `lin` parent.
+    pub clamp: Option<(bool, f64)>,
+    /// The first adjust value its algorithm sets, as a fraction (a pyramid level's slant).
+    pub adj: Option<f64>,
+}
+
+impl Default for Laid {
+    fn default() -> Self {
+        Laid {
+            assigned: HashMap::new(),
+            groups: HashMap::new(),
+            lower: HashMap::new(),
+            upper: HashMap::new(),
+            floor: HashMap::new(),
+            scale: (1.0, 1.0),
+            space_scale: 1.0,
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            rot: 0.0,
+            unscaled: (0.0, 0.0),
+            offset: 0.0,
+            clamp: None,
+            adj: None,
+        }
+    }
+}
+
+/// The layout in progress.
+pub(crate) struct Engine<'t, 'm, 'a> {
+    pub tree: &'t Tree,
+    pub model: &'m Model<'a>,
+    pub st: Vec<Laid>,
+}
+
+impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
+    pub fn new(tree: &'t Tree, model: &'m Model<'a>) -> Self {
+        Engine {
+            tree,
+            model,
+            st: vec![Laid::default(); tree.nodes.len()],
+        }
+    }
+
+    pub fn kind(&self, n: usize) -> Option<A> {
+        self.tree.nodes[n].kind()
+    }
+
+    fn matches(&self, n: usize, name: &Option<String>, t: &ElementType) -> bool {
+        let node = &self.tree.nodes[n];
+        name.as_ref().is_none_or(|want| *want == node.name) && self.model.is(node.point, t)
+    }
+
+    fn descendants(&self, n: usize, out: &mut Vec<usize>) {
+        for c in &self.tree.nodes[n].children {
+            out.push(*c);
+            self.descendants(*c, out);
+        }
+    }
+
+    /// The nodes a constraint written on `owner` for `rel` reaches.
+    fn targets(&self, owner: usize, rel: &R, name: &Option<String>, t: &ElementType) -> Vec<usize> {
+        match rel {
+            R::SelfValue => vec![owner],
+            R::Ch => self.tree.nodes[owner]
+                .children
+                .iter()
+                .copied()
+                .filter(|c| self.matches(*c, name, t))
+                .collect(),
+            R::Des => {
+                let mut all = Vec::new();
+                self.descendants(owner, &mut all);
+                all.retain(|c| self.matches(*c, name, t));
+                all
+            }
+            R::Unknown(_) => Vec::new(),
+        }
+    }
+
+    /// A value of `n` as constraints read it: the values its owner holds so far, or what
+    /// the lists gave `n`.
+    fn read(&self, n: usize, k: &C, owner: usize, own: &HashMap<C, f64>) -> Option<f64> {
+        if n == owner {
+            return own.get(k).copied();
+        }
+        self.values(n).get(k).copied()
+    }
+
+    /// The value constraint `c` written on `owner` gives, `own` holding the values `owner`
+    /// has so far.
+    fn evaluate(&self, owner: usize, c: &Constr, own: &HashMap<C, f64>) -> Option<f64> {
+        if c.ref_kind != C::None {
+            let source = self
+                .targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                .first()
+                .copied()?;
+            let r = self.read(source, &c.ref_kind, owner, own).unwrap_or(0.0);
+            return Some(c.fact.unwrap_or(1.0) * convert(r, &c.ref_kind, &c.kind));
+        }
+        let v = c.val?;
+        Some(match unit(&c.kind) {
+            Unit::Length => v * EMU_PER_MM,
+            Unit::Font | Unit::Factor => v,
+        })
+    }
+
+    /// A value of `n`: what its ancestors' lists gave it, scaled, then its own list, then
+    /// clamped to its bounds.
+    pub fn values(&self, n: usize) -> HashMap<C, f64> {
+        self.values_with(n, &[])
+    }
+
+    /// [`Engine::values`] with `overrides` set before its own list is evaluated.
+    pub fn values_with(&self, n: usize, overrides: &[(C, f64)]) -> HashMap<C, f64> {
+        let s = &self.st[n];
+        let mut v: HashMap<C, f64> = s
+            .assigned
+            .iter()
+            .map(|(k, x)| {
+                let f = match k {
+                    C::W => s.scale.0,
+                    C::H => s.scale.1,
+                    k if spacing(k) => s.space_scale,
+                    _ => 1.0,
+                };
+                (k.clone(), x * f)
+            })
+            .collect();
+        for (k, x) in overrides {
+            v.insert(k.clone(), *x);
+        }
+        for c in &self.tree.nodes[n].constraints {
+            if c.for_ != R::SelfValue
+                || c.kind == C::None
+                || overrides.iter().any(|(k, _)| *k == c.kind)
+            {
+                continue;
+            }
+            if let Some(x) = self.evaluate(n, c, &v) {
+                bound(&mut v, c, x);
+            }
+        }
+        for (k, lo) in &s.lower {
+            if let Some(x) = v.get_mut(k) {
+                *x = x.max(*lo);
+            }
+        }
+        for (k, hi) in &s.upper {
+            if let Some(x) = v.get_mut(k) {
+                *x = x.min(*hi);
+            }
+        }
+        v
+    }
+
+    /// Evaluates the list of `owner`, laid out `w` by `h`, into its children and
+    /// descendants.
+    fn resolve(&mut self, owner: usize, w: f64, h: f64) {
+        let mut own = self.values(owner);
+        own.insert(C::W, w);
+        own.insert(C::H, h);
+        let list = self.tree.nodes[owner].constraints.clone();
+        for (i, c) in list.iter().enumerate() {
+            if c.for_ == R::SelfValue || c.kind == C::None {
+                continue;
+            }
+            let Some(x) = self.evaluate(owner, c, &own) else {
+                continue;
+            };
+            for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                let s = &mut self.st[t];
+                bound(&mut s.assigned, c, x);
+                match c.op {
+                    BoolOperator::Gte => {
+                        s.lower.insert(c.kind.clone(), x);
+                    }
+                    BoolOperator::Lte => {
+                        s.upper.insert(c.kind.clone(), x);
+                    }
+                    BoolOperator::Equ => {
+                        s.groups.insert(c.kind.clone(), (owner, i));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let rules = self.tree.nodes[owner].rules.clone();
+        for r in &rules {
+            for t in self.targets(owner, &r.for_, &r.for_name, &r.pt_type) {
+                let current = self.values(t).get(&r.kind).copied();
+                if let Some(target) = rule_target(r, current) {
+                    let f = self.st[t].floor.entry(r.kind.clone()).or_insert(target);
+                    *f = f.min(target);
+                }
+            }
+        }
+    }
+
+    /// Whether `n` takes its size from what it holds rather than from its constraints.
+    pub fn auto_sized(&self, n: usize) -> bool {
+        match self.kind(n) {
+            Some(A::HierRoot | A::HierChild) => true,
+            Some(A::Composite) => {
+                let v = self.values(n);
+                !(v.contains_key(&C::W) && v.contains_key(&C::H))
+            }
+            _ => false,
+        }
+    }
+
+    /// The size of child `c` of a node `pw` by `ph` before it is placed.
+    pub fn size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
+        let v = self.values(c);
+        let space = self.kind(c) == Some(A::Sp);
+        let w = v
+            .get(&C::W)
+            .copied()
+            .unwrap_or(if space { 0.0 } else { pw });
+        let h = v
+            .get(&C::H)
+            .copied()
+            .unwrap_or(if space { 0.0 } else { ph });
+        let (mut w, mut h) = (w.max(0.0), h.max(0.0));
+        if let Some((horizontal, room)) = self.st[c].clamp {
+            if horizontal {
+                h = h.min(room);
+            } else {
+                w = w.min(room);
+            }
+        }
+        (w, h)
+    }
+
+    /// Sets the scale of the children of `n`, and of everything under a child that sizes
+    /// itself from what it holds: the nodes placed with them. A child with a box of its own
+    /// lays its children out later in the scaled box.
+    pub fn scale_under(&mut self, n: usize, sx: f64, sy: f64, space: f64) {
+        self.st[n].space_scale = space;
+        for c in self.tree.nodes[n].children.clone() {
+            self.st[c].scale = (sx, sy);
+            self.st[c].space_scale = space;
+            if self.auto_sized(c) {
+                self.scale_under(c, sx, sy, space);
+            }
+        }
+    }
+
+    /// A spacing constraint of `n` as the search has scaled it.
+    pub fn space(&self, n: usize, k: C) -> f64 {
+        self.values(n).get(&k).copied().unwrap_or(0.0)
+    }
+
+    /// Lays out `n` in a box `w` by `h` (the root at the frame), and everything under it.
+    pub fn lay_out(&mut self, n: usize, w: f64, h: f64) {
+        self.st[n].w = w;
+        self.st[n].h = h;
+        let fixed = !self.auto_sized(n);
+        self.resolve(n, w, h);
+        let children = self.tree.nodes[n].children.clone();
+        for c in &children {
+            let (cw, ch) = self.size_of(*c, w, h);
+            self.st[*c].unscaled = (cw, ch);
+        }
+        if fixed {
+            self.fit(n, w, h);
+        } else {
+            self.arrange(n, w, h);
+        }
+        self.finish(n);
+    }
+
+    /// Lays out the children of `n` that size themselves from their constraints, now that
+    /// the children's boxes are final.
+    fn finish(&mut self, n: usize) {
+        let children = self.tree.nodes[n].children.clone();
+        for c in children {
+            if self.auto_sized(c) {
+                self.finish(c);
+            } else {
+                let (w, h) = (self.st[c].w, self.st[c].h);
+                self.resolve(c, w, h);
+                let grand = self.tree.nodes[c].children.clone();
+                for g in &grand {
+                    let (gw, gh) = self.size_of(*g, w, h);
+                    self.st[*g].unscaled = (gw, gh);
+                }
+                self.fit(c, w, h);
+                self.finish(c);
+            }
+        }
+    }
+
+    /// Places the children of `n` once, sizing each first; true when the algorithm placed
+    /// them all. A child that sizes itself is laid out first, bottom up.
+    pub fn arrange(&mut self, n: usize, w: f64, h: f64) -> bool {
+        let children = self.tree.nodes[n].children.clone();
+        for c in &children {
+            if self.auto_sized(*c) {
+                self.resolve(*c, 0.0, 0.0);
+                self.arrange(*c, 0.0, 0.0);
+                let (bw, bh) = self.normalise(*c);
+                self.st[*c].w = bw;
+                self.st[*c].h = bh;
+            } else {
+                let (cw, ch) = self.size_of(*c, w, h);
+                self.st[*c].w = cw;
+                self.st[*c].h = ch;
+                self.st[*c].x = 0.0;
+                self.st[*c].y = 0.0;
+                self.st[*c].rot = 0.0;
+            }
+        }
+        let ok = super::place::place(self, n, w, h);
+        if self.auto_sized(n) {
+            let (bw, bh) = self.normalise(n);
+            self.st[n].w = bw;
+            self.st[n].h = bh;
+        }
+        ok
+    }
+
+    /// The box the children of `n` take, from its top left.
+    pub fn extent(&self, n: usize) -> Option<(f64, f64, f64, f64)> {
+        let mut out: Option<(f64, f64, f64, f64)> = None;
+        for c in &self.tree.nodes[n].children {
+            if (self.kind(*c) == Some(A::Conn) && !self.in_flow(n)) || self.kind(*c) == Some(A::Sp)
+            {
+                continue;
+            }
+            let s = &self.st[*c];
+            if s.w <= 0.0 && s.h <= 0.0 {
+                continue;
+            }
+            let b = (s.x, s.y, s.x + s.w, s.y + s.h);
+            out = Some(match out {
+                None => b,
+                Some(o) => (o.0.min(b.0), o.1.min(b.1), o.2.max(b.2), o.3.max(b.3)),
+            });
+        }
+        out
+    }
+
+    /// Whether the algorithm of `n` places connector children in its flow.
+    pub fn in_flow(&self, n: usize) -> bool {
+        matches!(self.kind(n), Some(A::Lin | A::Snake))
+    }
+
+    /// Moves the children of a node that sizes itself so their box starts at its top left,
+    /// and returns the box's size.
+    fn normalise(&mut self, n: usize) -> (f64, f64) {
+        let Some((x0, y0, x1, y1)) = self.extent(n) else {
+            return (0.0, 0.0);
+        };
+        let children = self.tree.nodes[n].children.clone();
+        for c in children {
+            self.st[c].x -= x0;
+            self.st[c].y -= y0;
+        }
+        if self.st[n].offset != 0.0 {
+            self.st[n].offset -= match self.kind(n) {
+                Some(A::HierChild) if self.horizontal_flow(n) => x0,
+                _ => 0.0,
+            };
+        }
+        (x1 - x0, y1 - y0)
+    }
+
+    fn horizontal_flow(&self, n: usize) -> bool {
+        let p = self.tree.nodes[n].alg.as_ref();
+        !matches!(
+            p.and_then(|a| a.param(slideglance_model::schema::dgm::ParameterId::LinDir)),
+            Some("fromT" | "fromB")
+        )
+    }
+
+    /// Whether the children of `n` fit its box `w` by `h`.
+    pub fn within(&self, n: usize, w: f64, h: f64) -> bool {
+        match self.extent(n) {
+            None => true,
+            Some((x0, y0, x1, y1)) => x1 - x0 <= w + EPS && y1 - y0 <= h + EPS,
+        }
+    }
+
+    /// Places the children of `n` in its box `w` by `h`: whole when they fit, otherwise
+    /// after its rules and then the shared search have shrunk them.
+    fn fit(&mut self, n: usize, w: f64, h: f64) {
+        match self.kind(n) {
+            Some(A::Cycle) => {
+                super::cycle::lay_out(self, n, w, h);
+                return;
+            }
+            Some(A::Composite) => {
+                super::composite::lay_out(self, n, w, h);
+                return;
+            }
+            Some(A::Pyra) => {
+                super::pyra::lay_out(self, n, w, h);
+                return;
+            }
+            None | Some(A::Tx | A::Sp | A::Conn) => {
+                self.arrange(n, w, h);
+                return;
+            }
+            _ => {}
+        }
+        if self.arrange(n, w, h) && self.within(n, w, h) {
+            self.centre(n, w, h);
+            return;
+        }
+        if self.apply_rules(n, w, h) {
+            self.centre(n, w, h);
+            return;
+        }
+        let (fx, fy) = super::place::scalable(self, n);
+        if !fx || !fy {
+            super::lin::clamp_cross(self, n, w, h);
+        }
+        let probe = |e: &mut Self, s: f64| {
+            let (sx, sy) = (if fx { s } else { 0.001 }, if fy { s } else { 0.001 });
+            e.scale_under(n, sx, sy, s);
+            e.arrange(n, w, h) && e.within(n, w, h)
+        };
+        let s = super::search(|s| probe(self, s));
+        let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
+        self.scale_under(n, sx, sy, s);
+        self.arrange(n, w, h);
+        self.centre(n, w, h);
+    }
+
+    /// Moves each rule of `n` toward its target while the children overflow (ev_01387878);
+    /// true once they fit.
+    fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
+        let rules = self.tree.nodes[n].rules.clone();
+        for r in &rules {
+            if unit(&r.kind) == Unit::Font {
+                continue;
+            }
+            let targets = self.targets(n, &r.for_, &r.for_name, &r.pt_type);
+            let starts: Vec<(usize, f64, f64)> = targets
+                .iter()
+                .filter_map(|t| {
+                    let v0 = self.values(*t).get(&r.kind).copied()?;
+                    let to = rule_target(r, Some(v0))?;
+                    Some((*t, v0, to))
+                })
+                .collect();
+            if starts.is_empty() {
+                continue;
+            }
+            let set = |e: &mut Self, k: f64| {
+                for (t, v0, to) in &starts {
+                    e.st[*t].assigned.insert(r.kind.clone(), to + k * (v0 - to));
+                    e.st[*t].lower.remove(&r.kind);
+                }
+            };
+            let k = super::search(|k| {
+                set(self, k);
+                self.arrange(n, w, h) && self.within(n, w, h)
+            });
+            set(self, k);
+            if self.arrange(n, w, h) && self.within(n, w, h) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Centres the box of the children of `n` in its own box (the driver offsets the placed
+    /// block, ev_7ded1e2c).
+    pub fn centre(&mut self, n: usize, w: f64, h: f64) {
+        let Some((x0, y0, x1, y1)) = self.extent(n) else {
+            return;
+        };
+        let dx = (w - (x1 - x0)) / 2.0 - x0;
+        let dy = (h - (y1 - y0)) / 2.0 - y0;
+        let children = self.tree.nodes[n].children.clone();
+        for c in children {
+            self.st[c].x += dx;
+            self.st[c].y += dy;
+        }
+    }
+
+    /// The absolute top left of `n`.
+    pub fn origin(&self, n: usize) -> (f64, f64) {
+        let mut x = 0.0;
+        let mut y = 0.0;
+        let mut at = Some(n);
+        while let Some(m) = at {
+            x += self.st[m].x;
+            y += self.st[m].y;
+            at = self.tree.nodes[m].parent;
+        }
+        (x, y)
+    }
+}
+
+/// Sets `k` of `values` to `x` as the operator of `c` says.
+fn bound(values: &mut HashMap<C, f64>, c: &Constr, x: f64) {
+    let e = values.entry(c.kind.clone());
+    match c.op {
+        BoolOperator::Gte => {
+            let v = e.or_insert(x);
+            *v = v.max(x);
+        }
+        BoolOperator::Lte => {
+            let v = e.or_insert(x);
+            *v = v.min(x);
+        }
+        _ => {
+            e.insert_entry(x);
+        }
+    }
+}
+
+/// The value a rule moves its constraint toward from `current`: `val`; `fact` times the
+/// value before rules ran when `val` is not a number; the constraint held at `max`. A rule
+/// only ever lowers (ev_01387878).
+pub(crate) fn rule_target(r: &Constr, current: Option<f64>) -> Option<f64> {
+    let target = match (r.val, r.fact, r.max) {
+        (Some(v), _, _) => match unit(&r.kind) {
+            Unit::Length => v * EMU_PER_MM,
+            _ => v,
+        },
+        (None, Some(f), _) => f * current?,
+        (None, None, Some(m)) => match unit(&r.kind) {
+            Unit::Length => m * EMU_PER_MM,
+            _ => m,
+        },
+        _ => return None,
+    };
+    match current {
+        Some(c) if target >= c - EPS => None,
+        _ => Some(target),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(val: Option<f64>, fact: Option<f64>) -> Constr {
+        Constr {
+            kind: C::W,
+            for_: R::SelfValue,
+            for_name: None,
+            pt_type: ElementType::All,
+            ref_kind: C::None,
+            ref_for: R::SelfValue,
+            ref_for_name: None,
+            ref_pt_type: ElementType::All,
+            op: BoolOperator::None,
+            val,
+            fact,
+            max: None,
+        }
+    }
+
+    #[test]
+    fn a_rule_only_lowers() {
+        assert_eq!(
+            rule_target(&rule(Some(10.0), None), Some(720_000.0)),
+            Some(360_000.0)
+        );
+        assert_eq!(rule_target(&rule(Some(30.0), None), Some(720_000.0)), None);
+        assert_eq!(rule_target(&rule(None, Some(0.5)), Some(100.0)), Some(50.0));
+        assert_eq!(rule_target(&rule(None, None), Some(100.0)), None);
+    }
+
+    #[test]
+    fn font_sizes_read_as_points_in_lengths() {
+        assert_eq!(convert(20.0, &C::PrimFontSz, &C::TMarg), 254_000.0);
+        assert_eq!(convert(254_000.0, &C::W, &C::PrimFontSz), 20.0);
+        assert_eq!(convert(0.5, &C::AlignOff, &C::W), 0.5);
+    }
+}

@@ -1,91 +1,71 @@
-//! SmartArt: the drawing of a diagram laid out by one of SlideGlance's own layout
-//! definitions (`docs/design/model.md`, SmartArt).
+//! SmartArt: the drawing of a diagram laid out from its definitions (`docs/design/model.md`,
+//! SmartArt).
 //!
-//! An authored SmartArt names a layout SlideGlance writes (`slideglance-registry`'s
-//! `smartart.rs`): a `snake`, `lin` or `cycle` algorithm placing the item nodes, `sp`
-//! for the gaps between them (it draws nothing) and `tx` for the text each node shows.
-//! This module lays those definitions out the way PowerPoint for macOS does, read from
-//! the drawing PowerPoint saves for them (`testing/powerpoint-probes/smartart-drawing`),
-//! so the viewer can draw an authored diagram before PowerPoint has seen it. It
-//! interprets no other layout definition.
+//! The engine reads a diagram's data model (`dgm:dataModel`) and layout definition
+//! (`dgm:layoutDef`), as ECMA-376 Part 1 §21.4 defines them and PowerPoint for macOS lays
+//! them out (SmartArt.framework, `wt/s4-smartart.rea/findings.md` for the REA evidence):
 //!
-//! Lengths are EMU from the graphic frame's top left. A shape's box is truncated to
-//! whole EMU, as PowerPoint writes it.
+//! - [`tree`] walks the definition over the data model into a tree of layout nodes;
+//! - [`engine`] evaluates their constraints and rules and drives each node's algorithm,
+//!   shrinking children that overflow with the shared search ([`search`]);
+//! - the algorithms are `snake`, `lin`, `hierChild` and `hierRoot` ([`place`]), `cycle`,
+//!   `composite`, `pyra`, `conn` (routed last), `sp` (keeps room, draws nothing) and `tx`
+//!   (the text a node shows, sized by the caller's measurement).
+//!
+//! The quick style and the colors are applied where the drawing is written
+//! (`slideglance-registry`). Lengths are EMU from the graphic frame's top left; a shape's
+//! box is truncated to whole EMU, as PowerPoint writes it.
 
+mod composite;
+mod conn;
 mod cycle;
+mod engine;
 mod lin;
-mod snake;
+mod model;
+mod place;
+mod pyra;
+mod tree;
 mod tx;
 
-pub use tx::{Paragraph, TextFit};
+pub use conn::Route;
+pub use model::{Words, words};
+pub use tx::{Align, Anchor, Paragraph, Text, TextFit};
+
+use std::collections::BTreeMap;
+
+use slideglance_model::geometry::preset;
+use slideglance_model::schema::dgm;
 
 use crate::Frame;
-
-/// How a layout places its item nodes, with the factors its constraints state.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Algorithm {
-    /// Rows of nodes, left to right and top to bottom, each row centred. A node is as
-    /// wide as the frame before scaling and `node_height` of its width tall; the gap
-    /// between nodes, across and down, is `space` of a node's width.
-    Snake { node_height: f64, space: f64 },
-    /// One row of nodes with an arrow between each two. A node is as wide as the frame
-    /// before scaling and `node_height` of that width tall; an arrow is `arrow_width` of
-    /// a node's width wide and `arrow_height` of its own width tall.
-    Lin {
-        node_height: f64,
-        arrow_width: f64,
-        arrow_height: f64,
-    },
-    /// Nodes on a circle, the first at the top, going clockwise. A node is a square
-    /// `node_width` of the frame's width wide while the nodes fit on a circle without
-    /// touching.
-    Cycle { node_width: f64 },
-}
-
-/// A layout definition as the engine reads it: its algorithm, the preset each kind of
-/// shape draws, and its text rule.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Definition {
-    pub algorithm: Algorithm,
-    pub node_preset: &'static str,
-    pub arrow_preset: &'static str,
-    /// The text size every node shares starts here and comes down a point at a time
-    /// until every node's text fits (`primFontSz`), in points.
-    pub max_font_pt: f64,
-    pub min_font_pt: f64,
-    /// Each of a node's four text margins, as a fraction of its text size.
-    pub margin: f64,
-}
-
-/// One item of the diagram: its text and its sub-items, which its node shows as bullets.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Item {
-    pub text: String,
-    pub items: Vec<Item>,
-}
-
-/// What a shape of the drawing stands for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    /// The node of the item at this index.
-    Node(usize),
-    /// The arrow after the item at this index.
-    Arrow(usize),
-}
 
 /// One shape of the drawing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
-    pub role: Role,
-    pub preset: &'static str,
+    /// The data point the shape stands for: the presentation point PowerPoint made for it
+    /// when the data model has one, otherwise the point itself.
+    pub model_id: String,
+    /// The layout node that drew it (`presName`).
+    pub name: String,
+    pub style_label: Option<String>,
+    /// Its place among the shapes of its style label, and how many there are.
+    pub style_index: usize,
+    pub style_count: usize,
+    /// The preset geometry (`ST_ShapeType`).
+    pub preset: String,
+    /// Adjust values by the preset's names, in 1/100000.
+    pub adjust: Vec<(String, i64)>,
     pub frame: Frame,
+    /// Degrees, clockwise.
+    pub rotation: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    /// False for a shape that only carries text: no fill and no line.
+    pub geometry: bool,
+    /// A one-dimensional connector, drawn as a line with these arrowheads.
+    pub line: Option<(Route, bool, bool)>,
     /// The rectangle the text is laid out in (`dsp:txXfrm`), before the insets.
     pub text_frame: Frame,
-    /// Each of the four text insets.
-    pub inset: i64,
-    /// Whether the text hangs from the top; otherwise it is centred.
-    pub top: bool,
-    pub paragraphs: Vec<Paragraph>,
+    pub text: Option<Text>,
 }
 
 /// A box before it is truncated to whole EMU.
@@ -109,71 +89,161 @@ impl Rect {
     }
 }
 
-/// Lays `items` out by `definition` in a frame `width` by `height` EMU. `fits` answers
-/// whether a node's paragraphs fit its text rectangle; the text size is the largest
-/// whole point at which every node's do.
+/// The shared scale search (SmartArt.framework, REA ev_e3442d00, ev_086ad05d): the largest
+/// scale in [0, 1] the last fitting probe of a bisection reaches. Scale 0 fits; the first
+/// probe is 1/2 and each probe moves by half the step before it, up after a fit and down
+/// after a failure. It probes ten times, and once more for every failure before the first
+/// fit, at most eight more: 1/1024 of the range when 1/2 fits, 1/8192 when the first fit
+/// is 1/16. The caller tries the whole size (1) before searching.
+pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
+    let mut p = 0.0;
+    let mut last = 0.0;
+    let mut fitted = true;
+    let mut step = 0.5;
+    let mut probes = 10;
+    let mut extra = 0;
+    let mut found = false;
+    let mut i = 0;
+    while i < probes {
+        p = if fitted { p + step } else { p - step };
+        step /= 2.0;
+        fitted = fits(p);
+        if fitted {
+            last = p;
+            found = true;
+        } else if !found && extra < 8 {
+            extra += 1;
+            probes += 1;
+        }
+        i += 1;
+    }
+    last
+}
+
+/// Lays out the diagram of `data` by the layout definition `layout` in a frame `width` by
+/// `height` EMU. `fits` answers whether a node's paragraphs fit its text rectangle; each
+/// group of nodes sharing a text size takes the largest whole point at which every node's
+/// do. `None` when the data model has no document point or the definition no root.
 pub fn lay_out(
-    definition: &Definition,
+    data: &dgm::DataModelRoot,
+    layout: &dgm::DiagramDefinition,
     width: f64,
     height: f64,
-    items: &[Item],
     fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
-) -> Vec<Shape> {
-    let n = items.len();
-    if n == 0 || width <= 0.0 || height <= 0.0 {
-        return Vec::new();
+) -> Option<Vec<Shape>> {
+    let model = model::Model::new(data)?;
+    let tree = tree::build(&model, layout)?;
+    if width <= 0.0 || height <= 0.0 {
+        return Some(Vec::new());
     }
-    // A node's width and height by its constraints, before the row is scaled.
-    let constrained = match definition.algorithm {
-        Algorithm::Snake { node_height, .. } | Algorithm::Lin { node_height, .. } => {
-            (width, node_height * width)
+    let mut e = engine::Engine::new(&tree, &model);
+    e.lay_out(0, width, height);
+    let mut routed = vec![conn::Routed::default(); tree.nodes.len()];
+    conn::route(&mut e, &mut routed);
+    let mut texts = tx::texts(&e, fits);
+    let mut order: Vec<usize> = Vec::new();
+    preorder(&tree, 0, &mut order);
+    let mut shapes: Vec<(i64, usize, Shape)> = Vec::new();
+    for (rank, n) in order.into_iter().enumerate() {
+        let node = &tree.nodes[n];
+        let s = &e.st[n];
+        if s.w <= 0.0 && s.h <= 0.0 {
+            continue;
         }
-        Algorithm::Cycle { node_width } => (node_width * width, node_width * width),
-    };
-    let boxes: Vec<(Role, Rect)> = match definition.algorithm {
-        Algorithm::Snake { node_height, space } => {
-            snake::place(n, width, height, node_height, space)
-        }
-        Algorithm::Lin {
-            node_height,
-            arrow_width,
-            arrow_height,
-        } => lin::place(n, width, height, node_height, arrow_width, arrow_height),
-        Algorithm::Cycle { node_width } => cycle::place(n, width, height, node_width),
-    };
-    tx::with_text(definition, &boxes, items, constrained, fits)
-}
-
-/// The share of the room PowerPoint leaves unused when it stops shrinking: the first
-/// fitting step of its bisection under this is the one it keeps.
-const SLACK: f64 = 0.001;
-
-/// The scale PowerPoint settles on: 1 when `whole` is set and `fits(1)`, otherwise the
-/// first midpoint of a bisection on [0, 1] that fits and whose `slack` (the share of
-/// the binding length it leaves unused) is under [`SLACK`].
-pub(crate) fn settle(whole: bool, fits: impl Fn(f64) -> bool, slack: impl Fn(f64) -> f64) -> f64 {
-    if whole && fits(1.0) {
-        return 1.0;
-    }
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..60 {
-        let mid = (lo + hi) / 2.0;
-        if fits(mid) {
-            lo = mid;
-            if slack(mid) < SLACK {
-                return mid;
+        let def = node.shape.clone().unwrap_or_default();
+        let text = texts.remove(&n);
+        let has_words = text
+            .as_ref()
+            .is_some_and(|t| t.paragraphs.iter().any(|p| !p.text.is_empty()));
+        let line = routed[n]
+            .line
+            .then_some((routed[n].route, routed[n].head, routed[n].tail));
+        let (preset_name, geometry) = match (&def.preset, line) {
+            (_, Some((route, _, _))) => (
+                match route {
+                    Route::Straight => "straightConnector1",
+                    Route::Bent => "bentConnector3",
+                    Route::Curved => "curvedConnector3",
+                }
+                .to_string(),
+                true,
+            ),
+            (Some(p), None) if !def.hide_geom => (p.clone(), true),
+            (Some(p), None) if has_words => (p.clone(), false),
+            (None, None) if has_words => ("rect".to_string(), false),
+            _ => continue,
+        };
+        let (x, y) = e.origin(n);
+        let rect = Rect {
+            x,
+            y,
+            cx: s.w,
+            cy: s.h,
+        };
+        let frame = rect.frame();
+        let names: Vec<String> = preset(&preset_name)
+            .map(|d| d.adjusts().map(|(n, _)| n.to_string()).collect())
+            .unwrap_or_default();
+        let mut adjust: BTreeMap<usize, i64> = BTreeMap::new();
+        for (idx, val) in &def.adj {
+            if *idx >= 1 {
+                adjust.insert(*idx as usize - 1, (val * 100_000.0).round() as i64);
             }
-        } else {
-            hi = mid;
+        }
+        if let Some(a) = s.adj {
+            adjust.insert(0, (a * 100_000.0).round() as i64);
+        }
+        let adjust = adjust
+            .into_iter()
+            .filter_map(|(i, v)| Some((names.get(i)?.clone(), v)))
+            .collect();
+        let point = node.point;
+        let model_id = model
+            .pres_point(point, &node.name)
+            .map(|p| model.points[p].id.clone())
+            .unwrap_or_else(|| model.points[point].id.clone());
+        let shape = Shape {
+            model_id,
+            name: node.name.clone(),
+            style_label: node.style_lbl.clone(),
+            style_index: 0,
+            style_count: 0,
+            preset: preset_name.clone(),
+            adjust,
+            frame,
+            rotation: s.rot + def.rot,
+            flip_h: routed[n].flip_h,
+            flip_v: routed[n].flip_v,
+            geometry,
+            line,
+            text_frame: tx::text_frame(&preset_name, frame),
+            text: if line.is_some() { None } else { text },
+        };
+        shapes.push((def.z_order_off, rank, shape));
+    }
+    shapes.sort_by_key(|(z, rank, _)| (*z, *rank));
+    let mut shapes: Vec<Shape> = shapes.into_iter().map(|(_, _, s)| s).collect();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for s in &mut shapes {
+        if let Some(l) = &s.style_label {
+            let c = counts.entry(l.clone()).or_default();
+            s.style_index = *c;
+            *c += 1;
         }
     }
-    lo
+    for s in &mut shapes {
+        if let Some(l) = &s.style_label {
+            s.style_count = counts[l];
+        }
+    }
+    Some(shapes)
 }
 
-/// [`settle`] against a threshold: a scale fits up to `limit`, and its slack is
-/// how far under `limit` it is.
-pub(crate) fn settle_under(limit: f64) -> f64 {
-    settle(true, |m| m <= limit, |m| (limit - m) / limit)
+fn preorder(tree: &tree::Tree, n: usize, out: &mut Vec<usize>) {
+    out.push(n);
+    for c in &tree.nodes[n].children {
+        preorder(tree, *c, out);
+    }
 }
 
 #[cfg(test)]
@@ -181,13 +251,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_bisection_stops_at_the_first_step_within_a_thousandth() {
-        // The largest scale that fits is 7021.7/8192; PowerPoint keeps 7016/8192
-        // (`list-tall-3`), the first midpoint leaving under 0.1% unused.
+    fn the_search_keeps_its_last_fitting_probe() {
+        // `list-tall-3`: the largest scale that fits is 6/7; PowerPoint keeps 7016/8192,
+        // the tenth probe after 1/2 fitted.
         let limit = 6_000_000.0 / 7_000_000.0;
-        assert_eq!(settle_under(limit) * 8192.0, 7016.0);
-        // A scale that fits whole is kept whole; one that fits exactly is reached.
-        assert_eq!(settle_under(1.5), 1.0);
-        assert_eq!(settle_under(0.3125), 0.3125);
+        assert_eq!(search(|m| m <= limit) * 8192.0, 7016.0);
+        // `lin-7`: 1/2, 1/4 and 1/8 fail, three probes more: 963/8192.
+        let limit = 963.5 / 8192.0;
+        assert_eq!(search(|m| m <= limit) * 8192.0, 963.0);
+        // Everything fits: ten probes up to 1023/1024.
+        assert_eq!(search(|_| true), 1023.0 / 1024.0);
+        assert_eq!(search(|_| false), 0.0);
     }
 }

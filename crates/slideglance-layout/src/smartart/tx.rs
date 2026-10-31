@@ -1,33 +1,53 @@
-//! `tx`: the text each shape shows, and the one size every node's text shares.
+//! `tx`: the text a node shows, and the one size the nodes of an `op="equ"` group share.
+//!
+//! A node shows the points its `presOf` reaches: the first at the primary size
+//! (`primFontSz`), the ones under it a level deeper at the secondary size (`secFontSz`,
+//! else 0.78 of the primary rounded to a whole point) with a bullet's margin per level.
+//! A group's size starts at its constraint and comes down a point at a time to its rule's
+//! value until every node's text fits. A run that states its own size keeps it and leaves
+//! the group (SmartArt.framework `CTextAlgorithm`, REA ev_c530e3bd).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use slideglance_model::geometry::preset;
+use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
 
-use super::{Definition, Item, Rect, Role, Shape};
+use super::Rect;
+use super::engine::{EMU_PER_PT, Engine};
+use super::place::{number, param};
 use crate::Frame;
 
-/// EMU in a point.
-const EMU_PER_PT: f64 = 12_700.0;
 /// A sub-item's size against its node's text size, before rounding to a whole point.
 const SUB_ITEM: f64 = 0.78;
-/// A `tx` node with no font-size rule (an arrow) is set at this size, in points, with
-/// margins of [`DEFAULT_MARGIN`] of it.
+/// A `tx` node with no font-size constraint (an arrow) is set at this size, in points.
 const DEFAULT_PT: f64 = 36.0;
+/// A text margin with no constraint, as a share of the text size.
 const DEFAULT_MARGIN: f64 = 0.56;
+
+/// How a paragraph is aligned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Align {
+    L,
+    #[default]
+    Ctr,
+    R,
+}
 
 /// One paragraph of a shape's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Paragraph {
-    /// 0 for the item's own text, 1 for its sub-items, and so on.
+    /// 0 for the node's own text, 1 for the points under it, and so on.
     pub level: usize,
     /// In hundredths of a point.
     pub size: u32,
     pub text: String,
     /// The left margin, in EMU; the first line hangs back by as much (a bullet's room).
     pub margin: i64,
-    /// Centred; otherwise aligned left.
-    pub centred: bool,
+    pub align: Align,
+    pub bullet: bool,
+    /// Line spacing and the space after, in thousandths of a percent of the size.
+    pub line: u32,
+    pub after: u32,
 }
 
 /// A node's paragraphs and the room its text has, in EMU, insets taken off.
@@ -36,6 +56,24 @@ pub struct TextFit<'a> {
     pub paragraphs: &'a [Paragraph],
     pub width: f64,
     pub height: f64,
+}
+
+/// Where a shape's text hangs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Anchor {
+    T,
+    #[default]
+    Ctr,
+    B,
+}
+
+/// The text of one node.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Text {
+    pub paragraphs: Vec<Paragraph>,
+    /// Left, top, right and bottom insets, in EMU.
+    pub insets: [i64; 4],
+    pub anchor: Anchor,
 }
 
 /// The left margin of a bullet `size_pt` points tall, as PowerPoint sets it: a step of
@@ -52,40 +90,12 @@ fn bullet_margin(size_pt: f64) -> f64 {
     steps * 4.5 * EMU_PER_PT
 }
 
-/// The paragraphs of `item`'s node at `size_pt`: its own text, then each descendant a
-/// level deeper, at the sub-item size and with a bullet's margin per level.
-fn paragraphs(item: &Item, size_pt: f64) -> Vec<Paragraph> {
-    let sub = (size_pt * SUB_ITEM).round();
-    let centred = item.items.is_empty();
-    let mut out = vec![Paragraph {
-        level: 0,
-        size: hundredths(size_pt),
-        text: item.text.clone(),
-        margin: 0,
-        centred,
-    }];
-    fn walk(items: &[Item], level: usize, sub: f64, out: &mut Vec<Paragraph>) {
-        for item in items {
-            out.push(Paragraph {
-                level,
-                size: hundredths(sub),
-                text: item.text.clone(),
-                margin: (bullet_margin(sub) * level as f64).round() as i64,
-                centred: false,
-            });
-            walk(&item.items, level + 1, sub, out);
-        }
-    }
-    walk(&item.items, 1, sub, &mut out);
-    out
-}
-
 fn hundredths(pt: f64) -> u32 {
     (pt * 100.0).round().max(0.0) as u32
 }
 
 /// The rectangle `preset_name`'s text is laid out in, for a shape at `rect`.
-fn text_rect(preset_name: &str, rect: Rect) -> Rect {
+pub(crate) fn text_rect(preset_name: &str, rect: Rect) -> Rect {
     let Some(definition) = preset(preset_name) else {
         return rect;
     };
@@ -100,7 +110,7 @@ fn text_rect(preset_name: &str, rect: Rect) -> Rect {
 
 /// The text rectangle as PowerPoint writes it (`dsp:txXfrm`): taken in the shape's
 /// whole-EMU box, each side's inset rounded to whole EMU.
-fn text_frame(preset_name: &str, frame: Frame) -> Frame {
+pub(crate) fn text_frame(preset_name: &str, frame: Frame) -> Frame {
     let Some(definition) = preset(preset_name) else {
         return frame;
     };
@@ -116,94 +126,252 @@ fn text_frame(preset_name: &str, frame: Frame) -> Frame {
     }
 }
 
-/// The shapes of `boxes` with their text: every node's at the largest whole point from
-/// the definition's maximum down to its minimum at which `fits` says every node's
-/// paragraphs fit their text rectangle, the minimum when none does.
-///
-/// A node's text is fitted no taller than the text rectangle of a node at `constrained`,
-/// the width and height its constraints give it before the row is scaled to the frame:
-/// PowerPoint 16.114 fits a node grown narrower than it is tall in that rectangle's
-/// height, not its own (`testing/powerpoint-probes/smartart-lines`, `fit-readings.json`:
-/// one node of seven sub-items keeps 40 pt in Arial and 38 pt in Calibri whether its frame
-/// is 4700000, 5400000 or 6100000 EMU tall, and the size follows the frame's width).
-pub(super) fn with_text(
-    definition: &Definition,
-    boxes: &[(Role, Rect)],
-    items: &[Item],
-    constrained: (f64, f64),
-    fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
-) -> Vec<Shape> {
-    let (cx, cy) = constrained;
-    let tallest = text_rect(
-        definition.node_preset,
+/// What one node's text needs before its size is chosen.
+struct Node {
+    id: usize,
+    /// The points and levels it shows, each point's paragraphs.
+    lines: Vec<(usize, String, Option<u32>)>,
+    preset: String,
+    group: Option<(usize, usize)>,
+    start: f64,
+    floor: f64,
+    fixed: Option<f64>,
+    children: bool,
+}
+
+/// The paragraphs of `node` at `size_pt`.
+fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragraph> {
+    let n = node.id;
+    let sec = e
+        .values(n)
+        .get(&C::SecFontSz)
+        .copied()
+        .unwrap_or_else(|| (size_pt * SUB_ITEM).round());
+    let bullets = e
+        .tree
+        .var(n, slideglance_model::schema::dgm::VariableType::BulEnabled)
+        == "true";
+    let align = |s: &str| match s {
+        "l" => Align::L,
+        "r" => Align::R,
+        _ => Align::Ctr,
+    };
+    let (par_align, ch_align) = (
+        align(param(e, n, P::ParTxLTRAlign, "ctr")),
+        align(param(e, n, P::ShpTxLTRAlignCh, "l")),
+    );
+    let pct = |id: P, default: f64| (number(e, n, id, default) * 1000.0).round() as u32;
+    let (line_par, after_par) = (pct(P::LnSpPar, 90.0), pct(P::LnSpAfParP, 35.0));
+    let (line_ch, after_ch) = (pct(P::LnSpCh, 90.0), pct(P::LnSpAfChP, 15.0));
+    let mut out: Vec<Paragraph> = node
+        .lines
+        .iter()
+        .map(|(level, text, own)| {
+            let pt = if *level == 0 { size_pt } else { sec };
+            let size = own.unwrap_or_else(|| hundredths(pt));
+            let (line, after) = if *level == 0 {
+                (line_par, after_par)
+            } else {
+                (line_ch, after_ch)
+            };
+            Paragraph {
+                level: *level,
+                size,
+                text: text.clone(),
+                margin: if *level == 0 {
+                    0
+                } else {
+                    (bullet_margin(f64::from(size) / 100.0) * *level as f64).round() as i64
+                },
+                align: if node.children { ch_align } else { par_align },
+                bullet: *level > 0 && bullets,
+                line,
+                after,
+            }
+        })
+        .collect();
+    if out.is_empty() {
+        out.push(Paragraph {
+            level: 0,
+            size: hundredths(size_pt),
+            text: String::new(),
+            margin: 0,
+            align: par_align,
+            bullet: false,
+            line: line_par,
+            after: after_par,
+        });
+    }
+    out
+}
+
+/// The four insets of `n` at `size_pt`: its margin constraints evaluated at that size.
+fn insets(e: &Engine<'_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
+    let v = e.values_with(n, &[(C::PrimFontSz, size_pt)]);
+    let m = |k: C| {
+        v.get(&k)
+            .copied()
+            .unwrap_or(DEFAULT_MARGIN * size_pt * EMU_PER_PT)
+    };
+    [m(C::LMarg), m(C::TMarg), m(C::RMarg), m(C::BMarg)]
+}
+
+/// The room of `node`'s text at `size_pt`.
+fn room(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
+    let s = &e.st[node.id];
+    let mut r = text_rect(
+        &node.preset,
         Rect {
             x: 0.0,
             y: 0.0,
-            cx,
-            cy,
+            cx: s.w,
+            cy: s.h,
+        },
+    );
+    let (uw, uh) = s.unscaled;
+    let tallest = text_rect(
+        &node.preset,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            cx: uw,
+            cy: uh,
         },
     )
     .cy;
-    let nodes: Vec<(Rect, &Item)> = boxes
-        .iter()
-        .filter_map(|(role, rect)| match role {
-            Role::Node(i) => items.get(*i).map(|item| {
-                let mut room = text_rect(definition.node_preset, *rect);
-                room.cy = room.cy.min(tallest);
-                (room, item)
-            }),
-            Role::Arrow(_) => None,
-        })
-        .collect();
-    let mut size_pt = definition.max_font_pt.floor();
-    while size_pt > definition.min_font_pt {
-        let inset = definition.margin * size_pt * EMU_PER_PT;
-        let all = nodes.iter().all(|(rect, item)| {
-            let paragraphs = paragraphs(item, size_pt);
-            fits(&TextFit {
-                paragraphs: &paragraphs,
-                width: rect.cx - 2.0 * inset,
-                height: rect.cy - 2.0 * inset,
-            })
-        });
-        if all {
-            break;
-        }
-        size_pt -= 1.0;
+    if uw > 0.0 && uh > 0.0 {
+        r.cy = r.cy.min(tallest);
     }
-    let size_pt = size_pt.max(definition.min_font_pt);
-    boxes
-        .iter()
-        .map(|(role, rect)| match role {
-            Role::Node(i) => {
-                let item = items.get(*i).cloned().unwrap_or_default();
-                Shape {
-                    role: *role,
-                    preset: definition.node_preset,
-                    frame: rect.frame(),
-                    text_frame: text_frame(definition.node_preset, rect.frame()),
-                    inset: (definition.margin * size_pt * EMU_PER_PT).round() as i64,
-                    top: !item.items.is_empty(),
-                    paragraphs: paragraphs(&item, size_pt),
+    let [l, t, rr, b] = insets(e, node.id, size_pt);
+    (r.cx - l - rr, r.cy - t - b)
+}
+
+/// The text of every `tx` node, by node, its size chosen by `fits`.
+///
+/// A node's text is fitted no taller than the text rectangle of a node at the size its
+/// constraints give it before the search scales it: PowerPoint 16.114 fits a node grown
+/// narrower than it is tall in that rectangle's height, not its own
+/// (`testing/powerpoint-probes/smartart-lines`, `fit-readings.json`).
+pub(crate) fn texts(
+    e: &Engine<'_, '_, '_>,
+    fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
+) -> HashMap<usize, Text> {
+    let mut nodes = Vec::new();
+    for (id, node) in e.tree.nodes.iter().enumerate() {
+        if e.kind(id) != Some(A::Tx) {
+            continue;
+        }
+        let mut lines = Vec::new();
+        let mut fixed = None;
+        for (p, level) in &node.shown {
+            for w in &e.model.points[*p].text {
+                if fixed.is_none() && *level == 0 {
+                    fixed = w.size.map(|s| f64::from(s) / 100.0);
                 }
+                lines.push((*level, w.text.clone(), w.size));
             }
-            Role::Arrow(_) => Shape {
-                role: *role,
-                preset: definition.arrow_preset,
-                frame: rect.frame(),
-                text_frame: text_frame(definition.arrow_preset, rect.frame()),
-                inset: (DEFAULT_MARGIN * DEFAULT_PT * EMU_PER_PT).round() as i64,
-                top: false,
-                paragraphs: vec![Paragraph {
-                    level: 0,
-                    size: hundredths(DEFAULT_PT),
-                    text: String::new(),
-                    margin: 0,
-                    centred: true,
-                }],
+        }
+        let v = e.values(id);
+        let start = v.get(&C::PrimFontSz).copied().unwrap_or(DEFAULT_PT);
+        let floor = e.st[id]
+            .floor
+            .get(&C::PrimFontSz)
+            .copied()
+            .unwrap_or(start)
+            .min(start);
+        let preset = node
+            .shape
+            .as_ref()
+            .and_then(|s| s.preset.clone())
+            .unwrap_or_else(|| "rect".to_string());
+        let children = lines.iter().any(|(level, _, _)| *level > 0);
+        nodes.push(Node {
+            id,
+            lines,
+            preset,
+            group: if fixed.is_some() {
+                None
+            } else {
+                e.st[id].groups.get(&C::PrimFontSz).copied()
             },
-        })
-        .collect()
+            start,
+            floor,
+            fixed,
+            children,
+        });
+    }
+    let mut sizes: HashMap<usize, f64> = HashMap::new();
+    let mut done = vec![false; nodes.len()];
+    for i in 0..nodes.len() {
+        if done[i] {
+            continue;
+        }
+        let members: Vec<usize> = match nodes[i].group {
+            Some(g) => (i..nodes.len())
+                .filter(|j| nodes[*j].group == Some(g))
+                .collect(),
+            None => vec![i],
+        };
+        for m in &members {
+            done[*m] = true;
+        }
+        if let Some(f) = nodes[i].fixed {
+            sizes.insert(nodes[i].id, f);
+            continue;
+        }
+        let start = members
+            .iter()
+            .map(|m| nodes[*m].start)
+            .fold(f64::MIN, f64::max);
+        let floor = members
+            .iter()
+            .map(|m| nodes[*m].floor)
+            .fold(f64::MAX, f64::min);
+        let mut size = start.floor();
+        while size > floor {
+            let all = members.iter().all(|m| {
+                let node = &nodes[*m];
+                let ps = paragraphs(e, node, size);
+                let (width, height) = room(e, node, size);
+                fits(&TextFit {
+                    paragraphs: &ps,
+                    width,
+                    height,
+                })
+            });
+            if all {
+                break;
+            }
+            size -= 1.0;
+        }
+        let size = size.max(floor);
+        for m in members {
+            sizes.insert(nodes[m].id, size);
+        }
+    }
+    let mut out = HashMap::new();
+    for node in &nodes {
+        let size = sizes.get(&node.id).copied().unwrap_or(node.start);
+        let anchor = |s: &str| match s {
+            "t" => Anchor::T,
+            "b" => Anchor::B,
+            _ => Anchor::Ctr,
+        };
+        let a = if node.children {
+            anchor(param(e, node.id, P::TxAnchorVertCh, "t"))
+        } else {
+            anchor(param(e, node.id, P::TxAnchorVert, "mid"))
+        };
+        out.insert(
+            node.id,
+            Text {
+                paragraphs: paragraphs(e, node, size),
+                insets: insets(e, node.id, size).map(|v| v.round() as i64),
+                anchor: a,
+            },
+        );
+    }
+    out
 }
 
 #[cfg(test)]
@@ -211,19 +379,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sub_item_is_a_bullet_at_078_of_the_size() {
-        let item = Item {
-            text: "Plan".into(),
-            items: vec![Item {
-                text: "Plan one".into(),
-                items: Vec::new(),
-            }],
-        };
-        let p = paragraphs(&item, 65.0);
-        assert_eq!((p[0].size, p[0].centred), (6500, false));
-        assert_eq!((p[1].level, p[1].size, p[1].margin), (1, 5100, 285_750));
-        let p = paragraphs(&item, 16.0);
-        assert_eq!((p[1].size, p[1].margin), (1200, 114_300));
-        assert!(paragraphs(&Item::default(), 30.0)[0].centred);
+    fn a_bullet_steps_in_by_its_band() {
+        assert_eq!(bullet_margin(51.0), 285_750.0);
+        assert_eq!(bullet_margin(12.0), 114_300.0);
+        assert_eq!(bullet_margin(9.0), 57_150.0);
     }
 }
