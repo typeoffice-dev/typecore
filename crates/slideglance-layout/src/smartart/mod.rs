@@ -224,16 +224,15 @@ pub fn lay_out(
                 }
                 .frame()
             }
-            None => upright(
-                tx::text_frame(&preset_name, frame, &guides),
-                frame,
-                s.rot + s.turn + def.rot,
-            ),
+            None => upright(&preset_name, rect, frame, &guides, s.rot + s.turn + def.rot),
         };
         let shape = Shape {
             model_id,
             name: node.name.clone(),
-            style_label: node.style_lbl.clone(),
+            style_label: node
+                .style_lbl
+                .clone()
+                .or_else(|| Some(default_label(&e, n))),
             style_index: 0,
             style_count: 0,
             adjust: guides
@@ -271,23 +270,53 @@ pub fn lay_out(
     Some(shapes)
 }
 
-/// The text rectangle of a shape turned `degrees` a whole number of quarter turns, as
-/// PowerPoint writes it: the rectangle in the shape's own box turned with the shape about
-/// the box's centre (built-in `chevron2`, `hlist6`: a chevron turned a quarter turn writes
-/// its text rectangle across, centred where the turned rectangle stands).
-fn upright(text: Frame, frame: Frame, degrees: f64) -> Frame {
+/// The style label a layout node that names none draws with: by the point it stands on, a
+/// node at depth `d` takes `node{d}`, an assistant `asst{d}`, a parent transition
+/// `parChTrans1D{d}` or `parChTrans2D{d}` and a sibling transition `sibTrans1D1` or
+/// `sibTrans2D1` by its connector's dimension (measurement, built-in layouts: unlabelled
+/// shapes of first-level points take `node1`'s colours, those of second- and third-level
+/// points and the parent connectors are written black as a label the colour definition
+/// lacks, and unlabelled arrows take `sibTrans2D1`'s; ECMA-376 Part 1 §21.4.4 lists the
+/// labels).
+fn default_label(e: &engine::Engine<'_, '_, '_>, n: usize) -> String {
+    use model::Kind;
+    use slideglance_model::schema::dgm::ParameterId as P;
+    let point = e.tree.nodes[n].point;
+    let dim = || {
+        let one = place::param(e, n, P::Dim, "2D") == "1D";
+        if one { "1D" } else { "2D" }
+    };
+    match e.model.kind(point) {
+        Kind::Node => format!("node{}", e.model.depth(point).clamp(1, 4)),
+        Kind::Asst => format!("asst{}", e.model.depth(point).clamp(1, 4)),
+        Kind::ParTrans => {
+            let child = e.model.depth(point) + 1;
+            format!("parChTrans{}{}", dim(), child.clamp(1, 4))
+        }
+        Kind::SibTrans => format!("sibTrans{}1", dim()),
+        Kind::Doc | Kind::Pres => "node1".to_string(),
+    }
+}
+
+/// The text rectangle of a shape at `rect` (written `frame`), as PowerPoint writes it.
+/// Turned a whole number of quarter turns, it is the rectangle in the shape's own box
+/// turned with the shape about the box's centre (built-in `chevron2`, `hlist6`: a chevron
+/// turned a quarter turn writes its text rectangle across, centred where the turned
+/// rectangle stands).
+fn upright(
+    preset_name: &str,
+    rect: Rect,
+    frame: Frame,
+    guides: &BTreeMap<String, f64>,
+    degrees: f64,
+) -> Frame {
     let turns = (degrees / 90.0).round();
     if (degrees - turns * 90.0).abs() > 1e-9 || turns.rem_euclid(4.0) == 0.0 {
-        return text;
+        return tx::text_frame(preset_name, frame, guides);
     }
-    let (cx, cy) = (
-        frame.x as f64 + frame.cx as f64 / 2.0,
-        frame.y as f64 + frame.cy as f64 / 2.0,
-    );
-    let (tx, ty) = (
-        text.x as f64 + text.cx as f64 / 2.0 - cx,
-        text.y as f64 + text.cy as f64 / 2.0 - cy,
-    );
+    let text = tx::text_rect(preset_name, rect, guides);
+    let (cx, cy) = (rect.x + rect.cx / 2.0, rect.y + rect.cy / 2.0);
+    let (tx, ty) = (text.x + text.cx / 2.0 - cx, text.y + text.cy / 2.0 - cy);
     // Clockwise in slide space, y down.
     let (rx, ry, swap) = match turns.rem_euclid(4.0) as i64 {
         1 => (-ty, tx, true),
@@ -299,12 +328,13 @@ fn upright(text: Frame, frame: Frame, degrees: f64) -> Frame {
     } else {
         (text.cx, text.cy)
     };
-    Frame {
-        x: (cx + rx - w as f64 / 2.0).floor() as i64,
-        y: (cy + ry - h as f64 / 2.0).floor() as i64,
+    Rect {
+        x: cx + rx - w / 2.0,
+        y: cy + ry - h / 2.0,
         cx: w,
         cy: h,
     }
+    .frame()
 }
 
 /// The text nodes whose text a geometry node carries, by the geometry node: a text node
