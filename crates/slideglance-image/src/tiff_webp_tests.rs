@@ -26,7 +26,7 @@ fn eight(pixels: &Pixels) -> &[u8] {
 }
 
 /// A TIFF of `width` by `height` written by the `tiff` crate's encoder.
-fn encoded<C: colortype::ColorType>(
+pub(super) fn encoded<C: colortype::ColorType>(
     width: u32,
     height: u32,
     data: &[C::Inner],
@@ -47,7 +47,7 @@ where
 
 /// One field of a hand-written TIFF directory: SHORT (3), LONG (4),
 /// RATIONAL (5) or UNDEFINED (7) values.
-enum Field {
+pub(super) enum Field {
     Short(Vec<u16>),
     Long(Vec<u32>),
     Rational(u32, u32),
@@ -76,12 +76,23 @@ impl Field {
 
 /// A little-endian baseline TIFF holding `fields` and one strip per entry
 /// of `strips`, the strip offsets and byte counts filled in.
-fn written(fields: Vec<(u16, Field)>, strips: &[&[u8]]) -> Vec<u8> {
+pub(super) fn written(fields: Vec<(u16, Field)>, strips: &[&[u8]]) -> Vec<u8> {
+    written_as(fields, strips, (273, 279))
+}
+
+/// A little-endian baseline TIFF holding `fields` and one chunk per entry of
+/// `strips`, their offsets and byte counts filled in under the tags `tags`
+/// names: (273, 279) for strips, (324, 325) for tiles.
+pub(super) fn written_as(
+    fields: Vec<(u16, Field)>,
+    strips: &[&[u8]],
+    (offsets_tag, counts_tag): (u16, u16),
+) -> Vec<u8> {
     let mut fields = fields;
     let counts: Vec<u32> = strips.iter().map(|s| s.len() as u32).collect();
-    fields.push((279, Field::Long(counts)));
+    fields.push((counts_tag, Field::Long(counts)));
     // A placeholder sized like the real offsets, filled in below.
-    fields.push((273, Field::Long(vec![0; strips.len()])));
+    fields.push((offsets_tag, Field::Long(vec![0; strips.len()])));
     fields.sort_by_key(|(tag, _)| *tag);
     let ifd_len = 2 + 12 * fields.len() + 4;
     let mut overflow_at = 8 + ifd_len;
@@ -102,7 +113,7 @@ fn written(fields: Vec<(u16, Field)>, strips: &[&[u8]]) -> Vec<u8> {
         strip_at += strip.len();
     }
     for (tag, field) in &mut fields {
-        if *tag == 273 {
+        if *tag == offsets_tag {
             *field = Field::Long(offsets.clone());
         }
     }
@@ -138,7 +149,7 @@ fn written(fields: Vec<(u16, Field)>, strips: &[&[u8]]) -> Vec<u8> {
 }
 
 /// The fields every hand-written image states.
-fn base(width: u32, height: u32, bits: Vec<u16>, photometric: u16) -> Vec<(u16, Field)> {
+pub(super) fn base(width: u32, height: u32, bits: Vec<u16>, photometric: u16) -> Vec<(u16, Field)> {
     let samples = bits.len() as u16;
     vec![
         (256, Field::Long(vec![width])),
@@ -274,7 +285,7 @@ fn a_palette_without_its_whole_colour_map_is_refused() {
 
 /// A JPEG-compressed TIFF of `width` by `height` whose strips of
 /// `rows_per_strip` rows are `strips`, with `tables` as its `JPEGTables`.
-fn jpeg_tiff(
+pub(super) fn jpeg_tiff(
     (width, height, rows_per_strip): (u32, u32, u32),
     channels: u16,
     photometric: u16,
@@ -381,13 +392,29 @@ fn planar_samples_are_interleaved_and_an_associated_alpha_divided_out() {
 
 #[test]
 fn a_tiff_is_measured_before_it_is_decoded() {
-    // A header stating 4097 by 4097 with no pixels behind it.
-    let fields = base(4097, 4097, vec![8], 1);
+    // A header stating a side past 65535 pixels.
+    let fields = base(65_536, 1, vec![8], 1);
     assert_eq!(
         tiff(written(fields, &[&[0]])),
         Err(ImageError::TooLarge {
-            width: 4097,
-            height: 4097
+            width: 65_536,
+            height: 1
+        })
+    );
+    // A header stating 4097 by 4097 with no pixels behind it, read a strip at
+    // a time: the strip is found short.
+    let fields = base(4097, 4097, vec![8], 1);
+    assert!(matches!(
+        tiff(written(fields, &[&[0]])),
+        Err(ImageError::Malformed(_))
+    ));
+    // One strip of more than the decoder holds whole.
+    let fields = base(8193, 8193, vec![8], 1);
+    assert_eq!(
+        tiff(written(fields, &[&[0]])),
+        Err(ImageError::TooLarge {
+            width: 8193,
+            height: 8193
         })
     );
     assert!(matches!(
@@ -397,7 +424,7 @@ fn a_tiff_is_measured_before_it_is_decoded() {
 }
 
 /// A lossless WebP of `width` by `height` RGBA pixels.
-fn webp(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+pub(super) fn webp(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     WebPEncoder::new_lossless(&mut out)
         .encode(rgba, width, height, ExtendedColorType::Rgba8)
@@ -417,9 +444,10 @@ fn a_webp_decodes_to_its_pixels_and_its_size_is_read_first() {
     assert_eq!(got[11], 0);
     assert_eq!(&got[12..], &pixels[12..]);
 
-    // A VP8L header stating 4097 by 4097: width and height minus one in 14
-    // bits each after the signature byte.
-    let (w, h) = (4096u32, 4096u32);
+    // A VP8L header stating 8193 by 8193, more than the decoder is let hold
+    // whole: width and height minus one in 14 bits each after the signature
+    // byte.
+    let (w, h) = (8192u32, 8192u32);
     let bits = w | (h << 14);
     let mut vp8l = vec![0x2F];
     vp8l.extend_from_slice(&bits.to_le_bytes());
@@ -431,8 +459,8 @@ fn a_webp_decodes_to_its_pixels_and_its_size_is_read_first() {
     assert_eq!(
         decode(&image(ImageFormat::Webp, file)),
         Err(ImageError::TooLarge {
-            width: 4097,
-            height: 4097
+            width: 8193,
+            height: 8193
         })
     );
 }

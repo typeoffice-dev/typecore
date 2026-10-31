@@ -6,23 +6,26 @@
 //! (`BlackIsZero`) instead: the same samples, every compression the crate
 //! decodes, unscaled. The colour map holds `3 << bits` 16-bit levels, every
 //! red, then every green, then every blue (TIFF 6.0, section 5), so the
-//! pixels come back at 16 bits a channel with nothing rounded away.
+//! pixels come back at 16 bits a channel with nothing rounded away. A
+//! picture past the budget is read a row of strips or tiles at a time into
+//! the reduction's sums.
 
 use std::io::Cursor;
 
-use tiff::decoder::{Decoder, DecodingResult, Limits};
+use tiff::ColorType;
+use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
-use tiff::{ColorType, TiffError};
 
-use crate::{ImageError, MAX_PIXELS, Pixels, Samples, check_size};
+use crate::from_tiff::{Band, Bands, limits, malformed};
+use crate::reduce::{self, Rows};
+use crate::{ImageError, Pixels, Samples};
 
 /// `PhotometricInterpretation` 1: grey, zero black.
 const BLACK_IS_ZERO: u16 = 1;
 /// `PhotometricInterpretation` 3: each sample indexes the colour map.
 pub(crate) const RGB_PALETTE: u16 = 3;
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
-    let malformed = |e: TiffError| ImageError::Malformed(e.to_string());
+pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let map = decoder
         .find_tag_unsigned_vec::<u16>(Tag::ColorMap)
@@ -33,10 +36,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
     let grey = with_photometric(bytes, BLACK_IS_ZERO)?;
     let mut decoder = Decoder::new(Cursor::new(grey.as_slice())).map_err(malformed)?;
     let (width, height) = decoder.dimensions().map_err(malformed)?;
-    check_size(width, height)?;
-    let mut limits = Limits::default();
-    limits.decoding_buffer_size = usize::try_from(MAX_PIXELS).unwrap_or(usize::MAX);
-    let mut decoder = decoder.with_limits(limits);
+    let plan = reduce::plan(width, height, budget)?;
+    let mut decoder = decoder.with_limits(limits(plan));
     let bits = match decoder.colortype().map_err(malformed)? {
         ColorType::Gray(bits @ (1 | 2 | 4 | 8)) => bits,
         other => {
@@ -51,6 +52,34 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
             map.len()
         )));
     }
+    let entries = 1usize << bits;
+    let colour_of = |i: u8| {
+        let i = usize::from(i);
+        [map[i], map[entries + i], map[2 * entries + i], u16::MAX]
+    };
+    if plan.reduces() {
+        let bands = Bands::new(&decoder, plan, 1, usize::from(bits))?;
+        let mut rows = Rows::<u16>::new(plan);
+        let mut line = Vec::with_capacity(width as usize * 4);
+        for r in 0..bands.count() {
+            let Band::U8(v) = bands.read(&mut decoder, r)? else {
+                return Err(ImageError::Malformed(String::from(
+                    "palette indices wider than 8 bits",
+                )));
+            };
+            let indices = unpacked(&v, width as usize, bands.rows(r), bits)?;
+            for row in indices.chunks_exact(width as usize) {
+                line.clear();
+                line.extend(row.iter().flat_map(|&i| colour_of(i)));
+                rows.push(&line);
+            }
+        }
+        return Ok(Pixels {
+            width: plan.out_width(),
+            height: plan.out_height(),
+            samples: Samples::Sixteen(rows.finish()?),
+        });
+    }
     let mut result = DecodingResult::U8(Vec::new());
     decoder
         .read_image_to_buffer(&mut result)
@@ -61,11 +90,9 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
         )));
     };
     let indices = unpacked(&samples, width as usize, height as usize, bits)?;
-    let entries = 1usize << bits;
     let mut out = Vec::with_capacity(indices.len() * 4);
     for i in indices {
-        let i = usize::from(i);
-        out.extend_from_slice(&[map[i], map[entries + i], map[2 * entries + i], u16::MAX]);
+        out.extend_from_slice(&colour_of(i));
     }
     Ok(Pixels {
         width,

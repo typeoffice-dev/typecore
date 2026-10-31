@@ -7,7 +7,7 @@ use slideglance_draw::SvgOrigin;
 
 use super::*;
 
-fn image(format: ImageFormat, bytes: Vec<u8>) -> ImageData {
+pub(super) fn image(format: ImageFormat, bytes: Vec<u8>) -> ImageData {
     ImageData {
         format,
         bytes: Arc::from(bytes),
@@ -17,7 +17,7 @@ fn image(format: ImageFormat, bytes: Vec<u8>) -> ImageData {
 }
 
 /// A PNG of `width` by `height` in `colour` at `depth`, holding `data`.
-fn png_file(
+pub(super) fn png_file(
     width: u32,
     height: u32,
     colour: ColorType,
@@ -201,30 +201,33 @@ fn a_bmp_is_read_bottom_up_into_rgba() {
     );
 }
 
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// One PNG chunk of `kind` holding `body`, appended to `out`.
+pub(super) fn chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
+    out.extend_from_slice(&u32::try_from(body.len()).expect("small").to_be_bytes());
+    let mut covered = kind.to_vec();
+    covered.extend_from_slice(body);
+    out.extend_from_slice(&covered);
+    out.extend_from_slice(&crc32(&covered).to_be_bytes());
+}
+
 /// A PNG whose header states `width` by `height` and holds one empty data
 /// chunk: a few dozen bytes that claim a huge picture.
-fn png_claiming(width: u32, height: u32) -> Vec<u8> {
-    fn crc32(bytes: &[u8]) -> u32 {
-        let mut crc = u32::MAX;
-        for byte in bytes {
-            crc ^= u32::from(*byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
-        out.extend_from_slice(&u32::try_from(body.len()).expect("small").to_be_bytes());
-        let mut covered = kind.to_vec();
-        covered.extend_from_slice(body);
-        out.extend_from_slice(&covered);
-        out.extend_from_slice(&crc32(&covered).to_be_bytes());
-    }
+pub(super) fn png_claiming(width: u32, height: u32) -> Vec<u8> {
     let mut header = Vec::new();
     header.extend_from_slice(&width.to_be_bytes());
     header.extend_from_slice(&height.to_be_bytes());
@@ -237,25 +240,25 @@ fn png_claiming(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[test]
-fn a_picture_past_the_budget_is_refused_before_it_is_decoded() {
-    let claim = png_claiming(65_535, 65_535);
+fn a_side_past_the_largest_is_refused_and_a_huge_claim_with_no_pixels_is_malformed() {
+    let claim = png_claiming(65_536, 2);
     assert!(claim.len() < 100);
     assert_eq!(
         decode(&image(ImageFormat::Png, claim)),
         Err(ImageError::TooLarge {
-            width: 65_535,
-            height: 65_535
+            width: 65_536,
+            height: 2
         })
     );
-    assert_eq!(
-        check_size(4096, 4097),
-        Err(ImageError::TooLarge {
-            width: 4096,
-            height: 4097
-        })
-    );
-    assert_eq!(check_size(4096, 4096), Ok(()));
-    assert_eq!(check_size(0, 4), Err(ImageError::Empty));
+    // Decoded reduced, row by row: the missing rows are found missing.
+    assert!(matches!(
+        decode(&image(ImageFormat::Png, png_claiming(65_535, 65_535))),
+        Err(ImageError::Malformed(_))
+    ));
+    assert!(matches!(
+        decode(&image(ImageFormat::Png, png_claiming(0, 4))),
+        Err(ImageError::Empty | ImageError::Malformed(_))
+    ));
 }
 
 #[test]

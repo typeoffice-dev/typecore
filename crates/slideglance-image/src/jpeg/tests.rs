@@ -20,7 +20,7 @@ macro_rules! fixture {
 }
 
 fn decoded(bytes: &[u8]) -> Pixels {
-    let pixels = decode(bytes).expect("decoded");
+    let pixels = decode(bytes, crate::MAX_PIXELS).expect("decoded");
     assert_eq!((pixels.width, pixels.height), (64, 64));
     pixels
 }
@@ -71,7 +71,8 @@ fn the_baseline_decode_agrees_with_zune_jpeg() {
     // This decoder gives djpeg's pixels for every DCT fixture; `zune-jpeg` upsamples the
     // chroma its own way, 4 levels apart at most here.
     let ours = eight(&decoded(fixture!("baseline")));
-    let zune = crate::from_jpeg::decode(fixture!("baseline")).expect("zune decodes it");
+    let zune =
+        crate::from_jpeg::decode(fixture!("baseline"), crate::MAX_PIXELS).expect("zune decodes it");
     let delta = max_delta(&ours, &zune.to_rgba8());
     assert!(delta <= 4, "{delta}");
 }
@@ -157,5 +158,5 @@ fn a_frame_this_decoder_does_not_read_is_refused() {
         0xFF, 0xD8, 0xFF, 0xC5, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
         0xFF, 0xD9,
     ];
-    assert!(decode(&file).is_err());
+    assert!(decode(&file, crate::MAX_PIXELS).is_err());
 }
