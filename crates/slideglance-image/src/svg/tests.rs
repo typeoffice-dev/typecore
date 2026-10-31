@@ -65,6 +65,20 @@ fn a_rectangle_is_a_filled_path_in_a_root_stretched_to_the_box() {
     assert_eq!(p.path.elements()[0], PathEl::MoveTo(Point::new(10.0, 10.0)));
 }
 
+/// A blended group draws as a normal one and is no loss: PowerPoint 16.114 drew every
+/// `mix-blend-mode` as normal (testing/powerpoint-probes/pictures-text, `svgblend`).
+#[test]
+fn a_blend_mode_draws_as_normal() {
+    for mode in ["multiply", "screen", "difference", "luminosity"] {
+        let picture = read(&format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50"><rect width="50" height="50" fill="#f08000"/><g style="mix-blend-mode:{mode}"><circle cx="25" cy="25" r="10" fill="#d23c8c"/></g></svg>"##
+        ));
+        assert!(picture.losses.is_empty(), "{mode}: {:?}", picture.losses);
+        let paths = count(&picture, |i| matches!(i, Item::Path(_)));
+        assert_eq!(paths, 2, "{mode}");
+    }
+}
+
 #[test]
 fn a_gradient_folds_the_fill_opacity_into_its_stops() {
     let picture = read(
