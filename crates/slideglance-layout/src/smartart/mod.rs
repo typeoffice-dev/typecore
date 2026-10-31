@@ -359,7 +359,12 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_>) -> BTreeMap<usize, 
         let points: Vec<usize> = node.shown.iter().map(|(p, _)| *p).collect();
         // The node it moves with (`moveWith`, `numberedtitlelist`: the text of a point and its
         // children on the rectangle showing the point), else the one showing the same points.
-        let target = tree.nodes[parent].children.iter().copied().find(|g| {
+        // Searched among the parent's descendants in document order (built-in
+        // `blockdescendinglist`: a turned text node carries its words onto the picture
+        // block its sibling holds).
+        let mut under = Vec::new();
+        preorder(tree, parent, &mut under);
+        let target = under.into_iter().skip(1).find(|g| {
             let n = &tree.nodes[*g];
             let shows = match &node.move_with {
                 Some(name) => n.name == *name && n.point == node.point,
