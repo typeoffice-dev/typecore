@@ -260,25 +260,12 @@ impl<'a> Model<'a> {
     }
 
     /// The points one step along `axis` from `at`, in document order.
-    pub fn axis(&self, at: usize, axis: &dgm::AxisType, ch_max: Option<usize>) -> Vec<usize> {
+    pub fn axis(&self, at: usize, axis: &dgm::AxisType) -> Vec<usize> {
         use dgm::AxisType as X;
         match axis {
             X::None => Vec::new(),
             X::SelfValue => vec![at],
-            X::Ch => {
-                let mut out = Vec::new();
-                let mut nodes = 0;
-                for c in &self.children[at] {
-                    if matches!(self.kind(*c), Kind::Node | Kind::Asst) {
-                        nodes += 1;
-                    }
-                    if ch_max.is_some_and(|m| nodes > m) {
-                        break;
-                    }
-                    out.push(*c);
-                }
-                out
-            }
+            X::Ch => self.children[at].clone(),
             X::Des => {
                 let mut out = Vec::new();
                 self.descendants(at, &mut out);

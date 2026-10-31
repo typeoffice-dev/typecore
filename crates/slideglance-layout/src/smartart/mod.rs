@@ -171,8 +171,9 @@ pub fn lay_out(
         let (preset_name, geometry) = match (&def.preset, &r.path) {
             (_, Some(_)) => (String::new(), true),
             // A connector shape drawn in two dimensions is an arrow (measurement
-            // `conn-lin-2D`).
-            (None, None) if def.conn => ("rightArrow".to_string(), true),
+            // `conn-lin-2D`); with its geometry hidden it draws only its words (`process1`:
+            // the arrows' empty `connectorText` is not drawn).
+            (None, None) if def.conn && !def.hide_geom => ("rightArrow".to_string(), true),
             (Some(p), None) if !def.hide_geom => (p.clone(), true),
             (Some(p), None) if has_words => (p.clone(), false),
             (None, None) if has_words => ("rect".to_string(), false),
@@ -261,8 +262,8 @@ pub fn lay_out(
 }
 
 /// The text nodes whose text a geometry node carries, by the geometry node: a text node
-/// that draws no geometry (`hideGeom`, or no shape type) merges into a sibling that draws
-/// one, shows the same points and has no text of its own (measurement
+/// that draws no geometry (`hideGeom`, or no shape type) merges into the sibling it moves
+/// with, or into one that draws a shape, shows the same points and has no text of its own (measurement
 /// `testing/powerpoint-probes/smartart-algorithms`, `pyra-acct`).
 fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_>) -> BTreeMap<usize, usize> {
     use slideglance_model::schema::dgm::AlgorithmType as A;
@@ -280,14 +281,22 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_>) -> BTreeMap<usize, 
         }
         let Some(parent) = node.parent else { continue };
         let points: Vec<usize> = node.shown.iter().map(|(p, _)| *p).collect();
+        // The node it moves with (`moveWith`, `numberedtitlelist`: the text of a point and its
+        // children on the rectangle showing the point), else the one showing the same points.
         let target = tree.nodes[parent].children.iter().copied().find(|g| {
             let n = &tree.nodes[*g];
+            let shows = match &node.move_with {
+                Some(name) => n.name == *name && n.point == node.point,
+                None => {
+                    n.kind() != Some(A::Tx)
+                        && n.shown.iter().map(|(p, _)| *p).collect::<Vec<_>>() == points
+                }
+            };
             *g != t
-                && n.kind() != Some(A::Tx)
+                && shows
                 && n.shape
                     .as_ref()
                     .is_some_and(|s| s.preset.is_some() && !s.hide_geom)
-                && n.shown.iter().map(|(p, _)| *p).collect::<Vec<_>>() == points
                 && !out.contains_key(g)
                 && (e.st[*g].w > 0.0 || e.st[*g].h > 0.0)
         });
