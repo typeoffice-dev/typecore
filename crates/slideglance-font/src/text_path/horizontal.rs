@@ -216,3 +216,15 @@ pub fn glyph_outline(
         .outline_glyph(ttf_parser::GlyphId(id), &mut builder);
     builder.commands
 }
+
+/// Whether the glyph `id` of `face` is drawn from a colour image (an `sbix`, `CBDT` or `EBDT`
+/// bitmap, an `SVG ` document or a `COLR` layering) rather than from its outline alone: a
+/// colour emoji. Such a glyph may have no outline at all.
+#[must_use]
+pub fn glyph_is_coloured(face: &FontFace, id: u16) -> bool {
+    let parsed = face.face();
+    let glyph = ttf_parser::GlyphId(id);
+    parsed.is_color_glyph(glyph)
+        || parsed.glyph_svg_image(glyph).is_some()
+        || parsed.glyph_raster_image(glyph, u16::MAX).is_some()
+}

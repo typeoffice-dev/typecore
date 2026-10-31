@@ -182,8 +182,8 @@ pub use text_measurer::{
 };
 pub use text_path::{
     DEFAULT_DECIMAL_PLACES, GlyphAdvances, OutlineCommand, UprightGlyph, UprightOutline,
-    glyph_outline, glyphs_to_outline, glyphs_to_svg_path, outline_to_svg_path, text_to_outline,
-    text_to_svg_path, text_to_svg_path_kerned, text_to_svg_path_with_precision,
+    glyph_is_coloured, glyph_outline, glyphs_to_outline, glyphs_to_svg_path, outline_to_svg_path,
+    text_to_outline, text_to_svg_path, text_to_svg_path_kerned, text_to_svg_path_with_precision,
     upright_char_outline, upright_char_to_svg_path,
 };
 pub use ttc::{extract_first_ttc_face, extract_ttc_faces, is_ttc, parse_font_data, ttc_face_count};
