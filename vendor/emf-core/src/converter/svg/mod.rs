@@ -25,8 +25,21 @@ use crate::{
     imports::*,
     parser::{
         emf_plus::{
-            EmfPlusDrawImage, EmfPlusHeader, is_emf_plus_comment,
-            objects::EmfPlusObjectData,
+            EmfPlusBeginContainer, EmfPlusBeginContainerNoParams,
+            EmfPlusClear, EmfPlusDrawArc, EmfPlusDrawBeziers,
+            EmfPlusDrawClosedCurve, EmfPlusDrawCurve, EmfPlusDrawDriverString,
+            EmfPlusDrawEllipse, EmfPlusDrawImage, EmfPlusDrawImagePoints,
+            EmfPlusDrawLines, EmfPlusDrawPath, EmfPlusDrawPie,
+            EmfPlusDrawRects, EmfPlusDrawString, EmfPlusEndContainer,
+            EmfPlusFillClosedCurve, EmfPlusFillEllipse, EmfPlusFillPath,
+            EmfPlusFillPie, EmfPlusFillPolygon, EmfPlusFillRects,
+            EmfPlusFillRegion, EmfPlusHeader, EmfPlusMultiplyWorldTransform,
+            EmfPlusOffsetClip, EmfPlusResetClip, EmfPlusResetWorldTransform,
+            EmfPlusRestore, EmfPlusRotateWorldTransform, EmfPlusSave,
+            EmfPlusScaleWorldTransform, EmfPlusSetClipPath,
+            EmfPlusSetClipRect, EmfPlusSetClipRegion, EmfPlusSetPageTransform,
+            EmfPlusSetWorldTransform, EmfPlusTranslateWorldTransform,
+            is_emf_plus_comment, objects::EmfPlusObjectData,
         },
         *,
     },
@@ -3119,6 +3132,32 @@ impl crate::converter::Player for SVGPlayer {
     }
 }
 
+/// Delegates EMF+ records to [`emf_plus::State`] and pushes the
+/// elements each one draws under its record number.
+macro_rules! emf_plus_records {
+    ($($method:ident: $record:ty => $state:ident),+ $(,)?) => {
+        $(
+            #[cfg_attr(feature = "tracing", tracing::instrument(
+                level = tracing::Level::TRACE,
+                skip(self),
+                err(level = tracing::Level::ERROR, Display),
+            ))]
+            fn $method(
+                mut self,
+                record_number: usize,
+                record: $record,
+            ) -> Result<Self, PlayError> {
+                let nodes = self.emf_plus.$state(&record, &mut self.definitions);
+                for node in nodes {
+                    self.push_element(record_number, node);
+                }
+
+                Ok(self)
+            }
+        )+
+    };
+}
+
 impl EmfPlusPlayer for SVGPlayer {
     #[cfg_attr(feature = "tracing", tracing::instrument(
         level = tracing::Level::TRACE,
@@ -3130,7 +3169,7 @@ impl EmfPlusPlayer for SVGPlayer {
         record_number: usize,
         record: EmfPlusHeader,
     ) -> Result<Self, PlayError> {
-        self.emf_plus.set_dual(record.dual);
+        self.emf_plus.header(&record);
 
         Ok(self)
     }
@@ -3151,46 +3190,44 @@ impl EmfPlusPlayer for SVGPlayer {
         Ok(self)
     }
 
-    #[cfg_attr(feature = "tracing", tracing::instrument(
-        level = tracing::Level::TRACE,
-        skip(self),
-        err(level = tracing::Level::ERROR, Display),
-    ))]
-    fn emf_plus_draw_image(
-        mut self,
-        record_number: usize,
-        record: EmfPlusDrawImage,
-    ) -> Result<Self, PlayError> {
-        let Some(draw) = self.emf_plus.resolve_draw_image(&record) else {
-            return Ok(self);
-        };
-
-        let image = Node::new("image")
-            .set("x", "0")
-            .set("y", "0")
-            .set("width", draw.image_width)
-            .set("height", draw.image_height)
-            .set("href", draw.href);
-        let viewport = Node::new("svg")
-            .set("x", draw.destination.x)
-            .set("y", draw.destination.y)
-            .set("width", draw.destination.width)
-            .set("height", draw.destination.height)
-            .set(
-                "viewBox",
-                format!(
-                    "{} {} {} {}",
-                    draw.source.x,
-                    draw.source.y,
-                    draw.source.width,
-                    draw.source.height,
-                ),
-            )
-            .set("preserveAspectRatio", "none")
-            .add(image);
-
-        self.push_element(record_number, viewport);
-
-        Ok(self)
+    emf_plus_records! {
+        emf_plus_clear: EmfPlusClear => clear,
+        emf_plus_draw_arc: EmfPlusDrawArc => draw_arc,
+        emf_plus_draw_beziers: EmfPlusDrawBeziers => draw_beziers,
+        emf_plus_draw_closed_curve: EmfPlusDrawClosedCurve => draw_closed_curve,
+        emf_plus_draw_curve: EmfPlusDrawCurve => draw_curve,
+        emf_plus_draw_driver_string: EmfPlusDrawDriverString => draw_driver_string,
+        emf_plus_draw_ellipse: EmfPlusDrawEllipse => draw_ellipse,
+        emf_plus_draw_image: EmfPlusDrawImage => draw_image,
+        emf_plus_draw_image_points: EmfPlusDrawImagePoints => draw_image_points,
+        emf_plus_draw_lines: EmfPlusDrawLines => draw_lines,
+        emf_plus_draw_path: EmfPlusDrawPath => draw_path,
+        emf_plus_draw_pie: EmfPlusDrawPie => draw_pie,
+        emf_plus_draw_rects: EmfPlusDrawRects => draw_rects,
+        emf_plus_draw_string: EmfPlusDrawString => draw_string,
+        emf_plus_fill_closed_curve: EmfPlusFillClosedCurve => fill_closed_curve,
+        emf_plus_fill_ellipse: EmfPlusFillEllipse => fill_ellipse,
+        emf_plus_fill_path: EmfPlusFillPath => fill_path,
+        emf_plus_fill_pie: EmfPlusFillPie => fill_pie,
+        emf_plus_fill_polygon: EmfPlusFillPolygon => fill_polygon,
+        emf_plus_fill_rects: EmfPlusFillRects => fill_rects,
+        emf_plus_fill_region: EmfPlusFillRegion => fill_region,
+        emf_plus_begin_container: EmfPlusBeginContainer => begin_container,
+        emf_plus_begin_container_no_params: EmfPlusBeginContainerNoParams => begin_container_no_params,
+        emf_plus_end_container: EmfPlusEndContainer => end_container,
+        emf_plus_restore: EmfPlusRestore => restore,
+        emf_plus_save: EmfPlusSave => save,
+        emf_plus_offset_clip: EmfPlusOffsetClip => offset_clip,
+        emf_plus_reset_clip: EmfPlusResetClip => reset_clip,
+        emf_plus_set_clip_path: EmfPlusSetClipPath => set_clip_path,
+        emf_plus_set_clip_rect: EmfPlusSetClipRect => set_clip_rect,
+        emf_plus_set_clip_region: EmfPlusSetClipRegion => set_clip_region,
+        emf_plus_multiply_world_transform: EmfPlusMultiplyWorldTransform => multiply_world_transform,
+        emf_plus_reset_world_transform: EmfPlusResetWorldTransform => reset_world_transform,
+        emf_plus_rotate_world_transform: EmfPlusRotateWorldTransform => rotate_world_transform,
+        emf_plus_scale_world_transform: EmfPlusScaleWorldTransform => scale_world_transform,
+        emf_plus_set_page_transform: EmfPlusSetPageTransform => set_page_transform,
+        emf_plus_set_world_transform: EmfPlusSetWorldTransform => set_world_transform,
+        emf_plus_translate_world_transform: EmfPlusTranslateWorldTransform => translate_world_transform,
     }
 }
