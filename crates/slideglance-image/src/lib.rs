@@ -29,6 +29,7 @@ mod from_gif;
 mod from_jpeg;
 mod from_png;
 mod from_tiff;
+mod gif_frames;
 mod header;
 mod jpeg;
 mod svg;
@@ -45,6 +46,7 @@ use std::sync::Arc;
 use image::ImageFormat as Codec;
 use slideglance_draw::{Alpha, DrawError, ImageData, ImageFormat};
 
+pub use gif_frames::{GifAnimation, GifFrame, SHORT_DELAY, gif_animation};
 pub use header::{Header, tiff_header, webp_header};
 pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 
