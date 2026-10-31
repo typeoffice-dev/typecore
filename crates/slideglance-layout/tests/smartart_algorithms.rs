@@ -1,0 +1,271 @@
+//! Each SmartArt algorithm laid out from a layout definition written for it: where it puts
+//! the nodes by the rules `slideglance_layout::smartart` documents (the REA evidence in each
+//! module), on small definitions whose numbers can be checked by hand.
+
+use slideglance_layout::smartart::{Shape, lay_out};
+use slideglance_model::read_part;
+use slideglance_model::schema::dgm;
+
+const NS: &str = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+/// One item: its text and its children.
+struct It(&'static str, Vec<It>);
+
+fn leaf(t: &'static str) -> It {
+    It(t, Vec::new())
+}
+
+/// A data model of `items` under the doc point; an item whose text starts with `*` is an
+/// assistant.
+fn data(items: &[It]) -> dgm::DataModelRoot {
+    let mut pts = vec![
+        r#"<dgm:pt modelId="doc" type="doc"><dgm:t><a:bodyPr/><a:p/></dgm:t></dgm:pt>"#.to_string(),
+    ];
+    let mut cxns = Vec::new();
+    fn walk(parent: &str, items: &[It], pts: &mut Vec<String>, cxns: &mut Vec<String>) {
+        for (i, It(text, kids)) in items.iter().enumerate() {
+            let id = format!("{parent}.{i}");
+            let (kind, text) = match text.strip_prefix('*') {
+                Some(t) => (r#" type="asst""#, t),
+                None => ("", *text),
+            };
+            pts.push(format!(
+                r#"<dgm:pt modelId="{id}"{kind}><dgm:t><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></dgm:t></dgm:pt>"#
+            ));
+            pts.push(format!(
+                r#"<dgm:pt modelId="{id}p" type="parTrans" cxnId="{id}c"/>"#
+            ));
+            pts.push(format!(
+                r#"<dgm:pt modelId="{id}s" type="sibTrans" cxnId="{id}c"/>"#
+            ));
+            cxns.push(format!(
+                r#"<dgm:cxn modelId="{id}c" srcId="{parent}" destId="{id}" srcOrd="{i}" destOrd="0" parTransId="{id}p" sibTransId="{id}s"/>"#
+            ));
+            walk(&id, kids, pts, cxns);
+        }
+    }
+    walk("doc", items, &mut pts, &mut cxns);
+    let xml = format!(
+        r#"<dgm:dataModel {NS}><dgm:ptLst>{}</dgm:ptLst><dgm:cxnLst>{}</dgm:cxnLst></dgm:dataModel>"#,
+        pts.concat(),
+        cxns.concat()
+    );
+    read_part(xml.as_bytes()).unwrap()
+}
+
+fn def(root: &str) -> dgm::DiagramDefinition {
+    let xml = format!(r#"<dgm:layoutDef {NS}>{root}</dgm:layoutDef>"#);
+    read_part(xml.as_bytes()).unwrap()
+}
+
+fn run(items: &[It], root: &str, w: f64, h: f64) -> Vec<Shape> {
+    lay_out(&data(items), &def(root), w, h, &mut |_| true).unwrap()
+}
+
+fn boxes(shapes: &[Shape], name: &str) -> Vec<(i64, i64, i64, i64)> {
+    shapes
+        .iter()
+        .filter(|s| s.name == name)
+        .map(|s| (s.frame.x, s.frame.y, s.frame.cx, s.frame.cy))
+        .collect()
+}
+
+/// A text node 1000 by 500 EMU (sizes in millimetres for the definition: 1 mm is 36000).
+const NODE: &str = r#"<dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode>"#;
+
+fn three() -> Vec<It> {
+    vec![leaf("A"), leaf("B"), leaf("C")]
+}
+
+#[test]
+fn snake_breaks_lines_at_a_fixed_count_and_grows_from_the_top_right() {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="snake"><dgm:param type="bkpt" val="fixed"/><dgm:param type="bkPtFixedVal" val="2"/><dgm:param type="grDir" val="tR"/><dgm:param type="off" val="off"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="5"/><dgm:constr type="sp" val="1"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node">{NODE}</dgm:forEach></dgm:layoutNode>"#
+    );
+    let shapes = run(&three(), &root, 3_600_000.0, 3_600_000.0);
+    let b = boxes(&shapes, "n");
+    // Two in the first line, the third below them, right-aligned: the block is
+    // 720000 by 396000 centred in the frame.
+    let (x0, y0) = ((3_600_000 - 720_000) / 2, (3_600_000 - 396_000) / 2);
+    assert_eq!(b[0], (x0 + 360_000, y0, 360_000, 180_000));
+    assert_eq!(b[1], (x0, y0, 360_000, 180_000));
+    assert_eq!(b[2], (x0 + 360_000, y0 + 216_000, 360_000, 180_000));
+}
+
+#[test]
+fn snake_shrinks_by_the_shared_search_when_a_line_cannot_hold_a_node() {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="snake"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w" fact="2"/><dgm:constr type="h" for="ch" forName="n" refType="w" refFor="ch" refForName="n" fact="0.1"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node">{NODE}</dgm:forEach></dgm:layoutNode>"#
+    );
+    let shapes = run(&[leaf("A")], &root, 1_000_000.0, 1_000_000.0);
+    // Twice the frame's width: the first probe, 1/2, fits exactly and every probe above it
+    // fails, so 1/2 is kept.
+    assert_eq!(boxes(&shapes, "n")[0].2, 1_000_000);
+    let shapes = run(
+        &[leaf("A")],
+        &root.replace(r#"fact="2""#, r#"fact="3""#),
+        1_000_000.0,
+        1_000_000.0,
+    );
+    // Three times: 1/2 fails and 1/4 fits, so eleven probes reach 682/2048.
+    assert_eq!(
+        boxes(&shapes, "n")[0].2,
+        (3_000_000.0 * 682.0 / 2048.0) as i64
+    );
+}
+
+#[test]
+fn lin_runs_from_the_right_and_centres_across() {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node">{NODE}</dgm:forEach></dgm:layoutNode>"#
+    );
+    let shapes = run(&three(), &root, 1_800_000.0, 1_000_000.0);
+    let b = boxes(&shapes, "n");
+    let x0 = (1_800_000 - 1_080_000) / 2;
+    let y = (1_000_000 - 180_000) / 2;
+    assert_eq!(b[0], (x0 + 720_000, y, 360_000, 180_000));
+    assert_eq!(b[2], (x0, y, 360_000, 180_000));
+}
+
+#[test]
+fn choose_picks_the_branch_by_count() {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:choose><dgm:if func="cnt" axis="ch" ptType="node" op="gte" val="3"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg></dgm:if><dgm:else><dgm:alg type="lin"/></dgm:else></dgm:choose><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node">{NODE}</dgm:forEach></dgm:layoutNode>"#
+    );
+    let down = boxes(&run(&three(), &root, 3_600_000.0, 3_600_000.0), "n");
+    assert_eq!(down[0].0, down[1].0);
+    assert!(down[1].1 > down[0].1);
+    let across = boxes(
+        &run(&[leaf("A"), leaf("B")], &root, 3_600_000.0, 3_600_000.0),
+        "n",
+    );
+    assert_eq!(across[0].1, across[1].1);
+}
+
+#[test]
+fn for_each_steps_and_starts_from_the_end() {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node" st="-1" step="-2">{NODE}</dgm:forEach></dgm:layoutNode>"#
+    );
+    let shapes = run(
+        &[leaf("A"), leaf("B"), leaf("C"), leaf("D")],
+        &root,
+        3_600_000.0,
+        3_600_000.0,
+    );
+    let texts: Vec<String> = shapes
+        .iter()
+        .map(|s| s.text.as_ref().unwrap().paragraphs[0].text.clone())
+        .collect();
+    assert_eq!(texts, ["D", "B"]);
+}
+
+/// An organisation chart: each node's composite box over its children's hierChild.
+fn org() -> String {
+    r#"<dgm:layoutNode name="root"><dgm:alg type="hierChild"/><dgm:constrLst><dgm:constr type="w" for="des" forName="box" val="10"/><dgm:constr type="h" for="des" forName="box" val="5"/><dgm:constr type="sibSp" for="des" forName="kids" val="2"/><dgm:constr type="sp" for="des" forName="sub" val="3"/><dgm:constr type="sibSp" val="2"/></dgm:constrLst><dgm:forEach name="each" axis="ch" ptType="node"><dgm:layoutNode name="sub"><dgm:alg type="hierRoot"/><dgm:layoutNode name="box" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach ref="each"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#.to_string()
+}
+
+#[test]
+fn hier_root_centres_its_children_under_it() {
+    let items = [It("Boss", vec![leaf("A"), leaf("B")])];
+    let shapes = run(&items, &org(), 3_600_000.0, 3_600_000.0);
+    let b = boxes(&shapes, "box");
+    assert_eq!(b.len(), 3);
+    let (boss, a, bb) = (b[0], b[1], b[2]);
+    // The children are 360000 wide with 72000 between them; the boss sits over their middle,
+    // 108000 above them.
+    assert_eq!(bb.0 - a.0, 360_000 + 72_000);
+    assert_eq!(a.1 - boss.1, 180_000 + 108_000);
+    assert_eq!(boss.0 + boss.2 / 2, (a.0 + bb.0 + bb.2) / 2);
+}
+
+#[test]
+fn hier_child_packs_subtrees_by_their_outlines() {
+    // A's subtree is two boxes wide under A's box; B's lone box faces only A's box, so it
+    // keeps 72000 from that box and tucks in over A2.
+    let items = [It("A", vec![leaf("A1"), leaf("A2")]), leaf("B")];
+    let shapes = run(&items, &org(), 7_200_000.0, 3_600_000.0);
+    let b = boxes(&shapes, "box");
+    let (a, a2, bx) = (b[0], b[2], b[3]);
+    assert_eq!(bx.0, a.0 + a.2 + 72_000);
+    assert!(bx.0 < a2.0 + a2.2);
+}
+
+#[test]
+fn hier_root_puts_assistants_before_the_children() {
+    let items = [It("Boss", vec![leaf("*Aid"), leaf("A")])];
+    let root = org().replace(
+        r#"<dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach ref="each"/></dgm:layoutNode>"#,
+        r#"<dgm:layoutNode name="aids"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="asst"><dgm:layoutNode name="sub"><dgm:alg type="hierRoot"/><dgm:layoutNode name="box" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode><dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="nonAsst"><dgm:layoutNode name="sub"><dgm:alg type="hierRoot"/><dgm:layoutNode name="box" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#,
+    );
+    let shapes = run(&items, &root, 3_600_000.0, 3_600_000.0);
+    let b = boxes(&shapes, "box");
+    let (boss, aid, a) = (b[0], b[1], b[2]);
+    assert_eq!(aid.1 - boss.1, 180_000 + 108_000);
+    assert_eq!(a.1 - aid.1, 180_000 + 108_000);
+}
+
+#[test]
+fn pyra_stacks_levels_in_a_triangle() {
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="pyra"/><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="lvl" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="trapezoid"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&three(), root, 3_000_000.0, 3_000_000.0);
+    let b = boxes(&shapes, "lvl");
+    // Three levels of a third each, each as wide as the triangle at its foot.
+    assert_eq!(b[0], (1_000_000, 0, 1_000_000, 1_000_000));
+    assert_eq!(b[1], (500_000, 1_000_000, 2_000_000, 1_000_000));
+    assert_eq!(b[2], (0, 2_000_000, 3_000_000, 1_000_000));
+    // The middle level's slant: a quarter of its height on each side, of 1000000.
+    assert_eq!(shapes[1].adjust, vec![("adj".to_string(), 50_000)]);
+}
+
+#[test]
+fn composite_places_children_by_their_constraints_and_shrinks_them() {
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="a" val="0"/><dgm:constr type="t" for="ch" forName="a" val="0"/><dgm:constr type="w" for="ch" forName="a" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" forName="a" refType="h"/><dgm:constr type="ctrX" for="ch" forName="b" refType="w" fact="0.75"/><dgm:constr type="ctrY" for="ch" forName="b" refType="h" fact="0.5"/><dgm:constr type="w" for="ch" forName="b" refType="w" fact="0.25"/><dgm:constr type="h" for="ch" forName="b" refType="h" fact="0.5"/></dgm:constrLst><dgm:layoutNode name="a" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rect"/></dgm:layoutNode><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="ellipse"/></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 4_000_000.0, 2_000_000.0);
+    assert_eq!(boxes(&shapes, "a")[0], (0, 0, 2_000_000, 2_000_000));
+    assert_eq!(
+        boxes(&shapes, "b")[0],
+        (2_500_000, 500_000, 1_000_000, 1_000_000)
+    );
+}
+
+#[test]
+fn cycle_connectors_lie_between_neighbours() {
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="cycle"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="10"/><dgm:constr type="w" for="ch" forName="c" val="3"/><dgm:constr type="h" for="ch" forName="c" val="2"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="ellipse"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1" hideLastTrans="0"><dgm:layoutNode name="c" styleLbl="sibTrans2D1"><dgm:alg type="conn"/><dgm:shape type="rightArrow"/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(
+        &[leaf("A"), leaf("B"), leaf("C"), leaf("D")],
+        root,
+        3_600_000.0,
+        3_600_000.0,
+    );
+    let n = boxes(&shapes, "n");
+    let c: Vec<&Shape> = shapes.iter().filter(|s| s.name == "c").collect();
+    assert_eq!(c.len(), 4);
+    // The first connector goes from the top node to the right one: down and to the right.
+    let first = c[0];
+    assert!((first.rotation - 45.0).abs() < 1e-6, "{}", first.rotation);
+    let mid = |b: (i64, i64, i64, i64)| (b.0 + b.2 / 2, b.1 + b.3 / 2);
+    let (a, b) = (mid(n[0]), mid(n[1]));
+    let at = mid((first.frame.x, first.frame.y, first.frame.cx, first.frame.cy));
+    assert!((at.0 - (a.0 + b.0) / 2).abs() <= 1 && (at.1 - (a.1 + b.1) / 2).abs() <= 1);
+    assert_eq!(first.frame.cx, 108_000);
+}
+
+#[test]
+fn hierarchy_connectors_are_bent_lines_from_parent_to_child() {
+    let root = org().replace(
+        r#"<dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach ref="each"/></dgm:layoutNode>"#,
+        r#"<dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="node"><dgm:forEach axis="precedSib" ptType="parTrans" st="-1" cnt="1"><dgm:layoutNode name="line"><dgm:alg type="conn"><dgm:param type="dim" val="1D"/><dgm:param type="connRout" val="bend"/><dgm:param type="endSty" val="noArr"/><dgm:param type="srcNode" val="box"/><dgm:param type="dstNode" val="box"/></dgm:alg><dgm:shape type="conn"/></dgm:layoutNode></dgm:forEach><dgm:layoutNode name="sub"><dgm:alg type="hierRoot"/><dgm:layoutNode name="box" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#,
+    );
+    let items = [It("Boss", vec![leaf("A"), leaf("B")])];
+    let shapes = run(&items, &root, 3_600_000.0, 3_600_000.0);
+    let lines: Vec<&Shape> = shapes.iter().filter(|s| s.name == "line").collect();
+    assert_eq!(lines.len(), 2);
+    for l in &lines {
+        assert_eq!(l.preset, "bentConnector3");
+        assert!(l.line.is_some());
+        assert_eq!(l.rotation, 90.0);
+    }
+    // Their box spans the 108000 between the boss's foot and the children's tops.
+    assert_eq!(lines[0].frame.cx, 108_000);
+}

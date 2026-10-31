@@ -208,7 +208,14 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_>, routed: &mut [Routed]) {
             };
             let (lx, ly) = (t.0 - b.0, t.1 - b.1);
             let (cx, cy) = ((b.0 + t.0) / 2.0, (b.1 + t.1) / 2.0);
-            let turned = route != Route::Straight && ly.abs() > lx.abs();
+            // An elbow leaving a top or bottom point runs down first.
+            let exit = point_of(sb, &first(&beg_pt)).map_or(vertical, |_| {
+                matches!(
+                    first(&beg_pt).as_str(),
+                    "tCtr" | "bCtr" | "tL" | "tR" | "bL" | "bR"
+                )
+            });
+            let turned = route != Route::Straight && exit;
             let (w, h) = if turned {
                 (ly.abs(), lx.abs())
             } else {
