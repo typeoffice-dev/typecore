@@ -418,6 +418,16 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
 
     /// The size of child `c` of a node `pw` by `ph` before it is placed.
     pub fn size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
+        // A node whose algorithm lays out children it does not have takes no room
+        // (built-in `equation2`: the row of equation terms is empty for one point and the
+        // last node stands alone in the middle).
+        let lays_out = matches!(
+            self.kind(c),
+            Some(A::Lin | A::Snake | A::Cycle | A::HierChild | A::HierRoot | A::Pyra)
+        );
+        if lays_out && self.tree.nodes[c].children.is_empty() {
+            return (0.0, 0.0);
+        }
         let v = self.values(c);
         // A space in a flow takes no room unless its constraints give it some; elsewhere it
         // fills its owner's box like any other child (`balance1`: `dummyMaxCanvas` in a
