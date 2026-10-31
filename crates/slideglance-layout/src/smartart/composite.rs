@@ -95,6 +95,23 @@ fn wanted(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
     out
 }
 
+/// The box the children of `n` take as placed, every child with a size counted.
+fn placed(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
+    let mut out: Option<(f64, f64, f64, f64)> = None;
+    for c in &e.tree.nodes[n].children {
+        let s = &e.st[*c];
+        if s.w <= 0.0 && s.h <= 0.0 {
+            continue;
+        }
+        let b = (s.x, s.y, s.x + s.w, s.y + s.h);
+        out = Some(match out {
+            None => b,
+            Some(o) => (o.0.min(b.0), o.1.min(b.1), o.2.max(b.2), o.3.max(b.3)),
+        });
+    }
+    out
+}
+
 /// Lays out the children of `n` in its box `w` by `h`, shrinking them when they need more:
 /// each axis by the room over what the children want, or both by the smaller in a room of
 /// aspect `ar` when it is set, and the children centred in the box (measurement
@@ -121,19 +138,21 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
     } else {
         1.0
     };
-    if fx >= 1.0 && fy >= 1.0 {
-        return;
+    if fx < 1.0 || fy < 1.0 {
+        let (fx, fy) = if ar > EPS {
+            let m = fx.min(fy);
+            (m, m)
+        } else {
+            (fx, fy)
+        };
+        e.scale_under(n, fx, fy, fx.min(fy));
+        e.arrange(n, w, h);
     }
-    let (fx, fy) = if ar > EPS {
-        let m = fx.min(fy);
-        (m, m)
-    } else {
-        (fx, fy)
-    };
-    e.scale_under(n, fx, fy, fx.min(fy));
-    e.arrange(n, w, h);
-    // Aligned in the box as `horzAlign` and `vertAlign` say, the centre by default.
-    let Some((x0, y0, x1, y1)) = e.extent(n) else {
+    // Aligned in the box as `horzAlign` and `vertAlign` say, the centre by default, shrunk
+    // or not, by the box of every child, spaces included (`accentedpicture`: a picture
+    // narrower than the box stands in its middle; `balance1`'s `dummyMaxCanvas` spans the
+    // box so nothing moves).
+    let Some((x0, y0, x1, y1)) = placed(e, n) else {
         return;
     };
     let dx = match param(e, n, P::HorzAlign, "ctr") {
