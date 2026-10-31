@@ -320,41 +320,39 @@ fn hier_child(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
         matches!(sec.as_str(), "fromL" | "fromR")
     };
     if two {
-        // Two columns: even children in the first, odd in the second.
-        let left = children
-            .iter()
-            .step_by(2)
-            .map(|c| e.st[*c].w)
-            .fold(0.0, f64::max);
-        let right = children
-            .iter()
-            .skip(1)
-            .step_by(2)
-            .map(|c| e.st[*c].w)
-            .fold(0.0, f64::max);
+        // Two columns (the hanging branches): the second column takes (n - 1) / 2 of the
+        // last children and the first the rest, rows `secSibSp` apart and columns `sibSp`
+        // apart (measurement `hier-small-hang`, `hier-deep-hang`: two children both hang
+        // in the first column, three put the last in the second).
+        let half = children.len() - children.len().saturating_sub(1) / 2;
+        let (first, second) = children.split_at(half);
+        let left = first.iter().map(|c| e.st[*c].w).fold(0.0, f64::max);
         let mut y = 0.0;
-        for pair in children.chunks(2) {
+        for row in 0..half {
+            let pair: Vec<usize> = [first.get(row), second.get(row)]
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
             let tall = pair.iter().map(|c| e.st[*c].h).fold(0.0, f64::max);
             for (k, c) in pair.iter().enumerate() {
                 let cw = e.st[*c].w;
                 let x = if k == 0 {
-                    // The inner edge is the column's right one.
-                    if ch_align == "l" || sec_align == "l" {
-                        0.0
-                    } else {
+                    if ch_align == "r" || sec_align == "r" {
                         left - cw
+                    } else {
+                        0.0
                     }
-                } else if sec_align == "r" || ch_align == "r" {
-                    left + sec_sib + right - cw
                 } else {
-                    left + sec_sib
+                    left + sib
                 };
                 e.st[*c].x = x;
                 e.st[*c].y = y;
             }
-            y += tall + sib;
+            y += tall + sec_sib;
         }
-        e.st[n].offset = left + sec_sib / 2.0;
+        e.st[n].offset = 0.0;
+        e.st[n].ch_centre = None;
         return true;
     }
     let reversed = matches!(lin.as_str(), "fromR" | "fromB");
@@ -427,6 +425,29 @@ fn hier_child(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
             placed.push((b.0 + x, b.1 + y, b.2 + x, b.3 + y));
         }
     }
+    // Where a parent centred on its children (`tCtrCh`) meets this line: halfway between
+    // the first and the last child's own node (measurement `hier-deep-tCtrCh`).
+    let centre_of = |e: &Engine<'_, '_, '_>, c: usize| {
+        let root = if e.kind(c) == Some(A::HierRoot) {
+            counted(e, c).first().copied()
+        } else {
+            None
+        };
+        let (x, y, w, h) = match root {
+            Some(r) => (
+                e.st[c].x + e.st[r].x,
+                e.st[c].y + e.st[r].y,
+                e.st[r].w,
+                e.st[r].h,
+            ),
+            None => (e.st[c].x, e.st[c].y, e.st[c].w, e.st[c].h),
+        };
+        if horizontal { x + w / 2.0 } else { y + h / 2.0 }
+    };
+    e.st[n].ch_centre = match (children.first(), children.last()) {
+        (Some(a), Some(b)) => Some((centre_of(e, *a) + centre_of(e, *b)) / 2.0),
+        _ => None,
+    };
     true
 }
 
@@ -505,6 +526,12 @@ fn hier_root(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
         let along = match rule {
             "L" | "T" => rl * align_off,
             "R" | "B" => rl - gl - align_off * rl,
+            "CtrCh" => {
+                rl / 2.0
+                    - e.st[g]
+                        .ch_centre
+                        .unwrap_or_else(|| offset(e, g, vertical_stack))
+            }
             _ => rl / 2.0 - offset(e, g, vertical_stack),
         };
         let (x, y) = match side {
