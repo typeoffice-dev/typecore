@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Writes crates/slideglance-pptx/src/strict_percentages.rs from the schemas in this directory.
+
+A Strict package states a percentage as a string ("50%"), where a transitional package may state
+it as an integer: thousandths of a percent in DrawingML, PresentationML and diagrams, whole
+percents in charts. The table lists every attribute whose Strict type admits only percentage
+strings while its transitional type also admits an integer, by the transitional namespace of the
+element that carries it, so the package writer can restate such a value when it writes a package
+Strict.
+
+Usage: strict-percentages.py [--check]
+"""
+import os
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+OUT = os.path.join(ROOT, "crates", "slideglance-pptx", "src", "strict_percentages.rs")
+XS = "{http://www.w3.org/2001/XMLSchema}"
+STRICT_PERCENT = ("http://purl.oclc.org/ooxml/officeDocument/sharedTypes", "ST_Percentage")
+CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+INTEGERS = {"int", "long", "integer", "short", "byte", "unsignedInt", "unsignedShort", "unsignedByte"}
+
+
+def load(directory):
+    simple, complexes, elements = {}, {}, []
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".xsd"):
+            continue
+        path = os.path.join(directory, name)
+        root = ET.parse(path).getroot()
+        target = root.get("targetNamespace")
+        prefixes = {p: u for _, (p, u) in ET.iterparse(path, events=["start-ns"])}
+
+        def qname(text):
+            if ":" in text:
+                prefix, local = text.split(":", 1)
+                return (prefixes.get(prefix), local)
+            return (target, text)
+
+        for st in root.iter(XS + "simpleType"):
+            if st.get("name"):
+                refs = [qname(r.get("base")) for r in st.iter(XS + "restriction") if r.get("base")]
+                for u in st.iter(XS + "union"):
+                    refs += [qname(m) for m in (u.get("memberTypes") or "").split()]
+                simple[(target, st.get("name"))] = refs
+        for ct in root.iter(XS + "complexType"):
+            if ct.get("name"):
+                attributes = {
+                    a.get("name"): qname(a.get("type"))
+                    for a in ct.iter(XS + "attribute")
+                    if a.get("name") and a.get("type")
+                }
+                bases = [qname(e.get("base")) for e in ct.iter(XS + "extension") if e.get("base")]
+                complexes[(target, ct.get("name"))] = (attributes, bases)
+        for e in root.iter(XS + "element"):
+            if e.get("name") and e.get("type"):
+                elements.append(((target, e.get("name")), qname(e.get("type"))))
+    return simple, complexes, elements
+
+
+def leaves(simple, key, seen=()):
+    if key not in simple or key in seen:
+        return {key}
+    out = set()
+    for member in simple[key]:
+        out |= leaves(simple, member, seen + (key,))
+    return out or {key}
+
+
+def attributes_of(complexes, key, seen=()):
+    if key not in complexes or key in seen:
+        return {}
+    own, bases = complexes[key]
+    out = {}
+    for base in bases:
+        out.update(attributes_of(complexes, base, seen + (key,)))
+    out.update(own)
+    return out
+
+
+def percent_like(simple, key, seen=()):
+    if key == STRICT_PERCENT:
+        return True
+    if key in seen or key not in simple:
+        return False
+    return "Percent" in key[1] or any(percent_like(simple, m, seen + (key,)) for m in simple[key])
+
+
+def transitional(uri):
+    for area in ("drawingml", "presentationml", "officeDocument"):
+        prefix = "http://purl.oclc.org/ooxml/" + area + "/"
+        if uri.startswith(prefix):
+            return "http://schemas.openxmlformats.org/" + area + "/2006/" + uri[len(prefix):]
+    return uri
+
+
+def rows():
+    strict_simple, strict_complex, strict_elements = load(os.path.join(HERE, "ecma-376-strict"))
+    tr_simple, tr_complex, _ = load(os.path.join(HERE, "ecma-376"))
+    found = set()
+    for (namespace, element), ctype in strict_elements:
+        for attribute, atype in attributes_of(strict_complex, ctype).items():
+            strict_leaves = leaves(strict_simple, atype)
+            if not percent_like(strict_simple, atype):
+                continue
+            if any(l[1] not in ("string",) and l != STRICT_PERCENT for l in strict_leaves):
+                continue
+            tr_type = attributes_of(tr_complex, (transitional(ctype[0]), ctype[1])).get(attribute)
+            if tr_type is None:
+                continue
+            if not any(l[1] in INTEGERS for l in leaves(tr_simple, tr_type)):
+                continue
+            ns = transitional(namespace)
+            found.add((ns, element, attribute, ns == CHART))
+    return sorted(found)
+
+
+def render():
+    lines = [
+        "//! Generated by `testing/schemas/strict-percentages.py` from the ECMA-376 schemas; do not",
+        "//! edit.",
+        "//!",
+        "//! The attributes whose Strict type admits only a percentage string (`50%`) and whose",
+        "//! transitional type also admits an integer: (transitional namespace of the element, element,",
+        "//! attribute, whether the integer counts whole percents rather than thousandths).",
+        "",
+        "pub(crate) const PERCENTAGES: &[(&str, &str, &str, bool)] = &[",
+    ]
+    for ns, element, attribute, whole in rows():
+        lines.append(f'    ("{ns}", "{element}", "{attribute}", {"true" if whole else "false"}),')
+    lines.append("];")
+    return "\n".join(lines) + "\n"
+
+
+def formatted(text):
+    """`text` as `cargo fmt` leaves it, so the check compares what is committed."""
+    return subprocess.run(
+        ["rustfmt", "--edition", "2024", "--emit", "stdout"],
+        input=text,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+def main():
+    text = formatted(render())
+    if "--check" in sys.argv:
+        current = open(OUT, encoding="utf-8").read() if os.path.exists(OUT) else ""
+        if current != text:
+            print(f"{OUT} is stale: run testing/schemas/strict-percentages.py", file=sys.stderr)
+            sys.exit(1)
+        return
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+if __name__ == "__main__":
+    main()

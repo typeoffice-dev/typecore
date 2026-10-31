@@ -50,6 +50,30 @@ WordprocessingML, SpreadsheetML, VML and Part 1's strict schemas are left out. `
 imports `wml.xsd` for the run properties of a math run inside a Word document; a tool reading these
 schemas skips a reference into a namespace no loaded file declares.
 
+## `ecma-376-strict/`: ECMA-376 Strict XSDs
+
+| Archive | URL | Downloaded | SHA-256 |
+| --- | --- | --- | --- |
+| ECMA-376 Part 1, 5th edition (December 2016) | <https://ecma-international.org/wp-content/uploads/ECMA-376-1_5th_edition_december_2016.zip> | 2026-10-31 | `9d0bcad9cf06054785b03762fcfadbf6bab7e54a5f9d69434e34b7fd464d4129` |
+
+The Strict conformance class's schemas, from Part 1's `OfficeOpenXML-XMLSchema-Strict.zip`
+(SHA-256 `73fab4b04ddd93da020ed07583f755466dcaf69f115b2ff6649af7ae16a816f7`). `strict-percentages.py`
+reads them beside the transitional ones to list the attributes a package written Strict states as
+percentage strings (`crates/slideglance-pptx/src/strict_percentages.rs`).
+
+| File | Namespace | SHA-256 |
+| --- | --- | --- |
+| `dml-chart.xsd` | `http://purl.oclc.org/ooxml/drawingml/chart` | `189b9631129a7d6c9f971b42b94c8942d260f11f81615f427db059bbf442cdc3` |
+| `dml-chartDrawing.xsd` | `http://purl.oclc.org/ooxml/drawingml/chartDrawing` | `1943abd37970b25b355890f183c19a3b1a9b67a1420633030eb50ed5b278bec7` |
+| `dml-diagram.xsd` | `http://purl.oclc.org/ooxml/drawingml/diagram` | `179cd2fa4b981e1e2faa9ce99bb18c5d4d896dc1edb144af50f5cc8c52eb8569` |
+| `dml-lockedCanvas.xsd` | `http://purl.oclc.org/ooxml/drawingml/lockedCanvas` | `9c3038dd6ccc3472378be0e7c4e3e34013ee7a5619555e7463dd6d7e1d9bde1e` |
+| `dml-main.xsd` | `http://purl.oclc.org/ooxml/drawingml/main` | `078871240cff323ddd22a395281421b737fa61508fd39ffaa2947ba2bc01175e` |
+| `dml-picture.xsd` | `http://purl.oclc.org/ooxml/drawingml/picture` | `d36c91b21f80ec504cd05d40737e7e2104713d8ed7c6c8af51e5c6b778fd667c` |
+| `pml.xsd` | `http://purl.oclc.org/ooxml/presentationml/main` | `63f991936d4b11ecdab09442043d2806f1b19383e6c49b13c64186bcf485fb0b` |
+| `shared-commonSimpleTypes.xsd` | `http://purl.oclc.org/ooxml/officeDocument/sharedTypes` | `02df434395eb22d0e13aa2f6445b7f7fbecd3687c6dff238823bbdd3bd9cdf6a` |
+| `shared-math.xsd` | `http://purl.oclc.org/ooxml/officeDocument/math` | `4c6e2aaed399993c80e67e848752dd9c0e177a8b671cf792f0c820496d037823` |
+| `shared-relationshipReference.xsd` | `http://purl.oclc.org/ooxml/officeDocument/relationships` | `82409aacec09c8672eec2f8d7e44bec10c450649f31603659a8229b122a01163` |
+
 ## `ecma-376-geometries/`: preset geometry definitions
 
 | Archive | URL | Downloaded | SHA-256 |
