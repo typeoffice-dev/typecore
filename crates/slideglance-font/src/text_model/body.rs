@@ -25,6 +25,10 @@ pub struct TextWarp {
     /// `<a:avLst>`: adjust value name to its `val` operand. A preset
     /// adjust value the deck leaves out takes the preset's default.
     pub adjust_values: BTreeMap<String, f64>,
+    /// `<a:bodyPr @fromWordArt>`: the text is sized to fill its warp. A warp running text
+    /// along a path then draws it at the size that makes the longest line span its path,
+    /// smaller or larger; a warp stretching lines between paths draws the same either way.
+    pub from_word_art: bool,
 }
 
 impl TextWarp {
@@ -34,6 +38,7 @@ impl TextWarp {
         Self {
             preset: name.to_owned(),
             adjust_values: BTreeMap::new(),
+            from_word_art: false,
         }
     }
 }
@@ -134,6 +139,11 @@ pub struct BodyProperties {
     /// box holding the same body takes 1.2 of the size
     /// (`testing/powerpoint-probes/smartart-lines`).
     pub face_lines: bool,
+    /// `<a:bodyPr @forceAA>`: the text is drawn as shapes. PowerPoint 16.114 draws the same
+    /// pixels with or without it and writes the glyphs of such a body to a PDF as outlines
+    /// alone, with no text a reader can select (`testing/powerpoint-probes/text-gaps`,
+    /// `wordart-flags`).
+    pub force_aa: bool,
 }
 
 impl Default for BodyProperties {
@@ -166,6 +176,7 @@ impl Default for BodyProperties {
             flat_text_z: None,
             laid_out_text_height: None,
             face_lines: false,
+            force_aa: false,
         }
     }
 }

@@ -162,7 +162,8 @@ impl<'l> Writer<'l> {
     }
 
     /// A glyph run: one `<path>` of its glyphs' outlines, with its
-    /// characters in `aria-label`, inside `<a>` where the run links.
+    /// characters in `aria-label` unless the run keeps none
+    /// ([`GlyphRun::text_layer`]), inside `<a>` where the run links.
     fn glyph_run(&mut self, out: &mut String, run: &GlyphRun) -> Result<(), SvgError> {
         let index = run.face().index();
         let face = self.faces.get(index).ok_or(SvgError::NoFace(index))?;
@@ -174,7 +175,11 @@ impl<'l> Writer<'l> {
         if let Some(href) = &link {
             let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
         }
-        let _ = write!(out, "<path aria-label=\"{}\" d=\"", escape_attr(run.text()));
+        if run.text_layer {
+            let _ = write!(out, "<path aria-label=\"{}\" d=\"", escape_attr(run.text()));
+        } else {
+            out.push_str("<path d=\"");
+        }
         glyphs::path_data(out, &outline);
         out.push('"');
         self.fill_attrs(out, run.fill.as_ref())?;
