@@ -129,6 +129,9 @@ pub(crate) fn text_frame(preset_name: &str, frame: Frame) -> Frame {
 /// What one node's text needs before its size is chosen.
 struct Node {
     id: usize,
+    /// The font constraint the fit moves: `primFontSz`, or `secFontSz` when the primary
+    /// size refers to it.
+    var: C,
     /// The points and levels it shows, each point's paragraphs.
     lines: Vec<(usize, String, Option<u32>)>,
     preset: String,
@@ -136,21 +139,29 @@ struct Node {
     start: f64,
     floor: f64,
     fixed: Option<f64>,
-    children: bool,
 }
 
-/// The paragraphs of `node` at `size_pt`.
+/// The paragraphs of `node` with its fitted size at `size_pt`.
+///
+/// A paragraph at `level` (under the first point shown) is a bullet paragraph from the
+/// level `stBulletLvl` names on (1-based, 2 by default, so a node's own text is plain and
+/// the points under it are bullets; measurement `testing/powerpoint-probes/smartart-algorithms`,
+/// `text-bullet1`): it is set at the secondary size, written one level deeper per level
+/// past that point, with a bullet's margin per written level, and its node's text hangs
+/// from the top and aligns as `shpTxLTRAlignCh` says.
 fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragraph> {
     let n = node.id;
-    let sec = e
-        .values(n)
+    let v = e.values_with(n, &[(node.var.clone(), size_pt)]);
+    let prim = v.get(&C::PrimFontSz).copied().unwrap_or(size_pt);
+    let sec = v
         .get(&C::SecFontSz)
         .copied()
-        .unwrap_or_else(|| (size_pt * SUB_ITEM).round());
+        .unwrap_or_else(|| (prim * SUB_ITEM).round());
     let bullets = e
         .tree
         .var(n, slideglance_model::schema::dgm::VariableType::BulEnabled)
         == "true";
+    let first = first_bullet(e, n);
     let align = |s: &str| match s {
         "l" => Align::L,
         "r" => Align::R,
@@ -163,28 +174,31 @@ fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragrap
     let pct = |id: P, default: f64| (number(e, n, id, default) * 1000.0).round() as u32;
     let (line_par, after_par) = (pct(P::LnSpPar, 90.0), pct(P::LnSpAfParP, 35.0));
     let (line_ch, after_ch) = (pct(P::LnSpCh, 90.0), pct(P::LnSpAfChP, 15.0));
+    let children = has_bullets(node, first);
     let mut out: Vec<Paragraph> = node
         .lines
         .iter()
         .map(|(level, text, own)| {
-            let pt = if *level == 0 { size_pt } else { sec };
+            let deep = *level + 1 >= first;
+            let written = if deep { *level + 2 - first } else { *level };
+            let pt = if deep { sec } else { prim };
             let size = own.unwrap_or_else(|| hundredths(pt));
-            let (line, after) = if *level == 0 {
-                (line_par, after_par)
-            } else {
+            let (line, after) = if deep {
                 (line_ch, after_ch)
+            } else {
+                (line_par, after_par)
             };
             Paragraph {
-                level: *level,
+                level: written,
                 size,
                 text: text.clone(),
-                margin: if *level == 0 {
-                    0
+                margin: if deep {
+                    (bullet_margin(f64::from(size) / 100.0) * written as f64).round() as i64
                 } else {
-                    (bullet_margin(f64::from(size) / 100.0) * *level as f64).round() as i64
+                    0
                 },
-                align: if node.children { ch_align } else { par_align },
-                bullet: *level > 0 && bullets,
+                align: if children { ch_align } else { par_align },
+                bullet: deep && bullets,
                 line,
                 after,
             }
@@ -193,7 +207,7 @@ fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragrap
     if out.is_empty() {
         out.push(Paragraph {
             level: 0,
-            size: hundredths(size_pt),
+            size: hundredths(prim),
             text: String::new(),
             margin: 0,
             align: par_align,
@@ -205,9 +219,33 @@ fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragrap
     out
 }
 
+/// The font constraint a node's fit moves: `secFontSz` when its primary size refers to it,
+/// otherwise `primFontSz`.
+fn font_var(e: &Engine<'_, '_, '_>, n: usize) -> C {
+    let refers = e.tree.nodes[n]
+        .constraints
+        .iter()
+        .any(|c| c.kind == C::PrimFontSz && c.ref_kind == C::SecFontSz);
+    if refers { C::SecFontSz } else { C::PrimFontSz }
+}
+
+/// The level (1-based) from which a node's paragraphs are bullets (`stBulletLvl`).
+fn first_bullet(e: &Engine<'_, '_, '_>, n: usize) -> usize {
+    number(e, n, P::StBulletLvl, 2.0).max(1.0) as usize
+}
+
+fn has_bullets(node: &Node, first: usize) -> bool {
+    node.lines.iter().any(|(level, _, _)| *level + 1 >= first)
+}
+
 /// The four insets of `n` at `size_pt`: its margin constraints evaluated at that size.
 fn insets(e: &Engine<'_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
-    let v = e.values_with(n, &[(C::PrimFontSz, size_pt)]);
+    let var = if font_var(e, n) == C::SecFontSz {
+        C::SecFontSz
+    } else {
+        C::PrimFontSz
+    };
+    let v = e.values_with(n, &[(var, size_pt)]);
     let m = |k: C| {
         v.get(&k)
             .copied()
@@ -271,11 +309,12 @@ pub(crate) fn texts(
                 lines.push((*level, w.text.clone(), w.size));
             }
         }
+        let var = font_var(e, id);
         let v = e.values(id);
-        let start = v.get(&C::PrimFontSz).copied().unwrap_or(DEFAULT_PT);
+        let start = v.get(&var).copied().unwrap_or(DEFAULT_PT);
         let floor = e.st[id]
             .floor
-            .get(&C::PrimFontSz)
+            .get(&var)
             .copied()
             .unwrap_or(start)
             .min(start);
@@ -284,20 +323,19 @@ pub(crate) fn texts(
             .as_ref()
             .and_then(|s| s.preset.clone())
             .unwrap_or_else(|| "rect".to_string());
-        let children = lines.iter().any(|(level, _, _)| *level > 0);
         nodes.push(Node {
             id,
-            lines,
-            preset,
             group: if fixed.is_some() {
                 None
             } else {
-                e.st[id].groups.get(&C::PrimFontSz).copied()
+                e.st[id].groups.get(&var).copied()
             },
+            var,
+            lines,
+            preset,
             start,
             floor,
             fixed,
-            children,
         });
     }
     let mut sizes: HashMap<usize, f64> = HashMap::new();
@@ -357,7 +395,7 @@ pub(crate) fn texts(
             "b" => Anchor::B,
             _ => Anchor::Ctr,
         };
-        let a = if node.children {
+        let a = if has_bullets(node, first_bullet(e, node.id)) {
             anchor(param(e, node.id, P::TxAnchorVertCh, "t"))
         } else {
             anchor(param(e, node.id, P::TxAnchorVert, "mid"))

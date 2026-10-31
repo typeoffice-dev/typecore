@@ -138,9 +138,18 @@ fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
             }
             continue;
         }
-        let gap = pending.map(|p| len(e, p)).unwrap_or(0.0);
+        // Nodes with no space node between them keep `sp` apart along the line as across
+        // it (measurement `choose-5`).
+        let gap = pending.map(|p| len(e, p)).unwrap_or(sp);
         let room = flow_room - end;
-        let fits = line.is_empty() || (pos + gap + len(e, c) <= room + EPS && count < per_line);
+        // `bal` and `fixed` break by count alone: a line too long for the room fails the
+        // probe and the search shrinks the nodes (measurement `snake-bal`).
+        let by_count = per_line != usize::MAX;
+        if by_count && !line.is_empty() && count < per_line && pos + gap + len(e, c) > room + EPS {
+            return false;
+        }
+        let fits = line.is_empty()
+            || (count < per_line && (by_count || pos + gap + len(e, c) <= room + EPS));
         if !fits {
             if let Some(p) = pending.take() {
                 dropped.push(p);
@@ -149,9 +158,12 @@ fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
             pos = beg + stair(lines.len());
             count = 0;
         } else if !line.is_empty() {
-            if let Some(p) = pending.take() {
-                line.push((p, pos));
-                pos += len(e, p);
+            match pending.take() {
+                Some(p) => {
+                    line.push((p, pos));
+                    pos += len(e, p);
+                }
+                None => pos += sp,
             }
         } else if let Some(p) = pending.take() {
             dropped.push(p);
@@ -203,8 +215,14 @@ fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
         for (c, p) in l {
             let mut f = p - start + shift + if off { start } else { beg };
             if rev && i % 2 == 1 {
-                let total = if off { flow_room } else { widest + 2.0 * beg };
-                f = total - f - len(e, *c);
+                // A line run back is mirrored in the extent of the lines (measurement
+                // `snake-bL-rev`).
+                let total = if off {
+                    beg + widest
+                } else {
+                    widest + 2.0 * beg
+                };
+                f = total - f - len(e, *c) + if off { beg } else { 0.0 };
             }
             let a = match align {
                 0 => 0.0,
