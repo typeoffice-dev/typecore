@@ -32,7 +32,11 @@ pub(crate) const EPS: f64 = 1e-9;
 /// What a constraint type measures.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unit {
+    /// Millimetres: sizes, places and spaces.
     Length,
+    /// Points: the text margins.
+    Margin,
+    /// Points, held as the number: font sizes.
     Font,
     Factor,
 }
@@ -40,18 +44,34 @@ pub(crate) enum Unit {
 pub(crate) fn unit(k: &C) -> Unit {
     match k {
         C::PrimFontSz | C::SecFontSz => Unit::Font,
+        C::LMarg | C::RMarg | C::TMarg | C::BMarg => Unit::Margin,
         C::AlignOff | C::PyraAcctRatio | C::HArH | C::WArH => Unit::Factor,
         _ => Unit::Length,
     }
 }
 
-/// `v` measured as `from` read as `to`: points and EMU convert, factors pass through.
-fn convert(v: f64, from: &C, to: &C) -> f64 {
-    match (unit(from), unit(to)) {
-        (Unit::Font, Unit::Length) => v * EMU_PER_PT,
-        (Unit::Length, Unit::Font) => v / EMU_PER_PT,
-        _ => v,
+/// EMU in one of a unit's own numbers; a font size and a factor are held as the number.
+fn emu_per(u: Unit) -> f64 {
+    match u {
+        Unit::Length => EMU_PER_MM,
+        Unit::Margin => EMU_PER_PT,
+        Unit::Font | Unit::Factor => 1.0,
     }
+}
+
+/// A constraint's own number `v` as the value the engine holds for `k`.
+pub(crate) fn from_number(v: f64, k: &C) -> f64 {
+    v * emu_per(unit(k))
+}
+
+/// `v` measured as `from` read as `to`. PowerPoint holds each value as a number in its own
+/// unit and a reference carries the number across: a height of 0.82 times a 31 pt font is
+/// 25.42 mm, and a margin of 0.1 times a 53.25 mm width is 5.325 pt (measurement
+/// `testing/powerpoint-probes/smartart-algorithms`, built-in `list1`: text 915120 EMU
+/// tall for 31 pt; `numberedtitlecardlist`: inset 67624 for a box 1916906 wide; a margin
+/// of 13 written as 165100).
+fn convert(v: f64, from: &C, to: &C) -> f64 {
+    v / emu_per(unit(from)) * emu_per(unit(to))
 }
 
 /// The spacing constraints the shared search scales with the children (snake `sp`
@@ -223,13 +243,7 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             ));
         }
         let v = c.val?;
-        Some((
-            match unit(&c.kind) {
-                Unit::Length => v * EMU_PER_MM,
-                Unit::Font | Unit::Factor => v,
-            },
-            false,
-        ))
+        Some((from_number(v, &c.kind), false))
     }
 
     /// The value the list of `owner` declares for `c`'s reference when no node carries it.
@@ -809,15 +823,9 @@ fn bound(values: &mut HashMap<C, f64>, c: &Constr, x: f64) {
 /// only ever lowers (ev_01387878).
 pub(crate) fn rule_target(r: &Constr, current: Option<f64>) -> Option<f64> {
     let target = match (r.val, r.fact, r.max) {
-        (Some(v), _, _) => match unit(&r.kind) {
-            Unit::Length => v * EMU_PER_MM,
-            _ => v,
-        },
+        (Some(v), _, _) => from_number(v, &r.kind),
         (None, Some(f), _) => f * current?,
-        (None, None, Some(m)) => match unit(&r.kind) {
-            Unit::Length => m * EMU_PER_MM,
-            _ => m,
-        },
+        (None, None, Some(m)) => from_number(m, &r.kind),
         _ => return None,
     };
     match current {
@@ -859,9 +867,13 @@ mod tests {
     }
 
     #[test]
-    fn font_sizes_read_as_points_in_lengths() {
+    fn a_number_crosses_units_unchanged() {
+        // A 20 pt font as a margin is 20 pt, as a height 20 mm.
         assert_eq!(convert(20.0, &C::PrimFontSz, &C::TMarg), 254_000.0);
-        assert_eq!(convert(254_000.0, &C::W, &C::PrimFontSz), 20.0);
+        assert_eq!(convert(20.0, &C::PrimFontSz, &C::H), 720_000.0);
+        // A 20 mm width as a font is 20 pt, as a margin 20 pt.
+        assert_eq!(convert(720_000.0, &C::W, &C::PrimFontSz), 20.0);
+        assert_eq!(convert(720_000.0, &C::W, &C::LMarg), 254_000.0);
         assert_eq!(convert(0.5, &C::AlignOff, &C::W), 0.5);
     }
 }
