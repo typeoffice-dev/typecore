@@ -7,7 +7,7 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$here/scaled"
 for name in baseline progressive arithmetic progressive-arithmetic baseline-restart \
-  grey-arithmetic precision12 precision12-progressive; do
+  sample2x1 sample1x1 grey-arithmetic precision12 precision12-progressive; do
   for scale in 2 4 8; do
     JSIMD_FORCENONE=1 djpeg -dct int -scale "1/$scale" -pnm "$here/$name.jpg" \
       > "$here/scaled/$name-$scale.pnm"

@@ -26,6 +26,8 @@ make arithmetic -arithmetic
 make progressive-arithmetic -arithmetic -progressive
 make arithmetic-restart -arithmetic -restart 1
 make baseline-restart -restart 1
+make sample2x1 -sample 2x1
+make sample1x1 -sample 1x1
 make grey-arithmetic -grayscale -arithmetic
 make precision12 -precision 12
 make precision12-progressive -precision 12 -progressive

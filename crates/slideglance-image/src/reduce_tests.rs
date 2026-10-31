@@ -580,7 +580,7 @@ fn jpeg_within(bytes: &[u8], budget: u64) -> Pixels {
 #[test]
 fn a_reduced_jpeg_is_libjpegs_reduced_decode() {
     // 64 by 64 pictures under 1024, 256 and 64 pixels: djpeg -scale 1/2, 1/4 and 1/8.
-    let cases: [(&[u8], [&[u8]; 3]); 8] = [
+    let cases: [(&[u8], [&[u8]; 3]); 10] = [
         (
             fixture!("baseline"),
             [
@@ -619,6 +619,22 @@ fn a_reduced_jpeg_is_libjpegs_reduced_decode() {
                 scaled!("baseline-restart", "2"),
                 scaled!("baseline-restart", "4"),
                 scaled!("baseline-restart", "8"),
+            ],
+        ),
+        (
+            fixture!("sample2x1"),
+            [
+                scaled!("sample2x1", "2"),
+                scaled!("sample2x1", "4"),
+                scaled!("sample2x1", "8"),
+            ],
+        ),
+        (
+            fixture!("sample1x1"),
+            [
+                scaled!("sample1x1", "2"),
+                scaled!("sample1x1", "4"),
+                scaled!("sample1x1", "8"),
             ],
         ),
         (
