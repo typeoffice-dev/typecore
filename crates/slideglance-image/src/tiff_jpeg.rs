@@ -102,13 +102,19 @@ pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
     }
     let across = width.div_ceil(chunk_w) as usize;
     let down = height.div_ceil(chunk_h) as usize;
-    if offsets.len() < across * down || counts.len() < across * down {
+    let chunks = across.checked_mul(down).unwrap_or(usize::MAX);
+    if offsets.len() < chunks || counts.len() < chunks {
         return Err(ImageError::Malformed(String::from(
             "fewer strips or tiles than the image needs",
         )));
     }
     let (w, h) = (width as usize, height as usize);
-    if plan.reduces() && (across * chunk_w as usize * chunk_h as usize) as u64 > MAX_HELD_PIXELS {
+    // In 64 bits: a strip or tile states its size freely, and on a 32-bit target the
+    // product could wrap below the bound.
+    let held = (across as u64)
+        .saturating_mul(u64::from(chunk_w))
+        .saturating_mul(u64::from(chunk_h));
+    if plan.reduces() && held > MAX_HELD_PIXELS {
         return Err(ImageError::TooLarge { width, height });
     }
     let mut whole = Vec::new();
@@ -121,7 +127,7 @@ pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
         .iter()
         .zip(&counts)
         .map(|(&o, &c)| (o, c))
-        .take(across * down)
+        .take(chunks)
         .collect();
     for (r, row_of_chunks) in streams.chunks_exact(across).enumerate() {
         let y0 = r * chunk_h as usize;

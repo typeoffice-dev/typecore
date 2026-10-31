@@ -11,16 +11,18 @@
 //! YCbCr conversion (`jdcolor.c`). A sample of more than 8 bits is returned at 16 bits.
 //!
 //! A picture past the budget is decoded reduced, as `djpeg -scale 1/2`, `1/4` or `1/8`
-//! decodes it: every component's blocks go through the reduced-size inverse DCT
-//! (`jidctred.c`) to 4, 2 or 1 samples a side, chroma is upsampled from there (the triangle
-//! filter while a block keeps more than one sample, replication at one), and the colour is
-//! converted at the reduced size. A picture needing more than an eighth sums those one-sample
-//! blocks further, each component as far as the output's grid (a component subsampled by 2
-//! is summed by half as much), before its chroma is upsampled. Every DCT
-//! process reaches this path, the 8-bit Huffman coded ones included (decoded here only when
-//! reduced). A sequential frame transforms each block as it is decoded and keeps no
-//! coefficients, only its reduced samples; a progressive frame keeps every coefficient (two
-//! bytes each) until its last scan, so it is refused past [`crate::MAX_HELD_PIXELS`]. A
+//! decodes it: the full-resolution component's blocks go through the reduced-size inverse
+//! DCT (`jidctred.c`) to 4, 2 or 1 samples a side, and a subsampled component's blocks through
+//! one twice or four times larger, as far as that keeps its samples a whole fraction of the
+//! output's (`jdmaster.c`), so a 4:2:0 or 4:2:2 frame's chroma comes out at the output's size
+//! and is not upsampled; a component left coarser is upsampled from there (the triangle filter
+//! while its blocks keep more than one sample, replication at one). The colour is converted at
+//! the reduced size. A picture needing more than an eighth sums those samples further, every
+//! component by the same `2^rest` on the output's grid. Every DCT process reaches this path,
+//! the 8-bit Huffman coded ones included (decoded here only when reduced). A sequential frame
+//! transforms each block as it is decoded and keeps no coefficients, only its reduced samples;
+//! a progressive frame keeps every coefficient (two bytes each) until its last scan, so it is
+//! refused past [`crate::MAX_HELD_PIXELS`]. A
 //! lossless frame is decoded whole within the same bound and then reduced.
 //!
 //! The fixtures its tests read are written by libjpeg-turbo 3's `cjpeg` from the 64 by 64
@@ -100,11 +102,13 @@ enum Store {
     },
 }
 
-/// The `rest` halvings past an eighth split, for a component subsampled by `factor` along
-/// one axis, into the halvings its samples are summed by and the factor left to upsample by:
-/// a subsampled component's samples already cover `factor` output samples, so they are
-/// summed only as far as the output's grid and not coarser (a factor that is no power of
-/// two is summed by `rest` and upsampled by itself).
+/// The `rest` halvings past an eighth split, for a component whose reduced samples are still
+/// upsampled by `factor` along one axis (a sampling the inverse DCT could not bring to the
+/// output's size, see [`component_scale`]), into the halvings its samples are summed by and
+/// the factor left to upsample by: its samples already cover `factor` output samples, so they
+/// are summed only as far as the output's grid and not coarser; a factor that is no power of
+/// two is summed by `rest` and upsampled by itself. At factor 1 every component is summed by
+/// `rest`.
 fn split(rest: u32, factor: usize) -> (u32, usize) {
     if !factor.is_power_of_two() {
         return (rest, factor);

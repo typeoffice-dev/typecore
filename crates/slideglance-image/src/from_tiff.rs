@@ -181,7 +181,12 @@ impl Bands {
             )));
         }
         let across = width.div_ceil(chunk_w);
-        if (across * chunk_w * chunk_h.min(height)) as u64 > MAX_HELD_PIXELS {
+        // In 64 bits: a strip or tile states its size freely, and on a 32-bit target the
+        // product could wrap below the bound.
+        let held = [across, chunk_w, chunk_h.min(height)]
+            .iter()
+            .try_fold(1u64, |n, &side| n.checked_mul(side as u64));
+        if held.is_none_or(|n| n > MAX_HELD_PIXELS) {
             return Err(ImageError::TooLarge {
                 width: plan.width,
                 height: plan.height,
