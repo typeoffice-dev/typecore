@@ -8,15 +8,22 @@
 //! JPEG-compressed one is decoded stream by stream on the workspace's scalar
 //! JPEG path ([`crate::tiff_jpeg`]). Refused: YCbCr and Lab samples outside
 //! JPEG, and signed or floating-point samples.
+//!
+//! A picture past the budget is read one row of strips or tiles at a time
+//! ([`Bands`]) into the reduction's sums; a row of strips or tiles of more
+//! than [`MAX_HELD_PIXELS`] pixels (a picture stored as one strip) is
+//! refused.
 
 use std::io::Cursor;
 
-use tiff::decoder::{Decoder, DecodingResult, Limits};
+use tiff::decoder::{ChunkType, Decoder, DecodingResult, Limits};
 use tiff::tags::Tag;
 use tiff::{ColorType, TiffError};
 
+use crate::reduce::{self, Plan, Rows};
 use crate::{
-    ImageError, MAX_PIXELS, Pixels, Samples, check_size, tiff_jpeg, tiff_palette, unpremultiply,
+    ImageError, MAX_HELD_PIXELS, MAX_PIXELS, Pixels, Samples, tiff_jpeg, tiff_palette,
+    unpremultiply,
 };
 
 /// `PlanarConfiguration` 2: each sample in a plane of its own.
@@ -24,30 +31,29 @@ const PLANAR: u16 = 2;
 /// `ExtraSamples` 1: the extra sample is an associated (premultiplied) alpha.
 const ASSOCIATED_ALPHA: u16 = 1;
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
-    let malformed = |e: TiffError| ImageError::Malformed(e.to_string());
+pub(crate) fn malformed(e: TiffError) -> ImageError {
+    ImageError::Malformed(e.to_string())
+}
+
+pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let (width, height) = decoder.dimensions().map_err(malformed)?;
-    check_size(width, height)?;
+    let plan = reduce::plan(width, height, budget)?;
     if decoder
         .find_tag_unsigned::<u16>(Tag::Compression)
         .map_err(malformed)?
         == Some(tiff_jpeg::JPEG)
     {
-        return tiff_jpeg::decode(bytes);
+        return tiff_jpeg::decode(bytes, plan);
     }
     if decoder
         .find_tag_unsigned::<u16>(Tag::PhotometricInterpretation)
         .map_err(malformed)?
         == Some(tiff_palette::RGB_PALETTE)
     {
-        return tiff_palette::decode(bytes);
+        return tiff_palette::decode(bytes, budget);
     }
-    let mut limits = Limits::default();
-    // Eight bytes a pixel is a 16-bit RGBA or CMYK picture at the budget;
-    // a picture needing more (16-bit CMYK with alpha) is refused.
-    limits.decoding_buffer_size = usize::try_from(MAX_PIXELS * 8).unwrap_or(usize::MAX);
-    let mut decoder = decoder.with_limits(limits);
+    let mut decoder = decoder.with_limits(limits(plan));
     let colour = decoder.colortype().map_err(malformed)?;
     let planar = decoder
         .find_tag_unsigned::<u16>(Tag::PlanarConfiguration)
@@ -57,6 +63,9 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
         .find_tag_unsigned_vec::<u16>(Tag::ExtraSamples)
         .map_err(malformed)?
         .is_some_and(|extra| extra.first() == Some(&ASSOCIATED_ALPHA));
+    if plan.reduces() {
+        return reduced(&mut decoder, plan, colour, planar, associated);
+    }
     let mut result = DecodingResult::U8(Vec::new());
     let layout = decoder
         .read_image_to_buffer(&mut result)
@@ -106,6 +115,266 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
         width,
         height,
         samples: rgba,
+    })
+}
+
+/// The decoder's buffer limit: eight bytes a pixel of a whole picture (a
+/// 16-bit RGBA or CMYK picture at the budget; one needing more, 16-bit CMYK
+/// with alpha, is refused), ten bytes a pixel of a reduced picture's row of
+/// strips or tiles.
+pub(crate) fn limits(plan: Plan) -> Limits {
+    let mut limits = Limits::default();
+    let bytes = if plan.reduces() {
+        MAX_HELD_PIXELS * 10
+    } else {
+        MAX_PIXELS * 8
+    };
+    limits.decoding_buffer_size = usize::try_from(bytes).unwrap_or(usize::MAX);
+    limits
+}
+
+/// The samples of one row of strips or tiles, each plane's rows after the
+/// previous plane's.
+pub(crate) enum Band {
+    U8(Vec<u8>),
+    U16(Vec<u16>),
+}
+
+/// A picture's strips or tiles taken a row at a time.
+pub(crate) struct Bands {
+    width: usize,
+    height: usize,
+    chunk_w: usize,
+    chunk_h: usize,
+    across: usize,
+    down: usize,
+    planes: usize,
+    /// The bits one pixel holds in one plane.
+    plane_bits: usize,
+}
+
+impl Bands {
+    /// The strips or tiles of the image `decoder` stands at, `planes` planes
+    /// of `plane_bits` bits a pixel.
+    ///
+    /// # Errors
+    ///
+    /// [`ImageError::TooLarge`] for a row of strips or tiles past
+    /// [`MAX_HELD_PIXELS`].
+    pub(crate) fn new<R: std::io::Read + std::io::Seek>(
+        decoder: &Decoder<R>,
+        plan: Plan,
+        planes: usize,
+        plane_bits: usize,
+    ) -> Result<Self, ImageError> {
+        let (width, height) = (plan.width as usize, plan.height as usize);
+        let (chunk_w, chunk_h) = match decoder.get_chunk_type() {
+            ChunkType::Strip => (width, decoder.chunk_dimensions().1 as usize),
+            ChunkType::Tile => {
+                let (w, h) = decoder.chunk_dimensions();
+                (w as usize, h as usize)
+            }
+        };
+        if chunk_w == 0 || chunk_h == 0 {
+            return Err(ImageError::Malformed(String::from(
+                "an empty strip or tile",
+            )));
+        }
+        let across = width.div_ceil(chunk_w);
+        if (across * chunk_w * chunk_h.min(height)) as u64 > MAX_HELD_PIXELS {
+            return Err(ImageError::TooLarge {
+                width: plan.width,
+                height: plan.height,
+            });
+        }
+        Ok(Self {
+            width,
+            height,
+            chunk_w,
+            chunk_h,
+            across,
+            down: height.div_ceil(chunk_h),
+            planes,
+            plane_bits,
+        })
+    }
+
+    /// How many rows of strips or tiles the picture holds.
+    pub(crate) fn count(&self) -> usize {
+        self.down
+    }
+
+    /// The image rows row `r` of strips or tiles holds.
+    pub(crate) fn rows(&self, r: usize) -> usize {
+        self.chunk_h.min(self.height - r * self.chunk_h)
+    }
+
+    /// The bytes of one image row in one plane.
+    pub(crate) fn row_bytes(&self) -> usize {
+        (self.width * self.plane_bits).div_ceil(8)
+    }
+
+    /// Row `r` of strips or tiles, read from `decoder`.
+    ///
+    /// # Errors
+    ///
+    /// [`ImageError::Malformed`] for a chunk the decoder cannot read or one
+    /// holding fewer samples than its place in the picture.
+    pub(crate) fn read<R: std::io::Read + std::io::Seek>(
+        &self,
+        decoder: &mut Decoder<R>,
+        r: usize,
+    ) -> Result<Band, ImageError> {
+        let rows = self.rows(r);
+        let plane_len = self.row_bytes() * rows;
+        let mut band: Option<Band> = None;
+        for p in 0..self.planes {
+            for c in 0..self.across {
+                let index = (p * self.down + r) * self.across + c;
+                let chunk = decoder
+                    .read_chunk(u32::try_from(index).map_err(|_| short())?)
+                    .map_err(malformed)?;
+                let cols = self.chunk_w.min(self.width - c * self.chunk_w);
+                let place = Place {
+                    plane_at: p * plane_len,
+                    row_bytes: self.row_bytes(),
+                    x_bytes: c * self.chunk_w * self.plane_bits / 8,
+                    chunk_row_bytes: (cols * self.plane_bits).div_ceil(8),
+                    rows,
+                };
+                let len = plane_len * self.planes;
+                match (chunk, &mut band) {
+                    (DecodingResult::U8(v), None) => {
+                        let mut b = vec![0u8; len];
+                        place.copy(&v, &mut b, 1)?;
+                        band = Some(Band::U8(b));
+                    }
+                    (DecodingResult::U8(v), Some(Band::U8(b))) => place.copy(&v, b, 1)?,
+                    (DecodingResult::U16(v), None) => {
+                        let mut b = vec![0u16; len / 2];
+                        place.copy(&v, &mut b, 2)?;
+                        band = Some(Band::U16(b));
+                    }
+                    (DecodingResult::U16(v), Some(Band::U16(b))) => place.copy(&v, b, 2)?,
+                    _ => {
+                        return Err(ImageError::Malformed(String::from(
+                            "signed or floating-point samples",
+                        )));
+                    }
+                }
+            }
+        }
+        band.ok_or_else(short)
+    }
+}
+
+fn short() -> ImageError {
+    ImageError::Malformed(String::from("fewer samples than pixels"))
+}
+
+/// Where one chunk's rows go in its band, in bytes.
+struct Place {
+    plane_at: usize,
+    row_bytes: usize,
+    x_bytes: usize,
+    chunk_row_bytes: usize,
+    rows: usize,
+}
+
+impl Place {
+    /// The chunk's `rows` rows copied into `band`, samples of `size` bytes.
+    fn copy<T: Copy>(&self, chunk: &[T], band: &mut [T], size: usize) -> Result<(), ImageError> {
+        let from_row = self.chunk_row_bytes / size;
+        if chunk.len() < from_row * self.rows {
+            return Err(short());
+        }
+        for y in 0..self.rows {
+            let to = (self.plane_at + y * self.row_bytes + self.x_bytes) / size;
+            let line = band.get_mut(to..to + from_row).ok_or_else(short)?;
+            line.copy_from_slice(&chunk[y * from_row..(y + 1) * from_row]);
+        }
+        Ok(())
+    }
+}
+
+/// The samples of `colour` a pixel holds.
+fn channels(colour: ColorType) -> Result<usize, ImageError> {
+    match colour {
+        ColorType::Gray(_) => Ok(1),
+        ColorType::GrayA(_) | ColorType::Multiband { num_samples: 2, .. } => Ok(2),
+        ColorType::RGB(_) => Ok(3),
+        ColorType::RGBA(_) | ColorType::CMYK(_) => Ok(4),
+        ColorType::CMYKA(_) => Ok(5),
+        other => Err(ImageError::Malformed(format!(
+            "{other:?} samples are not decoded"
+        ))),
+    }
+}
+
+/// A picture past the budget read a row of strips or tiles at a time into
+/// `plan`'s reduction.
+fn reduced<R: std::io::Read + std::io::Seek>(
+    decoder: &mut Decoder<R>,
+    plan: Plan,
+    colour: ColorType,
+    planar: bool,
+    associated: bool,
+) -> Result<Pixels, ImageError> {
+    let bits = usize::from(colour.bit_depth());
+    let spp = channels(colour)?;
+    let (planes, plane_bits) = if planar { (spp, bits) } else { (1, spp * bits) };
+    let bands = Bands::new(decoder, plan, planes, plane_bits)?;
+    let width = plan.width as usize;
+    let samples = if bits == 16 {
+        let mut rows = Rows::<u16>::new(plan);
+        for r in 0..bands.count() {
+            let Band::U16(v) = bands.read(decoder, r)? else {
+                return Err(short());
+            };
+            let layout = Layout {
+                pixels: width * bands.rows(r),
+                width,
+                planar,
+            };
+            let mut out = widen(&v, colour, 16, &layout)?;
+            if associated {
+                out.as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .for_each(|px| *px = unpremultiply16(px));
+            }
+            out.chunks_exact(width * 4).for_each(|row| rows.push(row));
+        }
+        Samples::Sixteen(rows.finish()?)
+    } else {
+        let mut rows = Rows::<u8>::new(plan);
+        for r in 0..bands.count() {
+            let Band::U8(v) = bands.read(decoder, r)? else {
+                return Err(short());
+            };
+            let layout = Layout {
+                pixels: width * bands.rows(r),
+                width,
+                planar,
+            };
+            let mut out = match colour {
+                ColorType::Gray(bits @ (1 | 2 | 4)) => packed_grey(&v, bits, &layout)?,
+                _ => widen(&v, colour, 8, &layout)?,
+            };
+            if associated {
+                out.as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .for_each(|px| *px = unpremultiply(px));
+            }
+            out.chunks_exact(width * 4).for_each(|row| rows.push(row));
+        }
+        Samples::Eight(rows.finish()?)
+    };
+    Ok(Pixels {
+        width: plan.out_width(),
+        height: plan.out_height(),
+        samples,
     })
 }
 

@@ -8,6 +8,12 @@
 //! the directory's `JPEGTables`, which are then put in front of it (TIFF
 //! Technical Note 2). The samples are YCbCr (`PhotometricInterpretation` 6),
 //! RGB (2) or grey (1), chunky; old-style JPEG (`Compression` 6) is refused.
+//!
+//! The streams are decoded a row of strips or tiles at a time, the row's
+//! image rows passed on before the next row is decoded; a picture past the
+//! budget sums them into the reduction, and a row of strips or tiles of more
+//! than [`crate::MAX_HELD_PIXELS`] pixels (a picture stored as one strip)
+//! is refused.
 
 use std::io::Cursor;
 
@@ -19,7 +25,8 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use crate::{ImageError, MAX_SIDE, Pixels, Samples, check_size};
+use crate::reduce::{Plan, Rows};
+use crate::{ImageError, MAX_HELD_PIXELS, MAX_SIDE, Pixels, Samples};
 
 /// `Compression` 7: JPEG, one stream a strip or tile.
 pub(crate) const JPEG: u16 = 7;
@@ -32,11 +39,10 @@ enum Photometric {
     YCbCr,
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
     let malformed = |e: TiffError| ImageError::Malformed(e.to_string());
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
-    let (width, height) = decoder.dimensions().map_err(malformed)?;
-    check_size(width, height)?;
+    let (width, height) = (plan.width, plan.height);
     let photometric = match decoder
         .find_tag_unsigned::<u16>(Tag::PhotometricInterpretation)
         .map_err(malformed)?
@@ -102,27 +108,52 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Pixels, ImageError> {
         )));
     }
     let (w, h) = (width as usize, height as usize);
-    let mut out = vec![0u8; w * h * 4];
-    for (n, (&offset, &count)) in offsets.iter().zip(&counts).take(across * down).enumerate() {
-        let stream = slice(bytes, offset, count)?;
-        let chunk = decode_stream(&spliced(tables.as_deref(), stream), photometric)?;
-        let (x0, y0) = (
-            (n % across) * chunk_w as usize,
-            (n / across) * chunk_h as usize,
-        );
-        // A tile at the right or bottom edge holds padding past the image.
-        let rows = chunk.height.min(h - y0);
-        let cols = chunk.width.min(w - x0);
-        for row in 0..rows {
-            let from = row * chunk.width * 4;
-            let to = ((y0 + row) * w + x0) * 4;
-            out[to..to + cols * 4].copy_from_slice(&chunk.rgba[from..from + cols * 4]);
+    if plan.reduces() && (across * chunk_w as usize * chunk_h as usize) as u64 > MAX_HELD_PIXELS {
+        return Err(ImageError::TooLarge { width, height });
+    }
+    let mut whole = Vec::new();
+    let mut rows = plan.reduces().then(|| Rows::<u8>::new(plan));
+    if rows.is_none() {
+        whole.reserve_exact(w * h * 4);
+    }
+    let mut band = Vec::new();
+    let streams: Vec<(u64, u64)> = offsets
+        .iter()
+        .zip(&counts)
+        .map(|(&o, &c)| (o, c))
+        .take(across * down)
+        .collect();
+    for (r, row_of_chunks) in streams.chunks_exact(across).enumerate() {
+        let y0 = r * chunk_h as usize;
+        let band_rows = (chunk_h as usize).min(h - y0);
+        band.clear();
+        band.resize(w * band_rows * 4, 0);
+        for (c, &(offset, count)) in row_of_chunks.iter().enumerate() {
+            let stream = slice(bytes, offset, count)?;
+            let chunk = decode_stream(&spliced(tables.as_deref(), stream), photometric)?;
+            let x0 = c * chunk_w as usize;
+            // A tile at the right or bottom edge holds padding past the image.
+            let kept_rows = chunk.height.min(band_rows);
+            let cols = chunk.width.min(w - x0);
+            for row in 0..kept_rows {
+                let from = row * chunk.width * 4;
+                let to = (row * w + x0) * 4;
+                band[to..to + cols * 4].copy_from_slice(&chunk.rgba[from..from + cols * 4]);
+            }
+        }
+        match rows.as_mut() {
+            Some(rows) => band.chunks_exact(w * 4).for_each(|line| rows.push(line)),
+            None => whole.extend_from_slice(&band),
         }
     }
+    let samples = match rows {
+        Some(rows) => rows.finish()?,
+        None => whole,
+    };
     Ok(Pixels {
-        width,
-        height,
-        samples: Samples::Eight(out),
+        width: plan.out_width(),
+        height: plan.out_height(),
+        samples: Samples::Eight(samples),
     })
 }
 
@@ -187,7 +218,15 @@ fn decode_stream(stream: &[u8], photometric: Photometric) -> Result<Chunk, Image
     let info = decoder
         .info()
         .ok_or_else(|| ImageError::Malformed(String::from("no frame header")))?;
-    check_size(u32::from(info.width), u32::from(info.height))?;
+    if info.width == 0 || info.height == 0 {
+        return Err(ImageError::Empty);
+    }
+    if u64::from(info.width) * u64::from(info.height) > MAX_HELD_PIXELS {
+        return Err(ImageError::TooLarge {
+            width: u32::from(info.width),
+            height: u32::from(info.height),
+        });
+    }
     let (width, height) = (usize::from(info.width), usize::from(info.height));
     let raw = decoder.decode().map_err(malformed)?;
     let channels = if unconverted { 3 } else { 4 };

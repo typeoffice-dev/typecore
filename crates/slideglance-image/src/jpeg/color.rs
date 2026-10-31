@@ -18,13 +18,15 @@ impl Plane {
 }
 
 /// `plane` upsampled by `h` across and `v` down (the frame's largest factors over the
-/// component's), cut to `width` by `height`. `None` for factors libjpeg does not upsample
-/// by (not whole multiples).
+/// component's), cut to `width` by `height`: by the triangle filter where `fancy` allows it,
+/// by replication otherwise. `None` for factors libjpeg does not upsample by (not whole
+/// multiples).
 pub(super) fn upsample(
     plane: &Plane,
     (h, v): (usize, usize),
     width: usize,
     height: usize,
+    fancy: bool,
 ) -> Option<Vec<u16>> {
     let (w, ht) = (plane.width, plane.height);
     let mut out = vec![0u16; width * height];
@@ -43,7 +45,7 @@ pub(super) fn upsample(
                 }
             }
         }
-        (2, 1) if w > 2 => {
+        (2, 1) if fancy && w > 2 => {
             for y in 0..height.min(ht) {
                 for x in 0..w {
                     let here = plane.at(x, y) * 3;
@@ -64,7 +66,7 @@ pub(super) fn upsample(
                 }
             }
         }
-        (1, 2) => {
+        (1, 2) if fancy => {
             for y in 0..ht {
                 let above = y.saturating_sub(1);
                 let below = row_of(y + 1);
@@ -75,7 +77,7 @@ pub(super) fn upsample(
                 }
             }
         }
-        (2, 2) if w > 2 => {
+        (2, 2) if fancy && w > 2 => {
             for y in 0..ht {
                 for (dy, other) in [(0, y.saturating_sub(1)), (1, row_of(y + 1))] {
                     let sum = |x: usize| plane.at(x, y) * 3 + plane.at(x, other);
@@ -207,7 +209,7 @@ mod tests {
     #[test]
     fn a_halved_row_is_filled_by_the_triangle_filter() {
         let p = plane(3, 1, vec![0, 100, 200]);
-        let out = upsample(&p, (2, 1), 6, 1).expect("upsampled");
+        let out = upsample(&p, (2, 1), 6, 1, true).expect("upsampled");
         // Three quarters of the nearer sample and a quarter of the further one.
         assert_eq!(out, [0, 25, 75, 125, 175, 200]);
     }

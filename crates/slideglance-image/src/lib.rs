@@ -12,18 +12,35 @@
 //! once, below all of them.
 //!
 //! A picture is untrusted input. Its size is read from its header before
-//! any pixel is decoded, and a picture of more than [`MAX_PIXELS`] is
-//! refused without allocating for it; every decoder is also told the same
-//! bound, so a header that lies about its size cannot make it allocate
-//! past it. Nothing is kept: the pixels a call returns are the caller's,
-//! held at most [`MAX_PIXELS`] times 8 bytes (a 16-bit picture's RGBA),
-//! 128 MiB, and released when the caller drops them.
+//! any pixel is decoded. A picture of at most [`MAX_PIXELS`] pixels is
+//! decoded whole; a larger one is decoded reduced, halved `k` times (each
+//! side rounded up) for the smallest `k` that fits [`MAX_PIXELS`], each
+//! output pixel the mean of the block of input pixels it covers, as
+//! PowerPoint holds such a picture ([`reduced_size`]). A side past 65535
+//! pixels is refused. The pixels a call returns are the caller's: at most
+//! [`MAX_PIXELS`] times 8 bytes (a 16-bit picture's RGBA), 96 MiB, released
+//! when the caller drops them.
+//!
+//! A reduced picture is never held at its full size. PNG rows, GIF rows, TIFF
+//! strips or tiles and JPEG blocks are decoded one by one into sums of the
+//! output: a non-interlaced PNG or GIF holds one output row of sums, an
+//! interlaced one 8 bytes an output pixel (16 for 16-bit samples). A
+//! sequential JPEG is transformed straight to the reduced size in the DCT
+//! domain (libjpeg's scaled inverse DCTs) and keeps no coefficients: about
+//! 16 bytes an output pixel while its colour is converted. The decoders that
+//! need more than the output are bounded by [`MAX_HELD_PIXELS`] input pixels,
+//! a larger picture refused: a progressive JPEG keeps its coefficients (2
+//! bytes a sample, at most 384 MiB at 4:4:4), a lossless JPEG its samples
+//! and differences (6 bytes a sample), BMP and WebP their whole decoded frame
+//! (3 or 4 bytes a pixel, at most 256 MiB) and a TIFF one row of its strips
+//! or tiles (at most 10 bytes a pixel of that row).
 //!
 //! Decoding is deterministic: the JPEG decoder runs its scalar path on
 //! every target (the workspace builds it without its SIMD features), so the
 //! same file gives the same pixels on every platform. A JPEG of a coding
-//! process it refuses (12-bit, arithmetic coded, lossless) is decoded by this
-//! crate's own decoder, in integers only.
+//! process it refuses (12-bit, arithmetic coded, lossless), and every JPEG
+//! decoded reduced, is decoded by this crate's own decoder, in integers only;
+//! the reduction is integer arithmetic throughout.
 
 mod from_gif;
 mod from_jpeg;
@@ -32,6 +49,7 @@ mod from_tiff;
 mod gif_frames;
 mod header;
 mod jpeg;
+mod reduce;
 mod svg;
 mod tiff_jpeg;
 mod tiff_palette;
@@ -52,13 +70,37 @@ pub use gif_frames::{
 pub use header::{Header, tiff_header, webp_header};
 pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 
-/// The most pixels a decoded picture may have: 4096 by 4096. Larger
-/// pictures are refused before any pixel is decoded.
-pub const MAX_PIXELS: u64 = 4096 * 4096;
+/// The most pixels a decoded picture has: a picture of more is decoded
+/// halved until it fits ([`reduced_size`]).
+///
+/// From measurement, PowerPoint 16.114 for Mac
+/// (`testing/powerpoint-probes/pictures-text`, deck `big`, the picture's size
+/// in its saved PDF): it keeps a picture of 11,250,000 pixels whole (12500
+/// by 900) and halves one of 13,500,000 (9000 by 6000 is held at 2250 by
+/// 1500, so its halving, 4500 by 3000, was halved again). 4096 by 3072,
+/// 12,582,912, lies between the two; the exact figure waits on PowerPoint's
+/// code (`wt/rea-queue.md` row 20).
+pub const MAX_PIXELS: u64 = 4096 * 3072;
+
+/// The most input pixels a decoder that cannot stream holds whole: a
+/// progressive or lossless JPEG, a BMP, a WebP, and one row of a TIFF's
+/// strips or tiles. 8192 by 8192; a picture needing more is refused.
+pub const MAX_HELD_PIXELS: u64 = 1 << 26;
 
 /// The longest side a decoded picture may have, which the decoders are
-/// told as well.
+/// told as well; a picture with a longer side is refused.
 const MAX_SIDE: u32 = 65_535;
+
+/// The size a picture of `width` by `height` pixels decodes to: whole when
+/// it holds at most [`MAX_PIXELS`] pixels, otherwise each side halved,
+/// rounded up, as many times as it takes to fit (6000 by 6000 decodes to
+/// 3000 by 3000, 9000 by 6000 to 2250 by 1500). `None` for a picture of no
+/// pixels or with a side past 65535.
+#[must_use]
+pub fn reduced_size(width: u32, height: u32) -> Option<(u32, u32)> {
+    let plan = reduce::plan(width, height, MAX_PIXELS).ok()?;
+    Some((plan.out_width(), plan.out_height()))
+}
 
 /// Why a picture was not decoded.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,7 +108,8 @@ pub enum ImageError {
     /// The format is not one this crate decodes into pixels: an SVG
     /// picture, which [`read_svg`] reads into display list items instead.
     Unsupported(ImageFormat),
-    /// The picture states more pixels than [`MAX_PIXELS`].
+    /// The picture states a side past 65535 pixels, or more pixels than
+    /// [`MAX_HELD_PIXELS`] for a decoder that holds the whole picture.
     TooLarge { width: u32, height: u32 },
     /// The picture states no pixels.
     Empty,
@@ -82,7 +125,7 @@ impl fmt::Display for ImageError {
             Self::Unsupported(format) => write!(f, "{format:?} pictures are not decoded"),
             Self::TooLarge { width, height } => write!(
                 f,
-                "a picture of {width} by {height} pixels is past the {MAX_PIXELS} pixel budget"
+                "a picture of {width} by {height} pixels is past what is decoded"
             ),
             Self::Empty => f.write_str("the picture has no pixels"),
             Self::Malformed(cause) => write!(f, "the picture cannot be decoded: {cause}"),
@@ -160,52 +203,76 @@ pub fn sixteen_to_eight(sample: u16) -> u8 {
     u8::try_from((u32::from(sample) * 255 + 32_767) / 65_535).unwrap_or(u8::MAX)
 }
 
-/// Refuses a picture of no pixels or of more than [`MAX_PIXELS`].
-fn check_size(width: u32, height: u32) -> Result<(), ImageError> {
-    if width == 0 || height == 0 {
-        return Err(ImageError::Empty);
-    }
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+/// Refuses a picture whose decoder holds it whole past [`MAX_HELD_PIXELS`].
+fn check_held(width: u32, height: u32) -> Result<(), ImageError> {
+    if u64::from(width) * u64::from(height) > MAX_HELD_PIXELS {
         return Err(ImageError::TooLarge { width, height });
     }
     Ok(())
 }
 
-/// The pixels of `image`.
+/// The pixels of `image`, reduced to at most [`MAX_PIXELS`] pixels.
 ///
 /// # Errors
 ///
-/// [`ImageError::Unsupported`] for SVG,
-/// [`ImageError::TooLarge`] past the budget, [`ImageError::Empty`] for a
-/// picture of no pixels, [`ImageError::Malformed`] for a file the decoder
-/// cannot read.
+/// [`ImageError::Unsupported`] for SVG, [`ImageError::TooLarge`] for a side
+/// past 65535 or a picture past [`MAX_HELD_PIXELS`] that its decoder holds
+/// whole, [`ImageError::Empty`] for a picture of no pixels,
+/// [`ImageError::Malformed`] for a file the decoder cannot read.
 pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
+    decode_within(image, MAX_PIXELS)
+}
+
+/// The pixels of `image`, reduced to at most `budget` pixels (at most
+/// [`MAX_PIXELS`]; a larger budget is taken as [`MAX_PIXELS`]): halved, each
+/// side rounded up, as many times as it takes to fit.
+///
+/// # Errors
+///
+/// As [`decode`].
+pub fn decode_within(image: &ImageData, budget: u64) -> Result<Pixels, ImageError> {
+    let budget = budget.clamp(1, MAX_PIXELS);
     match image.format {
         ImageFormat::Rgba8(alpha) => {
-            check_size(image.width, image.height)?;
+            let plan = reduce::plan(image.width, image.height, budget)?;
             image.check_pixels()?;
-            let bytes = match alpha {
-                Alpha::Straight => image.bytes.to_vec(),
-                Alpha::Premultiplied => image
-                    .bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .flat_map(unpremultiply)
-                    .collect(),
+            let straight = |px: &[u8; 4]| match alpha {
+                Alpha::Straight => *px,
+                Alpha::Premultiplied => unpremultiply(px),
+            };
+            let bytes = if plan.reduces() {
+                let mut rows = reduce::Rows::new(plan);
+                let mut line = Vec::with_capacity(image.width as usize * 4);
+                for row in image.bytes.chunks_exact(image.width as usize * 4) {
+                    line.clear();
+                    line.extend(row.as_chunks::<4>().0.iter().flat_map(straight));
+                    rows.push(&line);
+                }
+                rows.finish()?
+            } else {
+                match alpha {
+                    Alpha::Straight => image.bytes.to_vec(),
+                    Alpha::Premultiplied => image
+                        .bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .flat_map(unpremultiply)
+                        .collect(),
+                }
             };
             Ok(Pixels {
-                width: image.width,
-                height: image.height,
+                width: plan.out_width(),
+                height: plan.out_height(),
                 samples: Samples::Eight(bytes),
             })
         }
-        ImageFormat::Png => from_png::decode(&image.bytes),
-        ImageFormat::Jpeg => from_jpeg::decode(&image.bytes),
-        ImageFormat::Gif => from_gif::decode(&image.bytes),
-        ImageFormat::Bmp => via_image::decode(&image.bytes, Codec::Bmp),
-        ImageFormat::Webp => via_image::decode(&image.bytes, Codec::WebP),
-        ImageFormat::Tiff => from_tiff::decode(&image.bytes),
+        ImageFormat::Png => from_png::decode(&image.bytes, budget),
+        ImageFormat::Jpeg => from_jpeg::decode(&image.bytes, budget),
+        ImageFormat::Gif => from_gif::decode(&image.bytes, budget),
+        ImageFormat::Bmp => via_image::decode(&image.bytes, Codec::Bmp, budget),
+        ImageFormat::Webp => via_image::decode(&image.bytes, Codec::WebP, budget),
+        ImageFormat::Tiff => from_tiff::decode(&image.bytes, budget),
         ImageFormat::Svg(origin) => Err(ImageError::Unsupported(ImageFormat::Svg(origin))),
     }
 }
@@ -224,6 +291,8 @@ pub fn unpremultiply(px: &[u8; 4]) -> [u8; 4] {
     [channel(0), channel(1), channel(2), a]
 }
 
+#[cfg(test)]
+mod reduce_tests;
 #[cfg(test)]
 mod retention_tests;
 #[cfg(test)]

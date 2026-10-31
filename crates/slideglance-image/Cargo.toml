@@ -22,5 +22,6 @@ usvg.workspace = true
 roxmltree.workspace = true
 
 [dev-dependencies]
+slideglance-alloc-count = { path = "../../testing/alloc-count" }
 slideglance-emf.workspace = true
 serde_json = "1"
