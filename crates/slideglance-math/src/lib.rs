@@ -70,6 +70,10 @@ pub enum MathError {
     /// input; the crate's own tests rule it out.
     #[error("math font error: {0}")]
     Font(String),
+    /// A displayed equation broken by hand past what PowerPoint lays out: PowerPoint draws
+    /// nothing for it, neither the equation nor its fallback.
+    #[error("past the hand-broken equation limit: {0}")]
+    PastLimit(String),
 }
 
 impl From<QuickXmlError> for MathError {
@@ -97,11 +101,15 @@ impl From<QuickXmlError> for MathError {
 /// [`MathError::Latex`] when `pulldown-latex` rejects the source, or when
 /// a `\\` or `&` stands where no line can be broken or aligned there;
 /// [`MathError::Unsupported`] for a source broken into more than 256
-/// lines; and the errors of [`mathml_to_omml()`] for the MathML it
-/// produced.
+/// lines; [`MathError::PastLimit`] for one broken past what PowerPoint
+/// draws (more than 100 breaks, or 200 operators with a break), which it
+/// would show as nothing; and the errors of [`mathml_to_omml()`] for the
+/// MathML it produced.
 pub fn latex_to_omml(latex: &str) -> Result<String, MathError> {
     let mathml = latex_to_mathml(latex)?;
-    mathml_to_omml(&mathml)
+    let omml = mathml_to_omml(&mathml)?;
+    typeset::hand_broken_limit(&omml_to_mathml(&omml)?)?;
+    Ok(omml)
 }
 
 /// Convert a MathML string to PowerPoint-ready OMML XML.

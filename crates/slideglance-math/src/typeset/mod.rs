@@ -31,6 +31,7 @@ mod slots;
 mod style;
 
 use formulary::{Color, Item, LayoutOptions, ParseError, Warning, layout, parse};
+use roxmltree::{Document, Node};
 use slideglance_units::float::det_powi;
 
 pub use boxes::NARY_LIMITS_BESIDE_CLASS;
@@ -415,7 +416,52 @@ pub fn typeset_omml_with(
     options: TypesetOptions,
     face: &MathFace,
 ) -> Result<Typeset, MathError> {
-    typeset_mathml_with(&crate::omml_to_mathml(omml)?, options, face)
+    let mathml = crate::omml_to_mathml(omml)?;
+    hand_broken_limit(&mathml)?;
+    typeset_mathml_with(&mathml, options, face)
+}
+
+/// The most hand breaks a displayed equation PowerPoint draws holds.
+const MAX_HAND_BREAKS: usize = 100;
+/// The operator count from which PowerPoint draws no hand-broken displayed equation.
+const HAND_BROKEN_OPERATORS: usize = 200;
+
+/// Refuses a displayed equation broken by hand past what PowerPoint 16.114 draws: more than
+/// 100 breaks, or 200 operators or more with any break. PowerPoint drew equations of 101
+/// lines and of 199 operators on two lines, and nothing at all, not even the fallback, for
+/// 102 lines or 200 operators (`testing/powerpoint-probes/text-gaps`, `math-breaks`,
+/// `math-members`, `math-limit`); an equation with no hand break breaks by itself at any
+/// length. REA window 21 was not reached, so the bounds are measured; some equations under
+/// both bounds also drew nothing there (60 and 67 lines of two terms, 50 of three) while
+/// others as long drew (50 lines of two terms, 30 of three, 10 of eleven), and no count of
+/// lines, operators and letters measured separates them, so those are drawn here.
+///
+/// # Errors
+///
+/// [`MathError::PastLimit`] for such an equation.
+pub(crate) fn hand_broken_limit(mathml: &str) -> Result<(), MathError> {
+    let Ok(document) = Document::parse(mathml) else {
+        return Ok(());
+    };
+    let root = document.root_element();
+    if root.attribute("display") != Some("block") {
+        return Ok(());
+    }
+    let mut breaks = 0;
+    let mut operators = 0;
+    for node in root.descendants().filter(Node::is_element) {
+        match node.tag_name().name() {
+            "mspace" if node.attribute("linebreak") == Some("newline") => breaks += 1,
+            "mo" => operators += 1,
+            _ => {}
+        }
+    }
+    if breaks > MAX_HAND_BREAKS || (breaks > 0 && operators >= HAND_BROKEN_OPERATORS) {
+        return Err(MathError::PastLimit(format!(
+            "{breaks} hand breaks and {operators} operators"
+        )));
+    }
+    Ok(())
 }
 
 /// A parser warning in words.

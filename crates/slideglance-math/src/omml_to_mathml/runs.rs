@@ -143,28 +143,18 @@ pub(super) fn token(
 /// content they apply to.
 ///
 /// `m:brk` breaks the line; its `@alnAt` names the alignment point on the
-/// line above that the new line starts under. MathML marks an alignment
-/// point positionally with `<malignmark/>` and has no index for it, so the
-/// point is checked against the 1 to 255 the schema allows and the mark
-/// alone carries the break's alignment. `m:aln` marks an alignment point
-/// on its own.
+/// line above that the new line starts under, carried in `data-alnat`. A
+/// point outside the 1 to 255 the schema allows, or one that is not a
+/// number, breaks the line with no alignment: PowerPoint 16.114 started the
+/// new line at the left for `0` and `300`, as for a point past the first
+/// line's operators (`testing/powerpoint-probes/text-gaps`, `math-limits`,
+/// slides 6 to 8). `m:aln` marks an alignment point on its own.
 pub(super) fn break_and_align(pr: Option<Node<'_, '_>>) -> Result<Vec<MathNode>, MathError> {
     let mut out = Vec::new();
     if let Some(brk) = setting(pr, "m:brk") {
-        let align_at = match attr(brk, "m:alnAt") {
-            Some(raw) => Some(
-                raw.trim()
-                    .parse::<u16>()
-                    .ok()
-                    .filter(|point| (1..=255).contains(point))
-                    .ok_or_else(|| {
-                        MathError::Xml(format!(
-                            "m:brk m:alnAt=\"{raw}\" is not an alignment point in 1..=255"
-                        ))
-                    })?,
-            ),
-            None => None,
-        };
+        let align_at = attr(brk, "m:alnAt")
+            .and_then(|raw| raw.trim().parse::<u16>().ok())
+            .filter(|point| (1..=255).contains(point));
         // PowerPoint 16.113 does not break a line at a run inside an
         // `m:box`; the run stays on its line (math.pptx slide 12).
         if !inside_box(pr) {

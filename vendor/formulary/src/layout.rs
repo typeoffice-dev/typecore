@@ -1711,37 +1711,17 @@ enum BreakKind {
 /// bounded.
 pub const MAX_MANUAL_BREAKS: usize = 256;
 
-/// The most members of a row `auto_break_lines` breaks.
-///
-/// Each line is found by measuring prefixes of the row again, so the work
-/// grows with the square of the member count (times the logarithm of it
-/// for the search); a row of more members than this is set on one line
-/// instead of being broken. A displayed equation of 128 terms is far past
-/// anything a slide holds.
-pub const MAX_AUTO_BREAK_MEMBERS: usize = 256;
-
 /// The members of `children` with every nested row spliced in, so an
 /// operator inside a delimiter pair is a member of the line like any
 /// other: PowerPoint 16.113 breaks `(a + b)(c + d)` after `(c`
-/// (`testing/corpus/probes/math_wrap.py`, slide 4). Stops and answers
-/// `false` once the row holds more than [`MAX_AUTO_BREAK_MEMBERS`].
-fn flatten_rows(children: &[Node], out: &mut Vec<Node>) -> bool {
+/// (`testing/corpus/probes/math_wrap.py`, slide 4).
+fn flatten_rows(children: &[Node], out: &mut Vec<Node>) {
     for child in children {
         match child {
-            Node::Row(inner) => {
-                if !flatten_rows(inner, out) {
-                    return false;
-                }
-            }
-            other => {
-                if out.len() >= MAX_AUTO_BREAK_MEMBERS {
-                    return false;
-                }
-                out.push(other.clone());
-            }
+            Node::Row(inner) => flatten_rows(inner, out),
+            other => out.push(other.clone()),
         }
     }
-    true
 }
 
 /// Whether the operator at `index` of `flat` may open a line.
@@ -1781,9 +1761,7 @@ fn break_kind(flat: &[Node], index: usize) -> BreakKind {
 /// wider than the width alone stays on a line of its own.
 fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, MathBox)>> {
     let mut flat: Vec<Node> = Vec::with_capacity(children.len());
-    if !flatten_rows(children, &mut flat) {
-        return None;
-    }
+    flatten_rows(children, &mut flat);
     let kinds: Vec<BreakKind> = (0..flat.len()).map(|i| break_kind(&flat, i)).collect();
     if kinds.iter().all(|k| *k == BreakKind::None) {
         return None;
@@ -1819,20 +1797,54 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
         }
         // The part starts a line of its own; a part too wide for it
         // breaks at its binary operators, the last piece staying open
-        // for the part after it.
+        // for the part after it. Widths only grow with the members taken,
+        // so the last candidate that fits is found by doubling the
+        // candidates tried and then bisecting between the last two: each
+        // line costs what its own members cost, a logarithm over, and the
+        // part is never measured whole past the line being filled.
         let mut s = part.start;
+        let candidates: Vec<usize> = ((part.start + 1)..part.end)
+            .filter(|i| kinds[*i] == BreakKind::Binary)
+            .collect();
         while s < part.end {
-            if ctx.fits(width(s..part.end), max) {
+            let from = candidates.partition_point(|c| *c <= s);
+            let after = &candidates[from..];
+            let fits_to = |k: usize| -> bool {
+                let end = after.get(k).copied().unwrap_or(part.end);
+                ctx.fits(width(s..end), max)
+            };
+            // Find the first `k` (as a candidate index, `after.len()` for
+            // the part's end) whose stretch does not fit.
+            let mut good: Option<usize> = None;
+            let mut step = 0;
+            let bad = loop {
+                if step > after.len() {
+                    break None;
+                }
+                if fits_to(step) {
+                    good = Some(step);
+                    if step == after.len() {
+                        break None;
+                    }
+                    step = (step * 2 + 1).min(after.len());
+                } else {
+                    break Some(step);
+                }
+            };
+            let Some(bad) = bad else {
                 break;
+            };
+            let (mut lo, mut hi) = (good.map_or(0, |g| g + 1), bad);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if fits_to(mid) {
+                    good = Some(mid);
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
             }
-            let candidates: Vec<usize> = ((s + 1)..part.end)
-                .filter(|i| kinds[*i] == BreakKind::Binary)
-                .collect();
-            // Widths only grow with the members taken, so the last
-            // candidate that fits is found by bisection.
-            let fits = candidates.partition_point(|c| ctx.fits(width(s..*c), max));
-            let fitting = fits.checked_sub(1).and_then(|i| candidates.get(i));
-            let Some(&end) = fitting.or_else(|| candidates.first()) else {
+            let Some(&end) = good.and_then(|g| after.get(g)).or_else(|| after.first()) else {
                 break;
             };
             lines.push(s..end);
@@ -1929,13 +1941,16 @@ fn layout_row_range(
     range: Range<usize>,
     continued: bool,
 ) -> (MathBox, Vec<f32>) {
-    // Positions among non-space-like siblings decide each operator's form.
-    let significant: Vec<usize> = children
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| !is_space_like(c))
-        .map(|(i, _)| i)
-        .collect();
+    // Positions among non-space-like siblings decide each operator's form:
+    // only the first and the last of them matter, so the row is read from its
+    // two ends and the work stays with the range laid out.
+    let first = children.iter().position(|c| !is_space_like(c));
+    let last = children.iter().rposition(|c| !is_space_like(c));
+    let significant: Vec<usize> = match (first, last) {
+        (Some(f), Some(l)) if f != l => vec![f, l],
+        (Some(f), _) => vec![f],
+        _ => Vec::new(),
+    };
 
     // Pass 1: lay out everything except vertically-stretchy (possibly
     // embellished) operators, which must wait until the extent of their
@@ -1949,10 +1964,9 @@ fn layout_row_range(
     let mut slots: Vec<(f32, f32, Slot)> = Vec::with_capacity(range.len());
     let mut is_operator: Vec<bool> = Vec::with_capacity(range.len());
     let (mut max_ascent, mut max_descent) = (0.0_f32, 0.0_f32);
-    for (i, child) in children.iter().enumerate() {
-        if !range.contains(&i) {
-            continue;
-        }
+    let start = range.start.min(children.len());
+    let end = range.end.min(children.len());
+    for (i, child) in children.iter().enumerate().take(end).skip(start) {
         is_operator.push(matches!(child, Node::Operator { .. }));
         let slot = if let Some((text, attrs)) = core_operator(child) {
             let form = attrs.form.unwrap_or_else(|| infer_form(i, &significant));
