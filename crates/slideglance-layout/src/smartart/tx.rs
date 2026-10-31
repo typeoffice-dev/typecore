@@ -27,6 +27,10 @@ const DEFAULT_MARGIN: f64 = 0.56;
 /// a font-size constraint or rule outside them is taken at the nearer end.
 const MIN_PT: f64 = 1.0;
 const MAX_PT: f64 = 4000.0;
+/// The most text fits one diagram asks for; the groups still counting down past it take
+/// their floor. A countdown takes a step per point, so groups started near 4000 pt would
+/// otherwise measure their text thousands of times each.
+const MAX_FIT_TRIALS: usize = 10_000;
 
 /// `pt` within the sizes a run may state; a value that is no number takes `default`.
 fn run_size(pt: f64, default: f64) -> f64 {
@@ -352,6 +356,7 @@ pub(crate) fn texts(
     }
     let mut sizes: HashMap<usize, f64> = HashMap::new();
     let mut done = vec![false; nodes.len()];
+    let mut trials = 0;
     for i in 0..nodes.len() {
         if done[i] {
             continue;
@@ -380,10 +385,15 @@ pub(crate) fn texts(
         // A countdown, not a bisection: the sizes that fit do not run from the bottom up
         // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
         // Gothic), and the start and the floor lie within the sizes a run states, so it ends
-        // within 4000 steps.
+        // within 4000 steps, and all groups within `MAX_FIT_TRIALS` fits.
         let mut size = start.floor();
         while size > floor {
+            if trials >= MAX_FIT_TRIALS {
+                size = floor;
+                break;
+            }
             let all = members.iter().all(|m| {
+                trials += 1;
                 let node = &nodes[*m];
                 let ps = paragraphs(e, node, size);
                 let (width, height) = room(e, node, size);
