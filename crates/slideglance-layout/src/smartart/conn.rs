@@ -62,12 +62,12 @@ fn ends(e: &Engine<'_, '_, '_>, c: usize) -> Option<(usize, usize)> {
     match m.kind(p) {
         Kind::ParTrans => {
             // The node whose connection this transition belongs to follows it.
-            let dest = m.axis(p, &X::FollowSib, None).into_iter().next()?;
+            let dest = m.axis(p, &X::FollowSib).into_iter().next()?;
             Some((parent, dest))
         }
         Kind::SibTrans => {
             let before = m
-                .axis(p, &X::PrecedSib, None)
+                .axis(p, &X::PrecedSib)
                 .into_iter()
                 .rev()
                 .find(|q| matches!(m.kind(*q), Kind::Node | Kind::Asst))?;

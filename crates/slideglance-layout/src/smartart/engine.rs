@@ -14,10 +14,12 @@
 use std::collections::HashMap;
 
 use slideglance_model::schema::dgm::{
-    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C, ElementType,
+    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C,
+    ElementType, ParameterId,
 };
 
 use super::model::Model;
+use super::place::number;
 use super::tree::{Constr, Tree};
 
 /// EMU in a millimetre: a constraint's own value for a length is in millimetres.
@@ -205,7 +207,8 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 .copied();
             let (r, virtual_) = match source {
                 Some(source) => (
-                    self.read(source, &c.ref_kind, owner, own).unwrap_or(0.0),
+                    self.read(source, &c.ref_kind, owner, own)
+                        .unwrap_or_else(|| unconstrained(&c.ref_kind, own)),
                     false,
                 ),
                 // A name no node of the walk took is still read through the constraints the
@@ -384,9 +387,15 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             return false;
         }
         match self.kind(n) {
-            Some(A::HierRoot | A::HierChild | A::Composite) => {
+            Some(A::HierRoot | A::HierChild) => {
                 let v = self.values(n);
                 !(v.contains_key(&C::W) && v.contains_key(&C::H))
+            }
+            // A composite given one side takes its owner's other side (`balance1`: the
+            // parents' row given only a height spans the scale's width).
+            Some(A::Composite) => {
+                let v = self.values(n);
+                !(v.contains_key(&C::W) || v.contains_key(&C::H))
             }
             _ => false,
         }
@@ -395,7 +404,12 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     /// The size of child `c` of a node `pw` by `ph` before it is placed.
     pub fn size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
         let v = self.values(c);
-        let space = self.kind(c) == Some(A::Sp);
+        // A space in a flow takes no room unless its constraints give it some; in a
+        // composite it fills the box like any other child (`balance1`: `dummyMaxCanvas`).
+        let in_composite = self.tree.nodes[c]
+            .parent
+            .is_some_and(|p| self.kind(p) == Some(A::Composite));
+        let space = self.kind(c) == Some(A::Sp) && !in_composite;
         let w = v
             .get(&C::W)
             .copied()
@@ -438,19 +452,55 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     pub fn lay_out(&mut self, n: usize, w: f64, h: f64) {
         self.st[n].w = w;
         self.st[n].h = h;
-        let fixed = !self.auto_sized(n);
-        self.resolve(n, w, h);
-        let children = self.tree.nodes[n].children.clone();
-        for c in &children {
-            let (cw, ch) = self.size_of(*c, w, h);
-            self.st[*c].unscaled = (cw, ch);
-        }
-        if fixed {
-            self.fit(n, w, h);
-        } else {
+        if self.auto_sized(n) {
+            self.resolve(n, w, h);
+            let children = self.tree.nodes[n].children.clone();
+            for c in &children {
+                let (cw, ch) = self.size_of(*c, w, h);
+                self.st[*c].unscaled = (cw, ch);
+            }
             self.arrange(n, w, h);
+        } else {
+            self.lay_fixed(n, w, h);
         }
         self.finish(n);
+    }
+
+    /// The box a node `w` by `h` lays its children out in: a composite with `ar` set takes
+    /// the largest box of that width over height inside it (SmartArt.framework, REA
+    /// ev_6aeb1683; measurement `composite-ar-wide`, `balance1`: `ar="1"` in a 3 to 2 frame
+    /// lays the scale out on a square).
+    fn aspect_box(&self, n: usize, w: f64, h: f64) -> (f64, f64) {
+        let ar = match self.kind(n) {
+            Some(A::Composite) => number(self, n, ParameterId::Ar, 0.0).abs(),
+            _ => 0.0,
+        };
+        if ar > EPS && w > 0.0 && h > 0.0 {
+            let bw = w.min(h * ar);
+            (bw, bw / ar)
+        } else {
+            (w, h)
+        }
+    }
+
+    /// Resolves the list of a node whose box is `w` by `h`, sizes its children and fits them
+    /// in its box, centred in it when its aspect box is smaller.
+    fn lay_fixed(&mut self, n: usize, w: f64, h: f64) {
+        let (bw, bh) = self.aspect_box(n, w, h);
+        self.resolve(n, bw, bh);
+        let children = self.tree.nodes[n].children.clone();
+        for c in &children {
+            let (cw, ch) = self.size_of(*c, bw, bh);
+            self.st[*c].unscaled = (cw, ch);
+        }
+        self.fit(n, bw, bh);
+        let (dx, dy) = ((w - bw) / 2.0, (h - bh) / 2.0);
+        if dx != 0.0 || dy != 0.0 {
+            for c in &children {
+                self.st[*c].x += dx;
+                self.st[*c].y += dy;
+            }
+        }
     }
 
     /// Lays out the children of `n` that size themselves from their constraints, now that
@@ -462,13 +512,7 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 self.finish(c);
             } else {
                 let (w, h) = (self.st[c].w, self.st[c].h);
-                self.resolve(c, w, h);
-                let grand = self.tree.nodes[c].children.clone();
-                for g in &grand {
-                    let (gw, gh) = self.size_of(*g, w, h);
-                    self.st[*g].unscaled = (gw, gh);
-                }
-                self.fit(c, w, h);
+                self.lay_fixed(c, w, h);
                 self.finish(c);
             }
         }
@@ -685,6 +729,21 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             at = self.tree.nodes[m].parent;
         }
         (x, y)
+    }
+}
+
+/// What a node no constraint sizes or places reads as for `k`: it fills its owner's box
+/// from its top left, as a child with no `w` or `h` is laid out (`balance1`: the canvases'
+/// height read through an unconstrained `sp` is the composite's).
+fn unconstrained(k: &C, own: &HashMap<C, f64>) -> f64 {
+    let w = own.get(&C::W).copied().unwrap_or(0.0);
+    let h = own.get(&C::H).copied().unwrap_or(0.0);
+    match k {
+        C::W | C::R => w,
+        C::H | C::B => h,
+        C::CtrX => w / 2.0,
+        C::CtrY => h / 2.0,
+        _ => 0.0,
     }
 }
 

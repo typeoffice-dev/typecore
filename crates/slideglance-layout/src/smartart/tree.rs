@@ -173,6 +173,8 @@ fn bool_text(b: bool) -> String {
 pub struct LNode {
     pub name: String,
     pub style_lbl: Option<String>,
+    /// The layout node it moves with (`moveWith`), named.
+    pub move_with: Option<String>,
     /// The data point the walk stood on when it made this node.
     pub point: usize,
     pub alg: Option<Alg>,
@@ -324,8 +326,10 @@ impl<'a> Walk<'a> {
 
     /// The points the walk reaches from `from`, each once, in the order first reached; at
     /// most [`MAX_REACHED`] from a step that looks at no more than [`MAX_EXAMINED`], and
-    /// none for an axis list longer than [`MAX_STEPS`].
-    fn run(&self, model: &Model<'_>, from: usize, ch_max: Option<usize>) -> Vec<usize> {
+    /// none for an axis list longer than [`MAX_STEPS`]. `chMax` and `chPref` bound what may be
+    /// added to the data, not what a walk reaches (`squareaccentlist`: four children drawn
+    /// under a node with `chMax="0"`).
+    fn run(&self, model: &Model<'_>, from: usize) -> Vec<usize> {
         let mut here = vec![from];
         if self.axis.is_empty() || self.axis.len() > MAX_STEPS {
             return Vec::new();
@@ -337,7 +341,7 @@ impl<'a> Walk<'a> {
             let mut reached = HashSet::new();
             let mut examined = 0;
             for at in &here {
-                let along = model.axis(*at, axis, ch_max);
+                let along = model.axis(*at, axis);
                 examined += along.len();
                 let mut found: Vec<usize> = along
                     .into_iter()
@@ -508,6 +512,7 @@ impl<'a> Builder<'_, 'a> {
         self.nodes.push(LNode {
             name: def.name.clone().unwrap_or_default(),
             style_lbl: def.style_lbl.clone(),
+            move_with: def.move_with.clone(),
             point: at.point,
             alg: None,
             shape: None,
@@ -572,7 +577,7 @@ impl<'a> Builder<'_, 'a> {
                         p.step.as_deref(),
                         p.hide_last_trans.as_deref(),
                     );
-                    let found = walk.run(self.model, at.point, None);
+                    let found = walk.run(self.model, at.point);
                     let top = found
                         .iter()
                         .map(|p| self.model.depth(*p))
@@ -616,7 +621,7 @@ impl<'a> Builder<'_, 'a> {
                     if self.open.contains(&key) {
                         continue;
                     }
-                    let found = walk.run(self.model, at.point, self.ch_max(node));
+                    let found = walk.run(self.model, at.point);
                     let cnt = found.len();
                     self.open.push(key);
                     for (i, p) in found.into_iter().enumerate() {
@@ -642,21 +647,6 @@ impl<'a> Builder<'_, 'a> {
                 }
             }
         }
-    }
-
-    fn ch_max(&self, node: usize) -> Option<usize> {
-        let mut at = Some(node);
-        while let Some(n) = at {
-            if let Some(v) = self.nodes[n].vars.0.get(&dgm::VariableType::ChMax) {
-                return v
-                    .parse::<i64>()
-                    .ok()
-                    .filter(|v| *v >= 0)
-                    .map(|v| v as usize);
-            }
-            at = self.nodes[n].parent;
-        }
-        None
     }
 
     fn var(&self, node: usize, v: dgm::VariableType, point: usize) -> String {
@@ -698,9 +688,7 @@ impl<'a> Builder<'_, 'a> {
                     w.step.as_deref(),
                     w.hide_last_trans.as_deref(),
                 );
-                walk.run(self.model, at.point, self.ch_max(node))
-                    .len()
-                    .to_string()
+                walk.run(self.model, at.point).len().to_string()
             }
             F::Pos => at.pos.to_string(),
             F::RevPos => (at.cnt + 1).saturating_sub(at.pos).to_string(),
@@ -822,16 +810,16 @@ mod tests {
         let data = fan(MAX_REACHED + 500);
         let model = Model::new(&data).unwrap();
         let ch = [X::Ch];
-        assert_eq!(walk(&ch).run(&model, model.doc, None).len(), MAX_REACHED);
+        assert_eq!(walk(&ch).run(&model, model.doc).len(), MAX_REACHED);
         let long = vec![X::SelfValue; MAX_STEPS + 1];
-        assert!(walk(&long).run(&model, model.doc, None).is_empty());
+        assert!(walk(&long).run(&model, model.doc).is_empty());
         let most = vec![X::SelfValue; MAX_STEPS];
-        assert_eq!(walk(&most).run(&model, model.doc, None), vec![model.doc]);
+        assert_eq!(walk(&most).run(&model, model.doc), vec![model.doc]);
         // Every point after each point after the doc point: each reached once.
         let small = fan(50);
         let model = Model::new(&small).unwrap();
         let follow = [X::Follow, X::Follow];
-        assert_eq!(walk(&follow).run(&model, model.doc, None).len(), 49);
+        assert_eq!(walk(&follow).run(&model, model.doc).len(), 49);
     }
 
     #[test]

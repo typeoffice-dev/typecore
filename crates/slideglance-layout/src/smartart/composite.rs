@@ -107,15 +107,10 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
     };
     let need_w = x1 - x0.min(0.0);
     let need_h = y1 - y0.min(0.0);
-    // With `ar` set the children's room is the largest box of that width over height in
-    // the composite (measurement `composite-ar-wide`: 1.5 in a 4 to 1 frame).
+    // With `ar` set the box is already of that aspect (`Engine::aspect_box`), and both
+    // axes shrink by the smaller factor.
     let ar = number(e, n, P::Ar, 0.0).abs();
-    let (room_w, room_h) = if ar > EPS {
-        let rw = w.min(h * ar);
-        (rw, rw / ar)
-    } else {
-        (w, h)
-    };
+    let (room_w, room_h) = (w, h);
     let fx = if need_w > room_w + EPS {
         room_w / need_w
     } else {
