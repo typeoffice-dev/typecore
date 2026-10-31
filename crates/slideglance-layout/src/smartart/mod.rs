@@ -33,7 +33,6 @@ pub use tx::{Align, Anchor, Paragraph, Text, TextFit};
 
 use std::collections::BTreeMap;
 
-use slideglance_model::geometry::preset;
 use slideglance_model::schema::dgm;
 
 use crate::Frame;
@@ -206,22 +205,7 @@ pub fn lay_out(
             }
         };
         let frame = rect.frame();
-        let names: Vec<String> = preset(&preset_name)
-            .map(|d| d.adjusts().map(|(n, _)| n.to_string()).collect())
-            .unwrap_or_default();
-        let mut adjust: BTreeMap<usize, i64> = BTreeMap::new();
-        for (idx, val) in &def.adj {
-            if *idx >= 1 {
-                adjust.insert(*idx as usize - 1, (val * 100_000.0).round() as i64);
-            }
-        }
-        for (i, a) in s.adj.iter().enumerate() {
-            adjust.insert(i, (a * 100_000.0).round() as i64);
-        }
-        let adjust = adjust
-            .into_iter()
-            .filter_map(|(i, v)| Some((names.get(i)?.clone(), v)))
-            .collect();
+        let guides = tx::adjusts(&e, n, &preset_name);
         let point = node.point;
         let model_id = model
             .pres_point(point, &node.name)
@@ -240,7 +224,11 @@ pub fn lay_out(
                 }
                 .frame()
             }
-            None => tx::text_frame(&preset_name, frame),
+            None => upright(
+                tx::text_frame(&preset_name, frame, &guides),
+                frame,
+                s.rot + s.turn + def.rot,
+            ),
         };
         let shape = Shape {
             model_id,
@@ -248,8 +236,11 @@ pub fn lay_out(
             style_label: node.style_lbl.clone(),
             style_index: 0,
             style_count: 0,
+            adjust: guides
+                .iter()
+                .map(|(name, v)| (name.clone(), *v as i64))
+                .collect(),
             preset: preset_name,
-            adjust,
             frame,
             rotation: s.rot + s.turn + def.rot,
             flip_h: false,
@@ -278,6 +269,42 @@ pub fn lay_out(
         }
     }
     Some(shapes)
+}
+
+/// The text rectangle of a shape turned `degrees` a whole number of quarter turns, as
+/// PowerPoint writes it: the rectangle in the shape's own box turned with the shape about
+/// the box's centre (built-in `chevron2`, `hlist6`: a chevron turned a quarter turn writes
+/// its text rectangle across, centred where the turned rectangle stands).
+fn upright(text: Frame, frame: Frame, degrees: f64) -> Frame {
+    let turns = (degrees / 90.0).round();
+    if (degrees - turns * 90.0).abs() > 1e-9 || turns.rem_euclid(4.0) == 0.0 {
+        return text;
+    }
+    let (cx, cy) = (
+        frame.x as f64 + frame.cx as f64 / 2.0,
+        frame.y as f64 + frame.cy as f64 / 2.0,
+    );
+    let (tx, ty) = (
+        text.x as f64 + text.cx as f64 / 2.0 - cx,
+        text.y as f64 + text.cy as f64 / 2.0 - cy,
+    );
+    // Clockwise in slide space, y down.
+    let (rx, ry, swap) = match turns.rem_euclid(4.0) as i64 {
+        1 => (-ty, tx, true),
+        2 => (-tx, -ty, false),
+        _ => (ty, -tx, true),
+    };
+    let (w, h) = if swap {
+        (text.cy, text.cx)
+    } else {
+        (text.cx, text.cy)
+    };
+    Frame {
+        x: (cx + rx - w as f64 / 2.0).floor() as i64,
+        y: (cy + ry - h as f64 / 2.0).floor() as i64,
+        cx: w,
+        cy: h,
+    }
 }
 
 /// The text nodes whose text a geometry node carries, by the geometry node: a text node
