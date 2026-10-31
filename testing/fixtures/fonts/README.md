@@ -62,6 +62,9 @@ ask. A carries `xyze`, a space and a combining acute; B carries `#`
 alone; C carries `#`, `한`, `か`, `漢`, `xyz` and a space. `#` is in B
 and in C at different advances, so which of the two a run asked first
 shows in its width, and no face carries Thai `ก`.
+`SlideglanceTest-ColourGlyph.ttf` is A with one colour glyph more, mapped to U+1F600 as
+Apple Color Emoji draws one: an em-wide advance, an outline of two lone points that encloses
+nothing, and a PNG in an `sbix` strike; `make-colour-glyph.py` derives it.
 `SlideglanceTest-FallbackSerif.ttf` is A with its `OS/2` PANOSE saying a
 serifed Latin text face (2, 2), the letterform that sends a run's missing
 East Asian characters to the platform's serif list;
