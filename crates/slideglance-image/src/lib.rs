@@ -46,7 +46,9 @@ use std::sync::Arc;
 use image::ImageFormat as Codec;
 use slideglance_draw::{Alpha, DrawError, ImageData, ImageFormat};
 
-pub use gif_frames::{GifAnimation, GifFrame, SHORT_DELAY, gif_animation};
+pub use gif_frames::{
+    FRAME_OVERHEAD, GifAnimation, GifFrame, MAX_FRAMES, SHORT_DELAY, gif_animation,
+};
 pub use header::{Header, tiff_header, webp_header};
 pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 

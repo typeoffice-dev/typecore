@@ -28,7 +28,25 @@ pub struct GifAnimation {
     pub plays: Option<u32>,
 }
 
+/// The bytes a frame holds besides its pixels: the frame itself, its pixels' shared header and
+/// the allocator's rounding. Counted in every budget, so a GIF of many tiny frames is bounded
+/// by its frame count as much as by its pixels.
+pub const FRAME_OVERHEAD: usize = 128;
+
+/// The most frames an animation holds; a GIF with more is drawn still. PowerPoint's own limit was
+/// not reached with REA (its GIF decoding is not in the frameworks searched so far), so this is
+/// the crate's bound: 4096 frames of 100 ms play for nearly seven minutes.
+pub const MAX_FRAMES: usize = 4096;
+
 impl GifAnimation {
+    /// The bytes the animation holds: every frame's pixels and its [`FRAME_OVERHEAD`].
+    #[must_use]
+    pub fn held_bytes(&self) -> usize {
+        let per_frame =
+            (self.width as usize * self.height as usize * 4).saturating_add(FRAME_OVERHEAD);
+        self.frames.len().saturating_mul(per_frame)
+    }
+
     /// One run through the frames, in ms.
     #[must_use]
     pub fn run(&self) -> u64 {
@@ -65,8 +83,9 @@ impl GifAnimation {
 /// 100 ms frames, testing/powerpoint-probes/media).
 pub const SHORT_DELAY: u32 = 100;
 
-/// The animation of the GIF `bytes`; `None` for a still GIF or one whose frames would hold more
-/// than `budget` bytes of pixels, which is drawn still.
+/// The animation of the GIF `bytes`; `None` for a still GIF, one whose frames would hold more
+/// than `budget` bytes (pixels and [`FRAME_OVERHEAD`] each) or one of more than [`MAX_FRAMES`]
+/// frames, which is drawn still.
 ///
 /// # Errors
 ///
@@ -88,8 +107,8 @@ pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>
     let mut frames: Vec<GifFrame> = Vec::new();
     let mut held = 0usize;
     while let Some(frame) = decoder.read_next_frame().map_err(malformed)? {
-        held = held.saturating_add(size);
-        if held > budget {
+        held = held.saturating_add(size).saturating_add(FRAME_OVERHEAD);
+        if held > budget || frames.len() >= MAX_FRAMES {
             return Ok(None);
         }
         let (left, top) = (usize::from(frame.left), usize::from(frame.top));
@@ -239,9 +258,38 @@ mod tests {
             ],
             Some(Repeat::Infinite),
         );
-        assert_eq!(gif_animation(&bytes, 8), Ok(None));
-        let animation = gif_animation(&bytes, 16).expect("reads").expect("animated");
+        // Two frames of 8 bytes of pixels each, and each frame's overhead.
+        let fits = 2 * (8 + FRAME_OVERHEAD);
+        assert_eq!(gif_animation(&bytes, fits - 1), Ok(None));
+        let animation = gif_animation(&bytes, fits)
+            .expect("reads")
+            .expect("animated");
+        assert_eq!(animation.held_bytes(), fits);
         assert_eq!(animation.plays, None);
         assert!(animation.at(10_000_000).1.is_some(), "plays without end");
+    }
+
+    /// A crafted file of tiny frames: its pixels fit any budget, but its frames' own bytes and
+    /// their count do not.
+    #[test]
+    fn a_gif_of_many_tiny_frames_is_bounded_by_its_frames_and_drawn_still() {
+        let frames: Vec<(u16, u8, u16, DisposalMethod)> = (0..MAX_FRAMES + 1)
+            .map(|i| (0, 1 + (i % 2) as u8, 1, DisposalMethod::Keep))
+            .collect();
+        let bytes = gif(&frames, Some(Repeat::Infinite));
+        assert_eq!(
+            gif_animation(&bytes, usize::MAX),
+            Ok(None),
+            "past the frame cap"
+        );
+        // Under the cap, the frames' overhead counts against the budget: pixels alone (8 bytes a
+        // frame) would fit in a ninth of it.
+        let some = gif(&frames[..1000], Some(Repeat::Infinite));
+        assert_eq!(gif_animation(&some, 1000 * 8 * 9), Ok(None));
+        let held = gif_animation(&some, usize::MAX)
+            .expect("reads")
+            .expect("animated")
+            .held_bytes();
+        assert_eq!(held, 1000 * (8 + FRAME_OVERHEAD));
     }
 }
