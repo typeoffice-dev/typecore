@@ -25,6 +25,14 @@
 //! refused past [`crate::MAX_HELD_PIXELS`]. A
 //! lossless frame is decoded whole within the same bound and then reduced.
 //!
+//! The work a file can ask for is bounded by its frame, not by its data: a frame stating
+//! more than [`MAX_FRAME_PIXELS`] is refused, a frame holds at most [`MAX_SCANS`] scans, and
+//! a sequential or lossless scan naming a component a scan already coded is passed over.
+//! Huffman coded data that ends before its scan does leaves the scan's remaining blocks, up
+//! to the next restart, as the earlier scans left them, and no work is done for them: in a
+//! sequential frame they show the centre value, mid-grey, as PowerPoint 16.114 and libjpeg
+//! draw a picture cut short (`testing/powerpoint-probes/jpeg-ends`).
+//!
 //! The fixtures its tests read are written by libjpeg-turbo 3's `cjpeg` from the 64 by 64
 //! picture `tests::source` describes, saved as PPM:
 //! `cjpeg [-arithmetic] [-progressive] [-precision 12] [-lossless 1] source.ppm`.
@@ -46,6 +54,18 @@ use color::Plane;
 use huffman::{HuffmanState, Source};
 use markers::{Frame, Process, Scan, Segment, Tables};
 
+/// The most pixels a DCT frame may state: a frame stating more is refused before any scan is
+/// read, so a small file claiming a far larger picture costs work bounded by this. PowerPoint
+/// 16.114 drew a 10000 by 10000 frame and a 12000 by 500 one (`testing/powerpoint-probes/
+/// jpeg-ends`); it refused a 30000 by 30000 one, and a frame of more than 10000 pixels a side
+/// holding 200 bytes of entropy-coded data, which this bound does not follow.
+const MAX_FRAME_PIXELS: u64 = 1 << 27;
+
+/// The most scans a frame may hold, as many as `zune-jpeg` takes in a progressive frame (its
+/// default), so both decoders refuse the same files; each scan visits at most every block of
+/// the frame once.
+const MAX_SCANS: usize = 100;
+
 /// The decoded frame so far: each component's coefficients or samples.
 struct Image {
     frame: Frame,
@@ -59,6 +79,11 @@ struct Image {
     /// (DCT) or its samples (lossless), its quantization table once a scan latches it, and
     /// its size in blocks or samples.
     parts: Vec<Part>,
+    /// The scans read so far.
+    scans: usize,
+    /// For a sequential or lossless frame, each component a scan has coded: T.81 codes each
+    /// once, and a scan naming one again is not decoded.
+    coded: Vec<bool>,
 }
 
 struct Part {
@@ -90,7 +115,7 @@ enum Store {
     },
     /// Sums of the inverse DCT's one-sample blocks (`scaled_w` by `scaled_h` within the
     /// component), each over `2^rest_x` across and `2^rest_y` down of them, `width` by
-    /// `height`.
+    /// `height`; each block's sample stands in for `zero`, the sample it starts as.
     Sums {
         width: usize,
         height: usize,
@@ -98,6 +123,7 @@ enum Store {
         scaled_h: usize,
         rest_x: u32,
         rest_y: u32,
+        zero: u16,
         data: Vec<u32>,
     },
 }
@@ -121,20 +147,39 @@ fn split(rest: u32, factor: usize) -> (u32, usize) {
     }
 }
 
+/// The MCU decoding resumes at once the data ended at MCU `n` of `count`: the next restart
+/// interval's first when the data ended at a restart marker, the scan's end otherwise.
+fn next_restart(n: usize, count: usize, restart: usize, marker: Option<u8>) -> usize {
+    match marker {
+        Some(0xD0..=0xD7) if restart > 0 => ((n / restart) + 1) * restart,
+        _ => count,
+    }
+    .min(count)
+}
+
+/// How many of the `side` samples along an axis the `n`th sum over `2^rest` of them covers.
+fn covered(n: usize, side: usize, rest: u32) -> usize {
+    side.saturating_sub(n << rest).min(1 << rest)
+}
+
 fn side(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 impl Part {
-    /// The store a DCT component's reduced samples are written to.
-    fn new_store(&self, rest: u32) -> Store {
+    /// The store a DCT component's reduced samples are written to, every sample starting as a
+    /// block of zero coefficients transforms it: a block no scan codes, or one a scan's data
+    /// ended before, shows the centre value (mid-grey in a colour picture), as PowerPoint
+    /// 16.114 and libjpeg draw a picture cut short (`testing/powerpoint-probes/jpeg-ends`).
+    fn new_store(&self, rest: u32, precision: u8) -> Store {
         let (shift, factors) = (self.shift, self.ratio);
         let size = 8 >> shift;
+        let zero = idct::zero_block_sample(precision);
         if rest == 0 {
             let stride = self.stored_w * size;
             return Store::Samples {
                 stride,
-                data: vec![0; stride * self.stored_h * size],
+                data: vec![zero; stride * self.stored_h * size],
             };
         }
         let scaled_w = halved(side(self.width), shift) as usize;
@@ -142,6 +187,13 @@ impl Part {
         let (rest_x, rest_y) = (split(rest, factors.0).0, split(rest, factors.1).0);
         let width = halved(side(scaled_w), rest_x) as usize;
         let height = halved(side(scaled_h), rest_y) as usize;
+        let mut data = Vec::with_capacity(width * height);
+        for y in 0..height {
+            for x in 0..width {
+                let count = covered(x, scaled_w, rest_x) * covered(y, scaled_h, rest_y);
+                data.push(u32::from(zero) * side(count));
+            }
+        }
         Store::Sums {
             width,
             height,
@@ -149,7 +201,8 @@ impl Part {
             scaled_h,
             rest_x,
             rest_y,
-            data: vec![0; width * height],
+            zero,
+            data,
         }
     }
 
@@ -170,6 +223,7 @@ impl Part {
                 scaled_h,
                 rest_x,
                 rest_y,
+                zero,
                 data,
                 ..
             } => {
@@ -179,8 +233,10 @@ impl Part {
                     for x in 0..size {
                         let (px, py) = (bx * size + x, by * size + y);
                         if px < *scaled_w && py < *scaled_h {
-                            data[(py >> *rest_y) * *width + (px >> *rest_x)] +=
-                                u32::from(block[y * size + x]);
+                            let sum = &mut data[(py >> *rest_y) * *width + (px >> *rest_x)];
+                            // A block is put once, so the sum still holds its starting sample.
+                            *sum = (*sum + u32::from(block[y * size + x]))
+                                .saturating_sub(u32::from(*zero));
                         }
                     }
                 }
@@ -207,10 +263,8 @@ impl Part {
                 rest_x,
                 rest_y,
                 data,
+                ..
             } => {
-                let covered = |n: usize, side: usize, rest: u32| {
-                    side.saturating_sub(n << rest).min(1 << rest)
-                };
                 let mut samples = Vec::with_capacity(data.len());
                 for y in 0..height {
                     for x in 0..width {
@@ -316,6 +370,12 @@ impl Image {
     fn new(frame: Frame, budget: u64) -> Result<Self, ImageError> {
         let (width, height) = (frame.width, frame.height);
         let (w, h) = (side(width), side(height));
+        if u64::from(w) * u64::from(h) > MAX_FRAME_PIXELS {
+            return Err(ImageError::TooLarge {
+                width: w,
+                height: h,
+            });
+        }
         let plan = reduce::plan(w, h, budget)?;
         let (shift, rest) = match frame.process {
             Process::Dct { progressive, .. } => {
@@ -375,10 +435,11 @@ impl Image {
                 if progressive {
                     part.coefs = vec![[0; 64]; part.stored_w * part.stored_h];
                 } else {
-                    part.store = part.new_store(rest);
+                    part.store = part.new_store(rest, frame.precision);
                 }
             }
         }
+        let coded = vec![false; parts.len()];
         Ok(Self {
             frame,
             hmax,
@@ -386,11 +447,17 @@ impl Image {
             plan,
             rest,
             parts,
+            scans: 0,
+            coded,
         })
     }
 
     /// Decodes `scan` (its data in `data`) into the parts; where the next marker stands.
     fn scan(&mut self, data: &[u8], scan: &Scan, tables: &Tables) -> Result<usize, String> {
+        self.scans += 1;
+        if self.scans > MAX_SCANS {
+            return Err(format!("more than {MAX_SCANS} scans"));
+        }
         let mut comps = Vec::with_capacity(scan.components.len());
         for sc in &scan.components {
             let index = self
@@ -411,6 +478,16 @@ impl Image {
             }
         }
         let mut src = Source::new(data, scan.data);
+        let once = !matches!(
+            self.frame.process,
+            Process::Dct {
+                progressive: true,
+                ..
+            }
+        );
+        if once && comps.iter().any(|&(index, ..)| self.coded[index]) {
+            return Ok(src.end());
+        }
         match self.frame.process {
             Process::Dct {
                 progressive,
@@ -419,6 +496,11 @@ impl Image {
                 self.dct_scan(&mut src, scan, &comps, tables, progressive, arithmetic)?;
             }
             Process::Lossless => self.lossless_scan(&mut src, scan, &comps, tables)?,
+        }
+        if once {
+            for &(index, ..) in &comps {
+                self.coded[index] = true;
+            }
         }
         Ok(src.end())
     }
@@ -501,11 +583,22 @@ impl Image {
         arith.reset(&table_ids, clears_dc, clears_ac);
         let mut huff = HuffmanState::default();
         let mut mcu = Vec::new();
-        for n in 0..self.mcu_count(comps) {
+        let count = self.mcu_count(comps);
+        let mut n = 0;
+        while n < count {
             if tables.restart > 0 && n > 0 && n % tables.restart == 0 {
                 src.restart();
                 arith.reset(&table_ids, clears_dc, clears_ac);
                 huff = HuffmanState::default();
+            }
+            // Huffman coded data that ended before this MCU leaves it and the MCUs after it,
+            // up to the next restart, as the earlier scans left them, as libjpeg does
+            // (`jdhuff.c`, `insufficient_data`) and PowerPoint 16.114 draws
+            // (`testing/powerpoint-probes/jpeg-ends`). Arithmetic coded data reads zeros past
+            // its end by design and is decoded on, as libjpeg does (`jdarith.c`).
+            if !arithmetic && src.padded() {
+                n = next_restart(n, count, tables.restart, src.marker);
+                continue;
             }
             self.mcu_blocks(comps, n, &mut mcu);
             for &(ci, index, block_at) in &mcu {
@@ -573,6 +666,7 @@ impl Image {
                     part.put_block(block_at, &block, precision);
                 }
             }
+            n += 1;
         }
         Ok(())
     }
@@ -600,9 +694,15 @@ impl Image {
             mcus_per_row = self.frame.width.div_ceil(self.hmax);
         }
         let mut mcu = Vec::new();
-        for n in 0..count {
+        let mut n = 0;
+        while n < count {
             if tables.restart > 0 && n > 0 && n % tables.restart == 0 {
                 src.restart();
+            }
+            // Differences the data ended before stay zero (`jdlhuff.c`, `insufficient_data`).
+            if src.padded() {
+                n = next_restart(n, count, tables.restart, src.marker);
+                continue;
             }
             self.mcu_blocks(comps, n, &mut mcu);
             for &(ci, _, at) in &mcu {
@@ -611,6 +711,7 @@ impl Image {
                     .ok_or_else(|| String::from("a missing lossless Huffman table"))?;
                 diffs[ci][at] = huffman::difference(src, table)?;
             }
+            n += 1;
         }
         // A restart interval spans whole MCU rows (T.81, H.1.1).
         let restart_rows = if tables.restart > 0 && mcus_per_row > 0 {
@@ -675,7 +776,7 @@ impl Image {
             let plane = if dct {
                 if progressive {
                     let coefs = std::mem::take(&mut part.coefs);
-                    part.store = part.new_store(rest);
+                    part.store = part.new_store(rest, precision);
                     for (i, block) in coefs.iter().enumerate() {
                         part.put_block(i, &widened(block), precision);
                     }

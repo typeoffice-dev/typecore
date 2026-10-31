@@ -11,6 +11,9 @@ pub(super) struct Source<'d> {
     pub(super) pos: usize,
     /// The marker that ended the data, once one was met; zeros are read after it.
     pub(super) marker: Option<u8>,
+    /// Whether a zero was read past the data since the last restart: the data ended before
+    /// what was decoded from it.
+    padded: bool,
     bits: u32,
     count: u32,
 }
@@ -21,18 +24,27 @@ impl<'d> Source<'d> {
             data,
             pos,
             marker: None,
+            padded: false,
             bits: 0,
             count: 0,
         }
     }
 
+    /// Whether the data ended before what was read from it since the last restart: the
+    /// zeros that stood for the missing bytes were read.
+    pub(super) fn padded(&self) -> bool {
+        self.padded
+    }
+
     /// The next data byte, a stuffed `FF 00` read as `FF`; zero once a marker is met.
     pub(super) fn byte(&mut self) -> u8 {
         if self.marker.is_some() {
+            self.padded = true;
             return 0;
         }
         let Some(&b) = self.data.get(self.pos) else {
             self.marker = Some(0xD9);
+            self.padded = true;
             return 0;
         };
         if b != 0xFF {
@@ -52,10 +64,12 @@ impl<'d> Source<'d> {
             Some(&m) => {
                 self.marker = Some(m);
                 self.pos = next - 1;
+                self.padded = true;
                 0
             }
             None => {
                 self.marker = Some(0xD9);
+                self.padded = true;
                 0
             }
         }
@@ -101,6 +115,7 @@ impl<'d> Source<'d> {
             // `pos` stands on the marker's `FF`: step past both bytes.
             self.pos += 2;
             self.marker = None;
+            self.padded = false;
         }
     }
 
@@ -118,9 +133,11 @@ impl<'d> Source<'d> {
     }
 
     fn skip_to_marker(&mut self) {
+        let padded = self.padded;
         while self.marker.is_none() {
             self.byte();
         }
+        self.padded = padded;
     }
 }
 
