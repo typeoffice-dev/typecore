@@ -7,7 +7,7 @@
 //! `followSib` from a node with `ptType="sibTrans"` reaches the transition after it and
 //! `precedSib` with `ptType="parTrans"` the one before it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use slideglance_model::schema::{a, dgm};
 
@@ -51,6 +51,8 @@ pub struct Model<'a> {
     parent: Vec<Option<usize>>,
     /// Points in document order (pre-order from the doc point).
     order: Vec<usize>,
+    /// Each point's place in `order`; `None` for a point the doc point does not reach.
+    rank: Vec<Option<usize>>,
 }
 
 fn kind_of(t: Option<&dgm::PtType>) -> Kind {
@@ -142,11 +144,17 @@ impl<'a> Model<'a> {
             };
             links[*src].push((c.src_ord.unwrap_or_default(), *dest, c));
         }
+        // The hierarchy is a tree hung from the doc point, built breadth first: a point takes
+        // the first connection that reaches it, so a second parent or a connection back up
+        // the tree is refused and every walk over it ends.
         let mut children = vec![Vec::new(); points.len()];
         let mut parent = vec![None; points.len()];
-        for (src, list) in links.iter_mut().enumerate() {
-            list.sort_by_key(|(ord, _, _)| *ord);
-            for (_, dest, c) in list.iter() {
+        let mut placed = vec![false; points.len()];
+        placed[doc] = true;
+        let mut queue = VecDeque::from([doc]);
+        while let Some(src) = queue.pop_front() {
+            links[src].sort_by_key(|(ord, _, _)| *ord);
+            for (_, dest, c) in links[src].iter() {
                 let lookup =
                     |id: &Option<String>| id.as_deref().and_then(|s| index.get(s)).copied();
                 for at in [
@@ -157,22 +165,26 @@ impl<'a> Model<'a> {
                 .into_iter()
                 .flatten()
                 {
+                    if std::mem::replace(&mut placed[at], true) {
+                        continue;
+                    }
                     children[src].push(at);
                     parent[at] = Some(src);
+                    queue.push_back(at);
                 }
             }
         }
         let mut order = Vec::new();
         let mut stack = vec![doc];
-        let mut seen = vec![false; points.len()];
         while let Some(at) = stack.pop() {
-            if std::mem::replace(&mut seen[at], true) {
-                continue;
-            }
             order.push(at);
             for c in children[at].iter().rev() {
                 stack.push(*c);
             }
+        }
+        let mut rank = vec![None; points.len()];
+        for (i, at) in order.iter().enumerate() {
+            rank[*at] = Some(i);
         }
         Some(Model {
             points,
@@ -180,6 +192,7 @@ impl<'a> Model<'a> {
             children,
             parent,
             order,
+            rank,
         })
     }
 
@@ -214,10 +227,13 @@ impl<'a> Model<'a> {
 
     /// The deepest level of nodes under `at`, counted from `at`.
     pub fn max_depth(&self, at: usize) -> i64 {
-        self.node_children(at)
-            .map(|c| 1 + self.max_depth(c))
-            .max()
-            .unwrap_or(0)
+        let mut deepest = 0;
+        let mut stack = vec![(at, 0)];
+        while let Some((p, d)) = stack.pop() {
+            deepest = deepest.max(d);
+            stack.extend(self.node_children(p).map(|c| (c, d + 1)));
+        }
+        deepest
     }
 
     /// Whether `at` is the last sibling transition of its parent.
@@ -234,10 +250,12 @@ impl<'a> Model<'a> {
         })
     }
 
+    /// The points under `at` in document order.
     fn descendants(&self, at: usize, out: &mut Vec<usize>) {
-        for c in &self.children[at] {
-            out.push(*c);
-            self.descendants(*c, out);
+        let mut stack: Vec<usize> = self.children[at].iter().rev().copied().collect();
+        while let Some(p) = stack.pop() {
+            out.push(p);
+            stack.extend(self.children[p].iter().rev());
         }
     }
 
@@ -300,7 +318,7 @@ impl<'a> Model<'a> {
                 }
             }
             X::Follow | X::Preced => {
-                let Some(i) = self.order.iter().position(|c| *c == at) else {
+                let Some(i) = self.rank[at] else {
                     return Vec::new();
                 };
                 if *axis == X::Follow {

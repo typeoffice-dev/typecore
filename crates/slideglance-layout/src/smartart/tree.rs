@@ -6,7 +6,7 @@
 //! `dgm:else`), and the algorithm, shape, `presOf`, constraints, rules and variables met on
 //! the way belong to the layout node they are written in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use slideglance_model::schema::dgm;
 use slideglance_ooxml::Value;
@@ -16,6 +16,16 @@ use super::model::{Kind, Model};
 /// How deep `forEach` references and nested layout nodes may go before the walk stops: a
 /// definition that refers to itself would otherwise never end.
 const MAX_DEPTH: usize = 64;
+/// The most layout nodes one diagram makes; a definition that reaches more is not drawn.
+const MAX_NODES: usize = 50_000;
+/// The most definition items one diagram's walk visits, counted over every `forEach` pass
+/// and `choose` branch: nested walks multiply, so depth alone does not bound the work.
+const MAX_VISITS: usize = 500_000;
+/// The most steps an axis list may hold, and the most points one walk may reach.
+const MAX_STEPS: usize = 16;
+const MAX_REACHED: usize = 10_000;
+/// The most points one step of a walk looks at over all the points it steps from.
+const MAX_EXAMINED: usize = 1_000_000;
 
 /// A layout node's algorithm and the parameters written for it, as written.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,8 +39,11 @@ impl Alg {
         self.params.get(&id).map(String::as_str)
     }
 
+    /// A parameter read as a number; `inf` and `NaN`, which parse, are refused.
     pub fn number(&self, id: dgm::ParameterId) -> Option<f64> {
-        self.param(id).and_then(|v| v.trim().parse().ok())
+        self.param(id)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite())
     }
 }
 
@@ -309,19 +322,24 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The points the walk reaches from `from`.
+    /// The points the walk reaches from `from`, each once, in the order first reached; at
+    /// most [`MAX_REACHED`] from a step that looks at no more than [`MAX_EXAMINED`], and
+    /// none for an axis list longer than [`MAX_STEPS`].
     fn run(&self, model: &Model<'_>, from: usize, ch_max: Option<usize>) -> Vec<usize> {
         let mut here = vec![from];
-        if self.axis.is_empty() {
+        if self.axis.is_empty() || self.axis.len() > MAX_STEPS {
             return Vec::new();
         }
         for (i, axis) in self.axis.iter().enumerate() {
             let t = nth(self.pt_type, i).unwrap_or(dgm::ElementType::All);
             let hide = nth(&self.hide_last, i).unwrap_or(true);
             let mut next = Vec::new();
+            let mut reached = HashSet::new();
+            let mut examined = 0;
             for at in &here {
-                let mut found: Vec<usize> = model
-                    .axis(*at, axis, ch_max)
+                let along = model.axis(*at, axis, ch_max);
+                examined += along.len();
+                let mut found: Vec<usize> = along
                     .into_iter()
                     .filter(|p| model.is(*p, &t))
                     .filter(|p| model.kind(*p) != Kind::Pres || t == dgm::ElementType::Pres)
@@ -329,12 +347,17 @@ impl<'a> Walk<'a> {
                 if hide && t != dgm::ElementType::Pres {
                     found.retain(|p| !model.last_transition(*p));
                 }
-                next.extend(select(
+                let picked = select(
                     &found,
                     nth(&self.st, i).unwrap_or(1),
                     nth(&self.cnt, i).unwrap_or(0),
                     nth(&self.step, i).unwrap_or(1),
-                ));
+                );
+                next.extend(picked.into_iter().filter(|p| reached.insert(*p)));
+                if next.len() >= MAX_REACHED || examined >= MAX_EXAMINED {
+                    next.truncate(MAX_REACHED);
+                    break;
+                }
             }
             here = next;
         }
@@ -431,6 +454,12 @@ struct Builder<'m, 'a> {
     model: &'m Model<'a>,
     nodes: Vec<LNode>,
     named: HashMap<String, &'a dgm::ForEach>,
+    /// The `forEach` passes under way, each with the point it started from.
+    open: Vec<(*const dgm::ForEach, usize)>,
+    /// Definition items visited so far.
+    visits: usize,
+    /// Set when the walk passed [`MAX_NODES`] or [`MAX_VISITS`].
+    over: bool,
 }
 
 /// Where the walk stands: the point, and its place in the `forEach` that reached it.
@@ -473,6 +502,9 @@ impl<'a> Builder<'_, 'a> {
         depth: usize,
     ) -> usize {
         let id = self.nodes.len();
+        if id >= MAX_NODES {
+            self.over = true;
+        }
         self.nodes.push(LNode {
             name: def.name.clone().unwrap_or_default(),
             style_lbl: def.style_lbl.clone(),
@@ -510,6 +542,13 @@ impl<'a> Builder<'_, 'a> {
             return;
         }
         for item in items {
+            self.visits += 1;
+            if self.visits > MAX_VISITS {
+                self.over = true;
+            }
+            if self.over {
+                return;
+            }
             match item {
                 Item::Alg(a) => {
                     let mut params = HashMap::new();
@@ -570,8 +609,16 @@ impl<'a> Builder<'_, 'a> {
                         f.step.as_deref(),
                         f.hide_last_trans.as_deref(),
                     );
+                    // A pass that comes back to itself on the point it started from (a
+                    // reference over `self`) would repeat without end; a reference that walks
+                    // on to other points (`ch`, the hierarchy layouts' recursion) is followed.
+                    let key = (std::ptr::from_ref(f), at.point);
+                    if self.open.contains(&key) {
+                        continue;
+                    }
                     let found = walk.run(self.model, at.point, self.ch_max(node));
                     let cnt = found.len();
+                    self.open.push(key);
                     for (i, p) in found.into_iter().enumerate() {
                         let here = At {
                             point: p,
@@ -580,6 +627,7 @@ impl<'a> Builder<'_, 'a> {
                         };
                         self.content(for_each_items(&f.choice), node, here, depth + 1);
                     }
+                    self.open.pop();
                 }
                 Item::Choose(c) => {
                     let picked = c.if_.iter().find(|w| self.holds(w, node, at));
@@ -698,7 +746,9 @@ fn compare(got: &str, op: dgm::FunctionOperator, want: &str) -> bool {
     }
 }
 
-/// The layout tree `def` makes of `model`, or `None` when the definition has no root.
+/// The layout tree `def` makes of `model`, or `None` when the definition has no root or
+/// its walk passes [`MAX_NODES`] or [`MAX_VISITS`]: such a diagram keeps the drawing it was
+/// read with, and without one it is reported as not drawn.
 pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
     let root = def.layout_node.as_deref()?;
     let mut named = HashMap::new();
@@ -707,6 +757,9 @@ pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
         model,
         nodes: Vec::new(),
         named,
+        open: Vec::new(),
+        visits: 0,
+        over: false,
     };
     b.layout_node(
         root,
@@ -718,11 +771,13 @@ pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
         None,
         0,
     );
-    Some(Tree { nodes: b.nodes })
+    (!b.over).then_some(Tree { nodes: b.nodes })
 }
 
 #[cfg(test)]
 mod tests {
+    use slideglance_model::read_part;
+
     use super::*;
 
     #[test]
@@ -733,6 +788,50 @@ mod tests {
         assert_eq!(select(&f, -1, 1, 1), vec![14]);
         assert_eq!(select(&f, 1, 0, 2), vec![10, 12, 14]);
         assert_eq!(select(&f, -1, 0, -1), vec![14, 13, 12, 11, 10]);
+    }
+
+    /// A data model of `count` points under the doc point.
+    fn fan(count: usize) -> dgm::DataModelRoot {
+        let ns = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram""#;
+        let points: String = (0..count)
+            .map(|i| format!(r#"<dgm:pt modelId="p{i}"/>"#))
+            .collect();
+        let links: String = (0..count)
+            .map(|i| format!(r#"<dgm:cxn modelId="c{i}" srcId="doc" destId="p{i}" srcOrd="{i}"/>"#))
+            .collect();
+        let xml = format!(
+            r#"<dgm:dataModel {ns}><dgm:ptLst><dgm:pt modelId="doc" type="doc"/>{points}</dgm:ptLst><dgm:cxnLst>{links}</dgm:cxnLst></dgm:dataModel>"#
+        );
+        read_part(xml.as_bytes()).unwrap()
+    }
+
+    fn walk(axis: &[dgm::AxisType]) -> Walk<'_> {
+        Walk {
+            axis,
+            pt_type: &[],
+            st: Vec::new(),
+            cnt: Vec::new(),
+            step: Vec::new(),
+            hide_last: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_walk_is_bounded_in_steps_and_in_the_points_it_reaches() {
+        use dgm::AxisType as X;
+        let data = fan(MAX_REACHED + 500);
+        let model = Model::new(&data).unwrap();
+        let ch = [X::Ch];
+        assert_eq!(walk(&ch).run(&model, model.doc, None).len(), MAX_REACHED);
+        let long = vec![X::SelfValue; MAX_STEPS + 1];
+        assert!(walk(&long).run(&model, model.doc, None).is_empty());
+        let most = vec![X::SelfValue; MAX_STEPS];
+        assert_eq!(walk(&most).run(&model, model.doc, None), vec![model.doc]);
+        // Every point after each point after the doc point: each reached once.
+        let small = fan(50);
+        let model = Model::new(&small).unwrap();
+        let follow = [X::Follow, X::Follow];
+        assert_eq!(walk(&follow).run(&model, model.doc, None).len(), 49);
     }
 
     #[test]
