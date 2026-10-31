@@ -256,10 +256,32 @@ fn a_run_break_inside_a_box_is_not_a_line_break() {
     assert!(!out.contains("linebreak"), "{out}");
 }
 
+/// A break whose alignment point lies outside the schema's 1 to 255 breaks the line with no
+/// alignment, as PowerPoint 16.114 draws it (`testing/powerpoint-probes/text-gaps`,
+/// `math-limits`, slides 7 and 8).
 #[test]
-fn a_break_alignment_point_outside_the_schema_is_an_xml_error() {
-    let err = convert("<oMath><r><rPr><brk alnAt=\"0\"/></rPr><t>x</t></r></oMath>").unwrap_err();
-    assert!(matches!(err, MathError::Xml(_)), "{err}");
+fn a_break_alignment_point_outside_the_schema_breaks_with_no_alignment() {
+    for point in ["0", "300", "x"] {
+        let out = mathml(&format!(
+            "<oMath><r><rPr><brk alnAt=\"{point}\"/></rPr><t>x</t></r></oMath>"
+        ));
+        assert!(
+            out.contains("<mspace linebreak=\"newline\"/>"),
+            "{point}: {out}"
+        );
+    }
+}
+
+/// An n-ary whose operator is empty draws the default integral, its limits beside it
+/// (`testing/powerpoint-probes/text-gaps`, `math-limits`, slide 13).
+#[test]
+fn an_empty_nary_operator_is_the_integral() {
+    let out = mathml(concat!(
+        "<oMath><nary><naryPr><chr val=\"\"/></naryPr><sub><r><t>i</t></r></sub>",
+        "<sup><r><t>n</t></r></sup><e><r><t>x</t></r></e></nary></oMath>"
+    ));
+    assert!(out.contains("\u{222B}"), "{out}");
+    assert!(out.contains("<msubsup"), "{out}");
 }
 
 #[test]

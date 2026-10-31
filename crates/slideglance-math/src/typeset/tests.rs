@@ -295,30 +295,69 @@ fn a_wide_equation_breaks_before_its_operators_within_the_width() {
     assert_eq!(lines_of(&fits).len(), 1);
 }
 
-/// A row of more members than `formulary::MAX_AUTO_BREAK_MEMBERS` is
-/// set on one line however narrow its box, so the work a document can
-/// ask of the break stays bounded; one at the limit still breaks.
+/// A row of any length breaks into the lines it needs: PowerPoint 16.114 broke a row of 599
+/// members in a narrow box as it broke one of 199 (`testing/powerpoint-probes/text-gaps`,
+/// `math-limits`, slides 9 to 12). Each line costs what its own members cost, so a row of
+/// thousands of members breaks in a time a slide allows.
 #[test]
-fn the_work_of_breaking_an_equation_is_bounded_by_its_member_count() {
+fn a_row_of_any_length_breaks_into_its_lines() {
     let bytes = face_or_return!();
     let face = MathFace::new(&bytes, 0).expect("the test face parses");
-    let limit = formulary::MAX_AUTO_BREAK_MEMBERS;
     let options = TypesetOptions {
         font_size_pt: 12.0,
         max_width_pt: Some(60.0),
     };
     // `a+a+...+a`: a member for each letter and each operator.
-    let terms = |members: usize| vec!["a"; members.div_ceil(2)].join("+");
-    let at_limit = crate::latex_to_omml(&terms(limit - 1)).expect("converts");
-    let broken = typeset_omml_with(&at_limit, options, &face).expect("sets");
-    assert!(lines_of(&broken).len() > 1, "at the limit it breaks");
-    let past = crate::latex_to_omml(&terms(limit * 40 + 1)).expect("converts");
-    let one_line = typeset_omml_with(&past, options, &face).expect("sets");
-    assert_eq!(
-        lines_of(&one_line).len(),
-        1,
-        "past the limit it is one line"
-    );
+    let terms = |count: usize| vec!["a"; count].join("+");
+    let short = typeset_omml_with(
+        &crate::latex_to_omml(&terms(100)).expect("converts"),
+        options,
+        &face,
+    )
+    .expect("sets");
+    let long = typeset_omml_with(
+        &crate::latex_to_omml(&terms(5000)).expect("converts"),
+        options,
+        &face,
+    )
+    .expect("sets");
+    let (short, long) = (lines_of(&short).len(), lines_of(&long).len());
+    assert!(short > 1, "{short}");
+    assert!(long > short * 40, "{long} against {short}");
+}
+
+/// A displayed equation broken by hand past PowerPoint's bounds draws nothing: more than 100
+/// breaks, or 200 operators with any break (`testing/powerpoint-probes/text-gaps`,
+/// `math-breaks`, `math-members`, `math-limit`).
+#[test]
+fn a_hand_broken_equation_past_powerpoints_bounds_is_past_the_limit() {
+    let bytes = face_or_return!();
+    let face = MathFace::new(&bytes, 0).expect("the test face parses");
+    let options = TypesetOptions {
+        font_size_pt: 12.0,
+        max_width_pt: None,
+    };
+    // `lines` lines of `terms` terms each, every continued line opening with a broken `+`,
+    // and `more` terms after the last.
+    let omml = |lines: usize, terms: usize, more: usize| {
+        let run = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+        let term = format!("{}{}", run("+"), run("a"));
+        let brk = format!("<m:r><m:rPr><m:brk/></m:rPr><m:t>+</m:t></m:r>{}", run("a"));
+        let rest = term.repeat(terms - 1);
+        let first = format!("{}{rest}", run("a"));
+        let body = first + &format!("{brk}{rest}").repeat(lines - 1) + &term.repeat(more);
+        format!("<m:oMathPara><m:oMath>{body}</m:oMath></m:oMathPara>")
+    };
+    let set = |lines: usize, terms: usize, more: usize| {
+        typeset_omml_with(&omml(lines, terms, more), options, &face)
+    };
+    assert!(set(101, 1, 0).is_ok());
+    assert!(matches!(set(102, 1, 0), Err(MathError::PastLimit(_))));
+    // 199 operators on two lines are drawn, 200 are not.
+    assert!(set(2, 100, 0).is_ok());
+    assert!(matches!(set(2, 100, 1), Err(MathError::PastLimit(_))));
+    // With no break, any length is drawn.
+    assert!(set(1, 300, 0).is_ok());
 }
 
 #[test]

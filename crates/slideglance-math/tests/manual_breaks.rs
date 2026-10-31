@@ -208,20 +208,25 @@ fn a_misplaced_break_or_alignment_point_is_refused_with_the_reason() {
     }
 }
 
+/// PowerPoint draws a hand-broken equation of 101 lines and nothing for one of 102
+/// (`testing/powerpoint-probes/text-gaps`, `math-breaks`), so the source is refused past it;
+/// past 256 lines it is refused before it is converted.
 #[test]
 fn the_number_of_hand_broken_lines_is_bounded() {
     let lines = |n: usize| vec!["a"; n].join(r" \\ + ");
-    let at_limit = omml(&lines(256));
-    assert_eq!(at_limit.matches("<m:brk/>").count(), 255);
-    let past = latex_to_omml(&lines(257)).expect_err("past the limit");
-    assert!(matches!(past, MathError::Unsupported(_)), "{past}");
+    let at_limit = omml(&lines(101));
+    assert_eq!(at_limit.matches("<m:brk/>").count(), 100);
+    let past = latex_to_omml(&lines(102)).expect_err("past PowerPoint's limit");
+    assert!(matches!(past, MathError::PastLimit(_)), "{past}");
+    let far = latex_to_omml(&lines(257)).expect_err("past the limit");
+    assert!(matches!(far, MathError::Unsupported(_)), "{far}");
 }
 
 #[test]
-fn an_equation_of_many_lines_is_set_on_one_line_past_the_forced_break_limit() {
-    // 300 breaks straight in OMML, which has no limit of its own: the
-    // typesetter honours the first 256 and no more, so the work a
-    // document asks for stays bounded.
+fn an_equation_of_many_lines_past_powerpoints_limit_draws_nothing() {
+    // 300 breaks straight in OMML, which has no limit of its own: PowerPoint
+    // 16.114 draws nothing for a displayed equation of more than 100 breaks
+    // (`testing/powerpoint-probes/text-gaps`, `math-breaks`).
     let run = |text: &str| format!("<m:r><m:t>{text}</m:t></m:r>");
     let brk = |text: &str| format!("<m:r><m:rPr><m:brk/></m:rPr><m:t>{text}</m:t></m:r>");
     let mut body = run("x");
@@ -230,5 +235,8 @@ fn an_equation_of_many_lines_is_set_on_one_line_past_the_forced_break_limit() {
         body.push_str(&run("y"));
     }
     let omml = format!("<m:oMath>{body}</m:oMath>");
-    assert_eq!(baselines(&set(&omml)).len(), 1);
+    let source = MathFontSource::bundled();
+    let face = source.face().expect("the bundled face parses");
+    let past = typeset_omml_with(&omml, TypesetOptions::default(), &face);
+    assert!(matches!(past, Err(MathError::PastLimit(_))), "{past:?}");
 }

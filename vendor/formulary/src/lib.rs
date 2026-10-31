@@ -34,5 +34,5 @@ pub mod svg;
 
 pub use ast::{Color, DisplayMode, MathRoot, Warning};
 pub use font::{FontError, GlyphId, MathFont};
-pub use layout::{layout, Item, Layout, LayoutOptions, MAX_AUTO_BREAK_MEMBERS, MAX_MANUAL_BREAKS};
+pub use layout::{layout, Item, Layout, LayoutOptions, MAX_MANUAL_BREAKS};
 pub use parse::{parse, ParseError};

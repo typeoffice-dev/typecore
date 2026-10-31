@@ -160,7 +160,11 @@ pub(super) fn column_spec(pr: Option<Node<'_, '_>>) -> Result<Vec<&'static str>,
 /// `m:nary`: an n-ary operator with its limits and its operand.
 pub(super) fn convert_nary(node: Node<'_, '_>, defaults: &Defaults) -> Result<MathNode, MathError> {
     let pr = child(node, "m:naryPr");
-    let chr = val(pr, "m:chr").unwrap_or(DEFAULT_NARY_CHAR);
+    // An empty `m:chr` names no operator: PowerPoint 16.114 drew the default integral
+    // for one (`testing/powerpoint-probes/text-gaps`, `math-limits`, slide 13).
+    let chr = val(pr, "m:chr")
+        .filter(|c| !c.is_empty())
+        .unwrap_or(DEFAULT_NARY_CHAR);
     // With no `m:limLoc` and no document default, an integral sets its
     // limits beside it and any other n-ary operator above and below:
     // `CT_MathPr` defaults `m:intLim` to `subSup` and `m:naryLim` to
