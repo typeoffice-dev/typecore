@@ -111,12 +111,41 @@ fn hundredths(pt: f64) -> u32 {
     (pt * 100.0).round().max(0.0) as u32
 }
 
-/// The rectangle `preset_name`'s text is laid out in, for a shape at `rect`.
-pub(crate) fn text_rect(preset_name: &str, rect: Rect) -> Rect {
+/// The adjust values of the shape node `n` draws as `preset_name`, by guide name in the
+/// preset's own units: its definition's (`dgm:adj`, 1-based, as fractions), then those
+/// its algorithm sets. The text rectangle follows them (built-in `balance1`: a rounded
+/// rectangle with `adj` 0.1 sets its text 0.1 x 0.29289 of its short side in).
+pub(crate) fn adjusts(
+    e: &Engine<'_, '_, '_>,
+    n: usize,
+    preset_name: &str,
+) -> BTreeMap<String, f64> {
+    let names: Vec<String> = preset(preset_name)
+        .map(|d| d.adjusts().map(|(n, _)| n.to_string()).collect())
+        .unwrap_or_default();
+    let mut by_index: BTreeMap<usize, f64> = BTreeMap::new();
+    if let Some(def) = &e.tree.nodes[n].shape {
+        for (idx, val) in &def.adj {
+            if *idx >= 1 {
+                by_index.insert(*idx as usize - 1, (val * 100_000.0).round());
+            }
+        }
+    }
+    for (i, a) in e.st[n].adj.iter().enumerate() {
+        by_index.insert(i, (a * 100_000.0).round());
+    }
+    by_index
+        .into_iter()
+        .filter_map(|(i, v)| Some((names.get(i)?.clone(), v)))
+        .collect()
+}
+
+/// The rectangle `preset_name`'s text is laid out in, for a shape at `rect` with `adjust`.
+pub(crate) fn text_rect(preset_name: &str, rect: Rect, adjust: &BTreeMap<String, f64>) -> Rect {
     let Some(definition) = preset(preset_name) else {
         return rect;
     };
-    let t = definition.text_rect(rect.cx, rect.cy, &BTreeMap::new());
+    let t = definition.text_rect(rect.cx, rect.cy, adjust);
     Rect {
         x: rect.x + t.left,
         y: rect.y + t.top,
@@ -127,12 +156,12 @@ pub(crate) fn text_rect(preset_name: &str, rect: Rect) -> Rect {
 
 /// The text rectangle as PowerPoint writes it (`dsp:txXfrm`): taken in the shape's
 /// whole-EMU box, each side's inset rounded to whole EMU.
-pub(crate) fn text_frame(preset_name: &str, frame: Frame) -> Frame {
+pub(crate) fn text_frame(preset_name: &str, frame: Frame, adjust: &BTreeMap<String, f64>) -> Frame {
     let Some(definition) = preset(preset_name) else {
         return frame;
     };
     let (w, h) = (frame.cx as f64, frame.cy as f64);
-    let t = definition.text_rect(w, h, &BTreeMap::new());
+    let t = definition.text_rect(w, h, adjust);
     let (l, top, r, b) = t.insets(w, h);
     let [l, top, r, b] = [l, top, r, b].map(|v| v.max(0.0).round() as i64);
     Frame {
@@ -274,26 +303,39 @@ fn insets(e: &Engine<'_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
 /// The room of `node`'s text at `size_pt`.
 fn room(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
     let s = &e.st[node.id];
-    let mut r = text_rect(
-        &node.preset,
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            cx: s.w,
-            cy: s.h,
-        },
-    );
+    let adjust = adjusts(e, node.id, &node.preset);
+    // A shape the definition turns a quarter turn has its geometry across the box its
+    // constraints give, and its text stands upright across the turned text rectangle.
+    let quarter = e.tree.nodes[node.id]
+        .shape
+        .as_ref()
+        .is_some_and(|d| (d.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9);
+    let upright = |w: f64, h: f64| {
+        let (gw, gh) = if quarter { (h, w) } else { (w, h) };
+        let t = text_rect(
+            &node.preset,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                cx: gw,
+                cy: gh,
+            },
+            &adjust,
+        );
+        if quarter {
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                cx: t.cy,
+                cy: t.cx,
+            }
+        } else {
+            t
+        }
+    };
+    let mut r = upright(s.w, s.h);
     let (uw, uh) = s.unscaled;
-    let tallest = text_rect(
-        &node.preset,
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            cx: uw,
-            cy: uh,
-        },
-    )
-    .cy;
+    let tallest = upright(uw, uh).cy;
     if uw > 0.0 && uh > 0.0 {
         r.cy = r.cy.min(tallest);
     }
