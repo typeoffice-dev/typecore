@@ -348,3 +348,77 @@ fn a_text_node_whose_rules_run_in_order_grows_only_as_far_as_its_text_needs() {
     assert_eq!(n.3, 450_000);
     assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 1800);
 }
+
+#[test]
+fn nodes_one_font_constraint_sizes_share_a_text_size() {
+    // `primFontSz` 65 written once for both children: the text size is chosen for the pair,
+    // so the short word takes the size the long one fits at (built-in `hierarchy4`: the four
+    // first-level boxes all take 46 pt although "Plan" alone would fit 60).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="10"/><dgm:constr type="primFontSz" for="ch" forName="n" val="65"/><dgm:constr type="lMarg" for="ch" forName="n" val="0"/><dgm:constr type="rMarg" for="ch" forName="n" val="0"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[leaf("A"), leaf("BBBB")]),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let chars = fit.paragraphs[0].text.chars().count() as f64;
+            TextNeed {
+                fits: chars * pt * 10_000.0 <= fit.width + 1e-6,
+                height: 0.0,
+            }
+        },
+    )
+    .unwrap()
+    .shapes;
+    let size = |i: usize| shapes[i].text.as_ref().unwrap().paragraphs[0].size;
+    assert_eq!((size(0), size(1)), (900, 900));
+}
+
+#[test]
+fn a_row_a_rule_lets_grow_sets_the_width_of_the_boxes_around_it_and_scales_what_the_list_wrote_for_them()
+ {
+    // Two columns under a `lin`: each holds a box, and a row of two boxes whose width the
+    // row's own rule leaves open. The box over the row is at least as wide as the row's
+    // content, the columns are as wide as that, and the widths the root's list wrote for the
+    // boxes in the rows scale with the root's search (built-in `hierarchy4`: the second-row
+    // boxes are 463/4096 of the frame wide and the first-row box twice that and a gap).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="col" refType="w"/><dgm:constr type="w" for="des" forName="row" refType="w"/><dgm:constr type="w" for="des" forName="top" refType="w"/><dgm:constr type="w" for="des" forName="low" refType="w"/><dgm:constr type="w" for="des" forName="gap" refType="w" fact="0.1"/><dgm:constr type="h" for="des" ptType="node" val="10"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr op="gte" type="w" for="ch" forName="top" refType="w" refFor="ch" refForName="row"/></dgm:constrLst><dgm:layoutNode name="top" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="row"><dgm:alg type="lin"/><dgm:ruleLst><dgm:rule type="w" val="INF"/></dgm:ruleLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="low" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="gap"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="gap"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let items = [
+        It("P", vec![leaf("a"), leaf("b")]),
+        It("Q", vec![leaf("c"), leaf("d")]),
+    ];
+    let shapes = lay_out(
+        &data(&items),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |_| TextNeed::fitting(true),
+    )
+    .unwrap()
+    .shapes;
+    let tops = boxes(&shapes, "top");
+    let lows = boxes(&shapes, "low");
+    assert_eq!(tops.len(), 2);
+    assert_eq!(lows.len(), 4);
+    // The lower boxes all have one width, the scaled frame width; the top box spans its two
+    // lower boxes and the gap between them.
+    let low = lows[0].2;
+    assert!(lows.iter().all(|l| l.2 == low));
+    assert!(tops[0].2 >= 2 * low);
+    assert!(tops[0].2 + tops[1].2 <= 7_200_000);
+    // They are scaled to fit, not left at the frame width.
+    assert!(low < 7_200_000 / 2);
+}
+
+#[test]
+fn a_height_a_list_carries_down_by_reference_is_read_after_the_box_it_refers_to_is_scaled() {
+    // `userH` carries the height of the top box down to the boxes below it; the column's
+    // search shrinks the top box, and the lower box takes the shrunk height (built-in
+    // `hierarchy4`: the second row is as tall as the first once the column is scaled).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="col" refType="w"/><dgm:constr type="h" for="des" forName="top" refType="h"/><dgm:constr type="userH" for="des" ptType="node" refType="h" refFor="des" refForName="top"/><dgm:constr type="w" for="des" ptType="node" refType="w"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:layoutNode name="top" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="low" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="userH"/><dgm:constr type="h" refType="userH"/></dgm:constrLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&[It("P", vec![leaf("a")])], root, 7_200_000.0, 3_600_000.0);
+    let (top, low) = (boxes(&shapes, "top")[0], boxes(&shapes, "low")[0]);
+    assert!(top.3 < 3_600_000, "the column scales the top box");
+    assert_eq!(top.3, low.3);
+}
