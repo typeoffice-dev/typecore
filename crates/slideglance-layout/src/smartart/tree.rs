@@ -78,6 +78,9 @@ pub struct Constr {
     pub fact: Option<f64>,
     /// Rules only.
     pub max: Option<f64>,
+    /// A value of `INF`: a rule lets its node grow without bound on that axis, a
+    /// constraint leaves the size to what the node holds.
+    pub unbounded: bool,
 }
 
 /// The layout variables (`dgm:varLst`) that are set, as written.
@@ -411,6 +414,7 @@ fn constr(c: &dgm::Constraint) -> Constr {
         val: finite(c.val),
         fact: finite(c.fact),
         max: None,
+        unbounded: c.val.is_some_and(|v| v.0 == f64::INFINITY),
     }
 }
 
@@ -428,6 +432,7 @@ fn rule(r: &dgm::NumericRule) -> Constr {
         val: finite(r.val),
         fact: finite(r.fact),
         max: finite(r.max),
+        unbounded: r.val.is_some_and(|v| v.0 == f64::INFINITY),
     }
 }
 
