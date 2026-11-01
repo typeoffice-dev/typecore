@@ -19,8 +19,6 @@
 mod composite;
 mod conn;
 mod cycle;
-#[cfg(test)]
-mod debug_case;
 mod engine;
 mod lin;
 mod model;
