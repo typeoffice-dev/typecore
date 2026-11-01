@@ -19,6 +19,8 @@
 mod composite;
 mod conn;
 mod cycle;
+#[cfg(test)]
+mod debug_case;
 mod engine;
 mod lin;
 mod model;
@@ -33,7 +35,7 @@ pub use tx::{Align, Anchor, Paragraph, Text, TextFit, TextNeed};
 
 use std::collections::BTreeMap;
 
-use slideglance_model::schema::dgm;
+use slideglance_model::schema::{a, dgm};
 
 use crate::Frame;
 
@@ -65,6 +67,9 @@ pub struct Shape {
     pub line: Option<(bool, bool)>,
     /// A custom geometry's path, in EMU from the box's top left; `preset` is then empty.
     pub path: Option<Vec<PathCmd>>,
+    /// The fill and line the layout definition states for the shape, over its style
+    /// label's.
+    pub sp_pr: Option<Box<a::ShapeProperties>>,
     /// The rectangle the text is laid out in (`dsp:txXfrm`), before the insets.
     pub text_frame: Frame,
     pub text: Option<Text>,
@@ -225,7 +230,13 @@ pub fn lay_out(
                 }
                 .frame()
             }
-            None => upright(&preset_name, rect, frame, &guides, s.rot + s.turn + def.rot),
+            // Text stays upright only with `autoTxRot="upr"`, the default; `grav` and
+            // `none` turn it with the shape (built-in `pieprocess`: a heading turned a
+            // quarter turn back writes its text rectangle along the shape).
+            None if tx::upright_text(&e, carrier.unwrap_or(n)) => {
+                upright(&preset_name, rect, frame, &guides, s.rot + s.turn + def.rot)
+            }
+            None => tx::text_frame(&preset_name, frame, &guides),
         };
         let shape = Shape {
             model_id,
@@ -248,13 +259,34 @@ pub fn lay_out(
             geometry,
             line,
             path: r.path.clone(),
+            sp_pr: def.sp_pr.clone().map(Box::new),
             text_frame,
             text: if line.is_some() { None } else { text },
         };
         shapes.push((def.z_order_off, rank, shape));
     }
-    shapes.sort_by_key(|(z, rank, _)| (*z, *rank));
-    let mut shapes: Vec<Shape> = shapes.into_iter().map(|(_, _, s)| s).collect();
+    // A shape's `zOrderOff` moves it that many places from where document order puts it,
+    // taken in document order (built-in `snapshotpicturelist`: of two frames moved back
+    // ten places the later one ends up first, and two texts moved forward ten places keep
+    // their order at the end).
+    let mut order: Vec<(i64, Shape)> = shapes.into_iter().map(|(z, _, s)| (z, s)).collect();
+    let moves: Vec<(usize, i64)> = order
+        .iter()
+        .enumerate()
+        .filter(|(_, (z, _))| *z != 0)
+        .map(|(i, (z, _))| (i, *z))
+        .collect();
+    let mut ids: Vec<usize> = (0..order.len()).collect();
+    for (id, z) in moves {
+        let Some(at) = ids.iter().position(|i| *i == id) else {
+            continue;
+        };
+        ids.remove(at);
+        let to = (at as i64 + z).clamp(0, ids.len() as i64) as usize;
+        ids.insert(to, id);
+    }
+    let mut slots: Vec<Option<Shape>> = order.drain(..).map(|(_, s)| Some(s)).collect();
+    let mut shapes: Vec<Shape> = ids.into_iter().filter_map(|i| slots[i].take()).collect();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &mut shapes {
         if let Some(l) = &s.style_label {

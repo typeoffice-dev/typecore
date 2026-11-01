@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slideglance_model::schema::dgm;
+use slideglance_model::schema::{a, dgm};
 use slideglance_ooxml::Value;
 
 use super::model::{Kind, Model};
@@ -60,6 +60,9 @@ pub struct ShapeDef {
     pub hide_geom: bool,
     /// Adjust values by index (1-based), as fractions.
     pub adj: Vec<(i64, f64)>,
+    /// The fill and line the shape states itself (`dgm1612:spPr` in its extension list,
+    /// Office 2016), over those its style label gives.
+    pub sp_pr: Option<a::ShapeProperties>,
 }
 
 /// A constraint (`dgm:constr`) or a rule (`dgm:rule`) as the resolver reads it.
@@ -458,6 +461,12 @@ fn shape(s: &dgm::Shape) -> ShapeDef {
                     .collect()
             })
             .unwrap_or_default(),
+        sp_pr: s.ext_lst.as_deref().and_then(|l| {
+            l.ext.iter().flat_map(|e| &e.content).find_map(|c| match c {
+                a::OfficeArtExtensionContentChoice::SpPr8(p) => Some((**p).clone()),
+                _ => None,
+            })
+        }),
     }
 }
 
