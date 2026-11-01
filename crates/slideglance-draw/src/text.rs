@@ -12,6 +12,8 @@
 //! because this crate sits beside `slideglance-font` and holds no font of its
 //! own.
 
+use std::fmt;
+
 use crate::error::{DrawError, finite, positive};
 use crate::geom::Point;
 use crate::node::Link;
@@ -73,7 +75,7 @@ pub struct Glyph {
 /// origin and every glyph's numbers are finite, and every glyph's cluster
 /// names a character of the run's text. Whether the face is in the display
 /// list is checked by the display list's `validate`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct GlyphRun {
     face: FaceId,
     size: f64,
@@ -91,6 +93,27 @@ pub struct GlyphRun {
     /// layer, an SVG path's label) keeps this run's. False for text drawn as shapes only, as
     /// PowerPoint draws a body stating `forceAA`; the outlines are drawn either way.
     pub text_layer: bool,
+}
+
+/// The run's fields; `text_layer` only when false, so a run drawn as every run was before the
+/// field existed prints as it did, and a printed display list hashes the same
+/// (`slideglance-doc`'s `library_versions` test holds published designs to those hashes).
+impl fmt::Debug for GlyphRun {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("GlyphRun");
+        out.field("face", &self.face)
+            .field("size", &self.size)
+            .field("origin", &self.origin)
+            .field("text", &self.text)
+            .field("glyphs", &self.glyphs)
+            .field("fill", &self.fill)
+            .field("stroke", &self.stroke)
+            .field("link", &self.link);
+        if !self.text_layer {
+            out.field("text_layer", &self.text_layer);
+        }
+        out.finish()
+    }
 }
 
 impl GlyphRun {
