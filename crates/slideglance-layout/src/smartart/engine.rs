@@ -31,8 +31,14 @@ pub(crate) const EMU_PER_PT: f64 = 12_700.0;
 /// The most text measurements one diagram asks for; past it a text group takes its floor
 /// and no node grows to its text.
 pub(crate) const MAX_FIT_TRIALS: usize = 10_000;
-/// The most font steps the rules of one diagram take; each lays the node out again.
-const MAX_RULE_STEPS: usize = 20_000;
+/// The work one diagram may spend on the whole of its layout, in nodes touched: each node a
+/// constraint list is evaluated for, a walk reaches, or a placement visits costs one, so a
+/// font step costs the subtree it lays out again. A step repeats a whole subtree, so a
+/// count of steps alone would let nodes times steps run away; once the work is spent no
+/// rule steps further in the diagram and its sizes stay as they are. The most any built-in
+/// layout of PowerPoint's spends in `wt/s4-smartart.rea/readings-builtin` is 91842
+/// (`list1`, 33 nodes); the budget is over 20 times that.
+const MAX_RULE_WORK: usize = 2_000_000;
 /// The tolerance every fit test compares with (ev_e3442d00, ev_f34b98d3).
 pub(crate) const EPS: f64 = 1e-9;
 
@@ -165,8 +171,10 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     measure: RefCell<&'f mut dyn FnMut(&TextFit<'_>) -> TextNeed>,
     /// Text measurements asked for so far, against [`MAX_FIT_TRIALS`].
     trials: Cell<usize>,
-    /// Font steps the rules have taken so far, against [`MAX_RULE_STEPS`].
-    steps: Cell<usize>,
+    /// Nodes touched so far, against [`MAX_RULE_WORK`].
+    work: Cell<usize>,
+    /// Set when a rule stopped stepping because the work was spent.
+    cut: Cell<bool>,
     /// Set while a fitted node places its children for good: a spacing read from a child's
     /// size then reads the size the child was laid out at.
     laid_space: Cell<bool>,
@@ -184,7 +192,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             st: vec![Laid::default(); tree.nodes.len()],
             measure: RefCell::new(measure),
             trials: Cell::new(0),
-            steps: Cell::new(0),
+            work: Cell::new(0),
+            cut: Cell::new(false),
             laid_space: Cell::new(false),
         }
     }
@@ -199,6 +208,26 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         }
         self.trials.set(n + 1);
         Some((self.measure.borrow_mut())(fit))
+    }
+
+    /// Counts `nodes` touched against the diagram's work budget.
+    fn charge(&self, nodes: usize) {
+        self.work.set(self.work.get().saturating_add(nodes));
+    }
+
+    /// Whether the diagram has spent [`MAX_RULE_WORK`]: its rules step no further. A rule
+    /// that finds the work spent records that it was cut short ([`Engine::cut`]).
+    fn spent(&self) -> bool {
+        let spent = self.work.get() >= MAX_RULE_WORK;
+        if spent {
+            self.cut.set(true);
+        }
+        spent
+    }
+
+    /// Whether a rule stopped stepping because the diagram's work was spent.
+    pub fn cut(&self) -> bool {
+        self.cut.get()
     }
 
     pub fn kind(&self, n: usize) -> Option<A> {
@@ -223,17 +252,22 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// The nodes a constraint written on `owner` for `rel` reaches.
     fn targets(&self, owner: usize, rel: &R, name: &Option<String>, t: &ElementType) -> Vec<usize> {
+        self.charge(1);
         match rel {
             R::SelfValue => vec![owner],
-            R::Ch => self.tree.nodes[owner]
-                .children
-                .iter()
-                .copied()
-                .filter(|c| self.matches(*c, name, t))
-                .collect(),
+            R::Ch => {
+                self.charge(self.tree.nodes[owner].children.len());
+                self.tree.nodes[owner]
+                    .children
+                    .iter()
+                    .copied()
+                    .filter(|c| self.matches(*c, name, t))
+                    .collect()
+            }
             R::Des => {
                 let mut all = Vec::new();
                 self.descendants(owner, &mut all);
+                self.charge(all.len());
                 all.retain(|c| self.matches(*c, name, t));
                 all
             }
@@ -322,6 +356,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// [`Engine::values`] with `overrides` set before its own list is evaluated.
     pub fn values_with(&self, n: usize, overrides: &[(C, f64)]) -> HashMap<C, f64> {
+        self.charge(1 + self.tree.nodes[n].constraints.len());
         let s = &self.st[n];
         let mut v: HashMap<C, f64> = s
             .assigned
@@ -664,6 +699,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// them all. A child that sizes itself is laid out first, bottom up.
     pub fn arrange(&mut self, n: usize, w: f64, h: f64) -> bool {
         let children = self.tree.nodes[n].children.clone();
+        self.charge(1 + children.len());
         for c in &children {
             if self.auto_sized(*c) {
                 self.resolve(*c, 0.0, 0.0);
@@ -718,6 +754,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// The box the children of `n` take, from its top left.
     pub fn extent(&self, n: usize) -> Option<(f64, f64, f64, f64)> {
+        self.charge(self.tree.nodes[n].children.len());
         let mut out: Option<(f64, f64, f64, f64)> = None;
         for c in &self.tree.nodes[n].children {
             if (self.kind(*c) == Some(A::Conn) && !self.in_flow(n)) || self.kind(*c) == Some(A::Sp)
@@ -772,6 +809,17 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             p.and_then(|a| a.param(slideglance_model::schema::dgm::ParameterId::LinDir)),
             Some("fromT" | "fromB")
         )
+    }
+
+    /// How far the children of `n` reach past its box `w` by `h`, along the axes asked for.
+    fn overflow(&self, n: usize, w: f64, h: f64, on_x: bool, on_y: bool) -> f64 {
+        let Some((x0, y0, x1, y1)) = self.extent(n) else {
+            return 0.0;
+        };
+        let past = |used: f64, room: f64| (used - room).max(0.0);
+        let x = if on_x { past(x1 - x0, w) } else { 0.0 };
+        let y = if on_y { past(y1 - y0, h) } else { 0.0 };
+        x + y
     }
 
     /// Whether the children of `n` fit its box `w` by `h`.
@@ -847,6 +895,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
         let rules = self.tree.nodes[n].rules.clone();
         for r in &rules {
+            if self.spent() {
+                return false;
+            }
             let targets = self.targets(n, &r.for_, &r.for_name, &r.pt_type);
             // A rule answers the overflow along its own axis: a width or a horizontal place
             // the row's width, a height or a vertical place its height, anything else both
@@ -883,18 +934,16 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 let Some(top) = starts.iter().map(|(_, v)| *v).reduce(f64::max) else {
                     continue;
                 };
-                // Within the sizes a run may state, and within the diagram's budget of
-                // rule steps.
+                // Within the sizes a run may state, from the size the node holds.
                 let top = top.clamp(1.0, 4000.0);
                 let bottom = rule_target(r, Some(top)).unwrap_or(top).max(1.0);
                 let mut size = top.floor();
                 let mut fitted = false;
-                while size >= bottom {
-                    let steps = self.steps.get();
-                    if steps >= MAX_RULE_STEPS {
-                        break;
-                    }
-                    self.steps.set(steps + 1);
+                let mut before: Option<f64> = None;
+                // Each step lays the subtree out again, so the diagram's work budget ends
+                // the stepping, and so does a step that leaves the overflow as it was: the
+                // font is not what the children's boxes depend on.
+                while size >= bottom && !self.spent() {
                     for (t, _) in &starts {
                         self.st[*t].fixed.insert(r.kind.clone(), size);
                     }
@@ -903,6 +952,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         fitted = true;
                         break;
                     }
+                    let over = self.overflow(n, w, h, on_x, on_y);
+                    if before.is_some_and(|b| (b - over).abs() <= EPS) {
+                        break;
+                    }
+                    before = Some(over);
                     size -= 1.0;
                 }
                 if !fitted {
