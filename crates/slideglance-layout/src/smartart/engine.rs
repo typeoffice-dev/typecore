@@ -516,6 +516,10 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 w = w.min(room);
             }
         }
+        // A composite with `ar` takes the largest box of that aspect as its own size
+        // (built-in `bendingpicturecaption`: the pictures' cells stand 1.31 wide for 1 tall
+        // and the row's spacing is still a tenth of the width the constraints gave them).
+        let (w, h) = self.aspect_box(c, w, h);
         (w, super::tx::grown_height(self, c, w, h))
     }
 
