@@ -201,9 +201,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         self.tree.nodes[n].kind()
     }
 
+    /// Whether `n` is named `name` and stands for a point of type `t`: the first point it
+    /// shows, else the one the walk stood on (built-in `balance1`: boxes made outside any
+    /// `forEach` that show children take the font a constraint for `ptType="node"` sets).
     fn matches(&self, n: usize, name: &Option<String>, t: &ElementType) -> bool {
         let node = &self.tree.nodes[n];
-        name.as_ref().is_none_or(|want| *want == node.name) && self.model.is(node.point, t)
+        let point = node.shown.first().map_or(node.point, |(p, _)| *p);
+        name.as_ref().is_none_or(|want| *want == node.name) && self.model.is(point, t)
     }
 
     fn descendants(&self, n: usize, out: &mut Vec<usize>) {
@@ -277,7 +281,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 virtual_,
             ));
         }
-        let v = c.val?;
+        // A value the constraint does not write is 0 (`CT_Constraint@val` defaults to 0;
+        // built-in `textcardshortline`: `<constr type="lMarg"/>` sets no margin), except
+        // that an `op="equ"` without one only ties its targets into a group.
+        let v = match c.val {
+            Some(v) => v,
+            None if c.op == BoolOperator::Equ || c.unbounded => return None,
+            None => 0.0,
+        };
         Some((from_number(v, &c.kind), false))
     }
 
@@ -338,12 +349,10 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             {
                 continue;
             }
-            // A font size an ancestor ties into an equal group stands over the node's own
-            // (built-in `hlist1`: the items' 65 pt follows the heading's fitted 31 pt).
-            if unit(&c.kind) == Unit::Font
-                && s.groups.contains_key(&c.kind)
-                && s.assigned.contains_key(&c.kind)
-            {
+            // A value an ancestor's list gives stands over the node's own (built-in
+            // `hlist1`: the items' own 65 pt follows the heading's fitted 31 pt and the
+            // heading's own `h` of 0 the 0.8 of its font its column gives it).
+            if s.assigned.contains_key(&c.kind) {
                 continue;
             }
             if let Some((mut x, virtual_)) = self.evaluate_at(n, c, &view, 0) {

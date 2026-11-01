@@ -333,6 +333,12 @@ fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
     }
 }
 
+/// Whether the text of `n` stays upright when its shape turns (`autoTxRot="upr"`, the
+/// default) rather than turning with it (`grav`, `none`).
+pub(crate) fn upright_text(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    param(e, n, P::AutoTxRot, "upr") == "upr"
+}
+
 /// Whether `n` has a rule letting its `k` grow without bound (`rule type="h" val="INF"`).
 pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
     e.tree.nodes[n]
@@ -419,10 +425,13 @@ fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
     let adjust = adjusts(e, node.id, &node.preset);
     // A shape the definition turns a quarter turn has its geometry across the box its
     // constraints give, and its text stands upright across the turned text rectangle.
+    // Text that turns with the shape (`autoTxRot` `grav` or `none`) runs along the turned
+    // geometry (built-in `pieprocess`).
     let quarter = e.tree.nodes[node.id]
         .shape
         .as_ref()
         .is_some_and(|d| (d.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9);
+    let stands = quarter && upright_text(e, node.id);
     let upright = |w: f64, h: f64| {
         let (gw, gh) = if quarter { (h, w) } else { (w, h) };
         let t = text_rect(
@@ -435,7 +444,7 @@ fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
             },
             &adjust,
         );
-        if quarter {
+        if stands {
             Rect {
                 x: 0.0,
                 y: 0.0,
