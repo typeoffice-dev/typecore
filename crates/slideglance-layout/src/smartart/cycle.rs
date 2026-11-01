@@ -11,9 +11,12 @@ use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, Pa
 
 use super::Rect;
 use super::conn::{is_round, reach};
-use super::engine::{Engine, Laid};
+use super::engine::{EPS, Engine, Laid};
 use super::place::{number, param};
 
+/// The most ring members whose sizes are compared two by two; a larger ring is fitted
+/// by its largest member.
+const MAX_PAIRWISE: usize = 64;
 /// Below this a span of sines or cosines is zero: two nodes stand on one vertical line.
 const FLAT: f64 = 1e-9;
 
@@ -41,6 +44,10 @@ pub(crate) struct Ring {
     /// fitted with their own sides (measurement `testing/powerpoint-probes/smartart-algorithms`,
     /// `conn-cycle-2D-4`: nodes 1625600 by 975360 reach 1799 EMU from the frame's top).
     pub aspect: (f64, f64),
+    /// Each member's width and height as shares of the largest side, when they differ
+    /// (built-in `cycle1`: spaces a third of a node's size stand between the nodes);
+    /// empty when every member takes [`Ring::aspect`].
+    pub sizes: Vec<(f64, f64)>,
     /// Whether the nodes are round: neighbours keep `sibSp` between their outlines along
     /// the line joining their centres, an ellipse's or a box's (`conn-cycle-2D-6`: boxes
     /// 1625600 by 975360 shrink to 0.949 where circles that size would not).
@@ -86,6 +93,7 @@ impl Ring {
             centre: None,
             arc: (!full).then(|| (start, span.to_radians())),
             aspect: (1.0, 1.0),
+            sizes: Vec::new(),
             round: true,
         }
     }
@@ -150,7 +158,10 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
         return (full, Vec::new());
     }
     if n == 1 && ring.centre.is_none() {
-        let limit = width.min(height) / full;
+        // One node fills the box by its own sides (built-in `cycle5`: a single rounded
+        // rectangle 0.65 as tall as wide spans the frame's width).
+        let (aw, ah) = ring.aspect;
+        let limit = (width / aw.max(EPS)).min(height / ah.max(EPS)) / full;
         let d = if limit >= 1.0 {
             full
         } else {
@@ -172,7 +183,7 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
             .fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
         hi - lo
     };
-    let (across, down) = (span(&xs), span(&ys));
+    let across = span(&xs);
     // The radius at which the box of nodes `d` wide fits each side.
     let room = |side: f64, spread: f64, d: f64| {
         if spread > FLAT {
@@ -182,7 +193,28 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
         }
     };
     let (aw, ah) = ring.aspect;
-    let fit = |d: f64| room(width, across, d * aw).min(room(height, down, d * ah));
+    let size = |i: usize| ring.sizes.get(i).copied().unwrap_or((aw, ah));
+    // The largest radius at which the box of members `d` wide fits `side` along `pos`: of
+    // every two members, the outer edges of the one further along and the one before.
+    let fits_along = |side: f64, pos: &[f64], d: f64, pick: fn((f64, f64)) -> f64| {
+        if ring.sizes.is_empty() || n > MAX_PAIRWISE {
+            let spread = span(pos);
+            let w = pick((aw, ah)) * d;
+            return room(side, spread, w);
+        }
+        let mut best = f64::INFINITY;
+        for i in 0..n {
+            for j in 0..n {
+                let gap = pos[i] - pos[j];
+                if gap > FLAT {
+                    let half = (pick(size(i)) + pick(size(j))) * d / 2.0;
+                    best = best.min((side - half) / gap);
+                }
+            }
+        }
+        best
+    };
+    let fit = |d: f64| fits_along(width, &xs, d, |s| s.0).min(fits_along(height, &ys, d, |s| s.1));
     // Each node with the next one round the ring, the last with the first on a circle.
     let mut pairs: Vec<(usize, usize)> = (1..n).map(|i| (i - 1, i)).collect();
     if ring.arc.is_none() && n > 2 {
@@ -195,7 +227,9 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
             pairs.iter().all(|&(i, j)| {
                 let (dx, dy) = (xs[j] - xs[i], ys[j] - ys[i]);
                 let len = libm::hypot(dx, dy);
-                let outlines = 2.0 * reach(d * aw, d * ah, dx / len, dy / len, ring.round);
+                let (ui, uj) = (size(i), size(j));
+                let outlines = reach(d * ui.0, d * ui.1, dx / len, dy / len, ring.round)
+                    + reach(d * uj.0, d * uj.1, dx / len, dy / len, ring.round);
                 len > FLAT && r * len > outlines + ring.sib * scale
             })
         };
@@ -207,11 +241,12 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
     let start = if let Some((a0, span)) = ring.arc {
         ring.arc_start(a0, span, width, height)
     } else if across > FLAT {
-        let binding = if room(width, across, full * aw) < room(height, down, full * ah) {
-            width
-        } else {
-            height
-        };
+        let binding =
+            if fits_along(width, &xs, full, |s| s.0) < fits_along(height, &ys, full, |s| s.1) {
+                width
+            } else {
+                height
+            };
         binding / 2.0
     } else {
         (width + height) / 2.0
@@ -303,7 +338,9 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) 
         .children
         .iter()
         .copied()
-        .filter(|c| !matches!(e.kind(*c), Some(A::Conn | A::Sp)))
+        // A space takes its place on the ring like a node (built-in `cycle1`: a space
+        // before each node sets the nodes on the diagonals); a connector does not.
+        .filter(|c| e.kind(*c) != Some(A::Conn))
         .collect();
     let centre = if param(e, n, P::CtrShpMap, "none") == "fNode" && !members.is_empty() {
         Some(members.remove(0))
@@ -339,6 +376,13 @@ pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) 
             |f: fn(&Laid) -> f64| members.iter().map(|c| f(&e.st[*c])).fold(0.0, f64::max) / full;
         r.aspect = (side(|s| s.w), side(|s| s.h));
         r.round = members.iter().all(|c| is_round(e, *c));
+        let sizes: Vec<(f64, f64)> = members
+            .iter()
+            .map(|c| (e.st[*c].w / full, e.st[*c].h / full))
+            .collect();
+        if sizes.iter().any(|z| *z != r.aspect) {
+            r.sizes = sizes;
+        }
     }
     let (d, rects) = ring(&r, w, h, full);
     let s = d / full;

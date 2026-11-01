@@ -167,6 +167,9 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     trials: Cell<usize>,
     /// Font steps the rules have taken so far, against [`MAX_RULE_STEPS`].
     steps: Cell<usize>,
+    /// Set while a fitted node places its children for good: a spacing read from a child's
+    /// size then reads the size the child was laid out at.
+    laid_space: Cell<bool>,
 }
 
 impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
@@ -182,6 +185,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             measure: RefCell::new(measure),
             trials: Cell::new(0),
             steps: Cell::new(0),
+            laid_space: Cell::new(false),
         }
     }
 
@@ -546,8 +550,33 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         }
     }
 
-    /// A spacing constraint of `n` as the search has scaled it.
+    /// A spacing constraint of `n` as the search has scaled it. Once the children are
+    /// fitted, one read from a child's width or height reads the size that child was laid
+    /// out at, while the search reads the scaled constraint (built-in
+    /// `bendingpicturecaption`: rows of picture cells 1.31 wide for 1 tall stand a tenth of
+    /// the cells' width apart, the width their aspect leaves them).
     pub fn space(&self, n: usize, k: C) -> f64 {
+        let own = self.laid_space.get().then_some(()).and_then(|()| {
+            self.tree.nodes[n].constraints.iter().rev().find(|c| {
+                c.kind == k
+                    && c.for_ == R::SelfValue
+                    && c.ref_for == R::Ch
+                    && matches!(c.ref_kind, C::W | C::H)
+            })
+        });
+        if let Some(c) = own
+            && let Some(child) = self
+                .targets(n, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                .into_iter()
+                .find(|t| self.st[*t].w > 0.0 || self.st[*t].h > 0.0)
+        {
+            let size = if c.ref_kind == C::W {
+                self.st[child].w
+            } else {
+                self.st[child].h
+            };
+            return c.fact.unwrap_or(1.0) * size;
+        }
         self.values(n).get(&k).copied().unwrap_or(0.0)
     }
 
@@ -766,11 +795,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             _ => {}
         }
         if self.arrange(n, w, h) && self.within(n, w, h) {
-            self.centre(n, w, h);
+            self.place_finally(n, w, h);
             return;
         }
         if self.apply_rules(n, w, h) {
-            self.centre(n, w, h);
+            self.place_finally(n, w, h);
             return;
         }
         let (fx, fy) = super::place::scalable(self, n);
@@ -791,7 +820,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let s = super::search(|s| probe(self, s));
         let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
         self.scale_under(n, sx, sy, s);
+        self.place_finally(n, w, h);
+    }
+
+    /// Places the children of `n` as they stand once fitted, its spacing read from the
+    /// sizes they were laid out at, and centres them.
+    fn place_finally(&mut self, n: usize, w: f64, h: f64) {
+        self.laid_space.set(true);
         self.arrange(n, w, h);
+        self.laid_space.set(false);
         self.centre(n, w, h);
     }
 
