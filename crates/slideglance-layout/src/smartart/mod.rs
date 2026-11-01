@@ -99,7 +99,7 @@ pub(crate) struct Rect {
 
 impl Rect {
     pub(crate) fn frame(self) -> Frame {
-        let whole = |v: f64| v.floor() as i64;
+        let whole = |v: f64| v.trunc() as i64;
         Frame {
             x: whole(self.x),
             y: whole(self.y),

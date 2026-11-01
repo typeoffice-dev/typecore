@@ -308,3 +308,43 @@ fn a_text_node_its_rule_lets_grow_is_as_tall_as_its_text_and_a_font_rule_lowers_
     assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 2500);
     assert!(asked < 200, "{asked} measurements");
 }
+
+#[test]
+fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
+    // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
+    // writes 0, not -1 (built-in `matrix1`: a tile turned about the centre of a box whose
+    // origin is -677333.33 is written -677333).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="n" val="-0.00001"/><dgm:constr type="t" for="ch" forName="n" val="0"/><dgm:constr type="w" for="ch" forName="n" val="10"/><dgm:constr type="h" for="ch" forName="n" val="10"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 3_600_000.0, 1_000_000.0);
+    let n = boxes(&shapes, "n")[0];
+    assert_eq!((n.0, n.2), (0, 360_000));
+}
+
+#[test]
+fn a_text_node_whose_rules_run_in_order_grows_only_as_far_as_its_text_needs() {
+    // The rules of `process1`: the font down to 18 pt, the height to 1.5 times what the
+    // constraints gave, the font to 5 pt, the height without bound. The text needs 25000
+    // EMU a point in a box 10 mm (360000 EMU) tall, so 18 pt does not fit: the height is
+    // searched between 360000 and 540000 and keeps the least growth that fits, 450000, and
+    // the font stays at 18 pt.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="h" val="10"/><dgm:constr type="primFontSz" val="65"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="18"/><dgm:rule type="h" fact="1.5"/><dgm:rule type="primFontSz" val="5"/><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[leaf("A")]),
+        &def(root),
+        3_600_000.0,
+        2_000_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let height = pt * 25_000.0;
+            TextNeed {
+                fits: height <= fit.height + 1e-6,
+                height,
+            }
+        },
+    )
+    .unwrap()
+    .shapes;
+    let n = boxes(&shapes, "n")[0];
+    assert_eq!(n.3, 450_000);
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 1800);
+}
