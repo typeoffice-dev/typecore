@@ -175,6 +175,9 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     work: Cell<usize>,
     /// Set when a rule stopped stepping because the work was spent.
     cut: Cell<bool>,
+    /// The heights text nodes took from their own rules, by node, width, height and font
+    /// size they started from: the rules measure the text again for each.
+    sequenced: RefCell<HashMap<(usize, u64, u64, u64), f64>>,
     /// Set while a fitted node places its children for good: a spacing read from a child's
     /// size then reads the size the child was laid out at.
     laid_space: Cell<bool>,
@@ -194,6 +197,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             trials: Cell::new(0),
             work: Cell::new(0),
             cut: Cell::new(false),
+            sequenced: RefCell::new(HashMap::new()),
             laid_space: Cell::new(false),
         }
     }
@@ -208,6 +212,17 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         }
         self.trials.set(n + 1);
         Some((self.measure.borrow_mut())(fit))
+    }
+
+    /// The height `run` gives a text node for the box and start size `key` names (node,
+    /// width, height and size, as bits), kept for the next time the same is asked for.
+    pub fn sequenced(&self, key: (usize, u64, u64, u64), run: impl FnOnce() -> f64) -> f64 {
+        if let Some(v) = self.sequenced.borrow().get(&key) {
+            return *v;
+        }
+        let v = run();
+        self.sequenced.borrow_mut().insert(key, v);
+        v
     }
 
     /// Counts `nodes` touched against the diagram's work budget.

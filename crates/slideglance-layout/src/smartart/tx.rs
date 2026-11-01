@@ -15,7 +15,7 @@ use slideglance_model::schema::dgm::{
 };
 
 use super::Rect;
-use super::engine::{EMU_PER_PT, Engine};
+use super::engine::{EMU_PER_PT, EPS, Engine, from_number, rule_target};
 use super::place::{number, param};
 use crate::Frame;
 
@@ -356,7 +356,13 @@ pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
 /// Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt font tall stands
 /// 4424940 EMU, its eight paragraphs and margins.
 pub(crate) fn grown_height(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> f64 {
-    if e.kind(n) != Some(A::Tx) || !unbounded(e, n, &C::H) || e.tree.nodes[n].shown.is_empty() {
+    if e.kind(n) != Some(A::Tx) || e.tree.nodes[n].shown.is_empty() {
+        return h;
+    }
+    if growing_rule(e, n) {
+        return sequence(e, n, w, h);
+    }
+    if !unbounded(e, n, &C::H) {
         return h;
     }
     let node = node_of(e, n, false);
@@ -394,6 +400,126 @@ pub(crate) fn grown_height(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64)
     h.max((need.height + top + b) * probe / t.cy)
 }
 
+/// Whether `n` has a rule of its own that grows its height to a factor or a value of the
+/// height its constraints gave it (`rule type="h" fact="1.5"`).
+fn growing_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    e.tree.nodes[n]
+        .rules
+        .iter()
+        .any(|r| r.kind == C::H && r.for_ == R::SelfValue && !r.unbounded)
+}
+
+/// The height of the `tx` node `n` once its own rules have run in document order against
+/// its text (SmartArt.framework `CNumericRule`, REA ev_01387878; measurement, built-in
+/// `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF` leave
+/// text of 18 pt in a box 4.7% taller than its constraints gave it): while the text does
+/// not fit the node's box, a font rule steps the size down a whole point at a time to its
+/// value, an `h` rule searches the height between the height it holds and its target
+/// (the shared search, whose last fitting probe is kept; the largest probe is the least
+/// growth), and an `h` of `INF` grows it to its text. The size the text keeps is chosen
+/// again by [`texts`] at the height this gives.
+fn sequence(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> f64 {
+    let node = node_of(e, n, false);
+    let key = (n, w.to_bits(), h.to_bits(), node.start.to_bits());
+    e.sequenced(key, || run_sequence(e, &node, w, h))
+}
+
+fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 {
+    let n = node.id;
+    let Some(mut size) = node.fixed.is_none().then_some(node.start.floor()) else {
+        return h;
+    };
+    let fits = |size: f64, h: f64| -> bool {
+        let ps = paragraphs(e, node, size);
+        let (width, height) = room_in(e, node, (w, h), (w, h), size);
+        if width <= 0.0 || height <= 0.0 {
+            return false;
+        }
+        e.measure(&TextFit {
+            paragraphs: &ps,
+            width,
+            height,
+            grow: false,
+        })
+        .is_some_and(|need| need.fits)
+    };
+    let mut held = h;
+    if fits(size, held) {
+        return held;
+    }
+    for r in e.tree.nodes[n]
+        .rules
+        .iter()
+        .filter(|r| r.for_ == R::SelfValue)
+    {
+        if r.kind == node.var {
+            let Some(target) = rule_target(r, Some(size)) else {
+                continue;
+            };
+            let target = run_size(target, MIN_PT);
+            while size - 1.0 >= target - EPS {
+                size -= 1.0;
+                if fits(size, held) {
+                    return held;
+                }
+            }
+        } else if r.kind == C::H {
+            if r.unbounded {
+                return grow_to_text(e, node, w, held, size);
+            }
+            let target = match (r.val, r.fact) {
+                (Some(v), _) => from_number(v, &C::H),
+                (None, Some(f)) => f * h,
+                _ => continue,
+            };
+            if target <= held + EPS {
+                continue;
+            }
+            let from = held;
+            let k = super::search(|k| fits(size, target + k * (from - target)));
+            held = target + k * (from - target);
+            if fits(size, held) {
+                return held;
+            }
+        }
+    }
+    held
+}
+
+/// The height a `tx` node `w` wide needs for its text at `size`, never less than `h`.
+fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
+    let ps = paragraphs(e, node, size);
+    let adjust = adjusts(e, node.id, &node.preset);
+    let probe = h.max(1.0);
+    let t = text_rect(
+        &node.preset,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            cx: w,
+            cy: probe,
+        },
+        &adjust,
+    );
+    let [l, top, r, b] = insets(e, node.id, size);
+    let width = t.cx - l - r;
+    if width <= 0.0 || t.cy <= 0.0 {
+        return h;
+    }
+    let Some(need) = e.measure(&TextFit {
+        paragraphs: &ps,
+        width,
+        height: f64::MAX,
+        grow: true,
+    }) else {
+        return h;
+    };
+    if !need.height.is_finite() || need.height <= 0.0 {
+        return h;
+    }
+    h.max((need.height + top + b) * probe / t.cy)
+}
+
 /// The level (1-based) from which a node's paragraphs are bullets (`stBulletLvl`).
 fn first_bullet(e: &Engine<'_, '_, '_, '_>, n: usize) -> usize {
     number(e, n, P::StBulletLvl, 2.0).max(1.0) as usize
@@ -422,6 +548,18 @@ fn insets(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
 /// The room of `node`'s text at `size_pt`.
 fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
     let s = &e.st[node.id];
+    room_in(e, node, (s.w, s.h), s.unscaled, size_pt)
+}
+
+/// The room of `node`'s text at `size_pt` when its box is `size` and its constraints gave
+/// it `unscaled`.
+fn room_in(
+    e: &Engine<'_, '_, '_, '_>,
+    node: &Node,
+    size: (f64, f64),
+    unscaled: (f64, f64),
+    size_pt: f64,
+) -> (f64, f64) {
     let adjust = adjusts(e, node.id, &node.preset);
     // A shape the definition turns a quarter turn has its geometry across the box its
     // constraints give, and its text stands upright across the turned text rectangle.
@@ -455,8 +593,8 @@ fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
             t
         }
     };
-    let mut r = upright(s.w, s.h);
-    let (uw, uh) = s.unscaled;
+    let mut r = upright(size.0, size.1);
+    let (uw, uh) = unscaled;
     let tallest = upright(uw, uh).cy;
     if uw > 0.0 && uh > 0.0 {
         r.cy = r.cy.min(tallest);
