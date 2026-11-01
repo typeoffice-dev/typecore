@@ -63,6 +63,7 @@ fn run(items: &[It], root: &str, w: f64, h: f64) -> Vec<Shape> {
         TextNeed::fitting(true)
     })
     .unwrap()
+    .shapes
 }
 
 fn boxes(shapes: &[Shape], name: &str) -> Vec<(i64, i64, i64, i64)> {
@@ -299,7 +300,8 @@ fn a_text_node_its_rule_lets_grow_is_as_tall_as_its_text_and_a_font_rule_lowers_
             }
         },
     )
-    .unwrap();
+    .unwrap()
+    .shapes;
     let n = boxes(&shapes, "n")[0];
     // 25 pt is the largest whole size whose 1000000 EMU of text fits the column.
     assert_eq!(n.3, 1_000_000);

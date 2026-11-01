@@ -73,6 +73,21 @@ pub struct Shape {
     pub text: Option<Text>,
 }
 
+/// What the layout of a diagram tells its caller besides the shapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note {
+    /// The diagram's rules spent its work budget: they stopped stepping and the text sizes
+    /// and boxes they were lowering stay where they were when the budget ran out.
+    RuleWorkSpent,
+}
+
+/// A laid-out diagram: its shapes, and what its layout noted.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Layout {
+    pub shapes: Vec<Shape>,
+    pub notes: Vec<Note>,
+}
+
 /// A box before it is truncated to whole EMU.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Rect {
@@ -130,17 +145,18 @@ pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
 /// and the height their lines take; each group of nodes sharing a text size takes the
 /// largest whole point at which every node's fit, and a node its rule lets grow is as tall
 /// as its text. `None` when the data model has no document point or the definition no root.
+/// A diagram whose rules spend the work they are given reports it in [`Layout::notes`].
 pub fn lay_out(
     data: &dgm::DataModelRoot,
     layout: &dgm::DiagramDefinition,
     width: f64,
     height: f64,
     fits: &mut dyn FnMut(&TextFit<'_>) -> TextNeed,
-) -> Option<Vec<Shape>> {
+) -> Option<Layout> {
     let model = model::Model::new(data)?;
     let tree = tree::build(&model, layout)?;
     if width <= 0.0 || height <= 0.0 {
-        return Some(Vec::new());
+        return Some(Layout::default());
     }
     let mut e = engine::Engine::new(&tree, &model, fits);
     e.lay_out(0, width, height);
@@ -298,7 +314,12 @@ pub fn lay_out(
             s.style_count = counts[l];
         }
     }
-    Some(shapes)
+    let notes = if e.cut() {
+        vec![Note::RuleWorkSpent]
+    } else {
+        Vec::new()
+    };
+    Some(Layout { shapes, notes })
 }
 
 /// The style label a layout node that names none draws with: by the point it stands on, a
