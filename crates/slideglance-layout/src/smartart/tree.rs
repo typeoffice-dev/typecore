@@ -711,6 +711,48 @@ impl<'a> Builder<'_, 'a> {
             F::PosEven => bool_text(at.pos.is_multiple_of(2)),
             F::PosOdd => bool_text(!at.pos.is_multiple_of(2)),
             F::Depth => self.model.depth(at.point).to_string(),
+            // With an axis, how many levels the points its last step reaches lie below the
+            // point that step starts from (built-in `target3`: `axis="root des"` asks
+            // whether any item has sub-items; `radialcluster`: `axis="des"` from an item,
+            // whether its sub-items have sub-items); without one, the levels under the point
+            // the walk stands on.
+            F::MaxDepth if w.axis.as_ref().is_some_and(|a| !a.0.is_empty()) => {
+                let axes = w.axis.as_ref().map(|a| a.0.as_slice()).unwrap_or_default();
+                let types = w
+                    .pt_type
+                    .as_ref()
+                    .map(|t| t.0.as_slice())
+                    .unwrap_or_default();
+                let (last, before) = axes.split_last().expect("a non-empty axis list");
+                let bases = if before.is_empty() {
+                    vec![at.point]
+                } else {
+                    Walk {
+                        axis: before,
+                        pt_type: &types[..types.len().min(before.len())],
+                        st: Vec::new(),
+                        cnt: Vec::new(),
+                        step: Vec::new(),
+                        hide_last: Vec::new(),
+                    }
+                    .run(self.model, at.point)
+                };
+                let t = nth(types, axes.len() - 1).unwrap_or(dgm::ElementType::All);
+                bases
+                    .iter()
+                    .flat_map(|b| {
+                        let from = self.model.depth(*b);
+                        self.model
+                            .axis(*b, last)
+                            .into_iter()
+                            .filter(|p| self.model.is(*p, &t))
+                            .map(move |p| self.model.depth(p) - from)
+                            .collect::<Vec<_>>()
+                    })
+                    .max()
+                    .unwrap_or(0)
+                    .to_string()
+            }
             F::MaxDepth => self.model.max_depth(at.point).to_string(),
             F::Unknown(_) => return false,
             F::Var => {
