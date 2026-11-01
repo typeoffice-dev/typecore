@@ -133,6 +133,16 @@ pub(crate) struct Laid {
     pub fixed: HashMap<C, f64>,
     /// The sizes a constraint of `INF` leaves to what the node holds (`w`, `h`).
     pub open: (bool, bool),
+    /// The node whose list wrote each value in `assigned`.
+    pub by: HashMap<C, usize>,
+    /// The constraint (owner, index) that gave each value in `assigned` by reference to
+    /// another node's value, which is read again whenever the value is: the node referred to
+    /// may have been scaled since (built-in `hierarchy4`: `userH`, the height the second row
+    /// takes from the first row's box).
+    pub refs: HashMap<C, (usize, usize)>,
+    /// The factors this node's own search scaled what its list wrote by: width, height and
+    /// spacing.
+    pub child_scale: (f64, f64, f64),
 }
 
 impl Default for Laid {
@@ -158,6 +168,9 @@ impl Default for Laid {
             fixed: HashMap::new(),
             ch_centre: None,
             open: (false, false),
+            by: HashMap::new(),
+            refs: HashMap::new(),
+            child_scale: (1.0, 1.0, 1.0),
         }
     }
 }
@@ -175,6 +188,8 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     work: Cell<usize>,
     /// Set when a rule stopped stepping because the work was spent.
     cut: Cell<bool>,
+    /// How deep values read again by reference are being worked out.
+    depth: Cell<usize>,
     /// The heights text nodes took from their own rules, by node, width, height and font
     /// size they started from: the rules measure the text again for each.
     sequenced: RefCell<HashMap<(usize, u64, u64, u64), f64>>,
@@ -197,6 +212,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             trials: Cell::new(0),
             work: Cell::new(0),
             cut: Cell::new(false),
+            depth: Cell::new(0),
             sequenced: RefCell::new(HashMap::new()),
             laid_space: Cell::new(false),
         }
@@ -296,6 +312,19 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         if n == owner {
             return own.get(k).copied();
         }
+        if (*k == C::W || *k == C::H)
+            && super::tx::unbounded(self, n, k)
+            && !self.tree.nodes[n].children.is_empty()
+        {
+            let size = if *k == C::W {
+                self.st[n].w
+            } else {
+                self.st[n].h
+            };
+            if size > 0.0 {
+                return Some(size);
+            }
+        }
         let v = self.values(n);
         v.get(k).copied().or_else(|| edge(&v, k))
     }
@@ -373,19 +402,45 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     pub fn values_with(&self, n: usize, overrides: &[(C, f64)]) -> HashMap<C, f64> {
         self.charge(1 + self.tree.nodes[n].constraints.len());
         let s = &self.st[n];
+        let parent = self.tree.nodes[n].parent;
         let mut v: HashMap<C, f64> = s
             .assigned
             .iter()
             .map(|(k, x)| {
+                // A value a list wrote for a node below its children follows the search of
+                // the node whose list wrote it.
+                let (sx, sy, sp) = match s.by.get(k) {
+                    Some(w) if Some(*w) != parent && self.kind(*w) == Some(A::Lin) => {
+                        let (wx, wy, wp) = self.st[*w].child_scale;
+                        (wx * s.scale.0, wy, wp * s.space_scale)
+                    }
+                    _ => (s.scale.0, s.scale.1, s.space_scale),
+                };
                 let f = match k {
-                    C::W => s.scale.0,
+                    C::W => sx,
                     C::H => s.scale.1,
-                    k if spacing(k) => s.space_scale,
+                    k if spacing(k) => sp,
                     _ => 1.0,
                 };
+                let _ = sy;
                 (k.clone(), x * f)
             })
             .collect();
+        if !s.refs.is_empty() && self.depth.get() < 8 {
+            self.depth.set(self.depth.get() + 1);
+            for (k, (owner, i)) in &s.refs {
+                let c = &self.tree.nodes[*owner].constraints[*i];
+                let mut own = self.values(*owner);
+                if self.st[*owner].w > 0.0 || self.st[*owner].h > 0.0 {
+                    own.insert(C::W, self.st[*owner].w);
+                    own.insert(C::H, self.st[*owner].h);
+                }
+                if let Some(x) = self.evaluate(*owner, c, &own) {
+                    v.insert(k.clone(), x);
+                }
+            }
+            self.depth.set(self.depth.get() - 1);
+        }
         for (k, x) in overrides {
             v.insert(k.clone(), *x);
         }
@@ -485,6 +540,21 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             };
             for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                 let s = &mut self.st[t];
+                if c.ref_kind != C::None
+                    && c.ref_for != R::SelfValue
+                    && c.op == BoolOperator::None
+                    && c.ref_kind == C::H
+                    && c.kind == C::UserH
+                {
+                    s.refs.insert(c.kind.clone(), (owner, i));
+                } else {
+                    s.refs.remove(&c.kind);
+                }
+                if !matches!(c.op, BoolOperator::Gte | BoolOperator::Lte)
+                    || !s.assigned.contains_key(&c.kind)
+                {
+                    s.by.insert(c.kind.clone(), owner);
+                }
                 bound(&mut s.assigned, c, x);
                 match c.op {
                     BoolOperator::Gte => {
@@ -494,6 +564,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         s.upper.insert(c.kind.clone(), x);
                     }
                     BoolOperator::Equ => {
+                        s.groups.insert(c.kind.clone(), (owner, i));
+                    }
+                    BoolOperator::None if unit(&c.kind) == Unit::Font => {
                         s.groups.insert(c.kind.clone(), (owner, i));
                     }
                     _ => {}
@@ -601,6 +674,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// lays its children out later in the scaled box.
     pub fn scale_under(&mut self, n: usize, sx: f64, sy: f64, space: f64) {
         self.st[n].space_scale = space;
+        self.st[n].child_scale = (sx, sy, space);
         for c in self.tree.nodes[n].children.clone() {
             self.st[c].scale = (sx, sy);
             self.st[c].space_scale = space;
@@ -730,9 +804,23 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 // heading row as tall as its heading).
                 let grows =
                     self.kind(*c) == Some(A::Composite) && super::tx::unbounded(self, *c, &C::H);
-                let (open_w, open_h) = self.st[*c].open;
+                let (mut open_w, mut open_h) = self.st[*c].open;
                 let holds = !self.tree.nodes[*c].children.is_empty();
-                if holds && (grows || open_w || open_h) {
+                // A node whose own rule leaves a size to what it holds is as large as its
+                // content there, and a `lin` takes the union of its box and its content
+                // along the axis it does not shrink.
+                let (mut union_w, mut union_h) = (false, false);
+                if holds {
+                    open_w |= super::tx::unbounded(self, *c, &C::W);
+                    open_h |= super::tx::unbounded(self, *c, &C::H);
+                    if self.kind(*c) == Some(A::Lin) {
+                        let (fx, fy) = super::place::scalable(self, *c);
+                        union_w = !fx;
+                        union_h = !fy;
+                    }
+                }
+                if holds && (grows || open_w || open_h || union_w || union_h) {
+                    self.settle_open(*c, cw, ch);
                     self.resolve(*c, cw, ch);
                     let grand = self.tree.nodes[*c].children.clone();
                     for g in &grand {
@@ -743,11 +831,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     if let Some((x0, y0, x1, y1)) = self.extent(*c) {
                         if open_h {
                             ch = y1 - y0;
-                        } else if grows {
+                        } else if grows || union_h {
                             ch = ch.max(y1);
                         }
                         if open_w {
                             cw = x1 - x0;
+                        } else if union_w {
+                            cw = cw.max(x1);
                         }
                     }
                 }
@@ -765,6 +855,35 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             self.st[n].h = bh;
         }
         ok
+    }
+
+    /// Lays out the children of `c` that leave a size to what they hold, so that a constraint
+    /// reading that size finds the content's (`hierarchy4`: a text box at least as wide as
+    /// the row of boxes beside it).
+    fn settle_open(&mut self, c: usize, w: f64, h: f64) {
+        for g in self.tree.nodes[c].children.clone() {
+            let ow = super::tx::unbounded(self, g, &C::W);
+            let oh = super::tx::unbounded(self, g, &C::H);
+            if (!ow && !oh) || self.tree.nodes[g].children.is_empty() || self.auto_sized(g) {
+                continue;
+            }
+            let (gw, gh) = self.size_of(g, w, h);
+            self.settle_open(g, gw, gh);
+            self.resolve(g, gw, gh);
+            for k in self.tree.nodes[g].children.clone() {
+                let (kw, kh) = self.size_of(k, gw, gh);
+                self.st[k].unscaled = (kw, kh);
+            }
+            self.arrange(g, gw, gh);
+            if let Some((x0, y0, x1, y1)) = self.extent(g) {
+                if ow {
+                    self.st[g].w = x1 - x0;
+                }
+                if oh {
+                    self.st[g].h = y1 - y0;
+                }
+            }
+        }
     }
 
     /// The box the children of `n` take, from its top left.
@@ -867,7 +986,19 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             }
             _ => {}
         }
-        if self.arrange(n, w, h) && self.within(n, w, h) {
+        let (rw, rh) = (
+            if super::tx::unbounded(self, n, &C::W) {
+                f64::INFINITY
+            } else {
+                w
+            },
+            if super::tx::unbounded(self, n, &C::H) {
+                f64::INFINITY
+            } else {
+                h
+            },
+        );
+        if self.arrange(n, w, h) && self.within(n, rw, rh) {
             self.place_finally(n, w, h);
             return;
         }
@@ -879,6 +1010,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         if !fx || !fy {
             super::lin::clamp_cross(self, n, w, h);
         }
+        let (fx, fy) = (fx && rw.is_finite(), fy && rh.is_finite());
         // An axis the search does not scale never binds (ev_086ad05d).
         let probe = |e: &mut Self, s: f64| {
             let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
