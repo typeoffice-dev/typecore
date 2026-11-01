@@ -10,7 +10,12 @@ use super::model::Kind;
 
 /// A parameter of `n`'s algorithm, or `default` (the defaults SmartArt.framework's
 /// parameter getters return, REA ev_33307606, ev_b411e41f, ev_70dfefb0, ev_25d048fd).
-pub(crate) fn param<'e>(e: &'e Engine<'_, '_, '_>, n: usize, id: P, default: &'e str) -> &'e str {
+pub(crate) fn param<'e>(
+    e: &'e Engine<'_, '_, '_, '_>,
+    n: usize,
+    id: P,
+    default: &'e str,
+) -> &'e str {
     e.tree.nodes[n]
         .alg
         .as_ref()
@@ -18,7 +23,7 @@ pub(crate) fn param<'e>(e: &'e Engine<'_, '_, '_>, n: usize, id: P, default: &'e
         .unwrap_or(default)
 }
 
-pub(crate) fn number(e: &Engine<'_, '_, '_>, n: usize, id: P, default: f64) -> f64 {
+pub(crate) fn number(e: &Engine<'_, '_, '_, '_>, n: usize, id: P, default: f64) -> f64 {
     e.tree.nodes[n]
         .alg
         .as_ref()
@@ -27,7 +32,7 @@ pub(crate) fn number(e: &Engine<'_, '_, '_>, n: usize, id: P, default: f64) -> f
 }
 
 /// Places the children of `n` in its box `w` by `h`; false when the algorithm cannot.
-pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
+pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
     match e.kind(n) {
         Some(A::Snake) => snake(e, n, w, h),
         Some(A::Lin) => super::lin::place(e, n),
@@ -42,7 +47,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> boo
 
 /// The axes the shared search scales for `n`: both, except a `lin` whose `fallback` is
 /// `1D`, which scales its flow axis only (ev_81ed5a1b).
-pub(crate) fn scalable(e: &Engine<'_, '_, '_>, n: usize) -> (bool, bool) {
+pub(crate) fn scalable(e: &Engine<'_, '_, '_, '_>, n: usize) -> (bool, bool) {
     if e.kind(n) != Some(A::Lin) {
         return (true, true);
     }
@@ -56,14 +61,14 @@ pub(crate) fn scalable(e: &Engine<'_, '_, '_>, n: usize) -> (bool, bool) {
 
 /// Whether child `c` is a space node (`alg type="sp"`), which keeps room in a line but
 /// is no node of it.
-fn is_space(e: &Engine<'_, '_, '_>, c: usize) -> bool {
+fn is_space(e: &Engine<'_, '_, '_, '_>, c: usize) -> bool {
     e.kind(c) == Some(A::Sp)
 }
 
 /// `snake` (ev_93db9174, ev_f34b98d3): lines of nodes along `flowDir`, broken by `bkpt`,
 /// stacked across with `sp` between them, aligned by `off`, run back on odd lines by
 /// `contDir`, and mirrored by `grDir`.
-fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
+fn snake(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
     let row = param(e, n, P::FlowDir, "row") != "col";
     let rev = param(e, n, P::ContDir, "sameDir") != "sameDir";
     let gr = param(e, n, P::GrDir, "tL").to_string();
@@ -94,10 +99,10 @@ fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
         .copied()
         .filter(|c| e.kind(*c) != Some(A::Conn))
         .collect();
-    let len = |e: &Engine<'_, '_, '_>, c: usize| {
+    let len = |e: &Engine<'_, '_, '_, '_>, c: usize| {
         if row { e.st[c].w } else { e.st[c].h }
     };
-    let across = |e: &Engine<'_, '_, '_>, c: usize| {
+    let across = |e: &Engine<'_, '_, '_, '_>, c: usize| {
         if row { e.st[c].h } else { e.st[c].w }
     };
     let nodes = children.iter().filter(|c| !is_space(e, **c)).count();
@@ -266,7 +271,7 @@ fn snake(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
 
 /// The boxes a placed child's subtree draws, from the child's top left.
 fn outline(
-    e: &Engine<'_, '_, '_>,
+    e: &Engine<'_, '_, '_, '_>,
     c: usize,
     dx: f64,
     dy: f64,
@@ -292,7 +297,7 @@ fn outline(
     }
 }
 
-fn counted(e: &Engine<'_, '_, '_>, n: usize) -> Vec<usize> {
+fn counted(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<usize> {
     e.tree.nodes[n]
         .children
         .iter()
@@ -304,7 +309,7 @@ fn counted(e: &Engine<'_, '_, '_>, n: usize) -> Vec<usize> {
 /// `hierChild` (ev_ec7e1496, ev_03d0a2d6): the child subtrees in one line along `linDir`,
 /// each packed `sibSp` from the outlines already placed, or in two columns when
 /// `secLinDir` turns the line across (the hanging branch styles).
-fn hier_child(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
+fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let lin = param(e, n, P::LinDir, "fromL").to_string();
     let sec = param(e, n, P::SecLinDir, "none").to_string();
     let ch_align = param(e, n, P::ChAlign, "l").to_string();
@@ -427,7 +432,7 @@ fn hier_child(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
     }
     // Where a parent centred on its children (`tCtrCh`) meets this line: halfway between
     // the first and the last child's own node (measurement `hier-deep-tCtrCh`).
-    let centre_of = |e: &Engine<'_, '_, '_>, c: usize| {
+    let centre_of = |e: &Engine<'_, '_, '_, '_>, c: usize| {
         let root = if e.kind(c) == Some(A::HierRoot) {
             counted(e, c).first().copied()
         } else {
@@ -452,11 +457,11 @@ fn hier_child(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
 }
 
 /// Whether the first data node under `n` is an assistant (ev_a9248187).
-fn assistant_group(e: &Engine<'_, '_, '_>, n: usize) -> bool {
+fn assistant_group(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     first_point(e, n).is_some_and(|p| e.model.kind(p) == Kind::Asst)
 }
 
-fn first_point(e: &Engine<'_, '_, '_>, n: usize) -> Option<usize> {
+fn first_point(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<usize> {
     let node = &e.tree.nodes[n];
     for c in &node.children {
         let p = e.tree.nodes[*c].point;
@@ -472,7 +477,7 @@ fn first_point(e: &Engine<'_, '_, '_>, n: usize) -> Option<usize> {
 
 /// `hierRoot` (ev_ff952cd9, ev_e9c9e321): the root node, the assistants' group and the
 /// children's group, placed by `hierAlign` with `sp` between them.
-fn hier_root(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
+fn hier_root(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let align = param(e, n, P::HierAlign, "tCtrCh").to_string();
     let sp = e.space(n, C::Sp);
     let align_off = e.values(n).get(&C::AlignOff).copied().unwrap_or(0.0);
@@ -495,7 +500,7 @@ fn hier_root(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
     e.st[root].x = 0.0;
     e.st[root].y = 0.0;
     let (rw, rh) = (e.st[root].w, e.st[root].h);
-    let offset = |e: &Engine<'_, '_, '_>, g: usize, along_w: bool| {
+    let offset = |e: &Engine<'_, '_, '_, '_>, g: usize, along_w: bool| {
         let o = e.st[g].offset;
         if o != 0.0 {
             o

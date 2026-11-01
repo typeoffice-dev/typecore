@@ -22,7 +22,7 @@ struct Row {
     text: Option<usize>,
 }
 
-fn named(e: &Engine<'_, '_, '_>, n: usize, name: &str) -> Option<usize> {
+fn named(e: &Engine<'_, '_, '_, '_>, n: usize, name: &str) -> Option<usize> {
     if name.is_empty() {
         return None;
     }
@@ -34,7 +34,7 @@ fn named(e: &Engine<'_, '_, '_>, n: usize, name: &str) -> Option<usize> {
 }
 
 /// The levels of `n`, in order.
-fn rows(e: &Engine<'_, '_, '_>, n: usize) -> Vec<Row> {
+fn rows(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<Row> {
     let level = param(e, n, P::PyraLvlNode, "").to_string();
     let back = param(e, n, P::PyraAcctBkgdNode, "").to_string();
     let text = param(e, n, P::PyraAcctTxNode, "").to_string();
@@ -90,7 +90,7 @@ struct Placed {
 }
 
 /// Where every level, accent and accent text of `n` goes in a box `w` by `h`.
-fn geometry(e: &Engine<'_, '_, '_>, n: usize, rows: &[Row], w: f64, h: f64) -> Vec<Plan> {
+fn geometry(e: &Engine<'_, '_, '_, '_>, n: usize, rows: &[Row], w: f64, h: f64) -> Vec<Plan> {
     let ratio = e.values(n).get(&C::PyraAcctRatio).copied().unwrap_or(0.0);
     let accents = rows.iter().any(|r| r.back.is_some() || r.text.is_some())
         || !param(e, n, P::PyraAcctBkgdNode, "").is_empty();
@@ -212,7 +212,7 @@ struct Plan {
 }
 
 /// Fixes the box of `node` at `p`, from `origin`, over what its constraints give it.
-fn fix(e: &mut Engine<'_, '_, '_>, node: usize, p: Placed, origin: (f64, f64)) {
+fn fix(e: &mut Engine<'_, '_, '_, '_>, node: usize, p: Placed, origin: (f64, f64)) {
     let (x, y) = (p.x - origin.0, p.y - origin.1);
     let f = &mut e.st[node].fixed;
     f.insert(C::L, x);
@@ -225,11 +225,11 @@ fn fix(e: &mut Engine<'_, '_, '_>, node: usize, p: Placed, origin: (f64, f64)) {
 
 /// Places the levels of `n`: each level's composite across the box at its row, or the
 /// level, accent and text themselves.
-pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
+pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
     let rows = rows(e, n);
     let plans = geometry(e, n, &rows, w, h);
     for (r, p) in rows.iter().zip(&plans) {
-        let set = |e: &mut Engine<'_, '_, '_>, node: usize, q: Placed| {
+        let set = |e: &mut Engine<'_, '_, '_, '_>, node: usize, q: Placed| {
             let s = &mut e.st[node];
             s.x = q.x;
             s.y = q.y;
@@ -261,7 +261,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> boo
 }
 
 /// Lays out the levels of `n` in its box `w` by `h`.
-pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
+pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) {
     e.scale_under(n, 1.0, 1.0, 1.0);
     let rows = rows(e, n);
     let plans = geometry(e, n, &rows, w, h);

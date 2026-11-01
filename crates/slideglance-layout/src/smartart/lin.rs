@@ -8,12 +8,12 @@ use slideglance_model::schema::dgm::{AlgorithmType as A, ParameterId as P};
 use super::engine::{EPS, Engine};
 use super::place::param;
 
-pub(crate) fn horizontal(e: &Engine<'_, '_, '_>, n: usize) -> bool {
+pub(crate) fn horizontal(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     matches!(param(e, n, P::LinDir, "fromL"), "fromL" | "fromR")
 }
 
 /// The rotation a connector in the flow takes to point along `linDir`, in degrees.
-pub(crate) fn turn(e: &Engine<'_, '_, '_>, n: usize) -> f64 {
+pub(crate) fn turn(e: &Engine<'_, '_, '_, '_>, n: usize) -> f64 {
     match param(e, n, P::LinDir, "fromL") {
         "fromR" => 180.0,
         "fromT" => 90.0,
@@ -22,7 +22,7 @@ pub(crate) fn turn(e: &Engine<'_, '_, '_>, n: usize) -> f64 {
     }
 }
 
-pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
+pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let across_h = horizontal(e, n);
     let reversed = matches!(param(e, n, P::LinDir, "fromL"), "fromR" | "fromB");
     let align = if across_h {
@@ -42,7 +42,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
     if reversed {
         children.reverse();
     }
-    let size = |e: &Engine<'_, '_, '_>, c: usize| {
+    let size = |e: &Engine<'_, '_, '_, '_>, c: usize| {
         if across_h {
             (e.st[c].w, e.st[c].h)
         } else {
@@ -79,7 +79,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize) -> bool {
 
 /// Cuts each child's cross size to the room of `n` before the search, as a `lin` with
 /// `fallback="1D"` does (ev_6322d4bd); the cut holds for the placement after it.
-pub(crate) fn clamp_cross(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
+pub(crate) fn clamp_cross(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) {
     if e.kind(n) != Some(A::Lin) {
         return;
     }

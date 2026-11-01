@@ -10,7 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use slideglance_model::geometry::preset;
-use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
+use slideglance_model::schema::dgm::{
+    AlgorithmType as A, ConstraintRelationship as R, ConstraintType as C, ParameterId as P,
+};
 
 use super::Rect;
 use super::engine::{EMU_PER_PT, Engine};
@@ -27,10 +29,6 @@ const DEFAULT_MARGIN: f64 = 0.56;
 /// a font-size constraint or rule outside them is taken at the nearer end.
 const MIN_PT: f64 = 1.0;
 const MAX_PT: f64 = 4000.0;
-/// The most text fits one diagram asks for; the groups still counting down past it take
-/// their floor. A countdown takes a step per point, so groups started near 4000 pt would
-/// otherwise measure their text thousands of times each.
-const MAX_FIT_TRIALS: usize = 10_000;
 
 /// `pt` within the sizes a run may state; a value that is no number takes `default`.
 fn run_size(pt: f64, default: f64) -> f64 {
@@ -73,6 +71,24 @@ pub struct TextFit<'a> {
     pub paragraphs: &'a [Paragraph],
     pub width: f64,
     pub height: f64,
+    /// Measures the block a node grows to: from the first paragraph's space before to the
+    /// last one's space after, not to the last line's descent.
+    pub grow: bool,
+}
+
+/// What measuring a [`TextFit`] answers: whether the paragraphs fit its rectangle, and the
+/// height, in EMU, their lines take in its width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextNeed {
+    pub fits: bool,
+    pub height: f64,
+}
+
+impl TextNeed {
+    /// An answer that knows only whether the paragraphs fit.
+    pub fn fitting(fits: bool) -> Self {
+        TextNeed { fits, height: 0.0 }
+    }
 }
 
 /// Where a shape's text hangs.
@@ -116,7 +132,7 @@ fn hundredths(pt: f64) -> u32 {
 /// its algorithm sets. The text rectangle follows them (built-in `balance1`: a rounded
 /// rectangle with `adj` 0.1 sets its text 0.1 x 0.29289 of its short side in).
 pub(crate) fn adjusts(
-    e: &Engine<'_, '_, '_>,
+    e: &Engine<'_, '_, '_, '_>,
     n: usize,
     preset_name: &str,
 ) -> BTreeMap<String, f64> {
@@ -195,7 +211,7 @@ struct Node {
 /// `text-bullet1`): it is set at the secondary size, written one level deeper per level
 /// past that point, with a bullet's margin per written level, and its node's text hangs
 /// from the top and aligns as `shpTxLTRAlignCh` says.
-fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragraph> {
+fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragraph> {
     let n = node.id;
     let v = e.values_with(n, &[(node.var.clone(), size_pt)]);
     let prim = v.get(&C::PrimFontSz).copied().unwrap_or(size_pt);
@@ -267,7 +283,7 @@ fn paragraphs(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Paragrap
 
 /// The font constraint a node's fit moves: `secFontSz` when its primary size refers to it,
 /// otherwise `primFontSz`.
-fn font_var(e: &Engine<'_, '_, '_>, n: usize) -> C {
+fn font_var(e: &Engine<'_, '_, '_, '_>, n: usize) -> C {
     let refers = e.tree.nodes[n]
         .constraints
         .iter()
@@ -275,8 +291,105 @@ fn font_var(e: &Engine<'_, '_, '_>, n: usize) -> C {
     if refers { C::SecFontSz } else { C::PrimFontSz }
 }
 
+/// What the text of the `tx` node `id` needs before its size is chosen; `merged` when
+/// its text is laid out on another node's shape.
+fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
+    let node = &e.tree.nodes[id];
+    let mut lines = Vec::new();
+    let mut fixed = None;
+    for (p, level) in &node.shown {
+        for w in &e.model.points[*p].text {
+            if fixed.is_none() && *level == 0 {
+                fixed = w.size.map(|s| f64::from(s) / 100.0);
+            }
+            lines.push((*level, w.text.clone(), w.size));
+        }
+    }
+    let var = font_var(e, id);
+    let v = e.values(id);
+    let start = run_size(v.get(&var).copied().unwrap_or(DEFAULT_PT), DEFAULT_PT);
+    let floor = run_size(e.st[id].floor.get(&var).copied().unwrap_or(start), start).min(start);
+    // Text merged into another node's shape is laid out in its own whole box
+    // (measurement `pyra-acct`).
+    let preset = node
+        .shape
+        .as_ref()
+        .and_then(|s| s.preset.clone())
+        .filter(|_| !merged)
+        .unwrap_or_else(|| "rect".to_string());
+    Node {
+        id,
+        group: if fixed.is_some() {
+            None
+        } else {
+            e.st[id].groups.get(&var).copied()
+        },
+        var,
+        lines,
+        preset,
+        start,
+        floor,
+        fixed,
+    }
+}
+
+/// Whether `n` has a rule letting its `k` grow without bound (`rule type="h" val="INF"`).
+pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
+    e.tree.nodes[n]
+        .rules
+        .iter()
+        .any(|r| r.unbounded && r.kind == *k && r.for_ == R::SelfValue)
+}
+
+/// The height a `tx` node `w` wide needs for its text at the size it holds, when its own
+/// rule lets its height grow (`rule type="h" val="INF"`); `h` otherwise, and never less.
+///
+/// SmartArt.framework's text algorithm sizes the node from its text and bounds a width or
+/// height no constraint caps (REA ev_41dfefbb, findings section 12); a rule only lowers
+/// what it names (ev_01387878, section 11), so the INF rule is not what grows the node.
+/// Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt font tall stands
+/// 4424940 EMU, its eight paragraphs and margins.
+pub(crate) fn grown_height(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> f64 {
+    if e.kind(n) != Some(A::Tx) || !unbounded(e, n, &C::H) || e.tree.nodes[n].shown.is_empty() {
+        return h;
+    }
+    let node = node_of(e, n, false);
+    let size = node.fixed.unwrap_or(node.start);
+    let ps = paragraphs(e, &node, size);
+    let adjust = adjusts(e, n, &node.preset);
+    let probe = h.max(1.0);
+    let t = text_rect(
+        &node.preset,
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            cx: w,
+            cy: probe,
+        },
+        &adjust,
+    );
+    let [l, top, r, b] = insets(e, n, size);
+    let width = t.cx - l - r;
+    if width <= 0.0 || t.cy <= 0.0 {
+        return h;
+    }
+    let Some(need) = e.measure(&TextFit {
+        paragraphs: &ps,
+        width,
+        height: f64::MAX,
+        grow: true,
+    }) else {
+        return h;
+    };
+    if !need.height.is_finite() || need.height <= 0.0 {
+        return h;
+    }
+    // The text rectangle takes the same share of a taller box.
+    h.max((need.height + top + b) * probe / t.cy)
+}
+
 /// The level (1-based) from which a node's paragraphs are bullets (`stBulletLvl`).
-fn first_bullet(e: &Engine<'_, '_, '_>, n: usize) -> usize {
+fn first_bullet(e: &Engine<'_, '_, '_, '_>, n: usize) -> usize {
     number(e, n, P::StBulletLvl, 2.0).max(1.0) as usize
 }
 
@@ -285,7 +398,7 @@ fn has_bullets(node: &Node, first: usize) -> bool {
 }
 
 /// The four insets of `n` at `size_pt`: its margin constraints evaluated at that size.
-fn insets(e: &Engine<'_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
+fn insets(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
     let var = if font_var(e, n) == C::SecFontSz {
         C::SecFontSz
     } else {
@@ -301,7 +414,7 @@ fn insets(e: &Engine<'_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
 }
 
 /// The room of `node`'s text at `size_pt`.
-fn room(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
+fn room(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
     let s = &e.st[node.id];
     let adjust = adjusts(e, node.id, &node.preset);
     // A shape the definition turns a quarter turn has its geometry across the box its
@@ -349,56 +462,16 @@ fn room(e: &Engine<'_, '_, '_>, node: &Node, size_pt: f64) -> (f64, f64) {
 /// constraints give it before the search scales it: PowerPoint 16.114 fits a node grown
 /// narrower than it is tall in that rectangle's height, not its own
 /// (`testing/powerpoint-probes/smartart-lines`, `fit-readings.json`).
-pub(crate) fn texts(
-    e: &Engine<'_, '_, '_>,
-    fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
-    merged: &BTreeSet<usize>,
-) -> HashMap<usize, Text> {
+pub(crate) fn texts(e: &Engine<'_, '_, '_, '_>, merged: &BTreeSet<usize>) -> HashMap<usize, Text> {
     let mut nodes = Vec::new();
-    for (id, node) in e.tree.nodes.iter().enumerate() {
+    for id in 0..e.tree.nodes.len() {
         if e.kind(id) != Some(A::Tx) {
             continue;
         }
-        let mut lines = Vec::new();
-        let mut fixed = None;
-        for (p, level) in &node.shown {
-            for w in &e.model.points[*p].text {
-                if fixed.is_none() && *level == 0 {
-                    fixed = w.size.map(|s| f64::from(s) / 100.0);
-                }
-                lines.push((*level, w.text.clone(), w.size));
-            }
-        }
-        let var = font_var(e, id);
-        let v = e.values(id);
-        let start = run_size(v.get(&var).copied().unwrap_or(DEFAULT_PT), DEFAULT_PT);
-        let floor = run_size(e.st[id].floor.get(&var).copied().unwrap_or(start), start).min(start);
-        // Text merged into another node's shape is laid out in its own whole box
-        // (measurement `pyra-acct`).
-        let preset = node
-            .shape
-            .as_ref()
-            .and_then(|s| s.preset.clone())
-            .filter(|_| !merged.contains(&id))
-            .unwrap_or_else(|| "rect".to_string());
-        nodes.push(Node {
-            id,
-            group: if fixed.is_some() {
-                None
-            } else {
-                e.st[id].groups.get(&var).copied()
-            },
-            var,
-            lines,
-            preset,
-            start,
-            floor,
-            fixed,
-        });
+        nodes.push(node_of(e, id, merged.contains(&id)));
     }
     let mut sizes: HashMap<usize, f64> = HashMap::new();
     let mut done = vec![false; nodes.len()];
-    let mut trials = 0;
     for i in 0..nodes.len() {
         if done[i] {
             continue;
@@ -427,24 +500,27 @@ pub(crate) fn texts(
         // A countdown, not a bisection: the sizes that fit do not run from the bottom up
         // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
         // Gothic), and the start and the floor lie within the sizes a run states, so it ends
-        // within 4000 steps, and all groups within `MAX_FIT_TRIALS` fits.
+        // within 4000 steps, and all groups within the engine's measurement budget.
         let mut size = start.floor();
         while size > floor {
-            if trials >= MAX_FIT_TRIALS {
-                size = floor;
-                break;
-            }
+            let mut spent = false;
             let all = members.iter().all(|m| {
-                trials += 1;
                 let node = &nodes[*m];
                 let ps = paragraphs(e, node, size);
                 let (width, height) = room(e, node, size);
-                fits(&TextFit {
+                let need = e.measure(&TextFit {
                     paragraphs: &ps,
                     width,
                     height,
-                })
+                    grow: false,
+                });
+                spent |= need.is_none();
+                need.is_some_and(|n| n.fits)
             });
+            if spent {
+                size = floor;
+                break;
+            }
             if all {
                 break;
             }

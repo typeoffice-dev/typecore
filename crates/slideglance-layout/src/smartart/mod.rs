@@ -29,7 +29,7 @@ mod tx;
 
 pub use conn::PathCmd;
 pub use model::{Words, words};
-pub use tx::{Align, Anchor, Paragraph, Text, TextFit};
+pub use tx::{Align, Anchor, Paragraph, Text, TextFit, TextNeed};
 
 use std::collections::BTreeMap;
 
@@ -123,29 +123,30 @@ pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
 }
 
 /// Lays out the diagram of `data` by the layout definition `layout` in a frame `width` by
-/// `height` EMU. `fits` answers whether a node's paragraphs fit its text rectangle; each
-/// group of nodes sharing a text size takes the largest whole point at which every node's
-/// do. `None` when the data model has no document point or the definition no root.
+/// `height` EMU. `fits` measures a node's paragraphs in a text rectangle: whether they fit
+/// and the height their lines take; each group of nodes sharing a text size takes the
+/// largest whole point at which every node's fit, and a node its rule lets grow is as tall
+/// as its text. `None` when the data model has no document point or the definition no root.
 pub fn lay_out(
     data: &dgm::DataModelRoot,
     layout: &dgm::DiagramDefinition,
     width: f64,
     height: f64,
-    fits: &mut dyn FnMut(&TextFit<'_>) -> bool,
+    fits: &mut dyn FnMut(&TextFit<'_>) -> TextNeed,
 ) -> Option<Vec<Shape>> {
     let model = model::Model::new(data)?;
     let tree = tree::build(&model, layout)?;
     if width <= 0.0 || height <= 0.0 {
         return Some(Vec::new());
     }
-    let mut e = engine::Engine::new(&tree, &model);
+    let mut e = engine::Engine::new(&tree, &model, fits);
     e.lay_out(0, width, height);
     let mut routed = vec![conn::Routed::default(); tree.nodes.len()];
     conn::route(&mut e, &mut routed);
     let mut order: Vec<usize> = Vec::new();
     preorder(&tree, 0, &mut order);
     let merged = merges(&tree, &e);
-    let mut texts = tx::texts(&e, fits, &merged.values().copied().collect());
+    let mut texts = tx::texts(&e, &merged.values().copied().collect());
     let mut shapes: Vec<(i64, usize, Shape)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
@@ -278,7 +279,7 @@ pub fn lay_out(
 /// points and the parent connectors are written black as a label the colour definition
 /// lacks, and unlabelled arrows take `sibTrans2D1`'s; ECMA-376 Part 1 §21.4.4 lists the
 /// labels).
-fn default_label(e: &engine::Engine<'_, '_, '_>, n: usize) -> String {
+fn default_label(e: &engine::Engine<'_, '_, '_, '_>, n: usize) -> String {
     use model::Kind;
     use slideglance_model::schema::dgm::ParameterId as P;
     let point = e.tree.nodes[n].point;
@@ -341,7 +342,7 @@ fn upright(
 /// that draws no geometry (`hideGeom`, or no shape type) merges into the sibling it moves
 /// with, or into one that draws a shape, shows the same points and has no text of its own (measurement
 /// `testing/powerpoint-probes/smartart-algorithms`, `pyra-acct`).
-fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_>) -> BTreeMap<usize, usize> {
+fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usize, usize> {
     use slideglance_model::schema::dgm::AlgorithmType as A;
     let mut out = BTreeMap::new();
     for (t, node) in tree.nodes.iter().enumerate() {

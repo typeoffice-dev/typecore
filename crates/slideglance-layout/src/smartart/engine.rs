@@ -11,6 +11,7 @@
 //! rules move their constraints toward their targets in document order (ev_01387878) and
 //! then the children are scaled by the shared search ([`super::search`], ev_e3442d00).
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use slideglance_model::schema::dgm::{
@@ -21,11 +22,17 @@ use slideglance_model::schema::dgm::{
 use super::model::Model;
 use super::place::number;
 use super::tree::{Constr, Tree};
+use super::tx::{TextFit, TextNeed};
 
 /// EMU in a millimetre: a constraint's own value for a length is in millimetres.
 pub(crate) const EMU_PER_MM: f64 = 36_000.0;
 /// EMU in a point: a font size is in points.
 pub(crate) const EMU_PER_PT: f64 = 12_700.0;
+/// The most text measurements one diagram asks for; past it a text group takes its floor
+/// and no node grows to its text.
+pub(crate) const MAX_FIT_TRIALS: usize = 10_000;
+/// The most font steps the rules of one diagram take; each lays the node out again.
+const MAX_RULE_STEPS: usize = 20_000;
 /// The tolerance every fit test compares with (ev_e3442d00, ev_f34b98d3).
 pub(crate) const EPS: f64 = 1e-9;
 
@@ -118,6 +125,8 @@ pub(crate) struct Laid {
     pub ch_centre: Option<f64>,
     /// Values its algorithm fixes, over anything its lists give it (a pyramid's levels).
     pub fixed: HashMap<C, f64>,
+    /// The sizes a constraint of `INF` leaves to what the node holds (`w`, `h`).
+    pub open: (bool, bool),
 }
 
 impl Default for Laid {
@@ -142,24 +151,50 @@ impl Default for Laid {
             turn: 0.0,
             fixed: HashMap::new(),
             ch_centre: None,
+            open: (false, false),
         }
     }
 }
 
 /// The layout in progress.
-pub(crate) struct Engine<'t, 'm, 'a> {
+pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     pub tree: &'t Tree,
     pub model: &'m Model<'a>,
     pub st: Vec<Laid>,
+    /// Measures a node's paragraphs in a text rectangle.
+    measure: RefCell<&'f mut dyn FnMut(&TextFit<'_>) -> TextNeed>,
+    /// Text measurements asked for so far, against [`MAX_FIT_TRIALS`].
+    trials: Cell<usize>,
+    /// Font steps the rules have taken so far, against [`MAX_RULE_STEPS`].
+    steps: Cell<usize>,
 }
 
-impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
-    pub fn new(tree: &'t Tree, model: &'m Model<'a>) -> Self {
+impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
+    pub fn new(
+        tree: &'t Tree,
+        model: &'m Model<'a>,
+        measure: &'f mut dyn FnMut(&TextFit<'_>) -> TextNeed,
+    ) -> Self {
         Engine {
             tree,
             model,
             st: vec![Laid::default(); tree.nodes.len()],
+            measure: RefCell::new(measure),
+            trials: Cell::new(0),
+            steps: Cell::new(0),
         }
+    }
+
+    /// Measures `fit`, or `None` once the diagram has asked for [`MAX_FIT_TRIALS`]
+    /// measurements: a definition whose text groups count down from the largest sizes
+    /// would otherwise measure its text thousands of times.
+    pub fn measure(&self, fit: &TextFit<'_>) -> Option<TextNeed> {
+        let n = self.trials.get();
+        if n >= MAX_FIT_TRIALS {
+            return None;
+        }
+        self.trials.set(n + 1);
+        Some((self.measure.borrow_mut())(fit))
     }
 
     pub fn kind(&self, n: usize) -> Option<A> {
@@ -303,6 +338,14 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             {
                 continue;
             }
+            // A font size an ancestor ties into an equal group stands over the node's own
+            // (built-in `hlist1`: the items' 65 pt follows the heading's fitted 31 pt).
+            if unit(&c.kind) == Unit::Font
+                && s.groups.contains_key(&c.kind)
+                && s.assigned.contains_key(&c.kind)
+            {
+                continue;
+            }
             if let Some((mut x, virtual_)) = self.evaluate_at(n, c, &view, 0) {
                 // A spacing read from a node no point made shrinks with the nodes the
                 // search scales, as a real one would.
@@ -355,6 +398,17 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
         // evaluated twice and the second reading stands.
         for (i, c) in list.iter().enumerate().chain(list.iter().enumerate()) {
             if c.for_ == R::SelfValue || c.kind == C::None {
+                continue;
+            }
+            if c.unbounded && matches!(c.kind, C::W | C::H) {
+                for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                    let open = &mut self.st[t].open;
+                    if c.kind == C::W {
+                        open.0 = true;
+                    } else {
+                        open.1 = true;
+                    }
+                }
                 continue;
             }
             let Some(x) = self.evaluate(owner, c, &own) else {
@@ -447,7 +501,14 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             .get(&C::H)
             .copied()
             .unwrap_or(if space { 0.0 } else { ph });
-        let (mut w, mut h) = (w.max(0.0), h.max(0.0));
+        // A space may be negative: the next node in the flow overlaps the one before
+        // (built-in `list1`: the items' box starts 0.41 of the heading's font size above the
+        // heading's foot).
+        let (mut w, mut h) = if self.kind(c) == Some(A::Sp) {
+            (w, h)
+        } else {
+            (w.max(0.0), h.max(0.0))
+        };
         if let Some((horizontal, room)) = self.st[c].clamp {
             if horizontal {
                 h = h.min(room);
@@ -455,7 +516,7 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 w = w.min(room);
             }
         }
-        (w, h)
+        (w, super::tx::grown_height(self, c, w, h))
     }
 
     /// Sets the scale of the children of `n`, and of everything under a child that sizes
@@ -559,7 +620,34 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
                 self.st[*c].w = bw;
                 self.st[*c].h = bh;
             } else {
-                let (cw, ch) = self.size_of(*c, w, h);
+                let (mut cw, mut ch) = self.size_of(*c, w, h);
+                // A composite its rule lets grow is as tall as what it holds (built-in
+                // `hlist1`: the column holding a heading and its grown items), and a node a
+                // constraint of `INF` sizes takes the size of what it holds (`list1`: the
+                // heading row as tall as its heading).
+                let grows =
+                    self.kind(*c) == Some(A::Composite) && super::tx::unbounded(self, *c, &C::H);
+                let (open_w, open_h) = self.st[*c].open;
+                let holds = !self.tree.nodes[*c].children.is_empty();
+                if holds && (grows || open_w || open_h) {
+                    self.resolve(*c, cw, ch);
+                    let grand = self.tree.nodes[*c].children.clone();
+                    for g in &grand {
+                        let (gw, gh) = self.size_of(*g, cw, ch);
+                        self.st[*g].unscaled = (gw, gh);
+                    }
+                    self.arrange(*c, cw, ch);
+                    if let Some((x0, y0, x1, y1)) = self.extent(*c) {
+                        if open_h {
+                            ch = y1 - y0;
+                        } else if grows {
+                            ch = ch.max(y1);
+                        }
+                        if open_w {
+                            cw = x1 - x0;
+                        }
+                    }
+                }
                 self.st[*c].w = cw;
                 self.st[*c].h = ch;
                 self.st[*c].x = 0.0;
@@ -699,10 +787,76 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
     fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
         let rules = self.tree.nodes[n].rules.clone();
         for r in &rules {
-            if unit(&r.kind) == Unit::Font {
+            let targets = self.targets(n, &r.for_, &r.for_name, &r.pt_type);
+            // A rule answers the overflow along its own axis: a width or a horizontal place
+            // the row's width, a height or a vertical place its height, anything else both
+            // (built-in `hlist1`: the columns' width rule leaves a column that is too tall
+            // as it is, and the heading's font rule then lowers the text until it fits).
+            let (on_x, on_y) = match r.kind {
+                C::W | C::L | C::R | C::CtrX | C::LOff | C::ROff | C::CtrXOff | C::WOff => {
+                    (true, false)
+                }
+                C::H | C::T | C::B | C::CtrY | C::TOff | C::BOff | C::CtrYOff | C::HOff => {
+                    (false, true)
+                }
+                _ => (true, true),
+            };
+            let fits = |e: &mut Self| {
+                e.arrange(n, w, h)
+                    && e.within(
+                        n,
+                        if on_x { w } else { f64::INFINITY },
+                        if on_y { h } else { f64::INFINITY },
+                    )
+            };
+            if fits(self) {
                 continue;
             }
-            let targets = self.targets(n, &r.for_, &r.for_name, &r.pt_type);
+            if unit(&r.kind) == Unit::Font {
+                // The text algorithm steps a font down a whole point at a time to the rule's
+                // value (ev_01387878, findings section 11); the constraints that read the
+                // font follow it.
+                let starts: Vec<(usize, f64)> = targets
+                    .iter()
+                    .filter_map(|t| Some((*t, self.values(*t).get(&r.kind).copied()?)))
+                    .collect();
+                let Some(top) = starts.iter().map(|(_, v)| *v).reduce(f64::max) else {
+                    continue;
+                };
+                // Within the sizes a run may state, and within the diagram's budget of
+                // rule steps.
+                let top = top.clamp(1.0, 4000.0);
+                let bottom = rule_target(r, Some(top)).unwrap_or(top).max(1.0);
+                let mut size = top.floor();
+                let mut fitted = false;
+                while size >= bottom {
+                    let steps = self.steps.get();
+                    if steps >= MAX_RULE_STEPS {
+                        break;
+                    }
+                    self.steps.set(steps + 1);
+                    for (t, _) in &starts {
+                        self.st[*t].fixed.insert(r.kind.clone(), size);
+                    }
+                    self.resize(n, w, h);
+                    if fits(self) {
+                        fitted = true;
+                        break;
+                    }
+                    size -= 1.0;
+                }
+                if !fitted {
+                    for (t, _) in &starts {
+                        self.st[*t].fixed.remove(&r.kind);
+                    }
+                    self.resize(n, w, h);
+                    continue;
+                }
+                if self.arrange(n, w, h) && self.within(n, w, h) {
+                    return true;
+                }
+                continue;
+            }
             let starts: Vec<(usize, f64, f64)> = targets
                 .iter()
                 .filter_map(|t| {
@@ -722,7 +876,7 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             };
             let k = super::search(|k| {
                 set(self, k);
-                self.arrange(n, w, h) && self.within(n, w, h)
+                fits(self)
             });
             set(self, k);
             if self.arrange(n, w, h) && self.within(n, w, h) {
@@ -730,6 +884,16 @@ impl<'t, 'm, 'a> Engine<'t, 'm, 'a> {
             }
         }
         false
+    }
+
+    /// Evaluates the list of `n` again for its box `w` by `h` and sizes its children: what
+    /// a rule moved feeds the constraints that read it.
+    fn resize(&mut self, n: usize, w: f64, h: f64) {
+        self.resolve(n, w, h);
+        for c in self.tree.nodes[n].children.clone() {
+            let (cw, ch) = self.size_of(c, w, h);
+            self.st[c].unscaled = (cw, ch);
+        }
     }
 
     /// Centres the box of the children of `n` in its own box (the driver offsets the placed
@@ -862,6 +1026,7 @@ mod tests {
             val,
             fact,
             max: None,
+            unbounded: false,
         }
     }
 

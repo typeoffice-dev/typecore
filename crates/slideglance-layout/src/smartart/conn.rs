@@ -55,7 +55,7 @@ const LINE_BOX: f64 = 91_440.0;
 const DEFAULT_THICKNESS: f64 = 0.6;
 
 /// The points a connector node joins.
-fn ends(e: &Engine<'_, '_, '_>, c: usize) -> Option<(usize, usize)> {
+fn ends(e: &Engine<'_, '_, '_, '_>, c: usize) -> Option<(usize, usize)> {
     let m = e.model;
     let p = e.tree.nodes[c].point;
     let parent = m.parent(p)?;
@@ -81,7 +81,7 @@ fn ends(e: &Engine<'_, '_, '_>, c: usize) -> Option<(usize, usize)> {
 }
 
 /// The drawn layout node for point `p`, named `name` when one is given.
-fn drawn(e: &Engine<'_, '_, '_>, p: usize, name: &str) -> Option<usize> {
+fn drawn(e: &Engine<'_, '_, '_, '_>, p: usize, name: &str) -> Option<usize> {
     e.tree.nodes.iter().enumerate().position(|(i, n)| {
         n.point == p
             && e.kind(i) != Some(A::Conn)
@@ -134,7 +134,7 @@ pub(crate) fn reach(w: f64, h: f64, ux: f64, uy: f64, round: bool) -> f64 {
     }
 }
 
-pub(crate) fn is_round(e: &Engine<'_, '_, '_>, n: usize) -> bool {
+pub(crate) fn is_round(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     e.tree.nodes[n]
         .shape
         .as_ref()
@@ -143,7 +143,7 @@ pub(crate) fn is_round(e: &Engine<'_, '_, '_>, n: usize) -> bool {
 }
 
 /// Routes every connector of the tree, filling `routed` by node.
-pub(crate) fn route(e: &mut Engine<'_, '_, '_>, routed: &mut [Routed]) {
+pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
     #[allow(clippy::needless_range_loop)]
     for c in 0..e.tree.nodes.len() {
         if e.kind(c) != Some(A::Conn) {
@@ -201,7 +201,7 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_>, routed: &mut [Routed]) {
             e.st[c].h = 0.0;
             continue;
         };
-        let abs = |e: &Engine<'_, '_, '_>, n: usize| {
+        let abs = |e: &Engine<'_, '_, '_, '_>, n: usize| {
             let (x, y) = e.origin(n);
             (x, y, e.st[n].w, e.st[n].h)
         };

@@ -2,7 +2,7 @@
 //! the nodes by the rules `slideglance_layout::smartart` documents (the REA evidence in each
 //! module), on small definitions whose numbers can be checked by hand.
 
-use slideglance_layout::smartart::{PathCmd, Shape, lay_out};
+use slideglance_layout::smartart::{PathCmd, Shape, TextNeed, lay_out};
 use slideglance_model::read_part;
 use slideglance_model::schema::dgm;
 
@@ -59,7 +59,10 @@ fn def(root: &str) -> dgm::DiagramDefinition {
 }
 
 fn run(items: &[It], root: &str, w: f64, h: f64) -> Vec<Shape> {
-    lay_out(&data(items), &def(root), w, h, &mut |_| true).unwrap()
+    lay_out(&data(items), &def(root), w, h, &mut |_| {
+        TextNeed::fitting(true)
+    })
+    .unwrap()
 }
 
 fn boxes(shapes: &[Shape], name: &str) -> Vec<(i64, i64, i64, i64)> {
@@ -273,4 +276,33 @@ fn hierarchy_connectors_are_bent_lines_from_parent_to_child() {
     }
     // Their box spans the 108000 between the boss's foot and the children's tops.
     assert_eq!(lines[0].frame.cy, 108_000);
+}
+
+#[test]
+fn a_text_node_its_rule_lets_grow_is_as_tall_as_its_text_and_a_font_rule_lowers_it() {
+    // A column (`lin` from the top) holding one text node 10 mm tall whose text needs
+    // 40000 EMU a point; the column's rule lowers the font until the grown node fits.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/><dgm:constr type="primFontSz" for="ch" forName="n" val="65"/><dgm:constr type="tMarg" for="ch" forName="n" val="0"/><dgm:constr type="bMarg" for="ch" forName="n" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" for="ch" forName="n" val="5"/></dgm:ruleLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let mut asked = 0;
+    let shapes = lay_out(
+        &data(&[leaf("A")]),
+        &def(root),
+        3_600_000.0,
+        1_000_000.0,
+        &mut |fit| {
+            asked += 1;
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let height = pt * 40_000.0;
+            TextNeed {
+                fits: height <= fit.height,
+                height,
+            }
+        },
+    )
+    .unwrap();
+    let n = boxes(&shapes, "n")[0];
+    // 25 pt is the largest whole size whose 1000000 EMU of text fits the column.
+    assert_eq!(n.3, 1_000_000);
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 2500);
+    assert!(asked < 200, "{asked} measurements");
 }

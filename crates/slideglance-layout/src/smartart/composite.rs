@@ -11,7 +11,7 @@ use super::place::{number, param};
 
 /// Where the constraints of child `c` put it, before it is moved back inside: its left,
 /// top, width and height.
-fn spot(e: &Engine<'_, '_, '_>, c: usize) -> (f64, f64, f64, f64) {
+fn spot(e: &Engine<'_, '_, '_, '_>, c: usize) -> (f64, f64, f64, f64) {
     let v = e.values(c);
     let get = |k: C| v.get(&k).copied();
     let off = |k: C| get(k).unwrap_or(0.0);
@@ -52,7 +52,10 @@ fn spot(e: &Engine<'_, '_, '_>, c: usize) -> (f64, f64, f64, f64) {
     (x * sx, y * sy, cw.max(0.0), ch.max(0.0))
 }
 
-pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
+pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
+    // A composite its rule lets grow keeps a child below its box where it is: the box grows
+    // to it instead.
+    let grows = super::tx::unbounded(e, n, &C::H);
     for c in e.tree.nodes[n].children.clone() {
         let (x, y, cw, ch) = spot(e, c);
         let x = if w > 0.0 && x + cw > w + EPS {
@@ -60,7 +63,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> boo
         } else {
             x
         };
-        let y = if h > 0.0 && y + ch > h + EPS {
+        let y = if h > 0.0 && y + ch > h + EPS && !grows {
             h - ch
         } else {
             y
@@ -76,7 +79,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) -> boo
 
 /// The box the children of `n` take where their constraints put them, before any is moved
 /// back inside (SmartArt.framework 0x201aa0, REA ev_6aeb1683).
-fn wanted(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
+fn wanted(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
     let mut out: Option<(f64, f64, f64, f64)> = None;
     for c in e.tree.nodes[n].children.clone() {
         if e.kind(c) == Some(A::Sp) {
@@ -96,7 +99,7 @@ fn wanted(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
 }
 
 /// The box the children of `n` take as placed, every child with a size counted.
-fn placed(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
+fn placed(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
     let mut out: Option<(f64, f64, f64, f64)> = None;
     for c in &e.tree.nodes[n].children {
         let s = &e.st[*c];
@@ -116,7 +119,7 @@ fn placed(e: &Engine<'_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
 /// each axis by the room over what the children want, or both by the smaller in a room of
 /// aspect `ar` when it is set, and the children centred in the box (measurement
 /// `testing/powerpoint-probes/smartart-algorithms`, `composite-fixed`, `composite-ar`).
-pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
+pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) {
     e.scale_under(n, 1.0, 1.0, 1.0);
     e.arrange(n, w, h);
     let Some((x0, y0, x1, y1)) = wanted(e, n) else {

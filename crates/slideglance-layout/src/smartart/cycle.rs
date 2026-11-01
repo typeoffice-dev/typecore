@@ -291,12 +291,12 @@ fn radius(range: f64, room: f64) -> f64 {
 }
 
 /// A cycle places its children only in [`lay_out`], with its own search.
-pub(crate) fn place_current(_e: &mut Engine<'_, '_, '_>, _n: usize, _w: f64, _h: f64) -> bool {
+pub(crate) fn place_current(_e: &mut Engine<'_, '_, '_, '_>, _n: usize, _w: f64, _h: f64) -> bool {
     true
 }
 
 /// Lays out the ring of `n` in its box `w` by `h`.
-pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_>, n: usize, w: f64, h: f64) {
+pub(crate) fn lay_out(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) {
     e.scale_under(n, 1.0, 1.0, 1.0);
     e.arrange(n, w, h);
     let mut members: Vec<usize> = e.tree.nodes[n]
