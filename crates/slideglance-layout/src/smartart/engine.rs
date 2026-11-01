@@ -272,7 +272,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             let (r, virtual_) = match source {
                 Some(source) => (
                     self.read(source, &c.ref_kind, owner, own)
-                        .unwrap_or_else(|| unconstrained(&c.ref_kind, own)),
+                        .or_else(|| unconstrained(&c.ref_kind, own))?,
                     false,
                 ),
                 // A name no node of the walk took is still read through the constraints the
@@ -506,14 +506,18 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             )
         });
         let space = self.kind(c) == Some(A::Sp) && in_flow;
+        // A child no constraint sizes takes its parent's box, shrunk with the others when
+        // the search scales them (built-in `hierarchy4`: a row of second-level columns as
+        // tall as the column holding it shrinks with the heading above it).
+        let (sx, sy) = self.st[c].scale;
         let w = v
             .get(&C::W)
             .copied()
-            .unwrap_or(if space { 0.0 } else { pw });
+            .unwrap_or(if space { 0.0 } else { pw * sx });
         let h = v
             .get(&C::H)
             .copied()
-            .unwrap_or(if space { 0.0 } else { ph });
+            .unwrap_or(if space { 0.0 } else { ph * sy });
         // A space may be negative: the next node in the flow overlaps the one before
         // (built-in `list1`: the items' box starts 0.41 of the heading's font size above the
         // heading's foot).
@@ -1011,17 +1015,22 @@ fn edge(v: &HashMap<C, f64>, k: &C) -> Option<f64> {
 
 /// What a node no constraint sizes or places reads as for `k`: it fills its owner's box
 /// from its top left, as a child with no `w` or `h` is laid out (`balance1`: the canvases'
-/// height read through an unconstrained `sp` is the composite's).
-fn unconstrained(k: &C, own: &HashMap<C, f64>) -> f64 {
+/// height read through an unconstrained `sp` is the composite's); `None` for a value that
+/// is not a size or a place.
+fn unconstrained(k: &C, own: &HashMap<C, f64>) -> Option<f64> {
     let w = own.get(&C::W).copied().unwrap_or(0.0);
     let h = own.get(&C::H).copied().unwrap_or(0.0);
-    match k {
+    Some(match k {
         C::W | C::R => w,
         C::H | C::B => h,
         C::CtrX => w / 2.0,
         C::CtrY => h / 2.0,
-        _ => 0.0,
-    }
+        C::L | C::T => 0.0,
+        // A value such as a font size no constraint gives is not read as 0: a constraint
+        // reading it is left out (built-in `captionedpictures`: captions held at most at
+        // the titles' size keep their own when the titles' size is only tied, not set).
+        _ => return None,
+    })
 }
 
 /// Sets `k` of `values` to `x` as the operator of `c` says.
