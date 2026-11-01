@@ -505,7 +505,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 Some(A::Lin | A::Snake | A::HierChild | A::HierRoot | A::Cycle)
             )
         });
-        let space = self.kind(c) == Some(A::Sp) && in_flow;
+        // A space that draws a shape (built-in `linedlist`: the rules between items) is
+        // sized like any other node.
+        let draws = self.tree.nodes[c]
+            .shape
+            .as_ref()
+            .is_some_and(|s| s.preset.is_some() && !s.hide_geom);
+        let space = self.kind(c) == Some(A::Sp) && in_flow && !draws;
         // A child no constraint sizes takes its parent's box, shrunk with the others when
         // the search scales them (built-in `hierarchy4`: a row of second-level columns as
         // tall as the column holding it shrinks with the heading above it).
