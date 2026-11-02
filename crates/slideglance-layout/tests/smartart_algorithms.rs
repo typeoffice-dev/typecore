@@ -909,3 +909,19 @@ fn text_nodes_an_equ_on_the_height_ties_together_stand_as_tall_as_the_tallest_gr
     assert_eq!(heights[0], heights[1], "{shapes:?}");
     assert!(heights[0] >= 900_000, "{heights:?}");
 }
+
+#[test]
+fn a_long_curve_between_the_corners_of_marks_at_one_place_runs_nearly_all_the_way_round() {
+    // Two marks 1 mm square at the top of a circle of 100 mm, the arrow from the first's top
+    // left to the second's top right: the route kind `longCurve` runs on clockwise all but a
+    // sliver of the circle (built-in `cycle8` with one wedge).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="ma" val="50"/><dgm:constr type="t" for="ch" forName="ma" val="0"/><dgm:constr type="w" for="ch" forName="ma" val="1"/><dgm:constr type="h" for="ch" forName="ma" val="1"/><dgm:constr type="l" for="ch" forName="mb" val="50"/><dgm:constr type="t" for="ch" forName="mb" val="0"/><dgm:constr type="w" for="ch" forName="mb" val="1"/><dgm:constr type="h" for="ch" forName="mb" val="1"/><dgm:constr type="l" for="ch" forName="arc" val="0"/><dgm:constr type="t" for="ch" forName="arc" val="0"/></dgm:constrLst><dgm:layoutNode name="ma"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode><dgm:layoutNode name="mb"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode><dgm:forEach axis="ch" ptType="node"><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1" hideLastTrans="false"><dgm:layoutNode name="arc" styleLbl="node1"><dgm:alg type="conn"><dgm:param type="connRout" val="longCurve"/><dgm:param type="srcNode" val="ma"/><dgm:param type="dstNode" val="mb"/><dgm:param type="begPts" val="tL"/><dgm:param type="endPts" val="tR"/><dgm:param type="begSty" val="arr"/><dgm:param type="endSty" val="noArr"/></dgm:alg><dgm:shape type="conn"/><dgm:presOf/><dgm:constrLst><dgm:constr type="h" val="10"/><dgm:constr type="diam" val="100"/><dgm:constr type="w" val="1"/><dgm:constr type="begPad" val="0"/><dgm:constr type="endPad" val="0"/></dgm:constrLst></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 7_200_000.0);
+    let arc = shapes.iter().find(|s| s.name == "arc").expect("an arc");
+    assert_eq!(arc.preset, "circularArrow");
+    assert_eq!(arc.frame.cx, 4_068_000);
+    let adj = |n: &str| arc.adjust.iter().find(|(k, _)| k == n).unwrap().1;
+    // From the first mark's corner right round to a point just before it.
+    let start = adj("adj4");
+    assert!((start - 16_200_000).abs() < 100_000, "{start}");
+}

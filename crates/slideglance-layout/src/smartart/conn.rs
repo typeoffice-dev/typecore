@@ -229,7 +229,7 @@ fn ring_arc(
     let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
     let a = turn(edge(sb, is_round(e, nodes.0), 1.0));
     let b = turn(edge(db, is_round(e, nodes.1), -1.0));
-    arc_shape(e, c, centre, radius, (a, b), (0.0, 0.0))
+    arc_shape(e, c, centre, radius, (a, b), (0.0, 0.0), false)
 }
 
 /// The arc of a curved two-dimensional connector between the marks of two nodes that are not
@@ -240,7 +240,21 @@ fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Opt
     let v = e.values(c);
     let diam = v.get(&C::Diam).copied().filter(|d| *d > EPS)?;
     let radius = diam / 2.0;
-    let (a, b) = ((boxes.0.0, boxes.0.1), (boxes.1.0, boxes.1.1));
+    let first = |k: P, default: &str| {
+        param(e, c, k, default)
+            .split_whitespace()
+            .next()
+            .unwrap_or(default)
+            .to_string()
+    };
+    let at = |b: Rect4, name: &str| point_of(b, name).unwrap_or((b.0, b.1));
+    let (a, b) = (
+        at(boxes.0, &first(P::BegPts, "tL")),
+        at(boxes.1, &first(P::EndPts, "tL")),
+    );
+    // `curve` is the arc of under half a turn; `longCurve` runs on clockwise whatever its
+    // length (SmartArt.framework route kinds 2 and 3, FUN_00208d6c).
+    let long = param(e, c, P::ConnRout, "stra") == "longCurve";
     let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let d = (sq(b.0 - a.0) + sq(b.1 - a.1)).sqrt();
     if d <= EPS || d > diam + EPS {
@@ -249,19 +263,16 @@ fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Opt
     let h = (sq(radius) - sq(d / 2.0)).max(0.0).sqrt();
     let (ux, uy) = ((b.0 - a.0) / d, (b.1 - a.1) / d);
     let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
-    // Of the two circles the one the second mark lies less than half a turn clockwise from
-    // the first on.
-    let mut best = None;
-    for side in [1.0, -1.0] {
-        let centre = (mx - side * uy * h, my + side * ux * h);
-        let angle = |p: (f64, f64)| libm::atan2(p.1 - centre.1, p.0 - centre.0);
-        let (ta, tb) = (turn(angle(a)), turn(angle(b)));
-        if (tb - ta).rem_euclid(std::f64::consts::TAU) <= std::f64::consts::PI + 1e-9 {
-            best = Some((centre, ta, tb));
-        }
+    // The circle whose centre lies to the left of the way from the first mark to the second,
+    // so that the clockwise arc between them is the short one.
+    let centre = (mx - uy * h, my + ux * h);
+    let angle = |p: (f64, f64)| libm::atan2(p.1 - centre.1, p.0 - centre.0);
+    let (ta, tb) = (turn(angle(a)), turn(angle(b)));
+    let sweep = (tb - ta).rem_euclid(std::f64::consts::TAU);
+    if !long && sweep > std::f64::consts::PI + 1e-9 {
+        return None;
     }
-    let (centre, ta, tb) = best?;
-    arc_shape(e, c, centre, radius, (ta, tb), (0.0, 0.0))
+    arc_shape(e, c, centre, radius, (ta, tb), (0.0, 0.0), long)
 }
 
 /// The preset, adjust values and box of the arc of `radius` about `centre` from angle `a` to
@@ -274,6 +285,7 @@ fn arc_shape(
     radius: f64,
     (a, b): (f64, f64),
     shift: (f64, f64),
+    long: bool,
 ) -> Option<RingArc> {
     let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
     let sweep = (b - a).rem_euclid(std::f64::consts::TAU);
@@ -298,6 +310,12 @@ fn arc_shape(
     let head_len = (head_w / 2.0).min(radius * sweep);
     let side = diam + thick / 2.0 + head_w;
     let head = turn(2.0 * libm::asin(head_len / diam));
+    // One head: the arrow turns left when the route is the long kind xor the head sits at
+    // the start (SmartArt.framework FUN_0020dc32, ev_09a5f8e2); that geometry is not
+    // measured, so it is left to the straight arrow.
+    if beg_arrow != end_arrow && long != beg_arrow {
+        return None;
+    }
     let (preset, tip, tail) = if beg_arrow && end_arrow {
         ("leftRightCircularArrow", turn(b - head), a)
     } else {
@@ -391,7 +409,12 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         );
         let (dx, dy) = (dc.0 - sc.0, dc.1 - sc.1);
         let dist = (dx * dx + dy * dy).sqrt();
-        if dist <= EPS {
+        // Marks at one place still have an arc through them (built-in `cycle8`: the arrow
+        // round a single wedge runs from the top left to the top right of one mark).
+        let marked = matches!(param(e, c, P::ConnRout, "stra"), "curve" | "longCurve")
+            && !parent.is_some_and(|p| e.kind(p) == Some(A::Cycle))
+            && !src_name.is_empty();
+        if dist <= EPS && !marked {
             e.st[c].w = 0.0;
             e.st[c].h = 0.0;
             continue;
@@ -534,11 +557,7 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
             e.st[c].rot = 0.0;
             continue;
         }
-        if matches!(param(e, c, P::ConnRout, "stra"), "curve" | "longCurve")
-            && !parent.is_some_and(|p| e.kind(p) == Some(A::Cycle))
-            && !src_name.is_empty()
-            && let Some(done) = chord_arc(e, c, (sb, db))
-        {
+        if marked && let Some(done) = chord_arc(e, c, (sb, db)) {
             routed[c].preset = Some(done.preset);
             e.st[c].adj = done.adjust;
             e.st[c].w = done.side;
