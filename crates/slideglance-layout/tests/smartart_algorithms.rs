@@ -878,3 +878,34 @@ fn a_curved_connector_between_two_marks_is_the_arc_of_its_diameter_through_them(
     let adj = |n: &str| arc.adjust.iter().find(|(k, _)| k == n).unwrap().1;
     assert_eq!(adj("adj4"), 16_200_000);
 }
+
+#[test]
+fn text_nodes_an_equ_on_the_height_ties_together_stand_as_tall_as_the_tallest_grown() {
+    // Two columns each hold a text node that grows from 5 mm; one text needs 80000 EMU
+    // more than the other, and both nodes stand as tall as the taller (built-in `hlist1`: the
+    // items' boxes of all columns).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="col" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" forName="col" refType="h"/><dgm:constr op="equ" type="h" for="des" forName="t"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="composite"/><dgm:shape/><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="t" refType="w"/><dgm:constr type="h" for="ch" forName="t" val="5"/><dgm:constr type="primFontSz" for="ch" forName="t" val="20"/><dgm:constr type="tMarg" for="ch" forName="t" val="0"/><dgm:constr type="bMarg" for="ch" forName="t" val="0"/></dgm:constrLst><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[leaf("short"), leaf("a longer text")]),
+        &def(root),
+        7_200_000.0,
+        5_000_000.0,
+        &mut |fit| {
+            let need = if fit.paragraphs[0].text.len() > 6 {
+                900_000.0
+            } else {
+                820_000.0
+            };
+            TextNeed {
+                fits: need <= fit.height + 1e-6,
+                height: need,
+            }
+        },
+    )
+    .unwrap()
+    .shapes;
+    let heights: Vec<i64> = boxes(&shapes, "t").iter().map(|b| b.3).collect();
+    assert_eq!(heights.len(), 2);
+    assert_eq!(heights[0], heights[1], "{shapes:?}");
+    assert!(heights[0] >= 900_000, "{heights:?}");
+}

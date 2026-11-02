@@ -219,6 +219,8 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     /// The heights text nodes took from their own rules, by node, width, height and font
     /// size they started from: the rules measure the text again for each.
     sequenced: RefCell<HashMap<(usize, u64, u64, u64), f64>>,
+    /// Set while the children of a node are sized again with the heights tied by `op="equ"`.
+    equalising: Cell<bool>,
     /// Set while a fitted node places its children for good: a spacing read from a child's
     /// size then reads the size the child was laid out at.
     laid_space: Cell<bool>,
@@ -241,6 +243,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             cut: Cell::new(false),
             depth: Cell::new(0),
             sequenced: RefCell::new(HashMap::new()),
+            equalising: Cell::new(false),
             laid_space: Cell::new(false),
         }
     }
@@ -709,6 +712,109 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// The size of child `c` of a node `pw` by `ph` before it is placed.
     pub fn size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
+        let (w, h) = self.own_size_of(c, pw, ph);
+        (w, self.equal_height(c, h))
+    }
+
+    /// The height of `c`, grown to `h`, taken up to the tallest of the text nodes its `op="equ"`
+    /// on `h` ties it to, each grown in its own box (built-in `hlist1`: the items' boxes of all
+    /// columns stand as tall as the tallest).
+    fn equal_height(&self, c: usize, h: f64) -> f64 {
+        if !self.equalising.get()
+            || self.kind(c) != Some(A::Tx)
+            || !super::tx::unbounded(self, c, &C::H)
+        {
+            return h;
+        }
+        let Some(group) = self.st[c].groups.get(&C::H).copied() else {
+            return h;
+        };
+        let mut out = h;
+        for m in 0..self.tree.nodes.len() {
+            if m == c
+                || self.kind(m) != Some(A::Tx)
+                || self.st[m].groups.get(&C::H) != Some(&group)
+                || !super::tx::unbounded(self, m, &C::H)
+            {
+                continue;
+            }
+            if let Some((_, mh)) = self.member_box(m) {
+                out = out.max(mh);
+            }
+        }
+        out
+    }
+
+    /// The box the constraints give `n` before it grows, worked down from the laid-out box
+    /// of its first ancestor that has one.
+    fn box_of(&self, n: usize, depth: usize) -> Option<(f64, f64)> {
+        if depth > 16 {
+            return None;
+        }
+        let Some(parent) = self.tree.nodes[n].parent else {
+            let s = &self.st[n];
+            return (s.w > 0.0 && s.h > 0.0).then_some((s.w, s.h));
+        };
+        let (pw, ph) = self.box_of(parent, depth + 1)?;
+        Some(self.own_size_of(n, pw, ph))
+    }
+
+    /// The box of the text node `m` grown to its text, its height read from the list that
+    /// gives it one even when that list has not been evaluated for it yet.
+    fn member_box(&self, m: usize) -> Option<(f64, f64)> {
+        let parent = self.tree.nodes[m].parent?;
+        let (pw, ph) = self.box_of(parent, 0)?;
+        let declared = if self.values(m).contains_key(&C::H) {
+            None
+        } else {
+            Some(self.declared_height(m, 0)?)
+        };
+        Some(self.own_size_with(m, pw, ph, declared))
+    }
+
+    /// The height the list of an ancestor of `m` writes for it.
+    fn declared_height(&self, m: usize, depth: usize) -> Option<f64> {
+        let mut out = None;
+        let mut owner = self.tree.nodes[m].parent;
+        let mut chain = Vec::new();
+        while let Some(o) = owner {
+            chain.push(o);
+            owner = self.tree.nodes[o].parent;
+        }
+        for o in chain.into_iter().rev() {
+            for c in &self.tree.nodes[o].constraints {
+                if c.kind != C::H
+                    || c.for_ == R::SelfValue
+                    || c.op != BoolOperator::None
+                    || !self
+                        .targets(o, &c.for_, &c.for_name, &c.pt_type)
+                        .contains(&m)
+                {
+                    continue;
+                }
+                let (w, h) = if depth > 8 {
+                    return out;
+                } else {
+                    self.box_of(o, depth + 1).unwrap_or((0.0, 0.0))
+                };
+                let mut own = self.values(o);
+                own.insert(C::W, w);
+                own.insert(C::H, h);
+                if let Some(x) = self.evaluate(o, c, &own) {
+                    out = Some(x);
+                }
+            }
+        }
+        out
+    }
+
+    fn own_size_of(&self, c: usize, pw: f64, ph: f64) -> (f64, f64) {
+        self.own_size_with(c, pw, ph, None)
+    }
+
+    /// [`Engine::own_size_of`] with `declared` as the height when the lists evaluated so far
+    /// gave `c` none.
+    fn own_size_with(&self, c: usize, pw: f64, ph: f64, declared: Option<f64>) -> (f64, f64) {
         // A node whose algorithm lays out children it does not have takes no room
         // (built-in `equation2`: the row of equation terms is empty for one point and the
         // last node stands alone in the middle).
@@ -757,6 +863,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let h = v
             .get(&C::H)
             .copied()
+            .or(declared)
             .unwrap_or(if space { 0.0 } else { own_h });
         // A space may be negative: the next node in the flow overlaps the one before
         // (built-in `list1`: the items' box starts 0.41 of the heading's font size above the
@@ -884,6 +991,34 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// the children's boxes are final.
     fn finish(&mut self, n: usize) {
         let children = self.tree.nodes[n].children.clone();
+        // Text nodes tied on their height stand as tall as the tallest of them, so the lists
+        // that size them are all evaluated before any is laid out.
+        let tied = !self.equalising.get() && self.holds_equal_heights(n);
+        if tied {
+            self.resolve_below(n);
+            self.equalising.set(true);
+        }
+        self.finish_children(children);
+        if tied {
+            self.equalising.set(false);
+        }
+    }
+
+    /// Evaluates the list of every node under `n` that has one and a box of its own.
+    fn resolve_below(&mut self, n: usize) {
+        for c in self.tree.nodes[n].children.clone() {
+            if self.auto_sized(c) || self.tree.nodes[c].children.is_empty() {
+                continue;
+            }
+            let (w, h) = (self.st[c].w, self.st[c].h);
+            if w > 0.0 || h > 0.0 {
+                self.resolve(c, w, h);
+            }
+            self.resolve_below(c);
+        }
+    }
+
+    fn finish_children(&mut self, children: Vec<usize>) {
         for c in children {
             if self.auto_sized(c) {
                 self.finish(c);
@@ -898,6 +1033,48 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Places the children of `n` once, sizing each first; true when the algorithm placed
     /// them all. A child that sizes itself is laid out first, bottom up.
     pub fn arrange(&mut self, n: usize, w: f64, h: f64) -> bool {
+        self.size_children(n, w, h);
+        // Text nodes `op="equ"` ties on their height stand as tall as the tallest, which is
+        // known once every one of them has been sized: the children are sized again with that
+        // (built-in `hlist1`: the items' boxes of all columns).
+        if !self.equalising.get() && self.holds_equal_heights(n) {
+            self.equalising.set(true);
+            self.size_children(n, w, h);
+            self.equalising.set(false);
+        }
+        let ok = super::place::place(self, n, w, h);
+        if self.auto_sized(n) {
+            let (bw, bh) = self.normalise(n);
+            self.st[n].w = bw;
+            self.st[n].h = bh;
+        }
+        ok
+    }
+
+    /// Whether a text node under `n` that may grow has an `op="equ"` on its height tying it to
+    /// another.
+    fn holds_equal_heights(&self, n: usize) -> bool {
+        let mut all = Vec::new();
+        self.descendants(n, &mut all);
+        self.charge(all.len());
+        let mut seen: Vec<(usize, usize)> = Vec::new();
+        for d in all {
+            if self.kind(d) != Some(A::Tx) || !super::tx::unbounded(self, d, &C::H) {
+                continue;
+            }
+            if let Some(g) = self.st[d].groups.get(&C::H) {
+                if seen.contains(g) {
+                    return true;
+                }
+                seen.push(*g);
+            }
+        }
+        false
+    }
+
+    /// Sizes the children of `n` before they are placed. A child that sizes itself is laid
+    /// out first, bottom up.
+    fn size_children(&mut self, n: usize, w: f64, h: f64) {
         let children = self.tree.nodes[n].children.clone();
         self.charge(1 + children.len());
         for c in &children {
@@ -959,13 +1136,6 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 self.st[*c].rot = 0.0;
             }
         }
-        let ok = super::place::place(self, n, w, h);
-        if self.auto_sized(n) {
-            let (bw, bh) = self.normalise(n);
-            self.st[n].w = bw;
-            self.st[n].h = bh;
-        }
-        ok
     }
 
     /// Lays out the children of `c` that leave a size to what they hold, so that a constraint
@@ -1109,7 +1279,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 h
             },
         );
-        if self.arrange(n, w, h) && self.within(n, rw, rh) {
+        // A text that fits no line holds the rules in play although the children fit the box.
+        if self.arrange(n, w, h)
+            && self.within(n, rw, rh)
+            && (!self.has_font_rule(n) || self.texts_over(n) == 0)
+        {
             self.place_finally(n, w, h);
             return;
         }
@@ -1211,8 +1385,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         self.st[*t].fixed.insert(r.kind.clone(), size);
                     }
                     self.resize(n, w, h);
+                    let in_box = fits(self);
                     let words = text_over(self);
-                    if fits(self) && words == 0 {
+                    if in_box && words == 0 {
                         fitted = true;
                         break;
                     }
@@ -1270,6 +1445,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // The rules left a text that does not fit, but the children fit the box: the text
         // is sized by its own fit.
         self.arrange(n, w, h) && self.within(n, w, h)
+    }
+
+    /// Whether `n` has a rule that lowers a font size.
+    fn has_font_rule(&self, n: usize) -> bool {
+        self.tree.nodes[n]
+            .rules
+            .iter()
+            .any(|r| unit(&r.kind) == Unit::Font)
     }
 
     /// How many text nodes under `n` do not fit their boxes as the children stand laid out

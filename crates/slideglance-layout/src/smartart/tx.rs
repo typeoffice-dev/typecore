@@ -470,6 +470,10 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 
     held
 }
 
+/// The tallest a text node grows, in EMU: the 3556 mm PowerPoint bounds a text node's height
+/// by (SmartArt.framework `CTextAlgorithm`, REA ev_41dfefbb, findings section 12).
+const MAX_GROWN: f64 = 128_016_000.0;
+
 /// How many times the interval the growth search ends in is halved.
 const GROW_STEPS: usize = 5;
 
@@ -531,11 +535,14 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
     loop {
         match probe(hi) {
             Some(true) => break,
-            Some(false) if hi < 4096.0 && h * hi <= cap => {
+            Some(false) if h * hi <= cap.min(MAX_GROWN) => {
                 lo = hi;
                 hi *= 2.0;
             }
-            _ => return (h * lo).min(cap),
+            // Capped by the node's own bound: it takes what the bound lets it. A text no
+            // height fits (a word wider than the column) leaves it as it was.
+            _ if h * hi > cap && cap < MAX_GROWN => return (h * lo).min(cap),
+            _ => return h,
         }
     }
     for _ in 0..GROW_STEPS {
