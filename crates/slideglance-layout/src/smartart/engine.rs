@@ -135,6 +135,9 @@ pub(crate) struct Laid {
     pub open: (bool, bool),
     /// The node whose list wrote each value in `assigned`.
     pub by: HashMap<C, usize>,
+    /// The node a font size is capped by, by `op="lte"` against that node's size: the cap
+    /// is the size the node ends up with, not the value its constraint started from.
+    pub caps: HashMap<C, usize>,
     /// The constraint (owner, index) that gave each value in `assigned` by reference to
     /// another node's value, which is read again whenever the value is: the node referred to
     /// may have been scaled since (built-in `hierarchy4`: `userH`, the height the second row
@@ -169,6 +172,7 @@ impl Default for Laid {
             ch_centre: None,
             open: (false, false),
             by: HashMap::new(),
+            caps: HashMap::new(),
             refs: HashMap::new(),
             child_scale: (1.0, 1.0, 1.0),
         }
@@ -547,6 +551,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         .and_then(|r| self.st[*r].groups.get(&c.kind).copied())
                 })
                 .flatten();
+            let lte_source =
+                (c.op == BoolOperator::Lte && c.ref_kind == c.kind && unit(&c.kind) == Unit::Font)
+                    .then(|| {
+                        self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                            .first()
+                            .copied()
+                    })
+                    .flatten();
             for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                 let s = &mut self.st[t];
                 if c.ref_kind != C::None
@@ -571,6 +583,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     }
                     BoolOperator::Lte => {
                         s.upper.insert(c.kind.clone(), x);
+                        if let Some(r) = lte_source {
+                            s.caps.insert(c.kind.clone(), r);
+                        }
                     }
                     BoolOperator::Equ => {
                         s.groups

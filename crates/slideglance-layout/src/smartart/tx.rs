@@ -603,6 +603,96 @@ fn room_in(
     (r.cx - l - rr, r.cy - t - b)
 }
 
+/// Chooses the text size of the group node `i` belongs to, after the groups of the nodes its
+/// size is capped by (`op="lte"` against their size: built-in `pieprocess`, a child text no
+/// larger than the size its parent text was fitted to). `state` is 0 for a group not met,
+/// 1 while it is being chosen and 2 once chosen.
+fn fit_group(
+    e: &Engine<'_, '_, '_, '_>,
+    nodes: &[Node],
+    i: usize,
+    sizes: &mut HashMap<usize, f64>,
+    state: &mut [u8],
+) {
+    if state[i] != 0 {
+        return;
+    }
+    let members: Vec<usize> = match nodes[i].group {
+        Some(g) => (i..nodes.len())
+            .filter(|j| nodes[*j].group == Some(g))
+            .collect(),
+        None => vec![i],
+    };
+    for m in &members {
+        state[*m] = 1;
+    }
+    if let Some(f) = nodes[i].fixed {
+        sizes.insert(nodes[i].id, f);
+        for m in &members {
+            state[*m] = 2;
+        }
+        return;
+    }
+    // The sizes of the nodes this group is capped by come first.
+    let mut cap = f64::MAX;
+    for m in &members {
+        let Some(r) = e.st[nodes[*m].id].caps.get(&nodes[*m].var) else {
+            continue;
+        };
+        if let Some(j) = nodes.iter().position(|n| n.id == *r)
+            && state[j] != 1
+        {
+            fit_group(e, nodes, j, sizes, state);
+            if let Some(size) = sizes.get(r) {
+                cap = cap.min(*size);
+            }
+        }
+    }
+    let start = members
+        .iter()
+        .map(|m| nodes[*m].start)
+        .fold(f64::MIN, f64::max)
+        .min(cap);
+    let floor = members
+        .iter()
+        .map(|m| nodes[*m].floor)
+        .fold(f64::MAX, f64::min);
+    // A countdown, not a bisection: the sizes that fit do not run from the bottom up
+    // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
+    // Gothic), and the start and the floor lie within the sizes a run states, so it ends
+    // within 4000 steps, and all groups within the engine's measurement budget.
+    let mut size = start.floor();
+    while size > floor {
+        let mut spent = false;
+        let all = members.iter().all(|m| {
+            let node = &nodes[*m];
+            let ps = paragraphs(e, node, size);
+            let (width, height) = room(e, node, size);
+            let need = e.measure(&TextFit {
+                paragraphs: &ps,
+                width,
+                height,
+                grow: false,
+            });
+            spent |= need.is_none();
+            need.is_some_and(|n| n.fits)
+        });
+        if spent {
+            size = floor;
+            break;
+        }
+        if all {
+            break;
+        }
+        size -= 1.0;
+    }
+    let size = size.max(floor.min(start));
+    for m in members {
+        sizes.insert(nodes[m].id, size);
+        state[m] = 2;
+    }
+}
+
 /// The text of every `tx` node, by node, its size chosen by `fits`.
 ///
 /// A node's text is fitted no taller than the text rectangle of a node at the size its
@@ -618,65 +708,9 @@ pub(crate) fn texts(e: &Engine<'_, '_, '_, '_>, merged: &BTreeSet<usize>) -> Has
         nodes.push(node_of(e, id, merged.contains(&id)));
     }
     let mut sizes: HashMap<usize, f64> = HashMap::new();
-    let mut done = vec![false; nodes.len()];
+    let mut state = vec![0u8; nodes.len()];
     for i in 0..nodes.len() {
-        if done[i] {
-            continue;
-        }
-        let members: Vec<usize> = match nodes[i].group {
-            Some(g) => (i..nodes.len())
-                .filter(|j| nodes[*j].group == Some(g))
-                .collect(),
-            None => vec![i],
-        };
-        for m in &members {
-            done[*m] = true;
-        }
-        if let Some(f) = nodes[i].fixed {
-            sizes.insert(nodes[i].id, f);
-            continue;
-        }
-        let start = members
-            .iter()
-            .map(|m| nodes[*m].start)
-            .fold(f64::MIN, f64::max);
-        let floor = members
-            .iter()
-            .map(|m| nodes[*m].floor)
-            .fold(f64::MAX, f64::min);
-        // A countdown, not a bisection: the sizes that fit do not run from the bottom up
-        // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
-        // Gothic), and the start and the floor lie within the sizes a run states, so it ends
-        // within 4000 steps, and all groups within the engine's measurement budget.
-        let mut size = start.floor();
-        while size > floor {
-            let mut spent = false;
-            let all = members.iter().all(|m| {
-                let node = &nodes[*m];
-                let ps = paragraphs(e, node, size);
-                let (width, height) = room(e, node, size);
-                let need = e.measure(&TextFit {
-                    paragraphs: &ps,
-                    width,
-                    height,
-                    grow: false,
-                });
-                spent |= need.is_none();
-                need.is_some_and(|n| n.fits)
-            });
-            if spent {
-                size = floor;
-                break;
-            }
-            if all {
-                break;
-            }
-            size -= 1.0;
-        }
-        let size = size.max(floor);
-        for m in members {
-            sizes.insert(nodes[m].id, size);
-        }
+        fit_group(e, &nodes, i, &mut sizes, &mut state);
     }
     let mut out = HashMap::new();
     for node in &nodes {
