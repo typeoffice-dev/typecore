@@ -7,8 +7,8 @@
 # group at a time, on the user's confirmation), `essential` marks the groups the apps ship
 # with, and `bytes` is the file's size, from which a group's size is summed.
 # `coverage.lock` beside it pins, for each file the chain ends in, the code point pages the file
-# maps; a change of one of those files regenerates it with the `font_coverage` example of
-# slideglance-font, and a test compares the two.
+# maps; a change of one of those files regenerates it with scripts/font-coverage.sh, and a test
+# of slideglance-font compares the two.
 
 [[file]]
 file = "Carlito-Regular.ttf"
