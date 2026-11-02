@@ -86,6 +86,8 @@ pub enum Note {
 pub struct Layout {
     pub shapes: Vec<Shape>,
     pub notes: Vec<Note>,
+    /// What the layout spent of its work budget, in nodes touched.
+    pub work: usize,
 }
 
 /// A box before it is truncated to whole EMU.
@@ -365,7 +367,11 @@ pub fn lay_out(
     } else {
         Vec::new()
     };
-    Some(Layout { shapes, notes })
+    Some(Layout {
+        shapes,
+        notes,
+        work: e.work(),
+    })
 }
 
 /// `text`, a shape's text rectangle in the shape's own frame `frame`, with its centre carried

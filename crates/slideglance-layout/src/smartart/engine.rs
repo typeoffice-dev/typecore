@@ -12,7 +12,8 @@
 //! then the children are scaled by the shared search ([`super::search`], ev_e3442d00).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use slideglance_model::schema::dgm::{
     AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C,
@@ -22,7 +23,8 @@ use slideglance_model::schema::dgm::{
 use super::model::Model;
 use super::place::number;
 use super::tree::{Constr, Tree};
-use super::tx::{Paragraph, TextFit, TextNeed};
+
+use super::tx::{TextFit, TextNeed};
 
 /// EMU in a millimetre: a constraint's own value for a length is in millimetres.
 pub(crate) const EMU_PER_MM: f64 = 36_000.0;
@@ -112,9 +114,25 @@ fn spacing(k: &C) -> bool {
     )
 }
 
-/// What a text measurement is asked: the paragraphs, the room's width and height as bits, and
-/// whether the block is measured as a grown node's.
-type MeasureKey = (Vec<Paragraph>, u64, u64, bool);
+/// What a text measurement is asked: a hash of the paragraphs, the room's width and height as
+/// bits, and whether the block is measured as a grown node's. The key holds no text, so what
+/// the cache keeps does not grow with it: at most [`MAX_FIT_TRIALS`] entries of this size.
+type MeasureKey = (u64, u64, u64, bool);
+
+const _: () = assert!(std::mem::size_of::<MeasureKey>() <= 32);
+
+/// The most text, in bytes, one measurement may be asked about; past it the diagram records
+/// that its rules were cut short (the same note as an exhausted work budget) and the text
+/// is not measured. PowerPoint's own limit is not known; a text node of this size has no
+/// layout a person could read.
+pub(crate) const MAX_MEASURED_TEXT: usize = 200_000;
+
+/// The most text nodes one `op="equ"` on a height ties together; past it the heights stay as
+/// each node's own text makes them and the diagram records that its rules were cut short.
+const MAX_TIED_HEIGHTS: usize = 256;
+
+/// Bytes of text one unit of the work budget pays for in a measurement.
+const TEXT_BYTES_PER_WORK: usize = 16;
 
 /// A node's state as the driver lays it out.
 #[derive(Debug, Clone)]
@@ -228,6 +246,11 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     equalising: Cell<bool>,
     /// Set while a bound (`lte`, `gte`) a list writes is evaluated.
     listed_read: Cell<bool>,
+    /// Set once any list ties text heights with `op="equ"`.
+    ties_heights: Cell<bool>,
+    /// The tallest grown height of each group of tied text nodes, found once while the
+    /// children are sized again with the heights tied.
+    tallest: RefCell<HashMap<(usize, usize), f64>>,
     /// Set while a fitted node places its children for good: a spacing read from a child's
     /// size then reads the size the child was laid out at.
     laid_space: Cell<bool>,
@@ -252,6 +275,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             sequenced: RefCell::new(HashMap::new()),
             equalising: Cell::new(false),
             listed_read: Cell::new(false),
+            ties_heights: Cell::new(false),
+            tallest: RefCell::new(HashMap::new()),
             laid_space: Cell::new(false),
         }
     }
@@ -260,8 +285,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// measurements: a definition whose text groups count down from the largest sizes
     /// would otherwise measure its text thousands of times.
     pub fn measure(&self, fit: &TextFit<'_>) -> Option<TextNeed> {
+        let bytes: usize = fit.paragraphs.iter().map(|p| p.text.len()).sum();
+        if bytes > MAX_MEASURED_TEXT {
+            self.cut.set(true);
+            return None;
+        }
+        let mut hasher = DefaultHasher::new();
+        fit.paragraphs.hash(&mut hasher);
         let key = (
-            fit.paragraphs.to_vec(),
+            hasher.finish(),
             fit.width.to_bits(),
             fit.height.to_bits(),
             fit.grow,
@@ -274,6 +306,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             return None;
         }
         self.trials.set(n + 1);
+        // A long text costs more than a short one against the diagram's work.
+        self.charge(bytes / TEXT_BYTES_PER_WORK);
         let need = (self.measure.borrow_mut())(fit);
         self.measured.borrow_mut().insert(key, need);
         Some(need)
@@ -296,6 +330,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             .children
             .iter()
             .all(|k| self.kind(*k) == Some(A::Sp))
+    }
+
+    /// The work spent so far, in nodes touched.
+    pub fn work(&self) -> usize {
+        self.work.get()
     }
 
     /// Counts `nodes` touched against the diagram's work budget.
@@ -515,7 +554,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 (k.clone(), x * f)
             })
             .collect();
-        if !s.refs.is_empty() && self.depth.get() < 8 {
+        if !s.refs.is_empty() && self.depth.get() < 8 && !self.spent() {
             self.depth.set(self.depth.get() + 1);
             for (k, (owner, i)) in &s.refs {
                 let c = &self.tree.nodes[*owner].constraints[*i];
@@ -636,6 +675,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     .set(matches!(c.op, BoolOperator::Lte | BoolOperator::Gte));
                 let evaluated = self.evaluate(owner, c, &own);
                 self.listed_read.set(false);
+                if c.op == BoolOperator::Equ && c.kind == C::H {
+                    self.ties_heights.set(true);
+                }
                 let Some(x) = evaluated else {
                     // An `op="equ"` without a value still ties its targets into one group.
                     if c.op == BoolOperator::Equ {
@@ -753,25 +795,46 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let Some(group) = self.st[c].groups.get(&C::H).copied() else {
             return h;
         };
-        let mut out = h;
-        for m in 0..self.tree.nodes.len() {
-            if m == c
-                || self.kind(m) != Some(A::Tx)
-                || self.st[m].groups.get(&C::H) != Some(&group)
-                || !super::tx::unbounded(self, m, &C::H)
-            {
-                continue;
+        // The tallest of a group is found once while the children are sized again.
+        if let Some(tallest) = self.tallest.borrow().get(&group) {
+            return h.max(*tallest);
+        }
+        if self.spent() {
+            return h;
+        }
+        self.charge(self.tree.nodes.len());
+        let members: Vec<usize> = (0..self.tree.nodes.len())
+            .filter(|m| {
+                self.kind(*m) == Some(A::Tx)
+                    && self.st[*m].groups.get(&C::H) == Some(&group)
+                    && super::tx::unbounded(self, *m, &C::H)
+            })
+            .collect();
+        // A group past the bound is left to each node's own text.
+        if members.len() > MAX_TIED_HEIGHTS {
+            self.cut.set(true);
+            self.tallest.borrow_mut().insert(group, 0.0);
+            return h;
+        }
+        let mut tallest: f64 = 0.0;
+        for m in members {
+            if self.spent() {
+                break;
             }
+            // A node whose list has not been evaluated yet has no height of its own to
+            // compare.
             if let Some((_, mh)) = self.member_box(m) {
-                out = out.max(mh);
+                tallest = tallest.max(mh);
             }
         }
-        out
+        self.tallest.borrow_mut().insert(group, tallest);
+        h.max(tallest)
     }
 
     /// The box the constraints give `n` before it grows, worked down from the laid-out box
     /// of its first ancestor that has one.
     fn box_of(&self, n: usize, depth: usize) -> Option<(f64, f64)> {
+        self.charge(1);
         if depth > 16 {
             return None;
         }
@@ -786,6 +849,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// The box of the text node `m` grown to its text, its height read from the list that
     /// gives it one even when that list has not been evaluated for it yet.
     fn member_box(&self, m: usize) -> Option<(f64, f64)> {
+        self.charge(1);
         let parent = self.tree.nodes[m].parent?;
         let (pw, ph) = self.box_of(parent, 0)?;
         let declared = if self.values(m).contains_key(&C::H) {
@@ -806,6 +870,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             owner = self.tree.nodes[o].parent;
         }
         for o in chain.into_iter().rev() {
+            self.charge(1 + self.tree.nodes[o].constraints.len());
             for c in &self.tree.nodes[o].constraints {
                 if c.kind != C::H
                     || c.for_ == R::SelfValue
@@ -1017,9 +1082,10 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let children = self.tree.nodes[n].children.clone();
         // Text nodes tied on their height stand as tall as the tallest of them, so the lists
         // that size them are all evaluated before any is laid out.
-        let tied = !self.equalising.get() && self.holds_equal_heights(n);
+        let tied = !self.equalising.get() && !self.spent() && self.holds_equal_heights(n);
         if tied {
             self.resolve_below(n);
+            self.tallest.borrow_mut().clear();
             self.equalising.set(true);
         }
         self.finish_children(children);
@@ -1061,7 +1127,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // Text nodes `op="equ"` ties on their height stand as tall as the tallest, which is
         // known once every one of them has been sized: the children are sized again with that
         // (built-in `hlist1`: the items' boxes of all columns).
-        if !self.equalising.get() && self.holds_equal_heights(n) {
+        if !self.equalising.get() && !self.spent() && self.holds_equal_heights(n) {
+            self.tallest.borrow_mut().clear();
             self.equalising.set(true);
             self.size_children(n, w, h);
             self.equalising.set(false);
@@ -1078,19 +1145,21 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// Whether a text node under `n` that may grow has an `op="equ"` on its height tying it to
     /// another.
     fn holds_equal_heights(&self, n: usize) -> bool {
+        if !self.ties_heights.get() {
+            return false;
+        }
         let mut all = Vec::new();
         self.descendants(n, &mut all);
         self.charge(all.len());
-        let mut seen: Vec<(usize, usize)> = Vec::new();
+        let mut seen: HashSet<(usize, usize)> = HashSet::new();
         for d in all {
             if self.kind(d) != Some(A::Tx) || !super::tx::unbounded(self, d, &C::H) {
                 continue;
             }
-            if let Some(g) = self.st[d].groups.get(&C::H) {
-                if seen.contains(g) {
-                    return true;
-                }
-                seen.push(*g);
+            if let Some(g) = self.st[d].groups.get(&C::H)
+                && !seen.insert(*g)
+            {
+                return true;
             }
         }
         false

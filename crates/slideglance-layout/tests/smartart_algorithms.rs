@@ -1042,3 +1042,30 @@ fn a_bound_against_another_nodes_height_reads_the_height_its_list_gave_it() {
     assert_eq!(boxes(&shapes, "p")[0].3, 360_000);
     assert_eq!(boxes(&shapes, "q")[0].3, 1_080_000);
 }
+
+/// The work a layout of `count` columns, each holding a text node tied to the others on its
+/// height, spends.
+fn tied_work(count: usize) -> usize {
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="col" refType="w" fact="0.001"/><dgm:constr type="h" for="ch" forName="col" refType="h"/><dgm:constr op="equ" type="h" for="des" forName="t"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="composite"/><dgm:shape/><dgm:presOf/><dgm:constrLst><dgm:constr type="w" for="ch" forName="t" refType="w"/><dgm:constr type="h" for="ch" forName="t" val="5"/></dgm:constrLst><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let items: Vec<It> = (0..count).map(|_| leaf("a")).collect();
+    lay_out(
+        &data(&items),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| TextNeed {
+            fits: 900_000.0 <= fit.height + 1e-6,
+            height: 900_000.0,
+        },
+    )
+    .unwrap()
+    .work
+}
+
+#[test]
+fn tied_text_heights_cost_work_in_step_with_the_nodes_tied_not_their_square() {
+    // The tallest of a group is found once, so five times the nodes cost about five times
+    // the work, not twenty-five times.
+    let (small, large) = (tied_work(40), tied_work(200));
+    assert!(large < small * 8, "{small} {large}");
+}
