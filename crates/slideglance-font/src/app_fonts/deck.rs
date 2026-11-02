@@ -11,6 +11,7 @@ use crate::font_resolver::{
     Answer, BufferFontResolver, FontResolver, FontVariantResolver, names_own_family,
     normalize_font_name,
 };
+use crate::hold;
 use crate::hosted::{HostedIndex, HostedLookup};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::installed::InstalledIndex;
@@ -220,6 +221,7 @@ impl DeckFontResolver {
                 Some(face)
             }
             HostedLookup::Waiting(waiting) => {
+                hold::hold_run();
                 if let Some(report) = &self.report {
                     report.record_waiting(waiting);
                 }
@@ -249,8 +251,13 @@ impl DeckFontResolver {
             .or_else(|| self.app_face(name, FontStyle::default()))
     }
 
-    /// The app set's face of `family` in `style`, recording a file that has not arrived.
+    /// The app set's face of `family` in `style`, recording a file that has not arrived. A
+    /// run that waits for a hosted file is answered with the faces the set holds and asks
+    /// for no other ([`crate::hold`]).
     fn app_face(&self, family: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        if hold::run_is_held() {
+            return self.app.held_face(family, style);
+        }
         match self.app.lookup(family, style) {
             AppLookup::Face(face) => Some(face),
             AppLookup::Waiting(waiting) => {
