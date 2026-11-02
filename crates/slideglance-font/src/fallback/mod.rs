@@ -40,8 +40,10 @@ use crate::text_model::RunProperties;
 use ttf_parser::Face;
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::app_fonts::WaitingFace;
 use crate::cjk_fallback::GlyphLinkStyle;
 use crate::font_resolver::{ChosenFaces, FontResolver};
+use crate::lazy::Probe;
 use crate::opentype::FontFace;
 use crate::script_context::{CJK_SCRIPT_CODES, ScriptFontContext};
 use crate::shaping::{
@@ -121,21 +123,22 @@ pub use segment::*;
 /// ask it.
 #[derive(Clone, Default)]
 pub struct FallbackFaces {
-    slots: Vec<Arc<FontFace>>,
+    /// The run's own faces, the Latin one and the East Asian one, in that order.
+    slots: Vec<Slot>,
     /// The theme's entries by ISO 15924 code, the four East Asian codes
     /// in [`CJK_SCRIPT_CODES`] order and then any complex-script code
-    /// the segment needs.
-    theme: Vec<(&'static str, Arc<FontFace>)>,
+    /// the segment needs, each with the family the theme names.
+    theme: Vec<(&'static str, String)>,
     /// The theme entry the run's language names.
-    run_theme: Option<Arc<FontFace>>,
+    run_theme: Option<String>,
     /// The platform's linked faces, by the script of the cluster asking.
     linked: LinkedFaces,
     declared: Vec<Arc<FontFace>>,
-    chain_end: Vec<Arc<FontFace>>,
+    chain_end: ChainEnd,
     style: FontStyle,
-    /// The face [`MATH_FACE`] resolves to, which a math symbol the run's own
-    /// face lacks is looked for in first ([`math_first`]).
-    math: Option<Arc<FontFace>>,
+    /// Whether [`MATH_FACE`] is asked for a math symbol the run's own face lacks
+    /// ([`math_first`]).
+    math: bool,
     /// Whether the run's language is Korean, Japanese or Chinese, by
     /// `lang` or `altLang`.
     east_asian_lang: bool,
@@ -143,6 +146,36 @@ pub struct FallbackFaces {
     /// which gives its quotation marks the East Asian script
     /// ([`crate::split_run_by_script`]); `altLang` does not.
     east_asian_quotes: bool,
+}
+
+/// One of a run's own faces: a family looked up through the resolver when the walk gets to
+/// it, or a face already read.
+#[derive(Clone)]
+enum Slot {
+    Family(String),
+    Face(Arc<FontFace>),
+}
+
+/// Where the faces the chain ends in come from.
+#[derive(Clone, Default)]
+enum ChainEnd {
+    /// The resolver's own list ([`FontResolver::chain_end`]), asked entry by entry.
+    #[default]
+    Resolver,
+    /// Faces the caller read.
+    Ready(Vec<Arc<FontFace>>),
+}
+
+/// How a walk over a [`FallbackFaces`] list for one cluster ended.
+#[derive(Clone)]
+pub enum Found {
+    /// The first face of the list that carries the cluster.
+    Face(Arc<FontFace>),
+    /// A face whose file has not arrived, ahead of any face that carries the cluster: the
+    /// cluster waits for it.
+    Waiting(WaitingFace),
+    /// No face of the list carries the cluster.
+    Nowhere,
 }
 
 /// The face PowerPoint draws a math symbol in when the run's face lacks it.
@@ -203,9 +236,10 @@ impl FallbackFaces {
     }
 
     /// The faces a segment of `script` in a run with `props` falls back
-    /// to, looked up through `resolver`: the same resolver the segment's
-    /// own face came from, so a measurer and a drawer holding one
-    /// resolver ask one list.
+    /// to: the families the lists name, and the list's order. Nothing is
+    /// looked up here but the face of the run's first slot, whose letterform
+    /// picks the platform's list; every other face is looked up through the
+    /// resolver a walk is given ([`Self::find`]) when the walk gets to it.
     ///
     /// `theme_fallback` is the theme entry
     /// [`ScriptFontContext::fallback_for_run`] names for the whole run,
@@ -227,25 +261,25 @@ impl FallbackFaces {
             bold: props.bold.unwrap_or(false),
             italic: props.italic.unwrap_or(false),
         };
-        let resolve = |name: &str| -> Option<Arc<FontFace>> {
-            if name.is_empty() {
-                return None;
-            }
-            crate::variants::resolve_styled(resolver, name, style)
-                .or_else(|| resolver.resolve_answered(name).map(|answer| answer.face))
-        };
         // The theme entry is left out of the slots: the theme step below
         // puts a cluster's own script ahead of the run's entry, which a
         // slot list naming the run's entry first would undo.
-        let slots: Vec<Arc<FontFace>> =
-            crate::candidates::script_font_slots(script, segment, props, None)
-                .into_iter()
-                .flatten()
-                .filter_map(resolve)
-                .collect();
+        let slots: Vec<Slot> = crate::candidates::script_font_slots(script, segment, props, None)
+            .into_iter()
+            .flatten()
+            .filter(|name| !name.is_empty())
+            .map(|name| Slot::Family(name.to_owned()))
+            .collect();
+        let first = slots.iter().find_map(|slot| match slot {
+            Slot::Family(name) => match probe_family(resolver, name, style) {
+                Probe::Face(face) => Some(face),
+                Probe::Waiting(_) | Probe::Absent => None,
+            },
+            Slot::Face(face) => Some(Arc::clone(face)),
+        });
         let linked = LinkedFaces::new(
             resolver,
-            link_style_of(slots.first().map(AsRef::as_ref)),
+            link_style_of(first.as_deref()),
             segment,
             props.lang.as_deref(),
         );
@@ -261,25 +295,22 @@ impl FallbackFaces {
             .into_iter()
             .filter_map(|code| {
                 let name = script_fonts.fallback_font(code)?;
-                resolve(name).map(|face| (code, face))
+                (!name.is_empty()).then(|| (code, name.to_owned()))
             })
             .collect();
-        let run_theme = theme_fallback.and_then(resolve);
+        let run_theme = theme_fallback
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
         Self {
             slots,
             theme,
             run_theme,
             linked,
             declared: by_style(resolver.declared_faces(), style),
-            chain_end: resolver.chain_end_faces(),
+            chain_end: ChainEnd::Resolver,
             style,
-            // The family PowerPoint looks a math symbol up in, whatever the run names: asked
-            // as a chosen one, so no face installed on the machine answers it.
-            math: {
-                let chosen = ChosenFaces::all(resolver);
-                crate::variants::resolve_styled(&chosen, MATH_FACE, style)
-                    .or_else(|| chosen.resolve_answered(MATH_FACE).map(|answer| answer.face))
-            },
+            // The family PowerPoint looks a math symbol up in, whatever the run names.
+            math: true,
             east_asian_lang: crate::kinsoku::east_asian_language(
                 props.lang.as_deref(),
                 props.alt_lang.as_deref(),
@@ -306,14 +337,14 @@ impl FallbackFaces {
         lang: Option<&str>,
     ) -> Self {
         Self {
-            slots,
+            slots: slots.into_iter().map(Slot::Face).collect(),
             theme: Vec::new(),
             run_theme: None,
             linked,
             declared: by_style(declared, style),
-            chain_end,
+            chain_end: ChainEnd::Ready(chain_end),
             style,
-            math: None,
+            math: false,
             east_asian_lang: false,
             east_asian_quotes: is_east_asian_language(lang),
         }
@@ -327,75 +358,224 @@ impl FallbackFaces {
     /// measurer that walks a run a character at a time rather than by
     /// segment.
     #[must_use]
-    pub fn face_carrying(&self, cluster: &str) -> Option<Arc<FontFace>> {
-        self.candidates_for(cluster)
-            .into_iter()
-            .find(|face| carries(&face.face(), cluster))
-            .map(|face| crate::variants::pin_axes(Arc::clone(face), self.style))
+    pub fn face_carrying(
+        &self,
+        resolver: &dyn FontResolver,
+        cluster: &str,
+    ) -> Option<Arc<FontFace>> {
+        match self.find(resolver, cluster) {
+            Found::Face(face) => Some(crate::variants::pin_axes(face, self.style)),
+            Found::Waiting(_) | Found::Nowhere => None,
+        }
     }
 
     /// Where `face` stands in the order a character the run's own face
     /// lacks is looked for, by file and face index whatever axes it was
-    /// pinned to; `None` for a face the list does not hold.
+    /// pinned to; `None` for a face the list does not hold. The list is
+    /// asked up to `face`.
     #[must_use]
-    pub fn rank_of(&self, face: &FontFace) -> Option<usize> {
+    pub fn rank_of(&self, resolver: &dyn FontResolver, face: &FontFace) -> Option<usize> {
         let data = face.shared_data();
-        self.candidates_for("").into_iter().position(|held| {
-            held.face_index() == face.face_index() && Arc::ptr_eq(&held.shared_data(), &data)
-        })
+        let mut rank = 0;
+        let mut found = None;
+        self.walk(resolver, "", &mut |held| {
+            if held.face_index() == face.face_index() && Arc::ptr_eq(&held.shared_data(), &data) {
+                found = Some(rank);
+                return true;
+            }
+            rank += 1;
+            false
+        });
+        found
     }
 
-    /// The faces `cluster` is looked for in, in order, each once. The
-    /// cluster's script is the one the run's split gives it, so a
-    /// quotation mark of a run in an East Asian language asks the East
-    /// Asian linked faces.
-    fn candidates_for(&self, cluster: &str) -> Vec<&Arc<FontFace>> {
+    /// The first face of the list that carries every character of
+    /// `cluster` that draws anything, the faces asked in the order
+    /// [`FallbackFaces`] states and none after the one that carries it. A face
+    /// whose file has not arrived ends the walk ([`Found::Waiting`]) and the
+    /// cluster waits for it in the drawing under way.
+    #[must_use]
+    pub fn find(&self, resolver: &dyn FontResolver, cluster: &str) -> Found {
+        let mut hit = None;
+        let waiting = self.walk(resolver, cluster, &mut |face| {
+            if carries(&face.face(), cluster) {
+                hit = Some(Arc::clone(face));
+                return true;
+            }
+            false
+        });
+        match (hit, waiting) {
+            (Some(face), _) => Found::Face(face),
+            (None, Some(waiting)) => {
+                let _walk = crate::drawn_fonts::Walk::start();
+                crate::drawn_fonts::note_waiting(&waiting);
+                Found::Waiting(waiting)
+            }
+            (None, None) => Found::Nowhere,
+        }
+    }
+
+    /// Asks the list's faces for `cluster` in order, each face once at its first place, until
+    /// `visit` answers true. The file a face is in that has not arrived ends the walk, and is
+    /// returned.
+    fn walk(
+        &self,
+        resolver: &dyn FontResolver,
+        cluster: &str,
+        visit: &mut dyn FnMut(&Arc<FontFace>) -> bool,
+    ) -> Option<WaitingFace> {
+        let mut seen: Vec<Arc<FontFace>> = Vec::new();
+        // One step of the walk: what a lookup gave, and whether the walk is over.
+        let mut step = |probe: Probe| -> Option<Option<WaitingFace>> {
+            match probe {
+                Probe::Face(face) => {
+                    if seen.iter().any(|held| held.same_face(&face)) {
+                        return None;
+                    }
+                    let done = visit(&face);
+                    seen.push(face);
+                    done.then_some(None)
+                }
+                Probe::Waiting(waiting) => Some(Some(waiting)),
+                Probe::Absent => None,
+            }
+        };
+        let family = |name: &str| probe_family(resolver, name, self.style);
+        let slot = |slot: &Slot| match slot {
+            Slot::Family(name) => family(name),
+            Slot::Face(face) => Probe::Face(Arc::clone(face)),
+        };
         let cluster_script = cluster
             .chars()
             .find(|ch| !is_default_ignorable(*ch))
             .map(|ch| classify_script_in(ch as u32, self.east_asian_quotes));
-        let linked: &[Arc<FontFace>] = cluster_script.map_or(&[], |script| self.linked.of(script));
         let own_code = cluster_script
             .filter(|script| {
                 matches!(script, Script::Korean | Script::Japanese) || script.is_complex()
             })
             .and_then(Script::code);
-        let own = own_code.and_then(|code| {
-            self.theme
-                .iter()
-                .find(|(held, _)| *held == code)
-                .map(|(_, face)| face)
-        });
         let routed = cluster
             .chars()
             .find(|ch| !is_default_ignorable(*ch))
             .is_some_and(|ch| math_first(ch, self.east_asian_lang));
-        let math = self.math.as_ref().filter(|_| routed);
-        let (own_face, other_slots) = match self.slots.split_first() {
-            Some((first, rest)) => (Some(first), rest),
-            None => (None, &[][..]),
-        };
-        let mut out: Vec<&Arc<FontFace>> = Vec::new();
-        let ordered = own_face
-            .into_iter()
-            .chain(math)
-            .chain(other_slots.iter())
-            .chain(linked.iter())
-            .chain(self.declared.iter())
-            .chain(self.chain_end.iter())
-            .chain(own)
-            .chain(self.run_theme.as_ref())
-            .chain(
-                self.theme
-                    .iter()
-                    .filter(|(code, _)| CJK_SCRIPT_CODES.contains(code))
-                    .map(|(_, face)| face),
-            );
-        for face in ordered {
-            if !out.iter().any(|held| held.same_face(face)) {
-                out.push(face);
+
+        // The run's own face is the first slot that gives a face; the others follow it and the
+        // math face.
+        let mut rest = 0;
+        for (index, held) in self.slots.iter().enumerate() {
+            let probe = slot(held);
+            let gave = matches!(probe, Probe::Face(_));
+            if let Some(end) = step(probe) {
+                return end;
+            }
+            if gave {
+                rest = index + 1;
+                break;
+            }
+            rest = index + 1;
+        }
+        if self.math && routed {
+            let chosen = ChosenFaces::all(resolver);
+            let probe = Probe::of(|| {
+                crate::variants::resolve_styled(&chosen, MATH_FACE, self.style)
+                    .or_else(|| chosen.resolve_answered(MATH_FACE).map(|answer| answer.face))
+            });
+            if let Some(end) = step(probe) {
+                return end;
             }
         }
-        out
+        for held in &self.slots[rest..] {
+            if let Some(end) = step(slot(held)) {
+                return end;
+            }
+        }
+        if let Some(script) = cluster_script {
+            for name in self.linked.of(script) {
+                if let Some(end) = step(Probe::of(|| resolver.resolve_linked(name))) {
+                    return end;
+                }
+            }
+        }
+        for face in &self.declared {
+            if let Some(end) = step(Probe::Face(Arc::clone(face))) {
+                return end;
+            }
+        }
+        match &self.chain_end {
+            ChainEnd::Ready(faces) => {
+                for face in faces {
+                    if let Some(end) = step(Probe::Face(Arc::clone(face))) {
+                        return end;
+                    }
+                }
+            }
+            ChainEnd::Resolver => {
+                if let Some(list) = resolver.chain_end() {
+                    let chars: Vec<char> = cluster
+                        .chars()
+                        .filter(|ch| !is_default_ignorable(*ch))
+                        .collect();
+                    let mut skipped = Vec::new();
+                    let mut gave_a_face = false;
+                    for index in 0..list.len() {
+                        if !chars.iter().all(|&ch| list.may_carry(index, ch)) {
+                            skipped.push(index);
+                            continue;
+                        }
+                        let probe = list.probe(index);
+                        gave_a_face |= matches!(probe, Probe::Face(_));
+                        if let Some(end) = step(probe) {
+                            return end;
+                        }
+                    }
+                    // No entry gives a face: the faces standing in for the list follow.
+                    if !gave_a_face
+                        && skipped
+                            .iter()
+                            .all(|&index| matches!(list.probe(index), Probe::Absent))
+                    {
+                        for face in list.rescue() {
+                            if let Some(end) = step(Probe::Face(face)) {
+                                return end;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(code) = own_code
+            && let Some((_, name)) = self.theme.iter().find(|(held, _)| *held == code)
+            && let Some(end) = step(family(name))
+        {
+            return end;
+        }
+        if let Some(name) = &self.run_theme
+            && let Some(end) = step(family(name))
+        {
+            return end;
+        }
+        for (_, name) in self
+            .theme
+            .iter()
+            .filter(|(code, _)| CJK_SCRIPT_CODES.contains(code))
+        {
+            if let Some(end) = step(family(name)) {
+                return end;
+            }
+        }
+        None
     }
+}
+
+/// `name` looked up through `resolver` in `style`, as a fallback is: the styled face of the
+/// family where it has one, else the family's face; the file the lookup asked for that has not
+/// arrived when it gave none.
+fn probe_family(resolver: &dyn FontResolver, name: &str, style: FontStyle) -> Probe {
+    if name.is_empty() {
+        return Probe::Absent;
+    }
+    Probe::of(|| {
+        crate::variants::resolve_styled(resolver, name, style)
+            .or_else(|| resolver.resolve_answered(name).map(|answer| answer.face))
+    })
 }

@@ -168,8 +168,9 @@ fn the_glyph_link_lists_are_answered_by_the_sets_faces() {
     let resolver = deck_resolver(&[], &app, &Arc::new(FontReport::new())).expect("no deck faces");
     let families = |style, script| -> Vec<String> {
         resolver
-            .linked_faces(style, script)
+            .linked_names(style, script)
             .iter()
+            .filter_map(|name| resolver.resolve_linked(name))
             .filter_map(|face| face.family_name())
             .collect()
     };

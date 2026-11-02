@@ -92,6 +92,7 @@ use crate::cjk_fallback::{
     CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts,
 };
 use crate::font_report::{FontReport, FontStep};
+use crate::lazy::FaceList;
 use crate::mapping::{FontMapping, get_mapped_font};
 use crate::opentype::{FontError, FontFace};
 use crate::text_measure::Script;
@@ -304,17 +305,19 @@ pub trait FontResolver {
         Vec::new()
     }
 
-    /// The faces the chain ends in, in the order it tries them: what a
-    /// character is drawn in when no face the deck declared carries it.
+    /// The faces the chain ends in, in the order it tries them: what a character is drawn in
+    /// when no face the deck declared carries it. A list that looks an entry up when a walk
+    /// asks for it ([`FaceList`]), so the files after the face that carries the character are
+    /// not read.
     ///
-    /// The default is none; [`LastResortResolver`] answers with the faces
-    /// it was built with, and every wrapper forwards.
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        Vec::new()
+    /// The default is none; [`LastResortResolver`] answers with the list it was built with,
+    /// and every wrapper forwards.
+    fn chain_end(&self) -> Option<&FaceList> {
+        None
     }
 
     /// The face the chain would end in for `text`, characters none of
-    /// [`chain_end_faces`](Self::chain_end_faces) carries, when its file has not arrived: the
+    /// [`chain_end`](Self::chain_end) carries, when its file has not arrived: the
     /// chain-end face of the script of the text's first character, or the first chain-end face
     /// not arrived when no face is that script's. The text waits for it rather than drawing
     /// `.notdef` (viewer.md D11), and only that face's file is asked for.
@@ -325,16 +328,23 @@ pub trait FontResolver {
         None
     }
 
-    /// The faces the platform draws a character of `script` in when the
-    /// face chosen for its run lacks it, those of them this resolver
-    /// finds, in the order [`get_glyph_link_fonts`] gives them for a run
-    /// whose face is of `style`.
+    /// The names of the faces the platform draws a character of `script` in when the face
+    /// chosen for its run lacks it, in the order [`get_glyph_link_fonts`] gives them for a run
+    /// whose face is of `style`. Each name is looked up by [`Self::resolve_linked`] when a
+    /// walk gets to it.
     ///
-    /// The default is none; `CjkFallbackResolver` answers from its
-    /// platform's list, and every wrapper forwards.
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+    /// The default is none; `CjkFallbackResolver` answers from its platform's list, and every
+    /// wrapper forwards.
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
         let _ = (style, script);
         Vec::new()
+    }
+
+    /// The face of a name [`Self::linked_names`] gave, found as a name the chain added is
+    /// ([`Self::resolve_added`]), so a name the machine holds under a mapped or a CJK fallback
+    /// name is found as the run's own families are.
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.resolve_added(name)
     }
 }
 

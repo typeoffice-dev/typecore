@@ -276,7 +276,9 @@ impl OpentypeTextMeasurer {
                         && Arc::ptr_eq(&held.shared_data(), &data)
                 });
                 if !held {
-                    let rank = order.rank_of(piece.face).unwrap_or(usize::MAX);
+                    let rank = order
+                        .rank_of(&*self.resolver, piece.face)
+                        .unwrap_or(usize::MAX);
                     picked.push((rank, Arc::clone(piece.face)));
                 }
             }

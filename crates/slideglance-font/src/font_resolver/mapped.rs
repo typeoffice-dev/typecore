@@ -143,16 +143,20 @@ impl<R: FontResolver> FontResolver for MappedFontResolver<R> {
         self.inner.declared_faces()
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        self.inner.chain_end_faces()
+    fn chain_end(&self) -> Option<&FaceList> {
+        self.inner.chain_end()
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
         self.inner.chain_end_waiting(text)
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        self.inner.linked_faces(style, script)
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        self.inner.linked_names(style, script)
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.inner.resolve_linked(name)
     }
 }
 

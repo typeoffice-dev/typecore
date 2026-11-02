@@ -143,33 +143,33 @@ impl<R: FontResolver> FontResolver for CjkFallbackResolver<R> {
         self.inner.declared_faces()
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        self.inner.chain_end_faces()
+    fn chain_end(&self) -> Option<&FaceList> {
+        self.inner.chain_end()
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
         self.inner.chain_end_waiting(text)
     }
 
-    /// The platform's list, each name looked up through this resolver,
-    /// so a name the machine holds under a mapped or a CJK fallback name
-    /// is found as the run's own families are. An inner link's own list
-    /// follows, each face once.
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        let mut out: Vec<Arc<FontFace>> = get_glyph_link_fonts(self.platform, style, script)
-            .iter()
-            .filter_map(|name| {
-                self.inner
-                    .resolve_added_answered(name)
-                    .map(|answer| answer.face)
-            })
-            .collect();
-        for face in self.inner.linked_faces(style, script) {
-            if !out.iter().any(|held| held.same_face(&face)) {
-                out.push(face);
+    /// The platform's list, then an inner link's own names, each once.
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> =
+            get_glyph_link_fonts(self.platform, style, script).to_vec();
+        for name in self.inner.linked_names(style, script) {
+            if !out.contains(&name) {
+                out.push(name);
             }
         }
         out
+    }
+
+    /// A name of the list looked up through the links inside this one, so a name the machine
+    /// holds under a mapped name is found as the run's own families are.
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.inner
+            .resolve_added_answered(name)
+            .map(|answer| answer.face)
+            .or_else(|| self.inner.resolve_linked(name))
     }
 }
 

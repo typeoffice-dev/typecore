@@ -161,7 +161,11 @@ impl OpentypeTextMeasurer {
                 }
                 let face = faces.slot(is_ea);
                 out.push(crate::fallback::faced_segment(
-                    face, stretch, options, fallbacks,
+                    face,
+                    stretch,
+                    options,
+                    &*self.resolver,
+                    fallbacks,
                 ));
                 stretch.clear();
             };

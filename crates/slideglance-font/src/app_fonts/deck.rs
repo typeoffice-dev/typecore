@@ -222,6 +222,7 @@ impl DeckFontResolver {
             }
             HostedLookup::Waiting(waiting) => {
                 hold::hold_run();
+                crate::lazy::note_wait(&waiting);
                 if let Some(report) = &self.report {
                     report.record_waiting(waiting);
                 }
@@ -261,6 +262,7 @@ impl DeckFontResolver {
         match self.app.lookup(family, style) {
             AppLookup::Face(face) => Some(face),
             AppLookup::Waiting(waiting) => {
+                crate::lazy::note_wait(&waiting);
                 if let Some(report) = &self.report {
                     report.record_waiting(waiting);
                 }

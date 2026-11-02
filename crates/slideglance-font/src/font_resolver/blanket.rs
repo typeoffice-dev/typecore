@@ -53,16 +53,20 @@ impl<T: FontResolver + ?Sized> FontResolver for &T {
         (**self).declared_faces()
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        (**self).chain_end_faces()
+    fn chain_end(&self) -> Option<&FaceList> {
+        (**self).chain_end()
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
         (**self).chain_end_waiting(text)
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        (**self).linked_faces(style, script)
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        (**self).linked_names(style, script)
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_linked(name)
     }
 }
 
@@ -116,16 +120,20 @@ impl<T: FontResolver + ?Sized> FontResolver for Box<T> {
         (**self).declared_faces()
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        (**self).chain_end_faces()
+    fn chain_end(&self) -> Option<&FaceList> {
+        (**self).chain_end()
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
         (**self).chain_end_waiting(text)
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        (**self).linked_faces(style, script)
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        (**self).linked_names(style, script)
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_linked(name)
     }
 }
 
@@ -179,15 +187,19 @@ impl<T: FontResolver + ?Sized> FontResolver for Arc<T> {
         (**self).declared_faces()
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        (**self).chain_end_faces()
+    fn chain_end(&self) -> Option<&FaceList> {
+        (**self).chain_end()
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
         (**self).chain_end_waiting(text)
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        (**self).linked_faces(style, script)
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        (**self).linked_names(style, script)
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        (**self).resolve_linked(name)
     }
 }
