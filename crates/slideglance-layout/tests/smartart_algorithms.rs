@@ -950,3 +950,40 @@ fn a_connector_on_the_document_point_joins_the_marks_it_names_on_the_ring_throug
     let sweep = (adj("adj2") - adj("adj1")).rem_euclid(21_600_000);
     assert!((sweep - 5_400_000).abs() <= 2, "{sweep}");
 }
+
+#[test]
+fn a_bent_connector_in_a_snake_leaves_by_the_side_that_faces_the_next_node_and_its_words_sit_in_its_middle()
+ {
+    // Four nodes, two to a row, joined by bent lines: the line between two nodes of a row
+    // runs from the right side of the first to the left side of the second, the one between
+    // rows from the bottom of the second node to the top of the third (the next in the row
+    // below, to its left). `begPad` -0.05 mm starts a line 1800 EMU inside the node it leaves
+    // and `endPad` 0.9 mm stops it 32400 EMU before the node it reaches; the words of the
+    // line are `connDist` times 0.05 wide and are not a shape of their own; the line is
+    // drawn behind the node before it (built-in `bprocess3`).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="snake"><dgm:param type="grDir" val="tL"/><dgm:param type="flowDir" val="row"/><dgm:param type="contDir" val="sameDir"/><dgm:param type="bkpt" val="endCnv"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" refType="w"/><dgm:constr type="w" for="ch" ptType="sibTrans" refType="w" refFor="ch" refPtType="node" fact="0.23"/><dgm:constr op="equ" type="sp" refType="w" refFor="ch" refForName="s"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="0.6"/></dgm:constrLst></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="s"><dgm:alg type="conn"><dgm:param type="connRout" val="bend"/><dgm:param type="dim" val="1D"/><dgm:param type="begPts" val="midR bCtr"/><dgm:param type="endPts" val="midL tCtr"/></dgm:alg><dgm:shape type="conn" zOrderOff="-2"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="begPad" val="-0.05"/><dgm:constr type="endPad" val="0.9"/><dgm:constr type="userA" for="ch" refType="connDist"/></dgm:constrLst><dgm:layoutNode name="t"><dgm:alg type="tx"/><dgm:shape type="rect" hideGeom="true"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="userA"/><dgm:constr type="w" refType="userA" fact="0.05"/><dgm:constr type="h" val="1"/></dgm:constrLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let items = [leaf("A"), leaf("B"), leaf("C"), leaf("D")];
+    let shapes = run(&items, root, 8_128_000.0, 5_418_667.0);
+    let names: Vec<&str> = shapes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["s", "n", "s", "n", "s", "n", "n"]);
+    let (nodes, lines) = (boxes(&shapes, "n"), boxes(&shapes, "s"));
+    let near = |x: i64, y: i64| assert!((x - y).abs() <= 1, "{x} {y}");
+    // Between two nodes of the first row.
+    let (a, b) = (nodes[0], nodes[1]);
+    near(lines[0].0, a.0 + a.2 - 1800);
+    near(lines[0].2, b.0 - (a.0 + a.2) + 1800 - 32400);
+    // Between the rows: from the bottom of the second node down to the top of the third.
+    let (second, third) = (nodes[1], nodes[2]);
+    let sibling = shapes.iter().filter(|s| s.name == "s").nth(1).unwrap();
+    near(sibling.frame.y, second.1 + second.3 - 1800);
+    near(sibling.frame.x, third.0 + third.2 / 2);
+    assert!(sibling.path.as_ref().is_some_and(|p| p.len() == 4));
+    // The words: a text frame 0.05 of the distance between the line's points wide, in the
+    // middle of the line.
+    let first = shapes.iter().find(|s| s.name == "s").unwrap();
+    near(first.text_frame.cx, (b.0 - (a.0 + a.2)) * 5 / 100);
+    near(
+        first.text_frame.x + first.text_frame.cx / 2,
+        first.frame.x + first.frame.cx / 2,
+    );
+}
