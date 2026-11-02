@@ -39,9 +39,11 @@ use sha2::{Digest, Sha256};
 use crate::hosted::{HOSTED_GROUP, HostedFonts};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::installed::InstalledFonts;
+use crate::lazy::FaceList;
 use crate::opentype::{FontError, FontFace};
 use crate::text_measurer::FontStyle;
 
+pub mod coverage;
 mod deck;
 
 pub use deck::{DeckFontResolver, InstalledSeen};
@@ -696,17 +698,27 @@ impl AppFonts {
     }
 
     /// The regular faces of [`LAST_RESORT_FAMILIES`] in order, leaving out any that fail to
-    /// read. When the set reads none of them and reads the installed faces
+    /// read, every one read. When the set reads none of them and reads the installed faces
     /// ([`Self::with_installed`]), the installed faces of those families and then of the
     /// operating system's own ([`InstalledFonts::last_resort_faces`]), then the hosted faces of
     /// those families ([`HostedFonts::last_resort_faces`]): a desktop app whose app set is
-    /// missing still draws every run.
+    /// missing still draws every run. A chain does not read the list whole; it asks
+    /// [`Self::last_resort_list`] entry by entry.
     #[must_use]
     pub fn last_resort_faces(&self) -> Vec<Arc<FontFace>> {
         let own = self.own_last_resort_faces();
-        if !own.is_empty() {
-            return own;
+        if own.is_empty() {
+            self.rescue_faces()
+        } else {
+            own
         }
+    }
+
+    /// The faces a chain ends in when the set reads none of its own: the installed faces of
+    /// [`LAST_RESORT_FAMILIES`] and of the operating system's own, then the hosted faces of
+    /// those families.
+    #[must_use]
+    pub fn rescue_faces(&self) -> Vec<Arc<FontFace>> {
         let mut faces: Vec<Arc<FontFace>> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(installed) = &self.installed {
@@ -718,6 +730,24 @@ impl AppFonts {
         faces
     }
 
+    /// Whether the set reads installed or hosted faces that could stand in for its own
+    /// last-resort faces ([`Self::rescue_faces`]).
+    #[must_use]
+    pub fn has_rescue(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.installed.is_some() {
+            return true;
+        }
+        self.hosted.is_some()
+    }
+
+    /// The faces the chain ends in as a list that reads an entry when a walk asks for it: the
+    /// regular faces of [`LAST_RESORT_FAMILIES`] in order.
+    #[must_use]
+    pub fn last_resort_list(self: &Arc<Self>) -> FaceList {
+        FaceList::of_app(self, LAST_RESORT_FAMILIES)
+    }
+
     /// The set's own regular faces of [`LAST_RESORT_FAMILIES`], the installed faces left out.
     fn own_last_resort_faces(&self) -> Vec<Arc<FontFace>> {
         LAST_RESORT_FAMILIES
@@ -726,27 +756,46 @@ impl AppFonts {
             .collect()
     }
 
-    /// The files of [`LAST_RESORT_FAMILIES`] that have not arrived, each with its family, in
-    /// that order: what a character none of [`last_resort_faces`](Self::last_resort_faces)
-    /// carries waits for, the one of its script.
+    /// The file of `family` in `style` when it has not arrived, asking for it.
     #[must_use]
-    pub fn last_resort_waiting(&self) -> Vec<(&'static str, WaitingFace)> {
-        LAST_RESORT_FAMILIES
-            .iter()
-            .filter_map(|family| match self.lookup(family, FontStyle::default()) {
-                AppLookup::Waiting(waiting) => Some((*family, waiting)),
-                AppLookup::Face(_) | AppLookup::Absent => None,
-            })
-            .collect()
+    pub fn waiting_of(&self, family: &str, style: FontStyle) -> Option<WaitingFace> {
+        match self.lookup(family, style) {
+            AppLookup::Waiting(waiting) => Some(waiting),
+            AppLookup::Face(_) | AppLookup::Absent => None,
+        }
     }
 
-    /// Whether a chain over the set ends in at least one face
-    /// ([`last_resort_faces`](Self::last_resort_faces)). A set over a missing folder or a source
-    /// with none of the files reads none of its own, and without installed faces no run finds a
-    /// face; [`failures`](Self::failures) says why.
+    /// Whether the set's regular face of `family` may carry `ch`: false only when the set
+    /// knows without reading the file that it has no glyph for it. A family the set does not
+    /// know may carry anything.
+    #[must_use]
+    pub fn may_carry(&self, family: &str, ch: char) -> bool {
+        let wanted = AppStyle::of(FontStyle::default());
+        self.files
+            .iter()
+            .position(|file| {
+                (file.style == wanted || file.style == AppStyle::Variable)
+                    && Self::answers_to(file, family)
+            })
+            .is_none_or(|index| coverage::may_carry(&self.files[index].sha256, ch))
+    }
+
+    /// Whether a chain over the set ends in at least one face. The list is asked entry by
+    /// entry, in order, up to the first face or the first file that has not arrived (a face
+    /// that will come, so none is asked after it): a set over a missing folder or a source
+    /// with none of the files reads none of its own, and without installed faces no run finds
+    /// a face; [`failures`](Self::failures) says why. A set none of whose files has arrived
+    /// reads no face yet.
     #[must_use]
     pub fn reads_a_face(&self) -> bool {
-        !self.last_resort_faces().is_empty()
+        for family in LAST_RESORT_FAMILIES {
+            match self.lookup(family, FontStyle::default()) {
+                AppLookup::Face(_) => return true,
+                AppLookup::Waiting(_) => return false,
+                AppLookup::Absent => {}
+            }
+        }
+        !self.rescue_faces().is_empty()
     }
 
     /// Whether the set reads at least one of its own [`LAST_RESORT_FAMILIES`] faces, the
@@ -754,9 +803,12 @@ impl AppFonts {
     /// installed.
     #[must_use]
     pub fn reads_an_own_face(&self) -> bool {
-        LAST_RESORT_FAMILIES
-            .iter()
-            .any(|family| self.face(family, FontStyle::default()).is_some())
+        LAST_RESORT_FAMILIES.iter().any(|family| {
+            matches!(
+                self.lookup(family, FontStyle::default()),
+                AppLookup::Face(_)
+            )
+        })
     }
 
     /// Fails when the set reads no face ([`reads_a_face`](Self::reads_a_face)), naming the first

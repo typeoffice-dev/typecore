@@ -112,8 +112,7 @@ pub fn deck_resolver_parsed(
         CjkPlatform::MacOs,
         Arc::clone(report),
     );
-    LastResortResolver::new(chain, app.last_resort_faces(), Arc::clone(report))
-        .waiting_for(app.last_resort_waiting())
+    LastResortResolver::with_list(chain, app.last_resort_list(), Arc::clone(report))
 }
 
 /// One font file of a set with every face of it parsed, and the family it is registered

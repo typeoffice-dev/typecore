@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::drawn_fonts::Walk;
+use crate::lazy::Picked;
 
 /// The outermost link of the chain: it ends the chain with a face, and
 /// it labels what the links inside it did.
@@ -33,11 +34,7 @@ use crate::drawn_fonts::Walk;
 ///    with a report of its own.
 pub struct LastResortResolver<R: FontResolver> {
     inner: R,
-    last_resort: Vec<Arc<FontFace>>,
-    last_resort_families: Vec<String>,
-    /// The chain-end files that have not arrived, each with its family, in chain order
-    /// ([`Self::waiting_for`]).
-    waiting: Vec<(&'static str, WaitingFace)>,
+    last_resort: FaceList,
     report: Arc<FontReport>,
 }
 
@@ -49,48 +46,70 @@ impl<R: FontResolver> LastResortResolver<R> {
     /// feature, where a run with no face left to try is recorded as
     /// [`FontStep::Unresolved`].
     pub fn new(inner: R, last_resort: Vec<Arc<FontFace>>, report: Arc<FontReport>) -> Self {
-        let last_resort_families = last_resort
-            .iter()
-            .map(|face| {
-                face.family_name()
-                    .unwrap_or_else(|| crate::app_fonts::LAST_RESORT_FAMILIES[0].to_string())
-            })
-            .collect();
+        Self::with_list(inner, FaceList::ready(last_resort), report)
+    }
+
+    /// Wraps `inner`, ending its chain with the entries of `last_resort`, each read when a
+    /// walk asks for it ([`crate::AppFonts::last_resort_list`]).
+    pub fn with_list(inner: R, last_resort: FaceList, report: Arc<FontReport>) -> Self {
         Self {
             inner,
-            last_resort,
-            last_resort_families,
-            waiting: Vec::new(),
+            last_resort: last_resort.with_report(&report),
             report,
         }
     }
 
-    /// Ends the chain also in the files of `waiting`, each with the family it is, which have
-    /// not arrived: a character none of the faces carries waits for the one of its script
-    /// ([`FontResolver::chain_end_waiting`]).
-    #[must_use]
-    pub fn waiting_for(mut self, waiting: Vec<(&'static str, WaitingFace)>) -> Self {
-        self.waiting = waiting;
-        self
-    }
-
     /// Records `face` as the step that answered for `requested` and
     /// hands it back.
-    fn answer(&self, requested: &str, index: usize) -> Option<Arc<FontFace>> {
-        let face = self.last_resort.get(index)?;
-        self.report.record(
-            requested,
-            FontStep::LastResort,
-            self.last_resort_families.get(index).map(String::as_str),
-        );
-        Some(Arc::clone(face))
+    fn answer(&self, requested: &str, face: Arc<FontFace>) -> Arc<FontFace> {
+        let family = face
+            .family_name()
+            .unwrap_or_else(|| crate::app_fonts::LAST_RESORT_FAMILIES[0].to_string());
+        self.report
+            .record(requested, FontStep::LastResort, Some(&family));
+        face
+    }
+
+    /// Whether the chain ends in a list at all. A list whose entries all prove unreadable
+    /// answers nothing, which [`Self::end`] records as unresolved.
+    fn ends_in_a_face(&self) -> bool {
+        !self.last_resort.is_empty()
+    }
+
+    /// What the walk over the list ended on: its face, answered as the last resort for
+    /// `requested`; a file that will give one, which the run waits for; or nothing, recorded
+    /// as unresolved and left to the link inside.
+    fn end(
+        &self,
+        requested: &str,
+        picked: Picked,
+        inner: impl FnOnce() -> Option<Arc<FontFace>>,
+    ) -> Option<Arc<FontFace>> {
+        Self::wait_for(picked.waiting.as_ref());
+        match picked.face {
+            Some(face) => Some(self.answer(requested, face)),
+            None if picked.waiting.is_some() => None,
+            None => {
+                self.report.record(requested, FontStep::Unresolved, None);
+                inner()
+            }
+        }
+    }
+
+    /// Notes a file the walk for a run's face stopped at, to the drawing under way: the run
+    /// waits for it.
+    fn wait_for(waiting: Option<&WaitingFace>) {
+        if let Some(waiting) = waiting {
+            let _walk = Walk::start();
+            crate::drawn_fonts::note_waiting(waiting);
+        }
     }
 }
 
 impl<R: FontResolver> FontResolver for LastResortResolver<R> {
     fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
         let face = self.inner.resolve(name);
-        if face.is_none() && self.last_resort.is_empty() {
+        if face.is_none() && !self.ends_in_a_face() {
             // Nothing answered and there is no face to end on, so this
             // is the last word on `name` rather than one step of a
             // walk. A caller that sizes text still has to size it, and
@@ -114,7 +133,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         // What `resolve` answers, with the inner chain's own account of
         // which step answered rather than the name read as supplied.
         let answer = self.inner.resolve_answered(name);
-        if answer.is_none() && self.last_resort.is_empty() {
+        if answer.is_none() && !self.ends_in_a_face() {
             self.report.record(name, FontStep::Unresolved, None);
         }
         answer
@@ -122,7 +141,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
 
     fn resolve_added(&self, name: &str) -> Option<Arc<FontFace>> {
         let face = self.inner.resolve_added(name);
-        if face.is_none() && self.last_resort.is_empty() {
+        if face.is_none() && !self.ends_in_a_face() {
             self.report.record(name, FontStep::Unresolved, None);
         }
         face
@@ -130,7 +149,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
 
     fn resolve_added_answered(&self, name: &str) -> Option<Answer> {
         let answer = self.inner.resolve_added_answered(name);
-        if answer.is_none() && self.last_resort.is_empty() {
+        if answer.is_none() && !self.ends_in_a_face() {
             self.report.record(name, FontStep::Unresolved, None);
         }
         answer
@@ -169,7 +188,7 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
     }
 
     fn last_resort(&self, requested: &str) -> Option<Arc<FontFace>> {
-        if self.last_resort.is_empty() {
+        if !self.ends_in_a_face() {
             // No last-resort face, so this run draws nothing. Saying so is
             // the whole point of the row: the symptom is silence.
             self.report.record(requested, FontStep::Unresolved, None);
@@ -178,25 +197,23 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
         // The first of the list, because this is the answer for a
         // family name and there is no text to choose on. A caller with
         // the run's text in hand asks `last_resort_for_text` instead.
-        self.answer(requested, 0)
+        let picked = self.last_resort.first();
+        self.end(requested, picked, || self.inner.last_resort(requested))
     }
 
     fn last_resort_for_text(&self, requested: &str, text: &str) -> Option<Arc<FontFace>> {
-        if self.last_resort.is_empty() {
+        if !self.ends_in_a_face() {
             self.report.record(requested, FontStep::Unresolved, None);
             return self.inner.last_resort_for_text(requested, text);
         }
-        // `face_for_text` and not a walk of this struct's own: the
-        // measurer picks from its list with that same function, and two
+        // `FaceList::face_for_text` and not a walk of this struct's own:
+        // the measurer picks from its list with the same rule, and two
         // walks configured alike are how a line comes to be drawn in
         // one face and laid out in another.
-        let chosen = crate::last_resort::face_for_text(&self.last_resort, text)?;
-        let index = self
-            .last_resort
-            .iter()
-            .position(|face| Arc::ptr_eq(face, chosen))
-            .unwrap_or(0);
-        self.answer(requested, index)
+        let picked = self.last_resort.face_for_text(text);
+        self.end(requested, picked, || {
+            self.inner.last_resort_for_text(requested, text)
+        })
     }
 
     fn resolve_variant_face(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
@@ -212,28 +229,29 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
     }
 
     fn chain_end_waiting(&self, text: &str) -> Option<WaitingFace> {
-        let family = text.chars().next().map(chain_end_family);
-        self.waiting
-            .iter()
-            .find(|(f, _)| Some(*f) == family)
-            .or_else(|| self.waiting.first())
-            .map(|(_, waiting)| waiting.clone())
+        let family = text.chars().next().map(chain_end_family)?;
+        self.last_resort
+            .waiting_of(family)
             .or_else(|| self.inner.chain_end_waiting(text))
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        // The faces this link ends the chain in, the same list
-        // `last_resort_for_text` picks from; an inner link ending in
-        // faces of its own is reached only when this one holds none.
+    fn chain_end(&self) -> Option<&FaceList> {
+        // The list this link ends the chain in, the same one
+        // `last_resort_for_text` picks from; an inner link ending in a
+        // list of its own is reached only when this one holds none.
         if self.last_resort.is_empty() {
-            self.inner.chain_end_faces()
+            self.inner.chain_end()
         } else {
-            self.last_resort.clone()
+            Some(&self.last_resort)
         }
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        self.inner.linked_faces(style, script)
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        self.inner.linked_names(style, script)
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.inner.resolve_linked(name)
     }
 }
 

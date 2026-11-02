@@ -2,18 +2,20 @@
 
 use super::*;
 
-/// The platform's linked faces ([`FontResolver::linked_faces`]) for the
+/// The names of the platform's linked faces ([`FontResolver::linked_names`]) for the
 /// scripts a text holds: one list for every East Asian script, since the
 /// platform's East Asian list does not depend on which of the four a
-/// character belongs to, and one per complex script.
+/// character belongs to, and one per complex script. A name is looked up
+/// ([`FontResolver::resolve_linked`]) when a walk gets to it, so the faces of a
+/// list a character does not reach are not read.
 #[derive(Clone, Default)]
 pub struct LinkedFaces {
-    east_asian: Vec<Arc<FontFace>>,
-    complex: Vec<(Script, Vec<Arc<FontFace>>)>,
+    east_asian: Vec<&'static str>,
+    complex: Vec<(Script, Vec<&'static str>)>,
 }
 
 impl LinkedFaces {
-    /// The lists `resolver` answers for a run whose face is of `style`
+    /// The names `resolver` lists for a run whose face is of `style`
     /// and whose `lang` is `lang`, for every script `text` holds, each
     /// character of the script the run's split gives it
     /// ([`crate::split_run_by_script`]): under an East Asian language the
@@ -33,20 +35,20 @@ impl LinkedFaces {
             if script.is_ea() && script != Script::Pua {
                 if !east_asian_asked {
                     east_asian_asked = true;
-                    linked.east_asian = resolver.linked_faces(style, Script::SharedCjk);
+                    linked.east_asian = resolver.linked_names(style, Script::SharedCjk);
                 }
             } else if script.is_complex() && !linked.complex.iter().any(|(held, _)| *held == script)
             {
                 linked
                     .complex
-                    .push((script, resolver.linked_faces(style, script)));
+                    .push((script, resolver.linked_names(style, script)));
             }
         }
         linked
     }
 
     /// The faces a cluster of `script` asks.
-    pub(super) fn of(&self, script: Script) -> &[Arc<FontFace>] {
+    pub(super) fn of(&self, script: Script) -> &[&'static str] {
         if script.is_ea() && script != Script::Pua {
             return &self.east_asian;
         }

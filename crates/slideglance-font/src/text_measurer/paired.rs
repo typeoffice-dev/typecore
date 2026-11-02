@@ -319,7 +319,7 @@ impl<'a> PairedTextMeasurer<'a> {
         theme_fallback: Option<&str>,
         options: ShapeOptions,
     ) -> crate::fallback::FacedSegment {
-        let segment = crate::fallback::faced_segment(face, text, options, || {
+        let segment = crate::fallback::faced_segment(face, text, options, self.resolver, || {
             let key = FallbackKey {
                 families: [
                     props.font_family.clone(),

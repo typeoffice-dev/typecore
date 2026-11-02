@@ -132,25 +132,26 @@ impl FontResolver for ChainFontResolver {
             .find_map(|r| r.chain_end_waiting(text))
     }
 
-    fn chain_end_faces(&self) -> Vec<Arc<FontFace>> {
-        self.resolvers
-            .iter()
-            .flat_map(FontResolver::chain_end_faces)
-            .collect()
+    fn chain_end(&self) -> Option<&FaceList> {
+        self.resolvers.iter().find_map(|r| r.chain_end())
     }
 
-    fn linked_faces(&self, style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
-        let mut out: Vec<Arc<FontFace>> = Vec::new();
-        for face in self
+    fn linked_names(&self, style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = Vec::new();
+        for name in self
             .resolvers
             .iter()
-            .flat_map(|r| r.linked_faces(style, script))
+            .flat_map(|r| r.linked_names(style, script))
         {
-            if !out.iter().any(|held| held.same_face(&face)) {
-                out.push(face);
+            if !out.contains(&name) {
+                out.push(name);
             }
         }
         out
+    }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.resolvers.iter().find_map(|r| r.resolve_linked(name))
     }
 }
 

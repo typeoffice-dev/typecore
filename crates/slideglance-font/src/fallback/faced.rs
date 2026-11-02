@@ -11,9 +11,12 @@ use crate::drawn_fonts::{Walk, note_waiting};
 /// called, so a segment its face carries costs what it cost before.
 /// Otherwise every grapheme cluster `primary` lacks is given the first
 /// face of `fallbacks` that carries it ([`FallbackFaces`] states the
-/// order), neighbouring clusters of one face are joined, and each piece
-/// is shaped in its face with the rest of the segment as context. A
-/// cluster no face carries stays with `primary`.
+/// order), looked up through `resolver` as the walk gets to it, so no
+/// face after the one that carries the cluster is read; neighbouring
+/// clusters of one face are joined, and each piece is shaped in its
+/// face with the rest of the segment as context. A cluster no face
+/// carries stays with `primary`, and so does one whose walk stopped at
+/// a file that has not arrived.
 ///
 /// A variable fallback face is pinned to the run's weight and slant
 /// ([`crate::variants::pin_axes`]), as the chosen face is.
@@ -22,6 +25,7 @@ pub fn faced_segment(
     primary: &Arc<FontFace>,
     text: &str,
     options: ShapeOptions,
+    resolver: &dyn FontResolver,
     fallbacks: impl FnOnce() -> FallbackFaces,
 ) -> FacedSegment {
     let right_to_left = !options.upright && direction_of(text) == rustybuzz::Direction::RightToLeft;
@@ -45,7 +49,7 @@ pub fn faced_segment(
         return whole(glyphs, Vec::new());
     }
     let fallbacks = fallbacks();
-    let (runs, uncovered) = runs_of_faces(primary, &fallbacks, text);
+    let (runs, uncovered) = runs_of_faces(primary, resolver, &fallbacks, text);
     if runs.len() == 1 && runs[0].1.is_none() {
         return whole(glyphs, uncovered);
     }
@@ -78,6 +82,7 @@ pub fn faced_segment(
 /// joined: `None` for `primary`. Beside it, the clusters no face carried.
 fn runs_of_faces(
     primary: &FontFace,
+    resolver: &dyn FontResolver,
     fallbacks: &FallbackFaces,
     text: &str,
 ) -> (Vec<FaceRun>, Vec<Range<usize>>) {
@@ -92,21 +97,9 @@ fn runs_of_faces(
             )
         })
         .collect();
-    // Every face a lacking cluster may ask, each parsed once for the
-    // segment: a parse walks the face's tables, and `glyph_index` on the
-    // face itself would parse again for every character.
-    let mut candidate_faces: Vec<Arc<FontFace>> = Vec::new();
-    for (_, cluster, carried) in &clusters {
-        if *carried {
-            continue;
-        }
-        for face in fallbacks.candidates_for(cluster) {
-            if !candidate_faces.iter().any(|held| held.same_face(face)) {
-                candidate_faces.push(Arc::clone(face));
-            }
-        }
-    }
-    let parsed: Vec<Face<'_>> = candidate_faces.iter().map(|face| face.face()).collect();
+    // What the list answered for each distinct cluster of the segment: a cluster that occurs
+    // again takes the answer, and the list is not walked twice for it.
+    let mut answered: Vec<(&str, Found)> = Vec::new();
     // For each cluster, the face that draws it: `None` for `primary`.
     let mut assigned: Vec<FaceRun> = Vec::new();
     let mut uncovered: Vec<Range<usize>> = Vec::new();
@@ -115,18 +108,21 @@ fn runs_of_faces(
             assigned.push((range, None));
             continue;
         }
-        let chosen = fallbacks.candidates_for(cluster).into_iter().find(|face| {
-            candidate_faces
-                .iter()
-                .position(|held| held.same_face(face))
-                .and_then(|index| parsed.get(index))
-                .is_some_and(|parsed| carries(parsed, cluster))
-        });
-        if let Some(face) = chosen {
-            assigned.push((range, Some(Arc::clone(face))));
-        } else {
-            uncovered.push(range.clone());
-            assigned.push((range, None));
+        let found = match answered.iter().find(|(held, _)| *held == cluster) {
+            Some((_, found)) => found.clone(),
+            None => {
+                let found = fallbacks.find(resolver, cluster);
+                answered.push((cluster, found.clone()));
+                found
+            }
+        };
+        match found {
+            Found::Face(face) => assigned.push((range, Some(face))),
+            Found::Waiting(_) => assigned.push((range, None)),
+            Found::Nowhere => {
+                uncovered.push(range.clone());
+                assigned.push((range, None));
+            }
         }
     }
     // Neighbouring clusters of one face become one piece.
@@ -168,7 +164,7 @@ pub fn faced_run_segment(
     theme_fallback: Option<&str>,
     options: ShapeOptions,
 ) -> FacedSegment {
-    let segment = faced_segment(primary, text, options, || {
+    let segment = faced_segment(primary, text, options, resolver, || {
         FallbackFaces::for_run(resolver, props, script, text, script_fonts, theme_fallback)
     });
     wait_for_uncovered(resolver, &segment);

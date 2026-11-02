@@ -85,6 +85,7 @@ pub mod item_breaks;
 pub mod kinsoku;
 pub mod last_resort;
 pub mod latin_defaults;
+pub mod lazy;
 pub mod line_metrics;
 pub mod mapping;
 pub mod memoising;
@@ -158,6 +159,7 @@ pub use kinsoku::{
 };
 pub use last_resort::face_for_text;
 pub use latin_defaults::{get_latin_os_defaults, get_missing_face_substitutes};
+pub use lazy::{FaceList, Picked, Probe};
 pub use mapping::{
     DEFAULT_FONT_MAPPING, FontMapping, create_font_mapping, default_font_mapping, get_mapped_font,
 };

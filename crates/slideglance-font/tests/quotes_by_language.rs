@@ -40,16 +40,23 @@ impl FontResolver for Linked {
         self.inner.declared_faces()
     }
 
-    fn linked_faces(&self, _style: GlyphLinkStyle, script: Script) -> Vec<Arc<FontFace>> {
+    fn linked_names(&self, _style: GlyphLinkStyle, script: Script) -> Vec<&'static str> {
         if script.is_ea() && script != Script::Pua {
-            vec![Arc::clone(&self.east_asian)]
+            vec![LINKED]
         } else {
             Vec::new()
         }
     }
+
+    fn resolve_linked(&self, name: &str) -> Option<Arc<FontFace>> {
+        (name == LINKED).then(|| Arc::clone(&self.east_asian))
+    }
 }
 
 const RUN_FACE: &str = "Slideglance Test Pair";
+
+/// The name the platform links the East Asian face under.
+const LINKED: &str = "Linked East Asian";
 
 /// The family of the face `ch` is drawn in for a run of `lang` and `alt_lang` whose only
 /// face, the test pair's regular file, lacks it, the platform linking Noto Sans CJK KR for
@@ -79,7 +86,9 @@ fn drawn_in(ch: char, lang: &str, alt_lang: Option<&str>) -> Option<String> {
         &ScriptFontContext::empty(),
         None,
     );
-    faces.face_carrying(&text).and_then(|f| f.family_name())
+    faces
+        .face_carrying(&resolver, &text)
+        .and_then(|f| f.family_name())
 }
 
 #[test]

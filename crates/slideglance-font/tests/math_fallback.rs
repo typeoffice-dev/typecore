@@ -35,7 +35,7 @@ fn drawn_in(ch: char, lang: &str, ea: bool) -> Option<String> {
         &ScriptFontContext::empty(),
         None,
     );
-    let carrier: Option<Arc<FontFace>> = faces.face_carrying(&text);
+    let carrier: Option<Arc<FontFace>> = faces.face_carrying(&resolver, &text);
     carrier.and_then(|f| f.family_name())
 }
 
