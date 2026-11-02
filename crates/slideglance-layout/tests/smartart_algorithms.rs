@@ -863,3 +863,18 @@ fn an_arrow_has_a_stem_of_six_tenths_of_its_head_and_a_head_half_as_long_unless_
         vec![("adj1".to_string(), 50_000), ("adj2".to_string(), 20_000)]
     );
 }
+
+#[test]
+fn a_curved_connector_between_two_marks_is_the_arc_of_its_diameter_through_them() {
+    // Two marks 1 mm square, at the top and the right of a circle of 100 mm: the arrow runs
+    // a quarter turn clockwise from the first to the second on the circle of the
+    // connector's `diam`, the box the circle's with half the thickness (0.6 of the 10 mm
+    // height) and the head's width added (built-in `cycle8`: the arrows of the wedges).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="ma" val="50"/><dgm:constr type="t" for="ch" forName="ma" val="0"/><dgm:constr type="w" for="ch" forName="ma" val="1"/><dgm:constr type="h" for="ch" forName="ma" val="1"/><dgm:constr type="l" for="ch" forName="mb" val="100"/><dgm:constr type="t" for="ch" forName="mb" val="50"/><dgm:constr type="w" for="ch" forName="mb" val="1"/><dgm:constr type="h" for="ch" forName="mb" val="1"/><dgm:constr type="l" for="ch" forName="arc" val="0"/><dgm:constr type="t" for="ch" forName="arc" val="0"/></dgm:constrLst><dgm:layoutNode name="ma"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode><dgm:layoutNode name="mb"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode><dgm:forEach axis="ch" ptType="node"><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1" hideLastTrans="false"><dgm:layoutNode name="arc" styleLbl="node1"><dgm:alg type="conn"><dgm:param type="connRout" val="curve"/><dgm:param type="srcNode" val="ma"/><dgm:param type="dstNode" val="mb"/><dgm:param type="begPts" val="tL"/><dgm:param type="endPts" val="tL"/><dgm:param type="begSty" val="noArr"/><dgm:param type="endSty" val="arr"/></dgm:alg><dgm:shape type="conn"/><dgm:presOf/><dgm:constrLst><dgm:constr type="h" val="10"/><dgm:constr type="diam" val="100"/><dgm:constr type="w" val="1"/><dgm:constr type="begPad" val="0"/><dgm:constr type="endPad" val="0"/></dgm:constrLst></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 7_200_000.0);
+    let arc = shapes.iter().find(|s| s.name == "arc").expect("an arc");
+    assert_eq!(arc.preset, "circularArrow");
+    assert_eq!(arc.frame.cx, 4_068_000);
+    let adj = |n: &str| arc.adjust.iter().find(|(k, _)| k == n).unwrap().1;
+    assert_eq!(adj("adj4"), 16_200_000);
+}
