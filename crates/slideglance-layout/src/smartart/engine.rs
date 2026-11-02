@@ -226,6 +226,8 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     sequenced: RefCell<HashMap<(usize, u64, u64, u64), f64>>,
     /// Set while the children of a node are sized again with the heights tied by `op="equ"`.
     equalising: Cell<bool>,
+    /// Set while a bound (`lte`, `gte`) a list writes is evaluated.
+    listed_read: Cell<bool>,
     /// Set while a fitted node places its children for good: a spacing read from a child's
     /// size then reads the size the child was laid out at.
     laid_space: Cell<bool>,
@@ -249,6 +251,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             depth: Cell::new(0),
             sequenced: RefCell::new(HashMap::new()),
             equalising: Cell::new(false),
+            listed_read: Cell::new(false),
             laid_space: Cell::new(false),
         }
     }
@@ -378,6 +381,20 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             if size > 0.0 {
                 return Some(size);
             }
+        }
+        // A bound a list writes against another node's height reads it as the list wrote it,
+        // before the bound the node's own constraints put on its box (built-in `process3`: the
+        // shape behind a heading is held to 1.5 times the height its list gave the heading,
+        // not to 1.5 times the 0.4 of its width its box is held to).
+        if *k == C::H
+            && self.listed_read.get()
+            && self.tree.nodes[n]
+                .constraints
+                .iter()
+                .any(|c| c.kind == C::H && c.op == BoolOperator::Lte && c.for_ == R::SelfValue)
+            && let Some(x) = self.st[n].assigned.get(k)
+        {
+            return Some(self.st[n].ruled.get(k).copied().unwrap_or(*x) * self.st[n].scale.1);
         }
         let v = self.values(n);
         v.get(k).copied().or_else(|| edge(&v, k))
@@ -615,7 +632,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     }
                     continue;
                 }
-                let Some(x) = self.evaluate(owner, c, &own) else {
+                self.listed_read
+                    .set(matches!(c.op, BoolOperator::Lte | BoolOperator::Gte));
+                let evaluated = self.evaluate(owner, c, &own);
+                self.listed_read.set(false);
+                let Some(x) = evaluated else {
                     // An `op="equ"` without a value still ties its targets into one group.
                     if c.op == BoolOperator::Equ {
                         for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {

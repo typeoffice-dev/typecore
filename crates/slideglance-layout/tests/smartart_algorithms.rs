@@ -987,3 +987,14 @@ fn a_bent_connector_in_a_snake_leaves_by_the_side_that_faces_the_next_node_and_i
         first.frame.x + first.frame.cx / 2,
     );
 }
+
+#[test]
+fn a_bound_against_another_nodes_height_reads_the_height_its_list_gave_it() {
+    // `p` is 20 mm tall by its list and held by its own constraint to 0.05 of its 7.2 million
+    // EMU wide box, 360000; the shape behind it is held to 1.5 times the height the list gave
+    // `p`, 1080000, not to 1.5 times the 360000 its own bound leaves it (built-in `process3`).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="p" refType="w"/><dgm:constr type="h" for="ch" forName="p" val="20"/><dgm:constr type="w" for="ch" forName="q" refType="w"/><dgm:constr op="lte" type="h" for="ch" forName="q" refType="h" refFor="ch" refForName="p" fact="1.5"/><dgm:constr op="gte" type="h" for="ch" forName="q" refType="h" refFor="ch" refForName="p" fact="1.5"/></dgm:constrLst><dgm:layoutNode name="p" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr op="lte" type="h" refType="w" fact="0.05"/></dgm:constrLst></dgm:layoutNode><dgm:layoutNode name="q"><dgm:alg type="sp"/><dgm:shape type="rect"/><dgm:presOf/></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 3_600_000.0);
+    assert_eq!(boxes(&shapes, "p")[0].3, 360_000);
+    assert_eq!(boxes(&shapes, "q")[0].3, 1_080_000);
+}
