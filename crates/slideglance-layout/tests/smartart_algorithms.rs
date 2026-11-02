@@ -485,3 +485,41 @@ fn an_equal_font_constraint_that_reads_another_nodes_size_joins_its_group() {
     assert_eq!(size("n1"), size("n2"));
     assert!(size("n1").is_some());
 }
+
+#[test]
+fn a_font_capped_by_lte_against_another_node_takes_the_size_that_node_ends_with() {
+    // The child text is set to 65 pt but no larger than its parent text's size, and the
+    // parent's long word fits only a small size: the child takes the parent's fitted size,
+    // not the 65 the parent started from (built-in `pieprocess`: `Child` against `Parent`).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" val="10"/><dgm:constr type="h" for="ch" ptType="node" val="10"/><dgm:constr type="primFontSz" for="des" forName="p" val="65"/><dgm:constr type="primFontSz" for="des" forName="c" val="65"/><dgm:constr op="lte" type="primFontSz" for="des" forName="c" refType="primFontSz" refFor="des" refForName="p"/><dgm:constr type="lMarg" for="des" ptType="node" val="0"/><dgm:constr type="rMarg" for="des" ptType="node" val="0"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="lin"/><dgm:layoutNode name="p" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="ch" ptType="node"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode><dgm:layoutNode name="c" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[It("A", vec![leaf("LONGLONGLONGLONG")])]),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let chars = if fit.paragraphs[0].text.is_empty() {
+                0.0
+            } else {
+                fit.paragraphs[0].text.chars().count() as f64
+            };
+            TextNeed {
+                fits: chars * pt * 10_000.0 <= fit.width + 1e-6,
+                height: 0.0,
+            }
+        },
+    )
+    .unwrap()
+    .shapes;
+    let size = |name: &str| {
+        shapes
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.text.as_ref())
+            .map(|t| t.paragraphs[0].size)
+    };
+    let (p, c) = (size("p").unwrap(), size("c").unwrap());
+    assert!(p < 6500);
+    assert_eq!(c, p);
+}
