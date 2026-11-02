@@ -44,6 +44,9 @@ pub(crate) struct Routed {
     pub head: bool,
     pub tail: bool,
     pub path: Option<Vec<PathCmd>>,
+    /// The preset a curved two-dimensional connector is drawn as (`blockArc` or the
+    /// `circularArrow` family), whose box is its route circle's.
+    pub preset: Option<String>,
 }
 
 /// The width PowerPoint gives the box of a straight vertical or horizontal line, which
@@ -140,6 +143,116 @@ pub(crate) fn is_round(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
         .as_ref()
         .and_then(|s| s.preset.as_deref())
         .is_some_and(|p| matches!(p, "ellipse" | "circle" | "donut" | "pie" | "blockArc"))
+}
+
+fn sq(v: f64) -> f64 {
+    v * v
+}
+
+/// A node's absolute box: left, top, width, height.
+type Rect4 = (f64, f64, f64, f64);
+
+/// What [`ring_arc`] decides: the preset, its adjust values as fractions of 100000, and the
+/// square box's left, top and side.
+struct RingArc {
+    preset: String,
+    adjust: Vec<f64>,
+    left: f64,
+    top: f64,
+    side: f64,
+}
+
+/// The arc of a curved two-dimensional connector between two nodes of a ring: its preset,
+/// the preset's adjust values as fractions of 100000, and its box (SmartArt.framework
+/// FUN_00208d6c, findings 「Window 31」; measurement built-in `cycle1`): the route is the
+/// ring circle from where it leaves the first node's outline to where it enters the
+/// second's, the thickness 0.6 of the connector's height, the head as wide as that height
+/// and half as long, and the box the circle's plus half the thickness and the head's width.
+fn ring_arc(
+    e: &Engine<'_, '_, '_, '_>,
+    c: usize,
+    ring: usize,
+    nodes: (usize, usize),
+    boxes: (Rect4, Rect4),
+) -> Option<RingArc> {
+    let (sb, db) = boxes;
+    let (rx, ry) = e.origin(ring);
+    let centre = (rx + e.st[ring].w / 2.0, ry + e.st[ring].h / 2.0);
+    let node_c = |b: Rect4| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
+    let (sc, dc) = (node_c(sb), node_c(db));
+    let radius = (sq(sc.0 - centre.0) + sq(sc.1 - centre.1)).sqrt();
+    if radius <= EPS || ((sq(dc.0 - centre.0) + sq(dc.1 - centre.1)).sqrt() - radius).abs() > 1.0 {
+        return None;
+    }
+    let angle = |p: (f64, f64)| libm::atan2(p.1 - centre.1, p.0 - centre.0);
+    let inside = |b: Rect4, round: bool, t: f64| {
+        let (x, y) = (
+            centre.0 + radius * libm::cos(t) - b.0 - b.2 / 2.0,
+            centre.1 + radius * libm::sin(t) - b.1 - b.3 / 2.0,
+        );
+        if round {
+            sq(x / (b.2 / 2.0)) + sq(y / (b.3 / 2.0)) <= 1.0
+        } else {
+            x.abs() <= b.2 / 2.0 && y.abs() <= b.3 / 2.0
+        }
+    };
+    // The angle past which the circle leaves (`dir` 1) or has not yet entered (`dir` -1) a node.
+    let edge = |b: Rect4, round: bool, dir: f64| {
+        let from = angle(node_c(b));
+        let (mut lo, mut hi) = (0.0, std::f64::consts::PI);
+        for _ in 0..80 {
+            let mid = (lo + hi) / 2.0;
+            if inside(b, round, from + dir * mid) {
+                lo = mid
+            } else {
+                hi = mid
+            }
+        }
+        from + dir * lo
+    };
+    let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
+    let a = turn(edge(sb, is_round(e, nodes.0), 1.0));
+    let b = turn(edge(db, is_round(e, nodes.1), -1.0));
+    let sweep = (b - a).rem_euclid(std::f64::consts::TAU);
+    let v = e.values(c);
+    let head_w = v.get(&C::H).copied()?;
+    let thick = head_w * DEFAULT_THICKNESS;
+    let diam = radius * 2.0;
+    let beg_arrow = param(e, c, P::BegSty, "noArr") == "arr";
+    let end_arrow = param(e, c, P::EndSty, "arr") != "noArr";
+    let units = 60_000.0 * 180.0 / std::f64::consts::PI;
+    let deg = |t: f64| (t * units + 0.5).floor() / 100_000.0;
+    if !beg_arrow && !end_arrow {
+        let side = diam + thick / 2.0;
+        return Some(RingArc {
+            preset: "blockArc".to_string(),
+            adjust: vec![deg(a), deg(b), thick / side],
+            left: centre.0 - side / 2.0,
+            top: centre.1 - side / 2.0,
+            side,
+        });
+    }
+    let head_len = (head_w / 2.0).min(radius * sweep);
+    let side = diam + thick / 2.0 + head_w;
+    let head = turn(2.0 * libm::asin(head_len / diam));
+    let (preset, tip, tail) = if beg_arrow && end_arrow {
+        ("leftRightCircularArrow", turn(b - head), a)
+    } else {
+        ("circularArrow", turn(b - head), a)
+    };
+    Some(RingArc {
+        preset: preset.to_string(),
+        adjust: vec![
+            (thick / side * 100_000.0 + 0.5).floor() / 100_000.0,
+            deg(head),
+            deg(tip),
+            deg(tail),
+            ((head_w / side * 100_000.0 - thick / side * 50_000.0) + 0.5).floor() / 100_000.0,
+        ],
+        left: centre.0 - side / 2.0,
+        top: centre.1 - side / 2.0,
+        side,
+    })
 }
 
 /// Routes every connector of the tree, filling `routed` by node.
@@ -340,6 +453,19 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                     routed[c].path = Some(path);
                 }
             }
+            continue;
+        }
+        if matches!(param(e, c, P::ConnRout, "stra"), "curve" | "longCurve")
+            && parent.is_some_and(|p| e.kind(p) == Some(A::Cycle))
+            && let Some(done) = ring_arc(e, c, parent.unwrap_or(0), (s, d), (sb, db))
+        {
+            routed[c].preset = Some(done.preset);
+            e.st[c].adj = done.adjust;
+            e.st[c].w = done.side;
+            e.st[c].h = done.side;
+            e.st[c].x = done.left - px;
+            e.st[c].y = done.top - py;
+            e.st[c].rot = 0.0;
             continue;
         }
         let ts = reach(sb.2, sb.3, ux, uy, is_round(e, s));

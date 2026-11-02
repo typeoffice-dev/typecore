@@ -422,3 +422,29 @@ fn a_height_a_list_carries_down_by_reference_is_read_after_the_box_it_refers_to_
     assert!(top.3 < 3_600_000, "the column scales the top box");
     assert_eq!(top.3, low.3);
 }
+
+#[test]
+fn a_curved_connector_between_ring_nodes_is_the_ring_arc_from_node_outline_to_node_outline() {
+    // Four square nodes 20 mm wide on a ring, curved connectors 10 mm tall between them
+    // (built-in `cycle1`): each connector is a `circularArrow` on the ring circle's box
+    // grown by half its thickness and its head's width, running from where the circle
+    // leaves one node to where it enters the next.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="cycle"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" val="20"/><dgm:constr type="h" for="ch" forName="n" val="20"/><dgm:constr type="w" for="ch" ptType="sibTrans" val="10"/><dgm:constr type="h" for="ch" ptType="sibTrans" val="10"/><dgm:constr type="sibSp" val="3"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1" hideLastTrans="false"><dgm:layoutNode name="c" styleLbl="node1"><dgm:alg type="conn"><dgm:param type="connRout" val="curve"/><dgm:param type="begPts" val="radial"/><dgm:param type="endPts" val="radial"/></dgm:alg><dgm:shape type="conn"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="begPad" val="0"/><dgm:constr type="endPad" val="0"/></dgm:constrLst></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let items = [leaf("A"), leaf("B"), leaf("C"), leaf("D")];
+    let shapes = run(&items, root, 7_200_000.0, 7_200_000.0);
+    let arcs: Vec<&Shape> = shapes.iter().filter(|s| s.name == "c").collect();
+    assert_eq!(arcs.len(), 4);
+    for a in &arcs {
+        assert_eq!(a.preset, "circularArrow");
+        assert_eq!(a.frame.cx, a.frame.cy);
+        assert!(((a.frame.x * 2 + a.frame.cx) / 2 - 3_600_000).abs() <= 1);
+    }
+    // The arrows are a quarter turn apart.
+    let tail: Vec<i64> = arcs
+        .iter()
+        .map(|a| a.adjust.iter().find(|(n, _)| n == "adj4").unwrap().1)
+        .collect();
+    for pair in tail.windows(2) {
+        assert!((pair[1] - pair[0]).rem_euclid(21_600_000) - 5_400_000 <= 1);
+    }
+}
