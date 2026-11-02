@@ -235,6 +235,12 @@ pub fn lay_out(
         // A text node that draws no geometry lays its text out in its own box on the shape
         // it is merged into.
         let text_frame = match carrier {
+            // Text that turns with a shape (`grav`, `none`) lays out in the text rectangle of
+            // the shape it is merged into, in the shape's own frame (built-in
+            // `opposingideas`: the label of a quarter-turned arrow).
+            Some(t) if !tx::upright_text(&e, t) && def.rot.rem_euclid(180.0) != 0.0 => {
+                tx::text_frame(&preset_name, frame, &guides)
+            }
             Some(t) => {
                 let (tx_, ty_) = e.origin(t);
                 Rect {

@@ -518,83 +518,93 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // A constraint may read a value the list sets after it (measurement `hier-two-roots`:
         // a `sibSp` from the boxes' width, written before that width), so the list is
         // evaluated twice and the second reading stands.
-        for (i, c) in list.iter().enumerate().chain(list.iter().enumerate()) {
-            if c.for_ == R::SelfValue || c.kind == C::None {
-                continue;
+        for pass in 0..2 {
+            // The node's own values that read what the list gave its children are worked out
+            // again for the second reading (built-in `arrow2`: `userA` from a child's height).
+            if pass == 1 {
+                own = self.values(owner);
+                own.insert(C::W, w);
+                own.insert(C::H, h);
             }
-            if c.unbounded && matches!(c.kind, C::W | C::H) {
-                for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
-                    let open = &mut self.st[t].open;
-                    if c.kind == C::W {
-                        open.0 = true;
-                    } else {
-                        open.1 = true;
-                    }
+            for (i, c) in list.iter().enumerate() {
+                if c.for_ == R::SelfValue || c.kind == C::None {
+                    continue;
                 }
-                continue;
-            }
-            let Some(x) = self.evaluate(owner, c, &own) else {
-                // An `op="equ"` without a value still ties its targets into one group.
-                if c.op == BoolOperator::Equ {
+                if c.unbounded && matches!(c.kind, C::W | C::H) {
                     for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
-                        self.st[t].groups.insert(c.kind.clone(), (owner, i));
+                        let open = &mut self.st[t].open;
+                        if c.kind == C::W {
+                            open.0 = true;
+                        } else {
+                            open.1 = true;
+                        }
                     }
+                    continue;
                 }
-                continue;
-            };
-            // An `op="equ"` that reads the same constraint of another node joins that node's
-            // group (built-in `opposingideas`: the second child text takes the first's size).
-            let joined = (c.op == BoolOperator::Equ && c.ref_kind == c.kind)
-                .then(|| {
-                    self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
-                        .first()
-                        .and_then(|r| self.st[*r].groups.get(&c.kind).copied())
-                })
-                .flatten();
-            let lte_source =
-                (c.op == BoolOperator::Lte && c.ref_kind == c.kind && unit(&c.kind) == Unit::Font)
+                let Some(x) = self.evaluate(owner, c, &own) else {
+                    // An `op="equ"` without a value still ties its targets into one group.
+                    if c.op == BoolOperator::Equ {
+                        for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                            self.st[t].groups.insert(c.kind.clone(), (owner, i));
+                        }
+                    }
+                    continue;
+                };
+                // An `op="equ"` that reads the same constraint of another node joins that node's
+                // group (built-in `opposingideas`: the second child text takes the first's size).
+                let joined = (c.op == BoolOperator::Equ && c.ref_kind == c.kind)
+                    .then(|| {
+                        self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                            .first()
+                            .and_then(|r| self.st[*r].groups.get(&c.kind).copied())
+                    })
+                    .flatten();
+                let lte_source = (c.op == BoolOperator::Lte
+                    && c.ref_kind == c.kind
+                    && unit(&c.kind) == Unit::Font)
                     .then(|| {
                         self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
                             .first()
                             .copied()
                     })
                     .flatten();
-            for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
-                let s = &mut self.st[t];
-                if c.ref_kind != C::None
-                    && c.ref_for != R::SelfValue
-                    && c.op == BoolOperator::None
-                    && c.ref_kind == C::H
-                    && c.kind == C::UserH
-                {
-                    s.refs.insert(c.kind.clone(), (owner, i));
-                } else {
-                    s.refs.remove(&c.kind);
-                }
-                if !matches!(c.op, BoolOperator::Gte | BoolOperator::Lte)
-                    || !s.assigned.contains_key(&c.kind)
-                {
-                    s.by.insert(c.kind.clone(), owner);
-                }
-                bound(&mut s.assigned, c, x);
-                match c.op {
-                    BoolOperator::Gte => {
-                        s.lower.insert(c.kind.clone(), x);
+                for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
+                    let s = &mut self.st[t];
+                    if c.ref_kind != C::None
+                        && c.ref_for != R::SelfValue
+                        && c.op == BoolOperator::None
+                        && c.ref_kind == C::H
+                        && c.kind == C::UserH
+                    {
+                        s.refs.insert(c.kind.clone(), (owner, i));
+                    } else {
+                        s.refs.remove(&c.kind);
                     }
-                    BoolOperator::Lte => {
-                        s.upper.insert(c.kind.clone(), x);
-                        if let Some(r) = lte_source {
-                            s.caps.insert(c.kind.clone(), r);
+                    if !matches!(c.op, BoolOperator::Gte | BoolOperator::Lte)
+                        || !s.assigned.contains_key(&c.kind)
+                    {
+                        s.by.insert(c.kind.clone(), owner);
+                    }
+                    bound(&mut s.assigned, c, x);
+                    match c.op {
+                        BoolOperator::Gte => {
+                            s.lower.insert(c.kind.clone(), x);
                         }
+                        BoolOperator::Lte => {
+                            s.upper.insert(c.kind.clone(), x);
+                            if let Some(r) = lte_source {
+                                s.caps.insert(c.kind.clone(), r);
+                            }
+                        }
+                        BoolOperator::Equ => {
+                            s.groups
+                                .insert(c.kind.clone(), joined.unwrap_or((owner, i)));
+                        }
+                        BoolOperator::None if unit(&c.kind) == Unit::Font => {
+                            s.groups.insert(c.kind.clone(), (owner, i));
+                        }
+                        _ => {}
                     }
-                    BoolOperator::Equ => {
-                        s.groups
-                            .insert(c.kind.clone(), joined.unwrap_or((owner, i)));
-                    }
-                    BoolOperator::None if unit(&c.kind) == Unit::Font => {
-                        s.groups.insert(c.kind.clone(), (owner, i));
-                    }
-                    _ => {}
                 }
             }
         }
