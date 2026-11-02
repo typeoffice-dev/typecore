@@ -925,3 +925,28 @@ fn a_long_curve_between_the_corners_of_marks_at_one_place_runs_nearly_all_the_wa
     let start = adj("adj4");
     assert!((start - 16_200_000).abs() < 100_000, "{start}");
 }
+
+#[test]
+fn a_connector_on_the_document_point_joins_the_marks_it_names_on_the_ring_through_them() {
+    // Three marks on a quarter of a ring (`stAng` 45, `spanAng` 90) and a headless curve
+    // between the first and the last by their centres: a `blockArc` on the circle the marks
+    // stand on, from the angle of one to the angle of the other, a quarter turn apart
+    // (built-in `verticalcurvedlist`: the arc beside the list).
+    let mark = |n: &str| {
+        format!(
+            r#"<dgm:layoutNode name="{n}"><dgm:alg type="sp"/><dgm:shape type="rect" hideGeom="true"/><dgm:presOf/></dgm:layoutNode>"#
+        )
+    };
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="cycle"><dgm:param type="stAng" val="45"/><dgm:param type="spanAng" val="90"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" ptType="all" forName="a" val="1"/><dgm:constr type="h" for="ch" forName="a" val="1"/><dgm:constr type="w" for="ch" forName="b" val="1"/><dgm:constr type="h" for="ch" forName="b" val="1"/><dgm:constr type="w" for="ch" forName="c" val="1"/><dgm:constr type="h" for="ch" forName="c" val="1"/><dgm:constr type="w" for="ch" forName="arc" val="1"/><dgm:constr type="h" for="ch" forName="arc" val="1"/></dgm:constrLst>{a}<dgm:layoutNode name="arc" styleLbl="node1"><dgm:alg type="conn"><dgm:param type="connRout" val="curve"/><dgm:param type="srcNode" val="a"/><dgm:param type="dstNode" val="c"/><dgm:param type="begPts" val="ctr"/><dgm:param type="endPts" val="ctr"/><dgm:param type="endSty" val="noArr"/></dgm:alg><dgm:shape type="conn"/><dgm:presOf/></dgm:layoutNode>{b}{c}</dgm:layoutNode>"#,
+        a = mark("a"),
+        b = mark("b"),
+        c = mark("c")
+    );
+    let shapes = run(&[leaf("A")], &root, 7_200_000.0, 7_200_000.0);
+    let arc = shapes.iter().find(|s| s.name == "arc").expect("an arc");
+    assert_eq!(arc.preset, "blockArc");
+    let adj = |n: &str| arc.adjust.iter().find(|(k, _)| k == n).unwrap().1;
+    let sweep = (adj("adj2") - adj("adj1")).rem_euclid(21_600_000);
+    assert!((sweep - 5_400_000).abs() <= 2, "{sweep}");
+}
