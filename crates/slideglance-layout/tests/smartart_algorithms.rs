@@ -448,3 +448,40 @@ fn a_curved_connector_between_ring_nodes_is_the_ring_arc_from_node_outline_to_no
         assert!((pair[1] - pair[0]).rem_euclid(21_600_000) - 5_400_000 <= 1);
     }
 }
+
+#[test]
+fn an_equal_font_constraint_that_reads_another_nodes_size_joins_its_group() {
+    // `n1` is set to 65 and `n2` is tied to `n1`'s size, each with `op="equ"`: the pair
+    // takes one text size, the largest the longer word fits at (built-in `opposingideas`:
+    // the second child text takes the first's 61 pt).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" val="10"/><dgm:constr type="h" for="ch" ptType="node" val="10"/><dgm:constr op="equ" type="primFontSz" for="des" forName="n1" val="65"/><dgm:constr op="equ" type="primFontSz" for="des" forName="n2" refType="primFontSz" refFor="des" refForName="n1"/><dgm:constr type="lMarg" for="des" ptType="node" val="0"/><dgm:constr type="rMarg" for="des" ptType="node" val="0"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="col"><dgm:alg type="lin"/><dgm:layoutNode name="n1" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode><dgm:layoutNode name="n2" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="ch" ptType="node"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[It("A", vec![leaf("LONGLONGLONGLONG")])]),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let chars = if fit.paragraphs[0].text.is_empty() {
+                0.0
+            } else {
+                fit.paragraphs[0].text.chars().count() as f64
+            };
+            TextNeed {
+                fits: chars * pt * 10_000.0 <= fit.width + 1e-6,
+                height: 0.0,
+            }
+        },
+    )
+    .unwrap()
+    .shapes;
+    let size = |name: &str| {
+        shapes
+            .iter()
+            .find(|s| s.name == name)
+            .and_then(|s| s.text.as_ref())
+            .map(|t| t.paragraphs[0].size)
+    };
+    assert_eq!(size("n1"), size("n2"));
+    assert!(size("n1").is_some());
+}

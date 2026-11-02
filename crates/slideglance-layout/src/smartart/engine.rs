@@ -538,6 +538,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 }
                 continue;
             };
+            // An `op="equ"` that reads the same constraint of another node joins that node's
+            // group (built-in `opposingideas`: the second child text takes the first's size).
+            let joined = (c.op == BoolOperator::Equ && c.ref_kind == c.kind)
+                .then(|| {
+                    self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                        .first()
+                        .and_then(|r| self.st[*r].groups.get(&c.kind).copied())
+                })
+                .flatten();
             for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                 let s = &mut self.st[t];
                 if c.ref_kind != C::None
@@ -564,7 +573,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         s.upper.insert(c.kind.clone(), x);
                     }
                     BoolOperator::Equ => {
-                        s.groups.insert(c.kind.clone(), (owner, i));
+                        s.groups
+                            .insert(c.kind.clone(), joined.unwrap_or((owner, i)));
                     }
                     BoolOperator::None if unit(&c.kind) == Unit::Font => {
                         s.groups.insert(c.kind.clone(), (owner, i));
