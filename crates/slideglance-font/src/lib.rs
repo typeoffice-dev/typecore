@@ -77,6 +77,7 @@ pub mod font_metric;
 pub mod font_report;
 pub mod font_resolver;
 pub mod font_set;
+mod hold;
 pub mod hosted;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installed;

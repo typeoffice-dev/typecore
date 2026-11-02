@@ -657,6 +657,30 @@ impl AppFonts {
         }
     }
 
+    /// The face of `family` in `style` if its file has arrived, asking for no file that has
+    /// not: what a run that waits for a hosted file is answered with ([`crate::hold`]).
+    #[must_use]
+    pub fn held_face(&self, family: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        let wanted = AppStyle::of(style);
+        let pick = |accept: AppStyle| {
+            self.files
+                .iter()
+                .position(|file| file.style == accept && Self::answers_to(file, family))
+        };
+        let index = pick(wanted).or_else(|| {
+            (wanted == AppStyle::Regular)
+                .then(|| pick(AppStyle::Variable))
+                .flatten()
+        })?;
+        if !self.source.has_arrived(&self.files[index].file) {
+            return None;
+        }
+        match self.load(index) {
+            Loaded::Face(face) => Some(face),
+            Loaded::Waiting | Loaded::Failed => None,
+        }
+    }
+
     fn answers_to(file: &AppFontFile, family: &str) -> bool {
         file.family.eq_ignore_ascii_case(family)
             || file

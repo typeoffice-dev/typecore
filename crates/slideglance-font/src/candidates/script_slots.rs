@@ -1,6 +1,7 @@
 //! Splitting a run by script and resolving the face that draws each slot.
 
 use super::*;
+use crate::hold::RunHold;
 
 /// Whether a run's parts can draw in different faces, so each part has
 /// to find its own.
@@ -167,6 +168,9 @@ pub struct RunFaceChoice {
     requested: String,
     style: crate::text_measurer::FontStyle,
     chosen: Chosen,
+    /// Whether a hosted face the run asked for had not arrived: the app set asks for no file
+    /// on its behalf ([`crate::hold`]).
+    held: bool,
 }
 
 #[derive(Clone)]
@@ -202,10 +206,12 @@ pub fn choose_run_face(
     // recorded against. An empty string stands for a run that names no
     // family at all, so the row still says a face was replaced.
     let requested = font_family.or(font_family_ea).unwrap_or_default();
+    let hold = RunHold::start(false);
     let choice = |chosen| RunFaceChoice {
         requested: requested.to_owned(),
         style,
         chosen,
+        held: hold.held(),
     };
     // A face that draws the style itself, the run's Latin family first
     // and its East Asian family second, answers before any candidate:
@@ -294,9 +300,12 @@ impl RunFaceChoice {
                     })
                     .unwrap_or(face),
             )),
-            Chosen::LastResort => resolver
-                .last_resort_for_text(&self.requested, text)
-                .map(|face| crate::variants::pin_axes(face, self.style)),
+            Chosen::LastResort => {
+                let _hold = RunHold::start(self.held);
+                resolver
+                    .last_resort_for_text(&self.requested, text)
+                    .map(|face| crate::variants::pin_axes(face, self.style))
+            }
         };
         let italic_drawn = face.as_ref().is_some_and(|f| f.draws_italic());
         (face, italic_drawn)
