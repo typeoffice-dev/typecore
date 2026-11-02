@@ -566,14 +566,33 @@ fn has_bullets(node: &Node, first: usize) -> bool {
 
 /// The four insets of `n` at `size_pt`: its margin constraints evaluated at that size.
 fn insets(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64) -> [f64; 4] {
+    insets_from(e, n, size_pt, size_pt)
+}
+
+/// The four insets of `n` written at `size_pt`, the size the fit ended at once rounded: a
+/// margin that refers to the font size itself is read at `size_pt`, and one that refers to
+/// another margin keeps the value that margin had at `fitted`, the size before the rounding
+/// (measurement `testing/powerpoint-probes/smartart-algorithms/readings-fitm`: the right
+/// margin set from the left one is half the unrounded size, the left one half the rounded).
+fn insets_from(e: &Engine<'_, '_, '_, '_>, n: usize, size_pt: f64, fitted: f64) -> [f64; 4] {
     let var = if font_var(e, n) == C::SecFontSz {
         C::SecFontSz
     } else {
         C::PrimFontSz
     };
-    let v = e.values_with(n, &[(var, size_pt)]);
+    let v = e.values_with(n, &[(var.clone(), size_pt)]);
+    let before = (fitted != size_pt).then(|| e.values_with(n, &[(var, fitted)]));
+    let margins = [C::LMarg, C::TMarg, C::RMarg, C::BMarg];
     let m = |k: C| {
-        v.get(&k)
+        let refers = e.tree.nodes[n]
+            .constraints
+            .iter()
+            .any(|c| c.for_ == R::SelfValue && c.kind == k && margins.contains(&c.ref_kind));
+        let from = match &before {
+            Some(b) if refers => b,
+            _ => &v,
+        };
+        from.get(&k)
             .copied()
             .unwrap_or(DEFAULT_MARGIN * size_pt * EMU_PER_PT)
     };
@@ -647,6 +666,7 @@ fn fit_group(
     nodes: &[Node],
     i: usize,
     sizes: &mut HashMap<usize, f64>,
+    reals: &mut HashMap<usize, f64>,
     state: &mut [u8],
 ) {
     if state[i] != 0 {
@@ -663,6 +683,7 @@ fn fit_group(
     }
     if let Some(f) = nodes[i].fixed {
         sizes.insert(nodes[i].id, f);
+        reals.insert(nodes[i].id, f);
         for m in &members {
             state[*m] = 2;
         }
@@ -677,7 +698,7 @@ fn fit_group(
         if let Some(j) = nodes.iter().position(|n| n.id == *r)
             && state[j] != 1
         {
-            fit_group(e, nodes, j, sizes, state);
+            fit_group(e, nodes, j, sizes, reals, state);
             if let Some(size) = sizes.get(r) {
                 cap = cap.min(fact * size);
             }
@@ -692,12 +713,7 @@ fn fit_group(
         .iter()
         .map(|m| nodes[*m].floor)
         .fold(f64::MAX, f64::min);
-    // A countdown, not a bisection: the sizes that fit do not run from the bottom up
-    // (`smartart_fit_probe`: a bisection moves the sizes of Arial with Yu Gothic or Malgun
-    // Gothic), and the start and the floor lie within the sizes a run states, so it ends
-    // within 4000 steps, and all groups within the engine's measurement budget.
-    let mut size = start.floor();
-    while size > floor {
+    let all_fit = |size: f64| -> Option<bool> {
         let mut spent = false;
         let all = members.iter().all(|m| {
             let node = &nodes[*m];
@@ -712,20 +728,64 @@ fn fit_group(
             spent |= need.is_none();
             need.is_some_and(|n| n.fits)
         });
-        if spent {
-            size = floor;
-            break;
+        (!spent).then_some(all)
+    };
+    // A countdown from the largest whole size: it ends at the largest size that fits however
+    // the fit moves with the size (`smartart_fit_probe`: Arial with Yu Gothic, Malgun Gothic or
+    // Meiryo measures a smaller size as not fitting where a larger one fits), and the start and
+    // the floor lie within the sizes a run states, so it ends within 4000 steps, and all
+    // groups within the engine's measurement budget.
+    let mut size = start.floor();
+    let mut spent = false;
+    while size > floor {
+        match all_fit(size) {
+            None => {
+                spent = true;
+                break;
+            }
+            Some(true) => break,
+            Some(false) => size -= 1.0,
         }
-        if all {
-            break;
-        }
-        size -= 1.0;
     }
+    let real = if spent {
+        floor
+    } else if size >= start.floor() {
+        start
+    } else {
+        unrounded_fit(start, floor, size)
+    };
+    let size = if spent { floor } else { size };
     let size = size.max(floor.min(start));
     for m in members {
         sizes.insert(nodes[m].id, size);
+        reals.insert(nodes[m].id, real);
         state[m] = 2;
     }
+}
+
+/// The size before rounding at which PowerPoint's search for the fitting size of a group of
+/// texts ends, given the whole size `size` below `start` the texts are written at.
+///
+/// PowerPoint tries the texts at `start`, then halves the interval down to `floor` until it is a
+/// point wide, each probe measured at its size rounded to a whole point, and keeps the largest
+/// probe that fit (measurement `testing/powerpoint-probes/smartart-algorithms/readings-fitm`:
+/// every right margin set from a left one that follows the font is half such a size, on the
+/// grid of a sixty-fourth of the interval from 5 to 65 pt). When the fit does not move
+/// against the size, that is the largest grid point that rounds to `size` or less.
+fn unrounded_fit(start: f64, floor: f64, size: f64) -> f64 {
+    if start - floor <= 1.0 {
+        return floor;
+    }
+    let mut steps = 0;
+    let mut width = start - floor;
+    while width > 1.0 {
+        width /= 2.0;
+        steps += 1;
+    }
+    let cells = f64::from(1u32 << steps);
+    let cell = (start - floor) / cells;
+    let last = (((size + 0.5 - floor) / cell).ceil() - 1.0).clamp(0.0, cells - 1.0);
+    floor + cell * last
 }
 
 /// Whether the text of the `tx` node `n` fits its box at the size its constraints give it
@@ -764,9 +824,10 @@ pub(crate) fn texts(e: &Engine<'_, '_, '_, '_>, merged: &BTreeSet<usize>) -> Has
         nodes.push(node_of(e, id, merged.contains(&id)));
     }
     let mut sizes: HashMap<usize, f64> = HashMap::new();
+    let mut reals: HashMap<usize, f64> = HashMap::new();
     let mut state = vec![0u8; nodes.len()];
     for i in 0..nodes.len() {
-        fit_group(e, &nodes, i, &mut sizes, &mut state);
+        fit_group(e, &nodes, i, &mut sizes, &mut reals, &mut state);
     }
     let mut out = HashMap::new();
     for node in &nodes {
@@ -785,7 +846,13 @@ pub(crate) fn texts(e: &Engine<'_, '_, '_, '_>, merged: &BTreeSet<usize>) -> Has
             node.id,
             Text {
                 paragraphs: paragraphs(e, node, size),
-                insets: insets(e, node.id, size).map(|v| v.round() as i64),
+                insets: insets_from(
+                    e,
+                    node.id,
+                    size,
+                    reals.get(&node.id).copied().unwrap_or(size),
+                )
+                .map(|v| v.round() as i64),
                 anchor: a,
             },
         );
