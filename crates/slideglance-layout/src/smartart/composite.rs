@@ -49,6 +49,13 @@ fn spot(e: &Engine<'_, '_, '_, '_>, c: usize) -> (f64, f64, f64, f64) {
     };
     // A position the search scales with the children: the box they are placed in shrinks
     // with them.
+    if matches!(
+        e.kind(c),
+        Some(A::Lin | A::Snake | A::Cycle | A::HierChild | A::HierRoot | A::Pyra)
+    ) && e.holds_only_spaces(c)
+    {
+        return (x * sx, y * sy, 0.0, 0.0);
+    }
     (x * sx, y * sy, cw.max(0.0), ch.max(0.0))
 }
 

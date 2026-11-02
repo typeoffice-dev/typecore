@@ -245,6 +245,14 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         v
     }
 
+    /// Whether `c` holds nothing but spaces, or nothing at all.
+    pub fn holds_only_spaces(&self, c: usize) -> bool {
+        self.tree.nodes[c]
+            .children
+            .iter()
+            .all(|k| self.kind(*k) == Some(A::Sp))
+    }
+
     /// Counts `nodes` touched against the diagram's work budget.
     fn charge(&self, nodes: usize) {
         self.work.set(self.work.get().saturating_add(nodes));
@@ -650,7 +658,10 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             self.kind(c),
             Some(A::Lin | A::Snake | A::Cycle | A::HierChild | A::HierRoot | A::Pyra)
         );
-        if lays_out && self.tree.nodes[c].children.is_empty() {
+        // A node that lays out nothing but spaces takes no room either (built-in
+        // `accentedpicture`: a row holding only a space does not hold the picture off the
+        // middle of its composite).
+        if lays_out && self.holds_only_spaces(c) {
             return (0.0, 0.0);
         }
         let v = self.values(c);

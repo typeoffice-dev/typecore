@@ -554,3 +554,14 @@ fn text_turning_with_a_quarter_turned_shape_takes_the_shapes_text_rectangle_in_i
     );
     assert!(s.text_frame.cy < s.frame.cy);
 }
+
+#[test]
+fn a_row_holding_only_a_space_does_not_hold_the_composites_content_off_its_middle() {
+    // The composite centres its children's box in its own; a `lin` child that holds nothing
+    // but a space has no room of its own (built-in `accentedpicture`: the picture narrower
+    // than the frame stands in the middle although a row beside it spans the frame).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="p" val="20"/><dgm:constr type="h" for="ch" forName="p" val="20"/><dgm:constr type="l" for="ch" forName="p" val="0"/><dgm:constr type="t" for="ch" forName="p" val="0"/><dgm:constr type="w" for="ch" forName="row" refType="w"/><dgm:constr type="h" for="ch" forName="row" refType="h"/></dgm:constrLst><dgm:layoutNode name="p" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="row"><dgm:alg type="lin"/><dgm:shape/><dgm:presOf/><dgm:layoutNode name="gap"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 3_600_000.0);
+    let p = boxes(&shapes, "p")[0];
+    assert!(((p.0 * 2 + p.2) / 2 - 3_600_000).abs() <= 1, "{p:?}");
+}
