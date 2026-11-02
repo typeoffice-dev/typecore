@@ -188,6 +188,7 @@ pub fn lay_out(
         let r = &routed[n];
         let line = r.line.then_some((r.head, r.tail));
         let (preset_name, geometry) = match (&def.preset, &r.path) {
+            _ if r.preset.is_some() => (r.preset.clone().unwrap_or_default(), true),
             (_, Some(_)) => (String::new(), true),
             // A connector shape drawn in two dimensions is an arrow (measurement
             // `conn-lin-2D`); with its geometry hidden it draws only its words (`process1`:
