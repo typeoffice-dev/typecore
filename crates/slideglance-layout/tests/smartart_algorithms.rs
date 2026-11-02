@@ -535,3 +535,22 @@ fn a_value_a_node_derives_from_its_children_is_read_after_the_list_has_sized_the
     let left = t.text.as_ref().unwrap().insets[0];
     assert!((left - 359_918).abs() <= 200, "{left}");
 }
+
+#[test]
+fn text_turning_with_a_quarter_turned_shape_takes_the_shapes_text_rectangle_in_its_frame() {
+    // An arrow turned a quarter turn covers 10 by 40 mm; its label (`autoTxRot="grav"`) is
+    // laid out in the arrow's own text rectangle, 40 mm along the arrow (built-in
+    // `opposingideas`: the parent labels), not in the upright covering box.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="s" val="0"/><dgm:constr type="t" for="ch" forName="s" val="0"/><dgm:constr type="w" for="ch" forName="s" val="10"/><dgm:constr type="h" for="ch" forName="s" val="40"/><dgm:constr type="l" for="ch" forName="t" val="0"/><dgm:constr type="t" for="ch" forName="t" val="0"/><dgm:constr type="w" for="ch" forName="t" val="10"/><dgm:constr type="h" for="ch" forName="t" val="40"/></dgm:constrLst><dgm:layoutNode name="s" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rightArrow" rot="-90"><dgm:adjLst><dgm:adj idx="1" val="0.5"/><dgm:adj idx="2" val="0.5"/></dgm:adjLst></dgm:shape><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx"><dgm:param type="autoTxRot" val="grav"/></dgm:alg><dgm:shape type="rightArrow" rot="-90" hideGeom="true"><dgm:adjLst><dgm:adj idx="1" val="0.5"/><dgm:adj idx="2" val="0.5"/></dgm:adjLst></dgm:shape><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 3_600_000.0);
+    let s = shapes.iter().find(|s| s.name == "s").unwrap();
+    // The text rectangle is wider than tall, the arrow's, though the arrow covers a tall box.
+    assert!(
+        s.text_frame.cx > s.text_frame.cy,
+        "{:?} {:?} {:?}",
+        s.text_frame,
+        s.frame,
+        s.rotation
+    );
+    assert!(s.text_frame.cy < s.frame.cy);
+}
