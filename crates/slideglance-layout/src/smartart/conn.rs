@@ -168,6 +168,44 @@ fn sq(v: f64) -> f64 {
 /// A node's absolute box: left, top, width, height.
 type Rect4 = (f64, f64, f64, f64);
 
+/// The circle the members of the ring `ring` stand on: the one through three of them, the
+/// first, one a third of the way and one two thirds of the way along (a partial arc has its
+/// centre off its box). `None` with fewer than three members or members on no circle.
+fn ring_circle(e: &Engine<'_, '_, '_, '_>, ring: usize) -> Option<((f64, f64), f64)> {
+    // The first node of a ring that puts one in its middle (`ctrShpMap="fNode"`) is not on it.
+    let skip = usize::from(param(e, ring, P::CtrShpMap, "none") == "fNode");
+    let members: Vec<(f64, f64)> = e.tree.nodes[ring]
+        .children
+        .iter()
+        .filter(|k| e.kind(**k) != Some(A::Conn))
+        .skip(skip)
+        .filter(|k| e.st[**k].w > 0.0 || e.st[**k].h > 0.0)
+        .map(|k| {
+            let (x, y) = e.origin(*k);
+            (x + e.st[*k].w / 2.0, y + e.st[*k].h / 2.0)
+        })
+        .collect();
+    if members.len() < 3 {
+        let (rx, ry) = e.origin(ring);
+        let centre = (rx + e.st[ring].w / 2.0, ry + e.st[ring].h / 2.0);
+        let first = members.first()?;
+        return Some((
+            centre,
+            (sq(first.0 - centre.0) + sq(first.1 - centre.1)).sqrt(),
+        ));
+    }
+    let n = members.len();
+    let (p, q, r) = (members[0], members[n / 3], members[2 * n / 3]);
+    let d = 2.0 * (p.0 * (q.1 - r.1) + q.0 * (r.1 - p.1) + r.0 * (p.1 - q.1));
+    if d.abs() < EPS {
+        return None;
+    }
+    let (pp, qq, rr) = (sq(p.0) + sq(p.1), sq(q.0) + sq(q.1), sq(r.0) + sq(r.1));
+    let ux = (pp * (q.1 - r.1) + qq * (r.1 - p.1) + rr * (p.1 - q.1)) / d;
+    let uy = (pp * (r.0 - q.0) + qq * (p.0 - r.0) + rr * (q.0 - p.0)) / d;
+    Some(((ux, uy), (sq(p.0 - ux) + sq(p.1 - uy)).sqrt()))
+}
+
 /// What [`ring_arc`] decides: the preset, its adjust values as fractions of 100000, and the
 /// square box's left, top and side.
 struct RingArc {
@@ -192,15 +230,40 @@ fn ring_arc(
     boxes: (Rect4, Rect4),
 ) -> Option<RingArc> {
     let (sb, db) = boxes;
-    let (rx, ry) = e.origin(ring);
-    let centre = (rx + e.st[ring].w / 2.0, ry + e.st[ring].h / 2.0);
     let node_c = |b: Rect4| (b.0 + b.2 / 2.0, b.1 + b.3 / 2.0);
     let (sc, dc) = (node_c(sb), node_c(db));
-    let radius = (sq(sc.0 - centre.0) + sq(sc.1 - centre.1)).sqrt();
-    if radius <= EPS || ((sq(dc.0 - centre.0) + sq(dc.1 - centre.1)).sqrt() - radius).abs() > 1.0 {
+    let (centre, radius) = ring_circle(e, ring)?;
+    if radius <= EPS
+        || ((sq(sc.0 - centre.0) + sq(sc.1 - centre.1)).sqrt() - radius).abs() > 1.0
+        || ((sq(dc.0 - centre.0) + sq(dc.1 - centre.1)).sqrt() - radius).abs() > 1.0
+    {
         return None;
     }
     let angle = |p: (f64, f64)| libm::atan2(p.1 - centre.1, p.0 - centre.0);
+    // Points named by `begPts` and `endPts` other than `radial` are where the arc starts and
+    // ends, their angles about the ring's centre (built-in `verticalcurvedlist`: the centres
+    // of two marks a quarter turn apart); `radial` ends it on the nodes' outlines.
+    let named = |k: P| {
+        let t = param(e, c, k, "radial");
+        t.split_whitespace()
+            .next()
+            .filter(|n| !matches!(*n, "radial" | "auto"))
+            .map(str::to_string)
+    };
+    if let (Some(bn), Some(en)) = (named(P::BegPts), named(P::EndPts))
+        && let (Some(pa), Some(pb)) = (point_of(sb, &bn), point_of(db, &en))
+    {
+        let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
+        return arc_shape(
+            e,
+            c,
+            centre,
+            radius,
+            (turn(angle(pa)), turn(angle(pb))),
+            (0.0, 0.0),
+            false,
+        );
+    }
     let inside = |b: Rect4, round: bool, t: f64| {
         let (x, y) = (
             centre.0 + radius * libm::cos(t) - b.0 - b.2 / 2.0,
@@ -391,8 +454,22 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         }
         let src_name = param(e, c, P::SrcNode, "").to_string();
         let dst_name = param(e, c, P::DstNode, "").to_string();
-        let found =
-            ends(e, c).and_then(|(s, d)| Some((drawn(e, s, &src_name)?, drawn(e, d, &dst_name)?)));
+        // A connector that stands on the document point joins the nodes its `srcNode` and
+        // `dstNode` name (built-in `verticalcurvedlist`: the arc between two marks).
+        let found = ends(e, c)
+            .and_then(|(s, d)| Some((drawn(e, s, &src_name)?, drawn(e, d, &dst_name)?)))
+            .or_else(|| {
+                (!src_name.is_empty() && !dst_name.is_empty()).then(|| {
+                    let by = |name: &str| {
+                        e.tree
+                            .nodes
+                            .iter()
+                            .enumerate()
+                            .position(|(i, n)| n.name == name && e.kind(i) != Some(A::Conn))
+                    };
+                    Some((by(&src_name)?, by(&dst_name)?))
+                })?
+            });
         let Some((s, d)) = found else {
             e.st[c].w = 0.0;
             e.st[c].h = 0.0;
