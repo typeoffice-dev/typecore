@@ -87,7 +87,7 @@ fn ends(e: &Engine<'_, '_, '_, '_>, c: usize) -> Option<(usize, usize)> {
 
 /// The drawn layout node for point `p`, named `name` when one is given.
 fn drawn(e: &Engine<'_, '_, '_, '_>, p: usize, name: &str) -> Option<usize> {
-    e.tree.nodes.iter().enumerate().position(|(i, n)| {
+    let at = e.tree.nodes.iter().enumerate().position(|(i, n)| {
         n.point == p
             && e.kind(i) != Some(A::Conn)
             && if name.is_empty() {
@@ -95,6 +95,20 @@ fn drawn(e: &Engine<'_, '_, '_, '_>, p: usize, name: &str) -> Option<usize> {
             } else {
                 n.name == name
             }
+    });
+    // A node named for the connector that no layout node of the point carries is the one
+    // of that name wherever it stands (built-in `cycle8`: `dummy1b`, a mark made under the
+    // first node, is the end of the connector that follows it).
+    at.or_else(|| {
+        (!name.is_empty())
+            .then(|| {
+                e.tree
+                    .nodes
+                    .iter()
+                    .enumerate()
+                    .position(|(i, n)| n.name == name && e.kind(i) != Some(A::Conn))
+            })
+            .flatten()
     })
 }
 
@@ -215,6 +229,53 @@ fn ring_arc(
     let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
     let a = turn(edge(sb, is_round(e, nodes.0), 1.0));
     let b = turn(edge(db, is_round(e, nodes.1), -1.0));
+    arc_shape(e, c, centre, radius, (a, b), (0.0, 0.0))
+}
+
+/// The arc of a curved two-dimensional connector between the marks of two nodes that are not
+/// on a ring: the circle of the connector's `diam` through the two marks (the top left of
+/// each), the one that runs clockwise from the first to the second in under half a turn
+/// (built-in `cycle8`: wedge arrows between marks made on a pie's circle).
+fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Option<RingArc> {
+    let v = e.values(c);
+    let diam = v.get(&C::Diam).copied().filter(|d| *d > EPS)?;
+    let radius = diam / 2.0;
+    let (a, b) = ((boxes.0.0, boxes.0.1), (boxes.1.0, boxes.1.1));
+    let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+    let d = (sq(b.0 - a.0) + sq(b.1 - a.1)).sqrt();
+    if d <= EPS || d > diam + EPS {
+        return None;
+    }
+    let h = (sq(radius) - sq(d / 2.0)).max(0.0).sqrt();
+    let (ux, uy) = ((b.0 - a.0) / d, (b.1 - a.1) / d);
+    let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
+    // Of the two circles the one the second mark lies less than half a turn clockwise from
+    // the first on.
+    let mut best = None;
+    for side in [1.0, -1.0] {
+        let centre = (mx - side * uy * h, my + side * ux * h);
+        let angle = |p: (f64, f64)| libm::atan2(p.1 - centre.1, p.0 - centre.0);
+        let (ta, tb) = (turn(angle(a)), turn(angle(b)));
+        if (tb - ta).rem_euclid(std::f64::consts::TAU) <= std::f64::consts::PI + 1e-9 {
+            best = Some((centre, ta, tb));
+        }
+    }
+    let (centre, ta, tb) = best?;
+    arc_shape(e, c, centre, radius, (ta, tb), (0.0, 0.0))
+}
+
+/// The preset, adjust values and box of the arc of `radius` about `centre` from angle `a` to
+/// angle `b` (radians clockwise from the positive x axis) with the box `shift` before the
+/// centre (SmartArt.framework FUN_00208d6c, findings 「Window 31」).
+fn arc_shape(
+    e: &Engine<'_, '_, '_, '_>,
+    c: usize,
+    centre: (f64, f64),
+    radius: f64,
+    (a, b): (f64, f64),
+    shift: (f64, f64),
+) -> Option<RingArc> {
+    let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
     let sweep = (b - a).rem_euclid(std::f64::consts::TAU);
     let v = e.values(c);
     let head_w = v.get(&C::H).copied()?;
@@ -229,8 +290,8 @@ fn ring_arc(
         return Some(RingArc {
             preset: "blockArc".to_string(),
             adjust: vec![deg(a), deg(b), thick / side],
-            left: centre.0 - side / 2.0,
-            top: centre.1 - side / 2.0,
+            left: centre.0 - shift.0 - side / 2.0,
+            top: centre.1 - shift.1 - side / 2.0,
             side,
         });
     }
@@ -251,8 +312,8 @@ fn ring_arc(
             deg(tail),
             ((head_w / side * 100_000.0 - thick / side * 50_000.0) + 0.5).floor() / 100_000.0,
         ],
-        left: centre.0 - side / 2.0,
-        top: centre.1 - side / 2.0,
+        left: centre.0 - shift.0 - side / 2.0,
+        top: centre.1 - shift.1 - side / 2.0,
         side,
     })
 }
@@ -463,6 +524,20 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         if matches!(param(e, c, P::ConnRout, "stra"), "curve" | "longCurve")
             && parent.is_some_and(|p| e.kind(p) == Some(A::Cycle))
             && let Some(done) = ring_arc(e, c, parent.unwrap_or(0), (s, d), (sb, db))
+        {
+            routed[c].preset = Some(done.preset);
+            e.st[c].adj = done.adjust;
+            e.st[c].w = done.side;
+            e.st[c].h = done.side;
+            e.st[c].x = done.left - px;
+            e.st[c].y = done.top - py;
+            e.st[c].rot = 0.0;
+            continue;
+        }
+        if matches!(param(e, c, P::ConnRout, "stra"), "curve" | "longCurve")
+            && !parent.is_some_and(|p| e.kind(p) == Some(A::Cycle))
+            && !src_name.is_empty()
+            && let Some(done) = chord_arc(e, c, (sb, db))
         {
             routed[c].preset = Some(done.preset);
             e.st[c].adj = done.adjust;
