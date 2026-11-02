@@ -312,6 +312,50 @@ fn a_text_node_its_rule_lets_grow_is_as_tall_as_its_text_and_a_font_rule_lowers_
     assert!(asked < 500, "{asked} measurements");
 }
 
+/// A column of one text node 3 mm tall whose text fits a size when the size is at most `limit`
+/// pt, the node's font stepping down from `start` to 5 pt by its own rule and its margins
+/// following the font (left half of it, right from the left).
+fn fitted_column(start: f64, limit: f64) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="3"/><dgm:constr type="primFontSz" for="ch" forName="n" val="{start}"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/><dgm:constr type="lMarg" refType="primFontSz" fact="0.5"/><dgm:constr type="rMarg" refType="lMarg"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#
+    );
+    lay_out(
+        &data(&[leaf("A")]),
+        &def(&root),
+        3_600_000.0,
+        1_000_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            TextNeed::fitting(pt <= limit)
+        },
+    )
+    .unwrap()
+    .shapes
+}
+
+#[test]
+fn a_margin_set_from_another_keeps_the_font_size_the_halving_of_the_fit_ends_at() {
+    // Text that fits up to 38 pt: PowerPoint tries 65, then halves 5 to 65 until the interval
+    // is a point wide (35, 50, 42.5, 38.75, 36.875, 37.8125), each probe measured at its
+    // size rounded to a whole point, and keeps 37.8125 (measurement `readings-fitm`). The
+    // text is written at 38 pt and the left margin is half of that; the right margin is set
+    // from the left one and keeps half of 37.8125.
+    let shapes = fitted_column(65.0, 38.0);
+    let text = shapes[0].text.as_ref().unwrap();
+    assert_eq!(text.paragraphs[0].size, 3800);
+    assert_eq!(text.insets[0], 241_300);
+    assert_eq!(text.insets[2], 240_109);
+}
+
+#[test]
+fn a_font_that_fits_where_the_search_starts_leaves_the_margins_alike() {
+    let shapes = fitted_column(30.0, 38.0);
+    let text = shapes[0].text.as_ref().unwrap();
+    assert_eq!(text.paragraphs[0].size, 3000);
+    assert_eq!(text.insets[0], 190_500);
+    assert_eq!(text.insets[2], 190_500);
+}
+
 #[test]
 fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
     // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
