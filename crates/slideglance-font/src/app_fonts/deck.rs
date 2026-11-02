@@ -1,5 +1,5 @@
 //! The first link of the chain a deck is measured and drawn with, and what a build read of
-//! the faces installed on the machine.
+//! the faces installed on the machine and of the faces the host supplies.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -7,23 +7,24 @@ use std::sync::Arc;
 
 use super::{AppFonts, AppLookup};
 use crate::font_report::{FontReport, FontStep};
-#[cfg(not(target_arch = "wasm32"))]
-use crate::font_resolver::normalize_font_name;
 use crate::font_resolver::{
     Answer, BufferFontResolver, FontResolver, FontVariantResolver, names_own_family,
+    normalize_font_name,
 };
+use crate::hosted::{HostedIndex, HostedLookup};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::installed::InstalledIndex;
 use crate::opentype::FontFace;
 use crate::text_measurer::FontStyle;
 
-/// The installed faces a build read ([`AppFonts::installed_seen`]), for a later build to
-/// tell which families an installed font change touched. A set without installed faces,
-/// and every set in the wasm build, sees none.
+/// The installed faces and the hosted faces a build read ([`AppFonts::installed_seen`]), for
+/// a later build to tell which families a font change touched. A set that reads neither, and
+/// a set in the wasm build that reads no hosted faces, sees none.
 #[derive(Clone, Default)]
 pub struct InstalledSeen {
     #[cfg(not(target_arch = "wasm32"))]
     index: Option<Arc<InstalledIndex>>,
+    hosted: Option<Arc<HostedIndex>>,
 }
 
 impl fmt::Debug for InstalledSeen {
@@ -31,71 +32,92 @@ impl fmt::Debug for InstalledSeen {
         let mut out = f.debug_struct("InstalledSeen");
         #[cfg(not(target_arch = "wasm32"))]
         out.field("generation", &self.index.as_ref().map(|i| i.generation()));
+        out.field("hosted", &self.hosted.as_ref().map(|h| h.generation()));
         out.finish()
     }
 }
 
+/// How two readings of one kind of face source relate.
+enum Reading<T> {
+    /// The very same reading, or neither reads the source.
+    Same,
+    /// Both read it, in readings that may answer families differently.
+    Changed(T),
+    /// One reads the source and the other does not.
+    Unrelated,
+}
+
+fn compare<T, C>(
+    before: &Option<Arc<T>>,
+    now: &Option<Arc<T>>,
+    changed: impl FnOnce(&T, &T) -> C,
+) -> Reading<C> {
+    match (before, now) {
+        (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Reading::Same,
+        (Some(a), Some(b)) => Reading::Changed(changed(a, b)),
+        (None, None) => Reading::Same,
+        _ => Reading::Unrelated,
+    }
+}
+
 impl InstalledSeen {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn of(index: Option<Arc<InstalledIndex>>) -> Self {
-        Self { index }
+    pub(super) fn of(app: &AppFonts) -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            index: app.installed().map(|i| i.index()),
+            hosted: app.hosted().map(|h| h.index()),
+        }
     }
 
-    /// Whether `now` is the same reading of the installed faces as this one: every family
-    /// answers as it did.
+    /// Whether `now` is the same reading of the installed and hosted faces as this one:
+    /// every family answers as it did.
     #[must_use]
     pub fn is(&self, now: &Self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            match (&self.index, &now.index) {
-                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-                (None, None) => true,
-                _ => false,
-            }
+        if !matches!(compare(&self.index, &now.index, |_, _| ()), Reading::Same) {
+            return false;
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = now;
-            true
-        }
+        matches!(compare(&self.hosted, &now.hosted, |_, _| ()), Reading::Same)
     }
 
     /// The family names whose answer may differ between this reading and `now`, spelled as
     /// [`crate::font_resolver::normalize_font_name`] spells them; `None` when the two do not
-    /// both read installed faces, so every family may answer differently.
+    /// both read installed faces, or do not both read hosted faces, so every family may
+    /// answer differently.
     #[must_use]
     pub fn changed_families(&self, now: &Self) -> Option<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            match (&self.index, &now.index) {
-                (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Some(BTreeSet::new()),
-                (Some(a), Some(b)) => Some(a.changed_families(b)),
-                (None, None) => Some(BTreeSet::new()),
-                _ => None,
-            }
+        match compare(&self.index, &now.index, |a, b| a.changed_families(b)) {
+            Reading::Same => {}
+            Reading::Changed(names) => out.extend(names),
+            Reading::Unrelated => return None,
         }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = now;
-            Some(BTreeSet::new())
+        match compare(&self.hosted, &now.hosted, |a, b| a.changed_families(b)) {
+            Reading::Same => {}
+            Reading::Changed(names) => out.extend(names),
+            Reading::Unrelated => return None,
         }
+        Some(out)
     }
 }
 
-/// The deck's own faces, the faces installed on the machine where the set reads them, then
-/// the app set: the first link of every chain a deck is measured and drawn with.
+/// The deck's own faces, the faces installed on the machine where the set reads them, the
+/// faces the host supplied, then the app set: the first link of every chain a deck is
+/// measured and drawn with.
 ///
 /// The deck's faces (embedded and from its `fonts/` folder) answer first, by every name they
 /// report. A family they do not carry is looked up among the installed faces when the app
 /// set reads them ([`AppFonts::with_installed`]) and the name is one the deck names, then
-/// read from the app set. A name the chain adds in place of an absent family
-/// ([`FontResolver::resolve_added`]) skips the installed faces. The substitution table, the
-/// glyph-link lists and the last resort wrap this from outside
-/// ([`crate::font_resolver::standard_resolver_chain`]).
+/// among the hosted faces ([`AppFonts::with_hosted`]), then read from the app set. A hosted
+/// face whose file has not arrived answers nothing and the family goes on to the app set. A
+/// name the chain adds in place of an absent family ([`FontResolver::resolve_added`]) skips
+/// the installed and hosted faces. The substitution table, the glyph-link lists and the last
+/// resort wrap this from outside ([`crate::font_resolver::standard_resolver_chain`]).
 ///
-/// With a report ([`Self::with_report`]), every lookup that reaches the installed faces is
-/// noted and every face they answer with is recorded with the SHA-256 of its file, and every
-/// app-set face asked for whose file has not arrived is recorded
+/// With a report ([`Self::with_report`]), every lookup that reaches the installed or hosted
+/// faces is noted and every face they answer with is recorded with the SHA-256 of its file,
+/// and every app-set or hosted face asked for whose file has not arrived is recorded
 /// ([`FontReport::record_waiting`]).
 pub struct DeckFontResolver {
     deck: BufferFontResolver,
@@ -104,6 +126,9 @@ pub struct DeckFontResolver {
     /// so one build reads one index.
     #[cfg(not(target_arch = "wasm32"))]
     installed: Option<Arc<InstalledIndex>>,
+    /// The reading of the hosted faces this chain resolves through, taken with the installed
+    /// one.
+    hosted: Option<Arc<HostedIndex>>,
     report: Option<Arc<FontReport>>,
 }
 
@@ -115,63 +140,106 @@ impl DeckFontResolver {
             deck,
             #[cfg(not(target_arch = "wasm32"))]
             installed: app.installed().map(|i| i.index()),
+            hosted: app.hosted().map(|h| h.index()),
             app,
             report: None,
         }
     }
 
-    /// Records into `report` what the installed faces were asked and answered, and the app-set
-    /// faces asked for whose files have not arrived.
+    /// Records into `report` what the installed and hosted faces were asked and answered, and
+    /// the app-set and hosted faces asked for whose files have not arrived.
     #[must_use]
     pub fn with_report(mut self, report: &Arc<FontReport>) -> Self {
         self.report = Some(Arc::clone(report));
         self
     }
 
-    /// The installed face of `name` in its regular style, noting the lookup and recording
-    /// the answer. A face whose file can no longer be read answers nothing, so the name goes
-    /// on to the app set rather than drawing no glyph.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The installed face of `name` in its regular style, else the hosted one, noting the
+    /// lookup and recording the answer. A face whose file can no longer be read, or has not
+    /// arrived, answers nothing, so the name goes on to the app set rather than drawing no
+    /// glyph.
     fn installed_face(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.native_face(name).or_else(|| self.hosted_face(name))
+    }
+
+    /// For a family an installed or hosted face answers ([`Self::installed_face`]): the face
+    /// that draws `style` itself, `None` where the family has none and the regular face is
+    /// drawn in the style. `None` outside for a family neither answers.
+    fn family_variant(&self, name: &str, style: FontStyle) -> Option<Option<Arc<FontFace>>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.native_face(name).is_some() {
+            return Some(self.native_styled(name, style));
+        }
+        if self.hosted_face(name).is_some() {
+            return Some(self.hosted_styled(name, style));
+        }
+        None
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn native_face(&self, name: &str) -> Option<Arc<FontFace>> {
         let index = self.installed.as_ref()?;
         self.note(name);
         let face = index.face(name)?;
         self.answered(name, face)
     }
 
-    /// The installed face of `name` drawing `style` itself, noted and recorded as
-    /// [`Self::installed_face`]; `None` where the family has no such face.
     #[cfg(not(target_arch = "wasm32"))]
-    fn installed_styled(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+    fn native_styled(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         let face = self.installed.as_ref()?.styled_face(name, style)?;
         self.answered(name, face)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn answered(&self, name: &str, face: Arc<FontFace>) -> Option<Arc<FontFace>> {
+        let file = face.source_file()?.sha256()?;
+        self.record_answer(name, &face, file);
+        Some(face)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn native_face(&self, _name: &str) -> Option<Arc<FontFace>> {
+        None
+    }
+
+    fn hosted_face(&self, name: &str) -> Option<Arc<FontFace>> {
+        let index = self.hosted.as_ref()?;
+        self.note(name);
+        self.hosted_answer(name, index.lookup(name))
+    }
+
+    fn hosted_styled(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        let index = self.hosted.as_ref()?;
+        self.hosted_answer(name, index.lookup_styled(name, style))
+    }
+
+    fn hosted_answer(&self, name: &str, lookup: HostedLookup) -> Option<Arc<FontFace>> {
+        match lookup {
+            HostedLookup::Face { face, file } => {
+                self.record_answer(name, &face, file.sha256());
+                Some(face)
+            }
+            HostedLookup::Waiting(waiting) => {
+                if let Some(report) = &self.report {
+                    report.record_waiting(waiting);
+                }
+                None
+            }
+            HostedLookup::Absent => None,
+        }
+    }
+
     fn note(&self, name: &str) {
         if let Some(report) = &self.report {
             report.note_installed_ask(&normalize_font_name(name));
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn answered(&self, name: &str, face: Arc<FontFace>) -> Option<Arc<FontFace>> {
-        let file = face.source_file()?.sha256()?;
+    fn record_answer(&self, name: &str, face: &FontFace, file: [u8; 32]) {
         if let Some(report) = &self.report {
             let used = face.family_name().unwrap_or_else(|| name.to_string());
             report.record_installed(name, &used, file);
         }
-        Some(face)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn installed_face(&self, _name: &str) -> Option<Arc<FontFace>> {
-        None
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn installed_styled(&self, _name: &str, _style: FontStyle) -> Option<Arc<FontFace>> {
-        None
     }
 
     /// The deck's face of `name`, then the app set's, the installed faces left out.
@@ -257,9 +325,9 @@ impl FontVariantResolver for DeckFontResolver {
         if !style.bold && !style.italic {
             return None;
         }
-        // An installed family answers for all of its styles the same way.
-        if self.installed_face(name).is_some() {
-            return self.installed_styled(name, style);
+        // An installed or hosted family answers for all of its styles the same way.
+        if let Some(styled) = self.family_variant(name, style) {
+            return styled;
         }
         self.app_face(name, style)
     }

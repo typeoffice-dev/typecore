@@ -3,8 +3,10 @@
 //!
 //! The faces read are the deck's own (embedded and from its `fonts/` folder), the faces
 //! installed on the machine where the host turns them on ([`installed`], never in the wasm
-//! build), and the app font set pinned in `fonts/fonts.lock` ([`app_fonts`]). With installed
-//! faces off, a deck measures alike natively, in WASM and on every machine.
+//! build), the faces the host supplies as an index ([`hosted`], the way a page that runs the
+//! wasm build reaches the machine's fonts), and the app font set pinned in `fonts/fonts.lock`
+//! ([`app_fonts`]). With installed and hosted faces off, a deck measures alike natively, in
+//! WASM and on every machine.
 //!
 //! ## Modules
 //!
@@ -12,6 +14,8 @@
 //!   SHA-256, and [`DeckFontResolver`], the deck's faces ahead of the set's.
 //! - [`installed`] - the faces installed on the machine, indexed once per process
 //!   ([`InstalledFonts`]), step 3 of the chain (not in the wasm build).
+//! - [`hosted`] - the faces a host supplies as an index and fetches as text asks for them
+//!   ([`HostedFonts`]), step 3 of the chain beside the installed faces.
 //! - [`font_set`] - [`deck_resolver`], the chain a deck is measured and drawn through.
 //! - [`mapping`] - the substitution table from Office families to the set's families.
 //! - [`cjk_fallback`] - the glyph-link lists PowerPoint for Mac was measured to use for a
@@ -73,6 +77,7 @@ pub mod font_metric;
 pub mod font_report;
 pub mod font_resolver;
 pub mod font_set;
+pub mod hosted;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installed;
 pub mod item_breaks;
@@ -143,6 +148,7 @@ pub use font_set::{
     ParsedSetFont, SetFont, deck_resolver, deck_resolver_parsed, font_set_measurer,
     font_set_measurer_reporting,
 };
+pub use hosted::{HOSTED_GROUP, HostedFace, HostedFile, HostedFonts, HostedIndex, HostedLookup};
 #[cfg(not(target_arch = "wasm32"))]
 pub use installed::{InstalledFonts, InstalledIndex, os_font_directories, os_last_resort_families};
 pub use kinsoku::{
