@@ -140,6 +140,27 @@ pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
     last
 }
 
+/// The search a height rule makes between the height a node holds (`1`) and the height the
+/// rule names (`0`): a bisection of five probes from the middle, the last fitting probe
+/// kept. A rule `h` of 1.5 times leaves the least growth of 1/32 of the way to it
+/// (measurement, built-in `process1`: 937022 grows to 980944, 3/64 of the node's height
+/// and 3/32 of the way to 1.5 times it).
+pub fn search_height(mut fits: impl FnMut(f64) -> bool) -> f64 {
+    let mut p = 0.0;
+    let mut last = 0.0;
+    let mut fitted = true;
+    let mut step = 0.5;
+    for _ in 0..5 {
+        p = if fitted { p + step } else { p - step };
+        step /= 2.0;
+        fitted = fits(p);
+        if fitted {
+            last = p;
+        }
+    }
+    last
+}
+
 /// Lays out the diagram of `data` by the layout definition `layout` in a frame `width` by
 /// `height` EMU. `fits` measures a node's paragraphs in a text rectangle: whether they fit
 /// and the height their lines take; each group of nodes sharing a text size takes the
@@ -210,7 +231,12 @@ pub fn lay_out(
         // A shape the definition turns a quarter turn keeps the box its constraints give as
         // what it covers: its own box is that one turned about the centre (`target1`: the
         // callout line `rot="90"`).
-        let rect = if (def.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9 {
+        // An arrow a flow turns a quarter is written the same way (`process2`: the arrows
+        // between rows).
+        let turned = node.kind() == Some(dgm::AlgorithmType::Conn)
+            && line.is_none()
+            && (s.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9;
+        let rect = if (def.rot.rem_euclid(180.0) - 90.0).abs() < 1e-9 || turned {
             Rect {
                 x: x + (s.w - s.h) / 2.0,
                 y: y + (s.h - s.w) / 2.0,
@@ -245,7 +271,8 @@ pub fn lay_out(
                     s.rot + s.turn + def.rot,
                 )
             }
-            Some(t) => {
+            // A connector's words sit in its shape's text rectangle (`process2`: the arrow's).
+            Some(t) if node.kind() != Some(dgm::AlgorithmType::Conn) => {
                 let (tx_, ty_) = e.origin(t);
                 Rect {
                     x: tx_,
@@ -258,10 +285,10 @@ pub fn lay_out(
             // Text stays upright only with `autoTxRot="upr"`, the default; `grav` and
             // `none` turn it with the shape (built-in `pieprocess`: a heading turned a
             // quarter turn back writes its text rectangle along the shape).
-            None if tx::upright_text(&e, carrier.unwrap_or(n)) => {
+            _ if tx::upright_text(&e, carrier.unwrap_or(n)) => {
                 upright(&preset_name, rect, frame, &guides, s.rot + s.turn + def.rot)
             }
-            None => tx::text_frame(&preset_name, frame, &guides),
+            _ => tx::text_frame(&preset_name, frame, &guides),
         };
         let shape = Shape {
             model_id,
@@ -452,7 +479,12 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usi
         // block its sibling holds).
         let mut under = Vec::new();
         preorder(tree, parent, &mut under);
-        let target = under.into_iter().skip(1).find(|g| {
+        let target = under.into_iter().find(|g| {
+            // The node holding the text is the connector's own child: the connector's shape
+            // carries its text (built-in `bprocess3`: `connectorText` under a bent line).
+            if *g == parent && !tree.nodes[parent].shape.as_ref().is_some_and(|s| s.conn) {
+                return false;
+            }
             let n = &tree.nodes[*g];
             let shows = match &node.move_with {
                 Some(name) => n.name == *name && n.point == node.point,
@@ -465,7 +497,7 @@ fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usi
                 && shows
                 && n.shape
                     .as_ref()
-                    .is_some_and(|s| s.preset.is_some() && !s.hide_geom)
+                    .is_some_and(|s| (s.preset.is_some() || s.conn) && !s.hide_geom)
                 && !out.contains_key(g)
                 && (e.st[*g].w > 0.0 || e.st[*g].h > 0.0)
         });

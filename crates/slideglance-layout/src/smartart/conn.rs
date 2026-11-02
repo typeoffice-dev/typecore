@@ -17,7 +17,9 @@ use slideglance_model::schema::dgm::{
     AlgorithmType as A, AxisType as X, ConstraintType as C, ParameterId as P,
 };
 
-use super::engine::{EPS, Engine};
+use std::collections::HashMap;
+
+use super::engine::{EPS, Engine, convert};
 use super::model::Kind;
 use super::place::param;
 
@@ -291,6 +293,9 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                 st.y += lead;
                 st.h = (st.h - lead - trail).max(0.0);
             }
+            if !one {
+                e.st[c].adj = arrow_adjust(&v);
+            }
             if one {
                 let (w, h) = (e.st[c].w, e.st[c].h);
                 let (a, b) = match turn as i64 {
@@ -480,13 +485,29 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
             .unwrap_or(length * DEFAULT_THICKNESS);
         let mid = ts + gap / 2.0;
         let (cx, cy) = (sc.0 + ux * mid, sc.1 + uy * mid);
+        let adjust = arrow_adjust(&v);
         let s = &mut e.st[c];
         s.w = length;
         s.h = thick;
         s.x = cx - length / 2.0 - px;
         s.y = cy - thick / 2.0 - py;
         s.rot = libm::atan2(uy, ux).to_degrees();
+        s.adj = adjust;
     }
+}
+
+/// The adjust values of an arrow a connector draws, as fractions: its stem is 0.6 of its head's
+/// width and the head 0.5 as long as it is wide unless `stemThick`, `wArH` and `hArH` say
+/// otherwise (measurement `conn-lin-2D`, built-in `process2`, `lprocess1`: `stemThick` over
+/// `hArH`, and `wArH` over `hArH`).
+fn arrow_adjust(v: &HashMap<C, f64>) -> Vec<f64> {
+    let head = v.get(&C::HArH).copied().filter(|h| *h > 0.0);
+    // `stemThick` is a length and the two others factors: the numbers are compared.
+    let ratio = |k: C, default: f64| match (v.get(&k), head) {
+        (Some(x), Some(h)) => (convert(*x, &k, &C::HArH) / h).clamp(0.0, 1.0),
+        _ => default,
+    };
+    vec![ratio(C::StemThick, 0.6), ratio(C::WArH, 0.5)]
 }
 
 #[cfg(test)]

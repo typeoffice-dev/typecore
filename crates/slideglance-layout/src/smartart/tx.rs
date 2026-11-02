@@ -40,7 +40,7 @@ fn run_size(pt: f64, default: f64) -> f64 {
 }
 
 /// How a paragraph is aligned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Align {
     L,
     #[default]
@@ -49,7 +49,7 @@ pub enum Align {
 }
 
 /// One paragraph of a shape's text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Paragraph {
     /// 0 for the node's own text, 1 for the points under it, and so on.
     pub level: usize,
@@ -281,14 +281,28 @@ fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Para
     out
 }
 
-/// The font constraint a node's fit moves: `secFontSz` when its primary size refers to it,
-/// otherwise `primFontSz`.
+/// The font constraint a node's fit moves: the one its own font rule lowers (built-in
+/// `target3`: the items' box with a rule on `secFontSz`; `numbereddotshorizontal`: the
+/// descriptions with `primFontSz` set from `secFontSz` and a rule on `primFontSz`, whose
+/// first-level paragraphs step down while the others keep the secondary size); without a
+/// rule of its own, `secFontSz` when its primary size refers to it, otherwise `primFontSz`.
 fn font_var(e: &Engine<'_, '_, '_, '_>, n: usize) -> C {
-    let refers = e.tree.nodes[n]
+    let node = &e.tree.nodes[n];
+    let rules = |k: C| {
+        node.rules
+            .iter()
+            .any(|r| r.kind == k && r.for_ == R::SelfValue)
+    };
+    let refers = node
         .constraints
         .iter()
         .any(|c| c.kind == C::PrimFontSz && c.ref_kind == C::SecFontSz);
-    if refers { C::SecFontSz } else { C::PrimFontSz }
+    match (rules(C::PrimFontSz), rules(C::SecFontSz)) {
+        (true, _) => C::PrimFontSz,
+        (false, true) => C::SecFontSz,
+        (false, false) if refers => C::SecFontSz,
+        (false, false) => C::PrimFontSz,
+    }
 }
 
 /// What the text of the `tx` node `id` needs before its size is chosen; `merged` when
@@ -367,37 +381,7 @@ pub(crate) fn grown_height(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64)
     }
     let node = node_of(e, n, false);
     let size = node.fixed.unwrap_or(node.start);
-    let ps = paragraphs(e, &node, size);
-    let adjust = adjusts(e, n, &node.preset);
-    let probe = h.max(1.0);
-    let t = text_rect(
-        &node.preset,
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            cx: w,
-            cy: probe,
-        },
-        &adjust,
-    );
-    let [l, top, r, b] = insets(e, n, size);
-    let width = t.cx - l - r;
-    if width <= 0.0 || t.cy <= 0.0 {
-        return h;
-    }
-    let Some(need) = e.measure(&TextFit {
-        paragraphs: &ps,
-        width,
-        height: f64::MAX,
-        grow: true,
-    }) else {
-        return h;
-    };
-    if !need.height.is_finite() || need.height <= 0.0 {
-        return h;
-    }
-    // The text rectangle takes the same share of a taller box.
-    h.max((need.height + top + b) * probe / t.cy)
+    grow_to_text(e, &node, w, h, size)
 }
 
 /// Whether `n` has a rule of its own that grows its height to a factor or a value of the
@@ -476,7 +460,7 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 
                 continue;
             }
             let from = held;
-            let k = super::search(|k| fits(size, target + k * (from - target)));
+            let k = super::search_height(|k| fits(size, target + k * (from - target)));
             held = target + k * (from - target);
             if fits(size, held) {
                 return held;
@@ -486,38 +470,82 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 
     held
 }
 
-/// The height a `tx` node `w` wide needs for its text at `size`, never less than `h`.
+/// How many times the interval the growth search ends in is halved.
+const GROW_STEPS: usize = 5;
+
+/// The height a `tx` node `w` wide takes for its text at `size` when its height may grow,
+/// never less than `h`.
+///
+/// PowerPoint searches it: the text is tried at `h`, then at twice `h`, four times, and so
+/// on until it fits, and the last interval is bisected five times; the height is the
+/// smallest probe that fit (measurement `testing/powerpoint-probes/smartart-algorithms`,
+/// `readings-grow2`: every grown height is the start height times a multiple of 1/32 of the
+/// interval the first fit lay in).
 fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
+    if h < 1.0 {
+        return h;
+    }
     let ps = paragraphs(e, node, size);
     let adjust = adjusts(e, node.id, &node.preset);
-    let probe = h.max(1.0);
-    let t = text_rect(
-        &node.preset,
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            cx: w,
-            cy: probe,
-        },
-        &adjust,
-    );
     let [l, top, r, b] = insets(e, node.id, size);
-    let width = t.cx - l - r;
-    if width <= 0.0 || t.cy <= 0.0 {
-        return h;
-    }
-    let Some(need) = e.measure(&TextFit {
-        paragraphs: &ps,
-        width,
-        height: f64::MAX,
-        grow: true,
-    }) else {
-        return h;
+    let fits = |height: f64| -> Option<bool> {
+        let t = text_rect(
+            &node.preset,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                cx: w,
+                cy: height,
+            },
+            &adjust,
+        );
+        let (width, room) = (t.cx - l - r, t.cy - top - b);
+        if width <= 0.0 {
+            return Some(false);
+        }
+        if room <= 0.0 {
+            return Some(false);
+        }
+        e.measure(&TextFit {
+            paragraphs: &ps,
+            width,
+            height: room,
+            grow: false,
+        })
+        .map(|need| need.fits)
     };
-    if !need.height.is_finite() || need.height <= 0.0 {
+    let cap = e
+        .own_upper(node.id, &C::H)
+        .map_or(f64::INFINITY, |c| c.max(h));
+    let probe = |scale: f64| -> Option<bool> {
+        let height = h * scale;
+        if height > cap {
+            return Some(false);
+        }
+        fits(height)
+    };
+    if probe(1.0) != Some(false) {
         return h;
     }
-    h.max((need.height + top + b) * probe / t.cy)
+    let (mut lo, mut hi) = (1.0, 2.0);
+    loop {
+        match probe(hi) {
+            Some(true) => break,
+            Some(false) if hi < 4096.0 && h * hi <= cap => {
+                lo = hi;
+                hi *= 2.0;
+            }
+            _ => return (h * lo).min(cap),
+        }
+    }
+    for _ in 0..GROW_STEPS {
+        let mid = (lo + hi) / 2.0;
+        match probe(mid) {
+            Some(true) => hi = mid,
+            _ => lo = mid,
+        }
+    }
+    (h * hi).min(cap)
 }
 
 /// The level (1-based) from which a node's paragraphs are bullets (`stBulletLvl`).
@@ -691,6 +719,27 @@ fn fit_group(
         sizes.insert(nodes[m].id, size);
         state[m] = 2;
     }
+}
+
+/// Whether the text of the `tx` node `n` fits its box at the size its constraints give it
+/// now: every word within the column and the lines within the text rectangle.
+pub(crate) fn fits_now(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    let node = node_of(e, n, false);
+    let size = node.fixed.unwrap_or(node.start);
+    let (width, height) = room(e, &node, size);
+    if width <= 0.0 || height <= 0.0 {
+        return false;
+    }
+    let ps = paragraphs(e, &node, size);
+    e.measure(&TextFit {
+        paragraphs: &ps,
+        width,
+        height,
+        grow: false,
+    })
+    // A measurement that knows no height could not set the text at all: it is no overflow
+    // the rules could move.
+    .is_none_or(|need| need.fits || need.height == 0.0)
 }
 
 /// The text of every `tx` node, by node, its size chosen by `fits`.

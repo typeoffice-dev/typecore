@@ -22,7 +22,7 @@ use slideglance_model::schema::dgm::{
 use super::model::Model;
 use super::place::number;
 use super::tree::{Constr, Tree};
-use super::tx::{TextFit, TextNeed};
+use super::tx::{Paragraph, TextFit, TextNeed};
 
 /// EMU in a millimetre: a constraint's own value for a length is in millimetres.
 pub(crate) const EMU_PER_MM: f64 = 36_000.0;
@@ -63,6 +63,16 @@ pub(crate) fn unit(k: &C) -> Unit {
     }
 }
 
+/// What measuring one text node costs against the diagram's work budget, in nodes touched.
+const TEXT_WORK: usize = 20;
+
+/// How many sizes in a row a font rule steps through without the overflow changing before it
+/// gives up.
+const FONT_STALL: usize = 8;
+
+/// The height, in EMU, a text node starts at when no constraint gives it one: 100 mm.
+const TEXT_HEIGHT: f64 = 3_600_000.0;
+
 /// EMU in one of a unit's own numbers; a font size and a factor are held as the number.
 fn emu_per(u: Unit) -> f64 {
     match u {
@@ -83,7 +93,7 @@ pub(crate) fn from_number(v: f64, k: &C) -> f64 {
 /// `testing/powerpoint-probes/smartart-algorithms`, built-in `list1`: text 915120 EMU
 /// tall for 31 pt; `numberedtitlecardlist`: inset 67624 for a box 1916906 wide; a margin
 /// of 13 written as 165100).
-fn convert(v: f64, from: &C, to: &C) -> f64 {
+pub(crate) fn convert(v: f64, from: &C, to: &C) -> f64 {
     v / emu_per(unit(from)) * emu_per(unit(to))
 }
 
@@ -97,6 +107,10 @@ fn spacing(k: &C) -> bool {
     )
 }
 
+/// What a text measurement is asked: the paragraphs, the room's width and height as bits, and
+/// whether the block is measured as a grown node's.
+type MeasureKey = (Vec<Paragraph>, u64, u64, bool);
+
 /// A node's state as the driver lays it out.
 #[derive(Debug, Clone)]
 pub(crate) struct Laid {
@@ -108,6 +122,9 @@ pub(crate) struct Laid {
     pub upper: HashMap<C, f64>,
     /// The lowest value a rule lets a constraint reach.
     pub floor: HashMap<C, f64>,
+    /// The values the rules of an ancestor moved, standing over what its list writes when it
+    /// is evaluated again, before scaling.
+    pub ruled: HashMap<C, f64>,
     /// The factors the search scales its width and height by, and its spacing.
     pub scale: (f64, f64),
     pub space_scale: f64,
@@ -156,6 +173,7 @@ impl Default for Laid {
             lower: HashMap::new(),
             upper: HashMap::new(),
             floor: HashMap::new(),
+            ruled: HashMap::new(),
             scale: (1.0, 1.0),
             space_scale: 1.0,
             x: 0.0,
@@ -188,6 +206,9 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     measure: RefCell<&'f mut dyn FnMut(&TextFit<'_>) -> TextNeed>,
     /// Text measurements asked for so far, against [`MAX_FIT_TRIALS`].
     trials: Cell<usize>,
+    /// What each measurement answered, by paragraphs, width, height and whether it measures
+    /// a grown block: the rules ask for the same text in the same room again and again.
+    measured: RefCell<HashMap<MeasureKey, TextNeed>>,
     /// Nodes touched so far, against [`MAX_RULE_WORK`].
     work: Cell<usize>,
     /// Set when a rule stopped stepping because the work was spent.
@@ -214,6 +235,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             st: vec![Laid::default(); tree.nodes.len()],
             measure: RefCell::new(measure),
             trials: Cell::new(0),
+            measured: RefCell::new(HashMap::new()),
             work: Cell::new(0),
             cut: Cell::new(false),
             depth: Cell::new(0),
@@ -226,12 +248,23 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// measurements: a definition whose text groups count down from the largest sizes
     /// would otherwise measure its text thousands of times.
     pub fn measure(&self, fit: &TextFit<'_>) -> Option<TextNeed> {
+        let key = (
+            fit.paragraphs.to_vec(),
+            fit.width.to_bits(),
+            fit.height.to_bits(),
+            fit.grow,
+        );
+        if let Some(need) = self.measured.borrow().get(&key) {
+            return Some(*need);
+        }
         let n = self.trials.get();
         if n >= MAX_FIT_TRIALS {
             return None;
         }
         self.trials.set(n + 1);
-        Some((self.measure.borrow_mut())(fit))
+        let need = (self.measure.borrow_mut())(fit);
+        self.measured.borrow_mut().insert(key, need);
+        Some(need)
     }
 
     /// The height `run` gives a text node for the box and start size `key` names (node,
@@ -404,6 +437,22 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         self.evaluate_at(owner, d, own, depth + 1).map(|(v, _)| v)
     }
 
+    /// The smallest value `n`'s own `lte` constraints on `k` allow, from the values it holds.
+    pub fn own_upper(&self, n: usize, k: &C) -> Option<f64> {
+        let mut view = self.values(n);
+        let s = &self.st[n];
+        if s.w > 0.0 || s.h > 0.0 {
+            view.entry(C::W).or_insert(s.w);
+            view.entry(C::H).or_insert(s.h);
+        }
+        self.tree.nodes[n]
+            .constraints
+            .iter()
+            .filter(|c| c.for_ == R::SelfValue && c.kind == *k && c.op == BoolOperator::Lte)
+            .filter_map(|c| self.evaluate(n, c, &view))
+            .reduce(f64::min)
+    }
+
     /// A value of `n`: what its ancestors' lists gave it, scaled, then its own list, then
     /// clamped to its bounds.
     pub fn values(&self, n: usize) -> HashMap<C, f64> {
@@ -418,6 +467,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let mut v: HashMap<C, f64> = s
             .assigned
             .iter()
+            .map(|(k, x)| (k, s.ruled.get(k).unwrap_or(x)))
+            .chain(s.ruled.iter().filter(|(k, _)| !s.assigned.contains_key(*k)))
             .map(|(k, x)| {
                 // A value a list wrote for a node below its children follows the search of
                 // the node whose list wrote it.
@@ -474,7 +525,13 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             // `hlist1`: the items' own 65 pt follows the heading's fitted 31 pt and the
             // heading's own `h` of 0 the 0.8 of its font its column gives it).
             if s.assigned.contains_key(&c.kind) {
-                continue;
+                // A bound it writes against a size of its own binds once that size is laid
+                // out (built-in `hlist1`: a heading held to 0.4 of its width).
+                let bounds = matches!(c.op, BoolOperator::Gte | BoolOperator::Lte)
+                    && (c.ref_for != R::SelfValue || view.contains_key(&c.ref_kind));
+                if !bounds {
+                    continue;
+                }
             }
             if let Some((mut x, virtual_)) = self.evaluate_at(n, c, &view, 0) {
                 // A spacing read from a node no point made shrinks with the nodes the
@@ -689,10 +746,17 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             .get(&C::W)
             .copied()
             .unwrap_or(if space { 0.0 } else { pw * sx });
+        // A text node in a flow that no constraint gives a height starts 100 mm tall and grows from there
+        // (measurement `testing/powerpoint-probes/smartart-algorithms`, `readings-grow`).
+        let own_h = if self.kind(c) == Some(A::Tx) && in_flow {
+            TEXT_HEIGHT * sy
+        } else {
+            ph * sy
+        };
         let h = v
             .get(&C::H)
             .copied()
-            .unwrap_or(if space { 0.0 } else { ph * sy });
+            .unwrap_or(if space { 0.0 } else { own_h });
         // A space may be negative: the next node in the flow overlaps the one before
         // (built-in `list1`: the items' box starts 0.41 of the heading's font size above the
         // heading's foot).
@@ -1113,10 +1177,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         if on_y { h } else { f64::INFINITY },
                     )
             };
-            if fits(self) {
+            let font = unit(&r.kind) == Unit::Font;
+            let text_over = |e: &mut Self| if font { e.texts_over(n) } else { 0 };
+            if fits(self) && text_over(self) == 0 {
                 continue;
             }
-            if unit(&r.kind) == Unit::Font {
+            if font {
                 // The text algorithm steps a font down a whole point at a time to the rule's
                 // value (ev_01387878, findings section 11); the constraints that read the
                 // font follow it.
@@ -1133,21 +1199,30 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 let mut size = top.floor();
                 let mut fitted = false;
                 let mut before: Option<f64> = None;
+                let mut stalled = 0;
                 // Each step lays the subtree out again, so the diagram's work budget ends
-                // the stepping, and so does a step that leaves the overflow as it was: the
-                // font is not what the children's boxes depend on.
+                // the stepping, and so do steps that leave the overflow as it was: the
+                // font is not what the children's boxes depend on. A grown height keeps its
+                // value over a few sizes (the search that sets it moves in steps), so a
+                // run of them is waited out.
                 while size >= bottom && !self.spent() {
                     for (t, _) in &starts {
                         self.st[*t].fixed.insert(r.kind.clone(), size);
                     }
                     self.resize(n, w, h);
-                    if fits(self) {
+                    let words = text_over(self);
+                    if fits(self) && words == 0 {
                         fitted = true;
                         break;
                     }
                     let over = self.overflow(n, w, h, on_x, on_y);
-                    if before.is_some_and(|b| (b - over).abs() <= EPS) {
-                        break;
+                    if words == 0 && before.is_some_and(|b| (b - over).abs() <= EPS) {
+                        stalled += 1;
+                        if stalled >= FONT_STALL {
+                            break;
+                        }
+                    } else {
+                        stalled = 0;
                     }
                     before = Some(over);
                     size -= 1.0;
@@ -1159,7 +1234,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     self.resize(n, w, h);
                     continue;
                 }
-                if self.arrange(n, w, h) && self.within(n, w, h) {
+                if self.arrange(n, w, h) && self.within(n, w, h) && self.texts_over(n) == 0 {
                     return true;
                 }
                 continue;
@@ -1177,20 +1252,37 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             }
             let set = |e: &mut Self, k: f64| {
                 for (t, v0, to) in &starts {
-                    e.st[*t].assigned.insert(r.kind.clone(), to + k * (v0 - to));
+                    e.st[*t].ruled.insert(r.kind.clone(), to + k * (v0 - to));
                     e.st[*t].lower.remove(&r.kind);
                 }
+                e.resize(n, w, h);
             };
             let k = super::search(|k| {
                 set(self, k);
                 fits(self)
             });
             set(self, k);
-            if self.arrange(n, w, h) && self.within(n, w, h) {
+            if self.arrange(n, w, h) && self.within(n, w, h) && self.texts_over(n) == 0 {
                 return true;
             }
         }
-        false
+        // The rules left a text that does not fit, but the children fit the box: the text
+        // is sized by its own fit.
+        self.arrange(n, w, h) && self.within(n, w, h)
+    }
+
+    /// How many text nodes under `n` do not fit their boxes as the children stand laid out
+    /// at the sizes now held.
+    fn texts_over(&mut self, n: usize) -> usize {
+        self.finish(n);
+        let mut all = Vec::new();
+        self.descendants(n, &mut all);
+        all.retain(|d| self.kind(*d) == Some(A::Tx) && !self.tree.nodes[*d].shown.is_empty());
+        // Measuring a text node takes more than touching one.
+        self.charge(all.len() * TEXT_WORK);
+        all.into_iter()
+            .filter(|d| !super::tx::fits_now(self, *d))
+            .count()
     }
 
     /// Evaluates the list of `n` again for its box `w` by `h` and sizes its children: what

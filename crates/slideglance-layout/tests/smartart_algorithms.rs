@@ -303,10 +303,13 @@ fn a_text_node_its_rule_lets_grow_is_as_tall_as_its_text_and_a_font_rule_lowers_
     .unwrap()
     .shapes;
     let n = boxes(&shapes, "n")[0];
-    // 25 pt is the largest whole size whose 1000000 EMU of text fits the column.
-    assert_eq!(n.3, 1_000_000);
-    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 2500);
-    assert!(asked < 200, "{asked} measurements");
+    // 25 pt needs 1000000 EMU, which the growth steps reach at 1012500, past the column; 24 pt
+    // needs 960000 and the steps reach 967500.
+    assert_eq!(n.3, 967_500);
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 2400);
+    // Each of the 41 sizes from 65 pt down to 24 pt grows the node by a search of about ten
+    // probes.
+    assert!(asked < 500, "{asked} measurements");
 }
 
 #[test]
@@ -576,4 +579,287 @@ fn a_top_read_from_a_bottom_and_a_height_takes_the_height_offset_with_it() {
     let (a, b) = (boxes(&shapes, "a")[0], boxes(&shapes, "b")[0]);
     assert_eq!(a.1, b.1);
     assert_eq!(a.3, 540_000);
+}
+
+/// Lays `root` out for `items` in a frame `w` by `h` EMU, text of `pt` points needing
+/// `per_point` EMU of height a point and a word that fits no line when the size passes
+/// `widest` points.
+fn run_text(
+    items: &[It],
+    root: &str,
+    frame: (f64, f64),
+    per_point: f64,
+    widest: f64,
+) -> Vec<Shape> {
+    lay_out(&data(items), &def(root), frame.0, frame.1, &mut |fit| {
+        let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+        if pt > widest {
+            return TextNeed {
+                fits: false,
+                height: f64::INFINITY,
+            };
+        }
+        let height = pt * per_point;
+        TextNeed {
+            fits: height <= fit.height + 1e-6,
+            height,
+        }
+    })
+    .unwrap()
+    .shapes
+}
+
+#[test]
+fn a_text_node_that_grows_takes_the_height_a_doubling_and_five_halvings_reach() {
+    // The text needs 800000 EMU at 20 pt in a node that starts 360000 tall. PowerPoint tries
+    // 1, 2 and 4 times the start (the first fit), then halves the interval from 2 to 4 five
+    // times: the smallest probe that fits is 2.25 times the start, 810000 (measurement
+    // `readings-grow2`), not the 800000 the text needs.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="h" val="10"/><dgm:constr type="primFontSz" val="20"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run_text(
+        &[leaf("A")],
+        root,
+        (3_600_000.0, 5_400_000.0),
+        40_000.0,
+        99.0,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].3, 810_000);
+}
+
+#[test]
+fn a_text_node_no_constraint_gives_a_height_starts_100_mm_tall_in_a_flow() {
+    // No height for the node: it starts at 100 mm (3600000 EMU) and a text that fits there
+    // leaves it so; a text needing 4000000 EMU grows it to 1.125 times that, 4050000.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="primFontSz" val="20"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let frame = (3_600_000.0, 5_400_000.0);
+    let fitting = run_text(&[leaf("A")], root, frame, 100_000.0, 99.0);
+    assert_eq!(boxes(&fitting, "n")[0].3, 3_600_000);
+    let growing = run_text(&[leaf("A")], root, frame, 200_000.0, 99.0);
+    assert_eq!(boxes(&growing, "n")[0].3, 4_050_000);
+}
+
+#[test]
+fn a_node_whose_own_constraint_caps_its_height_does_not_grow_past_it() {
+    // A heading the list gives 10 mm and its own constraint holds to 0.4 of its width (1440000
+    // of 3600000), whose text needs 2000000: its rule would grow it to 2250000, its own bound
+    // stops it at the cap.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr op="lte" type="h" refType="w" fact="0.4"/><dgm:constr type="primFontSz" val="20"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run_text(
+        &[leaf("A")],
+        root,
+        (3_600_000.0, 5_400_000.0),
+        100_000.0,
+        99.0,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].3, 1_440_000);
+}
+
+#[test]
+fn a_value_a_rule_moved_is_read_again_by_the_constraints_that_refer_to_it() {
+    // Three boxes and the spaces between them (half a box wide): the root's rule shrinks the
+    // boxes' width until the row fits, and the spaces follow the boxes they refer to, so the
+    // row is 4 boxes wide, not 3 boxes and two spaces of the width the boxes started at.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="b" refType="w"/><dgm:constr type="h" for="ch" forName="b" refType="h"/><dgm:constr type="w" for="ch" forName="s" refType="w" refFor="ch" refForName="b" fact="0.5"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="w" for="ch" forName="b" val="0"/></dgm:ruleLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="s"><dgm:alg type="sp"/><dgm:shape/><dgm:presOf/></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run(&three(), root, 8_000_000.0, 1_000_000.0);
+    let b = boxes(&shapes, "b");
+    assert_eq!(b.len(), 3);
+    let (first, second) = (b[0], b[1]);
+    // One box and one space (half a box) apart, the row filling the frame.
+    let step = second.0 - first.0;
+    assert!(
+        (step as f64 - 1.5 * first.2 as f64).abs() <= 2.0,
+        "{step} {}",
+        first.2
+    );
+    assert!(
+        (first.2 as f64 - 2_000_000.0).abs() < 8_000.0,
+        "{}",
+        first.2
+    );
+}
+
+#[test]
+fn a_font_rule_steps_while_a_word_fits_no_line_and_the_nodes_grow_at_that_size() {
+    // A column holding a text node that grows: its text needs 40000 EMU a point, and no word
+    // fits a line past 30 pt. The root's font rule steps the size down from 65 pt to 30 pt
+    // although the children fit the column all the while, and the node grows at 30 pt.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/><dgm:constr type="primFontSz" for="ch" forName="n" val="65"/><dgm:constr type="tMarg" for="ch" forName="n" val="0"/><dgm:constr type="bMarg" for="ch" forName="n" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" for="ch" forName="n" val="5"/></dgm:ruleLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run_text(
+        &[leaf("A")],
+        root,
+        (3_600_000.0, 20_000_000.0),
+        40_000.0,
+        30.0,
+    );
+    // 30 pt needs 1200000: from 360000 the doubling reaches 4 times (1440000), and the
+    // halvings of 2 to 4 land on 3.375 times the start, 1215000.
+    assert_eq!(boxes(&shapes, "n")[0].3, 1_215_000);
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 3000);
+}
+
+#[test]
+fn nodes_an_equ_constraint_ties_to_another_nodes_size_take_the_smallest_that_fits_them_all() {
+    // `p2` is tied to `p1` by `equ` (built-in `circlearrowprocess`: `Parent2` to `Parent1`):
+    // the long text only fits at 30 pt, the short one would fit at 50, and both take 30.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" ptType="node" refType="h"/><dgm:constr type="primFontSz" for="ch" forName="p1" val="65"/><dgm:constr op="equ" type="primFontSz" for="ch" forName="p2" refType="primFontSz" refFor="ch" refForName="p1" fact="1"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node" st="1" cnt="1"><dgm:layoutNode name="p1" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach><dgm:forEach axis="ch" ptType="node" st="2" cnt="1"><dgm:layoutNode name="p2" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[leaf("short"), leaf("a much longer text")]),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let limit = if fit.paragraphs[0].text.len() > 8 {
+                30.0
+            } else {
+                50.0
+            };
+            TextNeed::fitting(pt <= limit)
+        },
+    )
+    .unwrap()
+    .shapes;
+    let sizes: Vec<u32> = shapes
+        .iter()
+        .filter_map(|s| s.text.as_ref().map(|t| t.paragraphs[0].size))
+        .collect();
+    assert_eq!(sizes, vec![3000, 3000]);
+}
+
+#[test]
+fn a_height_rule_between_the_height_held_and_a_factor_of_it_is_searched_in_thirty_seconds() {
+    // The `h` rule of `process1` (1.5 times): the text needs 396000 EMU in a node 360000
+    // tall, the interval to 540000 is halved five times, and the smallest probe that fits is
+    // 7/32 of the way from the held height, 399375 (built-in `process1`: 937022 grows to
+    // 980944, 3/64 of its height), not the 396000 the text needs.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="h" val="10"/><dgm:constr type="primFontSz" val="18"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="h" fact="1.5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = run_text(
+        &[leaf("A")],
+        root,
+        (3_600_000.0, 2_000_000.0),
+        22_000.0,
+        99.0,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].3, 399_375);
+}
+
+#[test]
+fn a_rule_on_the_primary_size_lowers_that_size_while_the_secondary_size_stays() {
+    // `numbereddotshorizontal`: the descriptions take their secondary size (14 pt) and the
+    // primary size from it, and the rule lowers the primary size alone: the node's own
+    // paragraph steps down to what fits (11 pt) and the bullets under it keep 14 pt.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" refType="h"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="desOrSelf" ptType="node"/><dgm:constrLst><dgm:constr type="secFontSz" val="14"/><dgm:constr type="primFontSz" refType="secFontSz"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="7"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[It("Lead", vec![leaf("Ann")])]),
+        &def(root),
+        3_600_000.0,
+        3_600_000.0,
+        &mut |fit| TextNeed::fitting(fit.paragraphs[0].size <= 1100),
+    )
+    .unwrap()
+    .shapes;
+    let sizes: Vec<u32> = shapes[0]
+        .text
+        .as_ref()
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.size)
+        .collect();
+    assert_eq!(sizes, vec![1100, 1400]);
+}
+
+#[test]
+fn a_rule_on_the_secondary_size_lowers_the_size_of_the_points_under_the_node() {
+    // `target3`: the items' box has a rule on `secFontSz` only, so its fit moves that size
+    // although no constraint of it refers to the secondary size.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" refType="h"/><dgm:constr type="primFontSz" for="ch" forName="n" val="65"/><dgm:constr type="secFontSz" for="ch" forName="n" val="65"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"><dgm:param type="stBulletLvl" val="1"/></dgm:alg><dgm:shape type="rect"/><dgm:presOf axis="des" ptType="node"/><dgm:ruleLst><dgm:rule type="secFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[It("Lead", vec![leaf("Ann")])]),
+        &def(root),
+        3_600_000.0,
+        3_600_000.0,
+        &mut |fit| TextNeed::fitting(fit.paragraphs[0].size <= 3500),
+    )
+    .unwrap()
+    .shapes;
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 3500);
+}
+
+#[test]
+fn a_size_held_to_a_factor_of_another_nodes_follows_the_size_that_node_was_fitted_to() {
+    // `b` is held to half of `a`'s size (`lte`): `a` fits at most 20 pt, so `b` takes 10 pt,
+    // not half of the 65 pt `a` started at (built-in `process2`: arrows' text at 0.8 of the
+    // nodes').
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" ptType="node" refType="w" fact="0.5"/><dgm:constr type="h" for="ch" ptType="node" refType="h"/><dgm:constr type="primFontSz" for="ch" forName="a" val="65"/><dgm:constr type="primFontSz" for="ch" forName="b" val="55"/><dgm:constr op="lte" type="primFontSz" for="ch" forName="b" refType="primFontSz" refFor="ch" refForName="a" fact="0.5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node" st="1" cnt="1"><dgm:layoutNode name="a" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach><dgm:forEach axis="ch" ptType="node" st="2" cnt="1"><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="primFontSz" val="5"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let shapes = lay_out(
+        &data(&[leaf("one"), leaf("two")]),
+        &def(root),
+        7_200_000.0,
+        3_600_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            let limit = if fit.paragraphs[0].text == "one" {
+                20.0
+            } else {
+                100.0
+            };
+            TextNeed::fitting(pt <= limit)
+        },
+    )
+    .unwrap()
+    .shapes;
+    let sizes: Vec<u32> = shapes
+        .iter()
+        .filter_map(|s| s.text.as_ref().map(|t| t.paragraphs[0].size))
+        .collect();
+    assert_eq!(sizes, vec![2000, 1000]);
+}
+
+/// Two boxes in a column and the arrow between them, whose words sit in a `connectorText`
+/// node that draws no geometry.
+fn arrow_column(conn_constraints: &str) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="20"/><dgm:constr type="h" for="ch" forName="s" val="20"/><dgm:constr type="primFontSz" for="des" ptType="node" val="14"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="s"><dgm:alg type="conn"/><dgm:shape type="conn"/><dgm:presOf axis="self"/><dgm:constrLst>{conn_constraints}</dgm:constrLst><dgm:layoutNode name="t"><dgm:alg type="tx"/><dgm:shape type="conn" hideGeom="true"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="lMarg" val="0"/><dgm:constr type="rMarg" val="0"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#
+    );
+    run(&[leaf("A"), leaf("B")], &root, 7_200_000.0, 9_000_000.0)
+}
+
+#[test]
+fn an_arrow_a_column_turns_is_written_with_the_extent_swapped_and_its_words_on_its_shape() {
+    // Slot 20 mm tall, the arrow 8 mm wide (the constraint), turned a quarter by the
+    // column: written 20 wide and 8 tall with the rotation, so that turned it covers the
+    // 8 by 20 mm the constraints give (built-in `process2`). The words of `t` are not a
+    // shape of their own.
+    let shapes = arrow_column(r#"<dgm:constr type="w" val="8"/>"#);
+    let arrows: Vec<&Shape> = shapes.iter().filter(|s| s.name == "s").collect();
+    assert_eq!(arrows.len(), 1);
+    assert!(shapes.iter().all(|s| s.name != "t"));
+    let arrow = arrows[0];
+    assert_eq!(arrow.preset, "rightArrow");
+    assert_eq!(arrow.rotation, 90.0);
+    assert_eq!((arrow.frame.cx, arrow.frame.cy), (720_000, 288_000));
+}
+
+#[test]
+fn an_arrow_has_a_stem_of_six_tenths_of_its_head_and_a_head_half_as_long_unless_told_otherwise() {
+    let default = arrow_column("");
+    let told = arrow_column(
+        r#"<dgm:constr type="hArH" val="10"/><dgm:constr type="wArH" val="2"/><dgm:constr type="stemThick" val="5"/>"#,
+    );
+    let adjust = |shapes: &[Shape]| {
+        shapes
+            .iter()
+            .find(|s| s.name == "s")
+            .map(|s| s.adjust.clone())
+            .unwrap()
+    };
+    assert_eq!(
+        adjust(&default),
+        vec![("adj1".to_string(), 60_000), ("adj2".to_string(), 50_000)]
+    );
+    assert_eq!(
+        adjust(&told),
+        vec![("adj1".to_string(), 50_000), ("adj2".to_string(), 20_000)]
+    );
 }
