@@ -565,3 +565,15 @@ fn a_row_holding_only_a_space_does_not_hold_the_composites_content_off_its_middl
     let p = boxes(&shapes, "p")[0];
     assert!(((p.0 * 2 + p.2) / 2 - 3_600_000).abs() <= 1, "{p:?}");
 }
+
+#[test]
+fn a_top_read_from_a_bottom_and_a_height_takes_the_height_offset_with_it() {
+    // `a` ends 40 mm down, is 20 mm tall less a 5 mm `hOff`, so it starts 25 mm down; `b`
+    // starts where `a` does (built-in `target3`: the text beside a smaller ring starts at
+    // the ring's top, which its `hOff` has moved).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="b" for="ch" forName="a" val="40"/><dgm:constr type="h" for="ch" forName="a" val="20"/><dgm:constr type="hOff" for="ch" forName="a" val="-5"/><dgm:constr type="l" for="ch" forName="a" val="0"/><dgm:constr type="w" for="ch" forName="a" val="10"/><dgm:constr type="t" for="ch" forName="b" refType="t" refFor="ch" refForName="a"/><dgm:constr type="l" for="ch" forName="b" val="20"/><dgm:constr type="w" for="ch" forName="b" val="10"/><dgm:constr type="h" for="ch" forName="b" val="10"/></dgm:constrLst><dgm:layoutNode name="a" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 3_600_000.0);
+    let (a, b) = (boxes(&shapes, "a")[0], boxes(&shapes, "b")[0]);
+    assert_eq!(a.1, b.1);
+    assert_eq!(a.3, 540_000);
+}

@@ -1236,8 +1236,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 /// callout line ends at the left of a text placed by its right edge and width).
 fn edge(v: &HashMap<C, f64>, k: &C) -> Option<f64> {
     let g = |k: C| v.get(&k).copied();
-    let axis = |lo: C, mid: C, hi: C, size: C| -> [Option<f64>; 4] {
-        let (l, c, r, w) = (g(lo), g(mid), g(hi), g(size));
+    // A size read for its edges is the box's, with the offset the node's list adds to it
+    // (built-in `target3`: the text above a smaller ring ends at the ring's top, which its
+    // `hOff` has moved).
+    let axis = |lo: C, mid: C, hi: C, size: C, off: C| -> [Option<f64>; 4] {
+        let (l, c, r) = (g(lo), g(mid), g(hi));
+        let w = g(size).map(|w| w + g(off.clone()).unwrap_or(0.0));
         let w = w.or(match (l, c, r) {
             (Some(l), _, Some(r)) => Some(r - l),
             (Some(l), Some(c), _) => Some(2.0 * (c - l)),
@@ -1254,14 +1258,14 @@ fn edge(v: &HashMap<C, f64>, k: &C) -> Option<f64> {
         [l, c, r, w]
     };
     match k {
-        C::L => axis(C::L, C::CtrX, C::R, C::W)[0],
-        C::CtrX => axis(C::L, C::CtrX, C::R, C::W)[1],
-        C::R => axis(C::L, C::CtrX, C::R, C::W)[2],
-        C::W => axis(C::L, C::CtrX, C::R, C::W)[3],
-        C::T => axis(C::T, C::CtrY, C::B, C::H)[0],
-        C::CtrY => axis(C::T, C::CtrY, C::B, C::H)[1],
-        C::B => axis(C::T, C::CtrY, C::B, C::H)[2],
-        C::H => axis(C::T, C::CtrY, C::B, C::H)[3],
+        C::L => axis(C::L, C::CtrX, C::R, C::W, C::WOff)[0],
+        C::CtrX => axis(C::L, C::CtrX, C::R, C::W, C::WOff)[1],
+        C::R => axis(C::L, C::CtrX, C::R, C::W, C::WOff)[2],
+        C::W => axis(C::L, C::CtrX, C::R, C::W, C::WOff)[3],
+        C::T => axis(C::T, C::CtrY, C::B, C::H, C::HOff)[0],
+        C::CtrY => axis(C::T, C::CtrY, C::B, C::H, C::HOff)[1],
+        C::B => axis(C::T, C::CtrY, C::B, C::H, C::HOff)[2],
+        C::H => axis(C::T, C::CtrY, C::B, C::H, C::HOff)[3],
         _ => None,
     }
 }
