@@ -39,6 +39,22 @@ const ITALIC_DISTANCE: u32 = 1000;
 /// does takes the slot before it whatever its weight.
 const FOREIGN_NAME_DISTANCE: u32 = 10_000;
 
+/// The slot a face of `weight` fills in the families it is registered under, and how far it
+/// sits from that slot's target: `true` for the bold slot (nearest 700), `false` for the
+/// regular slot (nearest 400). Of two faces carrying one name the nearer takes the slot and a
+/// later one wins an exact tie. This is the one statement of the rule, read by the deck's
+/// faces, the installed faces and the hosted faces alike.
+pub(crate) fn slot_distance(weight: u16, italic: bool) -> (bool, u32) {
+    let (bold, target) = if weight >= BOLD_WEIGHT_CUTOFF {
+        (true, 700_i32)
+    } else {
+        (false, 400_i32)
+    };
+    let distance =
+        (i32::from(weight) - target).unsigned_abs() + if italic { ITALIC_DISTANCE } else { 0 };
+    (bold, distance)
+}
+
 /// One font file of a set, with the family name it is registered under
 /// when the caller names one.
 #[derive(Clone, Debug)]
@@ -229,14 +245,9 @@ pub(crate) fn keyed_parsed(fonts: &[Arc<ParsedSetFont>]) -> BufferFontResolver {
             } else {
                 (names, false)
             };
-            let (slot, target) = if weight >= BOLD_WEIGHT_CUTOFF {
-                (&mut bold, 700_i32)
-            } else {
-                (&mut regular, 400_i32)
-            };
-            let distance = (i32::from(weight) - target).unsigned_abs()
-                + if italic { ITALIC_DISTANCE } else { 0 }
-                + if foreign { FOREIGN_NAME_DISTANCE } else { 0 };
+            let (is_bold, near) = slot_distance(weight, italic);
+            let slot = if is_bold { &mut bold } else { &mut regular };
+            let distance = near + if foreign { FOREIGN_NAME_DISTANCE } else { 0 };
             for key in keys {
                 let better = slot.get(&key).is_none_or(|(d, _)| distance <= *d);
                 if better {

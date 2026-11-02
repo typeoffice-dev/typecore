@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sha2::{Digest, Sha256};
 
+use crate::hosted::{HOSTED_GROUP, HostedFonts};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::installed::InstalledFonts;
 use crate::opentype::{FontError, FontFace};
@@ -486,6 +487,9 @@ pub struct AppFonts {
     /// where the host turned them on ([`Self::with_installed`]).
     #[cfg(not(target_arch = "wasm32"))]
     installed: Option<Arc<InstalledFonts>>,
+    /// The faces the host supplies as an index, read after the installed faces and before
+    /// the set's ([`Self::with_hosted`]).
+    hosted: Option<Arc<HostedFonts>>,
 }
 
 impl fmt::Debug for AppFonts {
@@ -512,6 +516,7 @@ impl AppFonts {
             pending: Mutex::new(BTreeSet::new()),
             #[cfg(not(target_arch = "wasm32"))]
             installed: None,
+            hosted: None,
         })
     }
 
@@ -533,23 +538,32 @@ impl AppFonts {
         self.installed.as_ref()
     }
 
-    /// The installed faces as they stand: what a build measuring now reads.
+    /// The set reading `hosted` after the installed faces and before its own: the faces a
+    /// page that runs the wasm build learns of from its host ([`crate::hosted`]). Like the
+    /// installed faces they answer only the families a deck names.
+    #[must_use]
+    pub fn with_hosted(mut self, hosted: Arc<HostedFonts>) -> Self {
+        self.hosted = Some(hosted);
+        self
+    }
+
+    /// The hosted faces the set reads, when the host gave it any.
+    #[must_use]
+    pub fn hosted(&self) -> Option<&Arc<HostedFonts>> {
+        self.hosted.as_ref()
+    }
+
+    /// The installed and hosted faces as they stand: what a build measuring now reads.
     #[must_use]
     pub fn installed_seen(&self) -> InstalledSeen {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            InstalledSeen::of(self.installed.as_ref().map(|i| i.index()))
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            InstalledSeen::default()
-        }
+        InstalledSeen::of(self)
     }
 
     /// The SHA-256 of what a text measured with the set reads of it beside the faces the deck
-    /// names: every file's pinned SHA-256 and whether it reads now, and the listing of the
+    /// names: every file's pinned SHA-256 and whether it reads now, the listing of the
     /// installed faces where the set reads them
-    /// ([`crate::installed::InstalledIndex::listing_digest`]). Two
+    /// ([`crate::installed::InstalledIndex::listing_digest`]), and the hosted faces with
+    /// whether each file has arrived ([`crate::hosted::HostedIndex::listing_digest`]). Two
     /// sets with one digest measure every text alike.
     #[must_use]
     pub fn measure_digest(&self) -> [u8; 32] {
@@ -565,6 +579,17 @@ impl AppFonts {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(installed) = &self.installed {
             hash.update(installed.index().listing_digest());
+        }
+        if let Some(hosted) = &self.hosted {
+            let index = hosted.index();
+            hash.update(index.listing_digest());
+            for file in index.files() {
+                hash.update([u8::from(hosted.has_arrived(file))]);
+            }
+            for failure in hosted.failures() {
+                hash.update(failure.as_bytes());
+                hash.update([0]);
+            }
         }
         hash.finalize().into()
     }
@@ -649,18 +674,24 @@ impl AppFonts {
     /// The regular faces of [`LAST_RESORT_FAMILIES`] in order, leaving out any that fail to
     /// read. When the set reads none of them and reads the installed faces
     /// ([`Self::with_installed`]), the installed faces of those families and then of the
-    /// operating system's own ([`InstalledFonts::last_resort_faces`]): a desktop app whose app
-    /// set is missing still draws every run.
+    /// operating system's own ([`InstalledFonts::last_resort_faces`]), then the hosted faces of
+    /// those families ([`HostedFonts::last_resort_faces`]): a desktop app whose app set is
+    /// missing still draws every run.
     #[must_use]
     pub fn last_resort_faces(&self) -> Vec<Arc<FontFace>> {
         let own = self.own_last_resort_faces();
-        #[cfg(not(target_arch = "wasm32"))]
-        if own.is_empty()
-            && let Some(installed) = &self.installed
-        {
-            return installed.last_resort_faces(LAST_RESORT_FAMILIES);
+        if !own.is_empty() {
+            return own;
         }
-        own
+        let mut faces: Vec<Arc<FontFace>> = Vec::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(installed) = &self.installed {
+            faces.extend(installed.last_resort_faces(LAST_RESORT_FAMILIES));
+        }
+        if let Some(hosted) = &self.hosted {
+            faces.extend(hosted.last_resort_faces(LAST_RESORT_FAMILIES));
+        }
+        faces
     }
 
     /// The set's own regular faces of [`LAST_RESORT_FAMILIES`], the installed faces left out.
@@ -743,7 +774,9 @@ impl AppFonts {
             .collect()
     }
 
-    /// The files asked for that have not arrived yet, by file name: what a host fetches next.
+    /// The files of the set asked for that have not arrived yet, by file name: what a host
+    /// fetches next from where it keeps the set. The hosted files are
+    /// [`Self::pending_hosted`].
     #[must_use]
     pub fn pending(&self) -> Vec<String> {
         self.pending
@@ -754,11 +787,23 @@ impl AppFonts {
             .collect()
     }
 
-    /// The source's [`generation`](AppFontSource::generation): a build measured at another
-    /// generation may have drawn a family in a face that stood in for one that arrived since.
+    /// The hosted files asked for that have not arrived yet, as the host named them
+    /// ([`HostedFonts::pending`]): what a host fetches next, from the addresses it gave.
+    #[must_use]
+    pub fn pending_hosted(&self) -> Vec<String> {
+        self.hosted
+            .as_ref()
+            .map(|hosted| hosted.pending())
+            .unwrap_or_default()
+    }
+
+    /// The faces that arrived since the set was made: the source's
+    /// [`generation`](AppFontSource::generation) and the hosted files supplied or given up
+    /// ([`HostedFonts::generation`]). A build measured at another generation may have drawn a
+    /// family in a face that stood in for one that arrived since.
     #[must_use]
     pub fn generation(&self) -> u64 {
-        self.source.generation()
+        self.source.generation() + self.hosted.as_ref().map_or(0, |h| h.generation())
     }
 
     /// Whether a file the source answered `WouldBlock` for may be read now
@@ -766,6 +811,19 @@ impl AppFonts {
     #[must_use]
     pub fn has_arrived(&self, file: &str) -> bool {
         self.source.has_arrived(file)
+    }
+
+    /// Whether `waiting`, a file a lookup waited for, may be read now: a hosted file
+    /// ([`HOSTED_GROUP`]) was supplied or given up, any other is as [`Self::has_arrived`].
+    #[must_use]
+    pub fn has_arrived_face(&self, waiting: &WaitingFace) -> bool {
+        if waiting.group == HOSTED_GROUP {
+            return self
+                .hosted
+                .as_ref()
+                .is_none_or(|hosted| hosted.has_arrived(&waiting.file));
+        }
+        self.source.has_arrived(&waiting.file)
     }
 
     fn load(&self, index: usize) -> Loaded {
