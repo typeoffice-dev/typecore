@@ -329,7 +329,7 @@ fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
         .shape
         .as_ref()
         .and_then(|s| s.preset.clone())
-        .filter(|_| !merged || !upright_text(e, id))
+        .filter(|_| !merged || !upright_text(e, id) || !under_pyra(e, id))
         .unwrap_or_else(|| "rect".to_string());
     Node {
         id,
@@ -345,6 +345,21 @@ fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
         floor,
         fixed,
     }
+}
+
+/// Whether `n` lies under a node laid out by a `pyra` algorithm, which sets the text of a level in the whole
+/// box of the node it merges into (measurement `pyra-acct`), where any other parent leaves the
+/// text node its own shape's text rectangle (built-in `vprocess5`: a text node of a rounded
+/// rectangle is fitted and written inside the rectangle's text inset).
+pub(crate) fn under_pyra(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    let mut at = e.tree.nodes[n].parent;
+    while let Some(p) = at {
+        if e.kind(p) == Some(A::Pyra) {
+            return true;
+        }
+        at = e.tree.nodes[p].parent;
+    }
+    false
 }
 
 /// Whether the text of `n` stays upright when its shape turns (`autoTxRot="upr"`, the

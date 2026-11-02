@@ -20,12 +20,12 @@ fn spot(e: &Engine<'_, '_, '_, '_>, c: usize) -> (f64, f64, f64, f64) {
     if get(C::W).is_none()
         && let (Some(l), Some(r)) = (get(C::L), get(C::R))
     {
-        cw = (r - l) * sx;
+        cw = (r + off(C::ROff) - l - off(C::LOff)) * sx;
     }
     if get(C::H).is_none()
         && let (Some(t), Some(b)) = (get(C::T), get(C::B))
     {
-        ch = (b - t) * sy;
+        ch = (b + off(C::BOff) - t - off(C::TOff)) * sy;
     }
     cw += off(C::WOff);
     ch += off(C::HOff);
