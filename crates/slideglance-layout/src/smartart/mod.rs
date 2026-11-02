@@ -239,7 +239,11 @@ pub fn lay_out(
             // the shape it is merged into, in the shape's own frame (built-in
             // `opposingideas`: the label of a quarter-turned arrow).
             Some(t) if !tx::upright_text(&e, t) && def.rot.rem_euclid(180.0) != 0.0 => {
-                tx::text_frame(&preset_name, frame, &guides)
+                turned_frame(
+                    tx::text_frame(&preset_name, frame, &guides),
+                    frame,
+                    s.rot + s.turn + def.rot,
+                )
             }
             Some(t) => {
                 let (tx_, ty_) = e.origin(t);
@@ -327,6 +331,31 @@ pub fn lay_out(
         Vec::new()
     };
     Some(Layout { shapes, notes })
+}
+
+/// `text`, a shape's text rectangle in the shape's own frame `frame`, with its centre carried
+/// round the shape's centre by the shape's turn of `degrees`: the dimensions stay those of the
+/// unturned rectangle and the centre is where the turned rectangle's is (built-in
+/// `opposingideas`: a quarter-turned arrow's text rectangle sits off its centre along the
+/// arrow).
+fn turned_frame(text: Frame, frame: Frame, degrees: f64) -> Frame {
+    let centre = |f: Frame| {
+        (
+            f.x as f64 + f.cx as f64 / 2.0,
+            f.y as f64 + f.cy as f64 / 2.0,
+        )
+    };
+    let (fc, tc) = (centre(frame), centre(text));
+    let (dx, dy) = (tc.0 - fc.0, tc.1 - fc.1);
+    let r = degrees.to_radians();
+    let (sin, cos) = (libm::sin(r), libm::cos(r));
+    let (nx, ny) = (fc.0 + dx * cos - dy * sin, fc.1 + dx * sin + dy * cos);
+    Frame {
+        x: (nx - text.cx as f64 / 2.0).floor() as i64,
+        y: (ny - text.cy as f64 / 2.0).floor() as i64,
+        cx: text.cx,
+        cy: text.cy,
+    }
 }
 
 /// The style label a layout node that names none draws with: by the point it stands on, a
