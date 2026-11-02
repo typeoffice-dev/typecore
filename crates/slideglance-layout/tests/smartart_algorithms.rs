@@ -523,3 +523,15 @@ fn a_font_capped_by_lte_against_another_node_takes_the_size_that_node_ends_with(
     assert!(p < 6500);
     assert_eq!(c, p);
 }
+
+#[test]
+fn a_value_a_node_derives_from_its_children_is_read_after_the_list_has_sized_them() {
+    // `userA` is half the height of child `b`, which the list sets; a margin of the text
+    // child reads `userA` (2.834 points a millimetre): the margin follows `b`'s height,
+    // not the node's own (built-in `arrow2`: `userA` from the bullet's height).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="b" val="10"/><dgm:constr type="h" for="ch" forName="b" val="20"/><dgm:constr type="l" for="ch" forName="b" val="0"/><dgm:constr type="t" for="ch" forName="b" val="0"/><dgm:constr type="w" for="ch" forName="t" val="40"/><dgm:constr type="h" for="ch" forName="t" val="20"/><dgm:constr type="l" for="ch" forName="t" val="20"/><dgm:constr type="t" for="ch" forName="t" val="0"/><dgm:constr type="userA" refType="h" refFor="ch" refForName="b" fact="0.5"/><dgm:constr type="lMarg" for="ch" forName="t" refType="userA" fact="2.834"/></dgm:constrLst><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="ellipse"/><dgm:presOf/></dgm:layoutNode><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="desOrSelf" ptType="node"/></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 3_600_000.0);
+    let t = shapes.iter().find(|s| s.name == "t").unwrap();
+    let left = t.text.as_ref().unwrap().insets[0];
+    assert!((left - 359_918).abs() <= 200, "{left}");
+}

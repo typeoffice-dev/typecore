@@ -315,7 +315,7 @@ fn node_of(e: &Engine<'_, '_, '_, '_>, id: usize, merged: bool) -> Node {
         .shape
         .as_ref()
         .and_then(|s| s.preset.clone())
-        .filter(|_| !merged)
+        .filter(|_| !merged || !upright_text(e, id))
         .unwrap_or_else(|| "rect".to_string());
     Node {
         id,
