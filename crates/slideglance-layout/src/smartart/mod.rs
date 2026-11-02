@@ -187,14 +187,18 @@ pub fn lay_out(
     preorder(&tree, 0, &mut order);
     let merged = merges(&tree, &e);
     let mut texts = tx::texts(&e, &merged.values().copied().collect());
-    let mut shapes: Vec<(i64, usize, Shape)> = Vec::new();
+    let mut shapes: Vec<(i64, usize, Option<Shape>)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
         let s = &e.st[n];
         if s.w <= 0.0 && s.h <= 0.0 {
             continue;
         }
+        // The words of a text node merged into another's shape keep its place in the order
+        // `zOrderOff` moves shapes by (built-in `bprocess3`: a connector moved back two
+        // places passes its words and the node before them).
         if merged.values().any(|t| *t == n) {
+            shapes.push((0, rank, None));
             continue;
         }
         let def = node.shape.clone().unwrap_or_default();
@@ -272,7 +276,7 @@ pub fn lay_out(
                 )
             }
             // A connector's words sit in its shape's text rectangle (`process2`: the arrow's).
-            Some(t) if node.kind() != Some(dgm::AlgorithmType::Conn) => {
+            Some(t) if node.kind() != Some(dgm::AlgorithmType::Conn) || preset_name.is_empty() => {
                 let (tx_, ty_) = e.origin(t);
                 Rect {
                     x: tx_,
@@ -313,15 +317,19 @@ pub fn lay_out(
             path: r.path.clone(),
             sp_pr: def.sp_pr.clone().map(Box::new),
             text_frame,
-            text: if line.is_some() { None } else { text },
+            text: if line.is_some() && carrier.is_none() {
+                None
+            } else {
+                text
+            },
         };
-        shapes.push((def.z_order_off, rank, shape));
+        shapes.push((def.z_order_off, rank, Some(shape)));
     }
     // A shape's `zOrderOff` moves it that many places from where document order puts it,
     // taken in document order (built-in `snapshotpicturelist`: of two frames moved back
     // ten places the later one ends up first, and two texts moved forward ten places keep
     // their order at the end).
-    let mut order: Vec<(i64, Shape)> = shapes.into_iter().map(|(z, _, s)| (z, s)).collect();
+    let mut order: Vec<(i64, Option<Shape>)> = shapes.into_iter().map(|(z, _, s)| (z, s)).collect();
     let moves: Vec<(usize, i64)> = order
         .iter()
         .enumerate()
@@ -337,7 +345,7 @@ pub fn lay_out(
         let to = (at as i64 + z).clamp(0, ids.len() as i64) as usize;
         ids.insert(to, id);
     }
-    let mut slots: Vec<Option<Shape>> = order.drain(..).map(|(_, s)| Some(s)).collect();
+    let mut slots: Vec<Option<Shape>> = order.drain(..).map(|(_, s)| s).collect();
     let mut shapes: Vec<Shape> = ids.into_iter().filter_map(|i| slots[i].take()).collect();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &mut shapes {

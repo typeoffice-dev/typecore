@@ -100,6 +100,11 @@ pub(crate) fn convert(v: f64, from: &C, to: &C) -> f64 {
 /// The spacing constraints the shared search scales with the children (snake `sp`
 /// ev_93db9174, cycle `sibSp` and `sp` ev_e5e7282f, hierChild `sibSp` and `secSibSp`
 /// ev_ff952cd9, hierRoot `sp` ev_ff952cd9).
+/// Whether `k` is one of the free variables a layout names for its own use (`userA` to `userZ`).
+fn user_variable(k: &C) -> bool {
+    format!("{k:?}").starts_with("User")
+}
+
 fn spacing(k: &C) -> bool {
     matches!(
         k,
@@ -639,11 +644,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                     .flatten();
                 for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                     let s = &mut self.st[t];
-                    if c.ref_kind != C::None
-                        && c.ref_for != R::SelfValue
-                        && c.op == BoolOperator::None
-                        && c.ref_kind == C::H
-                        && c.kind == C::UserH
+                    if c.op == BoolOperator::None
+                        && ((c.ref_kind == C::H && c.ref_for != R::SelfValue && c.kind == C::UserH)
+                            || (spacing(&c.ref_kind) && user_variable(&c.kind)))
                     {
                         s.refs.insert(c.kind.clone(), (owner, i));
                     } else {
@@ -1467,6 +1470,28 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         all.into_iter()
             .filter(|d| !super::tx::fits_now(self, *d))
             .count()
+    }
+
+    /// Lays the text nodes of the connector `c` out again once its line is routed: they size
+    /// from the constraints that read `connDist`, the distance between the line's two points
+    /// (measurement, built-in `bprocess3`: a `connectorText` 0.05 of it wide), and the
+    /// connector centres them in its box.
+    pub(crate) fn relay_text(&mut self, c: usize, dist: f64) {
+        self.st[c].fixed.insert(C::ConnDist, dist);
+        let (w, h) = (self.st[c].w, self.st[c].h);
+        self.resolve(c, w, h);
+        for t in self.tree.nodes[c].children.clone() {
+            if self.kind(t) != Some(A::Tx) {
+                continue;
+            }
+            let (tw, th) = self.size_of(t, w, h);
+            let s = &mut self.st[t];
+            s.w = tw;
+            s.h = th;
+            s.unscaled = (tw, th);
+            s.x = (w - tw) / 2.0;
+            s.y = (h - th) / 2.0;
+        }
     }
 
     /// Evaluates the list of `n` again for its box `w` by `h` and sizes its children: what

@@ -49,6 +49,8 @@ pub(crate) struct Routed {
     /// The preset a curved two-dimensional connector is drawn as (`blockArc` or the
     /// `circularArrow` family), whose box is its route circle's.
     pub preset: Option<String>,
+    /// The distance between the two points a line joins, which `connDist` reads.
+    pub dist: Option<f64>,
 }
 
 /// The width PowerPoint gives the box of a straight vertical or horizontal line, which
@@ -413,7 +415,7 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         let one = dim == "1D";
         routed[c].head = beg_sty == "arr";
         routed[c].tail = end_sty != "noArr";
-        if parent.is_some_and(|p| e.in_flow(p)) {
+        if parent.is_some_and(|p| e.in_flow(p) && !(one && e.kind(p) == Some(A::Snake))) {
             // In a flow the connector keeps its slot less its pads (`begPad` and `endPad`,
             // read against the slot's length as `connDist`); a line runs through its middle
             // along the flow (measurement `conn-lin`).
@@ -515,8 +517,29 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                 "midR" => "midL",
                 _ => "midR",
             };
-            let first = |list: &str| list.split_whitespace().next().unwrap_or("auto").to_string();
-            let (bn, en) = (first(&beg_pt), first(&end_pt));
+            // The first point of a list that faces the other node (built-in `bprocess3`:
+            // `midR bCtr` leaves a node by its right side when the next is to the right and
+            // by its bottom when the next is a row down and to the left).
+            let facing = |list: &str, leaving: bool| {
+                let toward = |point: &str| {
+                    let sign = if leaving { 1.0 } else { -1.0 };
+                    match point {
+                        "midR" => dx * sign > EPS,
+                        "midL" => dx * sign < -EPS,
+                        "bCtr" | "bL" | "bR" => dy * sign > EPS,
+                        "tCtr" | "tL" | "tR" => dy * sign < -EPS,
+                        _ => true,
+                    }
+                };
+                let mut words = list.split_whitespace();
+                let first = words.next().unwrap_or("auto");
+                let chosen = std::iter::once(first)
+                    .chain(words)
+                    .find(|w| toward(w))
+                    .unwrap_or(first);
+                chosen.to_string()
+            };
+            let (bn, en) = (facing(&beg_pt, true), facing(&end_pt, false));
             let b = point_of(sb, &bn).or(point_of(sb, auto_beg)).unwrap_or(sc);
             let t = point_of(db, &en).or(point_of(db, auto_end)).unwrap_or(dc);
             let exit = if point_of(sb, &bn).is_some() {
@@ -525,6 +548,29 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                 auto_beg
             };
             let route = param(e, c, P::ConnRout, "stra").to_string();
+            // `begPad` moves the line's start out of the node it leaves and `endPad` stops it
+            // short of the node it reaches, along the way the line leaves (measurement,
+            // built-in `bprocess3`: a pad of -0.05 starts the line 1800 EMU inside the node,
+            // one of 0.9 ends it 32400 EMU short); the bend stays halfway between the points.
+            let (centre_b, centre_t) = (b, t);
+            let (ex, ey) = match exit {
+                "bCtr" | "bL" | "bR" => (0.0, 1.0),
+                "tCtr" | "tL" | "tR" => (0.0, -1.0),
+                "midL" => (-1.0, 0.0),
+                _ => (1.0, 0.0),
+            };
+            let pads = e.values(c);
+            let (beg_pad, end_pad) = (
+                pads.get(&C::BegPad).copied().unwrap_or(0.0),
+                pads.get(&C::EndPad).copied().unwrap_or(0.0),
+            );
+            let b = (b.0 + ex * beg_pad, b.1 + ey * beg_pad);
+            let t = (t.0 - ex * end_pad, t.1 - ey * end_pad);
+            routed[c].dist = Some(
+                ((centre_t.0 - centre_b.0) * (centre_t.0 - centre_b.0)
+                    + (centre_t.1 - centre_b.1) * (centre_t.1 - centre_b.1))
+                    .sqrt(),
+            );
             let (lx, ly) = (t.0 - b.0, t.1 - b.1);
             let len = (lx * lx + ly * ly).sqrt();
             let (mx, my) = ((b.0 + t.0) / 2.0, (b.1 + t.1) / 2.0);
@@ -592,7 +638,7 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                     let (p0, p3) = (local(b), local(t));
                     let path = if ahead && lx.abs() > EPS && ly.abs() > EPS {
                         if down || up {
-                            let mid = (p0.1 + (p3.1 - p0.1) / 2.0).floor();
+                            let mid = (((centre_b.1 + centre_t.1) / 2.0) - oy).floor();
                             vec![
                                 PathCmd::Move(p0.0, p0.1),
                                 PathCmd::Line(p0.0, mid),
@@ -600,7 +646,7 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                                 PathCmd::Line(p3.0, p3.1),
                             ]
                         } else {
-                            let mid = (p0.0 + (p3.0 - p0.0) / 2.0).floor();
+                            let mid = (((centre_b.0 + centre_t.0) / 2.0) - ox).floor();
                             vec![
                                 PathCmd::Move(p0.0, p0.1),
                                 PathCmd::Line(mid, p0.1),
@@ -618,6 +664,9 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                     s.rot = 0.0;
                     routed[c].path = Some(path);
                 }
+            }
+            if let Some(dist) = routed[c].dist {
+                e.relay_text(c, dist);
             }
             continue;
         }
