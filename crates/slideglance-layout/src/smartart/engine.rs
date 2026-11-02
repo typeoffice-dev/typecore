@@ -41,6 +41,10 @@ pub(crate) const MAX_FIT_TRIALS: usize = 10_000;
 /// layout of PowerPoint's spends in `wt/s4-smartart.rea/readings-builtin` is 91842
 /// (`list1`, 33 nodes); the budget is over 20 times that.
 const MAX_RULE_WORK: usize = 2_000_000;
+/// The work after which a value read again by reference is no longer worked out: each
+/// reference asks the nodes it refers through, so a crafted chain multiplies at every level,
+/// and the rules' budget above is not what ends it. Four times the rules' budget.
+const MAX_REF_WORK: usize = 4 * MAX_RULE_WORK;
 /// The tolerance every fit test compares with (ev_e3442d00, ev_f34b98d3).
 pub(crate) const EPS: f64 = 1e-9;
 
@@ -352,6 +356,17 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         spent
     }
 
+    /// Whether values read again by reference have spent their share: [`MAX_REF_WORK`] of
+    /// the diagram's work, which no built-in layout comes near. A diagram that reaches it
+    /// records that its rules were cut short.
+    fn refs_spent(&self) -> bool {
+        let spent = self.work.get() >= MAX_REF_WORK;
+        if spent {
+            self.cut.set(true);
+        }
+        spent
+    }
+
     /// Whether a rule stopped stepping because the diagram's work was spent.
     pub fn cut(&self) -> bool {
         self.cut.get()
@@ -554,7 +569,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 (k.clone(), x * f)
             })
             .collect();
-        if !s.refs.is_empty() && self.depth.get() < 8 && !self.spent() {
+        if !s.refs.is_empty() && self.depth.get() < 8 && !self.refs_spent() {
             self.depth.set(self.depth.get() + 1);
             for (k, (owner, i)) in &s.refs {
                 let c = &self.tree.nodes[*owner].constraints[*i];
