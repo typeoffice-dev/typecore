@@ -33,9 +33,9 @@ pub struct GifAnimation {
 /// by its frame count as much as by its pixels.
 pub const FRAME_OVERHEAD: usize = 128;
 
-/// The most frames an animation holds; a GIF with more is drawn still. PowerPoint's own limit was
-/// not reached with REA (its GIF decoding is not in the frameworks searched so far), so this is
-/// the crate's bound: 4096 frames of 100 ms play for nearly seven minutes.
+/// The most frames an animation holds; a GIF with more is drawn still. PowerPoint's reader of a
+/// multi-frame image keeps one delay per frame and states no limit, so this is the crate's own
+/// resource bound: 4096 frames of 100 ms play for nearly seven minutes.
 pub const MAX_FRAMES: usize = 4096;
 
 impl GifAnimation {
@@ -80,7 +80,8 @@ impl GifAnimation {
 
 /// How long a frame stating no delay (0) shows for, in ms. PowerPoint 16.114 shows such a frame
 /// for 100 ms and keeps every stated delay, 10 ms too (a movie export of GIFs of 0, 10, 20, 50 and
-/// 100 ms frames, testing/powerpoint-probes/media).
+/// 100 ms frames, testing/powerpoint-probes/media). PowerPoint reads a frame's unclamped delay and,
+/// when that is 0, the delay ImageIO clamps (0.1 s for a 0 delay).
 pub const SHORT_DELAY: u32 = 100;
 
 /// The animation of the GIF `bytes`; `None` for a still GIF, one whose frames would hold more
