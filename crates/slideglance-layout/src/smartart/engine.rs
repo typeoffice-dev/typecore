@@ -152,9 +152,10 @@ pub(crate) struct Laid {
     pub open: (bool, bool),
     /// The node whose list wrote each value in `assigned`.
     pub by: HashMap<C, usize>,
-    /// The node a font size is capped by, by `op="lte"` against that node's size: the cap
-    /// is the size the node ends up with, not the value its constraint started from.
-    pub caps: HashMap<C, usize>,
+    /// The node a font size is capped by, by `op="lte"` against that node's size, and the
+    /// factor of it: the cap is that factor of the size the node ends up with, not of the
+    /// value its constraint started from.
+    pub caps: HashMap<C, (usize, f64)>,
     /// The constraint (owner, index) that gave each value in `assigned` by reference to
     /// another node's value, which is read again whenever the value is: the node referred to
     /// may have been scaled since (built-in `hierarchy4`: `userH`, the height the second row
@@ -658,7 +659,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         BoolOperator::Lte => {
                             s.upper.insert(c.kind.clone(), x);
                             if let Some(r) = lte_source {
-                                s.caps.insert(c.kind.clone(), r);
+                                s.caps.insert(c.kind.clone(), (r, c.fact.unwrap_or(1.0)));
                             }
                         }
                         BoolOperator::Equ => {

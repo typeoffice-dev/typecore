@@ -664,7 +664,7 @@ fn fit_group(
     // The sizes of the nodes this group is capped by come first.
     let mut cap = f64::MAX;
     for m in &members {
-        let Some(r) = e.st[nodes[*m].id].caps.get(&nodes[*m].var) else {
+        let Some((r, fact)) = e.st[nodes[*m].id].caps.get(&nodes[*m].var) else {
             continue;
         };
         if let Some(j) = nodes.iter().position(|n| n.id == *r)
@@ -672,7 +672,7 @@ fn fit_group(
         {
             fit_group(e, nodes, j, sizes, state);
             if let Some(size) = sizes.get(r) {
-                cap = cap.min(*size);
+                cap = cap.min(fact * size);
             }
         }
     }
