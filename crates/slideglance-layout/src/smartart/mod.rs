@@ -280,13 +280,19 @@ pub fn lay_out(
             // A connector's words sit in its shape's text rectangle (`process2`: the arrow's).
             Some(t) if node.kind() != Some(dgm::AlgorithmType::Conn) || preset_name.is_empty() => {
                 let (tx_, ty_) = e.origin(t);
-                Rect {
+                let own = Rect {
                     x: tx_,
                     y: ty_,
                     cx: e.st[t].w,
                     cy: e.st[t].h,
                 }
-                .frame()
+                .frame();
+                match &tree.nodes[t].shape.as_ref().and_then(|d| d.preset.clone()) {
+                    Some(p) if !tx::under_pyra(&e, t) => {
+                        tx::text_frame(p, own, &tx::adjusts(&e, t, p))
+                    }
+                    _ => own,
+                }
             }
             // Text stays upright only with `autoTxRot="upr"`, the default; `grav` and
             // `none` turn it with the shape (built-in `pieprocess`: a heading turned a

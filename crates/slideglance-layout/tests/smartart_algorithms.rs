@@ -602,6 +602,31 @@ fn text_turning_with_a_quarter_turned_shape_takes_the_shapes_text_rectangle_in_i
     assert!(s.text_frame.cy < s.frame.cy);
 }
 
+/// A composite holding a shape `s` 60 by 20 mm and a text node `t` over it whose right edge
+/// stands 10 mm in from the shape's (`rOff`); `inside` is the two layout nodes.
+fn rounded_text(inside: &str) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="l" for="ch" forName="s" val="0"/><dgm:constr type="t" for="ch" forName="s" val="0"/><dgm:constr type="w" for="ch" forName="s" val="60"/><dgm:constr type="h" for="ch" forName="s" val="20"/><dgm:constr type="l" for="ch" forName="t" refType="l" refFor="ch" refForName="s"/><dgm:constr type="r" for="ch" forName="t" refType="r" refFor="ch" refForName="s"/><dgm:constr type="rOff" for="ch" forName="t" val="-10"/><dgm:constr type="t" for="ch" forName="t" refType="t" refFor="ch" refForName="s"/><dgm:constr type="b" for="ch" forName="t" refType="b" refFor="ch" refForName="s"/></dgm:constrLst>{inside}</dgm:layoutNode>"#
+    );
+    run(&[leaf("A")], &root, 7_200_000.0, 3_600_000.0)
+}
+
+#[test]
+fn a_text_node_narrowed_by_an_edge_offset_writes_its_text_in_its_shapes_text_inset() {
+    // The text node's box is the shape's with its right edge moved in by 10 mm (`rOff`), so
+    // its text rectangle is that box inset by a rounded rectangle's text inset (adjust 0.1 of
+    // the 20 mm side: 0.29289 of 2 mm), not the box itself (built-in `vprocess5`).
+    let shapes = rounded_text(
+        r#"<dgm:layoutNode name="s" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="roundRect"><dgm:adjLst><dgm:adj idx="1" val="0.1"/></dgm:adjLst></dgm:shape><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="t" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="roundRect" hideGeom="true"><dgm:adjLst><dgm:adj idx="1" val="0.1"/></dgm:adjLst></dgm:shape><dgm:presOf axis="self"/></dgm:layoutNode>"#,
+    );
+    let s = shapes.iter().find(|s| s.name == "s").unwrap();
+    assert_eq!(s.frame.cx, 2_160_000);
+    // The box is 50 mm wide and 20 mm tall; the inset is 0.29289 * 0.1 * 720000 on each side.
+    assert_eq!(s.text_frame.x, s.frame.x + 21_088);
+    assert_eq!(s.text_frame.cx, 1_800_000 - 2 * 21_088);
+    assert_eq!(s.text_frame.cy, 720_000 - 2 * 21_088);
+}
+
 #[test]
 fn a_row_holding_only_a_space_does_not_hold_the_composites_content_off_its_middle() {
     // The composite centres its children's box in its own; a `lin` child that holds nothing
