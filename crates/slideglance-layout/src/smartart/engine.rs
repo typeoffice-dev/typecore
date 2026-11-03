@@ -340,10 +340,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// Whether `c` holds nothing but spaces, or nothing at all.
     pub fn holds_only_spaces(&self, c: usize) -> bool {
-        self.tree.nodes[c]
-            .children
-            .iter()
-            .all(|k| self.kind(*k) == Some(A::Sp))
+        // A space that draws a shape is a node (built-in `hprocess7`: the triangle between two
+        // items, an `sp` node in a column of spaces).
+        self.tree.nodes[c].children.iter().all(|k| {
+            self.kind(*k) == Some(A::Sp)
+                && !self.tree.nodes[*k]
+                    .shape
+                    .as_ref()
+                    .is_some_and(|d| d.preset.is_some() && !d.hide_geom)
+        })
     }
 
     /// The work spent so far, in nodes touched.
@@ -1331,10 +1336,16 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
 
     /// The box the children of `n` take, from its top left.
     pub fn extent(&self, n: usize) -> Option<(f64, f64, f64, f64)> {
+        self.extent_of(n, false)
+    }
+
+    /// [`Engine::extent`], the room the spaces keep counted when `spaces` is set.
+    fn extent_of(&self, n: usize, spaces: bool) -> Option<(f64, f64, f64, f64)> {
         self.charge(self.tree.nodes[n].children.len());
         let mut out: Option<(f64, f64, f64, f64)> = None;
         for c in &self.tree.nodes[n].children {
-            if (self.kind(*c) == Some(A::Conn) && !self.in_flow(n)) || self.kind(*c) == Some(A::Sp)
+            if (self.kind(*c) == Some(A::Conn) && !self.in_flow(n))
+                || (self.kind(*c) == Some(A::Sp) && !spaces)
             {
                 continue;
             }
@@ -1399,9 +1410,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         x + y
     }
 
-    /// Whether the children of `n` fit its box `w` by `h`.
+    /// Whether the children of `n` fit its box `w` by `h`, the room its spaces keep counted
+    /// (measurement `readings-rdes`: a column of a space and a box taller than the room scales
+    /// both, though the box alone fits).
     pub fn within(&self, n: usize, w: f64, h: f64) -> bool {
-        match self.extent(n) {
+        match self.extent_of(n, true) {
             None => true,
             Some((x0, y0, x1, y1)) => x1 - x0 <= w + EPS && y1 - y0 <= h + EPS,
         }
@@ -1663,10 +1676,11 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         }
     }
 
-    /// Centres the box of the children of `n` in its own box (the driver offsets the placed
-    /// block, ev_7ded1e2c).
+    /// Centres the box of the children of `n`, spaces included, in its own box (the driver
+    /// offsets the placed block, ev_7ded1e2c; measurement `readings-rdes`: a space before a
+    /// box moves the pair, not the box alone, to the middle).
     pub fn centre(&mut self, n: usize, w: f64, h: f64) {
-        let Some((x0, y0, x1, y1)) = self.extent(n) else {
+        let Some((x0, y0, x1, y1)) = self.extent_of(n, true) else {
             return;
         };
         // A node its composite gives neither width nor height takes the box of what it holds,
