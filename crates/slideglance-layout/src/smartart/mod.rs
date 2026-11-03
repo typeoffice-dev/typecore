@@ -193,7 +193,12 @@ pub fn lay_out(
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
         let s = &e.st[n];
+        // A node that draws nothing still holds its place in the order `zOrderOff` moves
+        // shapes by (built-in `bullettimeline`: the two shapes of the divider, each moved back
+        // one place, stay in order because the divider's own node stands before them).
+        let z_off = node.shape.as_ref().map_or(0, |d| d.z_order_off);
         if s.w <= 0.0 && s.h <= 0.0 {
+            shapes.push((z_off, rank, None));
             continue;
         }
         // The words of a text node merged into another's shape keep its place in the order
@@ -231,7 +236,10 @@ pub fn lay_out(
                 (p.clone(), false)
             }
             (None, None) if has_words => ("rect".to_string(), false),
-            _ => continue,
+            _ => {
+                shapes.push((z_off, rank, None));
+                continue;
+            }
         };
         let (x, y) = e.origin(n);
         // A shape the definition turns a quarter turn keeps the box its constraints give as
@@ -333,8 +341,9 @@ pub fn lay_out(
         };
         shapes.push((def.z_order_off, rank, Some(shape)));
     }
-    // A shape's `zOrderOff` moves it that many places from where document order puts it,
-    // taken in document order (built-in `snapshotpicturelist`: of two frames moved back
+    // A layout node's `zOrderOff` moves it that many places from where document order puts it,
+    // among all the nodes of the tree, those that draw nothing included, taken in document
+    // order (built-in `snapshotpicturelist`: of two frames moved back
     // ten places the later one ends up first, and two texts moved forward ten places keep
     // their order at the end).
     let mut order: Vec<(i64, Option<Shape>)> = shapes.into_iter().map(|(z, _, s)| (z, s)).collect();

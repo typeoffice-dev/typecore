@@ -447,6 +447,17 @@ fn a_flow_its_composite_gives_no_size_has_nothing_to_align_in() {
 }
 
 #[test]
+fn layout_nodes_that_draw_nothing_hold_their_place_in_the_order_z_offsets_move_shapes_by() {
+    // A composite holding two shapes each moved back one place: the composite's own node stands
+    // before them, so the first moves in front of it and the second in front of the first's
+    // old place, and they stay in the order they were written (built-in `bullettimeline`).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:layoutNode name="g"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="a" val="10"/><dgm:constr type="h" for="ch" forName="a" val="10"/><dgm:constr type="w" for="ch" forName="b" val="10"/><dgm:constr type="h" for="ch" forName="b" val="10"/></dgm:constrLst><dgm:layoutNode name="a" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rect" zOrderOff="-1"/><dgm:presOf axis="self"/></dgm:layoutNode><dgm:layoutNode name="b" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="ellipse" zOrderOff="-1"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 3_600_000.0, 3_600_000.0);
+    let names: Vec<&str> = shapes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["a", "b"]);
+}
+
+#[test]
 fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
     // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
     // writes 0, not -1 (built-in `matrix1`: a tile turned about the centre of a box whose
