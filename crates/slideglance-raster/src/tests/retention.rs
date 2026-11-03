@@ -194,3 +194,22 @@ fn a_print_raster_is_drawn_again_for_other_faces() {
         (1, 0)
     );
 }
+
+#[test]
+fn a_picture_is_hashed_once_for_the_bytes_at_an_address_however_often_it_is_drawn() {
+    let faces = faces();
+    let l = busy_list(&faces);
+    let cache = ImageCache::default();
+    assert_eq!(cache.hashed(), 0);
+    render_cached(&l, &faces, 1.0, Some(&cache)).expect("drawn");
+    assert_eq!(cache.hashed(), 1, "the PNG, once");
+    for _ in 0..K {
+        render_cached(&l, &faces, 1.0, Some(&cache)).expect("drawn");
+    }
+    assert_eq!(cache.hashed(), 1, "drawn again, its address is known");
+    // The same bytes at another address are hashed again, and are the same picture.
+    let copy = busy_list(&faces);
+    let moved = render_cached(&copy, &faces, 1.0, Some(&cache)).expect("drawn");
+    assert_eq!(cache.hashed(), 2);
+    assert_eq!(moved.decoded(), 1);
+}

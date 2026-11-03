@@ -2,14 +2,14 @@
 //!
 //! A raster call keeps nothing of its own once it returns; a caller that draws the same
 //! pictures again (a viewer redrawing a slide after an edit) passes an [`ImageCache`], and a
-//! picture already decoded is taken from it. A picture is keyed by the SHA-256 of its bytes,
+//! picture already decoded is taken from it. A picture is keyed by the BLAKE3 hash of its bytes,
 //! its format and its decoded size, so a changed picture is a new key and an edit needs no
 //! invalidation. The least recently used pictures are dropped past the byte budget.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use sha2::{Digest, Sha256};
 use slideglance_draw::{ImageData, ImageFormat};
 use vello_cpu::Pixmap;
 
@@ -34,6 +34,8 @@ type Digested = (Arc<[u8]>, [u8; 32]);
 pub struct ImageCache {
     budget: usize,
     inner: Mutex<Inner>,
+    /// How many pictures' bytes were hashed, once for each bytes' address.
+    hashed: AtomicU64,
 }
 
 #[derive(Debug, Default)]
@@ -59,7 +61,14 @@ impl ImageCache {
         Self {
             budget,
             inner: Mutex::new(Inner::default()),
+            hashed: AtomicU64::new(0),
         }
+    }
+
+    /// How many times the cache hashed a picture's bytes: once for the bytes at an address, however
+    /// often the picture is drawn, while the memo of addresses holds it.
+    pub fn hashed(&self) -> u64 {
+        self.hashed.load(Ordering::Relaxed)
     }
 
     /// The bytes of pixels the cache holds.
@@ -79,7 +88,8 @@ impl ImageCache {
         if let Some((_, digest)) = self.lock().digests.get(&at) {
             return (*digest, image.format, image.width, image.height);
         }
-        let digest: [u8; 32] = Sha256::digest(&image.bytes).into();
+        let digest: [u8; 32] = *blake3::hash(&image.bytes).as_bytes();
+        self.hashed.fetch_add(1, Ordering::Relaxed);
         let mut inner = self.lock();
         if inner.digests.len() >= DIGEST_MEMO {
             inner.digests.clear();
