@@ -21,7 +21,7 @@ use slideglance_model::schema::dgm::{
 };
 
 use super::model::Model;
-use super::place::number;
+use super::place::{number, param};
 use super::tree::{Constr, Tree};
 
 use super::tx::{TextFit, TextNeed};
@@ -122,6 +122,12 @@ fn spacing(k: &C) -> bool {
 /// bits, and whether the block is measured as a grown node's. The key holds no text, so what
 /// the cache keeps does not grow with it: at most [`MAX_FIT_TRIALS`] entries of this size.
 type MeasureKey = (u64, u64, u64, bool);
+
+/// The box a text node's rules gave it: width and height.
+pub(crate) type Extent = (f64, f64);
+
+/// The key of a text node's sequenced rules: node, width, height and start size, as bits.
+pub(crate) type SequenceKey = (usize, u64, u64, u64);
 
 const _: () = assert!(std::mem::size_of::<MeasureKey>() <= 32);
 
@@ -249,7 +255,7 @@ pub(crate) struct Engine<'t, 'm, 'a, 'f> {
     depth: Cell<usize>,
     /// The heights text nodes took from their own rules, by node, width, height and font
     /// size they started from: the rules measure the text again for each.
-    sequenced: RefCell<HashMap<(usize, u64, u64, u64), f64>>,
+    sequenced: RefCell<HashMap<SequenceKey, Extent>>,
     /// Set while the children of a node are sized again with the heights tied by `op="equ"`.
     equalising: Cell<bool>,
     /// Set while a bound (`lte`, `gte`) a list writes is evaluated.
@@ -321,9 +327,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         Some(need)
     }
 
-    /// The height `run` gives a text node for the box and start size `key` names (node,
+    /// The width and height `run` gives a text node for the box and start size `key` names (node,
     /// width, height and size, as bits), kept for the next time the same is asked for.
-    pub fn sequenced(&self, key: (usize, u64, u64, u64), run: impl FnOnce() -> f64) -> f64 {
+    pub fn sequenced(&self, key: SequenceKey, run: impl FnOnce() -> Extent) -> Extent {
         if let Some(v) = self.sequenced.borrow().get(&key) {
             return *v;
         }
@@ -1036,7 +1042,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // (built-in `bendingpicturecaption`: the pictures' cells stand 1.31 wide for 1 tall
         // and the row's spacing is still a tenth of the width the constraints gave them).
         let (w, h) = self.aspect_box(c, w, h);
-        (w, super::tx::grown_height(self, c, w, h))
+        super::tx::grown_box(self, c, w, h)
     }
 
     /// Sets the scale of the children of `n`, and of everything under a child that sizes
@@ -1663,8 +1669,36 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         let Some((x0, y0, x1, y1)) = self.extent(n) else {
             return;
         };
-        let dx = (w - (x1 - x0)) / 2.0 - x0;
-        let dy = (h - (y1 - y0)) / 2.0 - y0;
+        // A node its composite gives neither width nor height takes the box of what it holds,
+        // so there is nothing to align in (built-in `hierarchy6`: the tree stands in the
+        // middle although its flow is aligned to the top).
+        let nested = self.tree.nodes[n]
+            .parent
+            .is_some_and(|p| self.kind(p) == Some(A::Composite))
+            && {
+                let v = self.values(n);
+                !v.contains_key(&C::W) && !v.contains_key(&C::H)
+            };
+        let (horz, vert) = if nested {
+            ("ctr", "mid")
+        } else {
+            (
+                param(self, n, ParameterId::HorzAlign, "ctr"),
+                param(self, n, ParameterId::VertAlign, "mid"),
+            )
+        };
+        let dx = match horz {
+            "none" => 0.0,
+            "l" => -x0,
+            "r" => w - x1,
+            _ => (w - (x1 - x0)) / 2.0 - x0,
+        };
+        let dy = match vert {
+            "none" => 0.0,
+            "t" => -y0,
+            "b" => h - y1,
+            _ => (h - (y1 - y0)) / 2.0 - y0,
+        };
         let children = self.tree.nodes[n].children.clone();
         for c in children {
             self.st[c].x += dx;

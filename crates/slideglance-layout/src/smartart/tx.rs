@@ -11,12 +11,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use slideglance_model::geometry::preset;
 use slideglance_model::schema::dgm::{
-    AlgorithmType as A, ConstraintRelationship as R, ConstraintType as C, ParameterId as P,
+    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C,
+    ParameterId as P,
 };
 
 use super::Rect;
 use super::engine::{EMU_PER_PT, EPS, Engine, from_number, rule_target};
 use super::place::{number, param};
+use super::tree::Constr;
 use crate::Frame;
 
 /// A sub-item's size against its node's text size, before rounding to a whole point.
@@ -384,51 +386,88 @@ pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
 /// what it names (ev_01387878, section 11), so the INF rule is not what grows the node.
 /// Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt font tall stands
 /// 4424940 EMU, its eight paragraphs and margins.
-pub(crate) fn grown_height(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> f64 {
+pub(crate) fn grown_box(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) {
     if e.kind(n) != Some(A::Tx) || e.tree.nodes[n].shown.is_empty() {
-        return h;
+        return (w, h);
     }
     if growing_rule(e, n) {
         return sequence(e, n, w, h);
     }
     if !unbounded(e, n, &C::H) {
-        return h;
+        return (w, h);
     }
     let node = node_of(e, n, false);
     let size = node.fixed.unwrap_or(node.start);
-    grow_to_text(e, &node, w, h, size)
+    (w, grow_to_text(e, &node, w, h, size))
 }
 
-/// Whether `n` has a rule of its own that grows its height to a factor or a value of the
-/// height its constraints gave it (`rule type="h" fact="1.5"`).
+/// Whether `n` has a rule of its own that moves its width or height toward a factor or a
+/// value (`rule type="h" fact="1.5"`, `rule type="w" fact="1"`).
 fn growing_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
-    e.tree.nodes[n]
-        .rules
-        .iter()
-        .any(|r| r.kind == C::H && r.for_ == R::SelfValue && !r.unbounded)
+    !on_connector(e, n)
+        && e.tree.nodes[n]
+            .rules
+            .iter()
+            .any(|r| matches!(r.kind, C::H | C::W) && r.for_ == R::SelfValue && !r.unbounded)
 }
 
-/// The height of the `tx` node `n` once its own rules have run in document order against
-/// its text (SmartArt.framework `CNumericRule`, REA ev_01387878; measurement, built-in
-/// `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF` leave
-/// text of 18 pt in a box 4.7% taller than its constraints gave it): while the text does
-/// not fit the node's box, a font rule steps the size down a whole point at a time to its
-/// value, an `h` rule searches the height between the height it holds and its target
-/// (the shared search, whose last fitting probe is kept; the largest probe is the least
-/// growth), and an `h` of `INF` grows it to its text. The size the text keeps is chosen
-/// again by [`texts`] at the height this gives.
-fn sequence(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> f64 {
+/// Whether `n` is the text of a connector. Its length is known once the connector's ends are
+/// placed, after the node is sized, so the rules on its width and height find nothing to move
+/// toward (built-in `bprocess3`, `hierarchy2`: the words of a connector keep the box their
+/// constraints give while their font steps down to the rule's value).
+fn on_connector(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    e.tree.nodes[n]
+        .parent
+        .is_some_and(|p| e.kind(p) == Some(A::Conn))
+}
+
+/// The value a rule of `n` moves its constraint `r.kind` toward from `held`: `val` as it
+/// stands, or `fact` times the value the constraint refers to when it is a factor of one
+/// (`w` = 0.1 of `userW` and a rule `w` of `fact` 1 reach `userW` itself, measurement
+/// `testing/powerpoint-probes/smartart-algorithms/readings-ruw`), and of `held` otherwise.
+fn rule_goal(e: &Engine<'_, '_, '_, '_>, n: usize, r: &Constr, held: f64) -> Option<f64> {
+    match (r.val, r.fact) {
+        (Some(v), _) => Some(from_number(v, &r.kind)),
+        (None, Some(f)) => {
+            let own = e.tree.nodes[n].constraints.iter().rev().find(|c| {
+                c.for_ == R::SelfValue
+                    && c.kind == r.kind
+                    && c.ref_kind != C::None
+                    && c.op == BoolOperator::None
+            });
+            let base = match own {
+                Some(c) if c.fact.is_some_and(|fact| fact > 0.0) => held / c.fact.unwrap_or(1.0),
+                _ => held,
+            };
+            Some(f * base)
+        }
+        _ => None,
+    }
+}
+
+/// The width and height of the `tx` node `n` once its own rules have run in document order
+/// against its text (SmartArt.framework `CNumericRule`, REA ev_01387878; measurement,
+/// built-in `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF`
+/// leave text of 18 pt in a box 4.7% taller than its constraints gave it; `readings-ruw`):
+/// while the text does not fit the node's box, a font rule steps the size down a whole point
+/// at a time to its value, a `w` or `h` rule searches the length between the one it holds and
+/// its goal (the shared search, whose last fitting probe is kept; the largest probe is the
+/// least change), and an `h` of `INF` grows it to its text. A length a rule left at its goal
+/// without the text fitting is searched again once the rules after it have settled the size,
+/// so that it ends at the least change that fits at that size. The size the text keeps is
+/// chosen again by [`texts`] in the box this gives.
+fn sequence(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) {
     let node = node_of(e, n, false);
     let key = (n, w.to_bits(), h.to_bits(), node.start.to_bits());
     e.sequenced(key, || run_sequence(e, &node, w, h))
 }
 
-fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 {
+fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64, f64) {
     let n = node.id;
     let Some(mut size) = node.fixed.is_none().then_some(node.start.floor()) else {
-        return h;
+        return (w, h);
     };
-    let fits = |size: f64, h: f64| -> bool {
+    let fits = |size: f64, w: f64, h: f64| -> bool {
         let ps = paragraphs(e, node, size);
         let (width, height) = room_in(e, node, (w, h), (w, h), size);
         if width <= 0.0 || height <= 0.0 {
@@ -442,10 +481,13 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 
         })
         .is_some_and(|need| need.fits)
     };
-    let mut held = h;
-    if fits(size, held) {
-        return held;
+    let (mut cw, mut ch) = (w, h);
+    if fits(size, cw, ch) {
+        return (cw, ch);
     }
+    // The searches that ended at their goal, to be made again at the size the rules settle.
+    let mut at_goal: Vec<(C, f64, f64)> = Vec::new();
+    let mut fitted = false;
     for r in e.tree.nodes[n]
         .rules
         .iter()
@@ -458,31 +500,77 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> f64 
             let target = run_size(target, MIN_PT);
             while size - 1.0 >= target - EPS {
                 size -= 1.0;
-                if fits(size, held) {
-                    return held;
+                if fits(size, cw, ch) {
+                    fitted = true;
+                    break;
                 }
             }
-        } else if r.kind == C::H {
+        } else if r.kind == C::H || r.kind == C::W {
+            let tall = r.kind == C::H;
             if r.unbounded {
-                return grow_to_text(e, node, w, held, size);
-            }
-            let target = match (r.val, r.fact) {
-                (Some(v), _) => from_number(v, &C::H),
-                (None, Some(f)) => f * h,
-                _ => continue,
-            };
-            if target <= held + EPS {
+                if tall {
+                    return (cw, grow_to_text(e, node, cw, ch, size));
+                }
                 continue;
             }
-            let from = held;
-            let k = super::search_height(|k| fits(size, target + k * (from - target)));
-            held = target + k * (from - target);
-            if fits(size, held) {
-                return held;
+            let from = if tall { ch } else { cw };
+            let Some(goal) = rule_goal(e, n, r, from) else {
+                continue;
+            };
+            if goal <= from + EPS {
+                continue;
+            }
+            let probe = |k: f64, (w, h): (f64, f64)| {
+                let held = goal + k * (from - goal);
+                if tall {
+                    fits(size, w, held)
+                } else {
+                    fits(size, held, h)
+                }
+            };
+            let k = super::search_height(|k| probe(k, (cw, ch)));
+            let held = goal + k * (from - goal);
+            if tall {
+                ch = held;
+            } else {
+                cw = held;
+            }
+            if fits(size, cw, ch) {
+                fitted = true;
+            } else {
+                at_goal.push((r.kind.clone(), from, goal));
             }
         }
+        if fitted {
+            break;
+        }
     }
-    held
+    if !fitted {
+        return (cw, ch);
+    }
+    for (kind, from, goal) in at_goal {
+        let tall = kind == C::H;
+        let probe = |held: f64| {
+            if tall {
+                fits(size, cw, held)
+            } else {
+                fits(size, held, ch)
+            }
+        };
+        // The length it held fits the settled size when the rules after it did the work.
+        let k = if probe(from) {
+            1.0
+        } else {
+            super::search_height(|k| probe(goal + k * (from - goal)))
+        };
+        let held = goal + k * (from - goal);
+        if tall {
+            ch = held;
+        } else {
+            cw = held;
+        }
+    }
+    (cw, ch)
 }
 
 /// The tallest a text node grows, in EMU: the 3556 mm PowerPoint bounds a text node's height

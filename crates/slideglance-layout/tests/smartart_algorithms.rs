@@ -356,6 +356,96 @@ fn a_font_that_fits_where_the_search_starts_leaves_the_margins_alike() {
     assert_eq!(text.insets[2], 190_500);
 }
 
+/// A column holding a text node 40 mm wide at most (`userW` its parent gives) that starts at
+/// `width` and has `rules` of its own, its text fitting a size when the width is at least
+/// 46500 EMU a point; margins none.
+fn ruled_node(width: &str, rules: &str, start: u32) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/><dgm:param type="horzAlign" val="l"/></dgm:alg><dgm:constrLst><dgm:constr type="userW" for="ch" forName="n" val="40"/><dgm:constr type="h" for="ch" forName="n" val="33"/><dgm:constr type="primFontSz" for="ch" forName="n" val="{start}"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="userW"/>{width}<dgm:constr type="lMarg" val="0"/><dgm:constr type="rMarg" val="0"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst>{rules}</dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#
+    );
+    lay_out(
+        &data(&[leaf("A")]),
+        &def(&root),
+        7_200_000.0,
+        5_400_000.0,
+        &mut |fit| {
+            let pt = f64::from(fit.paragraphs[0].size) / 100.0;
+            TextNeed::fitting(fit.width >= pt * 46_500.0)
+        },
+    )
+    .unwrap()
+    .shapes
+}
+
+#[test]
+fn a_rule_on_a_width_that_refers_to_another_node_reaches_that_nodes_value() {
+    // The width is 0.1 of the 40 mm `userW` and the text, fixed at 30 pt, needs 1395000 EMU: the
+    // rule `w` of `fact` 1 searches between the 144000 held and the 1440000 `userW` itself
+    // (not 1 times the 144000), five probes from the middle, and keeps the last fitting one,
+    // 1/32 of the interval from the goal (measurement `readings-ruw`).
+    let shapes = ruled_node(
+        r#"<dgm:constr type="w" refType="userW" fact="0.1"/>"#,
+        r#"<dgm:rule type="w" fact="1"/>"#,
+        30,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].2, 1_399_500);
+}
+
+#[test]
+fn a_rule_on_a_width_given_as_a_value_has_nowhere_to_go() {
+    let shapes = ruled_node(
+        r#"<dgm:constr type="w" val="4"/>"#,
+        r#"<dgm:rule type="w" fact="1"/>"#,
+        30,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].2, 144_000);
+}
+
+#[test]
+fn a_length_a_rule_left_at_its_goal_is_searched_again_once_the_font_has_settled() {
+    // At 65 pt the text needs more than `userW`, so the width rule ends at its goal and the font
+    // rule steps down to 30 pt, which needs 1395000: the width is searched again at that size
+    // and ends 1/32 of the interval from the goal, 1399500, not at the goal.
+    let shapes = ruled_node(
+        r#"<dgm:constr type="w" refType="userW" fact="0.1"/>"#,
+        r#"<dgm:rule type="w" fact="1"/><dgm:rule type="primFontSz" val="5"/>"#,
+        65,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].2, 1_399_500);
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 3000);
+}
+
+/// A node `n` 10 mm tall in a `lin` from the top with `align` as its parameters, alone or
+/// inside a composite that gives it no size.
+fn aligned_column(align: &str, in_composite: bool) -> Vec<Shape> {
+    let flow = format!(
+        r#"<dgm:layoutNode name="f"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/>{align}</dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/></dgm:constrLst><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode>"#
+    );
+    let root = if in_composite {
+        format!(r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/>{flow}</dgm:layoutNode>"#)
+    } else {
+        flow
+    };
+    run(&[leaf("A")], &root, 3_600_000.0, 3_600_000.0)
+}
+
+#[test]
+fn a_flow_is_aligned_in_its_box_as_the_alignment_parameters_say() {
+    let top = r#"<dgm:param type="vertAlign" val="t"/>"#;
+    assert_eq!(boxes(&aligned_column(top, false), "n")[0].1, 0);
+    assert_eq!(boxes(&aligned_column("", false), "n")[0].1, 1_620_000);
+    let bottom = r#"<dgm:param type="vertAlign" val="b"/>"#;
+    assert_eq!(boxes(&aligned_column(bottom, false), "n")[0].1, 3_240_000);
+}
+
+#[test]
+fn a_flow_its_composite_gives_no_size_has_nothing_to_align_in() {
+    // The flow takes the box of what it holds (built-in `hierarchy6`: the tree stands in the
+    // middle although its flow is aligned to the top).
+    let top = r#"<dgm:param type="vertAlign" val="t"/>"#;
+    assert_eq!(boxes(&aligned_column(top, true), "n")[0].1, 1_620_000);
+}
+
 #[test]
 fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
     // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
