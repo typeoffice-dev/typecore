@@ -111,6 +111,25 @@ pub struct Text {
     pub anchor: Anchor,
 }
 
+/// The text a connector draws when no text node holds its words: one empty paragraph at the
+/// default size, centred, inside the default inset (built-in `numbereddotshorizontal`).
+pub(crate) fn empty_text() -> Text {
+    Text {
+        paragraphs: vec![Paragraph {
+            level: 0,
+            size: hundredths(DEFAULT_PT),
+            text: String::new(),
+            margin: 0,
+            align: Align::Ctr,
+            bullet: false,
+            line: 90_000,
+            after: 35_000,
+        }],
+        insets: [22_860; 4],
+        anchor: Anchor::Ctr,
+    }
+}
+
 /// The left margin of a bullet `size_pt` points tall, as PowerPoint sets it: a step of
 /// 4.5 pt for each band of sizes it was read in (10 pt and under, 12 to 15, 16 to 19,
 /// 20 to 27, and 28 up). 11 pt was not read and is taken with the band below it.
