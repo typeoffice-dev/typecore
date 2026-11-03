@@ -298,3 +298,69 @@ fn a_print_raster_lies_on_the_300_dpi_grid_of_the_slide() {
     assert!(u64::from(big.width) * u64::from(big.height) <= MAX_PIXELS);
     assert!(big.scale < PRINT_DPI / 96.0);
 }
+
+/// A `width` by `height` RGBA PNG of pixels from a fixed sequence; the alpha is `alpha(i)` of the
+/// pixel's number.
+fn noise_png(width: u32, height: u32, alpha: impl Fn(usize) -> u8) -> Vec<u8> {
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 24) as u8
+    };
+    let mut raw = Vec::new();
+    for i in 0..(width * height) as usize {
+        raw.extend_from_slice(&[next(), next(), next(), alpha(i)]);
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(&raw).expect("pixels");
+    writer.finish().expect("the end");
+    out
+}
+
+/// The pixel-by-pixel rule: a colour times the alpha, plus half a level, over 255.
+fn reference(image: &ImageData) -> Vec<[u8; 4]> {
+    let pixels = slideglance_image::decode(image).expect("decoded");
+    let slideglance_image::Samples::Eight(v) = pixels.samples else {
+        panic!("an 8-bit picture");
+    };
+    v.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|px| {
+            let a = u16::from(px[3]);
+            let mul = |c: u8| ((u16::from(c) * a + 127) / 255) as u8;
+            [mul(px[0]), mul(px[1]), mul(px[2]), px[3]]
+        })
+        .collect()
+}
+
+#[test]
+fn eight_bit_pictures_premultiply_to_the_same_pixels_whatever_their_alpha() {
+    type Alpha = Box<dyn Fn(usize) -> u8>;
+    let cases: [(&str, Alpha); 4] = [
+        ("opaque", Box::new(|_| 255)),
+        (
+            "one clear pixel",
+            Box::new(|i| if i == 700 { 254 } else { 255 }),
+        ),
+        ("every level", Box::new(|i| (i % 256) as u8)),
+        ("clear", Box::new(|_| 0)),
+    ];
+    for (name, alpha) in cases {
+        let image = ImageData {
+            format: ImageFormat::Png,
+            bytes: Arc::from(noise_png(41, 29, &alpha)),
+            width: 41,
+            height: 29,
+        };
+        let pixmap = crate::picture::premultiplied(&image).expect("a pixmap");
+        let want = reference(&image);
+        let got: Vec<[u8; 4]> = pixmap.data().iter().map(|p| [p.r, p.g, p.b, p.a]).collect();
+        assert_eq!(got, want, "{name}");
+    }
+}
