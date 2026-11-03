@@ -274,7 +274,40 @@ pub fn lay_out(
             .unwrap_or_else(|| model.points[point].id.clone());
         // A text node that draws no geometry lays its text out in its own box on the shape
         // it is merged into.
+        // A connector that shows a point another text node shows too keeps its text where
+        // that node's text stands (built-in `numbereddotshorizontal`: the line between two
+        // numbered circles carries the circle's empty text rectangle).
+        let sharer = (node.kind() == Some(dgm::AlgorithmType::Conn) && carrier.is_none())
+            .then(|| {
+                (0..tree.nodes.len()).find(|m| {
+                    *m != n
+                        && tree.nodes[*m].point == node.point
+                        && tree.nodes[*m].kind() == Some(dgm::AlgorithmType::Tx)
+                        && tree.nodes[*m]
+                            .shape
+                            .as_ref()
+                            .is_some_and(|d| d.preset.is_some())
+                })
+            })
+            .flatten();
         let text_frame = match carrier {
+            _ if sharer.is_some() => {
+                let t = sharer.unwrap_or(n);
+                let preset = tree.nodes[t]
+                    .shape
+                    .as_ref()
+                    .and_then(|d| d.preset.clone())
+                    .unwrap_or_default();
+                let (tx_, ty_) = e.origin(t);
+                let own = Rect {
+                    x: tx_,
+                    y: ty_,
+                    cx: e.st[t].w,
+                    cy: e.st[t].h,
+                }
+                .frame();
+                tx::text_frame(&preset, own, &tx::adjusts(&e, t, &preset))
+            }
             // Text that turns with a shape (`grav`, `none`) lays out in the text rectangle of
             // the shape it is merged into, in the shape's own frame (built-in
             // `opposingideas`: the label of a quarter-turned arrow).
@@ -335,6 +368,8 @@ pub fn lay_out(
             text_frame,
             text: if line.is_some() && carrier.is_none() {
                 None
+            } else if text.is_none() && node.kind() == Some(dgm::AlgorithmType::Conn) {
+                Some(tx::empty_text())
             } else {
                 text
             },

@@ -415,7 +415,15 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         let one = dim == "1D";
         routed[c].head = beg_sty == "arr";
         routed[c].tail = end_sty != "noArr";
-        if parent.is_some_and(|p| e.in_flow(p) && !(one && e.kind(p) == Some(A::Snake))) {
+        // A two-dimensional connector that names the nodes it joins is routed between them
+        // even in a flow, not kept to its slot (built-in `numbereddotshorizontal`: the bar
+        // between two numbered circles).
+        let joins_named = !one
+            && !param(e, c, P::SrcNode, "").is_empty()
+            && !param(e, c, P::DstNode, "").is_empty();
+        if !joins_named
+            && parent.is_some_and(|p| e.in_flow(p) && !(one && e.kind(p) == Some(A::Snake)))
+        {
             // In a flow the connector keeps its slot less its pads (`begPad` and `endPad`,
             // read against the slot's length as `connDist`); a line runs through its middle
             // along the flow (measurement `conn-lin`).
@@ -472,6 +480,23 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
                     Some((by(&src_name)?, by(&dst_name)?))
                 })?
             });
+        // Marks of one name that every node makes (`numCircle` of each item): the connector
+        // between two nodes joins the one before it to the one after it, in the tree's order,
+        // not the first mark of that name twice (built-in `numbereddotshorizontal`).
+        let found = found.map(|(s, d)| {
+            if s != d || src_name != dst_name || src_name.is_empty() {
+                return (s, d);
+            }
+            let marks: Vec<usize> = (0..e.tree.nodes.len())
+                .filter(|i| e.tree.nodes[*i].name == src_name && e.kind(*i) != Some(A::Conn))
+                .collect();
+            let before = marks.iter().rev().find(|i| **i < c).copied();
+            let after = marks.iter().find(|i| **i > c).copied();
+            match (before, after) {
+                (Some(b), Some(a)) => (b, a),
+                _ => (s, d),
+            }
+        });
         let Some((s, d)) = found else {
             e.st[c].w = 0.0;
             e.st[c].h = 0.0;
@@ -698,11 +723,22 @@ pub(crate) fn route(e: &mut Engine<'_, '_, '_, '_>, routed: &mut [Routed]) {
         let gap = (dist - ts - td).max(0.0);
         let v = e.values(c);
         let (sx, sy) = e.st[c].scale;
-        let length = v.get(&C::W).map(|w| (w * sx).min(gap)).unwrap_or(gap);
-        let thick = v
-            .get(&C::H)
-            .map(|h| h * sy)
-            .unwrap_or(length * DEFAULT_THICKNESS);
+        // A connector with no head at either end is a plain bar as long as the gap and as
+        // thick as `stemThick` (built-in `numbereddotshorizontal`).
+        let bar = !routed[c].head && !routed[c].tail;
+        let length = if bar {
+            gap
+        } else {
+            v.get(&C::W).map(|w| (w * sx).min(gap)).unwrap_or(gap)
+        };
+        let thick = match (bar, v.get(&C::StemThick), v.get(&C::H)) {
+            (true, Some(t), _) => *t * sy,
+            (_, _, Some(h)) => *h * sy,
+            _ => length * DEFAULT_THICKNESS,
+        };
+        if bar {
+            routed[c].preset = Some("rect".to_string());
+        }
         let mid = ts + gap / 2.0;
         let (cx, cy) = (sc.0 + ux * mid, sc.1 + uy * mid);
         let adjust = arrow_adjust(&v);

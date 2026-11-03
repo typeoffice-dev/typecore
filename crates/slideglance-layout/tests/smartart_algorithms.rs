@@ -457,6 +457,36 @@ fn layout_nodes_that_draw_nothing_hold_their_place_in_the_order_z_offsets_move_s
     assert_eq!(names, vec!["a", "b"]);
 }
 
+/// Two items in a row, each a composite holding a circle `c` that shows the sibling transition
+/// after the item, and between them a two-dimensional connector `s` that joins the circles.
+fn dotted_row(ends: &str) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromL"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="item" val="40"/><dgm:constr type="h" for="ch" forName="item" val="40"/><dgm:constr type="w" for="ch" forName="s" val="5"/><dgm:constr type="h" for="ch" forName="s" val="5"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="item"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="ctrX" for="ch" forName="c" refType="w" fact="0.5"/><dgm:constr type="ctrY" for="ch" forName="c" refType="h" fact="0.5"/><dgm:constr type="w" for="ch" forName="c" val="10"/><dgm:constr type="h" for="ch" forName="c" val="10"/></dgm:constrLst><dgm:forEach axis="followSib" ptType="sibTrans" hideLastTrans="0" cnt="1"><dgm:layoutNode name="c" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="ellipse"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode><dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="s" styleLbl="node1"><dgm:alg type="conn"><dgm:param type="srcNode" val="c"/><dgm:param type="dstNode" val="c"/>{ends}</dgm:alg><dgm:shape type="conn"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr type="stemThick" val="1"/></dgm:constrLst></dgm:layoutNode></dgm:forEach></dgm:forEach></dgm:layoutNode>"#
+    );
+    run(&[leaf("A"), leaf("B")], &root, 7_200_000.0, 3_600_000.0)
+}
+
+#[test]
+fn a_connector_without_heads_joining_named_marks_is_a_bar_between_the_marks_of_its_two_nodes() {
+    // The circles are 10 mm across at the middle of 40 mm items 5 mm apart: centres 45 mm
+    // apart, the bar the 35 mm between their edges and as thick as `stemThick` (1 mm). The
+    // second circle is the mark of the next item, not the first one again (built-in
+    // `numbereddotshorizontal`).
+    let shapes = dotted_row(
+        r#"<dgm:param type="begSty" val="noArr"/><dgm:param type="endSty" val="noArr"/>"#,
+    );
+    let bar = shapes.iter().find(|s| s.name == "s").unwrap();
+    assert_eq!(bar.preset, "rect");
+    assert_eq!((bar.frame.cx, bar.frame.cy), (1_260_000, 36_000));
+    // It shows the point a circle shows, so it keeps that circle's text rectangle and holds the
+    // default empty paragraph.
+    let circle = shapes.iter().find(|s| s.name == "c").unwrap();
+    assert_eq!(bar.text_frame, circle.text_frame);
+    let text = bar.text.as_ref().unwrap();
+    assert_eq!(text.paragraphs[0].size, 3600);
+    assert_eq!(text.insets, [22_860; 4]);
+}
+
 #[test]
 fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
     // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
