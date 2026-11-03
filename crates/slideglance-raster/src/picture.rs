@@ -15,7 +15,9 @@ use vello_cpu::kurbo;
 use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, Pixmap};
 
-use crate::canvas::{Painter, Target, bytes_key, premultiplied_pixmap};
+use crate::canvas::{
+    Painter, Target, bytes_key, premultiplied_pixmap, premultiplied_pixmap_of_bytes,
+};
 use crate::convert;
 use crate::error::RasterError;
 
@@ -144,7 +146,7 @@ impl Painter<'_> {
 }
 
 /// `image` decoded into premultiplied engine pixels.
-fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
+pub(crate) fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
     let (width, height, data): (u32, u32, Vec<PremulRgba8>) = match image.format {
         ImageFormat::Rgba8(Alpha::Premultiplied) => (
             image.width,
@@ -164,13 +166,15 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
         ),
         _ => {
             let pixels = decode(image)?;
-            let data = match &pixels.samples {
-                Samples::Eight(v) => v
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|px| premultiply([px[0], px[1], px[2], px[3]]))
-                    .collect(),
+            let (width, height) = (pixels.width, pixels.height);
+            let data = match pixels.samples {
+                // Eight bits a channel are premultiplied where they lie: a picture
+                // whose every alpha is 255 is its own premultiplied pixels (a
+                // colour times 255, plus 127, over 255 is the colour), a JPEG or a
+                // PNG with no alpha among them, and costs no pass but the check.
+                Samples::Eight(samples) => {
+                    return eight_bit_pixmap(samples, width, height);
+                }
                 // Sixteen bits rounded to eight before the multiply, as
                 // the SVG writer's PNG and every 8-bit compositor hold them.
                 Samples::Sixteen(v) => v
@@ -180,7 +184,7 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
                     .map(|px| premultiply([px[0], px[1], px[2], px[3]].map(sixteen_to_eight)))
                     .collect(),
             };
-            (pixels.width, pixels.height, data)
+            (width, height, data)
         }
     };
     let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
@@ -191,6 +195,26 @@ fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
     };
     let opaque = data.iter().all(|px| px.a == 255);
     Ok(premultiplied_pixmap(&data, w, h, !opaque))
+}
+
+/// The pixmap of straight RGBA `samples`, eight bits a channel, premultiplied: in place where
+/// some pixel is not opaque, as they are where every pixel is.
+fn eight_bit_pixmap(mut samples: Vec<u8>, width: u32, height: u32) -> Result<Pixmap, RasterError> {
+    let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
+        return Err(RasterError::TooLarge {
+            width: u64::from(width),
+            height: u64::from(height),
+        });
+    };
+    samples.truncate(samples.len() / 4 * 4);
+    let opaque = samples.as_chunks::<4>().0.iter().all(|px| px[3] == 255);
+    if !opaque {
+        for px in samples.as_chunks_mut::<4>().0 {
+            let p = premultiply([px[0], px[1], px[2], px[3]]);
+            *px = [p.r, p.g, p.b, p.a];
+        }
+    }
+    Ok(premultiplied_pixmap_of_bytes(samples, w, h, !opaque))
 }
 
 /// A straight pixel premultiplied, each colour rounded to the nearest level.

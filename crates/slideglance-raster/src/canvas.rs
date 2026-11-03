@@ -119,6 +119,19 @@ pub(crate) fn premultiplied_pixmap(
     Pixmap::from_parts(bytes, width, height, metadata)
 }
 
+/// A pixmap of the premultiplied pixel bytes `bytes` (red, green, blue, alpha a pixel),
+/// `width` by `height` in row-major order; `may_have_transparency` is false only when every
+/// pixel is opaque.
+pub(crate) fn premultiplied_pixmap_of_bytes(
+    bytes: Vec<u8>,
+    width: u16,
+    height: u16,
+    may_have_transparency: bool,
+) -> Pixmap {
+    let metadata = PixelMetadata::new(ImageAlphaType::AlphaPremultiplied, may_have_transparency);
+    Pixmap::from_parts(bytes, width, height, metadata)
+}
+
 /// What a walk keeps while it draws: the faces glyph runs are drawn from,
 /// pictures decoded so far, and what SVG pictures lost.
 pub(crate) struct Painter<'f> {
