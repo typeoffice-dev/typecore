@@ -487,6 +487,38 @@ fn a_connector_without_heads_joining_named_marks_is_a_bar_between_the_marks_of_i
     assert_eq!(text.insets, [22_860; 4]);
 }
 
+/// Two `comp` nodes as wide as the row, each holding a column (`lin` from the top) of a space
+/// and a box that draws; the row's list writes the heights of both for all descendants as
+/// `space` and `box` shares of a `comp`'s height or width (`refType` `h` or `w`).
+fn spaced_column(ref_type: &str, space: &str, boxed: &str) -> Vec<Shape> {
+    let root = format!(
+        r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromL"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="comp" refType="w"/><dgm:constr type="h" for="ch" forName="comp" refType="h"/><dgm:constr type="h" for="des" forName="vsp" refType="{ref_type}" refFor="ch" refForName="comp" fact="{space}"/><dgm:constr type="h" for="des" forName="box" refType="{ref_type}" refFor="ch" refForName="comp" fact="{boxed}"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="comp"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="inner" refType="w"/><dgm:constr type="h" for="ch" forName="inner" refType="h"/><dgm:constr type="l" for="ch" forName="inner" val="0"/><dgm:constr type="t" for="ch" forName="inner" val="0"/></dgm:constrLst><dgm:layoutNode name="inner"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="vsp" refType="w"/><dgm:constr type="w" for="ch" forName="box" refType="w"/></dgm:constrLst><dgm:layoutNode name="vsp"><dgm:alg type="sp"/></dgm:layoutNode><dgm:layoutNode name="box" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rect"/></dgm:layoutNode></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#
+    );
+    run(&[leaf("A"), leaf("B")], &root, 8_128_000.0, 5_418_667.0)
+}
+
+#[test]
+fn a_column_holding_a_space_and_a_box_is_centred_with_the_space() {
+    // Heights 0.5 and 0.2 of the 5418667 EMU the comp stands: 2709333 and 1083733, a block of
+    // 3793066 centred in the box, 812800 from the top (measurement `readings-rdes`). The box
+    // draws, so the column is not a column of spaces and keeps its width.
+    let shapes = spaced_column("h", "0.5", "0.2");
+    let b = boxes(&shapes, "box");
+    assert_eq!(b.len(), 2);
+    assert_eq!(b[0], (0, 3_522_133, 4_064_000, 1_083_733));
+}
+
+#[test]
+fn a_column_too_tall_with_its_space_scales_both_though_the_box_alone_fits() {
+    // 0.5 and 0.2 of the comp's width, 8128000 before the row scales it: 4064000 and 1625600,
+    // 5689600 together in 5418667, so the column scales both by about 0.952 and the box stands
+    // 1547812 tall, 3870192 down (measurement `readings-rdes`).
+    let shapes = spaced_column("w", "0.5", "0.2");
+    let b = boxes(&shapes, "box");
+    assert_eq!(b[0].3, 1_547_812);
+    assert_eq!(b[0].1, 3_870_192);
+}
+
 #[test]
 fn a_box_is_truncated_toward_zero_where_it_sits_above_or_left_of_the_frame() {
     // A node 10 mm wide placed 0.00001 mm (0.36 EMU) before the frame's left edge: PowerPoint
