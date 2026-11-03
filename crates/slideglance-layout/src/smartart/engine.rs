@@ -146,6 +146,9 @@ pub(crate) struct Laid {
     /// The constraint (owner node, index) that set a value with `op="equ"`.
     pub groups: HashMap<C, (usize, usize)>,
     pub lower: HashMap<C, f64>,
+    /// A length held at least a factor of another length of the same node (`op="gte"` against
+    /// the node's own other side): the length, the one it reads and the factor.
+    pub shaped: Vec<(C, C, f64)>,
     pub upper: HashMap<C, f64>,
     /// The lowest value a rule lets a constraint reach.
     pub floor: HashMap<C, f64>,
@@ -199,6 +202,7 @@ impl Default for Laid {
             assigned: HashMap::new(),
             groups: HashMap::new(),
             lower: HashMap::new(),
+            shaped: Vec::new(),
             upper: HashMap::new(),
             floor: HashMap::new(),
             ruled: HashMap::new(),
@@ -720,8 +724,22 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                             .copied()
                     })
                     .flatten();
+                let ref_source = (c.op == BoolOperator::Gte
+                    && matches!((&c.kind, &c.ref_kind), (C::W, C::H) | (C::H, C::W)))
+                .then(|| {
+                    self.targets(owner, &c.ref_for, &c.ref_for_name, &c.ref_pt_type)
+                        .first()
+                        .copied()
+                })
+                .flatten();
                 for t in self.targets(owner, &c.for_, &c.for_name, &c.pt_type) {
                     let s = &mut self.st[t];
+                    if ref_source == Some(t) {
+                        let shaped = (c.kind.clone(), c.ref_kind.clone(), c.fact.unwrap_or(1.0));
+                        if !s.shaped.contains(&shaped) {
+                            s.shaped.push(shaped);
+                        }
+                    }
                     if c.op == BoolOperator::None
                         && ((c.ref_kind == C::H && c.ref_for != R::SelfValue && c.kind == C::UserH)
                             || (spacing(&c.ref_kind) && user_variable(&c.kind)))
@@ -982,6 +1000,36 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 h = h.min(room);
             } else {
                 w = w.min(room);
+            }
+        }
+        // A length held at least a factor of the node's other side that its room cannot
+        // reach lowers the other side instead (built-in `circularpicturecallout`: a width of at
+        // least twice the height, in a frame less than twice as wide as tall, takes the height
+        // down to half the width).
+        for (kind, read, fact) in &self.st[c].shaped {
+            if *fact <= 0.0 {
+                continue;
+            }
+            match (kind, read) {
+                (C::W, C::H) => {
+                    let room = pw * sx;
+                    if room > 0.0 && w > room {
+                        w = room;
+                    }
+                    if w > 0.0 && w < fact * h {
+                        h = w / fact;
+                    }
+                }
+                (C::H, C::W) => {
+                    let room = ph * sy;
+                    if room > 0.0 && h > room {
+                        h = room;
+                    }
+                    if h > 0.0 && h < fact * w {
+                        w = h / fact;
+                    }
+                }
+                _ => {}
             }
         }
         // A composite with `ar` takes the largest box of that aspect as its own size

@@ -628,6 +628,19 @@ fn a_text_node_narrowed_by_an_edge_offset_writes_its_text_in_its_shapes_text_ins
 }
 
 #[test]
+fn a_width_held_at_least_twice_the_height_in_a_room_too_narrow_for_it_lowers_the_height() {
+    // The root's child composite is held at least twice as wide as it is tall
+    // (`op="gte"` on `w` against `h` of the same child); the frame is 7.2 by 5.4 mm-units
+    // (7200000 by 5400000 EMU), so the width stays and the height drops to half of it, 3600000,
+    // the child standing in the middle of the frame (built-in `circularpicturecallout`).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="c" refType="w"/><dgm:constr type="h" for="ch" forName="c" refType="h"/><dgm:constr op="gte" type="w" for="ch" forName="c" refType="h" refFor="ch" refForName="c" fact="2"/></dgm:constrLst><dgm:layoutNode name="c"><dgm:alg type="composite"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="p" refType="h"/><dgm:constr type="h" for="ch" forName="p" refType="h"/><dgm:constr type="l" for="ch" forName="p" val="0"/><dgm:constr type="t" for="ch" forName="p" val="0"/></dgm:constrLst><dgm:layoutNode name="p" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="rect"/><dgm:presOf axis="self"/></dgm:layoutNode></dgm:layoutNode></dgm:layoutNode>"#;
+    let shapes = run(&[leaf("A")], root, 7_200_000.0, 5_400_000.0);
+    let p = boxes(&shapes, "p")[0];
+    assert_eq!((p.2, p.3), (3_600_000, 3_600_000));
+    assert_eq!(p.1, 900_000);
+}
+
+#[test]
 fn a_row_holding_only_a_space_does_not_hold_the_composites_content_off_its_middle() {
     // The composite centres its children's box in its own; a `lin` child that holds nothing
     // but a space has no room of its own (built-in `accentedpicture`: the picture narrower
