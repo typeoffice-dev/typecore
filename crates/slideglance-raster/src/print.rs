@@ -130,7 +130,8 @@ pub struct PrintKey {
     faces: [u8; 32],
 }
 
-/// The SHA-256 of `bytes`: `slideglance-model`'s `AssetId` of the same bytes.
+/// The SHA-256 of `bytes`, which keys a picture in the print raster cache (not the asset
+/// store's identity, which is a BLAKE3 hash).
 pub(crate) fn content_id(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -330,7 +331,7 @@ mod tests {
         assert_eq!(
             content_id(a),
             <[u8; 32]>::from(Sha256::digest(a)),
-            "the asset store's id"
+            "the SHA-256 of the bytes"
         );
         assert_ne!(content_id(a), content_id(b));
     }
