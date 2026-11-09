@@ -221,6 +221,15 @@ fn every_font_file_has_a_group_and_the_essential_set_is_the_one_the_apps_ship() 
             group.id
         );
     }
+    // A group's size is the sum of the sizes the lock states for its files.
+    for group in &groups {
+        let sum: u64 = files
+            .iter()
+            .filter(|f| f.group == group.id)
+            .map(|f| f.bytes)
+            .sum();
+        assert_eq!(group.bytes, sum, "{}", group.id);
+    }
     let essential: u64 = groups.iter().filter(|g| g.essential).map(|g| g.bytes).sum();
     let fetched: u64 = groups
         .iter()
