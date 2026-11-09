@@ -44,6 +44,18 @@ pub(crate) fn note_row(row: &FontSubstitution) {
     });
 }
 
+/// Gives the drawing under way on this thread `normalized`, a family name looked up among the
+/// deck's own faces, answered or not.
+pub(crate) fn note_named(normalized: &str) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && !top.fonts.installed.named.contains(normalized)
+        {
+            top.fonts.installed.named.insert(normalized.to_owned());
+        }
+    });
+}
+
 /// Gives the drawing under way an app-set file asked for that has not arrived. Only a
 /// lookup of one of a run's own candidates counts ([`Walk`]): the first file it waits for is
 /// the face the run would be drawn in, and the files it asks after it are asked only because

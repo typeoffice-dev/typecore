@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{AppFonts, AppLookup};
-use crate::font_report::{FontReport, FontStep};
+use crate::font_report::{DECK_GLYPH_LOOKUP, FontReport, FontStep};
 use crate::font_resolver::{
     Answer, BufferFontResolver, FontResolver, FontVariantResolver, names_own_family,
     normalize_font_name,
@@ -232,6 +232,13 @@ impl DeckFontResolver {
         }
     }
 
+    /// Notes that the deck's own faces were asked for `name`, whether they carry it or not.
+    fn named(&self, name: &str) {
+        if let Some(report) = &self.report {
+            report.note_named(&normalize_font_name(name));
+        }
+    }
+
     fn note(&self, name: &str) {
         if let Some(report) = &self.report {
             report.note_installed_ask(&normalize_font_name(name));
@@ -247,6 +254,7 @@ impl DeckFontResolver {
 
     /// The deck's face of `name`, then the app set's, the installed faces left out.
     fn deck_or_app(&self, name: &str) -> Option<Arc<FontFace>> {
+        self.named(name);
         self.deck
             .resolve(name)
             .or_else(|| self.app_face(name, FontStyle::default()))
@@ -279,6 +287,7 @@ impl FontResolver for DeckFontResolver {
     }
 
     fn resolve_answered(&self, name: &str) -> Option<Answer> {
+        self.named(name);
         if let Some(face) = self.deck.resolve(name) {
             return Some(Answer::supplied(face, name));
         }
@@ -320,6 +329,9 @@ impl FontResolver for DeckFontResolver {
     }
 
     fn declared_faces(&self) -> Vec<Arc<FontFace>> {
+        if let Some(report) = &self.report {
+            report.note_named(DECK_GLYPH_LOOKUP);
+        }
         self.deck.declared_faces()
     }
 }
@@ -328,6 +340,7 @@ impl FontVariantResolver for DeckFontResolver {
     fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         // A deck that carries the family answers for all of its styles, so a bold run of a
         // deck face is never drawn in the app set's bold of a same-named family.
+        self.named(name);
         if self.deck.resolve(name).is_some() {
             return self.deck.resolve_variant(name, style);
         }
@@ -342,6 +355,7 @@ impl FontVariantResolver for DeckFontResolver {
     }
 
     fn resolve_variant_added(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
+        self.named(name);
         if self.deck.resolve(name).is_some() {
             return self.deck.resolve_variant(name, style);
         }

@@ -325,3 +325,43 @@ fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
     assert!(!unreported.waits());
     assert!(report.take_asked().is_empty());
 }
+
+/// Every lookup that reaches the deck's own faces is named in the drawing under way and in the
+/// report's record, whether a face answers or not, and a lookup of the declared faces for a
+/// glyph is named apart: a font that arrives in the deck's folder changes only the parts that
+/// named one of its families, or looked for a glyph.
+#[test]
+fn a_reporting_deck_resolver_names_every_family_it_is_asked_and_the_glyph_lookups() {
+    let app = Arc::new(AppFonts::new(ArrivingSource::new()).expect("the lock reads"));
+    let report = Arc::new(FontReport::new());
+    let resolver =
+        DeckFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
+    let ((), drawn) = SlideFonts::recording(|| {
+        assert!(resolver.resolve("Brand Sans").is_none());
+        assert!(resolver.resolve_added("Brand Serif").is_none());
+        assert!(
+            resolver
+                .resolve_variant(
+                    "Brand Mono",
+                    FontStyle {
+                        bold: true,
+                        italic: false
+                    }
+                )
+                .is_none()
+        );
+    });
+    let named: Vec<&str> = drawn.installed.named.iter().map(String::as_str).collect();
+    assert_eq!(named, ["brandmono", "brandsans", "brandserif"]);
+    assert_eq!(report.take_installed().named, drawn.installed.named);
+    let ((), looked) = SlideFonts::recording(|| {
+        let _ = resolver.declared_faces();
+    });
+    let named: Vec<&str> = looked.installed.named.iter().map(String::as_str).collect();
+    assert_eq!(named, [crate::DECK_GLYPH_LOOKUP]);
+    let silent = DeckFontResolver::new(BufferFontResolver::new(), app);
+    let ((), unreported) = SlideFonts::recording(|| {
+        assert!(silent.resolve("Brand Sans").is_none());
+    });
+    assert!(unreported.installed.named.is_empty());
+}
