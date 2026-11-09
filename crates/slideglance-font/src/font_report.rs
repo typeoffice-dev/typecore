@@ -140,7 +140,18 @@ pub struct InstalledRecord {
     /// Every family name asked of the installed faces, as
     /// [`crate::font_resolver::normalize_font_name`] spells it.
     pub asked: BTreeSet<String>,
+    /// Every family name the text named, whichever face answered, as
+    /// [`crate::font_resolver::normalize_font_name`] spells it: a font that arrives in the
+    /// deck's own folder, or leaves it, changes how the parts that named its family are
+    /// measured and drawn ([`Self::names_any`]).
+    pub named: BTreeSet<String>,
 }
+
+/// The name under which a lookup of the deck's declared faces for a glyph the run's own face
+/// lacks is noted among [`InstalledRecord::named`]: a part that made one is measured and drawn
+/// otherwise when any font file of the deck's folder arrives or leaves, whatever family the file
+/// carries. No family name normalizes to it.
+pub const DECK_GLYPH_LOOKUP: &str = "\u{1}glyph-lookup";
 
 /// Adds `row` to `rows` as a report keeps the rows it records: once, and a
 /// family a face installed on the machine answered is not recorded again as
@@ -168,6 +179,7 @@ impl InstalledRecord {
             }
         }
         self.asked.extend(other.asked.iter().cloned());
+        self.named.extend(other.named.iter().cloned());
     }
 
     /// Whether any name this part asked for is among `families`, spelled
@@ -175,6 +187,13 @@ impl InstalledRecord {
     #[must_use]
     pub fn touches(&self, families: &BTreeSet<String>) -> bool {
         !self.asked.is_disjoint(families)
+    }
+
+    /// Whether any name this part named is among `families`, spelled as [`Self::named`]
+    /// spells them.
+    #[must_use]
+    pub fn names_any(&self, families: &BTreeSet<String>) -> bool {
+        !self.named.is_disjoint(families)
     }
 
     /// Whether the part asked nothing of the installed faces.
@@ -304,6 +323,18 @@ impl FontReport {
             && !installed.asked.contains(normalized)
         {
             installed.asked.insert(normalized.to_string());
+        }
+    }
+
+    /// Record that `normalized`, a family name spelled as
+    /// [`crate::font_resolver::normalize_font_name`] spells it, was looked up among the deck's
+    /// own faces, whether they answered or not ([`InstalledRecord::named`]).
+    pub fn note_named(&self, normalized: &str) {
+        drawn_fonts::note_named(normalized);
+        if let Ok(mut installed) = self.installed.lock()
+            && !installed.named.contains(normalized)
+        {
+            installed.named.insert(normalized.to_string());
         }
     }
 

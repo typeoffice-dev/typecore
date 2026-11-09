@@ -7,9 +7,7 @@
 //! files therefore wrap the same words at the same places on every
 //! platform.
 
-use std::collections::BTreeMap;
-#[cfg(not(target_arch = "wasm32"))]
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::app_fonts::{AppFonts, DeckFontResolver};
@@ -17,7 +15,6 @@ use crate::cjk_fallback::CjkPlatform;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::font_file::FontFile;
 use crate::font_report::FontReport;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::font_resolver::normalize_font_name;
 use crate::font_resolver::{
     BufferFontResolver, FontVariantResolver, LastResortResolver, standard_resolver_chain,
@@ -181,8 +178,8 @@ impl ParsedSetFont {
 
     /// Every name the file's faces are registered under, as [`normalize_font_name`] spells
     /// them.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn normalized_names(&self) -> BTreeSet<String> {
+    #[must_use]
+    pub fn normalized_names(&self) -> BTreeSet<String> {
         self.faces
             .iter()
             .flat_map(|(face, _)| face.registered_names())
