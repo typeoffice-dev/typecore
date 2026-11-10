@@ -189,7 +189,7 @@ pub fn lay_out(
     preorder(&tree, 0, &mut order);
     let merged = merges(&tree, &e);
     let mut texts = tx::texts(&e, &merged.values().copied().collect());
-    let mut shapes: Vec<(i64, usize, Option<Shape>)> = Vec::new();
+    let mut shapes: Vec<(i64, usize, Option<Shape>, bool)> = Vec::new();
     for (rank, n) in order.into_iter().enumerate() {
         let node = &tree.nodes[n];
         let s = &e.st[n];
@@ -198,14 +198,13 @@ pub fn lay_out(
         // one place, stay in order because the divider's own node stands before them).
         let z_off = node.shape.as_ref().map_or(0, |d| d.z_order_off);
         if s.w <= 0.0 && s.h <= 0.0 {
-            shapes.push((z_off, rank, None));
+            shapes.push((z_off, rank, None, true));
             continue;
         }
-        // The words of a text node merged into another's shape keep its place in the order
-        // `zOrderOff` moves shapes by (built-in `bprocess3`: a connector moved back two
-        // places passes its words and the node before them).
+        // The words of a text node merged into another's shape keep their own place and
+        // `zOrderOff` in the order shapes are moved by (built-in `cycle4`, `bprocess3`).
         if merged.values().any(|t| *t == n) {
-            shapes.push((0, rank, None));
+            shapes.push((z_off, rank, None, true));
             continue;
         }
         let def = node.shape.clone().unwrap_or_default();
@@ -237,7 +236,7 @@ pub fn lay_out(
             }
             (None, None) if has_words => ("rect".to_string(), false),
             _ => {
-                shapes.push((z_off, rank, None));
+                shapes.push((z_off, rank, None, node.children.is_empty()));
                 continue;
             }
         };
@@ -374,30 +373,46 @@ pub fn lay_out(
                 text
             },
         };
-        shapes.push((def.z_order_off, rank, Some(shape)));
+        shapes.push((def.z_order_off, rank, Some(shape), true));
     }
-    // A layout node's `zOrderOff` moves it that many places from where document order puts it,
-    // among all the nodes of the tree, those that draw nothing included, taken in document
-    // order (built-in `snapshotpicturelist`: of two frames moved back
-    // ten places the later one ends up first, and two texts moved forward ten places keep
-    // their order at the end).
-    let mut order: Vec<(i64, Option<Shape>)> = shapes.into_iter().map(|(z, _, s)| (z, s)).collect();
-    let moves: Vec<(usize, i64)> = order
-        .iter()
-        .enumerate()
-        .filter(|(_, (z, _))| *z != 0)
-        .map(|(i, (z, _))| (i, *z))
-        .collect();
-    let mut ids: Vec<usize> = (0..order.len()).collect();
-    for (id, z) in moves {
-        let Some(at) = ids.iter().position(|i| *i == id) else {
+    // A layout node's `zOrderOff` moves its shape: a backward move places the shape that many
+    // places before the end of the shapes made so far, counting the leaf nodes that draw nothing
+    // and the words merged into a shape but not the nodes that only hold children (built-in
+    // `cycle4`: four boxes moved back two and four places end as 3, 4, 2, 1; `vlist6`, `plist2`).
+    // A forward move counts every node of the tree from the shape's place in document order
+    // (built-in `snapshotpicturelist`, `vlist5`, `hlist7`).
+    let mut order: Vec<(i64, Option<Shape>, bool)> =
+        shapes.into_iter().map(|(z, _, s, c)| (z, s, c)).collect();
+    let mut ids: Vec<usize> = Vec::new();
+    for (i, (z, _, counted)) in order.iter().enumerate() {
+        if !counted {
+            continue;
+        }
+        let to = (ids.len() as i64 + (*z).min(0)).clamp(0, ids.len() as i64) as usize;
+        ids.insert(to, i);
+    }
+    // Forward moves count every node of the tree: the nodes that hold no shape stay where
+    // document order puts them while the shapes keep the order the backward moves gave.
+    let mut all: Vec<usize> = (0..order.len()).collect();
+    let mut sequence = ids.iter();
+    for slot in all.iter_mut().filter(|i| order[**i].2) {
+        if let Some(i) = sequence.next() {
+            *slot = *i;
+        }
+    }
+    for (i, (z, _, counted)) in order.iter().enumerate() {
+        if !counted || *z <= 0 {
+            continue;
+        }
+        let Some(at) = all.iter().position(|k| *k == i) else {
             continue;
         };
-        ids.remove(at);
-        let to = (at as i64 + z).clamp(0, ids.len() as i64) as usize;
-        ids.insert(to, id);
+        all.remove(at);
+        let to = (at as i64 + *z).clamp(0, all.len() as i64) as usize;
+        all.insert(to, i);
     }
-    let mut slots: Vec<Option<Shape>> = order.drain(..).map(|(_, s)| s).collect();
+    let ids = all;
+    let mut slots: Vec<Option<Shape>> = order.drain(..).map(|(_, s, _)| s).collect();
     let mut shapes: Vec<Shape> = ids.into_iter().filter_map(|i| slots[i].take()).collect();
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &mut shapes {
