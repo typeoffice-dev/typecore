@@ -663,9 +663,8 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
             .collect()
     }
 
-    fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
-        let props = Self::run_of(font_family, font_family_ea);
-        self.first_face(&props, "")
+    fn stacked_cell(&self, text: &str, props: &RunProperties) -> StackedCell {
+        self.first_face(props, text)
             .and_then(|face| stacked_cell_of(&face))
             .unwrap_or_else(|| StackedCell::of_extent(DEFAULT_LINE_HEIGHT_RATIO, 0.0))
     }

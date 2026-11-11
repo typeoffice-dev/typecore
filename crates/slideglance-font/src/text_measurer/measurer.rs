@@ -200,15 +200,22 @@ pub trait TextMeasurer {
         .collect()
     }
 
-    /// One cell of a stacked (`vert="wordArtVert"`) column for a run in
-    /// these families, as shares of the font size ([`StackedCell`]).
+    /// One cell of a stacked (`vert="wordArtVert"`) column holding `text`
+    /// (one character, or nothing for an empty line) of a run with `props`,
+    /// as shares of the font size ([`StackedCell`]): the cell of the face
+    /// the character is drawn in, so Hangul in a run naming a Latin and an
+    /// East Asian family takes the East Asian face's cell and a space
+    /// beside it the Latin face's.
     ///
     /// The default reads the cell from this measurer's line height
-    /// ratio, which is the face's extent for a measurer holding no faces;
-    /// a measurer holding faces answers [`stacked_cell_of`] for the face
-    /// the families resolve to. A measurer that wraps another answers for
-    /// the one it wraps.
-    fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
+    /// ratio for the run's families, which is the face's extent for a
+    /// measurer holding no faces; a measurer holding faces answers
+    /// [`stacked_cell_of`] for the face the text resolves to. A measurer
+    /// that wraps another answers for the one it wraps.
+    fn stacked_cell(&self, text: &str, props: &RunProperties) -> StackedCell {
+        let _ = text;
+        let font_family = props.font_family.as_deref();
+        let font_family_ea = props.font_family_ea.as_deref();
         let extent = self.get_line_height_ratio(font_family, font_family_ea);
         let ascent = self.get_ascender_ratio(font_family, font_family_ea);
         StackedCell::of_extent(extent, (extent - ascent).max(0.0))
