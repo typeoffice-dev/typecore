@@ -886,6 +886,15 @@ impl WinitView {
             return;
         }
 
+        // Tell the input method to drop any composition in progress. Otherwise it keeps the
+        // marked text and continues composing it once IME is allowed again, even though the
+        // application has already ended it.
+        if unsafe { self.hasMarkedText() } {
+            if let Some(input_context) = self.inputContext() {
+                input_context.discardMarkedText();
+            }
+        }
+
         // Clear markedText
         *self.ivars().marked_text.borrow_mut() = NSMutableAttributedString::new();
 
