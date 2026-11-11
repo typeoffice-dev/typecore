@@ -359,17 +359,23 @@ impl TextMeasurer for OpentypeTextMeasurer {
         face_extents(self.fallback_face(latin.as_ref(), ea.as_ref(), None)?)
     }
 
-    fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
+    fn stacked_cell(&self, text: &str, props: &RunProperties) -> StackedCell {
+        let font_family = props.font_family.as_deref();
+        let font_family_ea = props.font_family_ea.as_deref();
         let latin = self.resolve_font(font_family);
         let ea = self.resolve_font(font_family_ea);
-        self.fallback_face(latin.as_ref(), ea.as_ref(), None)
-            .and_then(stacked_cell_of)
-            .unwrap_or_else(|| {
-                StackedCell::of_extent(
-                    text_measure::get_line_height_ratio(font_family, font_family_ea),
-                    0.0,
-                )
-            })
+        self.fallback_face(
+            latin.as_ref(),
+            ea.as_ref(),
+            Some(text).filter(|t| !t.is_empty()),
+        )
+        .and_then(stacked_cell_of)
+        .unwrap_or_else(|| {
+            StackedCell::of_extent(
+                text_measure::get_line_height_ratio(font_family, font_family_ea),
+                0.0,
+            )
+        })
     }
 
     fn kumimoji_row(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {

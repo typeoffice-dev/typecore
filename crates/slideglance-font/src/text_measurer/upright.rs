@@ -273,8 +273,8 @@ impl TextMeasurer for UprightMeasurer<'_> {
         self.inner.text_face_extents(text, props)
     }
 
-    fn stacked_cell(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> StackedCell {
-        self.inner.stacked_cell(font_family, font_family_ea)
+    fn stacked_cell(&self, text: &str, props: &RunProperties) -> StackedCell {
+        self.inner.stacked_cell(text, props)
     }
 
     fn kumimoji_row(&self, font_family: Option<&str>, font_family_ea: Option<&str>) -> f64 {

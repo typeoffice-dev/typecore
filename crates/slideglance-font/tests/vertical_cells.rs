@@ -13,6 +13,7 @@
 use libtest_mimic::{Arguments, Failed, Trial};
 use std::sync::Arc;
 
+use slideglance_font::text_model::RunProperties;
 use slideglance_font::{
     FontFace, SetFont, TextMeasurer, font_set_measurer, kumimoji_row_of, stacked_cell_of,
     upright_advance,
@@ -136,7 +137,14 @@ fn a_labelled_collection_measures_its_named_face() -> Result<(), Failed> {
         family: Some("Microsoft YaHei".to_string()),
     }])
     .map_err(|e| format!("{path}: {e}"))?;
-    let measured = measurer.stacked_cell(Some("Microsoft YaHei"), Some("Microsoft YaHei"));
+    let measured = measurer.stacked_cell(
+        "",
+        &RunProperties {
+            font_family: Some("Microsoft YaHei".to_owned()),
+            font_family_ea: Some("Microsoft YaHei".to_owned()),
+            ..RunProperties::default()
+        },
+    );
     if (measured.pitch - named.pitch).abs() > 1e-9 {
         return Err(format!(
             "the set measures a {:.4} em cell, Microsoft YaHei's is {:.4}",
