@@ -48,8 +48,11 @@ pub struct PairedTextMeasurer<'a> {
     /// The faces each kind of segment falls back to, kept for the
     /// measurer's life ([`FallbackKey`]), with what finding them recorded in the drawing
     /// under way, which a list read again records again.
-    fallbacks: Mutex<HashMap<FallbackKey, (FallbackFaces, Option<Arc<SlideFonts>>)>>,
+    fallbacks: Mutex<HashMap<FallbackKey, FoundList>>,
 }
+
+/// A fallback list, with what finding it recorded in the drawing under way.
+type FoundList = (FallbackFaces, Option<Arc<SlideFonts>>);
 
 /// What [`FallbackFaces::for_run`] reads: the run's families, style and
 /// languages, the segment's script and what it reads of the segment's
