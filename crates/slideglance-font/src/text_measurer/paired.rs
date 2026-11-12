@@ -664,7 +664,21 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     }
 
     fn stacked_cell(&self, text: &str, props: &RunProperties) -> StackedCell {
-        self.first_face(props, text)
+        // The face the drawer draws the character in, glyph fallback included: a run's
+        // chosen face may lack it, and the character then stands in the face carrying it.
+        let size_pt = props.font_size.map_or(18.0, Pt::raw);
+        let drawn = self
+            .faced_parts(text, size_pt, FontStyle::default(), props)
+            .iter()
+            .filter_map(|part| part.segment.as_ref())
+            .find_map(|segment| {
+                segment
+                    .pieces_in_text_order()
+                    .next()
+                    .map(|piece| Arc::clone(piece.face))
+            });
+        drawn
+            .or_else(|| self.first_face(props, text))
             .and_then(|face| stacked_cell_of(&face))
             .unwrap_or_else(|| StackedCell::of_extent(DEFAULT_LINE_HEIGHT_RATIO, 0.0))
     }
