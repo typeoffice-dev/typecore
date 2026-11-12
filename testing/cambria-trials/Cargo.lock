@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "slideglance-math"
-version = "1.0.0-alpha.0"
+version = "0.1.0-preview.10"
 dependencies = [
  "pulldown-latex",
  "quick-xml",
@@ -346,14 +346,14 @@ dependencies = [
 
 [[package]]
 name = "slideglance-ooxml"
-version = "1.0.0-alpha.0"
+version = "0.1.0-preview.10"
 dependencies = [
  "quick-xml",
 ]
 
 [[package]]
 name = "slideglance-units"
-version = "1.0.0-alpha.0"
+version = "0.1.0-preview.10"
 
 [[package]]
 name = "smallvec"
