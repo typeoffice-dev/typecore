@@ -1,6 +1,7 @@
 //! The `TextMeasurer` trait: the measuring surface the layout code is written against.
 
 use super::*;
+use crate::memoising::MeasureMemo;
 
 /// Pluggable text-width / line-height / ascender measurement.
 ///
@@ -369,5 +370,15 @@ pub trait TextMeasurer {
     /// wraps.
     fn measures_by_ratio(&self) -> bool {
         false
+    }
+
+    /// The memo this measurer keeps its answers in beyond one drawing, with the context it
+    /// keeps them under ([`crate::MeasureMemo::context`]): a layout measuring through it may
+    /// keep what it laid out there too ([`crate::MeasureMemo::lines`]). `None` for every
+    /// measurer but a [`crate::MemoisingMeasurer`] sharing a memo; a measurer that changes
+    /// what another answers (a column's, an upright one's) answers `None` as well, so a
+    /// layout through it is not taken for one through the measurer it wraps.
+    fn memo(&self) -> Option<(&MeasureMemo, u32)> {
+        None
     }
 }

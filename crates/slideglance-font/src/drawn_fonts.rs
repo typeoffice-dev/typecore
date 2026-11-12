@@ -146,21 +146,22 @@ impl Pop {
             let mut d = d.borrow_mut();
             let fonts = d.pop().map(|r| r.fonts).unwrap_or_default();
             if let Some(outer) = d.last_mut() {
-                for row in &fonts.substituted {
-                    if !outer.fonts.substituted.contains(row) {
-                        outer.fonts.substituted.push(row.clone());
-                    }
-                }
-                for w in &fonts.waiting {
-                    if !outer.fonts.waiting.contains(w) {
-                        outer.fonts.waiting.push(w.clone());
-                    }
-                }
-                outer.fonts.installed.extend(&fonts.installed);
+                outer.fonts.take_in(&fonts);
             }
             fonts
         })
     }
+}
+
+/// Gives the drawing under way on this thread what `fonts` records, as a drawing inside it
+/// hands it over when it ends: what a measurement answered from memory recorded when it was
+/// made.
+pub(crate) fn replay(fonts: &SlideFonts) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut() {
+            top.fonts.take_in(fonts);
+        }
+    });
 }
 
 impl Drop for Pop {
@@ -198,6 +199,38 @@ impl SlideFonts {
         let pop = Pop { finished: false };
         let out = draw();
         (out, pop.finish())
+    }
+
+    /// Adds what `other` records that this does not hold yet, each list in its order.
+    fn take_in(&mut self, other: &SlideFonts) {
+        for row in &other.substituted {
+            if !self.substituted.contains(row) {
+                self.substituted.push(row.clone());
+            }
+        }
+        for w in &other.waiting {
+            if !self.waiting.contains(w) {
+                self.waiting.push(w.clone());
+            }
+        }
+        self.installed.extend(&other.installed);
+    }
+
+    /// Records in the drawing under way on this thread what this records, as a drawing
+    /// inside it hands it over when it ends: what a measurement a memo answers recorded when
+    /// it was made.
+    pub fn record_again(&self) {
+        replay(self);
+    }
+
+    /// Whether the drawing recorded nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.substituted.is_empty()
+            && self.waiting.is_empty()
+            && self.installed.used.is_empty()
+            && self.installed.asked.is_empty()
+            && self.installed.named.is_empty()
     }
 
     /// Whether the slide waits for a group: its text asked for a face whose file has not

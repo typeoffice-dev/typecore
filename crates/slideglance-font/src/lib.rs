@@ -165,7 +165,7 @@ pub use lazy::{FaceList, Picked, Probe};
 pub use mapping::{
     DEFAULT_FONT_MAPPING, FontMapping, create_font_mapping, default_font_mapping, get_mapped_font,
 };
-pub use memoising::{MemoisingMeasurer, RUN_CACHE_BYTES};
+pub use memoising::{GLYPH_CACHE_BYTES, MeasureMemo, MemoisingMeasurer, RUN_CACHE_BYTES};
 pub use name_table::{decode_mac_roman, name_record_text};
 pub use opentype::{
     FontError, FontFace, all_face_family_names, display_family_names, face_fs_types,
