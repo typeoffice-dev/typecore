@@ -1,11 +1,14 @@
 //! A measurer that answers a run it has already measured from memory.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::any::Any;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::text_model::RunProperties;
 use slideglance_units::lru::BytesLru;
 
 use crate::decoration::DecorationMetrics;
+use crate::drawn_fonts::{SlideFonts, replay};
 use crate::fallback::RunGlyphs;
 use crate::text_measurer::{AtomicRunBox, FaceExtents, FontStyle, StackedCell, TextMeasurer};
 
@@ -56,25 +59,187 @@ pub const RUN_CACHE_BYTES: usize = 4 << 20;
 ///
 /// The memo is behind a lock rather than a cell so a measurer that may
 /// cross threads still may once it is wrapped.
-pub struct MemoisingMeasurer<M: TextMeasurer + ?Sized = dyn TextMeasurer> {
+pub struct MemoisingMeasurer<'s, M: TextMeasurer + ?Sized = dyn TextMeasurer> {
     inner: Box<M>,
-    widths: Mutex<BytesLru<String, f64>>,
-    /// Each character's advance of a run, the decoration figures and the
-    /// ascender shares of the faces drawing it: the questions a line asks
-    /// beside its width, keyed as the widths are.
-    advances: Mutex<BytesLru<String, Vec<f64>>>,
-    decorations: Mutex<BytesLru<String, Vec<DecorationMetrics>>>,
+    store: Store<'s>,
 }
 
-impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<M> {
+/// Where a [`MemoisingMeasurer`] keeps its answers.
+enum Store<'s> {
+    /// Its own, let go of with it: one drawing's.
+    Own(Box<Answers>),
+    /// A [`MeasureMemo`] that outlives the measurer, under one context of it.
+    Shared { memo: &'s MeasureMemo, context: u32 },
+}
+
+/// The answers one memo keeps, each list bounded by its bytes.
+struct Answers {
+    widths: Mutex<BytesLru<String, Held<f64>>>,
+    /// Each character's advance of a run and the ascender shares of the faces drawing it:
+    /// the questions a line asks beside its width, keyed as the widths are.
+    advances: Mutex<BytesLru<String, Held<Vec<f64>>>>,
+    decorations: Mutex<BytesLru<String, Held<Vec<DecorationMetrics>>>>,
+    /// The glyphs a run is drawn with; kept only by a [`MeasureMemo`], whose drawings ask
+    /// for the glyphs of the lines an edit left as they were.
+    glyphs: Mutex<BytesLru<String, Held<RunGlyphs>>>,
+}
+
+impl Answers {
+    fn new() -> Self {
+        Self {
+            widths: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            advances: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            decorations: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            glyphs: Mutex::new(BytesLru::new(GLYPH_CACHE_BYTES)),
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        lock(&self.widths).bytes()
+            + lock(&self.advances).bytes()
+            + lock(&self.decorations).bytes()
+            + lock(&self.glyphs).bytes()
+    }
+
+    fn clear(&self) {
+        lock(&self.widths).clear();
+        lock(&self.advances).clear();
+        lock(&self.decorations).clear();
+        lock(&self.glyphs).clear();
+    }
+}
+
+/// An answer, with what measuring it recorded in the drawing under way
+/// ([`crate::drawn_fonts`]) when the answer outlives the drawing that measured it.
+#[derive(Clone)]
+struct Held<V> {
+    value: V,
+    fonts: Option<Arc<SlideFonts>>,
+}
+
+/// The bytes of glyph runs a [`MeasureMemo`] keeps: the lines of the elements being edited
+/// (a line of forty characters holds about 6 KiB of glyphs).
+pub const GLYPH_CACHE_BYTES: usize = 8 << 20;
+
+/// How many measurer contexts a [`MeasureMemo`] tells apart before it starts again.
+const MEMO_CONTEXTS: usize = 64;
+
+/// The answers of [`MemoisingMeasurer`]s kept from one drawing to the next: a host that draws
+/// the same words again and again (edit mode drawing an element at every key of a
+/// composition) asks only for the runs an edit changed.
+///
+/// **One memo serves one font chain.** An answer depends on the faces the measurer finds,
+/// so the holder keeps a memo beside the chain it draws with and calls [`Self::clear`] when
+/// the chain's answers can change: a face arriving, the installed fonts changing, the chain
+/// built again. Inside one chain the answers are told apart by [`Self::context`]: the
+/// measurer's other inputs (a theme's script fonts, the platform), which the drawing names.
+///
+/// An answer measured while a face it needs had not arrived is not kept, so a drawing made
+/// after the face arrives measures it again. What measuring an answer recorded in the drawing
+/// under way (the families substituted, the installed faces asked) is kept with it and
+/// recorded again in each drawing the answer is read in, so a drawing records what it would
+/// have recorded measuring every answer itself. The chain's own report
+/// ([`crate::FontReport`]) is written only when an answer is measured.
+///
+/// Held: at most [`RUN_CACHE_BYTES`] each of widths, advances and decoration figures and
+/// [`GLYPH_CACHE_BYTES`] of glyphs, the least recently read let go first, and the lines
+/// ([`Self::lines`]) the holder of the memo bounds; all released with the memo or by
+/// [`Self::clear`].
+pub struct MeasureMemo {
+    answers: Answers,
+    contexts: Mutex<Vec<String>>,
+    asked: AtomicU64,
+    measured: AtomicU64,
+    lines: Box<dyn Any + Send + Sync>,
+}
+
+impl Default for MeasureMemo {
+    fn default() -> Self {
+        Self::with_lines(Box::new(()))
+    }
+}
+
+impl MeasureMemo {
+    /// An empty memo also holding `lines`, the state of a layout built on these answers
+    /// ([`TextMeasurer::memo`] hands it to the layout that measures through the memo).
+    #[must_use]
+    pub fn with_lines(lines: Box<dyn Any + Send + Sync>) -> Self {
+        Self {
+            answers: Answers::new(),
+            contexts: Mutex::new(Vec::new()),
+            asked: AtomicU64::new(0),
+            measured: AtomicU64::new(0),
+            lines,
+        }
+    }
+
+    /// The number this memo keeps the answers of measurers described by `description` under:
+    /// every input of the measurer besides the font chain, so measurers that differ in one
+    /// keep apart. Past [`MEMO_CONTEXTS`] descriptions the memo starts again.
+    pub fn context(&self, description: &str) -> u32 {
+        let mut contexts = self.contexts.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = contexts.iter().position(|c| c == description) {
+            return u32::try_from(at).unwrap_or(u32::MAX);
+        }
+        if contexts.len() >= MEMO_CONTEXTS {
+            contexts.clear();
+            self.answers.clear();
+        }
+        contexts.push(description.to_owned());
+        u32::try_from(contexts.len() - 1).unwrap_or(u32::MAX)
+    }
+
+    /// The layout state held with the answers.
+    #[must_use]
+    pub fn lines(&self) -> &(dyn Any + Send + Sync) {
+        self.lines.as_ref()
+    }
+
+    /// How many questions the memo was asked, and how many of them reached a face: the
+    /// work of the drawings made through it.
+    #[must_use]
+    pub fn work(&self) -> (u64, u64) {
+        (
+            self.asked.load(Ordering::Relaxed),
+            self.measured.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The bytes of answers held.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.answers.bytes()
+    }
+
+    /// Lets go of every answer: the font chain's answers changed.
+    pub fn clear(&self) {
+        self.answers.clear();
+        self.contexts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
+impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<'static, M> {
     /// `inner`, answering a run it has measured before from memory.
     #[must_use]
     pub fn new(inner: Box<M>) -> Self {
         Self {
             inner,
-            widths: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
-            advances: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
-            decorations: Mutex::new(BytesLru::new(RUN_CACHE_BYTES)),
+            store: Store::Own(Box::new(Answers::new())),
+        }
+    }
+}
+
+impl<'s, M: TextMeasurer + ?Sized> MemoisingMeasurer<'s, M> {
+    /// `inner`, answering from `memo` what any measurer of the same `context`
+    /// ([`MeasureMemo::context`]) measured through it, and keeping there what it measures.
+    #[must_use]
+    pub fn sharing(inner: Box<M>, memo: &'s MeasureMemo, context: u32) -> Self {
+        Self {
+            inner,
+            store: Store::Shared { memo, context },
         }
     }
 
@@ -85,9 +250,95 @@ impl<M: TextMeasurer + ?Sized> MemoisingMeasurer<M> {
         &self.inner
     }
 
+    fn answers(&self) -> &Answers {
+        match &self.store {
+            Store::Own(answers) => answers,
+            Store::Shared { memo, .. } => &memo.answers,
+        }
+    }
+
+    /// `key` as the store holds it: under the measurer's context in a shared memo.
+    fn keyed(&self, key: String) -> String {
+        match &self.store {
+            Store::Own(_) => key,
+            Store::Shared { context, .. } => format!("{context}\u{2}{key}"),
+        }
+    }
+
+    /// The answer `memo` holds for `key`, measured by `measure` when it is new; `heap`
+    /// counts the bytes the answer holds outside itself.
+    fn recalled<V: Clone>(
+        &self,
+        memo: &Mutex<BytesLru<String, Held<V>>>,
+        key: String,
+        measure: impl FnOnce() -> V,
+        heap: impl FnOnce(&V) -> usize,
+    ) -> V {
+        let key = self.keyed(key);
+        let shared = match &self.store {
+            Store::Own(_) => None,
+            Store::Shared { memo, .. } => Some(*memo),
+        };
+        if let Some(shared) = shared {
+            shared.asked.fetch_add(1, Ordering::Relaxed);
+        }
+        if let Some(known) = lock(memo).get(&key) {
+            if let Some(fonts) = &known.fonts {
+                replay(fonts);
+            }
+            return known.value.clone();
+        }
+        let Some(shared) = shared else {
+            let value = measure();
+            let bytes = key.capacity() + heap(&value) + std::mem::size_of::<(String, V)>() + 64;
+            lock(memo).insert(
+                key,
+                Held {
+                    value: value.clone(),
+                    fonts: None,
+                },
+                bytes,
+            );
+            return value;
+        };
+        shared.measured.fetch_add(1, Ordering::Relaxed);
+        // What the measurement records is kept with the answer, and handed to the drawing
+        // under way as a drawing inside it hands it over.
+        let (value, fonts) = SlideFonts::recording(measure);
+        if fonts.waits() {
+            return value;
+        }
+        let fonts = (!fonts.is_empty()).then(|| Arc::new(fonts));
+        let bytes = key.capacity() + heap(&value) + std::mem::size_of::<(String, V)>() + 64;
+        lock(memo).insert(
+            key,
+            Held {
+                value: value.clone(),
+                fonts,
+            },
+            bytes,
+        );
+        value
+    }
+
     /// The width of `key`, measured by `measure` when it is new.
     fn remembered(&self, key: String, measure: impl FnOnce() -> f64) -> f64 {
-        recalled(&self.widths, key, measure, |_| 0)
+        self.recalled(&self.answers().widths, key, measure, |_| 0)
+    }
+
+    /// The glyphs of `key`, measured by `measure` when they are new to a shared memo; a
+    /// measurer of its own measures them every time.
+    fn glyphs_of(
+        &self,
+        key: impl FnOnce() -> String,
+        measure: impl FnOnce() -> RunGlyphs,
+    ) -> RunGlyphs {
+        match &self.store {
+            Store::Own(_) => measure(),
+            Store::Shared { .. } => {
+                self.recalled(&self.answers().glyphs, key(), measure, glyph_bytes)
+            }
+        }
     }
 }
 
@@ -97,30 +348,31 @@ fn lock<V>(memo: &Mutex<BytesLru<String, V>>) -> MutexGuard<'_, BytesLru<String,
     memo.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The answer `memo` holds for `key`, measured by `measure` when it is
-/// new; `heap` counts the bytes the answer holds outside itself.
-fn recalled<V: Clone>(
-    memo: &Mutex<BytesLru<String, V>>,
-    key: String,
-    measure: impl FnOnce() -> V,
-    heap: impl FnOnce(&V) -> usize,
-) -> V {
-    if let Some(known) = lock(memo).get(&key) {
-        return known.clone();
-    }
-    let value = measure();
-    // The key's text, the answer, and the map's own entry.
-    let bytes = key.capacity() + heap(&value) + std::mem::size_of::<(String, V)>() + 64;
-    lock(memo).insert(key, value.clone(), bytes);
-    value
-}
-
 /// The bytes a list answer holds outside itself.
 fn list_bytes<T>(list: &Vec<T>) -> usize {
     list.capacity() * std::mem::size_of::<T>()
 }
 
-impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
+/// The bytes a run's glyphs hold outside themselves.
+fn glyph_bytes(glyphs: &RunGlyphs) -> usize {
+    list_bytes(&glyphs.advances)
+        + list_bytes(&glyphs.glyphs)
+        + glyphs
+            .glyphs
+            .iter()
+            .flatten()
+            .map(|g| list_bytes(&g.glyphs))
+            .sum::<usize>()
+}
+
+impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<'_, M> {
+    fn memo(&self) -> Option<(&MeasureMemo, u32)> {
+        match &self.store {
+            Store::Own(_) => None,
+            Store::Shared { memo, context } => Some((memo, *context)),
+        }
+    }
+
     fn measure_text_width(
         &self,
         text: &str,
@@ -202,8 +454,8 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
             u8::from(style.bold),
             u8::from(style.italic),
         );
-        recalled(
-            &self.advances,
+        self.recalled(
+            &self.answers().advances,
             key,
             || {
                 self.inner
@@ -221,8 +473,20 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         props: &RunProperties,
         chain: Option<&str>,
     ) -> RunGlyphs {
-        self.inner
-            .measure_run_glyphs(text, font_size_pt, style, props, chain)
+        self.glyphs_of(
+            || {
+                format!(
+                    "g\u{1}{text}\u{1}{}\u{1}{}{}\u{1}{props:?}\u{1}{chain:?}",
+                    font_size_pt.to_bits(),
+                    u8::from(style.bold),
+                    u8::from(style.italic),
+                )
+            },
+            || {
+                self.inner
+                    .measure_run_glyphs(text, font_size_pt, style, props, chain)
+            },
+        )
     }
 
     fn measure_upright_advance(
@@ -253,8 +517,20 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         props: &RunProperties,
         chain: Option<&str>,
     ) -> RunGlyphs {
-        self.inner
-            .measure_upright_glyphs(text, font_size_pt, style, props, chain)
+        self.glyphs_of(
+            || {
+                format!(
+                    "v\u{1}{text}\u{1}{}\u{1}{}{}\u{1}{props:?}\u{1}{chain:?}",
+                    font_size_pt.to_bits(),
+                    u8::from(style.bold),
+                    u8::from(style.italic),
+                )
+            },
+            || {
+                self.inner
+                    .measure_upright_glyphs(text, font_size_pt, style, props, chain)
+            },
+        )
     }
 
     fn get_line_height_ratio(
@@ -312,8 +588,8 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
         props: &RunProperties,
     ) -> Vec<DecorationMetrics> {
         let key = format!("d\u{1}{text}\u{1}{props:?}");
-        recalled(
-            &self.decorations,
+        self.recalled(
+            &self.answers().decorations,
             key,
             || self.inner.drawn_decoration_metrics(text, props),
             list_bytes,
@@ -322,8 +598,8 @@ impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<M> {
 
     fn drawn_ascender_shares(&self, text: &str, props: &RunProperties) -> Vec<f64> {
         let key = format!("s\u{1}{text}\u{1}{props:?}");
-        recalled(
-            &self.advances,
+        self.recalled(
+            &self.answers().advances,
             key,
             || self.inner.drawn_ascender_shares(text, props),
             list_bytes,
@@ -344,7 +620,9 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+    use crate::app_fonts::WaitingFace;
     use crate::decoration::UnderlineEdge;
+    use crate::drawn_fonts::{Walk, note_named, note_waiting};
     use crate::text_measurer::HeuristicTextMeasurer;
 
     /// The heuristic measurer, counting how often it is asked for a run.
@@ -511,5 +789,143 @@ mod tests {
             memo.drawn_decoration_metrics("같은 말", &props),
             memo.inner.drawn_decoration_metrics("같은 말", &props)
         );
+    }
+
+    /// The heuristic measurer, counting the runs it measures and noting, as a chain does,
+    /// what it was asked: a family name looked up, and a face waiting for its file when the
+    /// run's text says so.
+    struct Noting {
+        runs: Cell<usize>,
+    }
+
+    impl TextMeasurer for Noting {
+        fn measure_text_width(
+            &self,
+            text: &str,
+            font_size_pt: f64,
+            style: FontStyle,
+            font_family: Option<&str>,
+            font_family_ea: Option<&str>,
+        ) -> f64 {
+            HeuristicTextMeasurer.measure_text_width(
+                text,
+                font_size_pt,
+                style,
+                font_family,
+                font_family_ea,
+            )
+        }
+
+        fn measure_run_width(
+            &self,
+            text: &str,
+            font_size_pt: f64,
+            style: FontStyle,
+            props: &RunProperties,
+            chain: Option<&str>,
+        ) -> f64 {
+            self.runs.set(self.runs.get() + 1);
+            note_named(&format!("asked {text}"));
+            if text.contains("waits") {
+                let _walk = Walk::start();
+                note_waiting(&WaitingFace {
+                    file: "Waited.ttf".to_owned(),
+                    group: "waited".to_owned(),
+                });
+            }
+            HeuristicTextMeasurer.measure_run_width(text, font_size_pt, style, props, chain)
+        }
+
+        fn get_line_height_ratio(
+            &self,
+            font_family: Option<&str>,
+            font_family_ea: Option<&str>,
+        ) -> f64 {
+            HeuristicTextMeasurer.get_line_height_ratio(font_family, font_family_ea)
+        }
+
+        fn get_ascender_ratio(
+            &self,
+            font_family: Option<&str>,
+            font_family_ea: Option<&str>,
+        ) -> f64 {
+            HeuristicTextMeasurer.get_ascender_ratio(font_family, font_family_ea)
+        }
+    }
+
+    fn noting() -> Box<Noting> {
+        Box::new(Noting { runs: Cell::new(0) })
+    }
+
+    #[test]
+    fn a_shared_memo_answers_a_later_measurer_and_records_in_its_drawing_what_measuring_recorded() {
+        let memo = MeasureMemo::default();
+        let context = memo.context("one");
+        let props = RunProperties::default();
+        let style = FontStyle::default();
+        let first = MemoisingMeasurer::sharing(noting(), &memo, context);
+        let (width, fonts) =
+            SlideFonts::recording(|| first.measure_run_width("같은 말", 12.0, style, &props, None));
+        assert_eq!(first.inner.runs.get(), 1);
+        let later = MemoisingMeasurer::sharing(noting(), &memo, context);
+        let (again, again_fonts) =
+            SlideFonts::recording(|| later.measure_run_width("같은 말", 12.0, style, &props, None));
+        assert_eq!(width.to_bits(), again.to_bits(), "the same width");
+        assert_eq!(
+            later.inner.runs.get(),
+            0,
+            "the later measurer reached no face"
+        );
+        assert_eq!(
+            again_fonts, fonts,
+            "the later drawing records what measuring recorded"
+        );
+        assert!(fonts.installed.named.contains("asked 같은 말"));
+        assert_eq!(memo.work(), (2, 1), "two questions, one measured");
+        // Another context keeps apart.
+        let other = MemoisingMeasurer::sharing(noting(), &memo, memo.context("two"));
+        other.measure_run_width("같은 말", 12.0, style, &props, None);
+        assert_eq!(other.inner.runs.get(), 1, "another context measures");
+    }
+
+    #[test]
+    fn an_answer_measured_while_a_face_waits_is_measured_again() {
+        let memo = MeasureMemo::default();
+        let context = memo.context("one");
+        let props = RunProperties::default();
+        let style = FontStyle::default();
+        for round in 1..=2 {
+            let measurer = MemoisingMeasurer::sharing(noting(), &memo, context);
+            let (_, fonts) = SlideFonts::recording(|| {
+                measurer.measure_run_width("this waits", 12.0, style, &props, None)
+            });
+            assert_eq!(measurer.inner.runs.get(), 1, "round {round} measures");
+            assert!(fonts.waits(), "round {round} records the wait");
+        }
+    }
+
+    #[test]
+    fn glyphs_are_kept_by_a_shared_memo_only() {
+        let props = RunProperties::default();
+        let style = FontStyle::default();
+        let own = MemoisingMeasurer::new(Box::new(HeuristicTextMeasurer));
+        own.measure_run_glyphs("글자", 12.0, style, &props, None);
+        assert_eq!(
+            lock(&own.answers().glyphs).len(),
+            0,
+            "a drawing's own memo keeps none"
+        );
+        let memo = MeasureMemo::default();
+        let shared =
+            MemoisingMeasurer::sharing(Box::new(HeuristicTextMeasurer), &memo, memo.context("h"));
+        let glyphs = shared.measure_run_glyphs("글자", 12.0, style, &props, None);
+        assert_eq!(lock(&memo.answers.glyphs).len(), 1);
+        assert_eq!(
+            shared.measure_run_glyphs("글자", 12.0, style, &props, None),
+            glyphs,
+            "the kept glyphs"
+        );
+        memo.clear();
+        assert_eq!(memo.bytes(), 0, "cleared, the memo holds nothing");
     }
 }
