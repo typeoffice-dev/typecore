@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 
 use super::*;
 use crate::candidates::RunFaceChoice;
+use crate::drawn_fonts::SlideFonts;
 use crate::fallback::{FallbackFaces, FallbackTextKey};
 
 /// A measurer that sizes a run in the face the renderer will draw it in.
@@ -45,8 +46,9 @@ pub struct PairedTextMeasurer<'a> {
     /// kept for its life ([`ChoiceKey`]).
     choices: Mutex<HashMap<ChoiceKey, Chosen>>,
     /// The faces each kind of segment falls back to, kept for the
-    /// measurer's life ([`FallbackKey`]).
-    fallbacks: Mutex<HashMap<FallbackKey, FallbackFaces>>,
+    /// measurer's life ([`FallbackKey`]), with what finding them recorded in the drawing
+    /// under way, which a list read again records again.
+    fallbacks: Mutex<HashMap<FallbackKey, (FallbackFaces, Option<Arc<SlideFonts>>)>>,
 }
 
 /// What [`FallbackFaces::for_run`] reads: the run's families, style and
@@ -82,11 +84,14 @@ struct ChoiceKey {
 }
 
 /// One answer of the chain: the family its candidates name first and
-/// what it chose before reading the text.
+/// what it chose before reading the text, with what choosing recorded in the drawing under
+/// way ([`SlideFonts`]), which an answer read again records again: a measurement that reads
+/// it records what it would have recorded asking the chain itself.
 #[derive(Clone)]
 struct Chosen {
     first: Option<String>,
     choice: RunFaceChoice,
+    fonts: Option<Arc<SlideFonts>>,
 }
 
 /// One script part of a run as it is measured: its text, the segment
@@ -283,24 +288,35 @@ impl<'a> PairedTextMeasurer<'a> {
         };
         // An answer kept by a holder that panicked was a finished answer.
         let choices = || self.choices.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(known) = choices().get(&key) {
-            return known.clone();
+        let known = choices().get(&key).cloned();
+        if let Some(known) = known {
+            if let Some(fonts) = &known.fonts {
+                fonts.record_again();
+            }
+            return known;
         }
-        let candidates = crate::candidates::build_font_family_candidates_with(
-            &slots,
-            self.chain,
-            self.script_fonts,
-        );
+        let ((first, choice), fonts) = SlideFonts::recording(|| {
+            let candidates = crate::candidates::build_font_family_candidates_with(
+                &slots,
+                self.chain,
+                self.script_fonts,
+            );
+            (
+                candidates.first().map(|c| c.name.clone()),
+                crate::candidates::choose_run_face(
+                    self.resolver,
+                    props,
+                    props.font_family.as_deref(),
+                    props.font_family_ea.as_deref(),
+                    theme_fallback,
+                    &candidates,
+                ),
+            )
+        });
         let chosen = Chosen {
-            first: candidates.first().map(|c| c.name.clone()),
-            choice: crate::candidates::choose_run_face(
-                self.resolver,
-                props,
-                props.font_family.as_deref(),
-                props.font_family_ea.as_deref(),
-                theme_fallback,
-                &candidates,
-            ),
+            first,
+            choice,
+            fonts: (!fonts.is_empty()).then(|| Arc::new(fonts)),
         };
         choices().insert(key, chosen.clone());
         chosen
@@ -341,18 +357,25 @@ impl<'a> PairedTextMeasurer<'a> {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
             };
-            if let Some(known) = fallbacks().get(&key) {
-                return known.clone();
+            let known = fallbacks().get(&key).cloned();
+            if let Some((known, fonts)) = known {
+                if let Some(fonts) = fonts {
+                    fonts.record_again();
+                }
+                return known;
             }
-            let found = FallbackFaces::for_run(
-                self.resolver,
-                props,
-                script,
-                text,
-                self.script_fonts,
-                theme_fallback,
-            );
-            fallbacks().insert(key, found.clone());
+            let (found, fonts) = SlideFonts::recording(|| {
+                FallbackFaces::for_run(
+                    self.resolver,
+                    props,
+                    script,
+                    text,
+                    self.script_fonts,
+                    theme_fallback,
+                )
+            });
+            let fonts = (!fonts.is_empty()).then(|| Arc::new(fonts));
+            fallbacks().insert(key, (found.clone(), fonts));
             found
         });
         // A character no face of the chain carries waits for the chain-end face of its script

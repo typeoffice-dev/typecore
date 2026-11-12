@@ -147,10 +147,17 @@ const MEMO_CONTEXTS: usize = 64;
 /// [`Self::clear`].
 pub struct MeasureMemo {
     answers: Answers,
-    contexts: Mutex<Vec<String>>,
+    contexts: Mutex<Contexts>,
     asked: AtomicU64,
     measured: AtomicU64,
     lines: Box<dyn Any + Send + Sync>,
+}
+
+/// The contexts a [`MeasureMemo`] tells apart, each with its number, and the next number.
+#[derive(Default)]
+struct Contexts {
+    held: Vec<(String, u32)>,
+    next: u32,
 }
 
 impl Default for MeasureMemo {
@@ -166,7 +173,7 @@ impl MeasureMemo {
     pub fn with_lines(lines: Box<dyn Any + Send + Sync>) -> Self {
         Self {
             answers: Answers::new(),
-            contexts: Mutex::new(Vec::new()),
+            contexts: Mutex::new(Contexts::default()),
             asked: AtomicU64::new(0),
             measured: AtomicU64::new(0),
             lines,
@@ -175,18 +182,24 @@ impl MeasureMemo {
 
     /// The number this memo keeps the answers of measurers described by `description` under:
     /// every input of the measurer besides the font chain, so measurers that differ in one
-    /// keep apart. Past [`MEMO_CONTEXTS`] descriptions the memo starts again.
+    /// keep apart. Past [`MEMO_CONTEXTS`] descriptions the memo starts again; a number is
+    /// never given twice, so the lines a layout keeps under a context let go of are never
+    /// read under another.
     pub fn context(&self, description: &str) -> u32 {
         let mut contexts = self.contexts.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(at) = contexts.iter().position(|c| c == description) {
-            return u32::try_from(at).unwrap_or(u32::MAX);
+        if let Some((_, id)) = contexts.held.iter().find(|(c, _)| c == description) {
+            return *id;
         }
-        if contexts.len() >= MEMO_CONTEXTS {
-            contexts.clear();
+        if contexts.held.len() >= MEMO_CONTEXTS {
+            contexts.held.clear();
             self.answers.clear();
         }
-        contexts.push(description.to_owned());
-        u32::try_from(contexts.len() - 1).unwrap_or(u32::MAX)
+        // A number is never given twice, so nothing kept under a context let go of is read
+        // under another.
+        let id = contexts.next;
+        contexts.next = contexts.next.wrapping_add(1);
+        contexts.held.push((description.to_owned(), id));
+        id
     }
 
     /// The layout state held with the answers.
@@ -217,6 +230,7 @@ impl MeasureMemo {
         self.contexts
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .held
             .clear();
     }
 }
@@ -366,9 +380,11 @@ fn glyph_bytes(glyphs: &RunGlyphs) -> usize {
 }
 
 impl<M: TextMeasurer + ?Sized> TextMeasurer for MemoisingMeasurer<'_, M> {
+    /// A measurer of its own answers what the measurer it wraps answers, so a layout through
+    /// it may keep its lines in the memo that one shares.
     fn memo(&self) -> Option<(&MeasureMemo, u32)> {
         match &self.store {
-            Store::Own(_) => None,
+            Store::Own(_) => self.inner.memo(),
             Store::Shared { memo, context } => Some((memo, *context)),
         }
     }
@@ -927,5 +943,24 @@ mod tests {
         );
         memo.clear();
         assert_eq!(memo.bytes(), 0, "cleared, the memo holds nothing");
+    }
+
+    #[test]
+    fn a_context_number_is_never_given_twice() {
+        let memo = MeasureMemo::default();
+        let mut given: Vec<u32> = (0..=MEMO_CONTEXTS)
+            .map(|n| memo.context(&format!("context {n}")))
+            .collect();
+        memo.clear();
+        given.push(memo.context("context 0"));
+        let mut distinct = given.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), given.len(), "{given:?}");
+        assert_eq!(
+            memo.context("context 0"),
+            *given.last().expect("numbers were given"),
+            "a description held keeps its number"
+        );
     }
 }
