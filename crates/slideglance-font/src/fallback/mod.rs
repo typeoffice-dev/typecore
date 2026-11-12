@@ -33,8 +33,10 @@
 //! those glyphs, so every drawing whose faces carry their text is the
 //! drawing it was, byte for byte.
 
+use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::ptr;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::text_model::RunProperties;
 use ttf_parser::Face;
@@ -146,7 +148,23 @@ pub struct FallbackFaces {
     /// which gives its quotation marks the East Asian script
     /// ([`crate::split_run_by_script`]); `altLang` does not.
     east_asian_quotes: bool,
+    /// What [`Self::find`] answered for each cluster through one resolver, shared by the
+    /// list's copies: a measurer keeps one list for a run's families and asks it for the
+    /// same clusters line after line.
+    found: Arc<Mutex<FoundClusters>>,
 }
+
+/// The clusters a [`FallbackFaces`] list found a face for, or found no face carries, through
+/// the resolver it was asked with first (by address). A cluster that waits for a face is not
+/// kept: the wait is noted in the drawing each time it is asked, and the face may arrive.
+#[derive(Default)]
+struct FoundClusters {
+    resolver: Option<usize>,
+    clusters: HashMap<String, Found>,
+}
+
+/// How many clusters a [`FallbackFaces`] list keeps; past it the list starts again.
+const FOUND_CLUSTERS: usize = 4096;
 
 /// One of a run's own faces: a family looked up through the resolver when the walk gets to
 /// it, or a face already read.
@@ -317,6 +335,7 @@ impl FallbackFaces {
             )
             .is_some(),
             east_asian_quotes: is_east_asian_language(props.lang.as_deref()),
+            found: Arc::default(),
         }
     }
 
@@ -347,6 +366,7 @@ impl FallbackFaces {
             math: false,
             east_asian_lang: false,
             east_asian_quotes: is_east_asian_language(lang),
+            found: Arc::default(),
         }
     }
 
@@ -396,6 +416,32 @@ impl FallbackFaces {
     /// cluster waits for it in the drawing under way.
     #[must_use]
     pub fn find(&self, resolver: &dyn FontResolver, cluster: &str) -> Found {
+        let address = ptr::from_ref(resolver).cast::<()>() as usize;
+        let held = |found: &FoundClusters| found.resolver.is_none_or(|r| r == address);
+        {
+            let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+            if held(&found)
+                && let Some(known) = found.clusters.get(cluster)
+            {
+                return known.clone();
+            }
+        }
+        let answer = self.walk_for(resolver, cluster);
+        if !matches!(answer, Found::Waiting(_)) {
+            let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
+            if held(&found) {
+                if found.clusters.len() >= FOUND_CLUSTERS {
+                    found.clusters.clear();
+                }
+                found.resolver = Some(address);
+                found.clusters.insert(cluster.to_owned(), answer.clone());
+            }
+        }
+        answer
+    }
+
+    /// [`Self::find`] answered by walking the list.
+    fn walk_for(&self, resolver: &dyn FontResolver, cluster: &str) -> Found {
         let mut hit = None;
         let waiting = self.walk(resolver, cluster, &mut |face| {
             if carries(&face.face(), cluster) {

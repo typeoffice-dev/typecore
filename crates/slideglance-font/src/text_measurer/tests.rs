@@ -647,3 +647,43 @@ fn a_paired_measurer_asks_the_chain_once_per_style() {
     measurer.measure_run_width("Dark", 18.0, style, &bold, None);
     assert!(resolver.asked.get() > before, "a bold run asks the chain");
 }
+
+/// A paired measurer walks the fallback list once for each cluster its run's face lacks: a
+/// later run of the same style holding only clusters it has looked for reaches no resolver,
+/// and measures as a measurer asking afresh measures it.
+#[test]
+fn a_paired_measurer_looks_for_a_cluster_its_face_lacks_once() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testing/fixtures/fonts/DejaVuSans.ttf"
+    ))
+    .unwrap();
+    let mut buffer = BufferFontResolver::new();
+    buffer.insert("Calibri Light", FontFace::from_bytes(bytes, 0).unwrap());
+    let resolver = CountingResolver {
+        inner: buffer,
+        asked: std::cell::Cell::new(0),
+    };
+    let script_fonts = ScriptFontContext::empty();
+    let mapping = FontMapping::new();
+    let measurer = PairedTextMeasurer::new(&resolver, &script_fonts, &mapping, CjkPlatform::Other);
+    let props = RunProperties {
+        font_family: Some("Calibri Light".to_string()),
+        ..RunProperties::default()
+    };
+    let style = FontStyle::default();
+    let first = measurer.measure_run_width("한글 words", 18.0, style, &props, None);
+    let asked = resolver.asked.get();
+    assert!(asked > 0, "the first run looks for the faces of its Hangul");
+    let again = measurer.measure_run_width("글한 한글 more", 18.0, style, &props, None);
+    assert_eq!(
+        resolver.asked.get(),
+        asked,
+        "the clusters looked for are not looked for again"
+    );
+    for (text, width) in [("한글 words", first), ("글한 한글 more", again)] {
+        let fresh = PairedTextMeasurer::new(&resolver, &script_fonts, &mapping, CjkPlatform::Other);
+        let want = fresh.measure_run_width(text, 18.0, style, &props, None);
+        assert_eq!(width.to_bits(), want.to_bits(), "{text}");
+    }
+}
