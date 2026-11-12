@@ -44,6 +44,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app_fonts::WaitingFace;
 use crate::cjk_fallback::GlyphLinkStyle;
+use crate::drawn_fonts::SlideFonts;
 use crate::font_resolver::{ChosenFaces, FontResolver};
 use crate::lazy::Probe;
 use crate::opentype::FontFace;
@@ -160,7 +161,10 @@ pub struct FallbackFaces {
 #[derive(Default)]
 struct FoundClusters {
     resolver: Option<usize>,
-    clusters: HashMap<String, Found>,
+    /// Each cluster's answer, with what the walk recorded in the drawing under way
+    /// ([`SlideFonts`]), which an answer read again records again: a measurement that reads
+    /// it records what it would have recorded walking the list itself.
+    clusters: HashMap<String, (Found, Option<Arc<SlideFonts>>)>,
 }
 
 /// How many clusters a [`FallbackFaces`] list keeps; past it the list starts again.
@@ -421,12 +425,17 @@ impl FallbackFaces {
         {
             let found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
             if held(&found)
-                && let Some(known) = found.clusters.get(cluster)
+                && let Some((known, fonts)) = found.clusters.get(cluster)
             {
-                return known.clone();
+                let (known, fonts) = (known.clone(), fonts.clone());
+                drop(found);
+                if let Some(fonts) = fonts {
+                    fonts.record_again();
+                }
+                return known;
             }
         }
-        let answer = self.walk_for(resolver, cluster);
+        let (answer, fonts) = SlideFonts::recording(|| self.walk_for(resolver, cluster));
         if !matches!(answer, Found::Waiting(_)) {
             let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
             if held(&found) {
@@ -434,7 +443,10 @@ impl FallbackFaces {
                     found.clusters.clear();
                 }
                 found.resolver = Some(address);
-                found.clusters.insert(cluster.to_owned(), answer.clone());
+                let fonts = (!fonts.is_empty()).then(|| Arc::new(fonts));
+                found
+                    .clusters
+                    .insert(cluster.to_owned(), (answer.clone(), fonts));
             }
         }
         answer
