@@ -4,6 +4,12 @@
 # - macOS: set_ime_allowed(false) asks the input context to discard its marked text (winit
 #   master a2e81881c of 2026-10-20, not released on 0.30), so a composition the application
 #   ended is not committed again by the input method at the next key.
+# - macOS: insertText clears the marked text when it commits and forwards a character inserted
+#   after the commit as a key press, and doCommandBySelector no longer drops the command that
+#   follows a commit (winit PR 4478 at its head dfb23bff, open and unmerged when read on
+#   2026-11-15), so a space after a Korean syllable is typed once and Cmd+Z pressed while a
+#   syllable composes reaches the application after the commit. tests/macos_ime_commit.rs
+#   drives the view's input-method calls without the system's input method.
 # Everything else, the features included, is as published; the published Cargo.lock is left
 # out. Patched in by slideglance-viewer and slideglance-editor
 # through a [patch.crates-io] git entry at the builder revision they pin; the builder itself
@@ -161,6 +167,11 @@ doc-scrape-examples = true
 [[example]]
 name = "x11_embed"
 path = "examples/x11_embed.rs"
+
+[[test]]
+name = "macos_ime_commit"
+path = "tests/macos_ime_commit.rs"
+harness = false
 
 [[test]]
 name = "send_objects"
