@@ -3,7 +3,8 @@
 //!
 //! PowerPoint builds one character set for the whole document and gives it to every face it
 //! subsets, adding a fixed set of ASCII characters and the characters of the face's family
-//! name (REA ev_e774cbb5, `0x102943eac` in PowerPoint 16.114). The caller hands in that set;
+//! name (measured on PowerPoint 16.114's Verdana subset, `testing/powerpoint-probes/embedded-fonts`).
+//! The caller hands in that set;
 //! [`REQUIRED_CHARACTERS`] is the ASCII part, taken here as every printable ASCII character,
 //! which holds the 92 PowerPoint adds.
 //!
@@ -24,12 +25,11 @@ use crate::sfnt::{self, HEAD, HEAD_INDEX_TO_LOC_FORMAT, Tag};
 pub const REQUIRED_CHARACTERS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
 /// The characters a subset of a Korean face holds besides: the date words PowerPoint adds to a
-/// face of the Hangul character set (REA ev_31688e0e, table `0x10378f730`).
+/// face of the Hangul character set (measured on PowerPoint 16.114's Gowun Dodum subset).
 pub const KOREAN_CHARACTERS: &str = "년월일요화수목금토오전후";
 
 /// The characters a subset of a Japanese face holds besides: the era, date, weekday and numeral
-/// characters PowerPoint adds to a face of the Shift JIS character set (REA ev_9d36ed05, table
-/// `0x10378f780`), without the two entries its table spells as escape texts.
+/// characters PowerPoint adds to a face of the Shift JIS character set.
 pub const JAPANESE_CHARACTERS: &str = "昭和曜午後前上下日月火水木金土亍三四五六七八九十";
 
 const GLYF: Tag = *b"glyf";

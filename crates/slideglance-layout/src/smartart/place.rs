@@ -8,8 +8,8 @@ use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, Pa
 use super::engine::{EPS, Engine};
 use super::model::Kind;
 
-/// A parameter of `n`'s algorithm, or `default` (the defaults SmartArt.framework's
-/// parameter getters return, REA ev_33307606, ev_b411e41f, ev_70dfefb0, ev_25d048fd).
+/// A parameter of `n`'s algorithm, or `default` (the value PowerPoint takes for a parameter
+/// the definition leaves out).
 pub(crate) fn param<'e>(
     e: &'e Engine<'_, '_, '_, '_>,
     n: usize,
@@ -46,7 +46,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) ->
 }
 
 /// The axes the shared search scales for `n`: both, except a `lin` whose `fallback` is
-/// `1D`, which scales its flow axis only (ev_81ed5a1b).
+/// `1D`, which scales its flow axis only.
 pub(crate) fn scalable(e: &Engine<'_, '_, '_, '_>, n: usize) -> (bool, bool) {
     if e.kind(n) != Some(A::Lin) {
         return (true, true);
@@ -65,7 +65,7 @@ fn is_space(e: &Engine<'_, '_, '_, '_>, c: usize) -> bool {
     e.kind(c) == Some(A::Sp)
 }
 
-/// `snake` (ev_93db9174, ev_f34b98d3): lines of nodes along `flowDir`, broken by `bkpt`,
+/// `snake`: lines of nodes along `flowDir`, broken by `bkpt`,
 /// stacked across with `sp` between them, aligned by `off`, run back on odd lines by
 /// `contDir`, and mirrored by `grDir`.
 fn snake(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
@@ -306,7 +306,7 @@ fn counted(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<usize> {
         .collect()
 }
 
-/// `hierChild` (ev_ec7e1496, ev_03d0a2d6): the child subtrees in one line along `linDir`,
+/// `hierChild`: the child subtrees in one line along `linDir`,
 /// each packed `sibSp` from the outlines already placed, or in two columns when
 /// `secLinDir` turns the line across (the hanging branch styles).
 fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
@@ -456,7 +456,7 @@ fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     true
 }
 
-/// Whether the first data node under `n` is an assistant (ev_a9248187).
+/// Whether the first data node under `n` is an assistant.
 fn assistant_group(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     first_point(e, n).is_some_and(|p| e.model.kind(p) == Kind::Asst)
 }
@@ -475,7 +475,7 @@ fn first_point(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<usize> {
     None
 }
 
-/// `hierRoot` (ev_ff952cd9, ev_e9c9e321): the root node, the assistants' group and the
+/// `hierRoot`: the root node, the assistants' group and the
 /// children's group, placed by `hierAlign` with `sp` between them.
 fn hier_root(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let align = param(e, n, P::HierAlign, "tCtrCh").to_string();

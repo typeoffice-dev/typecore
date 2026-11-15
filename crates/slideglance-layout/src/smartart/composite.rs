@@ -1,5 +1,4 @@
-//! `composite` (SmartArt.framework `CCompositeAlgorithm`, REA ev_6aeb1683, ev_e21511a5):
-//! every child where its constraints put it (`l`, `t`, `r`, `b`, `ctrX`, `ctrY`, `w`, `h`
+//! `composite`: every child where its constraints put it (`l`, `t`, `r`, `b`, `ctrX`, `ctrY`, `w`, `h`
 //! and their offsets), moved back inside the composite where its far edge passes it; when
 //! the children need more than the composite's box they shrink, never grow, each axis by
 //! its own factor, or both by the smaller one when `ar` is set.
@@ -85,7 +84,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) ->
 }
 
 /// The box the children of `n` take where their constraints put them, before any is moved
-/// back inside (SmartArt.framework 0x201aa0, REA ev_6aeb1683).
+/// back inside.
 fn wanted(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<(f64, f64, f64, f64)> {
     let mut out: Option<(f64, f64, f64, f64)> = None;
     for c in e.tree.nodes[n].children.clone() {

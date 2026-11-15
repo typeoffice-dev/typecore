@@ -117,7 +117,8 @@ fn a_face_embedded_whole_reads_back_to_its_own_glyphs() {
 }
 
 /// PowerPoint 16.114 refuses a face whose fsType sets a bit of 0x00FE and neither 0x0008 nor
-/// 0x0004, and masks the subsetting and bitmap flags out of that test (REA ev_919ce7da).
+/// 0x0004, and masks the subsetting and bitmap flags out of that test (fsType 2, 0x0108 and
+/// 0x0208 measured on the `SG Embed` faces, `testing/powerpoint-probes/embedded-fonts`).
 #[test]
 fn only_a_restricted_licence_refuses_the_face() {
     let source = common::font("DejaVuSans.ttf");
@@ -170,7 +171,7 @@ fn with_table(face: &[u8], tag: &[u8; 4], extra: &[u8]) -> Vec<u8> {
 }
 
 /// PowerPoint 16.114 left Futura and Apple Chancery out for their `morx` tables
-/// (REA ev_819606ea; `testing/powerpoint-probes/embedded-fonts`).
+/// (`testing/powerpoint-probes/embedded-fonts`).
 #[test]
 fn a_face_with_apple_layout_tables_is_refused() {
     let source = common::font("DejaVuSans.ttf");
@@ -183,7 +184,7 @@ fn a_face_with_apple_layout_tables_is_refused() {
 }
 
 /// PowerPoint 16.114 left PT Sans out: its character map holds only a Unicode-platform
-/// record and a Macintosh format 6 one (REA ev_a74a698a).
+/// record and a Macintosh format 6 one (`testing/powerpoint-probes/embedded-fonts`).
 #[test]
 fn a_face_with_no_windows_character_map_is_refused() {
     let mut face = common::font("DejaVuSans.ttf");

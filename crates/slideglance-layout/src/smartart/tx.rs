@@ -5,7 +5,7 @@
 //! else 0.78 of the primary rounded to a whole point) with a bullet's margin per level.
 //! A group's size starts at its constraint and comes down a point at a time to its rule's
 //! value until every node's text fits. A run that states its own size keeps it and leaves
-//! the group (SmartArt.framework `CTextAlgorithm`, REA ev_c530e3bd).
+//! the group.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -400,9 +400,9 @@ pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
 /// The height a `tx` node `w` wide needs for its text at the size it holds, when its own
 /// rule lets its height grow (`rule type="h" val="INF"`); `h` otherwise, and never less.
 ///
-/// SmartArt.framework's text algorithm sizes the node from its text and bounds a width or
-/// height no constraint caps (REA ev_41dfefbb, findings section 12); a rule only lowers
-/// what it names (ev_01387878, section 11), so the INF rule is not what grows the node.
+/// PowerPoint's text algorithm sizes the node from its text and bounds a width or height no
+/// constraint caps; a rule only lowers what it names, so the INF rule is not what grows the
+/// node.
 /// Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt font tall stands
 /// 4424940 EMU, its eight paragraphs and margins.
 pub(crate) fn grown_box(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) {
@@ -465,8 +465,7 @@ fn rule_goal(e: &Engine<'_, '_, '_, '_>, n: usize, r: &Constr, held: f64) -> Opt
 }
 
 /// The width and height of the `tx` node `n` once its own rules have run in document order
-/// against its text (SmartArt.framework `CNumericRule`, REA ev_01387878; measurement,
-/// built-in `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF`
+/// against its text (measurement, built-in `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF`
 /// leave text of 18 pt in a box 4.7% taller than its constraints gave it; `readings-ruw`):
 /// while the text does not fit the node's box, a font rule steps the size down a whole point
 /// at a time to its value, a `w` or `h` rule searches the length between the one it holds and
@@ -593,7 +592,7 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
 }
 
 /// The tallest a text node grows, in EMU: the 3556 mm PowerPoint bounds a text node's height
-/// by (SmartArt.framework `CTextAlgorithm`, REA ev_41dfefbb, findings section 12).
+/// by.
 const MAX_GROWN: f64 = 128_016_000.0;
 
 /// How many times the interval the growth search ends in is halved.

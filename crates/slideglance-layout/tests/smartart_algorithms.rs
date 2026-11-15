@@ -1,5 +1,5 @@
 //! Each SmartArt algorithm laid out from a layout definition written for it: where it puts
-//! the nodes by the rules `slideglance_layout::smartart` documents (the REA evidence in each
+//! the nodes by the rules `slideglance_layout::smartart` documents (the measurement in each
 //! module), on small definitions whose numbers can be checked by hand.
 
 use slideglance_layout::smartart::{PathCmd, Shape, TextNeed, lay_out};

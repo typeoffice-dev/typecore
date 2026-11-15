@@ -431,7 +431,7 @@ const HAND_BROKEN_OPERATORS: usize = 200;
 /// lines and of 199 operators on two lines, and nothing at all, not even the fallback, for
 /// 102 lines or 200 operators (`testing/powerpoint-probes/text-gaps`, `math-breaks`,
 /// `math-members`, `math-limit`); an equation with no hand break breaks by itself at any
-/// length. REA window 21 was not reached, so the bounds are measured; some equations under
+/// length. The bounds are measured; some equations under
 /// both bounds also drew nothing there (60 and 67 lines of two terms, 50 of three) while
 /// others as long drew (50 lines of two terms, 30 of three, 10 of eleven), and no count of
 /// lines, operators and letters measured separates them, so those are drawn here.

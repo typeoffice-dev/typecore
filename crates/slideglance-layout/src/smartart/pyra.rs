@@ -1,4 +1,4 @@
-//! `pyra` (SmartArt.framework `CPyramidAlgorithm`, REA ev_c59d6578, ev_6223a1d2): the
+//! `pyra`: the
 //! levels stacked in a triangle whose base is the box's width less the accent band
 //! (`pyraAcctRatio`), each level as tall as its share of the box, and the accents beside
 //! each level's slanted edge on the side `pyraAcctPos` names.

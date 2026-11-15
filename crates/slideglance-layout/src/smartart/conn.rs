@@ -9,9 +9,8 @@
 //! `begPts` to `endPts` routed by `connRout`. A connector in a `lin` or `snake` flow keeps
 //! the place the flow gave it.
 //!
-//! SmartArt.framework's `CConnectorAlgorithm` was located (REA ev_89c8f408) but its
-//! routing was not read; the rules here follow ECMA-376 Part 1 §21.4.2 and their
-//! constants wait for measurement.
+//! The routing follows ECMA-376 Part 1 §21.4.2; the curved connector of a ring is measured
+//! on the built-in `cycle1`, and the other constants wait for measurement.
 
 use slideglance_model::schema::dgm::{
     AlgorithmType as A, AxisType as X, ConstraintType as C, ParameterId as P,
@@ -219,8 +218,8 @@ struct RingArc {
 }
 
 /// The arc of a curved two-dimensional connector between two nodes of a ring: its preset,
-/// the preset's adjust values as fractions of 100000, and its box (SmartArt.framework
-/// FUN_00208d6c, findings 「Window 31」; measurement built-in `cycle1`): the route is the
+/// the preset's adjust values as fractions of 100000, and its box (measured on the built-in
+/// `cycle1`): the route is the
 /// ring circle from where it leaves the first node's outline to where it enters the
 /// second's, the thickness 0.6 of the connector's height, the head as wide as that height
 /// and half as long, and the box the circle's plus half the thickness and the head's width.
@@ -318,7 +317,7 @@ fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Opt
         at(boxes.1, &first(P::EndPts, "tL")),
     );
     // `curve` is the arc of under half a turn; `longCurve` runs on clockwise whatever its
-    // length (SmartArt.framework route kinds 2 and 3, FUN_00208d6c).
+    // length.
     let long = param(e, c, P::ConnRout, "stra") == "longCurve";
     let (mx, my) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let d = (sq(b.0 - a.0) + sq(b.1 - a.1)).sqrt();
@@ -342,7 +341,7 @@ fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Opt
 
 /// The preset, adjust values and box of the arc of `radius` about `centre` from angle `a` to
 /// angle `b` (radians clockwise from the positive x axis) with the box `shift` before the
-/// centre (SmartArt.framework FUN_00208d6c, findings 「Window 31」).
+/// centre.
 fn arc_shape(
     e: &Engine<'_, '_, '_, '_>,
     c: usize,
@@ -376,8 +375,7 @@ fn arc_shape(
     let side = diam + thick / 2.0 + head_w;
     let head = turn(2.0 * libm::asin(head_len / diam));
     // One head: the arrow turns left when the route is the long kind xor the head sits at
-    // the start (SmartArt.framework FUN_0020dc32, ev_09a5f8e2); that geometry is not
-    // measured, so it is left to the straight arrow.
+    // the start; that geometry is not measured, so it is left to the straight arrow.
     if beg_arrow != end_arrow && long != beg_arrow {
         return None;
     }

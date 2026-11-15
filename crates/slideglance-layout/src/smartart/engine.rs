@@ -3,13 +3,13 @@
 //! A constraint holds either a value (`val`) or a factor (`fact`, 1 when absent) times the
 //! value of the constraint it refers to (`refType` on `refFor`, `refForName`,
 //! `refPtType`); `op="gte"` and `op="lte"` make it a bound the value is clamped to
-//! (SmartArt.framework `CNumericConstraint`, REA ev_afcd8058). A layout node's list is
+//! (ECMA-376 Part 1 §21.4.2). A layout node's list is
 //! evaluated in document order when the node is laid out, against the node's laid-out size,
 //! and each child's own list (`for="self"`) after its parent's.
 //!
 //! The driver places a node's children with its algorithm; when they overflow the node, its
-//! rules move their constraints toward their targets in document order (ev_01387878) and
-//! then the children are scaled by the shared search ([`super::search`], ev_e3442d00).
+//! rules move their constraints toward their targets in document order and
+//! then the children are scaled by the shared search ([`super::search`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -38,14 +38,14 @@ pub(crate) const MAX_FIT_TRIALS: usize = 10_000;
 /// font step costs the subtree it lays out again. A step repeats a whole subtree, so a
 /// count of steps alone would let nodes times steps run away; once the work is spent no
 /// rule steps further in the diagram and its sizes stay as they are. The most any built-in
-/// layout of PowerPoint's spends in `wt/s4-smartart.rea/readings-builtin` is 91842
+/// layout of PowerPoint 16.114 spends, laid out from the built-in definitions, is 91842
 /// (`list1`, 33 nodes); the budget is over 20 times that.
 const MAX_RULE_WORK: usize = 2_000_000;
 /// The work after which a value read again by reference is no longer worked out: each
 /// reference asks the nodes it refers through, so a crafted chain multiplies at every level,
 /// and the rules' budget above is not what ends it. Four times the rules' budget.
 const MAX_REF_WORK: usize = 4 * MAX_RULE_WORK;
-/// The tolerance every fit test compares with (ev_e3442d00, ev_f34b98d3).
+/// The tolerance every fit test compares with.
 pub(crate) const EPS: f64 = 1e-9;
 
 /// What a constraint type measures.
@@ -103,9 +103,8 @@ pub(crate) fn convert(v: f64, from: &C, to: &C) -> f64 {
     v / emu_per(unit(from)) * emu_per(unit(to))
 }
 
-/// The spacing constraints the shared search scales with the children (snake `sp`
-/// ev_93db9174, cycle `sibSp` and `sp` ev_e5e7282f, hierChild `sibSp` and `secSibSp`
-/// ev_ff952cd9, hierRoot `sp` ev_ff952cd9).
+/// The spacing constraints the shared search scales with the children (snake `sp`, cycle
+/// `sibSp` and `sp`, hierChild `sibSp` and `secSibSp`, hierRoot `sp`).
 /// Whether `k` is one of the free variables a layout names for its own use (`userA` to `userZ`).
 fn user_variable(k: &C) -> bool {
     format!("{k:?}").starts_with("User")
@@ -172,7 +171,7 @@ pub(crate) struct Laid {
     pub rot: f64,
     /// The size its constraints give it before any scaling.
     pub unscaled: (f64, f64),
-    /// Where a parent's connector meets it along its flow, 0 for its centre (ev_e9c9e321).
+    /// Where a parent's connector meets it along its flow, 0 for its centre.
     pub offset: f64,
     /// Set when its cross size was cut to the room of a `lin` parent.
     pub clamp: Option<(bool, f64)>,
@@ -1114,8 +1113,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// The box a node `w` by `h` lays its children out in: a composite with `ar` set takes
-    /// the largest box of that width over height inside it (SmartArt.framework, REA
-    /// ev_6aeb1683; measurement `composite-ar-wide`, `balance1`: `ar="1"` in a 3 to 2 frame
+    /// the largest box of that width over height inside it (measurement `composite-ar-wide`,
+    /// `balance1`: `ar="1"` in a 3 to 2 frame
     /// lays the scale out on a square).
     fn aspect_box(&self, n: usize, w: f64, h: f64) -> (f64, f64) {
         let ar = match self.kind(n) {
@@ -1471,7 +1470,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             super::lin::clamp_cross(self, n, w, h);
         }
         let (fx, fy) = (fx && rw.is_finite(), fy && rh.is_finite());
-        // An axis the search does not scale never binds (ev_086ad05d).
+        // An axis the search does not scale never binds.
         let probe = |e: &mut Self, s: f64| {
             let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
             e.scale_under(n, sx, sy, s);
@@ -1497,7 +1496,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         self.centre(n, w, h);
     }
 
-    /// Moves each rule of `n` toward its target while the children overflow (ev_01387878);
+    /// Moves each rule of `n` toward its target while the children overflow;
     /// true once they fit.
     fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
         let rules = self.tree.nodes[n].rules.clone();
@@ -1534,7 +1533,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             }
             if font {
                 // The text algorithm steps a font down a whole point at a time to the rule's
-                // value (ev_01387878, findings section 11); the constraints that read the
+                // value; the constraints that read the
                 // font follow it.
                 let starts: Vec<(usize, f64)> = targets
                     .iter()
@@ -1677,7 +1676,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// Centres the box of the children of `n`, spaces included, in its own box (the driver
-    /// offsets the placed block, ev_7ded1e2c; measurement `readings-rdes`: a space before a
+    /// offsets the placed block; measurement `readings-rdes`: a space before a
     /// box moves the pair, not the box alone, to the middle).
     pub fn centre(&mut self, n: usize, w: f64, h: f64) {
         let Some((x0, y0, x1, y1)) = self.extent_of(n, true) else {
@@ -1812,7 +1811,7 @@ fn bound(values: &mut HashMap<C, f64>, c: &Constr, x: f64) {
 
 /// The value a rule moves its constraint toward from `current`: `val`; `fact` times the
 /// value before rules ran when `val` is not a number; the constraint held at `max`. A rule
-/// only ever lowers (ev_01387878).
+/// only ever lowers.
 pub(crate) fn rule_target(r: &Constr, current: Option<f64>) -> Option<f64> {
     let target = match (r.val, r.fact, r.max) {
         (Some(v), _, _) => from_number(v, &r.kind),

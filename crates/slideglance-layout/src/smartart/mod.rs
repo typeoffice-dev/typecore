@@ -3,7 +3,7 @@
 //!
 //! The engine reads a diagram's data model (`dgm:dataModel`) and layout definition
 //! (`dgm:layoutDef`), as ECMA-376 Part 1 §21.4 defines them and PowerPoint for macOS lays
-//! them out (SmartArt.framework, `wt/s4-smartart.rea/findings.md` for the REA evidence):
+//! them out (measured in PowerPoint 16.114, `testing/powerpoint-probes/smartart-algorithms`):
 //!
 //! - [`tree`] walks the definition over the data model into a tree of layout nodes;
 //! - [`engine`] evaluates their constraints and rules and drives each node's algorithm,
@@ -111,7 +111,7 @@ impl Rect {
     }
 }
 
-/// The shared scale search (SmartArt.framework, REA ev_e3442d00, ev_086ad05d): the largest
+/// The shared scale search: the largest
 /// scale in [0, 1] the last fitting probe of a bisection reaches. Scale 0 fits; the first
 /// probe is 1/2 and each probe moves by half the step before it, up after a fit and down
 /// after a failure. It probes ten times, and once more for every failure before the first

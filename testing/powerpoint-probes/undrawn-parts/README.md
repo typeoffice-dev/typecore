@@ -27,9 +27,7 @@ KR under the SIL Open Font License 1.1.
 
 The extension URIs of the label ranges are `{02D57815-91ED-43cb-92C2-25804820EDAC}` (a series)
 and `{CE6537A1-D6FC-4f65-9D91-7224C49458BB}` (labels); PowerPoint drawing the range texts under
-them confirms them. The URI under which `a14:isCanvas` is written,
-`{42C33886-CC25-47F2-ACA8-312CCD89CECE}`, is the one beside the element's name in
-`OfficeArt.framework`'s string table.
+them confirms them. `a14:isCanvas` is written under `{42C33886-CC25-47F2-ACA8-312CCD89CECE}`.
 
 | Deck | What it states | What is read |
 | --- | --- | --- |

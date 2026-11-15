@@ -1,5 +1,4 @@
-//! `lin` (SmartArt.framework `CLinearFlow`, REA ev_81ed5a1b, ev_c24614b2, ev_6322d4bd):
-//! the children end to end along `linDir` in data order, reversed for `fromR` and
+//! `lin`: the children end to end along `linDir` in data order, reversed for `fromR` and
 //! `fromB`, with no gap of its own (gaps are space and transition nodes), aligned across by
 //! `nodeVertAlign` or `nodeHorzAlign`.
 
@@ -78,7 +77,7 @@ pub(crate) fn place(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
 }
 
 /// Cuts each child's cross size to the room of `n` before the search, as a `lin` with
-/// `fallback="1D"` does (ev_6322d4bd); the cut holds for the placement after it.
+/// `fallback="1D"` does; the cut holds for the placement after it.
 pub(crate) fn clamp_cross(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) {
     if e.kind(n) != Some(A::Lin) {
         return;

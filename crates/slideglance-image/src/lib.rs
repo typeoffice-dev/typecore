@@ -78,8 +78,8 @@ pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
 /// in its saved PDF): it keeps a picture of 11,250,000 pixels whole (12500
 /// by 900) and halves one of 13,500,000 (9000 by 6000 is held at 2250 by
 /// 1500, so its halving, 4500 by 3000, was halved again). 4096 by 3072,
-/// 12,582,912, lies between the two; the exact figure waits on PowerPoint's
-/// code (`wt/rea-queue.md` row 20).
+/// 12,582,912, lies between the two; the exact figure waits on a finer
+/// measurement.
 pub const MAX_PIXELS: u64 = 4096 * 3072;
 
 /// The most input pixels a decoder that cannot stream holds whole: a
