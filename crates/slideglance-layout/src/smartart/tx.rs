@@ -400,10 +400,11 @@ pub(crate) fn unbounded(e: &Engine<'_, '_, '_, '_>, n: usize, k: &C) -> bool {
 /// The height a `tx` node `w` wide needs for its text at the size it holds, when its own
 /// rule lets its height grow (`rule type="h" val="INF"`); `h` otherwise, and never less.
 ///
-/// PowerPoint's text algorithm sizes the node from its text and bounds a width or height
-/// no constraint caps; a rule only lowers what it names, so the INF rule is not what
-/// grows the node. Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt
-/// font tall stands 4424940 EMU, its eight paragraphs and margins.
+/// PowerPoint's text algorithm sizes the node from its text and bounds a width or height no
+/// constraint caps; a rule only lowers what it names, so the INF rule is not what grows the
+/// node.
+/// Measurement, built-in `hlist1`: the items' box set 1.22 times a 31 pt font tall stands
+/// 4424940 EMU, its eight paragraphs and margins.
 pub(crate) fn grown_box(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) {
     if e.kind(n) != Some(A::Tx) || e.tree.nodes[n].shown.is_empty() {
         return (w, h);
@@ -464,15 +465,15 @@ fn rule_goal(e: &Engine<'_, '_, '_, '_>, n: usize, r: &Constr, held: f64) -> Opt
 }
 
 /// The width and height of the `tx` node `n` once its own rules have run in document order
-/// against its text (measurement, built-in `process1`: `primFontSz` to 18, `h` to 1.5 times,
-/// `primFontSz` to 5, `h` to `INF` leave text of 18 pt in a box 4.7% taller than its
-/// constraints gave it; `readings-ruw`): while the text does not fit the node's box, a font
-/// rule steps the size down a whole point at a time to its value, a `w` or `h` rule searches
-/// the length between the one it holds and its goal (the shared search, whose last fitting
-/// probe is kept; the largest probe is the least change), and an `h` of `INF` grows it to its
-/// text. A length a rule left at its goal without the text fitting is searched again once the
-/// rules after it have settled the size, so that it ends at the least change that fits at
-/// that size. The size the text keeps is chosen again by [`texts`] in the box this gives.
+/// against its text (measurement, built-in `process1`: `primFontSz` to 18, `h` to 1.5 times, `primFontSz` to 5, `h` to `INF`
+/// leave text of 18 pt in a box 4.7% taller than its constraints gave it; `readings-ruw`):
+/// while the text does not fit the node's box, a font rule steps the size down a whole point
+/// at a time to its value, a `w` or `h` rule searches the length between the one it holds and
+/// its goal (the shared search, whose last fitting probe is kept; the largest probe is the
+/// least change), and an `h` of `INF` grows it to its text. A length a rule left at its goal
+/// without the text fitting is searched again once the rules after it have settled the size,
+/// so that it ends at the least change that fits at that size. The size the text keeps is
+/// chosen again by [`texts`] in the box this gives.
 fn sequence(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> (f64, f64) {
     let node = node_of(e, n, false);
     let key = (n, w.to_bits(), h.to_bits(), node.start.to_bits());

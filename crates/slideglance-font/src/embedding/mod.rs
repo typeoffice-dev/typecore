@@ -75,9 +75,9 @@ pub struct Licence {
 impl Licence {
     /// The licence `fs_type` states, read as PowerPoint 16.114 reads it (measured on the
     /// `SG Embed` faces, `testing/powerpoint-probes/embedded-fonts`): installable where no bit
-    /// of `0x00FE` is set (bit 0 and the subsetting and bitmap flags aside), else editable where
-    /// `0x0008` is set, else preview and print where `0x0004` is set, else restricted. fsType 6
-    /// is therefore preview and print.
+    /// of `0x00FE` is set (bit 0 and the
+    /// subsetting and bitmap flags aside), else editable where `0x0008` is set, else preview and
+    /// print where `0x0004` is set, else restricted. fsType 6 is therefore preview and print.
     #[must_use]
     pub fn of(fs_type: u16) -> Self {
         let permission = if fs_type & 0x00FE == 0 {
@@ -247,9 +247,9 @@ fn wanted_characters(
 
 /// Refuses a face PowerPoint 16.114 does not embed whatever its licence (measured on Futura,
 /// Apple Chancery and PT Sans, `testing/powerpoint-probes/embedded-fonts`): one with a
-/// non-empty `morx` or `mort` table, one whose character map has neither a Windows (platform
-/// 3) record nor a Macintosh record of format 0, and one with no OS/2 table of a known
-/// version's length.
+/// non-empty `morx` or `mort`
+/// table, one whose character map has neither a Windows (platform 3) record nor a Macintosh
+/// record of format 0, and one with no OS/2 table of a known version's length.
 fn eligible(face: &[u8], tables: &BTreeMap<Tag, &[u8]>) -> Result<(), EmbedRefusal> {
     if [*b"morx", *b"mort"]
         .iter()

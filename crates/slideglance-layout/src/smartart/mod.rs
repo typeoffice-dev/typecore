@@ -3,7 +3,7 @@
 //!
 //! The engine reads a diagram's data model (`dgm:dataModel`) and layout definition
 //! (`dgm:layoutDef`), as ECMA-376 Part 1 §21.4 defines them and PowerPoint for macOS lays
-//! them out (measured in PowerPoint 16.114):
+//! them out (measured in PowerPoint 16.114, `testing/powerpoint-probes/smartart-algorithms`):
 //!
 //! - [`tree`] walks the definition over the data model into a tree of layout nodes;
 //! - [`engine`] evaluates their constraints and rules and drives each node's algorithm,
@@ -111,12 +111,12 @@ impl Rect {
     }
 }
 
-/// The shared scale search: the largest scale in [0, 1] the last fitting probe of a
-/// bisection reaches. Scale 0 fits; the first probe is 1/2 and each probe moves by half
-/// the step before it, up after a fit and down after a failure. It probes ten times, and
-/// once more for every failure before the first fit, at most eight more: 1/1024 of the
-/// range when 1/2 fits, 1/8192 when the first fit is 1/16. The caller tries the whole size
-/// (1) before searching.
+/// The shared scale search: the largest
+/// scale in [0, 1] the last fitting probe of a bisection reaches. Scale 0 fits; the first
+/// probe is 1/2 and each probe moves by half the step before it, up after a fit and down
+/// after a failure. It probes ten times, and once more for every failure before the first
+/// fit, at most eight more: 1/1024 of the range when 1/2 fits, 1/8192 when the first fit
+/// is 1/16. The caller tries the whole size (1) before searching.
 pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
     let mut p = 0.0;
     let mut last = 0.0;

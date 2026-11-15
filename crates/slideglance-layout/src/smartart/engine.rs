@@ -3,13 +3,13 @@
 //! A constraint holds either a value (`val`) or a factor (`fact`, 1 when absent) times the
 //! value of the constraint it refers to (`refType` on `refFor`, `refForName`,
 //! `refPtType`); `op="gte"` and `op="lte"` make it a bound the value is clamped to
-//! (ECMA-376 Part 1 §21.4.2). A layout node's list is evaluated in document order when the
-//! node is laid out, against the node's laid-out size, and each child's own list
-//! (`for="self"`) after its parent's.
+//! (ECMA-376 Part 1 §21.4.2). A layout node's list is
+//! evaluated in document order when the node is laid out, against the node's laid-out size,
+//! and each child's own list (`for="self"`) after its parent's.
 //!
 //! The driver places a node's children with its algorithm; when they overflow the node, its
-//! rules move their constraints toward their targets in document order and then the
-//! children are scaled by the shared search ([`super::search`]).
+//! rules move their constraints toward their targets in document order and
+//! then the children are scaled by the shared search ([`super::search`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -103,9 +103,9 @@ pub(crate) fn convert(v: f64, from: &C, to: &C) -> f64 {
     v / emu_per(unit(from)) * emu_per(unit(to))
 }
 
-/// The spacing constraints the shared search scales with the children (snake `sp`, cycle `sibSp`
-/// and `sp`, hierChild `sibSp` and `secSibSp`, hierRoot `sp`). Whether `k` is one of the free
-/// variables a layout names for its own use (`userA` to `userZ`).
+/// The spacing constraints the shared search scales with the children (snake `sp`, cycle
+/// `sibSp` and `sp`, hierChild `sibSp` and `secSibSp`, hierRoot `sp`).
+/// Whether `k` is one of the free variables a layout names for its own use (`userA` to `userZ`).
 fn user_variable(k: &C) -> bool {
     format!("{k:?}").starts_with("User")
 }
@@ -1113,9 +1113,9 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// The box a node `w` by `h` lays its children out in: a composite with `ar` set takes
-    /// the largest box of that width over height inside it (measurement
-    /// `composite-ar-wide`, `balance1`: `ar="1"` in a 3 to 2 frame lays the scale out on a
-    /// square).
+    /// the largest box of that width over height inside it (measurement `composite-ar-wide`,
+    /// `balance1`: `ar="1"` in a 3 to 2 frame
+    /// lays the scale out on a square).
     fn aspect_box(&self, n: usize, w: f64, h: f64) -> (f64, f64) {
         let ar = match self.kind(n) {
             Some(A::Composite) => number(self, n, ParameterId::Ar, 0.0).abs(),
@@ -1496,8 +1496,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         self.centre(n, w, h);
     }
 
-    /// Moves each rule of `n` toward its target while the children overflow; true once
-    /// they fit.
+    /// Moves each rule of `n` toward its target while the children overflow;
+    /// true once they fit.
     fn apply_rules(&mut self, n: usize, w: f64, h: f64) -> bool {
         let rules = self.tree.nodes[n].rules.clone();
         for r in &rules {
@@ -1533,7 +1533,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             }
             if font {
                 // The text algorithm steps a font down a whole point at a time to the rule's
-                // value; the constraints that read the font follow it.
+                // value; the constraints that read the
+                // font follow it.
                 let starts: Vec<(usize, f64)> = targets
                     .iter()
                     .filter_map(|t| Some((*t, self.values(*t).get(&r.kind).copied()?)))
@@ -1675,8 +1676,8 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     }
 
     /// Centres the box of the children of `n`, spaces included, in its own box (the driver
-    /// offsets the placed block; measurement `readings-rdes`: a space before a box moves
-    /// the pair, not the box alone, to the middle).
+    /// offsets the placed block; measurement `readings-rdes`: a space before a
+    /// box moves the pair, not the box alone, to the middle).
     pub fn centre(&mut self, n: usize, w: f64, h: f64) {
         let Some((x0, y0, x1, y1)) = self.extent_of(n, true) else {
             return;

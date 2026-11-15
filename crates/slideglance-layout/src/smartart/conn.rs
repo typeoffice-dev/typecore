@@ -9,8 +9,8 @@
 //! `begPts` to `endPts` routed by `connRout`. A connector in a `lin` or `snake` flow keeps
 //! the place the flow gave it.
 //!
-//! The rules here follow ECMA-376 Part 1 §21.4.2 and their constants wait for
-//! measurement.
+//! The routing follows ECMA-376 Part 1 §21.4.2; the curved connector of a ring is measured
+//! on the built-in `cycle1`, and the other constants wait for measurement.
 
 use slideglance_model::schema::dgm::{
     AlgorithmType as A, AxisType as X, ConstraintType as C, ParameterId as P,
@@ -219,10 +219,10 @@ struct RingArc {
 
 /// The arc of a curved two-dimensional connector between two nodes of a ring: its preset,
 /// the preset's adjust values as fractions of 100000, and its box (measured on the built-in
-/// `cycle1`): the route is the ring circle from where it leaves the first node's outline to
-/// where it enters the second's, the thickness 0.6 of the connector's height, the head as
-/// wide as that height and half as long, and the box the circle's plus half the thickness
-/// and the head's width.
+/// `cycle1`): the route is the
+/// ring circle from where it leaves the first node's outline to where it enters the
+/// second's, the thickness 0.6 of the connector's height, the head as wide as that height
+/// and half as long, and the box the circle's plus half the thickness and the head's width.
 fn ring_arc(
     e: &Engine<'_, '_, '_, '_>,
     c: usize,

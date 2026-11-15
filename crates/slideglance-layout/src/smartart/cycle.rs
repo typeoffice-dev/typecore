@@ -1,8 +1,8 @@
-//! `cycle`: the ring nodes on a circle from `stAng` (0 at the top, clockwise) over
-//! `spanAng`, a step of `spanAng / n` for a full circle and `spanAng / (n - 1)` for an
-//! arc; `ctrShpMap="fNode"` puts the first node in the centre. The radius is searched at
-//! full node size first; only when neighbours cannot keep `sibSp` apart are the nodes
-//! shrunk.
+//! `cycle`: the ring nodes on a circle from `stAng` (0 at the top,
+//! clockwise) over `spanAng`, a step of `spanAng / n` for a full circle and
+//! `spanAng / (n - 1)` for an arc; `ctrShpMap="fNode"` puts the first node in the centre.
+//! The radius is searched at full node size first; only when neighbours cannot keep
+//! `sibSp` apart are the nodes shrunk.
 
 use std::f64::consts::PI;
 
@@ -98,8 +98,8 @@ impl Ring {
     }
 
     /// The radius the search starts from for an arc in a `width` by `height` box: half the
-    /// largest diameter whose arc fits. Of `k` = nodes less one, fewer than two take
-    /// `2w + 2h`, two take `w + h`, more the box over the unit arc's box.
+    /// largest diameter whose arc fits. Of `k` = nodes less one, fewer than
+    /// two take `2w + 2h`, two take `w + h`, more the box over the unit arc's box.
     fn arc_start(&self, start: f64, span: f64, width: f64, height: f64) -> f64 {
         let k = self.angles.len().saturating_sub(1);
         let diam = match k {
@@ -147,10 +147,10 @@ impl Ring {
 /// to the box; otherwise the nodes shrink. The radius is found by a bisection on a range:
 /// the largest radius at which the nodes' bounding box fits, to within [`RADIUS_STEP`] of
 /// the range. The range starts at half the box's binding side (half its width plus height
-/// when the nodes stand on one vertical line). Shrinking is a bisection on the node's share
-/// of `full`, kept when the radius found for it leaves neighbours apart, until its bracket
-/// is [`SIZE_STEP`] of the size kept; every size that fits hands its radius on as the range
-/// of the next one. The box of nodes is centred.
+/// when the nodes stand on one vertical line). Shrinking is a bisection on the
+/// node's share of `full`, kept when the radius found for it leaves neighbours apart, until
+/// its bracket is [`SIZE_STEP`] of the size kept; every size that fits hands its radius on
+/// as the range of the next one. The box of nodes is centred.
 pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec<Rect>) {
     let n = ring.angles.len();
     if n == 0 {

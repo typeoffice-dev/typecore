@@ -1,7 +1,7 @@
-//! `composite`: every child where its constraints put it (`l`, `t`, `r`, `b`, `ctrX`,
-//! `ctrY`, `w`, `h` and their offsets), moved back inside the composite where its far
-//! edge passes it; when the children need more than the composite's box they shrink,
-//! never grow, each axis by its own factor, or both by the smaller one when `ar` is set.
+//! `composite`: every child where its constraints put it (`l`, `t`, `r`, `b`, `ctrX`, `ctrY`, `w`, `h`
+//! and their offsets), moved back inside the composite where its far edge passes it; when
+//! the children need more than the composite's box they shrink, never grow, each axis by
+//! its own factor, or both by the smaller one when `ar` is set.
 
 use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
 

@@ -3,8 +3,8 @@
 //!
 //! PowerPoint builds one character set for the whole document and gives it to every face it
 //! subsets, adding a fixed set of ASCII characters and the characters of the face's family
-//! name (measured on PowerPoint 16.114's Verdana subset,
-//! `testing/powerpoint-probes/embedded-fonts`). The caller hands in that set;
+//! name (measured on PowerPoint 16.114's Verdana subset, `testing/powerpoint-probes/embedded-fonts`).
+//! The caller hands in that set;
 //! [`REQUIRED_CHARACTERS`] is the ASCII part, taken here as every printable ASCII character,
 //! which holds the 92 PowerPoint adds.
 //!

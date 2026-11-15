@@ -1,6 +1,7 @@
-//! `pyra`: the levels stacked in a triangle whose base is the box's width less the
-//! accent band (`pyraAcctRatio`), each level as tall as its share of the box, and the
-//! accents beside each level's slanted edge on the side `pyraAcctPos` names.
+//! `pyra`: the
+//! levels stacked in a triangle whose base is the box's width less the accent band
+//! (`pyraAcctRatio`), each level as tall as its share of the box, and the accents beside
+//! each level's slanted edge on the side `pyraAcctPos` names.
 //!
 //! A level is the child the algorithm's `pyraLvlNode` names, or that node inside each child
 //! (a composite per level, holding the level, its accent background `pyraAcctBkgdNode` and

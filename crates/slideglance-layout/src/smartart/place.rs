@@ -8,8 +8,8 @@ use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, Pa
 use super::engine::{EPS, Engine};
 use super::model::Kind;
 
-/// A parameter of `n`'s algorithm, or `default` (the value PowerPoint takes for a
-/// parameter the definition leaves out).
+/// A parameter of `n`'s algorithm, or `default` (the value PowerPoint takes for a parameter
+/// the definition leaves out).
 pub(crate) fn param<'e>(
     e: &'e Engine<'_, '_, '_, '_>,
     n: usize,
@@ -65,9 +65,9 @@ fn is_space(e: &Engine<'_, '_, '_, '_>, c: usize) -> bool {
     e.kind(c) == Some(A::Sp)
 }
 
-/// `snake`: lines of nodes along `flowDir`, broken by `bkpt`, stacked across with `sp`
-/// between them, aligned by `off`, run back on odd lines by `contDir`, and mirrored by
-/// `grDir`.
+/// `snake`: lines of nodes along `flowDir`, broken by `bkpt`,
+/// stacked across with `sp` between them, aligned by `off`, run back on odd lines by
+/// `contDir`, and mirrored by `grDir`.
 fn snake(e: &mut Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) -> bool {
     let row = param(e, n, P::FlowDir, "row") != "col";
     let rev = param(e, n, P::ContDir, "sameDir") != "sameDir";
@@ -306,9 +306,9 @@ fn counted(e: &Engine<'_, '_, '_, '_>, n: usize) -> Vec<usize> {
         .collect()
 }
 
-/// `hierChild`: the child subtrees in one line along `linDir`, each packed `sibSp` from
-/// the outlines already placed, or in two columns when `secLinDir` turns the line across
-/// (the hanging branch styles).
+/// `hierChild`: the child subtrees in one line along `linDir`,
+/// each packed `sibSp` from the outlines already placed, or in two columns when
+/// `secLinDir` turns the line across (the hanging branch styles).
 fn hier_child(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let lin = param(e, n, P::LinDir, "fromL").to_string();
     let sec = param(e, n, P::SecLinDir, "none").to_string();
@@ -475,8 +475,8 @@ fn first_point(e: &Engine<'_, '_, '_, '_>, n: usize) -> Option<usize> {
     None
 }
 
-/// `hierRoot`: the root node, the assistants' group and the children's group, placed
-/// by `hierAlign` with `sp` between them.
+/// `hierRoot`: the root node, the assistants' group and the
+/// children's group, placed by `hierAlign` with `sp` between them.
 fn hier_root(e: &mut Engine<'_, '_, '_, '_>, n: usize) -> bool {
     let align = param(e, n, P::HierAlign, "tCtrCh").to_string();
     let sp = e.space(n, C::Sp);
