@@ -77,7 +77,9 @@ impl Licence {
     /// `SG Embed` faces, `testing/powerpoint-probes/embedded-fonts`): installable where no bit
     /// of `0x00FE` is set (bit 0 and the
     /// subsetting and bitmap flags aside), else editable where `0x0008` is set, else preview and
-    /// print where `0x0004` is set, else restricted. fsType 6 is therefore preview and print.
+    /// print where `0x0004` is set, else restricted. fsType 6 is therefore preview and print
+    /// (measured in PowerPoint 16.114 on Carlito under each of 0x0001 to 0x0200 alone and 6, 0xA
+    /// and 0xC: only 2, 0x10, 0x20, 0x40 and 0x80 were refused, `embedded-fonts` `licence-*`).
     #[must_use]
     pub fn of(fs_type: u16) -> Self {
         let permission = if fs_type & 0x00FE == 0 {
