@@ -99,7 +99,10 @@ impl Ring {
 
     /// The radius the search starts from for an arc in a `width` by `height` box: half the
     /// largest diameter whose arc fits. Of `k` = nodes less one, fewer than
-    /// two take `2w + 2h`, two take `w + h`, more the box over the unit arc's box.
+    /// two take `2w + 2h`, two take `w + h`, more the box over the unit arc's box (measured in
+    /// PowerPoint 16.114: two and three nodes on arcs of 90, 180, 270 and -120 degrees in three
+    /// frames lay out as these starts give and not as the other's, `smartart-algorithms`
+    /// `readings-consts` `arc-*`; one node lies where any start puts it).
     fn arc_start(&self, start: f64, span: f64, width: f64, height: f64) -> f64 {
         let k = self.angles.len().saturating_sub(1);
         let diam = match k {

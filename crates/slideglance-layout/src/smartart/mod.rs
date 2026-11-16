@@ -116,7 +116,10 @@ impl Rect {
 /// probe is 1/2 and each probe moves by half the step before it, up after a fit and down
 /// after a failure. It probes ten times, and once more for every failure before the first
 /// fit, at most eight more: 1/1024 of the range when 1/2 fits, 1/8192 when the first fit
-/// is 1/16. The caller tries the whole size (1) before searching.
+/// is 1/16. The caller tries the whole size (1) before searching. Measured in PowerPoint
+/// 16.114: with nine or eleven probes, or none added for a failure, flows, snakes, connectors
+/// and text nodes of the probe readings lay out away from PowerPoint's; the bound of eight
+/// added probes is not reached by any reading.
 pub fn search(mut fits: impl FnMut(f64) -> bool) -> f64 {
     let mut p = 0.0;
     let mut last = 0.0;
