@@ -217,9 +217,12 @@ pub(crate) fn ring(ring: &Ring, width: f64, height: f64, full: f64) -> (f64, Vec
         best
     };
     let fit = |d: f64| fits_along(width, &xs, d, |s| s.0).min(fits_along(height, &ys, d, |s| s.1));
-    // Each node with the next one round the ring, the last with the first on a circle.
+    // Each node with the next one round the ring, and the last with the first, on an arc too:
+    // the two ends of an arc over most of the circle stand nearer each other than to their
+    // neighbours (measured in PowerPoint 16.114: three nodes over 270 degrees in a wide frame
+    // keep the first and the last apart, `smartart-algorithms` readings-consts `arc-270-3-wide`).
     let mut pairs: Vec<(usize, usize)> = (1..n).map(|i| (i - 1, i)).collect();
-    if ring.arc.is_none() && n > 2 {
+    if n > 2 {
         pairs.push((n - 1, 0));
     }
     // Whether nodes `d` wide stand apart on a circle of radius `r`.
