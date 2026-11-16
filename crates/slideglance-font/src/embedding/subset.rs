@@ -29,7 +29,9 @@ pub const REQUIRED_CHARACTERS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFG
 pub const KOREAN_CHARACTERS: &str = "년월일요화수목금토오전후";
 
 /// The characters a subset of a Japanese face holds besides: the era, date, weekday and numeral
-/// characters PowerPoint adds to a face of the Shift JIS character set.
+/// characters PowerPoint adds to a face of the Shift JIS character set (measured in PowerPoint
+/// 16.114: a TrueType face of that character set holding these and other kanji gained exactly
+/// these 24 beside the deck's characters and ASCII, `embedded-fonts` `japanese-used`).
 pub const JAPANESE_CHARACTERS: &str = "昭和曜午後前上下日月火水木金土亍三四五六七八九十";
 
 const GLYF: Tag = *b"glyf";
