@@ -1046,6 +1046,15 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         // (built-in `bendingpicturecaption`: the pictures' cells stand 1.31 wide for 1 tall
         // and the row's spacing is still a tenth of the width the constraints gave them).
         let (w, h) = self.aspect_box(c, w, h);
+        // A text node grows at the size the search has not scaled, and the search then scales
+        // what it grew to: the node's text keeps its size and need not fit the scaled box
+        // (measured in PowerPoint 16.114: a node that must grow past its frame is drawn as tall
+        // as the frame, its text at the size it was set, `smartart-algorithms` readings-consts
+        // `growcap-*`).
+        if sx > 0.0 && sy > 0.0 && (sx < 1.0 || sy < 1.0) && self.kind(c) == Some(A::Tx) {
+            let (gw, gh) = super::tx::grown_box(self, c, w / sx, h / sy);
+            return (gw * sx, gh * sy);
+        }
         super::tx::grown_box(self, c, w, h)
     }
 
