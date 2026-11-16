@@ -60,6 +60,10 @@ const LINE_BOX: f64 = 91_440.0;
 /// A two-dimensional connector's height against its length when no constraint sets it.
 const DEFAULT_THICKNESS: f64 = 0.6;
 
+/// How far an arc arrow whose one head sits at its start turns both its angles, radians
+/// (PowerPoint 16.114 measured: 206265 sixty-thousandths of a degree on every ring).
+const START_TURN: f64 = 0.06;
+
 /// The points a connector node joins.
 fn ends(e: &Engine<'_, '_, '_, '_>, c: usize) -> Option<(usize, usize)> {
     let m = e.model;
@@ -262,7 +266,7 @@ fn ring_arc(
             radius,
             (turn(angle(pa)), turn(angle(pb))),
             (0.0, 0.0),
-            false,
+            Route::default(),
         );
     }
     let inside = |b: Rect4, round: bool, t: f64| {
@@ -293,7 +297,11 @@ fn ring_arc(
     let turn = |a: f64| a.rem_euclid(std::f64::consts::TAU);
     let a = turn(edge(sb, is_round(e, nodes.0), 1.0));
     let b = turn(edge(db, is_round(e, nodes.1), -1.0));
-    arc_shape(e, c, centre, radius, (a, b), (0.0, 0.0), false)
+    let route = Route {
+        long: param(e, c, P::ConnRout, "stra") == "longCurve",
+        ring: true,
+    };
+    arc_shape(e, c, centre, radius, (a, b), (0.0, 0.0), route)
 }
 
 /// The arc of a curved two-dimensional connector between the marks of two nodes that are not
@@ -336,7 +344,23 @@ fn chord_arc(e: &Engine<'_, '_, '_, '_>, c: usize, boxes: (Rect4, Rect4)) -> Opt
     if !long && sweep > std::f64::consts::PI + 1e-9 {
         return None;
     }
-    arc_shape(e, c, centre, radius, (ta, tb), (0.0, 0.0), long)
+    arc_shape(
+        e,
+        c,
+        centre,
+        radius,
+        (ta, tb),
+        (0.0, 0.0),
+        Route { long, ring: false },
+    )
+}
+
+/// The route an arc arrow takes: the long kind (`longCurve`), and whether it runs between two
+/// nodes of a ring.
+#[derive(Clone, Copy, Default)]
+struct Route {
+    long: bool,
+    ring: bool,
 }
 
 /// The preset, adjust values and box of the arc of `radius` about `centre` from angle `a` to
@@ -349,8 +373,12 @@ fn arc_shape(
     radius: f64,
     (a, b): (f64, f64),
     shift: (f64, f64),
-    long: bool,
+    route: Route,
 ) -> Option<RingArc> {
+    let Route {
+        long,
+        ring: on_ring,
+    } = route;
     let turn = |t: f64| t.rem_euclid(std::f64::consts::TAU);
     let sweep = (b - a).rem_euclid(std::f64::consts::TAU);
     let v = e.values(c);
@@ -374,15 +402,30 @@ fn arc_shape(
     let head_len = (head_w / 2.0).min(radius * sweep);
     let side = diam + thick / 2.0 + head_w;
     let head = turn(2.0 * libm::asin(head_len / diam));
-    // One head: the arrow turns left when the route is the long kind xor the head sits at
-    // the start; that geometry is not measured, so it is left to the straight arrow.
-    if beg_arrow != end_arrow && long != beg_arrow {
-        return None;
-    }
-    let (preset, tip, tail) = if beg_arrow && end_arrow {
-        ("leftRightCircularArrow", turn(b - head), a)
+    // Two heads leave a head's length of the arc at each end. One head turns the arrow left
+    // when the route is the long kind xor the head sits at the start; on a ring a head at the
+    // start also turns both of the arrow's angles by `START_TURN`, back for the left arrow and
+    // on for the other (PowerPoint 16.114 measured on rings of three and
+    // five nodes with each head and route, `smartart-algorithms` readings-consts `ring-*`).
+    let start_turn = if beg_arrow && on_ring {
+        START_TURN
     } else {
-        ("circularArrow", turn(b - head), a)
+        0.0
+    };
+    let (preset, tip, tail) = if beg_arrow && end_arrow {
+        ("leftRightCircularArrow", turn(b - head), turn(a + head))
+    } else if long != beg_arrow {
+        (
+            "leftCircularArrow",
+            turn(a + head - start_turn),
+            turn(b - start_turn),
+        )
+    } else {
+        (
+            "circularArrow",
+            turn(b - head + start_turn),
+            turn(a + start_turn),
+        )
     };
     Some(RingArc {
         preset: preset.to_string(),
