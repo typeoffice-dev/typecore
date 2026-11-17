@@ -454,8 +454,18 @@ fn rule_goal(e: &Engine<'_, '_, '_, '_>, n: usize, r: &Constr, held: f64) -> Opt
                     && c.ref_kind != C::None
                     && c.op == BoolOperator::None
             });
-            let base = match own {
-                Some(c) if c.fact.is_some_and(|fact| fact > 0.0) => held / c.fact.unwrap_or(1.0),
+            // The value the constraint refers to, read on the node itself where it names
+            // one of the node's own values: a rule before this one may have moved the length
+            // off its factor of it (`readings-fitx` `over-w2`: `w` = 0.1 of a 40 mm `userW`,
+            // a rule `w` of `fact` 1 and then one of `fact` 1.5 end at 60 mm).
+            let referred = own
+                .filter(|c| c.ref_for == R::SelfValue)
+                .and_then(|c| e.values(n).get(&c.ref_kind).copied());
+            let base = match (referred, own) {
+                (Some(v), _) if v > 0.0 => v,
+                (_, Some(c)) if c.fact.is_some_and(|fact| fact > 0.0) => {
+                    held / c.fact.unwrap_or(1.0)
+                }
                 _ => held,
             };
             Some(f * base)
@@ -591,12 +601,19 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
     (cw, ch)
 }
 
-/// The tallest a text node grows, in EMU: the 3556 mm PowerPoint bounds a text node's height
-/// by.
-const MAX_GROWN: f64 = 128_016_000.0;
-
 /// How many times the interval the growth search ends in is halved.
 const GROW_STEPS: usize = 5;
+
+/// What one height the growth search tries answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Grow {
+    /// The text fits.
+    Fits,
+    /// The text needs more height.
+    Short,
+    /// No height holds the text: a word is wider than the column.
+    Never,
+}
 
 /// The height a `tx` node `w` wide takes for its text at `size` when its height may grow,
 /// never less than `h`.
@@ -605,7 +622,10 @@ const GROW_STEPS: usize = 5;
 /// on until it fits, and the last interval is bisected five times; the height is the
 /// smallest probe that fit (measurement `testing/powerpoint-probes/smartart-algorithms`,
 /// `readings-grow2`: every grown height is the start height times a multiple of 1/32 of the
-/// interval the first fit lay in).
+/// interval the first fit lay in). The doubling has no bound of its own: a node 890 mm tall
+/// that must grow to 320 lines of 31 pt grows to 4561.25 mm, past 3556 mm (`readings-consts`,
+/// `growcap-890-320`). It stops only where the node's own bound does, or where no height can
+/// hold the text (a word wider than the column).
 fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
     if h < 1.0 {
         return h;
@@ -613,7 +633,7 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
     let ps = paragraphs(e, node, size);
     let adjust = adjusts(e, node.id, &node.preset);
     let [l, top, r, b] = insets(e, node.id, size);
-    let fits = |height: f64| -> Option<bool> {
+    let fits = |height: f64| -> Option<Grow> {
         let t = text_rect(
             &node.preset,
             Rect {
@@ -626,10 +646,10 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
         );
         let (width, room) = (t.cx - l - r, t.cy - top - b);
         if width <= 0.0 {
-            return Some(false);
+            return Some(Grow::Never);
         }
         if room <= 0.0 {
-            return Some(false);
+            return Some(Grow::Short);
         }
         e.measure(&TextFit {
             paragraphs: &ps,
@@ -637,39 +657,49 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
             height: room,
             grow: false,
         })
-        .map(|need| need.fits)
+        .map(|need| match need {
+            TextNeed { fits: true, .. } => Grow::Fits,
+            TextNeed { height, .. } if height.is_infinite() => Grow::Never,
+            _ => Grow::Short,
+        })
     };
     let cap = e
         .own_upper(node.id, &C::H)
         .map_or(f64::INFINITY, |c| c.max(h));
-    let probe = |scale: f64| -> Option<bool> {
+    let probe = |scale: f64| -> Option<Grow> {
         let height = h * scale;
         if height > cap {
-            return Some(false);
+            return Some(Grow::Short);
         }
         fits(height)
     };
-    if probe(1.0) != Some(false) {
+    if !matches!(probe(1.0), Some(Grow::Short | Grow::Never)) {
         return h;
     }
     let (mut lo, mut hi) = (1.0, 2.0);
     loop {
         match probe(hi) {
-            Some(true) => break,
-            Some(false) if h * hi <= cap.min(MAX_GROWN) => {
+            Some(Grow::Fits) => break,
+            Some(Grow::Short) if h * hi <= cap && (h * hi * 2.0).is_finite() => {
                 lo = hi;
                 hi *= 2.0;
             }
-            // Capped by the node's own bound: it takes what the bound lets it. A text no
-            // height fits (a word wider than the column) leaves it as it was.
-            _ if h * hi > cap && cap < MAX_GROWN => return (h * lo).min(cap),
+            // A text no height holds (a word wider than the column) grows only toward the
+            // node's own bound.
+            Some(Grow::Never) if h * hi <= cap && cap.is_finite() => {
+                lo = hi;
+                hi *= 2.0;
+            }
+            // Capped by the node's own bound: it takes what the bound lets it.
+            Some(Grow::Short | Grow::Never) if h * hi > cap => return (h * lo).min(cap),
+            // Without a bound, a text no height holds leaves the node as it was.
             _ => return h,
         }
     }
     for _ in 0..GROW_STEPS {
         let mid = (lo + hi) / 2.0;
         match probe(mid) {
-            Some(true) => hi = mid,
+            Some(Grow::Fits) => hi = mid,
             _ => lo = mid,
         }
     }
@@ -928,6 +958,31 @@ pub(crate) fn fits_now(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
     // A measurement that knows no height could not set the text at all: it is no overflow
     // the rules could move.
     .is_none_or(|need| need.fits || need.height == 0.0)
+}
+
+/// Whether the text of the `tx` node `n` fits its box at the least size its rules allow (the
+/// size a run states, else its font rule's value, else the size its constraints give it).
+/// A node that shows no character (the empty paragraph of a transition point) has nothing to
+/// fit (`smartart-algorithms` readings `lin-*`: the arrows' empty text at 36 pt in boxes
+/// shorter than its line leaves the row as it was).
+pub(crate) fn fits_at_floor(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    let node = node_of(e, n, false);
+    if node.lines.iter().all(|(_, text, _)| text.is_empty()) {
+        return true;
+    }
+    let size = node.fixed.unwrap_or(node.floor);
+    // The room goes to the measurement as the size choice hands it over, a room of none
+    // included, so both read a text alike.
+    let (width, height) = room(e, &node, size);
+    let ps = paragraphs(e, &node, size);
+    e.measure(&TextFit {
+        paragraphs: &ps,
+        width,
+        height,
+        grow: false,
+    })
+    // A measurement the budget refused is no overflow.
+    .is_none_or(|need| need.fits)
 }
 
 /// The text of every `tx` node, by node, its size chosen by `fits`.
