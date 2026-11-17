@@ -392,6 +392,29 @@ fn a_text_node_grows_past_3556_mm_when_its_text_needs_it() {
     assert_eq!(boxes(&shapes, "n")[0].3, 4450 * 36_000);
 }
 
+#[test]
+fn a_text_the_measurement_cannot_set_does_not_grow_its_node() {
+    // A measurement that answers no height at any height (a text it could not set) stops the
+    // doubling at once: the node keeps the 10 mm its list gives it, and the text, fitting at no
+    // size, leaves it one search step shorter.
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/><dgm:constr type="primFontSz" for="ch" forName="n" val="20"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let mut asked = 0;
+    let shapes = lay_out(
+        &data(&[leaf("A")]),
+        &def(root),
+        3_600_000.0,
+        5_400_000.0,
+        &mut |_| {
+            asked += 1;
+            TextNeed::fitting(false)
+        },
+    )
+    .unwrap()
+    .shapes;
+    assert_eq!(boxes(&shapes, "n")[0].3, 359_648);
+    assert!(asked < 100, "{asked} measurements");
+}
+
 /// A column holding a text node 40 mm wide at most (`userW` its parent gives) that starts at
 /// `width` and has `rules` of its own, its text fitting a size when the width is at least
 /// 46500 EMU a point; margins none.
