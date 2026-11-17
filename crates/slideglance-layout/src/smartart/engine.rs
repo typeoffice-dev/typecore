@@ -647,6 +647,18 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                 {
                     x *= to;
                 }
+                // A length taken from a user length a list gave as a value, which the search
+                // does not scale, is scaled with its axis too: a text node 0.1 of a `userW` and
+                // its sibling in a flow from the left both shrink with the flow (measured in
+                // PowerPoint 16.114, `readings-fitx2` `over-pair-fromL`). A user length read by
+                // reference from a laid-out box is scaled already.
+                if c.ref_for == R::SelfValue
+                    && user_variable(&c.ref_kind)
+                    && !s.refs.contains_key(&c.ref_kind)
+                    && let Some(to) = axis(&c.kind)
+                {
+                    x *= to;
+                }
                 bound(&mut v, c, x);
                 bound(&mut view, c, x);
             }
@@ -1521,38 +1533,42 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     /// PowerPoint 16.114, `smartart-algorithms`: a text node whose font fits at no size down to
     /// its rule, `readings-fit` `fit-org-o-10`; a node grown past its frame and scaled into it,
     /// `readings-consts` `growcap-*`; a node without rules, beside a node that fits, in a flow
-    /// from the left and inside a composite, `readings-fitx` `over-*`).
+    /// from the left and inside a composite, `readings-fitx` `over-*`), and once again when
+    /// that text's own size rule ended short of it ([`Engine::text_passes`]).
     fn search_past_text(&mut self, n: usize, w: f64, h: f64) {
-        if self.kind(n) != Some(A::Lin) || !self.text_fits_no_size(n) {
+        if self.kind(n) != Some(A::Lin) {
             return;
         }
-        let (bx, by, bs) = self.st[n].child_scale;
-        let (fx, fy) = self.scaled_axes(n, w, h);
-        let set = |e: &mut Self, k: f64| {
-            let (sx, sy) = (if fx { bx * k } else { bx }, if fy { by * k } else { by });
-            e.scale_under(n, sx, sy, bs * k);
-        };
-        let k = super::search(|k| {
+        for _ in 0..self.text_passes_under(n) {
+            let (bx, by, bs) = self.st[n].child_scale;
+            let (fx, fy) = self.scaled_axes(n, w, h);
+            let set = |e: &mut Self, k: f64| {
+                let (sx, sy) = (if fx { bx * k } else { bx }, if fy { by * k } else { by });
+                e.scale_under(n, sx, sy, bs * k);
+            };
+            let k = super::search(|k| {
+                set(self, k);
+                self.arrange(n, w, h)
+                    && self.within(
+                        n,
+                        if fx { w } else { f64::INFINITY },
+                        if fy { h } else { f64::INFINITY },
+                    )
+            });
             set(self, k);
-            self.arrange(n, w, h)
-                && self.within(
-                    n,
-                    if fx { w } else { f64::INFINITY },
-                    if fy { h } else { f64::INFINITY },
-                )
-        });
-        set(self, k);
+        }
     }
 
-    /// Whether a text node of `n`, as its children stand laid out, fits at no size its rules
-    /// allow: a text child, or a text child of a composite child laid out in the box it holds
-    /// (measurement `readings-fitx`, `over-nested`: a text inside a composite of the flow
-    /// leaves the flow 1023/1024 as tall as one directly in it). Each is read with its own list
-    /// evaluated in the box it now holds.
-    fn text_fits_no_size(&mut self, n: usize) -> bool {
+    /// How many more times the children of `n` go through the shared search for a text that
+    /// fits at no size its rules allow: the most any text child, or text child of a composite
+    /// child laid out in the box it holds, asks for ([`Engine::text_passes`]; measurement
+    /// `readings-fitx`, `over-nested`: a text inside a composite of the flow leaves the flow
+    /// 1023/1024 as tall as one directly in it).
+    fn text_passes_under(&mut self, n: usize) -> usize {
+        let mut passes = 0;
         for c in self.tree.nodes[n].children.clone() {
-            let over = match self.kind(c) {
-                Some(A::Tx) => self.text_fits_nowhere(c),
+            let asked = match self.kind(c) {
+                Some(A::Tx) => self.text_passes(c),
                 Some(A::Composite) if !self.auto_sized(c) => {
                     // The composite is laid out only to read its texts: what that lays out
                     // is put back, so the flow's own layout goes on as it stood.
@@ -1568,32 +1584,45 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
                         .copied()
                         .filter(|g| self.kind(*g) == Some(A::Tx))
                         .collect();
-                    let over = texts.into_iter().any(|g| self.text_fits_nowhere(g));
+                    let asked = texts
+                        .into_iter()
+                        .map(|g| self.text_passes(g))
+                        .max()
+                        .unwrap_or(0);
                     for (d, laid) in under.into_iter().zip(saved) {
                         self.st[d] = laid;
                     }
                     *self.tallest.borrow_mut() = tallest;
-                    over
+                    asked
                 }
-                _ => false,
+                _ => 0,
             };
-            if over {
-                return true;
+            passes = passes.max(asked);
+            if passes == 2 {
+                break;
             }
         }
-        false
+        passes
     }
 
-    /// Whether the text node `t`, its own list evaluated in the box it now holds, shows text
-    /// that fits at no size its rules allow.
-    fn text_fits_nowhere(&mut self, t: usize) -> bool {
+    /// How many more times the text node `t`, its own list evaluated in the box it now holds,
+    /// sends its flow through the shared search: none when its text fits at some size its rules
+    /// allow, two when its own size rule ended short of the text
+    /// ([`super::tx::sizes_by_rule`]), one otherwise.
+    fn text_passes(&mut self, t: usize) -> usize {
         if self.tree.nodes[t].shown.is_empty() {
-            return false;
+            return 0;
         }
         self.charge(TEXT_WORK);
         let (w, h) = (self.st[t].w, self.st[t].h);
         self.resolve(t, w, h);
-        !super::tx::fits_at_floor(self, t)
+        if super::tx::fits_at_floor(self, t) {
+            0
+        } else if super::tx::sizes_by_rule(self, t) {
+            2
+        } else {
+            1
+        }
     }
 
     /// Places the children of `n` as they stand once fitted, its spacing read from the

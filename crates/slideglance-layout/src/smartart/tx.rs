@@ -420,6 +420,17 @@ pub(crate) fn grown_box(e: &Engine<'_, '_, '_, '_>, n: usize, w: f64, h: f64) ->
     (w, grow_to_text(e, &node, w, h, size))
 }
 
+/// Whether the text node `n` holds a rule on its own size that can end short of its text: a
+/// rule that moves its width or height toward a factor or a value, or one that lets its height
+/// grow up to a bound of its own. A text of such a node that fits at no size sends its flow
+/// through the shared search a second time (measured in PowerPoint 16.114: `readings-ruw`
+/// `ruw-wf1-*`, `readings-fitx` `over-w2`, `over-wh`, `over-hf`, `readings-fitx2` `over-pair-*`
+/// and `over-capped` stand (1023/1024)^2 as tall or as wide, the node's siblings with it; a
+/// node with only a font rule, or one that grows without a bound, stands 1023/1024).
+pub(crate) fn sizes_by_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
+    growing_rule(e, n) || (unbounded(e, n, &C::H) && e.own_upper(n, &C::H).is_some())
+}
+
 /// Whether `n` has a rule of its own that moves its width or height toward a factor or a
 /// value (`rule type="h" fact="1.5"`, `rule type="w" fact="1"`).
 fn growing_rule(e: &Engine<'_, '_, '_, '_>, n: usize) -> bool {
@@ -557,7 +568,15 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
                 }
             };
             let k = super::search_height(|k| probe(k, (cw, ch)));
-            let held = goal + k * (from - goal);
+            // A height no probe fits stays where it was, where a width goes to its goal
+            // (measured in PowerPoint 16.114, `readings-fitx` `over-hf` and `over-wh`: a rule
+            // `h` of `fact` 1.5 leaves 40 mm and 33 mm as they were; `readings-ruw` and
+            // `over-w2`: a rule `w` ends at its goal).
+            let held = if tall && k == 0.0 {
+                from
+            } else {
+                goal + k * (from - goal)
+            };
             if tall {
                 ch = held;
             } else {
@@ -604,6 +623,12 @@ fn run_sequence(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64) -> (f64
 /// How many times the interval the growth search ends in is halved.
 const GROW_STEPS: usize = 5;
 
+/// The longest length a drawing can state, in EMU (`ST_PositiveCoordinate`, ECMA-376 Part 1
+/// DrawingML): a node whose text needs a taller box than any a file can hold keeps its height.
+/// The doubling reaches it from one EMU within 45 steps, so a node's growth costs at most about
+/// fifty measurements, each counted against the diagram's measurement budget.
+const MAX_LENGTH: f64 = 27_273_042_316_900.0;
+
 /// What one height the growth search tries answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Grow {
@@ -624,8 +649,9 @@ enum Grow {
 /// `readings-grow2`: every grown height is the start height times a multiple of 1/32 of the
 /// interval the first fit lay in). The doubling goes past 3556 mm: a node 890 mm tall that
 /// must grow to 320 lines of 31 pt was measured at 4561.25 mm (`readings-consts`,
-/// `growcap-890-320`). It stops where the node's own bound does, or where no height can hold
-/// the text (a word wider than the column, a text the measurement could not set).
+/// `growcap-890-320`). It stops where the node's own bound does, where no height can hold the
+/// text (a word wider than the column, a text the measurement could not set), and before the
+/// longest length a drawing states ([`MAX_LENGTH`]).
 fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
     if h < 1.0 {
         return h;
@@ -682,7 +708,7 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
     loop {
         match probe(hi) {
             Some(Grow::Fits) => break,
-            Some(Grow::Short) if h * hi <= cap && (h * hi * 2.0).is_finite() => {
+            Some(Grow::Short) if h * hi <= cap && h * hi * 2.0 <= MAX_LENGTH => {
                 lo = hi;
                 hi *= 2.0;
             }
@@ -692,8 +718,12 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
                 lo = hi;
                 hi *= 2.0;
             }
-            // Capped by the node's own bound: it takes what the bound lets it.
-            Some(Grow::Short | Grow::Never) if h * hi > cap => return (h * lo).min(cap),
+            // Capped by the node's own bound: a text that needs more takes the whole bound
+            // (measured in PowerPoint 16.114, `readings-fitx2` `over-capped`: a heading held to
+            // 0.4 of its width with far more text than that stands at the bound before the
+            // flow's last search steps), one no height holds what the doubling reached.
+            Some(Grow::Short) if h * hi > cap => return cap,
+            Some(Grow::Never) if h * hi > cap => return (h * lo).min(cap),
             // Without a bound, a text no height holds leaves the node as it was.
             _ => return h,
         }
