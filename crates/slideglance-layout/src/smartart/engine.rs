@@ -1467,10 +1467,12 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
             && self.within(n, rw, rh)
             && (!self.has_font_rule(n) || self.texts_over(n) == 0)
         {
+            self.search_past_text(n, w, h);
             self.place_finally(n, w, h);
             return;
         }
         if self.apply_rules(n, w, h) {
+            self.search_past_text(n, w, h);
             self.place_finally(n, w, h);
             return;
         }
@@ -1478,22 +1480,87 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
         if !fx || !fy {
             super::lin::clamp_cross(self, n, w, h);
         }
-        let (fx, fy) = (fx && rw.is_finite(), fy && rh.is_finite());
-        // An axis the search does not scale never binds.
-        let probe = |e: &mut Self, s: f64| {
-            let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
-            e.scale_under(n, sx, sy, s);
-            e.arrange(n, w, h)
-                && e.within(
+        let s = super::search(|s| self.scale_probe(n, w, h, s));
+        self.scale_axes(n, w, h, s);
+        self.search_past_text(n, w, h);
+        self.place_finally(n, w, h);
+    }
+
+    /// The axes the shared search scales the children of `n` along in its box `w` by `h`: an
+    /// axis the flow does not scale, or one the node's own rule leaves open, never binds.
+    fn scaled_axes(&self, n: usize, w: f64, h: f64) -> (bool, bool) {
+        let (fx, fy) = super::place::scalable(self, n);
+        let open_w = super::tx::unbounded(self, n, &C::W) || !w.is_finite();
+        let open_h = super::tx::unbounded(self, n, &C::H) || !h.is_finite();
+        (fx && !open_w, fy && !open_h)
+    }
+
+    /// Scales the children of `n` by `s` along the axes the search scales.
+    fn scale_axes(&mut self, n: usize, w: f64, h: f64, s: f64) {
+        let (fx, fy) = self.scaled_axes(n, w, h);
+        let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
+        self.scale_under(n, sx, sy, s);
+    }
+
+    /// One probe of the shared search: whether the children of `n` scaled by `s` fit its box.
+    fn scale_probe(&mut self, n: usize, w: f64, h: f64, s: f64) -> bool {
+        let (fx, fy) = self.scaled_axes(n, w, h);
+        self.scale_axes(n, w, h, s);
+        self.arrange(n, w, h)
+            && self.within(
+                n,
+                if fx { w } else { f64::INFINITY },
+                if fy { h } else { f64::INFINITY },
+            )
+    }
+
+    /// Once the children of `n` stand at the scale they were fitted at, a text node among them
+    /// that fits at no size its rules allow sends them through the shared search once more, from
+    /// that scale down; its probes ask only whether the boxes fit, so they all pass and the
+    /// children end at 1023/1024 of that scale (measured in PowerPoint 16.114,
+    /// `smartart-algorithms`: a text node whose font fits at no size down to its rule,
+    /// `readings-fit` `fit-org-o-10`, and a node grown past its frame and scaled into it,
+    /// `readings-consts` `growcap-*`, stand 1023/1024 as tall).
+    fn search_past_text(&mut self, n: usize, w: f64, h: f64) {
+        if self.kind(n) != Some(A::Lin) || !self.text_fits_no_size(n) {
+            return;
+        }
+        let (bx, by, bs) = self.st[n].child_scale;
+        let (fx, fy) = self.scaled_axes(n, w, h);
+        let set = |e: &mut Self, k: f64| {
+            let (sx, sy) = (if fx { bx * k } else { bx }, if fy { by * k } else { by });
+            e.scale_under(n, sx, sy, bs * k);
+        };
+        let k = super::search(|k| {
+            set(self, k);
+            self.arrange(n, w, h)
+                && self.within(
                     n,
                     if fx { w } else { f64::INFINITY },
                     if fy { h } else { f64::INFINITY },
                 )
-        };
-        let s = super::search(|s| probe(self, s));
-        let (sx, sy) = (if fx { s } else { 1.0 }, if fy { s } else { 1.0 });
-        self.scale_under(n, sx, sy, s);
-        self.place_finally(n, w, h);
+        });
+        set(self, k);
+    }
+
+    /// Whether a text node of `n`, as its children stand laid out, fits at no size its rules
+    /// allow. Each is read with its own list evaluated in the box it now holds.
+    fn text_fits_no_size(&mut self, n: usize) -> bool {
+        let texts: Vec<usize> = self.tree.nodes[n]
+            .children
+            .iter()
+            .copied()
+            .filter(|c| self.kind(*c) == Some(A::Tx) && !self.tree.nodes[*c].shown.is_empty())
+            .collect();
+        self.charge(texts.len() * TEXT_WORK);
+        for c in texts {
+            let (w, h) = (self.st[c].w, self.st[c].h);
+            self.resolve(c, w, h);
+            if !super::tx::fits_at_floor(self, c) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Places the children of `n` as they stand once fitted, its spacing read from the

@@ -356,6 +356,42 @@ fn a_font_that_fits_where_the_search_starts_leaves_the_margins_alike() {
     assert_eq!(text.insets[2], 190_500);
 }
 
+#[test]
+fn a_text_that_fits_at_no_size_leaves_its_column_one_search_step_shorter() {
+    // The text fits no size down to the rule's 5 pt: the column's children go through the shared
+    // search once more, whose probes ask only for the boxes, so the node 3 mm (108000 EMU) tall
+    // ends 1023/1024 as tall and keeps its width (measurement `readings-fit`, `fit-org-o-10`).
+    let shapes = fitted_column(65.0, 4.0);
+    let n = boxes(&shapes, "n")[0];
+    assert_eq!((n.2, n.3), (3_600_000, 107_894));
+    assert_eq!(shapes[0].text.as_ref().unwrap().paragraphs[0].size, 500);
+    // A text that fits keeps the node as its constraints give it.
+    let shapes = fitted_column(65.0, 38.0);
+    assert_eq!(boxes(&shapes, "n")[0].3, 108_000);
+}
+
+#[test]
+fn a_text_node_grows_past_3556_mm_when_its_text_needs_it() {
+    // A node 890 mm tall whose text needs 4400 mm: the doubling tries 1780 and 3560 mm, fits at
+    // 7120, and the bisection of 3560 to 7120 ends at 4450 mm (measurement `readings-consts`,
+    // `growcap-890-320`: PowerPoint grows such a node to 4561.25 mm).
+    let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="890"/><dgm:constr type="primFontSz" for="ch" forName="n" val="31"/><dgm:constr type="tMarg" for="ch" forName="n" val="0"/><dgm:constr type="bMarg" for="ch" forName="n" val="0"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
+    let need = 4400.0 * 36_000.0;
+    let shapes = lay_out(
+        &data(&[leaf("A")]),
+        &def(root),
+        3_600_000.0,
+        200_000_000.0,
+        &mut |fit| TextNeed {
+            fits: need <= fit.height,
+            height: need,
+        },
+    )
+    .unwrap()
+    .shapes;
+    assert_eq!(boxes(&shapes, "n")[0].3, 4450 * 36_000);
+}
+
 /// A column holding a text node 40 mm wide at most (`userW` its parent gives) that starts at
 /// `width` and has `rules` of its own, its text fitting a size when the width is at least
 /// 46500 EMU a point; margins none.
@@ -389,6 +425,19 @@ fn a_rule_on_a_width_that_refers_to_another_node_reaches_that_nodes_value() {
         30,
     );
     assert_eq!(boxes(&shapes, "n")[0].2, 1_399_500);
+}
+
+#[test]
+fn a_second_rule_on_a_width_reads_its_factor_of_the_value_the_constraint_refers_to() {
+    // At 65 pt the text needs 3022500, more than either rule reaches: the first rule ends at
+    // `userW` (1440000), and the second at 1.5 times `userW` (2160000), not 1.5 times 1440000
+    // over the constraint's 0.1 (measurement `readings-fitx`, `over-w2`).
+    let shapes = ruled_node(
+        r#"<dgm:constr type="w" refType="userW" fact="0.1"/>"#,
+        r#"<dgm:rule type="w" fact="1"/><dgm:rule type="w" fact="1.5"/>"#,
+        65,
+    );
+    assert_eq!(boxes(&shapes, "n")[0].2, 2_160_000);
 }
 
 #[test]
@@ -887,7 +936,9 @@ fn a_text_node_no_constraint_gives_a_height_starts_100_mm_tall_in_a_flow() {
 fn a_node_whose_own_constraint_caps_its_height_does_not_grow_past_it() {
     // A heading the list gives 10 mm and its own constraint holds to 0.4 of its width (1440000
     // of 3600000), whose text needs 2000000: its rule would grow it to 2250000, its own bound
-    // stops it at the cap.
+    // stops it at the cap. The text then fits at no size, so the column goes through the shared
+    // search once more and the heading stands 1023/1024 of the cap (measurement
+    // `readings-fitx`, `over-norule`).
     let root = r#"<dgm:layoutNode name="d"><dgm:alg type="lin"><dgm:param type="linDir" val="fromT"/></dgm:alg><dgm:constrLst><dgm:constr type="w" for="ch" forName="n" refType="w"/><dgm:constr type="h" for="ch" forName="n" val="10"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="n" styleLbl="node1"><dgm:alg type="tx"/><dgm:shape type="rect"/><dgm:presOf axis="self"/><dgm:constrLst><dgm:constr op="lte" type="h" refType="w" fact="0.4"/><dgm:constr type="primFontSz" val="20"/><dgm:constr type="tMarg" val="0"/><dgm:constr type="bMarg" val="0"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="h" val="INF"/></dgm:ruleLst></dgm:layoutNode></dgm:forEach></dgm:layoutNode>"#;
     let shapes = run_text(
         &[leaf("A")],
@@ -896,7 +947,7 @@ fn a_node_whose_own_constraint_caps_its_height_does_not_grow_past_it() {
         100_000.0,
         99.0,
     );
-    assert_eq!(boxes(&shapes, "n")[0].3, 1_440_000);
+    assert_eq!(boxes(&shapes, "n")[0].3, 1_438_593);
 }
 
 #[test]
