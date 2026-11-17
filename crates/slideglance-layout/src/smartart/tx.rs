@@ -622,10 +622,10 @@ enum Grow {
 /// on until it fits, and the last interval is bisected five times; the height is the
 /// smallest probe that fit (measurement `testing/powerpoint-probes/smartart-algorithms`,
 /// `readings-grow2`: every grown height is the start height times a multiple of 1/32 of the
-/// interval the first fit lay in). The doubling has no bound of its own: a node 890 mm tall
-/// that must grow to 320 lines of 31 pt grows to 4561.25 mm, past 3556 mm (`readings-consts`,
-/// `growcap-890-320`). It stops only where the node's own bound does, or where no height can
-/// hold the text (a word wider than the column).
+/// interval the first fit lay in). The doubling goes past 3556 mm: a node 890 mm tall that
+/// must grow to 320 lines of 31 pt was measured at 4561.25 mm (`readings-consts`,
+/// `growcap-890-320`). It stops where the node's own bound does, or where no height can hold
+/// the text (a word wider than the column, a text the measurement could not set).
 fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f64) -> f64 {
     if h < 1.0 {
         return h;
@@ -657,9 +657,11 @@ fn grow_to_text(e: &Engine<'_, '_, '_, '_>, node: &Node, w: f64, h: f64, size: f
             height: room,
             grow: false,
         })
+        // A measurement that knows no height could not set the text at all (as `fits_now`
+        // reads it): no height holds it.
         .map(|need| match need {
             TextNeed { fits: true, .. } => Grow::Fits,
-            TextNeed { height, .. } if height.is_infinite() => Grow::Never,
+            TextNeed { height, .. } if height.is_infinite() || height == 0.0 => Grow::Never,
             _ => Grow::Short,
         })
     };
