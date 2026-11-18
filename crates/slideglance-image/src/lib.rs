@@ -45,6 +45,7 @@
 pub mod corrections;
 mod from_gif;
 mod from_jpeg;
+mod from_jxr;
 mod from_png;
 mod from_tiff;
 mod gif_frames;
