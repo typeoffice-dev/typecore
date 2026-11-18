@@ -194,6 +194,9 @@ SCREEN = {
         ([("brightnessContrast", {"bright": 40000})], ["밝기", None]),
         ([("saturation", {"sat": 50000})], ["채도", None]),
     ],
+    # Soften on grey fields of other sizes and shapes: what the blur's reach follows.
+    "pc-soften": [([], ("선명도", "-50%"), k) for k in ("field-256x192", "field-512x128", "field-128x512", "field-400x300", "field-512x512")],
+    "pc-soften-tall": [([], ("선명도", "-50%"), k) for k in ("field-128x512", "field-192x256")],
     # The picture's kind: a JPEG blip with no layer (what PowerPoint makes the layer and the
     # baked picture), a picture with alpha, a picture four times larger drawn at the same size,
     # and the test picture drawn twice as large.
@@ -212,8 +215,23 @@ SCREEN = {
 }
 
 
+def field_pixel(w, h):
+    """A grey field of `w` by `h` pixels: a white 4 by 4 block at its centre and a step from 64
+    to 192 a quarter of the way in, for reading a blur's reach."""
+    def pixel(x, y):
+        if w // 2 - 2 <= x < w // 2 + 2 and h // 2 - 2 <= y < h // 2 + 2:
+            return (255, 255, 255)
+        if x >= w // 4 and x < w // 4 + w // 8:
+            return (64, 64, 64) if x < w // 4 + w // 16 else (192, 192, 192)
+        return (128, 128, 128)
+    return pixel
+
+
 def screen_media(kind):
     """The blip of a screen slide of `kind`: (part name, bytes, size drawn in points)."""
+    if kind.startswith("field-"):
+        w, h = (int(v) for v in kind[len("field-"):].split("x"))
+        return f"{kind}.png", png(w, h, field_pixel(w, h)), (256, 256 * h // w) if w >= h else (400 * w // h, 400)
     if kind == "jpeg":
         return "test.jpeg", jpeg_of(png(W, H, test_pixel)), (W, H)
     if kind == "alpha":
@@ -246,8 +264,13 @@ def screen_deck(out, name, plan):
         slides.append(Slide(slide_xml(markers() + picture(effects, size=size)), relationships(*rels), media))
     write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(out, f"{name}.pptx"), slides)
     with open(os.path.join(out, f"{name}.json"), "w") as f:
-        json.dump([{"stated": r[0], "set": list(r[1]), "kind": r[2] if len(r) > 2 else "png"} for r in plan],
-                  f, ensure_ascii=False, indent=1)
+        rows = []
+        for r in plan:
+            size = screen_media(r[2] if len(r) > 2 else "png")[2]
+            # The picture's centre in inches, where the driver clicks it.
+            centre = [1 + size[0] / 2 / 72, 1 + size[1] / 2 / 72]
+            rows.append({"stated": r[0], "set": list(r[1]), "kind": r[2] if len(r) > 2 else "png", "centre": centre})
+        json.dump(rows, f, ensure_ascii=False, indent=1)
 
 
 def main():

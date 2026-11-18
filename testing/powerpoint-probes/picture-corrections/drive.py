@@ -100,7 +100,7 @@ def item_deck(run, deck):
 
 def set_slide(run, m, deck, k, slide):
     run.go(deck, k + 1)
-    run.click(m.pt(*PICTURE))
+    run.click(m.pt(*slide.get("centre", PICTURE)))
     time.sleep(0.8)
     show_pane()
     # One row and its value, several rows set in turn, or a row and no value to read it only.

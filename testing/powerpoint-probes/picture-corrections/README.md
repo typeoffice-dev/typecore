@@ -33,6 +33,7 @@ build `ax`, `mouse` and `ppt-windows` as `../shape-editing/README.md` says.
 | `pc-source` | blip the test picture, layer the test picture mirrored, brightness set on screen |
 | `pc-reread` | corrections stated with the layer the same part as the blip, read in the pane |
 | `pc-kinds` | a JPEG picture, a picture with alpha, a picture four times larger drawn at the same size, the test picture drawn twice as large, temperatures 4700 K and 1500 K |
+| `pc-soften`, `pc-soften-tall` | 선명도 -50 % on grey fields (a white 4 by 4 block, a step from 64 to 192) of 256x192, 512x128, 128x512, 400x300, 512x512 and 192x256 pixels; the tall fields are drawn 400 pt tall so the driver can click them (each plan row gives the picture's centre) |
 
 ## Results
 
