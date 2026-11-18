@@ -42,6 +42,7 @@
 //! decoded reduced, is decoded by this crate's own decoder, in integers only;
 //! the reduction is integer arithmetic throughout.
 
+pub mod corrections;
 mod from_gif;
 mod from_jpeg;
 mod from_png;
