@@ -41,6 +41,7 @@ fn corrections(effects: &serde_json::Value) -> Corrections {
             .map(|v| i32::try_from(v).expect("a value in range"))
     };
     Corrections {
+        sharpness: get("sharpenSoften", "amount").unwrap_or(0),
         brightness: get("brightnessContrast", "bright").unwrap_or(0),
         contrast: get("brightnessContrast", "contrast").unwrap_or(0),
         saturation: get("saturation", "sat").unwrap_or(100_000),
@@ -89,6 +90,23 @@ const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-pairs-3.png", 0, 15168, 1),
     ("pc-pairs-4.png", 0, 24272, 1),
     ("pc-pairs-6.png", 0, 3392, 1),
+    // Sharpness: soften -100 % to -25 %, sharpen 25 % to 100 % on the test picture; sharpen
+    // 50 % and soften -50 % on the picture four times larger; sharpen 50 % on the test picture
+    // drawn twice as large. On the grey field with the impulses and the step: up to 2 levels
+    // softened, 1 sharpened up to 50 %, 4 at 75 % and 100 %; in the colour bands and near the
+    // picture's edges up to 3 levels softened (4 on the picture four times larger) and 6
+    // sharpened at 75 % and 100 %, where a channel undershoots near 0.
+    ("pc-sharpen-1.png", 4486, 12316, 3),
+    ("pc-sharpen-2.png", 2654, 10997, 3),
+    ("pc-sharpen-3.png", 1484, 8393, 3),
+    ("pc-sharpen-4.png", 2302, 4391, 3),
+    ("pc-sharpen-5.png", 0, 2109, 1),
+    ("pc-sharpen-6.png", 15, 4443, 2),
+    ("pc-sharpen-7.png", 211, 9491, 6),
+    ("pc-sharpen-8.png", 286, 11996, 6),
+    ("pc-kinds-3.png", 2, 30546, 2),
+    ("pc-kinds-4.png", 22614, 137825, 4),
+    ("pc-kinds-5.png", 15, 4443, 2),
 ];
 
 #[test]

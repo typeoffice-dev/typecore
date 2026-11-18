@@ -324,5 +324,104 @@
     "sat": 50000
    }
   }
+ },
+ {
+  "bake": "pc-sharpen-1.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -100000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-2.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -75000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-3.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -50000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-4.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -25000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-5.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 25000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-6.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 50000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-7.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 75000
+   }
+  }
+ },
+ {
+  "bake": "pc-sharpen-8.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 100000
+   }
+  }
+ },
+ {
+  "bake": "pc-kinds-3.png",
+  "original": "big.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 50000
+   }
+  }
+ },
+ {
+  "bake": "pc-kinds-4.png",
+  "original": "big.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -50000
+   }
+  }
+ },
+ {
+  "bake": "pc-kinds-5.png",
+  "original": "test.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 50000
+   }
+  }
  }
 ]
