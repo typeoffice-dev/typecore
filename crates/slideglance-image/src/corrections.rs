@@ -1,13 +1,22 @@
-//! A picture's corrections (`a14:imgEffect` under a blip's `a14:imgLayer`): brightness,
-//! contrast, saturation and colour temperature, computed from the original picture into the
+//! A picture's corrections (`a14:imgEffect` under a blip's `a14:imgLayer`): sharpness,
+//! brightness, contrast, saturation and colour temperature, computed from the original picture
+//! into the
 //! corrected picture a deck shows, as PowerPoint 16.114 for macOS writes it: an RGBA PNG at the
 //! original's pixel size (`testing/powerpoint-probes/picture-corrections`).
 //!
-//! Each correction works on straight (unpremultiplied) colour, in linear light (the sRGB
-//! transfer) or, where it says so, on linear light raised to 1 / 2.2, the display gamma. They
-//! apply in one order whatever order they were set in: temperature, saturation, brightness,
-//! contrast, which is also the order the file states them in.
+//! Each correction but sharpness works on straight (unpremultiplied) colour, in linear light
+//! (the sRGB transfer) or, where it says so, on linear light raised to 1 / 2.2, the display
+//! gamma. They apply in one order whatever order they were set in: sharpness, temperature,
+//! saturation, brightness, contrast, which is also the order the file states them in.
 //!
+//! - **Sharpness** `a` in [-1, 1], on linear light multiplied by alpha, each colour channel and
+//!   alpha alike, a pixel past the picture's edge taking the value of the nearest edge pixel; the
+//!   result is divided by its alpha again and clamped to [0, 1]. A Gaussian `G` of standard
+//!   deviation `σ`, each pixel's weight the Gaussian integrated over that pixel, `ceil(3σ)` pixels
+//!   each side (at least one) and normalized to 1, applied along rows and then columns, makes
+//!   both: sharpen (`a > 0`) is `in + a (in - G(in))` with `σ = 4a` pixels, whatever the
+//!   picture's size; soften (`a < 0`) is `G(in)` with `σ = 0.005 |a|` times the picture's longer
+//!   side in pixels.
 //! - **Temperature** `T` kelvin, neutral at 6500 K. Below it, with `a = (T - 1500) / 5000` and
 //!   `s = 1 - a`: red times `1 - 0.2 s`, green over `1 - 0.25 s²`, blue over `a`, each kept at 1
 //!   once it reaches its divisor (red: once it reaches 1; at 1500 K a blue of 0 stays 0). Above it, a mix by
@@ -27,7 +36,8 @@
 //!   why a strong negative contrast makes the whole picture partly transparent.
 //!
 //! Measured in PowerPoint 16.114 (macOS) on the probe's bakes: an opaque picture under
-//! brightness, saturation and temperature is within one level of what these rules give; contrast
+//! brightness, saturation and temperature is within one level of what these rules give;
+//! sharpness is held to the bounds recorded in this crate's `tests/corrections.rs`; contrast
 //! is within two levels except where its curve is steepest (up to five at +80 %), since one
 //! lookup level is several output levels there; a JPEG original differs further by the decoders'
 //! pixels (up to three levels); a partly transparent pixel is not held to a bound. The last level
@@ -36,9 +46,17 @@
 //! pixel is written black.
 //!
 //! Arithmetic is `f64` with `libm`, so every target gives the same bytes. The work grows with the
-//! picture's pixels only; the picture is decoded under the crate's pixel budget
-//! ([`crate::MAX_PIXELS`]), so a larger picture is corrected at the reduced size it is drawn at.
+//! picture's pixels, and for sharpness with the kernel's width as well; the picture is decoded
+//! under the crate's pixel budget ([`crate::MAX_PIXELS`]), so a larger picture is corrected at
+//! the reduced size it is drawn at. Sharpness holds the filtered rows the kernel spans,
+//! `2 ceil(3σ) + 1` rows of 32 bytes a pixel (16 MiB at the budget's 4096 pixels and soften
+//! -100 %), not the whole picture.
 
+use std::array;
+use std::borrow::Cow;
+use std::collections::VecDeque;
+use std::error::Error;
+use std::f64::consts::SQRT_2;
 use std::fmt;
 
 // The `image` crate's codec names are renamed apart from the display list's formats.
@@ -50,11 +68,13 @@ use crate::{ImageError, MAX_PIXELS, Pixels, Samples, sixteen_to_eight};
 /// The display gamma the brightness and contrast rules raise linear light by.
 const GAMMA: f64 = 2.2;
 
-/// A picture's corrections, in the units the file states them: brightness and contrast in
-/// thousandths of a percent (-100000 to 100000), saturation in thousandths of a percent
-/// (0 to 400000, 100000 neutral), temperature in kelvin (1500 to 11500, 6500 neutral).
+/// A picture's corrections, in the units the file states them: sharpness, brightness and
+/// contrast in thousandths of a percent (-100000 to 100000, sharpness sharpening above 0 and
+/// softening below), saturation in thousandths of a percent (0 to 400000, 100000 neutral),
+/// temperature in kelvin (1500 to 11500, 6500 neutral).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Corrections {
+    pub sharpness: i32,
     pub brightness: i32,
     pub contrast: i32,
     pub saturation: i32,
@@ -70,6 +90,7 @@ impl Default for Corrections {
 impl Corrections {
     /// The corrections that change nothing.
     pub const NEUTRAL: Self = Self {
+        sharpness: 0,
         brightness: 0,
         contrast: 0,
         saturation: 100_000,
@@ -89,6 +110,7 @@ impl Corrections {
     /// [`CorrectionsError`] naming the value.
     pub fn check(&self) -> Result<(), CorrectionsError> {
         let ranges = [
+            ("sharpness", self.sharpness, -100_000, 100_000),
             ("brightness", self.brightness, -100_000, 100_000),
             ("contrast", self.contrast, -100_000, 100_000),
             ("saturation", self.saturation, 0, 400_000),
@@ -127,7 +149,7 @@ impl fmt::Display for CorrectionsError {
     }
 }
 
-impl std::error::Error for CorrectionsError {}
+impl Error for CorrectionsError {}
 
 /// Why a picture could not be corrected.
 #[derive(Debug)]
@@ -150,7 +172,7 @@ impl fmt::Display for CorrectError {
     }
 }
 
-impl std::error::Error for CorrectError {}
+impl Error for CorrectError {}
 
 impl From<ImageError> for CorrectError {
     fn from(e: ImageError) -> Self {
@@ -229,7 +251,7 @@ struct Tables {
 
 impl Tables {
     fn new(c: &Corrections) -> Self {
-        let linear: [f64; 256] = std::array::from_fn(|level| decode_srgb(level as f64 / 255.0));
+        let linear: [f64; 256] = array::from_fn(|level| decode_srgb(level as f64 / 255.0));
         let encode = steps(|v| to_level(encode_srgb(v.clamp(0.0, 1.0))).into());
         let gamma = steps(|v| gamma_level(libm::pow(v.max(0.0), 1.0 / GAMMA)));
         let contrast = (c.contrast != 0).then(|| {
@@ -253,10 +275,8 @@ impl Tables {
             gain,
             direct: None,
         };
-        if c.temperature == 6500 && c.saturation == 100_000 {
-            tables.direct = Some(std::array::from_fn(|level| {
-                tables.channel(tables.linear[level])
-            }));
+        if c.temperature == 6500 && c.saturation == 100_000 && c.sharpness == 0 {
+            tables.direct = Some(array::from_fn(|level| tables.channel(tables.linear[level])));
         }
         tables
     }
@@ -278,7 +298,7 @@ impl Tables {
 /// The 255 values at which the rising function `f` of linear light, a level from 0 to 255,
 /// steps up, each the least value giving that level or above (to the last bit by bisection).
 fn steps(f: impl Fn(f64) -> usize) -> [f64; 255] {
-    std::array::from_fn(|i| {
+    array::from_fn(|i| {
         let target = i + 1;
         let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
         if f(lo) >= target {
@@ -312,40 +332,164 @@ fn level_of(steps: &[f64; 255], v: f64) -> usize {
 pub fn correct_pixels(pixels: &Pixels, corrections: &Corrections) -> Vec<u8> {
     let tables = Tables::new(corrections);
     let source = match &pixels.samples {
-        Samples::Eight(v) => std::borrow::Cow::Borrowed(v.as_slice()),
-        Samples::Sixteen(v) => {
-            std::borrow::Cow::Owned(v.iter().map(|&s| sixteen_to_eight(s)).collect())
-        }
+        Samples::Eight(v) => Cow::Borrowed(v.as_slice()),
+        Samples::Sixteen(v) => Cow::Owned(v.iter().map(|&s| sixteen_to_eight(s)).collect()),
     };
+    if corrections.sharpness != 0 {
+        // In `usize` on every target the crate builds for.
+        let (w, h) = (pixels.width as usize, pixels.height as usize);
+        return sharpened(&source, w, h, corrections, &tables);
+    }
     let alpha_map = tables.contrast.as_ref().map(|(map, _)| *map);
     let mut out = Vec::with_capacity(source.len());
     for px in source.as_chunks::<4>().0 {
-        let a = alpha_map.map_or(px[3], |map| map[usize::from(px[3])]);
-        if a == 0 {
-            // A fully transparent pixel is written black (measured in PowerPoint 16.114).
-            out.extend_from_slice(&[0; 4]);
-            continue;
+        match &tables.direct {
+            Some(direct) => {
+                let a = alpha_map.map_or(px[3], |map| map[usize::from(px[3])]);
+                if a == 0 {
+                    // A fully transparent pixel is written black (measured in PowerPoint 16.114).
+                    out.extend_from_slice(&[0; 4]);
+                    continue;
+                }
+                let [r, g, b] = [px[0], px[1], px[2]].map(|v| direct[usize::from(v)]);
+                out.extend_from_slice(&[r, g, b, a]);
+            }
+            None => {
+                let rgb = [px[0], px[1], px[2]].map(|v| tables.linear[usize::from(v)]);
+                let alpha = f64::from(px[3]) / 255.0;
+                out.extend_from_slice(&finish(rgb, alpha, corrections, &tables));
+            }
         }
-        let rgb = match &tables.direct {
-            Some(direct) => [px[0], px[1], px[2]].map(|v| direct[usize::from(v)]),
-            None => mixed(*px, corrections, &tables),
-        };
-        out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], a]);
     }
     out
 }
 
-/// A pixel whose channels temperature or saturation mix.
-fn mixed(px: [u8; 4], c: &Corrections, t: &Tables) -> [u8; 3] {
-    let alpha = f64::from(px[3]) / 255.0;
-    let mut rgb = [px[0], px[1], px[2]].map(|v| t.linear[usize::from(v)]);
+/// A pixel's straight linear colour and alpha after sharpness, corrected by the rest of the
+/// chain into straight RGBA bytes.
+fn finish(rgb: [f64; 3], alpha: f64, c: &Corrections, t: &Tables) -> [u8; 4] {
+    let level = to_level(alpha);
+    let a = t
+        .contrast
+        .as_ref()
+        .map_or(level, |(map, _)| map[usize::from(level)]);
+    if a == 0 {
+        // A fully transparent pixel is written black (measured in PowerPoint 16.114).
+        return [0; 4];
+    }
+    let mut rgb = rgb;
     if c.temperature != 6500 {
         rgb = temperature(rgb.map(|v| v * alpha), f64::from(c.temperature));
     }
     if c.saturation != 100_000 {
         rgb = saturation(rgb, f64::from(c.saturation) / 100_000.0);
     }
-    rgb.map(|v| t.channel(v))
+    let [r, g, b] = rgb.map(|v| t.channel(v));
+    [r, g, b, a]
+}
+
+/// A Gaussian kernel of standard deviation `sigma`, each weight the Gaussian integrated over its
+/// pixel, normalized to 1, and its radius, `ceil(3 sigma)` and at least 1. At a small `sigma`
+/// the integral, not the Gaussian's value at the pixel's centre, is what PowerPoint 16.114 spreads
+/// (soften -25 % on a 256 pixel picture, `sigma` 0.32: 236 at a white impulse on grey 128, where
+/// the value at the centre gives 252).
+fn gaussian(sigma: f64) -> (Vec<f64>, usize) {
+    // A few hundred pixels at most: sigma is at most 0.005 times a side the pixel budget bounds.
+    let radius = (libm::ceil(3.0 * sigma) as usize).max(1);
+    let weights: Vec<f64> = (0..=2 * radius)
+        .map(|i| {
+            let d = i as f64 - radius as f64;
+            let scale = 1.0 / (sigma * SQRT_2);
+            0.5 * (libm::erf((d + 0.5) * scale) - libm::erf((d - 0.5) * scale))
+        })
+        .collect();
+    let sum: f64 = weights.iter().sum();
+    (weights.into_iter().map(|w| w / sum).collect(), radius)
+}
+
+/// The pixels of `source` (straight RGBA bytes, `w` by `h`) under the corrections `c` whose
+/// sharpness is not 0: sharpened or softened on linear light multiplied by alpha, divided by
+/// alpha again, then corrected by the rest of the chain. The vertical pass reads the rows the
+/// horizontal pass made, kept only for the rows the kernel spans.
+fn sharpened(source: &[u8], w: usize, h: usize, c: &Corrections, t: &Tables) -> Vec<u8> {
+    let mut out = Vec::with_capacity(source.len());
+    if w == 0 || h == 0 {
+        return out;
+    }
+    let amount = f64::from(c.sharpness) / 100_000.0;
+    let sigma = if amount > 0.0 {
+        4.0 * amount
+    } else {
+        0.005 * -amount * w.max(h) as f64
+    };
+    let (kernel, radius) = gaussian(sigma);
+    let pixels = source.as_chunks::<4>().0;
+    let premultiplied = |px: &[u8; 4]| {
+        let a = f64::from(px[3]) / 255.0;
+        [
+            t.linear[usize::from(px[0])] * a,
+            t.linear[usize::from(px[1])] * a,
+            t.linear[usize::from(px[2])] * a,
+            a,
+        ]
+    };
+    let row = |y: usize| -> Vec<[f64; 4]> {
+        let line: Vec<[f64; 4]> = pixels[y * w..(y + 1) * w]
+            .iter()
+            .map(premultiplied)
+            .collect();
+        (0..w)
+            .map(|x| {
+                let mut acc = [0.0; 4];
+                for (j, k) in kernel.iter().enumerate() {
+                    let at = (x + j).saturating_sub(radius).min(w - 1);
+                    for (sum, v) in acc.iter_mut().zip(line[at]) {
+                        *sum += k * v;
+                    }
+                }
+                acc
+            })
+            .collect()
+    };
+    // The horizontally filtered rows from `first` on.
+    let mut rows: VecDeque<Vec<[f64; 4]>> = VecDeque::new();
+    let mut first = 0usize;
+    let mut column = vec![[0.0; 4]; w];
+    for y in 0..h {
+        let low = y.saturating_sub(radius);
+        let high = (y + radius).min(h - 1);
+        while first < low {
+            rows.pop_front();
+            first += 1;
+        }
+        while first + rows.len() <= high {
+            rows.push_back(row(first + rows.len()));
+        }
+        column.iter_mut().for_each(|v| *v = [0.0; 4]);
+        for (j, k) in kernel.iter().enumerate() {
+            let at = (y + j).saturating_sub(radius).min(h - 1);
+            for (sum, v) in column.iter_mut().zip(&rows[at - first]) {
+                for (s, x) in sum.iter_mut().zip(v) {
+                    *s += k * x;
+                }
+            }
+        }
+        for (x, blurred) in column.iter().enumerate() {
+            let input = premultiplied(&pixels[y * w + x]);
+            let v: [f64; 4] = if amount > 0.0 {
+                array::from_fn(|i| input[i] + amount * (input[i] - blurred[i]))
+            } else {
+                *blurred
+            };
+            let alpha = v[3].clamp(0.0, 1.0);
+            let rgb = if alpha > 0.0 {
+                [v[0], v[1], v[2]].map(|c| (c / alpha).clamp(0.0, 1.0))
+            } else {
+                [0.0; 3]
+            };
+            out.extend_from_slice(&finish(rgb, alpha, c, t));
+        }
+    }
+    out
 }
 
 /// The nearest of 256 levels to `v`, clamped.
@@ -437,7 +581,7 @@ fn saturation(rgb: [f64; 3], s: f64) -> [f64; 3] {
 fn contrast_map(c: f64) -> [u8; 256] {
     let d = (c.abs() * 0.25).min(0.249_999_880_790_710_45);
     let spline = Spline::natural(&[(0.0, 0.0), (0.25 + d, 0.25), (0.75 - d, 0.75), (1.0, 1.0)]);
-    let table: [f64; 256] = std::array::from_fn(|i| spline.at(i as f64 / 255.0));
+    let table: [f64; 256] = array::from_fn(|i| spline.at(i as f64 / 255.0));
     let values = if c >= 0.0 { table } else { inverse(&table) };
     values.map(|v| {
         // A truncation to an integer, kept within a byte.
