@@ -276,15 +276,32 @@ pub fn decode_layer(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
 }
 
 /// A picture decoded once for previews of its corrections while they are edited: the layer
-/// reduced to the size it is drawn at, so each preview costs that size's work, not the
-/// original's ([`Preview::correct`]).
+/// reduced to the size it is drawn at, so a preview costs that size's work, not the
+/// original's. A drag's steps are corrected at a size that keeps to a frame
+/// ([`Preview::step`]); the drawn size is corrected once the drag rests ([`Preview::correct`]).
 #[derive(Clone, Debug)]
 pub struct Preview {
     pixels: Pixels,
     /// The reduced width over the original's: sharpening's radius, fixed in the original's
     /// pixels, scales by it.
     scale: f64,
+    /// The reduced picture halved again and again, down to [`STEP_SIDE`], each with its width
+    /// over the original's: what a step of a drag is corrected at ([`Preview::step`]).
+    halvings: Vec<(Pixels, f64)>,
 }
+
+/// The time a step of a drag is corrected in, at most, by [`STEP_COST`]: about one frame's
+/// share of a 60 Hz screen's work over two frames.
+pub const STEP_NANOS: f64 = 30_000_000.0;
+
+/// What a pixel costs to correct, in nanoseconds, by what the corrections take: brightness and
+/// contrast alone (a table per level), with temperature or saturation (each pixel mixed), and
+/// added for sharpness. Measured with a release build on a 16-core Intel x86_64 at load under
+/// 50 % (a 2000 by 1500 picture: 12 ms, 290 ms, and 225 to 249 ms with sharpness), rounded up.
+pub const STEP_COST: (f64, f64, f64) = (5.0, 100.0, 85.0);
+
+/// The shorter side the halvings of a preview stop at.
+pub const STEP_SIDE: u32 = 32;
 
 impl Preview {
     /// The picture file `bytes` (as [`decode_layer`] reads it) reduced, by halving each side,
@@ -308,25 +325,68 @@ impl Preview {
         {
             shift += 1;
         }
-        if shift == 0 {
-            return Ok(Self {
-                pixels: full,
-                scale: 1.0,
-            });
-        }
-        let budget = u64::from(reduce::halved(w, shift)) * u64::from(reduce::halved(h, shift));
-        let plan = reduce::plan(w, h, budget)?;
-        let mut rows = reduce::Rows::new(plan);
-        for row in full.to_rgba8().chunks_exact(w as usize * 4) {
-            rows.push(row);
-        }
-        let pixels = Pixels {
-            width: plan.out_width(),
-            height: plan.out_height(),
-            samples: Samples::Eight(rows.finish()?),
+        let pixels = if shift == 0 {
+            full
+        } else {
+            halved(&full, shift)?
         };
         let scale = f64::from(pixels.width) / f64::from(w);
-        Ok(Self { pixels, scale })
+        let mut halvings = Vec::new();
+        let mut last = &pixels;
+        while last.width.min(last.height) / 2 >= STEP_SIDE {
+            let next = halved(last, 1)?;
+            let next_scale = f64::from(next.width) / f64::from(w);
+            halvings.push((next, next_scale));
+            last = &halvings[halvings.len() - 1].0;
+        }
+        Ok(Self {
+            pixels,
+            scale,
+            halvings,
+        })
+    }
+
+    /// The size a step of a drag under `corrections` is corrected at: the largest of the
+    /// reduced picture and its halvings whose pixels cost at most [`STEP_NANOS`] by
+    /// [`STEP_COST`], or the smallest halving.
+    #[must_use]
+    pub fn step_size(&self, corrections: &Corrections) -> (u32, u32) {
+        let (pixels, _) = self.step_source(corrections);
+        (pixels.width, pixels.height)
+    }
+
+    fn step_source(&self, c: &Corrections) -> (&Pixels, f64) {
+        let (table, mixed, sharp) = STEP_COST;
+        let mut cost = if c.temperature != 6500 || c.saturation != 100_000 {
+            mixed
+        } else {
+            table
+        };
+        if c.sharpness != 0 {
+            cost += sharp;
+        }
+        let fits = |p: &Pixels| (f64::from(p.width) * f64::from(p.height)) * cost <= STEP_NANOS;
+        std::iter::once((&self.pixels, self.scale))
+            .chain(self.halvings.iter().map(|(p, s)| (p, *s)))
+            .find(|(p, _)| fits(p))
+            .or_else(|| self.halvings.last().map(|(p, s)| (p, *s)))
+            .unwrap_or((&self.pixels, self.scale))
+    }
+
+    /// A step of a drag: the picture under `corrections` at [`Preview::step_size`], to be drawn
+    /// at the drawn size until the drag rests and [`Preview::correct`] gives the full preview.
+    ///
+    /// # Errors
+    ///
+    /// [`CorrectError::Value`] for a value outside its range.
+    pub fn step(&self, corrections: &Corrections) -> Result<Pixels, CorrectError> {
+        corrections.check().map_err(CorrectError::Value)?;
+        let (pixels, scale) = self.step_source(corrections);
+        Ok(Pixels {
+            width: pixels.width,
+            height: pixels.height,
+            samples: Samples::Eight(correct_scaled(pixels, corrections, scale)?),
+        })
     }
 
     /// The reduced picture's size in pixels.
@@ -349,6 +409,22 @@ impl Preview {
             samples: Samples::Eight(correct_scaled(&self.pixels, corrections, self.scale)?),
         })
     }
+}
+
+/// `pixels` halved `shift` times, each output pixel the mean of the block it covers.
+fn halved(pixels: &Pixels, shift: u32) -> Result<Pixels, ImageError> {
+    let (w, h) = (pixels.width, pixels.height);
+    let budget = u64::from(reduce::halved(w, shift)) * u64::from(reduce::halved(h, shift));
+    let plan = reduce::plan(w, h, budget)?;
+    let mut rows = reduce::Rows::new(plan);
+    for row in pixels.to_rgba8().chunks_exact(w as usize * 4) {
+        rows.push(row);
+    }
+    Ok(Pixels {
+        width: plan.out_width(),
+        height: plan.out_height(),
+        samples: Samples::Eight(rows.finish()?),
+    })
 }
 
 /// The format of a picture file by its signature.
