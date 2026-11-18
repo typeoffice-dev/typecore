@@ -344,3 +344,35 @@ const SHARPEN_PREVIEW_LEVELS: u8 = 21;
 /// The most a softened preview of the picture four times larger differs from the full
 /// correction reduced, in levels: the box average and the blur do not commute exactly.
 const PREVIEW_LEVELS: u8 = 7;
+
+/// A drag's step is corrected at the largest halving whose pixels keep to the step's time by
+/// the stated cost: the drawn size for brightness alone on a small picture, a halving once the
+/// corrections cost more per pixel; at the drawn size a step is the preview itself.
+#[test]
+fn a_drag_step_keeps_to_a_frame_and_rests_at_the_drawn_size() {
+    let big = fs::read(saved().join("big.png")).expect("big.png");
+    let preview = Preview::new(&big, 1024, 768).expect("a preview");
+    let light = Corrections {
+        brightness: 20_000,
+        ..Corrections::NEUTRAL
+    };
+    let heavy = Corrections {
+        sharpness: 50_000,
+        saturation: 150_000,
+        ..light
+    };
+    assert_eq!(preview.step_size(&light), (1024, 768));
+    assert_eq!(
+        preview.step(&light).expect("a step").to_rgba8(),
+        preview.correct(&light).expect("at rest").to_rgba8()
+    );
+    let (w, h) = preview.step_size(&heavy);
+    assert!(w < 1024 && h < 768, "{w} by {h}");
+    let (table, mixed, sharp) = slideglance_image::corrections::STEP_COST;
+    assert!(table < mixed && sharp > 0.0);
+    assert!(
+        f64::from(w) * f64::from(h) * (mixed + sharp) <= slideglance_image::corrections::STEP_NANOS
+    );
+    let step = preview.step(&heavy).expect("a step");
+    assert_eq!((step.width, step.height), (w, h));
+}
