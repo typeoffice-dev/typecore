@@ -9,6 +9,7 @@ corrected picture.
 ```bash
 ./run.sh <out-dir> [<HD Photo file>] [<deck>...]
 python3 -I drive.py <deck dir> <shot dir> <tools dir> <deck>...
+python3 -I reset.py <deck dir> <shot dir> <tools dir>
 ```
 
 `make_decks.py` writes the decks: one 256 by 192 px test picture per slide (gray, red, green and
@@ -34,6 +35,7 @@ build `ax`, `mouse` and `ppt-windows` as `../shape-editing/README.md` says.
 | `pc-reread` | corrections stated with the layer the same part as the blip, read in the pane |
 | `pc-kinds` | a JPEG picture, a picture with alpha, a picture four times larger drawn at the same size, the test picture drawn twice as large, temperatures 4700 K and 1500 K |
 | `pc-soften`, `pc-soften-tall` | 선명도 -50 % on grey fields (a white 4 by 4 block, a step from 64 to 192) of 256x192, 512x128, 128x512, 400x300, 512x512 and 192x256 pixels; the tall fields are drawn 400 pt tall so the driver can click them (each plan row gives the picture's centre) |
+| `pc-reset` | per slide one picture drawn 300 by 150 pt with 선명도 25 %, 밝기 and 대비 20 %, 채도 150 %, 온도 7200 K, 회색조, 투명도 30 %, a layer of its own (the test picture mirrored) and an outer shadow; `reset.py` presses the pane's two 원래대로 and the ribbon's 그림 원래대로 and 그림 및 크기 원래대로, one a slide, and on the slides the plan marks `drag` holds 밝기's slider, drags it, posts Escape (`drag` only) and lets go |
 
 ## Results
 
@@ -72,3 +74,16 @@ PowerPoint 16.114 for Mac, macOS 26.6, 2026-11-18.
   (1.122, 1, 0.870), 7200 K (1.034, 1, 0.967), 5900 K (0.983, 1, 1.141), 5300 K (0.95, 1.02, 1.31),
   white clipped.
 - Through accessibility the 온도 field takes a value only on its second setting in a session.
+- **What each 원래대로 takes off** (`pc-reset`, the pane read before and after, the saved copy):
+  그림 수정's takes off `sharpenSoften` and `brightnessContrast` and keeps 온도, 채도, 회색조,
+  투명도 (`alphaModFix`), the shadow and the size. 그림 색's takes off `colorTemperature`,
+  `saturation` and the recolouring (`grayscl`) and keeps 선명도, 밝기, 대비, 투명도, the shadow and
+  the size. The ribbon's 그림 원래대로 makes the picture its layer (the blip is the layer's pixels,
+  the extension and its layer relationship gone), takes off the recolouring, `alphaModFix` and the
+  effects (`effectLst`), and keeps the size (3810000 by 1905000 EMU). 그림 및 크기 원래대로 does the
+  same and sets the size to the picture's own (1625600 by 1219200 EMU for 256 by 192 px, 144 px an
+  inch).
+- **Escape while a correction slider is held cancels nothing.** 밝기 dragged from 20 % to 77 % and
+  Escape posted with the button down: the row shows 77 %, letting go keeps it, and the saved copy
+  states `bright="77000"`. After the Escape PowerPoint stays in the slider's tracking when the
+  button is let go, until the next click.

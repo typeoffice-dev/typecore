@@ -17,6 +17,7 @@ shows whether PowerPoint drew the blip or the layer.
 | `pc-open-hd-wdp` | the same with the layer the HD Photo file named on the command line (only when one is named) |
 | `pc-open-self` | blip the test picture; layer the test picture as PNG under the hdphoto relationship; brightness +40 % |
 | `pc-plain` | the test picture with no correction, for picking corrections on screen |
+| `pc-reset` | per slide the test picture stating every correction (a layer of its own), 회색조, 30 % transparency and a shadow, drawn at another aspect: what each 원래대로 takes off (`reset.py`), and a last slide with nothing stated for a slider dragged and cancelled |
 """
 
 import colorsys
@@ -273,6 +274,58 @@ def screen_deck(out, name, plan):
         json.dump(rows, f, ensure_ascii=False, indent=1)
 
 
+# Every correction, stated with a layer of its own (the mirrored test picture), so the pane reads
+# them: what each 원래대로 takes off.
+RESET_EFFECTS = [
+    ("sharpenSoften", {"amount": 25000}),
+    ("colorTemperature", {"colorTemp": 7200}),
+    ("saturation", {"sat": 150000}),
+    ("brightnessContrast", {"bright": 20000, "contrast": 20000}),
+]
+# What each pc-reset slide presses: a 원래대로 of the pane by its section, the ribbon's two, and
+# the cancelled drag of the last slide.
+RESETS = ["그림 수정", "그림 색", "그림 원래대로", "그림 및 크기 원래대로", "drag"]
+
+
+def reset_picture(stated):
+    """A picture with the corrections, 회색조, 70 % opacity and an outer shadow when `stated`,
+    drawn 300 by 150 pt (not the picture's own aspect), between the screen markers."""
+    if not stated:
+        return markers() + picture(None)
+    ext = (
+        f'<a:extLst><a:ext uri="{EXT_URI}"><a14:imgProps xmlns:a14="{A14}">'
+        f'<a14:imgLayer r:embed="rId3">{effects_xml(RESET_EFFECTS)}</a14:imgLayer>'
+        "</a14:imgProps></a:ext></a:extLst>"
+    )
+    x, y = 72 * EMU_PER_PT, 72 * EMU_PER_PT
+    return markers() + (
+        '<p:pic><p:nvPicPr><p:cNvPr id="2" name="Probe"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+        f'<p:blipFill><a:blip r:embed="rId2"><a:alphaModFix amt="70000"/><a:grayscl/>{ext}</a:blip>'
+        '<a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+        f'<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{300 * EMU_PER_PT}" cy="{150 * EMU_PER_PT}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:effectLst><a:outerShdw blurRad="50800" dist="38100" '
+        'dir="2700000" algn="tl" rotWithShape="0"><a:prstClr val="black"><a:alpha val="40000"/></a:prstClr>'
+        "</a:outerShdw></a:effectLst></p:spPr></p:pic>"
+    )
+
+
+def reset_deck(out):
+    slides = []
+    for press in RESETS:
+        stated = press != "drag"
+        media = {"test.png": png(W, H, test_pixel)}
+        rels = [("rId1", LAYOUT_REL, "../slideLayouts/slideLayout7.xml"), ("rId2", IMAGE_REL, "../media/test.png")]
+        if stated:
+            media["mirrored.png"] = png(W, H, mirrored_pixel)
+            rels.append(("rId3", HDPHOTO_REL, "../media/mirrored.png"))
+        slides.append(Slide(slide_xml(reset_picture(stated)), relationships(*rels), media))
+    write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(out, "pc-reset.pptx"), slides)
+    with open(os.path.join(out, "pc-reset.json"), "w") as f:
+        centre = [1 + 300 / 2 / 72, 1 + 150 / 2 / 72]
+        plain = [1 + W / 2 / 72, 1 + H / 2 / 72]
+        json.dump([{"press": p, "centre": plain if p == "drag" else centre} for p in RESETS], f, ensure_ascii=False, indent=1)
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -288,6 +341,7 @@ def main():
         with open(sys.argv[2], "rb") as f:
             one(out, "pc-open-hd-wdp", bright, (HDPHOTO_REL, "hdphoto1.wdp", f.read()))
     one(out, "pc-plain", None)
+    reset_deck(out)
     for name, plan in SCREEN.items():
         screen_deck(out, name, plan)
 
