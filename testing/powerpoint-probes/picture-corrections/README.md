@@ -34,6 +34,7 @@ build `ax`, `mouse` and `ppt-windows` as `../shape-editing/README.md` says.
 | `pc-source` | blip the test picture, layer the test picture mirrored, brightness set on screen |
 | `pc-reread` | corrections stated with the layer the same part as the blip, read in the pane |
 | `pc-kinds` | a JPEG picture, a picture with alpha, a picture four times larger drawn at the same size, the test picture drawn twice as large, temperatures 4700 K and 1500 K |
+| `pc-alpha` | the test picture with an alpha that does not follow its colour (`mixed_alpha_pixel`, every level on each row), under 온도 4700 K (set twice) and 8800 K, 선명도 50 % and -50 %, 밝기 -40 % and 40 %, 대비 40 % and -40 %, 채도 50 % and 300 %, 온도 8800 K with 밝기 40 %, 선명도 50 % with 대비 -40 % |
 | `pc-soften`, `pc-soften-tall` | 선명도 -50 % on grey fields (a white 4 by 4 block, a step from 64 to 192) of 256x192, 512x128, 128x512, 400x300, 512x512 and 192x256 pixels; the tall fields are drawn 400 pt tall so the driver can click them (each plan row gives the picture's centre) |
 | `pc-reset` | per slide one picture drawn 300 by 150 pt with 선명도 25 %, 밝기 and 대비 20 %, 채도 150 %, 온도 7200 K, 회색조, 투명도 30 %, a layer of its own (the test picture mirrored) and an outer shadow; `reset.py` presses the pane's two 원래대로 and the ribbon's 그림 원래대로 and 그림 및 크기 원래대로, one a slide, and on the slides the plan marks `drag` holds 밝기's slider, drags it, posts Escape (`drag` only) and lets go |
 
@@ -70,6 +71,15 @@ PowerPoint 16.114 for Mac, macOS 26.6, 2026-11-18.
   picture that transparent.
 - **선명도** sharpens with a profile fixed in pixels (the same on the picture four times larger) and
   softens with a blur whose reach grows with the picture's size; the drawn size changes nothing.
+- **A partly transparent pixel** (`pc-alpha`, `pc-kinds`) is written as its corrected colour
+  multiplied by its alpha, rounded to a whole level and divided by that alpha again: compared on
+  the colour multiplied by alpha, brightness, saturation, temperature and the pairs are within
+  one level of every pixel, contrast and softening within two or three. Every correction but two
+  works on the straight colour: temperature starts from the colour multiplied by alpha, and
+  sharpening keeps alpha and moves the straight colour away from the blur of the neighbourhood,
+  each neighbour weighed by its alpha (within one level on all but 15 of 49,152 pixels); softening
+  blurs the colour multiplied by alpha, and alpha with it. A fully transparent pixel keeps no
+  colour: under 대비 -80 %, which gives it alpha 97, it is written black.
 - **온도** scales each channel in linear light, green about 1: 11200 K (1.234, 1, 0.722), 8800 K
   (1.122, 1, 0.870), 7200 K (1.034, 1, 0.967), 5900 K (0.983, 1, 1.141), 5300 K (0.95, 1.02, 1.31),
   white clipped.

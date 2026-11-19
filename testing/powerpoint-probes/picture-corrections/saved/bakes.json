@@ -454,5 +454,119 @@
     "bright": -20000
    }
   }
+ },
+ {
+  "bake": "pc-alpha-1.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "colorTemperature": {
+    "colorTemp": 4700
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-3.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "colorTemperature": {
+    "colorTemp": 8800
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-4.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 50000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-5.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": -50000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-6.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "brightnessContrast": {
+    "bright": -40000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-7.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "brightnessContrast": {
+    "bright": 40000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-8.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "brightnessContrast": {
+    "contrast": 40000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-9.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "brightnessContrast": {
+    "contrast": -40000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-10.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "saturation": {
+    "sat": 50000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-11.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "saturation": {
+    "sat": 300000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-12.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "colorTemperature": {
+    "colorTemp": 8800
+   },
+   "brightnessContrast": {
+    "bright": 40000
+   }
+  }
+ },
+ {
+  "bake": "pc-alpha-13.png",
+  "original": "alpha-mixed.png",
+  "effects": {
+   "sharpenSoften": {
+    "amount": 50000
+   },
+   "brightnessContrast": {
+    "contrast": -40000
+   }
+  }
  }
 ]
