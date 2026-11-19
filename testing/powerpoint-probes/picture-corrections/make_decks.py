@@ -103,6 +103,12 @@ def alpha_pixel(x, y):
     return (*test_pixel(x, y), 255 - x)
 
 
+def mixed_alpha_pixel(x, y):
+    """The test picture with an alpha that does not follow its colour: every level from 0 to 255
+    on each row, in another order on each."""
+    return (*test_pixel(x, y), (x * 7 + y * 13) % 256)
+
+
 def big_pixel(x, y):
     """The test picture enlarged four times, each pixel a 4 by 4 block."""
     return test_pixel(x // 4, y // 4)
@@ -213,6 +219,23 @@ SCREEN = {
         ([], ("온도", "4700"), "png"),
         ([], ("온도", "1500"), "png"),
     ],
+    # Partly transparent pixels under each correction: the test picture with an alpha that does
+    # not follow its colour (`mixed_alpha_pixel`).
+    "pc-alpha": [
+        ([], ("온도", "4700"), "alpha-mixed"),
+        ([], ("온도", "4700"), "alpha-mixed"),
+        ([], ("온도", "8800"), "alpha-mixed"),
+        ([], ("선명도", "50%"), "alpha-mixed"),
+        ([], ("선명도", "-50%"), "alpha-mixed"),
+        ([], ("밝기", "-40%"), "alpha-mixed"),
+        ([], ("밝기", "40%"), "alpha-mixed"),
+        ([], ("대비", "40%"), "alpha-mixed"),
+        ([], ("대비", "-40%"), "alpha-mixed"),
+        ([], ("채도", "50%"), "alpha-mixed"),
+        ([], ("채도", "300%"), "alpha-mixed"),
+        ([], [["온도", "8800"], ["밝기", "40%"]], "alpha-mixed"),
+        ([], [["선명도", "50%"], ["대비", "-40%"]], "alpha-mixed"),
+    ],
 }
 
 
@@ -237,6 +260,8 @@ def screen_media(kind):
         return "test.jpeg", jpeg_of(png(W, H, test_pixel)), (W, H)
     if kind == "alpha":
         return "alpha.png", png_rgba(W, H, alpha_pixel), (W, H)
+    if kind == "alpha-mixed":
+        return "alpha-mixed.png", png_rgba(W, H, mixed_alpha_pixel), (W, H)
     if kind == "big":
         return "big.png", png(4 * W, 4 * H, big_pixel), (W, H)
     if kind == "wide":

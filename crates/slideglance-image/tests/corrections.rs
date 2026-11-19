@@ -6,11 +6,26 @@
 use std::fs;
 use std::path::PathBuf;
 
-use slideglance_image::MAX_PIXELS;
 use slideglance_image::corrections::{
-    CorrectError, Corrections, Preview, Refusal, correct_file, correct_pixels, decode_layer,
-    refusal,
+    Corrections, Preview, Refusal, correct_file, correct_pixels, decode_layer, refusal,
 };
+use slideglance_image::{Pixels, Samples};
+
+/// How far apart two RGBA pixels are, sample by sample: a colour sample, where either pixel is
+/// partly transparent, by its value multiplied by its own pixel's alpha (as PowerPoint 16.114
+/// writes such a pixel, `pc-alpha`, and as it is drawn), every other sample by its value.
+fn sample_differences(ours: &[u8; 4], theirs: &[u8; 4]) -> [u8; 4] {
+    let opaque = |a: u8| a == 0 || a == u8::MAX;
+    let partial = !opaque(ours[3]) || !opaque(theirs[3]);
+    let premultiplied = |v: u8, a: u8| (u16::from(v) * u16::from(a) + 127) / 255;
+    std::array::from_fn(|i| {
+        if partial && i < 3 {
+            premultiplied(ours[i], ours[3]).abs_diff(premultiplied(theirs[i], theirs[3])) as u8
+        } else {
+            ours[i].abs_diff(theirs[i])
+        }
+    })
+}
 
 fn saved() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -54,10 +69,10 @@ fn corrections(effects: &serde_json::Value) -> Corrections {
 }
 
 /// Per bake as measured: the samples (R, G, B and A of every pixel) more than one level off,
-/// the samples one level off, and the largest difference. One level is the platform's own
+/// the samples one level off, and the largest difference, a partly transparent pixel's colour
+/// compared multiplied by its alpha ([`sample_differences`]). One level is the platform's own
 /// arithmetic; contrast differs by more where its curve is steep (one lookup level is several
-/// output levels there); a JPEG original by the decoders' pixels; a partly transparent pixel by
-/// up to the recorded maximum.
+/// output levels there); a JPEG original by the decoders' pixels.
 const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-bright-1.png", 0, 10816, 1),
     ("pc-bright-2.png", 0, 13184, 1),
@@ -65,7 +80,7 @@ const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-bright-4.png", 0, 8544, 1),
     ("pc-bright-5.png", 0, 14592, 1),
     ("pc-bright-6.png", 0, 4032, 1),
-    ("pc-contrast-1.png", 160, 41571, 2),
+    ("pc-contrast-1.png", 0, 832, 1),
     ("pc-contrast-2.png", 448, 1792, 2),
     ("pc-contrast-3.png", 0, 2752, 1),
     ("pc-contrast-4.png", 192, 2624, 2),
@@ -84,9 +99,9 @@ const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-temp-5.png", 0, 18094, 1),
     ("pc-temp-6.png", 0, 6224, 1),
     ("pc-kinds-1.png", 5912, 25309, 3),
-    ("pc-kinds-2.png", 15072, 41504, 95),
-    ("pc-kinds-6.png", 17664, 35680, 127),
-    ("pc-kinds-7.png", 1440, 66803, 159),
+    ("pc-kinds-2.png", 0, 11472, 1),
+    ("pc-kinds-6.png", 0, 6880, 1),
+    ("pc-kinds-7.png", 0, 576, 1),
     ("pc-kinds-9.png", 0, 2944, 1),
     ("pc-kinds-10.png", 0, 13646, 1),
     ("pc-pairs-1.png", 256, 1152, 2),
@@ -111,6 +126,23 @@ const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-kinds-3.png", 2, 30546, 2),
     ("pc-kinds-4.png", 22614, 137825, 4),
     ("pc-kinds-5.png", 15, 4443, 2),
+    // Partly transparent pixels (`pc-alpha`, an alpha that does not follow the colour): the
+    // temperatures 4700 K and 8800 K, sharpen 50 %, soften -50 %, brightness -40 % and 40 %,
+    // contrast 40 % and -40 %, saturation 50 % and 300 %, 8800 K with brightness 40 %, sharpen
+    // 50 % with contrast -40 %. Sharpening is off by more on 15 pixels where a colour band meets
+    // the next at a sharp change of alpha; softening by up to 3 where it blurs alpha by a level.
+    ("pc-alpha-1.png", 0, 4821, 1),
+    ("pc-alpha-3.png", 0, 4180, 1),
+    ("pc-alpha-4.png", 15, 6949, 10),
+    ("pc-alpha-5.png", 3853, 22813, 3),
+    ("pc-alpha-6.png", 0, 14788, 1),
+    ("pc-alpha-7.png", 0, 9520, 1),
+    ("pc-alpha-8.png", 139, 1353, 2),
+    ("pc-alpha-9.png", 103, 1230, 3),
+    ("pc-alpha-10.png", 0, 6745, 1),
+    ("pc-alpha-11.png", 0, 7056, 1),
+    ("pc-alpha-12.png", 0, 11657, 1),
+    ("pc-alpha-13.png", 183, 2291, 10),
     // PowerPoint 16.114 computing its own deck's pictures again from the HD Photo layers it
     // kept: the same rules applied to the decoded layer, no sample past one level.
     ("pc-rebake-1.png", 0, 12591, 1),
@@ -124,36 +156,24 @@ fn bakes_stay_within_their_recorded_bounds() {
         serde_json::from_slice(&fs::read(saved().join("bakes.json")).expect("bakes.json"))
             .expect("json");
     let mut report = Vec::new();
-    let mut refused = Vec::new();
     for case in list.as_array().expect("a list") {
         let bake = case["bake"].as_str().expect("bake");
         let original = fs::read(saved().join(case["original"].as_str().expect("original")))
             .expect("the original");
         let c = corrections(&case["effects"]);
-        // A picture with partial transparency is refused; its rule is still held to the bake.
-        let (w1, h1, a) = match correct_file(&original, &c) {
-            Ok(ours) => rgba(&ours),
-            Err(CorrectError::Refused(Refusal::PartialTransparency)) => {
-                refused.push(bake.to_string());
-                let pixels = decode_layer(&original, MAX_PIXELS).expect("decoded");
-                (
-                    pixels.width,
-                    pixels.height,
-                    correct_pixels(&pixels, &c).expect("corrected"),
-                )
-            }
-            Err(e) => panic!("{bake}: {e}"),
-        };
+        let ours = correct_file(&original, &c).unwrap_or_else(|e| panic!("{bake}: {e}"));
+        let (w1, h1, a) = rgba(&ours);
         let (w2, h2, b) = rgba(&fs::read(saved().join(bake)).expect("the bake"));
         assert_eq!((w1, h1), (w2, h2), "{bake}: size");
         let (mut one, mut more, mut max) = (0usize, 0usize, 0u8);
-        for (x, y) in a.iter().zip(&b) {
-            let d = x.abs_diff(*y);
-            max = max.max(d);
-            match d {
-                0 => {}
-                1 => one += 1,
-                _ => more += 1,
+        for (x, y) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
+            for d in sample_differences(x, y) {
+                max = max.max(d);
+                match d {
+                    0 => {}
+                    1 => one += 1,
+                    _ => more += 1,
+                }
             }
         }
         report.push((bake.to_string(), more, one, max));
@@ -173,34 +193,60 @@ fn bakes_stay_within_their_recorded_bounds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert_eq!(
-        refused,
-        ["pc-kinds-2.png", "pc-kinds-6.png", "pc-kinds-7.png"]
-    );
 }
 
-/// A picture with a pixel neither opaque nor fully transparent takes no corrections, with the
-/// reason an editor shows; an opaque one, and the HD Photo layer PowerPoint kept, take them.
+/// A picture with pixels neither opaque nor fully transparent takes corrections as an opaque
+/// one does, as does the HD Photo layer PowerPoint kept; one that does not decode is refused
+/// with why.
 #[test]
-fn a_picture_with_partial_transparency_is_refused_with_its_reason() {
-    let alpha = fs::read(saved().join("alpha.png")).expect("alpha.png");
-    assert_eq!(refusal(&alpha), Some(Refusal::PartialTransparency));
-    assert_eq!(
-        Refusal::PartialTransparency.to_string(),
-        "corrections of a picture with partial transparency are not built yet"
-    );
+fn a_partly_transparent_picture_takes_corrections() {
+    for picture in [
+        "alpha.png",
+        "alpha-mixed.png",
+        "test.png",
+        "big.png",
+        "pc-rebake-1.wdp",
+    ] {
+        let bytes = fs::read(saved().join(picture)).expect("the picture");
+        assert_eq!(refusal(&bytes), None, "{picture}");
+    }
+    assert!(matches!(
+        refusal(b"not a picture"),
+        Some(Refusal::Unreadable(_))
+    ));
+}
+
+/// A partly transparent pixel is written as its colour multiplied by its alpha, rounded to a
+/// whole level and divided again: a grey of level 196 at alpha 59 brightened 20 % is written as
+/// one of the levels a whole multiple by 59 gives, the multiple nearest the opaque grey's.
+#[test]
+fn a_partly_transparent_pixel_is_written_through_its_multiple_by_alpha() {
+    let pixels = |rgba: [u8; 4]| Pixels {
+        width: 1,
+        height: 1,
+        samples: Samples::Eight(rgba.to_vec()),
+    };
     let c = Corrections {
         brightness: 20_000,
         ..Corrections::NEUTRAL
     };
-    assert!(matches!(
-        correct_file(&alpha, &c),
-        Err(CorrectError::Refused(Refusal::PartialTransparency))
-    ));
-    for opaque in ["test.png", "big.png", "pc-rebake-1.wdp"] {
-        let bytes = fs::read(saved().join(opaque)).expect("the picture");
-        assert_eq!(refusal(&bytes), None, "{opaque}");
-    }
+    let opaque = correct_pixels(&pixels([196, 196, 196, 255]), &c).expect("corrected");
+    let partial = correct_pixels(&pixels([196, 196, 196, 59]), &c).expect("corrected");
+    assert_eq!(partial[3], 59);
+    let level_of_multiple = |p: f64| (p * 255.0 / 59.0).round() as u8;
+    let multiple = (0..=59)
+        .map(f64::from)
+        .find(|&p| level_of_multiple(p) == partial[0])
+        .unwrap_or_else(|| {
+            panic!(
+                "{} is no whole multiple of alpha 59 divided again",
+                partial[0]
+            )
+        });
+    assert!(
+        (multiple - f64::from(opaque[0]) * 59.0 / 255.0).abs() <= 1.0,
+        "{partial:?} against {opaque:?}"
+    );
 }
 
 /// A broken HD Photo layer, cut short or with offsets and lengths past the file, ends in an
@@ -403,4 +449,31 @@ fn a_drag_step_of_a_picture_drawn_small_costs_its_drawn_size() {
     let (w, h) = preview.step_size_for(&heavy, (300, 200));
     assert!(w <= 512 && h <= 384, "{w} by {h}");
     assert_eq!((w, h), preview.step_size(&heavy).min((512, 384)));
+}
+
+/// A partly transparent picture is previewed as it is corrected: at its own size the preview is
+/// the corrected picture, and halved it is the picture halved and then corrected, its alpha kept.
+#[test]
+fn a_partly_transparent_picture_is_previewed_as_it_is_corrected() {
+    let mixed = fs::read(saved().join("alpha-mixed.png")).expect("alpha-mixed.png");
+    let c = Corrections {
+        brightness: 20_000,
+        temperature: 8800,
+        ..Corrections::NEUTRAL
+    };
+    let full = Preview::new(&mixed, 256, 192).expect("a preview");
+    let (_, _, ours) = rgba(&correct_file(&mixed, &c).expect("corrected"));
+    assert_eq!(full.correct(&c).expect("previewed").to_rgba8(), ours);
+    let half = Preview::new(&mixed, 128, 96).expect("a preview");
+    assert_eq!(half.size(), (128, 96));
+    let halved = decode_layer(&mixed, 128 * 96).expect("halved");
+    let previewed = half.correct(&c).expect("previewed").to_rgba8();
+    assert_eq!(previewed, correct_pixels(&halved, &c).expect("corrected"));
+    assert!(
+        previewed
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0 && p[3] != 255)
+    );
 }
