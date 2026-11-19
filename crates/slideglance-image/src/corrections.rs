@@ -9,14 +9,15 @@
 //! gamma. They apply in one order whatever order they were set in: sharpness, temperature,
 //! saturation, brightness, contrast, which is also the order the file states them in.
 //!
-//! - **Sharpness** `a` in [-1, 1], on linear light multiplied by alpha, each colour channel and
-//!   alpha alike, a pixel past the picture's edge taking the value of the nearest edge pixel; the
-//!   result is divided by its alpha again and clamped to [0, 1]. A Gaussian `G` of standard
-//!   deviation `σ`, each pixel's weight the Gaussian integrated over that pixel, `ceil(3σ)` pixels
-//!   each side (at least one) and normalized to 1, applied along rows and then columns, makes
-//!   both: sharpen (`a > 0`) is `in + a (in - G(in))` with `σ = 4a` pixels, whatever the
-//!   picture's size; soften (`a < 0`) is `G(in)` with `σ = 0.005 |a|` times the picture's longer
-//!   side in pixels.
+//! - **Sharpness** `a` in [-1, 1]. A Gaussian `G` of standard deviation `σ`, each pixel's
+//!   weight the Gaussian integrated over that pixel, `ceil(3σ)` pixels each side (at least one)
+//!   and normalized to 1, applied along rows and then columns to linear light multiplied by
+//!   alpha and to alpha, a pixel past the picture's edge taking the value of the nearest edge
+//!   pixel, makes both. Soften (`a < 0`) is that blur with `σ = 0.005 |a|` times the picture's
+//!   longer side in pixels, divided by the blurred alpha. Sharpen (`a > 0`), `σ = 4a` pixels
+//!   whatever the picture's size, keeps each pixel's alpha and moves its straight colour `c`
+//!   away from the blur of its neighbourhood, `B` (the blurred colour over the blurred alpha):
+//!   `c + a (c - B)`, clamped to [0, 1].
 //! - **Temperature** `T` kelvin, neutral at 6500 K. Below it, with `a = (T - 1500) / 5000` and
 //!   `s = 1 - a`: red times `1 - 0.2 s`, green over `1 - 0.25 s²`, blue over `a`, each kept at 1
 //!   once it reaches its divisor (red: once it reaches 1; at 1500 K a blue of 0 stays 0). Above it, a mix by
@@ -40,10 +41,14 @@
 //! sharpness is held to the bounds recorded in this crate's `tests/corrections.rs`; contrast
 //! is within two levels except where its curve is steepest (up to five at +80 %), since one
 //! lookup level is several output levels there; a JPEG original differs further by the decoders'
-//! pixels (up to three levels); a partly transparent pixel is not held to a bound. The last level
-//! depends on the platform's own image arithmetic, which is why the bound is one level and not
-//! zero. The display gamma is fixed at 2.2, the value on common displays. A fully transparent
-//! pixel is written black.
+//! pixels (up to three levels). A partly transparent pixel is written as its colour multiplied by
+//! the alpha written, rounded to a whole level and divided by that alpha again, and is held to
+//! the same bounds on that multiplied colour (`pc-alpha`: one level under brightness,
+//! saturation, temperature and sharpening on all but 15 of 49,152 pixels, two under contrast
+//! and softening); its straight colour can then move by up to 255 over its alpha. The last
+//! level depends on the platform's own image arithmetic, which is why the bound is one level
+//! and not zero. The display gamma is fixed at 2.2, the value on common displays. A fully
+//! transparent pixel is written black.
 //!
 //! Arithmetic is `f64` with `libm` (the reduced blur's pictures `f32`), so every target gives the
 //! same bytes. The picture is decoded under the crate's pixel budget ([`crate::MAX_PIXELS`]), so a
@@ -160,9 +165,6 @@ impl Error for CorrectionsError {}
 /// the settings it disables ([`refusal`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// A pixel is neither opaque nor fully transparent: corrections of such a picture are not
-    /// built (PowerPoint 16.114 computes them in a way not held to a bound here).
-    PartialTransparency,
     /// The picture, or the HD Photo layer PowerPoint kept, cannot be read or is past the pixel
     /// budget.
     Unreadable(String),
@@ -173,9 +175,6 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::PartialTransparency => f.write_str(
-                "corrections of a picture with partial transparency are not built yet",
-            ),
             Self::Unreadable(why) => write!(f, "the picture cannot be corrected: {why}"),
             Self::TooLarge => f.write_str(
                 "the picture is too large to sharpen or soften within the memory corrections may use",
@@ -188,27 +187,9 @@ impl fmt::Display for Refusal {
 /// corrections; `None` when it takes them. Decodes the picture, so the work is one decoding.
 #[must_use]
 pub fn refusal(bytes: &[u8]) -> Option<Refusal> {
-    match decode_layer(bytes, MAX_PIXELS) {
-        Ok(pixels) => refusal_of(&pixels),
-        Err(e) => Some(Refusal::Unreadable(e.to_string())),
-    }
-}
-
-/// Why the decoded picture `pixels` takes no corrections.
-fn refusal_of(pixels: &Pixels) -> Option<Refusal> {
-    let partial = match &pixels.samples {
-        Samples::Eight(v) => v
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|p| p[3] != 0 && p[3] != u8::MAX),
-        Samples::Sixteen(v) => v
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|p| p[3] != 0 && p[3] != u16::MAX),
-    };
-    partial.then_some(Refusal::PartialTransparency)
+    decode_layer(bytes, MAX_PIXELS)
+        .err()
+        .map(|e| Refusal::Unreadable(e.to_string()))
 }
 
 /// Why a picture could not be corrected.
@@ -248,14 +229,11 @@ impl From<ImageError> for CorrectError {
 ///
 /// # Errors
 ///
-/// [`CorrectError`] for a value outside its range, a picture that does not decode or takes no
-/// corrections ([`Refusal`]), or an encoding failure.
+/// [`CorrectError`] for a value outside its range, a picture that does not decode, one too
+/// large to sharpen or soften ([`Refusal::TooLarge`]), or an encoding failure.
 pub fn correct_file(bytes: &[u8], corrections: &Corrections) -> Result<Vec<u8>, CorrectError> {
     corrections.check().map_err(CorrectError::Value)?;
     let pixels = decode_layer(bytes, MAX_PIXELS)?;
-    if let Some(refusal) = refusal_of(&pixels) {
-        return Err(CorrectError::Refused(refusal));
-    }
     let rgba = correct_pixels(&pixels, corrections)?;
     encode_png(pixels.width, pixels.height, &rgba)
 }
@@ -310,13 +288,9 @@ impl Preview {
     ///
     /// # Errors
     ///
-    /// [`CorrectError::Image`] for a file that does not decode, [`CorrectError::Refused`] for a
-    /// picture that takes no corrections.
+    /// [`CorrectError::Image`] for a file that does not decode.
     pub fn new(bytes: &[u8], width: u32, height: u32) -> Result<Self, CorrectError> {
         let full = decode_layer(bytes, MAX_PIXELS)?;
-        if let Some(refusal) = refusal_of(&full) {
-            return Err(CorrectError::Refused(refusal));
-        }
         let (w, h) = (full.width, full.height);
         let mut shift = 0;
         while shift < 31
@@ -473,8 +447,9 @@ struct Tables {
     contrast: Option<([u8; 256], [f64; 256])>,
     /// Brightness as a gain on linear light: `k` raised to 2.2, or white.
     gain: Option<f64>,
-    /// The corrected level of each 8-bit level, when the channels are corrected apart.
-    direct: Option<[u8; 256]>,
+    /// The corrected level of each 8-bit level, and its linear value, when the channels are
+    /// corrected apart.
+    direct: Option<([u8; 256], [f64; 256])>,
 }
 
 impl Tables {
@@ -504,13 +479,16 @@ impl Tables {
             direct: None,
         };
         if c.temperature == 6500 && c.saturation == 100_000 && c.sharpness == 0 {
-            tables.direct = Some(array::from_fn(|level| tables.channel(tables.linear[level])));
+            let corrected: [f64; 256] =
+                array::from_fn(|level| tables.corrected(tables.linear[level]));
+            let levels = corrected.map(|v| tables.level(v));
+            tables.direct = Some((levels, corrected));
         }
         tables
     }
 
-    /// One channel's brightness, contrast and encoding.
-    fn channel(&self, v: f64) -> u8 {
+    /// One channel's linear light after brightness and contrast.
+    fn corrected(&self, v: f64) -> f64 {
         let mut v = v;
         if let Some(gain) = self.gain {
             v = if gain.is_infinite() { 1.0 } else { v * gain };
@@ -518,9 +496,28 @@ impl Tables {
         if let Some((_, lin)) = &self.contrast {
             v = lin[level_of(&self.gamma, v)];
         }
+        v
+    }
+
+    /// The level linear light `v` is encoded as.
+    fn level(&self, v: f64) -> u8 {
         // In 0..=255: a level index.
         level_of(&self.encode, v) as u8
     }
+}
+
+/// The straight byte a channel of linear light `v` (already corrected) is written as beside the
+/// written alpha `a`: its level when the pixel is opaque, else the colour multiplied by alpha,
+/// rounded to a whole level and divided by alpha again, as PowerPoint 16.114 writes a partly
+/// transparent pixel (`pc-alpha`: within one premultiplied level of every pixel).
+fn written(level: u8, v: f64, a: u8) -> u8 {
+    if a == u8::MAX {
+        return level;
+    }
+    let alpha = f64::from(a);
+    let premultiplied = libm::round(encode_srgb(v.clamp(0.0, 1.0)) * alpha);
+    // In 0..=255 by the `min`: `premultiplied` is at most `alpha`.
+    libm::round(premultiplied * 255.0 / alpha).min(255.0) as u8
 }
 
 /// The 255 values at which the rising function `f` of linear light, a level from 0 to 255,
@@ -587,15 +584,26 @@ fn correct_scaled(
     let mut out = Vec::with_capacity(source.len());
     for px in source.as_chunks::<4>().0 {
         match &tables.direct {
-            Some(direct) => {
+            Some((levels, linear)) => {
                 let a = alpha_map.map_or(px[3], |map| map[usize::from(px[3])]);
                 if a == 0 {
                     // A fully transparent pixel is written black (measured in PowerPoint 16.114).
                     out.extend_from_slice(&[0; 4]);
                     continue;
                 }
-                let [r, g, b] = [px[0], px[1], px[2]].map(|v| direct[usize::from(v)]);
+                if px[3] == 0 {
+                    // A fully transparent pixel keeps no colour, whatever alpha contrast gives it
+                    // (measured in PowerPoint 16.114, `pc-kinds`).
+                    out.extend_from_slice(&[0, 0, 0, a]);
+                    continue;
+                }
+                let [r, g, b] = [px[0], px[1], px[2]]
+                    .map(|v| written(levels[usize::from(v)], linear[usize::from(v)], a));
                 out.extend_from_slice(&[r, g, b, a]);
+            }
+            None if px[3] == 0 => {
+                // As above: no colour, the alpha contrast gives it.
+                out.extend_from_slice(&[0, 0, 0, alpha_map.map_or(0, |map| map[0])]);
             }
             None => {
                 let rgb = [px[0], px[1], px[2]].map(|v| tables.linear[usize::from(v)]);
@@ -626,7 +634,10 @@ fn finish(rgb: [f64; 3], alpha: f64, c: &Corrections, t: &Tables) -> [u8; 4] {
     if c.saturation != 100_000 {
         rgb = saturation(rgb, f64::from(c.saturation) / 100_000.0);
     }
-    let [r, g, b] = rgb.map(|v| t.channel(v));
+    let [r, g, b] = rgb.map(|v| {
+        let v = t.corrected(v);
+        written(t.level(v), v, a)
+    });
     [r, g, b, a]
 }
 
@@ -888,8 +899,12 @@ fn blurred_reduced(
 }
 
 /// The pixels of `source` (straight RGBA bytes, `w` by `h`) under the corrections `c` whose
-/// sharpness is not 0: sharpened or softened on linear light multiplied by alpha, divided by
-/// alpha again, then corrected by the rest of the chain.
+/// sharpness is not 0, then corrected by the rest of the chain. Softening blurs linear light
+/// multiplied by alpha, alpha with it, and divides by the blurred alpha. Sharpening keeps
+/// alpha and moves each pixel's straight linear colour away from the blur of its
+/// neighbourhood, each neighbour weighed by its alpha (the blur of the colour multiplied by
+/// alpha, divided by the blurred alpha), as PowerPoint 16.114 sharpens a partly transparent
+/// picture (`pc-alpha`).
 ///
 /// Sharpen's `σ` is `4a` pixels of the picture the corrections were set on, at most 4, times
 /// `scale`: its kernel spans at most 25 rows. Soften's `σ` is `0.005 |a|` times the longer
@@ -931,17 +946,26 @@ fn sharpened(
         |y, line| line.extend(pixels[y * w..(y + 1) * w].iter().map(premultiplied)),
         |y, blurred| {
             for (x, b) in blurred.iter().enumerate() {
-                let input = premultiplied(&pixels[y * w + x]);
-                let v: [f64; 4] = if amount > 0.0 {
-                    array::from_fn(|i| input[i] + amount * (input[i] - b[i]))
+                let px = &pixels[y * w + x];
+                let (rgb, alpha) = if amount > 0.0 {
+                    let straight = [px[0], px[1], px[2]].map(|v| t.linear[usize::from(v)]);
+                    let around = if b[3] > 0.0 {
+                        [b[0], b[1], b[2]].map(|v| v / b[3])
+                    } else {
+                        straight
+                    };
+                    let rgb = array::from_fn(|i| {
+                        (straight[i] + amount * (straight[i] - around[i])).clamp(0.0, 1.0)
+                    });
+                    (rgb, f64::from(px[3]) / 255.0)
                 } else {
-                    *b
-                };
-                let alpha = v[3].clamp(0.0, 1.0);
-                let rgb = if alpha > 0.0 {
-                    [v[0], v[1], v[2]].map(|c| (c / alpha).clamp(0.0, 1.0))
-                } else {
-                    [0.0; 3]
+                    let alpha = b[3].clamp(0.0, 1.0);
+                    let rgb = if alpha > 0.0 {
+                        [b[0], b[1], b[2]].map(|c| (c / alpha).clamp(0.0, 1.0))
+                    } else {
+                        [0.0; 3]
+                    };
+                    (rgb, alpha)
                 };
                 out.extend_from_slice(&finish(rgb, alpha, c, t));
             }
