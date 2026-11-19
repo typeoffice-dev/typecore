@@ -199,7 +199,11 @@ pub(crate) fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
 
 /// The pixmap of straight RGBA `samples`, eight bits a channel, premultiplied: in place where
 /// some pixel is not opaque, as they are where every pixel is.
-fn eight_bit_pixmap(mut samples: Vec<u8>, width: u32, height: u32) -> Result<Pixmap, RasterError> {
+pub(crate) fn eight_bit_pixmap(
+    mut samples: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> Result<Pixmap, RasterError> {
     let (Ok(w), Ok(h)) = (u16::try_from(width), u16::try_from(height)) else {
         return Err(RasterError::TooLarge {
             width: u64::from(width),

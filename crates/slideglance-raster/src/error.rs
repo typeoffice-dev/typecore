@@ -28,6 +28,14 @@ pub enum RasterError {
     Image(ImageError),
     /// Pixels could not be encoded as PNG.
     Png(String),
+    /// Pixels given for a picture are not as many as its size holds.
+    Pixels {
+        /// The bytes given.
+        given: usize,
+        /// The picture's width and height, in pixels.
+        width: u32,
+        height: u32,
+    },
 }
 
 impl fmt::Display for RasterError {
@@ -42,6 +50,14 @@ impl fmt::Display for RasterError {
             Self::NoFace(index) => write!(f, "no face was given for face {index} of the list"),
             Self::Image(e) => write!(f, "a picture could not be decoded: {e}"),
             Self::Png(e) => write!(f, "the pixels could not be encoded as PNG: {e}"),
+            Self::Pixels {
+                given,
+                width,
+                height,
+            } => write!(
+                f,
+                "{given} bytes of pixels are not a picture of {width} by {height} pixels"
+            ),
         }
     }
 }
