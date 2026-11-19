@@ -5,6 +5,10 @@
 //! picture already decoded is taken from it. A picture is keyed by the BLAKE3 hash of its bytes,
 //! its format and its decoded size, so a changed picture is a new key and an edit needs no
 //! invalidation. The least recently used pictures are dropped past the byte budget.
+//!
+//! A caller that holds a picture's pixels before any raster call decodes it (an editor that
+//! made a picture it hands to the deck) keeps them under that picture's key
+//! ([`ImageCache::seed`]), so the first raster of it decodes nothing.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,6 +18,8 @@ use slideglance_draw::{ImageData, ImageFormat};
 use vello_cpu::Pixmap;
 
 use crate::canvas::bytes_key;
+use crate::error::RasterError;
+use crate::picture::eight_bit_pixmap;
 
 /// The byte budget of [`ImageCache::default`]: the pixels of about five 12-megapixel photos.
 pub const IMAGE_CACHE_BYTES: usize = 256 << 20;
@@ -96,6 +102,30 @@ impl ImageCache {
         }
         inner.digests.insert(at, (image.bytes.clone(), digest));
         (digest, image.format, image.width, image.height)
+    }
+
+    /// Keeps `rgba` as the decoded pixels of `image`, as a raster call would keep them once it
+    /// decoded it: straight RGBA, eight bits a channel, `image`'s width and height. The pixels
+    /// must be what decoding `image` gives; the entry is kept and dropped like any other, under
+    /// the cache's budget, and a picture of other bytes has another key.
+    ///
+    /// # Errors
+    ///
+    /// [`RasterError::Pixels`] when `rgba` is not `image`'s size, and
+    /// [`RasterError::TooLarge`] for a size the engine cannot hold.
+    pub fn seed(&self, image: &ImageData, rgba: Vec<u8>) -> Result<(), RasterError> {
+        let expected = u64::from(image.width) * u64::from(image.height) * 4;
+        if rgba.len() as u64 != expected {
+            return Err(RasterError::Pixels {
+                given: rgba.len(),
+                width: image.width,
+                height: image.height,
+            });
+        }
+        let pixmap = eight_bit_pixmap(rgba, image.width, image.height)?;
+        let key = self.key(image);
+        self.put(key, Arc::new(pixmap));
+        Ok(())
     }
 
     /// The picture under `key`, if the cache holds it.

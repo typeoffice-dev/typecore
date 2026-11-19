@@ -296,9 +296,17 @@ pub const STEP_NANOS: f64 = 30_000_000.0;
 
 /// What a pixel costs to correct, in nanoseconds, by what the corrections take: brightness and
 /// contrast alone (a table per level), with temperature or saturation (each pixel mixed), and
-/// added for sharpness. Measured with a release build on a 16-core Intel x86_64 at load under
-/// 50 % (a 2000 by 1500 picture: 12 ms, 290 ms, and 225 to 249 ms with sharpness), rounded up.
-pub const STEP_COST: (f64, f64, f64) = (5.0, 100.0, 85.0);
+/// added for sharpness. Measured on a 2000 by 1500 picture with a release build on a 16-core
+/// Intel x86_64 at load 9 to 13, the larger of two runs, rounded up: contrast 14 ns a pixel,
+/// saturation, temperature, brightness and contrast together 117, softening by 75 % (the
+/// costliest of sharpen and soften) 283.
+#[cfg(not(target_arch = "wasm32"))]
+pub const STEP_COST: (f64, f64, f64) = (15.0, 120.0, 290.0);
+
+/// [`STEP_COST`] in the browser: the same pictures measured in WebAssembly under Node 24 on the
+/// same machine and load (contrast 21 ns a pixel, the four together 214, softening by 75 % 331).
+#[cfg(target_arch = "wasm32")]
+pub const STEP_COST: (f64, f64, f64) = (22.0, 215.0, 335.0);
 
 /// The shorter side the halvings of a preview stop at.
 pub const STEP_SIDE: u32 = 32;
@@ -351,11 +359,19 @@ impl Preview {
     /// [`STEP_COST`], or the smallest halving.
     #[must_use]
     pub fn step_size(&self, corrections: &Corrections) -> (u32, u32) {
-        let (pixels, _) = self.step_source(corrections);
+        self.step_size_for(corrections, (u32::MAX, u32::MAX))
+    }
+
+    /// [`Preview::step_size`] for a picture drawn at `drawn` pixels: of the reduced picture and
+    /// its halvings within the step's time, the smallest still at least `drawn`, or the largest
+    /// within it when none is that large.
+    #[must_use]
+    pub fn step_size_for(&self, corrections: &Corrections, drawn: (u32, u32)) -> (u32, u32) {
+        let (pixels, _) = self.step_source(corrections, drawn);
         (pixels.width, pixels.height)
     }
 
-    fn step_source(&self, c: &Corrections) -> (&Pixels, f64) {
+    fn step_source(&self, c: &Corrections, drawn: (u32, u32)) -> (&Pixels, f64) {
         let (table, mixed, sharp) = STEP_COST;
         let mut cost = if c.temperature != 6500 || c.saturation != 100_000 {
             mixed
@@ -366,9 +382,19 @@ impl Preview {
             cost += sharp;
         }
         let fits = |p: &Pixels| (f64::from(p.width) * f64::from(p.height)) * cost <= STEP_NANOS;
-        std::iter::once((&self.pixels, self.scale))
+        let covers = |p: &Pixels| p.width >= drawn.0 && p.height >= drawn.1;
+        let mut within = std::iter::once((&self.pixels, self.scale))
             .chain(self.halvings.iter().map(|(p, s)| (p, *s)))
-            .find(|(p, _)| fits(p))
+            .filter(|(p, _)| fits(p));
+        let largest = within.next();
+        // Sizes fall along the list: the last one still covering the drawn size is the smallest.
+        let smallest = std::iter::once(largest)
+            .flatten()
+            .chain(within)
+            .take_while(|(p, _)| covers(p))
+            .last();
+        smallest
+            .or(largest)
             .or_else(|| self.halvings.last().map(|(p, s)| (p, *s)))
             .unwrap_or((&self.pixels, self.scale))
     }
@@ -380,8 +406,22 @@ impl Preview {
     ///
     /// [`CorrectError::Value`] for a value outside its range.
     pub fn step(&self, corrections: &Corrections) -> Result<Pixels, CorrectError> {
+        self.step_for(corrections, (u32::MAX, u32::MAX))
+    }
+
+    /// [`Preview::step`] for a picture drawn at `drawn` pixels, at
+    /// [`Preview::step_size_for`]: a picture drawn small costs its drawn size.
+    ///
+    /// # Errors
+    ///
+    /// [`CorrectError::Value`] for a value outside its range.
+    pub fn step_for(
+        &self,
+        corrections: &Corrections,
+        drawn: (u32, u32),
+    ) -> Result<Pixels, CorrectError> {
         corrections.check().map_err(CorrectError::Value)?;
-        let (pixels, scale) = self.step_source(corrections);
+        let (pixels, scale) = self.step_source(corrections, drawn);
         Ok(Pixels {
             width: pixels.width,
             height: pixels.height,

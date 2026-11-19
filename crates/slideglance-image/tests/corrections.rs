@@ -376,3 +376,31 @@ fn a_drag_step_keeps_to_a_frame_and_rests_at_the_drawn_size() {
     let step = preview.step(&heavy).expect("a step");
     assert_eq!((step.width, step.height), (w, h));
 }
+
+/// A picture drawn smaller than the preview is stepped at the smallest halving still covering
+/// its drawn size, within the step's time; one drawn larger than every halving that fits is
+/// stepped at the largest that fits, as `step` is.
+#[test]
+fn a_drag_step_of_a_picture_drawn_small_costs_its_drawn_size() {
+    let big = fs::read(saved().join("big.png")).expect("big.png");
+    let preview = Preview::new(&big, 1024, 768).expect("a preview");
+    let light = Corrections {
+        brightness: 20_000,
+        ..Corrections::NEUTRAL
+    };
+    assert_eq!(preview.step_size_for(&light, (300, 200)), (512, 384));
+    let step = preview.step_for(&light, (300, 200)).expect("a step");
+    assert_eq!((step.width, step.height), (512, 384));
+    assert_eq!(
+        preview.step_size_for(&light, (4000, 3000)),
+        preview.step_size(&light)
+    );
+    let heavy = Corrections {
+        sharpness: 50_000,
+        saturation: 150_000,
+        ..light
+    };
+    let (w, h) = preview.step_size_for(&heavy, (300, 200));
+    assert!(w <= 512 && h <= 384, "{w} by {h}");
+    assert_eq!((w, h), preview.step_size(&heavy).min((512, 384)));
+}

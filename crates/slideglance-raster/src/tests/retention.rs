@@ -213,3 +213,27 @@ fn a_picture_is_hashed_once_for_the_bytes_at_an_address_however_often_it_is_draw
     assert_eq!(cache.hashed(), 2);
     assert_eq!(moved.decoded(), 1);
 }
+
+/// Pixels kept for a picture before any call decodes it are the ones the next call draws: the
+/// picture is not decoded, its bytes not hashed again, and the call draws what decoding them
+/// draws; pixels of another size are refused.
+#[test]
+fn a_seeded_picture_is_drawn_without_decoding_as_decoding_draws_it() {
+    let faces = faces();
+    let l = busy_list(&faces);
+    let png = l.images()[0].clone();
+    let decoded = slideglance_image::decode(&png).expect("decoded");
+    let rgba = decoded.to_rgba8();
+    let cache = ImageCache::default();
+    assert!(matches!(
+        cache.seed(&png, Vec::new()),
+        Err(RasterError::Pixels { .. })
+    ));
+    cache.seed(&png, rgba).expect("seeded");
+    assert_eq!(cache.hashed(), 1, "the seed hashed the bytes once");
+    let seeded = render_cached(&l, &faces, 1.0, Some(&cache)).expect("drawn");
+    assert_eq!(seeded.decoded(), 1, "only the SVG is read");
+    assert_eq!(cache.hashed(), 1, "the address was known");
+    let fresh = render_cached(&l, &faces, 1.0, Some(&ImageCache::default())).expect("drawn");
+    assert_eq!(seeded.premultiplied(), fresh.premultiplied());
+}
