@@ -68,6 +68,7 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::f64::consts::SQRT_2;
 use std::fmt;
+use std::sync::OnceLock;
 
 // The `image` crate's codec names are renamed apart from the display list's formats.
 use image::ImageFormat as Codec;
@@ -436,7 +437,9 @@ fn decode_file(bytes: &[u8], format: ImageFormat, budget: u64) -> Result<Pixels,
 /// The tables one set of corrections uses, so no power is taken per pixel: the sRGB decoding of
 /// each 8-bit level; the linear values at which the sRGB encoding and the gamma level step up; the
 /// contrast map and the linear value of each of its levels; and, when neither temperature nor
-/// saturation mixes the channels, the whole correction of each 8-bit level.
+/// saturation mixes the channels, the whole correction of each 8-bit level, as its level and its
+/// encoding, which a partly transparent pixel is written from. A partly transparent pixel of a
+/// mixed correction reads its encoding from the table [`encoded`] interpolates.
 struct Tables {
     linear: [f64; 256],
     /// `encode[k - 1]`: the least linear value written as level `k` or above.
@@ -447,8 +450,8 @@ struct Tables {
     contrast: Option<([u8; 256], [f64; 256])>,
     /// Brightness as a gain on linear light: `k` raised to 2.2, or white.
     gain: Option<f64>,
-    /// The corrected level of each 8-bit level, and its linear value, when the channels are
-    /// corrected apart.
+    /// The corrected level of each 8-bit level, and its sRGB-encoded value, when the channels
+    /// are corrected apart.
     direct: Option<([u8; 256], [f64; 256])>,
 }
 
@@ -482,7 +485,8 @@ impl Tables {
             let corrected: [f64; 256] =
                 array::from_fn(|level| tables.corrected(tables.linear[level]));
             let levels = corrected.map(|v| tables.level(v));
-            tables.direct = Some((levels, corrected));
+            let encoded = corrected.map(|v| encode_srgb(v.clamp(0.0, 1.0)));
+            tables.direct = Some((levels, encoded));
         }
         tables
     }
@@ -506,18 +510,41 @@ impl Tables {
     }
 }
 
-/// The straight byte a channel of linear light `v` (already corrected) is written as beside the
-/// written alpha `a`: its level when the pixel is opaque, else the colour multiplied by alpha,
-/// rounded to a whole level and divided by alpha again, as PowerPoint 16.114 writes a partly
-/// transparent pixel (`pc-alpha`: within one premultiplied level of every pixel).
-fn written(level: u8, v: f64, a: u8) -> u8 {
+/// The straight byte a channel is written as beside the written alpha `a`, from its `level` and
+/// its sRGB-encoded value in [0, 1] (`encoded`, read only for a partly transparent pixel): its
+/// level when the pixel is opaque, else the colour multiplied by alpha, rounded to a whole level
+/// and divided by alpha again, as PowerPoint 16.114 writes a partly transparent pixel
+/// (`pc-alpha`: within one premultiplied level of every pixel).
+fn written(level: u8, encoded: impl FnOnce() -> f64, a: u8) -> u8 {
     if a == u8::MAX {
         return level;
     }
     let alpha = f64::from(a);
-    let premultiplied = libm::round(encode_srgb(v.clamp(0.0, 1.0)) * alpha);
+    let premultiplied = libm::round(encoded() * alpha);
     // In 0..=255 by the `min`: `premultiplied` is at most `alpha`.
     libm::round(premultiplied * 255.0 / alpha).min(255.0) as u8
+}
+
+/// The points [`encoded`] interpolates the sRGB encoding between: 4096 equal steps of linear
+/// light.
+const ENCODED_STEPS: usize = 4096;
+
+/// The sRGB encoding at each of [`ENCODED_STEPS`] steps of linear light, taken once.
+fn encoded_table() -> &'static [f64; ENCODED_STEPS + 1] {
+    static TABLE: OnceLock<[f64; ENCODED_STEPS + 1]> = OnceLock::new();
+    TABLE.get_or_init(|| array::from_fn(|i| encode_srgb(i as f64 / ENCODED_STEPS as f64)))
+}
+
+/// The sRGB encoding of linear light `v`, clamped to [0, 1], interpolated in [`encoded_table`]:
+/// within 0.005 of a level of the encoding itself, so a partly transparent pixel of a mixed
+/// correction takes no power of its own.
+fn encoded(v: f64) -> f64 {
+    let table = encoded_table();
+    let x = v.clamp(0.0, 1.0) * ENCODED_STEPS as f64;
+    // In 0..=ENCODED_STEPS by the clamp.
+    let i = (libm::floor(x) as usize).min(ENCODED_STEPS - 1);
+    let t = x - i as f64;
+    table[i] + (table[i + 1] - table[i]) * t
 }
 
 /// The 255 values at which the rising function `f` of linear light, a level from 0 to 255,
@@ -584,7 +611,7 @@ fn correct_scaled(
     let mut out = Vec::with_capacity(source.len());
     for px in source.as_chunks::<4>().0 {
         match &tables.direct {
-            Some((levels, linear)) => {
+            Some((levels, encodings)) => {
                 let a = alpha_map.map_or(px[3], |map| map[usize::from(px[3])]);
                 if a == 0 {
                     // A fully transparent pixel is written black (measured in PowerPoint 16.114).
@@ -598,7 +625,7 @@ fn correct_scaled(
                     continue;
                 }
                 let [r, g, b] = [px[0], px[1], px[2]]
-                    .map(|v| written(levels[usize::from(v)], linear[usize::from(v)], a));
+                    .map(|v| written(levels[usize::from(v)], || encodings[usize::from(v)], a));
                 out.extend_from_slice(&[r, g, b, a]);
             }
             None if px[3] == 0 => {
@@ -636,7 +663,7 @@ fn finish(rgb: [f64; 3], alpha: f64, c: &Corrections, t: &Tables) -> [u8; 4] {
     }
     let [r, g, b] = rgb.map(|v| {
         let v = t.corrected(v);
-        written(t.level(v), v, a)
+        written(t.level(v), || encoded(v), a)
     });
     [r, g, b, a]
 }

@@ -80,7 +80,7 @@ const RECORDED: &[(&str, usize, usize, u8)] = &[
     ("pc-bright-4.png", 0, 8544, 1),
     ("pc-bright-5.png", 0, 14592, 1),
     ("pc-bright-6.png", 0, 4032, 1),
-    ("pc-contrast-1.png", 160, 41571, 2),
+    ("pc-contrast-1.png", 0, 832, 1),
     ("pc-contrast-2.png", 448, 1792, 2),
     ("pc-contrast-3.png", 0, 2752, 1),
     ("pc-contrast-4.png", 192, 2624, 2),
@@ -421,4 +421,31 @@ fn a_drag_step_keeps_to_a_frame_and_rests_at_the_drawn_size() {
     );
     let step = preview.step(&heavy).expect("a step");
     assert_eq!((step.width, step.height), (w, h));
+}
+
+/// A partly transparent picture is previewed as it is corrected: at its own size the preview is
+/// the corrected picture, and halved it is the picture halved and then corrected, its alpha kept.
+#[test]
+fn a_partly_transparent_picture_is_previewed_as_it_is_corrected() {
+    let mixed = fs::read(saved().join("alpha-mixed.png")).expect("alpha-mixed.png");
+    let c = Corrections {
+        brightness: 20_000,
+        temperature: 8800,
+        ..Corrections::NEUTRAL
+    };
+    let full = Preview::new(&mixed, 256, 192).expect("a preview");
+    let (_, _, ours) = rgba(&correct_file(&mixed, &c).expect("corrected"));
+    assert_eq!(full.correct(&c).expect("previewed").to_rgba8(), ours);
+    let half = Preview::new(&mixed, 128, 96).expect("a preview");
+    assert_eq!(half.size(), (128, 96));
+    let halved = decode_layer(&mixed, 128 * 96).expect("halved");
+    let previewed = half.correct(&c).expect("previewed").to_rgba8();
+    assert_eq!(previewed, correct_pixels(&halved, &c).expect("corrected"));
+    assert!(
+        previewed
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0 && p[3] != 255)
+    );
 }
