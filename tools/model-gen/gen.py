@@ -129,6 +129,9 @@ class Sdk:
                 if not any(ch["Name"] == c["child"] for ts in self.entries.values() for t in ts
                            for ch in t.get("Children", [])):
                     self.entries[ct] = [t for t in self.entries[ct] if t["Name"] != c["child"]]
+                    # A type left with no entry is no longer described at all.
+                    if not self.entries[ct]:
+                        del self.entries[ct]
                 continue
             attrs = [a for t in self.entries.get(c["type"], []) for a in t.get("Attributes", [])
                      if a["QName"] == c["attribute"]]
