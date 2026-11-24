@@ -19,11 +19,11 @@
 - 컴포넌트 대응: `slideglance_registry`의 `CHILD_WRAPS`(`p:CT_Shape`, `p:CT_GraphicalObjectFrame`), 쓰기의 `p:CT_Shape`와 `p:CT_Picture`
   자동 맞춤 특례, `convenience/`의 편리 컴포넌트(`p:CT_Shape` 34곳, `p:CT_Picture` 29곳, `p:CT_Connector` 16곳).
 - 요소의 기본 이름은 PowerPoint의 규칙(`slideglance_model::names`: 요소 종류의 낱말과 `p:cNvPr@id`에서 1을 뺀 번호)으로 정한다.
-- 스키마: DrawingML 이름공간 가운데 PresentationML 타입을 이름 짓는 파일은 네 개다. `a::GraphicalObjectDataContentChoice`(`a:graphicData`의
-  내용: `p`, `p14`, `pc`, `p15`, `p188`, `p1912`, `p223`, `p228`, `p232`의 변형), `a::OfficeArtExtensionContentChoice`(`a:ext`의 내용),
-  `c::ExtensionContentChoice`, `cx::ExtensionContentChoice`(`p14::LaserTraceList` 같은 변형). `a/mod.rs`는 모든 `p*` 모듈을 가져오고,
-  `schema::bindings()`, `token_bindings`, `union_bindings`는 모든 이름공간의 표를 하나로 모은다. `#[derive(Ooxml)]`은 타입 매개변수를 받지
-  않는다.
+- 스키마: DrawingML 이름공간의 파일은 PresentationML 타입을 이름 짓지 않는다. `a:graphicData`, `a:ext`, `c:ext`, `cx:ext`에 오는
+  PresentationML 요소(`p`, `p14`, `pc`, `p15`, `p188`, `p1912`, `p223`, `p228`, `p232`의 요소)는 `ProductElement` 변형이고, 그 코덱은 제품이
+  준다(아래 「제품이 채우는 선택지」). 스키마 모듈은 공유하는 DrawingML 계열(`schema::drawing`)과 PresentationML 계열(`schema::presentation`)로 나뉘고, 모델의 표
+  (`schema::bindings()`, `token_bindings`, `union_bindings`, `MODELLED_PREFIXES`, `PRESENTATION_FACETS`)는 두 계열의 표를 합친 것이다(아래
+  「스키마 계열의 표」). `#[derive(Ooxml)]`은 타입 매개변수를 받지 않는다.
 - 패키지: `slideglance_pptx::Content::Typed{prolog, root: Root}`의 `Root`는 `p:` 루트를 포함한 모델 루트의 열거형이다.
 - 링크: `slideglance_render::hyperlink::link(&a::Hyperlink, rels, &Deck)`가 PowerPoint의 링크 동작(`ppaction://`)과 슬라이드 관계를
   `Link`로 읽는다. 슬라이드 번호를 찾으려고 덱의 슬라이드 목록을 읽는다.
@@ -129,7 +129,7 @@ pub trait ElementTree<'a> {
 
 `a:graphicData`, `a:ext`, `c:ext`, `cx:ext`의 내용은 「어떤 이름공간의 요소든 올 수 있는」 위치다. 공유 스키마의 선택지는 그 위치에 오는 제품
 요소도 변형으로 두되, 변형의 이름, XML 이름, 순서는 그대로 두고 값만 제품이 정하는 타입(`ProductElement`)으로 둔다. 제품은 그 요소를
-읽는 코덱을 표(`ExtensionSet`)로 주고, 리더가 그 표를 가지고 다니며(`Reader::with_extensions`), 대응 표를 걷는 쪽은 그 표를 인자로 받는다.
+읽는 코덱을 표(`ExtensionSet`)로 주고, 리더는 그 표를 보관하며(`Reader::with_extensions`), 대응 표를 순회하는 코드는 그 표를 인자로 받는다.
 
 ```rust
 // typecore-ooxml
@@ -191,6 +191,49 @@ pub enum GraphicalObjectDataContentChoice {
 조각으로 두고 그대로 다시 쓴다. TypeSlides는 PresentationML 요소 181개의 코덱을 `PRESENTATION_EXTENSIONS`에 두고, 모델의 파트 읽기
 (`read_part`)가 그 표를 리더에 준다. 같은 이름을 위치마다 다른 타입으로 읽는 요소(`p14:extLst`)는 `point`로 구분한다. TypePages는 `wps`,
 `wpg`, `wpc` 같은 WordprocessingML 그리기 요소를 같은 방식으로 위치에 더하고 자기 표를 준다.
+
+## 공유 계약: 스키마 계열의 표
+
+스키마 모듈은 계열로 나뉜다. 계열마다 이름공간 접두사 목록, 그 이름공간의 구조체·토큰·합집합 대응 표, 단순 타입 제약 표가 있다.
+DrawingML 계열은 모든 제품이 함께 쓰고, 제품은 자기 계열을 더한다. 문서의 표는 공유 계열의 행 다음에 제품 계열의 행이 오는 순서로 합친
+것이다.
+
+```rust
+// typecore-model: schema::drawing (a product's family has the same four items)
+pub const PREFIXES: &[&str];
+pub fn bindings() -> Vec<TypeBinding>;
+pub fn token_bindings() -> Vec<TokenBinding>;
+pub fn union_bindings() -> Vec<UnionBinding>;
+
+// typecore-model: facets
+/// One family's facets, each list sorted by type and name.
+pub struct FacetTable {
+    pub attributes: &'static [Facets],
+    pub lists: &'static [Facets],
+    pub children: &'static [Facets],
+}
+
+/// A document's tables, the shared family's first.
+pub struct FacetTables { /* … */ }
+
+impl FacetTables {
+    pub const fn new(tables: &'static [&'static FacetTable]) -> Self;
+    pub fn check(&self, ct: &str, attr: &str, value: &str) -> Result<(), FacetViolation>;
+    pub fn check_child(&self, ct: &str, child: &str, value: &str) -> Result<(), FacetViolation>;
+}
+
+pub fn scan(
+    xml: &str,
+    root: TypeBinding,
+    extensions: Option<&ExtensionSet>,
+    facets: &FacetTables,
+) -> Vec<Scanned>;
+```
+
+한 형식의 행은 그 접두사가 속한 계열의 표에만 있으므로 찾기는 행을 하나만 만난다. 제약 표의 패턴(`Pattern`)은 그 행이 있는 표에 있고 처음
+쓸 때 컴파일한다. 생성기(`tools/model-gen/facets.py`)는 스키마 폴더의 계열 모듈에서 `PREFIXES`를 읽어 계열마다 제약 표를 만들고, 어느 계열에도
+속하지 않거나 두 계열에 속한 접두사의 행이 있으면 생성을 멈춘다. TypeSlides의 표는 `schema::bindings()`와 `PRESENTATION_FACETS`다.
+registry는 쓰는 값을, 패키지 검사는 읽은 파트를 이 표로 검사한다. TypePages는 WordprocessingML 계열을 더한 자기 표를 만든다.
 
 ## 공유 계약: 패키지 루트
 
@@ -276,7 +319,7 @@ pub trait LinkTargets {
 
 `Jump`은 값 복사가 되는 타입이고, 이름 있는 위치는 `Link::Anchor`로 둔다. SVG는 `Jump`을 제품이 주는 조각 이름으로, 이름 있는 위치를 그 이름의
 조각(`#이름`)으로 쓴다. PDF는 `Jump::Part(n)`을 n번째 쪽으로, `Next`, `Previous`, `First`, `Last`를 쪽 이동으로, 이름 있는 위치를 그 위치를
-가진 쪽(`PdfPage::anchors`)으로 옮기는 이동 동작으로 쓰고, `End`, `LastViewed`, `Product`는 쓰지 않는다.
+담은 쪽(`PdfPage::anchors`)을 표시하는 동작으로 쓰고, `End`, `LastViewed`, `Product`는 쓰지 않는다.
 
 TypeSlides는 슬라이드 번호를 `Jump::Part`, 쇼 끝을 `Jump::End`, 재구성한 쇼를 `Jump::Product{kind: CUSTOM_SHOW, id, back}`, 다른
 프레젠테이션을 `Link::Document{path, part}`로 쓴다. SVG 조각 이름은 `slideglance_render::slide_fragment`(`slide-3`, `next-slide`,
@@ -308,7 +351,8 @@ pub trait DrawingResources {
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
-| TypeSlides의 `ElementTree`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+| DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
+| TypeSlides의 `ElementTree`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
 
@@ -331,6 +375,8 @@ pub trait DrawingResources {
   일을 더하지 않는다.
 - 읽기: 확장 지점에서 DrawingML 변형에 없는 이름 하나마다 `ExtensionSet` 조회가 하나 생긴다. 편집은 원문 패치이므로 패키지를 읽지 않고,
   이 비용은 가져오기와 열기에서만 생긴다.
+- 값 검사: registry가 값 하나를 쓸 때 제약 검사는 계열 표마다 이진 탐색 한 번이고, 표를 합친 목록을 만들지 않는다. 패턴은 처음 쓸 때 한 번
+  컴파일한다.
 - 링크: 이동 대상은 링크마다 한 번 해석하고, 쪽은 PDF를 쓸 때만 찾는다.
 
 ## 차분 시험
