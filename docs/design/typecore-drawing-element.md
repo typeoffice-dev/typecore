@@ -127,67 +127,70 @@ pub trait ElementTree<'a> {
 
 ## 공유 계약: 제품이 채우는 선택지
 
-`a:graphicData`, `a:ext`, `c:ext`, `cx:ext`의 내용은 「어떤 이름공간의 요소든 올 수 있는」 위치다. 공유 스키마는 DrawingML 패밀리의 변형만
-열거하고, 나머지 요소는 제품이 채운다.
+`a:graphicData`, `a:ext`, `c:ext`, `cx:ext`의 내용은 「어떤 이름공간의 요소든 올 수 있는」 위치다. 공유 스키마의 선택지는 그 위치에 오는 제품
+요소도 변형으로 두되, 변형의 이름, XML 이름, 순서는 그대로 두고 값만 제품이 정하는 타입(`ProductElement`)으로 둔다. 제품은 그 요소를
+읽는 코덱을 표(`ExtensionSet`)로 주고, 리더가 그 표를 가지고 다니며(`Reader::with_extensions`), 대응 표를 걷는 쪽은 그 표를 인자로 받는다.
 
 ```rust
 // typecore-ooxml
 
-/// One element type a product adds to an extension point.
-pub struct ExtensionVariant {
-    /// The qualified name, `p:oleObj`.
+/// A value of a product's schema type at a shared position.
+pub trait ExtensionElement: Any + Debug + Send + Sync { /* write, missing_required, walk, clone, eq */ }
+impl<T: Element + Clone + Eq + Debug + Send + Sync + 'static> ExtensionElement for T { /* … */ }
+
+/// The typed value a codec read, or the element as read when the reader had no codec for it.
+pub enum ProductElement {
+    Typed(Box<dyn ExtensionElement>),
+    Opaque(Opaque),
+}
+impl ProductElement {
+    pub fn get<T: 'static>(&self) -> Option<&T>;
+}
+
+/// How a product reads one element at a shared position.
+pub struct ExtensionCodec {
     pub xml: &'static str,
-    pub read: fn(&mut Reader<'_>, &Start) -> Result<Box<dyn ExtensionElement>, ReadError>,
+    /// The position the codec is for, where the product's schema gives the name another
+    /// type there; `None` for every position.
+    pub point: Option<&'static str>,
+    pub read: fn(&mut Reader<'_>, &Start) -> Result<ProductElement, ReadError>,
     pub binding: fn() -> TypeBinding,
 }
 
-/// The element types a product adds to each extension point.
 pub struct ExtensionSet {
-    pub points: &'static [(ExtensionPoint, &'static [ExtensionVariant])],
+    pub codecs: &'static [ExtensionCodec],
+}
+impl ExtensionSet {
+    pub fn codec(&self, point: &str, xml: &str) -> Option<&'static ExtensionCodec>;
 }
 
-/// An extension point: the choice it extends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExtensionPoint(pub &'static str);
-
-/// A value of a product's type held in a shared choice.
-pub trait ExtensionElement: Any + Debug + Send + Sync {
-    fn write(&self, w: &mut Writer, name: &str);
-    fn missing_required(&self, out: &mut Vec<String>);
-    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
-    fn clone_box(&self) -> Box<dyn ExtensionElement>;
-    fn eq_dyn(&self, other: &dyn ExtensionElement) -> bool;
-    fn as_any(&self) -> &dyn Any;
+/// What a choice variant's element holds.
+pub enum VariantElement {
+    Value,
+    Element(fn() -> TypeBinding),
+    Extension { point: &'static str },
 }
-
-impl<'x> Reader<'x> {
-    /// A reader that reads a product's elements at the extension points it names.
-    pub fn with_extensions(self, set: &'static ExtensionSet) -> Self;
+impl ChoiceVariant {
+    pub fn element(&self, extensions: Option<&ExtensionSet>) -> Option<fn() -> TypeBinding>;
 }
 ```
-
-공유 스키마의 선택지는 `#[ooxml(extension = "…")]` 변형 하나를 갖춘다.
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Ooxml)]
-#[ooxml(choice)]
+#[ooxml(choice, extension_point = "a:graphicData")]
 pub enum GraphicalObjectDataContentChoice {
     #[ooxml(child = "a:graphic")]
     Graphic(Box<GraphicalObject>),
-    // … every DrawingML-family variant …
-    /// An element of the product's schema.
-    #[ooxml(extension = "a:graphicData")]
-    Product(ProductElement),
+    // … every variant, in its place …
+    #[ooxml(child = "p:oleObj", extension)]
+    OleObj(ProductElement),
 }
 ```
 
-`ProductElement`는 `Box<dyn ExtensionElement>`를 감싸고 `Clone`, `PartialEq`, `Debug`를 위 메서드로 구현한다. 읽기는 이름이 DrawingML 변형에
-없으면 리더의 `ExtensionSet`에서 찾고, 거기에도 없으면 보존 조각으로 남긴다. 쓰기는 `ExtensionElement::write`를 호출한다. 대응 표에서
-확장 지점은 변형 대신 `ExtensionPoint` 표시를 갖고, registry와 커버리지 표는 표를 걸을 때 제품의 `ExtensionSet`에서 그 지점의 변형을
-추가한다. 그래서 `p:oleObj`는 타입이 있는 값으로 읽히고 `OleObject` 컴포넌트에 대응한다.
-
-TypeSlides는 PresentationML 변형을, TypePages는 `wps`, `wpg`, `wpc`, `w14`, `w15`, `wp14` 변형을 자기 `ExtensionSet`에 둔다.
-`schema::bindings()`는 크레이트마다 자기 이름공간의 표만 돌려주고, 제품이 공유 표와 자기 표를 이어서 쓴다.
+`ProductElement`의 `Debug`는 값 자신의 `Debug`를 그대로 쓰므로, 값을 `Box`로 담았을 때와 출력이 같다. 코덱이 없는 리더는 그 요소를 보존
+조각으로 두고 그대로 다시 쓴다. TypeSlides는 PresentationML 요소 181개의 코덱을 `PRESENTATION_EXTENSIONS`에 두고, 모델의 파트 읽기
+(`read_part`)가 그 표를 리더에 준다. 같은 이름을 위치마다 다른 타입으로 읽는 요소(`p14:extLst`)는 `point`로 구분한다. TypePages는 `wps`,
+`wpg`, `wpc` 같은 WordprocessingML 그리기 요소를 같은 방식으로 위치에 더하고 자기 표를 준다.
 
 ## 공유 계약: 패키지 루트
 
@@ -300,7 +303,7 @@ pub trait DrawingResources {
 | --- | --- |
 | `ElementKind`, `NonVisual`, `Frame`, `ElementText`, `ElementView`, `Locks`, `Connection` | `typecore-model` |
 | `ElementTree`, `LinkTargets`, `DrawingResources` | `typecore-render` |
-| `ExtensionVariant`, `ExtensionSet`, `ExtensionPoint`, `ExtensionElement`, `ProductElement`, `Reader::with_extensions` | `typecore-ooxml` |
+| `ExtensionCodec`, `ExtensionSet`, `ExtensionElement`, `ProductElement`, `VariantElement`, `Reader::with_extensions` | `typecore-ooxml` |
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
 | `Link`, `Jump` | `typecore-draw` |
@@ -315,6 +318,10 @@ pub trait DrawingResources {
   `product`에서 꺼내며 이 다운캐스트는 제품 크레이트 안에서만 한다.
 - **선택지를 타입 매개변수로 만드는 설계.** `GraphicalObjectDataContentChoice<X>`처럼 제품이 `X`를 정하면, `a:ext`가 거의 모든 DrawingML 타입의
   `a:extLst` 안에 있으므로 매개변수가 DrawingML 타입 대부분으로 번지고 파생 매크로가 매개변수를 받아야 한다.
+- **제품 요소를 변형 하나(`Product`)로 모으는 설계.** 변형의 순서와 이름이 바뀌어, 대응 표의 순서로 만드는 TypeScript 선언과 변형 번호로 대응
+  표를 읽는 곳, 모델의 `Debug`로 만드는 일치 해시가 바뀐다.
+- **코덱을 프로세스 전체에 등록하는 설계.** 대응 표와 읽기가 그 프로세스에서 먼저 실행된 일에 따라 달라지고, 등록을 거치지 않은 읽기는
+  알리지 않고 결과가 달라진다.
 - **DrawingML 밖의 요소를 보존 조각으로 두는 설계.** 바이트 왕복은 같지만 `p:oleObj`와 `p14:` 확장이 컴포넌트 대응 표와 모델 검증에서 빠져
   출력이 바뀐다.
 
