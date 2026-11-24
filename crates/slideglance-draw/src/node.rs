@@ -41,28 +41,34 @@ impl NodeKey {
     }
 }
 
-/// A move through the slide show a link asks for.
+/// A move between the units of a document a link asks for. A product reads
+/// its own link targets into one: TypeSlides a slide jump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum SlideJump {
-    /// The slide with this 1-based number in the deck.
-    Number(NonZeroU32),
-    /// The slide after the one shown.
+pub enum Jump {
+    /// The build unit with this 1-based number in the document's order: a
+    /// slide.
+    Part(NonZeroU32),
+    /// The unit after the one shown.
     Next,
-    /// The slide before the one shown.
+    /// The unit before the one shown.
     Previous,
-    /// The deck's first slide.
+    /// The document's first unit.
     First,
-    /// The deck's last slide.
+    /// The document's last unit.
     Last,
-    /// The end of the show.
-    EndShow,
-    /// The slide the show displayed before the one shown
-    /// (`ppaction://hlinkshowjump?jump=lastslideviewed`).
+    /// The end of the presentation of the document (a slide show's end).
+    End,
+    /// The unit shown before the one shown.
     LastViewed,
-    /// The custom show with this `id` (`p:custShow@id`), played from its
-    /// first slide; with `back`, the show returns to the slide that held the
-    /// link once the custom show ends (`ppaction://customshow?id=..&return=true`).
-    CustomShow { id: u32, back: bool },
+    /// A move only the product's viewer runs, by the product's own kind and
+    /// number, which no backend writes: TypeSlides' custom show, played from
+    /// its first slide and, with `back`, returning to the slide that held the
+    /// link once it ends.
+    Product {
+        kind: &'static str,
+        id: u32,
+        back: bool,
+    },
 }
 
 /// An action a link asks the viewer to run rather than to open. A viewer
@@ -80,39 +86,42 @@ pub enum Run {
     OleVerb(i32),
 }
 
-/// Where a click goes: a deck's `a:hlinkClick`, resolved by render.
+/// Where a click goes: a document's `a:hlinkClick`, resolved by render.
 ///
-/// A slide jump names its target as a part path in the deck
-/// (`../slides/slide3.xml`), which no viewer can follow; render turns it
-/// into a [`SlideJump`] once, so the SVG writer writes a fragment and the
-/// PDF writer a go-to action without reading the deck.
+/// A move inside the document names its target as the product states it (a
+/// slide part path, `../slides/slide3.xml`), which no viewer can follow;
+/// render turns it into a [`Jump`] once, so the SVG writer writes a fragment
+/// and the PDF writer a go-to action without reading the document.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Link {
     /// A URL as the deck states it: a web page, a file, a mail address.
     /// The display list's `validate` refuses an empty one.
     Url(String),
-    /// A move through the show.
-    Slide(SlideJump),
+    /// A move inside the document.
+    Internal(Jump),
     /// A file to open in the program the system gives it, as the deck
     /// states its path (`ppaction://hlinkfile`). The display list's
     /// `validate` refuses an empty one.
     File(String),
-    /// Another presentation, shown from slide `slide` (1-based) when given
-    /// (`ppaction://hlinkpres?slideindex=`). The display list's `validate`
-    /// refuses an empty path.
-    Presentation {
+    /// Another document, opened at its unit `part` (1-based) when given: a
+    /// presentation shown from a slide (`ppaction://hlinkpres?slideindex=`).
+    /// The display list's `validate` refuses an empty path.
+    Document {
         path: String,
-        slide: Option<NonZeroU32>,
+        part: Option<NonZeroU32>,
     },
     /// An action to run.
     Run(Run),
+    /// A named place in the document: a bookmark. The display list's
+    /// `validate` refuses an empty name.
+    Anchor(String),
 }
 
 /// Schemes a viewer runs or opens as a document when a link is followed.
 const UNSAFE_SCHEMES: [&str; 3] = ["javascript:", "vbscript:", "data:"];
 
 impl Link {
-    /// True when the link is a URL, a file or a presentation path whose
+    /// True when the link is a URL, a file or a document path whose
     /// scheme runs code or carries a document when followed (`javascript:`,
     /// `vbscript:`, `data:`), which a backend refuses to write. The scheme
     /// is read as a browser reads it: leading spaces and control characters
@@ -120,7 +129,7 @@ impl Link {
     /// written as a link at all, so it is not counted here.
     #[must_use]
     pub fn runs_code(&self) -> bool {
-        let (Self::Url(url) | Self::File(url) | Self::Presentation { path: url, .. }) = self else {
+        let (Self::Url(url) | Self::File(url) | Self::Document { path: url, .. }) = self else {
             return false;
         };
         let scheme: String = url
@@ -147,12 +156,13 @@ mod tests {
         assert!(url("VBScript:x").runs_code());
         assert!(!url("https://example.com/javascript:").runs_code());
         assert!(!url("mailto:someone@example.com").runs_code());
-        assert!(!Link::Slide(SlideJump::Next).runs_code());
+        assert!(!Link::Internal(Jump::Next).runs_code());
+        assert!(!Link::Anchor("javascript:x".to_owned()).runs_code());
         assert!(Link::File("javascript:x".to_owned()).runs_code());
         assert!(
-            Link::Presentation {
+            Link::Document {
                 path: "data:x".to_owned(),
-                slide: None
+                part: None
             }
             .runs_code()
         );

@@ -56,7 +56,7 @@ fn extent(d: &str) -> (f64, f64, f64, f64) {
 #[test]
 fn a_run_is_one_path_of_its_glyphs_outlines_carrying_its_text() {
     let face = dejavu();
-    let svg = write_svg(&run_of("Hi", 12.0, 0.0, &face), &[face]).expect("written");
+    let svg = write_svg(&run_of("Hi", 12.0, 0.0, &face), &[face], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     let path = only(&doc, "path");
     assert_eq!(path.attribute("aria-label"), Some("Hi"));
@@ -75,8 +75,9 @@ fn a_run_is_one_path_of_its_glyphs_outlines_carrying_its_text() {
 #[test]
 fn a_turned_glyph_is_outlined_turned_about_its_origin() {
     let face = dejavu();
-    let upright = write_svg(&run_of("H", 0.0, 0.0, &face), &[Arc::clone(&face)]).expect("written");
-    let turned = write_svg(&run_of("H", 0.0, 90.0, &face), &[face]).expect("written");
+    let upright =
+        write_svg(&run_of("H", 0.0, 0.0, &face), &[Arc::clone(&face)], &Names).expect("written");
+    let turned = write_svg(&run_of("H", 0.0, 90.0, &face), &[face], &Names).expect("written");
     let d = |svg: &str| {
         let doc = Document::parse(svg).expect("parsed");
         only(&doc, "path").attribute("d").expect("data").to_owned()
@@ -95,7 +96,7 @@ fn a_turned_glyph_is_outlined_turned_about_its_origin() {
 #[test]
 fn a_space_draws_no_path() {
     let face = dejavu();
-    let svg = write_svg(&run_of(" ", 6.0, 0.0, &face), &[face]).expect("written");
+    let svg = write_svg(&run_of(" ", 6.0, 0.0, &face), &[face], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     assert!(elements(&doc, "path").is_empty());
 }
@@ -104,7 +105,7 @@ fn a_space_draws_no_path() {
 fn a_run_naming_a_face_nobody_gave_is_refused() {
     let face = dejavu();
     assert_eq!(
-        write_svg(&run_of("H", 0.0, 0.0, &face), &[]),
+        write_svg(&run_of("H", 0.0, 0.0, &face), &[], &Names),
         Err(SvgError::NoFace(0))
     );
 }
@@ -116,7 +117,7 @@ fn a_linked_run_is_wrapped_in_its_link() {
     if let Some(Item::Glyphs(run)) = list.items.first_mut() {
         run.link = Some(Link::Url("https://example.com".to_owned()));
     }
-    let svg = write_svg(&list, &[face]).expect("written");
+    let svg = write_svg(&list, &[face], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     let path = only(&doc, "path");
     assert_eq!(

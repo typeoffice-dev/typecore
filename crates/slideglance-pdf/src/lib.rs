@@ -211,6 +211,9 @@ pub struct PdfPage<'a> {
     /// slide. A notes page nests under the page before it in the
     /// bookmarks and takes no handout slot.
     pub notes: bool,
+    /// The named places (bookmarks) this page holds, which a link moving to
+    /// one of them goes to.
+    pub anchors: &'a [&'a str],
 }
 
 impl<'a> PdfPage<'a> {
@@ -226,6 +229,7 @@ impl<'a> PdfPage<'a> {
             title: None,
             section: None,
             notes: false,
+            anchors: &[],
         }
     }
 }

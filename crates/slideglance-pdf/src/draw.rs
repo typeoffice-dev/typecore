@@ -125,7 +125,7 @@ impl<'w, 'f> Walk<'w, 'f> {
             return Ok(());
         }
         if link.runs_code()
-            && let Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } = link
+            && let Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } = link
         {
             return Err(PageError::UnsafeLink(url.clone()));
         }

@@ -25,8 +25,8 @@
   `schema::bindings()`, `token_bindings`, `union_bindings`는 모든 이름공간의 표를 하나로 모은다. `#[derive(Ooxml)]`은 타입 매개변수를 받지
   않는다.
 - 패키지: `slideglance_pptx::Content::Typed{prolog, root: Root}`의 `Root`는 `p:` 루트를 포함한 모델 루트의 열거형이다.
-- 링크: `slideglance_draw::Link::{Url, Slide(SlideJump), File, Presentation{path, slide}, Run(Run)}`. `slideglance_render::hyperlink::link
-  (&a::Hyperlink, rels, &Deck)`가 만들고, SVG는 조각 식별자로, PDF는 쪽 이동 동작으로 쓴다.
+- 링크: `slideglance_render::hyperlink::link(&a::Hyperlink, rels, &Deck)`가 PowerPoint의 링크 동작(`ppaction://`)과 슬라이드 관계를
+  `Link`로 읽는다. 슬라이드 번호를 찾으려고 덱의 슬라이드 목록을 읽는다.
 
 **TypePages.** DOCX의 그리기 요소는 `wps:wsp`(도형; `wps:cNvPr`, `wps:cNvSpPr`, `wps:spPr`, `wps:style`, `wps:txbx` › `w:txbxContent`,
 `wps:bodyPr`), `pic:pic`(그림), `wpg:wgp`(묶음), `wpc:wpc`(캔버스), 차트와 SmartArt(`a:graphicData`의 `c:chart`, `dgm:relIds`)다. 비시각 속성
@@ -223,44 +223,61 @@ ZIP 계층(한도, 지연 읽기, ZIP 복구)과 OPC 계층(파트, 관계, 내�
 // typecore-draw
 pub enum Link {
     Url(String),
-    /// A move inside the document.
+    /// A move between the document's units.
     Internal(Jump),
     File(String),
-    /// Another document, opened at a build unit when given.
+    /// Another document, opened at a unit when given.
     Document { path: String, part: Option<NonZeroU32> },
     Run(Run),
+    /// A named place in the document: a bookmark.
+    Anchor(String),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Jump {
-    /// The build unit with this 1-based number in the document's order (a slide).
+    /// The unit with this 1-based number in the document's order (a slide).
     Part(NonZeroU32),
     Next,
     Previous,
     First,
     Last,
-    LastViewed,
     End,
-    /// A named place (a bookmark).
-    Anchor(String),
+    LastViewed,
     /// A move only the product's viewer runs (a custom show), which no backend writes.
     Product { kind: &'static str, id: u32, back: bool },
 }
 
+// typecore-svg
+/// How a product names a move between its units as an `href` fragment.
+pub trait JumpFragments {
+    fn fragment(&self, jump: &Jump) -> Option<String>;
+}
+impl<F: Fn(&Jump) -> Option<String>> JumpFragments for F { /* … */ }
+
+pub fn write_svg(list: &DisplayList, faces: &[Arc<FontFace>], fragments: &dyn JumpFragments)
+    -> Result<String, SvgError>;
+
 // typecore-pdf
-/// Where an internal link lands in the written pages.
-pub trait PageTargets {
-    fn page_of(&self, jump: &Jump) -> Option<usize>;
+pub struct PdfPage<'a> {
+    // list, faces, title, section, notes …
+    /// The named places (bookmarks) this page holds.
+    pub anchors: &'a [&'a str],
 }
 
 // typecore-render
-/// The product's reading of a link's target: a slide to a number, a bookmark to an anchor.
+/// The product's reading of a link's target: a slide to a number, a bookmark to a place.
 pub trait LinkTargets {
-    fn jump(&self, link: &a::Hyperlink, target: &RelTarget) -> Option<Jump>;
+    fn link(&self, link: &a::Hyperlink, rels: &[Relationship]) -> Option<Link>;
 }
 ```
 
-TypeSlides의 이동은 다음과 같이 쓴다: 슬라이드 번호는 `Jump::Part`, 쇼 끝은 `Jump::End`, 재구성한 쇼는
-`Jump::Product{kind: "custom-show", id, back}`, 다른 프레젠테이션은 `Link::Document{path, part}`.
+`Jump`은 값 복사가 되는 타입이고, 이름 있는 위치는 `Link::Anchor`로 둔다. SVG는 `Jump`을 제품이 주는 조각 이름으로, 이름 있는 위치를 그 이름의
+조각(`#이름`)으로 쓴다. PDF는 `Jump::Part(n)`을 n번째 쪽으로, `Next`, `Previous`, `First`, `Last`를 쪽 이동으로, 이름 있는 위치를 그 위치를
+가진 쪽(`PdfPage::anchors`)으로 옮기는 이동 동작으로 쓰고, `End`, `LastViewed`, `Product`는 쓰지 않는다.
+
+TypeSlides는 슬라이드 번호를 `Jump::Part`, 쇼 끝을 `Jump::End`, 재구성한 쇼를 `Jump::Product{kind: CUSTOM_SHOW, id, back}`, 다른
+프레젠테이션을 `Link::Document{path, part}`로 쓴다. SVG 조각 이름은 `slideglance_render::slide_fragment`(`slide-3`, `next-slide`,
+`custom-show-2-return` 같은 이름)이고, 슬라이드 쇼 재생은 `Jump::Product` 가운데 `CUSTOM_SHOW` 종류만 읽는다.
 
 ## 공유 계약: 자원
 
@@ -287,7 +304,7 @@ pub trait DrawingResources {
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
 | `Link`, `Jump` | `typecore-draw` |
-| `PageTargets` | `typecore-pdf` |
+| `JumpFragments` | `typecore-svg` |
 | TypeSlides의 `ElementTree`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
@@ -307,7 +324,7 @@ pub trait DrawingResources {
   일을 더하지 않는다.
 - 읽기: 확장 지점에서 DrawingML 변형에 없는 이름 하나마다 `ExtensionSet` 조회가 하나 생긴다. 편집은 원문 패치이므로 패키지를 읽지 않고,
   이 비용은 가져오기와 열기에서만 생긴다.
-- 링크: 이동 대상은 링크마다 한 번 해석하고, 쪽 번호는 PDF를 쓸 때만 해석한다.
+- 링크: 이동 대상은 링크마다 한 번 해석하고, 쪽은 PDF를 쓸 때만 찾는다.
 
 ## 차분 시험
 

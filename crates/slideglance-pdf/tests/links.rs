@@ -1,6 +1,6 @@
 //! Links: an annotation over what a linked group or glyph run draws, a URL
-//! as a URI action and a slide jump as a go-to to that slide's page; a
-//! link that runs code is refused. And what an SVG picture held that was
+//! as a URI action and a move inside the document as a go-to to the page
+//! of that unit or named place; a link that runs code is refused. And what an SVG picture held that was
 //! not drawn is counted.
 
 mod common;
@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use slideglance_draw::{
-    Group, ImageData, ImageFormat, Item, Link, Picture, Point, Rect, SlideJump, SvgOrigin,
+    Group, ImageData, ImageFormat, Item, Jump, Link, Picture, Point, Rect, SvgOrigin,
 };
 use slideglance_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
 use slideglance_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
@@ -50,13 +50,10 @@ fn a_linked_group_is_a_uri_annotation_over_what_it_draws() {
 
 #[test]
 fn a_slide_jump_goes_to_that_slides_page_and_the_end_of_the_show_nowhere() {
-    let third = SlideJump::Number(NonZeroU32::new(3).expect("non-zero"));
+    let third = Jump::Part(NonZeroU32::new(3).expect("non-zero"));
     let first = slide(vec![
-        linked(Link::Slide(third), Rect::new(0.0, 0.0, 10.0, 10.0)),
-        linked(
-            Link::Slide(SlideJump::EndShow),
-            Rect::new(20.0, 0.0, 10.0, 10.0),
-        ),
+        linked(Link::Internal(third), Rect::new(0.0, 0.0, 10.0, 10.0)),
+        linked(Link::Internal(Jump::End), Rect::new(20.0, 0.0, 10.0, 10.0)),
     ]);
     let other = slide(Vec::new());
     let pages = [
@@ -94,6 +91,57 @@ fn a_slide_jump_goes_to_that_slides_page_and_the_end_of_the_show_nowhere() {
         "the go-to names the third page: {dict}"
     );
     assert_eq!(ref_after(dict, "P"), None);
+}
+
+#[test]
+fn a_move_to_a_named_place_goes_to_the_page_holding_it() {
+    let first = slide(vec![linked(
+        Link::Anchor("results".to_owned()),
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+    )]);
+    let other = slide(Vec::new());
+    let held = ["results"];
+    let pages = [
+        PdfPage::new(&first, &[]),
+        PdfPage {
+            anchors: &held,
+            ..PdfPage::new(&other, &[])
+        },
+    ];
+    let out = export(&pages, &PdfOptions::default()).expect("export");
+    let held_objects = objects(&out.pdf);
+    let annots = objects_with(&held_objects, "/Subtype /Link");
+    assert_eq!(annots.len(), 1);
+    let dict = &annots[0].dict;
+    let listed = objects_with(&held_objects, "/Kids")
+        .into_iter()
+        .next()
+        .expect("the page tree")
+        .dict
+        .split_once("/Kids [")
+        .map(|(_, rest)| rest.to_owned())
+        .expect("the kids");
+    let second_page = listed
+        .split(" 0 R")
+        .nth(1)
+        .map(str::trim)
+        .expect("a second kid")
+        .to_owned();
+    assert!(
+        dict.contains(&format!("[{second_page} 0 R /Fit]")),
+        "the go-to names the page holding the place: {dict}"
+    );
+
+    let nowhere = slide(vec![linked(
+        Link::Anchor("missing".to_owned()),
+        Rect::new(0.0, 0.0, 10.0, 10.0),
+    )]);
+    let out = export(&[PdfPage::new(&nowhere, &[])], &PdfOptions::default()).expect("export");
+    let written = objects(&out.pdf);
+    assert!(
+        objects_with(&written, "/Subtype /Link").is_empty(),
+        "a place no page holds writes no link"
+    );
 }
 
 #[test]

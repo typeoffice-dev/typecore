@@ -99,33 +99,52 @@ fn linked(link: Link) -> Result<String, SvgError> {
         solid("000000"),
     ))]);
     group.link = Some(link);
-    write_svg(&list(vec![Item::Group(group)]), &[])
+    write_svg(&list(vec![Item::Group(group)]), &[], &Names)
 }
 
 #[test]
-fn a_slide_jump_is_a_fragment() {
+fn a_move_inside_the_document_is_the_fragment_the_product_names() {
     let number = NonZeroU32::new(3).expect("non-zero");
+    let show = |back| Jump::Product {
+        kind: "custom-show",
+        id: 2,
+        back,
+    };
     let cases = [
-        (SlideJump::Number(number), "#slide-3"),
-        (SlideJump::Next, "#next-slide"),
-        (SlideJump::Previous, "#previous-slide"),
-        (SlideJump::First, "#first-slide"),
-        (SlideJump::Last, "#last-slide"),
-        (SlideJump::EndShow, "#end-show"),
-        (SlideJump::LastViewed, "#last-viewed-slide"),
-        (
-            SlideJump::CustomShow { id: 2, back: true },
-            "#custom-show-2-return",
-        ),
-        (
-            SlideJump::CustomShow { id: 2, back: false },
-            "#custom-show-2",
-        ),
+        (Jump::Part(number), "#slide-3"),
+        (Jump::Next, "#next-slide"),
+        (Jump::Previous, "#previous-slide"),
+        (Jump::First, "#first-slide"),
+        (Jump::Last, "#last-slide"),
+        (Jump::End, "#end-show"),
+        (Jump::LastViewed, "#last-viewed-slide"),
+        (show(true), "#custom-show-2-return"),
+        (show(false), "#custom-show-2"),
     ];
     for (jump, fragment) in cases {
-        let svg = linked(Link::Slide(jump)).expect("written");
+        let svg = linked(Link::Internal(jump)).expect("written");
         assert!(svg.contains(&format!("<a href=\"{fragment}\">")), "{svg}");
     }
+    let place = linked(Link::Anchor("results".to_owned())).expect("written");
+    assert!(place.contains("<a href=\"#results\">"), "{place}");
+    let nameless = |_: &Jump| None;
+    let svg = write_svg(
+        &list(vec![Item::Group({
+            let mut group = Group::new(vec![Item::Path(PathItem::filled(
+                square(0.0, 0.0, 1.0),
+                solid("000000"),
+            ))]);
+            group.link = Some(Link::Internal(Jump::Next));
+            group
+        })]),
+        &[],
+        &nameless,
+    )
+    .expect("written");
+    assert!(
+        !svg.contains("<a "),
+        "a move the product names no fragment for writes no link: {svg}"
+    );
 }
 
 #[test]

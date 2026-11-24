@@ -336,11 +336,19 @@ pub(crate) fn finish_page(
     parent: Ref,
     embedded: &Embedded,
     pages: &[Ref],
+    anchors: &[&[&str]],
     undrawn: &mut Vec<Undrawn>,
 ) {
     pending.close(page_no, embedded, undrawn);
     let content_id = writer.flate_stream(&pending.canvas.take_content());
-    let annotations = write_links(writer, &pending.links, page_no, pages, pending.height_pt);
+    let annotations = write_links(
+        writer,
+        &pending.links,
+        page_no,
+        pages,
+        anchors,
+        pending.height_pt,
+    );
     let mut page = writer.pdf.page(page_id);
     page.parent(parent)
         .media_box(Rect::new(0.0, 0.0, pending.width_pt, pending.height_pt))

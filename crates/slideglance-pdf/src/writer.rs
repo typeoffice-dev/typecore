@@ -128,6 +128,9 @@ pub(crate) fn export_within(
     let embedded = fonts.embed(&mut writer);
 
     let mut undrawn = Vec::new();
+    // The named places each given page holds, which an internal link to one
+    // goes to: the destination of that page.
+    let anchors: Vec<&[&str]> = pages.iter().map(|page| page.anchors).collect();
     // `destinations` answers, for each page the caller gave, the page
     // object a bookmark for it points at. A handout sheet is the
     // destination of every slide it carries.
@@ -154,6 +157,7 @@ pub(crate) fn export_within(
                 page_tree_id,
                 &embedded,
                 &ids,
+                &anchors,
                 &mut undrawn,
             );
         }
@@ -230,6 +234,7 @@ fn write_handout(
     embedded: &crate::fonts::Embedded,
     undrawn: &mut Vec<crate::Undrawn>,
 ) -> (Vec<Ref>, Vec<Ref>) {
+    let anchors: Vec<&[&str]> = pages.iter().map(|page| page.anchors).collect();
     // Every slide becomes a form before any sheet names one, so a sheet
     // that carries six slides is written once with six names in it.
     let mut forms = Vec::new();
@@ -267,6 +272,7 @@ fn write_handout(
             parent,
             embedded,
             &destinations,
+            &anchors,
             undrawn,
         );
         destinations[index] = page_id;

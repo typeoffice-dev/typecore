@@ -14,12 +14,34 @@ use slideglance_color::{ResolvedColor, Rgb};
 use slideglance_draw::{
     Affine, Alpha, BlendMode, Clip, ColorMatrix, CompositeOp, Dash, DisplayList, DrawError,
     EdgeMode, FaceRef, Fill, FillRule, Filter, FilterSpace, Glyph, GlyphRun, GradientStop, Group,
-    ImageData, ImageFormat, Input, Item, LineCap, LineJoin, LinearGradient, Link, Mask, MaskKind,
-    MorphologyOp, NodeKey, Opacity, Paint, Path, PathEl, PathItem, Pattern, Picture, Point,
-    Primitive, RadialGradient, Rect, Run, SlideJump, Spread, Stops, Stroke, Transfer,
+    ImageData, ImageFormat, Input, Item, Jump, LineCap, LineJoin, LinearGradient, Link, Mask,
+    MaskKind, MorphologyOp, NodeKey, Opacity, Paint, Path, PathEl, PathItem, Pattern, Picture,
+    Point, Primitive, RadialGradient, Rect, Run, Spread, Stops, Stroke, Transfer,
 };
 
 use super::*;
+
+/// The fragments the tests' moves inside the document are written as: a
+/// presentation's slide jumps, as TypeSlides names them.
+struct Names;
+
+impl JumpFragments for Names {
+    fn fragment(&self, jump: &Jump) -> Option<String> {
+        Some(match jump {
+            Jump::Part(n) => format!("slide-{n}"),
+            Jump::Next => "next-slide".to_owned(),
+            Jump::Previous => "previous-slide".to_owned(),
+            Jump::First => "first-slide".to_owned(),
+            Jump::Last => "last-slide".to_owned(),
+            Jump::End => "end-show".to_owned(),
+            Jump::LastViewed => "last-viewed-slide".to_owned(),
+            Jump::Product {
+                id, back: false, ..
+            } => format!("custom-show-{id}"),
+            Jump::Product { id, back: true, .. } => format!("custom-show-{id}-return"),
+        })
+    }
+}
 
 fn color(hex: &str, alpha: f64) -> ResolvedColor {
     ResolvedColor::new(Rgb::from_hex(hex).expect("a colour"), alpha)
@@ -44,7 +66,7 @@ fn list(items: Vec<Item>) -> DisplayList {
 
 /// The document `items` give, which must parse.
 fn written(items: Vec<Item>) -> String {
-    let svg = write_svg(&list(items), &[]).expect("written");
+    let svg = write_svg(&list(items), &[], &Names).expect("written");
     Document::parse(&svg).expect("well-formed XML");
     svg
 }

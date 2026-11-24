@@ -168,11 +168,9 @@ fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawE
         Item::Path(_) | Item::Picture(_) => None,
     };
     match link {
-        Some(Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. })
-            if url.is_empty() =>
-        {
-            Err(DrawError::EmptyLink)
-        }
+        Some(
+            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } | Link::Anchor(url),
+        ) if url.is_empty() => Err(DrawError::EmptyLink),
         _ => Ok(()),
     }
 }
@@ -201,7 +199,6 @@ mod tests {
     use super::*;
     use crate::geom::Point;
     use crate::item::{Group, PathItem};
-    use crate::node::SlideJump;
     use crate::paint::Paint;
     use crate::path::Path;
     use crate::picture::{Alpha, ImageFormat, Picture};
@@ -391,7 +388,10 @@ mod tests {
         group.link = Some(Link::Url(String::new()));
         list.items = vec![Item::Group(group.clone())];
         assert_eq!(list.validate(), Err(DrawError::EmptyLink));
-        group.link = Some(Link::Slide(SlideJump::Number(
+        group.link = Some(Link::Anchor(String::new()));
+        list.items = vec![Item::Group(group.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        group.link = Some(Link::Internal(crate::node::Jump::Part(
             NonZeroU32::new(3).expect("non-zero"),
         )));
         list.items = vec![Item::Group(group)];
