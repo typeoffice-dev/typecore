@@ -1,0 +1,235 @@
+# 공유 계약 1: 문서 빌드
+
+문서 빌드 계약은 빌드 결과가 어떤 빌드 단위(build unit)로 이루어지는지, 빌드 단위마다 해시를 어떻게 매기는지, 편집 하나가 무엇을 다시
+빌드하는지, 세션이 화면에 전달하는 스냅샷과 사건이 무엇을 담는지 정한다. 빌드 단위의 종류와 이름은 제품이 정하고, 빌드의 기억, 세션,
+패널, 캔버스, 편집 명령은 빌드 단위를 키로만 다룬다. 공유 범위와 다른 공유 계약은 [typecore.md](typecore.md)가 정한다.
+
+## TypeSlides와 TypePages의 요구
+
+**TypeSlides.** 빌드 단위는 슬라이드, 슬라이드 레이아웃, 마스터, 노트 페이지다. 각 단위의 키는 출처에서 만든 슬라이드 키와 마스터 · 슬라이드 레이아웃의 키다.
+TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
+
+- `slideglance_doc::Built`의 덱(`Arc<Deck>`)은 `DocumentModel`이고, 슬라이드 해시(`slide_hashes`, 슬라이드의 파트, 노트, 메모, 관계한 파트와
+  파일의 내용으로 만든다)는 `PartIndex`의 해시다.
+- `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
+  그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
+- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`와 `Sites`의 슬라이드 목록은 `PartId`로 찾는 표다.
+- 세션의 `PartChanges`, `SlideKeys`, `Snapshot`, `Event`, `BuildState`는 아래의 공유 계약 타입이 된다. 숨긴 슬라이드, 슬라이드 잉크, PPTX
+  패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`와 `Event::Product`로 전달한다.
+- 공용 패널의 `Shown`과 보기 상태(`DeckView`)는 빌드 결과와 `PartChanges`만 읽고, 그리기 예약(`DeckView::end_frame`, `share_build`)과
+  캔버스의 그림 보관(`SlideCache::invalidate`, `picture_ahead`)은 빌드 단위의 키로 그림을 무효로 한다.
+- 편집 명령은 `Session::edit`, `edit_changes`의 결과를 `PartChanges`로 받고, 요소 상자(`ElementGeometry`)의 `on_slide`는 `own_part`다.
+
+**TypePages.** 빌드 단위는 스토리다: 문서 섹션 하나의 본문, 머리글과 바닥글 하나, 각주와 미주 하나, 글상자 본문 하나, 메모 하나. 빌드 단위의
+순서는 문서 순서이고, 화면의 쪽은 빌드 단위와 1:1이 아니다(쪽 배치는 TypePages가 빌드 결과를 읽어 만든다). 문단 하나의 편집은 스토리
+하나를 다시 빌드하고, 문서 섹션 설정이나 스타일의 편집은 여러 빌드 단위에 미친다. 머리글처럼 원문 요소 하나를 여러 쪽에 그리는 빌드
+단위가 있다.
+
+## 공유 계약
+
+빌드 단위의 이름은 문자열 키다.
+
+```rust
+/// What kind of build unit a product built: "slide", "layout", "master", "notes" in
+/// TypeSlides; "body", "header", "footer", "footnote", "endnote", "comment" in TypePages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PartKind(pub &'static str);
+
+/// A build unit: its kind and the key provenance gives it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PartId {
+    pub kind: PartKind,
+    pub key: Arc<str>,
+}
+
+/// The content hash of one built unit: equal hashes mean no element differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PartHash(pub [u8; 32]);
+
+/// The units of a build in document order, with their hashes, shared between builds. A build
+/// that adds, removes or reorders no unit shares `order` and `by_key` with the build before it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartIndex {
+    order: Arc<[PartId]>,
+    hashes: HashRuns,
+    by_key: Arc<BTreeMap<PartId, usize>>,
+}
+
+impl PartIndex {
+    pub fn len(&self) -> usize;
+    pub fn get(&self, at: usize) -> Option<&PartId>;
+    pub fn position(&self, part: &PartId) -> Option<usize>;
+    pub fn hash(&self, part: &PartId) -> Option<PartHash>;
+    /// The units of one kind, in document order: the slides, the bodies.
+    pub fn of_kind(&self, kind: PartKind) -> impl Iterator<Item = &PartId>;
+}
+
+/// The hashes in runs of 64 shared between builds: a build that hashed one unit again copies
+/// one run.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HashRuns(Arc<[Arc<[PartHash]>]>);
+
+/// The model a product built. The shared crates read it only through this trait; the product
+/// reads its own type back through `as_any`.
+pub trait DocumentModel: Any + Debug + Send + Sync {
+    fn as_any(&self) -> &dyn Any;
+    /// Model equality, for the differential test.
+    fn same(&self, other: &dyn DocumentModel) -> bool;
+}
+
+/// A document built from its files.
+#[derive(Debug, Clone)]
+pub struct Built {
+    pub model: Arc<dyn DocumentModel>,
+    pub parts: PartIndex,
+    pub diagnostics: Vec<Diagnostic>,
+    pub sites: Arc<Sites>,
+    pub plan: LayoutPlan,
+    pub data_files: Vec<DataFile>,
+    pub data_uses: Vec<DataUse>,
+    pub modules: Arc<ModuleIndexes>,
+}
+
+/// The units a build may have changed, against the build before it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartChanges {
+    /// Every unit: a value all units read changed (a theme, a page setup, a master).
+    pub all: bool,
+    pub parts: BTreeSet<PartId>,
+}
+
+/// What a product does inside the memoized build, after evaluation and before drawing. The
+/// memo holds it as `Arc<dyn Product>`, so no shared type takes the product as a parameter.
+pub trait Product: Send + Sync + 'static {
+    /// An empty memo of the product's units (TypeSlides: the slide and master memo and the
+    /// layout memo).
+    fn new_memo(&self) -> Box<dyn PartMemo>;
+    /// Builds the units of `evaluated`, taking from `memo` every unit whose nodes and inherited
+    /// inputs did not change, and writes the work it did into `work`.
+    fn build(
+        &self,
+        evaluated: &Evaluated,
+        files: &dyn DocumentFiles,
+        memo: &mut dyn PartMemo,
+        changed: &Changed,
+        work: &mut PartWork,
+    ) -> Result<Built, DocError>;
+    /// The units whose drawing may differ between two builds: units of a different hash, and
+    /// the units that inherit from a changed unit.
+    fn changes(&self, old: &Built, new: &Built) -> PartChanges;
+}
+
+/// What a product keeps between builds of its units, behind the memo.
+pub trait PartMemo: Any + Send {
+    /// The units it holds, for the memory bound.
+    fn held(&self) -> usize;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+/// The work of the product's step, in units.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PartWork {
+    pub parts_built: u64,
+    pub parts_reused: u64,
+    pub parts_moved: u64,
+    pub parts_compared: u64,
+    pub parts_laid_out: u64,
+    pub parts_hashed: u64,
+}
+```
+
+`Memo`는 `Arc<dyn Product>`와 `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억을 보관한다.
+빌드 단위의 기억은 `PartMemo`가 보관한다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
+제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 PPTX 조립, 분해, 병합, 클립보드 오류)는 `DocError::Product(Box<dyn Error + Send + Sync>)`로
+전달한다.
+
+`Sites`는 빌드 단위를 `PartId`로 찾는 표다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
+뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.
+
+세션의 값:
+
+```rust
+pub enum BuildState {
+    Built { parts: usize },
+    Building { done: usize, total: usize },
+    Failed,
+    Stale,
+}
+
+/// `P` is the app's problem sentence type (`Snapshot<Message>`); it is not a product.
+pub struct Snapshot<P> {
+    pub built: Option<Built>,
+    pub problem: Option<P>,
+    pub drawn_changes: PartChanges,
+    pub changes: PartChanges,
+    pub build: BuildState,
+    /// What the product adds to a snapshot (TypeSlides: `PackageNames`, the slide ink state).
+    pub product: Option<Arc<dyn Any + Send + Sync>>,
+    // writer, source, fonts, font_files, linked, unread_faces, folder_faces, placed,
+    // variants, variant
+}
+
+pub enum Event<P> {
+    Opened(Result<Snapshot<P>, OpenError>),
+    Built(Snapshot<P>),
+    Waiting,
+    Failed(SessionError),
+    Variant(VariantSelection),
+    Done(RequestId),
+    /// What the product's own jobs report (TypeSlides: hidden slides, ink, unsaved ink, a
+    /// dropped signature, an unverified package).
+    Product(Box<dyn Any + Send>),
+}
+```
+
+TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `SessionThread::run(id, Job)`으로 보내는 작업이고, 세션은 그 결과를
+`Event::Product`로 보고한다.
+
+## 크레이트 위치
+
+| 항목 | 크레이트 | 이유 |
+| --- | --- | --- |
+| `PartKind`, `PartId`, `PartHash`, `HashRuns`, `PartIndex`, `PartChanges` | `typecore-registry` | `Sites`와 렌더의 요소 상자가 빌드 단위를 키로 쓰므로 둘보다 아래에 둔다 |
+| `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo` | `typecore-doc` | 빌드와 그 기억을 담는다 |
+| `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
+| `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
+
+## 택하지 않은 설계
+
+제품 타입을 타입 매개변수로 전달하는 설계(`Built<M>`, `Session<P: Product>`, `Snapshot<P::Model>`, `Shown<P>`, `DeckView<P>`,
+`CanvasState<P>`)는 모델을 꺼낼 때 다운캐스트(downcast)가 없지만, 세션, 공용 패널, 캔버스, 앱, 편집 명령, 편집기 화면의 거의 모든 타입과
+함수에 매개변수가 붙고 앱마다 이 크레이트들을 따로 단형화한다. 이 공유 계약은 빌드 단위를 문자열 키로, 모델을 트레이트 객체로 전달한다.
+제품은 빌드 하나에 한 번 `as_any().downcast_ref::<Deck>()`을 하고, 요소마다 하지 않는다. 키를 잘못 쓴 실수는 시험으로 찾는다.
+
+## 편집 하나의 비용
+
+글자 하나를 입력한 편집:
+
+1. 세션이 원문 패치 하나를 쓴다. `Changed::Files`는 모듈 하나를 이름 짓는다.
+2. `Memo`가 그 모듈을 다시 변환하고, 평가 엔진이 그 모듈과 그 모듈을 가져오는 모듈만 다시 실행한다.
+3. `Product::build`가 노드가 바뀐 빌드 단위만 다시 빌드하고, 나머지는 `PartMemo`에서 가져온다. 빌드 단위를 더하거나 빼거나 옮기지 않은
+   빌드는 `order`와 `by_key`를 앞 빌드와 공유하고, 해시는 바뀐 빌드 단위가 든 64개 묶음 하나만 새로 만든다.
+4. `Product::changes`가 다시 빌드한 빌드 단위의 해시만 앞 빌드와 비교한다.
+5. 세션은 `PartChanges`를 스냅샷에 담고, 공용 패널과 캔버스는 그 빌드 단위의 그림만 무효로 한다.
+
+해시 묶음의 바깥 배열은 빌드 단위 64개마다 참조 하나이고, 편집 하나가 복사하는 것은 이 배열과 묶음 하나다. 나머지 단계는 편집한 모듈과
+빌드 단위의 크기에 비례한다. 세는 시험(글자 하나는 빌드 단위 하나를 빌드하고, 끌기 중에는 빌드하지 않으며, 놓을 때 한 번 빌드한다)은
+그대로다.
+
+TypePages는 이 위에 쪽 배치를 더하고, 쪽 배치의 비용은 [typecore.md](typecore.md) 「쪽에 걸쳐 흐르는 본문」을 따른다.
+
+## 차분 시험
+
+편집 하나마다 다음이 같아야 한다.
+
+- 증분 빌드의 `Built`와 같은 원문을 새 `Memo`로 빌드한 `Built`: `model.same(&full.model)`, `parts == full.parts`(순서와 해시), `sites`, `plan`,
+  `diagnostics`.
+- `PartChanges`는 해시가 달라진 모든 빌드 단위와 그 빌드 단위를 상속하는 모든 빌드 단위를 포함한다. 시험은 앞 빌드와 새 전체 빌드의 해시를
+  비교해 실제로 달라진 빌드 단위를 구하고, 그 집합이 `changes.parts`에 들어 있거나 `changes.all`이 참인지 확인한다.
+- `PartWork::parts_built`는 글자 하나의 편집에서 1이다.
+
+## 범위 밖
+
+- PPTX 패키지의 파트 이름, 숨긴 슬라이드, 슬라이드 잉크, 연결된 쇼: TypeSlides만 쓴다. `Snapshot::product`와 `Event::Product`로 전달한다.
+- 쪽 배치의 결과(쪽 목록, 쪽 나눔): 화면 계약([typecore-surface.md](typecore-surface.md))이 다룬다.
+- 상속 캐시(`AppliedCache`): 슬라이드, 슬라이드 레이아웃, 마스터의 상속을 보관하는 TypeSlides의 것이다.
