@@ -104,6 +104,16 @@ pub trait Inheritance<'a> {
     fn body(&self, element: &ElementView<'a>) -> Result<AppliedBody<'a>, RenderError>;
     /// Whether a shape is filled with its build unit's background.
     fn uses_background(&self, element: &ElementView<'a>) -> Result<bool, RenderError>;
+    /// The theme the build unit draws with.
+    fn theme(&self) -> Theme<'a>;
+    /// A shape's words as the text model, every property resolved.
+    fn text_body(&self, element: &ElementView<'a>) -> Result<Option<TextBody>, RenderError>;
+    /// The empty body a shape stating none takes once its first letter is typed.
+    fn empty_text_body(&self, element: &ElementView<'a>)
+        -> Result<Option<TextBody>, RenderError>;
+    /// What paints a shape's runs, paragraph by paragraph.
+    fn text_paint(&self, element: &ElementView<'a>)
+        -> Result<Option<Vec<ParagraphPaint<'a>>>, RenderError>;
 }
 
 /// A presentation's inheritance over one slide, layout or master. It reads only the `p:`
@@ -114,8 +124,8 @@ pub struct SlideScope<'a>(pub Scope<'a>);
 `AppliedShape`, `AppliedLine::applied_join`, `Fill`, `Themed`, `Effects`, `Applied`, `Palette`, `SchemaColor`, `color_ref`, `Typeface`는
 DrawingML만 읽는 타입이다. `applied_join`은 단계가 정한 꺾임이 없으면 `DrawingDefaults::line_join`을 쓴다. 차트의 데이터 읽기와 팔레트는
 `Theme`을 받는다. 묶음 채우기와 묶음 효과는 묶음의 보기에서 읽는다(`group_fill`, `group_effects`). 렌더가 요소마다 상속을 찾는 값은
-빌드 단위가 주는 `Inheritance`와 그 빌드 단위의 `Palette`다. 도형의 글자는 제품의 텍스트 함수(`shape_text_body`, `shape_text_paint`)로
-읽고, 그 함수는 TypeSlides에서 `p::Shape`를 받는다. 단계가 없는 제품의 상속(자기 속성, 스타일 참조, 묶음)은 그 제품이 이 트레이트로
+빌드 단위가 주는 `Inheritance`와 그 빌드 단위의 `Palette`다. 도형의 글자와 그 칠은 `text_body`, `empty_text_body`, `text_paint`로
+읽고, 자동 맞춤을 계산하는 `TextLeaf`는 적용된 도형 속성에서 만든다(`TextLeaf::of_applied`). 단계가 없는 제품의 상속(자기 속성, 스타일 참조, 묶음)은 그 제품이 이 트레이트로
 구현한다.
 
 TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. `SlideScope`는 보기의 `product`에서 `p:` 요소를 꺼내 개체 틀과
