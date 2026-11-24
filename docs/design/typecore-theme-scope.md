@@ -89,44 +89,37 @@ pub struct DrawingDefaults {
     pub line_join: LineJoin,
 }
 
-/// What the drawers and the format model read of an element through its product's
-/// inheritance. TypeSlides implements it over its slide, layout and master scopes; TypePages
-/// over one scope per document.
+/// What a drawer reads of an element through its product's inheritance. TypeSlides implements
+/// it over its slide, layout and master scopes ([`SlideScope`]).
 pub trait Inheritance<'a> {
-    fn theme(&self) -> Theme<'a>;
-    fn defaults(&self) -> &DrawingDefaults;
-    /// The fill, line and effects of the element: its own, then its style references, then
-    /// what the product's stages give.
-    fn shape(&self, element: &ElementView<'a>) -> AppliedShape<'a>;
-    /// The group fill and effects a member takes from its groups, innermost first.
-    fn group(&self, ancestors: &[ElementView<'a>]) -> GroupApplied<'a>;
-    /// The frame of an element that states none of its own (TypeSlides: its placeholder's).
-    fn inherited_frame(&self, element: &ElementView<'a>) -> Option<Applied<'a, &'a a::Transform2D>>;
-    /// The element's DrawingML text as the text model, every property resolved: the body it
-    /// states, or the empty body it would take once typed into; `None` for an element whose
-    /// text is the product's own (a `wps:txbx`).
-    fn text(&self, element: &ElementView<'a>) -> Result<Option<TextBody>, TextError>;
-    /// The relationships of the build unit a value from `source` was stated in.
-    fn rels(&self, source: Source<'a>) -> &'a [Relationship];
+    /// The frame the element is drawn in: its own, else the one a stage gives it.
+    fn frame(&self, element: &ElementView<'a>)
+        -> Result<Option<Applied<'a, &'a a::Transform2D>>, RenderError>;
+    /// The fill, line and effects of a shape, a picture or a connector: its own, then its
+    /// style references, then what the product's stages give.
+    fn shape(&self, element: &ElementView<'a>) -> Result<AppliedShape<'a>, RenderError>;
+    /// Whether the element stands in a placeholder a stage fills.
+    fn is_placeholder(&self, element: &ElementView<'a>) -> Result<bool, RenderError>;
+    /// The text body properties of a shape.
+    fn body(&self, element: &ElementView<'a>) -> Result<AppliedBody<'a>, RenderError>;
+    /// Whether a shape is filled with its build unit's background.
+    fn uses_background(&self, element: &ElementView<'a>) -> Result<bool, RenderError>;
 }
 
-/// The inheritance of a product with no stages of its own: own properties, style references
-/// against `theme`, group fill. TypePages takes it as it is.
-pub struct OwnScope<'a> {
-    pub theme: Theme<'a>,
-    pub defaults: DrawingDefaults,
-    pub rels: &'a [Relationship],
-}
-
-impl<'a> Inheritance<'a> for OwnScope<'a> { /* own → style references → group */ }
+/// A presentation's inheritance over one slide, layout or master. It reads only the `p:`
+/// element a view was made from, and answers any other with `RenderError::ForeignElement`.
+pub struct SlideScope<'a>(pub Scope<'a>);
 ```
 
 `AppliedShape`, `AppliedLine::applied_join`, `Fill`, `Themed`, `Effects`, `Applied`, `Palette`, `SchemaColor`, `color_ref`, `Typeface`는
 DrawingML만 읽는 타입이다. `applied_join`은 단계가 정한 꺾임이 없으면 `DrawingDefaults::line_join`을 쓴다. 차트의 데이터 읽기와 팔레트는
-`Theme`을 받는다. 렌더가 요소마다 상속을 찾는 값은 `&dyn Inheritance`와 그 빌드 단위의 `Palette`다.
+`Theme`을 받는다. 묶음 채우기와 묶음 효과는 묶음의 보기에서 읽는다(`group_fill`, `group_effects`). 렌더가 요소마다 상속을 찾는 값은
+빌드 단위가 주는 `Inheritance`와 그 빌드 단위의 `Palette`다. 도형의 글자는 제품의 텍스트 함수(`shape_text_body`, `shape_text_paint`)로
+읽고, 그 함수는 TypeSlides에서 `p::Shape`를 받는다. 단계가 없는 제품의 상속(자기 속성, 스타일 참조, 묶음)은 그 제품이 이 트레이트로
+구현한다.
 
-TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. 개체 틀을 찾을 때는 `ElementView::product`에서 `p::Shape`를 꺼내
-`p:ph`를 읽는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `slideglance_model::resolve::stage`의 상수다.
+TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. `SlideScope`는 보기의 `product`에서 `p:` 요소를 꺼내 개체 틀과
+상속을 찾는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `slideglance_model::resolve::stage`의 상수다.
 `Source::layout`, `master`, `master_text_style`, `presentation_default`가 이 값을 만들고, `MasterTextStyle::of_stage`가 텍스트 스타일의
 종류를 다시 읽는다. TypeSlides가 단계가 정하지 않은 값에 쓰는 기본값은 `PRESENTATION_DRAWING_DEFAULTS`다.
 
@@ -145,18 +138,18 @@ TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. �
 | 항목 | 크레이트 | 이유 |
 | --- | --- | --- |
 | `Theme`, `Source`, `Origin`, `DrawingDefaults`, `LineJoin`, `Applied`, `AppliedShape`, `Palette` | `typecore-model` | DrawingML 타입만 읽는다 |
-| 차트 텍스트, 문자 체계별 글꼴 | `typecore-text` | `Theme`만 읽는다. `OwnScope::text`가 이 함수로 본문의 테마 글꼴을 적용한다 |
+| 차트 텍스트, 문자 체계별 글꼴 | `typecore-text` | `Theme`만 읽는다 |
 | 텍스트 채우기, 런 속성, 글머리 기호 | `typecore-text` | 본문의 상속 사슬과 관계를 `Inheritance`로 읽는다 |
 | 차트 그리기의 환경(`chart::Env`) | `typecore-render` | 슬라이드의 `Theme`을 담고, 차트 틀의 위치만 상속으로 찾는다 |
 | 단계 이름(`stage`), `PRESENTATION_DRAWING_DEFAULTS` | `typeslides-model` | 프레젠테이션의 상속 단계와 기본값이다 |
-| `Inheritance`, `OwnScope` | `typecore-render` | `text`가 `typecore-font`의 텍스트 모델과 `typecore-text`의 오류를 돌려주므로 둘보다 위에 둔다 |
-| `SlideScope`의 `Inheritance` | `typeslides-render` | 개체 틀 상속에 `typeslides-text`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`를 쓴다 |
+| `Inheritance` | `typecore-render` | 답이 렌더의 오류(`RenderError`)이고 그리는 쪽만 읽는다 |
+| `SlideScope`의 `Inheritance` | `typeslides-render` | `p:` 요소와 개체 틀 상속(`Scope`)을 읽는다 |
 
 ## 택하지 않은 설계
 
 테마 조회와 상속을 트레이트 하나(`ThemeScope`)의 메서드로 두는 설계는 그리는 쪽이 `&dyn ThemeScope` 하나만 받지만, 테마가 없는 제품도 색
 구성 조회를 구현해야 하고, 팔레트를 요소마다 구할지 빌드 단위마다 한 번 구할지가 제품의 구현에 달린다. 이 공유 계약은 테마 구성을 자료
-(`Theme`)로 두어 팔레트를 빌드 단위마다 한 번 계산하고, 테마가 없는 제품은 `Theme::default()`를, 상속이 없는 제품은 `OwnScope`를 쓴다.
+(`Theme`)로 두어 팔레트를 빌드 단위마다 한 번 계산하고, 테마가 없는 제품은 `Theme::default()`를 쓰고, 상속이 없는 제품은 자기 속성과 스타일 참조만 읽는 `Inheritance`를 구현한다.
 
 ## 편집 하나의 비용
 

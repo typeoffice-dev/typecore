@@ -38,92 +38,80 @@ PPTX와 같은 파트다. `a:graphicData`의 선택지에 WordprocessingML 그�
 
 ## 공유 계약: 요소 보기
 
-요소는 제품의 그릇에서 만든 보기(view) 값 하나로 전달한다. 보기는 참조만 담은 값이고, 그리기와 서식 모델은 이 값만 읽는다.
+요소는 제품의 그릇에서 만든 보기(view) 값 하나로 전달한다. 보기는 참조만 담은 값이고, 그리기와 서식 모델은 이 값을 읽는다.
+제품의 상속 단계를 거쳐야 정해지는 값(틀, 서식, 본문 속성, 개체 틀 여부, 배경 채우기)은 보기에 넣지 않고 상속(`Inheritance`,
+[typecore-theme-scope.md](typecore-theme-scope.md))에서 읽는다.
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// typecore-model: element
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElementKind {
     Shape,
-    Picture,
     Connector,
-    Group,
-    /// A graphic frame: a table, a chart, a diagram, an OLE object, media.
+    Picture,
+    /// A graphic frame: a table, a chart, a diagram, an OLE object or a frame of content the
+    /// renderer draws from its stored picture.
     Frame,
-    /// An ink content part.
-    Ink,
+    Group,
 }
 
 /// The non-visual properties: `p:cNvPr` in TypeSlides, `wp:docPr` in TypePages.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct NonVisual<'a> {
-    pub id: u32,
-    pub name: &'a str,
+    pub id: Option<i64>,
+    pub name: Option<&'a str>,
     pub description: Option<&'a str>,
     pub title: Option<&'a str>,
     pub hidden: bool,
+    /// `adec:decorative val="1"` in the properties' extension list.
     pub decorative: bool,
     pub click: Option<&'a a::Hyperlink>,
     pub hover: Option<&'a a::Hyperlink>,
 }
 
-/// The element's own frame.
-#[derive(Debug, Clone, Copy)]
-pub enum Frame<'a> {
-    /// `a:xfrm` of a shape, a picture or a connector.
-    Own(&'a a::Transform2D),
-    /// `a:xfrm` of a group, with its child space.
+/// The frame an element states of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum OwnFrame<'a> {
+    Transform(&'a a::Transform2D),
     Group(&'a a::GroupTransform2D),
-    /// A frame stated outside DrawingML: a graphic frame's `p:xfrm`, an anchor's extent.
-    Placed { offset: (i64, i64), extent: (i64, i64), rotation: i32, flip: (bool, bool) },
 }
 
-/// Where an element's text is.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ElementText<'a> {
     None,
-    /// DrawingML text (`a:txBody`), which the shared text drawer lays out.
+    /// DrawingML text (`a:txBody`).
     Drawing(&'a a::TextBody),
-    /// The product's own text in the element's text box (`wps:txbx`): the shared drawer draws
-    /// the box and leaves the text to the product.
-    Product { body: Option<&'a a::TextBodyProperties> },
 }
 
 /// What the drawers and the format model read of one element.
 #[derive(Debug, Clone, Copy)]
 pub struct ElementView<'a> {
     pub kind: ElementKind,
-    /// The provenance key the element is drawn under.
-    pub key: Option<&'a str>,
     pub non_visual: NonVisual<'a>,
     pub locks: Locks,
-    pub frame: Option<Frame<'a>>,
+    pub frame: Option<OwnFrame<'a>>,
     pub properties: Option<&'a a::ShapeProperties>,
     pub group_properties: Option<&'a a::GroupShapeProperties>,
     pub style: Option<&'a a::ShapeStyle>,
     pub picture: Option<&'a a::BlipFillProperties>,
     pub graphic: Option<&'a a::GraphicalObject>,
+    /// A connector's `a:stCxn` and `a:endCxn`.
     pub connection: Option<Connection<'a>>,
     pub text: ElementText<'a>,
-    /// The product's own element (`p::Shape`, `wps::Shape`), which only the product reads
-    /// back: TypeSlides finds a placeholder's `p:ph` through it.
+    /// The product's own element, which only the product reads back.
     pub product: &'a (dyn Any + Send + Sync),
 }
 
-/// A product's element tree, walked by the shared drawers.
-pub trait ElementTree<'a> {
-    /// The top elements of a build unit, in drawing order.
-    fn top(&self) -> ElementIter<'a, '_>;
-    /// The members of a group, in drawing order.
-    fn members(&self, group: &ElementView<'a>) -> ElementIter<'a, '_>;
-    /// Draws the product's own text of `element` into `frame` (the text box less its insets).
-    fn draw_text(&self, element: &ElementView<'a>, frame: TextFrame, out: &mut DisplayList)
-        -> Result<(), RenderError>;
-}
+// typecore-model: resolve
+pub fn group_fill<'a>(ancestors: &[ElementView<'a>]) -> Option<Applied<'a, Themed<'a, Fill<'a>>>>;
+pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>>;
 ```
 
-요소 상자의 종류는 위의 `ElementKind`이고, `own_part`는 문서 빌드 계약이 정한다. 편집기의 비시각 속성 쓰기는 제품이 정한 속성 경로
-(TypeSlides `p:cNvPr`, TypePages `wp:docPr`)를 제품의 컴포넌트 정의에서 읽는다([typecore-components.md](typecore-components.md)).
-요소의 기본 이름은 제품이 정한다.
+`Locks`는 DrawingML 잠금 형식(`a:spLocks`, `a:cxnSpLocks`, `a:picLocks`, `a:graphicFrameLocks`, `a:grpSpLocks`)의 모든 플래그를 담고,
+편집 모드의 요소 기록(`ElementGeometry`)도 같은 `ElementKind`와 `Locks`를 쓴다. TypeSlides는 `ElementView::of_shape`, `of_picture`,
+`of_connector`, `of_frame`, `of_group`으로 `p:` 요소의 보기를 만들고, 묶음의 보기는 그 묶음에 들어갈 때 한 번 만들어 구성원이 함께
+읽는다(`group_fill`, `group_effects`). 보존 조각의 여부처럼 제품 요소 전체를 순회해야 하는 값은 보기에 넣지 않고 제품이 그리기에 인자로
+준다. TypePages는 DrawingML 밖에서 정한 틀(`wp:extent`)과 제품의 글상자(`wps:txbx`)를 위해 `OwnFrame`과 `ElementText`에 형태를 더한다.
 
 ## 공유 계약: 제품이 채우는 선택지
 
@@ -344,15 +332,15 @@ pub trait DrawingResources {
 
 | 항목 | 크레이트 |
 | --- | --- |
-| `ElementKind`, `NonVisual`, `Frame`, `ElementText`, `ElementView`, `Locks`, `Connection` | `typecore-model` |
-| `ElementTree`, `LinkTargets`, `DrawingResources` | `typecore-render` |
+| `ElementKind`, `NonVisual`, `OwnFrame`, `ElementText`, `ElementView`, `Locks`, `Connection`, `group_fill`, `group_effects` | `typecore-model` |
+| `Inheritance`, `LinkTargets`, `DrawingResources` | `typecore-render` |
 | `ExtensionCodec`, `ExtensionSet`, `ExtensionElement`, `ProductElement`, `VariantElement`, `Reader::with_extensions` | `typecore-ooxml` |
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
-| TypeSlides의 `ElementTree`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+| TypeSlides의 `ElementView::of_*`, `SlideScope`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
 
