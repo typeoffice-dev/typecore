@@ -5,7 +5,8 @@
 //! construct: a path onto `<path>`, a group onto `<g>` with its transform,
 //! filter, clip, mask and opacity (the order SVG applies them in is the
 //! order the display list states), a picture onto a nested viewport over
-//! the image, and a group's link onto `<a>`. Gradients, patterns, clips,
+//! the image, and a group's link onto `<a>`. A move inside the document is
+//! written as the fragment its product names it by ([`JumpFragments`]). Gradients, patterns, clips,
 //! masks, filters and images are gathered in one `<defs>`, every one in
 //! `userSpaceOnUse` units, with ids minted in writing order so the same
 //! list always gives the same bytes.
@@ -29,12 +30,27 @@ pub use error::SvgError;
 
 use std::sync::Arc;
 
-use slideglance_draw::DisplayList;
+use slideglance_draw::{DisplayList, Jump};
 use slideglance_font::FontFace;
 
-/// `list` as an SVG document, the slide's size in px as its width, height
+/// How a product names a move inside its document as the fragment of an
+/// `href`, which the page holding the SVG answers.
+pub trait JumpFragments {
+    /// The fragment `jump` is written as, without its `#`; `None` writes no
+    /// link for it.
+    fn fragment(&self, jump: &Jump) -> Option<String>;
+}
+
+impl<F: Fn(&Jump) -> Option<String>> JumpFragments for F {
+    fn fragment(&self, jump: &Jump) -> Option<String> {
+        self(jump)
+    }
+}
+
+/// `list` as an SVG document, the page's size in px as its width, height
 /// and view box, its glyph runs drawn from `faces` (`faces[i]` for the
-/// list's face `i`).
+/// list's face `i`), its moves inside the document written as `fragments`
+/// names them.
 ///
 /// # Errors
 ///
@@ -45,9 +61,13 @@ use slideglance_font::FontFace;
 /// decoded to be re-encoded,
 /// [`SvgError::Png`] when decoded pixels cannot be encoded, and
 /// [`SvgError::UnsafeLink`] for a link that would run code.
-pub fn write_svg(list: &DisplayList, faces: &[Arc<FontFace>]) -> Result<String, SvgError> {
+pub fn write_svg(
+    list: &DisplayList,
+    faces: &[Arc<FontFace>],
+    fragments: &dyn JumpFragments,
+) -> Result<String, SvgError> {
     list.validate()?;
-    writer::Writer::new(list, faces).document()
+    writer::Writer::new(list, faces, fragments).document()
 }
 
 #[cfg(test)]

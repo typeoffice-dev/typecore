@@ -9,11 +9,12 @@ use std::sync::Arc;
 
 use slideglance_draw::{
     Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
-    Picture, SlideJump, Warp,
+    Picture, Warp,
 };
 use slideglance_font::FontFace;
 use slideglance_text::outline::{MissingFace, covering, run_outline};
 
+use crate::JumpFragments;
 use crate::error::SvgError;
 use crate::fmt::{Num, escape_attr};
 use crate::glyphs;
@@ -26,16 +27,23 @@ pub(crate) struct Writer<'l> {
     /// The faces the list's glyph runs are drawn in, index for index with
     /// its face table.
     faces: &'l [Arc<FontFace>],
+    /// How the product names a move inside its document.
+    fragments: &'l dyn JumpFragments,
     /// The definitions written so far, in the order they were minted.
     pub(crate) defs: String,
     next_id: u32,
 }
 
 impl<'l> Writer<'l> {
-    pub(crate) fn new(list: &'l DisplayList, faces: &'l [Arc<FontFace>]) -> Self {
+    pub(crate) fn new(
+        list: &'l DisplayList,
+        faces: &'l [Arc<FontFace>],
+        fragments: &'l dyn JumpFragments,
+    ) -> Self {
         Self {
             list,
             faces,
+            fragments,
             defs: String::new(),
             next_id: 0,
         }
@@ -171,7 +179,12 @@ impl<'l> Writer<'l> {
         if outline.is_empty() {
             return Ok(());
         }
-        let link = run.link.as_ref().map(href).transpose()?.flatten();
+        let link = run
+            .link
+            .as_ref()
+            .map(|l| href(l, self.fragments))
+            .transpose()?
+            .flatten();
         if let Some(href) = &link {
             let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
         }
@@ -256,7 +269,12 @@ impl<'l> Writer<'l> {
         if group.is_plain() {
             return self.items(out, &group.items);
         }
-        let link = group.link.as_ref().map(href).transpose()?.flatten();
+        let link = group
+            .link
+            .as_ref()
+            .map(|l| href(l, self.fragments))
+            .transpose()?
+            .flatten();
         if let Some(href) = &link {
             let _ = write!(out, "<a href=\"{}\">", escape_attr(href));
         }
@@ -346,29 +364,22 @@ fn path_data(out: &mut String, els: &[PathEl]) {
     }
 }
 
-/// Where `link` goes, as an `href`: a URL, a file or another presentation
-/// as stated, a slide jump as a fragment the page holding the SVG can
-/// answer; `None` for an action to run (a program, a macro, an OLE verb),
-/// which no SVG link may start.
-fn href(link: &Link) -> Result<Option<String>, SvgError> {
+/// Where `link` goes, as an `href`: a URL, a file or another document as
+/// stated, a move between the document's units as the fragment `fragments`
+/// names it and a named place as its name, which the page holding the SVG
+/// can answer; `None` for an action to run (a
+/// program, a macro, an OLE verb), which no SVG link may start, and for a
+/// move the product names no fragment for.
+fn href(link: &Link, fragments: &dyn JumpFragments) -> Result<Option<String>, SvgError> {
     if link.runs_code()
-        && let Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } = link
+        && let Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } = link
     {
         return Err(SvgError::UnsafeLink(url.clone()));
     }
-    Ok(Some(match link {
-        Link::Url(url) | Link::File(url) | Link::Presentation { path: url, .. } => url.clone(),
-        Link::Run(_) => return Ok(None),
-        Link::Slide(jump) => match jump {
-            SlideJump::Number(n) => format!("#slide-{n}"),
-            SlideJump::Next => "#next-slide".to_owned(),
-            SlideJump::Previous => "#previous-slide".to_owned(),
-            SlideJump::First => "#first-slide".to_owned(),
-            SlideJump::Last => "#last-slide".to_owned(),
-            SlideJump::EndShow => "#end-show".to_owned(),
-            SlideJump::LastViewed => "#last-viewed-slide".to_owned(),
-            SlideJump::CustomShow { id, back: false } => format!("#custom-show-{id}"),
-            SlideJump::CustomShow { id, back: true } => format!("#custom-show-{id}-return"),
-        },
-    }))
+    Ok(match link {
+        Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } => Some(url.clone()),
+        Link::Run(_) => None,
+        Link::Internal(jump) => fragments.fragment(jump).map(|name| format!("#{name}")),
+        Link::Anchor(name) => Some(format!("#{name}")),
+    })
 }

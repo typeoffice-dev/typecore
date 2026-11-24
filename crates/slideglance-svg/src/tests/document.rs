@@ -24,7 +24,7 @@ fn an_image_is_defined_once_and_each_picture_maps_its_source_onto_its_box() {
     .expect("a picture");
     cropped.opacity = Opacity::new(0.5).expect("an opacity");
     list.items = vec![Item::Picture(whole), Item::Picture(cropped)];
-    let svg = write_svg(&list, &[]).expect("written");
+    let svg = write_svg(&list, &[], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     let image = only(&doc, "image");
     assert_eq!(image.attribute("href"), Some("data:image/png;base64,cG5n"));
@@ -62,7 +62,7 @@ fn an_svg_picture_is_written_at_the_size_it_is_drawn() {
     )
     .expect("a picture");
     list.items = vec![Item::Picture(cropped)];
-    let svg = write_svg(&list, &[]).expect("written");
+    let svg = write_svg(&list, &[], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");
     // No shared definition: the image is written inside its viewport, at
     // twice its intrinsic width where half of it fills the box.
@@ -85,7 +85,7 @@ fn decoded_pixels_become_a_png() {
     list.items = vec![Item::Picture(
         Picture::new(id, Rect::new(0.0, 0.0, 1.0, 1.0), None).expect("a picture"),
     )];
-    let svg = write_svg(&list, &[]).expect("written");
+    let svg = write_svg(&list, &[], &Names).expect("written");
     assert!(
         svg.contains("href=\"data:image/png;base64,iVBORw0KGgo"),
         "{svg}"
@@ -104,7 +104,7 @@ fn a_list_breaking_its_rules_is_refused() {
         growth: None,
     };
     assert_eq!(
-        write_svg(&list(vec![Item::Path(nothing)]), &[]),
+        write_svg(&list(vec![Item::Path(nothing)]), &[], &Names),
         Err(SvgError::Invalid(DrawError::PaintsNothing))
     );
 }
