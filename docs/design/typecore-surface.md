@@ -122,7 +122,7 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Surface::drawing(page
 그림을 놓는다.
 
 쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼 화면을 `Surface`로 구현하고, `drawing`이 재생 중인 장면의 그리기 목록을 돌려준다.
-그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 `ElementTree::top`의 순서다
+그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 제품이 요소를 그리는 순서다
 ([typecore-drawing-element.md](typecore-drawing-element.md)).
 
 ## 크레이트 위치
