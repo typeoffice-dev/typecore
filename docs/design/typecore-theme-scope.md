@@ -6,21 +6,23 @@
 
 ## TypeSlides와 TypePages의 요구
 
-**TypeSlides.** 상속은 슬라이드, 슬라이드 레이아웃, 마스터, 테마 순서로 간다(`slideglance_model::resolve`). 이 상속을 구현하는 타입은
+**TypeSlides.** 상속 값은 슬라이드, 슬라이드 레이아웃, 마스터, 테마 순서로 찾는다(`slideglance_model::resolve`). 이 상속을 구현하는 타입은
 다음과 같다.
 
 - `Scope<'a>{deck, master, layout, slide}`: `Scope::slide`, `layout`, `master`, `notes`, `notes_master`가 만든다.
 - 테마 조회: `font_scheme`, `color_scheme`, `format_scheme`은 슬라이드의 테마 재정의, 슬라이드 레이아웃의 재정의, 마스터의 테마 순서로
-  찾는다. `typeface`, `color_map`, `palette`, `rels(Source)`.
+  찾고, `Scope::theme`이 세 구성과 색 대응(`color_map`)을 `Theme`으로 준다. `typeface`, `palette`, `rels(Source)`.
 - 요소의 적용 값: `shape_properties`, `picture_properties`, `connector_properties`, `group_fill`, `group_effects`, `body_properties`,
   `shape_text`, `paragraph`, `run_properties`, `transform`, `placeholder_transform`. 적용 값과 출처는 `Applied<'a, T>{value, source}`이고,
-  편집기의 값 칩(`slideglance_lang::value_source`)이 출처를 표시한다.
-- 선의 꺾임(`LineJoin`)은 단계가 정하지 않으면 둥근 꺾임(`UNSTATED_JOIN`)이다. PowerPoint의 PDF 내보내기가 그렇게 그린다.
+  검토의 글자 크기 안내(`slideglance_doc::review`)가 출처를 문장으로 표시한다.
+- 선의 꺾임(`LineJoin`)은 단계가 정하지 않으면 둥근 꺾임(`PRESENTATION_DRAWING_DEFAULTS`)이다. PowerPoint의 PDF 내보내기가 그렇게 그린다.
 - 텍스트: `slideglance_text::applied`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`(본문이 없는 도형에 첫 글자를 쓸 때의
-  빈 본문), `script_fonts`가 개체 틀 상속을 거쳐 텍스트 모델을 채운다. 차트 텍스트, 텍스트 채우기, 런 속성, 글머리 기호(`applied`의
-  `chart`, `paint`, `run`, `bullet`)는 테마만 읽는다.
+  빈 본문)가 개체 틀 상속을 거쳐 텍스트 모델을 채운다. 차트 텍스트(`applied::chart`)와 문자 체계별 글꼴(`script_fonts`)은 `Theme`만 읽는다.
+  텍스트 채우기(`paint`)는 본문의 상속 사슬과 팔레트를, 런 속성과 글머리 기호(`run`, `bullet`)는 그림 글머리 기호와 링크가 있는 파트의
+  관계(`rels`)를 함께 읽는다.
 - 렌더는 빌드 단위 하나를 그릴 때 그 단위의 팔레트를 한 번 구하고(`Renderer::palette`), 요소마다 `Part{scope, key, rels, is_slide}`로 상속을
-  찾는다. 차트 그리기는 `chart::read(&Scope, …)`, `palette(&Scope, …)`로 테마를 읽는다.
+  찾는다. 차트 그리기는 차트 틀의 위치만 상속으로 찾고, 데이터 읽기(`chart::read(&Theme, …)`), 팔레트, 글꼴, 서식은 그 슬라이드의
+  `Theme`으로 읽는다.
 
 **TypePages.** DOCX의 테마는 문서에 하나(`word/theme/theme1.xml`)이고 색 대응은 `w:settings` › `w:clrSchemeMapping`이다. 문서 섹션이나 쪽마다
 테마를 바꾸지 않는다. DrawingML 요소(`wps:wsp`, `pic:pic`, 차트, SmartArt 그림)의 `a:style` 참조(`a:fillRef`, `a:lnRef`, `a:effectRef`,
@@ -47,8 +49,10 @@ impl<'a> Theme<'a> {
     pub fn palette(&self) -> Result<Palette, ColorError>;
     /// A stated face, a theme token resolved against the font scheme for a run in `lang`.
     pub fn typeface(&self, font: &'a a::TextFont, lang: Option<&str>) -> Option<Typeface<'a>>;
-    /// The fill, line or effect style of the format scheme a style reference names.
-    pub fn format(&self, reference: StyleRef) -> Option<&'a StyleEntry>;
+    /// The fill, line and effect styles of the format scheme a style reference names.
+    pub fn fill_style(&self, r: &'a a::StyleMatrixReference) -> Option<Themed<'a, Fill<'a>>>;
+    pub fn line_style(&self, r: &'a a::StyleMatrixReference) -> Option<&'a a::LineProperties>;
+    pub fn effect_style(&self, r: &'a a::StyleMatrixReference) -> Option<Effects<'a>>;
 }
 
 /// Where an effective value came from. The shared stages are named; an inherited stage is the
@@ -60,20 +64,22 @@ pub enum Source<'a> {
     FontRef,
     Group,
     TableStyle,
-    Theme,
     Inherited(Origin<'a>),
+    /// A format of the theme of the build unit with this key, through a style reference.
+    Theme(&'a str),
     Default(DefaultRule),
 }
 
-/// A stage of a product's inheritance: TypeSlides' layout, master, master text style and
+/// A stage of a product's inheritance: TypeSlides' layout, master, master text styles and
 /// presentation default; TypePages' paragraph style and document defaults.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Origin<'a> {
-    /// The stage, as a stable identifier the screens localize: "layout", "master",
-    /// "master-text-style", "presentation-default", "style", "document-default".
+    /// The stage, as a stable identifier the screens localize; the product names its stages
+    /// as constants.
     pub stage: &'static str,
-    /// The key of the build unit or style it was stated in.
-    pub key: &'a str,
+    /// The key of the build unit or style it was stated in; `None` for a stage stated once
+    /// per document.
+    pub key: Option<&'a str>,
 }
 
 /// The values a product takes where no stage states one.
@@ -120,22 +126,29 @@ DrawingML만 읽는 타입이다. `applied_join`은 단계가 정한 꺾임이 �
 `Theme`을 받는다. 렌더가 요소마다 상속을 찾는 값은 `&dyn Inheritance`와 그 빌드 단위의 `Palette`다.
 
 TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. 개체 틀을 찾을 때는 `ElementView::product`에서 `p::Shape`를 꺼내
-`p:ph`를 읽는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓴다.
+`p:ph`를 읽는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `slideglance_model::resolve::stage`의 상수다.
+`Source::layout`, `master`, `master_text_style`, `presentation_default`가 이 값을 만들고, `MasterTextStyle::of_stage`가 텍스트 스타일의
+종류를 다시 읽는다. TypeSlides가 단계가 정하지 않은 값에 쓰는 기본값은 `PRESENTATION_DRAWING_DEFAULTS`다.
 
 | TypeSlides의 단계 | `Source` |
 | --- | --- |
-| 슬라이드 레이아웃의 짝 개체 틀 | `Inherited(Origin{stage: "layout", key})` |
-| 마스터의 짝 개체 틀 | `Inherited(Origin{stage: "master", key})` |
-| 마스터의 텍스트 스타일 | `Inherited(Origin{stage: "master-text-style", key})` |
-| 프레젠테이션의 기본 텍스트 스타일 | `Inherited(Origin{stage: "presentation-default", key})` |
-| 마스터의 테마 | `Theme` |
+| 슬라이드 레이아웃의 짝 개체 틀 | `Inherited(Origin{stage: "layout", key: Some(layout)})` |
+| 마스터의 짝 개체 틀 | `Inherited(Origin{stage: "master", key: Some(master)})` |
+| 마스터의 제목 텍스트 스타일(`p:titleStyle`) | `Inherited(Origin{stage: "master-title-style", key: Some(master)})` |
+| 마스터의 본문 텍스트 스타일(`p:bodyStyle`) | `Inherited(Origin{stage: "master-body-style", key: Some(master)})` |
+| 마스터의 기타 텍스트 스타일(`p:otherStyle`) | `Inherited(Origin{stage: "master-other-style", key: Some(master)})` |
+| 프레젠테이션의 기본 텍스트 스타일 | `Inherited(Origin{stage: "presentation-default", key: None})` |
+| 마스터의 테마 | `Theme(master)` |
 
 ## 크레이트 위치
 
 | 항목 | 크레이트 | 이유 |
 | --- | --- | --- |
 | `Theme`, `Source`, `Origin`, `DrawingDefaults`, `LineJoin`, `Applied`, `AppliedShape`, `Palette` | `typecore-model` | DrawingML 타입만 읽는다 |
-| 차트 텍스트, 텍스트 채우기, 런 속성, 글머리 기호 | `typecore-text` | `Theme`만 읽는다. `OwnScope::text`가 이 함수로 본문의 목록 스타일과 테마 글꼴을 적용한다 |
+| 차트 텍스트, 문자 체계별 글꼴 | `typecore-text` | `Theme`만 읽는다. `OwnScope::text`가 이 함수로 본문의 테마 글꼴을 적용한다 |
+| 텍스트 채우기, 런 속성, 글머리 기호 | `typecore-text` | 본문의 상속 사슬과 관계를 `Inheritance`로 읽는다 |
+| 차트 그리기의 환경(`chart::Env`) | `typecore-render` | 슬라이드의 `Theme`을 담고, 차트 틀의 위치만 상속으로 찾는다 |
+| 단계 이름(`stage`), `PRESENTATION_DRAWING_DEFAULTS` | `typeslides-model` | 프레젠테이션의 상속 단계와 기본값이다 |
 | `Inheritance`, `OwnScope` | `typecore-render` | `text`가 `typecore-font`의 텍스트 모델과 `typecore-text`의 오류를 돌려주므로 둘보다 위에 둔다 |
 | `SlideScope`의 `Inheritance` | `typeslides-render` | 개체 틀 상속에 `typeslides-text`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`를 쓴다 |
 
@@ -147,8 +160,9 @@ TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. �
 
 ## 편집 하나의 비용
 
-- 요소 하나의 서식 편집: 그 요소가 있는 빌드 단위 하나를 다시 그린다. `Theme`과 팔레트는 빌드 단위마다 한 번, 상속 조회는 요소마다 단계
-  수만큼 한다. 이 공유 계약은 조회를 더하지 않는다.
+- 요소 하나의 서식 편집: 그 요소가 있는 빌드 단위 하나를 다시 그린다. 팔레트는 빌드 단위마다 한 번, 상속 조회는 요소마다 단계 수만큼
+  한다. `Theme`은 차트 하나와 텍스트 본문 하나마다 만들고, 각 구성과 색 대응을 슬라이드의 재정의, 슬라이드 레이아웃의 재정의, 마스터
+  순서로 찾는 상수 비용이다. 런마다 만들지 않으며, 덱의 크기에 따라 늘어나는 일을 더하지 않는다.
 - 테마의 편집: 그 테마를 쓰는 모든 빌드 단위를 다시 그린다(계획 09 「여러 슬라이드에 미치는 편집」의 「테마, 테마 변형, 슬라이드 크기」 행).
   TypePages에서 테마의 편집은 모든 스토리를 다시 그린다.
 
