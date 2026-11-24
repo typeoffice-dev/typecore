@@ -62,6 +62,8 @@ pub struct Reader<'a> {
     inner: quick_xml::Reader<&'a [u8]>,
     scopes: Vec<Vec<(String, String)>>,
     understood: Vec<String>,
+    /// The codecs of a product's elements at shared positions.
+    extensions: Option<&'static ExtensionSet>,
 }
 
 impl<'a> Reader<'a> {
@@ -78,6 +80,7 @@ impl<'a> Reader<'a> {
             inner,
             scopes: Vec::new(),
             understood: Vec::new(),
+            extensions: None,
         }
     }
 
@@ -101,10 +104,25 @@ impl<'a> Reader<'a> {
         r
     }
 
-    /// A reader over a branch of this reader's input, understanding the same namespaces.
+    /// This reader, reading a product's elements at shared positions with `set`'s codecs.
+    #[must_use]
+    pub fn with_extensions(mut self, set: &'static ExtensionSet) -> Self {
+        self.extensions = Some(set);
+        self
+    }
+
+    /// The codecs of a product's elements at shared positions this reader carries.
+    #[must_use]
+    pub fn extensions(&self) -> Option<&'static ExtensionSet> {
+        self.extensions
+    }
+
+    /// A reader over a branch of this reader's input, understanding the same namespaces
+    /// and carrying the same codecs.
     pub fn branch<'b>(&self, input: &'b [u8]) -> Reader<'b> {
         let mut r = Reader::new(input);
         r.understood = self.understood.clone();
+        r.extensions = self.extensions;
         r
     }
 
