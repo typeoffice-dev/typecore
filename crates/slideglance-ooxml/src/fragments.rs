@@ -95,6 +95,19 @@ pub fn read_understanding_with<T: Element>(
     T::read(&mut r, &start)
 }
 
+/// [`read_understanding_with`], reading a product's elements at shared positions with
+/// `extensions`' codecs.
+pub fn read_extended<T: Element>(
+    xml: &[u8],
+    prefixes: &[&str],
+    uris: &[&str],
+    extensions: &'static ExtensionSet,
+) -> Result<T, ReadError> {
+    let mut r = Reader::understanding_with(xml, prefixes, uris).with_extensions(extensions);
+    let start = r.root()?;
+    T::read(&mut r, &start)
+}
+
 /// Writes `value` as a root named `name`, declaring the namespaces it uses.
 pub fn write_fragment<T: Element>(value: &T, name: &str) -> String {
     let mut w = Writer::default();

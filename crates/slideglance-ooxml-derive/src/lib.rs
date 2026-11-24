@@ -9,7 +9,10 @@
 //! On an enum: `#[ooxml(choice)]`, and on each single-field variant `#[ooxml(child = "a:name")]`
 //! or `#[ooxml(child = "a:name", simple)]`. Complex variants may share an element name
 //! (`c16:filteredLitCache` is three types): such an element reads as the first of them
-//! whose type declares every child element it holds.
+//! whose type declares every child element it holds. A variant
+//! `#[ooxml(child = "p:oleObj", extension)]` holds a `ProductElement`: an element of a product's
+//! schema at a position where any namespace's element may stand, read with the product's
+//! codec the reader carries and bound through the product's `ExtensionSet`.
 //!
 //! A simple element takes `value_attr = "val"` where producers hold its value in that attribute
 //! instead of text, as PowerPoint writes `<cx:binCount val="5"/>`: it reads either form and
@@ -38,6 +41,8 @@ struct Spec {
     unknown: bool,
     required: bool,
     text: bool,
+    extension: bool,
+    extension_point: Option<String>,
 }
 
 fn spec(attrs: &[Attribute]) -> Result<Spec> {
@@ -62,6 +67,10 @@ fn spec(attrs: &[Attribute]) -> Result<Spec> {
                 s.text = true;
             } else if m.path.is_ident("required") {
                 s.required = true;
+            } else if m.path.is_ident("extension") {
+                s.extension = true;
+            } else if m.path.is_ident("extension_point") {
+                s.extension_point = Some(m.value()?.parse::<LitStr>()?.value());
             } else {
                 return Err(m.error("unknown ooxml key"));
             }
@@ -450,6 +459,7 @@ fn derive_struct(input: &DeriveInput, data: &DataStruct) -> Result<Ts> {
 fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let name = &input.ident;
     let rust = name.to_string();
+    let point = spec(&input.attrs)?.extension_point;
     let mut tests = Vec::new();
     let mut start_tests = Vec::new();
     let mut reads = Vec::new();
@@ -468,7 +478,8 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
     let mut shared: Vec<(String, Vec<(Ident, Type)>)> = Vec::new();
     for v in &data.variants {
         let s = spec(&v.attrs)?;
-        if let (Some(cn), false, Fields::Unnamed(u)) = (&s.child, s.simple, &v.fields)
+        if let (Some(cn), false, false, Fields::Unnamed(u)) =
+            (&s.child, s.simple, s.extension, &v.fields)
             && let Some(f) = u.unnamed.first()
         {
             let entry = (v.ident.clone(), f.ty.clone());
@@ -500,6 +511,29 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
             start_tests.push(quote! { (#test_s && ::slideglance_ooxml::simple_start(s, #va)) });
         } else {
             start_tests.push(quote! { (#test_s) });
+        }
+        if s.extension {
+            // A product's element at a position any namespace's element may stand at: read
+            // with the product's codec the reader carries, else kept as read.
+            if s.simple {
+                return Err(Error::new_spanned(
+                    v,
+                    "an extension variant holds an element, not a value",
+                ));
+            }
+            let Some(point) = &point else {
+                return Err(Error::new_spanned(
+                    v,
+                    "an extension variant needs #[ooxml(choice, extension_point = ...)] on its enum",
+                ));
+            };
+            reads.push(quote! { if #test_s { return Ok(#name::#vid(::slideglance_ooxml::read_extension(r, s, #point, #cn)?)); } });
+            writes.push(quote! { #name::#vid(v) => v.write(w, #cn), });
+            checks.push(quote! { #name::#vid(v) => v.missing_required(out), });
+            walks.push(quote! { #name::#vid(v) => v.walk(f), });
+            let vname = vid.to_string();
+            variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, holds: ::slideglance_ooxml::VariantElement::Extension { point: #point }, value: "", value_attr: None } });
+            continue;
         }
         if s.simple {
             reads.push(quote! { if #test_s { let t = ::slideglance_ooxml::simple_text(r, s, #cn, #va)?; return Ok(#name::#vid(<#ty as ::slideglance_ooxml::Value>::parse(&t).map_err(|e| ::slideglance_ooxml::bad_value(#cn, &t, &e))?)); } });
@@ -545,15 +579,18 @@ fn derive_enum(input: &DeriveInput, data: &DataEnum) -> Result<Ts> {
             walks.push(quote! { #name::#vid(v) => ::slideglance_ooxml::Element::walk(v, f), });
         }
         let vname = vid.to_string();
-        let (element, value) = if s.simple {
-            (quote!(None), type_name(ty))
+        let (holds, value) = if s.simple {
+            (
+                quote!(::slideglance_ooxml::VariantElement::Value),
+                type_name(ty),
+            )
         } else {
             (
-                quote!(Some(<#ty as ::slideglance_ooxml::Bound>::binding)),
+                quote!(::slideglance_ooxml::VariantElement::Element(<#ty as ::slideglance_ooxml::Bound>::binding)),
                 String::new(),
             )
         };
-        variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, element: #element, value: #value, value_attr: #va } });
+        variants.push(quote! { ::slideglance_ooxml::ChoiceVariant { variant: #vname, xml: #cn, holds: #holds, value: #value, value_attr: #va } });
     }
     Ok(quote! {
         impl ::slideglance_ooxml::Choice for #name {

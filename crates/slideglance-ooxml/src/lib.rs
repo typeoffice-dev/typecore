@@ -16,12 +16,14 @@ use quick_xml::events::{BytesStart, Event};
 
 mod alternate;
 mod bindings;
+mod extension;
 mod fragments;
 mod reader;
 mod writer;
 
 pub use alternate::*;
 pub use bindings::*;
+pub use extension::*;
 pub use fragments::*;
 pub use reader::*;
 pub use writer::*;
