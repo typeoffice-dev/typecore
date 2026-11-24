@@ -113,6 +113,10 @@ pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>>;
 읽는다(`group_fill`, `group_effects`). 보존 조각의 여부처럼 제품 요소 전체를 순회해야 하는 값은 보기에 넣지 않고 제품이 그리기에 인자로
 준다. TypePages는 DrawingML 밖에서 정한 틀(`wp:extent`)과 제품의 글상자(`wps:txbx`)를 위해 `OwnFrame`과 `ElementText`에 형태를 더한다.
 
+공유 그리기는 도형, 그림, 연결선, 3차원 모델 틀, 차트와 확장 차트와 SmartArt 틀을 보기와 상속으로 그린다. 그림이 아닌 내용을 `p:` 요소로
+바꿔 슬라이드 순회에 다시 넣는 일(SmartArt 그림과 차트 안 도형의 변환, 틀의 대체 그림과 도형 수집, 잠긴 캔버스)과 잉크, OLE 개체의 미리
+보기 찾기는 TypeSlides의 모듈이 한다. 틀의 대체 그림과 도형은 그 틀의 보기로 찾는다(`FrameShapes::fallback`, `FrameShapes::of`).
+
 ## 공유 계약: 제품이 채우는 선택지
 
 `a:graphicData`, `a:ext`, `c:ext`, `cx:ext`의 내용은 「어떤 이름공간의 요소든 올 수 있는」 위치다. 공유 스키마의 선택지는 그 위치에 오는 제품
