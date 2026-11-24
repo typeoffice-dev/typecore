@@ -1,5 +1,7 @@
 //! The binding tables a derived type declares.
 
+use crate::ExtensionSet;
+
 /// What a declared field holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
@@ -85,10 +87,43 @@ pub struct ChoiceBinding {
 pub struct ChoiceVariant {
     pub variant: &'static str,
     pub xml: &'static str,
-    pub element: Option<fn() -> TypeBinding>,
+    pub holds: VariantElement,
     pub value: &'static str,
     /// As [`FieldBinding::value_attr`].
     pub value_attr: Option<&'static str>,
+}
+
+/// What a choice variant's element holds.
+#[derive(Debug, Clone, Copy)]
+pub enum VariantElement {
+    /// A simple element: a value of the Rust type [`ChoiceVariant::value`] names.
+    Value,
+    /// An element of a type the schema binds.
+    Element(fn() -> TypeBinding),
+    /// An element of a product's type, at the shared position `point` where any
+    /// namespace's element may stand: the product's [`ExtensionSet`] binds it.
+    Extension { point: &'static str },
+}
+
+impl ChoiceVariant {
+    /// The binding of the type the variant's element holds, a product's type found in
+    /// `extensions`; `None` for a simple element and for a product's element no set binds.
+    #[must_use]
+    pub fn element(&self, extensions: Option<&ExtensionSet>) -> Option<fn() -> TypeBinding> {
+        match self.holds {
+            VariantElement::Value => None,
+            VariantElement::Element(binding) => Some(binding),
+            VariantElement::Extension { point } => extensions
+                .and_then(|set| set.codec(point, self.xml))
+                .map(|codec| codec.binding),
+        }
+    }
+
+    /// Whether the variant holds a simple element's value.
+    #[must_use]
+    pub fn is_value(&self) -> bool {
+        matches!(self.holds, VariantElement::Value)
+    }
 }
 
 /// A token enum's binding to a simple type.
