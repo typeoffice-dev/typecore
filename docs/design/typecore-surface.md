@@ -1,0 +1,163 @@
+# 공유 계약 4: 화면
+
+화면 계약은 캔버스가 무엇을 그리고 무엇을 클릭 판정하는지 정한다. TypeSlides의 화면은 슬라이드 한 장이고, TypePages의 화면은 크기가 서로
+다를 수 있는 쪽의 연속이다. 확대, 스크롤, 캐럿, 선택은 두 화면에 같은 규칙으로 정한다. 쪽의 크기와 그림은 제품이 주고, 쪽을 화면에 놓는
+일과 보이는 쪽을 고르는 일은 캔버스가 한다. 공유 범위는 [typecore.md](typecore.md), 빌드 단위와 바뀐 단위의 목록은
+[typecore-document-build.md](typecore-document-build.md)가 정한다.
+
+## TypeSlides와 TypePages의 요구
+
+**TypeSlides.**
+
+- 캔버스: `slideglance_canvas::Canvas::new(deck: &Deck, index, options: &RenderOptions)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
+  `.layout(&SlideLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
+- 변환: `SlideTransform::place(size, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`, `to_slide`, `slide_rect`.
+  `Zoom::{Fit, Scale}`, `ZOOM_STEPS`(10 %부터 400 %까지 11단계).
+- 그림: `SlideCache`, `DrawnSlide{size, list, element_at, element_box, holds_text, text, elements, element, body, on_glyph}`,
+  `SlideCache::invalidate(all, slides)`, `release_larger_than`, `size_ahead`, 미리 그리기(`ahead::{DrawSource, DRAWERS, Need}`,
+  `SlideCache::picture_ahead`). 공용 패널의 보기 상태가 프레임마다 미리 그릴 그림을 그리기 스레드에 넘기고(`DeckView::end_frame`), 빌드마다
+  바뀐 슬라이드의 그림만 놓는다(`DeckView::share_build`).
+- 클릭 판정: `trait Answers{boxes, element, body, target, sites_at, layout}`, `hit_rule`, `LINE_REACH`, 손잡이, 놓기(`Drop`, `Mark`, `Place`).
+- 편집 의도: `Intent::{Select, Text, Move, Resize, Rotate, Turn, Scale, Copy, Adjust, Connect, Replace, Flip, Place, Free, Insert, Draw}`와 그
+  좌표(슬라이드 px). 캐럿, 선택, 입력기 조합(`edit/words.rs`, `composed/`)은 `slideglance_text::editing::Placed`로 도형 하나의 본문 안에서
+  움직이고, 선택한 요소에 바로 입력하는 경로(`typed_into`, `entered`)도 같은 본문 안에 있다.
+- 화면 읽기 순서는 도형 트리(`p:spTree`)의 순서다.
+- 쇼: `played`(`Playing::Step{timeline, at}` 외), `release_show`. 쇼는 TypeSlides의 화면이다.
+- 공용 위젯의 휠 규칙(`look::wheel`)은 휠 스크롤로 다음 슬라이드를 표시한다.
+
+**TypePages.** 쪽을 세로로 이어 놓고 문서 전체를 스크롤한다. 쪽 크기는 문서 섹션마다 다를 수 있다. 확대는 쪽 맞추기, 너비에 맞추기,
+배율에서 고르고, 여러 쪽 보기와 두 쪽 나란히 보기를 고른다. 보이는 쪽만 그리고 쪽마다 그림을 따로 보관하며, 편집 하나가 바꾼 쪽만 다시
+그린다. 캐럿과 선택은 스토리 안의 위치이고, 선택은 쪽 경계를 넘거나 표의 셀 범위가 될 수 있다. 클릭은 쪽을 먼저 찾고 그 쪽의 클릭 판정에
+쪽 안의 좌표로 묻는다. 머리글처럼 여러 쪽에 그려진 요소는 같은 키를 돌려준다. 떠 있는 개체의 끌기는 쪽 경계를 넘을 수 있다.
+
+## 공유 계약
+
+```rust
+/// A page of a surface: its size at 100 %, in px.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBox {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A page's identity across builds, for the canvas's picture cache: TypeSlides gives the
+/// slide's key, TypePages the first story position the page holds and the layout generation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PageId(pub Arc<str>);
+
+/// How the canvas arranges the pages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Arrangement {
+    /// One page, centred: a slide.
+    Single,
+    /// Pages one under another.
+    Column { gap: f32 },
+    /// Pages side by side, `across` to a row.
+    Rows { across: u8, gap: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Zoom {
+    /// The page, or the current row of pages, fits the space.
+    Fit,
+    /// The widest page fits the width of the space.
+    FitWidth,
+    Scale(f32),
+}
+
+/// What a product lays out for the canvas.
+pub trait Surface {
+    fn pages(&self) -> &[PageBox];
+    fn page_id(&self, page: usize) -> PageId;
+    fn arrangement(&self) -> Arrangement;
+    /// The drawing of `page`: its display list and its answers, made now or ahead.
+    fn drawing(&self, page: usize, need: Need) -> Result<Arc<DrawnPage>, CanvasError>;
+    /// The page and the place on it of a text position: where a caret is drawn.
+    fn locate(&self, at: &TextPosition) -> Option<(usize, CaretBox)>;
+    /// The pages whose drawing a build changed, by identity.
+    fn changed(&self, changes: &PartChanges) -> PageChanges;
+}
+
+/// The picture of one page and what it answers.
+pub struct DrawnPage {
+    pub size: (f64, f64),
+    pub list: DisplayList,
+    pub answers: Box<dyn Answers + Send + Sync>,
+}
+
+/// The map from the surface to the screen.
+pub struct SurfaceTransform { /* page origins, zoom, scroll */ }
+
+impl SurfaceTransform {
+    pub fn place(pages: &[PageBox], arrangement: Arrangement, space: Rect, zoom: Zoom, scroll: Vec2) -> Self;
+    pub fn to_screen(&self, page: usize, x: f64, y: f64) -> Pos2;
+    /// The page under a screen point and the point in that page's px.
+    pub fn to_page(&self, p: Pos2) -> Option<(usize, f64, f64)>;
+    /// The pages the viewport shows, in order.
+    pub fn visible(&self, viewport: Rect) -> Range<usize>;
+    pub fn clamp_scroll(&self, space: Rect, scroll: Vec2) -> Vec2;
+}
+
+/// A place in text: the body or story it is in, its table cell, its character offset, and
+/// which side of a line break it stands on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextPosition {
+    pub body: NodeKey,
+    pub cell: Option<(usize, usize)>,
+    pub offset: usize,
+    pub affinity: Affinity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Selection {
+    Elements(Vec<NodeKey>),
+    Text { anchor: TextPosition, focus: TextPosition },
+    Cells { table: NodeKey, rows: Range<usize>, columns: Range<usize> },
+}
+```
+
+TypeSlides는 `Surface`를 슬라이드 한 장(`pages()`가 하나, `Arrangement::Single`)으로 구현하고, `PageId`는 슬라이드 키다. `Answers`와
+`Intent`의 좌표는 쪽 px이며 TypeSlides에서 쪽 px는 슬라이드 px다. `Selection::Text`의 두 위치는 TypeSlides에서 늘 같은 `body`이고,
+TypePages에서는 다를 수 있다. 미리 그리기는 `Surface::drawing(page, Need::Ahead)`으로 요청하고, 공용 패널의 그리기 예약은 쪽의 `PageId`로
+그림을 놓는다.
+
+쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼 화면을 `Surface`로 구현하고, `drawing`이 재생 중인 장면의 그리기 목록을 돌려준다.
+그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 `ElementTree::top`의 순서다
+([typecore-drawing-element.md](typecore-drawing-element.md)).
+
+## 크레이트 위치
+
+`PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `DrawnPage`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
+`PageChanges`는 `typecore-canvas`에 있다. `Surface::changed`가 받는 `PartChanges`는 문서 빌드 계약의 타입이다. TypeSlides의 슬라이드 화면과
+쇼 화면은 `typeslides-canvas`가 구현한다.
+
+## 택하지 않은 설계
+
+제품이 쪽마다 문서 좌표의 사각형을 주고 캔버스는 확대와 스크롤만 하는 설계는, 화면 배열을 바꿀 때마다 제품이 배치를 다시 계산하고 같은
+배열 코드가 제품마다 따로 생긴다. 이 공유 계약에서 제품은 쪽 크기 목록과 배열 방식만 주고, 쪽의 화면 위치, 보이는 쪽, 스크롤 범위는
+`SurfaceTransform`이 계산한다. 여러 쪽 보기와 두 쪽 나란히 보기는 화면의 선택이므로 캔버스와 보기 상태에 있고 제품의 빌드에 들어가지 않는다.
+
+## 편집 하나의 비용
+
+- TypeSlides의 글자 하나: 슬라이드 하나를 다시 빌드하고, `changed`가 그 슬라이드의 `PageId` 하나를 돌려주며, 캔버스가 그 쪽 하나를 다시
+  그린다.
+- 끌기 중: 빌드하지 않는다. 캔버스는 마지막 그림 위에 끌리는 요소의 그림을 놓는다.
+- TypePages의 글자 하나: 다시 조판한 쪽 가운데 보이는 쪽만 다시 그린다. 쪽 수와 쪽 크기가 바뀌지 않으면 `SurfaceTransform`은 그대로다. 쪽이
+  늘거나 줄면 바뀐 첫 쪽부터 뒤쪽의 화면 위치를 다시 계산한다. 쪽 위치는 64쪽 단위 블록의 누적 합으로 보관하므로 이 계산은 블록 수에
+  비례한다.
+- 스크롤: 보이는 범위가 새로 덮은 쪽만 그린다. 보이지 않는 쪽의 그림은 그림 예산에 따라 놓는다.
+
+## 차분 시험
+
+- 공유 계약의 구현은 출력을 바꾸지 않는다: 슬라이드마다 캔버스 그림의 픽셀과 클릭 판정 결과(`target`, `sites_at`, 손잡이)가 같고, 확대 단계와
+  맞추기 결과가 같다.
+- 증분과 전체: 편집 뒤의 쪽 목록(`pages`, `page_id`)과 쪽마다 그리기 목록의 해시가 원문 전체를 다시 빌드한 결과와 같다.
+- 세는 시험: 글자 하나에 다시 그린 쪽은 `changed`가 돌려준 쪽 가운데 보이는 쪽뿐이고, 끌기 중에는 0이다.
+- 캐럿: 위치를 `locate`로 화면에 놓고 그 점을 다시 클릭 판정하면 같은 위치를 돌려준다(줄 끝의 `affinity` 포함).
+
+## 범위 밖
+
+- 슬라이드 쇼와 발표자 보기, 노트 창, 슬라이드 레이아웃 갤러리: TypeSlides의 것이다.
+- 격자 화면: `Surface`의 질의(쪽 목록, 보이는 범위, 점에서 위치)는 격자의 행과 열로 넓힐 수 있는 모양이고, 틀 고정과 행 높이 조절은
+  TypeSheets의 설계가 정한다.
+- 쪽 배치: TypePages의 것이다. 이 공유 계약은 배치의 결과(쪽 목록과 그림)만 받는다.

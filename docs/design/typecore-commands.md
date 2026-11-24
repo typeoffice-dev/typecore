@@ -1,0 +1,126 @@
+# 공유 계약 6: 명령과 도구
+
+명령과 도구 계약은 제품이 명령 표와 메뉴 막대에 무엇을 더하는지와 공유 라이브러리가 모든 앱에 무엇을 제공하는지 정한다. 명령 하나는
+표의 행 하나이고, 메뉴 막대, 바로 가기 키, 명령 검색, 웹에 넣은 화면의 프로토콜이 같은 행을 읽는다. 앱의 이름과 위치(앱 자료 폴더, 번들 식별자,
+파일 이름)도 제품이 이 공유 계약으로 준다. 편집기에만 있는 틀과 그 계약은 편집기 저장소의 설계 문서가 정한다. 공유 범위는
+[typecore.md](typecore.md), 뷰어의 명령과 화면은 [viewer.md](viewer.md), 에이전트 연결은 [agent-authoring.md](agent-authoring.md)가
+정한다.
+
+## TypeSlides와 TypePages의 요구
+
+**TypeSlides.**
+
+- 뷰어: `slideglance_viewer::commands::CommandSpec{command, id, group, label, icon, inputs: &[Input], when: When, desktop_only}`.
+  `Input::{Chord(Chord), Click, ShapeClick, …}`, `Chord{key, command, alt, shift}`, `When{views, over_pages, needs: Need}`,
+  `Group::{Presentation, View, Show}`, `MenuSpec`, `MenuRole::Help`, `ELEMENT_MENU`, `SLIDE_MENU`. 사용 가능 여부는 선언(`When`)으로 정한다.
+- 메뉴 막대: 뷰어는 자기 `MENU_BAR`를 데스크톱 앱에서 `muda`로 만든다.
+- MCP 도구의 이름은 [agent-authoring.md](agent-authoring.md)의 표를 따른다.
+- 앱의 이름과 위치: `slideglance_apphost::app_data::APP_DATA_FOLDER`, 내보낸 파일의 기본 이름(`names`), 최근 목록의 종류(`RecentKind`),
+  쓰기 잠금 `.slideglance/lock`, `slideglance-about-build`가 생성하는 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
+  문서 형식.
+
+**TypePages.** 같은 틀에 문서의 명령을 더한다: 문단 스타일, 쪽 나누기, 문서 섹션 나누기, 머리글과 바닥글 편집, 각주 넣기, 목차 갱신, 쪽
+설정, 보기 전환(인쇄 모양, 웹 모양, 개요). 사용 가능 여부는 문서의 상태(선택이 표 안인가, 머리글 편집 중인가)로 정한다. 앱의 이름과
+위치는 TypePages의 것이다.
+
+## 공유 라이브러리가 모든 앱에 제공하는 항목
+
+| 범위 | 항목 |
+| --- | --- |
+| 명령 | 실행 취소와 다시 실행, 잘라내기 · 복사 · 붙여넣기, 모두 선택, 찾기와 바꾸기, 확대와 축소, 창에 맞춤, 명령 검색, 옵션, 정보, 새로 만들기, 열기, 최근 문서, 다른 이름으로 저장, 내보내기, 닫기, 창 명령, 표시 언어, 단위 |
+| 틀 | 명령 표와 바로 가기 키, 메뉴 막대, 바로 가기 메뉴, 명령 검색, 대화 상자, 옵션 페이지, 색 선택과 최근 색 |
+| 호스트 | 메시지 막대, 대화 상자, 팝오버, 긴 작업, 앱 자료, 최근 목록, 암호와 무결성과 복구 질문, 글꼴 받기와 대체 보고, 내보내기 |
+
+## 공유 계약
+
+```rust
+// typecore-commands
+
+/// One row of a command table.
+pub struct CommandSpec<C: 'static> {
+    pub command: C,
+    /// The identifier a menu row, a setting, a log and the embed protocol carry.
+    pub id: &'static str,
+    pub label: TextKey,
+    pub icon: Option<IconName>,
+    /// The inputs that give it, the first the one a menu shows.
+    pub inputs: &'static [Input],
+    pub toggle: bool,
+    pub platforms: Platforms,
+}
+
+/// A command of the shared library or of the product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Command<P> {
+    Core(CoreCommand),
+    Product(P),
+}
+
+/// The table a window reads: the shared rows, then the product's.
+pub struct CommandTable<P: 'static> {
+    pub core: &'static [CommandSpec<CoreCommand>],
+    pub product: &'static [CommandSpec<P>],
+}
+
+impl<P: Copy + Eq + 'static> CommandTable<P> {
+    pub fn spec(&self, command: Command<P>) -> &CommandSpec<Command<P>>;
+    pub fn from_id(&self, id: &str) -> Option<Command<P>>;
+    pub fn for_input(&self, input: Input) -> Option<Command<P>>;
+}
+
+pub struct MenuSpec<P: 'static> {
+    pub role: MenuRole,
+    pub label: TextKey,
+    pub rows: &'static [MenuRow<P>],
+}
+
+// typecore-apphost
+
+/// What an app is called and where it keeps its data.
+pub struct AppIdentity {
+    pub name: &'static str,
+    pub bundle_id: &'static str,
+    /// The app data folder's name (desktop) and the storage prefix (web).
+    pub data_folder: &'static str,
+    /// The folder inside a document folder that holds the lock, the socket and the history.
+    pub document_dir: &'static str,
+    /// The stem of an exported file when the document has no name.
+    pub default_stem: &'static str,
+    pub open_extensions: &'static [&'static str],
+    pub recent_kinds: &'static [RecentKind],
+    /// Earlier identities whose data a first start reads once.
+    pub earlier: &'static [EarlierIdentity],
+}
+```
+
+`CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
+조건을 적은 선언(`When`)으로 정한다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
+
+## 크레이트 위치
+
+| 항목 | 크레이트 | 이유 |
+| --- | --- | --- |
+| `CommandSpec`, `Command`, `CoreCommand`, `CommandTable`, `Input`, `Chord`, `Platforms`, `IconName`, `MenuSpec`, `MenuRow`, `MenuRole` | `typecore-commands`(`typecore-l10n`과 egui에만 의존) | 뷰어 앱과 데스크톱 셸이 함께 쓰므로 둘보다 아래에 둔다 |
+| `AppIdentity`, `EarlierIdentity`, `RecentKind` | `typecore-apphost` | |
+| TypeSlides의 표(뷰어의 슬라이드 명령, `MENU_BAR`) | `typeslides-viewer` | |
+
+## 택하지 않은 설계
+
+명령을 문자열 식별자로만 다루고 제품이 시작할 때 행을 등록하는 설계는 공유 크레이트에 타입 매개변수가 없지만, 빠진 행과 식별자 오자를
+시험으로만 찾는다. 이 공유 계약은 열거형과 정적 표를 쓴다. 제품의 명령은 제품의 열거형이라 컴파일러가 표의 빠진 행을 확인하고(표가
+열거형의 순서를 따르는 검사), 공유 명령은 공유 표에 한 번 있다.
+
+## 편집 하나의 비용
+
+명령의 사용 가능 여부는 프레임마다 묻고, 이때 원문을 해석하지 않는다. 공유 표와 제품 표를 이어 읽는 일은 표 두 개를 차례로 읽는 일이다.
+편집 하나에 더하는 일은 없다.
+
+## 차분 시험
+
+- 공유 계약의 구현은 출력을 바꾸지 않는다: 명령 목록(식별자, 라벨 키, 입력, 플랫폼)과 메뉴 막대의 항목이 같다.
+- 사용할 수 없는 명령은 어느 입구(메뉴 막대, 바로 가기 키, 명령 검색, 웹 프로토콜)에서도 아무것도 하지 않는다.
+
+## 범위 밖
+
+- 슬라이드, 섹션, 배경, 애니메이션, 쇼 명령과 슬라이드 MCP 도구: TypeSlides의 것이다.
+- 메뉴의 구성과 명령의 배치: 제품이 측정한 대상 앱(PowerPoint, Word, 한글)을 따르므로 제품이 정한다.

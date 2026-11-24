@@ -1,0 +1,325 @@
+# 공유 계약 3: 그리기 요소
+
+그리기 요소 계약은 공유 그리기와 서식 모델이 도형, 그림, 연결선, 묶음, 그래픽 틀에서 무엇을 읽는지 정한다. 요소를 담는 그릇
+(PresentationML의 `p:sp`, WordprocessingML의 `wps:wsp`)은 제품의 타입이고, 그릇 안의 속성(`a:spPr`, `a:style`, `a:bodyPr`,
+`a:blipFill`, `a:graphic`)은 DrawingML 타입이다. 이 문서는 같은 공유 계약에 포함된 항목도 함께 정한다: DrawingML 스키마가 제품 타입을
+이름 짓지 않도록 하는 제품 선택지, 패키지의 파트 루트, 하이퍼링크의 이동 대상, 그림과 차트의 바이트를 찾는 자원. 공유 범위는
+[typecore.md](typecore.md), 상속은 [typecore-theme-scope.md](typecore-theme-scope.md)가 정한다.
+
+## TypeSlides와 TypePages의 요구
+
+**TypeSlides.**
+
+- 렌더의 요소 그리기는 `&mut Renderer`, `Part`와 `p::Shape`, `p::Picture`, `p::Connector`, `p::GraphicalObjectFrame`, `p::GroupShape`를
+  받는다. 차트 그리기의 입구는 `chart::draw(r, part, place, &p::GraphicalObjectFrame, key)`이고, 도형의 텍스트는
+  `slideglance_text::leaf::leaf_of(&Scope, &p::Shape)`로 읽는다.
+- 렌더가 덱에서 읽는 것은 자산(`deck.assets`: 그림, 미디어, 잉크), 차트와 확장 차트와 SmartArt 파트(`deck.charts`, `extended_charts`,
+  `diagrams`), 하이퍼링크의 슬라이드 이동과 잉크(`deck.slides`), 마스터(`deck.masters`), 프레젠테이션(`deck.presentation`)이다.
+- 요소 상자(`slideglance_render::boxes::edit::ElementGeometry{key, top, on_slide, kind, frame, frame_inherited, …}`)는 편집 모드의 기하다.
+- 컴포넌트 대응: `slideglance_registry`의 `CHILD_WRAPS`(`p:CT_Shape`, `p:CT_GraphicalObjectFrame`), 쓰기의 `p:CT_Shape`와 `p:CT_Picture`
+  자동 맞춤 특례, `convenience/`의 편리 컴포넌트(`p:CT_Shape` 34곳, `p:CT_Picture` 29곳, `p:CT_Connector` 16곳).
+- 요소의 기본 이름은 PowerPoint의 규칙(`slideglance_model::names`: 요소 종류의 낱말과 `p:cNvPr@id`에서 1을 뺀 번호)으로 정한다.
+- 스키마: DrawingML 이름공간 가운데 PresentationML 타입을 이름 짓는 파일은 네 개다. `a::GraphicalObjectDataContentChoice`(`a:graphicData`의
+  내용: `p`, `p14`, `pc`, `p15`, `p188`, `p1912`, `p223`, `p228`, `p232`의 변형), `a::OfficeArtExtensionContentChoice`(`a:ext`의 내용),
+  `c::ExtensionContentChoice`, `cx::ExtensionContentChoice`(`p14::LaserTraceList` 같은 변형). `a/mod.rs`는 모든 `p*` 모듈을 가져오고,
+  `schema::bindings()`, `token_bindings`, `union_bindings`는 모든 이름공간의 표를 하나로 모은다. `#[derive(Ooxml)]`은 타입 매개변수를 받지
+  않는다.
+- 패키지: `slideglance_pptx::Content::Typed{prolog, root: Root}`의 `Root`는 `p:` 루트를 포함한 모델 루트의 열거형이다.
+- 링크: `slideglance_draw::Link::{Url, Slide(SlideJump), File, Presentation{path, slide}, Run(Run)}`. `slideglance_render::hyperlink::link
+  (&a::Hyperlink, rels, &Deck)`가 만들고, SVG는 조각 식별자로, PDF는 쪽 이동 동작으로 쓴다.
+
+**TypePages.** DOCX의 그리기 요소는 `wps:wsp`(도형; `wps:cNvPr`, `wps:cNvSpPr`, `wps:spPr`, `wps:style`, `wps:txbx` › `w:txbxContent`,
+`wps:bodyPr`), `pic:pic`(그림), `wpg:wgp`(묶음), `wpc:wpc`(캔버스), 차트와 SmartArt(`a:graphicData`의 `c:chart`, `dgm:relIds`)다. 비시각 속성
+(이름, 설명, 숨김)은 `wp:docPr`에 있다. 위치와 크기는 `wp:inline`과 `wp:anchor`의 `wp:extent`가 정하고, 묶음과 캔버스 안의 요소는
+`a:xfrm`을 쓴다. `wps:wsp`의 본문은 WordprocessingML 문단이며 TypePages가 조판한다. 잉크는 InkML(`w14:contentPart`)이고, SmartArt와 차트는
+PPTX와 같은 파트다. `a:graphicData`의 선택지에 WordprocessingML 그리기 이름공간을 채우고, PresentationML 타입은 선택지에 없어야 한다.
+하이퍼링크는 책갈피(`w:hyperlink@w:anchor`, HWPX 책갈피 필드)로 이동하고, PDF에서는 그 책갈피가 있는 쪽으로 이동한다. DOCX는 OPC
+패키지이고 HWPX는 OPC가 아닌 ZIP 패키지다.
+
+## 공유 계약: 요소 보기
+
+요소는 제품의 그릇에서 만든 보기(view) 값 하나로 전달한다. 보기는 참조만 담은 값이고, 그리기와 서식 모델은 이 값만 읽는다.
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ElementKind {
+    Shape,
+    Picture,
+    Connector,
+    Group,
+    /// A graphic frame: a table, a chart, a diagram, an OLE object, media.
+    Frame,
+    /// An ink content part.
+    Ink,
+}
+
+/// The non-visual properties: `p:cNvPr` in TypeSlides, `wp:docPr` in TypePages.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NonVisual<'a> {
+    pub id: u32,
+    pub name: &'a str,
+    pub description: Option<&'a str>,
+    pub title: Option<&'a str>,
+    pub hidden: bool,
+    pub decorative: bool,
+    pub click: Option<&'a a::Hyperlink>,
+    pub hover: Option<&'a a::Hyperlink>,
+}
+
+/// The element's own frame.
+#[derive(Debug, Clone, Copy)]
+pub enum Frame<'a> {
+    /// `a:xfrm` of a shape, a picture or a connector.
+    Own(&'a a::Transform2D),
+    /// `a:xfrm` of a group, with its child space.
+    Group(&'a a::GroupTransform2D),
+    /// A frame stated outside DrawingML: a graphic frame's `p:xfrm`, an anchor's extent.
+    Placed { offset: (i64, i64), extent: (i64, i64), rotation: i32, flip: (bool, bool) },
+}
+
+/// Where an element's text is.
+#[derive(Debug, Clone, Copy)]
+pub enum ElementText<'a> {
+    None,
+    /// DrawingML text (`a:txBody`), which the shared text drawer lays out.
+    Drawing(&'a a::TextBody),
+    /// The product's own text in the element's text box (`wps:txbx`): the shared drawer draws
+    /// the box and leaves the text to the product.
+    Product { body: Option<&'a a::TextBodyProperties> },
+}
+
+/// What the drawers and the format model read of one element.
+#[derive(Debug, Clone, Copy)]
+pub struct ElementView<'a> {
+    pub kind: ElementKind,
+    /// The provenance key the element is drawn under.
+    pub key: Option<&'a str>,
+    pub non_visual: NonVisual<'a>,
+    pub locks: Locks,
+    pub frame: Option<Frame<'a>>,
+    pub properties: Option<&'a a::ShapeProperties>,
+    pub group_properties: Option<&'a a::GroupShapeProperties>,
+    pub style: Option<&'a a::ShapeStyle>,
+    pub picture: Option<&'a a::BlipFillProperties>,
+    pub graphic: Option<&'a a::GraphicalObject>,
+    pub connection: Option<Connection<'a>>,
+    pub text: ElementText<'a>,
+    /// The product's own element (`p::Shape`, `wps::Shape`), which only the product reads
+    /// back: TypeSlides finds a placeholder's `p:ph` through it.
+    pub product: &'a (dyn Any + Send + Sync),
+}
+
+/// A product's element tree, walked by the shared drawers.
+pub trait ElementTree<'a> {
+    /// The top elements of a build unit, in drawing order.
+    fn top(&self) -> ElementIter<'a, '_>;
+    /// The members of a group, in drawing order.
+    fn members(&self, group: &ElementView<'a>) -> ElementIter<'a, '_>;
+    /// Draws the product's own text of `element` into `frame` (the text box less its insets).
+    fn draw_text(&self, element: &ElementView<'a>, frame: TextFrame, out: &mut DisplayList)
+        -> Result<(), RenderError>;
+}
+```
+
+요소 상자의 종류는 위의 `ElementKind`이고, `own_part`는 문서 빌드 계약이 정한다. 편집기의 비시각 속성 쓰기는 제품이 정한 속성 경로
+(TypeSlides `p:cNvPr`, TypePages `wp:docPr`)를 제품의 컴포넌트 정의에서 읽는다([typecore-components.md](typecore-components.md)).
+요소의 기본 이름은 제품이 정한다.
+
+## 공유 계약: 제품이 채우는 선택지
+
+`a:graphicData`, `a:ext`, `c:ext`, `cx:ext`의 내용은 「어떤 이름공간의 요소든 올 수 있는」 위치다. 공유 스키마는 DrawingML 패밀리의 변형만
+열거하고, 나머지 요소는 제품이 채운다.
+
+```rust
+// typecore-ooxml
+
+/// One element type a product adds to an extension point.
+pub struct ExtensionVariant {
+    /// The qualified name, `p:oleObj`.
+    pub xml: &'static str,
+    pub read: fn(&mut Reader<'_>, &Start) -> Result<Box<dyn ExtensionElement>, ReadError>,
+    pub binding: fn() -> TypeBinding,
+}
+
+/// The element types a product adds to each extension point.
+pub struct ExtensionSet {
+    pub points: &'static [(ExtensionPoint, &'static [ExtensionVariant])],
+}
+
+/// An extension point: the choice it extends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtensionPoint(pub &'static str);
+
+/// A value of a product's type held in a shared choice.
+pub trait ExtensionElement: Any + Debug + Send + Sync {
+    fn write(&self, w: &mut Writer, name: &str);
+    fn missing_required(&self, out: &mut Vec<String>);
+    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
+    fn clone_box(&self) -> Box<dyn ExtensionElement>;
+    fn eq_dyn(&self, other: &dyn ExtensionElement) -> bool;
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<'x> Reader<'x> {
+    /// A reader that reads a product's elements at the extension points it names.
+    pub fn with_extensions(self, set: &'static ExtensionSet) -> Self;
+}
+```
+
+공유 스키마의 선택지는 `#[ooxml(extension = "…")]` 변형 하나를 갖춘다.
+
+```rust
+#[derive(Debug, Clone, PartialEq, Ooxml)]
+#[ooxml(choice)]
+pub enum GraphicalObjectDataContentChoice {
+    #[ooxml(child = "a:graphic")]
+    Graphic(Box<GraphicalObject>),
+    // … every DrawingML-family variant …
+    /// An element of the product's schema.
+    #[ooxml(extension = "a:graphicData")]
+    Product(ProductElement),
+}
+```
+
+`ProductElement`는 `Box<dyn ExtensionElement>`를 감싸고 `Clone`, `PartialEq`, `Debug`를 위 메서드로 구현한다. 읽기는 이름이 DrawingML 변형에
+없으면 리더의 `ExtensionSet`에서 찾고, 거기에도 없으면 보존 조각으로 남긴다. 쓰기는 `ExtensionElement::write`를 호출한다. 대응 표에서
+확장 지점은 변형 대신 `ExtensionPoint` 표시를 갖고, registry와 커버리지 표는 표를 걸을 때 제품의 `ExtensionSet`에서 그 지점의 변형을
+추가한다. 그래서 `p:oleObj`는 타입이 있는 값으로 읽히고 `OleObject` 컴포넌트에 대응한다.
+
+TypeSlides는 PresentationML 변형을, TypePages는 `wps`, `wpg`, `wpc`, `w14`, `w15`, `wp14` 변형을 자기 `ExtensionSet`에 둔다.
+`schema::bindings()`는 크레이트마다 자기 이름공간의 표만 돌려주고, 제품이 공유 표와 자기 표를 이어서 쓴다.
+
+## 공유 계약: 패키지 루트
+
+```rust
+// typecore-package
+
+/// The roots a format types: what a part's root element is read as.
+pub trait PartRoots: Sized + Debug + Clone + PartialEq {
+    /// The root `name` of a part of `content_type`, or `None` to keep the part as XML.
+    fn read(content_type: &str, name: &QName, r: &mut Reader<'_>) -> Option<Result<Self, ReadError>>;
+    fn write(&self, w: &mut Writer);
+}
+
+/// The DrawingML roots every format shares: theme, theme override, chart, extended chart,
+/// chart style and colours, the diagram parts, ink.
+pub enum DrawingRoot { /* … */ }
+
+pub struct Package<R: PartRoots> { /* parts, relationships, content types */ }
+
+pub enum Content<R> {
+    Typed { prolog: String, root: R },
+    Xml(Vec<u8>),
+    Binary(Vec<u8>),
+}
+```
+
+ZIP 계층(한도, 지연 읽기, ZIP 복구)과 OPC 계층(파트, 관계, 내용 형식, Strict 변환)은 나뉘고, HWPX는 ZIP 계층만 쓴다. TypeSlides의 `Root`는
+`Drawing(DrawingRoot)`과 PresentationML 루트를 담는다.
+
+## 공유 계약: 링크의 이동 대상
+
+```rust
+// typecore-draw
+pub enum Link {
+    Url(String),
+    /// A move inside the document.
+    Internal(Jump),
+    File(String),
+    /// Another document, opened at a build unit when given.
+    Document { path: String, part: Option<NonZeroU32> },
+    Run(Run),
+}
+
+pub enum Jump {
+    /// The build unit with this 1-based number in the document's order (a slide).
+    Part(NonZeroU32),
+    Next,
+    Previous,
+    First,
+    Last,
+    LastViewed,
+    End,
+    /// A named place (a bookmark).
+    Anchor(String),
+    /// A move only the product's viewer runs (a custom show), which no backend writes.
+    Product { kind: &'static str, id: u32, back: bool },
+}
+
+// typecore-pdf
+/// Where an internal link lands in the written pages.
+pub trait PageTargets {
+    fn page_of(&self, jump: &Jump) -> Option<usize>;
+}
+
+// typecore-render
+/// The product's reading of a link's target: a slide to a number, a bookmark to an anchor.
+pub trait LinkTargets {
+    fn jump(&self, link: &a::Hyperlink, target: &RelTarget) -> Option<Jump>;
+}
+```
+
+TypeSlides의 이동은 다음과 같이 쓴다: 슬라이드 번호는 `Jump::Part`, 쇼 끝은 `Jump::End`, 재구성한 쇼는
+`Jump::Product{kind: "custom-show", id, back}`, 다른 프레젠테이션은 `Link::Document{path, part}`.
+
+## 공유 계약: 자원
+
+```rust
+/// What the drawers read of the document beyond the element: picture and media bytes, chart
+/// and diagram parts, by the relationship target the element names.
+pub trait DrawingResources {
+    fn asset(&self, id: &AssetId) -> Option<FileBytes>;
+    fn chart(&self, part: &str) -> Option<ChartPart<'_>>;
+    fn diagram(&self, part: &str) -> Option<DiagramPart<'_>>;
+    fn ink(&self, part: &str) -> Option<&InkDocument>;
+}
+```
+
+렌더가 그리는 동안 문서에서 읽는 값은 이 트레이트로만 읽는다.
+
+## 크레이트 위치
+
+| 항목 | 크레이트 |
+| --- | --- |
+| `ElementKind`, `NonVisual`, `Frame`, `ElementText`, `ElementView`, `Locks`, `Connection` | `typecore-model` |
+| `ElementTree`, `LinkTargets`, `DrawingResources` | `typecore-render` |
+| `ExtensionVariant`, `ExtensionSet`, `ExtensionPoint`, `ExtensionElement`, `ProductElement`, `Reader::with_extensions` | `typecore-ooxml` |
+| `#[ooxml(extension)]` | `typecore-ooxml-derive` |
+| `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
+| `Link`, `Jump` | `typecore-draw` |
+| `PageTargets` | `typecore-pdf` |
+| TypeSlides의 `ElementTree`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+
+## 택하지 않은 설계
+
+- **요소를 트레이트 객체로 전달하는 설계.** `trait DrawingElement`에 `kind()`, `properties()`, `style()`, `text()`, `children()`을 두고 제품이
+  그릇마다 구현하면, 메서드 호출마다 동적 호출이 생기고 묶음의 자식을 돌려줄 때 `Box<dyn …>`이나 콜백이 필요하다. 그리기가 요소마다 읽는
+  필드는 정해져 있으므로 이 공유 계약은 보기 값을 전달한다. 보기 하나를 만드는 비용은 필드 수에 비례하는 상수이고, 제품만 아는 정보(개체 틀)는
+  `product`에서 꺼내며 이 다운캐스트는 제품 크레이트 안에서만 한다.
+- **선택지를 타입 매개변수로 만드는 설계.** `GraphicalObjectDataContentChoice<X>`처럼 제품이 `X`를 정하면, `a:ext`가 거의 모든 DrawingML 타입의
+  `a:extLst` 안에 있으므로 매개변수가 DrawingML 타입 대부분으로 번지고 파생 매크로가 매개변수를 받아야 한다.
+- **DrawingML 밖의 요소를 보존 조각으로 두는 설계.** 바이트 왕복은 같지만 `p:oleObj`와 `p14:` 확장이 컴포넌트 대응 표와 모델 검증에서 빠져
+  출력이 바뀐다.
+
+## 편집 하나의 비용
+
+- 요소 하나의 서식 편집: 그 빌드 단위를 다시 그릴 때 요소마다 보기를 하나 만든다. 보기는 필드 수만큼의 참조 복사이며, 요소 수와 무관한
+  일을 더하지 않는다.
+- 읽기: 확장 지점에서 DrawingML 변형에 없는 이름 하나마다 `ExtensionSet` 조회가 하나 생긴다. 편집은 원문 패치이므로 패키지를 읽지 않고,
+  이 비용은 가져오기와 열기에서만 생긴다.
+- 링크: 이동 대상은 링크마다 한 번 해석하고, 쪽 번호는 PDF를 쓸 때만 해석한다.
+
+## 차분 시험
+
+- 공유 계약의 구현은 출력을 바꾸지 않는다: 말뭉치 왕복(바이트 같음), OOXML 검증, 커버리지 표의 조인(행이 같음), 모든 덱의 그리기 목록 해시,
+  SVG와 PDF의 바이트가 같다.
+- 확장 지점: `p:oleObj`, `p14:` 확장, `p14:laserTraceLst`가 든 파트를 읽고 써서 바이트가 같고, 값이 보존 조각이 아니라
+  `ExtensionElement`로 읽혔는지 확인한다.
+- 증분과 전체: 요소 서식 편집 뒤 그 빌드 단위의 그리기 목록이 전체 빌드와 같다.
+
+## 범위 밖
+
+- `lc:lockedCanvas`를 PresentationML 타입에 대응시키는 처리: TypeSlides만 쓴다. Word의 캔버스(`wpc:wpc`)는 TypePages가 자기 요소 트리로 표시한다.
+- VML(`v:`)과 레거시 그리기.
+- 떠 있는 개체의 위치와 본문 배치(`wp:anchor`, `hp:pos`): TypePages의 쪽 배치가 정한다.
+- OLE 개체의 실행과 미디어 재생: 제품의 것이다.
