@@ -9,7 +9,7 @@
 
 **TypeSlides.**
 
-- 캔버스: `slideglance_canvas::Canvas::new(deck: &Deck, index, options: &RenderOptions)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
+- 캔버스: `slideglance_canvas::Canvas::new(surface: SlideSurface, index, options: &RenderOptions)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
   `.layout(&SlideLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
 - 변환: `SlideTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
   `to_slide`, `slide_rect(PageBox)`. `to_slide`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).
@@ -68,15 +68,24 @@ pub enum Zoom {
 
 /// What a product lays out for the canvas.
 pub trait Surface {
-    fn pages(&self) -> &[PageBox];
-    fn page_id(&self, page: usize) -> PageId;
+    fn page_count(&self) -> usize;
+    /// The size of `page` at 100 %; `None` past the last page.
+    fn page_box(&self, page: usize) -> Option<PageBox>;
+    /// The key of `page`'s `PageId`, borrowed, so a frame that asks makes no key.
+    fn page_key(&self, page: usize) -> Option<&str>;
     fn arrangement(&self) -> Arrangement;
-    /// The drawing of `page`: its display list and its answers, made now or ahead.
-    fn drawing(&self, page: usize, need: Need) -> Result<Arc<DrawnPage>, CanvasError>;
-    /// The page and the place on it of a text position: where a caret is drawn.
+    fn page_id(&self, page: usize) -> Option<PageId>;
+    /// The page and the place on it of a text position: where a caret is drawn (TypePages).
     fn locate(&self, at: &TextPosition) -> Option<(usize, CaretBox)>;
-    /// The pages whose drawing a build changed, by identity.
+    /// The pages whose drawing a build changed, by identity (TypePages).
     fn changed(&self, changes: &PartChanges) -> PageChanges;
+}
+
+/// What draws the pages of a product for the canvas's picture cache, which the canvas state
+/// holds. The cache asks it for a page's drawing, made now or ahead; no surface draws through
+/// a shared reference.
+pub trait PageDrawer {
+    fn drawing(&mut self, page: usize, need: Need) -> Result<Arc<DrawnPage>, CanvasError>;
 }
 
 /// The picture of one page and what it answers.
@@ -116,6 +125,12 @@ pub enum Selection {
     Cells { table: NodeKey, rows: Range<usize>, columns: Range<usize> },
 }
 ```
+
+TypeSlides의 화면은 `SlideSurface`(덱 하나)이고, 쪽 수, 쪽 크기, 쪽 키(슬라이드 키), 배열(`Single`)을 빌려준다. 쪽마다 `pages()`
+목록을 만들면 프레임마다 슬라이드 수만큼 일이 생기므로 쪽은 번호로 묻는다. 슬라이드의 그림은 캔버스 상태의 `SlideCache`가 덱에서 그리고,
+그 그림의 키와 무효화는 슬라이드 키와 번호(`kept(key, index)`)다. `PageId`는 슬라이드 키이므로, 미리 보기를 슬라이드의 정체로 보관하는
+일(슬라이드를 넣을 때 하나만 다시 그리기)은 캐시의 키에서 번호를 빼는 일이다. `locate`와 `changed`는 TypePages가 처음 쓰며, TypeSlides의
+무효화는 `PartChanges`를 그대로 받는다.
 
 `Arrangement::Column`, `Arrangement::Rows`, `Zoom::FitWidth`, `to_page`, `visible`은 TypePages가 처음 쓰며, 그 전에는 코드로 쓰지 않는다.
 TypeSlides는 `Arrangement::Single`과 `Zoom::{Fit, Scale}`만 쓰고, 여러 쪽에서 `Fit`이 맞출 「현재 쪽」은 TypePages의 설계가 정한다.
