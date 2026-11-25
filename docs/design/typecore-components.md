@@ -13,7 +13,7 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 - 프레젠테이션의 등록은 `slideglance_registry::PRESENTATION_COMPONENTS`(`ProductComponents`)다. `Registry::new(&PRESENTATION_COMPONENTS)`는
   그 등록의 `bindings`(`slideglance_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 구조 컴포넌트와 자식 묶기 표를 등록에서
   읽으며, `Registry::shared()`는 프로세스에 하나인 정적 값이다. 패키지 이름과 생성 타입의 이름도 이 등록에서 읽는다.
-- 구조 컴포넌트(`STRUCTURE_COMPONENTS`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
+- 구조 컴포넌트(`PRESENTATION_COMPONENTS.structure`, 기록 `meta::structure::RECORDS`, 라이브러리 컴포넌트는 `library_records`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
   `ThemeOverride`, `Section`, `Chart`, `ExtendedChart`, `SmartArt`, `Diagram`, `AlternateContent`, `Choice`, `Fallback`, `Preserved`,
   `Comment`, `LegacyComment`, `CustomShow`, `Box`.
 - 자식 묶기(`CHILD_WRAPS`): `p:CT_Shape`와 `a:CT_TableCell`의 `P`는 `a:CT_TextBody`로, `p:CT_GraphicalObjectFrame`의 `Table`은
@@ -56,7 +56,10 @@ pub struct ProductComponents {
     pub bindings: fn() -> Vec<TypeBinding>,
     /// The element types the product adds at the shared extension points.
     pub extensions: &'static ExtensionSet,
-    pub structure: &'static [StructureSpec],
+    /// The structure components, each with the children it takes, in the order listed.
+    pub structure: &'static [Record],
+    /// The library components: contracts, designs and expansions.
+    pub library_records: &'static [Record],
     /// `(type, child component, wrapping type)`.
     pub child_wraps: &'static [(&'static str, &'static str, &'static str)],
     pub wrap_props: &'static [(&'static str, &'static str, &'static str, &'static str)],
@@ -73,11 +76,11 @@ pub struct ProductComponents {
     pub non_visual: NonVisualPaths,
 }
 
-/// A structure component: its name and the children it takes.
-pub struct StructureSpec {
-    pub name: &'static str,
-    pub children: ChildRule,
-}
+/// A component the product writes by hand: a structure component or a library component.
+/// Its name, summary, guidance, the children it takes (`ChildRule`), its props and layout,
+/// the component it expands to, its fixes and related components.
+pub struct Record { /* name, tier, category, area, summary, guidance, children, props,
+                       layout, expands_to, fixes, related */ }
 
 /// A diagnostic code, as it travels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -107,7 +110,9 @@ pub struct ProductCompletion {
 ```
 
 공유 코드(`prop-unknown`, `child-not-allowed`, 데이터, 변형, 용어, 라이브러리, 원문의 코드)는 `typecore-registry`의 `CORE_CODES`에 있고,
-제품의 코드는 `ProductComponents::codes`에 있다. 두 표에 같은 문자열은 없으며, `Registry::new`가 이를 검사한다. `Family`는 공유 열거형
+제품의 코드는 `ProductComponents::codes`에 있다. 두 표에 같은 문자열은 없다. 제품은 자기 등록을 `ProductComponents::check`로 검사하는 시험을 둔다. `check`는 공유 코드와 겹치는
+코드, 두 번 등록한 코드, 이름이 같은 컴포넌트, 제품의 패키지를 가리키는 별칭과 패키지가 아닌 곳을 가리키는 별칭을
+`RegistrationError`로 알린다. `Family`는 공유 열거형
 (`Style`, `Composition`, `Accessibility`, `Terms`, `Plan`, `Data`, `Structure`, `Variants`, `Library`, `Source`)이다. 제품은 자기 코드를
 상수(`pub const SLIDE_TITLE_MISSING: Code`)로 두어 이름을 컴파일러로 확인한다.
 
@@ -124,7 +129,7 @@ pub struct ProductCompletion {
 
 ## 크레이트 위치
 
-`ProductComponents`, `StructureSpec`, `Code`, `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`는 `typecore-registry`에, 완성
+`ProductComponents`, `Record`, `RegistrationError`, `Code`, `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`는 `typecore-registry`에, 완성
 항목의 등록(`ProductCompletion`)은 `typecore-lsp`에 있다. TypeSlides의 표는 `typeslides-registry`, 완성 항목은 `typeslides-lang`에 있다.
 
 ## 택하지 않은 설계
