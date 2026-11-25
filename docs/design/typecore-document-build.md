@@ -19,7 +19,8 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 - 두 빌드가 다른 슬라이드(`slideglance_doc::changes_between`, `drawn_changes_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
   슬라이드만 읽는 비교(`Fresh`)는 빌드 옆의 `slideglance_doc::changes`가 정하고, 세션은 그 결과를 보관해 전달한다. 세션의 `Snapshot`,
   `Event`, `BuildState`는 아래의 공유 계약 타입이 된다. 숨긴 슬라이드, 슬라이드 잉크, PPTX
-  패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`와 `Event::Product`로 전달한다.
+  패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`(`slideglance_session::SlidesSnapshot`)와
+  `Event::Product`(`SlidesEvent`)로 전달하고, 읽는 쪽은 다른 제품의 값을 `ForeignProduct` 오류로 거부한다.
 - 공용 패널의 `Shown`과 보기 상태(`DeckView`)는 빌드 결과와 `PartChanges`만 읽고, 그리기 예약(`DeckView::end_frame`, `share_build`)과
   캔버스의 그림 보관(`SlideCache::invalidate`, `picture_ahead`)은 빌드 단위의 키로 그림을 무효로 한다.
 - 편집 명령은 `Session::edit`, `edit_changes`의 결과를 `PartChanges`로 받고, 요소 상자(`ElementGeometry`)의 `on_slide`는 `own_part`다.
