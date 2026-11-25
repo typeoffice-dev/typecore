@@ -14,7 +14,9 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 - `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
   그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
 - `slideglance_registry::layout::PartRef{Master, Layout, Slide}`와 `Sites`의 슬라이드 목록은 `PartId`로 찾는 표다.
-- 두 빌드가 다른 슬라이드(`slideglance_doc::PartChanges::between`, `drawn_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
+- `PartKind`, `PartId`, `PartChanges`는 `slideglance_registry::part`에 있다. TypeSlides의 `PartChanges`가 담는 빌드 단위는 슬라이드
+  (`slideglance_doc::SLIDE`)이고, 레이아웃이나 마스터가 바뀌면 그 레이아웃이나 마스터를 상속하는 슬라이드를 담는다.
+- 두 빌드가 다른 슬라이드(`slideglance_doc::changes_between`, `drawn_changes_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
   슬라이드만 읽는 비교(`Fresh`)는 빌드 옆의 `slideglance_doc::changes`가 정하고, 세션은 그 결과를 보관해 전달한다. 세션의 `Snapshot`,
   `Event`, `BuildState`는 아래의 공유 계약 타입이 된다. 숨긴 슬라이드, 슬라이드 잉크, PPTX
   패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`와 `Event::Product`로 전달한다.
