@@ -10,8 +10,9 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 
 **TypeSlides.**
 
-- `slideglance_registry::Registry::new()`는 `slideglance_model::schema::bindings()`의 모든 행에서 컴포넌트를 만들고, `Registry::shared()`는
-  프로세스에 하나인 정적 값이다.
+- 프레젠테이션의 등록은 `slideglance_registry::PRESENTATION_COMPONENTS`(`ProductComponents`)다. `Registry::new(&PRESENTATION_COMPONENTS)`는
+  그 등록의 `bindings`(`slideglance_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 구조 컴포넌트와 자식 묶기 표를 등록에서
+  읽으며, `Registry::shared()`는 프로세스에 하나인 정적 값이다. 패키지 이름과 생성 타입의 이름도 이 등록에서 읽는다.
 - 구조 컴포넌트(`STRUCTURE_COMPONENTS`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
   `ThemeOverride`, `Section`, `Chart`, `ExtendedChart`, `SmartArt`, `Diagram`, `AlternateContent`, `Choice`, `Fallback`, `Preserved`,
   `Comment`, `LegacyComment`, `CustomShow`, `Box`.
