@@ -20,9 +20,11 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
   `a:CT_GraphicalObject`로, `a:CT_GraphicalObject`의 `Table`은 `a:CT_GraphicalObjectData`로, `a:CT_Table`의 `TableColumn`은
   `a:CT_TableGrid`로 묶는다. `WRAP_PROPS`, `TEXT_SLOTS`, `RESERVED_NAMES`, `ALIASES`가 함께 있다.
 - 진단: `Diagnostic{code, family, severity, source, call_stack, element, prop, message, expected, expected_range, actual, measured, fixes}`.
-  `Code`는 `codes!` 매크로가 만든 열거형이고 kebab-case 문자열로 전달한다. 슬라이드에 묶인 코드에는 `layout-unknown`,
-  `placeholder-unpaired`, `layout-off-slide`, `plan-slide-missing`, `plan-slide-unplanned`, `morph-unpaired`, `deck-types-stale`,
-  `slide-title-missing`, `slide-title-duplicate`, `kit-invalid`가 있다.
+  `Code`는 kebab-case 문자열 하나를 담은 값이고 그 문자열로 전달한다. `codes!` 매크로가 코드마다 상수(`Code::KeyDuplicate`)와 행
+  (`CodeSpec`)을 만들며, 행은 공유 코드 `CORE_CODES`와 프레젠테이션의 코드 `PRESENTATION_CODES`(`PRESENTATION_COMPONENTS.codes`)로
+  나뉜다. 프레젠테이션의 코드는 `layout-unknown`, `placeholder-unpaired`, `layout-off-slide`, `plan-slide-missing`,
+  `plan-slide-unplanned`, `morph-unpaired`, `deck-types-stale`, `slide-title-missing`, `slide-title-duplicate`, `kit-invalid`다.
+  `Registry::code`는 공유 코드와 제품의 코드에서 행을 찾는다. `Code::ALL`의 순서는 설계 표의 순서 그대로다.
 - 패키지 이름: `@slideglance/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@slideglance/library`. 두 이름은
   `slideglance_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `slideglance-script`의
   모듈 적재, `slideglance-registry`의 선언 생성(생성 타입 `SlideGlanceElements`, `SlideGlanceElement`, `SlideGlanceNode`, `SlideGlanceText`),
