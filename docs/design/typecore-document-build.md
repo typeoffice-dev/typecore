@@ -13,7 +13,11 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
   파일의 내용으로 만든다)는 `PartIndex`의 해시다.
 - `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
   그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
-- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`와 `Sites`의 슬라이드 목록은 `PartId`로 찾는 표다.
+- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 `Sites`가 서로 바꾼다
+  (`Sites::part_id`, `Sites::part`). 빌드 단위의 종류는 `slideglance_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
+  키는 각자의 JSX 키이고(빌드되는 덱에서 겹치지 않는다), 슬라이드 레이아웃의 키는 `kinds::layout_key`로 마스터 키의 바이트 길이, `:`,
+  마스터 키, `/`, 레이아웃 키를 잇는다. 키에는 어떤 글자든 올 수 있으므로 구분 글자 대신 길이를 앞에 두며, 서로 다른 (마스터, 레이아웃)
+  쌍은 같은 키를 만들지 않고, 이 키를 다시 나누어 읽는 곳은 없다.
 - `PartKind`, `PartId`, `PartChanges`는 `slideglance_registry::part`에 있다. TypeSlides의 `PartChanges`가 담는 빌드 단위는 슬라이드
   (`slideglance_doc::SLIDE`)이고, 레이아웃이나 마스터가 바뀌면 그 레이아웃이나 마스터를 상속하는 슬라이드를 담는다.
 - 두 빌드가 다른 슬라이드(`slideglance_doc::changes_between`, `drawn_changes_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
@@ -40,7 +44,9 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartKind(pub &'static str);
 
-/// A build unit: its kind and the key provenance gives it.
+/// A build unit: its kind and the key provenance gives it. A key is unique within its kind;
+/// a product whose unit is named by two keys (a layout by its master's and its own) joins
+/// them injectively, the first behind its byte length, and never reads the key back.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartId {
     pub kind: PartKind,
@@ -148,7 +154,7 @@ pub struct PartWork {
 제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 PPTX 조립, 분해, 병합, 클립보드 오류)는 `DocError::Product(Box<dyn Error + Send + Sync>)`로
 전달한다.
 
-`Sites`는 빌드 단위를 `PartId`로 찾는 표다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
+`Sites`는 빌드 단위의 `PartId`와 빌드 안의 위치를 서로 바꾼다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
 뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.
 
 세션의 값:
