@@ -23,7 +23,7 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
   `Event::Product`(`SlidesEvent`)로 전달하고, 읽는 쪽은 다른 제품의 값을 `ForeignProduct` 오류로 거부한다.
 - 공용 패널의 `Shown`과 보기 상태(`DeckView`)는 빌드 결과와 `PartChanges`만 읽고, 그리기 예약(`DeckView::end_frame`, `share_build`)과
   캔버스의 그림 보관(`SlideCache::invalidate`, `picture_ahead`)은 빌드 단위의 키로 그림을 무효로 한다.
-- 편집 명령은 `Session::edit`, `edit_changes`의 결과를 `PartChanges`로 받고, 요소 상자(`ElementGeometry`)의 `on_slide`는 `own_part`다.
+- 편집 명령은 `Session::edit`, `edit_changes`의 결과를 `PartChanges`로 받고, 요소 상자(`ElementGeometry`)의 `own_part`는 그 요소를 그린 빌드 단위가 원문 빌드 단위인지를 뜻한다.
 
 **TypePages.** 빌드 단위는 스토리다: 문서 섹션 하나의 본문, 머리글과 바닥글 하나, 각주와 미주 하나, 글상자 본문 하나, 메모 하나. 빌드 단위의
 순서는 문서 순서이고, 화면의 쪽은 빌드 단위와 1:1이 아니다(쪽 배치는 TypePages가 빌드 결과를 읽어 만든다). 문단 하나의 편집은 스토리
