@@ -15,7 +15,7 @@
   `slideglance_text::leaf::leaf_of(&Scope, &p::Shape)`로 읽는다.
 - 렌더가 덱에서 읽는 것은 자산(`deck.assets`: 그림, 미디어, 잉크), 차트와 확장 차트와 SmartArt 파트(`deck.charts`, `extended_charts`,
   `diagrams`), 하이퍼링크의 슬라이드 이동과 잉크(`deck.slides`), 마스터(`deck.masters`), 프레젠테이션(`deck.presentation`)이다.
-- 요소 상자(`slideglance_render::boxes::edit::ElementGeometry{key, top, on_slide, kind, frame, frame_inherited, …}`)는 편집 모드의 기하다.
+- 요소 상자(`slideglance_render::boxes::edit::ElementGeometry{key, top, own_part, kind, frame, frame_inherited, …}`)는 편집 모드의 기하다.
 - 컴포넌트 대응: `slideglance_registry`의 `CHILD_WRAPS`(`p:CT_Shape`, `p:CT_GraphicalObjectFrame`), 쓰기의 `p:CT_Shape`와 `p:CT_Picture`
   자동 맞춤 특례, `convenience/`의 편리 컴포넌트(`p:CT_Shape` 34곳, `p:CT_Picture` 29곳, `p:CT_Connector` 16곳).
 - 요소의 기본 이름은 PowerPoint의 규칙(`slideglance_model::names`: 요소 종류의 낱말과 `p:cNvPr@id`에서 1을 뺀 번호)으로 정한다.
