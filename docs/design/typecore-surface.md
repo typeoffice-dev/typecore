@@ -11,10 +11,11 @@
 
 - 캔버스: `slideglance_canvas::Canvas::new(deck: &Deck, index, options: &RenderOptions)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
   `.layout(&SlideLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
-- 변환: `SlideTransform::place(size, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`, `to_slide`, `slide_rect`.
+- 변환: `SlideTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
+  `to_slide`, `slide_rect(PageBox)`. `to_slide`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).
   `Zoom::{Fit, Scale}`, `ZOOM_STEPS`(10 %부터 400 %까지 11단계).
 - 그림: `SlideCache`, `DrawnSlide{size, list, element_at, element_box, holds_text, text, elements, element, body, on_glyph}`,
-  `SlideCache::invalidate(all, slides)`, `release_larger_than`, `size_ahead`, 미리 그리기(`ahead::{DrawSource, DRAWERS, Need}`,
+  `SlideCache::invalidate(&PartChanges)`, `release_larger_than`, `size_ahead`, 미리 그리기(`ahead::{DrawSource, DRAWERS, Need}`,
   `SlideCache::picture_ahead`). 공용 패널의 보기 상태가 프레임마다 미리 그릴 그림을 그리기 스레드에 넘기고(`DeckView::end_frame`), 빌드마다
   바뀐 슬라이드의 그림만 놓는다(`DeckView::share_build`).
 - 클릭 판정: `trait Answers{boxes, element, body, target, sites_at, layout}`, `hit_rule`, `LINE_REACH`, 손잡이, 놓기(`Drop`, `Mark`, `Place`).
@@ -50,9 +51,9 @@ pub struct PageId(pub Arc<str>);
 pub enum Arrangement {
     /// One page, centred: a slide.
     Single,
-    /// Pages one under another.
+    /// Pages one under another (TypePages).
     Column { gap: f32 },
-    /// Pages side by side, `across` to a row.
+    /// Pages side by side, `across` to a row (TypePages).
     Rows { across: u8, gap: f32 },
 }
 
@@ -60,7 +61,7 @@ pub enum Arrangement {
 pub enum Zoom {
     /// The page, or the current row of pages, fits the space.
     Fit,
-    /// The widest page fits the width of the space.
+    /// The widest page fits the width of the space (TypePages).
     FitWidth,
     Scale(f32),
 }
@@ -91,9 +92,9 @@ pub struct SurfaceTransform { /* page origins, zoom, scroll */ }
 impl SurfaceTransform {
     pub fn place(pages: &[PageBox], arrangement: Arrangement, space: Rect, zoom: Zoom, scroll: Vec2) -> Self;
     pub fn to_screen(&self, page: usize, x: f64, y: f64) -> Pos2;
-    /// The page under a screen point and the point in that page's px.
+    /// The page under a screen point and the point in that page's px (TypePages).
     pub fn to_page(&self, p: Pos2) -> Option<(usize, f64, f64)>;
-    /// The pages the viewport shows, in order.
+    /// The pages the viewport shows, in order (TypePages).
     pub fn visible(&self, viewport: Rect) -> Range<usize>;
     pub fn clamp_scroll(&self, space: Rect, scroll: Vec2) -> Vec2;
 }
@@ -115,6 +116,9 @@ pub enum Selection {
     Cells { table: NodeKey, rows: Range<usize>, columns: Range<usize> },
 }
 ```
+
+`Arrangement::Column`, `Arrangement::Rows`, `Zoom::FitWidth`, `to_page`, `visible`은 TypePages가 처음 쓰며, 그 전에는 코드로 쓰지 않는다.
+TypeSlides는 `Arrangement::Single`과 `Zoom::{Fit, Scale}`만 쓰고, 여러 쪽에서 `Fit`이 맞출 「현재 쪽」은 TypePages의 설계가 정한다.
 
 TypeSlides는 `Surface`를 슬라이드 한 장(`pages()`가 하나, `Arrangement::Single`)으로 구현하고, `PageId`는 슬라이드 키다. `Answers`와
 `Intent`의 좌표는 쪽 px이며 TypeSlides에서 쪽 px는 슬라이드 px다. `Selection::Text`의 두 위치는 TypeSlides에서 늘 같은 `body`이고,
