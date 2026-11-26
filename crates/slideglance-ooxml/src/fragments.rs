@@ -108,6 +108,23 @@ pub fn read_extended<T: Element>(
     T::read(&mut r, &start)
 }
 
+/// What a product reads its parts with: the namespace prefixes it models, the namespaces an
+/// `mc:Choice` may require only to be required, and its codecs of the elements it places at
+/// shared positions.
+#[derive(Debug, Clone, Copy)]
+pub struct PartReader {
+    pub prefixes: &'static [&'static str],
+    pub uris: &'static [&'static str],
+    pub extensions: &'static ExtensionSet,
+}
+
+impl PartReader {
+    /// Reads a part whose root element is `T` ([`read_extended`]).
+    pub fn read<T: Element>(&self, xml: &[u8]) -> Result<T, ReadError> {
+        read_extended(xml, self.prefixes, self.uris, self.extensions)
+    }
+}
+
 /// Writes `value` as a root named `name`, declaring the namespaces it uses.
 pub fn write_fragment<T: Element>(value: &T, name: &str) -> String {
     let mut w = Writer::default();
