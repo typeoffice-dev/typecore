@@ -1,11 +1,13 @@
-"""Generates slideglance-model's simple-type facet tables: the range, length and pattern every
-modelled attribute's simple type allows, which model validation checks an authored value against.
+"""Generates the simple-type facet tables: the range, length and pattern every modelled
+attribute's simple type allows, which model validation checks an authored value against.
 
-Usage: python3 tools/model-gen/facets.py <sdk-dir> <ecma-376-dir> <model-schema-dir> <out-dir> [--check]
+Usage: python3 tools/model-gen/facets.py <sdk-dir> <ecma-376-dir> <schema-dir>=<out-dir>... [--check]
 
-The schema folder's family modules (a file declaring `pub const PREFIXES`) name the namespace
-prefixes of each family; every row goes to the table of the family its type's prefix belongs
-to, written as `<out-dir>/<family>.rs` with the patterns its rows name.
+Each schema folder is paired with the facets folder of its crate (typecore-model's DrawingML
+family, slideglance-model's PresentationML family). A schema folder's family modules (a file
+declaring `pub const PREFIXES`) name the namespace prefixes of each family; every row goes to the
+table of the family its type's prefix belongs to, written as `<out-dir>/<family>.rs` in the
+folder paired with that family's schema folder, with the patterns its rows name.
 
 The Open XML SDK's validators give an attribute's facets where the SDK describes the attribute;
 they follow what PowerPoint writes where the published transitional schema does not (the XSD
@@ -337,10 +339,17 @@ def xsd_attributes(xsd, node, prefix, out, lists=None):
 
 # The model's bindings and the output ------------------------------------------------------------
 
-def bound_attributes(schema_dir):
+def schema_files(schema_dirs):
+    """(schema_dir, path) of every Rust file under the schema folders."""
+    for schema_dir in schema_dirs:
+        for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+            yield schema_dir, path
+
+
+def bound_attributes(schema_dirs):
     """(ct, attribute) for every attribute the model's schema structs bind."""
     out = set()
-    for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+    for _, path in schema_files(schema_dirs):
         text = open(path, encoding="utf-8").read()
         for block in re.split(r'(?=#\[ooxml\(ct = ")', text)[1:]:
             ct = re.match(r'#\[ooxml\(ct = "([^"]+)"\)\]', block).group(1)
@@ -350,12 +359,12 @@ def bound_attributes(schema_dir):
     return out
 
 
-def bound_children(schema_dir):
+def bound_children(schema_dirs):
     """(ct, child) for every simple child element the model's schema structs bind: a field
     `#[ooxml(child = ..., simple)]`, or such a variant of a choice enum a struct's choice field
     holds."""
     out = set()
-    for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+    for schema_dir, path in schema_files(schema_dirs):
         rel = os.path.relpath(path, schema_dir)
         module = rel.split(os.sep)[0].removesuffix(".rs")
         text = open(path, encoding="utf-8").read()
@@ -366,7 +375,7 @@ def bound_children(schema_dir):
                 out.add((ct, child))
             for enum in re.findall(r'#\[ooxml\(choice[^\]]*\]\s*pub \w+: (?:Option<|Vec<)(?:Box<)?(\w+)', body):
                 choice_owner.setdefault((module, enum), set()).add(ct)
-    for path in glob.glob(os.path.join(schema_dir, "**", "*.rs"), recursive=True):
+    for schema_dir, path in schema_files(schema_dirs):
         rel = os.path.relpath(path, schema_dir)
         module = rel.split(os.sep)[0].removesuffix(".rs")
         text = open(path, encoding="utf-8").read()
@@ -484,20 +493,22 @@ def integer_bounds(m):
     return lo, hi
 
 
-def families(schema_dir):
-    """{family: prefixes} from the schema folder's family modules."""
+def families(pairs):
+    """{family: (prefixes, out_dir)} from each schema folder's family modules."""
     out = {}
-    for path in sorted(glob.glob(os.path.join(schema_dir, "*.rs"))):
-        text = open(path, encoding="utf-8").read()
-        found = re.search(r"pub const PREFIXES: &\[&str\] = &\[(.*?)\];", text, re.S)
-        if found:
-            out[os.path.splitext(os.path.basename(path))[0]] = set(re.findall(r'"([^"]+)"', found.group(1)))
+    for schema_dir, out_dir in pairs:
+        for path in sorted(glob.glob(os.path.join(schema_dir, "*.rs"))):
+            text = open(path, encoding="utf-8").read()
+            found = re.search(r"pub const PREFIXES: &\[&str\] = &\[(.*?)\];", text, re.S)
+            if found:
+                family = os.path.splitext(os.path.basename(path))[0]
+                out[family] = (set(re.findall(r'"([^"]+)"', found.group(1))), out_dir)
     return out
 
 
 def family_of(ct, prefixes_of):
     prefix = ct.split(":")[0]
-    owners = [f for f, prefixes in prefixes_of.items() if prefix in prefixes]
+    owners = [f for f, (prefixes, _) in prefixes_of.items() if prefix in prefixes]
     if len(owners) != 1:
         sys.exit(f"facets: {ct} belongs to {len(owners)} schema families; list {prefix} in one family's PREFIXES")
     return owners[0]
@@ -590,16 +601,23 @@ def keep_list(members):
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     check = "--check" in sys.argv[1:]
-    sdk_dir, ecma_dir, schema_dir, out_dir = args
-    prefixes_of = families(schema_dir)
+    sdk_dir, ecma_dir, *pair_args = args
+    pairs = []
+    for arg in pair_args:
+        schema_dir, sep, out_dir = arg.partition("=")
+        if not sep:
+            sys.exit(f"facets: {arg} is not <schema-dir>=<out-dir>")
+        pairs.append((schema_dir, out_dir))
+    schema_dirs = [schema_dir for schema_dir, _ in pairs]
+    prefixes_of = families(pairs)
     if not prefixes_of:
-        sys.exit(f"facets: {schema_dir} declares no schema family (`pub const PREFIXES`)")
+        sys.exit(f"facets: {', '.join(schema_dirs)} declare no schema family (`pub const PREFIXES`)")
     sdk = Sdk(sdk_dir)
     prefix_of = {u: p for p, u in sdk.prefix_uri.items()}
     # The shared simple types (`s:ST_Guid`) the ECMA-376 schemas name.
     prefix_of.setdefault(SHARED_TYPES, "s")
     xsd = XsdDefs(ecma_dir, prefix_of)
-    bound_attrs = bound_attributes(schema_dir)
+    bound_attrs = bound_attributes(schema_dirs)
 
     facets = {}
     list_items = {}
@@ -631,7 +649,7 @@ def main():
     rows = [(key, facets[key]) for key in sorted(bound_attrs) if keep(facets.get(key))]
     list_rows = [(key, list_items[key]) for key in sorted(bound_attrs) if keep_list(list_items.get(key))]
     child_rows = []
-    for ct, child in sorted(bound_children(schema_dir)):
+    for ct, child in sorted(bound_children(schema_dirs)):
         members = child_facets(sdk, xsd, ct, child)
         if keep(members):
             child_rows.append(((ct, child), members))
@@ -641,7 +659,7 @@ def main():
             split[family_of(row[0][0], prefixes_of)][i].append(row)
     counts = f"{len(rows)} attribute rows, {len(list_rows)} list rows, {len(child_rows)} child rows"
     for family, (attrs, lists, children) in split.items():
-        out_path = os.path.join(out_dir, f"{family}.rs")
+        out_path = os.path.join(prefixes_of[family][1], f"{family}.rs")
         text = render(family, attrs, lists, children)
         if check:
             current = open(out_path, encoding="utf-8").read() if os.path.exists(out_path) else ""

@@ -6,7 +6,9 @@
 
 use std::f64::consts::PI;
 
-use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::ConstraintType as C, dgm::ParameterId as P,
+};
 
 use super::Rect;
 use super::conn::{is_round, reach};

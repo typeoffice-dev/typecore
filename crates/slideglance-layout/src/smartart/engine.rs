@@ -15,9 +15,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use slideglance_model::schema::dgm::{
-    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C,
-    ElementType, ParameterId,
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::BoolOperator, dgm::ConstraintRelationship as R,
+    dgm::ConstraintType as C, dgm::ElementType, dgm::ParameterId,
 };
 
 use super::model::Model;
@@ -1414,7 +1414,7 @@ impl<'t, 'm, 'a, 'f> Engine<'t, 'm, 'a, 'f> {
     fn horizontal_flow(&self, n: usize) -> bool {
         let p = self.tree.nodes[n].alg.as_ref();
         !matches!(
-            p.and_then(|a| a.param(slideglance_model::schema::dgm::ParameterId::LinDir)),
+            p.and_then(|a| a.param(typecore_model::schema::dgm::ParameterId::LinDir)),
             Some("fromT" | "fromB")
         )
     }

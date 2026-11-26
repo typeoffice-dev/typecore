@@ -9,10 +9,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use slideglance_model::geometry::preset;
-use slideglance_model::schema::dgm::{
-    AlgorithmType as A, BoolOperator, ConstraintRelationship as R, ConstraintType as C,
-    ParameterId as P,
+use typecore_model::geometry::preset;
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::BoolOperator, dgm::ConstraintRelationship as R,
+    dgm::ConstraintType as C, dgm::ParameterId as P,
 };
 
 use super::Rect;
@@ -242,7 +242,7 @@ fn paragraphs(e: &Engine<'_, '_, '_, '_>, node: &Node, size_pt: f64) -> Vec<Para
         .unwrap_or_else(|| (prim * SUB_ITEM).round());
     let bullets = e
         .tree
-        .var(n, slideglance_model::schema::dgm::VariableType::BulEnabled)
+        .var(n, typecore_model::schema::dgm::VariableType::BulEnabled)
         == "true";
     let first = first_bullet(e, n);
     let align = |s: &str| match s {

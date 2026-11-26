@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use slideglance_model::schema::{a, dgm};
+use typecore_model::schema::{a, dgm};
 
 /// What a point is (`ST_PtType`), presentation points included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the preset geometry tables of slideglance_model::geometry from ECMA-376 Part 1's
+"""Write the preset geometry tables of typecore_model::geometry from ECMA-376 Part 1's
 presetShapeDefinitions.xml and presetTextWarpDefinitions.xml.
 
     python3 -I scripts/gen-geometry.py [--check]
@@ -28,7 +28,7 @@ NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "testing/schemas/ecma-376-geometries"
 ERRATA = ROOT / "scripts/geometry-errata.xml"
-OUT = ROOT / "crates/slideglance-model/src/geometry"
+OUT = ROOT / "crates/typecore-model/src/geometry"
 TABLES = [
     ("presetShapeDefinitions.xml", ERRATA, "presets.rs", "SHAPES", "preset geometry"),
     ("presetTextWarpDefinitions.xml", None, "warps.rs", "WARPS", "text warp"),

@@ -2,7 +2,7 @@
 //! `fromB`, with no gap of its own (gaps are space and transition nodes), aligned across by
 //! `nodeVertAlign` or `nodeHorzAlign`.
 
-use slideglance_model::schema::dgm::{AlgorithmType as A, ParameterId as P};
+use typecore_model::schema::{dgm::AlgorithmType as A, dgm::ParameterId as P};
 
 use super::engine::{EPS, Engine};
 use super::place::param;

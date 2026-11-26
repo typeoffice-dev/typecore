@@ -1,0 +1,29 @@
+[package]
+name = "typecore-model"
+description = "The DrawingML model every document shares: drawings, charts, diagrams, ink, equations, geometry, themes and colours"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libm.workspace = true
+# Curves and their bounds for shape merge and freeform paths (`geometry`).
+kurbo.workspace = true
+# Shape merge (`geometry::merge`).
+linesweeper.workspace = true
+slideglance-units.workspace = true
+slideglance-color.workspace = true
+slideglance-ooxml.workspace = true
+slideglance-ooxml-derive.workspace = true
+# Asset identities (`assets`).
+# The identity of an asset: a digest of its bytes that is fast on the big parts of a package.
+blake3 = { workspace = true, features = ["std"] }
+# XSD patterns of simple-type facets (`facets`).
+regex.workspace = true
+# InkML files are read without a schema (`ink`).
+quick-xml.workspace = true

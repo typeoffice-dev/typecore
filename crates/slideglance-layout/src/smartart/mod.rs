@@ -33,7 +33,7 @@ pub use tx::{Align, Anchor, Paragraph, Text, TextFit, TextNeed};
 
 use std::collections::BTreeMap;
 
-use slideglance_model::schema::{a, dgm};
+use typecore_model::schema::{a, dgm};
 
 use crate::Frame;
 
@@ -477,7 +477,7 @@ fn turned_frame(text: Frame, frame: Frame, degrees: f64) -> Frame {
 /// labels).
 fn default_label(e: &engine::Engine<'_, '_, '_, '_>, n: usize) -> String {
     use model::Kind;
-    use slideglance_model::schema::dgm::ParameterId as P;
+    use typecore_model::schema::dgm::ParameterId as P;
     let point = e.tree.nodes[n].point;
     let dim = || {
         let one = place::param(e, n, P::Dim, "2D") == "1D";
@@ -539,7 +539,7 @@ fn upright(
 /// with, or into one that draws a shape, shows the same points and has no text of its own (measurement
 /// `testing/powerpoint-probes/smartart-algorithms`, `pyra-acct`).
 fn merges(tree: &tree::Tree, e: &engine::Engine<'_, '_, '_, '_>) -> BTreeMap<usize, usize> {
-    use slideglance_model::schema::dgm::AlgorithmType as A;
+    use typecore_model::schema::dgm::AlgorithmType as A;
     let mut out = BTreeMap::new();
     for (t, node) in tree.nodes.iter().enumerate() {
         if node.kind() != Some(A::Tx) || node.shown.is_empty() {

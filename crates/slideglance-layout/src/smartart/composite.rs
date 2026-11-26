@@ -3,7 +3,9 @@
 //! the children need more than the composite's box they shrink, never grow, each axis by
 //! its own factor, or both by the smaller one when `ar` is set.
 
-use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::ConstraintType as C, dgm::ParameterId as P,
+};
 
 use super::engine::{EPS, Engine};
 use super::place::{number, param};
