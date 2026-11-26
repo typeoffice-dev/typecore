@@ -186,6 +186,14 @@ impl Deref for Registry {
 | 빌드 단위의 뿌리(`p:CT_Slide`) | 등록의 형식 이름(`ProductComponents.units`) | 뿌리 노드마다 한 번 |
 | `Box` 컨테이너(`p:CT_GroupShape`로 쓰는 배치 상자) | 제품 코드 | 상자마다 |
 
+- 훅마다 부르는 때: `expand`는 쓰는 요소마다 한 번, `without_conveniences`는 `expand`가 문제를 돌려줄 때, `sketch_requested`와
+  `write_sketch_path`는 `sketched_types`에 든 형식의 요소마다, `authored_defaults`는 작성한 모듈의 요소마다 한 번, `fold_alternate`는
+  읽기가 `mc:AlternateContent`를 만날 때마다 호출한다.
+- 규칙이 없는 제품은 `ProductWriting::NONE`을 등록한다. 편리 속성이 없어 요소의 속성을 적힌 그대로 쓰고, 스케치 윤곽을 쓰지 않고, 기하가 없는
+  요소에 아무것도 더하지 않고, 대체 내용을 적힌 그대로 읽는다.
+- 등록 검사(`ProductComponents::check`)는 편리 속성의 형식과 스케치 형식이 제품의 바인딩에 있는지, 한 형식의 편리 속성이 두 번 등록되지
+  않았는지 확인한다.
+
 함수 포인터 호출은 요소 하나에 수 나노초이고, 슬라이드 하나를 다시 쓰는 편집에서 측정한 시간은 기준과 차이가 없다(20/200/400장에서
 2.7/3.6/4.3ms, 기준 2.8/3.4/4.4ms).
 
