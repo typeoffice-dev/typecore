@@ -5,8 +5,8 @@ use slideglance_font::{HeuristicTextMeasurer, Kinsoku};
 use slideglance_layout::taffy::prelude::*;
 use slideglance_layout::taffy::{Clear, Direction, Float};
 use slideglance_layout::{Frame, LayoutError, LayoutNode, LeafSize, MeasureConstraint, layout};
-use slideglance_text::body::{MeasureConstraint as TextConstraint, MeasureContext, TextRequest};
 use slideglance_units::Pt;
+use typecore_text::body::{MeasureConstraint as TextConstraint, MeasureContext, TextRequest};
 
 mod edit;
 mod placement;

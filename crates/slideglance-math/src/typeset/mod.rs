@@ -75,7 +75,7 @@ pub struct TypesetOptions {
 /// laid out at the exact products. The lines those boxes set say so: laid
 /// out at the rounded sizes, the fraction, nested fraction and `x` squared
 /// over `y` sub 1 lines of the room measurement
-/// (`slideglance_text::EQUATION_ROOM_ABOVE_EM`) miss PowerPoint's whole
+/// (`typecore_text::EQUATION_ROOM_ABOVE_EM`) miss PowerPoint's whole
 /// point 39 times in 90 baselines, and laid out at the exact ones 10.
 pub const SIZE_STEP_PT: f64 = 1.0;
 

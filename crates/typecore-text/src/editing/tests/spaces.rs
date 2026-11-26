@@ -1,0 +1,238 @@
+//! The white space a line ends in: not drawn, past the line's words by its
+//! advance, as PowerPoint 16.114 lays it out
+//! (`testing/powerpoint-probes/caret-places`, the `trail_*` boxes): a caret
+//! after a space a line wraps at stands past it, a run of them reaches past
+//! the frame, and alignment leaves them out.
+
+use slideglance_font::text_model::ParagraphAlignment;
+
+use super::*;
+use crate::editing::{Affinity, Slot, TextSpan};
+
+/// Where character `offset` of paragraph `paragraph` stands.
+fn slot(e: &EditBody, paragraph: usize, offset: usize) -> Slot {
+    e.paragraphs[paragraph].slots[offset]
+}
+
+/// How far a slot reaches along its line.
+fn reach(s: Slot) -> f64 {
+    (s.trail - s.lead).abs()
+}
+
+/// `text` in one run of `lang`, `vert`, drawn by DejaVu Sans in a frame
+/// `along` px long on its lines' axis, aligned `align`.
+fn spaced(text: &str, vert: TextVerticalType, along: f64, align: ParagraphAlignment) -> EditBody {
+    let mut p = paragraph(vec![run(text, "en-US")]);
+    p.properties.alignment = Some(align);
+    let b = body(vec![p], vert);
+    EditBody::new(&b, &drawn(&b, frame(vert, along), &dejavu()))
+}
+
+/// The offsets of the characters standing on each of a paragraph's lines.
+fn lines_of(e: &EditBody, paragraph: usize) -> Vec<Vec<usize>> {
+    let p = &e.paragraphs[paragraph];
+    p.lines
+        .iter()
+        .map(|line| {
+            (0..p.text.len())
+                .filter(|i| p.slots[*i].line == *line)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_space_a_line_wraps_at_takes_its_advance_and_a_caret_after_it_stands_past_it() {
+    for vert in [TextVerticalType::Horz, TextVerticalType::Vert] {
+        let e = spaced("alpha beta gamma delta", vert, 200.0, ParagraphAlignment::L);
+        let lines = lines_of(&e, 0);
+        assert_eq!(lines.len(), 2, "{vert:?}: alpha beta | gamma delta");
+        // `alpha beta ` on the first line, the space it wraps at its last.
+        assert_eq!(lines[0], (0..=10).collect::<Vec<_>>(), "{vert:?}");
+        let inner = slot(&e, 0, 5);
+        let wrap = slot(&e, 0, 10);
+        assert!(reach(inner) > 1.0, "{vert:?} a drawn space has room");
+        assert!(
+            (reach(wrap) - reach(inner)).abs() < 1e-6,
+            "{vert:?} the space the line wraps at advances as the drawn one does: {} {}",
+            reach(wrap),
+            reach(inner)
+        );
+        assert!(
+            (wrap.lead - slot(&e, 0, 9).trail).abs() < 1e-6,
+            "{vert:?} it starts where the words end"
+        );
+        let up = middle(&e, TextPos::new(0, 11).leaning(Affinity::Upstream));
+        let before = middle(&e, TextPos::new(0, 10));
+        let past = match vert {
+            TextVerticalType::Horz => (up.x - before.x, up.y - before.y),
+            _ => (up.y - before.y, up.x - before.x),
+        };
+        assert!(
+            (past.0 - reach(inner)).abs() < 1e-6 && past.1.abs() < 1e-6,
+            "{vert:?} the caret after the space stands its advance past the caret before it: {past:?}"
+        );
+        // The next line starts downstream.
+        assert_eq!(slot(&e, 0, 11).line, e.paragraphs[0].lines[1], "{vert:?}");
+        // A press past the space picks the line's end after it; one between
+        // the letters and the space's middle picks the place before it.
+        let far = match vert {
+            TextVerticalType::Horz => Point::new(up.x + 30.0, up.y),
+            _ => Point::new(up.x, up.y + 30.0),
+        };
+        assert_eq!(
+            e.hit(far),
+            TextPos::new(0, 11).leaning(Affinity::Upstream),
+            "{vert:?}"
+        );
+        let near = Point::new(
+            before.x + (up.x - before.x) * 0.25,
+            before.y + (up.y - before.y) * 0.25,
+        );
+        assert_eq!(e.hit(near).offset, 10, "{vert:?}");
+        // A selection over the space covers its advance.
+        let rects = e.selection_rects(TextSpan::between(
+            TextPos::new(0, 10),
+            TextPos::new(0, 11).leaning(Affinity::Upstream),
+        ));
+        assert_eq!(rects.len(), 1, "{vert:?}");
+        let bounds = rects[0].quad.bounds();
+        let long = match vert {
+            TextVerticalType::Horz => bounds.width,
+            _ => bounds.height,
+        };
+        assert!((long - reach(inner)).abs() < 1e-6, "{vert:?} {long}");
+    }
+}
+
+#[test]
+fn every_space_a_line_ends_in_steps_on_past_the_frame() {
+    let spaces = " ".repeat(40);
+    let e = spaced(
+        &format!("alpha{spaces}beta"),
+        TextVerticalType::Horz,
+        150.0,
+        ParagraphAlignment::L,
+    );
+    let lines = lines_of(&e, 0);
+    assert_eq!(lines.len(), 2, "alpha and its spaces | beta");
+    assert_eq!(lines[0], (0..45).collect::<Vec<_>>());
+    let step = reach(slot(&e, 0, 5));
+    assert!(step > 1.0);
+    for i in 5..45 {
+        let s = slot(&e, 0, i);
+        assert!((reach(s) - step).abs() < 1e-6, "space {i}");
+        assert!(
+            (s.lead - slot(&e, 0, i - 1).trail).abs() < 1e-6,
+            "space {i}"
+        );
+    }
+    let end = middle(&e, TextPos::new(0, 45).leaning(Affinity::Upstream));
+    assert!(
+        end.x > 150.0 + 20.0 * step,
+        "the last space ends past the frame: {}",
+        end.x
+    );
+}
+
+#[test]
+fn alignment_leaves_the_spaces_out_and_they_hang_past_the_words() {
+    let left = spaced(
+        "alpha beta gamma delta",
+        TextVerticalType::Horz,
+        200.0,
+        ParagraphAlignment::L,
+    );
+    let words = slot(&left, 0, 9).trail - slot(&left, 0, 0).lead;
+    let space = reach(slot(&left, 0, 10));
+    let centre = spaced(
+        "alpha beta gamma delta",
+        TextVerticalType::Horz,
+        200.0,
+        ParagraphAlignment::Ctr,
+    );
+    let start = slot(&centre, 0, 0).lead;
+    assert!(
+        (start - (200.0 - words) / 2.0).abs() < 0.5,
+        "centred on its words alone: {start} {words}"
+    );
+    let right = spaced(
+        "alpha beta gamma delta",
+        TextVerticalType::Horz,
+        200.0,
+        ParagraphAlignment::R,
+    );
+    let hung = slot(&right, 0, 10);
+    assert!(
+        (slot(&right, 0, 9).trail - 200.0).abs() < 0.5,
+        "the words end at the edge"
+    );
+    assert!(
+        (hung.trail - (slot(&right, 0, 9).trail + space)).abs() < 1e-6,
+        "the space hangs past the edge"
+    );
+}
+
+#[test]
+fn the_spaces_a_paragraph_ends_in_take_their_advances() {
+    let b = body(
+        vec![
+            paragraph(vec![run("alpha   ", "en-US")]),
+            paragraph(vec![run("beta", "en-US")]),
+        ],
+        TextVerticalType::Horz,
+    );
+    let e = EditBody::new(&b, &drawn(&b, (300.0, 400.0), &dejavu()));
+    let word_end = slot(&e, 0, 4).trail;
+    let step = reach(slot(&e, 0, 5));
+    assert!(step > 1.0);
+    let end = middle(&e, TextPos::new(0, 8));
+    assert!(
+        (end.x - (word_end + 3.0 * step)).abs() < 1e-6,
+        "the paragraph's end stands after its three spaces: {} {word_end} {step}",
+        end.x
+    );
+}
+
+#[test]
+fn a_line_that_does_not_wrap_draws_its_spaces_with_their_advances() {
+    let mut b = body(
+        vec![paragraph(vec![run("alpha   ", "en-US")])],
+        TextVerticalType::Horz,
+    );
+    b.body_properties.wrap = slideglance_font::text_model::WrapMode::None;
+    let e = EditBody::new(&b, &drawn(&b, (60.0, 400.0), &dejavu()));
+    let word_end = slot(&e, 0, 4).trail;
+    let step = reach(slot(&e, 0, 5));
+    assert!(step > 1.0);
+    for i in 5..8 {
+        assert!((reach(slot(&e, 0, i)) - step).abs() < 1e-6, "space {i}");
+    }
+    assert!((slot(&e, 0, 7).trail - (word_end + 3.0 * step)).abs() < 1e-6);
+}
+
+#[test]
+fn a_right_to_left_line_ends_its_spaces_on_its_left() {
+    let mut p = paragraph(vec![run("שלום עולם שלום עולם", "he-IL")]);
+    p.properties.rtl = true;
+    let b = body(vec![p], TextVerticalType::Horz);
+    let e = EditBody::new(&b, &drawn(&b, (150.0, 400.0), &dejavu()));
+    let lines = lines_of(&e, 0);
+    assert!(lines.len() > 1, "it wraps");
+    let last = *lines[0].last().expect("a first line");
+    assert_eq!(
+        e.paragraphs[0].text[last], ' ',
+        "the first line ends in its space"
+    );
+    let s = slot(&e, 0, last);
+    let words_left = lines[0][..lines[0].len() - 1]
+        .iter()
+        .map(|i| slot(&e, 0, *i).lead.min(slot(&e, 0, *i).trail))
+        .fold(f64::INFINITY, f64::min);
+    assert!(s.trail < s.lead, "it advances leftward");
+    assert!(
+        (s.lead - words_left).abs() < 1e-6,
+        "from the words' left end"
+    );
+    assert!(reach(s) > 1.0);
+}

@@ -2,13 +2,13 @@
 """Build the CJK word dictionary blob the glossary's term matching loads at run time.
 
 The blob holds the icu_segmenter 2.3.0 data a build without the compiled dictionary
-(`cjk-dictionary` feature of slideglance-text) loads through `install_dictionary`: the word
+(`cjk-dictionary` feature of typecore-text) loads through `install_dictionary`: the word
 break rules and the Chinese and Japanese dictionary. It is made by icu4x-datagen 2.3.0
 (`cargo install icu4x-datagen --version 2.3.0 --locked`, or $ICU4X_DATAGEN), from the same
 source data tag as the compiled data, and checked against the SHA-256 pinned in
-crates/slideglance-text/src/terms/dictionary.rs (`DICTIONARY_SHA256`).
+crates/typecore-text/src/terms/dictionary.rs (`DICTIONARY_SHA256`).
 
-The blob is committed as crates/slideglance-text/data/cjk-dictionary.blob, which the tests read
+The blob is committed as crates/typecore-text/data/cjk-dictionary.blob, which the tests read
 and the web app serves; run this script only to rebuild it after a change to the pinned
 icu_segmenter version.
 
@@ -26,8 +26,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-COMMITTED = ROOT / "crates" / "slideglance-text" / "data" / "cjk-dictionary.blob"
-PINNED = ROOT / "crates" / "slideglance-text" / "src" / "terms" / "dictionary.rs"
+COMMITTED = ROOT / "crates" / "typecore-text" / "data" / "cjk-dictionary.blob"
+PINNED = ROOT / "crates" / "typecore-text" / "src" / "terms" / "dictionary.rs"
 
 
 def pinned_hash() -> str:

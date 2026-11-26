@@ -20,7 +20,7 @@
   바뀐 슬라이드의 그림만 놓는다(`DeckView::share_build`).
 - 클릭 판정: `trait Answers{boxes, element, body, target, sites_at, layout}`, `hit_rule`, `LINE_REACH`, 손잡이, 놓기(`Drop`, `Mark`, `Place`).
 - 편집 의도: `Intent::{Select, Text, Move, Resize, Rotate, Turn, Scale, Copy, Adjust, Connect, Replace, Flip, Place, Free, Insert, Draw}`와 그
-  좌표(슬라이드 px). 캐럿, 선택, 입력기 조합(`edit/words.rs`, `composed/`)은 `slideglance_text::editing::Placed`로 도형 하나의 본문 안에서
+  좌표(슬라이드 px). 캐럿, 선택, 입력기 조합(`edit/words.rs`, `composed/`)은 `typecore_text::editing::Placed`로 도형 하나의 본문 안에서
   움직이고, 선택한 요소에 바로 입력하는 경로(`typed_into`, `entered`)도 같은 본문 안에 있다.
 - 화면 읽기 순서는 도형 트리(`p:spTree`)의 순서다.
 - 쇼: `played`(`Playing::Step{timeline, at}` 외), `release_show`. 쇼는 TypeSlides의 화면이다.

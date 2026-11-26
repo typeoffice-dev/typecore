@@ -13,7 +13,7 @@ use slideglance_draw::{
 };
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgPicture};
-use slideglance_text::outline::{MissingFace, covering, outline_bounds, run_outline};
+use typecore_text::outline::{MissingFace, covering, outline_bounds, run_outline};
 
 use crate::UndrawnKind;
 use crate::error::PageError;

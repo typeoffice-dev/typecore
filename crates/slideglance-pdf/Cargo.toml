@@ -14,7 +14,7 @@ workspace = true
 slideglance-draw.workspace = true
 slideglance-color.workspace = true
 slideglance-font.workspace = true
-slideglance-text.workspace = true
+typecore-text.workspace = true
 slideglance-image.workspace = true
 # A filtered group is drawn into pixels by the raster backend, the one place a page holds
 # pixels the slide's vectors did not, so the page and the PNG hold the same ones.
