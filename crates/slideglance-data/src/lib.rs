@@ -11,7 +11,7 @@
 //! they found read the same file the same way.
 //!
 //! Bound: one file within [`DataLimits`]; a workbook's ZIP is read the way a package is
-//! (`slideglance_pptx::ReadLimits`), and the cells every sheet holds are counted as read.
+//! (`typecore_package::ReadLimits`), and the cells every sheet holds are counted as read.
 
 pub mod cell;
 mod delimited;
