@@ -10,6 +10,7 @@ Each repository's scripts/crate-boundaries.toml classes every SlideGlance crate 
 holds or names:
 
     public = true                      # the repository is public
+    git_owners = ["SlideGlance"]       # the GitHub owners whose repositories hold sibling crates
     neutral = ["typecore-model", ...]  # crates TypeCORE takes
     product = ["slideglance-pptx", ...] # crates that stay in the product
     private = ["slideglance-edit", ...] # crates of a private repository
@@ -17,8 +18,8 @@ holds or names:
     [pending]                          # crates TypeCORE takes once a later cut is made,
     "slideglance-raster" = ["slideglance-text"]  # with the product crates each still names
 
-A SlideGlance crate is a workspace member or a dependency read from a path or from a
-SlideGlance git repository. The check fails when:
+A SlideGlance crate is a workspace member or a dependency read from a path or from a git
+repository of one of the table's `git_owners`. The check fails when:
 
 - a member or such a dependency is in no class, or in two;
 - two repositories class one crate differently;
@@ -37,6 +38,7 @@ CLASSES = ("neutral", "pending", "product", "private")
 
 
 def table(repo):
+    """(public, classes, pending rows, git owners, findings) of a repository's table."""
     path = repo / "scripts" / "crate-boundaries.toml"
     if not path.is_file():
         sys.exit(f"crate-boundaries: {path} is missing")
@@ -49,7 +51,10 @@ def table(repo):
             if name in classes:
                 findings.append(f"{repo.name}: {name} is both {classes[name]} and {c}")
             classes[name] = c
-    return bool(data.get("public", False)), classes, allowed, findings
+    owners = data.get("git_owners", [])
+    if not owners:
+        findings.append(f"{repo.name}: the table names no git_owners")
+    return bool(data.get("public", False)), classes, allowed, owners, findings
 
 
 def metadata(repo):
@@ -61,15 +66,16 @@ def metadata(repo):
     return json.loads(out)
 
 
-def sibling(dep):
-    """Whether a dependency is a SlideGlance crate: read from a path or a SlideGlance git repository."""
+def sibling(dep, owners):
+    """Whether a dependency is a sibling crate: read from a path or from a git repository of one
+    of `owners`."""
     if dep.get("path"):
         return True
     source = dep.get("source") or ""
-    return source.startswith("git+") and "/SlideGlance/" in source
+    return source.startswith("git+") and any(f"/{owner}/" in source for owner in owners)
 
 
-def check(repo, public, classes, allowed, seen):
+def check(repo, public, classes, allowed, owners, seen):
     findings = []
     meta = metadata(repo)
     members = {p["id"] for p in meta["packages"]}
@@ -82,7 +88,7 @@ def check(repo, public, classes, allowed, seen):
         if own is None:
             findings.append(f"{repo.name}: member {name} is in no class")
         for dep in pkg["dependencies"]:
-            if not sibling(dep):
+            if not sibling(dep, owners):
                 continue
             target = classes.get(dep["name"])
             kind = dep.get("kind") or "normal"
@@ -112,9 +118,9 @@ def main():
     seen = {}
     findings = []
     for repo in repos:
-        public, classes, allowed, own = table(repo)
+        public, classes, allowed, owners, own = table(repo)
         findings += own
-        findings += check(repo, public, classes, allowed, seen)
+        findings += check(repo, public, classes, allowed, owners, seen)
     for f in findings:
         print(f)
     print(f"crate-boundaries: {len(findings)} findings in {len(repos)} repositories")
