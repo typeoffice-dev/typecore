@@ -371,14 +371,27 @@ pub enum RelTarget {
 pub enum ProductTarget { Unit(String), Part(usize) }
 ```
 
-- TypeSlides의 슬라이드, 태그, 스마트 태그는 제품 값이다. 슬라이드는 `RelKind::Product(SLIDE_RELATIONSHIP)`과
-  `RelTarget::Product(ProductTarget::Unit(키))`, 태그 목록은 `ProductTarget::Part(번호)`로 쓴다.
+- TypeSlides의 슬라이드, 태그, 스마트 태그는 제품 값이다. 종류는 관계 형식을 담은 상수(`SLIDE_RELATIONSHIP`, `TAGS_RELATIONSHIP`,
+  `SMART_TAGS_RELATIONSHIP`, 모두 `RelKind::Product(형식)`)이고, 슬라이드의 대상은 `RelTarget::Product(ProductTarget::Unit(키))`, 태그
+  목록의 대상은 `ProductTarget::Part(번호)`다. `Part`의 번호가 어느 파트 목록의 번호인지는 종류가 정하고, TypeSlides에서 `Part`를
+  대상으로 하는 종류는 태그 목록뿐이다.
 - 차트, 확장 차트, 다이어그램의 번호는 공유 변형이다. 차트와 다이어그램은 모든 제품이 드는 DrawingML 파트이기 때문이다.
-- 쓰는 관계 형식과 파트마다 관계의 순서는 지금과 바이트까지 같다. 읽기가 모르는 제품 값은 읽은 그대로 두고 그대로 다시 쓴다.
-- 종류와 대상을 고르는 곳은 모두 빠짐없이 나열한다. 공유 변형까지 받아들이는 와일드카드 분기를 두지 않고, 제품 값은 이름이 있는 분기로 고른다.
-- 스키마 필드에서 관계 종류를 정하는 표(`rels`)와 같은 파트의 도형을 가리키는 속성 표는 스키마 계열마다 하나다. DrawingML 계열의 행
-  (`a:CT_Blip@r:embed`, `a:CT_Connection@id` …)은 공유 표에, PresentationML 계열의 행(`p:CT_OleObject@r:id`, `p:CT_TagsData@r:id`,
-  `p:CT_TLShapeTargetElement@spid` …)은 TypeSlides의 표에 있고, 등록이 두 표를 차례로 포함한다. 행 하나는 그 접두사의 계열 표에만 있다.
+- 제품 종류의 관계는 그 값(관계 형식)을 그대로 쓰고, 파트마다 관계의 순서는 종류와 무관하게 정해진다. 읽기가 아는 형식이 아닌 관계는
+  종류로 바꾸지 않는다. 대상이 패키지 안의 파트이고 그 파트를 보존 파트로 둘 수 있으면 관계와 대상 파트를 읽은 그대로(형식 문자열과
+  대상) 두었다가 그대로 다시 쓰고, 외부 대상이거나 보존할 수 없는 파트면 버린 관계로 보고한다. `RelKind::Product`는 정적 문자열만
+  담으므로 실행 중에 읽은 형식은 종류가 되지 않는다.
+- 종류에서 관계 형식, 파일 위치, 콘텐츠 형식, 파트 이름을 정하는 곳과 대상에서 다른 값을 만드는 곳(번호 다시 매기기, 해시, 출력)은
+  모든 종류와 대상을 빠짐없이 나열하고, 제품 값은 이름 있는 분기(`RelKind::Product`, `RelTarget::Product(ProductTarget::Unit(키))`)로
+  받는다. 와일드카드 분기는 대상 몇 가지만 쓰는 곳(관계 목록에서 차트 하나를 찾는 곳, 파일을 가리키는 대상만 보는 판정)에만 두고,
+  그 분기는 대상이 없는 경우와 같게 처리한다(`None`, `false`, 건너뛰기, 대상 없음 오류).
+- 스키마 필드에서 관계 종류를 정하는 표(`REL_ATTRIBUTES`)와 같은 파트의 도형을 가리키는 속성 표(`SHAPE_REFERENCES`)는 스키마
+  계열마다 하나다. DrawingML 계열의 행(`a:CT_Blip@r:embed`, `a:CT_Connection@id` …)은 공유 표에, PresentationML 계열의 행
+  (`p:CT_OleObject@r:id`, `p:CT_TagsData@r:id`, `p:CT_TLShapeTargetElement@spid` …)은 TypeSlides의 표
+  (`PRESENTATION_REL_ATTRIBUTES`, `PRESENTATION_SHAPE_REFERENCES`)에 있다. 제품의 등록이 자기 표를 포함하고
+  (`ProductComponents.rel_attributes`, `shape_references`), 레지스트리는 공유 표 다음에 등록의 표를 찾는다. 행 하나는 그 접두사의
+  계열 표에만 있다. `ProductComponents::check`는 공유 표와 겹치는 행, 두 번 등록한 행, 제품의 바인딩에 없는 형식의 행을 거부하고,
+  행의 형식이 그 표의 계열에 속하는지는 TypeSlides의 테스트가 계열별 바인딩(`drawing::bindings`, `presentation::bindings`)으로
+  확인한다.
 
 ## 크레이트 위치
 

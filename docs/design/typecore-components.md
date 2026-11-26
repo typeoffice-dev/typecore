@@ -181,7 +181,7 @@ impl Deref for Registry {
 | 스케치 윤곽(`sketched_types`, `sketch_requested`, `write_sketch_path`) | 형식 목록과 함수 포인터 | 목록의 형식인 요소마다 한 번 |
 | 기하가 없는 요소의 기본값(PowerPoint가 사각형과 선을 그리는 규칙) | 함수 포인터(`authored_defaults`) | 작성한 요소마다 한 번 |
 | 대체 내용을 속성 하나로 읽기(`fold_alternate`, 슬라이드 전환) | 함수 포인터 | 가져오기에서 `mc:AlternateContent`마다 한 번 |
-| 같은 파트의 도형을 가리키는 속성(`SHAPE_REFERENCES`) | 스키마 계열마다 표 하나, 등록이 표 목록을 포함한다 | 참조 속성마다 표 조회 |
+| 관계를 만드는 속성(`REL_ATTRIBUTES`)과 같은 파트의 도형을 가리키는 속성(`SHAPE_REFERENCES`) | 스키마 계열마다 표 하나: 공유 표와 등록의 표(`rel_attributes`, `shape_references`) | 참조 속성마다 두 표 조회 |
 | 태그 목록(`p:CT_TagsData@r:id`가 가리키는 파트) | 제품 코드: 쓰기 단계는 관계 대상 하나를 제품에 전달하고 제품이 파트를 만든다 | 태그가 있는 요소마다 |
 | 빌드 단위의 뿌리(`p:CT_Slide`) | 등록의 형식 이름(`ProductComponents.units`) | 뿌리 노드마다 한 번 |
 | `Box` 컨테이너(`p:CT_GroupShape`로 쓰는 배치 상자) | 제품 코드 | 상자마다 |
