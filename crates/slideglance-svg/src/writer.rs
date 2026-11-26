@@ -12,7 +12,7 @@ use slideglance_draw::{
     Picture, Warp,
 };
 use slideglance_font::FontFace;
-use slideglance_text::outline::{MissingFace, covering, run_outline};
+use typecore_text::outline::{MissingFace, covering, run_outline};
 
 use crate::JumpFragments;
 use crate::error::SvgError;

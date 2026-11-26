@@ -11,7 +11,7 @@
 //!   Math): lines of `H` and a square root of `x` or `b`, or a cube root of
 //!   `x+1`, at 10 to 54 pt, three to a box, put every baseline where that
 //!   box and the room above an equation
-//!   (`slideglance_text::EQUATION_ROOM_ABOVE_EM`) put it, where a box that
+//!   (`typecore_text::EQUATION_ROOM_ABOVE_EM`) put it, where a box that
 //!   stops at the rule sets 67 of those 90 baselines one to three points
 //!   high.
 //! - In display style the radical sign stands lower than the layout
@@ -221,7 +221,7 @@ fn ink_top(set: &Typeset, face: &MathFace) -> Option<f64> {
 /// 54 pt: the first baselines and the steps between lines put the line's
 /// top 0.166 to 0.174 em above the rule of a square root and 0.170 to
 /// 0.172 above that of the cube root, of which
-/// `slideglance_text::EQUATION_ROOM_ABOVE_EM` is the room every equation
+/// `typecore_text::EQUATION_ROOM_ABOVE_EM` is the room every equation
 /// takes above its box.
 pub(crate) const RADICAL_REACH_ABOVE_RULE_EM: f64 = 0.027;
 
@@ -235,7 +235,7 @@ pub(crate) const RADICAL_REACH_ABOVE_RULE_EM: f64 = 0.027;
 /// to 54 pt and at 12.5, 17.5, 22.5, 27.5 and 50 pt. Of their 120
 /// baselines 8 miss PowerPoint's whole point with a room of 0.112 em above
 /// the script, and 9 or more with any other from 0.100 to 0.125, where the
-/// 0.144 above a fraction (`slideglance_text::EQUATION_ROOM_ABOVE_EM`)
+/// 0.144 above a fraction (`typecore_text::EQUATION_ROOM_ABOVE_EM`)
 /// misses 103: the box stops the difference, 0.032 em, below the ink, so
 /// that room leaves 0.112 above it (9 miss through the box, its height
 /// written to the markup's precision). Only an outermost script whose top is

@@ -1,0 +1,46 @@
+[package]
+name = "typecore-text"
+description = "Text every document lays out: paragraph layout, line breaking, autofit, chart text and the editing geometry an editor asks for"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Dictionary word segmentation of Han and kana runs for glossary term matching. The compiled
+# dictionary is about 4.5 MB of wasm, so the web build leaves it off and installs the same data
+# as a blob at run time (`terms::install_dictionary`).
+cjk-dictionary = ["icu_segmenter/compiled_data"]
+
+[dependencies]
+libm.workspace = true
+slideglance-units.workspace = true
+slideglance-color.workspace = true
+typecore-model.workspace = true
+slideglance-font.workspace = true
+slideglance-draw.workspace = true
+slideglance-math.workspace = true
+slideglance-ooxml.workspace = true
+icu_segmenter.workspace = true
+icu_provider_blob.workspace = true
+sha2.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+ttf-parser.workspace = true
+
+[dev-dependencies]
+# The tests hold the compiled dictionary and the installed blob to the same splits.
+typecore-text = { path = ".", features = ["cjk-dictionary"] }
+# The lines measured against PowerPoint set their equations in Cambria Math, which is not
+# redistributable: trials listed in every build and ignored, with the reason, where it is
+# absent.
+cambria-trials = { path = "../../testing/cambria-trials" }
+# The text-metrics probe's readings, laid out again in PowerPoint's own faces: trials listed in
+# every build and ignored, with the reason, where those faces are absent.
+libtest-mimic.workspace = true
+serde_json.workspace = true
+

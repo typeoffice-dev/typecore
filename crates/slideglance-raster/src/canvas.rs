@@ -7,7 +7,7 @@ use std::sync::Arc;
 use slideglance_draw::{Coverage, DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
 use slideglance_font::{FontFace, OutlineCommand};
 use slideglance_image::{SvgFonts, SvgLoss, SvgPicture};
-use slideglance_text::outline::run_outline;
+use typecore_text::outline::run_outline;
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo::{self, BezPath};
 use vello_cpu::peniko::ImageAlphaType;
@@ -547,7 +547,7 @@ fn fill_crisp(ctx: &mut RenderContext, device: &BezPath, at: kurbo::Affine) {
 }
 
 /// The outlines of `run`'s glyphs drawn in `face`, in the run's user space
-/// (`slideglance_text::outline::run_outline`, the outline every backend
+/// (`typecore_text::outline::run_outline`, the outline every backend
 /// draws).
 pub(crate) fn run_path(run: &GlyphRun, face: &FontFace) -> BezPath {
     let p = |x: f64, y: f64| kurbo::Point::new(x, y);
