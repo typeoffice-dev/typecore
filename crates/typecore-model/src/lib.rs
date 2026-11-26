@@ -22,5 +22,6 @@ pub mod ink;
 pub mod language;
 pub mod linked;
 pub mod references;
+pub mod relationship;
 pub mod resolve;
 pub mod schema;
