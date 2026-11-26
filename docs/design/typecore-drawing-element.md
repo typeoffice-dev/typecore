@@ -235,16 +235,26 @@ registry는 쓰는 값을, 패키지 검사는 읽은 파트를 이 표로 검�
 
 /// The roots a format types: what a part's root element is read as.
 pub trait PartRoots: Sized + Debug + Clone + PartialEq {
-    /// The root `name` of a part of `content_type`, or `None` to keep the part as XML.
-    fn read(content_type: &str, name: &QName, r: &mut Reader<'_>) -> Option<Result<Self, ReadError>>;
-    fn write(&self, w: &mut Writer);
+    /// The root of a part whose root element is `qname`, read from `xml`, or `None` to keep
+    /// the part as XML.
+    fn read(qname: &str, xml: &[u8]) -> Option<Result<Self, ReadError>>;
+    fn qname(&self) -> &'static str;
+    fn ct(&self) -> &'static str;
+    fn write(&self) -> String;
+    fn missing_required(&self, out: &mut Vec<String>);
+    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
 }
 
-/// The DrawingML roots every format shares: theme, theme override, chart, extended chart,
-/// chart style and colours, the diagram parts, ink.
+/// The DrawingML roots every format shares: table styles, theme, theme override, chart,
+/// chart drawing, chart style and colours, extended chart, the diagram parts.
 pub enum DrawingRoot { /* … */ }
 
-pub struct Package<R: PartRoots> { /* parts, relationships, content types */ }
+impl DrawingRoot {
+    /// Read with the product's reader (its prefixes, required-only namespaces, extensions).
+    pub fn read(qname: &str, xml: &[u8], reader: &PartReader) -> Option<Result<DrawingRoot, ReadError>>;
+}
+
+pub struct Package<R> { pub parts: Vec<Part<R>>, pub strict: bool, pub findings: Vec<Finding> }
 
 pub enum Content<R> {
     Typed { prolog: String, root: R },
@@ -254,7 +264,8 @@ pub enum Content<R> {
 ```
 
 ZIP 계층(한도, 지연 읽기, ZIP 복구)과 OPC 계층(파트, 관계, 내용 형식, Strict 변환)은 나뉘고, HWPX는 ZIP 계층만 쓴다. TypeSlides의 `Root`는
-`Drawing(DrawingRoot)`과 PresentationML 루트를 담는다.
+`Drawing(DrawingRoot)`과 PresentationML 루트를 담는다. 파트는 지금처럼 루트 요소의 이름으로 고르므로 형식으로 읽는 파트가 달라지지 않고,
+DrawingML 루트도 제품의 읽기 설정(`PartReader`: 모델링한 접두사, 요구만 하는 이름공간, 확장 코덱)으로 읽으므로 `mc:Choice` 분기가 그대로다.
 
 ## 공유 계약: 링크의 이동 대상
 
