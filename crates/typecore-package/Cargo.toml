@@ -1,0 +1,30 @@
+[package]
+name = "typecore-package"
+description = "A document package: ZIP within limits, the parts read into a product's roots, Strict and Transitional forms, compound files and encryption"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+typecore-model.workspace = true
+slideglance-ooxml.workspace = true
+zip = { workspace = true, features = ["unreserved"] }
+# The inflate backend the ZIP reader decompresses with.
+flate2.workspace = true
+quick-xml.workspace = true
+sha2.workspace = true
+# The identity of a binary part ([`typecore_model::assets::AssetId`]).
+blake3 = { workspace = true, features = ["std"] }
+aes.workspace = true
+sha1.workspace = true
+hmac.workspace = true
+cfb.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+slideglance-alloc-count = { path = "../../testing/alloc-count" }
