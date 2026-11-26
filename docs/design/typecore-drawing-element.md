@@ -344,6 +344,42 @@ pub trait DrawingResources {
 
 렌더가 그리는 동안 문서에서 읽는 값은 이 트레이트로만 읽는다.
 
+## 공유 계약: 관계
+
+파트가 다른 파트, 파일, 주소를 가리키는 관계(`Relationship`)는 `typecore-model`에 있다. 관계의 종류(`RelKind`)는 쓰는 관계 형식을
+정하고, 대상(`RelTarget`)은 가리키는 것을 정한다. 모든 제품이 쓰는 종류와 대상은 공유 변형이고, 제품만의 것은 제품이 채우는 값이다.
+
+```rust
+// typecore-model
+pub struct Relationship { pub id: String, pub kind: RelKind, pub target: RelTarget }
+
+pub enum RelKind {
+    Image, HdPhoto, Hyperlink, Video, Audio, Media, OleObject, Package, Font, Model3D,
+    Chart, ExtendedChart, DiagramData, DiagramLayout, DiagramStyle, DiagramColors,
+    CustomXml, Control, Ink, InkXml, Track, PrinterSettings, ThemeVariant,
+    /// 제품의 종류: 쓰는 관계 형식을 값으로 갖는다.
+    Product(&'static str),
+}
+
+pub enum RelTarget {
+    Asset(String), External(String), Internal(String), Workbook,
+    Chart(usize), ExtendedChart(usize), Diagram(usize),
+    /// 제품의 대상: 제품이 채우는 열쇠.
+    Product(ProductTarget),
+}
+
+pub enum ProductTarget { Unit(String), Part(usize) }
+```
+
+- TypeSlides의 슬라이드, 태그, 스마트 태그는 제품 값이다. 슬라이드는 `RelKind::Product(SLIDE_RELATIONSHIP)`과
+  `RelTarget::Product(ProductTarget::Unit(키))`, 태그 목록은 `ProductTarget::Part(번호)`로 쓴다.
+- 차트, 확장 차트, 다이어그램의 번호는 공유 변형이다. 차트와 다이어그램은 모든 제품이 드는 DrawingML 파트이기 때문이다.
+- 쓰는 관계 형식과 파트마다 관계의 순서는 지금과 바이트까지 같다. 읽기가 모르는 제품 값은 읽은 그대로 두고 그대로 다시 쓴다.
+- 종류와 대상을 고르는 곳은 모두 빠짐없이 나열한다. 공유 변형까지 받아들이는 와일드카드 분기를 두지 않고, 제품 값은 이름이 있는 분기로 고른다.
+- 스키마 필드에서 관계 종류를 정하는 표(`rels`)와 같은 파트의 도형을 가리키는 속성 표는 스키마 계열마다 하나다. DrawingML 계열의 행
+  (`a:CT_Blip@r:embed`, `a:CT_Connection@id` …)은 공유 표에, PresentationML 계열의 행(`p:CT_OleObject@r:id`, `p:CT_TagsData@r:id`,
+  `p:CT_TLShapeTargetElement@spid` …)은 TypeSlides의 표에 있고, 등록이 두 표를 차례로 포함한다. 행 하나는 그 접두사의 계열 표에만 있다.
+
 ## 크레이트 위치
 
 | 항목 | 크레이트 |
@@ -353,6 +389,7 @@ pub trait DrawingResources {
 | `ExtensionCodec`, `ExtensionSet`, `ExtensionElement`, `ProductElement`, `VariantElement`, `Reader::with_extensions` | `typecore-ooxml` |
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
+| `Relationship`, `RelKind`, `RelTarget`, `ProductTarget` | `typecore-model` |
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
@@ -372,6 +409,9 @@ pub trait DrawingResources {
   알리지 않고 결과가 달라진다.
 - **DrawingML 밖의 요소를 보존 조각으로 두는 설계.** 바이트 왕복은 같지만 `p:oleObj`와 `p14:` 확장이 컴포넌트 대응 표와 모델 검증에서 빠져
   출력이 바뀐다.
+- **관계를 제품의 종류와 대상으로 매개변수화하는 설계.** `Relationship<K, T>`는 모델의 모든 관계 목록(차트, 다이어그램, 잉크, 슬라이드)에
+  매개변수를 퍼뜨린다. 제품 값을 이름 있는 변형 하나로 받으면 공유 코드는 매개변수 없이 남는다.
+- **관계를 그대로 옮기는 설계.** 슬라이드와 태그 변형을 둔 채 옮기면 TypeCORE가 프레젠테이션의 파트를 이름으로 안다.
 
 ## 편집 하나의 비용
 

@@ -135,9 +135,70 @@ pub struct ProductCompletion {
 `ProductComponents::resolve_specifier`로 제품의 이름으로 바꾼 뒤 판정하고 적재한다. `import-renamed` 코드는 `aliases`의 첫 행과 함께
 등록한다.
 
+## 공유 계약: 레지스트리의 중립 핵심
+
+레지스트리는 두 층이다. 중립 핵심(`typecore_registry::Registry`)은 제품의 등록(`ProductComponents`)에서 컴포넌트 집합을 만들고,
+노드 트리를 읽고 쓰고, 진단과 린트 규칙을 적용한다. 제품의 레지스트리(TypeSlides의 `typeslides_registry::Registry`)는 핵심을 감싸고
+제품 내용(라이브러리 계약과 디자인, 키트, 계획, SmartArt 대응)도 포함한다.
+
+```rust
+// typecore-registry
+pub struct Registry { /* 제품 등록, 형식 표, 컴포넌트 이름, 요소 이름, 편리 속성의 경로 캐시 */ }
+
+impl Registry {
+    pub fn new(product: &'static ProductComponents) -> Self;
+    pub fn product(&self) -> &'static ProductComponents;
+    // 컴포넌트 이름, 형식, 읽기, 쓰기, 린트
+}
+
+// typeslides-registry
+pub struct Registry {
+    core: typecore_registry::Registry,
+    library: contract::Library,
+    newest: OnceLock<Pins>,
+}
+
+impl Deref for Registry {
+    type Target = typecore_registry::Registry;
+}
+```
+
+- `Registry::new`를 호출하는 246곳과 `Registry::shared()`를 호출하는 79곳은 그대로 TypeSlides의 레지스트리를 만든다. 핵심만 받는
+  함수(읽기, 쓰기, 린트)는 `&typecore_registry::Registry`를 받고, TypeSlides의 레지스트리를 넘기면 `Deref`로 핵심이 전달된다.
+- `registry.product()`를 읽는 22곳은 핵심의 메서드를 읽는다.
+- 제품 파일의 `impl Registry` 블록(라이브러리, 재작성, 선언 생성, 덱 빌드, SmartArt 대응, 편리 컴포넌트 등 스무 파일)은 TypeSlides의
+  레지스트리에 그대로 남는다.
+- TypePages는 자기 등록(`PAGES_COMPONENTS`)으로 `typecore_registry::Registry::new`를 호출하고, 자기 내용이 있으면 같은 방식으로 감싼다.
+- 조회 비용: `Deref`는 인라인되는 필드 접근이고, 컴포넌트와 형식 조회는 지금과 같은 표 조회다. 쓰기와 편집 경로에 더하는 일은 없다.
+
+### 쓰기 단계가 제품에 묻는 규칙
+
+쓰기 단계는 노드를 스키마 형식으로 쓰는 중립 장치이고, 제품의 규칙은 등록의 함수 포인터(`ProductWriting`)로 묻는다.
+
+| 규칙 | 형태 | 편집 경로에서 |
+| --- | --- | --- |
+| 편리 속성(`conveniences`, `morph`, `expand`, `without_conveniences`) | 표와 함수 포인터 | 쓰는 요소마다 `expand` 한 번 |
+| 스케치 윤곽(`sketched_types`, `sketch_requested`, `write_sketch_path`) | 형식 목록과 함수 포인터 | 목록의 형식인 요소마다 한 번 |
+| 기하가 없는 요소의 기본값(PowerPoint가 사각형과 선을 그리는 규칙) | 함수 포인터(`authored_defaults`) | 작성한 요소마다 한 번 |
+| 대체 내용을 속성 하나로 읽기(`fold_alternate`, 슬라이드 전환) | 함수 포인터 | 가져오기에서 `mc:AlternateContent`마다 한 번 |
+| 같은 파트의 도형을 가리키는 속성(`SHAPE_REFERENCES`) | 스키마 계열마다 표 하나, 등록이 표 목록을 포함한다 | 참조 속성마다 표 조회 |
+| 태그 목록(`p:CT_TagsData@r:id`가 가리키는 파트) | 제품 코드: 쓰기 단계는 관계 대상 하나를 제품에 전달하고 제품이 파트를 만든다 | 태그가 있는 요소마다 |
+| 빌드 단위의 뿌리(`p:CT_Slide`) | 등록의 형식 이름(`ProductComponents.units`) | 뿌리 노드마다 한 번 |
+| `Box` 컨테이너(`p:CT_GroupShape`로 쓰는 배치 상자) | 제품 코드 | 상자마다 |
+
+함수 포인터 호출은 요소 하나에 수 나노초이고, 슬라이드 하나를 다시 쓰는 편집에서 측정한 시간은 기준과 차이가 없다(20/200/400장에서
+2.7/3.6/4.3ms, 기준 2.8/3.4/4.4ms).
+
+### 제품 내용으로 남는 모듈
+
+라이브러리(`library`), 키트(`kits`), 계획 파일(`plan`), SmartArt 대응(`smartart_map`)과 이것을 읽는 계약(`contract`), 패키지 읽기
+(`package`), 문서 컴포넌트(`deck_components`), 문서 기록(`deck_records`)은 TypeSlides의 내용이다. 이들이 TypeCORE로 옮겨 가려면
+라이브러리 파일(계약, 디자인, 양식)과 키트 파일의 형식이 제품의 등록으로 바뀌어야 한다.
+
 ## 크레이트 위치
 
-`ProductComponents`, `Record`, `RegistrationError`, `Code`, `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`는 `typecore-registry`에, 완성
+`ProductComponents`, `ProductWriting`, `Record`, `RegistrationError`, `Code`, `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`, 중립 핵심
+`Registry`는 `typecore-registry`에, 완성
 항목의 등록(`ProductCompletion`)은 `typecore-lsp`에 있다. TypeSlides의 표는 `typeslides-registry`, 완성 항목은 `typeslides-lang`에 있다.
 
 ## 택하지 않은 설계
@@ -148,6 +209,9 @@ pub struct ProductCompletion {
 - **공유 패키지와 제품 패키지를 나누는 설계.** `@typecore/components`가 공유 기본 컴포넌트와 JSX 런타임을, 제품 패키지가 구조 컴포넌트를
   내보내면 문서가 두 곳에서 가져오고 JSX 런타임의 위치를 정해야 한다. 이 공유 계약은 제품마다 패키지 하나를 두어 작성자와 에이전트가 기억할
   패키지를 하나로 하고, 이전 이름은 별칭 하나로 받는다.
+- **라이브러리를 등록의 트레이트 객체로 두는 설계.** `ProductComponents`가 `&'static dyn ProductLibrary`를 갖고 `Registry` 전체를
+  TypeCORE로 옮기면, 제품 파일 스무 곳의 `impl Registry` 블록(라이브러리, 재작성, 선언 생성, 덱 빌드)을 확장 트레이트나 함수로 바꿔야
+  한다. 형식과 고유 구현이 다른 크레이트에 있을 수 없기 때문이다. 감싸는 설계는 그 블록을 그대로 두고 핵심만 옮긴다.
 
 ## 편집 하나의 비용
 
@@ -163,7 +227,7 @@ pub struct ProductCompletion {
 
 ## 범위 밖
 
-- 라이브러리 컴포넌트의 계약과 디자인, 키트, 슬라이드 패턴, 편리 컴포넌트, 계획 파일의 내용: TypeSlides의 것이다. 그 형식을 읽는 기계
-  장치(계약 파일, 패키지 읽기, 버전 고정)는 TypeCORE에 있다.
+- 라이브러리 컴포넌트의 계약과 디자인, 키트, 슬라이드 패턴, 편리 컴포넌트, 계획 파일의 내용: TypeSlides의 것이다. 그 형식을 읽는
+  장치(계약 파일, 패키지 읽기, 버전 고정)도 라이브러리와 키트 파일의 형식이 제품의 등록으로 바뀔 때까지 TypeSlides에 있다.
 - 가져온 PPTX의 재작성, 덱을 TSX로 출력하는 처리: TypeSlides의 것이다.
 - WordprocessingML과 OWPML의 컴포넌트 목록: TypePages가 정한다.
