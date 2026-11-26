@@ -93,6 +93,10 @@ pub struct AppIdentity {
 }
 ```
 
+`AppIdentity`의 `data_folder`, `document_dir`, `default_stem`은 `slideglance_apphost::identity::SLIDEGLANCE`이고, 앱 자료와 내보낸 파일의
+이름, 잠금 파일의 경로(`document_dir!`에 `/lock`을 이은 경로)가 이 값을 읽는다. 앱 이름과 번들 식별자는 화면 문구와 번들 설정에, 열 수
+있는 확장자와 최근 목록의 종류는 각 모듈에 있고, 이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다.
+
 `CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
 조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 이 모양은 뷰어의
 `slideglance_viewer::command_row` 모듈에 있고 뷰어의 표(`CommandSpec<Command, ViewerRow>`)와 메뉴 막대(`MenuSpec<Command>`)가 그 위에
