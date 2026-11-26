@@ -40,7 +40,7 @@ TypeSlides에 남는 것: PresentationML 스키마와 `Deck`, 레이아웃과 �
 계산도 TypeSlides에 남는다. DOCX 본문과 HWPX의 표는 DrawingML 표가 아니다.
 
 요소의 기본 이름(PowerPoint가 이름 없는 요소에 주는 「직사각형 3」 같은 이름, `slideglance_model::names`)은 TypeSlides의 것이다.
-빌더가 직접 쓰는 문구의 언어와 그 자원 묶음(`slideglance_model::language`, `strings/`)은 TypeCORE의 것이다.
+빌더가 직접 쓰는 문구의 언어와 그 자원 묶음(`typecore_model::language`, `strings/`)은 TypeCORE의 것이다.
 
 ## TypeCORE 크레이트
 

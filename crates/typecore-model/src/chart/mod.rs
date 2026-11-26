@@ -1,0 +1,37 @@
+//! A chart part read into the values it draws ([`ChartData`]): series caches into
+//! values, categories and their levels, axes and their scaling, number formats, the
+//! legend, data labels, layouts and the automatic series colours under the hosting
+//! slide's theme.
+//!
+//! Fills, lines, effects and text bodies stay the schema values the part states,
+//! borrowed from it: the renderer resolves them with the slide's palette, and the chart's
+//! text with the text crate, as it does a shape's.
+
+mod axis;
+mod data;
+pub mod formula;
+mod labels;
+mod read;
+mod series;
+
+pub use axis::{
+    AxisCrosses, AxisKind, AxisPosition, BuiltInUnit, ChartAxis, CrossBetween, DisplayUnits,
+    DisplayUnitsLabel, LabelAlign, NumberFormat, TickLabelPosition, TickMark, TimeUnit,
+};
+pub use data::{
+    AxisGroup, BarDirection, BarShape, BubbleSizeRepresents, ChartBandFormat, ChartData,
+    ChartDataTable, ChartGrouping, ChartLines, ChartPictureOptions, ChartSubChart, ChartSurface,
+    ChartType, ChartUpDownBars, ChartView3d, DisplayBlanksAs, LayoutMode, LayoutTarget,
+    ManualLayout, OfPieSplitType, OfPieType, PictureFormat, RadarStyle, ScatterStyle, ShapeLook,
+};
+pub use labels::{
+    ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,
+    LegendPosition,
+};
+pub(crate) use read::scheme_rgb;
+pub use read::{palette, read};
+pub use series::{
+    ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ChartTrendline,
+    ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType, MAX_CATEGORY_LEVELS,
+    MarkerSymbol, TrendlineType,
+};

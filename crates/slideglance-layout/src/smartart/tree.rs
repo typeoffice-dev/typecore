@@ -8,8 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slideglance_model::schema::{a, dgm};
 use slideglance_ooxml::Value;
+use typecore_model::schema::{a, dgm};
 
 use super::model::{Kind, Model};
 

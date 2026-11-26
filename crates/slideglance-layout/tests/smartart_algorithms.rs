@@ -4,7 +4,7 @@
 
 use slideglance_layout::smartart::{PathCmd, Shape, TextNeed, lay_out};
 use slideglance_model::read_part;
-use slideglance_model::schema::dgm;
+use typecore_model::schema::dgm;
 
 const NS: &str = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 

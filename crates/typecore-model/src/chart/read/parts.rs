@@ -1,0 +1,349 @@
+//! The parts a chart's plot and series carry: labels, legend, markers, points, error
+//! bars, trendlines, lines and surfaces.
+
+use crate::chart::data::{
+    ChartBandFormat, ChartDataTable, ChartLines, ChartSurface, ChartUpDownBars, ChartView3d,
+    ShapeLook,
+};
+use crate::chart::labels::{
+    ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField,
+};
+use crate::chart::series::{
+    ChartDataPoint, ChartErrorBars, ChartMarker, ChartTrendline, ChartTrendlineLabel,
+};
+use crate::resolve::{ColorError, Palette};
+use crate::schema::{c, c15};
+
+use super::cache::{num_data, numbers, rich};
+use super::tokens::{
+    bar_shape, double, error_bar_type, error_direction, error_value_type, flag, label_position,
+    legend_position, manual_layout, marker_symbol, number_format, picture_options, trendline_type,
+    unsigned,
+};
+use crate::chart::labels::LegendPosition;
+
+/// What a `c:dLbls` states.
+///
+/// A part a `c:dLbls` leaves out is shown, whatever the chart level states: PowerPoint
+/// 16.113.4 for Mac drew the series name, the category, the value, the percent and the key of
+/// every label of a `c:dLbls` stating only `c:showVal`, only `c:showCatName`, or nothing at
+/// all, and of a series' `c:dLbls` stating only `c:showVal` under a chart level stating every
+/// part off (`testing/powerpoint-probes/vrt-variants`, `label-parts`). A `c:dLbls` that
+/// deletes the labels shows nothing, so its parts stay as stated.
+///
+/// A `c:dLbls` leaving a part out draws its numbers in their source format too, whatever
+/// `c:numFmt` it states: PowerPoint 16.113.4 for Mac drew `18` under `#,##0.0` stated beside
+/// only `c:showVal`, and `18.0` with every part stated, the category shown or not
+/// (`testing/powerpoint-probes/ppt-findings`, `numfmt-*`).
+pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
+    let delete = flag(d.delete.as_deref());
+    let every_part_stated = [
+        &d.show_val,
+        &d.show_cat_name,
+        &d.show_ser_name,
+        &d.show_percent,
+        &d.show_legend_key,
+        &d.show_bubble_size,
+    ]
+    .iter()
+    .all(|part| part.is_some());
+    let format_kept = every_part_stated || delete == Some(true);
+    let shown = |b: Option<&c::Boolean>| match delete {
+        Some(true) => flag(b),
+        _ => Some(flag(b).unwrap_or(true)),
+    };
+    ChartDataLabels {
+        show_value: shown(d.show_val.as_deref()),
+        show_category_name: shown(d.show_cat_name.as_deref()),
+        show_series_name: shown(d.show_ser_name.as_deref()),
+        show_percent: shown(d.show_percent.as_deref()),
+        show_legend_key: shown(d.show_legend_key.as_deref()),
+        position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
+        separator: d.separator.clone(),
+        show_bubble_size: shown(d.show_bubble_size.as_deref()),
+        show_leader_lines: flag(d.show_leader_lines.as_deref()),
+        leader_lines: d.leader_lines.as_deref().map(chart_lines),
+        number_format: d
+            .num_fmt
+            .as_deref()
+            .filter(|_| format_kept)
+            .map(number_format),
+        text_properties: d.tx_pr.as_deref(),
+        look: ShapeLook::of(d.sp_pr.as_deref()),
+        delete,
+        show_range: flag(
+            d.ext_lst
+                .iter()
+                .flat_map(|l| &l.ext)
+                .find_map(|e| e.show_data_labels_range.as_deref()),
+        ),
+        fields: d
+            .ext_lst
+            .iter()
+            .flat_map(|l| &l.ext)
+            .find_map(|e| e.dlbl_field_table.as_deref())
+            .map(label_fields)
+            .unwrap_or_default(),
+        per_point: d.d_lbl.iter().filter_map(data_label).collect(),
+    }
+}
+
+/// The entries of a `c15:dlblFieldTable` that name their field and cache a text.
+fn label_fields(table: &c15::DataLabelFieldTable) -> Vec<LabelField> {
+    table
+        .dlbl_ft_entry
+        .iter()
+        .filter_map(|e| {
+            Some(LabelField {
+                id: e.txfld_guid.clone()?,
+                text: e
+                    .dlbl_field_table_cache
+                    .as_deref()?
+                    .pt
+                    .iter()
+                    .find(|p| p.idx == Some(0))?
+                    .v
+                    .clone()?,
+            })
+        })
+        .collect()
+}
+
+/// One `c:dLbl`, skipped when it states no `c:idx`, the one thing naming its point.
+fn data_label(d: &c::DLbl) -> Option<ChartDataLabel<'_>> {
+    let idx = unsigned(d.idx.as_deref())?;
+    Some(ChartDataLabel {
+        idx,
+        text: rich(d.tx.as_deref()),
+        layout: manual_layout(d.layout.as_deref()),
+        labels: ChartDataLabels {
+            show_value: flag(d.show_val.as_deref()),
+            show_category_name: flag(d.show_cat_name.as_deref()),
+            show_series_name: flag(d.show_ser_name.as_deref()),
+            show_percent: flag(d.show_percent.as_deref()),
+            show_legend_key: flag(d.show_legend_key.as_deref()),
+            position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
+            separator: d.separator.clone(),
+            show_bubble_size: flag(d.show_bubble_size.as_deref()),
+            show_leader_lines: None,
+            leader_lines: None,
+            number_format: d.num_fmt.as_deref().map(number_format),
+            text_properties: d.tx_pr.as_deref(),
+            look: ShapeLook::of(d.sp_pr.as_deref()),
+            delete: flag(d.delete.as_deref()),
+            show_range: flag(
+                d.ext_lst
+                    .iter()
+                    .flat_map(|l| &l.ext)
+                    .find_map(|e| e.show_data_labels_range.as_deref()),
+            ),
+            fields: d
+                .ext_lst
+                .iter()
+                .flat_map(|l| &l.ext)
+                .find_map(|e| e.dlbl_field_table.as_deref())
+                .map(label_fields)
+                .unwrap_or_default(),
+            per_point: Vec::new(),
+        },
+    })
+}
+
+pub(super) fn legend(l: &c::Legend) -> ChartLegend<'_> {
+    ChartLegend {
+        position: legend_position(l.legend_pos.as_deref().and_then(|p| p.val.as_ref()))
+            .unwrap_or(LegendPosition::B),
+        overlay: flag(l.overlay.as_deref()),
+        layout: manual_layout(l.layout.as_deref()),
+        text_properties: l.tx_pr.as_deref(),
+        look: ShapeLook::of(l.sp_pr.as_deref()),
+        entries: l
+            .legend_entry
+            .iter()
+            .filter_map(|e| {
+                Some(ChartLegendEntry {
+                    idx: unsigned(e.idx.as_deref())?,
+                    delete: flag(e.delete.as_deref()),
+                    text_properties: e.tx_pr.as_deref(),
+                })
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn marker(m: &c::Marker) -> ChartMarker<'_> {
+    ChartMarker {
+        symbol: marker_symbol(m.symbol.as_deref().and_then(|s| s.val.as_ref())),
+        size: m
+            .size
+            .as_deref()
+            .and_then(|s| s.val)
+            .and_then(|v| u32::try_from(v).ok()),
+        look: ShapeLook::of(m.sp_pr.as_deref()),
+    }
+}
+
+/// Each `c:dPt` stating its `c:idx`, its solid fill's colour resolved.
+pub(super) fn data_points<'a>(
+    points: &'a [c::DPt],
+    palette: &Palette,
+) -> Result<Vec<ChartDataPoint<'a>>, ColorError> {
+    let mut out = Vec::with_capacity(points.len());
+    for p in points {
+        let Some(idx) = unsigned(p.idx.as_deref()) else {
+            continue;
+        };
+        let look = ShapeLook::of(p.sp_pr.as_deref());
+        let color = match look.fill {
+            Some(crate::resolve::Fill::Solid(f)) if f.choice.is_some() => {
+                Some(palette.solid(f, None)?)
+            }
+            _ => None,
+        };
+        out.push(ChartDataPoint {
+            idx,
+            color,
+            explosion: unsigned(p.explosion.as_deref()).map(f64::from),
+            invert_if_negative: flag(p.invert_if_negative.as_deref()),
+            bubble_3d: flag(p.bubble3_d.as_deref()),
+            marker: p.marker.as_deref().map(marker),
+            bar_shape: None,
+            picture_options: p.picture_options.as_deref().map(picture_options),
+            look,
+        });
+    }
+    Ok(out)
+}
+
+pub(super) fn error_bars(e: &c::ErrBars) -> ChartErrorBars<'_> {
+    ChartErrorBars {
+        direction: error_direction(e.err_dir.as_deref().and_then(|d| d.val.as_ref())),
+        bar_type: error_bar_type(e.err_bar_type.as_deref().and_then(|t| t.val.as_ref())),
+        value_type: error_value_type(e.err_val_type.as_deref().and_then(|t| t.val.as_ref())),
+        no_end_cap: flag(e.no_end_cap.as_deref()),
+        value: double(e.val.as_deref()),
+        plus: numbers(num_data(e.plus.as_deref())),
+        minus: numbers(num_data(e.minus.as_deref())),
+        line: e.sp_pr.as_deref().and_then(|sp| sp.ln.as_deref()),
+    }
+}
+
+pub(super) fn trendline(t: &c::Trendline) -> ChartTrendline<'_> {
+    ChartTrendline {
+        trendline_type: trendline_type(t.trendline_type.as_deref().and_then(|v| v.val.as_ref()))
+            .unwrap_or_default(),
+        period: t
+            .period
+            .as_deref()
+            .and_then(|p| p.val)
+            .and_then(|v| u32::try_from(v).ok()),
+        name: t.name.clone(),
+        order: t
+            .order
+            .as_deref()
+            .and_then(|o| o.val)
+            .and_then(|v| u32::try_from(v).ok()),
+        forward: double(t.forward.as_deref()),
+        backward: double(t.backward.as_deref()),
+        intercept: double(t.intercept.as_deref()),
+        display_r_squared: flag(t.disp_r_sqr.as_deref()),
+        display_equation: flag(t.disp_eq.as_deref()),
+        label: t.trendline_lbl.as_deref().map(|l| ChartTrendlineLabel {
+            layout: manual_layout(l.layout.as_deref()),
+            text: rich(l.tx.as_deref()),
+            number_format: l.num_fmt.as_deref().map(number_format),
+            text_properties: l.tx_pr.as_deref(),
+            look: ShapeLook::of(l.sp_pr.as_deref()),
+        }),
+        line: t.sp_pr.as_deref().and_then(|sp| sp.ln.as_deref()),
+    }
+}
+
+pub(super) fn chart_lines(l: &c::ChartLines) -> ChartLines<'_> {
+    ChartLines {
+        line: l.sp_pr.as_deref().and_then(|sp| sp.ln.as_deref()),
+    }
+}
+
+pub(super) fn surface(s: &c::Surface) -> ChartSurface<'_> {
+    ChartSurface {
+        thickness: s
+            .thickness
+            .as_deref()
+            .and_then(|t| t.val)
+            .and_then(|t| u32::try_from(t.0).ok()),
+        look: ShapeLook::of(s.sp_pr.as_deref()),
+        picture_options: s.picture_options.as_deref().map(picture_options),
+    }
+}
+
+fn up_down_bar(b: &c::UpDownBar) -> ChartSurface<'_> {
+    ChartSurface {
+        thickness: None,
+        look: ShapeLook::of(b.sp_pr.as_deref()),
+        picture_options: None,
+    }
+}
+
+pub(super) fn up_down_bars(u: &c::UpDownBars) -> ChartUpDownBars<'_> {
+    let bar = up_down_bar;
+    ChartUpDownBars {
+        gap_width: super::tokens::percent(u.gap_width.as_deref().and_then(|g| g.val)),
+        up_bars: u.up_bars.as_deref().map(bar),
+        down_bars: u.down_bars.as_deref().map(bar),
+    }
+}
+
+pub(super) fn data_table(t: &c::DTable) -> ChartDataTable<'_> {
+    ChartDataTable {
+        show_horizontal_border: flag(t.show_horz_border.as_deref()),
+        show_vertical_border: flag(t.show_vert_border.as_deref()),
+        show_outline: flag(t.show_outline.as_deref()),
+        show_legend_keys: flag(t.show_keys.as_deref()),
+        line: t.sp_pr.as_deref().and_then(|sp| sp.ln.as_deref()),
+        text_properties: t.tx_pr.as_deref(),
+    }
+}
+
+/// A series' `c:shape`.
+pub(super) fn shape(s: Option<&c::Shape>) -> Option<crate::chart::data::BarShape> {
+    bar_shape(s.and_then(|s| s.val.as_ref()))
+}
+
+/// Each `c:bandFmt` stating its `c:idx`.
+pub(super) fn band_formats(b: Option<&c::BandFmts>) -> Vec<ChartBandFormat<'_>> {
+    b.map_or(&[][..], |b| &b.band_fmt[..])
+        .iter()
+        .filter_map(|band| {
+            Some(ChartBandFormat {
+                idx: unsigned(band.idx.as_deref())?,
+                look: ShapeLook::of(band.sp_pr.as_deref()),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn view_3d(v: &c::View3D) -> ChartView3d {
+    let whole =
+        |p: Option<slideglance_ooxml::value::WholePercent>| p.and_then(|p| u32::try_from(p.0).ok());
+    ChartView3d {
+        rotation_x: v
+            .rot_x
+            .as_deref()
+            .and_then(|r| r.val)
+            .and_then(|r| i32::try_from(r).ok()),
+        rotation_y: v
+            .rot_y
+            .as_deref()
+            .and_then(|r| r.val)
+            .and_then(|r| u32::try_from(r).ok()),
+        depth_percent: whole(v.depth_percent.as_deref().and_then(|d| d.val)),
+        right_angle_axes: flag(v.r_ang_ax.as_deref()),
+        perspective: v
+            .perspective
+            .as_deref()
+            .and_then(|p| p.val)
+            .and_then(|p| u32::try_from(p).ok()),
+        height_percent: whole(v.h_percent.as_deref().and_then(|h| h.val)),
+    }
+}

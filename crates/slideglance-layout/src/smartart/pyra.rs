@@ -8,7 +8,7 @@
 //! its accent text `pyraAcctTxNode`); the algorithm then fixes those nodes' boxes in their
 //! composite, whose other children follow them by their constraints.
 
-use slideglance_model::schema::dgm::{ConstraintType as C, ParameterId as P};
+use typecore_model::schema::{dgm::ConstraintType as C, dgm::ParameterId as P};
 
 use super::engine::{EPS, Engine};
 use super::place::param;

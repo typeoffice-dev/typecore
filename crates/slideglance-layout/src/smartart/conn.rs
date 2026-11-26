@@ -12,8 +12,8 @@
 //! The routing follows ECMA-376 Part 1 §21.4.2; the curved connector of a ring is measured
 //! on the built-in `cycle1`, and the other constants wait for measurement.
 
-use slideglance_model::schema::dgm::{
-    AlgorithmType as A, AxisType as X, ConstraintType as C, ParameterId as P,
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::AxisType as X, dgm::ConstraintType as C, dgm::ParameterId as P,
 };
 
 use std::collections::HashMap;

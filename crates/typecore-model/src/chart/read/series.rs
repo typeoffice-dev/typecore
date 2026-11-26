@@ -1,0 +1,75 @@
+//! One series read: its caches, its colour and what it carries.
+
+use slideglance_color::ResolvedColor;
+
+use crate::chart::data::{ChartType, ShapeLook};
+use crate::chart::series::ChartSeries;
+use crate::resolve::{ColorError, Fill, Palette};
+
+use super::cache::{
+    axis_num_data, format_code, num_data, numbers, point_formats, series_name, texts_by_point,
+};
+use super::group::Series;
+use super::parts::{data_labels, data_points, error_bars, marker, shape, trendline};
+use super::tokens::{flag, picture_options, unsigned};
+
+/// `raw` of a `kind` sub-chart read, `automatic` the colour its place takes where its
+/// `c:spPr` states no solid fill.
+pub(super) fn series<'a>(
+    raw: &Series<'a>,
+    kind: ChartType,
+    automatic: ResolvedColor,
+    palette: &Palette,
+) -> Result<ChartSeries<'a>, ColorError> {
+    let xy = matches!(kind, ChartType::Scatter | ChartType::Bubble);
+    let value_source = if xy { raw.y_val } else { raw.val };
+    let values = num_data(value_source);
+    let look = ShapeLook::of(raw.sp_pr);
+    // Any stated fill is the series' own, not only a solid one.
+    let color_stated = look.states_fill();
+    let mut color = match look.fill {
+        Some(Fill::Solid(f)) if f.choice.is_some() => palette.solid(f, None)?,
+        _ => automatic,
+    };
+    // A series filling with `a:noFill` paints its bars, slices, areas and bubbles with
+    // nothing and only its border shows (`chart-look.pptx` slides 24 and 25); a line or
+    // scatter series keeps its colour for the line.
+    let fills_shapes = !matches!(
+        kind,
+        ChartType::Line | ChartType::Scatter | ChartType::Radar | ChartType::Stock
+    );
+    if fills_shapes && matches!(look.fill, Some(Fill::None)) {
+        color = ResolvedColor::new(color.rgb, 0.0);
+    }
+    let points = numbers(values);
+    let label_range = raw
+        .label_range
+        .map(|r| texts_by_point(r.dlbl_range_cache.as_deref(), points.len()));
+    Ok(ChartSeries {
+        name: raw.tx.and_then(series_name),
+        values: points,
+        x_values: xy.then(|| numbers(axis_num_data(raw.x_val))),
+        bubble_sizes: matches!(kind, ChartType::Bubble).then(|| numbers(num_data(raw.bubble_size))),
+        color,
+        color_stated,
+        index: unsigned(raw.idx),
+        data_labels: raw.d_lbls.map(data_labels),
+        trendlines: raw.trendline.iter().map(trendline).collect(),
+        sub_chart_type: None,
+        axis_group: None,
+        smooth: flag(raw.smooth),
+        data_points: data_points(raw.d_pt, palette)?,
+        explosion: unsigned(raw.explosion).map(f64::from),
+        marker: raw.marker.map(marker),
+        error_bars: raw.err_bars.iter().map(|e| error_bars(e)).collect(),
+        invert_if_negative: flag(raw.invert_if_negative),
+        bubble_3d: flag(raw.bubble_3d),
+        bar_shape: shape(raw.shape),
+        picture_options: raw.picture_options.map(picture_options),
+        look,
+        value_format: format_code(values),
+        point_formats: point_formats(values),
+        order: unsigned(raw.order),
+        label_range,
+    })
+}

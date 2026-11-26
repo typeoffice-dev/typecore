@@ -1,5 +1,5 @@
-"""Generates the schema-bound model types of slideglance-model from the Open XML SDK
-schema descriptions under testing/schemas/open-xml-sdk.
+"""Generates the schema-bound model types (typecore-model's DrawingML family, slideglance-model's
+PresentationML family) from the Open XML SDK schema descriptions under testing/schemas/open-xml-sdk.
 
 Usage: python3 tools/model-gen/gen.py <sdk-dir> <ecma-376-dir> <out-dir>
 

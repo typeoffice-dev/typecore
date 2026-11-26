@@ -3,7 +3,9 @@
 //! searches for the scale the children fit at; `cycle`, `composite` and `pyra` run their
 //! own searches in their modules, and `tx`, `sp` and `conn` place no children.
 
-use slideglance_model::schema::dgm::{AlgorithmType as A, ConstraintType as C, ParameterId as P};
+use typecore_model::schema::{
+    dgm::AlgorithmType as A, dgm::ConstraintType as C, dgm::ParameterId as P,
+};
 
 use super::engine::{EPS, Engine};
 use super::model::Kind;
