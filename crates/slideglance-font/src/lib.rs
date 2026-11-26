@@ -11,7 +11,7 @@
 //! ## Modules
 //!
 //! - [`app_fonts`] - the app font set, read on first request and checked against its pinned
-//!   SHA-256, and [`DeckFontResolver`], the deck's faces ahead of the set's.
+//!   SHA-256, and [`DocumentFontResolver`], the deck's faces ahead of the set's.
 //! - [`installed`] - the faces installed on the machine, indexed once per process
 //!   ([`InstalledFonts`]), step 3 of the chain (not in the wasm build).
 //! - [`hosted`] - the faces a host supplies as an index and fetches as text asks for them
@@ -110,7 +110,7 @@ pub mod word_bounds;
 
 pub use app_fonts::{
     AppFontError, AppFontFile, AppFontGroup, AppFontSource, AppFonts, AppLookup, AppStyle,
-    ArrivingSource, DeckFontResolver, DirectorySource, InstalledSeen, LAST_RESORT_FAMILIES,
+    ArrivingSource, DirectorySource, DocumentFontResolver, InstalledSeen, LAST_RESORT_FAMILIES,
     MemorySource, WaitingFace, app_font_files, app_font_groups,
 };
 pub use bidi::{base_is_rtl, char_levels, effective_alignment, visual_chars, visual_order};
@@ -122,7 +122,7 @@ pub use candidates::{
 };
 pub use cjk_fallback::{CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts};
 pub use drawn_fonts::{
-    DeckFontUse, InstalledFamily, SlideFonts, SubstitutedFamily, WaitingGroup, Walk,
+    DocumentFontUse, DrawingFonts, InstalledFamily, SubstitutedFamily, WaitingGroup, Walk,
 };
 pub use extracted_metrics::{
     Face as ExtractedFace, extracted_face, extracted_faces, width_change_percent,

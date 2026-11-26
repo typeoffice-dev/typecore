@@ -1,7 +1,8 @@
 //! The fills, lines and effects a drawing states or its theme's format scheme gives through a
 //! style reference, whichever of the schema's identical choices they were stated in.
 
-use super::Theme;
+use super::{Applied, Source, Theme};
+use crate::element::ElementView;
 use crate::schema::a;
 
 /// A fill, whichever of the schema's identical fill choices it was stated in.
@@ -132,4 +133,73 @@ impl<'a> Theme<'a> {
             a::EffectStyleItemChoiceChoice::EffectDag(d) => Effects::Container(d),
         })
     }
+}
+
+/// A line, one property at a time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppliedLine<'a> {
+    pub width: Option<Applied<'a, i64>>,
+    pub fill: Option<Applied<'a, Themed<'a, Fill<'a>>>>,
+    pub dash: Option<Applied<'a, &'a a::LinePropertiesChoice2Choice>>,
+    pub join: Option<Applied<'a, &'a a::LinePropertiesChoice3Choice>>,
+    pub cap: Option<Applied<'a, &'a a::LineCap>>,
+    pub compound: Option<Applied<'a, &'a a::CompoundLine>>,
+    pub alignment: Option<Applied<'a, &'a a::PenAlignment>>,
+    pub head_end: Option<Applied<'a, &'a a::LineEndProperties>>,
+    pub tail_end: Option<Applied<'a, &'a a::LineEndProperties>>,
+}
+
+impl AppliedLine<'_> {
+    /// The join the line is drawn with: the one a stage states, else the `defaults`' join.
+    #[must_use]
+    pub fn applied_join(&self, defaults: &DrawingDefaults) -> LineJoin {
+        self.join
+            .as_ref()
+            .map_or(defaults.line_join, |j| match j.value {
+                a::LinePropertiesChoice3Choice::Round(_) => LineJoin::Round,
+                a::LinePropertiesChoice3Choice::Bevel(_) => LineJoin::Bevel,
+                a::LinePropertiesChoice3Choice::Miter(_) => LineJoin::Miter,
+            })
+    }
+}
+
+/// A shape's, a picture's or a connector's effective shape properties.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppliedShape<'a> {
+    /// `a:prstGeom` or `a:custGeom`.
+    pub geometry: Option<Applied<'a, &'a a::ShapePropertiesChoiceChoice>>,
+    pub fill: Option<Applied<'a, Themed<'a, Fill<'a>>>>,
+    pub line: AppliedLine<'a>,
+    pub effects: Option<Applied<'a, Themed<'a, Effects<'a>>>>,
+}
+
+/// The fill a node stating `a:grpFill` takes: the fill of the nearest group in `ancestors`
+/// (nearest first, the shape tree's root last) whose group properties state a fill other
+/// than `a:grpFill`. `None` where none states one, and the node is drawn unfilled.
+pub fn group_fill<'a>(ancestors: &[ElementView<'a>]) -> Option<Applied<'a, Themed<'a, Fill<'a>>>> {
+    ancestors.iter().find_map(|group| {
+        let fill = Fill::from(group.group_properties?.choice.as_ref()?);
+        (fill != Fill::Group).then(|| {
+            Applied::new(
+                Themed {
+                    value: fill,
+                    placeholder_color: None,
+                },
+                Source::Group,
+            )
+        })
+    })
+}
+
+/// The effects of the nearest group around a shape that states some: PowerPoint 16.114 for
+/// Mac cast a group's outer shadow behind each of its shapes, and drew a group's effect
+/// container over each of them as over a shape stating it
+/// (`testing/powerpoint-probes/not-drawn`, `same-group-effects`).
+pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>> {
+    ancestors.iter().find_map(|group| {
+        Some(match group.group_properties?.choice_2.as_ref()? {
+            a::GroupShapePropertiesChoice2Choice::EffectLst(l) => Effects::List(l),
+            a::GroupShapePropertiesChoice2Choice::EffectDag(d) => Effects::Container(d),
+        })
+    })
 }

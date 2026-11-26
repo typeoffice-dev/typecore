@@ -44,7 +44,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::app_fonts::WaitingFace;
 use crate::cjk_fallback::GlyphLinkStyle;
-use crate::drawn_fonts::SlideFonts;
+use crate::drawn_fonts::DrawingFonts;
 use crate::font_resolver::{ChosenFaces, FontResolver};
 use crate::lazy::Probe;
 use crate::opentype::FontFace;
@@ -162,9 +162,9 @@ pub struct FallbackFaces {
 struct FoundClusters {
     resolver: Option<usize>,
     /// Each cluster's answer, with what the walk recorded in the drawing under way
-    /// ([`SlideFonts`]), which an answer read again records again: a measurement that reads
+    /// ([`DrawingFonts`]), which an answer read again records again: a measurement that reads
     /// it records what it would have recorded walking the list itself.
-    clusters: HashMap<String, (Found, Option<Arc<SlideFonts>>)>,
+    clusters: HashMap<String, (Found, Option<Arc<DrawingFonts>>)>,
 }
 
 /// How many clusters a [`FallbackFaces`] list keeps; past it the list starts again.
@@ -435,7 +435,7 @@ impl FallbackFaces {
                 return known;
             }
         }
-        let (answer, fonts) = SlideFonts::recording(|| self.walk_for(resolver, cluster));
+        let (answer, fonts) = DrawingFonts::recording(|| self.walk_for(resolver, cluster));
         if !matches!(answer, Found::Waiting(_)) {
             let mut found = self.found.lock().unwrap_or_else(PoisonError::into_inner);
             if held(&found) {

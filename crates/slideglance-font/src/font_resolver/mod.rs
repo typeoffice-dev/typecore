@@ -8,7 +8,7 @@
 //! resolver walks the chain:
 //!
 //! 1. The faces handed in ([`BufferFontResolver`], and
-//!    [`crate::DeckFontResolver`] for a deck): the deck's own embedded
+//!    [`crate::DocumentFontResolver`] for a deck): the deck's own embedded
 //!    faces and its `fonts/` folder, the faces installed on the machine
 //!    where the host turns them on (for a family the deck names alone,
 //!    [`FontResolver::resolve_added`]), then the app font set.
@@ -257,7 +257,7 @@ pub trait FontResolver {
     /// PowerPoint's substitutes, a glyph-link entry.
     ///
     /// The faces installed on the machine answer only the families the
-    /// deck names ([`crate::DeckFontResolver`]); a substitute is taken
+    /// deck names ([`crate::DocumentFontResolver`]); a substitute is taken
     /// from the deck's own faces and the app set, so what a family the
     /// deck's faces, the machine and the app set all lack is drawn in is
     /// the same on every machine. The default answers as [`Self::resolve`],

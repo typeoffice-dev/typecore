@@ -46,7 +46,7 @@ use crate::text_measurer::FontStyle;
 pub mod coverage;
 mod deck;
 
-pub use deck::{DeckFontResolver, InstalledSeen};
+pub use deck::{DocumentFontResolver, InstalledSeen};
 
 const LOCK: &str = include_str!("../../../../fonts/fonts.lock");
 

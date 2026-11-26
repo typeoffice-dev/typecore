@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use slideglance_font::{
-    AppFonts, ArrivingSource, CjkPlatform, DeckFontResolver, DirectorySource, FontMapping,
+    AppFonts, ArrivingSource, CjkPlatform, DirectorySource, DocumentFontResolver, FontMapping,
     FontReport, FontResolver, FontStep, FontStyle, HostedFace, HostedFonts, PairedTextMeasurer,
     ScriptFontContext, TextMeasurer, deck_resolver, default_font_mapping,
 };
@@ -156,7 +156,7 @@ fn the_decks_own_face_answers_before_the_hosted_one() {
         slideglance_font::FontFace::from_bytes(common::font("SlideglanceTest-Regular.ttf"), 0)
             .expect("parses"),
     )]);
-    let chain = DeckFontResolver::new(own, app);
+    let chain = DocumentFontResolver::new(own, app);
     let face = chain.resolve("Calibri").expect("answered");
     assert_eq!(face.family_name().as_deref(), Some("Slideglance Test"));
 }

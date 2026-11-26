@@ -269,7 +269,7 @@ impl FontReport {
     /// Record that an app-set face was asked for whose file has not
     /// arrived: kept for [`take_asked`](Self::take_asked), and given to the
     /// drawing under way on this thread, which decides whether its text
-    /// waits for it ([`crate::SlideFonts::recording`]).
+    /// waits for it ([`crate::DrawingFonts::recording`]).
     pub fn record_waiting(&self, waiting: WaitingFace) {
         drawn_fonts::note_waiting(&waiting);
         if let Ok(mut asked) = self.asked.lock()
