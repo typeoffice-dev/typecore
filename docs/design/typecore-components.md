@@ -28,9 +28,12 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 - 패키지 이름: `@slideglance/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@slideglance/library`. 두 이름은
   `slideglance_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `slideglance-script`의
   모듈 적재, `slideglance-registry`의 선언 생성(생성 타입 `SlideGlanceElements`, `SlideGlanceElement`, `SlideGlanceNode`, `SlideGlanceText`),
-  새 덱의 원문(`slideglance_lang::new_deck`), 덱 원문의 모든 `import`에 있다.
+  새 덱의 원문(`slideglance_lang::new_deck`), 덱 원문의 모든 `import`에 있다. 코드의 두 이름은 `PRESENTATION_COMPONENTS`의 `package`와
+  `library`이고, 그 아래 모듈 이름(`CONTENT_PART_MODULE`, `PRESERVED_MODULE`, 스크립트의 모듈 표, 카탈로그 경로)은 두 이름을 담은
+  매크로(`presentation_package!`, `presentation_library!`)에 하위 경로를 이어 만든다.
 - 편리 컴포넌트, 라이브러리 컴포넌트의 계약과 디자인, 키트, 계획 파일, 슬라이드 패턴은 슬라이드를 그리는 내용이다.
-- 언어 서버의 완성 항목은 슬라이드 레이아웃 아이디와 개체 틀의 `type`, `idx`를 채운다.
+- 언어 서버의 완성 항목은 슬라이드 레이아웃 아이디와 개체 틀의 `type`, `idx`를 채운다(`slideglance_lsp::PRESENTATION_COMPLETION`,
+  서버의 `Options::completion`).
 
 **TypePages.** 구조 컴포넌트는 문서, 문서 섹션, 머리글, 바닥글, 각주, 미주, 메모, 필드, 책갈피, 목차다. 문단(`P`)과 런(`R`)은
 WordprocessingML 타입의 컴포넌트다. 표 셀의 문단, 글상자의 문단, 머리글의 문단처럼 제품의 그릇이 자식을 받는 규칙이 있다. 패키지는
@@ -71,8 +74,9 @@ pub struct ProductComponents {
     pub element_types: ElementTypeNames,
     /// The diagnostic codes the product adds to the shared ones.
     pub codes: &'static [CodeSpec],
-    /// Where an element's non-visual name, description and hidden flag are written
-    /// (`p:cNvPr` in TypeSlides, `wp:docPr` in TypePages).
+    /// Where an element's non-visual name, description and hidden flag are written: the
+    /// children of the element types that hold them (`p:nvSpPr` and the other `p:nv…Pr` in
+    /// TypeSlides).
     pub non_visual: NonVisualPaths,
 }
 
@@ -105,7 +109,9 @@ impl Registry {
 /// The completion items a product offers for a prop (TypeSlides: layout ids, placeholder
 /// types).
 pub struct ProductCompletion {
-    pub complete: fn(&CompletionContext<'_>) -> Vec<CompletionItem>,
+    /// The items for the prop value at the asked offset; `None` where the product decides
+    /// none, and the shared completion answers.
+    pub complete: fn(CompletionContext<'_>) -> Option<Vec<CompletionItem>>,
 }
 ```
 
@@ -125,7 +131,9 @@ pub struct ProductCompletion {
 문서는 별칭(`aliases`)에 있는 지정자를 가져와도 빌드된다. 지정자의 하위 경로(`/primitives/*`, `/preserved`, `/jsx-runtime`,
 `/jsx-dev-runtime`)도 같은 별칭으로 찾는다. 별칭으로 빌드한 문서에는 `source` 가족의 진단 `import-renamed`(경고) 하나를 남기고, 그 진단의
 수정안이 `import`를 새 이름으로 바꾼다. 컴포넌트 업그레이드 명령은 같은 수정안을 문서 전체에 쓴다. 생성 타입의 이름도 같은 방식으로,
-선언 파일이 별칭 이름을 새 타입의 별칭으로 선언한다. 별칭은 `aliases`에 행이 있는 동안 받는다.
+선언 파일이 별칭 이름을 새 타입의 별칭으로 선언한다. 별칭은 `aliases`에 행이 있는 동안 받는다. 지정자는
+`ProductComponents::resolve_specifier`로 제품의 이름으로 바꾼 뒤 판정하고 적재한다. `import-renamed` 코드는 `aliases`의 첫 행과 함께
+등록한다.
 
 ## 크레이트 위치
 
