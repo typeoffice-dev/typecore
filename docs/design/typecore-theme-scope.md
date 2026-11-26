@@ -130,7 +130,8 @@ DrawingML만 읽는 타입이다. `applied_join`은 단계가 정한 꺾임이 �
 
 TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. `SlideScope`는 보기의 `product`에서 `p:` 요소를 꺼내 개체 틀과
 상속을 찾는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `slideglance_model::resolve::stage`의 상수다.
-`Source::layout`, `master`, `master_text_style`, `presentation_default`가 이 값을 만들고, `MasterTextStyle::of_stage`가 텍스트 스타일의
+`stage::layout`, `stage::master`, `stage::master_text_style`, `stage::presentation_default` 함수가 이 값을 만들고(`Source`는
+`typecore-model`에 있으므로 TypeSlides는 그 형식에 고유 구현을 정의하지 않는다), `MasterTextStyle::of_stage`가 텍스트 스타일의
 종류를 다시 읽는다. TypeSlides가 단계가 정하지 않은 값에 쓰는 기본값은 `PRESENTATION_DRAWING_DEFAULTS`다.
 
 | TypeSlides의 단계 | `Source` |

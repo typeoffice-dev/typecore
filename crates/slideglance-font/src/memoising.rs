@@ -8,7 +8,7 @@ use crate::text_model::RunProperties;
 use slideglance_units::lru::BytesLru;
 
 use crate::decoration::DecorationMetrics;
-use crate::drawn_fonts::{SlideFonts, replay};
+use crate::drawn_fonts::{DrawingFonts, replay};
 use crate::fallback::RunGlyphs;
 use crate::text_measurer::{AtomicRunBox, FaceExtents, FontStyle, StackedCell, TextMeasurer};
 
@@ -114,7 +114,7 @@ impl Answers {
 #[derive(Clone)]
 struct Held<V> {
     value: V,
-    fonts: Option<Arc<SlideFonts>>,
+    fonts: Option<Arc<DrawingFonts>>,
 }
 
 /// The bytes of glyph runs a [`MeasureMemo`] keeps: the lines of the elements being edited
@@ -318,7 +318,7 @@ impl<'s, M: TextMeasurer + ?Sized> MemoisingMeasurer<'s, M> {
         shared.measured.fetch_add(1, Ordering::Relaxed);
         // What the measurement records is kept with the answer, and handed to the drawing
         // under way as a drawing inside it hands it over.
-        let (value, fonts) = SlideFonts::recording(measure);
+        let (value, fonts) = DrawingFonts::recording(measure);
         if fonts.waits() {
             return value;
         }
@@ -880,12 +880,14 @@ mod tests {
         let props = RunProperties::default();
         let style = FontStyle::default();
         let first = MemoisingMeasurer::sharing(noting(), &memo, context);
-        let (width, fonts) =
-            SlideFonts::recording(|| first.measure_run_width("같은 말", 12.0, style, &props, None));
+        let (width, fonts) = DrawingFonts::recording(|| {
+            first.measure_run_width("같은 말", 12.0, style, &props, None)
+        });
         assert_eq!(first.inner.runs.get(), 1);
         let later = MemoisingMeasurer::sharing(noting(), &memo, context);
-        let (again, again_fonts) =
-            SlideFonts::recording(|| later.measure_run_width("같은 말", 12.0, style, &props, None));
+        let (again, again_fonts) = DrawingFonts::recording(|| {
+            later.measure_run_width("같은 말", 12.0, style, &props, None)
+        });
         assert_eq!(width.to_bits(), again.to_bits(), "the same width");
         assert_eq!(
             later.inner.runs.get(),
@@ -912,7 +914,7 @@ mod tests {
         let style = FontStyle::default();
         for round in 1..=2 {
             let measurer = MemoisingMeasurer::sharing(noting(), &memo, context);
-            let (_, fonts) = SlideFonts::recording(|| {
+            let (_, fonts) = DrawingFonts::recording(|| {
                 measurer.measure_run_width("this waits", 12.0, style, &props, None)
             });
             assert_eq!(measurer.inner.runs.get(), 1, "round {round} measures");

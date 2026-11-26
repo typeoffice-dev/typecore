@@ -120,7 +120,7 @@ impl InstalledSeen {
 /// faces is noted and every face they answer with is recorded with the SHA-256 of its file,
 /// and every app-set or hosted face asked for whose file has not arrived is recorded
 /// ([`FontReport::record_waiting`]).
-pub struct DeckFontResolver {
+pub struct DocumentFontResolver {
     deck: BufferFontResolver,
     app: Arc<AppFonts>,
     /// The reading of the installed faces this chain resolves through, taken when it is made
@@ -133,7 +133,7 @@ pub struct DeckFontResolver {
     report: Option<Arc<FontReport>>,
 }
 
-impl DeckFontResolver {
+impl DocumentFontResolver {
     /// `deck`'s faces ahead of `app`'s, with the installed faces `app` reads between them.
     #[must_use]
     pub fn new(deck: BufferFontResolver, app: Arc<AppFonts>) -> Self {
@@ -281,7 +281,7 @@ impl DeckFontResolver {
     }
 }
 
-impl FontResolver for DeckFontResolver {
+impl FontResolver for DocumentFontResolver {
     fn resolve(&self, name: &str) -> Option<Arc<FontFace>> {
         self.resolve_answered(name).map(|answer| answer.face)
     }
@@ -336,7 +336,7 @@ impl FontResolver for DeckFontResolver {
     }
 }
 
-impl FontVariantResolver for DeckFontResolver {
+impl FontVariantResolver for DocumentFontResolver {
     fn resolve_variant(&self, name: &str, style: FontStyle) -> Option<Arc<FontFace>> {
         // A deck that carries the family answers for all of its styles, so a bold run of a
         // deck face is never drawn in the app set's bold of a same-named family.

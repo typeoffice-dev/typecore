@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 
 use super::*;
 use crate::candidates::RunFaceChoice;
-use crate::drawn_fonts::SlideFonts;
+use crate::drawn_fonts::DrawingFonts;
 use crate::fallback::{FallbackFaces, FallbackTextKey};
 
 /// A measurer that sizes a run in the face the renderer will draw it in.
@@ -52,7 +52,7 @@ pub struct PairedTextMeasurer<'a> {
 }
 
 /// A fallback list, with what finding it recorded in the drawing under way.
-type FoundList = (FallbackFaces, Option<Arc<SlideFonts>>);
+type FoundList = (FallbackFaces, Option<Arc<DrawingFonts>>);
 
 /// What [`FallbackFaces::for_run`] reads: the run's families, style and
 /// languages, the segment's script and what it reads of the segment's
@@ -88,13 +88,13 @@ struct ChoiceKey {
 
 /// One answer of the chain: the family its candidates name first and
 /// what it chose before reading the text, with what choosing recorded in the drawing under
-/// way ([`SlideFonts`]), which an answer read again records again: a measurement that reads
+/// way ([`DrawingFonts`]), which an answer read again records again: a measurement that reads
 /// it records what it would have recorded asking the chain itself.
 #[derive(Clone)]
 struct Chosen {
     first: Option<String>,
     choice: RunFaceChoice,
-    fonts: Option<Arc<SlideFonts>>,
+    fonts: Option<Arc<DrawingFonts>>,
 }
 
 /// One script part of a run as it is measured: its text, the segment
@@ -298,7 +298,7 @@ impl<'a> PairedTextMeasurer<'a> {
             }
             return known;
         }
-        let ((first, choice), fonts) = SlideFonts::recording(|| {
+        let ((first, choice), fonts) = DrawingFonts::recording(|| {
             let candidates = crate::candidates::build_font_family_candidates_with(
                 &slots,
                 self.chain,
@@ -367,7 +367,7 @@ impl<'a> PairedTextMeasurer<'a> {
                 }
                 return known;
             }
-            let (found, fonts) = SlideFonts::recording(|| {
+            let (found, fonts) = DrawingFonts::recording(|| {
                 FallbackFaces::for_run(
                     self.resolver,
                     props,

@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use crate::app_fonts::{AppFonts, DeckFontResolver};
+use crate::app_fonts::{AppFonts, DocumentFontResolver};
 use crate::cjk_fallback::CjkPlatform;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::font_file::FontFile;
@@ -102,7 +102,7 @@ pub fn deck_resolver_parsed(
     app: &Arc<AppFonts>,
     report: &Arc<FontReport>,
 ) -> impl FontVariantResolver + Send + Sync + 'static + use<> {
-    let deck = DeckFontResolver::new(keyed_parsed(fonts), Arc::clone(app)).with_report(report);
+    let deck = DocumentFontResolver::new(keyed_parsed(fonts), Arc::clone(app)).with_report(report);
     let chain = standard_resolver_chain_reporting(
         deck,
         default_font_mapping(),

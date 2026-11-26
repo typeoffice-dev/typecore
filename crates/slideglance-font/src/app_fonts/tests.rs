@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawn_fonts::{SlideFonts, Walk};
+use crate::drawn_fonts::{DrawingFonts, Walk};
 use crate::font_report::FontReport;
 use crate::font_resolver::{BufferFontResolver, FontResolver, FontVariantResolver};
 
@@ -285,12 +285,12 @@ fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
     let app = Arc::new(AppFonts::new(ArrivingSource::new()).expect("the lock reads"));
     let report = Arc::new(FontReport::new());
     let resolver =
-        DeckFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
+        DocumentFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
     let bold = FontStyle {
         bold: true,
         italic: false,
     };
-    let ((), drawn) = SlideFonts::recording(|| {
+    let ((), drawn) = DrawingFonts::recording(|| {
         {
             // One candidate: the Japanese serif is missing, so the lookup goes on to the
             // Chinese one. The run would have been drawn in the first.
@@ -317,8 +317,8 @@ fn a_reporting_deck_resolver_records_the_first_face_each_candidate_waits_for() {
     );
     // Every ask is kept for the layout memo, waits or not.
     assert_eq!(report.take_asked().len(), 4);
-    let silent = DeckFontResolver::new(BufferFontResolver::new(), app);
-    let ((), unreported) = SlideFonts::recording(|| {
+    let silent = DocumentFontResolver::new(BufferFontResolver::new(), app);
+    let ((), unreported) = DrawingFonts::recording(|| {
         let _walk = Walk::start();
         assert!(silent.resolve("Noto Sans CJK SC").is_none());
     });
@@ -335,8 +335,8 @@ fn a_reporting_deck_resolver_names_every_family_it_is_asked_and_the_glyph_lookup
     let app = Arc::new(AppFonts::new(ArrivingSource::new()).expect("the lock reads"));
     let report = Arc::new(FontReport::new());
     let resolver =
-        DeckFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
-    let ((), drawn) = SlideFonts::recording(|| {
+        DocumentFontResolver::new(BufferFontResolver::new(), Arc::clone(&app)).with_report(&report);
+    let ((), drawn) = DrawingFonts::recording(|| {
         assert!(resolver.resolve("Brand Sans").is_none());
         assert!(resolver.resolve_added("Brand Serif").is_none());
         assert!(
@@ -354,13 +354,13 @@ fn a_reporting_deck_resolver_names_every_family_it_is_asked_and_the_glyph_lookup
     let named: Vec<&str> = drawn.installed.named.iter().map(String::as_str).collect();
     assert_eq!(named, ["brandmono", "brandsans", "brandserif"]);
     assert_eq!(report.take_installed().named, drawn.installed.named);
-    let ((), looked) = SlideFonts::recording(|| {
+    let ((), looked) = DrawingFonts::recording(|| {
         let _ = resolver.declared_faces();
     });
     let named: Vec<&str> = looked.installed.named.iter().map(String::as_str).collect();
     assert_eq!(named, [crate::DECK_GLYPH_LOOKUP]);
-    let silent = DeckFontResolver::new(BufferFontResolver::new(), app);
-    let ((), unreported) = SlideFonts::recording(|| {
+    let silent = DocumentFontResolver::new(BufferFontResolver::new(), app);
+    let ((), unreported) = DrawingFonts::recording(|| {
         assert!(silent.resolve("Brand Sans").is_none());
     });
     assert!(unreported.installed.named.is_empty());

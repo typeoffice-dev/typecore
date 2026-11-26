@@ -1,14 +1,15 @@
 // Font family names are mixed-case proper nouns rather than code identifiers.
 #![allow(clippy::doc_markdown)]
 
-//! What a slide's text was drawn in, per slide and for the deck: the families drawn in a face
-//! other than the one the deck names, and the app-set groups the text waits for.
+//! What a drawing's text was drawn in, per drawing and for the document: the families drawn in
+//! a face other than the one the document names, and the app-set groups the text waits for. In a
+//! presentation a drawing is a slide, and the lists name slides by their index.
 //!
-//! A drawing records its answers on the thread that makes it ([`SlideFonts::recording`]),
-//! whatever chain and report it draws through: two slides drawn at once through one chain
-//! keep apart, and a slide's answer is made again only when the slide is drawn again. The
-//! deck's answer ([`DeckFontUse::of`]) gathers the slides' answers without asking anything of
-//! the faces, so one edit changes it by the one slide it redrew.
+//! A drawing records its answers on the thread that makes it ([`DrawingFonts::recording`]),
+//! whatever chain and report it draws through: two drawings made at once through one chain
+//! keep apart, and a drawing's answer is made again only when it is drawn again. The
+//! document's answer ([`DocumentFontUse::of`]) gathers the drawings' answers without asking
+//! anything of the faces, so one edit changes it by the one drawing it redrew.
 
 use std::cell::RefCell;
 
@@ -23,7 +24,7 @@ thread_local! {
 /// One drawing under way.
 #[derive(Default)]
 struct Recording {
-    fonts: SlideFonts,
+    fonts: DrawingFonts,
     /// The first file the candidate lookup under way asked for that had not arrived.
     walking: Option<WaitingFace>,
     /// How many candidate lookups are under way ([`Walk`]).
@@ -140,7 +141,7 @@ struct Pop {
 }
 
 impl Pop {
-    fn finish(mut self) -> SlideFonts {
+    fn finish(mut self) -> DrawingFonts {
         self.finished = true;
         DRAWINGS.with(|d| {
             let mut d = d.borrow_mut();
@@ -156,7 +157,7 @@ impl Pop {
 /// Gives the drawing under way on this thread what `fonts` records, as a drawing inside it
 /// hands it over when it ends: what a measurement answered from memory recorded when it was
 /// made.
-pub(crate) fn replay(fonts: &SlideFonts) {
+pub(crate) fn replay(fonts: &DrawingFonts) {
     DRAWINGS.with(|d| {
         if let Some(top) = d.borrow_mut().last_mut() {
             top.fonts.take_in(fonts);
@@ -175,9 +176,9 @@ impl Drop for Pop {
     }
 }
 
-/// What one slide's text was drawn in.
+/// What one drawing's text was drawn in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SlideFonts {
+pub struct DrawingFonts {
     /// The families its text named that a face of another family answered, each with the
     /// step that answered and the face used, once each in the order first asked.
     pub substituted: Vec<FontSubstitution>,
@@ -190,7 +191,7 @@ pub struct SlideFonts {
     pub installed: InstalledRecord,
 }
 
-impl SlideFonts {
+impl DrawingFonts {
     /// `draw` run as one drawing, with what its text was drawn in: every family a face of
     /// another family answered and every file it waits for, through whatever chain it draws
     /// on this thread, in the order first asked.
@@ -202,7 +203,7 @@ impl SlideFonts {
     }
 
     /// Adds what `other` records that this does not hold yet, each list in its order.
-    fn take_in(&mut self, other: &SlideFonts) {
+    fn take_in(&mut self, other: &DrawingFonts) {
         for row in &other.substituted {
             if !self.substituted.contains(row) {
                 self.substituted.push(row.clone());
@@ -292,7 +293,7 @@ pub struct InstalledFamily {
 /// What a deck's slides were drawn in: the families drawn in another face, the families drawn
 /// in a face installed on the machine and the groups the slides wait for, each with its slides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DeckFontUse {
+pub struct DocumentFontUse {
     /// One row per family and the face that drew it, ordered by family, then by the face.
     pub substituted: Vec<SubstitutedFamily>,
     /// One row per group, in the order the lock lists the groups.
@@ -302,12 +303,12 @@ pub struct DeckFontUse {
     pub installed: Vec<InstalledFamily>,
 }
 
-impl DeckFontUse {
+impl DocumentFontUse {
     /// The deck's answer from its slides' answers, each by its slide's index; `groups` are
     /// the set's groups ([`crate::app_font_groups`]), which give the order and the sizes.
     #[must_use]
     pub fn of<'s>(
-        slides: impl IntoIterator<Item = (usize, &'s SlideFonts)>,
+        slides: impl IntoIterator<Item = (usize, &'s DrawingFonts)>,
         groups: &[AppFontGroup],
     ) -> Self {
         let mut substituted: Vec<SubstitutedFamily> = Vec::new();
@@ -421,7 +422,7 @@ mod tests {
     #[test]
     fn a_drawing_keeps_only_what_it_asked_and_leaves_the_named_faces_out() {
         let report = FontReport::new();
-        let ((), first) = SlideFonts::recording(|| {
+        let ((), first) = DrawingFonts::recording(|| {
             report.record("Calibri", FontStep::Mapped, Some("Carlito"));
             report.record("Carlito", FontStep::Supplied, Some("Carlito"));
             // Outside a candidate lookup: a fallback list gathered ahead of need.
@@ -436,7 +437,7 @@ mod tests {
         );
         assert_eq!(first.groups(), vec!["sans-jp"]);
         // The same report, a second drawing: the rows it already holds are this drawing's too.
-        let ((), second) = SlideFonts::recording(|| {
+        let ((), second) = DrawingFonts::recording(|| {
             report.record("Calibri", FontStep::Mapped, Some("Carlito"));
         });
         assert_eq!(
@@ -450,8 +451,8 @@ mod tests {
     #[test]
     fn a_drawing_inside_another_is_part_of_it_and_drawings_on_two_threads_keep_apart() {
         let report = FontReport::new();
-        let ((inner, ()), outer) = SlideFonts::recording(|| {
-            let inner = SlideFonts::recording(|| {
+        let ((inner, ()), outer) = DrawingFonts::recording(|| {
+            let inner = DrawingFonts::recording(|| {
                 report.record("Cambria", FontStep::Mapped, Some("Caladea"));
             });
             report.record("Calibri", FontStep::Mapped, Some("Carlito"));
@@ -461,9 +462,9 @@ mod tests {
         assert_eq!(outer.substituted.len(), 2);
         let report = Arc::new(report);
         let other = Arc::clone(&report);
-        let ((), here) = SlideFonts::recording(|| {
+        let ((), here) = DrawingFonts::recording(|| {
             let there = thread::spawn(move || {
-                SlideFonts::recording(|| other.record("Arial", FontStep::Mapped, None)).1
+                DrawingFonts::recording(|| other.record("Arial", FontStep::Mapped, None)).1
             })
             .join()
             .expect("the thread draws");
@@ -474,7 +475,7 @@ mod tests {
 
     #[test]
     fn the_deck_lists_each_family_and_group_with_its_slides_in_a_fixed_order() {
-        let a = SlideFonts {
+        let a = DrawingFonts {
             substituted: vec![
                 row("Yu Gothic", FontStep::CjkFallback, "Noto Sans CJK KR"),
                 row("Calibri", FontStep::Mapped, "Carlito"),
@@ -486,13 +487,13 @@ mod tests {
             ],
             installed: InstalledRecord::default(),
         };
-        let b = SlideFonts {
+        let b = DrawingFonts {
             substituted: vec![row("Calibri", FontStep::Mapped, "Carlito")],
             waiting: vec![waiting("NotoSansCJKjp-Regular.otf", "sans-jp")],
             installed: InstalledRecord::default(),
         };
         let groups = [group("base", 1), group("sans-jp", 2), group("serif-jp", 3)];
-        let deck = DeckFontUse::of([(8, &b), (3, &a), (8, &b)], &groups);
+        let deck = DocumentFontUse::of([(8, &b), (3, &a), (8, &b)], &groups);
         assert_eq!(
             deck.substituted,
             vec![
@@ -533,10 +534,10 @@ mod tests {
     #[test]
     fn a_drawing_keeps_its_installed_answers_and_the_deck_lists_them_with_their_slides() {
         let report = FontReport::new();
-        let ((), first) = SlideFonts::recording(|| {
+        let ((), first) = DrawingFonts::recording(|| {
             report.note_installed_ask("pretendard");
             report.record_installed("Pretendard", "Pretendard", [7; 32]);
-            let ((), inner) = SlideFonts::recording(|| {
+            let ((), inner) = DrawingFonts::recording(|| {
                 report.note_installed_ask("montserrat");
                 report.record_installed("Montserrat", "Montserrat", [9; 32]);
             });
@@ -549,10 +550,10 @@ mod tests {
                 .installed
                 .touches(&BTreeSet::from(["montserrat".to_owned()]))
         );
-        let ((), second) = SlideFonts::recording(|| {
+        let ((), second) = DrawingFonts::recording(|| {
             report.record_installed("Pretendard", "Pretendard", [7; 32]);
         });
-        let deck = DeckFontUse::of([(4, &second), (0, &first)], &[]);
+        let deck = DocumentFontUse::of([(4, &second), (0, &first)], &[]);
         assert_eq!(
             deck.installed,
             vec![
