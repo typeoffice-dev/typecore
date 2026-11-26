@@ -36,8 +36,8 @@
 ```rust
 // typecore-commands
 
-/// One row of a command table.
-pub struct CommandSpec<C: 'static> {
+/// One row of a command table, with what the product adds to a row (`X`).
+pub struct CommandSpec<C: 'static, X: 'static> {
     pub command: C,
     /// The identifier a menu row, a setting, a log and the embed protocol carry.
     pub id: &'static str,
@@ -45,8 +45,8 @@ pub struct CommandSpec<C: 'static> {
     pub icon: Option<IconName>,
     /// The inputs that give it, the first the one a menu shows.
     pub inputs: &'static [Input],
-    pub toggle: bool,
     pub platforms: Platforms,
+    pub product: X,
 }
 
 /// A command of the shared library or of the product.
@@ -57,13 +57,13 @@ pub enum Command<P> {
 }
 
 /// The table a window reads: the shared rows, then the product's.
-pub struct CommandTable<P: 'static> {
-    pub core: &'static [CommandSpec<CoreCommand>],
-    pub product: &'static [CommandSpec<P>],
+pub struct CommandTable<P: 'static, X: 'static> {
+    pub core: &'static [CommandSpec<CoreCommand, X>],
+    pub product: &'static [CommandSpec<P, X>],
 }
 
-impl<P: Copy + Eq + 'static> CommandTable<P> {
-    pub fn spec(&self, command: Command<P>) -> &CommandSpec<Command<P>>;
+impl<P: Copy + Eq + 'static, X> CommandTable<P, X> {
+    pub fn spec(&self, command: Command<P>) -> &CommandSpec<Command<P>, X>;
     pub fn from_id(&self, id: &str) -> Option<Command<P>>;
     pub fn for_input(&self, input: Input) -> Option<Command<P>>;
 }
@@ -94,7 +94,9 @@ pub struct AppIdentity {
 ```
 
 `CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
-조건을 적은 선언(`When`)으로 정한다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
+조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 이 모양은 뷰어의
+`slideglance_viewer::command_row` 모듈에 있고 뷰어의 표(`CommandSpec<Command, ViewerRow>`)와 메뉴 막대(`MenuSpec<Command>`)가 그 위에
+있다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
 
 ## 크레이트 위치
 
