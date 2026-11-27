@@ -12,6 +12,7 @@ use crate::resources::DrawingFiles;
 
 pub mod chartex;
 pub mod drawn;
+pub mod glb;
 
 /// The namespaces a DrawingML fragment's prefixes name.
 const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
