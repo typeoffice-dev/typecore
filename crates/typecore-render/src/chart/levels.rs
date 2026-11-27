@@ -40,8 +40,8 @@ pub(crate) const MAX_LEVELS: usize = MAX_CATEGORY_LEVELS;
 
 /// The most groups one outer level draws a label and a divider for. A
 /// level this wide has groups narrower than a label can be read in on any
-/// plot a slide holds, and the labels' number is what a deck's markup, not
-/// its slide, decides; the groups past it are left undrawn.
+/// plot a page holds, and the labels' number is what a document's markup, not
+/// its page, decides; the groups past it are left undrawn.
 pub(crate) const MAX_LEVEL_GROUPS: usize = 1024;
 
 /// The most category boundaries a multi-level axis draws a divider at.
@@ -50,7 +50,7 @@ pub(crate) const MAX_LEVEL_GROUPS: usize = 1024;
 /// the axis's far edge is drawn however many categories there are.
 pub(crate) const MAX_LEVEL_POINTS: usize = 4096;
 
-/// The most characters of one label that are drawn: a deck's label can be
+/// The most characters of one label that are drawn: a document's label can be
 /// any length, and no label of an axis or a table is read past this.
 pub(crate) const MAX_LABEL_CHARS: usize = 128;
 

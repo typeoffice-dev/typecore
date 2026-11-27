@@ -172,7 +172,7 @@ fn a_percentage_preset_draws_cells() {
     assert_eq!(cells.iter().map(|c| c.2).sum::<f64>(), 32.0);
 }
 
-/// PowerPoint lays the tiles against the slide: the pattern is placed
+/// PowerPoint lays the tiles against the page: the pattern is placed
 /// through the inverse of the element's map onto the page.
 #[test]
 fn the_tiles_are_laid_against_the_slide() {

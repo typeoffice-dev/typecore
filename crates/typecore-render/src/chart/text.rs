@@ -38,7 +38,7 @@ pub(crate) const UNSTATED_BODY_FACE: &str = "Calibri";
 /// a chart title does.
 const UNSTATED_RICH_UNIT_PT: f64 = 18.0;
 
-/// The faces a chart's text falls back to that are the renderer's choice, not the deck's:
+/// The faces a chart's text falls back to that are the renderer's choice, not the document's:
 /// [`UNSTATED_BODY_FACE`] and [`UNSTATED_TITLE_FACE`], each unless the theme's minor font or
 /// a text body of the chart states it. The chart's text is measured and drawn with these
 /// asked as names the chain added ([`slideglance_font::ChosenFaces`]), so a face installed on

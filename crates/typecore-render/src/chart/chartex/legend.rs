@@ -10,11 +10,11 @@ use super::look::{
 };
 use crate::error::RenderError;
 
-/// A title stating no size. The measured decks state theirs (13 pt); this is the 14 pt of
+/// A title stating no size. The measured documents state theirs (13 pt); this is the 14 pt of
 /// the chart style PowerPoint writes for a new extended chart.
 const TITLE_PT: f64 = 14.0;
-/// The most legend entries one chart lists. A legend taller than any slide is cut off by
-/// the frame anyway, and one entry to a category of a treemap a deck chose to give
+/// The most legend entries one chart lists. A legend taller than any page is cut off by
+/// the frame anyway, and one entry to a category of a treemap a document chose to give
 /// thousands would measure and draw all of them.
 const MAX_LEGEND_ENTRIES: usize = 64;
 /// How far in from the frame's edges a chart title aligned to one end and a legend aligned

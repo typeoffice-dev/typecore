@@ -23,7 +23,7 @@ use super::{LightRow, d, row, s};
 /// draw the fill. A `clear` or `translucentPowder` back carries its
 /// front's opacity, so its row is a fit of what it shows over white and
 /// `Shade::under` (`three_d/light`) turns it into the colour under
-/// that opacity. Refitted on PowerPoint 16.114 that way (deck `tbackall`,
+/// that opacity. Refitted on PowerPoint 16.114 that way (document `tbackall`,
 /// every rig on the disc and 25 back views), the rows and glance rows of
 /// `threePt`, `balanced` and `twoPt` with `clear` and the glance rows of
 /// `threePt` and `flat` with both are taken, each bringing the views at

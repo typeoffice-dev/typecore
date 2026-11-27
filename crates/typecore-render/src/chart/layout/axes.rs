@@ -78,7 +78,7 @@ impl Chart<'_, '_> {
     /// series, a nameless one and a 3D column series (`testing/powerpoint-probes/chart-3d`,
     /// `flags`). It wrote 「차트 제목」 under every `c:lang` and text language (`title-lang`):
     /// its interface's language. The text here is the chart's own language instead
-    /// ([`Chart::own_language`]), so one deck draws the same pixels on every machine.
+    /// ([`Chart::own_language`]), so one document draws the same pixels on every machine.
     pub(crate) fn shown_title(&self) -> Option<Title> {
         if let Some(text) = &self.title {
             return Some(Title::Stated(text.clone()));
@@ -99,10 +99,10 @@ impl Chart<'_, '_> {
     }
 
     /// The language of the text the chart provides itself: its `c:lang`, else the first
-    /// language its own text properties (`c:txPr`, the title's) state, else the deck's (the
-    /// presentation's `p:defaultTextStyle`, its `a:defPPr` then its `a:lvl1pPr`), else
+    /// language its own text properties (`c:txPr`, the title's) state, else the document's (its
+    /// default text style, its `a:defPPr` then its `a:lvl1pPr`), else
     /// English. A language the renderer holds no text in is English. PowerPoint takes the
-    /// interface's language instead; the deck's own keeps one deck the same on every machine.
+    /// interface's language instead; the document's own keeps one document the same on every machine.
     pub(crate) fn own_language(&self) -> UiLanguage {
         let stated = [self.text_properties, self.title_text_properties]
             .into_iter()

@@ -2,7 +2,7 @@
 //! stopped under its arrowheads (SlideGlance 1's `fill/compound.rs`).
 //!
 //! PowerPoint splits the stroke's width into lines and gaps, measured on the
-//! `lines` probe deck (`SlideGlance/slideglance:testing/corpus/probes/lines.py`, slides 2 to 5) from
+//! `lines` probe document (`SlideGlance/slideglance:testing/corpus/probes/lines.py`, slides 2 to 5) from
 //! the filled outlines its PDF export writes. Across the stroke, from the
 //! left of the path's direction to its right (on a page whose y runs down),
 //! in fractions of the width centred on the path:
@@ -223,7 +223,7 @@ fn chord_base(from_tip: &[Point], reach: f64) -> Option<Point> {
 /// point on the line one head length from the tip to the tip.
 ///
 /// PowerPoint aims a head along that chord, not along the tangent at the
-/// tip: on the `connectors` probe deck (slide 6, a `curvedConnector2` with a
+/// tip: on the `connectors` probe document (slide 6, a `curvedConnector2` with a
 /// 2 pt line and a medium triangle) the triangle's base centre lay on the
 /// curve exactly one head length from the tip, 4.2 degrees off the tangent.
 /// `None` keeps the tangent, for a head without a measured axis or an end
@@ -394,7 +394,7 @@ const MAX_ELEMENTS: usize = 20_000;
 const MAX_POINTS: usize = 200_000;
 
 /// The largest coordinate, in pixels, a side region is built for: far
-/// beyond any slide, and small enough that flattening stays bounded.
+/// beyond any page, and small enough that flattening stays bounded.
 const MAX_EXTENT_PX: f64 = 1.0e7;
 
 /// Every subpath of `paths`, in drawing order, or `None` when the geometry

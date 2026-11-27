@@ -7,7 +7,7 @@ use slideglance_ooxml::Unknown;
 pub(crate) type Walk<'w> = &'w dyn Fn(&mut dyn FnMut(&'static str, &Unknown));
 
 /// Whether the value `walk` walks, or anything inside it, holds an element the schema does
-/// not declare there, kept as written: the content a deck module writes as `Preserved`, and
+/// not declare there, kept as written: the content a document module writes as `Preserved`, and
 /// alternate content the model keeps whole.
 pub(crate) fn preserved(walk: Walk<'_>) -> bool {
     let mut found = false;

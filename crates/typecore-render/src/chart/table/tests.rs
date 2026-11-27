@@ -49,7 +49,7 @@ fn the_key_column_grows_with_the_widest_name_and_with_a_key() {
     assert!(short > bare + 10.0, "{short} {bare}");
 }
 
-/// A table's cells are a deck's to count: 300 series over 2 000 categories draw the rows
+/// A table's cells are a document's to count: 300 series over 2 000 categories draw the rows
 /// and columns the bounds keep, 256 rows of 1 024 columns, not 600 000 cells.
 #[test]
 fn a_table_of_a_hostile_chart_draws_a_bounded_number_of_cells() {

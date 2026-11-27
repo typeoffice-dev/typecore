@@ -1,4 +1,4 @@
-//! The faces a slide's glyph runs name: the display list's face table and,
+//! The faces a page's glyph runs name: the display list's face table and,
 //! index for index, the faces themselves, which a backend outlines glyphs
 //! from.
 
@@ -32,7 +32,7 @@ impl Faces {
     /// A face is named by its own family, its effective weight and whether
     /// it draws italic, never by the family a run asked for, so a face a
     /// fallback chain reached names itself. Two different faces naming
-    /// themselves alike (a deck's own copy of a family beside the app's)
+    /// themselves alike (a document's own copy of a family beside the app's)
     /// are told apart by a number after the family.
     pub(crate) fn id_of(&mut self, list: &mut DisplayList, face: &Arc<FontFace>) -> Option<FaceId> {
         let family = face.family_name().unwrap_or_default();

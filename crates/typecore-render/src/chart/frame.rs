@@ -171,7 +171,7 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
     let space_outline = stated_outline.or_else(|| look.and_then(|l| l.space_outline.clone()));
     if space_fill.is_some() || space_outline.is_some() {
         // The frame the chart space states: `a:noFill` draws nothing under the chart, which
-        // then sits on the slide behind it.
+        // then sits on the page behind it.
         out.extend(chart.env.stated_rect(
             space_fill.as_ref(),
             space_outline.as_ref(),

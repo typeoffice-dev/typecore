@@ -14,7 +14,7 @@ fn export_day() -> Timestamp {
     }
 }
 
-/// What `PowerPoint` printed for each date variant on each slide of
+/// What `PowerPoint` printed for each date variant on each page of
 /// `fields.pptx`, language by language.
 const REFERENCE: [(&str, [&str; 9]); 6] = [
     (
@@ -103,7 +103,7 @@ const REFERENCE: [(&str, [&str; 9]); 6] = [
     ),
 ];
 
-/// Every date variant prints what `PowerPoint` printed on each slide
+/// Every date variant prints what `PowerPoint` printed on each page
 /// of `fields.pptx`, language by language.
 #[test]
 fn every_language_prints_the_reference() {

@@ -328,7 +328,7 @@ pub fn gradient_of(resolved: &[GradientStop], fill: &a::GradientFillProperties) 
         Some(a::GradientFillPropertiesChoiceChoice::Lin(lin)) => (
             GradientKind::Linear,
             degrees(lin.ang),
-            // An absent `@scaled` holds the angle on the slide, which is
+            // An absent `@scaled` holds the angle on the page, which is
             // what PowerPoint 16.113 for Mac draws.
             lin.scaled.unwrap_or(false),
             None,
@@ -373,7 +373,7 @@ fn path_center(rect: Option<&a::RelativeRect>) -> (f64, f64) {
 /// foreground draws black and a missing background white, on a shape and on
 /// text alike (PowerPoint 16.113.4 for Mac,
 /// `testing/powerpoint-probes/fills-and-shadows`, `shape-pattern-bare`,
-/// `shape-pattern-bg-only`, `text-pattern-colourless`), and on a slide's
+/// `shape-pattern-bg-only`, `text-pattern-colourless`), and on a page's
 /// background, a table's cells, a table's own fill and an outline (PowerPoint
 /// 16.114 for Mac, `testing/powerpoint-probes/not-drawn`, `pattern`).
 pub fn pattern(

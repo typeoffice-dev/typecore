@@ -13,7 +13,7 @@ use super::{GlanceRow, g, glance_row};
 /// row brings the 42 views from 8.8 per channel off on average to 3.0.
 /// `flat` / `translucentPowder` is refitted on PowerPoint 16.114 over 81
 /// views (`lat` -60 to 60, `lon` 120 to 240) on a #4472C4 and a #808080
-/// face (probe deck `tbackflat`), a channel PowerPoint clipped at 255
+/// face (probe document `tbackflat`), a channel PowerPoint clipped at 255
 /// counting only where the row falls short: 7.2 levels off on average
 /// where the row fitted on fewer views drew 11.1. What is left is a
 /// darker band at `lat` -15 to 0, `lon` 150 to 165 between two highlights,

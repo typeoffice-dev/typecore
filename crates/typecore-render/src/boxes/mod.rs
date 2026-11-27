@@ -1,4 +1,4 @@
-//! Where a drawn slide's elements and words are: the answers an editor
+//! Where a drawn page's elements and words are: the answers an editor
 //! selects, hit tests and patches by, read off the drawing rather than laid
 //! out a second way (SlideGlance 1's `slide/boxes.rs`, `slide/element_at.rs`
 //! and `slide/nodes.rs`).
@@ -8,7 +8,7 @@
 //! display list itself is the tree of nodes: [`element_boxes`] walks it,
 //! composing each group's transform as a backend composes it, and answers
 //! one box per keyed group, the box what the group draws covers on the
-//! slide. [`element_at`] answers which of those a point falls in, and
+//! page. [`element_at`] answers which of those a point falls in, and
 //! [`node`] hands back one node's group and where it stands, which a raster
 //! cache redraws one node by. The words are in [`text`]: where each
 //! character of a shape or a table cell stands, searched and cut into
@@ -31,16 +31,16 @@ use slideglance_draw::{Affine, DisplayList, Group, Item, NodeKey, Rect};
 use slideglance_font::FontFace;
 use typecore_text::outline::{MissingFace, covering};
 
-/// One keyed group of a drawing and the box it covers on the slide.
+/// One keyed group of a drawing and the box it covers on the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ElementBox {
     /// The element's key, as its group carries it.
     pub key: NodeKey,
     /// The key of the outermost keyed group it is drawn inside, which is
-    /// its own for an element drawn on the slide itself: the node a patch
+    /// its own for an element drawn on the page itself: the node a patch
     /// redraws when the element changes.
     pub top: NodeKey,
-    /// What the group draws, covered, in slide px from the top left; `None`
+    /// What the group draws, covered, in page px from the top left; `None`
     /// for a group that draws nothing.
     pub rect: Option<Rect>,
 }
@@ -78,7 +78,7 @@ pub fn element_boxes(
     Ok(out)
 }
 
-/// The key of the element whose box holds the point `(x, y)` (slide px)
+/// The key of the element whose box holds the point `(x, y)` (page px)
 /// with the smallest area; `None` where no box holds it.
 ///
 /// A box holds a point on its edges as well as inside them. Where two boxes
@@ -105,7 +105,7 @@ pub fn element_at(boxes: &[ElementBox], x: f64, y: f64) -> Option<&NodeKey> {
 }
 
 /// The group `list` draws under `key` and the map from the space it is
-/// placed in to the slide (its own transform not included); `None` for a
+/// placed in to the page (its own transform not included); `None` for a
 /// key the list does not carry.
 #[must_use]
 pub fn node<'l>(list: &'l DisplayList, key: &NodeKey) -> Option<(Affine, &'l Group)> {
@@ -116,7 +116,7 @@ pub fn node<'l>(list: &'l DisplayList, key: &NodeKey) -> Option<(Affine, &'l Gro
 }
 
 /// Every keyed group of `list` in drawing order, with the map from the
-/// space it is placed in to the slide and the key of the outermost keyed
+/// space it is placed in to the page and the key of the outermost keyed
 /// group around it (its own at the top).
 pub(crate) fn keyed_groups(list: &DisplayList) -> Vec<(Affine, &Group, NodeKey)> {
     let mut out = Vec::new();

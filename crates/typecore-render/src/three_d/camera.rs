@@ -1,4 +1,4 @@
-//! Where a point of the shape's space lands on the slide.
+//! Where a point of the shape's space lands on the page.
 
 use super::light::{Vec3, dot};
 use super::spec::{Rotation, SceneSpec};
@@ -140,7 +140,7 @@ impl Lens {
     }
 
     /// Where a point of the shape's space, relative to its centre, lands
-    /// on the slide relative to the same centre.
+    /// on the page relative to the same centre.
     #[must_use]
     pub(crate) fn project(&self, p: Vec3) -> (f64, f64) {
         match self {
@@ -221,10 +221,10 @@ impl Lens {
         }
     }
 
-    /// Whether depth moves a point on the slide, so a bevel is drawn where
+    /// Whether depth moves a point on the page, so a bevel is drawn where
     /// it lies in depth: every camera but the one looking straight at the
     /// face. An oblique camera shears depth and a legacy perspective one
-    /// draws it toward its eye; both drew a bevel in depth (probe deck
+    /// draws it toward its eye; both drew a bevel in depth (probe document
     /// `tbevcams`).
     #[must_use]
     pub(crate) fn turns_depth(&self) -> bool {
@@ -398,7 +398,7 @@ impl Projection {
     }
 
     /// Where a point of the shape's space, relative to its centre, lands
-    /// on the slide relative to the same centre.
+    /// on the page relative to the same centre.
     #[must_use]
     pub(crate) fn project(&self, p: Vec3) -> (f64, f64) {
         let (x, y) = self.lens.project(self.placing.point(p));
@@ -428,7 +428,7 @@ impl Projection {
             )
     }
 
-    /// Whether depth moves a point on the slide (see [`Lens::turns_depth`]).
+    /// Whether depth moves a point on the page (see [`Lens::turns_depth`]).
     #[must_use]
     pub(crate) fn turns_depth(&self) -> bool {
         self.lens.turns_depth()

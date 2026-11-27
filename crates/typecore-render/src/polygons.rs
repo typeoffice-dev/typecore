@@ -178,7 +178,7 @@ fn returns_to_start(points: &[(f64, f64)]) -> bool {
 }
 
 /// Twice the signed area of a polygon: positive when its points run
-/// clockwise on the slide (`y` down).
+/// clockwise on the page (`y` down).
 pub fn signed_area2(poly: &[(f64, f64)]) -> f64 {
     let mut sum = 0.0;
     for (i, a) in poly.iter().enumerate() {

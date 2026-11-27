@@ -58,7 +58,7 @@ impl Chart<'_, '_> {
     }
 
     /// `series`' picture fill over `bar`, or `None` when the series states no picture fill
-    /// (or one whose bytes are not in the deck).
+    /// (or one whose bytes are not in the document).
     pub(crate) fn picture_bar(
         &self,
         series: &ChartSeries<'_>,

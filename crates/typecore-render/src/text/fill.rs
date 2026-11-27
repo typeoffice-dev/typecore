@@ -13,8 +13,8 @@
 //!   its tiles started at that box's top left corner on every line, a
 //!   centred line's included (`text-picture-centred-tile`). A picture whose
 //!   relationship names no file draws no glyphs (`text-picture-dangling`).
-//! - **A pattern's cells lie on the slide's grid**, as a shape's do: three
-//!   boxes a third of a tile apart drew the same phase on the slide
+//! - **A pattern's cells lie on the page's grid**, as a shape's do: three
+//!   boxes a third of a tile apart drew the same phase on the page
 //!   (`text-pattern-anchor`).
 //! - **A colour a pattern does not state is black for the foreground and
 //!   white for the background** (`text-pattern-colourless`).
@@ -41,7 +41,7 @@ pub(crate) struct RunFills<'p> {
     /// which a picture fill's bytes are found through; `None` where the body
     /// states no picture (a chart's labels).
     pub paints: Option<Paints<'p>>,
-    /// The map from the body's lines to slide pixels, which a pattern's
+    /// The map from the body's lines to page pixels, which a pattern's
     /// cells are laid against; `None` where it is not known, which lays them
     /// from the body's own origin.
     pub to_page: Option<Affine>,

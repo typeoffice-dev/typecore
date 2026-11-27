@@ -1,9 +1,9 @@
-//! The models and pictures drawn lately, kept so that an edit elsewhere on a slide does not read
+//! The models and pictures drawn lately, kept so that an edit elsewhere on a page does not read
 //! a model's file or draw its picture again.
 //!
 //! A model is keyed by its file's bytes, a picture by those, its scene, its moment and its
 //! layout: an edit that changes any of them misses and draws anew, and nothing is kept per
-//! deck. The models kept are a few; the pictures kept are bounded by their bytes. Each list
+//! document. The models kept are a few; the pictures kept are bounded by their bytes. Each list
 //! drops its oldest entries first.
 
 use std::collections::hash_map::DefaultHasher;
@@ -19,8 +19,8 @@ use crate::error::RenderError;
 
 /// Models kept.
 const ASSETS: usize = 4;
-/// The most bytes of pictures kept: about six 4 inch object viewports, or two full-slide
-/// window viewports.
+/// The most bytes of pictures kept: about six 4 inch object viewports, or two window viewports
+/// as large as the page.
 const PICTURE_BYTES: usize = 48 * 1024 * 1024;
 
 type Kept<T> = Mutex<Vec<(u64, T)>>;

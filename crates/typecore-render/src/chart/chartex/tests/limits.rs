@@ -1,4 +1,4 @@
-//! What a deck can ask of an extended chart drawing is bounded: a chart that states very
+//! What a document can ask of an extended chart drawing is bounded: a chart that states very
 //! many points, categories, levels or per-point properties is drawn less, in time that does
 //! not grow with the product of those counts, and never panics (SlideGlance 1's chartex
 //! `limits.rs`).

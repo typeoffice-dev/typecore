@@ -104,7 +104,7 @@ pub(super) fn dated_chart<'a>(chart: &ChartData<'a>) -> Option<DatedChart<'a>> {
         .collect();
 
     // A step past the longest axis lands beyond the last slot after the
-    // first label, so it is held there: a deck's `majorUnit` of 1e300
+    // first label, so it is held there: a document's `majorUnit` of 1e300
     // would otherwise overflow the day arithmetic.
     let major = axis
         .major_unit

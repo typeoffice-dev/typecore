@@ -1,4 +1,4 @@
-//! What a chart is drawn against holds the slide's theme, not its inheritance scope: the
+//! What a chart is drawn against holds the page's theme, not its inheritance scope: the
 //! chart environment and the chart text modules name no scope.
 
 use std::fs;

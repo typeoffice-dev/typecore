@@ -97,7 +97,7 @@ impl Chart<'_, '_> {
     }
 
     /// The picture a series' `c:spPr` fills with, read through the chart part's
-    /// relationships; `None` where its bytes are not in the deck.
+    /// relationships; `None` where its bytes are not in the document.
     pub(crate) fn picture_fill(
         &self,
         series: &ChartSeries<'_>,

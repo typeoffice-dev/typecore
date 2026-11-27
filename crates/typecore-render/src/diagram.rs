@@ -1,12 +1,12 @@
 //! A graphic frame showing a diagram (SmartArt) draws its drawing cache: the `dsp:drawing`
-//! part the layout engine or the deck's editor wrote, whose shapes are DrawingML shapes in
+//! part the layout engine or the document's editor wrote, whose shapes are DrawingML shapes in
 //! a group in the frame's own EMU space.
 //!
 //! Each `dsp:sp` becomes the `p:sp` it mirrors and each `dsp:grpSp` the `p:grpSp`, so the
-//! slide's own shape renderer draws them inside the frame. A `dsp:sp` stating
+//! page's own shape renderer draws them inside the frame. A `dsp:sp` stating
 //! `dsp:txXfrm` lays its text in that rectangle rather than in its geometry's text
 //! rectangle, and the two routinely differ in a diagram (a node's label beside its shape):
-//! one presentation shape carries one transform, so such a shape is drawn as two, the
+//! one shape of the product's carries one transform, so such a shape is drawn as two, the
 //! shape with its geometry, fill, line and effects and no text, then its text on a
 //! rectangle at `dsp:txXfrm` that draws no fill, line or effects and keeps the shape's
 //! style for its font and colour (SlideGlance 1's `split_diagram_text`). The text rectangle
@@ -27,7 +27,7 @@ use crate::frame_content::frame_group;
 use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
 
-/// Why a diagram is not drawn: the deck holds no drawing for it, which PowerPoint would
+/// Why a diagram is not drawn: the document holds no drawing for it, which PowerPoint would
 /// lay out from the diagram's data and layout definition.
 pub(crate) const NO_DRAWING: &str = "a diagram without its drawing";
 

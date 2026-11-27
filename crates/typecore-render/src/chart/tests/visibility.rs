@@ -455,7 +455,7 @@ fn a_manual_layout_places_the_plot_area_the_title_and_the_legend() {
 /// The gridlines lie under the series; the axis lines and tick marks draw over a column, a
 /// horizontal bar and an area chart's series and under a line chart's line, as the PDFs
 /// PowerPoint 16.113.4 for Mac saved of `chart-effects/style-3` and of
-/// `testing/powerpoint-probes/chart-plot-area`'s `axis-order` deck drew them, so the
+/// `testing/powerpoint-probes/chart-plot-area`'s `axis-order` document drew them, so the
 /// category axis line covers the bars' and the areas' feet.
 #[test]
 fn the_axis_lines_draw_over_bars_and_areas_and_under_lines() {

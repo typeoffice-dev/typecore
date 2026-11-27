@@ -1,15 +1,15 @@
-//! How each camera preset maps the shape's own space onto the slide.
+//! How each camera preset maps the shape's own space onto the page.
 
 use typecore_model::schema::a::PresetCameraType;
 
-/// How a camera maps the shape's own space onto the slide.
+/// How a camera maps the shape's own space onto the page.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum CameraView {
     /// The shape turned in space and seen straight on: the first two
     /// rows of its rotation, `x` to the right, `y` down and `z` toward
     /// the viewer. The third row follows from these two.
     Turned([[f64; 3]; 2]),
-    /// The face drawn as it is and its depth sheared onto the slide: a
+    /// The face drawn as it is and its depth sheared onto the page: a
     /// point `d` behind the face moves by `d` times this vector.
     Oblique(f64, f64),
     /// The shape turned by `<a:rot>`-style angles in degrees (`lat`,
@@ -41,7 +41,7 @@ pub(crate) const PERSPECTIVE_FOV: f64 = 45.0;
 /// How far from the shape's centre a perspective camera stands, in
 /// points, times the tangent of half its field of view. Measured on
 /// `perspectiveLeft` at 20, 45 and 90 degrees, on 1.5, 3 and 8 inch
-/// shapes and on 4:3, 16:9 and square slides: the distance followed
+/// shapes and on 4:3, 16:9 and square pages: the distance followed
 /// the field of view alone, 1108 pt at 45 degrees and 463 pt at 90.
 pub(crate) const PERSPECTIVE_REACH: f64 = 460.0;
 
@@ -57,14 +57,14 @@ pub(crate) const LEGACY_EYE_DISTANCE: f64 = 9_144_000.0;
 /// 405 to 411 px past the edge at 300 ppi whatever the shape's size.
 pub(crate) const LEGACY_EYE_OFFSET: f64 = 1_250_000.0;
 
-/// How far a legacy oblique camera shears depth onto the slide along an
+/// How far a legacy oblique camera shears depth onto the page along an
 /// axis, per unit of depth: a 0.25, 0.5 or 1 in extrusion moved 38, 75
 /// or 150 px at 300 ppi.
 const LEGACY_OBLIQUE_AXIS: f64 = 0.5;
 /// The same along a diagonal, per axis: half the axis's along 45 degrees.
 const LEGACY_OBLIQUE_DIAGONAL: f64 = 0.353_553_390_593_273_8;
 
-/// How far an oblique camera shears depth onto the slide along an axis,
+/// How far an oblique camera shears depth onto the page along an axis,
 /// per unit of depth: a 36 pt extrusion moved 11 pt left, right, up or
 /// down.
 const OBLIQUE_AXIS: f64 = 0.305;

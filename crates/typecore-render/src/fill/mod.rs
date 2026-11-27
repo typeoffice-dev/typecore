@@ -23,7 +23,7 @@ use crate::error::RenderError;
 use crate::spec::{FillSpec, GradientKind};
 
 /// Where a fill is painted: the shape's box, its turn, and the map from its
-/// space to the slide.
+/// space to the page.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Placement {
     /// The shape's box `w` by `h` in px, where the caller knows it.
@@ -31,8 +31,8 @@ pub struct Placement {
     /// The shape's turn in degrees; a fill that stays upright
     /// (`rotWithShape="0"`) is laid against the turned frame.
     pub rotation: f64,
-    /// The map from the shape's space to slide pixels, where the caller
-    /// knows it: a pattern fill lays its tiles against the slide.
+    /// The map from the shape's space to page pixels, where the caller
+    /// knows it: a pattern fill lays its tiles against the page.
     pub to_page: Option<Affine>,
 }
 

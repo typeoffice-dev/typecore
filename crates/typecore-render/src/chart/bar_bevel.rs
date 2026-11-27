@@ -40,12 +40,12 @@ const FACE_LIFT: f64 = 4.65 / 255.0;
 /// chart-style probe (styles 25 to 32 and 41 to 48, 176 bars over grey,
 /// coloured and gradient faces from 55 to 252 per channel) under a
 /// three-point rig from the top, with the theme's bevel changed between
-/// decks: `circle` 5 pt wide and 2 pt high, 3 by 2, 10 by 2 and 5 by 6,
+/// documents: `circle` 5 pt wide and 2 pt high, 3 by 2, 10 by 2 and 5 by 6,
 /// and `angle` 5 by 2. Each 300 dpi pixel in from an edge was placed at
 /// the surface angle of its preset there ([`surface_slope`]), and at each
 /// angle every channel `v` against the face `f` beside the band fitted
-/// `v = f (1 - a) + c a`. The five decks agree: one table predicts every
-/// deck's profiles within 1 to 3 units mean on the left, right and bottom
+/// `v = f (1 - a) + c a`. The five documents agree: one table predicts every
+/// document's profiles within 1 to 3 units mean on the left, right and bottom
 /// and 5 to 8 on the top, where the picture lifts every channel by about
 /// the same amount and white laid over approximates that. The light
 /// rig's direction does not enter: `dir="tl"` drew the same pictures as

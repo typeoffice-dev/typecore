@@ -142,7 +142,7 @@ pub(crate) fn resolve_series_data_labels<'e>(
 #[derive(Debug, Clone)]
 pub(crate) struct PointLabel<'e> {
     pub labels: ChartDataLabels<'e>,
-    /// The rich text the deck typed in place of the parts the label shows.
+    /// The rich text the document typed in place of the parts the label shows.
     pub body: Option<&'e a::TextBody>,
     /// The cached texts of the cell fields that text may name: the point's own
     /// `c15:dlblFieldTable`, then its series'.

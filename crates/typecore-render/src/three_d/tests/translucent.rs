@@ -1,5 +1,5 @@
 //! Translucent materials: what PowerPoint 16.114 drew through `clear` and
-//! `translucentPowder` (probe three-d-scenes, decks `translucent` and
+//! `translucentPowder` (probe three-d-scenes, documents `translucent` and
 //! `tdiscs`).
 
 use super::*;
@@ -93,9 +93,9 @@ fn a_clear_extrusion_shows_its_far_walls_through_the_face() {
 #[test]
 fn a_translucent_disc_takes_powerpoints_colour_under_its_opacity() {
     // The centre of a #4472C4 disc carrying a circle bevel, straight on
-    // (deck `tdiscs`): `clear` under threePt (60, 102, 204) at 25 / 255,
+    // (document `tdiscs`): `clear` under threePt (60, 102, 204) at 25 / 255,
     // `translucentPowder` (136, 185, 254) at 178 / 255. What shows over a
-    // slide is the colour times the opacity.
+    // page is the colour times the opacity.
     for (material, want, coverage) in [
         (
             a::PresetMaterialType::Clear,
@@ -173,7 +173,7 @@ fn a_circle_bevel_stands_upright_at_the_edge() {
 #[test]
 fn a_translucent_face_is_drawn_at_its_opacity_and_shows_none_of_itself_under_its_bevel() {
     // A `clear` face over white drew 25 / 255 of itself straight on; its
-    // bevel lies over the slide, not over the face (deck `tdiscs`: the
+    // bevel lies over the page, not over the face (document `tdiscs`: the
     // opacity follows the bevel's own normal alone).
     let s = scene_of(
         a::PresetCameraType::OrthographicFront,
@@ -227,7 +227,7 @@ fn a_translucent_face_is_drawn_at_its_opacity_and_shows_none_of_itself_under_its
 
 /// The face of a #808080 2 in square in `material` under `rig` seen from
 /// (`lat`, `lon`), with an extrusion of `depth` px: its colour as it shows
-/// over a white slide.
+/// over a white page.
 fn square_face(
     material: &a::PresetMaterialType,
     rig: &a::LightRigType,
@@ -254,7 +254,7 @@ fn square_face(
 #[test]
 fn a_face_with_nothing_behind_it_takes_powerpoints_colour() {
     // PowerPoint 16.114 lit a #808080 square of no depth otherwise than
-    // any depth for these materials (decks `zdepth` and `zdepth2`, shown
+    // any depth for these materials (documents `zdepth` and `zdepth2`, shown
     // over white): powder straight on 180 against 246, translucentPowder
     // from (0, 60) 160 at 89 / 255 against 189, metal from (60, 0) 198
     // against 241, softEdge from (0, 60) 133 against 140, legacyMetal from
@@ -297,10 +297,10 @@ fn a_face_with_nothing_behind_it_takes_powerpoints_colour() {
 
 #[test]
 fn a_translucent_back_face_shows_the_slide_through_it() {
-    // A `clear` square seen from behind under `threePt` (deck `tback`):
+    // A `clear` square seen from behind under `threePt` (document `tback`):
     // its picture's opacity follows the face's own law, 25 / 255 straight
     // from behind and 107 / 255 from `lon` 130, `translucentPowder` 178
-    // and 114, so the slide shows through the back face as it does
+    // and 114, so the page shows through the back face as it does
     // through the front.
     for (material, lon, want) in [
         (a::PresetMaterialType::Clear, 180.0, 25.0),
@@ -335,7 +335,7 @@ fn a_translucent_back_face_shows_the_slide_through_it() {
 #[test]
 fn a_clear_back_face_under_flat_takes_powerpoints_colour_from_every_side() {
     // A #4472C4 `clear` square with a 6 pt extrusion seen from behind under
-    // `flat` (deck `tbackall`), over white: its back row refitted under the
+    // `flat` (document `tbackall`), over white: its back row refitted under the
     // opacity law with its glance row draws these views 1.1 levels off on
     // average where the rows read off SlideGlance 1 drew them 3.0 off.
     let seen = [
@@ -377,7 +377,7 @@ fn a_clear_back_face_under_flat_takes_powerpoints_colour_from_every_side() {
 #[test]
 fn a_bevel_alone_seen_turned_draws_no_side() {
     // A matte 2 in square with a 20 pt bevel and no extrusion seen from
-    // (0, 45) (probe deck `tbevdepth`): PowerPoint drew no side. Its top
+    // (0, 45) (probe document `tbevdepth`): PowerPoint drew no side. Its top
     // bevel rises from the outline 20 pt behind the face, which reaches
     // 18.9 px past the flat face's right edge (PowerPoint 19), to the face,
     // and its left edge is where the circle profile bulges, 10 px inside
@@ -416,7 +416,7 @@ fn a_bevel_alone_seen_turned_draws_no_side() {
 #[test]
 fn a_translucent_powder_back_under_flat_takes_powerpoints_colour_far_off_its_axis() {
     // A #4472C4 `translucentPowder` square with a 6 pt extrusion seen from
-    // behind under `flat` (deck `tbackflat`, 81 views on two fills), over
+    // behind under `flat` (document `tbackflat`, 81 views on two fills), over
     // white: its glance row refitted on every view draws these 7.2 levels
     // off on average where the row fitted on the 25 views nearer the axis
     // drew them 11.1 off, (177, 206, 255) for (242, 244, 250) at `lat` -60.
@@ -459,7 +459,7 @@ fn a_translucent_powder_back_under_flat_takes_powerpoints_colour_far_off_its_axi
 #[test]
 fn an_oblique_camera_draws_a_bevel_in_depth() {
     // A matte 2 in square with a 20 pt bevel and no extrusion through
-    // `obliqueTopLeft` (probe deck `tbevcams`): PowerPoint drew the outline
+    // `obliqueTopLeft` (probe document `tbevcams`): PowerPoint drew the outline
     // 20 pt behind the face, sheared 5 px up and left, so its lower right
     // edge stood 4 to 5 px inside the flat square's, where the bevel lay
     // flat on the face out to the square's edge.
@@ -488,7 +488,7 @@ fn an_oblique_camera_draws_a_bevel_in_depth() {
 fn a_contour_follows_the_outline_where_it_lies_in_depth() {
     // Through `obliqueTopLeft` a bevelled shape's contour goes round the
     // outline 20 pt behind the face, sheared 5.8 px up and left as the
-    // bevel's edge is: the feature deck's contoured oblique shape drew
+    // bevel's edge is: the feature document's contoured oblique shape drew
     // 2212 pixels past 64 levels from PowerPoint's with the contour on the
     // face and 589 with it there.
     let s = scene_of(

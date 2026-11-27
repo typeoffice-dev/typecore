@@ -1,4 +1,4 @@
-//! Where a drawn slide's words stand: every character of its shapes and
+//! Where a drawn page's words stand: every character of its shapes and
 //! table cells, the boxes covering a range of them, and the frames
 //! PowerPoint turns and flies a part of the text by.
 //!
@@ -6,7 +6,7 @@
 //! ([`Renderer::records_text`]), the character boxes
 //! `slideglance-text` reads off the drawing, in the body's frame, with the
 //! map from that frame into its element's group. [`SlideText`] puts each
-//! body on the slide through its element's group as the display list
+//! body on the page through its element's group as the display list
 //! places it. A range is unioned where the words are laid out and mapped
 //! afterwards: a box covering a turned frame is larger than what it holds,
 //! so unioning boxes already mapped would cover more than the words.
@@ -56,7 +56,7 @@ pub struct KeyedItemBreak {
     pub finding: ItemBreakFinding,
 }
 
-/// One character of a slide's words, on the slide.
+/// One character of a page's words, on the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideCharBox {
     /// The key of the element the character is drawn in.
@@ -66,12 +66,12 @@ pub struct SlideCharBox {
     /// The character, where it is in its body, and its box in the body's
     /// frame.
     pub char: CharBox,
-    /// The box covering it on the slide, in px from the top left, after
-    /// every turn and scale the slide places it under.
+    /// The box covering it on the page, in px from the top left, after
+    /// every turn and scale the page places it under.
     pub rect: Rect,
 }
 
-/// A run of an element's words, as a deck's animation names one
+/// A run of an element's words, as a document's animation names one
 /// (`<p:bldP>`): by its paragraphs, by one run of one paragraph, or by
 /// characters counted over the element's whole text in drawing order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +108,7 @@ const FLIGHT_WIDTH_EM: f64 = 1.25;
 /// How tall a part is flown in by, in font sizes.
 const FLIGHT_HEIGHT_EM: f64 = 2.175;
 
-/// One body's words and the map from its frame to the slide.
+/// One body's words and the map from its frame to the page.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OnSlide<'r> {
     pub key: &'r str,
@@ -118,7 +118,7 @@ pub(crate) struct OnSlide<'r> {
     pub body: &'r EditBody,
 }
 
-/// A drawn slide's words put on the slide once, to answer where many of
+/// A drawn page's words put on the page once, to answer where many of
 /// them stand.
 pub struct SlideText<'r> {
     pub(crate) placed: Vec<OnSlide<'r>>,
@@ -152,7 +152,7 @@ impl<'r> SlideText<'r> {
     }
 
     /// The body of the shape `key` (of its table cell `cell`), answering
-    /// the editing operations in slide px; `None` where the slide draws no
+    /// the editing operations in page px; `None` where the page draws no
     /// such body. What it answers reads that body alone.
     #[must_use]
     pub fn body(&self, key: &str, cell: Option<(usize, usize)>) -> Option<Placed<'r>> {
@@ -162,7 +162,7 @@ impl<'r> SlideText<'r> {
             .map(|p| p.body.placed(p.at))
     }
 
-    /// Every character of the slide's shapes and table cells, in the order
+    /// Every character of the page's shapes and table cells, in the order
     /// they are drawn.
     #[must_use]
     pub fn char_boxes(&self) -> Vec<SlideCharBox> {
@@ -181,7 +181,7 @@ impl<'r> SlideText<'r> {
 
     /// The boxes covering characters `from` to `to` (`to` left out) of the
     /// shape `key`'s words, counted over its whole text in drawing order,
-    /// one a line, in slide px. A table's cells count their characters
+    /// one a line, in page px. A table's cells count their characters
     /// each over its own text, so a table answers none here; a search
     /// addresses its words by cell.
     #[must_use]
@@ -195,7 +195,7 @@ impl<'r> SlideText<'r> {
     }
 
     /// The boxes covering `range` of the shape `key`'s words, one a line, in
-    /// slide px: what a text-range animation is cut to.
+    /// page px: what a text-range animation is cut to.
     #[must_use]
     pub fn text_range_boxes(&self, key: &str, range: TextRange) -> Vec<Rect> {
         let mut out = Vec::new();
@@ -223,10 +223,10 @@ impl<'r> SlideText<'r> {
     }
 
     /// The frame PowerPoint flies `range` in from or out to an edge of the
-    /// slide by: [`Self::part_frame`]'s centre, its width widened by 1.25 of
-    /// the font size and its height 2.175 of it. Probe `anim-timing` slides
+    /// page by: [`Self::part_frame`]'s centre, its width widened by 1.25 of
+    /// the font size and its height 2.175 of it. Probe `anim-timing` pages
     /// 20 and 26 to 29 (Fly In by word from each side) start each word with
-    /// this frame's edge on the slide's edge, to within 3 px in Calibri at
+    /// this frame's edge on the page's edge, to within 3 px in Calibri at
     /// 40, 80 and 100 points from the left; from the top in Calibri at 80
     /// points only.
     #[must_use]

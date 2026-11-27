@@ -63,8 +63,8 @@ const fn grey(strength: f64) -> [f64; 3] {
 /// offset)` from the diffuse lights, `l` the direction toward the light
 /// as [`super::toward_light`] turns the printed one. Read against
 /// PowerPoint 16.114's matte extrusion sides (probe `three-d-scenes`,
-/// deck `cylinder`, eight cameras) every current rig is 0.17 to 1.05
-/// levels off on average and its matte discs (deck `discs`) 0.17 to 1.24.
+/// document `cylinder`, eight cameras) every current rig is 0.17 to 1.05
+/// levels off on average and its matte discs (document `discs`) 0.17 to 1.24.
 ///
 /// The legacy rigs are [MS-OI29500] 2.1.1324 (Part 1 Section 20.1.10.30,
 /// ST_LightRigType; learn.microsoft.com page

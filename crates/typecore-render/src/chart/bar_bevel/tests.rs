@@ -34,8 +34,8 @@ fn edges(b: &BevelSpec) -> [(Vec<f64>, f64); 4] {
 /// channel; the outermost pixel is left out, where the surface is too
 /// steep for the lighting to tell apart). Past the profile's end the
 /// bar is the face itself. Each case's tolerance is the worst pixel of
-/// its deck under the one table, which falls on the bottom edge where
-/// the table fits the five decks least well.
+/// its document under the one table, which falls on the bottom edge where
+/// the table fits the five documents least well.
 fn assert_matches(b: &BevelSpec, readings: &[[f64; 14]; 4], tolerance: f64) {
     for ((edge, (drawn, step)), read) in ["left", "right", "bottom", "top"]
         .iter()

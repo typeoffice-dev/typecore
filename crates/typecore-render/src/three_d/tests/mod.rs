@@ -526,7 +526,7 @@ fn a_back_face_seen_from_a_turned_camera_takes_powerpoints_colour() {
             .face_shade
             .expect("a shade")
             .apply(ResolvedColor::opaque(Rgb::new(0x44, 0x72, 0xC4)));
-        // The colour as it shows over the white slide.
+        // The colour as it shows over the white page.
         let shown = |c: u8| (f64::from(c) * lit.alpha + 255.0 * (1.0 - lit.alpha)).round() as u8;
         let lit = ResolvedColor::opaque(Rgb::new(
             shown(lit.rgb.r),

@@ -16,7 +16,7 @@
 //!   largest size tall, the line's ascender share of it above the baseline,
 //!   whatever the spacing.
 //! - **The angle.** `scaled` lays the angle in the box's unit square and
-//!   stretches it with the box; otherwise the angle holds on the slide.
+//!   stretches it with the box; otherwise the angle holds on the page.
 //!   Either way the gradient starts at the box's corner first along it and
 //!   ends at the corner last along it.
 //! - **Past the box the gradient repeats**, a flip mirroring every other

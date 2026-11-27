@@ -1,4 +1,4 @@
-//! What an `a:fld` prints: the number of the unit it stands on (a slide), and a date or a time in the form
+//! What an `a:fld` prints: the number of the unit it stands on (a page), and a date or a time in the form
 //! PowerPoint prints for the field run's language (SlideGlance 1's
 //! `slide_context.rs` and `date_fields.rs`).
 //!
@@ -32,7 +32,7 @@ pub struct Timestamp {
     pub weekday: u8,
 }
 
-/// What a slide's fields print from.
+/// What a page's fields print from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldContext {
     /// The number `slidenum` prints: the unit's 1-based position shifted by the first

@@ -280,7 +280,7 @@ fn side_fills(camera: a::PresetCameraType, material: a::PresetMaterialType) -> V
 
 /// PowerPoint lit an extrusion's sides alike under every camera where
 /// the material holds no lobe, and by lights behind the face where it
-/// does (probe three-d-scenes, decks `sides` and `cylinder`): a #808080
+/// does (probe three-d-scenes, documents `sides` and `cylinder`): a #808080
 /// rectangle 3 by 2 in extruded 0.5 in under `threePt` drew its left
 /// side 74 in `matte` through `obliqueLeft` and `isometricTopUp` alike
 /// (the face's row gives 40), and in `warmMatte` 90 through

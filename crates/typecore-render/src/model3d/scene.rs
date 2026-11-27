@@ -194,7 +194,7 @@ fn colour(paints: &Paints<'_>, c: Option<&a::Color>) -> Result<V3, RenderError> 
 
 impl Scene {
     /// The scene `model` states; `None` when it lacks its camera, which PowerPoint repairs
-    /// the deck for rather than drawing (`model3d`, `m3d_bisect`).
+    /// the document for rather than drawing (`model3d`, `m3d_bisect`).
     pub(crate) fn read(
         paints: &Paints<'_>,
         model: &am3d::Model3D,

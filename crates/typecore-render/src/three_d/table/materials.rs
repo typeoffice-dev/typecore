@@ -62,19 +62,19 @@ const fn translucent(
 
 /// How every material takes a rig's light, one row each. The opaque rows
 /// are fitted by least squares under the rigs of [`super::RIGS`] jointly on an extruded disc's
-/// sides seen from eight cameras (deck `cylinder`), a grey and a blue
-/// disc carrying a circle bevel seen straight on (deck `discs`) and a
+/// sides seen from eight cameras (document `cylinder`), a grey and a blue
+/// disc carrying a circle bevel seen straight on (document `discs`) and a
 /// #4472C4 square seen from 25 views in front under `threePt`, `flat` and
-/// `sunset` (deck `fronts`). Per channel (root mean square, median over
+/// `sunset` (document `fronts`). Per channel (root mean square, median over
 /// the rigs) `matte`, `warmMatte`, `plastic`, `flat`, `softEdge` and
 /// `legacyPlastic` are within 1.6 levels on every instrument, `metal`,
 /// `dkEdge` and `softmetal` within 3.1, `legacyMetal` 3.7 on the discs,
 /// and `powder` within 9.2. The discs of `threePt`, `flat` and `sunset`
-/// under six rig turns (deck `rigrot3`), which no fit saw, are 0.9 to 2.8
+/// under six rig turns (document `rigrot3`), which no fit saw, are 0.9 to 2.8
 /// off but `softmetal` 3.2, `dkEdge` 4.5 and `powder` 7.9. `powder` is
 /// opaque; a shape of no depth at all (no extrusion and no bevel) draws
 /// it darker than any depth does, #808080 straight on 180 where every
-/// depth from 1 pt drew 246 (deck `depths`), which [`SHEETS`] holds.
+/// depth from 1 pt drew 246 (document `depths`), which [`SHEETS`] holds.
 ///
 /// The current materials' lobes peak where the light's reflection meets
 /// the eye, the legacy materials' halfway between the light and the eye
@@ -84,14 +84,14 @@ const fn translucent(
 /// darkens by `(1 - n . v)^2` and `flat` by `(1 - n . v)^4`; `flat` takes
 /// no light at all.
 ///
-/// `clear` and `translucentPowder` are translucent (deck `tdiscs`, a disc
+/// `clear` and `translucentPowder` are translucent (document `tdiscs`, a disc
 /// of every rig in each): PowerPoint's picture of them carries an opacity
 /// that depends on the surface's turn from the eye alone, the same under
 /// every rig and at every depth, `1.001 - 0.903 (n . v)` for `clear` and
 /// `0.703 (n . v) - 0.004` for `translucentPowder`, within 0.42 and 0.39
 /// levels of 255 per pixel. Their rows are fitted on those discs and the `fronts`
 /// squares to the colour under that opacity, the specular light added
-/// over it: what the colour and opacity show over any slide
+/// over it: what the colour and opacity show over any page
 /// (premultiplied, per channel, median over the rigs) is within 0.9
 /// levels on the discs and 0.9 on the squares for `clear`, and 0.7 and 0.7
 /// for `translucentPowder`.
@@ -116,7 +116,7 @@ pub(crate) static MATERIALS: &[MaterialRow] = &[
 /// depth at all (no extrusion and no bevel; a bevel alone counts as
 /// depth), fitted on a #808080 and a #4472C4 2 in square of no depth seen
 /// from eleven views under `threePt` and straight on or from (30, 45)
-/// under `flat`, `sunset`, `harsh`, `soft` and `balanced` (decks `zdepth`
+/// under `flat`, `sunset`, `harsh`, `soft` and `balanced` (documents `zdepth`
 /// and `zdepth2`), with the `sheets` squares for the translucent ones. Such
 /// a face takes no mix toward a grey as it turns from the eye: #808080
 /// `powder` straight on drew 180 where any depth drew 246 (`matte` 133

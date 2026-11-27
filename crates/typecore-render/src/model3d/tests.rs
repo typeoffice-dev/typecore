@@ -149,7 +149,7 @@ fn a_perspective_camera_spans_its_field_of_view_across_the_viewport() {
 
 #[test]
 fn a_viewport_too_large_to_draw_at_300_ppi_draws_within_the_pixel_budget() {
-    // A deck may state any viewport: at 300 ppi this one would need about 10^12 pixels.
+    // A document may state any viewport: at 300 ppi this one would need about 10^12 pixels.
     let l = layout_maybe(Viewport::Object { size: 914_400_000 }, 4.0, 4.0);
     let l = l.expect("a layout at a lower density");
     assert!(

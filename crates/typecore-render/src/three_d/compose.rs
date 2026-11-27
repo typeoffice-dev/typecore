@@ -66,9 +66,9 @@ pub fn compose(
     let picture = face.background.is_none() && is_clipped_picture(face.fill).is_some();
     let projected = scene.face_path.filter(|_| !picture);
     let mut sheen = scene.face_sheen;
-    // A translucent face is one surface over the slide: its colour across
+    // A translucent face is one surface over the page: its colour across
     // it is drawn in place of its fill, not over it, which would cover the
-    // slide twice. Its line is drawn over it as before.
+    // page twice. Its line is drawn over it as before.
     let translucent = scene.face_shade.is_some_and(|shade| shade.translucent());
     let sheen_alone = translucent && sheen.is_some() && face.background.is_none();
     let unfilled = FillSpec::None;
@@ -98,7 +98,7 @@ pub fn compose(
         };
         let items = flat.items(&Drawn::Single(path.clone()), list, notes)?;
         let shown = shown(items, sheen.take())?;
-        // A translucent bevel lies over the slide, not over the face: the
+        // A translucent bevel lies over the page, not over the face: the
         // projected face stops at the bevel's inner outline, placed by the
         // map the bevel is drawn under. A bevel drawn in depth has already
         // cut the projected face to its inner outline.

@@ -28,11 +28,11 @@ pub struct Face<'s> {
     pub placement: Placement,
     /// The inverse of the enclosing groups' scale, for a line's width.
     pub stroke_scale: f64,
-    /// True for a plain rectangle that lands axis-aligned on the slide:
+    /// True for a plain rectangle that lands axis-aligned on the page:
     /// its fill is drawn with crisp edges.
     pub crisp: bool,
     /// How the outline's edges are drawn: [`EdgeMode::Crisp`] for a shape's
-    /// outline that lands axis-aligned on the slide, not inset,
+    /// outline that lands axis-aligned on the page, not inset,
     /// [`EdgeMode::Anchored`] for such a connector's line and
     /// [`EdgeMode::Outside`] for such a picture's line on its rectangle, each
     /// whole device pixels wide (`testing/powerpoint-probes/axis-edges`).

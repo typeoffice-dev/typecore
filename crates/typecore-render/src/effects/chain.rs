@@ -29,7 +29,7 @@ use crate::spec::FillSpec;
 const SHADOW_INK_SLACK: f64 = 8.0;
 
 /// Raster pixels of the 300 dpi bitmap PowerPoint draws an effect's result
-/// into, per slide pixel at 96 dpi.
+/// into, per page pixel at 96 dpi.
 const EFFECT_RASTER_PER_PX: f64 = 300.0 / 96.0;
 
 /// What an effect list draws.
@@ -42,7 +42,7 @@ pub struct Chain {
 }
 
 /// Where the effects are drawn: the element's box, the map from its space to
-/// the slide, and the display list a fill overlay's picture goes into.
+/// the page, and the display list a fill overlay's picture goes into.
 pub struct ChainCx<'l> {
     pub size: (f64, f64),
     pub to_page: Option<Affine>,
@@ -55,10 +55,10 @@ pub struct ChainCx<'l> {
 ///
 /// PowerPoint 16.113.4 draws a shape with a fill overlay into a 300 dpi
 /// bitmap of its own and tiles the overlay's pattern from that bitmap's top
-/// left corner, not from the slide's: five boxes at different offsets
+/// left corner, not from the page's: five boxes at different offsets
 /// (`SlideGlance/slideglance:testing/corpus/decks/probes/effects.pptx` slides 30 and 58) matched the
 /// tiles anchored at the bitmap's corner to within the cell edges' rounding,
-/// and the slide's grid at 16 to 75 percent disagreement. The bitmap starts
+/// and the page's grid at 16 to 75 percent disagreement. The bitmap starts
 /// one raster pixel before the box's rounded left and top edge.
 fn raster_origin_shift(to_page: Affine, w: f64, h: f64) -> Affine {
     let covering = to_page.covering(Rect::new(0.0, 0.0, w, h));
@@ -80,7 +80,7 @@ pub fn blend_mode(mode: Blend) -> BlendMode {
 /// added for an overlay that paints nothing (a picture whose bytes the document
 /// does not hold, a box with no area), which PowerPoint 16.113.4 for Mac
 /// draws as nothing: a red box under a picture overlay with no blip, or one
-/// naming a relationship the slide does not hold, stayed red
+/// naming a relationship the page does not hold, stayed red
 /// (`testing/powerpoint-probes/fills-and-shadows`, `overlay-picture-no-blip`,
 /// `overlay-picture-dangling`).
 ///

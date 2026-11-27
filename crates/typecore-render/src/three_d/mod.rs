@@ -5,7 +5,7 @@
 //!
 //! | The file says | This draws |
 //! | --- | --- |
-//! | `a:camera` and its `a:rot` | the face turned by the camera's rotation and, through a perspective lens, drawn as the projected path of its outline; or its depth sheared onto the slide by an oblique camera, or drawn toward the eye of a legacy perspective one |
+//! | `a:camera` and its `a:rot` | the face turned by the camera's rotation and, through a perspective lens, drawn as the projected path of its outline; or its depth sheared onto the page by an oblique camera, or drawn toward the eye of a legacy perspective one |
 //! | `a:lightRig` and `@prstMaterial` | every surface lit by the measured rig, turned by its direction or by its own `a:rot`: the face, each side and each part of a bevel by the direction it faces in the shape's own space, since the rig turns with the shape |
 //! | `@extrusionH` | the sides between the face and its back, the ones facing the viewer, in the extrusion colour lit by the pair's side row as the eye sees each |
 //! | `a:bevelT` | a band inside the outline whose colour follows the preset's profile; under any camera but one looking straight at the face, the profile in depth, from the outline as far behind the face as the bevel is high up to the face, the extrusion's sides starting behind it |
@@ -73,7 +73,7 @@ pub(crate) struct Scene {
     /// them, or `None` when the camera shows the face as it is.
     pub face_transform: Option<Affine>,
     /// The visible face (the front, or the back when the camera stands
-    /// behind the shape) projected onto the slide, in the shape's own
+    /// behind the shape) projected onto the page, in the shape's own
     /// coordinates: what the face is painted as in place of its geometry
     /// inside [`Scene::face_transform`], which no affine map draws exactly
     /// under perspective or from behind. `None` when the map is exact.
@@ -318,9 +318,9 @@ fn flat(
     Ok(())
 }
 
-/// The rest of a scene whose camera moves depth on the slide (turned,
+/// The rest of a scene whose camera moves depth on the page (turned,
 /// perspective, oblique or legacy perspective), built as PowerPoint 16.114
-/// builds the solid (probe decks `tbevdepth` and `tbevcams`): a top
+/// builds the solid (probe documents `tbevdepth` and `tbevcams`): a top
 /// bevel rises from the outline, as far behind the face as it is high, to
 /// the face; the sides run from there as deep as the extrusion; a bottom
 /// bevel closes them to the back face. A bevel alone draws no side: a

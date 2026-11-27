@@ -33,7 +33,7 @@ fn a_preset_shadow_offsets_the_alpha_along_its_direction() {
 
 #[test]
 fn a_shadow_that_does_not_turn_with_the_shape_is_laid_on_the_page() {
-    // Slide 24 of the probe deck: @rotWithShape 0 keeps a @dir 0 shadow level
+    // Slide 24 of the probe document: @rotWithShape 0 keeps a @dir 0 shadow level
     // under a shape turned 30 degrees, so the copy undoes the turn.
     let turned = frame(300.0, 200.0, 30.0);
     let copy_of = |rotate: bool| {

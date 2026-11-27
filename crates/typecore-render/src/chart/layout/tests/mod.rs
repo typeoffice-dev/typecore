@@ -1,5 +1,5 @@
 //! SlideGlance 1's layout tests: each figure is what PowerPoint 16.113 for Mac drew for the
-//! same chart (the probe deck's plot area, legend and title fills read back from its PDF),
+//! same chart (the probe document's plot area, legend and title fills read back from its PDF),
 //! the text measured by the heuristic measurer SlideGlance 1 measured with.
 
 use slideglance_color::{ResolvedColor, Rgb};
@@ -21,7 +21,7 @@ fn series<'a>(name: &str, values: Vec<f64>) -> ChartSeries<'a> {
         values,
         color: ResolvedColor::opaque(Rgb::new(0x44, 0x72, 0xC4)),
         smooth: Some(false),
-        // The probe deck states each series' colour; a pie's series states none, so its
+        // The probe document states each series' colour; a pie's series states none, so its
         // slices vary.
         color_stated: false,
         ..ChartSeries::default()
@@ -36,7 +36,7 @@ fn axis<'a>(title: Option<&str>, shown: bool) -> ChartAxis<'a> {
     }
 }
 
-/// Three series over four quarters, as the probe deck states them.
+/// Three series over four quarters, as the probe document states them.
 fn probe<'a>(
     kind: ChartType,
     legend: Option<LegendPosition>,

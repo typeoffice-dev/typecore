@@ -1,6 +1,6 @@
 //! The order PowerPoint draws a chart's parts in, read from the PDF paths of
 //! `testing/powerpoint-probes/chart-plot-area`'s `combo-order`, `label-order`, `second-cat`,
-//! `scatter-stock` and `line-labels` decks: each slide's chart is written again as
+//! `scatter-stock` and `line-labels` documents: each page's chart is written again as
 //! `make_decks.py` wrote it, drawn, and its paths, named by their colours, compared in order
 //! with the paths of the PDF.
 

@@ -11,7 +11,7 @@
 //! frame's effects fall from picture and line together (a print's white
 //! frame and its shadow, SlideGlance 1's photo-album use case).
 //!
-//! A picture the deck links rather than embeds draws the linked file its
+//! A picture the document links rather than embeds draws the linked file its
 //! owner read ([`crate::renderer::Renderer::linked`]); a link reaching no file
 //! draws the embedded copy, or PowerPoint's frame saying the picture cannot
 //! be displayed ([`broken`]).

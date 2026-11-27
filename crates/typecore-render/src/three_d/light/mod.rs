@@ -112,9 +112,9 @@ impl Shade {
     /// This shade, which gives a colour as it shows over white, as the
     /// colour under an opacity of `alpha` that shows the same over white:
     /// `fill * gain + added = alpha * shown + 255 (1 - alpha)`. A row
-    /// fitted on what a translucent surface showed over a white slide is
+    /// fitted on what a translucent surface showed over a white page is
     /// a fit of what it shows premultiplied, so this is that row under
-    /// the opacity law, and over anything but white the slide shows
+    /// the opacity law, and over anything but white the page shows
     /// through it.
     #[must_use]
     pub(crate) fn under(self, alpha: f64) -> Self {
@@ -174,7 +174,7 @@ impl Lighting {
     /// replaces the rig's direction: PowerPoint drew a turned rig the same
     /// under `t` and `r`, and `rev` 90 as the direction `r`. Every light of
     /// the rig turns by the rotation's inverse: `threePt`, `flat` and
-    /// `sunset` discs under six rotations (deck `rigrot3`) are as near
+    /// `sunset` discs under six rotations (document `rigrot3`) are as near
     /// PowerPoint's as unturned, `threePt` / `warmMatte` 1.06 levels off
     /// where it is 0.94 unturned. A back row's lobe turns through the
     /// light it reflects toward an eye straight in front.

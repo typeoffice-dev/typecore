@@ -26,7 +26,7 @@ use crate::chart::paint::plain_line;
 use crate::error::RenderError;
 use crate::spec::FillSpec;
 
-/// The most bands a surface is cut into: a slide is some thousand px tall, so bands past this
+/// The most bands a surface is cut into: a page is some thousand px tall, so bands past this
 /// are thinner than a pixel and only multiply the pieces.
 const MAX_BANDS: usize = 256;
 

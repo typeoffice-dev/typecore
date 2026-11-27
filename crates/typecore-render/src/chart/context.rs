@@ -45,7 +45,7 @@ pub(crate) struct Sink<'e> {
 
 /// What every part of one chart is drawn against.
 pub(crate) struct Env<'e> {
-    /// The slide's palette.
+    /// The page's palette.
     pub palette: Palette,
     /// The language the document's text states by default, as the renderer holds it.
     pub default_language: Option<&'e str>,
@@ -53,11 +53,11 @@ pub(crate) struct Env<'e> {
     pub drawing_defaults: DrawingDefaults,
     /// The document's files and parts the chart's pictures name.
     pub resources: &'e dyn DrawingFiles,
-    /// The files the deck's pictures link ([`crate::renderer::Renderer::linked`]).
+    /// The files the document's pictures link ([`crate::renderer::Renderer::linked`]).
     pub linked: Option<&'e dyn LinkedSource>,
     /// The chart part's relationships, which its pictures are found through.
     pub rels: &'e [Relationship],
-    /// The slide's theme, which the chart's theme fonts and colours come from.
+    /// The page's theme, which the chart's theme fonts and colours come from.
     pub schemes: Theme<'e>,
     /// The built-in chart style's looks (`c:style`).
     pub style: StyleLook,

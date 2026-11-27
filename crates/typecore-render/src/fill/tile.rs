@@ -1,5 +1,5 @@
 //! The pattern a tiled picture (`a:tile`) is drawn with, shared by shape
-//! fills and slide backgrounds.
+//! fills and page backgrounds.
 //!
 //! A tile's size is the picture's own size scaled by the stated `sx` and
 //! `sy`, so a document can ask for a tile far larger than the area it fills. A

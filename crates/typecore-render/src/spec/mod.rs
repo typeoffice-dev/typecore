@@ -1,5 +1,5 @@
 //! The model's fills and lines read into the values the drawing rules work
-//! on: colours resolved against the slide's palette, a picture's bytes found
+//! on: colours resolved against the page's palette, a picture's bytes found
 //! through the relationships of the part that states it.
 
 pub mod fill;

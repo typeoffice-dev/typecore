@@ -99,7 +99,7 @@ pub struct TextFonts<'a> {
     pub platform: CjkPlatform,
 }
 
-/// What every text body of one slide is drawn with.
+/// What every text body of one page is drawn with.
 pub struct TextState<'a> {
     pub fonts: TextFonts<'a>,
     pub equations: EquationFace<'a>,
@@ -180,7 +180,7 @@ pub fn composed_body<'a>(
 /// The words of `shape` with `edits` made, as [`composed_body`] makes them, its paint beside
 /// them; a shape that states no body composes into the empty one its first letter starts, so
 /// that a composition with no edits records that body's caret for the words about to be typed
-/// (only the element composed pays for it, never a drawing of the slide).
+/// (only the element composed pays for it, never a drawing of the page).
 fn composed_shape_body<'a>(
     state: &TextState<'_>,
     inheritance: &dyn Inheritance<'a>,
@@ -245,7 +245,7 @@ fn emu_of(px: f64) -> f64 {
 }
 
 /// `body` with every field run printing what its field prints on this
-/// slide; a field this renderer does not print keeps the text the file
+/// page; a field this renderer does not print keeps the text the file
 /// stores in it.
 fn print_fields(body: &mut TextBody, fields: &FieldContext) {
     for run in body.paragraphs.iter_mut().flat_map(|p| p.runs.iter_mut()) {
@@ -424,7 +424,7 @@ pub struct BodyInput<'b, 'a> {
     pub frame: ShapeBox,
     /// Where the element is drawn, whose scale the words are set at.
     pub place: &'b Place<'b>,
-    /// The map from the box's space to slide pixels, where the words stand
+    /// The map from the box's space to page pixels, where the words stand
     /// unmoved by an effect: what a pattern fill's cells are laid against.
     pub box_to_page: Affine,
     /// The relationships of the part the body is stated in, which a picture
@@ -616,7 +616,7 @@ struct GroupBox {
 /// How far above its first baseline and below its last a paragraph's box reaches, in ems of its
 /// lines' largest size. PowerPoint 16.114 moved, turned and stretched a one-line paragraph of
 /// 54 pt Calibri about a point 0.2 em above its baseline, and a fly-in from the bottom started
-/// with the box's top at the slide's bottom edge 1.3 em above the baseline, whether the body held
+/// with the box's top at the page's bottom edge 1.3 em above the baseline, whether the body held
 /// one, two or four paragraphs (`testing/vrt/cases/playback-builds`: zoom, half spin, grow, fly-in).
 const PARAGRAPH_ABOVE_EM: f64 = 1.3;
 const PARAGRAPH_BELOW_EM: f64 = 0.9;

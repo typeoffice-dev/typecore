@@ -1,6 +1,6 @@
 //! The title and the labels of the second pair's value axis up the right side, laid out
-//! again from every slide of `testing/powerpoint-probes/chart-plot-area`'s `right-title`,
-//! `right-title-narrow` and `right-labels` decks and compared with the boxes and the text
+//! again from every page of `testing/powerpoint-probes/chart-plot-area`'s `right-title`,
+//! `right-title-narrow` and `right-labels` documents and compared with the boxes and the text
 //! PowerPoint 16.114 for Mac drew.
 
 use serde_json::{Value, json};
@@ -79,7 +79,7 @@ fn right_title_chart(spec: &Value) -> String {
     )
 }
 
-/// What one slide lays out: the plot's right edge, the right title's box, the widest label
+/// What one page lays out: the plot's right edge, the right title's box, the widest label
 /// of the second value axis and the title's lines.
 struct Laid {
     plot_right: f64,
@@ -237,7 +237,7 @@ fn the_right_value_axis_title_stands_as_the_left_one_mirrored() {
     );
 }
 
-/// Where one `right-labels` slide stands: the plot's top and right edge, the right title's
+/// Where one `right-labels` page stands: the plot's top and right edge, the right title's
 /// box where there is one, and the widest label of the second value axis where it draws
 /// labels.
 struct Sided {

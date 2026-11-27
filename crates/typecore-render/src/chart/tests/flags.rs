@@ -190,7 +190,7 @@ fn a_title_stating_no_text_draws_the_series_name_or_chart_title() {
     );
     // The text is the chart's own language, whatever the interface's: Korean-interface
     // PowerPoint wrote 「차트 제목」 under every c:lang (`title-lang`), which would draw one
-    // deck differently on every machine.
+    // document differently on every machine.
     let korean_ui = Rig::default().in_language(UiLanguage::Korean);
     assert_eq!(
         title(&korean_ui, &format!("{empty}{deleted}"), &one),
@@ -213,7 +213,7 @@ fn a_title_stating_no_text_draws_the_series_name_or_chart_title() {
         drawn.first().map(|t| t.replace(' ', "")).as_deref(),
         Some("차트제목")
     );
-    // A chart stating no language of its own takes the deck's, from its default text style.
+    // A chart stating no language of its own takes the document's, from its default text style.
     let mut korean_deck = Rig::default();
     korean_deck.document.default_text_style = Some(Box::new(xml(
         r#"<a:lstStyle><a:defPPr><a:defRPr lang="ko-KR"/></a:defPPr></a:lstStyle>"#,

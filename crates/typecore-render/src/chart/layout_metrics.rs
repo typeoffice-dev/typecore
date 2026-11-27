@@ -99,7 +99,7 @@ pub(super) const UNIT_LABEL_TOP: f64 = 4.1;
 /// to the label band beyond its own line (12.8 pt), the gap between the
 /// tick labels' line and its own (4.67 pt), and how far its right end
 /// stops short of the plot's right edge (3 pt). Measured on the same
-/// slide's bar chart, whose value labels stood 12.8 pt higher than its
+/// page's bar chart, whose value labels stood 12.8 pt higher than its
 /// 13.3 pt label line alone accounts for.
 pub(super) const UNIT_LABEL_BELOW_ROOM: f64 = 17.1;
 pub(super) const UNIT_LABEL_BELOW_GAP: f64 = 6.2;
