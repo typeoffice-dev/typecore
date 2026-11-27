@@ -45,7 +45,7 @@ impl fmt::Display for RenderError {
             }
             Self::Waiting(groups) => write!(
                 f,
-                "the slide waits for app font groups not fetched: {}",
+                "the page waits for app font groups not fetched: {}",
                 groups.join(", ")
             ),
             Self::ForeignElement(kind) => {

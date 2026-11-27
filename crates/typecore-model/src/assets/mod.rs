@@ -77,7 +77,7 @@ pub trait AssetSource: Send + Sync {
 /// Why an asset could not be loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssetError {
-    /// The deck names no file at the path.
+    /// The document names no file at the path.
     Unknown(String),
     /// The asset was released and the store has no source to read it again from.
     NoSource(String),
@@ -93,17 +93,17 @@ pub enum AssetError {
 impl fmt::Display for AssetError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AssetError::Unknown(path) => write!(f, "the deck names no file {path}"),
+            AssetError::Unknown(path) => write!(f, "the document names no file {path}"),
             AssetError::NoSource(path) => {
                 write!(f, "{path} was released and nothing can read it again")
             }
             AssetError::Read { path, message } => write!(f, "{path}: {message}"),
             AssetError::Limit { path, bound } => write!(
                 f,
-                "{path} does not fit within the {bound} bytes the deck's files may hold once read"
+                "{path} does not fit within the {bound} bytes the document's files may hold once read"
             ),
             AssetError::Changed { path } => {
-                write!(f, "{path} changed since the deck was built")
+                write!(f, "{path} changed since the document was built")
             }
         }
     }

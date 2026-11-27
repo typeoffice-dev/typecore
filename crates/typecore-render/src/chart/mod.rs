@@ -67,7 +67,7 @@ use crate::text::TextFonts;
 use crate::transform::Frame;
 
 /// Why a chart is not drawn: its frame names a chart part the document does not hold.
-const CHART_PART_MISSING: &str = "a chart whose part is not in the deck";
+const CHART_PART_MISSING: &str = "a chart whose part is not in the document";
 
 /// The relationship id of the chart part a graphic frame shows, where it shows one.
 pub fn chart_rel(graphic: Option<&a::GraphicalObject>) -> Option<&str> {

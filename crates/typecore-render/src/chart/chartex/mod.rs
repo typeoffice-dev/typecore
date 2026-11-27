@@ -53,7 +53,7 @@ use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
 
 /// Why an extended chart is not drawn: its frame names a part the document does not hold.
-pub(crate) const CHARTEX_PART_MISSING: &str = "an extended chart whose part is not in the deck";
+pub(crate) const CHARTEX_PART_MISSING: &str = "an extended chart whose part is not in the document";
 /// Why an extended chart is not drawn: it has no series of a layout the schema lists.
 const NO_SERIES: &str = "an extended chart with no series of a known layout";
 /// Why a region map is not drawn. PowerPoint 16.114 draws a region map from geography its

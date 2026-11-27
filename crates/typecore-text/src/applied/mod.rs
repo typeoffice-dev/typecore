@@ -53,7 +53,7 @@ impl fmt::Display for TextError {
             TextError::MissingRelationship { id } => {
                 write!(f, "no relationship {id} in the part that states it")
             }
-            TextError::MissingAsset { path } => write!(f, "the deck holds no file {path}"),
+            TextError::MissingAsset { path } => write!(f, "the document holds no file {path}"),
         }
     }
 }
