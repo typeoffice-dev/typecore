@@ -43,15 +43,15 @@ use crate::units::px;
 
 /// What a model frame drawn from the picture the document stores of it approximates, by cause.
 pub(crate) const MODEL_UNREADABLE: &str =
-    "a 3D model whose glTF file cannot be read, drawn from the picture the deck stores of it";
+    "a 3D model whose glTF file cannot be read, drawn from the picture the document stores of it";
 pub(crate) const MODEL_LINKED: &str =
-    "a 3D model linked from outside the deck, drawn from the picture the deck stores of it";
+    "a 3D model linked from outside the document, drawn from the picture the document stores of it";
 pub(crate) const MODEL_NO_SCENE: &str =
-    "a 3D model without its camera or viewport, drawn from the picture the deck stores of it";
-pub(crate) const MODEL_TOO_LARGE: &str = "a 3D model or its picture past the renderer's budget, drawn from the picture the deck stores of it";
+    "a 3D model without its camera or viewport, drawn from the picture the document stores of it";
+pub(crate) const MODEL_TOO_LARGE: &str = "a 3D model or its picture past the renderer's budget, drawn from the picture the document stores of it";
 /// Why a model frame draws nothing.
 pub(crate) const MODEL_NOT_DRAWN: &str =
-    "a 3D model that cannot be read and whose deck stores no picture of it";
+    "a 3D model that cannot be read and whose document stores no picture of it";
 
 /// EMU in one pixel of the model's picture (300 to the inch).
 const EMU_PER_PICTURE_PX: f64 = 914_400.0 / 300.0;

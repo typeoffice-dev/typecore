@@ -266,7 +266,7 @@ pub fn target(value: &str, file: Option<&str>, unit: Option<&str>) -> Result<Rel
                 Ok(RelTarget::Asset(corrected_path(&original, &corrections)))
             }
             _ => Err(format!(
-                "{original:?}: a picture's corrections are computed from a file of the deck folder"
+                "{original:?}: a picture's corrections are computed from a file of the document folder"
             )),
         };
     }
@@ -311,7 +311,7 @@ pub fn target(value: &str, file: Option<&str>, unit: Option<&str>) -> Result<Rel
     };
     normalize(&joined)
         .map(RelTarget::Asset)
-        .ok_or_else(|| format!("{value:?} is not a file in the deck folder"))
+        .ok_or_else(|| format!("{value:?} is not a file in the document folder"))
 }
 
 #[cfg(test)]

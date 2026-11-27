@@ -152,10 +152,7 @@ impl<'r> Writer<'r> {
             self.finding(
                 Code::PropUnknown,
                 source,
-                format!(
-                    "{}@{} is set by the deck builder, not written",
-                    ty.ct, f.xml
-                ),
+                format!("{}@{} is set by the builder, not written", ty.ct, f.xml),
             );
             return None;
         };
