@@ -1,0 +1,237 @@
+//! Elements of an array literal added, removed and reordered, each separator kept as it was
+//! written.
+
+use std::ops::Range;
+
+use oxc::ast::AstKind;
+use oxc::ast::ast::ArrayExpressionElement;
+use oxc::span::GetSpan;
+
+use super::{EditError, Patch, fail, indentation, parsed, reindent};
+
+/// The elements of the array literal of `source` starting at `start`, by their ranges. An
+/// array with a hole (`[a, , b]`) answers an error: its elements have no place to keep.
+pub fn array_items(path: &str, source: &str, start: usize) -> Result<Vec<Range<usize>>, EditError> {
+    let found = parsed(path, source, |_, semantic| {
+        semantic.nodes().iter().find_map(|n| match n.kind() {
+            AstKind::ArrayExpression(a) if a.span.start as usize == start => Some(
+                a.elements
+                    .iter()
+                    .map(|e| match e {
+                        ArrayExpressionElement::Elision(_) => None,
+                        e => Some(e.span().start as usize..e.span().end as usize),
+                    })
+                    .collect::<Option<Vec<_>>>(),
+            ),
+            _ => None,
+        })
+    })?;
+    match found {
+        Some(Some(items)) => Ok(items),
+        Some(None) => fail(format!("{path}: the array at byte {start} has a hole")),
+        None => fail(format!("{path}: no array literal starts at byte {start}")),
+    }
+}
+
+/// What separates the element at `index` from its neighbour: the text up to the next
+/// element, or for the last the text after the one before it.
+fn separator<'s>(source: &'s str, items: &[Range<usize>], index: usize) -> &'s str {
+    if let Some(next) = items.get(index + 1) {
+        &source[items[index].end..next.start]
+    } else if index > 0 {
+        &source[items[index - 1].end..items[index].start]
+    } else {
+        ", "
+    }
+}
+
+/// Puts `value` (a TSX expression) at `index` of the array literal starting at `start`, or,
+/// with no value, a copy of the element at `index` right after it.
+pub fn array_add(
+    path: &str,
+    source: &str,
+    start: usize,
+    index: usize,
+    value: Option<&str>,
+) -> Result<Patch, EditError> {
+    let items = array_items(path, source, start)?;
+    let n = items.len();
+    match value {
+        None => {
+            let Some(item) = items.get(index) else {
+                return fail(format!(
+                    "{path}: the array at byte {start} has {n} elements, so none at {index} to copy"
+                ));
+            };
+            let text = &source[item.clone()];
+            Ok(Patch::insert(
+                path,
+                item.end,
+                format!("{}{text}", separator(source, &items, index)),
+            ))
+        }
+        Some(value) => {
+            if index > n {
+                return fail(format!(
+                    "{path}: the array at byte {start} has {n} elements, so there is no place {index}"
+                ));
+            }
+            if n == 0 {
+                return Ok(Patch::insert(path, start + 1, value.trim()));
+            }
+            let at = index.min(n - 1);
+            let value = reindent(value.trim(), indentation(source, items[at].start));
+            let sep = separator(source, &items, at);
+            Ok(if index < n {
+                Patch::insert(path, items[index].start, format!("{value}{sep}"))
+            } else {
+                Patch::insert(path, items[n - 1].end, format!("{sep}{value}"))
+            })
+        }
+    }
+}
+
+/// Takes the element at `index` out of the array literal starting at `start`, with the
+/// separator that follows it (the one before it for the last element).
+pub fn array_remove(
+    path: &str,
+    source: &str,
+    start: usize,
+    index: usize,
+) -> Result<Patch, EditError> {
+    let items = array_items(path, source, start)?;
+    let n = items.len();
+    let range = if index >= n {
+        return fail(format!(
+            "{path}: the array at byte {start} has {n} elements, so none at {index}"
+        ));
+    } else if index + 1 < n {
+        items[index].start..items[index + 1].start
+    } else if index > 0 {
+        items[index - 1].end..items[index].end
+    } else {
+        // The only element: the brackets close on nothing.
+        let end = source[items[0].end..]
+            .find(']')
+            .map_or(items[0].end, |i| items[0].end + i);
+        start + 1..end
+    };
+    Ok(Patch::new(path, range, ""))
+}
+
+/// Moves the element at `from` of the array literal starting at `start` to `to`, its index
+/// once moved. Each element whose place changes is written into the place, so separators,
+/// line breaks and comments between elements stay where they were.
+pub fn array_move(
+    path: &str,
+    source: &str,
+    start: usize,
+    from: usize,
+    to: usize,
+) -> Result<Vec<Patch>, EditError> {
+    let items = array_items(path, source, start)?;
+    let n = items.len();
+    if from >= n || to >= n {
+        return fail(format!(
+            "{path}: the array at byte {start} has {n} elements, so no move from {from} to {to}"
+        ));
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    let moved = order.remove(from);
+    order.insert(to, moved);
+    Ok(order
+        .iter()
+        .enumerate()
+        .filter(|(place, item)| place != *item)
+        .map(|(place, item)| {
+            let text = reindent(
+                &super::lifted(source, &items[*item]),
+                indentation(source, items[place].start),
+            );
+            Patch::new(path, items[place].clone(), text)
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::support::apply;
+
+    const LINES: &str =
+        "const items = [\n  { label: \"a\" },\n  { label: \"b\" },\n  { label: \"c\" },\n];\n";
+    const INLINE: &str = "const xs = [1, 2, 3];";
+
+    fn at(s: &str) -> usize {
+        s.find('[').unwrap()
+    }
+
+    #[test]
+    fn an_added_element_copies_its_neighbours_separator() {
+        let copy = apply(
+            LINES,
+            &[array_add("a.ts", LINES, at(LINES), 1, None).unwrap()],
+        );
+        assert_eq!(
+            copy,
+            "const items = [\n  { label: \"a\" },\n  { label: \"b\" },\n  { label: \"b\" },\n  { label: \"c\" },\n];\n"
+        );
+        let last = apply(
+            LINES,
+            &[array_add("a.ts", LINES, at(LINES), 2, None).unwrap()],
+        );
+        assert!(
+            last.ends_with("  { label: \"c\" },\n  { label: \"c\" },\n];\n"),
+            "{last}"
+        );
+        let put = apply(
+            LINES,
+            &[array_add("a.ts", LINES, at(LINES), 3, Some("{ label: \"d\" }")).unwrap()],
+        );
+        assert!(
+            put.ends_with("  { label: \"c\" },\n  { label: \"d\" },\n];\n"),
+            "{put}"
+        );
+        let first = apply(
+            INLINE,
+            &[array_add("a.ts", INLINE, at(INLINE), 0, Some("0")).unwrap()],
+        );
+        assert_eq!(first, "const xs = [0, 1, 2, 3];");
+        let empty = "const xs = [];";
+        assert_eq!(
+            apply(
+                empty,
+                &[array_add("a.ts", empty, at(empty), 0, Some("1")).unwrap()]
+            ),
+            "const xs = [1];"
+        );
+        assert!(array_add("a.ts", INLINE, at(INLINE), 5, Some("9")).is_err());
+        assert!(array_add("a.ts", INLINE, at(INLINE), 3, None).is_err());
+    }
+
+    #[test]
+    fn a_removed_element_takes_one_separator() {
+        let remove = |s: &str, i| apply(s, &[array_remove("a.ts", s, at(s), i).unwrap()]);
+        assert_eq!(remove(INLINE, 0), "const xs = [2, 3];");
+        assert_eq!(remove(INLINE, 1), "const xs = [1, 3];");
+        assert_eq!(remove(INLINE, 2), "const xs = [1, 2];");
+        assert_eq!(
+            remove(LINES, 2),
+            "const items = [\n  { label: \"a\" },\n  { label: \"b\" },\n];\n"
+        );
+        assert_eq!(remove("x = [\n  1,\n];", 0), "x = [];");
+    }
+
+    #[test]
+    fn a_moved_element_leaves_the_separators_in_place() {
+        let moved = |s: &str, f, t| apply(s, &array_move("a.ts", s, at(s), f, t).unwrap());
+        assert_eq!(moved(INLINE, 0, 2), "const xs = [2, 3, 1];");
+        assert_eq!(moved(INLINE, 2, 0), "const xs = [3, 1, 2];");
+        assert_eq!(
+            moved(LINES, 2, 0),
+            "const items = [\n  { label: \"c\" },\n  { label: \"a\" },\n  { label: \"b\" },\n];\n"
+        );
+        assert!(array_move("a.ts", INLINE, at(INLINE), 0, 3).is_err());
+        assert!(array_items("a.ts", "x = [1, , 2];", 4).is_err());
+    }
+}
