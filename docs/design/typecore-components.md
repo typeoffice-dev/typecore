@@ -141,7 +141,8 @@ TypeSlides의 기록 묶음은 `ProductRecords::check`로 이름이 같은 기�
 상수(`pub const SLIDE_TITLE_MISSING: Code`)로 두어 이름을 컴파일러로 확인한다.
 
 `typecore-author`의 런타임 지정자 판정, `typecore-script`의 모듈 적재, `typecore-registry`의 선언 생성, 새 문서의 원문은 모두
-`ProductComponents`의 `package`, `library`, `aliases`, `element_types`를 읽는다. 패키지는 제품마다 하나이고, 공유 기본 컴포넌트(채우기, 선,
+`ProductComponents`의 `package`, `library`, `aliases`, `element_types`를 읽는다. 컴포넌트 라이브러리는 `typecore-author`가
+`ProductLibrary`로, 함께 컴파일하는 모듈과 변환한 디자인 모듈은 `typecore-script`가 `ProductModules`로 받는다. 패키지는 제품마다 하나이고, 공유 기본 컴포넌트(채우기, 선,
 효과, `P`, `R`, `Br`, 차트, SmartArt, `Box`, `data()`)와 제품의 구조 컴포넌트를 함께 내보낸다.
 
 ## 이름이 바뀐 패키지를 가져오는 문서
