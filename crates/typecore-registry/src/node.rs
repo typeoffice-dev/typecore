@@ -152,9 +152,39 @@ impl JsonSchema for ElementPath {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Where an element stands in the evaluated tree, from the root: each step a component and its key in quotes or its index among its parent's element children, joined by `/` (`Presentation[0]/Section[1]/Slide[\"intro\"]`).",
+            "description": ELEMENT_PATH_DESCRIPTION,
             "type": "string",
         })
+    }
+}
+
+/// What a schema says of an [`ElementPath`].
+pub const ELEMENT_PATH_DESCRIPTION: &str = "Where an element stands in the evaluated tree, from the root: each step a component and its key in quotes or its index among its parent's element children, joined by `/`.";
+
+/// `schema` with each description of an [`ElementPath`] given `example`, one of the product's
+/// own paths ([`crate::ProductComponents::element_path_example`]).
+pub fn element_path_described(schema: &mut serde_json::Value, example: &str) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            if map.get("description").and_then(serde_json::Value::as_str)
+                == Some(ELEMENT_PATH_DESCRIPTION)
+            {
+                let stated = ELEMENT_PATH_DESCRIPTION.trim_end_matches('.');
+                map.insert(
+                    "description".to_owned(),
+                    serde_json::Value::String(format!("{stated} (`{example}`).")),
+                );
+            }
+            for value in map.values_mut() {
+                element_path_described(value, example);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                element_path_described(value, example);
+            }
+        }
+        _ => {}
     }
 }
 

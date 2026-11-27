@@ -180,6 +180,9 @@ pub struct ProductComponents {
     pub package_writer_sets: &'static [(&'static str, &'static str)],
     /// The product's build unit; `None` for a product whose documents are not built in units.
     pub units: Option<Units>,
+    /// An element path of the product's documents, the example a schema gives of one
+    /// ([`crate::node::element_path_described`]).
+    pub element_path_example: &'static str,
 }
 
 /// Where the product's elements keep their non-visual properties (the name, the description
