@@ -413,7 +413,7 @@ pub fn use_variable(
         }
         None if module.is_none() => {
             return fail(format!(
-                "the deck has no variables module {variables_module}"
+                "the document has no variables module {variables_module}"
             ));
         }
         None if !declared => {
@@ -425,7 +425,7 @@ pub fn use_variable(
     let mut imported: Vec<&str> = Vec::new();
     for u in uses {
         let Some((_, source)) = modules.iter().find(|(p, _)| *p == u.file) else {
-            return fail(format!("{}: no such module in the deck", u.file));
+            return fail(format!("{}: no such module in the document", u.file));
         };
         let range = match u.form {
             Form::JsxText => {

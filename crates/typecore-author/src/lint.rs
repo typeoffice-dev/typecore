@@ -427,7 +427,7 @@ impl Lint<'_> {
         self.report(
             Code::LintStatementSubset,
             span,
-            format!("{text}: a function in a deck module is a component that returns JSX"),
+            format!("{text}: a function in a document module is a component that returns JSX"),
         );
     }
 

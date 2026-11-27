@@ -285,7 +285,10 @@ fn source_of<'m>(modules: &[(&'m str, &'m str)], file: &str) -> Result<&'m str, 
         .iter()
         .find(|(p, _)| *p == file)
         .map(|(_, s)| *s)
-        .map_or_else(|| fail(format!("{file}: no such module in the deck")), Ok)
+        .map_or_else(
+            || fail(format!("{file}: no such module in the document")),
+            Ok,
+        )
 }
 
 /// The occurrences and whether a new name collides anywhere on the way.
@@ -305,12 +308,14 @@ fn gather(
     };
     if found.package {
         return fail(format!(
-            "{file}: the name at byte {offset} is imported from a package, which the deck cannot rename"
+            "{file}: the name at byte {offset} is imported from a package, which the document cannot rename"
         ));
     }
     if let Some(specifier) = &found.imported_from {
         let Some(home) = target(exists, file, specifier) else {
-            return fail(format!("{file}: `{specifier}` names no module of the deck"));
+            return fail(format!(
+                "{file}: `{specifier}` names no module of the document"
+            ));
         };
         let name = &source[found.occurrences[0].range.clone()];
         let home_source = source_of(modules, &home)?;

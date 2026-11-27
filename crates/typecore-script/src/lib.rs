@@ -125,7 +125,7 @@ fn thrown(ctx: &Ctx<'_>, e: CaughtError<'_>) -> ScriptError {
         },
         CaughtError::Error(e) => match e {
             rquickjs::Error::Resolving { name, .. } | rquickjs::Error::Loading { name, .. } => {
-                ScriptError::Module(format!("{name} is not in the deck"))
+                ScriptError::Module(format!("{name} is not in the document"))
             }
             other => ScriptError::Thrown {
                 message: other.to_string(),
@@ -535,7 +535,7 @@ fn read_tree(
 ) -> Result<Evaluated, ScriptError> {
     let Some(o) = value.as_object() else {
         return Err(ScriptError::Export(format!(
-            "{entry} exports {} by default, not a deck",
+            "{entry} exports {} by default, not a document",
             value.type_name()
         )));
     };

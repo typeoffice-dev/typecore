@@ -253,7 +253,7 @@ fn find(w: &Extraction<'_>, read: &dyn Reader) -> Result<Found, EditError> {
     }
     let text = read
         .read(&file)
-        .map_or_else(|| fail(format!("{file}: no such file in the deck")), Ok)?;
+        .map_or_else(|| fail(format!("{file}: no such file in the document")), Ok)?;
     let default = as_code(&text, &site);
     let given = w.value.map_or(default.clone(), |v| v.trim().to_string());
     Ok(Found {
@@ -278,7 +278,7 @@ fn component_patches(
 ) -> Result<Vec<Patch>, EditError> {
     let text = read
         .read(file)
-        .map_or_else(|| fail(format!("{file}: no such file in the deck")), Ok)?;
+        .map_or_else(|| fail(format!("{file}: no such file in the document")), Ok)?;
     let text: &str = &text;
     let entries = sites
         .iter()
@@ -396,7 +396,7 @@ fn call_patch(
     read: &dyn Reader,
 ) -> Result<Patch, EditError> {
     let text = read.read(&call.file).map_or_else(
-        || fail(format!("{}: no such file in the deck", call.file)),
+        || fail(format!("{}: no such file in the document", call.file)),
         Ok,
     )?;
     let ranges = element_at(&call.file, &text, call)
