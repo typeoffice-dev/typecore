@@ -1,0 +1,22 @@
+[package]
+name = "typecore-doc"
+description = "The document every product shares: its files, the confined reading of its folder, linked files, picture sizes and the structure indexes of its modules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+slideglance-units.workspace = true
+typecore-author.workspace = true
+typecore-model.workspace = true
+typecore-registry.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix.workspace = true
