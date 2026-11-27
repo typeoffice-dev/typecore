@@ -273,3 +273,13 @@ impl<'a> TextChain<'a> {
         }
     }
 }
+
+/// The language a default text style states for its text: the `a:defRPr` of its `a:defPPr`,
+/// then of its `a:lvl1pPr`.
+pub fn stated_language(list: &a::TextListStyle) -> Option<&str> {
+    [list.def_p_pr.as_deref(), list.lvl1p_pr.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p.def_r_pr.as_deref())
+        .find_map(|props| props.lang.as_deref())
+}
