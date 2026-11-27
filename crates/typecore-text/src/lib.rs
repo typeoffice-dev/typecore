@@ -13,6 +13,7 @@ pub mod body;
 pub mod chart;
 pub mod drawn;
 pub mod editing;
+pub mod leaf;
 pub mod memo;
 pub mod terms;
 
@@ -22,6 +23,7 @@ pub mod outline;
 pub mod paragraph_room;
 pub mod text_block;
 pub mod text_wrap;
+pub mod units;
 pub mod writing;
 
 pub use math_measurer::{EQUATION_BOX_CACHE_BYTES, EquationFace, MathMeasurer, math_markup};
