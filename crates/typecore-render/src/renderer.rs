@@ -263,6 +263,8 @@ pub struct Renderer<'a> {
     pub not_drawn: Vec<NotDrawn>,
     pub approximated: Vec<Approximated>,
     pub undrawn: Vec<Undrawn>,
+    /// What the renderer does with what it does not draw yet. [`Unported::Report`] from
+    /// [`Renderer::new`]: it is left out and named in [`Rendered::not_drawn`].
     pub unported: Unported,
     /// What the background painted, for a shape that shows the background
     /// through itself (`p:sp @useBgFill`); `None` for a picture background,
@@ -279,20 +281,24 @@ pub struct Renderer<'a> {
     /// by its face's own line (`BodyProperties::face_lines`).
     pub in_diagram: bool,
     /// Whether text geometry is recorded ([`Rendered::text`], [`Rendered::item_breaks`]).
+    /// `false` from [`Renderer::new`]: the drawing is the same, and nothing is recorded.
     pub records_text: bool,
     pub text_placed: Vec<PlacedText>,
     pub item_breaks: Vec<KeyedItemBreak>,
-    /// Whether edit geometry is recorded ([`Rendered::elements`]).
+    /// Whether edit geometry is recorded ([`Rendered::elements`]). `false` from
+    /// [`Renderer::new`]: the drawing is the same, and nothing is recorded.
     pub records_elements: bool,
     pub elements: Vec<ElementGeometry>,
     /// The crop of the picture drawn last with its key, until its record takes it.
     pub drawn_crop: Option<(String, PictureCrop)>,
     /// The language of the text the renderer provides itself, such as a chart's display-unit
-    /// label.
+    /// label. English from [`Renderer::new`] ([`UiLanguage::default`]).
     pub ui_language: UiLanguage,
-    /// Whether a shape's paragraphs are drawn in keyed groups ([`paragraph_key`]).
+    /// Whether a shape's paragraphs are drawn in keyed groups ([`paragraph_key`]). `false` from
+    /// [`Renderer::new`]: a body's words are drawn in one group, which draws the same pixels.
     pub text_ranges: bool,
-    /// Whether words and letters are grouped too ([`word_key`], [`letter_key`]).
+    /// Whether words and letters are grouped too ([`word_key`], [`letter_key`]). `false` from
+    /// [`Renderer::new`]: no word or letter is grouped, which draws the same pixels.
     pub text_units: bool,
     pub range_boxes: Vec<TextRangeBox>,
     /// The one element drawn alone and the style it is drawn in: the shape tree is walked only
@@ -300,10 +306,12 @@ pub struct Renderer<'a> {
     pub style: Option<(&'a str, &'a ElementStyle<'a>)>,
     /// The words drawn with edits not built yet.
     pub composing: Option<&'a Composing<'a>>,
-    /// Whether chart parts are drawn in keyed groups ([`chart_point_key`]).
+    /// Whether chart parts are drawn in keyed groups ([`chart_point_key`]). `false` from
+    /// [`Renderer::new`]: a chart is drawn as one group, which draws the same pixels.
     pub graphic_parts: bool,
     pub part_boxes: Vec<GraphicPartBox>,
-    /// Where the files the document's pictures link are read from.
+    /// Where the files the document's pictures link are read from. `None` from
+    /// [`Renderer::new`]: a linked picture is drawn as unreachable, as a link no file answers is.
     pub linked: Option<&'a dyn LinkedSource>,
 }
 
