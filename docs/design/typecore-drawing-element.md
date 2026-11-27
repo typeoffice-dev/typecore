@@ -436,7 +436,7 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | 항목 | 크레이트 |
 | --- | --- |
 | `ElementKind`, `NonVisual`, `OwnFrame`, `ElementText`, `ElementView`, `Locks`, `Connection`, `group_fill`, `group_effects` | `typecore-model` |
-| `Inheritance`, `LinkTargets`, `DrawingFiles`, `DrawingResources` | `typecore-render` |
+| `Inheritance`, `LinkTargets`, `DrawingFiles`, `DrawingResources`, `RenderError`, `ProductError` | `typecore-render` |
 | `Chart`, `ChartDrawing`, `ExtendedChart`, `Workbook`, `Sheet`, `CellValue`, `Diagram` (`parts`) | `typecore-model` |
 | `ExtensionCodec`, `ExtensionSet`, `ExtensionElement`, `ProductElement`, `VariantElement`, `Reader::with_extensions` | `typecore-ooxml` |
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
@@ -445,7 +445,7 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
-| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), 덱의 오류 변환(`resolve_failure`, `text_failure`), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
 
