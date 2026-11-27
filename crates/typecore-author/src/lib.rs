@@ -77,7 +77,9 @@ pub use sources::is_component_source;
 pub use state::{StateWrite, module_state};
 pub use tags::jsx_tags;
 pub use transform::transform;
-pub use types::{PropType, TypeKind, prop_types};
+pub use types::{
+    PropType, REGISTRY_TYPE_DESCRIPTION, TypeKind, prop_types, registry_type_described,
+};
 pub use work::{ParseWork, parse_work};
 
 /// The prop every JSX element is given with the end of its source range, `[line,
