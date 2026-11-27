@@ -13,6 +13,7 @@ pub mod error;
 pub mod fields;
 pub mod fill;
 pub mod geometry;
+pub mod inheritance;
 pub mod picture_data;
 pub mod pixels;
 pub mod polygons;
