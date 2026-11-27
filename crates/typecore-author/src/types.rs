@@ -45,12 +45,44 @@ pub enum TypeKind {
     Object {
         fields: Vec<PropType>,
     },
-    /// A type `@slideglance/components` exports (`Length`, `S.Color`), by its name there.
+    /// A type the components package exports (`Length`, `S.Color`), by its name there.
     Registry {
         name: String,
     },
     /// No annotation, or one this reading does not follow.
     Unknown,
+}
+
+/// What a schema says of a [`TypeKind::Registry`] type.
+pub const REGISTRY_TYPE_DESCRIPTION: &str =
+    "A type the components package exports (`Length`, `S.Color`), by its name there.";
+
+/// `schema` with each description of a [`TypeKind::Registry`] type naming `package`, the
+/// product's components package.
+pub fn registry_type_described(schema: &mut serde_json::Value, package: &str) {
+    match schema {
+        serde_json::Value::Object(map) => {
+            if map.get("description").and_then(serde_json::Value::as_str)
+                == Some(REGISTRY_TYPE_DESCRIPTION)
+            {
+                map.insert(
+                    "description".to_owned(),
+                    serde_json::Value::String(format!(
+                        "A type `{package}` exports (`Length`, `S.Color`), by its name there."
+                    )),
+                );
+            }
+            for value in map.values_mut() {
+                registry_type_described(value, package);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for value in values {
+                registry_type_described(value, package);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// How a module names the types of the product's components package.
