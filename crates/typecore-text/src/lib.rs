@@ -7,6 +7,7 @@
 // The model's types nest deeply enough that proving a static body Sync takes more than the default.
 #![recursion_limit = "256"]
 
+pub mod applied;
 pub mod autofit;
 pub mod body;
 pub mod chart;
