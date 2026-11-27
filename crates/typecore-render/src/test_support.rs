@@ -1,4 +1,5 @@
-//! Picture files and DrawingML fragments for the drawing tests.
+//! Picture files and DrawingML fragments for the drawing tests: this crate's, and a product's
+//! through the `test-support` feature, which the product enables for its tests only.
 
 use slideglance_draw::ImageData;
 use slideglance_ooxml::{Element, read_fragment};

@@ -31,8 +31,8 @@ pub(super) fn bullet<'a>(
                 .and_then(|b| b.r_embed.as_deref())
                 .unwrap_or_default();
             let path = asset_path(sources.rels(b.source), id)?;
-            // Read again from the deck's source where its bytes were released: a deck opened
-            // from a folder or a package holds its files released until something loads them.
+            // Read again from the document's source where its bytes were released: a document
+            // opened from a folder or a package holds its files released until something loads them.
             let bytes = sources.file(path).ok_or_else(|| TextError::MissingAsset {
                 path: path.to_owned(),
             })?;

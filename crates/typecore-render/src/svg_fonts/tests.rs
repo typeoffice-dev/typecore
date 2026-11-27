@@ -39,7 +39,7 @@ fn each_generic_family_stands_for_the_face_powerpoint_draws_it_in() {
     );
     assert_eq!(chosen(&names(&["cursive"]), have), CURSIVE_FAMILY);
     assert_eq!(chosen(&names(&["FANTASY"]), have), FANTASY_FAMILY);
-    // A generic family whose face the deck cannot resolve is passed over like any other
+    // A generic family whose face the document cannot resolve is passed over like any other
     // family: the renderer's rule, since PowerPoint here has every one of these faces.
     assert_eq!(
         chosen(&names(&["fantasy", "Calibri"]), |n| n == "Calibri"),

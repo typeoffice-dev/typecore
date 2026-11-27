@@ -40,7 +40,7 @@ impl PictureData {
     }
 
     /// [`PictureData::read`] of bytes held in an `Arc`, which the picture shares: a picture
-    /// drawn again from the deck's own bytes keeps their address, so the raster's cache of
+    /// drawn again from the document's own bytes keeps their address, so the raster's cache of
     /// decoded pictures finds the hash of them it has made.
     pub fn read_shared(shared: &Arc<[u8]>) -> Option<Self> {
         let bytes: &[u8] = shared;

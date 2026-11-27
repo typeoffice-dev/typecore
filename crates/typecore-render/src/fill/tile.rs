@@ -1,8 +1,8 @@
 //! The pattern a tiled picture (`a:tile`) is drawn with, shared by shape
 //! fills and slide backgrounds.
 //!
-//! A tile's size is the picture's own size scaled by the deck's `sx` and
-//! `sy`, so a deck can ask for a tile far larger than the area it fills. A
+//! A tile's size is the picture's own size scaled by the stated `sx` and
+//! `sy`, so a document can ask for a tile far larger than the area it fills. A
 //! rasteriser draws a pattern's whole cell before tiling it, which for such
 //! a tile is an allocation the size of the tile, not of the area. Along an
 //! axis where the cell is longer than the area, at most three tiles can be

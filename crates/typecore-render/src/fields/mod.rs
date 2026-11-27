@@ -35,9 +35,9 @@ pub struct Timestamp {
 /// What a slide's fields print from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldContext {
-    /// The number `slidenum` prints: the slide's 1-based position shifted by
-    /// `p:presentation @firstSlideNum`, so a deck stating `firstSlideNum="0"`
-    /// prints `0` on its first slide.
+    /// The number `slidenum` prints: the unit's 1-based position shifted by the first
+    /// number the document states, so a document starting at 0 prints `0` on its first
+    /// unit.
     pub slide_number: u32,
     /// The caller's timestamp for datetime fields; `None` prints the stored
     /// text.

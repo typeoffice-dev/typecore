@@ -179,7 +179,7 @@ fn triangle_tail() -> OutlineSpec {
     o
 }
 
-/// The figures a deck can choose stay bounded: a mask's items never exceed a
+/// The figures a document can choose stay bounded: a mask's items never exceed a
 /// fixed budget, whatever the width, the coordinates or the number of
 /// segments.
 #[test]

@@ -388,7 +388,7 @@ fn polygon(points: &[Point]) -> Result<Path, DrawError> {
 
 /// The most path elements and flattened points the side regions and end
 /// cuts are built from. A geometry beyond them is drawn without its
-/// one-sided gaps and end cuts rather than with a mask whose size the deck
+/// one-sided gaps and end cuts rather than with a mask whose size the document
 /// chooses.
 const MAX_ELEMENTS: usize = 20_000;
 const MAX_POINTS: usize = 200_000;

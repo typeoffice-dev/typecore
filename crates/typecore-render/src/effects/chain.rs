@@ -77,7 +77,7 @@ pub fn blend_mode(mode: Blend) -> BlendMode {
 }
 
 /// The primitives of one `a:fillOverlay` over `base`; `None` with nothing
-/// added for an overlay that paints nothing (a picture whose bytes the deck
+/// added for an overlay that paints nothing (a picture whose bytes the document
 /// does not hold, a box with no area), which PowerPoint 16.113.4 for Mac
 /// draws as nothing: a red box under a picture overlay with no blip, or one
 /// naming a relationship the slide does not hold, stayed red
