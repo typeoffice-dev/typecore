@@ -364,6 +364,23 @@ pub trait DrawingResources<'d>: DrawingFiles {
 - 링크의 이동 대상과 문서의 기본 언어(차트가 직접 만드는 글의 언어)는 제품이 정한다. TypeSlides는 기본 언어를
   `p:defaultTextStyle`의 `a:defPPr`, `a:lvl1pPr`에서 읽는다.
 - 필드 문맥(`FieldContext`)은 필드가 출력하는 단위의 번호와 시각이다. 슬라이드의 문맥은 TypeSlides가 덱의 첫 슬라이드 번호로 만든다.
+- 렌더러는 제품이 정한 기본값(`DrawingDefaults`)을 필드로 둔다. 선을 만드는 곳(도형, 그림, 표 테두리, 차트)은 단계가 정하지 않은
+  꺾임을 이 값에서 읽는다. TypeSlides는 렌더러를 만들 때 `PRESENTATION_DRAWING_DEFAULTS`를 전달한다.
+
+렌더의 오류(`RenderError`)는 제품의 오류 형식을 이름 짓지 않는다. 제품이 문서를 읽지 못한 경우(TypeSlides에서는 슬라이드, 레이아웃,
+마스터가 덱에 없거나 텍스트 본문이 덱에 없는 관계나 파일을 가리키는 경우)는 `RenderError::Product(ProductError)`다. `ProductError`는
+읽던 대상의 문구와 제품의 오류(`Arc<dyn Error + Send + Sync>`)를 담고, `{문구}: {오류}`로 출력하며, `downcast_ref`로 제품의 오류를
+돌려준다. TypeSlides는 `resolve_failure`, `text_failure`로 자기 오류를 변환한다.
+
+```rust
+// typecore-render
+pub enum RenderError { Product(ProductError), Color(ColorError), Draw(DrawError), NotImplemented(&'static str), Waiting(Vec<String>), ForeignElement(ElementKind) }
+pub struct ProductError { /* context: &'static str, error: Arc<dyn Error + Send + Sync> */ }
+impl ProductError {
+    pub fn new(context: &'static str, error: impl Error + Send + Sync + 'static) -> Self;
+    pub fn downcast_ref<E: Error + 'static>(&self) -> Option<&E>;
+}
+```
 
 ## 공유 계약: 관계
 
@@ -469,6 +486,8 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 ## 범위 밖
 
 - `lc:lockedCanvas`를 PresentationML 타입에 대응시키는 처리: TypeSlides만 쓴다. Word의 캔버스(`wpc:wpc`)는 TypePages가 자기 요소 트리로 표시한다.
+- 요소 트리의 순회(`ElementTree`): TypeCORE는 제공하지 않는다. 순회는 제품이 한다. TypeSlides는 `p:spTree`를 순회하며 공유 그리기에
+  보기를 전달한다. 차트 안 도형(`cdr:`)과 SmartArt 그림(`dsp:`)까지 함께 순회하는 공유 순회는 둘째 제품의 순회가 생길 때 설계한다.
 - VML(`v:`)과 레거시 그리기.
 - 떠 있는 개체의 위치와 본문 배치(`wp:anchor`, `hp:pos`): TypePages의 쪽 배치가 정한다.
 - OLE 개체의 실행과 미디어 재생: 제품의 것이다.
