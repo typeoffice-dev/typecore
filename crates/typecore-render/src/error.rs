@@ -7,6 +7,7 @@ use std::sync::Arc;
 use slideglance_draw::DrawError;
 use typecore_model::element::ElementKind;
 use typecore_model::resolve::ColorError;
+use typecore_text::applied::TextError;
 
 /// Why a slide could not be drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +19,8 @@ pub enum RenderError {
     Color(ColorError),
     /// An item came out with a value the display list refuses.
     Draw(DrawError),
+    /// A text body refers to a relationship or a file the document does not hold.
+    Text(TextError),
     /// The slide holds something this renderer does not draw yet, and the
     /// caller asked for it.
     NotImplemented(&'static str),
@@ -36,6 +39,7 @@ impl fmt::Display for RenderError {
             Self::Product(e) => write!(f, "{e}"),
             Self::Color(e) => write!(f, "a colour cannot be resolved: {e}"),
             Self::Draw(e) => write!(f, "an item cannot be drawn: {e}"),
+            Self::Text(e) => write!(f, "a text body cannot be read: {e}"),
             Self::NotImplemented(feature) => {
                 write!(f, "renderer feature not implemented: {feature}")
             }
@@ -60,6 +64,7 @@ impl Error for RenderError {
             Self::Product(e) => Some(e.error.as_ref()),
             Self::Color(e) => Some(e),
             Self::Draw(e) => Some(e),
+            Self::Text(e) => Some(e),
             Self::NotImplemented(_) | Self::Waiting(_) | Self::ForeignElement(_) => None,
         }
     }
@@ -107,6 +112,12 @@ impl From<ColorError> for RenderError {
     }
 }
 
+impl From<TextError> for RenderError {
+    fn from(e: TextError) -> Self {
+        Self::Text(e)
+    }
+}
+
 impl From<DrawError> for RenderError {
     fn from(e: DrawError) -> Self {
         Self::Draw(e)
@@ -133,5 +144,19 @@ mod tests {
             RenderError::NotImplemented("effects"),
             RenderError::NotImplemented("spAutofit")
         );
+    }
+
+    #[test]
+    fn a_text_failure_keeps_its_own_error() {
+        let text = RenderError::from(TextError::MissingAsset {
+            path: "a.png".into(),
+        });
+        assert_eq!(
+            text,
+            RenderError::Text(TextError::MissingAsset {
+                path: "a.png".into()
+            })
+        );
+        assert!(text.source().is_some());
     }
 }
