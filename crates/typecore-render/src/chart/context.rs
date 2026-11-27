@@ -1,0 +1,270 @@
+//! What one chart is drawn with: its data, the palette and parts its paints are read
+//! against, the measurer its text is laid out by, and where its text, pictures and notes
+//! go.
+
+use std::cell::RefCell;
+use std::ops::Deref;
+
+use slideglance_color::ResolvedColor;
+use slideglance_draw::{Affine, DisplayList, Group, Item, NodeKey};
+use slideglance_font::TextMeasurer;
+use typecore_model::chart::ChartData;
+use typecore_model::linked::LinkedSource;
+use typecore_model::relationship::Relationship;
+use typecore_model::resolve::{DrawingDefaults, Palette, Theme};
+use typecore_text::EquationFace;
+use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
+use typecore_text::chart::{ChartText, ChartTheme};
+use typecore_text::drawn::{label::Anchor, label::place};
+
+use super::dates::DateTicks;
+use super::style::StyleLook;
+use crate::element_style::TextAt;
+use crate::error::RenderError;
+use crate::renderer::{ChartPart, GraphicPartBox, chart_point_key};
+use crate::resources::DrawingFiles;
+use crate::spec::Paints;
+use crate::text::{Faces, Painter, RunFills};
+use crate::ui_language::UiLanguage;
+
+/// Why a chart's text is not drawn when no fonts were given.
+pub(crate) const CHART_TEXT_WITHOUT_FONTS: &str = "chart text (no fonts given to draw it in)";
+
+/// Where a chart's drawing puts what is not an item of its own: the faces and images the
+/// list holds, and what it leaves out or draws approximately.
+pub(crate) struct Sink<'e> {
+    pub list: &'e mut DisplayList,
+    pub faces: &'e mut Faces,
+    pub notes: Vec<&'static str>,
+    /// How many more copies of pictures the chart's bars may repeat
+    /// ([`crate::chart::picture::MAX_CHART_COPIES`]).
+    pub copies_left: usize,
+    /// The groups drawn apart for a chart build so far ([`Env::marks`]).
+    pub parts: Vec<GraphicPartBox>,
+}
+
+/// What every part of one chart is drawn against.
+pub(crate) struct Env<'e> {
+    /// The slide's palette.
+    pub palette: Palette,
+    /// The language the document's text states by default, as the renderer holds it.
+    pub default_language: Option<&'e str>,
+    /// What a line takes where nothing states it, as the renderer holds it.
+    pub drawing_defaults: DrawingDefaults,
+    /// The document's files and parts the chart's pictures name.
+    pub resources: &'e dyn DrawingFiles,
+    /// The files the deck's pictures link ([`crate::renderer::Renderer::linked`]).
+    pub linked: Option<&'e dyn LinkedSource>,
+    /// The chart part's relationships, which its pictures are found through.
+    pub rels: &'e [Relationship],
+    /// The slide's theme, which the chart's theme fonts and colours come from.
+    pub schemes: Theme<'e>,
+    /// The built-in chart style's looks (`c:style`).
+    pub style: StyleLook,
+    /// What the theme and style give the chart's text.
+    pub theme: ChartTheme,
+    /// The measurer the chart's text is laid out and drawn by.
+    pub measurer: &'e dyn TextMeasurer,
+    /// The face equations are set in; `None` when no fonts were given, and the chart's
+    /// text is not drawn.
+    pub equations: Option<&'e EquationFace<'e>>,
+    /// The language of the text the chart provides itself (a display-unit label stating none).
+    pub ui_language: UiLanguage,
+    /// The key of the chart's frame when its points are drawn in groups of their own
+    /// ([`crate::renderer::Renderer::graphic_parts`]); `None` draws them as one.
+    pub marks: Option<String>,
+    /// The places in the chart's plot order of the series a combination chart's sub-chart
+    /// holds, while that sub-chart is drawn; empty when the series drawn are the chart's own.
+    pub places: RefCell<Vec<usize>>,
+    pub sink: RefCell<Sink<'e>>,
+}
+
+impl<'e> Env<'e> {
+    /// What the chart's fills and lines are read against.
+    pub(crate) fn paints(&self) -> Paints<'_> {
+        Paints {
+            palette: &self.palette,
+            rels: self.rels,
+            resources: self.resources,
+            linked: self.linked,
+        }
+    }
+
+    /// `items` in a group of their own keyed for point `category` of series `series` (plot
+    /// order), `suffix` telling the point's further groups apart, when the chart's points are
+    /// drawn apart ([`Env::marks`]); `items` as they are otherwise. `category` is `None` for
+    /// what a series draws across its points (a line).
+    pub(crate) fn mark(
+        &self,
+        series: usize,
+        category: Option<usize>,
+        suffix: &str,
+        items: Vec<Item>,
+    ) -> Result<Vec<Item>, RenderError> {
+        let Some(frame) = self.marks.as_deref() else {
+            return Ok(items);
+        };
+        if items.is_empty() {
+            return Ok(items);
+        }
+        let series = self.places.borrow().get(series).copied().unwrap_or(series);
+        let key = match category {
+            Some(c) => chart_point_key(frame, series, c, suffix),
+            None => format!("{frame}#s{series}{suffix}"),
+        };
+        let mut group = Group::new(items);
+        group.key = Some(NodeKey::new(key.as_str())?);
+        self.sink.borrow_mut().parts.push(GraphicPartBox {
+            shape: frame.to_owned(),
+            part: ChartPart::Point {
+                series: Some(series),
+                category,
+            },
+            key,
+        });
+        Ok(vec![Item::Group(group)])
+    }
+
+    /// Records that `what` was left out or drawn approximately.
+    pub(crate) fn note(&self, what: &'static str) {
+        let mut sink = self.sink.borrow_mut();
+        if !sink.notes.contains(&what) {
+            sink.notes.push(what);
+        }
+    }
+}
+
+/// A chart's data with what it is drawn against, read as the data wherever only the data
+/// is asked for.
+#[derive(Clone, Copy)]
+pub(crate) struct Chart<'d, 'e> {
+    pub data: &'d ChartData<'e>,
+    pub env: &'d Env<'e>,
+    /// The slot boundaries of a date axis's marks, where the data is laid out in time slots.
+    pub dates: Option<&'d DateTicks>,
+}
+
+impl<'d, 'e> Chart<'d, 'e> {
+    /// The same environment over other data: a date axis lays a chart out in time slots,
+    /// a data table takes the category labels off the plot.
+    pub(crate) fn with_data<'x>(&self, data: &'x ChartData<'e>) -> Chart<'x, 'e>
+    where
+        'd: 'x,
+    {
+        Chart {
+            data,
+            env: self.env,
+            dates: self.dates,
+        }
+    }
+
+    /// The same environment over a chart laid out in time slots, whose category axis's
+    /// marks stand on `dates`.
+    pub(crate) fn with_dates<'x>(
+        &self,
+        data: &'x ChartData<'e>,
+        dates: &'x DateTicks,
+    ) -> Chart<'x, 'e>
+    where
+        'd: 'x,
+    {
+        Chart {
+            data,
+            env: self.env,
+            dates: Some(dates),
+        }
+    }
+
+    /// The measurer the chart's text is laid out by.
+    pub(crate) fn measurer(&self) -> &'e dyn TextMeasurer {
+        self.env.measurer
+    }
+
+    /// `text`'s lines placed with the first baseline at `(x, baseline)` ([`Env::text`]).
+    pub(crate) fn text(
+        &self,
+        text: &ChartText,
+        at: (f64, f64),
+        anchor: Anchor,
+        turn: Option<(f64, f64, f64)>,
+    ) -> Result<Vec<Item>, RenderError> {
+        self.env.text(text, at, anchor, turn)
+    }
+}
+
+impl Env<'_> {
+    /// `text`'s lines placed with the first baseline at `(x, baseline)`, each line
+    /// anchored at `x`, turned by `turn` degrees about `(cx, cy)` where given; nothing
+    /// when no fonts were given (noted once).
+    pub(crate) fn text(
+        &self,
+        text: &ChartText,
+        (x, baseline): (f64, f64),
+        anchor: Anchor,
+        turn: Option<(f64, f64, f64)>,
+    ) -> Result<Vec<Item>, RenderError> {
+        let Some(equations) = self.equations else {
+            self.note(CHART_TEXT_WITHOUT_FONTS);
+            return Ok(Vec::new());
+        };
+        let lines = place(self.measurer, &text.label_lines(), (x, baseline), anchor);
+        let paints: Vec<ParagraphPaint<'_>> = text
+            .lines
+            .iter()
+            .map(|line| ParagraphPaint {
+                runs: line.iter().map(|r| solid(r.color)).collect(),
+                end: RunPaint::default(),
+                bullet: None,
+            })
+            .collect();
+        let mut sink = self.sink.borrow_mut();
+        let Sink {
+            list, faces, notes, ..
+        } = &mut *sink;
+        let block_top = lines.first().map_or(baseline, |l| {
+            l.baseline - l.size_pt * l.ascender_ratio * 96.0 / 72.0
+        });
+        let mut painter = Painter {
+            list,
+            faces,
+            paints: &paints,
+            measurer: self.measurer,
+            block_top,
+            notes,
+            equations,
+            equation_font: std::cell::OnceCell::new(),
+            fills: RunFills::NONE,
+            recolour: None,
+            at: TextAt::default(),
+            text_layer: true,
+        };
+        let mut items = Vec::new();
+        for line in &lines {
+            items.extend(painter.line(line)?);
+        }
+        Ok(match turn {
+            Some((degrees, cx, cy)) if degrees.abs() > f64::EPSILON && !items.is_empty() => {
+                let mut group = Group::new(items);
+                group.transform = Affine::rotate(degrees, cx, cy);
+                vec![Item::Group(group)]
+            }
+            _ => items,
+        })
+    }
+}
+
+/// The paint of a run of chart text: one colour.
+fn solid(color: ResolvedColor) -> RunPaint<'static> {
+    RunPaint {
+        fill: Some(TextFill::Solid(color)),
+        ..RunPaint::default()
+    }
+}
+
+impl<'e> Deref for Chart<'_, 'e> {
+    type Target = ChartData<'e>;
+
+    fn deref(&self) -> &ChartData<'e> {
+        self.data
+    }
+}

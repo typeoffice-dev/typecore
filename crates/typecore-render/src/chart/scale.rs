@@ -1,0 +1,402 @@
+//! The scale a cartesian plot is laid out on, and the manual layout that
+//! places a part of the chart by hand.
+//!
+//! `<c:scaling>` states a fixed minimum, a fixed maximum, a logarithmic
+//! base and a reversed orientation; `<c:majorUnit>` and `<c:minorUnit>`
+//! state the tick intervals. When the source states none of them the
+//! scale is the computed one, and [`AxisScale::ratio`] reduces to the
+//! plain `(v - min) / (max - min)` the renderer used before, so an
+//! existing chart lands on the same pixels.
+
+use typecore_model::chart::{ChartAxis, TickMark};
+
+mod place;
+
+use super::common::UNSTATED_TICK_MARK;
+
+pub(crate) use place::{
+    Rect, axis_is_deleted, display_unit, draws_nth, resolve_layout, tick_label_position,
+};
+
+/// The interval a value axis is laid out over, with its tick positions.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AxisScale {
+    /// The value at the axis's low end.
+    pub min: f64,
+    /// The value at the axis's high end.
+    pub max: f64,
+    /// Where a major tick mark and its label sit.
+    pub ticks: Vec<f64>,
+    /// Where a minor tick mark sits; empty unless `<c:minorUnit>` is
+    /// stated.
+    pub minor_ticks: Vec<f64>,
+    /// `<c:scaling><c:logBase>`; `None` for a linear axis.
+    pub log_base: Option<f64>,
+    /// `<c:scaling><c:orientation val="maxMin"/>`.
+    pub reverse: bool,
+}
+
+impl AxisScale {
+    /// Where `value` falls along the axis, as a fraction from its low end
+    /// (0) to its high end (1). A reversed axis measures from the other
+    /// end; a logarithmic axis measures in logarithms.
+    pub(crate) fn ratio(&self, value: f64) -> f64 {
+        let raw = match self.log_base {
+            Some(base) if base > 1.0 && self.min > 0.0 && self.max > self.min => {
+                if value <= 0.0 {
+                    0.0
+                } else {
+                    (libm::log(value) - libm::log(self.min))
+                        / (libm::log(self.max) - libm::log(self.min))
+                }
+            }
+            _ => {
+                let span = self.max - self.min;
+                if span == 0.0 {
+                    0.0
+                } else {
+                    (value - self.min) / span
+                }
+            }
+        };
+        if self.reverse { 1.0 - raw } else { raw }
+    }
+
+    /// `true` when the scale covers no interval at all, which is the case
+    /// the renderer skips rather than dividing by zero.
+    pub(crate) fn is_degenerate(&self) -> bool {
+        self.max == self.min
+    }
+}
+
+/// How an axis that states no bounds or unit of its own picks them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum AutoRange {
+    /// PowerPoint's own rule ([`fitted_bounds`] and [`fitted_unit`]).
+    Fitted {
+        /// The most intervals the axis may be divided into
+        /// ([`interval_budget`]).
+        budget: u32,
+        /// Which margin the data gets on the side toward zero.
+        padding: Padding,
+    },
+}
+
+/// The margin an automatic axis leaves between the data and its end
+/// nearer zero, when that end is not zero itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Padding {
+    /// A bar, line or area chart: half the data's range. PowerPoint for
+    /// Mac 16.113 ran columns over 250..290 from 230, over 280..290 from
+    /// 274, over 95..100 from 92 and over 1000..1100 from 940.
+    Category,
+    /// A scatter chart: the same 5 % it leaves at the far end. The same
+    /// data plotted as scatter points ran from 245, 278 and 94.
+    Scatter,
+}
+
+/// The most intervals an automatic axis of `length` px may be divided
+/// into, when its tick labels are `label_px` high.
+///
+/// Measured in PowerPoint for Mac 16.113 over column and bar charts of
+/// 1.2 to 8 in, with labels at 8, 10, 14 and 18 pt: up a vertical axis
+/// the count is `floor((length - 1.31 f) / (1.21 f))`, about one label
+/// line per interval (a 10 pt axis of 144 px took 7 intervals and one of
+/// 163 px took 9); along a horizontal one it is
+/// `floor((length + 2.9 f) / (4 f))` (a 10 pt axis of 241 px took 5 and
+/// one of 476 px took 9). Neither ever took more than 10.
+pub(crate) fn interval_budget(length: f64, label_px: f64, horizontal: bool) -> u32 {
+    const MAX_INTERVALS: f64 = 10.0;
+    let f = label_px.max(1.0);
+    let count = if horizontal {
+        (length + 2.9 * f) / (4.0 * f)
+    } else {
+        (length - 1.31 * f) / (1.21 * f)
+    };
+    if !count.is_finite() {
+        return 1;
+    }
+    count.floor().clamp(1.0, MAX_INTERVALS) as u32
+}
+
+/// The interval an automatic axis must cover before it is rounded out to
+/// its unit: the data, stretched as PowerPoint stretches it.
+///
+/// Data that stays on one side of zero is drawn from zero unless its
+/// near end lies within a sixth of its far end (columns over 240..290
+/// started at 0, over 250..290 at 230). The far end gets 5 % of the
+/// covered range beyond it (data reaching 290 from zero ran to 350 in
+/// fifties, 304.5 rounded up); a near end that is not zero gets the
+/// margin [`Padding`] names. Data on both sides of zero gets 5 % at
+/// each end (-10..30 ran from -15 to 35).
+pub(crate) fn fitted_bounds(data_min: f64, data_max: f64, padding: Padding) -> (f64, f64) {
+    const FAR: f64 = 0.05;
+    let near = match padding {
+        Padding::Category => 0.5,
+        Padding::Scatter => FAR,
+    };
+    if data_min >= 0.0 && data_max >= 0.0 {
+        if data_max <= 0.0 {
+            return (0.0, 1.0);
+        }
+        if data_min * 6.0 < data_max * 5.0 {
+            return (0.0, data_max * (1.0 + FAR));
+        }
+        let range = data_max - data_min;
+        if range <= 0.0 {
+            return (0.0, data_max * (1.0 + FAR));
+        }
+        return (data_min - near * range, data_max + FAR * range);
+    }
+    if data_min <= 0.0 && data_max <= 0.0 {
+        if data_max * 6.0 > data_min * 5.0 {
+            return (data_min * (1.0 + FAR), 0.0);
+        }
+        let range = data_max - data_min;
+        if range <= 0.0 {
+            return (data_min * (1.0 + FAR), 0.0);
+        }
+        return (data_min - FAR * range, data_max + near * range);
+    }
+    let range = data_max - data_min;
+    (data_min - FAR * range, data_max + FAR * range)
+}
+
+/// The smallest step of 1, 2 or 5 times a power of ten that divides
+/// `lo..hi`, rounded out to whole steps, into at most `budget`
+/// intervals (PowerPoint never stepped in 2.5: a 12.6 span on a
+/// six-interval axis went to fives, not to 2.5s).
+pub(crate) fn fitted_unit(lo: f64, hi: f64, budget: u32) -> f64 {
+    let span = hi - lo;
+    if !(span.is_finite() && span > 0.0) {
+        return 1.0;
+    }
+    let budget = f64::from(budget.max(1));
+    let mut magnitude = libm::pow(10f64, libm::log10(span / budget).floor() - 1.0);
+    loop {
+        for factor in [1.0, 2.0, 5.0] {
+            let unit = magnitude * factor;
+            let count = (hi / unit - 1e-9).ceil() - (lo / unit + 1e-9).floor();
+            if count <= budget {
+                return unit;
+            }
+        }
+        magnitude *= 10.0;
+    }
+}
+
+/// Build the scale a value axis is laid out on, choosing its automatic
+/// bounds and unit as `auto` says.
+pub(crate) fn build_scale(
+    axis: Option<&ChartAxis<'_>>,
+    data_min: f64,
+    data_max: f64,
+    auto: AutoRange,
+) -> AxisScale {
+    let stated_min = axis.and_then(|a| a.min);
+    let stated_max = axis.and_then(|a| a.max);
+    let major_unit = axis.and_then(|a| a.major_unit).filter(|u| *u > 0.0);
+    let minor_unit = axis.and_then(|a| a.minor_unit).filter(|u| *u > 0.0);
+    let log_base = axis.and_then(|a| a.log_base).filter(|b| *b > 1.0);
+    let reverse = axis.and_then(|a| a.reverse_order).unwrap_or(false);
+
+    if let Some(base) = log_base {
+        return build_log_scale(base, stated_min, stated_max, data_min, data_max, reverse);
+    }
+
+    let AutoRange::Fitted { budget, padding } = auto;
+    fitted_scale(FittedAxis {
+        stated_min,
+        stated_max,
+        major_unit,
+        minor_unit,
+        minor_drawn: axis.is_some_and(|a| {
+            a.minor_gridlines || a.minor_tick_mark.unwrap_or(UNSTATED_TICK_MARK) != TickMark::None
+        }),
+        reverse,
+        data_min,
+        data_max,
+        budget,
+        padding,
+    })
+}
+
+/// What [`fitted_scale`] reads: the axis's own statements and the data.
+#[derive(Debug, Clone, Copy)]
+struct FittedAxis {
+    stated_min: Option<f64>,
+    stated_max: Option<f64>,
+    major_unit: Option<f64>,
+    minor_unit: Option<f64>,
+    /// Whether the axis draws anything at its minor ticks, which is what
+    /// gives an unstated minor unit a value.
+    minor_drawn: bool,
+    reverse: bool,
+    data_min: f64,
+    data_max: f64,
+    budget: u32,
+    padding: Padding,
+}
+
+/// A linear scale under [`AutoRange::Fitted`]: a stated bound is kept as
+/// stated, an unstated one is [`fitted_bounds`] rounded out to the unit,
+/// and an unstated unit is [`fitted_unit`] over what the bounds cover.
+fn fitted_scale(a: FittedAxis) -> AxisScale {
+    let (auto_lo, auto_hi) = fitted_bounds(a.data_min, a.data_max, a.padding);
+    let lo = a.stated_min.unwrap_or(auto_lo);
+    let hi = a.stated_max.unwrap_or(auto_hi).max(lo);
+    let unit = a
+        .major_unit
+        .unwrap_or_else(|| fitted_unit(lo, hi, a.budget));
+    let min = a
+        .stated_min
+        .unwrap_or_else(|| ((lo / unit + 1e-9).floor() * unit * 1e10).round() / 1e10);
+    let max = a.stated_max.unwrap_or_else(|| {
+        let top = ((hi / unit - 1e-9).ceil() * unit * 1e10).round() / 1e10;
+        if top > min { top } else { min + unit }
+    });
+    let ticks = step_ticks(min, max, unit)
+        .into_iter()
+        .filter(|t| *t <= max + unit * 1e-9)
+        .collect::<Vec<_>>();
+    // An unstated minor unit is a fifth of the major one: 100 under a
+    // major unit of 500, 0.2 under 1 (PowerPoint for Mac 16.113).
+    let minor_unit = a.minor_unit.or_else(|| a.minor_drawn.then_some(unit / 5.0));
+    let minor_ticks = match minor_unit {
+        Some(minor) => step_ticks(min, max, minor)
+            .into_iter()
+            .filter(|t| *t <= max + minor * 1e-9)
+            .filter(|t| !ticks.iter().any(|major| (major - t).abs() < minor * 1e-9))
+            .collect(),
+        None => Vec::new(),
+    };
+    AxisScale {
+        min,
+        max,
+        ticks,
+        minor_ticks,
+        log_base: None,
+        reverse: a.reverse,
+    }
+}
+
+/// A logarithmic scale, whose ticks sit on the powers of its base.
+fn build_log_scale(
+    base: f64,
+    stated_min: Option<f64>,
+    stated_max: Option<f64>,
+    data_min: f64,
+    data_max: f64,
+    reverse: bool,
+) -> AxisScale {
+    let positive_min = stated_min
+        .filter(|v| *v > 0.0)
+        .unwrap_or(if data_min > 0.0 { data_min } else { 1.0 });
+    let positive_max = stated_max
+        .filter(|v| *v > 0.0)
+        .unwrap_or(if data_max > positive_min {
+            data_max
+        } else {
+            positive_min * base
+        });
+    let low_power = (libm::log(positive_min) / libm::log(base)).floor();
+    let high_power = (libm::log(positive_max) / libm::log(base)).ceil();
+    let min = stated_min
+        .filter(|v| *v > 0.0)
+        .unwrap_or_else(|| libm::pow(base, low_power));
+    let max = stated_max
+        .filter(|v| *v > 0.0)
+        .unwrap_or_else(|| libm::pow(base, high_power));
+    let mut ticks = Vec::new();
+    // A logarithmic axis spanning more than this many decades would emit
+    // a label per pixel; the cap keeps the label count bounded.
+    const MAX_POWERS: i32 = 64;
+    let mut power = low_power;
+    let mut drawn = 0;
+    while power <= high_power && drawn < MAX_POWERS {
+        let tick = libm::pow(base, power);
+        if tick >= min * (1.0 - 1e-9) && tick <= max * (1.0 + 1e-9) {
+            ticks.push(tick);
+        }
+        power += 1.0;
+        drawn += 1;
+    }
+    if ticks.is_empty() {
+        ticks.push(min);
+        ticks.push(max);
+    }
+    AxisScale {
+        min,
+        max,
+        ticks,
+        minor_ticks: Vec::new(),
+        log_base: Some(base),
+        reverse,
+    }
+}
+
+/// Tick positions from `lo` to `hi` at a stated interval.
+fn step_ticks(lo: f64, hi: f64, unit: f64) -> Vec<f64> {
+    // A stated unit far smaller than the interval it covers would emit a
+    // tick per pixel; the cap keeps the count bounded without changing
+    // where the ticks that are drawn land.
+    const MAX_TICKS: usize = 512;
+    let mut ticks = Vec::new();
+    if unit <= 0.0 || !unit.is_finite() || !lo.is_finite() || !hi.is_finite() {
+        return ticks;
+    }
+    let mut step_index = 0usize;
+    loop {
+        let value = unit.mul_add(step_index as f64, lo);
+        if value > hi + unit * 0.5 || ticks.len() >= MAX_TICKS {
+            break;
+        }
+        ticks.push((value * 1e10).round() / 1e10);
+        step_index += 1;
+    }
+    if ticks.is_empty() {
+        ticks.push(lo);
+    }
+    ticks
+}
+
+/// The value on `scale` where the perpendicular axis `crossing` stands,
+/// which is where a bar or an area grows from.
+///
+/// An axis's `<c:crosses>` and `<c:crossesAt>` name where that axis
+/// itself stands along the axis it crosses, so the value here is read
+/// from the axis drawn across this one, never from this axis. Measured
+/// in PowerPoint for Mac 16.113 on `chart-look.pptx`: a category axis
+/// stating `crossesAt 10` grew the columns from 10 (slide 3) and one
+/// stating `crosses max` hung them from the top (slide 4), while a value
+/// axis stating `crossesAt 2` or `crosses max` left the columns growing
+/// from the floor and moved the value axis along the categories (slides
+/// 1 and 2). An axis that states neither crosses at zero.
+pub(crate) fn baseline_value(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> f64 {
+    use typecore_model::chart::AxisCrosses;
+    let value = match (
+        crossing.and_then(|a| a.crosses),
+        crossing.and_then(|a| a.crosses_at),
+    ) {
+        (_, Some(at)) => at,
+        (Some(AxisCrosses::Max), _) => scale.max,
+        (Some(AxisCrosses::Min), _) => scale.min,
+        _ => 0.0,
+    };
+    // An axis stands inside the one it crosses: zero on a 150 to 220
+    // value axis is its floor (`chart-look.pptx` slide 1).
+    let (lo, hi) = (scale.min.min(scale.max), scale.max.max(scale.min));
+    if lo <= hi {
+        value.max(lo).min(hi)
+    } else {
+        value
+    }
+}
+
+/// Where that crossing sits along the axis, clamped into its interval.
+pub(crate) fn baseline_ratio(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> f64 {
+    scale.ratio(baseline_value(scale, crossing)).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests;

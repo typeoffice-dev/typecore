@@ -1,0 +1,204 @@
+//! The bands the axes take between the room the title and the legend leave and the plot,
+//! the legend's box, and the plot a manual layout places.
+
+use typecore_model::chart::{LayoutTarget, LegendPosition, ManualLayout};
+
+use super::axes::is_factor;
+use super::sides::AxisSides;
+use crate::chart::layout_metrics::{EDGE, INSET, LABEL_TITLE_GAP};
+use crate::chart::scale::{Rect, resolve_layout};
+
+/// Where a plot area laid out in `factor` mode starts before its `x` and `y` move it: the
+/// box its stated size gives, centred in the room the title and the legend leave
+/// (`region`). A side whose size is not stated keeps the automatic one (`auto`).
+///
+/// Measured in PowerPoint for Mac 16.113 on a 960 x 540 px column chart with a 39.6 px
+/// title band and a right legend from 895.2 px: an inner plot of `w` 0.6 and `h` 0.5 at `x`
+/// and `y` 0 was drawn at 159.6, 154.8, the middle of 0..895.2 by 39.6..540, and at 192,
+/// 154.8 with no legend; `x` 0.1 and -0.1 moved it by 96 px either way and `y` 0.05 by 27
+/// px. An outer box of the same size centred the same way, its plot inside its label bands.
+fn factor_auto(layout: &ManualLayout, w: f64, h: f64, region: Rect, auto: Rect) -> Rect {
+    let mut placed = auto;
+    if let Some(fw) = layout
+        .width
+        .filter(|v| v.is_finite() && is_factor(layout.width_mode))
+    {
+        placed.w = w * fw;
+        placed.x = region.x + (region.w - placed.w) / 2.0;
+    }
+    if let Some(fh) = layout
+        .height
+        .filter(|v| v.is_finite() && is_factor(layout.height_mode))
+    {
+        placed.h = h * fh;
+        placed.y = region.y + (region.h - placed.h) / 2.0;
+    }
+    placed
+}
+
+/// The room the second pair's value axis takes on each side of the plot: its labels, its
+/// title and the gaps its title adds.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct SecondBand {
+    pub left: f64,
+    pub right: f64,
+}
+
+impl SecondBand {
+    /// The room on the plot's `(left, right)`.
+    pub(super) fn sides(&self) -> (f64, f64) {
+        (self.left, self.right)
+    }
+}
+
+/// The room the axes take between the outer rectangle and the plot. The `left` and
+/// `bottom` bands belong to the vertical and the horizontal axis, and `sides` says whether
+/// each stands on the far side instead.
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct Bands {
+    pub left_title: f64,
+    pub left_labels: f64,
+    pub bottom_title: f64,
+    pub bottom_labels: f64,
+    pub right_overhang: f64,
+    pub top_overhang: f64,
+    /// How far down the frame the side labels put the plot's automatic top
+    /// ([`crate::chart::layout_metrics::SIDE_LABEL_TOP`]).
+    pub top_label_reach: f64,
+    /// The least room the plot leaves on its left and its right for the end category
+    /// labels ([`Chart::end_label_halves`]).
+    pub edge_left: f64,
+    pub edge_right: f64,
+    /// The room over the plot for the labels of a category axis standing inside it that
+    /// states `tickLblPos high`.
+    pub top_labels: f64,
+    /// The vertical axis states `c:tickLblPos val="high"`: its labels stand beyond the
+    /// plot's far side, and their band goes with them (measured in PowerPoint 16.113.4 for
+    /// Mac on `chart-layout.pptx` slide 6: the plot started at the 11 pt inset and ended
+    /// 14.9 pt short of the right inset, the band `nextTo` keeps on the left).
+    pub left_labels_high: bool,
+    pub sides: AxisSides,
+    pub second: SecondBand,
+}
+
+impl Bands {
+    /// The plot inside `outer`. The automatic layout moves the top below the inset once the
+    /// side labels reach past it.
+    pub(super) fn inner(&self, outer: Rect, auto: bool) -> Rect {
+        let top = if auto {
+            (self.top_label_reach - INSET).max(0.0)
+        } else {
+            0.0
+        };
+        let (mut left, mut right) = if self.left_labels_high {
+            (self.left_title, self.right_overhang + self.left_labels)
+        } else {
+            (self.left_title + self.left_labels, self.right_overhang)
+        };
+        if self.sides.vertical_right {
+            (left, right) = (right, left);
+        }
+        let (second_left, second_right) = self.second.sides();
+        let (left, right) = (
+            (left + second_left).max(self.edge_left),
+            (right + second_right).max(self.edge_right),
+        );
+        let mut top = top + self.top_labels;
+        let mut bottom = self.bottom_title + self.bottom_labels;
+        if self.sides.horizontal_top {
+            (top, bottom) = (bottom, top);
+        }
+        Rect::new(
+            outer.x + left,
+            outer.y + top,
+            (outer.w - left - right).max(0.0),
+            (outer.h - top - bottom).max(0.0),
+        )
+    }
+}
+
+/// The gap added to a labelled band when a title stands beyond it.
+pub(super) fn title_gap(titled: bool) -> f64 {
+    if titled { LABEL_TITLE_GAP } else { 0.0 }
+}
+
+/// The legend's box in a `w` by `h` frame under a title band ending at `top_base`.
+pub(super) fn legend_box(
+    position: LegendPosition,
+    w: f64,
+    h: f64,
+    top_base: f64,
+    lw: f64,
+    lh: f64,
+) -> Rect {
+    match position {
+        LegendPosition::R => Rect::new(w - EDGE - lw, top_base + (h - top_base - lh) / 2.0, lw, lh),
+        LegendPosition::L => Rect::new(EDGE, top_base + (h - top_base - lh) / 2.0, lw, lh),
+        LegendPosition::T => Rect::new((w - lw) / 2.0, top_base + EDGE, lw, lh),
+        LegendPosition::B => Rect::new((w - lw) / 2.0, h - EDGE - lh, lw, lh),
+        LegendPosition::Tr => Rect::new(w - EDGE - lw, top_base + EDGE, lw, lh),
+    }
+}
+
+/// The plot a manual plot area layout places in a `frame` whose title and legend leave
+/// `outer`, its labels taking `bands` and the labelled sides `(left, bottom)`.
+pub(super) fn manual_plot(
+    layout: &ManualLayout,
+    (w, h): (f64, f64),
+    outer: Rect,
+    bands: &Bands,
+    (left_band, bottom_band): (f64, f64),
+) -> Rect {
+    let inner_target = layout.target == Some(LayoutTarget::Inner);
+    let auto = factor_auto(
+        layout,
+        w,
+        h,
+        // The room the title and the legend leave, which the inset then pads.
+        Rect::new(
+            outer.x - INSET,
+            outer.y - INSET,
+            outer.w + 2.0 * INSET,
+            outer.h + 2.0 * INSET,
+        ),
+        bands.inner(outer, false),
+    );
+    let mut placed = resolve_layout(Some(layout), w, h, auto);
+    if inner_target && is_factor(layout.x_mode) {
+        // PowerPoint keeps an inner plot's tick labels in the frame: a 0.9-wide plot
+        // centred at 15.6 px was drawn at 29.2 px, its 21.2 px label band plus the gap.
+        placed.x = placed.x.max(left_band + bands.second.sides().0);
+    }
+    if inner_target && is_factor(layout.y_mode) {
+        // And a plot pushed down by `y` 0.2 stopped with its category labels at the frame's
+        // foot (514.7 px of 540).
+        placed.y = placed.y.min(h - bottom_band - placed.h).max(0.0);
+    }
+    if inner_target {
+        return placed;
+    }
+    // The outer target bounds the plot with its tick labels (not its axis titles, which
+    // stand outside it), and keeps the gap between labels and a title on a labelled side
+    // even where no title stands: PowerPoint 16.113 for Mac put the plot of two untitled
+    // outer layouts 29.2 px in from the left and 25.3 px up from the bottom, where the
+    // automatic layout's label bands were 21.2 and 17.3 px, under 10 and 14 pt legends
+    // alike.
+    let left = if bands.left_title == 0.0 {
+        left_band
+    } else {
+        bands.left_labels
+    };
+    let bottom = if bands.bottom_title == 0.0 {
+        bottom_band
+    } else {
+        bands.bottom_labels
+    };
+    let (second_left, second_right) = bands.second.sides();
+    let left = left + second_left;
+    Rect::new(
+        placed.x + left,
+        placed.y + bands.top_overhang,
+        (placed.w - left - bands.right_overhang - second_right).max(0.0),
+        (placed.h - bands.top_overhang - bottom).max(0.0),
+    )
+}

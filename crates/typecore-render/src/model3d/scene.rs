@@ -1,0 +1,336 @@
+//! `am3d:model3d` read into the scene a model is drawn in: its camera, its placement in the
+//! scene, its viewport and its lights, in metres and radians.
+//!
+//! The scene's lengths are EMU at 36,000,000 to the metre (camera, lights, `preTrans`,
+//! `postTrans`), measured in PowerPoint 16.114 (`testing/powerpoint-probes/model3d`).
+
+use slideglance_ooxml::value::Percent;
+use typecore_model::resolve::SchemaColor;
+use typecore_model::schema::{a, am3d};
+
+use super::math::{M4, Quat, V3};
+use super::shade::linear_of_srgb;
+use crate::error::RenderError;
+use crate::spec::Paints;
+
+/// EMU in one metre of a model's scene.
+pub(crate) const EMU_PER_METRE: f64 = 36_000_000.0;
+
+/// How the camera maps the scene onto the viewport.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Projection {
+    /// The full angle the viewport's side spans, in radians.
+    Perspective { fov: f64 },
+    /// The metres the viewport's side spans.
+    Orthographic { size: f64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Camera {
+    pub pos: V3,
+    pub look_at: V3,
+    pub up: V3,
+    pub projection: Projection,
+}
+
+impl Camera {
+    /// The scene to the camera's space: x right, y up, the camera looking down -z.
+    pub(crate) fn view(&self) -> Option<M4> {
+        let back = (self.pos - self.look_at).normalized()?;
+        let right = self.up.cross(back).normalized()?;
+        let up = back.cross(right);
+        let rotate = M4([
+            [right.x, right.y, right.z, 0.0],
+            [up.x, up.y, up.z, 0.0],
+            [back.x, back.y, back.z, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]);
+        Some(rotate.then(M4::translate(-self.pos)))
+    }
+}
+
+/// Where the model's own units sit in the scene (`am3d:trans`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Placement {
+    pub metres_per_unit: f64,
+    /// In metres, after the metre scale.
+    pub pre: V3,
+    pub scale: V3,
+    /// `ax`, `ay`, `az` in radians.
+    pub turn: V3,
+    /// In metres.
+    pub post: V3,
+}
+
+impl Placement {
+    /// The model's units to the scene: the metre scale, `preTrans`, the per-axis scale, the
+    /// turn, then `postTrans`, in the order PowerPoint's pictures show (`model3d` geo probes: `preTrans` 9,000,000 EMU moved a model a quarter
+    /// metre at 1 and at 2 metres per unit).
+    pub(crate) fn matrix(&self) -> M4 {
+        M4::translate(self.post)
+            .then(M4::rotate(turn_quat(self.turn)))
+            .then(M4::scale(self.scale))
+            .then(M4::translate(self.pre))
+            .then(M4::scale(V3::new(
+                self.metres_per_unit,
+                self.metres_per_unit,
+                self.metres_per_unit,
+            )))
+    }
+}
+
+/// The turn of `am3d:rot`: about x, then y, then z, each about the scene's fixed axes.
+pub(crate) fn turn_quat(turn: V3) -> Quat {
+    let x = Quat::about(V3::new(1.0, 0.0, 0.0), turn.x);
+    let y = Quat::about(V3::new(0.0, 1.0, 0.0), turn.y);
+    let z = Quat::about(V3::new(0.0, 0.0, 1.0), turn.z);
+    z.then(y).then(x)
+}
+
+/// The part of the frame a model is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Viewport {
+    /// A square `size` EMU across, centred on the frame (`am3d:objViewport`).
+    Object { size: i64 },
+    /// The frame itself (`am3d:winViewport`).
+    Window,
+}
+
+/// One light of a scene, in linear RGB already scaled by its intensity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Light {
+    /// Intensity over the squared distance.
+    Point { pos: V3, radiance: V3 },
+    /// A point light narrowed to a cone about `dir` (towards where it shines).
+    Spot {
+        pos: V3,
+        dir: V3,
+        radiance: V3,
+        cos_half: f64,
+    },
+    /// Light from the direction `towards` (pointing at the light).
+    Directional { towards: V3, radiance: V3 },
+}
+
+/// A model's scene.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Scene {
+    pub camera: Camera,
+    pub placement: Placement,
+    pub viewport: Viewport,
+    /// The ambient light's colour times its illuminance: what the environment is scaled by.
+    pub ambient: V3,
+    pub lights: Vec<Light>,
+}
+
+fn metres(p: Option<&a::Point3D>) -> V3 {
+    p.map_or(V3::ZERO, |p| {
+        V3::new(
+            p.x.map_or(0.0, |v| v.0 as f64),
+            p.y.map_or(0.0, |v| v.0 as f64),
+            p.z.map_or(0.0, |v| v.0 as f64),
+        ) * (1.0 / EMU_PER_METRE)
+    })
+}
+
+fn vector(v: Option<&a::Vector3D>) -> V3 {
+    v.map_or(V3::ZERO, |v| {
+        V3::new(
+            v.dx.map_or(0.0, |d| d.0 as f64),
+            v.dy.map_or(0.0, |d| d.0 as f64),
+            v.dz.map_or(0.0, |d| d.0 as f64),
+        ) * (1.0 / EMU_PER_METRE)
+    })
+}
+
+fn ratio(r: Option<&am3d::PositiveRatio>, default: f64) -> f64 {
+    match r {
+        Some(am3d::PositiveRatio {
+            n: Some(n),
+            d: Some(d),
+            ..
+        }) if *d != 0 => *n as f64 / *d as f64,
+        _ => default,
+    }
+}
+
+fn a_ratio(r: Option<&a::Ratio>) -> f64 {
+    match r {
+        Some(a::Ratio {
+            n: Some(n),
+            d: Some(d),
+            ..
+        }) if *d != 0 => *n as f64 / *d as f64,
+        _ => 1.0,
+    }
+}
+
+/// A schema angle (60,000ths of a degree) in radians.
+fn radians(angle: i64) -> f64 {
+    (angle as f64 / 60_000.0).to_radians()
+}
+
+/// A light's colour in linear RGB: an `a:scrgbClr` without transforms as written, any other
+/// colour resolved and taken out of sRGB.
+fn colour(paints: &Paints<'_>, c: Option<&a::Color>) -> Result<V3, RenderError> {
+    if let Some(a::ColorChoiceChoice::ScrgbClr(s)) = c.and_then(|c| c.choice.as_ref())
+        && s.choice.is_empty()
+    {
+        let part = |p: Option<Percent>| p.map_or(0.0, |p| p.0 as f64 / 100_000.0);
+        return Ok(V3::new(part(s.r), part(s.g), part(s.b)));
+    }
+    match c.and_then(SchemaColor::of) {
+        Some(color) => {
+            let rgb = paints.palette.resolve(color)?.rgb;
+            Ok(V3::new(
+                linear_of_srgb(f64::from(rgb.r) / 255.0),
+                linear_of_srgb(f64::from(rgb.g) / 255.0),
+                linear_of_srgb(f64::from(rgb.b) / 255.0),
+            ))
+        }
+        None => Ok(V3::new(1.0, 1.0, 1.0)),
+    }
+}
+
+impl Scene {
+    /// The scene `model` states; `None` when it lacks its camera, which PowerPoint repairs
+    /// the deck for rather than drawing (`model3d`, `m3d_bisect`).
+    pub(crate) fn read(
+        paints: &Paints<'_>,
+        model: &am3d::Model3D,
+    ) -> Result<Option<Self>, RenderError> {
+        let Some(cam) = model.camera.as_deref() else {
+            return Ok(None);
+        };
+        let projection = match &cam.choice {
+            Some(am3d::Model3DCameraChoiceChoice::Orthographic(o)) => Projection::Orthographic {
+                size: ratio(o.sz.as_deref(), 1.0),
+            },
+            Some(am3d::Model3DCameraChoiceChoice::Perspective(p)) => Projection::Perspective {
+                fov: radians(p.fov.unwrap_or(2_700_000)),
+            },
+            None => return Ok(None),
+        };
+        let camera = Camera {
+            pos: metres(cam.pos.as_deref()),
+            look_at: metres(cam.look_at.as_deref()),
+            up: vector(cam.up.as_deref()),
+            projection,
+        };
+        let trans = model.trans.as_deref();
+        let rot = trans.and_then(|t| t.rot.as_deref());
+        let scale = trans.and_then(|t| t.scale.as_deref());
+        let placement = Placement {
+            metres_per_unit: ratio(trans.and_then(|t| t.meter_per_model_unit.as_deref()), 1.0),
+            pre: vector(trans.and_then(|t| t.pre_trans.as_deref())),
+            scale: V3::new(
+                a_ratio(scale.and_then(|s| s.sx.as_deref())),
+                a_ratio(scale.and_then(|s| s.sy.as_deref())),
+                a_ratio(scale.and_then(|s| s.sz.as_deref())),
+            ),
+            turn: V3::new(
+                radians(rot.and_then(|r| r.ax).unwrap_or(0)),
+                radians(rot.and_then(|r| r.ay).unwrap_or(0)),
+                radians(rot.and_then(|r| r.az).unwrap_or(0)),
+            ),
+            post: vector(trans.and_then(|t| t.post_trans.as_deref())),
+        };
+        let viewport = match &model.choice {
+            Some(am3d::Model3DChoiceChoice::ObjViewport(v)) => Viewport::Object {
+                size: v.viewport_sz.unwrap_or(0),
+            },
+            Some(am3d::Model3DChoiceChoice::WinViewport(_)) => Viewport::Window,
+            None => return Ok(None),
+        };
+        let ambient = match model.ambient_light.as_deref() {
+            Some(l) if l.enabled != Some(false) => {
+                colour(paints, l.clr.as_deref())? * ratio(l.illuminance.as_deref(), 0.0)
+            }
+            _ => V3::ZERO,
+        };
+        let mut lights = Vec::new();
+        for light in &model.choice_2 {
+            match light {
+                am3d::Model3DChoice2Choice::PtLight(l) if l.enabled != Some(false) => {
+                    lights.push(Light::Point {
+                        pos: metres(l.pos.as_deref()),
+                        radiance: colour(paints, l.clr.as_deref())?
+                            * ratio(l.intensity.as_deref(), 0.0),
+                    });
+                }
+                am3d::Model3DChoice2Choice::SpotLight(l) if l.enabled != Some(false) => {
+                    let pos = metres(l.pos.as_deref());
+                    let Some(dir) = (metres(l.look_at.as_deref()) - pos).normalized() else {
+                        continue;
+                    };
+                    lights.push(Light::Spot {
+                        pos,
+                        dir,
+                        radiance: colour(paints, l.clr.as_deref())?
+                            * ratio(l.intensity.as_deref(), 0.0),
+                        cos_half: libm::cos(radians(l.spot_ang.unwrap_or(0)) / 2.0),
+                    });
+                }
+                am3d::Model3DChoice2Choice::DirLight(l) if l.enabled != Some(false) => {
+                    let Some(towards) =
+                        (metres(l.pos.as_deref()) - metres(l.look_at.as_deref())).normalized()
+                    else {
+                        continue;
+                    };
+                    lights.push(Light::Directional {
+                        towards,
+                        radiance: colour(paints, l.clr.as_deref())?
+                            * ratio(l.illuminance.as_deref(), 0.0),
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(Self {
+            camera,
+            placement,
+            viewport,
+            ambient,
+            lights,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: V3, b: V3) -> bool {
+        (a - b).length() < 1e-9
+    }
+
+    #[test]
+    fn translations_are_in_metres_whatever_the_metre_scale() {
+        // preTrans 9,000,000 EMU moved the model a quarter metre at 2 metres per unit, and
+        // postTrans as much (`model3d`, o1-pre-mpu2 and o1-post).
+        let p = Placement {
+            metres_per_unit: 2.0,
+            pre: V3::new(0.25, 0.0, 0.0),
+            scale: V3::new(1.0, 1.0, 1.0),
+            turn: V3::ZERO,
+            post: V3::new(0.25, 0.0, 0.0),
+        };
+        assert!(close(p.matrix().point(V3::ZERO), V3::new(0.5, 0.0, 0.0)));
+    }
+
+    #[test]
+    fn the_camera_looks_down_its_minus_z() {
+        let cam = Camera {
+            pos: V3::new(0.0, 0.0, 2.0),
+            look_at: V3::ZERO,
+            up: V3::new(0.0, 1.0, 0.0),
+            projection: Projection::Orthographic { size: 1.0 },
+        };
+        let v = cam.view().expect("a view");
+        assert!(close(v.point(V3::ZERO), V3::new(0.0, 0.0, -2.0)));
+        assert!(close(
+            v.point(V3::new(1.0, 0.0, 0.0)),
+            V3::new(1.0, 0.0, -2.0)
+        ));
+    }
+}

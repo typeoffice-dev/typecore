@@ -1,0 +1,296 @@
+//! A chart drawn for the chart modules' tests: a document of the Office theme
+//! ([`Document`]), the heuristic measurer SlideGlance 1's layout measured with, and no
+//! fonts, so a chart's text is laid out and not drawn.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use slideglance_draw::{DisplayList, Item};
+use slideglance_font::{
+    BufferFontResolver, CjkPlatform, FontFace, FontMapping, HeuristicTextMeasurer,
+    PairedTextMeasurer, ScriptFontContext, TextMeasurer,
+};
+use slideglance_math::typeset::MathFontSource;
+use typecore_model::chart::{ChartData, ChartSeries, ChartType};
+use typecore_model::relationship::{RelKind, RelTarget, Relationship};
+use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language};
+use typecore_model::schema::{a, c};
+use typecore_text::EquationFace;
+
+use super::context::{Chart, Env, Sink};
+use super::frame::chart_items;
+use super::picture::MAX_CHART_COPIES;
+use super::style::StyleLook;
+use super::text::chart_theme;
+use crate::spec::Paints;
+pub(crate) use crate::test_support::drawn::{
+    Drawn, Run, colour, filled, fills, groups, hex, last_width, near, numbers, paths, runs,
+    runs_of, segments, stroked,
+};
+use crate::test_support::{CLR_SCHEME, Files, part, xml};
+use crate::text::Faces;
+use crate::ui_language::UiLanguage;
+
+/// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
+/// format scheme.
+fn office_theme() -> String {
+    format!(
+        r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="t"><a:themeElements><a:clrScheme name="c">{CLR_SCHEME}</a:clrScheme><a:fontScheme name="f"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#
+    )
+}
+
+/// The colour map that maps every theme colour to itself.
+const COLOR_MAP: &str = r#"<a:clrMap xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>"#;
+
+/// The values the rig's document takes where no stage states one: lines joined round.
+pub(crate) const DRAWING_DEFAULTS: DrawingDefaults = DrawingDefaults {
+    line_join: LineJoin::Round,
+};
+
+/// The document charts are drawn against: a theme with its colours mapped to themselves, the
+/// files its parts relate and its default text style.
+pub(crate) struct Document {
+    pub theme: a::OfficeStyleSheet,
+    pub color_map: a::ColorMapping,
+    pub files: Files,
+    pub default_text_style: Option<Box<a::TextListStyle>>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Self {
+            theme: part(&office_theme()),
+            color_map: part(COLOR_MAP),
+            files: Files::default(),
+            default_text_style: None,
+        }
+    }
+}
+
+impl Document {
+    /// The theme's colour, font and format schemes under the colour map.
+    pub(crate) fn theme(&self) -> Theme<'_> {
+        let elements = self.theme.theme_elements.as_deref();
+        Theme {
+            colors: elements.and_then(|t| t.clr_scheme.as_deref()),
+            fonts: elements.and_then(|t| t.font_scheme.as_deref()),
+            formats: elements.and_then(|t| t.fmt_scheme.as_deref()),
+            color_map: Some(&self.color_map),
+        }
+    }
+
+    /// The language the default text style states.
+    pub(crate) fn default_language(&self) -> Option<&str> {
+        stated_language(self.default_text_style.as_deref()?)
+    }
+}
+
+/// A series of `values` stating the colour `hex`, its line not smoothed.
+pub(crate) fn series<'a>(values: &[f64], hex: &str) -> ChartSeries<'a> {
+    ChartSeries {
+        name: Some("S".to_owned()),
+        values: values.to_vec(),
+        color: colour(hex),
+        color_stated: true,
+        smooth: Some(false),
+        ..ChartSeries::default()
+    }
+}
+
+/// A chart of `chart_type` over the categories A, B and C.
+pub(crate) fn chart_data<'a>(chart_type: ChartType, series: Vec<ChartSeries<'a>>) -> ChartData<'a> {
+    ChartData {
+        chart_type,
+        series,
+        categories: vec!["A".to_owned(), "B".to_owned(), "C".to_owned()],
+        ..ChartData::default()
+    }
+}
+
+/// The document charts are drawn against, and how a chart reads its pictures and its own
+/// words.
+#[derive(Default)]
+pub(crate) struct Rig {
+    pub document: Document,
+    /// The chart part's relationships, which its pictures are found through.
+    pub rels: Vec<Relationship>,
+    /// The language of the text the chart provides itself.
+    pub ui_language: UiLanguage,
+}
+
+impl Rig {
+    /// The same rig drawing in `ui_language`.
+    pub(crate) fn in_language(mut self, ui_language: UiLanguage) -> Self {
+        self.ui_language = ui_language;
+        self
+    }
+
+    /// A rig whose chart part relates `rId1` to the picture file `bytes`.
+    pub(crate) fn with_picture(bytes: Vec<u8>) -> Self {
+        let path = "ppt/media/image1.png".to_owned();
+        let mut document = Document::default();
+        document.files.0.insert(path.clone(), Arc::from(bytes));
+        Self {
+            document,
+            rels: vec![Relationship {
+                id: "rId1".to_owned(),
+                kind: RelKind::Image,
+                target: RelTarget::Asset(path),
+            }],
+            ui_language: UiLanguage::default(),
+        }
+    }
+
+    /// A rig whose document's theme is `theme`, a whole `a:theme` part.
+    pub(crate) fn with_theme(theme: &str) -> Self {
+        Self {
+            document: Document {
+                theme: part(theme),
+                ..Document::default()
+            },
+            rels: Vec::new(),
+            ui_language: UiLanguage::default(),
+        }
+    }
+
+    /// The chart `xml` (a `c:chartSpace` part) states, read under the rig's theme.
+    pub(crate) fn chart_space(xml: &str) -> c::ChartSpace {
+        part(xml)
+    }
+
+    /// The values `space` draws, read under the rig's theme.
+    pub(crate) fn read<'s>(&'s self, space: &'s c::ChartSpace) -> ChartData<'s> {
+        typecore_model::chart::read(&self.document.theme(), space)
+            .expect("a chart reads")
+            .expect("a chart")
+    }
+
+    /// `f` applied to `data` with what it is drawn against.
+    pub(crate) fn with<R>(&self, data: &ChartData<'_>, f: impl FnOnce(&Chart<'_, '_>) -> R) -> R {
+        self.with_text(data, &HeuristicTextMeasurer, None, f)
+    }
+
+    /// `f` applied to `data` laid out with `measurer`, its text drawn where `equations`
+    /// stands for fonts given.
+    pub(crate) fn with_text<R>(
+        &self,
+        data: &ChartData<'_>,
+        measurer: &dyn TextMeasurer,
+        equations: Option<&EquationFace<'_>>,
+        f: impl FnOnce(&Chart<'_, '_>) -> R,
+    ) -> R {
+        let schemes = self.document.theme();
+        let palette = schemes.palette().expect("a palette");
+        let mut list = DisplayList::new(960.0, 540.0).expect("a list");
+        let mut faces = Faces::default();
+        let paints = Paints {
+            palette: &palette,
+            rels: &self.rels,
+            resources: &self.document.files,
+            linked: None,
+        };
+        let style = StyleLook::read(data, &paints, schemes.formats).expect("a style");
+        let theme = chart_theme(data, &style, &palette).expect("a theme");
+        let env = Env {
+            palette,
+            default_language: self.document.default_language(),
+            drawing_defaults: DRAWING_DEFAULTS,
+            resources: &self.document.files,
+            linked: None,
+            rels: &self.rels,
+            schemes,
+            style,
+            theme,
+            measurer,
+            equations,
+            ui_language: self.ui_language,
+            marks: None,
+            places: RefCell::default(),
+            sink: RefCell::new(Sink {
+                list: &mut list,
+                faces: &mut faces,
+                notes: Vec::new(),
+                copies_left: MAX_CHART_COPIES,
+                parts: Vec::new(),
+            }),
+        };
+        f(&Chart {
+            data,
+            env: &env,
+            dates: None,
+        })
+    }
+
+    /// Everything `data` draws in a frame `w` by `h` px.
+    pub(crate) fn draw(&self, data: &ChartData<'_>, w: f64, h: f64) -> Vec<Item> {
+        self.with(data, |chart| chart_items(chart, w, h).expect("a chart"))
+    }
+
+    /// What drawing `data` in a frame `w` by `h` px reports as left out or approximated.
+    pub(crate) fn notes(&self, data: &ChartData<'_>, w: f64, h: f64) -> Vec<&'static str> {
+        self.with(data, |chart| {
+            chart_items(chart, w, h).expect("a chart");
+            chart.env.sink.borrow().notes.clone()
+        })
+    }
+
+    /// [`Rig::with`] with the chart's text measured and drawn in DejaVu Sans, which stands
+    /// for Calibri and Arial.
+    pub(crate) fn with_fonts<R>(
+        &self,
+        data: &ChartData<'_>,
+        f: impl FnOnce(&Chart<'_, '_>) -> R,
+    ) -> R {
+        let bytes = include_bytes!("../../../../testing/fixtures/fonts/DejaVuSans.ttf");
+        let mut resolver = BufferFontResolver::new();
+        for family in ["Calibri", "Arial"] {
+            resolver.insert(
+                family,
+                FontFace::from_bytes(bytes.to_vec(), 0).expect("a face"),
+            );
+        }
+        let mapping = FontMapping::new();
+        let scripts = ScriptFontContext::new(BTreeMap::new(), BTreeMap::new());
+        let measurer = PairedTextMeasurer::new(&resolver, &scripts, &mapping, CjkPlatform::Other);
+        let equations = EquationFace::new(MathFontSource::bundled);
+        self.with_text(data, &measurer, Some(&equations), f)
+    }
+
+    /// [`Rig::draw`] with the chart's text measured and drawn in DejaVu Sans.
+    pub(crate) fn draw_text(&self, data: &ChartData<'_>, w: f64, h: f64) -> Vec<Item> {
+        self.with_fonts(data, |chart| chart_items(chart, w, h).expect("a chart"))
+    }
+
+    /// The plot the layout puts `data` in, its text measured in DejaVu Sans.
+    pub(crate) fn plot_text(&self, data: &ChartData<'_>, w: f64, h: f64) -> super::scale::Rect {
+        self.with_fonts(data, |chart| {
+            super::layout::chart_layout(chart, w, h)
+                .expect("a layout")
+                .plot
+        })
+    }
+}
+
+/// An `a:ln` read from `xml` (its namespaces given), for a series or an axis to state.
+pub(crate) fn line(fragment: &str) -> a::LineProperties {
+    xml(fragment)
+}
+
+/// An `a:effectLst` read from `fragment`.
+pub(crate) fn effects(fragment: &str) -> a::EffectList {
+    xml(fragment)
+}
+
+/// A text body read from `fragment`, for an axis, a legend or labels to state.
+pub(crate) fn body(fragment: &str) -> a::TextBody {
+    xml(fragment)
+}
+
+/// A text body whose paragraphs state `pt` as their size.
+pub(crate) fn sized(pt: u32) -> a::TextBody {
+    body(&format!(
+        r#"<a:txBody><a:bodyPr/><a:p><a:pPr><a:defRPr sz="{}"/></a:pPr><a:endParaRPr/></a:p></a:txBody>"#,
+        pt * 100
+    ))
+}

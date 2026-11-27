@@ -1,0 +1,675 @@
+//! `a:scene3d` and `a:sp3d` drawn as `PowerPoint` draws them (SlideGlance
+//! 1's `three_d/`).
+//!
+//! A 3D shape is a face seen through a camera and lit by a rig:
+//!
+//! | The file says | This draws |
+//! | --- | --- |
+//! | `a:camera` and its `a:rot` | the face turned by the camera's rotation and, through a perspective lens, drawn as the projected path of its outline; or its depth sheared onto the slide by an oblique camera, or drawn toward the eye of a legacy perspective one |
+//! | `a:lightRig` and `@prstMaterial` | every surface lit by the measured rig, turned by its direction or by its own `a:rot`: the face, each side and each part of a bevel by the direction it faces in the shape's own space, since the rig turns with the shape |
+//! | `@extrusionH` | the sides between the face and its back, the ones facing the viewer, in the extrusion colour lit by the pair's side row as the eye sees each |
+//! | `a:bevelT` | a band inside the outline whose colour follows the preset's profile; under any camera but one looking straight at the face, the profile in depth, from the outline as far behind the face as the bevel is high up to the face, the extrusion's sides starting behind it |
+//! | a camera behind the shape | its back face, with `a:bevelB` as its band, in place of the front, lit by the rig's back lights |
+//! | `@contourW` | a stroke around the face |
+//! | `@prstMaterial="legacyWireframe"` | the solid's edges alone, in black hairlines, with the contour |
+//!
+//! A shape with an `a:sp3d` and no `a:scene3d` is drawn flat: that is
+//! what PowerPoint drew for a bevel with no scene. The numbers are rows of
+//! [`table`].
+//!
+//! # What it does not do
+//!
+//! Under a perspective camera the face's text, picture fill and bevel
+//! keep the nearest affine matrix, since a display list has no projective
+//! one. Straight on a bevel lies flat on its face, the sides run the whole
+//! depth, and `a:bevelB` is drawn only when the camera shows the back.
+
+mod bevel;
+pub(crate) mod camera;
+mod compose;
+mod light;
+mod sheen;
+mod sides;
+pub mod spec;
+/// The preset rows; a chart style bar's bevel reads its profile through
+/// [`table::bevel_slopes`] and [`table::BEVEL_SAMPLES`].
+pub(crate) mod table;
+mod wire;
+pub(crate) mod words;
+
+#[cfg(test)]
+mod tests;
+
+use slideglance_color::{ResolvedColor, Rgb};
+use slideglance_draw::{
+    Affine, Clip, DrawError, EdgeMode, FillRule, Filter, FilterSpace, Group, Input, Item, Paint,
+    Path, PathItem, Primitive, Rect, Stroke, Transfer,
+};
+
+use crate::effects::items_bbox;
+use crate::polygons;
+use crate::spec::FillSpec;
+use bevel::{BevelLight, Raised};
+use camera::Projection;
+use light::{Lighting, Shade, Vec3};
+use sheen::Face;
+use sides::Extrusion;
+
+pub use compose::compose;
+pub use spec::{ThreeD, of_cell, read};
+
+/// What a shape's 3D scene adds, in the order it is painted.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(crate) struct Scene {
+    /// Painted before the face, in the shape's own coordinates: the
+    /// extrusion's sides.
+    pub behind: Vec<Item>,
+    /// Painted after the face, in the face's coordinates (inside
+    /// [`Scene::face_transform`]): the bevel and the contour.
+    pub over: Vec<Item>,
+    /// The shade lighting the face (its fill and its line).
+    pub face_shade: Option<Shade>,
+    /// The map turning the face, its bevel and its text as the camera sees
+    /// them, or `None` when the camera shows the face as it is.
+    pub face_transform: Option<Affine>,
+    /// The visible face (the front, or the back when the camera stands
+    /// behind the shape) projected onto the slide, in the shape's own
+    /// coordinates: what the face is painted as in place of its geometry
+    /// inside [`Scene::face_transform`], which no affine map draws exactly
+    /// under perspective or from behind. `None` when the map is exact.
+    pub face_path: Option<Path>,
+    /// Painted over the projected face, in the shape's own coordinates:
+    /// the face's colour across it where the eye's direction changes from
+    /// point to point under perspective; `None` when the face is one
+    /// colour.
+    pub face_sheen: Option<Item>,
+    /// Where the flat face shows when a translucent material's bevel
+    /// would otherwise lie over it: the outline inset by the bevel's
+    /// width, in the face's coordinates; a projected face takes it mapped
+    /// by [`Scene::face_transform`], where the bevel is drawn. `None` when
+    /// the bevel covers the face it lies on.
+    pub face_clip: Option<Clip>,
+    /// Whether the bevels are drawn where they lie in depth, in
+    /// [`Scene::behind`]: then [`Scene::face_path`] is already the face
+    /// inside them and takes no clip.
+    pub raised: bool,
+}
+
+/// The paths a shape's geometry draws, and what its 3D scene is lit from.
+pub(crate) struct Outline<'a> {
+    /// Every path the geometry fills or strokes.
+    pub paths: &'a [&'a Path],
+    /// The paths it strokes, which a contour follows.
+    pub strokes: &'a [&'a Path],
+    /// The area the geometry encloses, which cuts the bevel.
+    pub clip: &'a Clip,
+    /// The shape's own fill: the bevel is lit from its colour, the
+    /// extrusion takes it where `a:extrusionClr` names none, and a solid
+    /// one shades a projected face.
+    pub fill: &'a FillSpec,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl ThreeD {
+    /// The map turning a face `w` by `h` (and its text) as the camera sees
+    /// it: what the shape's text is drawn under, after the scene's own
+    /// items. `None` when the camera shows the face as it is.
+    pub(crate) fn face_transform(&self, w: f64, h: f64) -> Option<Affine> {
+        let projection = Projection::of(&self.scene, self.placing, w, h);
+        let front = projection.shows_front();
+        if projection.is_perspective() || !front {
+            Some(Affine::new(projection.plane_matrix(
+                w,
+                h,
+                self.plane(front),
+            )))
+        } else {
+            projection.face_matrix(w, h).map(Affine::new)
+        }
+    }
+
+    /// How far the extrusion and both bevels reach behind the face.
+    fn depth(&self) -> f64 {
+        let s = &self.shape;
+        s.extrusion
+            + s.bevel_top.as_ref().map_or(0.0, |b| b.height)
+            + s.bevel_bottom.as_ref().map_or(0.0, |b| b.height)
+    }
+
+    /// The plane of the face the camera sees: the front, or the back as
+    /// far back as the extrusion and both bevels reach.
+    fn plane(&self, front: bool) -> f64 {
+        if front { 0.0 } else { -self.depth() }
+    }
+}
+
+/// `face`, the items painting the flat `path` (its fill in `fill`) in a box `w` by `h` px,
+/// drawn inside `three_d`'s scene: the sides behind it, the face lit, its bevel over it. For
+/// a drawing that is no shape, such as a chart's 3D bubble.
+pub(crate) fn lit_face(
+    three_d: &ThreeD,
+    path: &Path,
+    fill: &FillSpec,
+    (width, height): (f64, f64),
+    face: Vec<Item>,
+) -> Result<Vec<Item>, DrawError> {
+    let clip = Clip {
+        path: path.clone(),
+        rule: FillRule::NonZero,
+        edges: EdgeMode::Smooth,
+    };
+    let paths = [path];
+    let outline = Outline {
+        paths: &paths,
+        strokes: &paths,
+        clip: &clip,
+        fill,
+        width,
+        height,
+    };
+    let scene = scene(three_d, &outline)?;
+    let mut out = scene.behind;
+    let mut inner = clipped(lit(face, scene.face_shade)?, scene.face_clip);
+    inner.extend(scene.over);
+    match scene.face_transform {
+        Some(transform) if !inner.is_empty() => {
+            let mut group = Group::new(inner);
+            group.transform = transform;
+            out.push(Item::Group(group));
+        }
+        _ => out.extend(inner),
+    }
+    Ok(out)
+}
+
+/// The scene `three_d` adds around a face whose geometry is `outline`.
+pub(crate) fn scene(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Scene, DrawError> {
+    let mut out = Scene::default();
+    if outline.paths.is_empty() {
+        return Ok(out);
+    }
+    let (width, height) = (outline.width, outline.height);
+    let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
+    let shape = &three_d.shape;
+    let depth = three_d.depth();
+    let lighting = Lighting::new(
+        &three_d.scene.rig,
+        &three_d.scene.direction,
+        &shape.material,
+    )
+    .turned(three_d.scene.rig_rotation.as_ref());
+    let lighting = if depth > 0.0 {
+        lighting
+    } else {
+        lighting.without_depth()
+    };
+
+    let front = projection.shows_front();
+    let base = fill_colour(outline.fill)
+        .unwrap_or_else(|| ResolvedColor::opaque(Rgb::new(0x9E, 0x9E, 0x9E)));
+    let polygons = polygons::polygons(outline.paths)?;
+    let plane = three_d.plane(front);
+    // The rig turns with the shape: a face turned by 30 or 40 degrees kept
+    // the colour it has seen straight on, so every surface is lit by its
+    // own direction in the shape's space, and seen from the eye's
+    // direction there, which moves only the specular lobes.
+    let view = projection.view_at([0.0, 0.0, plane]);
+    out.face_shade = Some(surface_shade(&lighting, front, view));
+    out.face_transform = three_d.face_transform(width, height);
+    out.raised = projection.turns_depth();
+    if out.raised {
+        raised(
+            three_d,
+            outline,
+            &projection,
+            &lighting,
+            base,
+            &polygons,
+            &mut out,
+        )?;
+    } else {
+        flat(
+            three_d,
+            outline,
+            &projection,
+            &lighting,
+            base,
+            &polygons,
+            &mut out,
+        )?;
+    }
+    Ok(out)
+}
+
+/// The rest of a scene whose camera looks straight at the face: the sides as deep as the extrusion and both bevels, from
+/// the face back, and the visible face's bevel flat on it.
+fn flat(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    projection: &Projection,
+    lighting: &Lighting,
+    base: ResolvedColor,
+    polygons: &[polygons::Polygon],
+    out: &mut Scene,
+) -> Result<(), DrawError> {
+    let (width, height) = (outline.width, outline.height);
+    let shape = &three_d.shape;
+    let front = projection.shows_front();
+    let plane = three_d.plane(front);
+    let depth = three_d.depth();
+    let view = projection.view_at([0.0, 0.0, plane]);
+    if projection.view_varies() || !front {
+        let path = sides::projected_path(polygons, projection, plane, width, height)?;
+        out.face_sheen = face_sheen(
+            outline,
+            polygons,
+            projection,
+            lighting,
+            front,
+            plane,
+            path.as_ref(),
+        )?;
+        // A legacy perspective camera draws the face where it is: only its
+        // colour changes across it, so the geometry stays the face.
+        if !projection.is_vanishing() {
+            out.face_path = path;
+        }
+    }
+    if depth > 0.0 {
+        out.behind = sides::extrusion_sides(&Extrusion {
+            polygons,
+            projection,
+            lighting,
+            colour: shape.extrusion_color.unwrap_or(base),
+            near: 0.0,
+            depth,
+            width,
+            height,
+        })?;
+    }
+    out.over.extend(contour(three_d, outline.strokes)?);
+    let bevel = if front {
+        shape.bevel_top.as_ref()
+    } else {
+        shape.bevel_bottom.as_ref()
+    };
+    if let Some(bevel) = bevel {
+        let fine = bevel_outline(outline)?;
+        let light = BevelLight {
+            bevel,
+            colour: base,
+            lighting,
+            max_width: width.min(height) / 2.0,
+            back: !front,
+            view: if front { view } else { mirrored(view) },
+        };
+        if let Some(band) = bevel::bevel(&fine, &light, outline.clip)? {
+            out.over.push(band.item);
+            if lighting.translucent() {
+                out.face_clip = Some(Clip {
+                    path: band.inner,
+                    rule: FillRule::NonZero,
+                    edges: EdgeMode::Smooth,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The rest of a scene whose camera moves depth on the slide (turned,
+/// perspective, oblique or legacy perspective), built as PowerPoint 16.114
+/// builds the solid (probe decks `tbevdepth` and `tbevcams`): a top
+/// bevel rises from the outline, as far behind the face as it is high, to
+/// the face; the sides run from there as deep as the extrusion; a bottom
+/// bevel closes them to the back face. A bevel alone draws no side: a
+/// matte square with a 20 pt bevel and no extrusion seen from (0, 45)
+/// ended at its outline on the far side, where sides as deep as the
+/// bevel drew 10 px past it, and its near edge lay where the bevel's
+/// profile bulges at that depth.
+fn raised(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    projection: &Projection,
+    lighting: &Lighting,
+    base: ResolvedColor,
+    polygons: &[polygons::Polygon],
+    out: &mut Scene,
+) -> Result<(), DrawError> {
+    let (width, height) = (outline.width, outline.height);
+    let shape = &three_d.shape;
+    let front = projection.shows_front();
+    let plane = three_d.plane(front);
+    let top = shape.bevel_top.as_ref().map_or(0.0, |b| b.height);
+    let extrusion = shape.extrusion;
+    let mut pieces = Vec::new();
+    if extrusion > 0.0 {
+        pieces.extend(sides::extrusion_pieces(&Extrusion {
+            polygons,
+            projection,
+            lighting,
+            colour: shape.extrusion_color.unwrap_or(base),
+            near: -top,
+            depth: extrusion,
+            width,
+            height,
+        })?);
+    }
+    let fine = if shape.bevel_top.is_some() || shape.bevel_bottom.is_some() {
+        bevel_outline(outline)?
+    } else {
+        Vec::new()
+    };
+    let mut face_inner = None;
+    for (bevel, back, outer, inner) in [
+        (shape.bevel_top.as_ref(), false, -top, 0.0),
+        (
+            shape.bevel_bottom.as_ref(),
+            true,
+            -top - extrusion,
+            -three_d.depth(),
+        ),
+    ] {
+        let Some(bevel) = bevel else { continue };
+        let view = projection.view_at([0.0, 0.0, inner]);
+        let light = BevelLight {
+            bevel,
+            colour: base,
+            lighting,
+            max_width: width.min(height) / 2.0,
+            back,
+            view: if back { mirrored(view) } else { view },
+        };
+        let at = Raised {
+            projection,
+            centre: (width / 2.0, height / 2.0),
+            outer,
+            inner,
+        };
+        if let Some(band) = bevel::raised_bevel(&fine, &light, &at)? {
+            pieces.extend(band.pieces);
+            if back != front {
+                face_inner = Some((band.inner, band.inner_polygons));
+            }
+        }
+    }
+    out.behind = sides::painted(pieces);
+    let face_polygons = face_inner.as_ref().map_or(polygons, |(_, p)| p.as_slice());
+    if projection.view_varies() || !front {
+        let path = sides::projected_path(face_polygons, projection, plane, width, height)?;
+        out.face_sheen = face_sheen(
+            outline,
+            face_polygons,
+            projection,
+            lighting,
+            front,
+            plane,
+            path.as_ref(),
+        )?;
+        // A legacy perspective camera draws the face where it is.
+        if !projection.is_vanishing() {
+            out.face_path = path;
+        }
+    }
+    if let Some((inner, _)) = face_inner {
+        out.face_clip = Some(Clip {
+            path: inner,
+            rule: FillRule::NonZero,
+            edges: EdgeMode::Smooth,
+        });
+    }
+    // The contour follows the outline where it lies in depth: in front of
+    // the top bevel's edge, or of the back's from behind. PowerPoint drew
+    // an oblique contour round the sheared outline, not over the bevel on
+    // the face.
+    let edge = if front { -top } else { -top - extrusion };
+    let strokes = polygons::polygons(outline.strokes)?;
+    if let Some(path) = sides::projected_path(&strokes, projection, edge, width, height)? {
+        out.behind.extend(contour(three_d, &[&path])?);
+    }
+    Ok(())
+}
+
+/// The outline a bevel is drawn along. A bevel's strip along each
+/// flattened edge is lit as one plane, so a curve is flattened finely
+/// enough that neighbouring strips turn by at most about 2 degrees on a
+/// circle as wide as the shape's shorter side; at the outline's own
+/// tolerance a domed 3D bubble showed its strips as facets.
+fn bevel_outline(outline: &Outline<'_>) -> Result<Vec<polygons::Polygon>, DrawError> {
+    let radius = outline.width.min(outline.height) / 2.0;
+    polygons::polygons_within(
+        outline.paths,
+        (radius * BEVEL_TURN).clamp(MIN_TOLERANCE, polygons::TOLERANCE),
+    )
+}
+
+/// A solid face's colour across it where the eye's direction changes
+/// over it, painted as `path`.
+fn face_sheen(
+    outline: &Outline<'_>,
+    polygons: &[polygons::Polygon],
+    projection: &Projection,
+    lighting: &Lighting,
+    front: bool,
+    plane: f64,
+    path: Option<&Path>,
+) -> Result<Option<Item>, DrawError> {
+    let (FillSpec::Solid(colour), Some(path)) = (outline.fill, path) else {
+        return Ok(None);
+    };
+    let face = Face {
+        polygons,
+        projection,
+        lighting,
+        front,
+        plane,
+        width: outline.width,
+        height: outline.height,
+    };
+    sheen::face_sheen(&face, *colour, path)
+}
+
+/// How far a flattened curve may stray, as a share of the radius, for its
+/// edges to turn by 2 degrees: `1 - cos 1 degree`.
+const BEVEL_TURN: f64 = 1.523e-4;
+
+/// The finest a bevel's outline is flattened, in px.
+const MIN_TOLERANCE: f64 = 0.004;
+
+/// The shade of the face (the front, or the back seen from behind) seen
+/// from `view`.
+fn surface_shade(lighting: &Lighting, front: bool, view: Vec3) -> Shade {
+    if front {
+        lighting.shade_seen([0.0, 0.0, 1.0], view)
+    } else {
+        lighting.shade_back([0.0, 0.0, 1.0], mirrored(view))
+    }
+}
+
+/// A direction reflected through the face's plane: how a back surface's
+/// normal and view are handed to the back row.
+const fn mirrored(v: Vec3) -> Vec3 {
+    [v[0], v[1], -v[2]]
+}
+
+/// `items` (the face) lit by `shade`: each channel times its gain plus
+/// what the lights add, computed in sRGB over the face's box grown by a
+/// tenth each side, and its opacity times a translucent material's.
+/// Items covering no area are left unlit.
+fn lit(items: Vec<Item>, shade: Option<Shade>) -> Result<Vec<Item>, DrawError> {
+    let Some(shade) = shade else {
+        return Ok(items);
+    };
+    let Some(bbox) = items_bbox(&items) else {
+        return Ok(items);
+    };
+    let region = Rect::new(
+        bbox.x - bbox.width * 0.1,
+        bbox.y - bbox.height * 0.1,
+        bbox.width * 1.2,
+        bbox.height * 1.2,
+    );
+    if !region.has_area() {
+        return Ok(items);
+    }
+    let channel = |k: usize| Transfer::Linear {
+        slope: shade.gain[k],
+        intercept: shade.added[k] / 255.0,
+    };
+    let filter = Filter::new(
+        region,
+        vec![Primitive::ComponentTransfer {
+            input: Input::SourceGraphic,
+            r: channel(0),
+            g: channel(1),
+            b: channel(2),
+            a: if shade.translucent() {
+                Transfer::Linear {
+                    slope: shade.alpha,
+                    intercept: 0.0,
+                }
+            } else {
+                Transfer::Identity
+            },
+        }],
+    )?
+    .with_space(FilterSpace::Srgb);
+    let mut group = Group::new(items);
+    group.filter = Some(Box::new(filter));
+    Ok(vec![Item::Group(group)])
+}
+
+/// `items` cut to `clip`, or as they are without one.
+fn clipped(items: Vec<Item>, clip: Option<Clip>) -> Vec<Item> {
+    match clip {
+        Some(clip) if !items.is_empty() => {
+            let mut group = Group::new(items);
+            group.clip = Some(clip);
+            vec![Item::Group(group)]
+        }
+        _ => items,
+    }
+}
+
+/// The contour: each stroked path of the geometry stroked at the contour's
+/// width in its colour (black where it names none), unfilled.
+fn contour(three_d: &ThreeD, strokes: &[&Path]) -> Result<Vec<Item>, DrawError> {
+    let width = three_d.shape.contour_width;
+    if width <= 0.0 {
+        return Ok(Vec::new());
+    }
+    let colour = three_d
+        .shape
+        .contour_color
+        .map_or_else(|| ResolvedColor::opaque(Rgb::new(0, 0, 0)), bevel::opaque);
+    strokes
+        .iter()
+        .map(|path| {
+            Ok(Item::Path(PathItem::stroked(
+                (*path).clone(),
+                Stroke::new(Paint::Solid(colour), width)?,
+            )))
+        })
+        .collect()
+}
+
+/// The shape's own fill colour, what a bevel is lit from and an
+/// extrusion defaults to: a solid fill's colour, a gradient's first stop
+/// as stated.
+fn fill_colour(fill: &FillSpec) -> Option<ResolvedColor> {
+    match fill {
+        FillSpec::Solid(colour) => Some(*colour),
+        FillSpec::Gradient(gradient) => gradient.stops.first().map(|stop| stop.color),
+        _ => None,
+    }
+}
+
+impl ThreeD {
+    /// Where a shadow of the shape `w` by `h` is drawn: the map laying the
+    /// flat shadow, in the shape's box, on the backdrop plane as the camera
+    /// sees it, or `None` when the plane faces away from the camera, which
+    /// draws no shadow. The plane passes through the shape's top-left
+    /// corner moved by the backdrop's anchor, at the anchor's depth, or
+    /// without a backdrop at the back of the shape's depth facing the
+    /// viewer; the shadow's downward axis lies along `up` and its across
+    /// axis along `up × norm`.
+    ///
+    /// Measured in PowerPoint 16.114 (`three-d-placement`, `shadow`): an
+    /// anchor of one inch across or down moved the shadow 96 px, an `up`
+    /// along `x`, `-x` or `-y` turned it about the shape's top-left corner
+    /// by a quarter turn either way or a half turn, a plane tilted 45
+    /// degrees drew it 0.707 times as tall under `orthographicFront`, one
+    /// facing away drew none, and under `perspectiveFront` a shape 1 inch
+    /// deep drew its shadow as small as a backdrop anchored 1 inch behind.
+    pub(crate) fn shadow_plane(&self, w: f64, h: f64) -> Option<Affine> {
+        let backdrop = self.scene.backdrop;
+        let (anchor, norm, up) = match backdrop {
+            Some(b) => (b.anchor, b.norm, b.up),
+            None => ([0.0, 0.0, -self.depth()], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        };
+        let n = unit(norm)?;
+        let along = light::dot(up, n);
+        let y = unit([
+            up[0] - along * n[0],
+            up[1] - along * n[1],
+            up[2] - along * n[2],
+        ])?;
+        let x = cross(y, n);
+        let projection = Projection::of(&self.scene, self.placing, w, h);
+        let origin = [anchor[0] - w / 2.0, anchor[1] - h / 2.0, anchor[2]];
+        if !projection.faces_viewer_at(n, origin) {
+            return None;
+        }
+        let at = |u: f64, v: f64| {
+            let p = [
+                origin[0] + u * x[0] + v * y[0],
+                origin[1] + u * x[1] + v * y[1],
+                origin[2] + u * x[2] + v * y[2],
+            ];
+            let (px, py) = projection.project(p);
+            (px + w / 2.0, py + h / 2.0)
+        };
+        Some(Affine::new(fit_corners(at, w, h)))
+    }
+}
+
+fn unit(v: [f64; 3]) -> Option<[f64; 3]> {
+    let len = light::dot(v, v).sqrt();
+    (len > f64::EPSILON).then(|| [v[0] / len, v[1] / len, v[2] / len])
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The affine map (`a b c d e f`) nearest, by least squares over the four
+/// corners of a box `w` by `h`, to `at`: exact where `at` is affine.
+// The matrix entries keep the names SVG gives them.
+#[allow(clippy::many_single_char_names)]
+fn fit_corners(at: impl Fn(f64, f64) -> (f64, f64), w: f64, h: f64) -> [f64; 6] {
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    let corners = [(-cx, -cy), (cx, -cy), (cx, cy), (-cx, cy)];
+    let mapped = corners.map(|(u, v)| at(u + cx, v + cy));
+    let mean = |k: fn((f64, f64)) -> f64| mapped.iter().map(|&p| k(p)).sum::<f64>() / 4.0;
+    let (mx, my) = (mean(|p| p.0), mean(|p| p.1));
+    let along = |k: fn((f64, f64)) -> f64, axis: usize, span: f64| {
+        if span <= f64::EPSILON {
+            0.0
+        } else {
+            corners
+                .iter()
+                .zip(mapped)
+                .map(|(&c, p)| if axis == 0 { c.0 } else { c.1 } * k(p))
+                .sum::<f64>()
+                / (4.0 * span * span)
+        }
+    };
+    let (a, c) = (along(|p| p.0, 0, cx), along(|p| p.0, 1, cy));
+    let (b, d) = (along(|p| p.1, 0, cx), along(|p| p.1, 1, cy));
+    [a, b, c, d, mx - a * cx - c * cy, my - b * cx - d * cy]
+}

@@ -1,0 +1,613 @@
+//! What edit mode draws over a slide and asks on every pointer move: each element's frame
+//! turned and flipped as it is drawn, the outline a press is tested against, the yellow
+//! adjust handles and the connection sites in slide coordinates.
+//!
+//! The answers are recorded while the slide is drawn ([`Renderer::records_elements`]),
+//! from the values the drawing itself used: the element's authored frame, the map from its
+//! parent's space to the slide, its geometry with its adjust values, whether it paints a fill
+//! and how wide its line is. A press is then tested against the outline ([`hits`]), not the
+//! box: the geometry's own paths flattened once into slide px, filled by the non-zero rule as
+//! the drawing fills them, and its line widened by a tolerance the caller states.
+//!
+//! Recorded: shapes, connectors, pictures, graphic frames (by their box) and groups (their own
+//! frame, for the selection; a press lands on their members), in a part's own shape tree; ink
+//! is not recorded. The shapes a chart or a diagram frame draws inside itself are part of the
+//! frame and are not recorded. A transform effect, a 3D face turn and a filter are not part of
+//! the frame an edit changes and are left out of it.
+//!
+//! Each record also carries what edit mode must not offer: the locks the element's
+//! non-visual properties state ([`Locks`]) and whether it holds content kept as written
+//! ([`ElementGeometry::preserved`]); a table frame carries its cells as they are drawn
+//! ([`CellFrame`]), so a press can pick a cell and its words be edited. An adjust drag draws
+//! the outline its new values give ([`ElementGeometry::outline_with`]).
+//!
+//! Which element a press selects among overlapping ones (the topmost, a no-fill shape's
+//! inside, the text area, how near a line counts) is a reading the editor's design leaves to
+//! PowerPoint (`slideglance-editor` interactions.md, 「측정 항목」): [`HitRule`] states each of
+//! those choices, and [`pick`] takes the topmost hit under the rule.
+//!
+//! [`Renderer::records_elements`]: crate::renderer::Renderer::records_elements
+
+use std::collections::BTreeMap;
+
+use slideglance_draw::{Affine, Point, Rect};
+use typecore_model::element::{ElementKind, Locks};
+use typecore_model::geometry::{AdjustHandle, Definition, PathFill};
+
+use super::shape_edit::{PictureCrop, WarpFrame};
+use crate::geometry::Geometry;
+use crate::transform::Frame;
+use crate::units::EMU_PER_PX;
+
+mod locks;
+
+pub(crate) use locks::{Walk, preserved};
+
+/// How far a flattened outline may stray from the curve it stands for, in slide px.
+const FLATTENING: f64 = 0.05;
+
+/// An element's frame as its `a:xfrm` states it, in px on its parent's space.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ElementFrame {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Clockwise, in degrees.
+    pub rotation: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+}
+
+impl From<Frame> for ElementFrame {
+    fn from(f: Frame) -> Self {
+        ElementFrame {
+            x: f.x,
+            y: f.y,
+            width: f.w,
+            height: f.h,
+            rotation: f.rotation,
+            flip_h: f.flip_h,
+            flip_v: f.flip_v,
+        }
+    }
+}
+
+impl ElementFrame {
+    /// The map from the element's own box to its parent's space, turn and flip included.
+    #[must_use]
+    pub fn affine(&self) -> Affine {
+        self.frame().affine()
+    }
+
+    pub(crate) fn frame(&self) -> Frame {
+        Frame {
+            x: self.x,
+            y: self.y,
+            w: self.width,
+            h: self.height,
+            rotation: self.rotation,
+            flip_h: self.flip_h,
+            flip_v: self.flip_v,
+        }
+    }
+}
+
+/// One path of an element's outline, flattened, in slide px.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlinePart {
+    pub points: Vec<Point>,
+    pub closed: bool,
+    /// The path encloses an area (`@fill` other than `none`).
+    pub fills: bool,
+    /// The path draws the line (`@stroke`).
+    pub strokes: bool,
+}
+
+/// One cell of a table as it is drawn: the cell that starts a merge covers the rows and
+/// columns it spans, and a cell a merge hides has no frame of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CellFrame {
+    /// The row and the grid column it starts in, as `SlideText::body` names a cell's words.
+    pub row: usize,
+    pub column: usize,
+    /// How many rows and grid columns it covers.
+    pub rows: usize,
+    pub columns: usize,
+    /// Its box in the table frame's own box, px.
+    pub rect: Rect,
+}
+
+/// One connection site of an element, on the part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedSite {
+    /// The index `a:stCxn@idx` and `a:endCxn@idx` name.
+    pub index: usize,
+    pub at: Point,
+    /// The direction a connector leaves the site in, clockwise from the part's x axis, in
+    /// degrees: the site's own angle turned and mirrored with the element.
+    pub angle: f64,
+}
+
+/// One adjust handle of an element, on the part.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedHandle {
+    pub index: usize,
+    pub at: Point,
+    /// The handle in the element's own box, in EMU: its axes, ranges and values.
+    pub handle: AdjustHandle,
+}
+
+/// What edit mode knows of one drawn element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ElementGeometry {
+    /// The element's key, as its group in the display list carries it.
+    pub key: String,
+    /// The key of the outermost group it is drawn inside, its own on the part's tree.
+    pub top: String,
+    /// Whether the part that drew it is the element's own part: true for an element of the
+    /// slide itself; false for a master's or a layout's shape drawn on it, which the slide
+    /// does not edit.
+    pub own_part: bool,
+    pub kind: ElementKind,
+    pub frame: ElementFrame,
+    /// True when the element states no `a:xfrm` of its own and takes its frame from the
+    /// slide layout's or the master's placeholder: a move or a resize then writes a frame the
+    /// element did not have.
+    pub frame_inherited: bool,
+    /// The map from the element's parent's space to the slide, px.
+    pub to_slide: Affine,
+    /// Its geometry; `None` for one drawn by its box (a graphic frame, ink) or stating none.
+    pub definition: Option<Definition>,
+    /// The adjust values its `a:avLst` states.
+    pub adjust: BTreeMap<String, f64>,
+    /// Whether it paints its inside.
+    pub fills: bool,
+    /// The width of its line on the slide, px; zero for no line.
+    pub line_width: f64,
+    /// The rectangle its words are set in, in its own box, px; `None` for no text.
+    pub text: Option<Rect>,
+    /// The frame its text's warp is evaluated in; `None` for text with no warp.
+    pub warp: Option<WarpFrame>,
+    /// A picture's crop as drawn; `None` for an element that is not a drawn picture.
+    pub crop: Option<PictureCrop>,
+    /// The locks its non-visual properties state.
+    pub locks: Locks,
+    /// True when it holds content kept as written (`Preserved`): edit mode only moves,
+    /// resizes and deletes it, and draws neither its rotation nor its adjust handles.
+    pub preserved: bool,
+    /// The cells of a table frame, row by row; empty for any other element.
+    pub cells: Vec<CellFrame>,
+    outline: Vec<OutlinePart>,
+}
+
+impl ElementGeometry {
+    /// The map from the element's own box to the slide, turn and flip included.
+    #[must_use]
+    pub fn box_to_slide(&self) -> Affine {
+        self.to_slide.then(self.frame.frame().affine())
+    }
+
+    /// The corners of the element's box on the slide, from its top left clockwise as the box
+    /// stands unflipped: a flip mirrors the element inside its box and leaves the box where
+    /// it is.
+    #[must_use]
+    pub fn corners(&self) -> [Point; 4] {
+        let f = self.frame.frame();
+        let turned = self.to_slide.then(
+            Frame {
+                flip_h: false,
+                flip_v: false,
+                ..f
+            }
+            .affine(),
+        );
+        [(0.0, 0.0), (f.w, 0.0), (f.w, f.h), (0.0, f.h)]
+            .map(|(x, y)| turned.apply(Point::new(x, y)))
+    }
+
+    /// The centre of the element's box on the slide, which it turns about.
+    #[must_use]
+    pub fn centre(&self) -> Point {
+        let f = self.frame.frame();
+        self.box_to_slide().apply(Point::new(f.w / 2.0, f.h / 2.0))
+    }
+
+    /// The middle of the edge the box's top is drawn on and the point `distance` px beyond it,
+    /// away from the centre: where a rotation handle is drawn. A flip turns the top to the
+    /// other side of the box, and the handle goes with it: below the bottom edge for a
+    /// vertical flip, on the top edge for a horizontal one. The caller states the distance in
+    /// slide px, its own screen distance divided by its zoom.
+    #[must_use]
+    pub fn rotation_handle(&self, distance: f64) -> (Point, Point) {
+        let w = self.frame.width;
+        let at = self.box_to_slide();
+        let top = at.apply(Point::new(w / 2.0, 0.0));
+        let centre = self.centre();
+        let (dx, dy) = (top.x - centre.x, top.y - centre.y);
+        let len = libm::hypot(dx, dy);
+        // A box with no height has its top on its centre; the handle goes the way the box's
+        // upward axis is drawn, which the flip and the turn change.
+        let (ux, uy) = if len > 0.0 {
+            (dx / len, dy / len)
+        } else {
+            let up = at.apply(Point::new(w / 2.0, -1.0));
+            let (dx, dy) = (up.x - top.x, up.y - top.y);
+            let len = libm::hypot(dx, dy);
+            if len > 0.0 {
+                (dx / len, dy / len)
+            } else {
+                (0.0, -1.0)
+            }
+        };
+        (
+            top,
+            Point::new(top.x + ux * distance, top.y + uy * distance),
+        )
+    }
+
+    /// The slide point `p` in the element's own box, px; `None` for a box with no extent.
+    #[must_use]
+    pub fn to_box(&self, p: Point) -> Option<Point> {
+        self.box_to_slide().inverse().map(|inv| inv.apply(p))
+    }
+
+    /// Every connection site of the element's geometry on the slide, in the geometry's order.
+    #[must_use]
+    pub fn connection_sites(&self) -> Vec<PlacedSite> {
+        let Some(def) = &self.definition else {
+            return Vec::new();
+        };
+        let f = self.frame.frame();
+        let at = self.box_to_slide();
+        def.connection_sites(f.w * EMU_PER_PX, f.h * EMU_PER_PX, &self.adjust)
+            .into_iter()
+            .enumerate()
+            .map(|(index, site)| {
+                let p = Point::new(site.x / EMU_PER_PX, site.y / EMU_PER_PX);
+                let (s, c) = libm::sincos((site.angle / 60_000.0).to_radians());
+                PlacedSite {
+                    index,
+                    at: at.apply(p),
+                    angle: direction(at, c, s),
+                }
+            })
+            .collect()
+    }
+
+    /// Every adjust handle of the element's geometry on the slide, in the geometry's order.
+    #[must_use]
+    pub fn adjust_handles(&self) -> Vec<PlacedHandle> {
+        let Some(def) = &self.definition else {
+            return Vec::new();
+        };
+        let f = self.frame.frame();
+        let at = self.box_to_slide();
+        def.adjust_handles(f.w * EMU_PER_PX, f.h * EMU_PER_PX, &self.adjust)
+            .into_iter()
+            .enumerate()
+            .map(|(index, handle)| {
+                let (x, y) = handle.position();
+                PlacedHandle {
+                    index,
+                    at: at.apply(Point::new(x / EMU_PER_PX, y / EMU_PER_PX)),
+                    handle,
+                }
+            })
+            .collect()
+    }
+
+    /// The adjust values handle `index` sets when dragged to the slide point `p`
+    /// ([`Definition::adjust_to`]); `None` for no such handle or a box with no extent.
+    #[must_use]
+    pub fn adjust_to(&self, index: usize, p: Point) -> Option<BTreeMap<String, f64>> {
+        let def = self.definition.as_ref()?;
+        let f = self.frame.frame();
+        let local = self.to_box(p)?;
+        def.adjust_to(
+            index,
+            f.w * EMU_PER_PX,
+            f.h * EMU_PER_PX,
+            &self.adjust,
+            (local.x * EMU_PER_PX, local.y * EMU_PER_PX),
+        )
+    }
+
+    /// The outline a press is tested against, flattened in slide px; empty for a group.
+    #[must_use]
+    pub fn outline(&self) -> &[OutlinePart] {
+        &self.outline
+    }
+
+    /// The outline the element's geometry draws with the adjust values `adjust` in place of
+    /// its own, flattened in slide px: what an adjust drag previews. An element with no
+    /// definition keeps its outline.
+    #[must_use]
+    pub fn outline_with(&self, adjust: &BTreeMap<String, f64>) -> Vec<OutlinePart> {
+        match (&self.definition, self.kind) {
+            (Some(def), kind) if kind != ElementKind::Group => {
+                let geometry = Geometry::defined(def.clone(), adjust.clone());
+                let f = self.frame.frame();
+                outline(Some(&geometry), f.w, f.h, self.box_to_slide())
+            }
+            _ => self.outline.clone(),
+        }
+    }
+
+    /// The cell the slide point `p` is in; `None` outside every cell or for an element with
+    /// none.
+    #[must_use]
+    pub fn cell_at(&self, p: Point) -> Option<&CellFrame> {
+        let local = self.to_box(p)?;
+        self.cells.iter().find(|c| {
+            local.x >= c.rect.x
+                && local.x <= c.rect.right()
+                && local.y >= c.rect.y
+                && local.y <= c.rect.bottom()
+        })
+    }
+
+    /// The corners of `cell` on the slide, from its top left clockwise as the table stands.
+    #[must_use]
+    pub fn cell_corners(&self, cell: &CellFrame) -> [Point; 4] {
+        let at = self.box_to_slide();
+        let r = cell.rect;
+        [
+            (r.x, r.y),
+            (r.right(), r.y),
+            (r.right(), r.bottom()),
+            (r.x, r.bottom()),
+        ]
+        .map(|(x, y)| at.apply(Point::new(x, y)))
+    }
+
+    /// Which part of the element the slide point `p` is on under `rule`, the line first;
+    /// `None` where it is on none.
+    #[must_use]
+    pub fn hit(&self, p: Point, rule: &HitRule) -> Option<HitPart> {
+        if self.kind == ElementKind::Group {
+            return None;
+        }
+        let reach = self.line_width / 2.0 + rule.tolerance;
+        if self.line_width > 0.0
+            && self
+                .outline
+                .iter()
+                .filter(|o| o.strokes)
+                .any(|o| distance(o, p) <= reach)
+        {
+            return Some(HitPart::Line);
+        }
+        let inside = winding(&self.outline, p) != 0;
+        if inside && self.fills {
+            return Some(HitPart::Fill);
+        }
+        if let (Some(text), Some(local)) = (self.text, self.to_box(p))
+            && local.x >= text.x
+            && local.x <= text.right()
+            && local.y >= text.y
+            && local.y <= text.bottom()
+        {
+            return Some(HitPart::Text);
+        }
+        (inside && rule.unfilled_inside).then_some(HitPart::Inside)
+    }
+}
+
+/// The direction `(c, s)` in a box mapped by `at`, as an angle in degrees clockwise from the
+/// slide's x axis.
+fn direction(at: Affine, c: f64, s: f64) -> f64 {
+    let [a, b, cc, d, ..] = at.matrix();
+    let (x, y) = (a * c + cc * s, b * c + d * s);
+    let deg = libm::atan2(y, x).to_degrees();
+    if deg < 0.0 { deg + 360.0 } else { deg }
+}
+
+/// Which part of an element a press landed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitPart {
+    /// Within the line's half width and the tolerance of the outline it strokes.
+    Line,
+    /// Inside the area the element paints.
+    Fill,
+    /// Inside the rectangle its words are set in.
+    Text,
+    /// Inside the outline of an element that paints no fill there, counted only when
+    /// [`HitRule::unfilled_inside`] says so.
+    Inside,
+}
+
+/// The choices a hit test makes that PowerPoint's own behaviour settles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitRule {
+    /// How far beyond a line's half width a press still lands on it, slide px.
+    pub tolerance: f64,
+    /// Whether a press inside an element that paints no fill there lands on it.
+    pub unfilled_inside: bool,
+    /// Whether a master's or a layout's shape drawn on the slide can be hit.
+    pub templates: bool,
+}
+
+/// One element a press landed on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit<'e> {
+    pub element: &'e ElementGeometry,
+    pub part: HitPart,
+}
+
+/// Every element the slide point `(x, y)` lands on under `rule`, the topmost first: the
+/// reverse of drawing order. Linear in the slide's elements and the points of their outlines.
+#[must_use]
+pub fn hits<'e>(elements: &'e [ElementGeometry], x: f64, y: f64, rule: &HitRule) -> Vec<Hit<'e>> {
+    let p = Point::new(x, y);
+    elements
+        .iter()
+        .rev()
+        .filter(|e| e.own_part || rule.templates)
+        .filter_map(|e| e.hit(p, rule).map(|part| Hit { element: e, part }))
+        .collect()
+}
+
+/// The topmost element the slide point `(x, y)` lands on under `rule`.
+#[must_use]
+pub fn pick<'e>(
+    elements: &'e [ElementGeometry],
+    x: f64,
+    y: f64,
+    rule: &HitRule,
+) -> Option<Hit<'e>> {
+    hits(elements, x, y, rule).into_iter().next()
+}
+
+/// The non-zero winding number of the closed outline paths around `p`; an open path encloses
+/// its area as though closed, as a fill does.
+fn winding(outline: &[OutlinePart], p: Point) -> i32 {
+    let mut n = 0;
+    for part in outline.iter().filter(|o| o.fills) {
+        let pts = &part.points;
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            if a.y <= p.y {
+                if b.y > p.y && cross(a, b, p) > 0.0 {
+                    n += 1;
+                }
+            } else if b.y <= p.y && cross(a, b, p) < 0.0 {
+                n -= 1;
+            }
+        }
+    }
+    n
+}
+
+fn cross(a: Point, b: Point, p: Point) -> f64 {
+    (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)
+}
+
+/// How far `p` is from the polyline.
+fn distance(part: &OutlinePart, p: Point) -> f64 {
+    let pts = &part.points;
+    let segments = if part.closed {
+        pts.len()
+    } else {
+        pts.len().saturating_sub(1)
+    };
+    if pts.len() == 1 {
+        return libm::hypot(p.x - pts[0].x, p.y - pts[0].y);
+    }
+    (0..segments)
+        .map(|i| segment_distance(pts[i], pts[(i + 1) % pts.len()], p))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn segment_distance(a: Point, b: Point, p: Point) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    libm::hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+}
+
+/// What one element is recorded from.
+pub struct Record<'g> {
+    pub key: &'g str,
+    pub part_key: &'g str,
+    pub own_part: bool,
+    pub kind: ElementKind,
+    pub frame: Frame,
+    pub frame_inherited: bool,
+    pub to_slide: Affine,
+    /// The element's geometry; `None` records its box as its outline.
+    pub geometry: Option<&'g Geometry>,
+    pub fills: bool,
+    pub line_width: f64,
+    pub text: bool,
+    pub locks: Locks,
+}
+
+/// The record of an element of a part's own shape tree, keyed `<part>/<index>` and a `.` and
+/// an index a group deeper; `None` for one drawn inside a frame (`<part>/<index>/<index>`).
+/// `preserved` says whether it holds content kept as written, and `cells` are its table's
+/// cells.
+pub(crate) fn record(
+    r: Record<'_>,
+    preserved: bool,
+    cells: Vec<CellFrame>,
+) -> Option<ElementGeometry> {
+    let path = r.key.strip_prefix(r.part_key)?.strip_prefix('/')?;
+    if path.contains('/') {
+        return None;
+    }
+    let top = match path.split_once('.') {
+        Some((first, _)) => format!("{}/{first}", r.part_key),
+        None => r.key.to_owned(),
+    };
+    let (w, h) = (r.frame.w, r.frame.h);
+    let at = r.to_slide.then(r.frame.affine());
+    let outline = match r.kind {
+        ElementKind::Group => Vec::new(),
+        _ => outline(r.geometry, w, h, at),
+    };
+    let text = r.text.then(|| {
+        let (l, t, rr, b) = r
+            .geometry
+            .map_or((0.0, 0.0, 0.0, 0.0), |g| g.text_insets(w, h));
+        Rect::new(l, t, (w - l - rr).max(0.0), (h - t - b).max(0.0))
+    });
+    let (definition, adjust) = r
+        .geometry
+        .and_then(Geometry::definition)
+        .map_or((None, BTreeMap::new()), |(d, a)| {
+            (Some(d.clone()), a.clone())
+        });
+    Some(ElementGeometry {
+        key: r.key.to_owned(),
+        top,
+        own_part: r.own_part,
+        kind: r.kind,
+        frame: r.frame.into(),
+        frame_inherited: r.frame_inherited,
+        to_slide: r.to_slide,
+        definition,
+        adjust,
+        fills: r.fills,
+        line_width: r.line_width,
+        text,
+        warp: None,
+        crop: None,
+        locks: r.locks,
+        preserved,
+        cells,
+        outline,
+    })
+}
+
+/// The geometry's paths at `w` by `h`, mapped by `at` and flattened; the box for no geometry.
+fn outline(geometry: Option<&Geometry>, w: f64, h: f64, at: Affine) -> Vec<OutlinePart> {
+    let parts = match geometry.map(|g| g.parts(w, h)) {
+        Some(Ok(parts)) => parts
+            .into_iter()
+            .map(|p| (p.path, p.fill != PathFill::None, p.stroke))
+            .collect::<Vec<_>>(),
+        // A geometry that cannot be drawn is drawn as nothing, and is tested by its box.
+        Some(Err(_)) | None => match crate::geometry::rect_path(w, h) {
+            Ok(path) => vec![(path, true, true)],
+            Err(_) => Vec::new(),
+        },
+    };
+    let mut out = Vec::new();
+    for (path, fills, strokes) in parts {
+        let Ok(lines) = path.transformed(at).flatten(FLATTENING) else {
+            continue;
+        };
+        out.extend(lines.into_iter().map(|l| OutlinePart {
+            points: l.points,
+            closed: l.closed,
+            fills,
+            strokes,
+        }));
+    }
+    out
+}
