@@ -218,7 +218,7 @@ fn check_deck_path(path: &str) -> io::Result<()> {
     } else {
         Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("{path} is not a path inside the deck folder"),
+            format!("{path} is not a path inside the document folder"),
         ))
     }
 }
@@ -227,8 +227,8 @@ fn outside(name: &str, real: &Path, root: &Path) -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
         format!(
-            "{name} leads to {}, outside the deck folder {}; a symbolic link is followed only \
-             inside the deck",
+            "{name} leads to {}, outside the document folder {}; a symbolic link is followed \
+             only inside the document",
             real.display(),
             root.display()
         ),

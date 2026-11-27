@@ -355,7 +355,7 @@ impl Lint<'_> {
             Code::LintStatementSubset,
             span,
             format!(
-                "{text}: a deck module holds imports, literal constants, function components \
+                "{text}: a document module holds imports, literal constants, function components \
                  that return JSX and exports; a statement beyond them has no source an edit can \
                  change"
             ),
@@ -468,7 +468,7 @@ impl Lint<'_> {
                 Code::LintImportScope,
                 format!(
                     "{specifier:?}: an authored module imports `{runtime}`, \
-                     `{library}` and the deck's own modules only"
+                     `{library}` and the document's own modules only"
                 ),
             )
             .actual(specifier)
@@ -485,7 +485,7 @@ impl Lint<'_> {
             Code::LintExpressionSubset,
             span,
             format!(
-                "{text}: a value in a deck module is a literal, a name bound to one, a template \
+                "{text}: a value in a document module is a literal, a name bound to one, a template \
                  of them, a `.map` returning JSX, a data read with literal arguments, a spread or a \
                  conditional; a computed value has no source an edit can change"
             ),
