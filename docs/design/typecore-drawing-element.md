@@ -367,14 +367,15 @@ pub trait DrawingResources<'d>: DrawingFiles {
 - 렌더러는 제품이 정한 기본값(`DrawingDefaults`)을 필드로 둔다. 선을 만드는 곳(도형, 그림, 표 테두리, 차트)은 단계가 정하지 않은
   꺾임을 이 값에서 읽는다. TypeSlides는 렌더러를 만들 때 `PRESENTATION_DRAWING_DEFAULTS`를 전달한다.
 
-렌더의 오류(`RenderError`)는 제품의 오류 형식을 이름 짓지 않는다. 제품이 문서를 읽지 못한 경우(TypeSlides에서는 슬라이드, 레이아웃,
-마스터가 덱에 없거나 텍스트 본문이 덱에 없는 관계나 파일을 가리키는 경우)는 `RenderError::Product(ProductError)`다. `ProductError`는
+렌더의 오류(`RenderError`)는 제품의 오류 형식을 이름 짓지 않는다. 텍스트 본문이 문서에 없는 관계나 파일을 가리키면
+`RenderError::Text(TextError)`다. `TextError`는 `typecore-text`의 형식이고 공유 그리기도 이 오류를 낸다. 그 밖에 제품이 문서를 읽지
+못한 경우(TypeSlides에서는 슬라이드, 레이아웃, 마스터가 덱에 없는 경우)는 `RenderError::Product(ProductError)`다. `ProductError`는
 읽던 대상의 문구와 제품의 오류(`Arc<dyn Error + Send + Sync>`)를 담고, `{문구}: {오류}`로 출력하며, `downcast_ref`로 제품의 오류를
-돌려준다. TypeSlides는 `resolve_failure`, `text_failure`로 자기 오류를 변환한다.
+돌려준다. TypeSlides는 `resolve_failure`로 자기 오류를 변환한다.
 
 ```rust
 // typecore-render
-pub enum RenderError { Product(ProductError), Color(ColorError), Draw(DrawError), NotImplemented(&'static str), Waiting(Vec<String>), ForeignElement(ElementKind) }
+pub enum RenderError { Product(ProductError), Color(ColorError), Draw(DrawError), Text(TextError), NotImplemented(&'static str), Waiting(Vec<String>), ForeignElement(ElementKind) }
 pub struct ProductError { /* context: &'static str, error: Arc<dyn Error + Send + Sync> */ }
 impl ProductError {
     pub fn new(context: &'static str, error: impl Error + Send + Sync + 'static) -> Self;
@@ -445,7 +446,7 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
-| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), 덱의 오류 변환(`resolve_failure`, `text_failure`), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), 덱의 오류 변환(`resolve_failure`), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
 
