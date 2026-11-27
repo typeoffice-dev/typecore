@@ -114,15 +114,21 @@ pub struct Transformed {
     pub tags: BTreeSet<String>,
 }
 
+/// What the transforms of a [`TransformCache`] did so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EvalWork {
+    /// Modules transformed.
+    pub transforms: u64,
+    /// Modules whose source a transform read to tell whether it changed.
+    pub modules_compared: u64,
+}
+
 /// The transforms of a document's modules kept between builds, made against the product's
 /// packages, with what the transforms so far did.
 pub struct TransformCache {
     components: &'static ProductComponents,
     held: BTreeMap<String, Transformed>,
-    /// Modules transformed.
-    transforms: u64,
-    /// Modules whose source a transform read to tell whether it changed.
-    compared: u64,
+    work: EvalWork,
 }
 
 impl TransformCache {
@@ -132,8 +138,7 @@ impl TransformCache {
         TransformCache {
             components,
             held: BTreeMap::new(),
-            transforms: 0,
-            compared: 0,
+            work: EvalWork::default(),
         }
     }
 
@@ -154,8 +159,7 @@ impl TransformCache {
         let TransformCache {
             components,
             held: transformed,
-            transforms,
-            compared,
+            work,
         } = self;
         let mut held: ModuleSources = match changed {
             Some(changed) => transformed
@@ -169,13 +173,13 @@ impl TransformCache {
             files,
             |path| held.remove(path),
             |path, text, bytes| {
-                *compared += 1;
+                work.modules_compared += 1;
                 if let Some(t) = transformed.get(path)
                     && t.source == bytes
                 {
                     return Ok(t.js.clone());
                 }
-                *transforms += 1;
+                work.transforms += 1;
                 let js: Rc<str> = Rc::from(transform(path, text, components)?);
                 transformed.insert(
                     path.to_string(),
@@ -222,15 +226,9 @@ impl TransformCache {
         self.held.is_empty()
     }
 
-    /// Modules transformed so far.
+    /// What the transforms so far did.
     #[must_use]
-    pub fn transforms(&self) -> u64 {
-        self.transforms
-    }
-
-    /// Modules whose source the transforms so far read to tell whether it changed.
-    #[must_use]
-    pub fn compared(&self) -> u64 {
-        self.compared
+    pub fn work(&self) -> EvalWork {
+        self.work
     }
 }
