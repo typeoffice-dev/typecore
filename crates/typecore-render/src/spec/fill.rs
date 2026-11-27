@@ -201,7 +201,7 @@ fn tile_align(algn: Option<&a::RectAlignment>) -> (f64, f64) {
 
 impl Paints<'_> {
     /// `fill` with its colours resolved, `placeholder` standing for a
-    /// theme format's `phClr`. A picture fill whose bytes the deck does not
+    /// theme format's `phClr`. A picture fill whose bytes the document does not
     /// hold, or whose format the renderer cannot place, paints nothing.
     pub fn fill(
         &self,

@@ -41,7 +41,7 @@ pub enum BrokenLink {
 
 impl<'a> Paints<'a> {
     /// The bytes of the file relationship `id` names, read again where the
-    /// store released them; `None` when it names no file the deck holds or
+    /// store released them; `None` when it names no file the document holds or
     /// the file cannot be read again.
     pub fn asset(&self, id: &str) -> Option<Arc<[u8]>> {
         let rel = self.rels.iter().find(|r| r.id == id)?;
@@ -52,7 +52,7 @@ impl<'a> Paints<'a> {
     }
 
     /// The bytes of the file the link `id` names: a linked file the owner read, or a file of
-    /// the deck where the relationship names one; `None` when it reaches no file.
+    /// the document where the relationship names one; `None` when it reaches no file.
     fn linked_file(&self, id: &str) -> Option<Arc<[u8]>> {
         let rel = self.rels.iter().find(|r| r.id == id)?;
         match &rel.target {

@@ -38,12 +38,12 @@ use crate::math_measurer::math_markup;
 use crate::paragraph_room::run_draws_something;
 use run::{named, run_properties};
 
-/// A text body refers to something the deck does not hold.
+/// A text body refers to something the document does not hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TextError {
     /// A relationship ID that the part the value was stated in does not declare.
     MissingRelationship { id: String },
-    /// A picture bullet's relationship points at a file the deck does not hold.
+    /// A picture bullet's relationship points at a file the document does not hold.
     MissingAsset { path: String },
 }
 

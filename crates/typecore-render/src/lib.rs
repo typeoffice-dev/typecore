@@ -25,6 +25,9 @@ pub mod transform;
 pub mod ui_language;
 pub mod units;
 
+/// The picture files and DrawingML fragments this crate's tests build, shared with the tests
+/// of a product that draws with this crate: the product enables the `test-support` feature in
+/// its dev-dependencies only, so no build that ships carries it.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 

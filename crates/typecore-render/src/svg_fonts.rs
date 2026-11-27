@@ -5,7 +5,7 @@
 //! `sans-serif` draw Arial, the generic `serif` draws Times New Roman, `monospace` Courier
 //! New, `cursive` Comic Sans MS and `fantasy` Gabriola, and `system-ui` is passed over (pixel
 //! for pixel against the same text in those families: `testing/powerpoint-probes/frames-and-pictures`,
-//! `svg-fonts`). The renderer stands in for the machine with the deck's font resolver: a
+//! `svg-fonts`). The renderer stands in for the machine with the document's font resolver: a
 //! family is available when the resolver answers for its name.
 //!
 //! The backends set an SVG picture's text in the faces of the display list's face table

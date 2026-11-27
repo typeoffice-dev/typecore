@@ -1,4 +1,4 @@
-//! The language of the text the renderer provides itself, as opposed to text a deck states.
+//! The language of the text the renderer provides itself, as opposed to text a document states.
 //!
 //! A chart's display-unit label names its unit in the language of the application that
 //! shows the chart, as PowerPoint writes it in its interface language. The caller passes

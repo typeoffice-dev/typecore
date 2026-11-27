@@ -93,7 +93,7 @@ impl<'a> TextChain<'a> {
 
         // A run no stage names a Latin face for is drawn in the theme's minor Latin font,
         // as a `+mn-lt` would give it. Measured in PowerPoint 16.113.4 for Mac: the runs
-        // of a deck whose master states no text styles and whose presentation states no
+        // of a presentation whose master states no text styles and whose presentation states no
         // default were drawn in Calibri and Calibri Bold, the theme's minor font
         // (SlideGlance 1 corpus `libreoffice/layout-clrmap-override` slide 1). A table
         // cell's run was not measured and keeps no face.
