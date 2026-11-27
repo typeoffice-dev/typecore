@@ -1,4 +1,4 @@
-//! Every data label of the box and whisker slides of `testing/powerpoint-probes/chartex-drawing`
+//! Every data label of the box and whisker pages of `testing/powerpoint-probes/chartex-drawing`
 //! (`labels` slides 22 to 27), compared with the chart the renderer draws from the probe's
 //! data in its frame: where PowerPoint put the pen, the box's side or the box's middle by the
 //! position, and the baseline. A position across is read from the centre of the label's box, and

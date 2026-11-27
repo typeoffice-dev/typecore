@@ -179,7 +179,7 @@ pub(super) fn build_model(tl: &ChartTrendline<'_>, points: &[(f64, f64)]) -> Opt
             Some(Model::Power { a: fit.a, b: fit.b })
         }
         TrendlineType::Poly => {
-            // `<c:order>` is where the degree belongs; a deck written
+            // `<c:order>` is where the degree belongs; a document written
             // before the field existed carried it in `<c:period>`.
             let order = tl.order.or(tl.period).unwrap_or(2).clamp(2, 6) as usize;
             let coef = match tl.intercept {

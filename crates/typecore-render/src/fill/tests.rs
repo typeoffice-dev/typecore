@@ -13,7 +13,7 @@ use crate::spec::fill::{Mirror, RelRect, Stop, TileSpec};
 use crate::spec::{GradientKind, GradientSpec, PatternSpec, PictureSpec};
 use crate::test_support::png;
 
-/// A product whose unstated line joins are round, as a presentation's are.
+/// A product whose unstated line joins are round.
 pub const ROUND_JOINS: DrawingDefaults = DrawingDefaults {
     line_join: DefaultJoin::Round,
 };
@@ -209,7 +209,7 @@ fn quarter_tile(flip: Mirror) -> GradientSpec {
 
 #[test]
 fn a_tiled_linear_gradient_runs_across_its_tile_and_reflects() {
-    // The feature deck's fills/rotation: 45 degrees on the top left quarter of a
+    // The feature document's fills/rotation: 45 degrees on the top left quarter of a
     // 160 by 100 px box, red to blue and back along the diagonal.
     let mut g = quarter_tile(Mirror { x: true, y: false });
     g.kind = GradientKind::Linear;

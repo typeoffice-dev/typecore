@@ -211,7 +211,7 @@ fn a_moving_average_is_one_path_in_the_series_colour() {
     );
 }
 
-/// A series states at most `MAX_TRENDLINES` trendlines that are drawn; the rest of a deck's
+/// A series states at most `MAX_TRENDLINES` trendlines that are drawn; the rest of a document's
 /// thousand are not.
 #[test]
 fn a_series_draws_no_more_than_the_trendline_cap() {

@@ -370,7 +370,7 @@ fn step_ticks(lo: f64, hi: f64, unit: f64) -> Vec<f64> {
 /// stating `crossesAt 10` grew the columns from 10 (slide 3) and one
 /// stating `crosses max` hung them from the top (slide 4), while a value
 /// axis stating `crossesAt 2` or `crosses max` left the columns growing
-/// from the floor and moved the value axis along the categories (slides
+/// from the floor and moved the value axis along the categories (pages
 /// 1 and 2). An axis that states neither crosses at zero.
 pub(crate) fn baseline_value(scale: &AxisScale, crossing: Option<&ChartAxis<'_>>) -> f64 {
     use typecore_model::chart::AxisCrosses;

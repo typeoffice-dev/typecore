@@ -1,4 +1,4 @@
-//! Pictures drawn from slides written as XML (SlideGlance 1's `image.rs`
+//! Pictures drawn from pages written as XML (SlideGlance 1's `image.rs`
 //! tests, asserting items where SlideGlance 1 asserted SVG text).
 
 use super::*;

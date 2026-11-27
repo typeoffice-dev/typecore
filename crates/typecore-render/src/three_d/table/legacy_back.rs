@@ -11,7 +11,7 @@ use super::{LightRow, TintRow, c, d, row, s, tint};
 /// through the face's plane, each light held at most 10 degrees below the
 /// face. The fits are 0.6 to 19.3 levels off per channel (median 3.8).
 /// `legacyFlat4` and `legacyNormal2` with `clear` are refitted on
-/// PowerPoint 16.114 under the opacity law (deck `tbackall`): their discs
+/// PowerPoint 16.114 under the opacity law (document `tbackall`): their discs
 /// 5.4 and 5.5 levels off become 4.1 and 3.3.
 // Fitted strengths, some of which land near a named constant by chance.
 #[allow(clippy::approx_constant)]

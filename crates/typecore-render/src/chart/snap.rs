@@ -4,16 +4,16 @@
 //! and area probe of `chart-combo`, `chart-look`, `chart-series`,
 //! `chart-text` and `chart-layout`: a value gridline, a tick mark, a bar's
 //! edge and the x of a line's or an area's interior point stood on a
-//! 1/300 inch grid of the slide (0.32 px at 96 dpi), counted from the
-//! slide's own origin and not from the chart frame's (a frame 20 px down
-//! the slide still put its gridlines at multiples of 0.32 px of the
-//! slide). Each position was the nearest multiple of its exact position.
+//! 1/300 inch grid of the page (0.32 px at 96 dpi), counted from the
+//! page's own origin and not from the chart frame's (a frame 20 px down
+//! the page still put its gridlines at multiples of 0.32 px of the
+//! page). Each position was the nearest multiple of its exact position.
 //! What stood on the plot's edge, and the first and last point of a line
 //! or an area, kept the exact position, and so did the y of a line's or an
 //! area's points and the axis lines.
 //!
 //! The renderer draws a chart in its frame's own coordinates, so the
-//! frame's origin on the slide is held for the span of one chart's render
+//! frame's origin on the page is held for the span of one chart's render
 //! ([`enter`]); outside one the origin is the frame's own.
 
 use std::cell::Cell;
@@ -39,14 +39,14 @@ impl Drop for OriginGuard {
     }
 }
 
-/// Take `(x, y)`, the chart frame's top left on the slide in px, as the
+/// Take `(x, y)`, the chart frame's top left on the page in px, as the
 /// origin positions are snapped against until the guard is dropped.
 pub(super) fn enter(x: f64, y: f64) -> OriginGuard {
     let previous = ORIGIN.with(|origin| origin.replace((x, y)));
     OriginGuard { previous }
 }
 
-/// The top left of the chart being drawn on the slide, px.
+/// The top left of the chart being drawn on the page, px.
 pub(super) fn origin() -> (f64, f64) {
     ORIGIN.with(Cell::get)
 }
@@ -86,7 +86,7 @@ mod tests {
     fn interior_positions_land_on_the_slides_grid_and_ends_stay() {
         let _guard = enter(48.0, 20.0);
         // 20 px is not a multiple of 0.32, so a position of the frame is
-        // snapped by where it stands on the slide.
+        // snapped by where it stands on the page.
         let y = along_y(46.3, 0.0, 600.0);
         let on_slide = 20.0 + y;
         assert!(((on_slide / CELL).round() * CELL - on_slide).abs() < 1e-9);

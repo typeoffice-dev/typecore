@@ -167,7 +167,7 @@ pub(crate) fn chart_layout(
             Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0)),
         );
         let side = region.w.min(region.h) * chart.round_label_scale();
-        // A 3D pie is a tilted disc fitted into the whole region (`chart-3d`, `kinds` slide
+        // A 3D pie is a tilted disc fitted into the whole region (`chart-3d`, `kinds` page
         // 4: PowerPoint 16.114 drew it 516 pt wide in a 611 by 297 pt plot).
         let (pw, ph) = if chart.three_d {
             (region.w, region.h)

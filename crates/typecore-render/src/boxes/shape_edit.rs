@@ -1,10 +1,10 @@
-//! Shape editing answers on the slide: a geometry's paths as point editing shows them and the
-//! map that puts them on the slide, an element's filled region for shape merge, the adjust
+//! Shape editing answers on the page: a geometry's paths as point editing shows them and the
+//! map that puts them on the page, an element's filled region for shape merge, the adjust
 //! handles of a text warp, and a picture's crop.
 //!
 //! The geometry is answered by `slideglance-model` in the element's own box, in EMU
 //! ([`Definition::edit_path`] and its shape merge); this module
-//! carries it to the slide with the map the drawing used. A warp's handles stand in the frame
+//! carries it to the page with the map the drawing used. A warp's handles stand in the frame
 //! the warp bends the words in, which the text drawing recorded ([`WarpFrame`]); a picture's
 //! crop is read from the values the picture was drawn with ([`PictureCrop`]), through the same
 //! rule that placed it ([`stretched_picture_box`]).
@@ -86,8 +86,8 @@ pub enum CropFit {
 }
 
 impl ElementGeometry {
-    /// The map from the element's own box in EMU to the slide in px: where the points of
-    /// [`ElementGeometry::edit_path`] stand on the slide.
+    /// The map from the element's own box in EMU to the page in px: where the points of
+    /// [`ElementGeometry::edit_path`] stand on the page.
     #[must_use]
     pub fn emu_to_slide(&self) -> Affine {
         self.box_to_slide()
@@ -103,7 +103,7 @@ impl ElementGeometry {
         Some(def.edit_path(f.width * EMU_PER_PX, f.height * EMU_PER_PX, &self.adjust))
     }
 
-    /// The contours the element fills, on the slide in EMU, turn and flip included: what a
+    /// The contours the element fills, on the page in EMU, turn and flip included: what a
     /// shape merge takes of it. Empty for an element with no geometry.
     #[must_use]
     pub fn merge_contours(&self) -> Vec<Contour> {
@@ -114,7 +114,7 @@ impl ElementGeometry {
         path.filled_contours(to_emu.matrix())
     }
 
-    /// The map from the warp's frame in EMU to the slide in px.
+    /// The map from the warp's frame in EMU to the page in px.
     fn warp_to_slide(&self, warp: &WarpFrame) -> Affine {
         self.box_to_slide()
             .then(warp.to_box)
@@ -139,7 +139,7 @@ impl ElementGeometry {
         )
     }
 
-    /// Every adjust handle of the element's text warp on the slide, in the warp's order: the
+    /// Every adjust handle of the element's text warp on the page, in the warp's order: the
     /// handles stand on the paths the words are bent onto. Empty for a body with no warp.
     #[must_use]
     pub fn warp_handles(&self) -> Vec<PlacedHandle> {
@@ -166,7 +166,7 @@ impl ElementGeometry {
             .collect()
     }
 
-    /// The warp's adjust values when its handle `index` is dragged to the slide point `p`
+    /// The warp's adjust values when its handle `index` is dragged to the page point `p`
     /// ([`Definition::adjust_to`]); `None` for no warp, no such handle or a frame with no
     /// extent.
     #[must_use]
@@ -181,7 +181,7 @@ impl ElementGeometry {
             .adjust_to(index, w, h, &adjust, (local.x, local.y))
     }
 
-    /// The corners of the whole picture on the slide, the parts its crop leaves out included,
+    /// The corners of the whole picture on the page, the parts its crop leaves out included,
     /// from its top left clockwise: where the picture stands while it is cropped. `None` for an
     /// element drawn with no crop recorded.
     #[must_use]
@@ -194,7 +194,7 @@ impl ElementGeometry {
         Some([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(px, py)| at.apply(Point::new(px, py))))
     }
 
-    /// The `a:srcRect` that draws the whole picture with its corners at `picture` (slide px,
+    /// The `a:srcRect` that draws the whole picture with its corners at `picture` (page px,
     /// top left first, as [`ElementGeometry::picture_corners`] answers) inside the element
     /// framed at `frame` (its parent's space, px), its fill rectangle kept: dragging a crop
     /// handle moves `frame` and keeps the picture, dragging the picture moves `picture` and

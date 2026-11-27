@@ -3,8 +3,8 @@
 //! draws them (SlideGlance 1's `chart/chartex`, ported from SVG strings).
 //!
 //! The chart is read into the values it draws by `typecore_model::chartex`. Its fills
-//! and lines are read with the slide's palette, and its text is measured and drawn by the
-//! measurer the slide's text is drawn with, as a classic chart's is.
+//! and lines are read with the page's palette, and its text is measured and drawn by the
+//! measurer the page's text is drawn with, as a classic chart's is.
 //!
 //! The measurements cited were read by SlideGlance 1 from PowerPoint 16.113 for Mac's PDF
 //! export of its `chartex.pptx` probe (one chart per slide, cited as `chartex#N`) and of the
@@ -15,8 +15,8 @@
 //! `testing/powerpoint-probes/chartex-drawing`.
 //!
 //! A region map is drawn from the picture of it PowerPoint saves in the frame's
-//! `mc:Fallback`, where the deck holds one: PowerPoint draws the map from geography its
-//! Bing geospatial service returns, which a deck carries only as a cache (`cx:geoCache`),
+//! `mc:Fallback`, where the document holds one: PowerPoint draws the map from geography its
+//! Bing geospatial service returns, which a document carries only as a cache (`cx:geoCache`),
 //! and the Bing Maps terms of use forbid storing, redistributing or extracting that content
 //! ([`REGION_MAP`]). A frame without that picture is reported, not drawn.
 
@@ -52,21 +52,21 @@ use crate::picture;
 use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
 
-/// Why an extended chart is not drawn: its frame names a part the deck does not hold.
+/// Why an extended chart is not drawn: its frame names a part the document does not hold.
 pub(crate) const CHARTEX_PART_MISSING: &str = "an extended chart whose part is not in the deck";
 /// Why an extended chart is not drawn: it has no series of a layout the schema lists.
 const NO_SERIES: &str = "an extended chart with no series of a known layout";
 /// Why a region map is not drawn. PowerPoint 16.114 draws a region map from geography its
 /// Bing geospatial service returns, and the Bing Maps terms of use
 /// forbid storing, redistributing or extracting that content (sections 5(n), 5(k) and 2(c)),
-/// so no map data ships and the boundaries a deck caches are not redrawn.
+/// so no map data ships and the boundaries a document caches are not redrawn.
 pub(crate) const REGION_MAP: &str = "a region map (its geography is Bing Maps content, which the Bing Maps terms forbid storing or redistributing)";
 /// What a region map drawn from its frame's fallback picture approximates, for the reason
 /// [`REGION_MAP`] gives.
 pub(crate) const REGION_MAP_PICTURE: &str = "a region map, drawn from the picture PowerPoint saved of it (its geography is Bing Maps content, which the Bing Maps terms forbid storing or redistributing)";
 
 /// The most bars, columns, bands and box groups one chart draws, one band to a point. A
-/// slide is some thousand px wide, so bands past this are narrower than a pixel and only
+/// page is some thousand px wide, so bands past this are narrower than a pixel and only
 /// grow the drawing.
 const MAX_BARS: usize = 2000;
 /// The most outlier and inner-point dots one box and whisker chart draws.
@@ -77,7 +77,7 @@ const MAX_LABELS: usize = 5000;
 /// every category's band, so a hundredth is a sliver.
 const MAX_SERIES: usize = 64;
 /// The most leaves one treemap or sunburst draws, the largest by value. A tile or segment
-/// of the thousandth part of a slide is under a pixel, and every leaf is a node of the tree
+/// of the thousandth part of a page is under a pixel, and every leaf is a node of the tree
 /// that is laid out and walked.
 const MAX_LEAVES: usize = 5000;
 

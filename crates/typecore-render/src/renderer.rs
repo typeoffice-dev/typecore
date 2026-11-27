@@ -36,7 +36,7 @@ pub enum Unported {
     /// Leave it out and say so in [`Rendered::not_drawn`].
     #[default]
     Report,
-    /// Refuse the slide with [`RenderError::NotImplemented`].
+    /// Refuse the page with [`RenderError::NotImplemented`].
     Refuse,
 }
 
@@ -98,7 +98,7 @@ pub fn paragraph_key(shape: &str, paragraph: usize) -> String {
     format!("{shape}#p{paragraph}")
 }
 
-/// Something of the slide the renderer left out.
+/// Something of the page the renderer left out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotDrawn {
     /// The element's key, as its group in the display list carries it.
@@ -107,8 +107,8 @@ pub struct NotDrawn {
     pub what: &'static str,
 }
 
-/// Something of the slide the renderer drew other than as PowerPoint draws
-/// it: an effect drawn approximately, or a part left out because the deck
+/// Something of the page the renderer drew other than as PowerPoint draws
+/// it: an effect drawn approximately, or a part left out because the document
 /// holds nothing to draw it from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approximated {
@@ -118,8 +118,8 @@ pub struct Approximated {
     pub what: &'static str,
 }
 
-/// Something of the slide PowerPoint draws as nothing and the renderer draws as nothing too:
-/// information, not a gap, for a deck written by a program that PowerPoint then shows with
+/// Something of the page PowerPoint draws as nothing and the renderer draws as nothing too:
+/// information, not a gap, for a document written by a program that PowerPoint then shows with
 /// the element missing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Undrawn {
@@ -129,7 +129,7 @@ pub struct Undrawn {
     pub what: &'static str,
 }
 
-/// A slide drawn.
+/// A page drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rendered {
     pub list: DisplayList,
@@ -139,7 +139,7 @@ pub struct Rendered {
     /// What the renderer left out, in drawing order.
     pub not_drawn: Vec<NotDrawn>,
     /// What the renderer drew approximately, in drawing order. These never
-    /// refuse a slide under [`Unported::Refuse`].
+    /// refuse a page under [`Unported::Refuse`].
     pub approximated: Vec<Approximated>,
     /// What PowerPoint draws as nothing and was drawn as nothing, in drawing order.
     pub undrawn: Vec<Undrawn>,
@@ -154,7 +154,7 @@ pub struct Rendered {
     /// parenthesis rule needs, in drawing order; empty unless
     /// [`Renderer::records_text`] asked.
     pub item_breaks: Vec<KeyedItemBreak>,
-    /// What edit mode knows of each element of the slide's parts' own shape trees, in drawing
+    /// What edit mode knows of each element of the page's parts' own shape trees, in drawing
     /// order; empty unless [`Renderer::records_elements`] asked. Held as long as the drawing
     /// ([`crate::boxes::edit`] answers from them).
     pub elements: Vec<ElementGeometry>,
@@ -180,7 +180,7 @@ pub struct TextRangeBox {
     /// and from 1.3 em above its first baseline to 0.9 em below its last (the box PowerPoint
     /// 16.114 moves a paragraph by), in the body's layout px.
     pub frame: Rect,
-    /// The map from the body's layout px to the slide's px, where the words stand unmoved by
+    /// The map from the body's layout px to the page's px, where the words stand unmoved by
     /// an effect.
     pub to_slide: Affine,
     /// The word or the letter the box is of ([`Renderer::text_units`]); `None` for the
@@ -245,7 +245,7 @@ impl<'a> Part<'a> {
     }
 }
 
-/// The state of one slide being drawn.
+/// The state of one page being drawn.
 pub struct Renderer<'a> {
     /// The document's files and DrawingML parts the drawers read.
     pub resources: &'a dyn DrawingResources<'a>,
@@ -256,7 +256,7 @@ pub struct Renderer<'a> {
     pub default_language: Option<&'a str>,
     /// What a line takes where nothing states it (its join).
     pub drawing_defaults: DrawingDefaults,
-    /// The slide's palette, which every element drawn on it resolves its
+    /// The page's palette, which every element drawn on it resolves its
     /// colours in.
     pub palette: Palette,
     pub list: DisplayList,
@@ -356,7 +356,7 @@ impl<'a> Renderer<'a> {
     }
 
     /// Records that `what` of the element `key` was left out, or refuses the
-    /// slide when the caller asked for every feature.
+    /// page when the caller asked for every feature.
     pub fn not_drawn(&mut self, key: &str, what: &'static str) -> Result<(), RenderError> {
         match self.unported {
             Unported::Report => {
@@ -467,7 +467,7 @@ impl<'a> Renderer<'a> {
 
 impl<'a> Renderer<'a> {
     /// A renderer drawing into `list` with `palette`, the fields printing
-    /// as on the slide `fields` names.
+    /// as on the page `fields` names.
     /// A renderer drawing into `list` in `palette`, its text drawn with `text`: the document's
     /// files and parts are read through `resources`, its links through `links`, and the text a
     /// drawer provides itself written in `default_language` when nothing nearer states one.
@@ -536,7 +536,7 @@ impl<'a> Renderer<'a> {
 }
 
 impl Renderer<'_> {
-    /// Every SVG picture of the list with its text's families resolved through the deck's
+    /// Every SVG picture of the list with its text's families resolved through the document's
     /// fonts, and the faces they resolve to in the face table ([`crate::svg_fonts`]); no
     /// change when no fonts were given.
     fn svg_fonts(&mut self) {
@@ -550,7 +550,7 @@ impl Renderer<'_> {
                 return None;
             }
             let rewritten = with_families(&image.bytes, |families| {
-                // A family the picture names is asked as the deck's own; the face a generic
+                // A family the picture names is asked as the document's own; the face a generic
                 // family stands for, or the default, is the renderer's choice and is asked as
                 // one, so no face installed on the machine answers it.
                 let renderers = ChosenFaces::all(resolver);
@@ -562,7 +562,7 @@ impl Renderer<'_> {
                     }
                 };
                 // One lookup of the picture's own candidates: a family whose file has not
-                // arrived is one the slide waits for ([`FontWalk`]).
+                // arrived is one the page waits for ([`FontWalk`]).
                 let family = {
                     let _walk = FontWalk::start();
                     chosen(families, |name| lookups(name).resolve(name).is_some())
@@ -627,7 +627,7 @@ const STYLES: [FontStyle; 4] = [
     },
 ];
 
-/// Where an element is drawn: the map from its parent's space to the slide,
+/// Where an element is drawn: the map from its parent's space to the page,
 /// the groups it is in (nearest first, for `a:grpFill`), and the inverse of
 /// the enclosing groups' scale, which a line's width is multiplied by since
 /// PowerPoint draws it at its stated width whatever a group's `chExt` to

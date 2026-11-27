@@ -26,7 +26,7 @@ pub(super) const PX_PER_PT: f64 = 96.0 / 72.0;
 /// Axis tick labels and data labels stating no size: 7.92 pt in the export (font matrix 33
 /// at 0.24 pt a unit), `sales-dashboard#1`.
 pub(super) const LABEL_PT: f64 = 7.92;
-/// Legend entries stating no size: 8.88 pt (matrix 37), same deck; axis titles and units
+/// Legend entries stating no size: 8.88 pt (matrix 37), same document; axis titles and units
 /// labels stating none are drawn at the same size (`chartex-drawing`, `titles`).
 pub(super) const LEGEND_PT: f64 = 8.88;
 /// What an axis title or a units label typed as `cx:rich` is drawn in where its runs state
@@ -34,7 +34,7 @@ pub(super) const LEGEND_PT: f64 = 8.88;
 const RICH_PT: f64 = 18.0;
 const RICH_FACE: &str = "Arial";
 /// The faces an extended chart's text falls back to that are the renderer's choice, not the
-/// deck's: [`RICH_FACE`] and [`UNSTATED_BODY_FACE`], each unless the theme's minor font or a
+/// document's: [`RICH_FACE`] and [`UNSTATED_BODY_FACE`], each unless the theme's minor font or a
 /// text body of the chart states it (`crate::chart::text::chosen_faces` for a chart).
 pub(super) fn chosen_faces(schemes: &Theme<'_>, data: &ChartExData<'_>) -> Vec<&'static str> {
     let mut bodies: Vec<&a::TextBody> = Vec::new();

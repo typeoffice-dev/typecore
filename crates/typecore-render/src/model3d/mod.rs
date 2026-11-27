@@ -6,11 +6,11 @@
 //! object viewport, the viewport's square grown 9 pixels left and up and 8 right and down
 //! (1217 pixels for a 4 inch viewport), the scene's centre 4 pixels right of and below the
 //! image's and the model drawn over the whole image; for a window viewport, the frame's box,
-//! the scene's height spanning the frame's. PowerPoint crops the image at the slide's edge,
-//! which hides nothing a slide shows (`testing/powerpoint-probes/model3d`).
+//! the scene's height spanning the frame's. PowerPoint crops the image at the page's edge,
+//! which hides nothing a page shows (`testing/powerpoint-probes/model3d`).
 //!
 //! One edit to the frame draws its picture again; a picture whose model and scene are unchanged
-//! comes from a cache keyed by both, so an edit elsewhere on the slide reuses it.
+//! comes from a cache keyed by both, so an edit elsewhere on the page reuses it.
 
 mod asset;
 mod cache;
@@ -41,7 +41,7 @@ use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
 use crate::units::px;
 
-/// What a model frame drawn from the picture the deck stores of it approximates, by cause.
+/// What a model frame drawn from the picture the document stores of it approximates, by cause.
 pub(crate) const MODEL_UNREADABLE: &str =
     "a 3D model whose glTF file cannot be read, drawn from the picture the deck stores of it";
 pub(crate) const MODEL_LINKED: &str =
@@ -125,7 +125,7 @@ pub fn draw<'a>(
     }
     // PowerPoint's picture shows the model's rest pose whatever its embedded animation and
     // poster frame (`model3d`, spin-poster0, spin-poster50, spin-noposter and spin-noext, an
-    // animation starting a quarter turn from the rest pose); a slide show poses it where the
+    // animation starting a quarter turn from the rest pose); a show poses it where the
     // animation stands.
     let moment = r
         .style
@@ -153,7 +153,7 @@ pub fn draw<'a>(
     Ok(Some(Some(Item::Group(group))))
 }
 
-/// The picture the deck stores of `frame`, drawn and reported as approximating the model for
+/// The picture the document stores of `frame`, drawn and reported as approximating the model for
 /// `why`; nothing, reported as not drawn, where it stores none.
 fn stored<'a>(
     r: &mut Renderer<'a>,

@@ -102,7 +102,7 @@ fn a_scaled_diagonal_runs_corner_to_corner() {
 }
 
 /// The unit-square ends paint every point of the box with the share
-/// [`linear_ends`] gives it on the slide, scaled and unscaled.
+/// [`linear_ends`] gives it on the page, scaled and unscaled.
 #[test]
 fn the_unit_square_ends_agree_with_the_slides() {
     let (w, h) = (400.0, 100.0);

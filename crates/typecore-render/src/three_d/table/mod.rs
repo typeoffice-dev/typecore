@@ -133,7 +133,7 @@ pub(crate) struct Edge {
 }
 
 /// How much of what lies behind a translucent material it covers: an
-/// opacity of `clamp(base + slope * |n . v|, 0, 1)`, the slide showing
+/// opacity of `clamp(base + slope * |n . v|, 0, 1)`, the page showing
 /// through the rest. Its specular light is added over that opacity, not
 /// under it, so a lobe brightens the surface as a reflection on glass
 /// does.
@@ -204,10 +204,10 @@ pub(crate) fn sheet_of(material: &PresetMaterialType) -> Option<&'static Materia
 /// surface facing it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DiffuseLight {
-    /// Azimuth in degrees, in slide coordinates (`0` to the right, `90`
+    /// Azimuth in degrees, in page coordinates (`0` to the right, `90`
     /// down), for the rig's `t` direction.
     pub azimuth: f64,
-    /// Elevation above the slide's plane, in degrees.
+    /// Elevation above the page's plane, in degrees.
     pub elevation: f64,
     /// What a surface facing the light straight on multiplies its colour
     /// by.
@@ -220,7 +220,7 @@ pub(crate) struct DiffuseLight {
 pub(crate) struct SpecularLobe {
     /// Azimuth in degrees, as [`DiffuseLight::azimuth`].
     pub azimuth: f64,
-    /// Elevation above the slide's plane, in degrees.
+    /// Elevation above the page's plane, in degrees.
     pub elevation: f64,
     /// The light added at the peak, in 8-bit channel units.
     pub strength: f64,
@@ -313,7 +313,7 @@ const fn tint(rig: LightRigType, material: PresetMaterialType, channels: [Channe
 pub(crate) struct GlanceLobe {
     /// Azimuth of the lobe's light, as [`DiffuseLight::azimuth`].
     pub azimuth: f64,
-    /// Elevation of the lobe's light above the slide's plane, in degrees.
+    /// Elevation of the lobe's light above the page's plane, in degrees.
     pub elevation: f64,
     /// The light added at the peak for a fully turned view, in 8-bit
     /// channel units.

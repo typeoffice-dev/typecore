@@ -1,5 +1,5 @@
-//! Where a press on a drawn slide follows a link: every linked group and
-//! glyph run of the drawing with the box it covers on the slide, read off
+//! Where a press on a drawn page follows a link: every linked group and
+//! glyph run of the drawing with the box it covers on the page, read off
 //! the display list the way [`super::element_boxes`] reads the elements, so
 //! a viewer tests its pointer against the same areas the PDF backend writes
 //! its link annotations over.
@@ -13,7 +13,7 @@ use typecore_text::outline::{MissingFace, covering};
 
 use super::intersection;
 
-/// A link and the box on the slide (px from the top left) a press on it
+/// A link and the box on the page (px from the top left) a press on it
 /// falls in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkArea {
@@ -37,7 +37,7 @@ pub fn link_areas(
     Ok(out)
 }
 
-/// The link a press at the slide point `(x, y)` follows: of the areas that
+/// The link a press at the page point `(x, y)` follows: of the areas that
 /// hold the point, the one drawn last, so a linked run of text wins over a
 /// link on the shape it is drawn in, as it is drawn over it. `None` where
 /// no link's area holds the point.

@@ -1,6 +1,6 @@
 //! A series' label range (`c15:datalabelsRange`, shown under `c15:showDataLabelsRange`) and
 //! the fields of a point's own rich label, filled from the chart: the column charts of
-//! `testing/powerpoint-probes/undrawn-parts`'s `labels-range` deck written again as
+//! `testing/powerpoint-probes/undrawn-parts`'s `labels-range` document written again as
 //! `make_decks.py` wrote them, and the words of their labels compared with the words of
 //! PowerPoint 16.114's PDF.
 
@@ -95,7 +95,7 @@ fn chart(dlbls: &str, ser_ext: &str) -> String {
     )
 }
 
-/// The probe's charts, slide by slide.
+/// The probe's charts, page by page.
 fn charts() -> Vec<String> {
     let g = |i: u32| format!("{{0F0E0D0C-0000-4000-8000-00000000000{i}}}");
     let table = format!(
@@ -229,7 +229,7 @@ fn dlbls_at(flags: &str, show_range: Option<u8>, per_point: &str, pos: &str) -> 
     )
 }
 
-/// The `fields-*` decks' charts, deck by deck.
+/// The `fields-*` documents' charts, document by document.
 fn field_charts() -> Vec<(&'static str, String)> {
     let g = |i: u32| format!("{{0F0E0D0C-0000-4000-8000-0000000001{i:02}}}");
     let tx = format!(

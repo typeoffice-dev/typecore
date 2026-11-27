@@ -3,7 +3,7 @@
 //!
 //! `PowerPoint` ignores the focal radius `fr` of a `<radialGradient>`: the
 //! gradient is drawn as an SVG 1.1 one, whose focal point is a point. Measured
-//! in `PowerPoint` 16 by saving a deck as PDF and reading the embedded raster
+//! in `PowerPoint` 16 by saving a document as PDF and reading the embedded raster
 //! of a picture whose SVG paints `cx="200" cy="150" r="40" fx="224" fy="150"
 //! fr="10" spreadMethod="repeat"` on a 400 by 300 box: the rings along the
 //! focal row sit at 224, 240, 256 and so on to the right and at 160, 96 and

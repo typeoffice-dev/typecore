@@ -234,7 +234,7 @@ fn a_sized_legend_box_spreads_its_entries() {
     assert!(places(&c, wide).is_none());
 }
 
-/// A chart of one series over `categories` in the 864 x 468 pt frame the midCat probe deck
+/// A chart of one series over `categories` in the 864 x 468 pt frame the midCat probe document
 /// drew (1152 x 624 px), its value axis crossing `cross`.
 fn edge_probe(kind: ChartType, categories: &[&str], cross: Option<CrossBetween>) -> Rect {
     let c = ChartData {
@@ -262,7 +262,7 @@ fn edge(got: f64, drew_pt: f64, what: &str) {
     );
 }
 
-/// PowerPoint's plot edges, read from the probe deck's axis lines: categories on the ticks
+/// PowerPoint's plot edges, read from the probe document's axis lines: categories on the ticks
 /// leave room for half the end labels.
 #[test]
 fn categories_on_the_ticks_leave_room_for_half_the_end_labels() {
@@ -298,7 +298,7 @@ fn categories_on_the_ticks_leave_room_for_half_the_end_labels() {
 }
 
 /// PowerPoint's plot bottom under category labels from 8 to 44 pt, read from the probe
-/// deck's axis line: 6.5 pt plus 1.855 times the size above the frame's 468 pt bottom,
+/// document's axis line: 6.5 pt plus 1.855 times the size above the frame's 468 pt bottom,
 /// under `midCat` and `between` alike.
 #[test]
 fn category_labels_take_a_band_that_grows_by_their_size() {

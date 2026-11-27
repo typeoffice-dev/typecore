@@ -1,4 +1,4 @@
-//! Why a slide could not be drawn.
+//! Why a page could not be drawn.
 
 use std::error::Error;
 use std::fmt;
@@ -9,27 +9,27 @@ use typecore_model::element::ElementKind;
 use typecore_model::resolve::ColorError;
 use typecore_text::applied::TextError;
 
-/// Why a slide could not be drawn.
+/// Why a page could not be drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RenderError {
     /// What the product failed to read of its document: a part it does not hold, a text body
     /// naming something it lacks.
     Product(ProductError),
-    /// A colour the slide paints with cannot be resolved.
+    /// A colour the page paints with cannot be resolved.
     Color(ColorError),
     /// An item came out with a value the display list refuses.
     Draw(DrawError),
     /// A text body refers to a relationship or a file the document does not hold.
     Text(TextError),
-    /// The slide holds something this renderer does not draw yet, and the
+    /// The page holds something this renderer does not draw yet, and the
     /// caller asked for it.
     NotImplemented(&'static str),
-    /// The slide's text asks for faces of the app font set whose files have not arrived:
+    /// The page's text asks for faces of the app font set whose files have not arrived:
     /// it is not drawn in another face. The groups it waits for, by identifier, in the order
     /// first asked (the product's drawing answers them with the files).
     Waiting(Vec<String>),
     /// An element view whose product is not the element of its kind the product reading it
-    /// keeps: a presentation reads only the `p:` element a view was made from.
+    /// keeps: a product reads only the element of its own schema a view was made from.
     ForeignElement(ElementKind),
 }
 

@@ -100,7 +100,7 @@ fn faces_seen_from_turned_cameras_take_powerpoints_colour() {
 /// equal change to every channel cannot draw: PowerPoint drew the
 /// #4472C4 face (236, 240, 248) straight on and (183, 199, 231) from
 /// `lat` 45 `lon` 15 under `flat`. The `clear` row is 3.9 levels off on
-/// average over the 75 squares of deck `fronts`, 7 in blue straight on.
+/// average over the 75 squares of document `fronts`, 7 in blue straight on.
 #[test]
 fn a_turned_view_darkens_a_clear_face_toward_its_fill() {
     let lighting = Lighting::new(
@@ -235,7 +235,7 @@ fn the_sides_of_an_oblique_extrusion_take_their_measured_colours() {
 #[test]
 fn a_top_light_brightens_the_top_of_a_bevel_and_darkens_the_bottom() {
     // A #808080 disc carrying a 43.2 pt circle bevel under threePt /
-    // warmMatte (probe three-d-scenes, deck `discs`): 198 where the
+    // warmMatte (probe three-d-scenes, document `discs`): 198 where the
     // surface leans 24 degrees up, 128 where it leans 24 degrees down, 68
     // at 50 degrees down and 151 at 70 degrees, where the third light's
     // reflection reaches the eye.
@@ -381,7 +381,7 @@ fn a_rig_turned_in_space_lights_the_face_as_powerpoint_did() {
 #[test]
 fn a_back_face_under_a_turned_rig_takes_powerpoints_colour() {
     // The centre of a #4472C4 square with a 6 pt extrusion seen from
-    // behind (probe three-d-scenes, deck `turned`): under `threePt`
+    // behind (probe three-d-scenes, document `turned`): under `threePt`
     // turned by `lat` 30 it drew (26, 44, 76) from `lon` 180 and
     // (33, 51, 83) from `lat` 20 `lon` 155; under `soft` turned by
     // (20, 40, 60) (48, 80, 137) from `lon` 180. The turn applied to the
@@ -408,7 +408,7 @@ fn a_back_face_under_a_turned_rig_takes_powerpoints_colour() {
 #[test]
 fn a_legacy_harsh_metal_back_face_takes_powerpoints_colour() {
     // legacyHarsh1 / metal, the centre of a #4472C4 square with a 6 pt
-    // extrusion seen from behind (probe three-d-scenes, deck `harsh1`):
+    // extrusion seen from behind (probe three-d-scenes, document `harsh1`):
     // (4, 6, 12) from `lon` 180 and 155, (26, 28, 32) from `lat` 45
     // `lon` 130. The back row fitted to the bevelled disc alone drew
     // black from every view; these draw (2, 4, 7) on the axis.
@@ -427,7 +427,7 @@ fn a_legacy_harsh_metal_back_face_takes_powerpoints_colour() {
 
 #[test]
 fn a_flat_or_three_point_rig_turned_in_space_lights_the_face_as_powerpoint_did() {
-    // #808080 discs under a turned rig (probe three-d-scenes, deck
+    // #808080 discs under a turned rig (probe three-d-scenes, document
     // `rigrot3`): flat / warmMatte turned by (30, 30, 0) drew 170 at the
     // centre and 153 and 184 where the surface leans 30 degrees left and
     // down, where light rows fitted unturned drew 201, 186 and 233;
@@ -468,7 +468,7 @@ fn a_flat_or_three_point_rig_turned_in_space_lights_the_face_as_powerpoint_did()
 #[test]
 fn a_sunset_face_seen_from_a_turned_camera_takes_powerpoints_glance() {
     // sunset / translucentPowder, the centre of a #4472C4 face with a 6 pt
-    // extrusion (probe three-d-scenes, deck `fronts`) over white: (159,
+    // extrusion (probe three-d-scenes, document `fronts`) over white: (159,
     // 156, 172) from `lat` 20 `lon` 25 and (210, 214, 220) from `lat` -45
     // `lon` 50, at an opacity of 0.60 and 0.32. With the opacity the row
     // gives these within 1.
@@ -496,7 +496,7 @@ const BOTTOM: Vec3 = [0.0, 1.0, 0.0];
 
 #[test]
 fn a_legacy_rigs_planar_fill_wraps_round_the_sides() {
-    // #808080 discs extruded 1 in, matte (probe three-d-scenes, deck
+    // #808080 discs extruded 1 in, matte (probe three-d-scenes, document
     // `cylinder`): under legacyNormal3 the left side drew 104 and the top
     // 42 through `obliqueTopLeft`, under legacyFlat2 the bottom 76 and the
     // right side 112 through `obliqueBottomRight`. A directional fill
@@ -528,7 +528,7 @@ fn a_legacy_rigs_planar_fill_wraps_round_the_sides() {
 
 #[test]
 fn a_metal_side_whitens_toward_a_grazing_view() {
-    // legacyHarsh1 / metal, #808080 discs extruded 1 in (deck `cylinder`):
+    // legacyHarsh1 / metal, #808080 discs extruded 1 in (document `cylinder`):
     // the top drew 10 from `lat` 40, where it faces the eye at 0.64, and
     // the left side 106 through `obliqueTopLeft`, where it faces it at
     // 0.21; the rig's light alone gives 7 on both.
@@ -545,7 +545,7 @@ fn a_metal_side_whitens_toward_a_grazing_view() {
 
 #[test]
 fn a_legacy_materials_lobe_peaks_halfway_between_the_light_and_the_eye() {
-    // flat / legacyPlastic, #808080 discs extruded 1 in (deck `cylinder`):
+    // flat / legacyPlastic, #808080 discs extruded 1 in (document `cylinder`):
     // the right side drew (151, 157, 161) through `obliqueBottomRight` and
     // the bottom 128; a lobe on the light's reflection draws the right
     // side 127.
@@ -564,10 +564,10 @@ fn a_legacy_materials_lobe_peaks_halfway_between_the_light_and_the_eye() {
 #[test]
 fn a_turned_rig_seen_from_a_turned_camera_lights_the_face_as_powerpoint_did() {
     // threePt / warmMatte turned by (20, 40, 60), the centre of a #4472C4
-    // square with a 6 pt extrusion (deck `turned`): (83, 109, 155) from
+    // square with a 6 pt extrusion (document `turned`): (83, 109, 155) from
     // `lat` -45 `lon` -50 and (47, 73, 119) from `lat` -20 `lon` -50, where
     // the light rows drew (140, 171, 226) and (103, 134, 189). A #808080
-    // disc under the same turn (deck `rigrot3`) drew 86 at its centre and
+    // disc under the same turn (document `rigrot3`) drew 86 at its centre and
     // 101 where it leans 30 degrees left.
     let lighting = Lighting::new(
         &LightRigType::ThreePt,

@@ -107,7 +107,7 @@ fn every_text_part_draws_the_box_its_shape_properties_fill() {
 }
 
 /// The title's box is centred over the frame and ends 40 px below its top, as PowerPoint
-/// drew it (`readings.json` `boxes`: x 428 to 532 and y 58 to 88 on the slide, the frame at
+/// drew it (`readings.json` `boxes`: x 428 to 532 and y 58 to 88 on the page, the frame at
 /// 48 px, the fill's ink inside a 2 pt border). Its width and height follow the face, which
 /// the rig sets in DejaVu Sans for Calibri.
 #[test]

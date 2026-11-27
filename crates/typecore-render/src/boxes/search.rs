@@ -1,4 +1,4 @@
-//! Finding a query in the words a slide draws, each occurrence with the
+//! Finding a query in the words a page draws, each occurrence with the
 //! boxes covering it and the words around it (SlideGlance 1's
 //! `slide_search_boxes`).
 
@@ -7,7 +7,7 @@ use typecore_text::drawn::char_boxes::CharBox;
 
 use super::text::{SlideText, line_unions};
 
-/// One occurrence of a query in a slide's words.
+/// One occurrence of a query in a page's words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SearchHit {
     /// The key of the element the words are drawn in.
@@ -21,7 +21,7 @@ pub struct SearchHit {
     pub from: usize,
     /// One past its last character, on the same counting.
     pub to: usize,
-    /// The boxes covering it, one a line, in slide px.
+    /// The boxes covering it, one a line, in page px.
     pub boxes: Vec<Rect>,
     /// The occurrence with the words around it, as a list of results shows
     /// it.
@@ -29,7 +29,7 @@ pub struct SearchHit {
 }
 
 /// An occurrence with up to [`EXCERPT_REACH`] characters of its own body's
-/// words on each side, as the slide draws them. The characters of two lines
+/// words on each side, as the page draws them. The characters of two lines
 /// are joined by a space where neither side already ends in one, since a
 /// line break is where the drawing puts space between two words. The
 /// excerpt never reaches into another body, as an occurrence does not.
@@ -37,7 +37,7 @@ pub struct SearchHit {
 pub struct SearchExcerpt {
     /// The words before the occurrence.
     pub before: String,
-    /// The occurrence as the slide draws it, in its own case.
+    /// The occurrence as the page draws it, in its own case.
     pub matched: String,
     /// The words after it.
     pub after: String,
@@ -52,9 +52,9 @@ pub struct SearchExcerpt {
 pub const EXCERPT_REACH: usize = 24;
 
 impl SlideText<'_> {
-    /// Every occurrence of `query` in the words the slide draws, in its
+    /// Every occurrence of `query` in the words the page draws, in its
     /// shapes and its tables' cells, with the boxes covering each, in the
-    /// order the slide draws them.
+    /// order the page draws them.
     ///
     /// The comparison is per character and ignores case: two characters
     /// match where their lowercase forms are equal, so an occurrence's
@@ -63,7 +63,7 @@ impl SlideText<'_> {
     /// query matches nothing. Occurrences do not overlap: the search
     /// resumes after the one it found. An occurrence never crosses from one
     /// body into the next (two shapes' words are not one sentence however
-    /// the slide orders them), nor a line break or a paragraph's end, and a
+    /// the page orders them), nor a line break or a paragraph's end, and a
     /// table's cells are searched where the table draws them, row by row.
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {

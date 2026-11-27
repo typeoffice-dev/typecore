@@ -280,7 +280,7 @@ pub fn draw<'a>(
     // draws the words a second time where they stand without the effect, above
     // the moved shape: PowerPoint 16.113.4 for Mac drew `scale` both shrunk with
     // its box and at full size, and white `offset` both moved and in place, its
-    // first letters off the box lost on the white slide (`effects/transform`).
+    // first letters off the box lost on the white page (`effects/transform`).
     let unmoved_words = (effect_move != Affine::IDENTITY && face_turn.is_none())
         .then(|| effect_move.inverse())
         .flatten()
@@ -407,7 +407,7 @@ pub(crate) struct BodyInput<'s> {
     pub outline: Option<&'s OutlineSpec>,
     pub to_page: Option<Affine>,
     pub stroke_scale: f64,
-    /// True when the shape's box lands axis-aligned on the slide.
+    /// True when the shape's box lands axis-aligned on the page.
     pub axis_aligned: bool,
     /// The shape's 3D scene, drawn around its face.
     pub three_d: Option<&'s ThreeD>,
@@ -507,14 +507,14 @@ pub(crate) fn body(
         (None, false) => None,
     };
     let unfilled = FillSpec::None;
-    // A face the camera turns is not axis-aligned on the slide.
+    // A face the camera turns is not axis-aligned on the page.
     let on_axis = input.axis_aligned
         && input
             .three_d
             .is_none_or(|t| t.face_transform(w, h).is_none());
     let crisp = input.geometry.plain_rect && on_axis;
     // PowerPoint draws crisp every straight side along an axis of a shape
-    // that lands axis-aligned on the slide, turned by a quarter or a half
+    // that lands axis-aligned on the page, turned by a quarter or a half
     // too, whatever its geometry, and its curves and slanted sides
     // anti-aliased at the rounded width; a connector's line it moves whole
     // (`testing/powerpoint-probes/axis-edges`). An inset line it places by a

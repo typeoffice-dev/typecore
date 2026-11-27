@@ -4,11 +4,11 @@
 //! PowerPoint draws a truecolour picture of 2 by 2 pixels as one colour:
 //! each channel, alpha included, is the ceiling of the four pixels' plain
 //! mean, colour not weighted by alpha. Measured in PowerPoint 16 by saving
-//! decks as PDF and reading back the embedded images: red, green, blue and
+//! documents as PDF and reading back the embedded images: red, green, blue and
 //! white became `#808080`; red, red, red, white became `#FF4040`; greys 10,
 //! 20, 30 and 41 became 26; red, green, blue and black at alpha 128 became
 //! `#404040` at alpha 224. It does so for a picture, a picture bullet, a
-//! shape's stretched or tiled picture fill and a slide background, at any
+//! shape's stretched or tiled picture fill and a page background, at any
 //! drawn size, for an RGB or RGBA PNG and for a JPEG. A grey or grey and
 //! alpha PNG of 8 bits is averaged the same way: greys 10, 20, 30 and 41
 //! became 26, greys 0, 255, 255 and 255 became 192, and grey 0, 255, 255, 0

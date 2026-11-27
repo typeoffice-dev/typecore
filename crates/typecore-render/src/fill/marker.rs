@@ -15,7 +15,7 @@ use crate::spec::line::{ArrowEnd, ArrowSize, ArrowType, LineFill};
 
 /// The least stroke width an arrowhead is sized by, in pixels: 2 pt.
 /// PowerPoint drew a medium triangle 6 pt wide on every line from 0.25 to 2
-/// pt (`lines` probe deck, slide 24), three times 2 pt.
+/// pt (`lines` probe document, slide 24), three times 2 pt.
 const LEAST_SIZING_WIDTH_PX: f64 = 2.0 * 96.0 / 72.0;
 
 /// An arrowhead's size, in multiples of the width it is sized by: a

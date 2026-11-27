@@ -288,7 +288,7 @@ fn collect(container: &Container, out: &mut Vec<TransformEffect>) {
 /// `(sx x + tan(kx) y + tx, tan(ky) x + sy y + ty)`. PowerPoint 16.113.4 for
 /// Mac drew a 200 by 100 px box under `sx` 80 %, `sy` 60 %, `kx` 20°, `ky`
 /// -10° with its corners 160 px across and 35.3 px up, and 36.4 px across and
-/// 60 px down from the first (the feature deck's `effects/transform`).
+/// 60 px down from the first (the feature document's `effects/transform`).
 pub fn transforms(dag: &Container) -> Affine {
     let mut list = Vec::new();
     collect(dag, &mut list);

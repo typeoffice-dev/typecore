@@ -379,7 +379,7 @@ mod tests {
     /// separator `,` under `[$-412]` (ko-KR) and `[$-407]` (de-DE) alike,
     /// and `#,##0.00` prints the same digits and separators whatever
     /// language the chart or its labels name. PowerPoint draws the
-    /// separators of the application's own locale, not the deck's; this
+    /// separators of the application's own locale, not the document's; this
     /// renderer draws the code's own characters, so a German PowerPoint's
     /// `1.234,50` is not what a German-tagged code prints here.
     #[test]

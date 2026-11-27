@@ -208,10 +208,10 @@ fn a_miter_takes_its_stated_limit_and_another_join_ignores_it() {
     assert_eq!(drawn(&o, 1.0).miter_limit(), 4.0);
 }
 
-/// PowerPoint 16.114 for Mac tiled a patterned outline from the slide's grid, the cells at
-/// the same slide places under rectangles at 36 pt and 400.75 pt
+/// PowerPoint 16.114 for Mac tiled a patterned outline from the page's grid, the cells at
+/// the same page places under rectangles at 36 pt and 400.75 pt
 /// (`testing/powerpoint-probes/unprobed-rows`, `effects` slide 15): the stroke's tiles are
-/// laid through the map to the slide, as a pattern fill's are.
+/// laid through the map to the page, as a pattern fill's are.
 #[test]
 fn a_patterned_outline_tiles_from_the_slides_grid() {
     let pattern = PatternSpec {

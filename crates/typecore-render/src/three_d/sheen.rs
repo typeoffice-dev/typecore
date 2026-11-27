@@ -31,7 +31,7 @@ const SHEEN_GRID: usize = 9;
 /// How many stops the face's gradient has.
 const SHEEN_STOPS: usize = 8;
 
-/// A sample: where it lands on the slide, its lit channels and its
+/// A sample: where it lands on the page, its lit channels and its
 /// opacity.
 type Sample = ((f64, f64), [f64; 3], f64);
 
@@ -68,7 +68,7 @@ fn sheen_samples(face: &Face<'_>, colour: ResolvedColor) -> Vec<Sample> {
     samples
 }
 
-/// The mean slide point of `samples` and the unit direction their
+/// The mean page point of `samples` and the unit direction their
 /// brightness grows fastest along, from a least-squares plane through the
 /// channel sums; `None` when they do not change along any direction.
 fn steepest(samples: &[Sample]) -> Option<(f64, f64, f64, f64)> {
@@ -106,7 +106,7 @@ fn steepest(samples: &[Sample]) -> Option<(f64, f64, f64, f64)> {
 /// face) filled with a linear gradient along the direction the colour
 /// changes fastest; `None` when it changes by less than a level. Each
 /// stop carries the face's opacity there, so a translucent face drawn as
-/// its sheen alone is one surface over the slide.
+/// its sheen alone is one surface over the page.
 /// PowerPoint shaded a `perspectiveContrastingLeftFacing` face under
 /// `flat` from light at its near corner to its own colour at the far one.
 pub(crate) fn face_sheen(

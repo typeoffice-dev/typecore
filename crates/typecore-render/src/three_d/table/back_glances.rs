@@ -16,7 +16,7 @@ use super::{GlanceRow, g, glance_row};
 /// row drew its face black where PowerPoint drew 6 of #808080 on the axis
 /// and 28 at `lat` 45 `lon` 130, is fitted with its back row on its
 /// bottom-bevelled disc and the 25 views of a grey and a blue face
-/// together (probe deck `harsh1`): 1.2 levels off on the views, where its
+/// together (probe document `harsh1`): 1.2 levels off on the views, where its
 /// disc fit alone left them 12.7 off, and 22.1 on the disc against 14.8.
 /// The pairs of [`super::BACK_GLANCES`] are within 8.4 on the same views
 /// but `flat` / `powder`, 12.0. A pair whose row would not bring it half a

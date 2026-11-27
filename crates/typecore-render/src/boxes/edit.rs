@@ -1,12 +1,12 @@
-//! What edit mode draws over a slide and asks on every pointer move: each element's frame
+//! What edit mode draws over a page and asks on every pointer move: each element's frame
 //! turned and flipped as it is drawn, the outline a press is tested against, the yellow
-//! adjust handles and the connection sites in slide coordinates.
+//! adjust handles and the connection sites in page coordinates.
 //!
-//! The answers are recorded while the slide is drawn ([`Renderer::records_elements`]),
+//! The answers are recorded while the page is drawn ([`Renderer::records_elements`]),
 //! from the values the drawing itself used: the element's authored frame, the map from its
-//! parent's space to the slide, its geometry with its adjust values, whether it paints a fill
+//! parent's space to the page, its geometry with its adjust values, whether it paints a fill
 //! and how wide its line is. A press is then tested against the outline ([`hits`]), not the
-//! box: the geometry's own paths flattened once into slide px, filled by the non-zero rule as
+//! box: the geometry's own paths flattened once into page px, filled by the non-zero rule as
 //! the drawing fills them, and its line widened by a tolerance the caller states.
 //!
 //! Recorded: shapes, connectors, pictures, graphic frames (by their box) and groups (their own
@@ -43,7 +43,7 @@ mod locks;
 
 pub(crate) use locks::{Walk, preserved};
 
-/// How far a flattened outline may stray from the curve it stands for, in slide px.
+/// How far a flattened outline may stray from the curve it stands for, in page px.
 const FLATTENING: f64 = 0.05;
 
 /// An element's frame as its `a:xfrm` states it, in px on its parent's space.
@@ -93,7 +93,7 @@ impl ElementFrame {
     }
 }
 
-/// One path of an element's outline, flattened, in slide px.
+/// One path of an element's outline, flattened, in page px.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutlinePart {
     pub points: Vec<Point>,
@@ -146,16 +146,16 @@ pub struct ElementGeometry {
     /// The key of the outermost group it is drawn inside, its own on the part's tree.
     pub top: String,
     /// Whether the part that drew it is the element's own part: true for an element of the
-    /// slide itself; false for a master's or a layout's shape drawn on it, which the slide
+    /// page itself; false for a master's or a layout's shape drawn on it, which the page
     /// does not edit.
     pub own_part: bool,
     pub kind: ElementKind,
     pub frame: ElementFrame,
     /// True when the element states no `a:xfrm` of its own and takes its frame from the
-    /// slide layout's or the master's placeholder: a move or a resize then writes a frame the
+    /// page layout's or the master's placeholder: a move or a resize then writes a frame the
     /// element did not have.
     pub frame_inherited: bool,
-    /// The map from the element's parent's space to the slide, px.
+    /// The map from the element's parent's space to the page, px.
     pub to_slide: Affine,
     /// Its geometry; `None` for one drawn by its box (a graphic frame, ink) or stating none.
     pub definition: Option<Definition>,
@@ -163,7 +163,7 @@ pub struct ElementGeometry {
     pub adjust: BTreeMap<String, f64>,
     /// Whether it paints its inside.
     pub fills: bool,
-    /// The width of its line on the slide, px; zero for no line.
+    /// The width of its line on the page, px; zero for no line.
     pub line_width: f64,
     /// The rectangle its words are set in, in its own box, px; `None` for no text.
     pub text: Option<Rect>,
@@ -182,13 +182,13 @@ pub struct ElementGeometry {
 }
 
 impl ElementGeometry {
-    /// The map from the element's own box to the slide, turn and flip included.
+    /// The map from the element's own box to the page, turn and flip included.
     #[must_use]
     pub fn box_to_slide(&self) -> Affine {
         self.to_slide.then(self.frame.frame().affine())
     }
 
-    /// The corners of the element's box on the slide, from its top left clockwise as the box
+    /// The corners of the element's box on the page, from its top left clockwise as the box
     /// stands unflipped: a flip mirrors the element inside its box and leaves the box where
     /// it is.
     #[must_use]
@@ -206,7 +206,7 @@ impl ElementGeometry {
             .map(|(x, y)| turned.apply(Point::new(x, y)))
     }
 
-    /// The centre of the element's box on the slide, which it turns about.
+    /// The centre of the element's box on the page, which it turns about.
     #[must_use]
     pub fn centre(&self) -> Point {
         let f = self.frame.frame();
@@ -217,7 +217,7 @@ impl ElementGeometry {
     /// away from the centre: where a rotation handle is drawn. A flip turns the top to the
     /// other side of the box, and the handle goes with it: below the bottom edge for a
     /// vertical flip, on the top edge for a horizontal one. The caller states the distance in
-    /// slide px, its own screen distance divided by its zoom.
+    /// page px, its own screen distance divided by its zoom.
     #[must_use]
     pub fn rotation_handle(&self, distance: f64) -> (Point, Point) {
         let w = self.frame.width;
@@ -246,13 +246,13 @@ impl ElementGeometry {
         )
     }
 
-    /// The slide point `p` in the element's own box, px; `None` for a box with no extent.
+    /// The page point `p` in the element's own box, px; `None` for a box with no extent.
     #[must_use]
     pub fn to_box(&self, p: Point) -> Option<Point> {
         self.box_to_slide().inverse().map(|inv| inv.apply(p))
     }
 
-    /// Every connection site of the element's geometry on the slide, in the geometry's order.
+    /// Every connection site of the element's geometry on the page, in the geometry's order.
     #[must_use]
     pub fn connection_sites(&self) -> Vec<PlacedSite> {
         let Some(def) = &self.definition else {
@@ -275,7 +275,7 @@ impl ElementGeometry {
             .collect()
     }
 
-    /// Every adjust handle of the element's geometry on the slide, in the geometry's order.
+    /// Every adjust handle of the element's geometry on the page, in the geometry's order.
     #[must_use]
     pub fn adjust_handles(&self) -> Vec<PlacedHandle> {
         let Some(def) = &self.definition else {
@@ -297,7 +297,7 @@ impl ElementGeometry {
             .collect()
     }
 
-    /// The adjust values handle `index` sets when dragged to the slide point `p`
+    /// The adjust values handle `index` sets when dragged to the page point `p`
     /// ([`Definition::adjust_to`]); `None` for no such handle or a box with no extent.
     #[must_use]
     pub fn adjust_to(&self, index: usize, p: Point) -> Option<BTreeMap<String, f64>> {
@@ -313,14 +313,14 @@ impl ElementGeometry {
         )
     }
 
-    /// The outline a press is tested against, flattened in slide px; empty for a group.
+    /// The outline a press is tested against, flattened in page px; empty for a group.
     #[must_use]
     pub fn outline(&self) -> &[OutlinePart] {
         &self.outline
     }
 
     /// The outline the element's geometry draws with the adjust values `adjust` in place of
-    /// its own, flattened in slide px: what an adjust drag previews. An element with no
+    /// its own, flattened in page px: what an adjust drag previews. An element with no
     /// definition keeps its outline.
     #[must_use]
     pub fn outline_with(&self, adjust: &BTreeMap<String, f64>) -> Vec<OutlinePart> {
@@ -334,7 +334,7 @@ impl ElementGeometry {
         }
     }
 
-    /// The cell the slide point `p` is in; `None` outside every cell or for an element with
+    /// The cell the page point `p` is in; `None` outside every cell or for an element with
     /// none.
     #[must_use]
     pub fn cell_at(&self, p: Point) -> Option<&CellFrame> {
@@ -347,7 +347,7 @@ impl ElementGeometry {
         })
     }
 
-    /// The corners of `cell` on the slide, from its top left clockwise as the table stands.
+    /// The corners of `cell` on the page, from its top left clockwise as the table stands.
     #[must_use]
     pub fn cell_corners(&self, cell: &CellFrame) -> [Point; 4] {
         let at = self.box_to_slide();
@@ -361,7 +361,7 @@ impl ElementGeometry {
         .map(|(x, y)| at.apply(Point::new(x, y)))
     }
 
-    /// Which part of the element the slide point `p` is on under `rule`, the line first;
+    /// Which part of the element the page point `p` is on under `rule`, the line first;
     /// `None` where it is on none.
     #[must_use]
     pub fn hit(&self, p: Point, rule: &HitRule) -> Option<HitPart> {
@@ -395,7 +395,7 @@ impl ElementGeometry {
 }
 
 /// The direction `(c, s)` in a box mapped by `at`, as an angle in degrees clockwise from the
-/// slide's x axis.
+/// page's x axis.
 fn direction(at: Affine, c: f64, s: f64) -> f64 {
     let [a, b, cc, d, ..] = at.matrix();
     let (x, y) = (a * c + cc * s, b * c + d * s);
@@ -420,11 +420,11 @@ pub enum HitPart {
 /// The choices a hit test makes that PowerPoint's own behaviour settles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HitRule {
-    /// How far beyond a line's half width a press still lands on it, slide px.
+    /// How far beyond a line's half width a press still lands on it, page px.
     pub tolerance: f64,
     /// Whether a press inside an element that paints no fill there lands on it.
     pub unfilled_inside: bool,
-    /// Whether a master's or a layout's shape drawn on the slide can be hit.
+    /// Whether a master's or a layout's shape drawn on the page can be hit.
     pub templates: bool,
 }
 
@@ -435,8 +435,8 @@ pub struct Hit<'e> {
     pub part: HitPart,
 }
 
-/// Every element the slide point `(x, y)` lands on under `rule`, the topmost first: the
-/// reverse of drawing order. Linear in the slide's elements and the points of their outlines.
+/// Every element the page point `(x, y)` lands on under `rule`, the topmost first: the
+/// reverse of drawing order. Linear in the page's elements and the points of their outlines.
 #[must_use]
 pub fn hits<'e>(elements: &'e [ElementGeometry], x: f64, y: f64, rule: &HitRule) -> Vec<Hit<'e>> {
     let p = Point::new(x, y);
@@ -448,7 +448,7 @@ pub fn hits<'e>(elements: &'e [ElementGeometry], x: f64, y: f64, rule: &HitRule)
         .collect()
 }
 
-/// The topmost element the slide point `(x, y)` lands on under `rule`.
+/// The topmost element the page point `(x, y)` lands on under `rule`.
 #[must_use]
 pub fn pick<'e>(
     elements: &'e [ElementGeometry],

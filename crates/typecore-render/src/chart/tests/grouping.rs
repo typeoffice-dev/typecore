@@ -219,7 +219,7 @@ fn the_first_slice_angle_turns_the_doughnut_too() {
     );
 }
 
-/// A series read from a deck with no fill of its own: the points vary unless the chart
+/// A series read from a document with no fill of its own: the points vary unless the chart
 /// turns varying off.
 #[test]
 fn varied_colours_give_each_bar_its_own_palette_entry() {

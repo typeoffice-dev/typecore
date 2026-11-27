@@ -38,7 +38,7 @@ pub(super) struct Node {
 ///
 /// At most [`MAX_LEAVES`] points are read, the largest by value, and a series reads at most
 /// `MAX_LEVELS` category levels, so the tree is at most that deep and that wide however
-/// much the deck states.
+/// much the document states.
 pub(super) fn hierarchy(points: &SeriesPoints) -> Vec<Node> {
     let value_of = |i: usize| points.value(i).unwrap_or(0.0);
     let mut kept: Vec<usize> = (0..points.len()).filter(|&i| value_of(i) > 0.0).collect();

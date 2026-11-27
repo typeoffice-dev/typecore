@@ -49,7 +49,7 @@ fn the_levels_a_chart_draws_are_bounded() {
     assert_eq!(outer_levels(&chart, 3).len(), MAX_LEVELS);
 }
 
-/// A deck states the levels, the groups of each, the labels' length and the categories they
+/// A document states the levels, the groups of each, the labels' length and the categories they
 /// stand over, so the work an axis does is bounded by constants and not by the file: 20
 /// levels of 50 000 groups over 50 000 categories draw 4 096 dividers and the far edge, and
 /// a label is cut to 128 characters rather than dropped.

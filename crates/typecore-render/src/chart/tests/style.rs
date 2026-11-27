@@ -1,4 +1,4 @@
-//! The built-in chart styles (`c:style`) under the Office 2007 theme the probe decks were
+//! The built-in chart styles (`c:style`) under the Office 2007 theme the probe documents were
 //! saved under: SlideGlance 1's chart style tests.
 
 use slideglance_color::{ResolvedColor, Rgb};
@@ -11,7 +11,7 @@ use crate::effects::spec::EffectsSpec;
 use crate::spec::FillSpec;
 use crate::spec::line::LineFill;
 
-/// The Office 2007 theme the probe decks were saved under.
+/// The Office 2007 theme the probe documents were saved under.
 const THEME: &str = include_str!("office-2007-theme.xml");
 
 /// A three-series column chart part under `style`; the first series states a fill of its

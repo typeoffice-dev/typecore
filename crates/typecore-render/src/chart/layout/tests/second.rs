@@ -1,6 +1,6 @@
 //! Where the second pair's value axis stands and the room it takes, laid out again from the
 //! charts of `testing/powerpoint-probes/axis-readings`' `side`, `side-room` and `side-step`
-//! decks and compared with the plot edges, the axis line and the title boxes PowerPoint
+//! documents and compared with the plot edges, the axis line and the title boxes PowerPoint
 //! 16.114 for Mac drew.
 
 use serde_json::{Value, json};
@@ -25,7 +25,7 @@ const TOLERANCE: f64 = 2.0;
 const SEAT_LEFT: f64 = 1.17;
 const SEAT_RIGHT: f64 = 1.82;
 
-/// What `make_decks.py` states for one slide.
+/// What `make_decks.py` states for one page.
 #[derive(Clone, Copy)]
 struct Spec {
     /// The first category axis runs `maxMin`, which puts the first value axis on the right.
@@ -211,7 +211,7 @@ fn read(deck: &str, slide: usize) -> Reading {
     }
 }
 
-/// `(deck, slide, what the slide states)`.
+/// `(document, page, what the page states)`.
 fn slides() -> Vec<(&'static str, usize, Spec)> {
     let left = Spec {
         second_reversed: true,

@@ -30,7 +30,7 @@ fn dash_lengths(style: DashStyle) -> Option<&'static [u32]> {
 /// The dash lengths drawn for dash and space lengths in pixels.
 ///
 /// A round cap is drawn inside its dash: PowerPoint starts and ends a round
-/// dash half a stroke before a flat one starts and ends (`lines` probe deck,
+/// dash half a stroke before a flat one starts and ends (`lines` probe document,
 /// slide 16), as long as the flat one, where a stroke's cap adds half the
 /// stroke to each end of the stated length. So a round dash loses one drawn
 /// stroke width to its caps and the space after it gains it, with a dash
@@ -57,8 +57,8 @@ pub fn drawn_dashes(lengths: &[f64], capped: bool, drawn_width: f64) -> Vec<f64>
 /// line's width is absolute in PowerPoint) and drawn `drawn_scale` times as
 /// wide (two for an inset line, whose outer half the caller clips away);
 /// the dashes keep the stated width's proportions. A patterned line lays its
-/// tiles against the slide through `to_page`, the map from the path's space to
-/// slide pixels, as a pattern fill does; `None` tiles from the path's own
+/// tiles against the page through `to_page`, the map from the path's space to
+/// page pixels, as a pattern fill does; `None` tiles from the path's own
 /// origin. `None` for a line of no width or whose paint draws nothing.
 pub fn stroke(
     outline: &OutlineSpec,
@@ -79,8 +79,8 @@ pub fn stroke(
             Some(paint) => paint,
             None => return Ok(None),
         },
-        // PowerPoint 16.114 for Mac tiled a patterned outline from the slide's grid: the
-        // same 8 pt cells stood at the same slide places under a rectangle at 36 pt and
+        // PowerPoint 16.114 for Mac tiled a patterned outline from the page's grid: the
+        // same 8 pt cells stood at the same page places under a rectangle at 36 pt and
         // at 400.75 pt (`testing/powerpoint-probes/unprobed-rows`, `effects` slide 15).
         LineFill::Pattern(p) => pattern_paint(p, to_page)?,
     };

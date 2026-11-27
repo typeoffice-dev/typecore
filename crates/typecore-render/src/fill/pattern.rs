@@ -1,7 +1,7 @@
 //! Preset pattern fills (`a:pattFill`): an eight by eight bitmap of
 //! foreground and background cells, tiled across the shape. The bitmaps in
 //! [`PRESETS`] are PowerPoint's own, read cell by cell from the tiling
-//! patterns of the PDF it saves for a slide filled with every preset in
+//! patterns of the PDF it saves for a page filled with every preset in
 //! black on white. Each cell is one point square, so a tile is eight points
 //! (the PDF states `/XStep 64` under a matrix of `0.125`).
 
@@ -143,11 +143,11 @@ fn cell(x: usize, y: usize, width: usize, color: ResolvedColor) -> Result<Item, 
 
 /// The paint of a pattern fill.
 ///
-/// PowerPoint lays the tiles against the slide: measured in the PDF it
+/// PowerPoint lays the tiles against the page: measured in the PDF it
 /// saves, a shape at (75 pt, 77 pt) tiles from (72 pt, 72 pt), a shape
 /// turned 30 degrees tiles upright from a multiple of 8 pt, and a shape
 /// inside a group scaled two to one keeps one-point cells on the same grid.
-/// `to_page` maps the element's space to slide pixels, and the pattern is
+/// `to_page` maps the element's space to page pixels, and the pattern is
 /// placed through its inverse so the tiles land on that grid whatever the
 /// shape's move, turn, flip or group scale. `None` tiles from the element's
 /// own origin, for a caller that does not know where the element sits.

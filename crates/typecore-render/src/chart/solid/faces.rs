@@ -46,7 +46,7 @@ impl Facing {
 /// PowerPoint 16.114 lights a 3D chart with an ambient light of 0.4 and one directional light
 /// of 0.75 whose direction is (0.4, 0.6, 1) toward the viewer, up and to the right. Its 300 dpi
 /// pictures
-/// of the `view` and `bars` decks (`testing/powerpoint-probes/chart-3d`) agree within 2 levels:
+/// of the `view` and `bars` documents (`testing/powerpoint-probes/chart-3d`) agree within 2 levels:
 /// of E04040 the front drew E14040, the top AB3030, the right side 8F2828, the left side and
 /// the bottom 581818, and a cylinder's brightest line stood 22 degrees right of its front.
 /// PowerPoint turns the light by the view's matrix, flipping it past `c:rotY` 90, 180 and 270;

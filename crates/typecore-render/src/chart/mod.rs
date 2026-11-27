@@ -2,9 +2,9 @@
 //! renderer, ported from SVG strings.
 //!
 //! A chart is read into the values it draws by `typecore_model::chart`; its fills, lines
-//! and effects are read here with the slide's palette and the chart part's relationships,
+//! and effects are read here with the page's palette and the chart part's relationships,
 //! and its text is laid out and placed by `slideglance-text` (`applied::chart`,
-//! `drawn::label`) with the measurer the slide's text is drawn with, so a label measured
+//! `drawn::label`) with the measurer the page's text is drawn with, so a label measured
 //! to fit is the label drawn.
 
 mod bar_bevel;
@@ -66,7 +66,7 @@ use crate::spec::Paints;
 use crate::text::TextFonts;
 use crate::transform::Frame;
 
-/// Why a chart is not drawn: its frame names a chart part the deck does not hold.
+/// Why a chart is not drawn: its frame names a chart part the document does not hold.
 const CHART_PART_MISSING: &str = "a chart whose part is not in the deck";
 
 /// The relationship id of the chart part a graphic frame shows, where it shows one.
@@ -115,7 +115,7 @@ pub fn draw<'a>(
     };
     let box_frame = Frame::of(xfrm.value);
     let transform = box_frame.affine();
-    // The plot's positions stand on a grid of the slide, so the frame's place on it is held
+    // The plot's positions stand on a grid of the page, so the frame's place on it is held
     // while the chart is drawn.
     let origin = place.to_page.then(transform).apply(Point::new(0.0, 0.0));
     let _origin = snap::enter(origin.x, origin.y);
@@ -260,7 +260,7 @@ pub(crate) fn chosen_fonts<'m>(
     })
 }
 
-/// The measurer a chart's text is laid out and drawn by: the slide's faces with `script`,
+/// The measurer a chart's text is laid out and drawn by: the page's faces with `script`,
 /// memoised; a heuristic one when no fonts were given, which lays the chart out and draws
 /// no text.
 pub(crate) fn chart_measurer<'m>(
@@ -278,7 +278,7 @@ pub(crate) fn chart_measurer<'m>(
     }
 }
 
-/// What a chart part on the slide `r` draws is drawn against: the slide's palette, the
+/// What a chart part on the page `r` draws is drawn against: the page's palette, the
 /// chart part's `rels`, `style` and `theme`, and `measurer`.
 pub(crate) fn chart_env<'e>(
     r: &'e mut Renderer<'_>,

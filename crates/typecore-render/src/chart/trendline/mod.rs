@@ -34,7 +34,7 @@ use crate::spec::OutlineSpec;
 use fit::{Model, Numbers, build_model, compute_moving_average, r_squared, sample_curve};
 
 /// The most trendlines one series draws. Each is a fit over every point and a curve of
-/// thousands of vertices from a few bytes of markup, so the count a deck states is taken no
+/// thousands of vertices from a few bytes of markup, so the count a document states is taken no
 /// further than this.
 pub(crate) const MAX_TRENDLINES: usize = 16;
 

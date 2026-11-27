@@ -127,7 +127,7 @@ fn a_negative_alpha_outset_erodes_the_element_and_draws_nothing_under_it() {
 
 /// Each axis is scaled by its own factor and takes the other axis, unscaled, by
 /// the tangent of its skew: the corners PowerPoint 16.113.4 for Mac drew for a
-/// 200 by 100 px box (the feature deck's `effects/transform`).
+/// 200 by 100 px box (the feature document's `effects/transform`).
 #[test]
 fn a_transform_effect_skews_by_the_unscaled_other_axis() {
     let spec = dag(

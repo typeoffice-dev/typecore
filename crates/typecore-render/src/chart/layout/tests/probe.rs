@@ -1,5 +1,5 @@
-//! The plot area, title boxes and label bands PowerPoint 16.113.4 for Mac drew on every slide
-//! of `testing/powerpoint-probes/chart-plot-area`, laid out again from the chart each slide
+//! The plot area, title boxes and label bands PowerPoint 16.113.4 for Mac drew on every page
+//! of `testing/powerpoint-probes/chart-plot-area`, laid out again from the chart each page
 //! states. The faces' vertical metrics are the ones PowerPoint drew with (its own fonts'
 //! `OS/2` and `hhea` tables); widths come from the heuristic measurer, so only what stands
 //! by the faces' heights is compared: the plot's top and foot, each title box's height and
@@ -22,7 +22,7 @@ use crate::chart::rig::Rig;
 pub(super) const READINGS: &str =
     include_str!("../../../../../../testing/powerpoint-probes/chart-plot-area/readings.json");
 
-/// The chart frame of every probe slide, px.
+/// The chart frame of every probe page, px.
 const FRAME: (f64, f64) = (864.0, 384.0);
 
 /// PowerPoint's PDF states positions on a grid of 0.24 pt; the boxes are read from its fills.
@@ -190,7 +190,7 @@ fn first_line(part: &Value) -> &str {
         .expect("a title text")
 }
 
-/// `make_decks.py`'s `scaled`: `v` times the slide's scale, written as an integer where it
+/// `make_decks.py`'s `scaled`: `v` times the page's scale, written as an integer where it
 /// is one.
 fn scaled(v: f64, scale: f64) -> String {
     let v = (v * scale * 1e6).round() / 1e6;
@@ -285,7 +285,7 @@ fn near(got: f64, want: &Value, what: &str, misses: &mut Vec<String>) {
     }
 }
 
-/// Whether the slide's parts are what this layout compares: not the feature deck's own
+/// Whether the page's parts are what this layout compares: not the feature document's own
 /// charts, which the VRT compares, and no title whose breaks the widths decide, since the
 /// widths here are the heuristic measurer's (`title-wrap*` and `multi-line`'s long title;
 /// [`a_chart_title_breaks_at_four_fifths_of_the_frame`] holds their breaks).
@@ -310,7 +310,7 @@ fn compared(deck: &str, spec: &Value) -> bool {
     ) && spec["title"]["text"].as_str().is_none_or(|t| t.len() < 40)
 }
 
-/// The chart frame of a deck's slides, px.
+/// The chart frame of a document's pages, px.
 fn frame(deck: &str) -> (f64, f64) {
     if matches!(deck, "title-wrap-narrow" | "left-cap-narrow") {
         (480.0, 384.0)
@@ -328,7 +328,7 @@ fn every_probe_slide_stands_its_plot_and_titles_where_powerpoint_drew_them() {
         for (i, slide) in deck_slides.as_array().expect("slides").iter().enumerate() {
             let spec = &slide["spec"];
             // A plot area stating no fill leaves no box to read (`bare-plot`'s second and
-            // third slides, whose bars stand where the first slide's do).
+            // third pages, whose bars stand where the first page's do).
             if !compared(deck, spec) || slide["boxes"]["plot"].is_null() {
                 continue;
             }
@@ -560,7 +560,7 @@ fn a_chart_title_breaks_at_four_fifths_of_the_frame() {
 }
 
 /// A chart title too long for its frame breaks into lines no wider than four fifths of the
-/// frame less the box's padding, and its box stands their lines (`title-wrap`'s slides laid
+/// frame less the box's padding, and its box stands their lines (`title-wrap`'s pages laid
 /// out again, in the heuristic measurer's widths).
 #[test]
 fn a_long_chart_title_breaks_into_lines_within_the_limit() {
@@ -593,7 +593,7 @@ fn a_long_chart_title_breaks_into_lines_within_the_limit() {
 
 /// A title paragraph whose `a:defRPr` states no `b` draws bold whatever else it states (a
 /// size, a face, a fill, or all of them on the paragraph alone over a bare run), and one
-/// stating `b="0"` regular, as the faces PowerPoint's PDF names for each slide of
+/// stating `b="0"` regular, as the faces PowerPoint's PDF names for each page of
 /// `defrpr-bold` read.
 #[test]
 fn a_title_paragraph_stating_defaults_without_b_draws_bold() {

@@ -97,7 +97,7 @@ pub const REFLECTION_BLUR_SHARE: f64 = 1.0 / 3.0;
 /// How opaque the farther copy of `shdw13`, `shdw17` and `shdw18` is, as a
 /// share of the nearer one's: under a face of alpha 0.5 the nearer copy of
 /// an opaque red was 0.5 on white, the farther 0.3 and the two together 0.65
-/// (slides 13, 17 and 18 of the probe deck).
+/// (slides 13, 17 and 18 of the probe document).
 pub const PRESET_SHADOW_SECOND_ALPHA: f64 = 0.6;
 
 /// The skew, applied before a vertical scale of a half, that shears a

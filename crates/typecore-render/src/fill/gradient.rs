@@ -51,7 +51,7 @@ pub fn end_radius(w: f64, h: f64, dx: f64, dy: f64, margin: f64) -> f64 {
 /// gradient by this one rule (measured in PowerPoint 16.113 for Mac on
 /// shapes at 30, 60 and 135 degrees, scaled and unscaled).
 ///
-/// Unscaled, the direction is the angle on the slide. Scaled, the angle is
+/// Unscaled, the direction is the angle on the page. Scaled, the angle is
 /// laid in the box's unit square, so the bands of one colour run along the
 /// square's lines stretched with the box, and the direction is the one
 /// across those bands: the angle's cosine and sine each divided by the
@@ -86,7 +86,7 @@ pub fn linear_ends(
 /// gradient laid in the element's unit square reads its ends: there the
 /// bands lie perpendicular to the gradient in the unit square, before the
 /// stretch to the box, so the ends are those of the gradient's rate of
-/// change in that square, not the slide's ends divided by the box.
+/// change in that square, not the page's ends divided by the box.
 pub fn unit_ends(fill: &GradientSpec, w: f64, h: f64) -> ((f64, f64), (f64, f64)) {
     let angle = fill.angle * PI / 180.0;
     let (cos, sin) = (libm::cos(angle), libm::sin(angle));
@@ -133,7 +133,7 @@ fn linear(
 /// `fill`'s gradient laid over the painted element's tight box `bbox`.
 /// `size` is the shape's box in pixels where the caller knows it, which a
 /// path gradient needs to stay a circle on a box that is not square and
-/// which holds an unscaled angle on the slide; without it the box is taken
+/// which holds an unscaled angle on the page; without it the box is taken
 /// as square. `None` where the gradient paints nothing: no stops, or a box
 /// with no area, over which SVG drew no gradient.
 pub fn gradient_paint(
@@ -203,7 +203,7 @@ pub fn gradient_paint(
 /// gradient on the top left quarter of a 160 by 100 px box as red at the
 /// box's top left corner, blue half way along the diagonal and red again at
 /// the bottom right, alike under `@flip` none, x, y and xy
-/// (the feature deck's `fills/rotation`, the bottom rows).
+/// (the feature document's `fills/rotation`, the bottom rows).
 /// `upright` is the turned frame a `rotWithShape="0"` gradient is laid
 /// against.
 pub fn reflected_linear(
@@ -345,7 +345,7 @@ pub fn tiled_gradient(
 }
 
 /// The gradient of a shape that states `rotWithShape="0"`, drawn in the
-/// slide's orientation inside a frame `w` by `h` turned by `rotation`
+/// page's orientation inside a frame `w` by `h` turned by `rotation`
 /// degrees: laid over the box that covers the turned frame, in the frame's
 /// own units, and turned back about the frame's centre.
 pub fn upright_gradient(

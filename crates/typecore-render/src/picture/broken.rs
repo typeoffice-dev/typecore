@@ -30,7 +30,7 @@ use crate::text::{BodyInput, body_items};
 use crate::transform::Frame;
 use crate::ui_language;
 
-/// Pixels to a point at the slide's 96 dpi.
+/// Pixels to a point at the page's 96 dpi.
 const PX_PER_PT: f64 = 96.0 / 72.0;
 /// Where the icon and the message stand from the box's top left, in points.
 const MARGIN_PT: f64 = 7.0;

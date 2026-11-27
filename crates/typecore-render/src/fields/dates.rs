@@ -2,17 +2,17 @@
 //!
 //! The tables are `PowerPoint`'s own (16.113, macOS), read from its PDF of
 //! `SlideGlance/slideglance:testing/corpus/decks/probes/fields.pptx`, which sets every date
-//! variant once per language: one slide each for en-US, de-DE, ko-KR,
+//! variant once per language: one page each for en-US, de-DE, ko-KR,
 //! ja-JP, zh-CN and zh-TW. A language with no table prints the en-US
 //! one, as ko-KR, ja-JP and the Chinese variants print `datetime1` and
 //! `datetime5`.
 //!
 //! CJK equality: Korean, Japanese, Simplified and Traditional Chinese each
-//! have a table of their own, read from their own slide.
+//! have a table of their own, read from their own page.
 //!
 //! **What the reference fixes and what it leaves open.** The export ran
 //! on 10 October 2026, a date whose month and day are both `10`, so the
-//! slide alone cannot tell month-first from day-first or whether a
+//! page alone cannot tell month-first from day-first or whether a
 //! one-digit number is padded. Two cells are fixed by an earlier export
 //! on 9 October 2026 (`corpus/decks/generated/locale-formats.pptx`):
 //! `datetime1` prints `10/9/26` under ko-KR, so the short date is

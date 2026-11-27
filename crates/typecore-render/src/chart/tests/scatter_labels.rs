@@ -1,5 +1,5 @@
 //! What a scatter series draws whatever `c:scatterStyle` says, read from the PDF paths of
-//! `testing/powerpoint-probes/chart-plot-area`'s `scatter-labels` deck: PowerPoint 16.114 for
+//! `testing/powerpoint-probes/chart-plot-area`'s `scatter-labels` document: PowerPoint 16.114 for
 //! Mac drew the same line, markers and data labels under all five styles, each as the series
 //! states them (a marker stating `none` draws no point but keeps its labels; a series
 //! stating no marker draws the automatic one; a series stating no line draws the

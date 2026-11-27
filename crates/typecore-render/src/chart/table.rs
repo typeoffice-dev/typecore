@@ -55,7 +55,7 @@ pub(crate) const TABLE_FOOT_MARGIN: f64 = INSET - 20.0 / 3.0;
 
 /// The most category columns a table draws, and the most series rows: a
 /// table wider or taller than this has cells narrower than a character or
-/// a table taller than any slide, and their number is a deck's to state.
+/// a table taller than any page, and their number is a document's to state.
 /// The rest are left out, and the key column and the rows measure what is
 /// drawn.
 pub(crate) const MAX_TABLE_COLUMNS: usize = 1024;

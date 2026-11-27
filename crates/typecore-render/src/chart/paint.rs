@@ -1,4 +1,4 @@
-//! A chart element's fill, line and effects read with the slide's palette, and the paths,
+//! A chart element's fill, line and effects read with the page's palette, and the paths,
 //! strokes and fills a chart draws with (SlideGlance 1's chart SVG attributes as items).
 
 use slideglance_color::{ResolvedColor, Rgb};
@@ -233,7 +233,7 @@ impl Env<'_> {
             }),
             None => None,
         };
-        // A patterned line tiles from the slide's grid, as a shape's outline does:
+        // A patterned line tiles from the page's grid, as a shape's outline does:
         // PowerPoint 16.114 for Mac drew a chart's patterned series lines, gridlines, axis
         // line and column outlines as tiled strokes (`testing/powerpoint-probes/chart-3d`,
         // `patterns`).
