@@ -45,7 +45,7 @@ fn with_items(
     source: &dyn Reader,
 ) -> Result<ArraySite, EditError> {
     let text = source.read(&site.file).map_or_else(
-        || fail(format!("{}: no such file in the deck", site.file)),
+        || fail(format!("{}: no such file in the document", site.file)),
         Ok,
     )?;
     let items = array_items(&site.file, &text, site.range.start)?;
@@ -154,7 +154,7 @@ pub(super) fn site_of(
     match literal_in(node, path, read) {
         // A library design module is no document source: its literals are no value to edit.
         Ok(Some(site)) if read.library().design_module(&site.file).is_some() => fail(format!(
-            "{path} is written in the library design {}, which is no deck source",
+            "{path} is written in the library design {}, which is no document source",
             site.file
         )),
         Ok(Some(site)) => Ok(site),
@@ -200,7 +200,7 @@ pub fn inline_reference<S: AsRef<str>>(
         return fail("the node was written in no source");
     };
     let text = read.read(&at.file).map_or_else(
-        || fail(format!("{}: no such file in the deck", at.file)),
+        || fail(format!("{}: no such file in the document", at.file)),
         Ok,
     )?;
     let ranges = element_at(&at.file, &text, at)

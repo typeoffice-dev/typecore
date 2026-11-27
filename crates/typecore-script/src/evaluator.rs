@@ -109,7 +109,7 @@ impl Live {
         )>(&runtime)
         .map_err(|e| ScriptError::Engine(e.to_string()))?;
         context.with(|ctx| {
-            ctx.eval::<(), _>("Math.random = function random() { throw new Error('Math.random is not available in a deck: a deck gives the same slides every time'); };")
+            ctx.eval::<(), _>("Math.random = function random() { throw new Error('Math.random is not available in a document: a document gives the same pages every time'); };")
                 .catch(&ctx)
                 .map_err(|e| thrown(&ctx, e))?;
             // The data module asks the host of the evaluation running now, so the engine kept
