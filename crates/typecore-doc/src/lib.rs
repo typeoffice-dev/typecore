@@ -7,6 +7,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod confine;
+mod eval;
 mod linked;
 mod modules;
 mod picture;
@@ -20,6 +21,7 @@ use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
+pub use eval::{EvalError, TransformCache, Transformed, transform_modules};
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use picture::pixel_size;
