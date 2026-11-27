@@ -332,17 +332,38 @@ TypeSlides는 슬라이드 번호를 `Jump::Part`, 쇼 끝을 `Jump::End`, 재�
 ## 공유 계약: 자원
 
 ```rust
-/// What the drawers read of the document beyond the element: picture and media bytes, chart
-/// and diagram parts, by the relationship target the element names.
-pub trait DrawingResources {
-    fn asset(&self, id: &AssetId) -> Option<FileBytes>;
-    fn chart(&self, part: &str) -> Option<ChartPart<'_>>;
-    fn diagram(&self, part: &str) -> Option<DiagramPart<'_>>;
-    fn ink(&self, part: &str) -> Option<&InkDocument>;
+// typecore-model
+/// The DrawingML parts a document holds beside its own (`parts`).
+pub struct Chart { /* chart space, rels, workbook, style, colors, user shapes, theme override */ }
+pub struct ChartDrawing { /* cdr drawing, rels */ }
+pub struct ExtendedChart { /* cx chart space, style, colors, rels */ }
+pub enum Workbook { Cells(Vec<Sheet>), Package(Vec<u8>) }
+pub struct Diagram { /* data, layout, style, colors, data rels, drawing, drawing rels */ }
+
+// typecore-render
+/// The document's files, which a fill, a line, a picture or ink reads its bytes from.
+pub trait DrawingFiles {
+    fn file(&self, path: &str) -> Option<Arc<[u8]>>;
+}
+
+/// The document's files and DrawingML parts, the parts living as long as the document.
+pub trait DrawingResources<'d>: DrawingFiles {
+    fn chart(&self, index: usize) -> Option<&'d Chart>;
+    fn extended_chart(&self, index: usize) -> Option<&'d ExtendedChart>;
+    fn diagram(&self, index: usize) -> Option<&'d Diagram>;
 }
 ```
 
-렌더가 그리는 동안 문서에서 읽는 값은 이 트레이트로만 읽는다.
+렌더가 그리는 동안 문서에서 읽는 값은 `DrawingFiles`, `DrawingResources`, `LinkTargets`로만 읽는다. 파트는 관계 대상(`RelTarget::Chart`,
+`RelTarget::ExtendedChart`, `RelTarget::Diagram`)의 번호로 찾고, 파일은 관계 대상의 경로로 찾는다. 잉크 파일도 경로로 읽는 파일이다.
+
+- 채우기, 선, 그림의 문맥(`Paints`)과 차트의 문맥은 파일만 읽으므로 `&dyn DrawingFiles`를 필드로 둔다. 그 문맥들은 짧은 수명으로
+  줄여 쓸 수 있어야 하고, 파트의 수명을 담은 `DrawingResources<'d>`는 수명이 고정되기 때문이다.
+- 렌더러는 `&dyn DrawingResources<'a>`와 `&dyn LinkTargets`를 필드로 둔다. TypeSlides는 덱 하나를 감싼 `DeckResources`로 둘을 함께
+  구현하고, 렌더러를 만들 때마다 그 값을 전달한다.
+- 링크의 이동 대상과 문서의 기본 언어(차트가 직접 만드는 글의 언어)는 제품이 정한다. TypeSlides는 기본 언어를
+  `p:defaultTextStyle`의 `a:defPPr`, `a:lvl1pPr`에서 읽는다.
+- 필드 문맥(`FieldContext`)은 필드가 출력하는 단위의 번호와 시각이다. 슬라이드의 문맥은 TypeSlides가 덱의 첫 슬라이드 번호로 만든다.
 
 ## 공유 계약: 관계
 
@@ -398,7 +419,8 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | 항목 | 크레이트 |
 | --- | --- |
 | `ElementKind`, `NonVisual`, `OwnFrame`, `ElementText`, `ElementView`, `Locks`, `Connection`, `group_fill`, `group_effects` | `typecore-model` |
-| `Inheritance`, `LinkTargets`, `DrawingResources` | `typecore-render` |
+| `Inheritance`, `LinkTargets`, `DrawingFiles`, `DrawingResources` | `typecore-render` |
+| `Chart`, `ChartDrawing`, `ExtendedChart`, `Workbook`, `Sheet`, `CellValue`, `Diagram` (`parts`) | `typecore-model` |
 | `ExtensionCodec`, `ExtensionSet`, `ExtensionElement`, `ProductElement`, `VariantElement`, `Reader::with_extensions` | `typecore-ooxml` |
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
@@ -406,7 +428,7 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | `Link`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
-| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `LinkTargets`, `DrawingResources`, PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
+| TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |
 
 ## 택하지 않은 설계
 
