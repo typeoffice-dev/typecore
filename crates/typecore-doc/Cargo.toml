@@ -17,6 +17,7 @@ slideglance-units.workspace = true
 typecore-author.workspace = true
 typecore-model.workspace = true
 typecore-registry.workspace = true
+typecore-script.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
