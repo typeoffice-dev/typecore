@@ -19,6 +19,7 @@ pub mod compatibility;
 pub mod diagnostic;
 pub mod keys;
 pub mod node;
+pub mod part;
 pub mod product;
 pub mod profile;
 pub mod queries;
