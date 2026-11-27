@@ -1,0 +1,388 @@
+//! A chart element's fill, line and effects read with the slide's palette, and the paths,
+//! strokes and fills a chart draws with (SlideGlance 1's chart SVG attributes as items).
+
+use slideglance_color::{ResolvedColor, Rgb};
+use slideglance_draw::kurbo::{Circle, RoundedRect, Shape as _};
+use slideglance_draw::{
+    Affine, EdgeMode, Fill as DrawFill, FillRule, Item, Paint, Path, PathBuilder, PathItem, Point,
+};
+use typecore_model::chart::ShapeLook;
+use typecore_model::resolve::{Applied, AppliedLine, Source};
+use typecore_model::resolve::{Effects, Fill, Themed};
+use typecore_model::schema::a;
+
+use super::context::Env;
+use super::scale::Rect;
+use super::snap;
+use crate::effects::spec::EffectsSpec;
+use crate::error::RenderError;
+use crate::fill::outline::stroke;
+use crate::fill::{Placement, paint};
+use crate::spec::{FillSpec, OutlineSpec, Paints};
+use crate::spec::{
+    line::ArrowEnd, line::Cap, line::Compound, line::DashStyle, line::Join, line::LineFill,
+};
+
+/// A line a chart element states, kept in its place where it states `a:noFill` or no
+/// fill at all: its fill is then `None` and it draws nothing, which differs from a line
+/// it does not state (SlideGlance 1's resolved outline).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Outline {
+    /// The width in px: as stated, else the schema's 1 pt.
+    pub width: f64,
+    /// Whether `a:ln @w` is stated.
+    pub width_stated: bool,
+    pub fill: Option<LineFill>,
+    /// `a:ln` holds `a:noFill`.
+    pub no_fill: bool,
+    pub dash: DashStyle,
+    /// Whether `a:prstDash` is stated.
+    pub dash_stated: bool,
+    pub custom_dash: Option<Vec<f64>>,
+    pub cap: Option<Cap>,
+    pub join: Option<Join>,
+    pub miter_limit: Option<f64>,
+    pub compound: Compound,
+    pub inset: bool,
+    pub head: Option<ArrowEnd>,
+    pub tail: Option<ArrowEnd>,
+}
+
+impl Outline {
+    /// The line as drawn, `None` where its fill draws nothing.
+    pub(crate) fn spec(&self) -> Option<OutlineSpec> {
+        let fill = self.fill.clone()?;
+        Some(self.spec_with(fill, self.width))
+    }
+
+    /// The line drawn with `fill` at `width` px.
+    pub(crate) fn spec_with(&self, fill: LineFill, width: f64) -> OutlineSpec {
+        OutlineSpec {
+            width,
+            fill,
+            dash: self.dash,
+            custom_dash: self.custom_dash.clone(),
+            cap: self.cap,
+            join: self.join,
+            miter_limit: self.miter_limit,
+            compound: self.compound,
+            inset: self.inset,
+            head: self.head,
+            tail: self.tail,
+        }
+    }
+
+    /// Its solid colour, where its fill is one.
+    pub(crate) fn solid(&self) -> Option<ResolvedColor> {
+        match &self.fill {
+            Some(LineFill::Solid(c)) => Some(*c),
+            _ => None,
+        }
+    }
+}
+
+/// A solid line `width` px wide in `color`, with no dash, cap or join stated.
+pub(crate) fn plain_line(color: ResolvedColor, width: f64) -> OutlineSpec {
+    OutlineSpec {
+        width,
+        fill: LineFill::Solid(color),
+        dash: DashStyle::Solid,
+        custom_dash: None,
+        cap: None,
+        join: None,
+        miter_limit: None,
+        compound: Compound::Single,
+        inset: false,
+        head: None,
+        tail: None,
+    }
+}
+
+/// A solid black fill.
+fn black() -> a::SolidColorFillProperties {
+    a::SolidColorFillProperties {
+        choice: Some(a::SolidColorFillPropertiesChoiceChoice::SrgbClr(Box::new(
+            a::SRgbColor {
+                val: Some("000000".to_owned()),
+                ..a::SRgbColor::default()
+            },
+        ))),
+        ..a::SolidColorFillProperties::default()
+    }
+}
+
+/// `ln` as an applied line of its own, every property stated where it stands.
+fn applied(ln: &a::LineProperties) -> AppliedLine<'_> {
+    AppliedLine {
+        width: ln.w.map(|w| Applied::new(w.0, Source::Own)),
+        fill: ln.choice.as_ref().map(|c| {
+            Applied::new(
+                Themed {
+                    value: Fill::from(c),
+                    placeholder_color: None,
+                },
+                Source::Own,
+            )
+        }),
+        dash: ln.choice_2.as_ref().map(|v| Applied::new(v, Source::Own)),
+        join: ln.choice_3.as_ref().map(|v| Applied::new(v, Source::Own)),
+        cap: ln.cap.as_ref().map(|v| Applied::new(v, Source::Own)),
+        compound: ln.cmpd.as_ref().map(|v| Applied::new(v, Source::Own)),
+        alignment: ln.algn.as_ref().map(|v| Applied::new(v, Source::Own)),
+        head_end: ln.head_end.as_deref().map(|v| Applied::new(v, Source::Own)),
+        tail_end: ln.tail_end.as_deref().map(|v| Applied::new(v, Source::Own)),
+    }
+}
+
+/// The line `ln` states, read against `paints`; a line of no fill keeps its width, dash,
+/// ends and corners with no fill.
+pub(crate) fn outline_of(
+    paints: &Paints<'_>,
+    ln: &a::LineProperties,
+) -> Result<Outline, RenderError> {
+    let no_fill = matches!(ln.choice, Some(a::LinePropertiesChoiceChoice::NoFill(_)));
+    let drawn = paints.outline(&applied(ln))?;
+    let fill = drawn.as_ref().map(|s| s.fill.clone());
+    // A line drawing nothing still states its width, dash, ends and corners, read as a
+    // drawn line's.
+    let geometry = match drawn {
+        Some(spec) => spec,
+        None => {
+            let mut probe = ln.clone();
+            probe.choice = Some(a::LinePropertiesChoiceChoice::SolidFill(Box::new(black())));
+            paints
+                .outline(&applied(&probe))?
+                .unwrap_or_else(|| plain_line(ResolvedColor::opaque(Rgb::new(0, 0, 0)), 0.0))
+        }
+    };
+    Ok(Outline {
+        width: geometry.width,
+        width_stated: ln.w.is_some(),
+        fill,
+        no_fill,
+        dash: geometry.dash,
+        dash_stated: matches!(
+            ln.choice_2,
+            Some(a::LinePropertiesChoice2Choice::PrstDash(_))
+        ),
+        custom_dash: geometry.custom_dash,
+        cap: geometry.cap,
+        join: geometry.join,
+        miter_limit: geometry.miter_limit,
+        compound: geometry.compound,
+        inset: geometry.inset,
+        head: geometry.head,
+        tail: geometry.tail,
+    })
+}
+
+impl Env<'_> {
+    /// The line `ln` states, a line of no fill kept in its place
+    /// ([`Outline::fill`] `None`).
+    pub(crate) fn outline(
+        &self,
+        ln: Option<&a::LineProperties>,
+    ) -> Result<Option<Outline>, RenderError> {
+        ln.map(|ln| outline_of(&self.paints(), ln)).transpose()
+    }
+
+    /// The line `ln` states, `None` where it states `a:noFill` (SlideGlance 1's
+    /// `outline`, which drops such a line).
+    pub(crate) fn drawn_outline(
+        &self,
+        ln: Option<&a::LineProperties>,
+    ) -> Result<Option<Outline>, RenderError> {
+        Ok(self.outline(ln)?.filter(|o| !o.no_fill))
+    }
+
+    /// The fill `fill` states; `None` where it states none.
+    pub(crate) fn fill(&self, fill: Option<Fill<'_>>) -> Result<Option<FillSpec>, RenderError> {
+        fill.map(|f| self.paints().fill(f, None)).transpose()
+    }
+
+    /// The effects `effects` states; `None` where it states none or an empty list.
+    pub(crate) fn effects(
+        &self,
+        effects: Option<Effects<'_>>,
+    ) -> Result<Option<EffectsSpec>, RenderError> {
+        match effects {
+            Some(e) => crate::effects::read(&self.paints(), e, None),
+            None => Ok(None),
+        }
+    }
+
+    /// The paint `fill` puts on `path`.
+    pub(crate) fn paint(&self, fill: &FillSpec, path: &Path) -> Result<Option<Paint>, RenderError> {
+        let mut sink = self.sink.borrow_mut();
+        let sink = &mut *sink;
+        paint(fill, path, Placement::default(), sink.list, &mut sink.notes)
+    }
+
+    /// `path` filled with `fill` and stroked with `line`, each where given and drawing
+    /// something; `None` for neither.
+    pub(crate) fn path_item(
+        &self,
+        path: Path,
+        fill: Option<&FillSpec>,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Option<Item>, RenderError> {
+        let fill = match fill {
+            Some(f) => self.paint(f, &path)?.map(|paint| DrawFill {
+                paint,
+                rule: FillRule::NonZero,
+            }),
+            None => None,
+        };
+        // A patterned line tiles from the slide's grid, as a shape's outline does:
+        // PowerPoint 16.114 for Mac drew a chart's patterned series lines, gridlines, axis
+        // line and column outlines as tiled strokes (`testing/powerpoint-probes/chart-3d`,
+        // `patterns`).
+        let (x, y) = snap::origin();
+        let stroke = match line {
+            Some(l) => stroke(
+                l,
+                &path,
+                1.0,
+                1.0,
+                Some(Affine::translate(x, y)),
+                &self.drawing_defaults,
+            )?,
+            None => None,
+        };
+        if fill.is_none() && stroke.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Item::Path(PathItem {
+            path,
+            fill,
+            stroke,
+            stroke_first: false,
+            edges: EdgeMode::Smooth,
+            frame: None,
+            growth: None,
+        })))
+    }
+
+    /// A rectangle drawn in the fill and line an element's `c:spPr` states, with corners
+    /// rounded by `corner` px; an unstated fill or line draws none (SlideGlance 1's
+    /// `stated_rect`).
+    pub(crate) fn stated_rect(
+        &self,
+        fill: Option<&FillSpec>,
+        line: Option<&Outline>,
+        rect: Rect,
+        corner: f64,
+    ) -> Result<Option<Item>, RenderError> {
+        let path = if corner > 0.0 {
+            rounded_rect(rect, corner)?
+        } else {
+            rect_path(rect)?
+        };
+        let spec = line.and_then(Outline::spec);
+        self.path_item(path, fill, spec.as_ref())
+    }
+
+    /// What `look` states of a fill and a line, the line kept where it draws nothing.
+    pub(crate) fn look(
+        &self,
+        look: &ShapeLook<'_>,
+    ) -> Result<(Option<FillSpec>, Option<Outline>), RenderError> {
+        Ok((self.fill(look.fill)?, self.outline(look.line)?))
+    }
+}
+
+/// The line `outline` states, drawn in `default` `default_px` wide where it states none,
+/// or states no width; a line whose fill draws nothing draws nothing, and one painted
+/// with a gradient is drawn as the default (SlideGlance 1's `outline_attrs`).
+pub(crate) fn line_or(
+    outline: Option<&Outline>,
+    default: ResolvedColor,
+    default_px: f64,
+) -> Option<OutlineSpec> {
+    let Some(outline) = outline else {
+        return Some(plain_line(default, default_px));
+    };
+    let width = if outline.width > 0.0 {
+        outline.width
+    } else {
+        default_px
+    };
+    match &outline.fill {
+        None => None,
+        Some(LineFill::Gradient(_)) => Some(plain_line(default, default_px)),
+        Some(fill) => Some(outline.spec_with(fill.clone(), width)),
+    }
+}
+
+/// The rectangle `rect` as a path.
+pub(crate) fn rect_path(rect: Rect) -> Result<Path, RenderError> {
+    // `Rect` here is the chart's own (`super::scale::Rect`); the drawing's is
+    // named in full.
+    Ok(Path::rect(slideglance_draw::Rect::new(
+        rect.x, rect.y, rect.w, rect.h,
+    ))?)
+}
+
+/// The rectangle `rect` with its corners rounded by `radius` px.
+pub(crate) fn rounded_rect(rect: Rect, radius: f64) -> Result<Path, RenderError> {
+    let shape = RoundedRect::new(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h, radius);
+    Ok(Path::from_kurbo(&shape.to_path(0.1))?)
+}
+
+/// The circle of radius `radius` about `(cx, cy)`.
+pub(crate) fn circle(cx: f64, cy: f64, radius: f64) -> Result<Path, RenderError> {
+    Ok(Path::from_kurbo(
+        &Circle::new((cx, cy), radius).to_path(0.1),
+    )?)
+}
+
+/// The segment from `(x1, y1)` to `(x2, y2)`.
+pub(crate) fn segment(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<Path, RenderError> {
+    Ok(PathBuilder::new()
+        .move_to(x1, y1)
+        .line_to(x2, y2)
+        .finish()?)
+}
+
+/// The open polyline through `points`; `None` for fewer than two.
+pub(crate) fn polyline(points: &[(f64, f64)]) -> Result<Option<Path>, RenderError> {
+    let [first, rest @ ..] = points else {
+        return Ok(None);
+    };
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let mut b = PathBuilder::new();
+    b.move_to(first.0, first.1);
+    for p in rest {
+        b.line_to(p.0, p.1);
+    }
+    Ok(Some(b.finish()?))
+}
+
+/// The closed polygon through `points`; `None` for fewer than three.
+pub(crate) fn polygon(points: &[(f64, f64)]) -> Result<Option<Path>, RenderError> {
+    if points.len() < 3 {
+        return Ok(None);
+    }
+    let mut b = PathBuilder::new();
+    for (i, p) in points.iter().enumerate() {
+        if i == 0 {
+            b.move_to(p.0, p.1);
+        } else {
+            b.line_to(p.0, p.1);
+        }
+    }
+    b.close();
+    Ok(Some(b.finish()?))
+}
+
+/// A point of the draw crate.
+pub(crate) fn pt(x: f64, y: f64) -> Point {
+    Point::new(x, y)
+}
+
+/// `color` as a solid fill.
+pub(crate) fn solid(color: ResolvedColor) -> FillSpec {
+    FillSpec::Solid(color)
+}

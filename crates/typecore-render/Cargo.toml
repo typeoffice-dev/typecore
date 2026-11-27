@@ -23,11 +23,16 @@ typecore-model.workspace = true
 slideglance-font.workspace = true
 typecore-text.workspace = true
 slideglance-draw.workspace = true
+slideglance-math.workspace = true
 slideglance-emf.workspace = true
 slideglance-image.workspace = true
 slideglance-ooxml.workspace = true
 roxmltree.workspace = true
+gltf.workspace = true
+base64.workspace = true
 png = { workspace = true, optional = true }
 
 [dev-dependencies]
 png.workspace = true
+# The PowerPoint probe readings the chart layout tests compare against.
+serde_json.workspace = true

@@ -8,19 +8,31 @@
 //! with the result; what it fails to read of its document it reports as a
 //! [`RenderError::Product`].
 
+pub mod boxes;
+pub mod chart;
+pub mod connector;
+pub mod diagram;
 pub mod effects;
+pub mod element_style;
 pub mod error;
 pub mod fields;
 pub mod fill;
+pub mod frame_content;
 pub mod geometry;
 pub mod inheritance;
+pub mod model3d;
+pub mod picture;
 pub mod picture_data;
 pub mod pixels;
 pub mod polygons;
+pub mod renderer;
 pub mod resources;
+pub mod shape;
 pub mod spec;
 pub mod svg_fonts;
 pub mod svg_picture;
+pub mod text;
+pub mod three_d;
 pub mod transform;
 pub mod ui_language;
 pub mod units;
