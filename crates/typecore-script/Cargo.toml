@@ -1,0 +1,16 @@
+[package]
+name = "typecore-script"
+description = "The JavaScript host that evaluates a document's transformed TSX: an embedded engine on desktop and the same engine built for WebAssembly in the browser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rquickjs.workspace = true
+typecore-author.workspace = true
+typecore-registry.workspace = true
