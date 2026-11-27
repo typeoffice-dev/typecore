@@ -1,6 +1,7 @@
 //! The document every product shares: its files and where they are read from, the reading of a
 //! document folder confined to that folder, the files a document links to outside it, the pixel
-//! sizes of its pictures, and the structure indexes of its modules.
+//! sizes of its pictures, the structure indexes of its modules, the transforms of its modules,
+//! and the model a product built from it ([`DocumentModel`]).
 //!
 //! A product decides which hidden files a folder's reading keeps ([`read_folder`]) and which
 //! product a module is indexed against ([`ModuleIndexes::new`]).
@@ -9,6 +10,7 @@
 mod confine;
 mod eval;
 mod linked;
+mod model;
 mod modules;
 mod picture;
 mod sources;
@@ -23,6 +25,7 @@ use std::path::Path;
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
+pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use picture::pixel_size;
 #[cfg(not(target_arch = "wasm32"))]
