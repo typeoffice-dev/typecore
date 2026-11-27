@@ -11,9 +11,9 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 **TypeSlides.**
 
 - 프레젠테이션의 등록은 `slideglance_registry::PRESENTATION_COMPONENTS`(`ProductComponents`)다. `Registry::new(&PRESENTATION_COMPONENTS)`는
-  그 등록의 `bindings`(`slideglance_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 구조 컴포넌트와 자식 묶기 표를 등록에서
-  읽으며, `Registry::shared()`는 프로세스에 하나인 정적 값이다. 패키지 이름과 생성 타입의 이름도 이 등록에서 읽는다.
-- 구조 컴포넌트(`PRESENTATION_COMPONENTS.structure`, 기록 `meta::structure::RECORDS`, 라이브러리 컴포넌트는 `library_records`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
+  그 등록의 `bindings`(`slideglance_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 자식 묶기 표를 등록에서, 구조
+  컴포넌트를 프레젠테이션의 기록 묶음(`PRESENTATION_RECORDS`)에서 읽으며, `Registry::shared()`는 프로세스에 하나인 정적 값이다. 패키지 이름과 생성 타입의 이름도 이 등록에서 읽는다.
+- 구조 컴포넌트(`PRESENTATION_RECORDS.structure`, 라이브러리 컴포넌트는 `PRESENTATION_RECORDS.library`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
   `ThemeOverride`, `Section`, `Chart`, `ExtendedChart`, `SmartArt`, `Diagram`, `AlternateContent`, `Choice`, `Fallback`, `Preserved`,
   `Comment`, `LegacyComment`, `CustomShow`, `Box`.
 - 자식 묶기(`CHILD_WRAPS`): `p:CT_Shape`와 `a:CT_TableCell`의 `P`는 `a:CT_TextBody`로, `p:CT_GraphicalObjectFrame`의 `Table`은
@@ -59,10 +59,8 @@ pub struct ProductComponents {
     pub bindings: fn() -> Vec<TypeBinding>,
     /// The element types the product adds at the shared extension points.
     pub extensions: &'static ExtensionSet,
-    /// The structure components, each with the children it takes, in the order listed.
-    pub structure: &'static [Record],
-    /// The library components: contracts, designs and expansions.
-    pub library_records: &'static [Record],
+    /// The facet tables a value the registry writes is checked against.
+    pub facets: &'static FacetTables,
     /// `(type, child component, wrapping type)`.
     pub child_wraps: &'static [(&'static str, &'static str, &'static str)],
     pub wrap_props: &'static [(&'static str, &'static str, &'static str, &'static str)],
@@ -78,13 +76,25 @@ pub struct ProductComponents {
     /// children of the element types that hold them (`p:nvSpPr` and the other `p:nv…Pr` in
     /// TypeSlides).
     pub non_visual: NonVisualPaths,
+    /// What the product writes and reads beyond its bindings: its hooks.
+    pub writing: ProductWriting,
+    /// The product's rows of the reference tables, beside the shared DrawingML rows.
+    pub rel_attributes: &'static [(&'static str, &'static str, RelKind)],
+    pub shape_references: &'static [(&'static str, &'static str)],
+    /// The attributes the package writer sets.
+    pub package_writer_sets: &'static [(&'static str, &'static str)],
+    /// The product's build unit (TypeSlides: the slide, referred to as `slide:<key>`).
+    pub units: Option<Units>,
 }
 
-/// A component the product writes by hand: a structure component or a library component.
-/// Its name, summary, guidance, the children it takes (`ChildRule`), its props and layout,
-/// the component it expands to, its fixes and related components.
-pub struct Record { /* name, tier, category, area, summary, guidance, children, props,
-                       layout, expands_to, fixes, related */ }
+/// What the writer asks the product when it refuses a child or text.
+pub trait ProductQueries {
+    fn accepted(&self, name: &str) -> Option<Accepted>;
+    fn is_authoring(&self, name: &str) -> bool;
+}
+
+/// The answers of a product with no component records and no library: the schema rules.
+pub struct SchemaOnly<'r>(pub &'r Registry);
 
 /// A diagnostic code, as it travels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -102,6 +112,14 @@ impl Registry {
     pub fn new(product: &'static ProductComponents) -> Self;
     pub fn product(&self) -> &'static ProductComponents;
     pub fn code(&self, text: &str) -> Option<&CodeSpec>;
+    /// A node written as an element, the refusals answered by `queries`.
+    pub fn xml_from_node_with(
+        &self,
+        queries: &dyn ProductQueries,
+        ct: &str,
+        qname: &str,
+        node: &Node,
+    ) -> Result<(String, Vec<Relationship>), Vec<Diagnostic>>;
 }
 
 // typecore-lsp
@@ -117,8 +135,8 @@ pub struct ProductCompletion {
 
 공유 코드(`prop-unknown`, `child-not-allowed`, 데이터, 변형, 용어, 라이브러리, 원문의 코드)는 `typecore-registry`의 `CORE_CODES`에 있고,
 제품의 코드는 `ProductComponents::codes`에 있다. 두 표에 같은 문자열은 없다. 제품은 자기 등록을 `ProductComponents::check`로 검사하는 시험을 둔다. `check`는 공유 코드와 겹치는
-코드, 두 번 등록한 코드, 이름이 같은 컴포넌트, 제품의 패키지를 가리키는 별칭과 패키지가 아닌 곳을 가리키는 별칭을
-`RegistrationError`로 알린다. `Family`는 공유 열거형
+코드, 두 번 등록한 코드, 제품의 패키지를 가리키는 별칭과 패키지가 아닌 곳을 가리키는 별칭을 `RegistrationError`로 알린다.
+TypeSlides의 기록 묶음은 `ProductRecords::check`로 이름이 같은 기록을 알리고, 프레젠테이션의 시험이 두 검사를 함께 호출한다. `Family`는 공유 열거형
 (`Style`, `Composition`, `Accessibility`, `Terms`, `Plan`, `Data`, `Structure`, `Variants`, `Library`, `Source`)이다. 제품은 자기 코드를
 상수(`pub const SLIDE_TITLE_MISSING: Code`)로 두어 이름을 컴파일러로 확인한다.
 
@@ -138,17 +156,19 @@ pub struct ProductCompletion {
 ## 공유 계약: 레지스트리의 중립 핵심
 
 레지스트리는 두 층이다. 중립 핵심(`typecore_registry::Registry`)은 제품의 등록(`ProductComponents`)에서 컴포넌트 집합을 만들고,
-노드 트리를 읽고 쓰고, 진단과 린트 규칙을 적용한다. 제품의 레지스트리(TypeSlides의 `typeslides_registry::Registry`)는 핵심을 감싸고
-제품 내용(라이브러리 계약과 디자인, 키트, 계획, SmartArt 대응)도 포함한다.
+노드 트리를 읽고 쓰고, 진단을 만든다. 제품의 레지스트리(TypeSlides의 `typeslides_registry::Registry`)는 핵심을 감싸고 제품
+내용(구조 컴포넌트와 라이브러리 컴포넌트의 기록, 라이브러리 계약과 디자인, 키트, 계획, SmartArt 대응)도 포함한다. 작성 프로필의 린트
+규칙은 라이브러리 기록과 `Box` 배치 속성을 읽으므로 TypeSlides에 있다. 핵심은 린트가 쓰는 자료(작성한 숫자의 색인 `AuthoredNumbers`,
+프로필 `Profiles`, 코드)만 가진다.
 
 ```rust
 // typecore-registry
-pub struct Registry { /* 제품 등록, 형식 표, 컴포넌트 이름, 요소 이름, 편리 속성의 경로 캐시 */ }
+pub struct Registry { /* 제품 등록, 형식 표, 컴포넌트 이름, 요소 이름 */ }
 
 impl Registry {
     pub fn new(product: &'static ProductComponents) -> Self;
     pub fn product(&self) -> &'static ProductComponents;
-    // 컴포넌트 이름, 형식, 읽기, 쓰기, 린트
+    // 형식의 컴포넌트 이름, 형식, 읽기, 쓰기(`xml_from_node_with`)
 }
 
 // typeslides-registry
@@ -156,6 +176,7 @@ pub struct Registry {
     core: typecore_registry::Registry,
     library: contract::Library,
     newest: OnceLock<Pins>,
+    convenience_paths: OnceLock<Vec<(&'static str, &'static str, Vec<String>)>>,
 }
 
 impl Deref for Registry {
@@ -164,10 +185,15 @@ impl Deref for Registry {
 ```
 
 - `Registry::new`를 호출하는 246곳과 `Registry::shared()`를 호출하는 79곳은 그대로 TypeSlides의 레지스트리를 만든다. 핵심만 받는
-  함수(읽기, 쓰기, 린트)는 `&typecore_registry::Registry`를 받고, TypeSlides의 레지스트리를 넘기면 `Deref`로 핵심이 전달된다.
+  함수(읽기, 쓰기, 쓰기 훅)는 `&typecore_registry::Registry`를 받고, TypeSlides의 레지스트리를 넘기면 `Deref`로 핵심이 전달된다.
 - `registry.product()`를 읽는 22곳은 핵심의 메서드를 읽는다.
 - 제품 파일의 `impl Registry` 블록(라이브러리, 재작성, 선언 생성, 덱 빌드, SmartArt 대응, 편리 컴포넌트 등 스무 파일)은 TypeSlides의
   레지스트리에 그대로 남는다.
+- `component_names`, `registered_names`, `xml_from_node`는 TypeSlides의 레지스트리에 있다. 앞의 둘은 구조 컴포넌트와 라이브러리
+  컴포넌트를 더하고, `xml_from_node`는 핵심의 `xml_from_node_with`에 자기를 질의로 전달한다.
+- 감싸는 레지스트리는 핵심의 메서드 이름을 다시 정의하지 않는다. `self`를 받는 메서드는 `Deref`가 핵심에서 찾으므로 이름이 같으면 핵심의
+  것이 가려진다. TypeSlides의 시험(`method_clash`)이 두 크레이트의 `impl Registry` 블록에서 `self`를 받는 메서드 이름을 모으고, 겹치는
+  이름이 있으면 실패한다.
 - TypePages는 자기 등록(`PAGES_COMPONENTS`)으로 `typecore_registry::Registry::new`를 호출하고, 자기 내용이 있으면 같은 방식으로 감싼다.
 - 조회 비용: `Deref`는 인라인되는 필드 접근이고, 컴포넌트와 형식 조회는 지금과 같은 표 조회다. 쓰기와 편집 경로에 더하는 일은 없다.
 
@@ -182,8 +208,10 @@ impl Deref for Registry {
 | 기하가 없는 요소의 기본값(PowerPoint가 사각형과 선을 그리는 규칙) | 함수 포인터(`authored_defaults`) | 작성한 요소마다 한 번 |
 | 대체 내용을 속성 하나로 읽기(`fold_alternate`, 슬라이드 전환) | 함수 포인터 | 가져오기에서 `mc:AlternateContent`마다 한 번 |
 | 관계를 만드는 속성(`REL_ATTRIBUTES`)과 같은 파트의 도형을 가리키는 속성(`SHAPE_REFERENCES`) | 스키마 계열마다 표 하나: 공유 표와 등록의 표(`rel_attributes`, `shape_references`) | 참조 속성마다 두 표 조회 |
-| 태그 목록(`p:CT_TagsData@r:id`가 가리키는 파트) | 제품 코드: 쓰기 단계는 관계 대상 하나를 제품에 전달하고 제품이 파트를 만든다 | 태그가 있는 요소마다 |
-| 빌드 단위의 뿌리(`p:CT_Slide`) | 등록의 형식 이름(`ProductComponents.units`) | 뿌리 노드마다 한 번 |
+| 태그 목록(`p:CT_TagsData@r:id`가 가리키는 파트) | 제품 코드: 쓰기 단계는 `part_attributes`에 든 속성의 값을 `write_part` 훅에 전달하고, 훅은 쓰기 단계가 보관하는 제품 파트(`new_parts`)에 목록을 더하고 관계를 돌려준다 | 태그가 있는 요소마다 |
+| 빌드 단위(`ProductComponents.units`) | 뿌리 형식(`p:CT_Slide`), 참조 접두사(`slide`), 관계 종류(`SLIDE_RELATIONSHIP`) | 뿌리 노드마다 한 번, 단위를 가리키는 참조마다 |
+| 패키지 작성기가 정하는 속성(`package_writer_sets`) | 등록의 표 | 해당 속성마다 |
+| 확장 요소와 패싯(`extensions`, `facets`) | 등록의 표 | 값과 선택 변형마다 표 조회 |
 | `Box` 컨테이너(`p:CT_GroupShape`로 쓰는 배치 상자) | 제품 코드 | 상자마다 |
 
 - 훅마다 부르는 때: `expand`는 쓰는 요소마다 한 번, `without_conveniences`는 `expand`가 문제를 돌려줄 때, `sketch_requested`와
@@ -192,7 +220,19 @@ impl Deref for Registry {
 - 규칙이 없는 제품은 `ProductWriting::NONE`을 등록한다. 편리 속성이 없어 요소의 속성을 적힌 그대로 쓰고, 스케치 윤곽을 쓰지 않고, 기하가 없는
   요소에 아무것도 더하지 않고, 대체 내용을 적힌 그대로 읽는다.
 - 등록 검사(`ProductComponents::check`)는 편리 속성의 형식과 스케치 형식이 제품의 바인딩에 있는지, 한 형식의 편리 속성이 두 번 등록되지
-  않았는지 확인한다.
+  않았는지, 참조 표와 패키지 작성 표의 행이 바인딩에 있는 형식의 것이고 다른 표와 겹치지 않는지, 파트로 쓰는 속성이 관계를 만드는 속성인지,
+  빌드 단위의 뿌리가 바인딩에 있는지 확인한다.
+
+### 거절할 때 제품에 묻는 질의
+
+쓰기 단계는 자식이나 글을 거절할 때만 제품에 묻는다(`ProductQueries`). `child-not-allowed`는 부모가 받는 작성 컴포넌트 가운데 그 자식을
+받는 것을, `text-not-allowed`는 부모가 받는 컴포넌트 가운데 글을 담는 것을 나열한다. TypeSlides에서는 질의의 답을 기록과 라이브러리로 정하고,
+라이브러리를 바꾼(`using_library`) 레지스트리에서는 바꾼 라이브러리로 정한다. 기록이나 라이브러리가 없는 제품은 핵심의 `SchemaOnly`를 전달한다.
+
+- 이 동적 호출은 거절하는 경로에만 있다. 요소를 쓰는 편집 경로에는 더하는 일이 없다.
+- 스케치 윤곽 훅은 핵심만 받으므로 그 안의 쓰기는 `SchemaOnly`로 묻는다. 그 쓰기의 진단은 메시지와 코드만 문자열로 쓰이므로 나열이 출력에
+  나타나지 않는다.
+- 두 진단의 문구, 필드 순서, 나열 순서는 TypeSlides의 시험(`refusal_lists`)이 바이트 단위로 고정한다.
 
 함수 포인터 호출은 요소 하나에 수 나노초이고, 슬라이드 하나를 다시 쓰는 편집에서 측정한 시간은 기준과 차이가 없다(20/200/400장에서
 2.7/3.6/4.3ms, 기준 2.8/3.4/4.4ms).
@@ -205,9 +245,10 @@ impl Deref for Registry {
 
 ## 크레이트 위치
 
-`ProductComponents`, `ProductWriting`, `Record`, `RegistrationError`, `Code`, `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`, 중립 핵심
-`Registry`는 `typecore-registry`에, 완성
-항목의 등록(`ProductCompletion`)은 `typecore-lsp`에 있다. TypeSlides의 표는 `typeslides-registry`, 완성 항목은 `typeslides-lang`에 있다.
+`ProductComponents`, `ProductWriting`, `PartWrite`, `Units`, `RegistrationError`, `ProductQueries`, `SchemaOnly`, `Accepted`, `Code`,
+`CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`, 중립 핵심 `Registry`는 `typecore-registry`에, 완성 항목의 등록
+(`ProductCompletion`)은 `typecore-lsp`에 있다. TypeSlides의 표, 기록 묶음(`Record`, `PRESENTATION_RECORDS`)과 린트는
+`typeslides-registry`, 완성 항목은 `typeslides-lang`에 있다.
 
 ## 택하지 않은 설계
 
@@ -220,6 +261,13 @@ impl Deref for Registry {
 - **라이브러리를 등록의 트레이트 객체로 두는 설계.** `ProductComponents`가 `&'static dyn ProductLibrary`를 갖고 `Registry` 전체를
   TypeCORE로 옮기면, 제품 파일 스무 곳의 `impl Registry` 블록(라이브러리, 재작성, 선언 생성, 덱 빌드)을 확장 트레이트나 함수로 바꿔야
   한다. 형식과 고유 구현이 다른 크레이트에 있을 수 없기 때문이다. 감싸는 설계는 그 블록을 그대로 두고 핵심만 옮긴다.
+
+- **린트 규칙을 등록의 훅 표로 두는 설계.** 작성 프로필의 린트 규칙은 라이브러리 기록, 라이브러리 호출, `Box` 배치 속성, 편리 속성의
+  경로를 읽는다. 이것을 함수 포인터로 물으면 린트 전체가 훅 뒤에 들어가고 공유하는 것이 남지 않는다.
+- **거절의 나열을 핵심의 진단에서 빼고 제품이 나중에 더하는 설계.** 진단의 필드와 순서가 바뀌어 출력이 달라진다.
+- **기록 어휘를 TypeCORE에 두는 설계.** 기록의 변형(`Accept::ShapeTree`, `Accept::LaidOut`, `Category::Pattern`, `DeckValues::SlideKey`,
+  `LayoutProps`)과 예제 경로(`catalog/examples/<name>.tsx`)는 프레젠테이션의 작성 스키마다. 두 번째 제품의 작성 스키마는 그 제품의 것이고,
+  제품 사이에 공통된 부분이 보일 때까지 기록의 어느 것도 공유하지 않는다.
 
 ## 편집 하나의 비용
 
