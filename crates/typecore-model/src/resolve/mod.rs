@@ -20,5 +20,5 @@ pub use formats::{
     group_fill,
 };
 pub use run::{AppliedRun, RunFill};
-pub use text::{AppliedParagraph, Carrier, Stage, TextChain, paragraph_level};
+pub use text::{AppliedParagraph, Carrier, Stage, TextChain, paragraph_level, stated_language};
 pub use theme::Theme;
