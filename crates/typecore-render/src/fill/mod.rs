@@ -1,0 +1,91 @@
+//! Fills, outlines and arrowheads as display list paints, strokes and paths
+//! (SlideGlance 1's `fill/`).
+//!
+//! A fill is painted onto one path of a shape's geometry. Where SVG laid a
+//! paint over the painted element's own box (`objectBoundingBox`), the box
+//! here is that path's tight bounds, so the same fill paints the same
+//! pixels.
+
+pub mod compound;
+pub mod gradient;
+pub mod marker;
+pub mod outline;
+pub mod pattern;
+pub mod picture;
+pub mod rect_path;
+pub mod stops;
+pub mod tile;
+
+use slideglance_draw::kurbo::Shape as _;
+use slideglance_draw::{Affine, DisplayList, Paint, Path, Rect};
+
+use crate::error::RenderError;
+use crate::spec::{FillSpec, GradientKind};
+
+/// Where a fill is painted: the shape's box, its turn, and the map from its
+/// space to the slide.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Placement {
+    /// The shape's box `w` by `h` in px, where the caller knows it.
+    pub size: Option<(f64, f64)>,
+    /// The shape's turn in degrees; a fill that stays upright
+    /// (`rotWithShape="0"`) is laid against the turned frame.
+    pub rotation: f64,
+    /// The map from the shape's space to slide pixels, where the caller
+    /// knows it: a pattern fill lays its tiles against the slide.
+    pub to_page: Option<Affine>,
+}
+
+impl Placement {
+    /// The turned frame `(rotation, w, h)` an upright fill is laid against;
+    /// `None` for an unturned shape or an unknown box.
+    fn frame(&self) -> Option<(f64, f64, f64)> {
+        let (w, h) = self.size?;
+        (self.rotation != 0.0).then_some((self.rotation, w, h))
+    }
+}
+
+/// What a feature the renderer does not draw yet left out of an element.
+pub type Notes = Vec<&'static str>;
+
+/// The tight box of `path`: SVG's bounding box of the element, which a paint
+/// stated in `objectBoundingBox` units is laid over.
+pub fn tight_bounds(path: &Path) -> Rect {
+    let b = path.to_kurbo().bounding_box();
+    Rect::new(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0)
+}
+
+/// The paint `fill` puts on `path`; `None` for a fill that paints nothing.
+pub fn paint(
+    fill: &FillSpec,
+    path: &Path,
+    placement: Placement,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Option<Paint>, RenderError> {
+    let bbox = tight_bounds(path);
+    match fill {
+        FillSpec::None => Ok(None),
+        FillSpec::Unsupported(what) => {
+            notes.push(what);
+            Ok(None)
+        }
+        FillSpec::Solid(color) => Ok(Some(Paint::Solid(*color))),
+        FillSpec::Gradient(g) => {
+            let upright = placement.frame().filter(|_| !g.rotate_with_shape);
+            Ok(match (g.tile_rect, upright) {
+                (Some(tile), _) if g.kind == GradientKind::Linear => {
+                    gradient::reflected_linear(g, tile, upright, placement.size, bbox)?
+                }
+                (Some(_), _) => gradient::tiled_gradient(g, upright, bbox)?,
+                (None, Some((rotation, w, h))) => gradient::upright_gradient(g, rotation, w, h)?,
+                (None, None) => gradient::gradient_paint(g, bbox, placement.size)?,
+            })
+        }
+        FillSpec::Pattern(p) => Ok(Some(pattern::pattern_paint(p, placement.to_page)?)),
+        FillSpec::Picture(p) => picture::picture_paint(p, bbox, placement, list, notes),
+    }
+}
+
+#[cfg(test)]
+pub mod tests;

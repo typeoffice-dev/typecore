@@ -1,0 +1,33 @@
+//! Drawing every document shares: the DrawingML values a document states turned into
+//! `slideglance-draw` display list items.
+//!
+//! A fill, a line and its heads ([`fill`]), an effect list or container ([`effects`]), a preset
+//! or custom geometry ([`geometry`]) and a picture's bytes ([`picture_data`], [`pixels`],
+//! [`svg_picture`]) are drawn here from the values [`spec`] reads, against the document's files
+//! ([`resources`]). A product walks its own tree, resolves what its stages state and calls these
+//! with the result; what it fails to read of its document it reports as a
+//! [`RenderError::Product`].
+
+pub mod effects;
+pub mod error;
+pub mod fields;
+pub mod fill;
+pub mod geometry;
+pub mod picture_data;
+pub mod pixels;
+pub mod polygons;
+pub mod resources;
+pub mod spec;
+pub mod svg_fonts;
+pub mod svg_picture;
+pub mod transform;
+pub mod ui_language;
+pub mod units;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
+pub use error::{ProductError, RenderError};
+pub use fields::{FIELD_SLIDE_NUMBER, FieldContext, Timestamp, format_field};
+pub use picture_data::{PictureSize, picture_size};
+pub use ui_language::UiLanguage;

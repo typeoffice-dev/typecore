@@ -1,0 +1,72 @@
+//! Picture files and DrawingML fragments for the drawing tests.
+
+use slideglance_draw::ImageData;
+use slideglance_ooxml::{Element, read_fragment};
+
+/// The namespaces a DrawingML fragment's prefixes name.
+const NS: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
+
+/// `fragment` read as `T`, its root element given the namespaces of [`NS`].
+pub fn xml<T: Element>(fragment: &str) -> T {
+    let name_end = fragment
+        .get(1..)
+        .and_then(|rest| rest.find([' ', '>', '/']))
+        .map(|i| i + 1)
+        .expect("a start tag");
+    let declared = format!("{} {NS}{}", &fragment[..name_end], &fragment[name_end..]);
+    read_fragment(declared.as_bytes()).expect("a fragment the schema reads")
+}
+
+/// A PNG's header of `w` by `h`, colour type `colour` at `depth` bits, with
+/// a `pHYs` chunk of `per_metre` when given: what the renderer reads of a
+/// picture file.
+pub fn png(w: u32, h: u32, depth: u8, colour: u8, per_metre: Option<u32>) -> Vec<u8> {
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    out.extend_from_slice(&13u32.to_be_bytes());
+    out.extend_from_slice(b"IHDR");
+    out.extend_from_slice(&w.to_be_bytes());
+    out.extend_from_slice(&h.to_be_bytes());
+    out.extend_from_slice(&[depth, colour, 0, 0, 0]);
+    out.extend_from_slice(&[0; 4]);
+    if let Some(ppm) = per_metre {
+        out.extend_from_slice(&9u32.to_be_bytes());
+        out.extend_from_slice(b"pHYs");
+        out.extend_from_slice(&ppm.to_be_bytes());
+        out.extend_from_slice(&ppm.to_be_bytes());
+        out.push(1);
+        out.extend_from_slice(&[0; 4]);
+    }
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(b"IEND");
+    out
+}
+
+/// A PNG file of `width` by `height` holding `data` in `colour` at `depth`.
+pub fn encoded_png(
+    width: u32,
+    height: u32,
+    colour: png::ColorType,
+    depth: png::BitDepth,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(colour);
+    encoder.set_depth(depth);
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(data).expect("the pixels");
+    writer.finish().expect("the end");
+    out
+}
+
+/// The pixels of `image` as straight RGBA, one array a pixel.
+pub fn pixels_of(image: &ImageData) -> Vec<[u8; 4]> {
+    slideglance_image::decode(image)
+        .expect("decodes")
+        .to_rgba8()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1], c[2], c[3]])
+        .collect()
+}

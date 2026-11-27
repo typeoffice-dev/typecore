@@ -1,0 +1,31 @@
+[package]
+name = "typecore-render"
+description = "Drawing every document shares: DrawingML fills, lines, effects, geometry and pictures turned into display list items"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The picture files the drawing tests build (`test_support`), for the tests of the products that
+# draw with this crate.
+test-support = ["dep:png"]
+
+[dependencies]
+libm.workspace = true
+slideglance-units.workspace = true
+slideglance-color.workspace = true
+typecore-model.workspace = true
+slideglance-draw.workspace = true
+slideglance-emf.workspace = true
+slideglance-image.workspace = true
+slideglance-ooxml.workspace = true
+roxmltree.workspace = true
+png = { workspace = true, optional = true }
+
+[dev-dependencies]
+png.workspace = true
