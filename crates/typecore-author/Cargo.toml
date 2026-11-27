@@ -1,0 +1,18 @@
+[package]
+name = "typecore-author"
+description = "Authoring every document shares: the TSX source transform, structure indexes, source ranges and keys for edits, and the edits stated by what they do"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+oxc.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+typecore-registry.workspace = true

@@ -1,0 +1,410 @@
+//! Source edits stated by what they do to the document's code rather than by range: put an
+//! element at a place among a parent's children or move it there, add, remove and reorder
+//! the elements of an array literal, rename a binding with its uses, make a function
+//! component of selected JSX, and give the document a document variable.
+//!
+//! Every operation answers [`Patch`]es: byte ranges of the files as they are and the text
+//! that replaces each. A patch covers only what the operation changes, so the formatting
+//! and comments outside it are kept; text an operation writes on lines of its own takes the
+//! indentation of the lines it joins.
+
+mod arrays;
+mod children;
+mod component;
+mod imports;
+mod key;
+mod rename;
+mod variable;
+
+use std::error::Error;
+use std::fmt::{self, Write};
+use std::ops::Range;
+
+use oxc::allocator::Allocator;
+use oxc::ast::ast::Program;
+use oxc::parser::Parser;
+use oxc::semantic::{Semantic, SemanticBuilder};
+use oxc::span::SourceType;
+
+use crate::syntax;
+use crate::work::parsing;
+
+pub use arrays::{array_add, array_items, array_move, array_remove};
+pub use children::{insert_child, move_element, move_written, written_children};
+pub use component::{Checked, DesignParam, DesignParts, design_parts, make_component};
+pub use imports::{import_name, relative_specifier};
+pub use key::{ElementKey, ensure_element_key};
+pub use rename::{
+    Occurrence, OccurrenceKind, exported_at, imported_specifiers, references, references_among,
+    rename,
+};
+pub use variable::{
+    NewVariable, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta, format_date,
+    set_variable, use_variable, variable_problems, variable_uses, variables,
+};
+
+/// A change to one file: `range` of its text as it is becomes `text`, or, for a patch that
+/// creates the file, the file does not exist yet and `text` is all of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Patch {
+    /// The document path of the file.
+    pub file: String,
+    pub range: Range<usize>,
+    pub text: String,
+    /// Whether the patch creates `file`; the range is `0..0`.
+    pub create: bool,
+}
+
+impl Patch {
+    pub fn new(file: &str, range: Range<usize>, text: impl Into<String>) -> Self {
+        Patch {
+            file: file.to_string(),
+            range,
+            text: text.into(),
+            create: false,
+        }
+    }
+
+    /// A patch that creates `file` holding `text`.
+    pub fn create(file: &str, text: impl Into<String>) -> Self {
+        Patch {
+            create: true,
+            ..Patch::new(file, 0..0, text)
+        }
+    }
+
+    /// A patch that puts `text` at `at`.
+    pub fn insert(file: &str, at: usize, text: impl Into<String>) -> Self {
+        Patch::new(file, at..at, text)
+    }
+}
+
+/// Why an operation cannot be applied to the sources as they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditError(pub String);
+
+impl fmt::Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Error for EditError {}
+
+/// An edit refused with `message`.
+pub fn fail<T>(message: impl Into<String>) -> Result<T, EditError> {
+    Err(EditError(message.into()))
+}
+
+/// Runs `f` over `source` parsed with its semantic, or answers why it does not parse.
+pub fn parsed<R>(
+    path: &str,
+    source: &str,
+    f: impl for<'a> FnOnce(&'a Program<'a>, &Semantic<'a>) -> R,
+) -> Result<R, EditError> {
+    let source_type = SourceType::from_path(path).map_err(|e| EditError(format!("{path}: {e}")))?;
+    parsing(source);
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    let errors = syntax(path, source, &parsed.diagnostics);
+    if let Some(first) = errors.first() {
+        return fail(first.to_string());
+    }
+    let program = allocator.alloc(parsed.program);
+    let semantic = SemanticBuilder::new()
+        .with_build_nodes(true)
+        .build(program)
+        .semantic;
+    Ok(f(program, &semantic))
+}
+
+/// The whitespace a line starts with, for the line that holds byte `at`.
+pub(crate) fn indentation(source: &str, at: usize) -> &str {
+    let start = line_start(source, at);
+    let line = &source[start..];
+    let end = line
+        .find(|c: char| c != ' ' && c != '\t')
+        .unwrap_or(line.len());
+    &line[..end]
+}
+
+/// The byte where the line holding `at` starts.
+pub(crate) fn line_start(source: &str, at: usize) -> usize {
+    source[..at].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// Whether only whitespace stands before `at` on its line.
+pub(crate) fn starts_line(source: &str, at: usize) -> bool {
+    source[line_start(source, at)..at]
+        .chars()
+        .all(|c| c == ' ' || c == '\t')
+}
+
+/// The range a construct written on lines of its own takes with those lines: from the start
+/// of its first line to after the line break that ends its last. A construct sharing a line
+/// with other text takes only its own range.
+pub fn whole_lines(source: &str, range: &Range<usize>) -> Range<usize> {
+    let after = &source[range.end..];
+    let rest = after.find('\n').map(|i| &after[..i]);
+    match rest {
+        Some(rest) if starts_line(source, range.start) && rest.trim().is_empty() => {
+            line_start(source, range.start)..range.end + rest.len() + 1
+        }
+        _ => range.clone(),
+    }
+}
+
+/// `text` written at an indentation of its own: the lines after its first have the
+/// indentation they share taken off, and then `indent` put before them.
+pub fn reindent(text: &str, indent: &str) -> String {
+    let mut lines = text.split('\n');
+    let first = lines.next().unwrap_or("");
+    let rest: Vec<&str> = lines.collect();
+    let shared = rest
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
+        .min()
+        .unwrap_or(0);
+    let mut out = first.to_string();
+    for line in rest {
+        out.push('\n');
+        if !line.trim().is_empty() {
+            out.push_str(indent);
+            out.push_str(&line[shared.min(line.len())..]);
+        }
+    }
+    out
+}
+
+/// `text` as it stands at `at` of `source`, its lines after the first shifted left by the
+/// indentation of the line it starts on, so [`reindent`] can put it anywhere.
+pub fn lifted(source: &str, range: &Range<usize>) -> String {
+    let base = indentation(source, range.start).len();
+    let text = &source[range.clone()];
+    let mut lines = text.split('\n');
+    let mut out = lines.next().unwrap_or("").to_string();
+    for line in lines {
+        out.push('\n');
+        let strip = line
+            .len()
+            .min(base)
+            .min(line.len() - line.trim_start_matches([' ', '\t']).len());
+        out.push_str(&line[strip..]);
+    }
+    out
+}
+
+/// The indentation one level deeper than `indent`, in the unit `source` indents with.
+pub(crate) fn deeper(source: &str, indent: &str) -> String {
+    let unit = if source.lines().any(|l| l.starts_with('\t')) {
+        "\t"
+    } else {
+        "  "
+    };
+    format!("{indent}{unit}")
+}
+
+/// Whether `name` can be written as a JavaScript identifier.
+pub fn is_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c.is_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+        && !RESERVED.contains(&name)
+}
+
+const RESERVED: &[&str] = &[
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "import",
+    "in",
+    "instanceof",
+    "new",
+    "null",
+    "return",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+    "let",
+    "static",
+    "implements",
+    "interface",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "await",
+];
+
+/// A JavaScript string literal of `s`.
+pub fn js_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c if (c as u32) < 0x20 || c == '\u{7f}' => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A number as JavaScript reads it back.
+pub fn js_number(x: f64) -> String {
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        format!("{}", x as i64)
+    } else {
+        format!("{x}")
+    }
+}
+
+/// Whether `value` is a double-quoted string a JSX attribute can hold as it is (no escape
+/// and no line break, which a JSX attribute string does not read as JavaScript does).
+pub fn is_plain_string(value: &str) -> bool {
+    value.len() >= 2
+        && value.starts_with('"')
+        && value.ends_with('"')
+        && !value[1..value.len() - 1].contains(['"', '\\', '\n', '&', '{', '}', '<', '>'])
+}
+
+/// The attribute that gives `prop` the TSX expression `value`: `prop="text"` for a plain
+/// string, `prop={value}` else.
+pub fn jsx_attribute(prop: &str, value: &str) -> String {
+    if is_plain_string(value) {
+        format!("{prop}={value}")
+    } else {
+        format!("{prop}={{{value}}}")
+    }
+}
+
+/// The text that replaces a value written at `range`: inside a JSX attribute written as a
+/// bare string (`prop="x"`), a value that is not a plain string goes in braces.
+pub fn value_text(source: &str, range: &Range<usize>, value: &str) -> String {
+    let bare = source[..range.start].ends_with('=');
+    if bare && !is_plain_string(value) {
+        format!("{{{value}}}")
+    } else {
+        value.to_string()
+    }
+}
+
+/// What replaces the literal written at `range` with the TSX expression `value`, and the range
+/// it replaces: a JSX text (text between tags, no quote around it) keeps the whitespace around
+/// it and takes a plain string's text, or the expression in braces; any other literal is
+/// replaced as a value is ([`value_text`]).
+pub fn literal_text(source: &str, range: &Range<usize>, value: &str) -> (Range<usize>, String) {
+    let raw = &source[range.clone()];
+    let quoted = raw.trim_start().starts_with(['"', '\'', '`']);
+    let before = source[..range.start].trim_end();
+    if !quoted && (before.ends_with('>') || before.ends_with('}')) {
+        let start = range.start + (raw.len() - raw.trim_start().len());
+        let end = range.end - (raw.len() - raw.trim_end().len());
+        let text = if is_plain_string(value) {
+            value[1..value.len() - 1].to_string()
+        } else {
+            format!("{{{value}}}")
+        };
+        return (start..end, text);
+    }
+    (range.clone(), value_text(source, range, value))
+}
+
+/// A literal as code: a string as a JavaScript string literal, a number as JavaScript reads
+/// it back.
+pub fn code_of(literal: &crate::Literal) -> String {
+    match literal {
+        crate::Literal::String(s) => js_string(s),
+        crate::Literal::Number(n) => js_number(*n),
+        crate::Literal::Bool(b) => b.to_string(),
+        crate::Literal::Null => "null".into(),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod support {
+    use super::Patch;
+
+    /// `source` with `patches` (all of one file) applied.
+    pub(crate) fn apply(source: &str, patches: &[Patch]) -> String {
+        let mut sorted: Vec<&Patch> = patches.iter().collect();
+        sorted.sort_by_key(|p| (p.range.start, p.range.end));
+        for w in sorted.windows(2) {
+            assert!(w[1].range.start >= w[0].range.end, "patches overlap: {w:?}");
+        }
+        let mut out = source.to_string();
+        for p in sorted.into_iter().rev() {
+            out.replace_range(p.range.clone(), &p.text);
+        }
+        out
+    }
+
+    /// The text of `file` with the patches of that file applied.
+    pub(crate) fn apply_to(file: &str, source: &str, patches: &[Patch]) -> String {
+        let own: Vec<Patch> = patches.iter().filter(|p| p.file == file).cloned().collect();
+        apply(source, &own)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reindent_moves_a_block_to_another_indentation() {
+        assert_eq!(
+            reindent("<A>\n    <B />\n  </A>", "      "),
+            "<A>\n        <B />\n      </A>"
+        );
+        assert_eq!(reindent("<A />", "  "), "<A />");
+        let source = "x\n    <A>\n      <B />\n    </A>\n";
+        let start = source.find("<A>").unwrap();
+        let end = source.find("</A>").unwrap() + 4;
+        assert_eq!(lifted(source, &(start..end)), "<A>\n  <B />\n</A>");
+        assert_eq!(whole_lines(source, &(start..end)), 2..source.len());
+    }
+
+    #[test]
+    fn identifiers_exclude_reserved_words() {
+        assert!(is_identifier("brand"));
+        assert!(is_identifier("_x1"));
+        assert!(!is_identifier("1x"));
+        assert!(!is_identifier("class"));
+        assert!(!is_identifier("a-b"));
+    }
+}
