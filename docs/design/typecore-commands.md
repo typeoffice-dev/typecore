@@ -15,7 +15,7 @@
   `Group::{Presentation, View, Show}`, `MenuSpec`, `MenuRole::Help`, `ELEMENT_MENU`, `SLIDE_MENU`. 사용 가능 여부는 선언(`When`)으로 정한다.
 - 메뉴 막대: 뷰어는 자기 `MENU_BAR`를 데스크톱 앱에서 `muda`로 만든다.
 - MCP 도구의 이름은 [agent-authoring.md](agent-authoring.md)의 표를 따른다.
-- 앱의 이름과 위치: `slideglance_apphost::app_data::APP_DATA_FOLDER`, 내보낸 파일의 기본 이름(`names`), 최근 목록의 종류(`RecentKind`),
+- 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `slideglance_session::SLIDEGLANCE`),
   쓰기 잠금 `.slideglance/lock`, `slideglance-about-build`가 생성하는 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
   문서 형식.
 
@@ -91,11 +91,30 @@ pub struct AppIdentity {
     /// Earlier identities whose data a first start reads once.
     pub earlier: &'static [EarlierIdentity],
 }
+
+/// What a recent entry opens: a kind the app's identity lists.
+pub struct RecentKind {
+    /// The name the recent list's file records the kind by.
+    pub name: &'static str,
+    /// Whether the entry is a document folder; otherwise it is a file.
+    pub folder: bool,
+}
+
+/// An identity an app had before, read once on a first start under the new identity.
+pub struct EarlierIdentity {
+    pub data_folder: &'static str,
+    pub document_dir: &'static str,
+}
 ```
 
-`AppIdentity`의 `data_folder`, `document_dir`, `default_stem`은 `slideglance_apphost::identity::SLIDEGLANCE`이고, 앱 자료와 내보낸 파일의
-이름, 잠금 파일의 경로(`document_dir!`에 `/lock`을 이은 경로)가 이 값을 읽는다. 앱 이름과 번들 식별자는 화면 문구와 번들 설정에, 열 수
-있는 확장자와 최근 목록의 종류는 각 모듈에 있고, 이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다.
+제품의 값은 `slideglance_session::SLIDEGLANCE`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
+`document_dir!`), 내보낸 파일의 기본 이름(`default_stem`), 열 수 있는 확장자(`PPTX_EXTENSIONS`), 최근 목록의 종류(`FOLDER`, `PPTX`)이고,
+이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다. 뷰어와 편집기는 이 값에 자기 이름과 번들 식별자를 더해 정체를
+만들고(`VIEWER`, `EDITOR`), 그 값이 번들의 `Info.plist.in`과 같은지 시험으로 확인한다. 앱 자료는 앱의 정체로 만들고
+(`AppData::new(identity, dir)`, `AppData::system(identity)`), 데스크톱에서는 시스템 자료 폴더 안의 `data_folder`에, 브라우저에서는
+`<data_folder>/<이름>` 키에 문서를 둔다. 최근 목록 파일은 종류를 이름으로 적고, 정체에 없는 이름이 하나라도 있으면 목록 전체를 읽지 못한
+것으로 처리한다. 브라우저가 문서 폴더를 두는 이름(개인 폴더, 잠금 이름, 잠금 보유자 키)은 `data_folder`를 ASCII 소문자로 바꾼
+접두사로 시작한다(`DocumentFolder::storage_prefix`).
 
 `CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
 조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 이 모양은 뷰어의
