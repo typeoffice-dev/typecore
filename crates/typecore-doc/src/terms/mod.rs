@@ -25,7 +25,7 @@ pub fn term_pattern<'t>(term: &'t Term, spelling: &'t str) -> TermPattern<'t> {
 }
 
 /// Whether finding any spelling of `term` reads the word dictionary of Han and kana text:
-/// it is a spelling of the term the checks look for in the deck or in a translation.
+/// it is a spelling of the term the checks look for in the document or in a translation.
 pub fn term_needs_dictionary(term: &Term) -> bool {
     std::iter::once(&term.use_)
         .chain(&term.avoid)

@@ -1,9 +1,9 @@
-//! The glossary file, `<deck>/.slideglance/glossary.json` (`docs/design/deck-inputs.md`,
-//! 「덱 용어집」), read from among the deck's files: `glossary-invalid` at the entry that does
+//! The glossary file, at the path the product names (`docs/design/deck-inputs.md`, 「덱
+//! 용어집」), read from among the document's files: `glossary-invalid` at the entry that does
 //! not read under `catalog/glossary.schema.json` or whose spellings contradict each other.
 //!
-//! The file travels among the deck's files as the deck config and the plan do
-//! (the product's folder reading keeps it), so every query over the files sees the glossary they were
+//! The file travels among the document's files as the configuration does (the product's
+//! folder reading keeps it), so every query over the files sees the glossary they were
 //! written against. It never reaches the model: the build reads modules and assets by extension
 //! only.
 
@@ -109,9 +109,9 @@ fn clash(term: &Term, before: &[Term]) -> Option<String> {
     None
 }
 
-/// The glossary file at `path` among `files`: `None` when the deck has none, and a `glossary-invalid`
-/// diagnostic at the place of each entry that does not read, or that contradicts the terms
-/// before it, otherwise.
+/// The glossary file at `path` among `files`: `None` when the document has none, and a
+/// `glossary-invalid` diagnostic at the place of each entry that does not read, or that
+/// contradicts the terms before it, otherwise.
 pub fn read_glossary(files: &Files, path: &str) -> Result<Option<GlossaryFile>, Vec<Diagnostic>> {
     let Some(bytes) = files.get(path) else {
         return Ok(None);

@@ -17,14 +17,14 @@ use slideglance_units::authored::length_emu;
 
 use crate::node::{Child, Node, Prop};
 
-/// How a size option fits the slides into its size.
+/// How a size option fits the pages into its size.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum Fit {
-    /// PowerPoint's 「맞춤 확인」: the whole slide fits, scaled by the smaller ratio.
+    /// The whole page fits, scaled by the smaller ratio.
     #[default]
     Contain,
-    /// PowerPoint's 「최대화」: the slide fills the size, scaled by the larger ratio.
+    /// The page fills the size, scaled by the larger ratio.
     Cover,
 }
 
@@ -35,15 +35,15 @@ pub struct SizeOption {
     pub id: String,
     /// The option's name, as an exported file and a picker show it.
     pub label: String,
-    /// The slide width, a length with its unit.
+    /// The page width, a length with its unit.
     pub width: String,
-    /// The slide height, a length with its unit.
+    /// The page height, a length with its unit.
     pub height: String,
     #[serde(default)]
     pub fit: Fit,
 }
 
-/// The deck config's `variants`: each axis's options. An axis with none is only its default.
+/// The configuration's `variants`: each axis's options. An axis with none is only its default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VariantSettings {
@@ -111,9 +111,9 @@ impl VariantSettings {
     }
 }
 
-/// A size option resolved: the slide size in EMU and how the slides fit it.
+/// A size option resolved: the page size in EMU and how the pages fit it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SlideSize {
+pub struct PageSize {
     pub width: f64,
     pub height: f64,
     pub fit: Fit,
@@ -121,8 +121,8 @@ pub struct SlideSize {
 
 impl SizeOption {
     /// The option's size in EMU; none when a side is not a length.
-    pub fn resolved(&self) -> Option<SlideSize> {
-        Some(SlideSize {
+    pub fn resolved(&self) -> Option<PageSize> {
+        Some(PageSize {
             width: length_emu(&self.width)?,
             height: length_emu(&self.height)?,
             fit: self.fit,
@@ -135,7 +135,7 @@ impl SizeOption {
 pub struct Selected {
     pub selection: VariantSelection,
     /// The size the slides are fitted to; none at the size axis's default.
-    pub size: Option<SlideSize>,
+    pub size: Option<PageSize>,
     /// The elements whose frame a value of the size option wrote, by where they were
     /// written: their frames are left as the option states them.
     pub framed: BTreeSet<(String, u32, u32)>,

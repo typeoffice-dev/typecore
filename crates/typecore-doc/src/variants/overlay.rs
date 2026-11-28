@@ -1,5 +1,5 @@
 //! The module copies a variant build evaluates: each module with its replaced literals, the
-//! position map from the copy back to the source as written (`OverlayMap`), and the deck's
+//! position map from the copy back to the source as written (`OverlayMap`), and the document's
 //! files with the copies in place of their modules.
 
 use std::collections::BTreeMap;
@@ -164,7 +164,8 @@ impl OverlayMap {
     }
 }
 
-/// The overlay of every module a selection replaces literals in, by deck path.
+/// The overlay of every module a selection replaces literals in, by its path in the document
+/// folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overlays {
     pub(crate) maps: BTreeMap<String, OverlayMap>,
@@ -246,7 +247,7 @@ impl Overlays {
     }
 }
 
-/// A deck's files with each overlaid module read as its copy.
+/// A document's files with each overlaid module read as its copy.
 pub struct OverlayFiles<'f> {
     pub base: &'f dyn DeckFiles,
     pub overlays: &'f Overlays,

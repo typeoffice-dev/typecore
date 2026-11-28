@@ -49,7 +49,7 @@ pub fn read_config<T: DeserializeOwned + Default>(
     })
 }
 
-/// The variables module's path, refused when it holds a wildcard or leaves the deck.
+/// The variables module's path, refused when it holds a wildcard or leaves the document folder.
 pub fn variables_module<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
@@ -61,7 +61,7 @@ pub fn variables_module<'de, D: Deserializer<'de>>(
     }
     if path.starts_with('/') || path.split('/').any(|s| s == "..") {
         return Err(de::Error::custom(format!(
-            "`{path}` leaves the deck folder: the variables module is a deck-relative path"
+            "`{path}` leaves the document folder: the variables module is a path in the folder"
         )));
     }
     Ok(Some(path))
@@ -85,7 +85,7 @@ pub struct ReviewSettings {
 pub struct Kept {
     #[serde(deserialize_with = "code_of")]
     pub code: Code,
-    /// One module's deck-relative path, with no wildcard.
+    /// One module's path in the document folder, with no wildcard.
     #[serde(deserialize_with = "module_path")]
     pub file: String,
     pub reason: String,
@@ -123,8 +123,8 @@ fn code_of<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Code, D::Error>
         .ok_or_else(|| de::Error::custom(format!("unknown code `{text}`")))
 }
 
-/// The path rules of the lint profiles: deck-relative globs (`*` within a segment, `**`
-/// any segments). A rule outranks a module's import marker.
+/// The path rules of the lint profiles: globs in the document folder (`*` within a segment,
+/// `**` any segments). A rule outranks a module's import marker.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProfilePaths {
@@ -157,9 +157,9 @@ pub fn profiles(files: &dyn DeckFiles, paths: &ProfilePaths) -> Profiles {
     Profiles::new(modules, &paths.rules())
 }
 
-/// The findings of the deck's variables module (`docs/design/agent-authoring.md`,
+/// The findings of the document's variables module (`docs/design/agent-authoring.md`,
 /// 「문서 변수」): `value-invalid` at the config's `variables` key when the module it names is
-/// not among the deck's files, and at every statement of the module that is not an
+/// not among the document's files, and at every statement of the module that is not an
 /// `export const` of a string or number literal.
 pub fn variables_findings(
     files: &dyn DeckFiles,
@@ -197,7 +197,7 @@ pub fn variables_findings(
             vec![
                 Diagnostic::new(
                     Code::ValueInvalid,
-                    format!("variables names `{module}`, which is not among the deck's files"),
+                    format!("variables names `{module}`, which is not among the document's files"),
                 )
                 .at(Some(Source {
                     file: path.to_string(),

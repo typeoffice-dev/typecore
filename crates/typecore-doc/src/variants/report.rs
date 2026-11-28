@@ -1,4 +1,4 @@
-//! The variants report (`sg variants`): each axis's options with the state of their files.
+//! The variants report: each axis's options with the state of their files.
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -10,7 +10,7 @@ use typecore_model::assets::DeckFiles;
 
 use super::{ProductVariants, VariantCache, apply, variant_files, variant_settings};
 
-/// One option's state, as `sg variants` reports it.
+/// One option's state, as the variants report gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct OptionReport {
     pub id: String,
@@ -51,15 +51,15 @@ pub struct AxisReport {
     pub options: Vec<OptionReport>,
 }
 
-/// The deck's variants: the axes and their options with the state of each option's file, and
-/// what the settings and the files found (`sg variants`).
+/// The document's variants: the axes and their options with the state of each option's file,
+/// and what the settings and the files found.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct VariantsReport {
     pub axes: Vec<AxisReport>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
-/// The variants report of a deck's files, by the configuration's `variants`.
+/// The variants report of a document's files, by the configuration's `variants`.
 pub fn variants_report(
     files: &dyn DeckFiles,
     product: &'static ProductVariants,
