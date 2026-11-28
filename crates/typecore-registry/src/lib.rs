@@ -32,6 +32,7 @@ pub mod queries;
 pub mod read;
 pub mod rels;
 mod runs;
+pub mod sites;
 pub mod smartart;
 mod smartart_drawing;
 pub mod steps;
