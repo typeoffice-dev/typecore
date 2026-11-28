@@ -1,6 +1,6 @@
-//! The deck glossary, `<deck>/.slideglance/glossary.json`: the spellings a deck uses for its
-//! terms (`docs/design/deck-inputs.md`, 「덱 용어집」). Its JSON schema,
-//! `catalog/glossary.schema.json`, is generated from these types.
+//! A document's glossary, the file a product keeps among the document's files: the spellings
+//! the document uses for its terms. Its JSON schema, `catalog/glossary.schema.json`, is
+//! generated from these types.
 
 use std::collections::BTreeMap;
 
@@ -35,10 +35,10 @@ pub struct Term {
     /// The spelling to use.
     #[serde(rename = "use")]
     pub use_: String,
-    /// Spellings with the same meaning that the deck does not use.
+    /// Spellings with the same meaning that the document does not use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub avoid: Vec<String>,
-    /// What the term means in the deck.
+    /// What the term means in the document.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// Whether the case of Latin letters tells spellings apart.

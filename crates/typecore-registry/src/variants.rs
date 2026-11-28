@@ -167,12 +167,12 @@ pub struct Translation {
     pub text: String,
 }
 
-/// The deck path of a variant file.
+/// The document path of a variant file.
 pub fn variant_path(axis: Axis, id: &str) -> String {
     format!("variants/{axis}/{id}.json")
 }
 
-/// Whether a deck path is under `variants/`.
+/// Whether a document path is under `variants/`.
 pub fn is_variant_path(path: &str) -> bool {
     path.starts_with("variants/")
 }
