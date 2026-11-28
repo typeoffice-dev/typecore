@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BatchRows {
-    /// The data file, a path from the deck folder.
+    /// The data file, a path from the document folder.
     pub file: String,
     /// A cell range (`고객!A1:F121`), a table name, or the whole sheet when none is given. The
     /// first row of the range holds the column names.
