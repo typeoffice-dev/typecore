@@ -6,6 +6,7 @@
 //! A product decides which hidden files a folder's reading keeps ([`read_folder`]) and which
 //! product a module is indexed against ([`ModuleIndexes::new`]).
 
+mod changed;
 #[cfg(not(target_arch = "wasm32"))]
 mod confine;
 pub mod data;
@@ -23,6 +24,7 @@ use std::io;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+pub use changed::Changed;
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
