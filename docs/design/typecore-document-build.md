@@ -15,8 +15,8 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
   담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로 만든다.
 - `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
   그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
-- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 `Sites`가 서로 바꾼다
-  (`Sites::part_id`, `Sites::part`). 빌드 단위의 종류는 `slideglance_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
+- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 TypeSlides가 덱과
+  `Sites`로 서로 바꾼다(`slideglance_registry::part_id`, `slideglance_registry::part_at`). 빌드 단위의 종류는 `slideglance_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
   키는 각자의 JSX 키이고(빌드되는 덱에서 겹치지 않는다), 슬라이드 레이아웃의 키는 `kinds::layout_key`로 마스터 키의 바이트 길이, `:`,
   마스터 키, `/`, 레이아웃 키를 잇는다. 키에는 어떤 글자든 올 수 있으므로 구분 글자 대신 길이를 앞에 두며, 서로 다른 (마스터, 레이아웃)
   쌍은 같은 키를 만들지 않고, 이 키를 다시 나누어 읽는 곳은 없다.

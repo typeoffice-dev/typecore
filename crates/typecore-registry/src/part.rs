@@ -9,7 +9,7 @@
 
 use std::borrow::Borrow;
 use std::cmp::Ordering;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 use std::sync::Arc;
 
@@ -101,8 +101,8 @@ impl PartChanges {
 }
 
 /// A unit's kind and key, owned ([`PartId`]) or borrowed (`(PartKind, &str)`), ordered as
-/// [`PartId`] is so the set is probed without making a key.
-trait UnitKey {
+/// [`PartId`] is so a set or a map of units is probed without making a key.
+pub(crate) trait UnitKey {
     fn kind(&self) -> PartKind;
     fn key(&self) -> &str;
 }
@@ -189,12 +189,80 @@ impl HashRuns {
     }
 }
 
+/// The units of a build in document order and the position of each, shared between the
+/// builds that keep every unit where it stands.
+///
+/// Bound: one entry per unit in the order and one in the positions, made once per order and
+/// shared by every build that holds it.
+#[derive(Debug, Clone, Default)]
+pub struct PartOrder {
+    ids: Arc<[PartId]>,
+    positions: Arc<BTreeMap<PartId, usize>>,
+}
+
+impl PartOrder {
+    /// The units `ids` in this order; a unit named twice stands at its first position.
+    #[must_use]
+    pub fn new(ids: Vec<PartId>) -> Self {
+        let mut positions = BTreeMap::new();
+        for (at, id) in ids.iter().enumerate() {
+            positions.entry(id.clone()).or_insert(at);
+        }
+        PartOrder {
+            ids: ids.into(),
+            positions: Arc::new(positions),
+        }
+    }
+
+    /// The units held.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    /// Whether no unit is held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// The unit at `at`.
+    #[must_use]
+    pub fn get(&self, at: usize) -> Option<&PartId> {
+        self.ids.get(at)
+    }
+
+    /// The units, in order.
+    pub fn iter(&self) -> impl Iterator<Item = &PartId> {
+        self.ids.iter()
+    }
+
+    /// The position of the unit of `kind` keyed `key`, found without making a key.
+    #[must_use]
+    pub fn position(&self, kind: PartKind, key: &str) -> Option<usize> {
+        self.positions.get(&(kind, key) as &dyn UnitKey).copied()
+    }
+
+    /// Whether `self` and `other` are one order, shared, not two equal ones.
+    #[must_use]
+    pub fn shares(&self, other: &PartOrder) -> bool {
+        Arc::ptr_eq(&self.ids, &other.ids)
+    }
+}
+
+impl PartialEq for PartOrder {
+    /// The same units in the same order; the positions follow from them.
+    fn eq(&self, other: &Self) -> bool {
+        self.ids == other.ids
+    }
+}
+
 /// The units of a build in document order, with their hashes, shared between builds. A build
 /// that adds, removes or reorders no unit shares its order with the build before it
 /// ([`PartIndex::rehashed`]).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PartIndex {
-    order: Arc<[PartId]>,
+    order: PartOrder,
     hashes: HashRuns,
 }
 
@@ -206,10 +274,10 @@ impl PartIndex {
     ///
     /// When `order` and `hashes` differ in length.
     #[must_use]
-    pub fn new(order: Vec<PartId>, hashes: &[PartHash], before: Option<&PartIndex>) -> Self {
+    pub fn new(order: PartOrder, hashes: &[PartHash], before: Option<&PartIndex>) -> Self {
         assert_eq!(order.len(), hashes.len(), "one hash per unit");
         PartIndex {
-            order: order.into(),
+            order,
             hashes: HashRuns::of(hashes, before.map(|b| &b.hashes)),
         }
     }
@@ -224,9 +292,21 @@ impl PartIndex {
     pub fn rehashed(&self, hashes: &[PartHash]) -> Self {
         assert_eq!(self.order.len(), hashes.len(), "one hash per unit");
         PartIndex {
-            order: Arc::clone(&self.order),
+            order: self.order.clone(),
             hashes: HashRuns::of(hashes, Some(&self.hashes)),
         }
+    }
+
+    /// The units in document order and their positions.
+    #[must_use]
+    pub fn order(&self) -> &PartOrder {
+        &self.order
+    }
+
+    /// The position of the unit of `kind` keyed `key`, found without making a key.
+    #[must_use]
+    pub fn position(&self, kind: PartKind, key: &str) -> Option<usize> {
+        self.order.position(kind, key)
     }
 
     /// The units held.
@@ -281,12 +361,13 @@ mod tests {
         let order: Vec<PartId> = (0..n)
             .map(|i| PartId::new(UNIT, &format!("u{i}")))
             .collect();
-        let first = PartIndex::new(order, &hashes(n), None);
+        let first = PartIndex::new(PartOrder::new(order), &hashes(n), None);
         let mut edited = hashes(n);
         edited[130] = PartHash([255; 32]);
         let second = first.rehashed(&edited);
         assert_eq!(shared(&first, &second), 3, "4 runs, one copied");
-        assert!(Arc::ptr_eq(&first.order, &second.order));
+        assert!(first.order().shares(second.order()));
+        assert_eq!(second.position(UNIT, "u130"), Some(130));
         assert_eq!(second.hash_at(130), Some(PartHash([255; 32])));
         assert_eq!(second.hash_at(129), first.hash_at(129));
         assert_eq!(second.get(7), Some(&PartId::new(UNIT, "u7")));
@@ -300,12 +381,27 @@ mod tests {
         let order: Vec<PartId> = (0..n)
             .map(|i| PartId::new(UNIT, &format!("u{i}")))
             .collect();
-        let first = PartIndex::new(order.clone(), &hashes(n), None);
+        let first = PartIndex::new(PartOrder::new(order.clone()), &hashes(n), None);
         let mut renamed = order;
         renamed[0] = PartId::new(UNIT, "renamed");
-        let second = PartIndex::new(renamed, &hashes(n), Some(&first));
+        let second = PartIndex::new(PartOrder::new(renamed), &hashes(n), Some(&first));
         assert_eq!(shared(&first, &second), 3);
         assert_eq!(second.get(0), Some(&PartId::new(UNIT, "renamed")));
+        assert_eq!(second.position(UNIT, "renamed"), Some(0));
+        assert_eq!(second.position(UNIT, "u0"), None);
+    }
+
+    #[test]
+    fn a_unit_named_twice_stands_at_its_first_position() {
+        const UNIT: PartKind = PartKind("unit");
+        let order = PartOrder::new(vec![
+            PartId::new(UNIT, "a"),
+            PartId::new(UNIT, "b"),
+            PartId::new(UNIT, "a"),
+        ]);
+        assert_eq!(order.position(UNIT, "a"), Some(0));
+        assert_eq!(order.position(UNIT, "b"), Some(1));
+        assert_eq!(order.position(PartKind("other"), "a"), None);
     }
 
     const SLIDE: PartKind = PartKind("slide");
