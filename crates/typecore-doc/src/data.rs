@@ -248,11 +248,11 @@ pub enum DataStatus {
     Unreadable { message: String },
 }
 
-/// One data file a deck reads.
+/// One data file a document reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct DataFile {
     pub path: String,
-    /// `csv`, `tsv`, `xlsx` or `json`; absent for an extension a deck does not read.
+    /// `csv`, `tsv`, `xlsx` or `json`; absent for an extension a document does not read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -266,7 +266,7 @@ pub struct DataFile {
     pub names: Vec<String>,
 }
 
-/// One read a deck makes of a data file, and the value it gave.
+/// One read a document makes of a data file, and the value it gave.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct DataUse {
     pub file: String,
@@ -291,7 +291,7 @@ pub struct DataUse {
     pub site: Source,
 }
 
-/// What a deck's data references read and found.
+/// What a document's data references read and found.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DataReport {
     pub diagnostics: Vec<Diagnostic>,
@@ -545,7 +545,7 @@ fn handle_diagnostic(
             let near = nearest(path, candidates.iter().copied(), NEAREST);
             let mut d = Diagnostic::new(
                 Code::DataMissing,
-                format!("{path}: the deck folder has no such data file"),
+                format!("{path}: the document folder has no such data file"),
             )
             .expected(near.clone())
             .at(Some(at));
