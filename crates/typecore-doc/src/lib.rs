@@ -10,6 +10,7 @@
 mod confine;
 pub mod data;
 mod eval;
+mod fonts;
 mod linked;
 mod model;
 mod modules;
@@ -25,6 +26,7 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
+pub use fonts::is_font_path;
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
