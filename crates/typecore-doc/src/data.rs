@@ -153,6 +153,39 @@ pub fn readers(
         .collect()
 }
 
+/// The data references of a document's modules and the data files they name, each read once.
+pub struct DataInputs {
+    sites: BTreeMap<String, Arc<DataSites>>,
+    store: Arc<DataStore>,
+}
+
+impl DataInputs {
+    /// The data references of `files`' modules, as the product's `components` read them, and
+    /// the files they name, read.
+    pub fn of(files: &dyn DeckFiles, components: &ProductComponents) -> Self {
+        let sites = module_sites(files, components);
+        let store = DataCache::default().store(files, &wanted(&sites));
+        DataInputs { sites, store }
+    }
+
+    /// The files the references name, as read.
+    pub fn store(&self) -> &Arc<DataStore> {
+        &self.store
+    }
+
+    /// What the references read and found.
+    pub fn report(&self, files: &dyn DeckFiles) -> DataReport {
+        report(&self.sites, &self.store, files)
+    }
+}
+
+/// What the data references of `files`' modules read and found, as the product's `components`
+/// read them: the files with their status and sheets, every read with its value, and the
+/// diagnostics a build reports of them. It answers whether or not the document builds.
+pub fn data_report(files: &dyn DeckFiles, components: &ProductComponents) -> DataReport {
+    DataInputs::of(files, components).report(files)
+}
+
 /// The evaluation's data reads, answered from the files of one [`DataStore`].
 pub struct DataHost(pub Arc<DataStore>);
 
