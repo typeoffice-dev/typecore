@@ -8,13 +8,138 @@
 //! children, and drops the others; what a size option does to the tree is the product's. The
 //! JSON schema of a variant file, `catalog/variant.schema.json`, is generated from these types.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use slideglance_units::authored::length_emu;
 
 use crate::node::{Child, Node, Prop};
+
+/// How a size option fits the slides into its size.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Fit {
+    /// PowerPoint's 「맞춤 확인」: the whole slide fits, scaled by the smaller ratio.
+    #[default]
+    Contain,
+    /// PowerPoint's 「최대화」: the slide fills the size, scaled by the larger ratio.
+    Cover,
+}
+
+/// One option of the `size` axis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SizeOption {
+    pub id: String,
+    /// The option's name, as an exported file and a picker show it.
+    pub label: String,
+    /// The slide width, a length with its unit.
+    pub width: String,
+    /// The slide height, a length with its unit.
+    pub height: String,
+    #[serde(default)]
+    pub fit: Fit,
+}
+
+/// The deck config's `variants`: each axis's options. An axis with none is only its default.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct VariantSettings {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub size: Vec<SizeOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub language: Vec<LanguageOption>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audience: Vec<AudienceOption>,
+}
+
+impl VariantSettings {
+    /// The ids and labels of an axis's options, in the order written.
+    pub fn options(&self, axis: Axis) -> Vec<(&str, &str)> {
+        match axis {
+            Axis::Size => self
+                .size
+                .iter()
+                .map(|o| (o.id.as_str(), o.label.as_str()))
+                .collect(),
+            Axis::Language => self
+                .language
+                .iter()
+                .map(|o| (o.id.as_str(), o.label.as_str()))
+                .collect(),
+            Axis::Audience => self
+                .audience
+                .iter()
+                .map(|o| (o.id.as_str(), o.label.as_str()))
+                .collect(),
+        }
+    }
+
+    /// Whether the axis has an option `id`.
+    pub fn has(&self, axis: Axis, id: &str) -> bool {
+        self.options(axis).iter().any(|(i, _)| *i == id)
+    }
+
+    pub fn size(&self, id: &str) -> Option<&SizeOption> {
+        self.size.iter().find(|o| o.id == id)
+    }
+
+    pub fn language(&self, id: &str) -> Option<&LanguageOption> {
+        self.language.iter().find(|o| o.id == id)
+    }
+
+    /// Every selection: each axis's default and each of its options, the default of every
+    /// axis first, then by axis order and option order.
+    pub fn combinations(&self) -> Vec<VariantSelection> {
+        let mut out = vec![VariantSelection::default()];
+        for axis in Axis::ALL {
+            let ids: Vec<&str> = self.options(axis).into_iter().map(|(i, _)| i).collect();
+            let mut next = Vec::new();
+            for s in &out {
+                next.push(s.clone());
+                for id in &ids {
+                    let mut chosen = s.clone();
+                    chosen.set(axis, Some((*id).to_string()));
+                    next.push(chosen);
+                }
+            }
+            out = next;
+        }
+        out
+    }
+}
+
+/// A size option resolved: the slide size in EMU and how the slides fit it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlideSize {
+    pub width: f64,
+    pub height: f64,
+    pub fit: Fit,
+}
+
+impl SizeOption {
+    /// The option's size in EMU; none when a side is not a length.
+    pub fn resolved(&self) -> Option<SlideSize> {
+        Some(SlideSize {
+            width: length_emu(&self.width)?,
+            height: length_emu(&self.height)?,
+            fit: self.fit,
+        })
+    }
+}
+
+/// What a selection does to an evaluated tree.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selected {
+    pub selection: VariantSelection,
+    /// The size the slides are fitted to; none at the size axis's default.
+    pub size: Option<SlideSize>,
+    /// The elements whose frame a value of the size option wrote, by where they were
+    /// written: their frames are left as the option states them.
+    pub framed: BTreeSet<(String, u32, u32)>,
+}
 
 /// The component that keeps or drops its children by the selection.
 pub const VARIANT: &str = "Variant";
