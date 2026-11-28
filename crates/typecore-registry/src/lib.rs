@@ -34,6 +34,7 @@ pub mod smartart;
 mod smartart_drawing;
 pub mod steps;
 pub mod units;
+pub mod variants;
 pub mod workbook;
 pub mod write;
 
