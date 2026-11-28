@@ -8,6 +8,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod confine;
+pub mod data;
 mod eval;
 mod linked;
 mod model;
