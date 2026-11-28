@@ -9,9 +9,10 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use typecore_registry::Source;
 
-/// A key-based model path: `slide:<key>/shape:<key>/spPr/prstGeom/avLst`, an attribute after
-/// `@` (`.../rPr@sz`), an element's text after `#text`. A sibling that repeats takes its
-/// index among the siblings of its name (`txBody/p[1]/r[0]`).
+/// A key-based model path: a part and an element by their keys, then the XML names under them
+/// (`<part>:<key>/shape:<key>/spPr/prstGeom/avLst`), an attribute after `@` (`.../rPr@sz`),
+/// an element's text after `#text`. A sibling that repeats takes its index among the siblings
+/// of its name (`txBody/p[1]/r[0]`).
 ///
 /// As a pattern ([`FieldPath::covers`]) a segment without an index stands for every index,
 /// and a `**` segment for any number of segments.
@@ -72,7 +73,7 @@ fn segment_matches(pattern: &str, segment: &str) -> bool {
             .is_some_and(|(name, index)| name == pattern && index.ends_with(']'))
 }
 
-/// What two decks are compared by.
+/// What two builds are compared by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Tier {
     /// Tier A: the written packages are byte-identical.
@@ -84,12 +85,13 @@ pub enum Tier {
     /// Tier C: `Identity`, a difference in a shape's paragraph or run properties accepted
     /// when the shape's text applies the same values.
     Applied,
-    /// Slide order, paragraph text, table cell text, chart data and notes text are equal;
-    /// layout, formatting and shape structure are not compared.
+    /// The parts' order, their paragraph text, table cell text and chart data, and the text
+    /// the product keeps beside a part are equal; layout, formatting and shape structure are
+    /// not compared.
     Content,
 }
 
-/// One place two decks differ.
+/// One place two builds differ.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Difference {
     pub path: FieldPath,
@@ -108,7 +110,7 @@ impl fmt::Display for Difference {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum ValueOrigin {
     /// A literal of the sources: where it is written, its provenance key and how many
-    /// places of the deck use it.
+    /// places of the document use it.
     Literal {
         written: Source,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,7 +121,7 @@ pub enum ValueOrigin {
     Data { written: Source },
     /// A document variant's value: the variant file and its entry's provenance key.
     Variant { file: String, key: String },
-    /// A value computed in the sources, with no literal of its own: an expression, the deck
+    /// A value computed in the sources, with no literal of its own: an expression, the document
     /// structure, several literals that write the same value.
     Computed,
     /// A position or size the layout gives an element a `Box` or item props place.
@@ -138,25 +140,24 @@ mod tests {
     #[test]
     fn a_pattern_covers_its_subtree_any_index_and_its_attributes() {
         let p = |s: &str| FieldPath::new(s);
-        let pattern = p("slide:a/shape:t/txBody/p/r/rPr@sz");
-        assert!(pattern.covers(&p("slide:a/shape:t/txBody/p[1]/r[0]/rPr@sz")));
-        assert!(!pattern.covers(&p("slide:a/shape:t/txBody/p[1]/r[0]/rPr@b")));
-        assert!(p("slide:a/shape:t/spPr").covers(&p("slide:a/shape:t/spPr/xfrm/off@x")));
-        assert!(p("slide:a/shape:t/spPr").covers(&p("slide:a/shape:t/spPr@bwMode")));
-        assert!(!p("slide:a/shape:t/spPr").covers(&p("slide:a/shape:u/spPr")));
-        assert!(!p("slide:a/shape:t/spPr").covers(&p("slide:a/shape:t/spPrX")));
+        let pattern = p("page:a/shape:t/txBody/p/r/rPr@sz");
+        assert!(pattern.covers(&p("page:a/shape:t/txBody/p[1]/r[0]/rPr@sz")));
+        assert!(!pattern.covers(&p("page:a/shape:t/txBody/p[1]/r[0]/rPr@b")));
+        assert!(p("page:a/shape:t/spPr").covers(&p("page:a/shape:t/spPr/xfrm/off@x")));
+        assert!(p("page:a/shape:t/spPr").covers(&p("page:a/shape:t/spPr@bwMode")));
+        assert!(!p("page:a/shape:t/spPr").covers(&p("page:a/shape:u/spPr")));
+        assert!(!p("page:a/shape:t/spPr").covers(&p("page:a/shape:t/spPrX")));
         assert!(
-            p("slide:a/shape:t/**/srgbClr")
-                .covers(&p("slide:a/shape:t/spPr/solidFill/srgbClr@val"))
+            p("page:a/shape:t/**/srgbClr").covers(&p("page:a/shape:t/spPr/solidFill/srgbClr@val"))
         );
         assert!(
-            p("slide:a/shape:t/**/srgbClr")
-                .covers(&p("slide:a/shape:t/txBody/p[2]/r/rPr/solidFill/srgbClr"))
+            p("page:a/shape:t/**/srgbClr")
+                .covers(&p("page:a/shape:t/txBody/p[2]/r/rPr/solidFill/srgbClr"))
         );
         assert!(
-            !p("slide:a/shape:t/**/srgbClr").covers(&p("slide:a/shape:t/spPr/solidFill/schemeClr"))
+            !p("page:a/shape:t/**/srgbClr").covers(&p("page:a/shape:t/spPr/solidFill/schemeClr"))
         );
         // An index the pattern names matches that index only.
-        assert!(!p("slide:a/shape:t/txBody/p[0]").covers(&p("slide:a/shape:t/txBody/p[1]/r")));
+        assert!(!p("page:a/shape:t/txBody/p[0]").covers(&p("page:a/shape:t/txBody/p[1]/r")));
     }
 }
