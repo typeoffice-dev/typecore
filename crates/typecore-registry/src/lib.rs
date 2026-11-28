@@ -17,6 +17,7 @@ pub mod alternate;
 pub mod authored;
 pub mod compatibility;
 pub mod diagnostic;
+pub mod glossary;
 pub mod keys;
 pub mod node;
 pub mod part;
@@ -25,7 +26,11 @@ pub mod profile;
 pub mod queries;
 pub mod read;
 pub mod rels;
+mod runs;
+mod smartart_drawing;
+pub mod steps;
 pub mod units;
+pub mod workbook;
 pub mod write;
 
 pub use diagnostic::{
@@ -45,6 +50,10 @@ pub use profile::{IMPORT_MARKER, Profile, ProfileRules, Profiles};
 pub use queries::{Accepted, ProductQueries, SchemaOnly};
 pub use read::{PreservedFile, PreservingRead};
 pub use rels::REL_ATTRIBUTES;
+pub use runs::Runs;
+pub use smartart_drawing::{
+    ColorOf as SmartartColorOf, drawing as smartart_drawing, text_body as smartart_text_body,
+};
 pub use units::lexical;
 pub use write::{SHAPE_REFERENCES, prop_name, variant_prop_name};
 

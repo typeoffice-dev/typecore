@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 slideglance-units.workspace = true
+slideglance-color.workspace = true
+slideglance-layout.workspace = true
 slideglance-image.workspace = true
 slideglance-ooxml.workspace = true
 typecore-model.workspace = true
