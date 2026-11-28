@@ -42,7 +42,7 @@ pub use picture::pixel_size;
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};
 use typecore_model::assets::DeckFiles;
-pub use work::PartWork;
+pub use work::{PartMemo, PartWork};
 
 /// Whether a path is a source the document's modules are made from: a TSX, TS, JSX or JS file
 /// that is not a declaration file. Every other file is one the modules refer to.

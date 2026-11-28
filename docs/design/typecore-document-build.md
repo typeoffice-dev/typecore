@@ -15,8 +15,10 @@ TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
   그대로 두고 덱만 바꾼다. 슬라이드 해시(슬라이드의 파트, 노트, 메모, 관계한 파트와 파일의 내용으로 만든다)는 `Built::parts`의
   `PartIndex`에 덱 순서로 담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로
   만든다.
-- `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
-  그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
+- `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 린트 결과, 슬라이드별 배치와
+  SmartArt 그림, 마지막 빌드가 읽은 덱 설정은 TypeSlides의 `PartMemo`인 `SlidesMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서
+  변형의 기억은 `Memo`의 공유 부분이다. 마스터, 확장, 슬라이드 검사, 배치, SmartArt 그림을 만든 수와 가져온 수는 `SlidesMemo::work`
+  (`SlidesWork`)가 세고, 읽는 쪽은 `Memo::part_memo::<SlidesMemo>()`로 꺼낸다.
 - `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 TypeSlides가 덱과
   `Sites`로 서로 바꾼다(`slideglance_registry::part_id`, `slideglance_registry::part_at`). 빌드 단위의 종류는 `slideglance_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
   키는 각자의 JSX 키이고(빌드되는 덱에서 겹치지 않는다), 슬라이드 레이아웃의 키는 `kinds::layout_key`로 마스터 키의 바이트 길이, `:`,
@@ -134,10 +136,12 @@ pub trait Product: Send + Sync + 'static {
     fn changes(&self, old: &Built, new: &Built) -> PartChanges;
 }
 
-/// What a product keeps between builds of its units, behind the memo.
-pub trait PartMemo: Any + Send {
+/// What a product keeps between builds of its units, behind the memo, with the work only it
+/// counts.
+pub trait PartMemo: Any {
     /// The units it holds, for the memory bound.
     fn held(&self) -> usize;
+    fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
@@ -154,7 +158,9 @@ pub struct PartWork {
 ```
 
 `Memo`는 `Arc<dyn Product>`와 `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억을 보관한다.
-빌드 단위의 기억은 `PartMemo`가 보관한다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
+빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 빌드하는
+스레드에서 `Memo`와 함께 있으므로 `Send`를 요구하지 않는다. TypeSlides의 배치 기억은 배치 계획을 `Rc`로 공유하고, `Memo`의 평가 엔진도
+다른 스레드로 보내지 않는다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
 제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
 `DocError::Product(Box<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
 `diagnostics`(기본은 빈 목록)와 원래 타입으로 다시 읽는 `as_any`를 더한다. `DocError::diagnostics`는 제품의 오류에 그 답을 묻는다.
