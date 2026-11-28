@@ -9,10 +9,12 @@
 **TypeSlides.** 빌드 단위는 슬라이드, 슬라이드 레이아웃, 마스터, 노트 페이지다. 각 단위의 키는 출처에서 만든 슬라이드 키와 마스터 · 슬라이드 레이아웃의 키다.
 TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 
-- `slideglance_doc::Built`의 덱(`Arc<Deck>`)은 `DeckModel`로 감싼 `DocumentModel`이고(`Built::model`), `Built::new`와 `Built::with_deck`가
-  같은 `Arc<Deck>` 하나로 덱과 모델을 함께 정한다. 덱을 직접 읽는 `Built::deck`은 세션, 패널, 캔버스가 모델을 트레이트로 읽게 되면
-  없어진다. 슬라이드 해시(슬라이드의 파트, 노트, 메모, 관계한 파트와 파일의 내용으로 만든다)는 `Built::parts`의 `PartIndex`에 덱 순서로
-  담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로 만든다.
+- TypeSlides의 빌드 결과는 `typecore_doc::Built`이고, 그 모델(`Built::model`)은 덱(`Arc<Deck>`)과 배치 결과(`Arc<LayoutInfo>`)를 담은
+  `slideglance_doc::DeckModel`이다. 덱이나 배치 결과를 읽는 함수는 `DeckModel::of(&built)`로 모델을 한 번 꺼내 아래 단계에 전달하고,
+  슬라이드나 요소마다 꺼내지 않는다. `slideglance_doc::deck_built`는 덱과 배치 결과로 빌드 결과를 만들고, `with_deck`은 배치 결과를
+  그대로 두고 덱만 바꾼다. 슬라이드 해시(슬라이드의 파트, 노트, 메모, 관계한 파트와 파일의 내용으로 만든다)는 `Built::parts`의
+  `PartIndex`에 덱 순서로 담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로
+  만든다.
 - `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
   그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
 - `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 TypeSlides가 덱과
@@ -171,6 +173,10 @@ TypeSlides의 오류 타입은 `slideglance_doc::DeckError`다.
 처리한다. 계획은 마스터, 슬라이드 레이아웃, 슬라이드 순서로 놓이고, 계획마다 덱 안의 위치(`PartRef`)는 TypeSlides의 빌드
 결과(`slideglance_registry::Built::plan_parts`)가 같은 순서로 담는다.
 
+`LayoutPlan::part(order, kind, key)`는 빌드 단위의 계획을 그 단위의 `PartOrder` 위치로 찾는다. 빌드 단위의 계획은 다른 파트의
+계획 뒤에 `order` 순서로 놓이므로, 계획을 하나씩 비교하지 않고 위치로 이진 탐색한다. 계획이 없는 빌드 단위가 있어 계획 목록 안의
+순번과 단위의 위치가 같지는 않다. `order`에 없는 파트(TypeSlides의 마스터와 슬라이드 레이아웃)의 계획은 이 조회로 찾지 않는다.
+
 세션의 값:
 
 ```rust
@@ -226,7 +232,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 제품 타입을 타입 매개변수로 전달하는 설계(`Built<M>`, `Session<P: Product>`, `Snapshot<P::Model>`, `Shown<P>`, `DeckView<P>`,
 `CanvasState<P>`)는 모델을 꺼낼 때 다운캐스트(downcast)가 없지만, 세션, 공용 패널, 캔버스, 앱, 편집 명령, 편집기 화면의 거의 모든 타입과
 함수에 매개변수가 붙고 앱마다 이 크레이트들을 따로 단형화한다. 이 공유 계약은 빌드 단위를 문자열 키로, 모델을 트레이트 객체로 전달한다.
-제품은 빌드 하나에 한 번 `as_any().downcast_ref::<Deck>()`을 하고, 요소마다 하지 않는다. 키를 잘못 쓴 실수는 시험으로 찾는다.
+제품은 함수 하나에 한 번 `as_any().downcast_ref()`로 자기 모델을 꺼내고(TypeSlides의 `DeckModel::of`), 슬라이드나 요소마다 꺼내지 않는다. 키를 잘못 쓴 실수는 시험으로 찾는다.
 
 ## 편집 하나의 비용
 
