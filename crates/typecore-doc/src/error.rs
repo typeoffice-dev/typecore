@@ -5,6 +5,7 @@
 use std::any::Any;
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
 use typecore_registry::diagnostic::{Code, Diagnostic};
 use typecore_script::ScriptError;
@@ -21,8 +22,9 @@ pub enum DocError {
     /// What the evaluated tree says that the model cannot take, with source positions:
     /// every diagnostic of the evaluation and the build, at least one of them an error.
     Model(Vec<Diagnostic>),
-    /// What the product refused of its own: its layout, its package or its clipboard.
-    Product(Box<dyn ProductError>),
+    /// What the product refused of its own: its layout, its package or its clipboard. It is
+    /// shared, so the memo keeps a failure a build of the same inputs gives again.
+    Product(Arc<dyn ProductError>),
 }
 
 /// What a product refuses of its own building or writing of a document: an error the shared
@@ -35,6 +37,12 @@ pub trait ProductError: Error + Send + Sync + 'static {
 
     /// The error, to read back by its type.
     fn as_any(&self) -> &dyn Any;
+
+    /// Whether a build of the same inputs fails with this again, so the memo keeps it for
+    /// them in place of building again: none unless the product says so.
+    fn kept(&self) -> bool {
+        false
+    }
 }
 
 impl fmt::Display for DocError {
@@ -126,7 +134,7 @@ mod tests {
 
     #[test]
     fn a_products_error_is_shown_told_and_read_back_by_its_type() {
-        let error = DocError::Product(Box::new(Refused));
+        let error = DocError::Product(Arc::new(Refused));
         assert_eq!(error.to_string(), "refused");
         assert_eq!(error.diagnostics()[0].code, Code::KeyDuplicate);
         assert!(error.product::<Refused>().is_some());

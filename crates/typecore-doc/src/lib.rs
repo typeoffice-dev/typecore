@@ -16,9 +16,11 @@ mod eval;
 mod faces;
 mod fonts;
 mod linked;
+mod memo;
 mod model;
 mod modules;
 mod picture;
+mod product;
 mod sources;
 mod variants;
 mod work;
@@ -41,9 +43,11 @@ pub use faces::{
 };
 pub use fonts::is_font_path;
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
+pub use memo::{FontsSeen, Memo, STUB_MIN_BYTES, Work};
 pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use picture::pixel_size;
+pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};
