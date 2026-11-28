@@ -10,6 +10,7 @@ mod changed;
 #[cfg(not(target_arch = "wasm32"))]
 mod confine;
 pub mod data;
+mod error;
 mod eval;
 mod fonts;
 mod linked;
@@ -27,6 +28,7 @@ use std::path::Path;
 pub use changed::Changed;
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
+pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
 pub use fonts::is_font_path;
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};

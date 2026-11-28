@@ -153,8 +153,12 @@ pub struct PartWork {
 
 `Memo`는 `Arc<dyn Product>`와 `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억을 보관한다.
 빌드 단위의 기억은 `PartMemo`가 보관한다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
-제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 PPTX 조립, 분해, 병합, 클립보드 오류)는 `DocError::Product(Box<dyn Error + Send + Sync>)`로
-전달한다.
+제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
+`DocError::Product(Box<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
+`diagnostics`(기본은 빈 목록)와 원래 타입으로 다시 읽는 `as_any`를 더한다. `DocError::diagnostics`는 제품의 오류에 그 답을 묻는다.
+TypeSlides는 PPTX 조립이 거부한 이유를 진단 코드로 답하고(`KeyDuplicate`, `LayoutUnknown` 등), 빌드 오류를 진단으로 읽는 곳은 이
+코드를 받는다. `Box<dyn Error + Send + Sync>`만으로는 이 답을 물을 수 없다. 제품은 `DocError::product::<E>()`로 자기 오류를 다시 읽고,
+TypeSlides의 오류 타입은 `slideglance_doc::DeckError`다.
 
 `Sites`는 빌드 단위의 `PartId`와 빌드 안의 위치를 서로 바꾼다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
 뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.
@@ -213,7 +217,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 | `PartKind`, `PartId`, `PartHash`, `HashRuns`, `PartOrder`, `PartIndex`, `PartChanges` | `typecore-registry` | `Sites`와 렌더의 요소 상자가 빌드 단위를 키로 쓰므로 둘보다 아래에 둔다 |
 | `Sites`, `ShapeSite`, `PartSites`, `UnitTable`, `SitesWork` | `typecore-registry`(`sites`) | 빌드 단위의 위치를 담고 진단과 편집 명령이 함께 읽으므로 `PartOrder`와 함께 둔다 |
 | `LayoutPlan`, `PartPlan`, `PlanArea`, `AreaValue` | `typecore-registry`(`layout`) | 배치 트리의 식별자(`PlanKey`, `Element`)와 함께 두고, `Built`가 담는다 |
-| `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo` | `typecore-doc` | 빌드와 그 기억을 담는다 |
+| `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo`, `DocError`, `ProductError` | `typecore-doc` | 빌드와 그 기억, 빌드가 실패한 이유를 담는다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
 
