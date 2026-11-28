@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 schemars.workspace = true
 serde.workspace = true
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2.workspace = true
 slideglance-data.workspace = true
 slideglance-font.workspace = true
@@ -22,6 +22,7 @@ typecore-author.workspace = true
 typecore-model.workspace = true
 typecore-registry.workspace = true
 typecore-script.workspace = true
+typecore-text.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true

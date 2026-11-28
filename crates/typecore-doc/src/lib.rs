@@ -24,6 +24,7 @@ mod picture;
 mod product;
 mod same;
 mod sources;
+pub mod terms;
 pub mod variants;
 mod work;
 

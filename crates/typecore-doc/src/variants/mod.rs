@@ -271,7 +271,7 @@ pub struct Override {
 /// One language option's translations, read through the variant settings and the provenance
 /// keys: each entry of its file whose key names a paragraph the source holds now, with that
 /// paragraph's text as the source writes it now.
-pub struct LanguageTexts {
+pub(crate) struct LanguageTexts {
     /// The variant file's deck path and its text.
     pub path: String,
     pub text: String,
@@ -284,7 +284,7 @@ pub struct LanguageTexts {
 /// The translations of every language option of the deck, by the configuration's `variants`.
 /// A file, an entry or a key that does not read is the variant check's to report
 /// (`variant-invalid`, `override-unresolved`).
-pub fn language_texts(
+pub(crate) fn language_texts(
     files: &dyn DeckFiles,
     product: &ProductVariants,
     variants: Option<&Value>,
