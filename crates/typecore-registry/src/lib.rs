@@ -15,6 +15,7 @@ use typecore_model::relationship::RelKind;
 
 pub mod alternate;
 pub mod authored;
+pub mod batch;
 pub mod compatibility;
 mod corrected;
 pub mod diagnostic;
