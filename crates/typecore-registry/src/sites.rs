@@ -3,7 +3,7 @@
 //!
 //! The units of the build ([`crate::part::PartIndex`]) hold their sites in document order,
 //! one run each, and are found by position or through the order's positions by kind and key.
-//! A part the product builds outside the units (a master page with its layouts) holds its run
+//! A part the product builds outside the units, with the parts it holds, holds its run
 //! under each part it was written for. A run is the one the build adds to [`Sites::shapes`] for
 //! its part, shared, so a part taken from the build before brings its run with it and the
 //! lookups cost one pointer per part.
@@ -70,7 +70,7 @@ pub struct PartSites {
     /// Each unit's shape sites, by the unit's position.
     pub units: Vec<Arc<[ShapeSite]>>,
     /// The shape sites of the parts outside the units, by part: a run written for several
-    /// parts at once (a master page with its layouts) is held under each of them. Shared with
+    /// parts at once (one part with the parts it holds) is held under each of them. Shared with
     /// the builds that kept every such part.
     pub outside: Arc<BTreeMap<PartId, Arc<[ShapeSite]>>>,
     /// The units by key and by the element that lists them.
