@@ -231,7 +231,7 @@ pub fn apply(style: &mut Style, name: &str, value: &Prop) -> Result<(), String> 
         "position" => {
             let position: Position = parse(&keyword()?).map_err(css)?;
             if position == Position::Sticky {
-                return Err("position: sticky needs scrolling, which a slide does not do".into());
+                return Err("position: sticky needs scrolling, which a page does not do".into());
             }
             style.position = position;
         }
