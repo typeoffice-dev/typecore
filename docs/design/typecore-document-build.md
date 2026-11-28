@@ -202,7 +202,8 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 
 | 항목 | 크레이트 | 이유 |
 | --- | --- | --- |
-| `PartKind`, `PartId`, `PartHash`, `HashRuns`, `PartIndex`, `PartChanges` | `typecore-registry` | `Sites`와 렌더의 요소 상자가 빌드 단위를 키로 쓰므로 둘보다 아래에 둔다 |
+| `PartKind`, `PartId`, `PartHash`, `HashRuns`, `PartOrder`, `PartIndex`, `PartChanges` | `typecore-registry` | `Sites`와 렌더의 요소 상자가 빌드 단위를 키로 쓰므로 둘보다 아래에 둔다 |
+| `Sites`, `ShapeSite`, `PartSites`, `UnitTable`, `SitesWork` | `typecore-registry`(`sites`) | 빌드 단위의 위치를 담고 진단과 편집 명령이 함께 읽으므로 `PartOrder`와 함께 둔다 |
 | `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo` | `typecore-doc` | 빌드와 그 기억을 담는다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
