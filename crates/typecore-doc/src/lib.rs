@@ -13,6 +13,7 @@ mod confine;
 pub mod data;
 mod error;
 mod eval;
+mod faces;
 mod fonts;
 mod linked;
 mod model;
@@ -33,6 +34,10 @@ pub use changed::Changed;
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
 pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
+pub use faces::{
+    DeckFaces, Embedded, EmbeddedList, EmbeddedPart, EmbeddedTypeface, FolderFace, UnreadFace,
+    UnreadReason, face_parses,
+};
 pub use fonts::is_font_path;
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use model::DocumentModel;
