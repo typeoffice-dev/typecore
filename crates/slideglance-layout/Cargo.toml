@@ -14,7 +14,6 @@ workspace = true
 libm.workspace = true
 slideglance-units.workspace = true
 typecore-model.workspace = true
-slideglance-model.workspace = true
 slideglance-ooxml.workspace = true
 typecore-text.workspace = true
 taffy.workspace = true

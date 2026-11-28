@@ -3,7 +3,7 @@
 //! module), on small definitions whose numbers can be checked by hand.
 
 use slideglance_layout::smartart::{PathCmd, Shape, TextNeed, lay_out};
-use slideglance_model::read_part;
+use slideglance_ooxml::read_fragment;
 use typecore_model::schema::dgm;
 
 const NS: &str = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
@@ -50,12 +50,12 @@ fn data(items: &[It]) -> dgm::DataModelRoot {
         pts.concat(),
         cxns.concat()
     );
-    read_part(xml.as_bytes()).unwrap()
+    read_fragment(xml.as_bytes()).unwrap()
 }
 
 fn def(root: &str) -> dgm::DiagramDefinition {
     let xml = format!(r#"<dgm:layoutDef {NS}>{root}</dgm:layoutDef>"#);
-    read_part(xml.as_bytes()).unwrap()
+    read_fragment(xml.as_bytes()).unwrap()
 }
 
 fn run(items: &[It], root: &str, w: f64, h: f64) -> Vec<Shape> {
