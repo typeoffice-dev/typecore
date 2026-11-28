@@ -61,6 +61,9 @@ pub struct ProductWriting {
     pub write_part: fn(&mut dyn Any, &str, &str, &Prop) -> PartWrite,
     /// The product's parts a writer holds before it writes anything.
     pub new_parts: fn() -> Box<dyn Any>,
+    /// The URN the SmartArt definitions the product writes are named under: their `uniqueId`
+    /// and the type ids a diagram's data names them by (`{urn}/layout/{name}`).
+    pub smartart_urn: &'static str,
 }
 
 /// What writing a value as the product's part gave: the relationship the attribute takes, `None`
@@ -98,6 +101,7 @@ impl ProductWriting {
         part_attributes: &[],
         write_part: write_no_part,
         new_parts: no_parts,
+        smartart_urn: "",
     };
 }
 

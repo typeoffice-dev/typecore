@@ -30,6 +30,7 @@ pub mod queries;
 pub mod read;
 pub mod rels;
 mod runs;
+pub mod smartart;
 mod smartart_drawing;
 pub mod steps;
 pub mod units;
@@ -59,6 +60,10 @@ pub use queries::{Accepted, ProductQueries, SchemaOnly};
 pub use read::{PreservedFile, PreservingRead};
 pub use rels::REL_ATTRIBUTES;
 pub use runs::Runs;
+pub use smartart::{
+    Item as SmartArtItem, colors as smartart_colors, data as smartart_data,
+    layout as smartart_layout, style as smartart_style,
+};
 pub use smartart_drawing::{
     ColorOf as SmartartColorOf, drawing as smartart_drawing, text_body as smartart_text_body,
 };
