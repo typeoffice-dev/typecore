@@ -21,6 +21,7 @@ mod model;
 mod modules;
 mod picture;
 mod product;
+mod same;
 mod sources;
 mod variants;
 mod work;
@@ -48,6 +49,7 @@ pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use picture::pixel_size;
 pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
+pub use same::{Difference, FieldPath, Tier, ValueOrigin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};
