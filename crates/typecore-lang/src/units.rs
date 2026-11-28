@@ -1,5 +1,5 @@
-//! Lengths as a deck's author writes them: every box and distance a query returns is in
-//! the deck's authoring unit, with its EMU beside it (`docs/design/agent-authoring.md`,
+//! Lengths as a document's author writes them: every box and distance a query returns is in
+//! the document's authoring unit, with its EMU beside it (`docs/design/agent-authoring.md`,
 //! layout report: no EMU is handed over without its authoring unit).
 
 use schemars::JsonSchema;
@@ -11,7 +11,7 @@ const EMU_PER_CM: f64 = 360_000.0;
 /// EMU in an inch.
 const EMU_PER_IN: f64 = 914_400.0;
 
-/// The unit a deck's lengths are written in.
+/// The unit a document's lengths are written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum AuthoringUnit {
@@ -20,7 +20,7 @@ pub enum AuthoringUnit {
 }
 
 impl AuthoringUnit {
-    /// Every unit a deck's lengths are written in: the closed list a screen that names
+    /// Every unit a document's lengths are written in: the closed list a screen that names
     /// units covers.
     pub const ALL: &'static [AuthoringUnit] = &[AuthoringUnit::Cm, AuthoringUnit::In];
 
@@ -44,9 +44,9 @@ impl AuthoringUnit {
     }
 }
 
-/// The unit the deck's sources write their lengths in: `in` where the evaluated tree's
+/// The unit the document's sources write their lengths in: `in` where the evaluated tree's
 /// string props carry more inch lengths than metric ones (`cm`, `mm`), else `cm`, which
-/// is also the unit of a tree that writes no length with a unit (an imported deck, whose
+/// is also the unit of a tree that writes no length with a unit (an imported document, whose
 /// lengths are EMU numbers).
 pub fn authoring_unit(root: &Node) -> AuthoringUnit {
     let mut metric = 0usize;
@@ -179,11 +179,11 @@ mod tests {
 
     #[test]
     fn the_unit_is_the_one_the_tree_writes_most() {
-        let metric = Node::new("Slide")
+        let metric = Node::new("Section")
             .prop("frame", Prop::String("1cm".into()))
             .prop("padding", Prop::String("8pt 10mm".into()));
         assert_eq!(authoring_unit(&metric), AuthoringUnit::Cm);
-        let inch = Node::new("Slide").child(
+        let inch = Node::new("Section").child(
             Node::new("TextBox")
                 .prop("x", Prop::String("1in".into()))
                 .prop("y", Prop::String("2.5in".into()))
@@ -191,7 +191,7 @@ mod tests {
         );
         assert_eq!(authoring_unit(&inch), AuthoringUnit::In);
         // A word ending in the letters of a unit is not a length.
-        let words = Node::new("Slide").prop("name", Prop::String("Begin within".into()));
+        let words = Node::new("Section").prop("name", Prop::String("Begin within".into()));
         assert_eq!(authoring_unit(&words), AuthoringUnit::Cm);
     }
 

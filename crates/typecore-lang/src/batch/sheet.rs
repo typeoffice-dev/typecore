@@ -1,4 +1,4 @@
-//! The rows `sg batch` reads: a range of a CSV or TSV file or of a sheet of an Excel workbook
+//! The rows a batch reads: a range of a CSV or TSV file or of a sheet of an Excel workbook
 //! (`.xlsx`, `.xlsm`), as cells. A workbook cell is its stored value; formulas are not
 //! calculated.
 
