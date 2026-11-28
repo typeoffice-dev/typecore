@@ -16,6 +16,7 @@ use typecore_model::relationship::RelKind;
 pub mod alternate;
 pub mod authored;
 pub mod compatibility;
+mod corrected;
 pub mod diagnostic;
 pub mod glossary;
 pub mod keys;
@@ -23,6 +24,7 @@ pub mod node;
 pub mod part;
 pub mod product;
 pub mod profile;
+mod progress;
 pub mod queries;
 pub mod read;
 pub mod rels;
@@ -33,6 +35,10 @@ pub mod units;
 pub mod workbook;
 pub mod write;
 
+pub use corrected::{
+    BAKE_BUDGET, BakeError, Bakes, PREVIEW_SIZE, PendingBake, complete_bakes, provisional_picture,
+    provisional_preview, put_corrected,
+};
 pub use diagnostic::{
     Applicability, CORE_CODES, Code, CodeSpec, Diagnostic, ElementRef, ExpectedRange, Family, Fix,
     Measured, PRESENTATION_CODES, Problem, Severity, Site, SourceEdit,
@@ -47,6 +53,7 @@ pub use product::{
     RegistrationError, Units,
 };
 pub use profile::{IMPORT_MARKER, Profile, ProfileRules, Profiles};
+pub use progress::{BuildPhase, BuildProgress};
 pub use queries::{Accepted, ProductQueries, SchemaOnly};
 pub use read::{PreservedFile, PreservingRead};
 pub use rels::REL_ATTRIBUTES;
