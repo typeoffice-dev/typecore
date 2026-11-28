@@ -1,5 +1,18 @@
-//! The work a product's step did, in units ([`PartWork`]), which the memoized build adds to
-//! the work it counts.
+//! What a product keeps between builds of its units ([`PartMemo`]) and the work its step did,
+//! in units ([`PartWork`]), which the memoized build adds to the work it counts.
+
+use std::any::Any;
+
+/// What a product keeps between builds of its units, behind the memo, with the work only it
+/// counts. The product reads its own type back through `as_any` and `as_any_mut`. It lives
+/// with the memo on the thread that builds, so it need not be sent to another: the layout it
+/// keeps shares its plans by `Rc`.
+pub trait PartMemo: Any {
+    /// The units it holds, for the memory bound.
+    fn held(&self) -> usize;
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+}
 
 /// The work of the product's step, in units.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
