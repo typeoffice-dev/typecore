@@ -1,5 +1,5 @@
 //! Document variants (`docs/design/deck-inputs.md`, 「문서 변형」): the axes and options of the
-//! deck config's `variants`, the variant files under `variants/<axis>/<id>.json`, and the
+//! configuration's `variants`, the variant files under `variants/<axis>/<id>.json`, and the
 //! module copies a build of one selection evaluates.
 //!
 //! A selection's build applies the values and translations of the chosen options' files to
@@ -7,15 +7,14 @@
 //! keys find, and its [`overlay::OverlayMap`] moves every position of what it evaluates to back
 //! to the source as written, so diagnostics, sites and element identities are the ones the
 //! source names in every variant. Values two axes give one key are applied in axis order, the
-//! later one used. The selection then reaches the evaluated tree
-//! ([`slideglance_registry::variants::select`]): `Variant`s keep or drop their children and a
-//! size option scales the frames.
+//! later one used. The selection then reaches the evaluated tree through the product
+//! ([`ProductVariants::select`]): `Variant`s keep or drop their children, and a size option does
+//! what the product's page setting does.
 //!
 //! One edit through a variant build: the variant files are read and their keys resolved
 //! against each module's structure index, kept by the module's content in a [`VariantCache`];
-//! only a module whose copy changed is transformed again, and only the slides whose evaluated
-//! subtree changed are built again. A size option changes every frame, so a change of size
-//! lays out every slide.
+//! only a module whose copy changed is transformed again, and only the units whose evaluated
+//! subtree changed are built again.
 
 mod apply;
 mod cache;
@@ -114,7 +113,7 @@ pub(super) fn entry_site(file: &str, text: &str, key: &str) -> Source {
     json_site(file, text, &quoted)
 }
 
-/// The deck's variant settings: none without a `variants` entry, and `variant-invalid` at the
+/// The document's variant settings: none without a `variants` entry, and `variant-invalid` at the
 /// entry when it does not read as the settings' schema, names an option id twice on an axis, or
 /// gives a size that is not a length.
 pub fn variant_settings(
@@ -172,7 +171,7 @@ pub(super) struct ReadFile {
     pub file: VariantFile,
 }
 
-/// Every variant file of the deck, with `variant-invalid` for a file under `variants/` that is
+/// Every variant file of the document, with `variant-invalid` for a file under `variants/` that is
 /// not `variants/<axis>/<id>.json` of an axis and option the settings name, and for one that
 /// does not read as `catalog/variant.schema.json`.
 pub(super) fn variant_files(
@@ -260,7 +259,7 @@ pub(super) fn variant_files(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Override {
     pub key: String,
-    /// The variant file's deck path.
+    /// The variant file's path in the document folder.
     pub file: String,
     /// The replaced range in the module as written.
     #[serde(skip)]
@@ -272,7 +271,7 @@ pub struct Override {
 /// keys: each entry of its file whose key names a paragraph the source holds now, with that
 /// paragraph's text as the source writes it now.
 pub(crate) struct LanguageTexts {
-    /// The variant file's deck path and its text.
+    /// The variant file's path in the document folder and its text.
     pub path: String,
     pub text: String,
     /// The option's language tag, its id where it states none.
@@ -281,7 +280,7 @@ pub(crate) struct LanguageTexts {
     pub entries: Vec<(String, String, String)>,
 }
 
-/// The translations of every language option of the deck, by the configuration's `variants`.
+/// The translations of every language option of the document, by the configuration's `variants`.
 /// A file, an entry or a key that does not read is the variant check's to report
 /// (`variant-invalid`, `override-unresolved`).
 pub(crate) fn language_texts(

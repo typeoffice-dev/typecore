@@ -45,7 +45,7 @@ fn key_position(text: &str, key: &str) -> (u32, u32) {
     )
 }
 
-/// The `term-translation` diagnostics of the deck's language variants, read by the
+/// The `term-translation` diagnostics of the document's language variants, read by the
 /// configuration's `variants`, against `glossary`, at the entry of the variant file that holds
 /// the translation.
 pub fn check_translations(

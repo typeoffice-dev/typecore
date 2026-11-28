@@ -1,4 +1,4 @@
-//! What one selection makes of a deck's files: the values and translations of the chosen
+//! What one selection makes of a document's files: the values and translations of the chosen
 //! options' files resolved against the modules as they are now, and the module copies they
 //! make.
 
@@ -11,7 +11,7 @@ use typecore_author::{ProvenanceKey, ValuePath, translate_unit};
 use typecore_author::{position, resolve_element, resolve_value};
 use typecore_model::assets::DeckFiles;
 use typecore_registry::variants::{Axis, VariantSelection, holds_variant};
-use typecore_registry::variants::{Selected, SlideSize, VariantSettings};
+use typecore_registry::variants::{PageSize, Selected, VariantSettings};
 use typecore_registry::{Code, Diagnostic, Node, Source};
 use typecore_script::Evaluated;
 
@@ -27,14 +27,14 @@ use crate::{DocError, Overlaid, is_module};
 
 use super::OverlayFiles;
 
-/// What a selection makes of a deck's files: the module copies, what the variant files and the
+/// What a selection makes of a document's files: the module copies, what the variant files and the
 /// settings found, and what the tree is fitted to.
 pub struct Applied {
     /// What the product gives the build.
     pub product: &'static ProductVariants,
     pub overlays: Overlays,
     pub findings: Vec<Diagnostic>,
-    pub size: Option<SlideSize>,
+    pub size: Option<PageSize>,
     /// The elements whose frame the size option's values wrote, by where they were written.
     pub framed: BTreeSet<(String, u32, u32)>,
     /// Each applied value and translation, by module.
@@ -401,7 +401,7 @@ impl Run<'_> {
         }
     }
 
-    /// `translation-missing` at every paragraph of the deck's modules no translation reached.
+    /// `translation-missing` at every paragraph of the document's modules no translation reached.
     fn missing(&mut self) {
         let modules: Vec<String> = self
             .files
