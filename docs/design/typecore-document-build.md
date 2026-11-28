@@ -9,8 +9,10 @@
 **TypeSlides.** 빌드 단위는 슬라이드, 슬라이드 레이아웃, 마스터, 노트 페이지다. 각 단위의 키는 출처에서 만든 슬라이드 키와 마스터 · 슬라이드 레이아웃의 키다.
 TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 
-- `slideglance_doc::Built`의 덱(`Arc<Deck>`)은 `DocumentModel`이고, 슬라이드 해시(`slide_hashes`, 슬라이드의 파트, 노트, 메모, 관계한 파트와
-  파일의 내용으로 만든다)는 `PartIndex`의 해시다.
+- `slideglance_doc::Built`의 덱(`Arc<Deck>`)은 `DeckModel`로 감싼 `DocumentModel`이고(`Built::model`), `Built::new`와 `Built::with_deck`가
+  같은 `Arc<Deck>` 하나로 덱과 모델을 함께 정한다. 덱을 직접 읽는 `Built::deck`은 세션, 패널, 캔버스가 모델을 트레이트로 읽게 되면
+  없어진다. 슬라이드 해시(슬라이드의 파트, 노트, 메모, 관계한 파트와 파일의 내용으로 만든다)는 `Built::parts`의 `PartIndex`에 덱 순서로
+  담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로 만든다.
 - `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 슬라이드별 배치와 SmartArt
   그림, 슬라이드 해시는 TypeSlides의 `PartMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억은 `Memo`의 공유 부분이다.
 - `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 `Sites`가 서로 바꾼다
