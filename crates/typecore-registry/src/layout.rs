@@ -25,7 +25,7 @@ use slideglance_layout::taffy::{
 };
 
 use crate::node::{Prop, Source};
-use crate::part::{PartId, PartKind};
+use crate::part::{PartId, PartKind, PartOrder};
 
 /// The layout container component.
 pub const BOX: &str = "Box";
@@ -172,10 +172,18 @@ pub struct LayoutPlan {
 }
 
 impl LayoutPlan {
-    /// The plan of the part of `kind` keyed `key`, found without making a key.
+    /// The plan of the unit of `kind` keyed `key`, one of `order`'s units: the plans of the
+    /// units stand after every other part's plan, in `order`, so the plan is found by the
+    /// unit's position, without a walk of the plans.
     #[must_use]
-    pub fn part(&self, kind: PartKind, key: &str) -> Option<&Rc<PartPlan>> {
-        self.parts.iter().find(|p| p.of(kind, key))
+    pub fn part(&self, order: &PartOrder, kind: PartKind, key: &str) -> Option<&Rc<PartPlan>> {
+        let at = order.position(kind, key)?;
+        let first = self.parts.partition_point(|p| {
+            order
+                .position(p.part.kind, &p.part.key)
+                .is_none_or(|q| q < at)
+        });
+        self.parts.get(first).filter(|p| p.of(kind, key))
     }
 }
 
