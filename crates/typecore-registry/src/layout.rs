@@ -8,8 +8,14 @@
 //! `gridRow` and `gridColumn` as `start / end`, `gridTemplateAreas` as quoted rows) are
 //! split here.
 
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::rc::Rc;
 use std::str::FromStr;
+use std::sync::Arc;
 
+use slideglance_layout::LayoutNode;
 use slideglance_layout::css::{CssError, parse};
 use slideglance_layout::taffy::{
     AlignContent, AlignItems, BoxSizing, Clear, Contain, Dimension, Direction, Display,
@@ -19,6 +25,7 @@ use slideglance_layout::taffy::{
 };
 
 use crate::node::{Prop, Source};
+use crate::part::{PartId, PartKind};
 
 /// The layout container component.
 pub const BOX: &str = "Box";
@@ -125,6 +132,100 @@ pub enum ElementKind {
 pub struct Element {
     pub location: Vec<usize>,
     pub kind: ElementKind,
+}
+
+/// One part's layout tree, where each `Box` written as a group (`group`) is in the part's
+/// shape tree, the area of the product each `Box` with an `area` takes its frame from, the
+/// shapes that ask the build to fit their text and the sketched shapes whose size the build
+/// sets. A part with no `Box` and no such shape has none.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PartPlan {
+    pub part: PartId,
+    pub root: LayoutNode<PlanKey, Element>,
+    pub groups: BTreeMap<PlanKey, Vec<usize>>,
+    pub areas: BTreeMap<PlanKey, PlanArea>,
+    /// The shapes at the top of the part's shape tree, by location, that ask the build to
+    /// fit their text (`autofit`): the build fits these after a text change, and keeps every
+    /// autofit value the source states elsewhere.
+    pub fits: BTreeSet<Vec<usize>>,
+    /// The shapes, by location in the part's shape tree, whose line asks for a sketch
+    /// (`line.sketch`) and whose size the build sets or that state none: leaves of `root`,
+    /// shapes in `fits`, and shapes taking their frame from the part they inherit from. The
+    /// build writes their sketched paths once their frames are written; every other sketched
+    /// shape is written with its path at the size it states.
+    pub sketches: BTreeSet<Vec<usize>>,
+}
+
+impl PartPlan {
+    /// Whether the plan is the one of the part of `kind` keyed `key`.
+    #[must_use]
+    pub fn of(&self, kind: PartKind, key: &str) -> bool {
+        self.part.kind == kind && *self.part.key == *key
+    }
+}
+
+/// Every part's layout tree, in the order the product lays its parts out.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LayoutPlan {
+    /// Each part's plan, shared with the builds that made it.
+    pub parts: Vec<Rc<PartPlan>>,
+}
+
+impl LayoutPlan {
+    /// The plan of the part of `kind` keyed `key`, found without making a key.
+    #[must_use]
+    pub fn part(&self, kind: PartKind, key: &str) -> Option<&Rc<PartPlan>> {
+        self.parts.iter().find(|p| p.of(kind, key))
+    }
+}
+
+/// The area a `Box` takes its frame from, as the product names it (a placeholder of the
+/// layout a page inherits, by its type and index), shared and compared by value. The product
+/// reads its own value back ([`PlanArea::get`]).
+#[derive(Clone)]
+pub struct PlanArea(Arc<dyn AreaValue>);
+
+/// A product's value of an area: any value that compares by equality, read back by its type.
+pub trait AreaValue: Any + Send + Sync + fmt::Debug {
+    /// Whether `other` is a value of the same type equal to this one.
+    fn same(&self, other: &dyn AreaValue) -> bool;
+    /// The value, to read back by its type.
+    fn as_any(&self) -> &dyn Any;
+}
+
+impl<T: Any + Send + Sync + fmt::Debug + PartialEq> AreaValue for T {
+    fn same(&self, other: &dyn AreaValue) -> bool {
+        other.as_any().downcast_ref::<T>() == Some(self)
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl PlanArea {
+    /// The area `value` names.
+    pub fn new(value: impl AreaValue) -> Self {
+        PlanArea(Arc::new(value))
+    }
+
+    /// The product's value, when it is a `T`.
+    #[must_use]
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.as_any().downcast_ref::<T>()
+    }
+}
+
+impl PartialEq for PlanArea {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same(&*other.0)
+    }
+}
+
+impl fmt::Debug for PlanArea {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 /// Whether `name` is a container prop.

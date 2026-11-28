@@ -159,6 +159,14 @@ pub struct PartWork {
 `Sites`는 빌드 단위의 `PartId`와 빌드 안의 위치를 서로 바꾼다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
 뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.
 
+`LayoutPlan`과 `PartPlan`은 `typecore-registry`의 `layout`에 있다. `PartPlan.part`는 빌드 단위의 `PartId`이고, `Box`가 틀을 받는
+영역(`areas`)은 제품이 정한 값을 담는 `PlanArea`다. `PlanArea`는 `Arc<dyn AreaValue>`이고, `AreaValue`는 `Any + Send + Sync`에 같은
+타입의 값과 같은지 보는 `same`과 원래 타입으로 다시 읽는 `as_any`를 더한다. 같음을 비교할 수 있는 타입은 모두 `AreaValue`다. 증분
+빌드와 전체 빌드를 비교하는 시험과 배치 기억이 계획을 값으로 비교하므로, 영역도 값으로 비교할 수 있어야 한다. TypeSlides의 영역은
+슬라이드 레이아웃의 개체 틀(`slideglance_registry::layout::Area`, 종류와 번호)이고, 배치는 다른 타입의 영역을 받으면 실패로
+처리한다. 계획은 마스터, 슬라이드 레이아웃, 슬라이드 순서로 놓이고, 계획마다 덱 안의 위치(`PartRef`)는 TypeSlides의 빌드
+결과(`slideglance_registry::Built::plan_parts`)가 같은 순서로 담는다.
+
 세션의 값:
 
 ```rust
@@ -204,6 +212,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 | --- | --- | --- |
 | `PartKind`, `PartId`, `PartHash`, `HashRuns`, `PartOrder`, `PartIndex`, `PartChanges` | `typecore-registry` | `Sites`와 렌더의 요소 상자가 빌드 단위를 키로 쓰므로 둘보다 아래에 둔다 |
 | `Sites`, `ShapeSite`, `PartSites`, `UnitTable`, `SitesWork` | `typecore-registry`(`sites`) | 빌드 단위의 위치를 담고 진단과 편집 명령이 함께 읽으므로 `PartOrder`와 함께 둔다 |
+| `LayoutPlan`, `PartPlan`, `PlanArea`, `AreaValue` | `typecore-registry`(`layout`) | 배치 트리의 식별자(`PlanKey`, `Element`)와 함께 두고, `Built`가 담는다 |
 | `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo` | `typecore-doc` | 빌드와 그 기억을 담는다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
