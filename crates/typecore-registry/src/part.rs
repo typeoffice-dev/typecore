@@ -155,9 +155,158 @@ impl Ord for dyn UnitKey + '_ {
     }
 }
 
+/// The content hash of one built unit: equal hashes mean no element differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PartHash(pub [u8; 32]);
+
+/// The hashes in one run of [`HashRuns`].
+const RUN: usize = 64;
+
+/// The hashes of a build's units in runs of 64, shared between builds: a build that hashed
+/// one unit again copies the run that holds it and shares every other run.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct HashRuns(Arc<[Arc<[PartHash]>]>);
+
+impl HashRuns {
+    /// `hashes` in runs, sharing with `before` every run whose hashes are the same: a run
+    /// `before` holds at the same place with the same hashes is taken, not copied.
+    fn of(hashes: &[PartHash], before: Option<&HashRuns>) -> Self {
+        HashRuns(
+            hashes
+                .chunks(RUN)
+                .enumerate()
+                .map(|(i, run)| match before.and_then(|b| b.0.get(i)) {
+                    Some(same) if **same == *run => Arc::clone(same),
+                    _ => Arc::from(run),
+                })
+                .collect(),
+        )
+    }
+
+    /// The hash at `at`.
+    fn get(&self, at: usize) -> Option<PartHash> {
+        self.0.get(at / RUN)?.get(at % RUN).copied()
+    }
+}
+
+/// The units of a build in document order, with their hashes, shared between builds. A build
+/// that adds, removes or reorders no unit shares its order with the build before it
+/// ([`PartIndex::rehashed`]).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PartIndex {
+    order: Arc<[PartId]>,
+    hashes: HashRuns,
+}
+
+impl PartIndex {
+    /// The units `order` with their `hashes`, one each in the same order, taking from
+    /// `before` (the index of the build before) every run of hashes that is the same.
+    ///
+    /// # Panics
+    ///
+    /// When `order` and `hashes` differ in length.
+    #[must_use]
+    pub fn new(order: Vec<PartId>, hashes: &[PartHash], before: Option<&PartIndex>) -> Self {
+        assert_eq!(order.len(), hashes.len(), "one hash per unit");
+        PartIndex {
+            order: order.into(),
+            hashes: HashRuns::of(hashes, before.map(|b| &b.hashes)),
+        }
+    }
+
+    /// The same units in the same order with `hashes`: the order is shared with `self`, and so
+    /// is every run of hashes that is the same.
+    ///
+    /// # Panics
+    ///
+    /// When `hashes` holds another number of units.
+    #[must_use]
+    pub fn rehashed(&self, hashes: &[PartHash]) -> Self {
+        assert_eq!(self.order.len(), hashes.len(), "one hash per unit");
+        PartIndex {
+            order: Arc::clone(&self.order),
+            hashes: HashRuns::of(hashes, Some(&self.hashes)),
+        }
+    }
+
+    /// The units held.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    /// Whether no unit is held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    /// The unit at `at`, in document order.
+    #[must_use]
+    pub fn get(&self, at: usize) -> Option<&PartId> {
+        self.order.get(at)
+    }
+
+    /// The hash of the unit at `at`, in document order.
+    #[must_use]
+    pub fn hash_at(&self, at: usize) -> Option<PartHash> {
+        self.hashes.get(at)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hashes(n: usize) -> Vec<PartHash> {
+        (0..n)
+            .map(|i| PartHash([u8::try_from(i % 251).unwrap(); 32]))
+            .collect()
+    }
+
+    /// The runs `a` and `b` hold as the same run, not copies.
+    fn shared(a: &PartIndex, b: &PartIndex) -> usize {
+        a.hashes
+            .0
+            .iter()
+            .zip(b.hashes.0.iter())
+            .filter(|(a, b)| Arc::ptr_eq(a, b))
+            .count()
+    }
+
+    #[test]
+    fn a_rehash_of_one_unit_copies_its_run_and_shares_the_others() {
+        const UNIT: PartKind = PartKind("unit");
+        let n = 200;
+        let order: Vec<PartId> = (0..n)
+            .map(|i| PartId::new(UNIT, &format!("u{i}")))
+            .collect();
+        let first = PartIndex::new(order, &hashes(n), None);
+        let mut edited = hashes(n);
+        edited[130] = PartHash([255; 32]);
+        let second = first.rehashed(&edited);
+        assert_eq!(shared(&first, &second), 3, "4 runs, one copied");
+        assert!(Arc::ptr_eq(&first.order, &second.order));
+        assert_eq!(second.hash_at(130), Some(PartHash([255; 32])));
+        assert_eq!(second.hash_at(129), first.hash_at(129));
+        assert_eq!(second.get(7), Some(&PartId::new(UNIT, "u7")));
+        assert_eq!(second.len(), n);
+    }
+
+    #[test]
+    fn a_new_order_shares_the_runs_whose_hashes_stay() {
+        const UNIT: PartKind = PartKind("unit");
+        let n = 130;
+        let order: Vec<PartId> = (0..n)
+            .map(|i| PartId::new(UNIT, &format!("u{i}")))
+            .collect();
+        let first = PartIndex::new(order.clone(), &hashes(n), None);
+        let mut renamed = order;
+        renamed[0] = PartId::new(UNIT, "renamed");
+        let second = PartIndex::new(renamed, &hashes(n), Some(&first));
+        assert_eq!(shared(&first, &second), 3);
+        assert_eq!(second.get(0), Some(&PartId::new(UNIT, "renamed")));
+    }
 
     const SLIDE: PartKind = PartKind("slide");
     const LAYOUT: PartKind = PartKind("layout");
