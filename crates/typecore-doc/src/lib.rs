@@ -20,6 +20,7 @@ mod model;
 mod modules;
 mod picture;
 mod sources;
+mod variants;
 mod work;
 
 use std::collections::BTreeMap;
@@ -47,6 +48,7 @@ pub use picture::pixel_size;
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};
 use typecore_model::assets::DeckFiles;
+pub use variants::{ModuleKeys, VariantCache};
 pub use work::{PartMemo, PartWork};
 
 /// Whether a path is a source the document's modules are made from: a TSX, TS, JSX or JS file
