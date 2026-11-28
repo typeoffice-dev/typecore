@@ -8,6 +8,7 @@
 
 mod built;
 mod changed;
+mod config;
 #[cfg(not(target_arch = "wasm32"))]
 mod confine;
 pub mod data;
@@ -34,6 +35,9 @@ use std::path::Path;
 
 pub use built::Built;
 pub use changed::Changed;
+pub use config::{
+    Kept, ProfilePaths, ReviewSettings, profiles, read_config, variables_findings, variables_module,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
 pub use error::{DocError, ProductError};
