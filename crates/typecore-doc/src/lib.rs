@@ -24,7 +24,7 @@ mod picture;
 mod product;
 mod same;
 mod sources;
-mod variants;
+pub mod variants;
 mod work;
 
 use std::collections::BTreeMap;
