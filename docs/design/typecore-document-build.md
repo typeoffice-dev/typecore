@@ -211,6 +211,12 @@ pub struct PartWork {
 보정 그림의 도착 수(`Bakes::landed`)는 같은 입력의 빌드인지 판정하는 데 쓰고, `begin_build`는 빌드를 시작할 때 지난 빌드가 새로 만든 빌드
 단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
 있다.
+
+문서 변형의 설정과 변형 파일 읽기, 모듈 사본 만들기(`variants::apply`, `Applied`와 그 `Overlaid` 구현), 변형 보고는 `typecore-doc`에
+있다. 제품은 `ProductVariants` 표로 설정 파일의 경로, 모듈을 색인하는 컴포넌트, 번역 문장을 감싸는 런 컴포넌트와 그 가져오기 이름, 크기
+값이 요소의 위치와 크기를 정하는 속성, 선택을 평가 트리에 적용하는 함수(`select`)를 준다. 크기 축의 옵션은 제품이 정하는 쪽 설정이므로 그 옵션을
+고른 선택을 트리에 적용하는 일은 `select`가 한다. `ProductInputs::overlays`는 제품의 `PartMemo`가 보관한 설정의 `variants`로 공유 `apply`를 호출한다. 표는 정적이고
+`apply`는 `Memo`가 이미 읽은 설정을 빌려 읽으므로 편집 하나에 더하는 일은 없다.
 빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 빌드하는
 스레드에서 `Memo`와 함께 있으므로 `Send`를 요구하지 않는다. TypeSlides의 배치 기억은 배치 계획을 `Rc`로 공유하고, `Memo`의 평가 엔진도
 다른 스레드로 보내지 않는다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
