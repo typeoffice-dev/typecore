@@ -121,19 +121,57 @@ pub trait Product: Send + Sync + 'static {
     /// An empty memo of the product's units (TypeSlides: the slide and master memo and the
     /// layout memo).
     fn new_memo(&self) -> Box<dyn PartMemo>;
-    /// Builds the units of `evaluated`, taking from `memo` every unit whose nodes and inherited
-    /// inputs did not change, and writes the work it did into `work`.
-    fn build(
-        &self,
-        evaluated: &Evaluated,
-        files: &dyn DocumentFiles,
-        memo: &mut dyn PartMemo,
-        changed: &Changed,
-        work: &mut PartWork,
-    ) -> Result<Built, DocError>;
+    /// Builds the units of `request.evaluated`, taking from `memo` every unit whose nodes and
+    /// inherited inputs did not change, and writes the work it did into `work`. It yields
+    /// between units.
+    fn build<'a>(
+        &'a self,
+        request: BuildRequest<'a>,
+        memo: &'a mut dyn PartMemo,
+        work: &'a mut PartWork,
+    ) -> LocalBoxFuture<'a, Result<Built, DocError>>;
     /// The units whose drawing may differ between two builds: units of a different hash, and
     /// the units that inherit from a changed unit.
     fn changes(&self, old: &Built, new: &Built) -> PartChanges;
+    /// Lets the asset store of `built`'s model release what `source` reads again.
+    fn release_assets(&self, built: &mut Built, source: &Arc<dyn AssetSource>, budget: usize);
+}
+
+/// What the memo hands the product's step of one build.
+pub struct BuildRequest<'a> {
+    pub evaluated: &'a Evaluated,
+    pub files: &'a dyn DeckFiles,
+    pub changed: &'a Changed,
+    pub fonts: Option<&'a Arc<AppFonts>>,
+    pub faces: &'a mut DeckFaces,
+    /// What the variants and the data references found.
+    pub findings: &'a [Diagnostic],
+    /// The modules the build was told are unchanged.
+    pub unchanged: Option<&'a BTreeSet<String>>,
+    /// The units a preview builds with their content.
+    pub preview: Option<&'a BTreeSet<usize>>,
+    /// The build the units' hashes are taken from.
+    pub before: Option<&'a Built>,
+    pub assets: Option<&'a (Arc<dyn AssetSource>, usize)>,
+    pub progress: Option<&'a Arc<BuildProgress>>,
+}
+
+/// What a product reads of a document's files before its modules are evaluated.
+pub trait ProductInputs: Send + Sync + 'static {
+    fn author(&self) -> AuthorProduct;
+    fn modules(&self) -> &'static dyn ProductModules;
+    fn check(&self, files: &dyn DeckFiles, memo: &mut dyn PartMemo,
+        modules_changed: Option<&BTreeSet<String>>) -> Profiles;
+    fn overlays(&self, files: &dyn DeckFiles, memo: &dyn PartMemo,
+        selection: &VariantSelection, cache: &mut VariantCache) -> Box<dyn Overlaid>;
+    fn link<'t>(&self, files: &dyn DeckFiles, entry: &str, modules: &mut ModuleSources,
+        tags: &dyn Fn(&str) -> Option<&'t BTreeSet<String>>);
+    fn records(&self, files: &dyn DeckFiles) -> [u8; 32];
+    fn config_kept(&self, files: &dyn DeckFiles, memo: &mut dyn PartMemo) -> bool;
+    fn kind(&self, path: &str) -> InputKind;
+    fn holds_file(&self, built: &Built, path: &str) -> bool;
+    fn stand_in(&self, source: &str) -> Option<String>;
+    fn units<'n>(&self, root: &'n Node, out: &mut Vec<&'n Node>);
 }
 
 /// What a product keeps between builds of its units, behind the memo, with the work only it
@@ -143,6 +181,12 @@ pub trait PartMemo: Any {
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    /// The corrected pictures its builds computed and put off.
+    fn bakes(&self) -> Option<&Bakes>;
+    /// Forgets which units the last build made anew, as a build begins.
+    fn begin_build(&mut self);
+    /// A file the product's step reads, other than a module, changed.
+    fn inputs_changed(&mut self);
 }
 
 /// The work of the product's step, in units.
@@ -157,14 +201,25 @@ pub struct PartWork {
 }
 ```
 
-`Memo`는 `Arc<dyn Product>`와 `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서 변형의 기억을 보관한다.
+`Memo`는 `Arc<dyn Product>`, `Arc<dyn ProductInputs>`, `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면
+(`DeckFaces`), 문서 변형(`VariantCache`)의 기억을 보관한다. 설정과 린트 프로필 읽기, 변형 사본, 컴포넌트 기록과 모듈 연결, 미리 보기의
+대역 모듈처럼 평가 전에 제품의 개념을 읽는 단계는 `ProductInputs`에 묻는다. 이 단계들이 평가보다 먼저 실행되므로 빌드 단위를 빌드하는
+`Product`와 따로 둔다. 바뀐 파일이 제품의 입력에서 무엇인지는 `ProductInputs::kind`(`InputKind`)로 판정하고, 모듈, 글꼴 파일, 변형 파일은
+`Memo`가 직접 가린다. `Product::build`는 평가 결과와 함께 빌드에 쓰는 입력 전부를 `BuildRequest`로 받고, 빌드 단위 사이에서 양보하는
+`LocalBoxFuture`를 반환한다. 그래서 데스크톱과 웹의 단계 실행이 그대로 유지된다. 편집 하나마다 이 요청과 상자에 담긴 future를 하나씩
+할당하고, 이 할당은 문서 크기와 무관하다. `PartMemo`의 `bakes`, `begin_build`, `inputs_changed`는 `Memo`가 평가 전에 부르는 단계다.
+보정 그림의 도착 수(`Bakes::landed`)는 같은 입력의 빌드인지 판정하는 데 쓰고, `begin_build`는 빌드를 시작할 때 지난 빌드가 새로 만든 빌드
+단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
+있다.
 빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 빌드하는
 스레드에서 `Memo`와 함께 있으므로 `Send`를 요구하지 않는다. TypeSlides의 배치 기억은 배치 계획을 `Rc`로 공유하고, `Memo`의 평가 엔진도
 다른 스레드로 보내지 않는다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
 제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
-`DocError::Product(Box<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
-`diagnostics`(기본은 빈 목록)와 원래 타입으로 다시 읽는 `as_any`를 더한다. `DocError::diagnostics`는 제품의 오류에 그 답을 묻는다.
-TypeSlides는 PPTX 조립이 거부한 이유를 진단 코드로 답하고(`KeyDuplicate`, `LayoutUnknown` 등), 빌드 오류를 진단으로 읽는 곳은 이
+`DocError::Product(Arc<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
+`diagnostics`(기본은 빈 목록), 원래 타입으로 다시 읽는 `as_any`, 같은 입력의 빌드가 다시 같은 오류로 실패하는지 판정하는 `kept`(기본은
+거짓)를 더한다. `Memo`는 모델 오류와 `kept`가 참인 제품 오류를 마지막 빌드 결과로 보관하고, 같은 입력의 빌드에 그 오류를 다시
+반환한다. 오류를 공유해야 하므로 `Box`가 아닌 `Arc`로 담는다. TypeSlides에서는 배치 실패(`DeckError::Layout`)가 `kept`다. `DocError::diagnostics`는 제품의 오류에 그 답을 묻는다.
+TypeSlides는 PPTX 조립이 거부한 이유를 진단 코드로 나타내고(`KeyDuplicate`, `LayoutUnknown` 등), 빌드 오류를 진단으로 읽는 곳은 이
 코드를 받는다. `Box<dyn Error + Send + Sync>`만으로는 이 답을 물을 수 없다. 제품은 `DocError::product::<E>()`로 자기 오류를 다시 읽고,
 TypeSlides의 오류 타입은 `slideglance_doc::DeckError`다.
 

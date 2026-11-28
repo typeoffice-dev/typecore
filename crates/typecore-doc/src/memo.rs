@@ -1,0 +1,865 @@
+//! The memoized build: a document's build run again with what the build before it computed
+//! from the same input, through its product ([`Product`], [`ProductInputs`]).
+//!
+//! What is kept between builds is what the steps would compute again:
+//!
+//! - each module's transformed code, keyed by its path and the SHA-256 of its source, so only
+//!   a changed module is transformed again;
+//! - the evaluated tree with the build made from it, so a change that evaluates to the same
+//!   tree (a comment, formatting), touches no file that is not a module and keeps the app font
+//!   set and the modules' lint profiles builds nothing. The product's step also reads the
+//!   files that are not modules (pictures, fonts, preserved parts), so a change to one of
+//!   those always builds;
+//! - what the product's step keeps of its units ([`PartMemo`]), so a build writes again only
+//!   the units whose nodes or inherited inputs changed;
+//! - the faces of the document's own fonts, by content ([`DeckFaces`]), so a font is read and
+//!   parsed once while its content stays;
+//! - the structure index and translation units of each module a variant build reads
+//!   ([`VariantCache`]), by content; the module copies a selection evaluates are transformed
+//!   and evaluated like any module, so only a copy that changed is transformed and run again;
+//! - the evaluation engine with the document's modules loaded in it (`Evaluator`), so an
+//!   evaluation runs again only the modules whose source changed and the modules importing
+//!   them, transitively. A document one of whose modules can write state another module's
+//!   evaluation reads runs every module on a new engine;
+//! - each module's data references, kept with its transform, and each data file they name as
+//!   read, by its content. A change to a data file and no other file that is not a module runs
+//!   again the modules that name it and the modules importing them, and writes again the units
+//!   whose nodes the new values change.
+//!
+//! Given a source to read them again from ([`Memo::release_assets`]), each build's asset store
+//! releases pictures and media down to a budget, in the build the memo keeps and the copy it
+//! returns alike.
+//!
+//! Bound: one transformed module per module source of the document, entries of sources that
+//! left it released on the next build; what the product's memo bounds; one parsed font per
+//! distinct content under `fonts/` and per embedded part in the last build; one structure
+//! index per module the variant builds read; one engine holding the document's modules and
+//! superseded module instances up to their source bytes; one read data file per path and
+//! encoding the modules name.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use slideglance_font::{AppFonts, InstalledSeen};
+use typecore_author::DataSites;
+use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles, FileBytes};
+use typecore_registry::diagnostic::Diagnostic;
+use typecore_registry::steps::{block_on, yield_now};
+use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
+use typecore_registry::{BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
+use typecore_script::{Evaluated, Evaluator, ModuleSources};
+
+use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
+use crate::product::{BuildRequest, InputKind, Product, ProductInputs};
+use crate::{
+    Built, Changed, DeckFaces, DocError, EvalWork, ModuleIndexes, PartMemo, PartWork, ProductError,
+    TransformCache, VariantCache, is_font_path, is_module,
+};
+
+/// The least total source of the unit modules that have a stand-in for a preview to evaluate
+/// them as stand-ins: below it the evaluation of the document costs less than the second
+/// evaluation of the module shown and the evaluation of the others again after it save.
+pub const STUB_MIN_BYTES: usize = 256 * 1024;
+
+/// The work the builds have done, counted per step.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Work {
+    /// The work of the product's step, in units.
+    pub parts: PartWork,
+    /// Modules transformed.
+    pub transforms: u64,
+    /// Modules whose source the build read to tell whether it changed; the others were taken
+    /// from the build before unread.
+    pub modules_compared: u64,
+    /// Documents evaluated.
+    pub evaluations: u64,
+    /// Unit modules a preview evaluated as their stand-ins and not as written.
+    pub modules_stubbed: u64,
+    /// Evaluations that ran every module on a new engine; the others ran again only the
+    /// modules an edit reached.
+    pub full_evaluations: u64,
+    /// Modules run again by the evaluations that kept the others.
+    pub modules_rerun: u64,
+    /// Evaluations that ran only the modules an edit changed and put their new exports in the
+    /// tree where the old ones stood, in place of running the modules importing them.
+    pub relinked_evaluations: u64,
+    /// Elements of the evaluated trees read from the engine; the others were taken as the
+    /// evaluation before read them.
+    pub elements_read: u64,
+    /// Elements the JSX runtime made, function component calls among them; the others were
+    /// taken from the evaluation before.
+    pub elements_made: u64,
+    /// Units built from an evaluated tree and laid out.
+    pub builds: u64,
+    /// Font files under `fonts/` and embedded font parts read and parsed, by the builds and by
+    /// the readings handed [`Memo::deck_faces`].
+    pub faces_parsed: u64,
+    /// Data files read and parsed; a file whose content the build before read is taken from
+    /// then.
+    pub data_reads: u64,
+    /// Corrected pictures computed from their originals; a picture an earlier build computed
+    /// with the same original and corrections is taken from then
+    /// (`typecore_registry::Bakes`).
+    pub pictures_corrected: u64,
+    /// Provisional pictures a deferred build made in place of a corrected picture it put off
+    /// (`typecore_registry::Bakes::set_deferred`); a provisional picture an earlier build made
+    /// with the same original and corrections is taken from then.
+    pub pictures_previewed: u64,
+}
+
+/// Whether a `Variant` stands under each child of the last tree's root, by the node: a child
+/// the tree shares with the one before holds what it held.
+///
+/// Bound: one entry per child of the last tree's root.
+#[derive(Default)]
+struct VariantHolds(HashMap<usize, (Shared, bool)>);
+
+impl VariantHolds {
+    /// Whether a `Variant` stands anywhere under `root`.
+    fn holds(&mut self, root: &Node) -> bool {
+        let mut now = HashMap::with_capacity(root.children.len());
+        let mut any = false;
+        for child in root.children.iter() {
+            let Child::Node(n) = child else { continue };
+            let at = n.as_ptr() as usize;
+            let holds = match self.0.get(&at) {
+                Some((kept, holds)) if Shared::ptr_eq(kept, n) => *holds,
+                _ => n.component == VARIANT || holds_variant(n),
+            };
+            any |= holds;
+            now.insert(at, (n.clone(), holds));
+        }
+        self.0 = now;
+        any
+    }
+}
+
+/// The app font set a build measured with, the faces that had arrived in it then
+/// ([`AppFonts::generation`]) and the installed faces it read ([`AppFonts::installed_seen`]): a
+/// set to which a face arrived since measures differently, and a change of the installed faces
+/// measures differently the units that asked for a family it touched.
+pub struct FontsSeen {
+    fonts: Option<Arc<AppFonts>>,
+    generation: u64,
+    installed: InstalledSeen,
+}
+
+impl FontsSeen {
+    /// `fonts` as it stands now.
+    pub fn of(fonts: Option<&Arc<AppFonts>>) -> Self {
+        Self {
+            fonts: fonts.cloned(),
+            generation: fonts.map_or(0, |f| f.generation()),
+            installed: fonts.map(|f| f.installed_seen()).unwrap_or_default(),
+        }
+    }
+
+    /// Whether `fonts` is the set this saw, whatever has arrived in it since.
+    pub fn same_set(&self, fonts: Option<&Arc<AppFonts>>) -> bool {
+        match (self.fonts.as_ref(), fonts) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a build with `fonts` now measures as the one that saw this did.
+    pub fn is(&self, fonts: Option<&Arc<AppFonts>>) -> bool {
+        self.is_set(fonts) && self.installed.is(&installed_of(fonts))
+    }
+
+    /// Whether `fonts` now is the set this saw, with the same faces arrived in it, whatever
+    /// the installed faces did since.
+    pub fn is_set(&self, fonts: Option<&Arc<AppFonts>>) -> bool {
+        let same = match (self.fonts.as_ref(), fonts) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same && self.generation == fonts.map_or(0, |f| f.generation())
+    }
+
+    /// The family names whose installed face changed since this saw them, spelled as
+    /// [`InstalledRecord::asked`](slideglance_font::InstalledRecord::asked) spells them;
+    /// `None` when every family may measure differently.
+    pub fn installed_changes(&self, fonts: Option<&Arc<AppFonts>>) -> Option<BTreeSet<String>> {
+        self.installed.changed_families(&installed_of(fonts))
+    }
+}
+
+fn installed_of(fonts: Option<&Arc<AppFonts>>) -> InstalledSeen {
+    fonts.map(|f| f.installed_seen()).unwrap_or_default()
+}
+
+/// Why a kept tree did not build, as the memo keeps it for a build of the same inputs.
+#[derive(Debug, Clone)]
+enum Failure {
+    Model(Vec<Diagnostic>),
+    Product(Arc<dyn ProductError>),
+}
+
+impl Failure {
+    fn into_error(self) -> DocError {
+        match self {
+            Failure::Model(findings) => DocError::Model(findings),
+            Failure::Product(error) => DocError::Product(error),
+        }
+    }
+}
+
+struct Last {
+    /// The tree evaluated, the selection applied to it.
+    evaluated: Evaluated,
+    /// What the variant settings, files and `Variant`s found.
+    variant_findings: Vec<Diagnostic>,
+    /// What the data references read and found.
+    data: DataReport,
+    fonts: FontsSeen,
+    /// The modules' lint profiles: an import marker written in place of a comment changes
+    /// them and leaves the tree as it was.
+    profiles: Profiles,
+    /// The component records it read ([`ProductInputs::records`]).
+    records: [u8; 32],
+    /// The corrected pictures put off that had landed when it began
+    /// (`typecore_registry::Bakes::landed`): a build after another lands is made again.
+    landed: u64,
+    built: Result<Built, Failure>,
+}
+
+/// `base` with the unit modules `stubs` names read as their stand-ins.
+struct StandIns<'f> {
+    base: &'f dyn DeckFiles,
+    stubs: &'f BTreeMap<String, String>,
+}
+
+impl DeckFiles for StandIns<'_> {
+    fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        self.base.paths()
+    }
+
+    fn contains(&self, path: &str) -> bool {
+        self.base.contains(path)
+    }
+
+    fn read(&self, path: &str) -> Result<FileBytes<'_>, AssetError> {
+        match self.stubs.get(path) {
+            Some(stub) => Ok(FileBytes::Borrowed(stub.as_bytes())),
+            None => self.base.read(path),
+        }
+    }
+
+    fn id(&self, path: &str) -> Result<AssetId, AssetError> {
+        match self.stubs.get(path) {
+            Some(stub) => Ok(AssetId::of(stub.as_bytes())),
+            None => self.base.id(path),
+        }
+    }
+
+    fn assets(&self) -> Assets {
+        self.base.assets()
+    }
+
+    fn put(&self, path: &str, assets: &mut Assets) -> Result<AssetId, AssetError> {
+        self.base.put(path, assets)
+    }
+}
+
+/// What the memoized build keeps between builds.
+pub struct Memo {
+    product: Arc<dyn Product>,
+    inputs: Arc<dyn ProductInputs>,
+    /// What the product's step keeps.
+    part: Box<dyn PartMemo>,
+    /// Each module's source, transformed code and whether it can write state another
+    /// module's evaluation reads, by path.
+    transformed: TransformCache,
+    /// The engine the document evaluates in, with the modules no edit reached since loaded.
+    evaluator: Evaluator,
+    /// What the last build evaluated, the app font set it measured with, and what it built.
+    last: Option<Last>,
+    /// The faces of the fonts under `fonts/` and of the embedded parts, by content.
+    faces: DeckFaces,
+    /// The data files the modules name, as read, by content.
+    data: DataCache,
+    /// Where every build's asset store reads a released asset again, and the bytes it
+    /// may hold after a build.
+    assets: Option<(Arc<dyn AssetSource>, usize)>,
+    /// The modules' structure indexes the variant builds resolve keys against.
+    variants: VariantCache,
+    /// Whether a `Variant` stands under each child of the last tree's root.
+    holds: VariantHolds,
+    /// Whether the last build read a module copy a variant overlaid.
+    overlaid: bool,
+    /// Where the builds report their step and the units they built, while an owner follows
+    /// them ([`Memo::set_progress`]).
+    progress: Option<Arc<BuildProgress>>,
+    /// The least total source of the unit modules that have a stand-in for a preview to use
+    /// them ([`Memo::set_stub_min_bytes`]); [`STUB_MIN_BYTES`] when none was set.
+    stub_min_bytes: Option<usize>,
+    /// The modules' structure indexes every build of the memo shares, without those of the
+    /// modules each build is told were written.
+    modules: Arc<ModuleIndexes>,
+    work: Work,
+}
+
+impl Memo {
+    /// A memo of no build yet, building through `product` with what `inputs` reads.
+    pub fn new(product: Arc<dyn Product>, inputs: Arc<dyn ProductInputs>) -> Self {
+        let part = product.new_memo();
+        let author = inputs.author();
+        Memo {
+            transformed: TransformCache::new(author.components),
+            evaluator: Evaluator::new(inputs.modules()),
+            modules: Arc::new(ModuleIndexes::new(author)),
+            product,
+            inputs,
+            part,
+            last: None,
+            faces: DeckFaces::default(),
+            data: DataCache::default(),
+            assets: None,
+            variants: VariantCache::default(),
+            holds: VariantHolds::default(),
+            overlaid: false,
+            progress: None,
+            stub_min_bytes: None,
+            work: Work::default(),
+        }
+    }
+
+    /// Builds `files`, reusing what the last build computed from the same input. `changed`
+    /// names the files changed since the last build.
+    pub fn build(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+    ) -> Result<Built, DocError> {
+        self.build_variant(files, entry, fonts, changed, &VariantSelection::default())
+    }
+
+    /// Reports the step of the builds from now on and the units they build into `progress`,
+    /// or into nothing (`None`). An owner follows the build it wants shown, its first, and
+    /// takes the progress back after, so the builds of its edits report nothing.
+    pub fn set_progress(&mut self, progress: Option<Arc<BuildProgress>>) {
+        self.progress = progress;
+    }
+
+    /// Moves the progress followed, if any, to `phase`.
+    fn phase(&self, phase: BuildPhase) {
+        if let Some(progress) = &self.progress {
+            progress.set_phase(phase);
+        }
+    }
+
+    /// [`build`](Self::build) in a variant selection.
+    pub fn build_variant(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+        selection: &VariantSelection,
+    ) -> Result<Built, DocError> {
+        block_on(self.build_selection_stepping(files, entry, fonts, changed, selection))
+    }
+
+    /// [`build`](Self::build) run in steps (`typecore_registry::steps`): it yields after
+    /// the evaluation and wherever the product's step yields, so an owner with no thread to
+    /// spare runs it between its frames. Run to its end, it makes what [`build`](Self::build)
+    /// makes, and keeps in the memo what that keeps.
+    pub async fn build_stepping(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+    ) -> Result<Built, DocError> {
+        self.build_selection_stepping(files, entry, fonts, changed, &VariantSelection::default())
+            .await
+    }
+
+    /// [`build_variant`](Self::build_variant) run in steps, as
+    /// [`build_stepping`](Self::build_stepping) runs [`build`](Self::build).
+    pub async fn build_variant_stepping(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+        selection: &VariantSelection,
+    ) -> Result<Built, DocError> {
+        self.build_selection_stepping(files, entry, fonts, changed, selection)
+            .await
+    }
+
+    /// The first build of a document run in steps as
+    /// [`build_variant_stepping`](Self::build_variant_stepping) runs it, for showing the units
+    /// at `wanted` before the whole document is built: every other unit is built without its
+    /// content, so the document has the units, sections and links of the whole, and a unit at
+    /// `wanted` is the one the whole's build makes of it. A number past the last unit is the
+    /// last. With `stand_ins` the unit modules the document evaluates for other units are
+    /// stand-ins ([`STUB_MIN_BYTES`]); without, every module is evaluated as written, which
+    /// costs the engine nothing once an evaluation made it so.
+    /// The build is not kept as the memo's last: the build of the whole that follows it, with
+    /// [`Changed::Files`] of no file, takes the units back from the product's memo and builds
+    /// the others, and is the build an edit's is made from. The preview reports no lint
+    /// finding.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the arguments of the build it previews"
+    )]
+    pub async fn build_preview_stepping(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+        selection: &VariantSelection,
+        wanted: &[usize],
+        stand_ins: bool,
+    ) -> Result<Built, DocError> {
+        self.phase(BuildPhase::Evaluating);
+        let wanted: BTreeSet<usize> = wanted.iter().copied().collect();
+        let built = self
+            .build_selection(
+                files,
+                entry,
+                fonts,
+                changed,
+                selection,
+                Some((&wanted, stand_ins)),
+            )
+            .await;
+        self.phase(BuildPhase::Idle);
+        built
+    }
+
+    async fn build_selection_stepping(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+        selection: &VariantSelection,
+    ) -> Result<Built, DocError> {
+        self.phase(BuildPhase::Evaluating);
+        let built = self
+            .build_selection(files, entry, fonts, changed, selection, None)
+            .await;
+        self.phase(BuildPhase::Idle);
+        built
+    }
+
+    /// Whether `path` is a file no module's transform, the configuration, a variant or a
+    /// component record is read from: a picture, an ink part, any file only the product's step
+    /// reads.
+    fn is_plain_file(&self, path: &str) -> bool {
+        !matches!(
+            self.inputs.kind(path),
+            InputKind::Config | InputKind::Record
+        ) && !is_variant_path(path)
+    }
+
+    async fn build_selection(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        fonts: Option<&Arc<AppFonts>>,
+        changed: &Changed,
+        selection: &VariantSelection,
+        preview: Option<(&BTreeSet<usize>, bool)>,
+    ) -> Result<Built, DocError> {
+        // A build that returns the kept build again, or fails, made no unit anew.
+        self.part.begin_build();
+        // The modules this build is told were written lose their indexes, also for the kept
+        // build it may return again, which shares the holder.
+        self.modules.forget(match changed {
+            Changed::All => None,
+            Changed::Files(paths) => Some(paths),
+        });
+        // A build told a file changed reads again an original a computation could not read.
+        if !matches!(changed, Changed::Files(paths) if paths.is_empty())
+            && let Some(bakes) = self.part.bakes()
+        {
+            bakes.forget_unreadable();
+        }
+        // Read before measuring: a face arriving meanwhile makes the next build measure again.
+        let measured_with = FontsSeen::of(fonts);
+        // Read before building, for the same reason: a picture landing meanwhile is taken by
+        // the next build.
+        let landed = self.part.bakes().map_or(0, |b| b.landed());
+        // Told that only modules and files no module, configuration or record reads changed (a
+        // picture, an ink part), the build reads the configuration as it was and the changed
+        // modules' profiles alone.
+        let modules_changed: Option<BTreeSet<String>> = match changed {
+            Changed::Files(paths)
+                if paths.iter().all(|p| {
+                    is_module(p) || self.inputs.kind(p) == InputKind::Query || self.is_plain_file(p)
+                }) =>
+            {
+                Some(paths.iter().filter(|p| is_module(p)).cloned().collect())
+            }
+            _ => None,
+        };
+        let profiles = self
+            .inputs
+            .check(files, self.part.as_mut(), modules_changed.as_ref());
+        let applied =
+            self.inputs
+                .overlays(files, self.part.as_ref(), selection, &mut self.variants);
+        if applied.findings().iter().any(Diagnostic::is_error) {
+            return Err(DocError::Model(applied.findings().to_vec()));
+        }
+        // A preview evaluates the unit modules other than the one it shows as their stand-ins.
+        let stubs = match preview {
+            Some((wanted, true)) if applied.is_empty() => self.stub_modules(files, entry, wanted),
+            _ => BTreeMap::new(),
+        };
+        self.work.modules_stubbed += stubs.len() as u64;
+        let stubbed = StandIns {
+            base: files,
+            stubs: &stubs,
+        };
+        let copies = applied.files(&stubbed);
+        // Told which files changed, and none but modules, the build reads no other module's
+        // source again: an unchanged module transforms and links as it did.
+        // A module copy a variant overlaid, in this build or the last, is read again.
+        let overlaid = !applied.is_empty() || !stubs.is_empty();
+        let hint = modules_changed.filter(|_| !overlaid && !self.overlaid);
+        self.overlaid = overlaid;
+        let modules = self.transform(&*copies, hint.as_ref()).map(|mut modules| {
+            let transformed = &self.transformed;
+            self.inputs.link(files, entry, &mut modules, &|path| {
+                transformed.get(path).map(|t| &t.tags)
+            });
+            modules
+        });
+        let records = self.inputs.records(files);
+        let sites: BTreeMap<String, Arc<DataSites>> = self
+            .transformed
+            .iter()
+            .filter(|(_, t)| !t.sites.is_empty())
+            .map(|(path, t)| (path.clone(), Arc::clone(&t.sites)))
+            .collect();
+        let wanted = wanted(&sites);
+        let reads_before = self.data.reads;
+        let store = self.data.store(files, &wanted);
+        self.work.data_reads += self.data.reads - reads_before;
+        // A data file is read by the evaluation alone, unless the last build also holds it as
+        // one of its own files (an embedded workbook).
+        let data_paths: BTreeSet<&str> = wanted.iter().map(|(p, _)| p.as_str()).collect();
+        let versions_only = self.inputs.config_kept(files, self.part.as_mut());
+        let kept = self.kept();
+        let inputs = &self.inputs;
+        let held_file = |path: &str| kept.is_some_and(|b| inputs.holds_file(b, path));
+        let (others_changed, data_changed) = match changed {
+            Changed::All => (true, BTreeSet::new()),
+            Changed::Files(paths) => {
+                // A file the queries read is read by no build, a variant file reaches the build
+                // through the module copies alone, and a component's record reaches the
+                // evaluation as a module does, through its host module, and the build through
+                // the records the last build is kept by. A configuration edit the records carry
+                // reaches the build through those records too. A font file under `fonts/`
+                // reaches the product's step alone, which lays out again the units whose text
+                // named a family the file carries.
+                let others: Vec<&String> = paths
+                    .iter()
+                    .filter(|p| {
+                        let kind = self.inputs.kind(p);
+                        !is_module(p)
+                            && kind != InputKind::Query
+                            && !is_variant_path(p)
+                            && kind != InputKind::Record
+                            && !is_font_path(p)
+                            && !(kind == InputKind::Config && versions_only)
+                    })
+                    .collect();
+                let data: BTreeSet<String> = others
+                    .iter()
+                    .filter(|p| data_paths.contains(p.as_str()) && !held_file(p))
+                    .map(|p| p.to_string())
+                    .collect();
+                (others.len() > data.len(), data)
+            }
+        };
+        // A font file told to have changed under `fonts/` is read by the product's step alone.
+        let folder_told =
+            matches!(changed, Changed::Files(paths) if paths.iter().any(|p| is_font_path(p)));
+        // A change to a file that is not a module builds again, but the units the build
+        // before made stay the basis their hashes are taken from.
+        let held = if others_changed {
+            self.part.inputs_changed();
+            self.last.take().and_then(|l| l.built.ok())
+        } else {
+            None
+        };
+        let modules = modules.map_err(|e| applied.script_error(e))?;
+        self.work.evaluations += 1;
+        let reuse = self.transformed.stateless();
+        self.evaluator
+            .set_host(Some(Rc::new(DataHost(Arc::clone(&store)))));
+        let evaluated = self
+            .evaluator
+            .evaluate_changed(
+                modules,
+                entry,
+                reuse,
+                &readers(&sites, &data_changed),
+                hint.as_ref(),
+            )
+            .map_err(|e| applied.script_error(DocError::Script(e)))?;
+        let data = applied.data_report(report(&sites, &store, &*copies));
+        drop(copies);
+        let holds = self.holds.holds(&evaluated.root);
+        let (evaluated, variant_findings) = applied.finish(evaluated, selection, holds);
+        yield_now().await;
+        if let Some(last) = self.last.as_ref().filter(|_| preview.is_none())
+            && last.evaluated == evaluated
+            && last.variant_findings == variant_findings
+            && last.data == data
+            && last.fonts.is(fonts)
+            && !folder_told
+            && last.profiles == profiles
+            && last.records == records
+            && last.landed == landed
+        {
+            return last.built.clone().map_err(Failure::into_error);
+        }
+        self.work.builds += 1;
+        let findings = [variant_findings.as_slice(), data.diagnostics.as_slice()].concat();
+        // The units and hashes of the build before, which a unit laid out from the same
+        // inputs, or the very unit it held, takes the hash of.
+        let kept = match &self.last {
+            Some(Last { built: Ok(b), .. }) => Some(b),
+            _ => None,
+        };
+        let before = held.as_ref().or(kept);
+        let request = BuildRequest {
+            evaluated: &evaluated,
+            files,
+            changed,
+            fonts,
+            faces: &mut self.faces,
+            findings: &findings,
+            unchanged: hint.as_ref(),
+            preview: preview.map(|(wanted, _)| wanted),
+            before,
+            assets: self.assets.as_ref(),
+            progress: self.progress.as_ref(),
+        };
+        let product = Arc::clone(&self.product);
+        let made = product
+            .build(request, self.part.as_mut(), &mut self.work.parts)
+            .await;
+        let mut built = match made {
+            Ok(built) => Ok(built),
+            Err(DocError::Model(findings)) => Err(Failure::Model(findings)),
+            Err(DocError::Product(error)) if error.kept() => Err(Failure::Product(error)),
+            // Any other failure is no answer the same inputs give again.
+            Err(other) => return Err(other),
+        };
+        if let Ok(built) = &mut built {
+            built.data_files = data.files.clone();
+            built.data_uses = data.uses.clone();
+            built.modules = Arc::clone(&self.modules);
+        }
+        let out = built.clone().map_err(Failure::into_error);
+        if preview.is_some() {
+            return out;
+        }
+        self.last = Some(Last {
+            evaluated,
+            variant_findings,
+            data,
+            fonts: measured_with,
+            profiles,
+            records,
+            landed,
+            built,
+        });
+        out
+    }
+
+    /// Lets the asset store of every build from now on release what `source` reads again,
+    /// down to `budget` bytes held, once the build is made
+    /// (`typecore_model::assets::Assets::release_to`).
+    pub fn release_assets(&mut self, source: Arc<dyn AssetSource>, budget: usize) {
+        if let Some(Last {
+            built: Ok(built), ..
+        }) = &mut self.last
+        {
+            self.product.release_assets(built, &source, budget);
+        }
+        self.assets = Some((source, budget));
+    }
+
+    /// Sets the least total source of the unit modules that have a stand-in for a preview to
+    /// use them (default [`STUB_MIN_BYTES`]); zero uses them whenever there is one.
+    pub fn set_stub_min_bytes(&mut self, bytes: usize) {
+        self.stub_min_bytes = Some(bytes);
+    }
+
+    /// The stand-ins of the unit modules a preview of the units at `wanted` evaluates in their
+    /// place: every module that has one but the modules of the units at `wanted`, found by
+    /// evaluating the document with all of them. No stand-ins when the document cannot be
+    /// evaluated so.
+    fn stub_modules(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        wanted: &BTreeSet<usize>,
+    ) -> BTreeMap<String, String> {
+        let mut size = 0;
+        let mut stubs: BTreeMap<String, String> = files
+            .paths()
+            .filter(|p| is_module(p) && *p != entry)
+            .filter_map(|p| {
+                let bytes = files.read(p).ok()?;
+                let stub = self.inputs.stand_in(std::str::from_utf8(&bytes).ok()?)?;
+                size += bytes.len();
+                Some((p.to_string(), stub))
+            })
+            .collect();
+        if stubs.is_empty() || size < self.stub_min_bytes.unwrap_or(STUB_MIN_BYTES) {
+            return BTreeMap::new();
+        }
+        match self.modules_of_units(files, entry, &stubs, wanted) {
+            Some(shown) => {
+                for path in shown {
+                    stubs.remove(&path);
+                }
+                stubs
+            }
+            None => BTreeMap::new(),
+        }
+    }
+
+    /// Evaluates the document with `stubs` and names the modules that wrote the units at
+    /// `units` among them; `None` when the document did not evaluate.
+    fn modules_of_units(
+        &mut self,
+        files: &dyn DeckFiles,
+        entry: &str,
+        stubs: &BTreeMap<String, String>,
+        units: &BTreeSet<usize>,
+    ) -> Option<Vec<String>> {
+        let stubbed = StandIns { base: files, stubs };
+        let mut modules = self.transform(&stubbed, None).ok()?;
+        {
+            let transformed = &self.transformed;
+            self.inputs.link(files, entry, &mut modules, &|path| {
+                transformed.get(path).map(|t| &t.tags)
+            });
+        }
+        let sites: BTreeMap<String, Arc<DataSites>> = self
+            .transformed
+            .iter()
+            .filter(|(_, t)| !t.sites.is_empty())
+            .map(|(path, t)| (path.clone(), Arc::clone(&t.sites)))
+            .collect();
+        let wanted = wanted(&sites);
+        let store = self.data.store(files, &wanted);
+        let reuse = self.transformed.stateless();
+        self.evaluator
+            .set_host(Some(Rc::new(DataHost(Arc::clone(&store)))));
+        let evaluated = self
+            .evaluator
+            .evaluate_changed(
+                modules,
+                entry,
+                reuse,
+                &readers(&sites, &BTreeSet::new()),
+                None,
+            )
+            .ok()?;
+        let mut all = Vec::new();
+        self.inputs.units(&evaluated.root, &mut all);
+        let last = all.len().checked_sub(1)?;
+        Some(
+            units
+                .iter()
+                .filter_map(|unit| all.get((*unit).min(last))?.source.as_ref())
+                .map(|source| source.file.clone())
+                .filter(|file| stubs.contains_key(file))
+                .collect(),
+        )
+    }
+
+    fn transform(
+        &mut self,
+        files: &dyn DeckFiles,
+        changed: Option<&BTreeSet<String>>,
+    ) -> Result<ModuleSources, DocError> {
+        self.transformed
+            .transform(files, changed)
+            .map_err(DocError::from)
+    }
+
+    /// The work done so far.
+    pub fn work(&self) -> Work {
+        let reuse = self.evaluator.reuse();
+        // Every counter the transforms keep, named, so one added there is carried here.
+        let EvalWork {
+            transforms,
+            modules_compared,
+        } = self.transformed.work();
+        let bakes = self.part.bakes();
+        Work {
+            transforms,
+            modules_compared,
+            faces_parsed: self.faces.parses(),
+            full_evaluations: reuse.full,
+            modules_rerun: reuse.modules_rerun,
+            relinked_evaluations: reuse.relinked,
+            elements_read: reuse.elements_read,
+            elements_made: reuse.elements_made,
+            pictures_corrected: bakes.map_or(0, |b| b.computed()),
+            pictures_previewed: bakes.map_or(0, |b| b.previewed()),
+            ..self.work
+        }
+    }
+
+    /// What the product's step keeps, read as its own type `T`: `None` for another type.
+    pub fn part_memo<T: PartMemo>(&self) -> Option<&T> {
+        self.part.as_any().downcast_ref::<T>()
+    }
+
+    /// The product the memo builds through.
+    pub fn product(&self) -> &dyn Product {
+        &*self.product
+    }
+
+    /// The transformed modules held.
+    pub fn held(&self) -> usize {
+        self.transformed.len()
+    }
+
+    /// The modules whose structure index the variant builds hold.
+    pub fn held_variant_modules(&self) -> usize {
+        self.variants.held()
+    }
+
+    /// The faces of the fonts under `fonts/` and of the embedded parts the last build parsed,
+    /// for a reading of the build it returned to take rather than parse again.
+    pub fn deck_faces(&mut self) -> &mut DeckFaces {
+        &mut self.faces
+    }
+
+    /// The font files and embedded parts held parsed for the next build.
+    pub fn held_faces(&self) -> usize {
+        self.faces.held()
+    }
+
+    /// The last build, as the memo keeps it for the next; `None` when it failed.
+    pub fn kept(&self) -> Option<&Built> {
+        self.last.as_ref()?.built.as_ref().ok()
+    }
+
+    /// The tree the last build evaluated, kept beside what it built.
+    pub fn evaluated(&self) -> Option<&Evaluated> {
+        self.last.as_ref().map(|l| &l.evaluated)
+    }
+}

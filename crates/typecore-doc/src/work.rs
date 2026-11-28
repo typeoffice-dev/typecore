@@ -3,6 +3,8 @@
 
 use std::any::Any;
 
+use typecore_registry::Bakes;
+
 /// What a product keeps between builds of its units, behind the memo, with the work only it
 /// counts. The product reads its own type back through `as_any` and `as_any_mut`. It lives
 /// with the memo on the thread that builds, so it need not be sent to another: the layout it
@@ -12,6 +14,14 @@ pub trait PartMemo: Any {
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
+    /// The corrected pictures its builds computed and put off, if the product corrects any.
+    fn bakes(&self) -> Option<&Bakes>;
+    /// Forgets which units the last build made anew, as a build begins: a build that gives the
+    /// kept build again or fails makes none.
+    fn begin_build(&mut self);
+    /// A file the product's step reads, other than a module, changed: nothing it keeps of a
+    /// unit's layout is taken again.
+    fn inputs_changed(&mut self);
 }
 
 /// The work of the product's step, in units.
