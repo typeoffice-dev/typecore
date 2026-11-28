@@ -822,7 +822,7 @@ pub fn build(model: &Model<'_>, def: &dgm::DiagramDefinition) -> Option<Tree> {
 
 #[cfg(test)]
 mod tests {
-    use slideglance_model::read_part;
+    use slideglance_ooxml::read_fragment;
 
     use super::*;
 
@@ -848,7 +848,7 @@ mod tests {
         let xml = format!(
             r#"<dgm:dataModel {ns}><dgm:ptLst><dgm:pt modelId="doc" type="doc"/>{points}</dgm:ptLst><dgm:cxnLst>{links}</dgm:cxnLst></dgm:dataModel>"#
         );
-        read_part(xml.as_bytes()).unwrap()
+        read_fragment(xml.as_bytes()).unwrap()
     }
 
     fn walk(axis: &[dgm::AxisType]) -> Walk<'_> {
