@@ -10,6 +10,8 @@ mod error;
 pub mod fixes;
 mod product;
 mod rekey;
+mod source;
+mod source_index;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
@@ -19,6 +21,11 @@ pub use data::{
 };
 pub use error::{CheckReport, ProductQueryError, QueryError};
 pub use fixes::{number, safe_paths};
-pub use product::{LangConfig, ProductLang};
+pub use product::{LangConfig, ProductLang, StructureValue};
 pub use rekey::{Rekeyed, rekey_edits};
+pub use source::{
+    Chip, ComputedReason, LiteralForm, ValueSource, VariantValue, component_props, value_source,
+    value_source_in,
+};
+pub use source_index::{SourceIndex, SourceIndexHeld, SourceIndexWork};
 pub use units::{AuthoringUnit, EmuRect, Length, Rect, Size, authoring_unit};

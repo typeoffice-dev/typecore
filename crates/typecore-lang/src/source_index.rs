@@ -1,0 +1,916 @@
+//! What the value chip query reads, held by its caller and brought up to date per edit, so one
+//! query costs the selected value's work, not the deck's (`docs/design/agent-authoring.md`,
+//! 「원문 편집 질의」).
+//!
+//! Five parts, each filled on the first query that needs it:
+//!
+//! - **Modules**: the modules each module imports from, read from its text, and from them the
+//!   modules that import each one.
+//! - **Bindings**: the uses of an exported binding, by the module it is declared in and its
+//!   name, counted per module that reads it. A changed module has its own count made again
+//!   from its text and the binding's module alone; a binding no longer exported is dropped.
+//!   A binding no other module can read is counted in its module at each query.
+//! - **Calls**: the function each call names, kept until a file its resolution read changes,
+//!   resolved over facts each parsed once from one module ([`CallFacts`]) and kept until that
+//!   module changes: a fill or an update parses each module it reads once.
+//! - **Pieces**: the tree cut at the children and grandchildren of its root, each piece held
+//!   by its node ([`Shared`]), with its element path and the runs of function components its
+//!   nodes were built through. An update keeps every piece whose node is the node it held and
+//!   none of whose calls changed, and makes the others; the runs of a function are counted
+//!   over the pieces. An element is found by the piece its path starts with.
+//! - **Copies**: the nodes each JSX element made in one run of the function components around
+//!   it (the same source and the same calls, the items of a `map`), counted per piece and
+//!   over the pieces, for the nodes built in a `map` callback only.
+//!
+//! An update compares one pointer per piece: work that grows with the deck only by that, as
+//! the deck's slide list does.
+//!
+//! Bound: one entry per module and one per import, one per call site resolved, the call
+//! facts of each module a resolution read, one per
+//! binding asked about, one per child and grandchild of the root with its runs, and one per
+//! element written in a `map` callback and run of the calls around it; dropped with the
+//! index, and an update with no change set drops everything.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use typecore_author::edit::{
+    Occurrence, OccurrenceKind, exported_at, imported_specifiers, references_among,
+};
+use typecore_author::{CallFacts, ProductLibrary, resolve_import};
+
+use crate::ProductLang;
+use typecore_doc::ModuleText;
+use typecore_registry::{Child, Node, Shared, Source};
+
+/// A call site: file, line and column.
+type CallKey = (String, u32, u32);
+/// A function component: its module and the line it is declared at.
+type Target = (String, u32);
+/// One run of a function component: the chain of calls from a call of it outward, with the
+/// `map` items around them.
+type Run = (Vec<CallKey>, Vec<Vec<usize>>);
+/// The nodes one JSX element made in one run of the calls around it: its source and its
+/// calls, innermost first.
+type CopyKey = (CallKey, Vec<CallKey>);
+
+/// The work an index did so far: what it read to fill or update its parts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SourceIndexWork {
+    /// Module texts parsed for their imports or for a binding's uses.
+    pub modules_read: u64,
+    /// Calls resolved to the function they name.
+    pub calls_resolved: u64,
+    /// Pieces of the tree made, by a fill or an update.
+    pub pieces_made: u64,
+    /// Nodes walked: inside pieces made, inside the piece an element was found in, and by a
+    /// walk over the whole tree where no piece held the element.
+    pub nodes_walked: u64,
+}
+
+/// What an index holds ([`SourceIndex::held`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SourceIndexHeld {
+    pub modules: usize,
+    pub calls: usize,
+    /// The entries of the calls by the files their resolutions read.
+    pub call_files: usize,
+    /// The modules whose call facts are held.
+    pub call_modules: usize,
+    pub bindings: usize,
+    pub pieces: usize,
+    /// The elements written in a `map` callback counted, by the run of the calls around them.
+    pub copies: usize,
+}
+
+/// The parts the value chip query reads, kept between edits ([`SourceIndex::update`]).
+#[derive(Debug)]
+pub struct SourceIndex {
+    /// What the product gives the queries: its library resolves the calls.
+    pub(crate) product: &'static dyn ProductLang,
+    modules: Option<Modules>,
+    /// The uses of each exported binding asked about, by its module and name.
+    bindings: BTreeMap<(String, String), Binding>,
+    calls: Calls,
+    pieces: Option<Pieces>,
+    work: SourceIndexWork,
+}
+
+#[derive(Debug, Default)]
+struct Modules {
+    paths: BTreeSet<String>,
+    /// The modules each module imports from or re-exports.
+    imports: BTreeMap<String, BTreeSet<String>>,
+    /// The modules that import from or re-export each module.
+    importers: BTreeMap<String, BTreeSet<String>>,
+}
+
+#[derive(Debug, Default)]
+struct Binding {
+    /// The uses in each module that reads the binding, its own module included.
+    uses: BTreeMap<String, usize>,
+}
+
+#[derive(Debug)]
+struct Calls {
+    /// Each call resolved, with the files the resolution read.
+    resolved: BTreeMap<CallKey, (Option<Target>, BTreeSet<String>)>,
+    /// The calls whose resolution read each file.
+    by_file: BTreeMap<String, BTreeSet<CallKey>>,
+    /// The modules parsed by call facts dropped so far.
+    parsed: u64,
+    /// The facts the calls are resolved over, by module.
+    facts: CallFacts,
+}
+
+impl Calls {
+    /// No call resolved yet, the calls resolved over `library`.
+    fn new(library: &'static dyn ProductLibrary) -> Self {
+        Calls {
+            resolved: BTreeMap::new(),
+            by_file: BTreeMap::new(),
+            parsed: 0,
+            facts: CallFacts::new(library),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Pieces {
+    /// Each piece by the address of its node, which the piece holds, and whether it is a
+    /// child of the root.
+    by_node: BTreeMap<(usize, bool), Piece>,
+    /// The piece at each element path.
+    by_path: BTreeMap<String, (usize, bool)>,
+    /// Whether the runs are filled: those of every piece and of the root, and their count.
+    runs: Option<Runs>,
+    /// Whether the copies are filled: the nodes of every piece by element and calls.
+    copies: Option<BTreeMap<CopyKey, usize>>,
+}
+
+#[derive(Debug, Default)]
+struct Runs {
+    root: BTreeMap<Target, BTreeSet<Run>>,
+    /// Each run with the number of pieces that hold it.
+    total: BTreeMap<Target, BTreeMap<Run, usize>>,
+}
+
+#[derive(Debug)]
+struct Piece {
+    node: Shared,
+    /// The child of the root a grandchild piece stands under.
+    parent: Option<Shared>,
+    /// A child of the root is its own node alone: its children are pieces of their own.
+    shallow: bool,
+    path: String,
+    runs: Option<PieceRuns>,
+    copies: Option<BTreeMap<CopyKey, usize>>,
+}
+
+#[derive(Debug, Default)]
+struct PieceRuns {
+    runs: BTreeMap<Target, BTreeSet<Run>>,
+    calls: BTreeSet<CallKey>,
+}
+
+fn key(c: &Source) -> CallKey {
+    (c.file.clone(), c.line, c.column)
+}
+
+impl SourceIndex {
+    /// An index that holds nothing yet, of the product's documents.
+    pub fn new(product: &'static dyn ProductLang) -> Self {
+        SourceIndex {
+            product,
+            modules: None,
+            bindings: BTreeMap::new(),
+            calls: Calls::new(product.author().library),
+            pieces: None,
+            work: SourceIndexWork::default(),
+        }
+    }
+    /// The work the index did so far.
+    pub fn work(&self) -> SourceIndexWork {
+        self.work
+    }
+
+    /// The modules parsed so far to resolve calls: each once until its text changes.
+    pub fn call_modules_parsed(&self) -> u64 {
+        self.calls.parsed + self.calls.facts.parsed()
+    }
+
+    /// What the index holds: modules with their imports, calls resolved, bindings answered,
+    /// and pieces of the tree.
+    pub fn held(&self) -> SourceIndexHeld {
+        SourceIndexHeld {
+            modules: self.modules.as_ref().map_or(0, |m| m.imports.len()),
+            calls: self.calls.resolved.len(),
+            call_files: self.calls.by_file.values().map(BTreeSet::len).sum(),
+            call_modules: self.calls.facts.len(),
+            bindings: self.bindings.len(),
+            pieces: self.pieces.as_ref().map_or(0, |p| p.by_node.len()),
+            copies: self
+                .pieces
+                .as_ref()
+                .and_then(|p| p.copies.as_ref())
+                .map_or(0, BTreeMap::len),
+        }
+    }
+
+    /// Brings the index to `tree`, the tree the deck evaluates to now, over `files`, after an
+    /// edit that wrote the files `changed` (modules added and removed among them). `None`
+    /// drops every part, for the next query to fill again.
+    pub fn update(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+        changed: Option<&BTreeSet<String>>,
+    ) {
+        let Some(changed) = changed else {
+            let parsed = self.call_modules_parsed();
+            *self = SourceIndex {
+                work: self.work,
+                ..SourceIndex::new(self.product)
+            };
+            self.calls.parsed = parsed;
+            return;
+        };
+        // A module's call facts hold until its text changes.
+        for file in changed {
+            self.calls.facts.forget(file);
+        }
+        // Calls whose resolution read a changed file.
+        let mut stale = BTreeSet::new();
+        for file in changed {
+            for call in self.calls.by_file.remove(file).unwrap_or_default() {
+                // The call goes from every file its resolution read.
+                if let Some((_, read)) = self.calls.resolved.remove(&call) {
+                    for other in read.iter().filter(|r| *r != file) {
+                        if let Some(set) = self.calls.by_file.get_mut(other) {
+                            set.remove(&call);
+                            if set.is_empty() {
+                                self.calls.by_file.remove(other);
+                            }
+                        }
+                    }
+                }
+                stale.insert(call);
+            }
+        }
+        if let Some(modules) = &mut self.modules {
+            let added_or_removed = changed
+                .iter()
+                .any(|p| modules.paths.contains(p) != files.text(p).is_some() && is_module(p));
+            if added_or_removed {
+                // A module added or removed can change what any specifier resolves to.
+                self.modules = None;
+                self.bindings.clear();
+            } else {
+                for path in changed.iter().filter(|p| is_module(p)) {
+                    let now = files
+                        .text(path)
+                        .map(|text| modules.imports_of(path, &text, &mut self.work))
+                        .unwrap_or_default();
+                    modules.set_imports(path, now);
+                }
+            }
+        }
+        self.recount(files, changed);
+        if self.pieces.is_some() {
+            self.sync(files, tree, &stale);
+        }
+    }
+
+    /// How many places read the binding whose name is written at byte `start` of `file`. The
+    /// binding is found from `file` and the modules it imports from; the uses of an exported
+    /// binding are counted once over the modules that import its module and kept.
+    pub fn binding_uses(&mut self, files: &dyn ModuleText, file: &str, start: usize) -> usize {
+        // The module and the modules it imports from, read from its own text.
+        let exists = |p: &str| is_module(p) && files.text(p).is_some();
+        let mut probe: BTreeSet<String> = BTreeSet::from([file.to_string()]);
+        if let Some(text) = files.text(file) {
+            self.work.modules_read += 1;
+            probe.extend(
+                imported_specifiers(file, &text)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|s| resolve_import(file, s, exists)),
+            );
+        }
+        let Some(found) = self.occurrences(files, &probe, file, start) else {
+            return 0;
+        };
+        let declared = found
+            .iter()
+            .find(|o| o.kind == OccurrenceKind::Declaration)
+            .map(|o| (o.file.clone(), o.range.clone()));
+        let read_by = |found: &[Occurrence]| -> BTreeMap<String, usize> {
+            let mut uses = BTreeMap::new();
+            for o in found.iter().filter(|o| o.kind == OccurrenceKind::Reference) {
+                *uses.entry(o.file.clone()).or_insert(0) += 1;
+            }
+            uses
+        };
+        let Some((home, at)) = declared else {
+            return read_by(&found).values().sum();
+        };
+        // A binding its module does not export under its own name is read in that module
+        // alone, which the probe read.
+        let name = files.text(&home).and_then(|text| {
+            let name = text.get(at.clone())?.to_string();
+            (exported_at(&home, &text, &name).ok() == Some(at.start)).then_some(name)
+        });
+        let Some(name) = name else {
+            return read_by(&found).values().sum();
+        };
+        let importers: BTreeSet<String> = self
+            .modules(files)
+            .importers
+            .get(&home)
+            .cloned()
+            .unwrap_or_default();
+        if importers.is_empty() {
+            return read_by(&found).values().sum();
+        }
+        let k = (home.clone(), name);
+        if let Some(b) = self.bindings.get(&k) {
+            return b.uses.values().sum();
+        }
+        let mut among = probe;
+        among.insert(home.clone());
+        among.extend(importers);
+        let found = self
+            .occurrences(files, &among, file, start)
+            .unwrap_or_default();
+        let uses = read_by(&found);
+        let total = uses.values().sum();
+        self.bindings.insert(k, Binding { uses });
+        total
+    }
+
+    /// The occurrences of the binding at `start` of `file`, read in the modules `among`.
+    fn occurrences(
+        &mut self,
+        files: &dyn ModuleText,
+        among: &BTreeSet<String>,
+        file: &str,
+        start: usize,
+    ) -> Option<Vec<Occurrence>> {
+        let texts: Vec<(String, String)> = among
+            .iter()
+            .filter_map(|p| Some((p.clone(), files.text(p)?.into_owned())))
+            .collect();
+        self.work.modules_read += texts.len() as u64;
+        let pairs: Vec<(&str, &str)> = texts
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        let exists = |p: &str| is_module(p) && files.text(p).is_some();
+        references_among(&pairs, &exists, file, start).ok()
+    }
+
+    /// Counts again, in each binding kept, the uses in the modules `changed` that read it or
+    /// now import its module, and in its own module when that changed; a binding no longer
+    /// exported is dropped.
+    fn recount(&mut self, files: &dyn ModuleText, changed: &BTreeSet<String>) {
+        let keys: Vec<(String, String)> = self.bindings.keys().cloned().collect();
+        for k in keys {
+            let (home, name) = &k;
+            let importers: BTreeSet<String> = self
+                .modules
+                .as_ref()
+                .and_then(|m| m.importers.get(home))
+                .cloned()
+                .unwrap_or_default();
+            let touched: Vec<String> = changed
+                .iter()
+                .filter(|m| {
+                    *m == home
+                        || importers.contains(*m)
+                        || self
+                            .bindings
+                            .get(&k)
+                            .is_some_and(|b| b.uses.contains_key(*m))
+                })
+                .cloned()
+                .collect();
+            if touched.is_empty() {
+                continue;
+            }
+            let at = files
+                .text(home)
+                .and_then(|text| exported_at(home, &text, name).ok());
+            let Some(at) = at else {
+                self.bindings.remove(&k);
+                continue;
+            };
+            for m in touched {
+                let among = BTreeSet::from([home.clone(), m.clone()]);
+                let count = if files.text(&m).is_some() {
+                    self.occurrences(files, &among, home, at)
+                        .map(|found| {
+                            found
+                                .iter()
+                                .filter(|o| o.kind == OccurrenceKind::Reference && o.file == m)
+                                .count()
+                        })
+                        .unwrap_or(0)
+                } else {
+                    0
+                };
+                if let Some(b) = self.bindings.get_mut(&k) {
+                    if count == 0 {
+                        b.uses.remove(&m);
+                    } else {
+                        b.uses.insert(m, count);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The modules part, filled from every module on first need.
+    fn modules(&mut self, files: &dyn ModuleText) -> &Modules {
+        if self.modules.is_none() {
+            let all = files.modules();
+            let mut modules = Modules {
+                paths: all.iter().map(|(p, _)| (*p).to_string()).collect(),
+                ..Modules::default()
+            };
+            for (path, text) in &all {
+                let imports = modules.imports_of(path, text, &mut self.work);
+                modules.set_imports(path, imports);
+            }
+            self.modules = Some(modules);
+        }
+        self.modules.get_or_insert_with(Modules::default)
+    }
+
+    /// The function the call `c` names, resolved once until a file it read changes.
+    fn function_of(&mut self, files: &dyn ModuleText, c: &Source) -> Option<Target> {
+        let k = key(c);
+        if let Some((target, _)) = self.calls.resolved.get(&k) {
+            return target.clone();
+        }
+        let resolved = self.calls.facts.resolve(c, |p: &str| files.text(p));
+        let (target, read) = (resolved.function, resolved.read);
+        self.work.calls_resolved += 1;
+        for file in &read {
+            self.calls
+                .by_file
+                .entry(file.clone())
+                .or_default()
+                .insert(k.clone());
+        }
+        self.calls.resolved.insert(k, (target.clone(), read));
+        target
+    }
+
+    /// How many runs of the function component the call `call` calls the tree holds: each
+    /// distinct chain of calls from a call of it outward, with the `map` items around them.
+    pub fn function_uses(&mut self, files: &dyn ModuleText, tree: &Node, call: &Source) -> usize {
+        let Some(target) = self.function_of(files, call) else {
+            return 0;
+        };
+        self.fill_pieces(files, tree);
+        self.fill_runs(files, tree);
+        let Some(runs) = self.pieces.as_ref().and_then(|p| p.runs.as_ref()) else {
+            return 0;
+        };
+        let mut counted: BTreeSet<&Run> = runs
+            .total
+            .get(&target)
+            .map(|r| r.keys().collect())
+            .unwrap_or_default();
+        counted.extend(runs.root.get(&target).into_iter().flatten());
+        counted.len()
+    }
+
+    /// How many nodes of the tree the JSX element `node` was built from made in the run of the
+    /// calls `node` was built through: the items of the `map` callbacks it is written in, 1
+    /// for a node built in none.
+    pub fn copies(&mut self, files: &dyn ModuleText, tree: &Node, node: &Node) -> usize {
+        let Some(key) = copy_key(node) else {
+            return 1;
+        };
+        self.copy_counts(files, tree)
+            .and_then(|c| c.get(&key))
+            .copied()
+            .unwrap_or(1)
+    }
+
+    /// How many nodes of the tree the JSX element `node` was built from made in every run of
+    /// the call `node.call_stack[inner]`'s function: the nodes with its source and its
+    /// `inner` innermost calls, whatever calls stand around those, summed. 1 for a node built
+    /// in no `map` callback.
+    pub fn copies_in_runs(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+        node: &Node,
+        inner: usize,
+    ) -> usize {
+        let Some((source, calls)) = copy_key(node) else {
+            return 1;
+        };
+        let Some(inside) = calls.get(..inner) else {
+            return 1;
+        };
+        let Some(counts) = self.copy_counts(files, tree) else {
+            return 1;
+        };
+        // The keys are ordered by source first, so one source's entries stand together.
+        let from = (source.clone(), Vec::new());
+        let drawn: usize = counts
+            .range(from..)
+            .take_while(|((s, _), _)| *s == source)
+            .filter(|((_, c), _)| c.get(..inner) == Some(inside))
+            .map(|(_, n)| *n)
+            .sum();
+        drawn.max(1)
+    }
+
+    /// The nodes every element written in a `map` callback made, by element and calls, counted
+    /// over the pieces on first need.
+    fn copy_counts(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+    ) -> Option<&BTreeMap<CopyKey, usize>> {
+        self.fill_pieces(files, tree);
+        let pieces = self.pieces.as_mut()?;
+        if pieces.copies.is_none() {
+            let mut total = BTreeMap::new();
+            for piece in pieces.by_node.values_mut() {
+                let made = copies_of(&piece.node, piece.shallow, &mut self.work);
+                add_copies(&mut total, &made);
+                piece.copies = Some(made);
+            }
+            pieces.copies = Some(total);
+        }
+        pieces.copies.as_ref()
+    }
+
+    /// The node at element path `element` and how many calls the slide that holds it was
+    /// built through (the nearest `Slide` above it or itself, none on no slide).
+    pub fn locate(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+        element: &str,
+    ) -> Option<(Shared, usize)> {
+        if tree.path.to_string() == element {
+            let calls = slide_calls_of(&[tree]);
+            return Some((Shared::from(tree.clone()), calls));
+        }
+        self.fill_pieces(files, tree);
+        let found = self.pieces.as_ref().and_then(|pieces| {
+            // The longest prefix of the path, cut at a step boundary, that a piece stands at.
+            let cuts = element
+                .match_indices('/')
+                .map(|(i, _)| i)
+                .chain(std::iter::once(element.len()))
+                .collect::<Vec<_>>();
+            cuts.iter().rev().find_map(|cut| {
+                let at = pieces.by_path.get(&element[..*cut])?;
+                pieces.by_node.get(at)
+            })
+        });
+        if let Some(piece) = found {
+            let (node, parent) = (piece.node.clone(), piece.parent.clone());
+            let mut chain: Vec<&Node> = vec![tree];
+            if let Some(parent) = &parent {
+                chain.push(parent);
+            }
+            let mut walked = 0;
+            let hit = find_in(&node, element, &mut chain, &mut walked);
+            self.work.nodes_walked += walked;
+            if let Some((hit, calls)) = hit {
+                return Some((hit, calls));
+            }
+        }
+        // No piece holds the element: a walk over the whole tree.
+        let mut walked = 0;
+        let mut chain = Vec::new();
+        let hit = find_node(tree, element, &mut chain, &mut walked);
+        self.work.nodes_walked += walked;
+        hit
+    }
+
+    /// The pieces part, its paths filled from the tree on first need.
+    fn fill_pieces(&mut self, files: &dyn ModuleText, tree: &Node) {
+        if self.pieces.is_none() {
+            self.pieces = Some(Pieces::default());
+            self.sync(files, tree, &BTreeSet::new());
+        }
+    }
+
+    /// The runs of every piece and of the root, filled on first need.
+    fn fill_runs(&mut self, files: &dyn ModuleText, tree: &Node) {
+        let Some(pieces) = self.pieces.as_mut() else {
+            return;
+        };
+        if pieces.runs.is_some() {
+            return;
+        }
+        let nodes: Vec<((usize, bool), Shared, bool)> = pieces
+            .by_node
+            .iter()
+            .map(|(at, p)| (*at, p.node.clone(), p.shallow))
+            .collect();
+        let mut runs = Runs::default();
+        for (at, node, shallow) in nodes {
+            let made = self.runs_of(files, &node, shallow);
+            add_runs(&mut runs.total, &made.runs);
+            if let Some(piece) = self.pieces.as_mut().and_then(|p| p.by_node.get_mut(&at)) {
+                piece.runs = Some(made);
+            }
+        }
+        runs.root = self.runs_of(files, tree, true).runs;
+        if let Some(pieces) = self.pieces.as_mut() {
+            pieces.runs = Some(runs);
+        }
+    }
+
+    /// Brings the pieces to `tree`: a piece whose node is the node it holds and none of whose
+    /// calls are `stale` is kept, the others are made.
+    fn sync(&mut self, files: &dyn ModuleText, tree: &Node, stale: &BTreeSet<CallKey>) {
+        let Some(mut pieces) = self.pieces.take() else {
+            return;
+        };
+        let with_runs = pieces.runs.is_some();
+        let with_copies = pieces.copies.is_some();
+        let mut seen = BTreeSet::new();
+        let mut wanted: Vec<(Shared, Option<Shared>, bool)> = Vec::new();
+        for child in &tree.children {
+            let Child::Node(c) = child else { continue };
+            wanted.push((c.clone(), None, true));
+            for grandchild in &c.children {
+                if let Child::Node(g) = grandchild {
+                    wanted.push((g.clone(), Some(c.clone()), false));
+                }
+            }
+        }
+        for (node, parent, shallow) in wanted {
+            let at = (node.as_ptr() as usize, shallow);
+            if !seen.insert(at) {
+                continue;
+            }
+            let kept = pieces
+                .by_node
+                .get(&at)
+                .is_some_and(|p| p.runs.as_ref().is_none_or(|r| r.calls.is_disjoint(stale)));
+            if kept {
+                // A grandchild stands under the child of the root it stands under now.
+                if let Some(piece) = pieces.by_node.get_mut(&at) {
+                    piece.parent = parent;
+                }
+                continue;
+            }
+            if let Some(old) = pieces.by_node.remove(&at) {
+                pieces.drop_piece(&old);
+            }
+            let path = node.path.to_string();
+            self.work.pieces_made += 1;
+            self.work.nodes_walked += 1;
+            let runs = with_runs.then(|| self.runs_of(files, &node, shallow));
+            if let (Some(r), Some(total)) = (&runs, pieces.runs.as_mut()) {
+                add_runs(&mut total.total, &r.runs);
+            }
+            let copies = with_copies.then(|| copies_of(&node, shallow, &mut self.work));
+            if let (Some(c), Some(total)) = (&copies, pieces.copies.as_mut()) {
+                add_copies(total, c);
+            }
+            pieces.by_path.insert(path.clone(), at);
+            pieces.by_node.insert(
+                at,
+                Piece {
+                    node,
+                    parent,
+                    shallow,
+                    path,
+                    runs,
+                    copies,
+                },
+            );
+        }
+        let gone: Vec<(usize, bool)> = pieces
+            .by_node
+            .keys()
+            .filter(|at| !seen.contains(at))
+            .copied()
+            .collect();
+        for at in gone {
+            if let Some(old) = pieces.by_node.remove(&at) {
+                pieces.drop_piece(&old);
+            }
+        }
+        if with_runs {
+            let root = self.runs_of(files, tree, true).runs;
+            if let Some(runs) = pieces.runs.as_mut() {
+                runs.root = root;
+            }
+        }
+        self.pieces = Some(pieces);
+    }
+
+    /// The runs the nodes of a piece were built through: `node` alone when `shallow`, else
+    /// every node under it too.
+    fn runs_of(&mut self, files: &dyn ModuleText, node: &Node, shallow: bool) -> PieceRuns {
+        let mut out = PieceRuns::default();
+        let mut stack = vec![node];
+        while let Some(n) = stack.pop() {
+            self.work.nodes_walked += 1;
+            for (i, c) in n.call_stack.iter().enumerate() {
+                out.calls.insert(key(c));
+                if let Some(target) = self.function_of(files, c) {
+                    let calls = n.call_stack[i..].iter().map(key).collect();
+                    let items = n.map_items.iter().skip(i + 1).cloned().collect();
+                    out.runs.entry(target).or_default().insert((calls, items));
+                }
+            }
+            if !shallow {
+                for c in &n.children {
+                    if let Child::Node(child) = c {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+impl Pieces {
+    /// Takes a piece's path, runs and copies out of the totals.
+    fn drop_piece(&mut self, piece: &Piece) {
+        if let (Some(copies), Some(total)) = (&piece.copies, self.copies.as_mut()) {
+            for (key, n) in copies {
+                if let Some(t) = total.get_mut(key) {
+                    *t -= n;
+                    if *t == 0 {
+                        total.remove(key);
+                    }
+                }
+            }
+        }
+        let at = (piece.node.as_ptr() as usize, piece.shallow);
+        if self.by_path.get(&piece.path) == Some(&at) {
+            self.by_path.remove(&piece.path);
+        }
+        if let (Some(runs), Some(total)) = (&piece.runs, self.runs.as_mut()) {
+            for (target, set) in &runs.runs {
+                if let Some(counts) = total.total.get_mut(target) {
+                    for run in set {
+                        if let Some(n) = counts.get_mut(run) {
+                            *n -= 1;
+                            if *n == 0 {
+                                counts.remove(run);
+                            }
+                        }
+                    }
+                    if counts.is_empty() {
+                        total.total.remove(target);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Modules {
+    /// The modules the module at `path` imports from or re-exports, resolved over the deck's
+    /// modules.
+    fn imports_of(&self, path: &str, text: &str, work: &mut SourceIndexWork) -> BTreeSet<String> {
+        work.modules_read += 1;
+        imported_specifiers(path, text)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|s| resolve_import(path, s, |c| self.paths.contains(c)))
+            .collect()
+    }
+
+    fn set_imports(&mut self, path: &str, now: BTreeSet<String>) {
+        for old in self.imports.remove(path).unwrap_or_default() {
+            if let Some(set) = self.importers.get_mut(&old) {
+                set.remove(path);
+            }
+        }
+        for target in &now {
+            self.importers
+                .entry(target.clone())
+                .or_default()
+                .insert(path.to_string());
+        }
+        self.imports.insert(path.to_string(), now);
+    }
+}
+
+fn add_runs(
+    total: &mut BTreeMap<Target, BTreeMap<Run, usize>>,
+    runs: &BTreeMap<Target, BTreeSet<Run>>,
+) {
+    for (target, set) in runs {
+        let counts = total.entry(target.clone()).or_default();
+        for run in set {
+            *counts.entry(run.clone()).or_insert(0) += 1;
+        }
+    }
+}
+
+/// The element and calls `node` was built from, for a node built in a `map` callback.
+fn copy_key(node: &Node) -> Option<CopyKey> {
+    if node.map_items.iter().all(Vec::is_empty) {
+        return None;
+    }
+    let source = node.source.as_ref()?;
+    Some((key(source), node.call_stack.iter().map(key).collect()))
+}
+
+/// The nodes of a piece built in a `map` callback, by element and calls: `node` alone when
+/// `shallow`, else every node under it too.
+fn copies_of(node: &Node, shallow: bool, work: &mut SourceIndexWork) -> BTreeMap<CopyKey, usize> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        work.nodes_walked += 1;
+        if let Some(k) = copy_key(n) {
+            *out.entry(k).or_insert(0) += 1;
+        }
+        if !shallow {
+            for c in &n.children {
+                if let Child::Node(child) = c {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn add_copies(total: &mut BTreeMap<CopyKey, usize>, copies: &BTreeMap<CopyKey, usize>) {
+    for (k, n) in copies {
+        *total.entry(k.clone()).or_insert(0) += n;
+    }
+}
+
+fn is_module(path: &str) -> bool {
+    typecore_doc::is_module(path)
+}
+
+/// The calls the nearest `Slide` of `chain` (outermost first) was built through.
+fn slide_calls_of(chain: &[&Node]) -> usize {
+    chain
+        .iter()
+        .rev()
+        .find(|n| n.component == "Slide")
+        .map_or(0, |n| n.call_stack.len())
+}
+
+/// The node at `element` under `node` (itself included), with the calls of the nearest
+/// `Slide` of `chain` and the nodes on the way.
+fn find_in<'a>(
+    node: &'a Shared,
+    element: &str,
+    chain: &mut Vec<&'a Node>,
+    walked: &mut u64,
+) -> Option<(Shared, usize)> {
+    *walked += 1;
+    let path = node.path.to_string();
+    if !element.starts_with(path.as_str()) {
+        return None;
+    }
+    chain.push(node);
+    if path == element {
+        let calls = slide_calls_of(chain);
+        chain.pop();
+        return Some((node.clone(), calls));
+    }
+    let found = node.children.iter().find_map(|c| match c {
+        Child::Node(n) => find_in(n, element, chain, walked),
+        Child::Text(_) => None,
+    });
+    chain.pop();
+    found
+}
+
+/// The node at `element` anywhere in `tree`, walking every node.
+fn find_node<'t>(
+    tree: &'t Node,
+    element: &str,
+    chain: &mut Vec<&'t Node>,
+    walked: &mut u64,
+) -> Option<(Shared, usize)> {
+    *walked += 1;
+    chain.push(tree);
+    if tree.path.to_string() == element {
+        let calls = slide_calls_of(chain);
+        chain.pop();
+        return Some((Shared::from(tree.clone()), calls));
+    }
+    let found = tree.children.iter().find_map(|c| match c {
+        Child::Node(n) => find_node(n, element, chain, walked),
+        Child::Text(_) => None,
+    });
+    chain.pop();
+    found
+}
