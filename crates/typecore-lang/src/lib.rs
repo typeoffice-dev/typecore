@@ -4,9 +4,11 @@
 mod arrange;
 pub mod ast;
 pub mod batch;
+mod catalog;
 mod check;
 pub mod check_kept;
 mod checking;
+mod children;
 mod data;
 mod edit;
 mod edited;
@@ -20,10 +22,12 @@ mod source_index;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
+pub use catalog::{CardPage, ComponentHit, get_component, score, search_components, words};
 pub use check::{Analyser, Analysis, Caches, Checked, Checker, Outcome, Reuse, finish};
 pub use checking::{
     Answers, CheckOf, CheckSource, ProductAnswer, ProductCheck, ProductChecks, Run, Wants,
 };
+pub use children::{AllowedChildren, allowed_children};
 pub use data::{
     DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
     data_value,

@@ -17,6 +17,7 @@ pub mod alternate;
 pub mod authored;
 pub mod batch;
 pub mod boxes;
+pub mod catalog;
 pub mod compatibility;
 mod corrected;
 pub mod diagnostic;
