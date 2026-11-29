@@ -7,6 +7,7 @@
 //! product a module is indexed against ([`ModuleIndexes::new`]).
 
 mod built;
+mod chain;
 mod changed;
 mod config;
 #[cfg(not(target_arch = "wasm32"))]
@@ -36,6 +37,7 @@ use std::io;
 use std::path::Path;
 
 pub use built::Built;
+pub use chain::{ChainError, EmbeddedSource, OwnFaces, own_faces, require_readable, text_resolver};
 pub use changed::Changed;
 pub use config::{
     Kept, ProfilePaths, ReviewSettings, profiles, read_config, variables_findings, variables_module,
