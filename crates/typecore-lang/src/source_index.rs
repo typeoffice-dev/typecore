@@ -550,8 +550,9 @@ impl SourceIndex {
         pieces.copies.as_ref()
     }
 
-    /// The node at element path `element` and how many calls the slide that holds it was
-    /// built through (the nearest `Slide` above it or itself, none on no slide).
+    /// The node at element path `element` and how many calls the page that holds it was
+    /// built through (the nearest element of the product's page component above it or itself,
+    /// none on no page).
     pub fn locate(
         &mut self,
         files: &dyn ModuleText,
@@ -559,7 +560,7 @@ impl SourceIndex {
         element: &str,
     ) -> Option<(Shared, usize)> {
         if tree.path.to_string() == element {
-            let calls = slide_calls_of(&[tree]);
+            let calls = page_calls_of(&[tree], self.product.page_component());
             return Some((Shared::from(tree.clone()), calls));
         }
         self.fill_pieces(files, tree);
@@ -582,7 +583,8 @@ impl SourceIndex {
                 chain.push(parent);
             }
             let mut walked = 0;
-            let hit = find_in(&node, element, &mut chain, &mut walked);
+            let page = self.product.page_component();
+            let hit = find_in(&node, element, page, &mut chain, &mut walked);
             self.work.nodes_walked += walked;
             if let Some((hit, calls)) = hit {
                 return Some((hit, calls));
@@ -591,7 +593,8 @@ impl SourceIndex {
         // No piece holds the element: a walk over the whole tree.
         let mut walked = 0;
         let mut chain = Vec::new();
-        let hit = find_node(tree, element, &mut chain, &mut walked);
+        let page = self.product.page_component();
+        let hit = find_node(tree, element, page, &mut chain, &mut walked);
         self.work.nodes_walked += walked;
         hit
     }
@@ -857,20 +860,22 @@ fn is_module(path: &str) -> bool {
     typecore_doc::is_module(path)
 }
 
-/// The calls the nearest `Slide` of `chain` (outermost first) was built through.
-fn slide_calls_of(chain: &[&Node]) -> usize {
+/// The calls the nearest element of the component `page` in `chain` (outermost first) was
+/// built through.
+fn page_calls_of(chain: &[&Node], page: &str) -> usize {
     chain
         .iter()
         .rev()
-        .find(|n| n.component == "Slide")
+        .find(|n| n.component == page)
         .map_or(0, |n| n.call_stack.len())
 }
 
 /// The node at `element` under `node` (itself included), with the calls of the nearest
-/// `Slide` of `chain` and the nodes on the way.
+/// element of the component `page` in `chain` and the nodes on the way.
 fn find_in<'a>(
     node: &'a Shared,
     element: &str,
+    page: &str,
     chain: &mut Vec<&'a Node>,
     walked: &mut u64,
 ) -> Option<(Shared, usize)> {
@@ -881,12 +886,12 @@ fn find_in<'a>(
     }
     chain.push(node);
     if path == element {
-        let calls = slide_calls_of(chain);
+        let calls = page_calls_of(chain, page);
         chain.pop();
         return Some((node.clone(), calls));
     }
     let found = node.children.iter().find_map(|c| match c {
-        Child::Node(n) => find_in(n, element, chain, walked),
+        Child::Node(n) => find_in(n, element, page, chain, walked),
         Child::Text(_) => None,
     });
     chain.pop();
@@ -897,18 +902,19 @@ fn find_in<'a>(
 fn find_node<'t>(
     tree: &'t Node,
     element: &str,
+    page: &str,
     chain: &mut Vec<&'t Node>,
     walked: &mut u64,
 ) -> Option<(Shared, usize)> {
     *walked += 1;
     chain.push(tree);
     if tree.path.to_string() == element {
-        let calls = slide_calls_of(chain);
+        let calls = page_calls_of(chain, page);
         chain.pop();
         return Some((Shared::from(tree.clone()), calls));
     }
     let found = tree.children.iter().find_map(|c| match c {
-        Child::Node(n) => find_node(n, element, chain, walked),
+        Child::Node(n) => find_node(n, element, page, chain, walked),
         Child::Text(_) => None,
     });
     chain.pop();
