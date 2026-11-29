@@ -1,11 +1,11 @@
-//! Batch generation (`docs/design/deck-inputs.md`, 「일괄 생성」): one deck file for each
-//! row of a data file, made by setting the deck's document variables to the row's values.
+//! Batch generation (`docs/design/deck-inputs.md`, 「일괄 생성」): one document file for each
+//! row of a data file, made by setting the document's variables to the row's values.
 //!
 //! Rows are checked and written one after another. A row differs from the row before it in
 //! the variables module alone, so each row is one incremental build told that one file
-//! changed: the memo takes every slide that does not read a changed variable from the build
+//! changed: the memo takes every part that does not read a changed variable from the build
 //! before, and the build of a row is let go before the next row's starts. A row keeps its
-//! diagnostics, not its deck.
+//! diagnostics, not its document.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -48,7 +48,7 @@ impl Combo {
     }
 }
 
-/// What `sg batch` is told besides the settings file; each field that is given takes
+/// What a batch run is told besides the settings file; each field that is given takes
 /// precedence over the settings.
 #[derive(Debug, Clone, Default)]
 pub struct BatchOptions {
@@ -59,7 +59,7 @@ pub struct BatchOptions {
     /// File row numbers, both included: only these rows are checked and written.
     pub rows: Option<(usize, usize)>,
     pub existing: Option<BatchExisting>,
-    /// The folder the files go to, a path from the deck folder.
+    /// The folder the files go to, a path from the document folder.
     pub out: Option<String>,
     /// Keys of the `held` rows that are written all the same.
     pub include_held: Vec<String>,
@@ -69,9 +69,9 @@ pub struct BatchOptions {
 pub trait BatchSink {
     /// Whether a file of this name is in the output folder already.
     fn exists(&mut self, file: &str) -> bool;
-    /// Writes the deck `built` from `files` as `file`, in `format`. `faces` holds the deck's
-    /// own faces the row's build parsed, for a drawing of `built` to take rather than parse
-    /// again.
+    /// Writes the document `built` from `files` as `file`, in `format`. `faces` holds the
+    /// document's own faces the row's build parsed, for a drawing of `built` to take rather
+    /// than parse again.
     fn write(
         &mut self,
         file: &str,
@@ -88,7 +88,7 @@ pub trait BatchSink {
 pub enum RowStatus {
     /// Nothing to hold it back.
     Ok,
-    /// Text overflows, an element overlaps or leaves the slide, or a translation is missing:
+    /// Text overflows, an element overlaps or leaves its page, or a translation is missing:
     /// not written unless the run includes it.
     Held,
     /// An error: not written.
@@ -116,7 +116,7 @@ pub struct FileReport {
 pub struct RowDiagnostic {
     pub code: Code,
     pub severity: Severity,
-    /// The key of the slide the element stands on.
+    /// The key of the page the element stands on.
     #[serde(rename = "slide", skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
     /// Where the element stands in the evaluated tree.
@@ -137,7 +137,7 @@ impl RowDiagnostic {
             .as_ref()
             .map(|e| &e.path)
             .filter(|p| !p.is_empty());
-        let slide = path.and_then(|p| {
+        let on = path.and_then(|p| {
             p.0.iter()
                 .find_map(|step| match (&step.name, step.component.as_str()) {
                     (StepName::Key(k), component) if component == page => Some(k.clone()),
@@ -147,7 +147,7 @@ impl RowDiagnostic {
         RowDiagnostic {
             code: d.code,
             severity: d.severity,
-            page: slide,
+            page: on,
             element: path.map(ToString::to_string),
             message: d.message.clone(),
             actual: d.actual.clone(),
@@ -167,7 +167,7 @@ pub struct RowReport {
     pub variant: String,
     pub status: RowStatus,
     pub diagnostics: Vec<RowDiagnostic>,
-    /// Why the deck of the row could not be checked to the end, where what stopped it
+    /// Why the document of the row could not be checked to the end, where what stopped it
     /// carries no code.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
@@ -194,29 +194,29 @@ impl RowReport {
 }
 
 /// What the builds of the run did, summed over its rows: the incremental path keeps a row
-/// from writing the slides its values do not reach.
+/// from writing the parts its values do not reach.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct BatchWork {
     /// Modules transformed.
     pub transforms: u64,
-    /// Slides the registry wrote.
+    /// Parts the build wrote.
     #[serde(rename = "slides_built")]
     pub parts_built: u64,
-    /// Slides taken from the build of the row before.
+    /// Parts taken from the build of the row before.
     #[serde(rename = "slides_reused")]
     pub parts_reused: u64,
     /// Modules run again by the evaluations after the first.
     pub modules_rerun: u64,
-    /// Slides whose texts the review measured; a slide that reads no changed variable keeps
+    /// Parts whose texts the review measured; a part that reads no changed variable keeps
     /// the measures of the row before.
     #[serde(rename = "slides_measured")]
     pub parts_measured: u64,
 }
 
-/// What `sg batch` found and did.
+/// What a batch run found and did.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct BatchReport {
-    /// The folder the files go to, a path from the deck folder.
+    /// The folder the files go to, a path from the document folder.
     pub out: String,
     /// Settings problems (`batch-invalid`) that stopped the run before any row, and warnings
     /// about the data (`batch-range-below`).
@@ -317,9 +317,9 @@ fn kind_name(m: &settings::Mapped) -> &'static str {
     }
 }
 
-/// Checks every selected row of the deck `files` and, unless `options.check`, writes the
+/// Checks every selected row of the document `files` and, unless `options.check`, writes the
 /// files of the rows that are `ok` (and the `held` ones `options.include_held` names)
-/// through `sink`. `files` holds the deck folder with its data files.
+/// through `sink`. `files` holds the document folder with its data files.
 pub fn batch(
     product: &'static dyn ProductLang,
     files: &Files,
@@ -333,7 +333,7 @@ pub fn batch(
     };
     let page = product.page_component();
     let mut analyser = Analyser::new(product);
-    let mut deck = files.clone();
+    let mut document = files.clone();
     let mut analysed = false;
     let mut rows = Vec::new();
     let (mut written, mut skipped, mut not_made) = (0, 0, 0);
@@ -386,7 +386,7 @@ pub fn batch(
             }
             let mut changed = BTreeSet::new();
             if let Some((path, text)) = module {
-                deck.insert(path.clone(), text.into_bytes());
+                document.insert(path.clone(), text.into_bytes());
                 changed.insert(path);
             }
             let told = if analysed {
@@ -397,7 +397,7 @@ pub fn batch(
             analysed = true;
             let analysis = analyser.analyse_variant(
                 &told,
-                &deck,
+                &document,
                 product.entry(),
                 fonts,
                 Wants::default(),
@@ -444,7 +444,7 @@ pub fn batch(
                         skipped += 1;
                         FileOutcome::Skipped
                     } else {
-                        match sink.write(&file, format, built, &deck, analyser.deck_faces()) {
+                        match sink.write(&file, format, built, &document, analyser.deck_faces()) {
                             Ok(()) => {
                                 written += 1;
                                 FileOutcome::Written
