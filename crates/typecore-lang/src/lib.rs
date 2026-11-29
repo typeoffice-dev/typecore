@@ -8,10 +8,12 @@ mod check;
 pub mod check_kept;
 mod checking;
 mod data;
+mod edited;
 mod error;
 pub mod fixes;
 mod product;
 mod rekey;
+mod safe;
 mod source;
 mod source_index;
 mod units;
@@ -25,10 +27,12 @@ pub use data::{
     DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
     data_value,
 };
+pub use edited::{edited, identity, opened, refusing};
 pub use error::{CheckReport, ProductQueryError, QueryError};
 pub use fixes::{number, safe_paths};
 pub use product::{LangConfig, ProductLang, StructureValue};
 pub use rekey::{Rekeyed, rekey_edits};
+pub use safe::{FixOutcome, FixResult, apply_safe_fixes, fix_document};
 pub use source::{
     Chip, ComputedReason, LiteralForm, ValueSource, VariantValue, component_props, value_source,
     value_source_in,
