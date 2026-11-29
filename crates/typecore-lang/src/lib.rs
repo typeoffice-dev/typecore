@@ -8,6 +8,7 @@ mod check;
 pub mod check_kept;
 mod checking;
 mod data;
+mod edit;
 mod edited;
 mod error;
 pub mod fixes;
@@ -27,6 +28,7 @@ pub use data::{
     DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
     data_value,
 };
+pub use edit::{EditOutcome, Edits, Keep, LiveDocument, apply_edit};
 pub use edited::{edited, identity, opened, refusing};
 pub use error::{CheckReport, ProductQueryError, QueryError};
 pub use fixes::{number, safe_paths};
