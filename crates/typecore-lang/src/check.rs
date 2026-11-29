@@ -310,6 +310,11 @@ impl Analyser {
         &self.caches
     }
 
+    /// How many parts had their texts measured rather than taken from what the checks keep.
+    pub fn parts_measured(&self) -> u64 {
+        self.caches.product.measured()
+    }
+
     /// The tree the last build evaluated to.
     pub fn tree(&self) -> Option<&Node> {
         self.memo.evaluated().map(|e| &e.root)
