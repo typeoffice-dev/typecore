@@ -1,8 +1,9 @@
 //! Safe fixes applied unasked, each only after the judgement of 「수정안의 등급」
-//! (`docs/design/agent-authoring.md`): the deck rebuilt with the fix alone differs from the
-//! deck before it only under the paths the fix's code declares (`same_deck` at
-//! `Tier::Field`), and has no diagnostic the deck did not have. `sg check --fix` and
-//! `apply_edit` apply the fixes that pass; one that does not is reported `MaybeIncorrect`.
+//! (`docs/design/agent-authoring.md`): the document rebuilt with the fix alone differs from
+//! the document before it only under the paths the fix's code declares
+//! ([`ProductLang::same_document`] at `Tier::Field`), and has no diagnostic the document did
+//! not have. A product's fix command and `apply_edit` apply the fixes that pass; one that does
+//! not is reported `MaybeIncorrect`.
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -23,7 +24,7 @@ pub struct FixResult {
     pub fix: Fix,
     /// Whether the fix was applied.
     pub applied: bool,
-    /// Where the deck with the fix differed outside the paths the code declares.
+    /// Where the document with the fix differed outside the paths the code declares.
     pub differences: Vec<Difference>,
     /// The diagnostics the fix brought in.
     pub brought_in: Vec<Diagnostic>,
@@ -32,14 +33,14 @@ pub struct FixResult {
     pub unjudged: Option<String>,
 }
 
-/// What `sg check --fix` came to.
+/// What a product's fix command came to.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct FixOutcome {
-    /// Every safe fix of the deck, applied or not.
+    /// Every safe fix of the document, applied or not.
     pub fixes: Vec<FixResult>,
-    /// The files the applied fixes change, by deck path.
+    /// The files the applied fixes change, by path in the document folder.
     pub changed: Vec<String>,
-    /// The check of the deck with the applied fixes.
+    /// The check of the document with the applied fixes.
     pub check: CheckReport,
 }
 
@@ -51,7 +52,7 @@ fn safe_fix(d: &Diagnostic) -> Option<&Fix> {
     }
 }
 
-/// Judges one safe fix against the deck of `base`, built from `files`, each run of the files
+/// Judges one safe fix against the document of `base`, built from `files`, each run of the files
 /// with the fix made by `run`.
 fn judge(
     product: &dyn ProductLang,
@@ -79,7 +80,7 @@ fn judge(
     let Some(before) = &base.built else {
         return unjudged(
             result,
-            "the deck does not build, so no model to compare with",
+            "the document does not build, so no model to compare with",
         );
     };
     let Some(paths) = safe_paths(d.code, d.prop.as_deref()) else {
@@ -102,7 +103,7 @@ fn judge(
     let after = run(&fixed);
     result.brought_in = opened(&base.report.diagnostics, &after.report.diagnostics);
     let Some(after_built) = &after.built else {
-        return unjudged(result, "the deck with the fix does not build");
+        return unjudged(result, "the document with the fix does not build");
     };
     let declared = paths
         .iter()
@@ -117,7 +118,7 @@ fn judge(
     result
 }
 
-/// Judges every safe fix among `candidates`, diagnostics of the deck `base` was built from
+/// Judges every safe fix among `candidates`, diagnostics of the document `base` was built from
 /// `files`, and applies those that pass together, each run of fixed files made by `run`. Two
 /// passing fixes whose edits overlap keep the first. Returns the judgements and, when any fix
 /// was applied, the fixed files and the paths they change.
@@ -149,8 +150,8 @@ pub fn apply_safe_fixes(
     }
     match edited(files, &chosen) {
         Ok((fixed, changed)) => {
-            // Fixes that each pass alone may still meet: the deck with all of them has no
-            // diagnostic the deck did not have, or none is applied.
+            // Fixes that each pass alone may still meet: the document with all of them has no
+            // diagnostic the document did not have, or none is applied.
             let together = run(&fixed);
             let brought_in = opened(&base.report.diagnostics, &together.report.diagnostics);
             if brought_in.is_empty() {
@@ -168,7 +169,7 @@ pub fn apply_safe_fixes(
     }
 }
 
-/// The safe fixes of the deck `files`, each judged and those that pass applied, every run of
+/// The safe fixes of the document `files`, each judged and those that pass applied, every run of
 /// the files made by `run`. Returns the outcome and, when a fix was applied, the fixed files.
 pub fn fix_document(
     product: &dyn ProductLang,
