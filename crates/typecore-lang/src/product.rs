@@ -71,4 +71,8 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     /// product's structure components writes it from the document's structure; `None` for a
     /// value no structure component writes.
     fn structure_value(&self, tree: &Node, node: &Node, path: &[String]) -> Option<StructureValue>;
+    /// The component whose element is one page of the document. The value source query counts
+    /// a literal as shared only when it is in a function component called below the nearest
+    /// such element.
+    fn page_component(&self) -> &'static str;
 }
