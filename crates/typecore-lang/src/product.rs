@@ -5,8 +5,10 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use serde_json::Value;
+use slideglance_font::AppFonts;
 use typecore_author::Product as AuthorProduct;
 use typecore_author::edit::Patch;
 use typecore_doc::variants::VariantEvaluated;
@@ -16,7 +18,7 @@ use typecore_registry::glossary::GlossaryFile;
 use typecore_registry::variants::VariantSelection;
 use typecore_registry::{Diagnostic, Node, Source};
 
-use crate::{ProductChecks, QueryError};
+use crate::{ProductAnswer, ProductChecks, QueryError, Run};
 
 /// The members of a document's configuration the shared queries read.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -121,4 +123,27 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     ///
     /// The differences, where there are any.
     fn same_document(&self, a: &Built, b: &Built, tier: &Tier) -> Result<(), Vec<Difference>>;
+    /// One run of `files` in full: the evaluation from the entry module `entry`, the build,
+    /// and the check of what it built, measuring text in `fonts`.
+    fn run(&self, files: &Files, entry: &str, fonts: Option<&Arc<AppFonts>>) -> Run;
+    /// The findings of the designs of the document's own components among the files `written`
+    /// names, as the product's validation finds them, `tree` the tree the files evaluated to
+    /// where they did.
+    fn component_findings(
+        &self,
+        files: &Files,
+        tree: Option<&Node>,
+        fonts: Option<&Arc<AppFonts>>,
+        written: &[String],
+    ) -> Vec<Diagnostic>;
+    /// The product's report of what kept edits changed, from `before` (a run of
+    /// `before_files`) to `after` (a run of `after_files`); none where either did not build.
+    fn edit_diff(
+        &self,
+        before: &Run,
+        before_files: &Files,
+        after: &Run,
+        after_files: &Files,
+        fonts: Option<&Arc<AppFonts>>,
+    ) -> Option<Box<dyn ProductAnswer>>;
 }
