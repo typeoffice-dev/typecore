@@ -21,6 +21,7 @@ mod memo;
 mod model;
 mod modules;
 mod picture;
+mod placed;
 mod product;
 mod same;
 mod sources;
@@ -53,6 +54,7 @@ pub use memo::{FontsSeen, Memo, STUB_MIN_BYTES, Work};
 pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use picture::pixel_size;
+pub use placed::{DiagnosticPlace, ElementDescription, PlacedDiagnostic};
 pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
 pub use same::{Difference, FieldPath, Tier, ValueOrigin};
 #[cfg(not(target_arch = "wasm32"))]
