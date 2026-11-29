@@ -1,6 +1,8 @@
 //! Positions in a text as the protocol counts them (lines from 0, columns in UTF-16 code
 //! units), the edits a text took since a build, and file URIs.
 
+// Byte ranges of a source, beside the protocol's line and character `Range`.
+use std::ops::Range as ByteRange;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -52,7 +54,7 @@ impl LineIndex {
         Position::new(to_u32(line), to_u32(column))
     }
 
-    pub fn range(&self, text: &str, bytes: std::ops::Range<usize>) -> Range {
+    pub fn range(&self, text: &str, bytes: ByteRange<usize>) -> Range {
         Range::new(
             self.position(text, bytes.start),
             self.position(text, bytes.end),
@@ -70,7 +72,7 @@ pub fn source_offset(text: &str, line: u32, column: u32) -> Option<usize> {
 }
 
 /// The byte range of a source in `text`.
-pub fn source_range(text: &str, source: &Source) -> Option<std::ops::Range<usize>> {
+pub fn source_range(text: &str, source: &Source) -> Option<ByteRange<usize>> {
     let start = source_offset(text, source.line, source.column)?;
     let end = source_offset(text, source.end_line, source.end_column).unwrap_or(start);
     Some(start..end.max(start))
