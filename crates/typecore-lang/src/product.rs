@@ -10,11 +10,11 @@ use serde_json::Value;
 use typecore_author::Product as AuthorProduct;
 use typecore_author::edit::Patch;
 use typecore_doc::variants::VariantEvaluated;
-use typecore_doc::{DocError, Files, Memo, ProfilePaths};
+use typecore_doc::{Built, Difference, DocError, FieldPath, Files, Memo, ProfilePaths, Tier};
 use typecore_model::assets::DeckFiles;
 use typecore_registry::glossary::GlossaryFile;
 use typecore_registry::variants::VariantSelection;
-use typecore_registry::{Diagnostic, Node};
+use typecore_registry::{Diagnostic, Node, Source};
 
 use crate::{ProductChecks, QueryError};
 
@@ -113,4 +113,12 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     /// of the texts: a file only the queries read, or a record that reaches the build as a
     /// module does.
     fn read_beside_measures(&self, path: &str) -> bool;
+    /// The model path of the element written at `source` in `built`, where one is.
+    fn element_field_path(&self, built: &Built, source: &Source) -> Option<FieldPath>;
+    /// Whether the documents `a` and `b` are the same at `tier`, or where they differ.
+    ///
+    /// # Errors
+    ///
+    /// The differences, where there are any.
+    fn same_document(&self, a: &Built, b: &Built, tier: &Tier) -> Result<(), Vec<Difference>>;
 }
