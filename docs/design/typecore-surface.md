@@ -107,8 +107,22 @@ pub trait PageDrawing: Answers + Send + Sync {
 pub trait PageDrawer {
     type Drawing: PageDrawing;
     fn page_key(&self, page: usize) -> Option<&str>;
+    fn page_size(&self, page: usize) -> Option<(f64, f64)>;
+    fn draw(&self, page: usize, asked: DrawnFor) -> Result<Self::Drawing, CanvasError>;
+    /// An element drawn alone with the edits of its words not built yet (edit mode's typing).
+    fn compose(&self, page: usize, composing: &Composing<'_>, asked: DrawnFor)
+        -> Result<Option<Rendered>, CanvasError>;
+}
+
+/// What the canvas asks of a page a product plays: what its drawing records, whether it rests,
+/// and the drawing of a position in the frame or ahead. TypeSlides' show implements it over its
+/// played layers, which keep their own textures and budget.
+pub trait Scene<D: PageDrawing> {
     fn drawn_for(&self) -> DrawnFor;
-    fn draw(&self, page: usize) -> Result<Self::Drawing, CanvasError>;
+    fn is_change(&self) -> bool;
+    fn rests(&self, key: &str, kept: Option<&D>) -> bool;
+    fn leave(&self, id: Id);
+    // paint, prepare, prepare_played: draw the position on the page's drawing.
 }
 
 /// Why the canvas could not draw a page: the shared reasons, and the product's own behind
@@ -183,7 +197,8 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Need::Ahead`로 요�
 캐시가 그림을 다시 쓰는 조건은 같은 쪽 번호에서 그린 그림이고, 그 그림이 기록한 것(`DrawnFor`)이 요청을 덮을 때다. 그림을 형식으로
 보관하므로 제품 코드가 자기 그림을 읽을 때 형식 변환이 없고, 글자 하나의 편집에 할당이 늘지 않는다.
 
-쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼 화면을 `Surface`로 구현하고, `drawing`이 재생 중인 장면의 그리기 목록을 돌려준다.
+쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼를 `Scene`으로 구현하고, 캔버스는 재생 중인 장면을 그 `Scene`에 그리게 한다.
+쇼의 장면은 겹(layer)마다 텍스처와 예산을 따로 두므로, 프레임마다 그리기 목록 하나를 돌려받아 다시 래스터화하지 않는다.
 그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 제품이 요소를 그리는 순서다
 ([typecore-drawing-element.md](typecore-drawing-element.md)).
 
