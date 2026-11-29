@@ -20,6 +20,7 @@ pub mod fill;
 pub mod frame_content;
 pub mod geometry;
 pub mod inheritance;
+pub mod merge;
 pub mod model3d;
 pub mod picture;
 pub mod picture_data;
