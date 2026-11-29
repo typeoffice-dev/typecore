@@ -1,4 +1,4 @@
-//! The edits stated by what they do to the deck's code, lowered to source edits through the
+//! The edits stated by what they do to the document's code, lowered to source edits through the
 //! patches of `typecore_author::edit` and the provenance of the evaluated tree.
 
 use typecore_author::edit::{
@@ -22,12 +22,12 @@ pub fn failed(e: EditError) -> QueryError {
     QueryError::edit(e.0)
 }
 
-/// The text of a deck file, for the readers provenance takes.
+/// The text of a document file, for the readers provenance takes.
 pub fn reader<'f>(files: &'f Files) -> impl Fn(&str) -> Option<&'f str> {
     move |p: &str| files.get(p).and_then(|b| std::str::from_utf8(b).ok())
 }
 
-/// The deck's modules by path and text.
+/// The document's modules by path and text.
 pub fn modules(files: &Files) -> Vec<(&str, &str)> {
     files
         .iter()
@@ -41,7 +41,7 @@ pub fn modules(files: &Files) -> Vec<(&str, &str)> {
 }
 
 /// `patches` as source edits. A patch that creates a file makes it hold the patch's text, so
-/// the file must not be in the deck; any other patch must name a file the deck has.
+/// the file must not be in the document; any other patch must name a file the document has.
 pub fn source_edits(
     product: &dyn ProductLang,
     files: &Files,
@@ -67,11 +67,11 @@ pub fn source_edits(
                 delete: false,
             }),
             (Some(_), true) => Err(QueryError::edit(format!(
-                "{}: the deck has this file already",
+                "{}: the document has this file already",
                 p.file
             ))),
             (None, false) => Err(QueryError::edit(format!(
-                "{}: no such file in the deck",
+                "{}: no such file in the document",
                 p.file
             ))),
         })
@@ -250,7 +250,7 @@ pub fn param_range(
     ))
 }
 
-/// The patch that makes the deck config name `module` as the variables module: a new config
+/// The patch that makes the configuration name `module` as the variables module: a new config
 /// file, or the key put first in the config's object.
 fn config_key(product: &dyn ProductLang, files: &Files, module: &str) -> Result<Patch, QueryError> {
     let entry = format!(
@@ -482,7 +482,7 @@ pub(super) fn lower(
                 .ok()
                 .and_then(|c| c.variables)
                 .ok_or_else(|| {
-                    QueryError::edit("the deck config names no variables module".into())
+                    QueryError::edit("the configuration names no variables module".into())
                 })?;
             let change = VariableChange {
                 label: label.clone(),
@@ -499,7 +499,7 @@ pub(super) fn lower(
                 .ok()
                 .and_then(|c| c.variables)
                 .ok_or_else(|| {
-                    QueryError::edit("the deck config names no variables module".into())
+                    QueryError::edit("the configuration names no variables module".into())
                 })?;
             let mut found = Vec::new();
             for u in uses {

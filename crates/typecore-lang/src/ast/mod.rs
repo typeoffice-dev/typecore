@@ -1,6 +1,6 @@
 //! Edits stated by element and prop (`AstEdit`), lowered to source edits through the source
 //! ranges of the element they name (`docs/design/agent-authoring.md`, 「편집 검사」), and
-//! edits stated by what they do to the deck's code, lowered through the patches
+//! edits stated by what they do to the document's code, lowered through the patches
 //! `typecore_author::edit` and the provenance of the evaluated tree give.
 
 mod expand;
@@ -26,7 +26,7 @@ use crate::{ProductLang, QueryError};
 #[serde(untagged)]
 pub enum Target {
     Path {
-        /// `Presentation[0]/Slide["plan"]/TextBox[1]`.
+        /// The element path, as a diagnostic gives it.
         element: String,
     },
     At {
@@ -81,8 +81,8 @@ pub enum AstEdit {
         target: Target,
     },
     /// Writes the element's tag as `to`, in its opening and closing tags, and imports `to`
-    /// where the module does not yet, from `@slideglance/library` for a library contract's
-    /// tag and from `@slideglance/components` otherwise: an alias tag becomes its
+    /// where the module does not yet, from the product's library package for a library
+    /// contract's tag and from its components package otherwise: an alias tag becomes its
     /// component's tag, a call another component's (`docs/design/component-model.md`,
     /// 「바꾸기」).
     RenameTag {
@@ -168,17 +168,17 @@ pub enum AstEdit {
         #[serde(default)]
         params: Vec<ParamValue>,
     },
-    /// Renames the binding named at the position, with its uses across the deck.
+    /// Renames the binding named at the position, with its uses across the document.
     Rename {
         file: String,
         line: u32,
         column: u32,
         to: String,
     },
-    /// Creates the document variable `name` in the deck's variables module, with its
+    /// Creates the document variable `name` in the document's variables module, with its
     /// `@variable` comment: `label`, `kind`, and for a date its `format` and `date`, from
     /// which its value is written. A text or number variable takes `value`, a string or
-    /// number literal (the literal of the first use when none). A deck whose config names no
+    /// number literal (the literal of the first use when none). A document whose config names no
     /// variables module gets `module` (`variables.ts` when none) and the config key naming
     /// it. Each use's literal is pointed at the variable.
     CreateVariable {
@@ -226,14 +226,14 @@ pub enum AstEdit {
         value: String,
     },
     /// Pins library contracts (key the component, `KpiTile`) and designs (key the component
-    /// and design, `KpiTile/headline`) to versions in the deck config's `library`. The deck
-    /// config is created when the deck has none; a team component's pin keeps its team.
+    /// and design, `KpiTile/headline`) to versions in the configuration's `library`. The
+    /// configuration is created when the document has none; a team component's pin keeps its team.
     SetLibraryPins {
         pins: Vec<LibraryPin>,
     },
 }
 
-/// One pin of the deck config's `library`.
+/// One pin of the configuration's `library`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct LibraryPin {
     pub key: String,
@@ -324,7 +324,7 @@ pub fn node_at<'n>(tree: &'n Node, path: &str) -> Option<&'n Node> {
     })
 }
 
-/// The source text of a deck file.
+/// The source text of a document file.
 pub fn text<'f>(
     product: &dyn ProductLang,
     files: &'f Files,
@@ -334,12 +334,12 @@ pub fn text<'f>(
     // edit changes: the call's props are what an edit writes.
     if product.author().library.design_module(file).is_some() {
         return Err(QueryError::edit(format!(
-            "{file} is a library design, which is no deck source: edit the props of its call"
+            "{file} is a library design, which is no document source: edit the props of its call"
         )));
     }
     let bytes = files
         .get(file)
-        .ok_or_else(|| QueryError::edit(format!("{file}: no such file in the deck")))?;
+        .ok_or_else(|| QueryError::edit(format!("{file}: no such file in the document")))?;
     std::str::from_utf8(bytes).map_err(|_| QueryError::edit(format!("{file}: not UTF-8")))
 }
 
@@ -410,7 +410,7 @@ pub fn with_leading_space(source: &str, range: &Range<usize>) -> Range<usize> {
 }
 
 /// `edits` as source edits against `files`, the elements they name found in `tree` (the
-/// deck's evaluated tree) or at their source positions.
+/// document's evaluated tree) or at their source positions.
 pub fn lower(
     product: &dyn ProductLang,
     files: &Files,
@@ -418,7 +418,7 @@ pub fn lower(
     edits: &[AstEdit],
 ) -> Result<Vec<SourceEdit>, QueryError> {
     let mut out = Vec::new();
-    // The pins of a request are written together, as the one patch of the deck config.
+    // The pins of a request are written together, as the one patch of the configuration.
     let pins: Vec<LibraryPin> = edits
         .iter()
         .filter_map(|e| match e {
@@ -555,7 +555,7 @@ pub fn lower(
                     }
                     out.push(source_edit(file, source, start..end, to.clone()));
                 }
-                // `@slideglance/components` exports the library's tags too, so an import of
+                // The components package exports the library's tags too, so an import of
                 // either serves; a tag the module lacks comes from the package that declares it.
                 let components = product.author().components;
                 let (runtime, library) = (components.package, components.library);
@@ -629,8 +629,8 @@ pub fn lower(
 }
 
 /// The imports the module `file` needs for the components the JSX `tsx` (of an `Append`, an
-/// `Insert` or a `Replace`) opens that it does not bind: a library contract's tag from
-/// `@slideglance/library`, any other registered component from its entry point, the one a
+/// `Insert` or a `Replace`) opens that it does not bind: a library contract's tag from the
+/// library package, any other registered component from its entry point, the one a
 /// module in the file's own numbers takes where the module holds the import marker. A name
 /// bound from any entry point of its component is bound.
 fn tag_imports(
