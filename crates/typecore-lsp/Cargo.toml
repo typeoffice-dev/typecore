@@ -1,6 +1,6 @@
 [package]
 name = "typecore-lsp"
-description = "The language server every product shares: protocol positions, the edits made to an open text, and the structure index moved over them"
+description = "The language server every product shares: its message loop over a product's queries, protocol positions, and the structure index moved over an open text's edits"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+crossbeam-channel.workspace = true
+lsp-server.workspace = true
 lsp-types.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json = "1"
+slideglance-font.workspace = true
 typecore-author.workspace = true
+typecore-doc.workspace = true
+typecore-lang.workspace = true
 typecore-registry.workspace = true

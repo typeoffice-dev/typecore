@@ -33,7 +33,7 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
   매크로(`presentation_package!`, `presentation_library!`)에 하위 경로를 이어 만든다.
 - 편리 컴포넌트, 라이브러리 컴포넌트의 계약과 디자인, 키트, 계획 파일, 슬라이드 패턴은 슬라이드를 그리는 내용이다.
 - 언어 서버의 완성 항목은 슬라이드 레이아웃 아이디와 개체 틀의 `type`, `idx`를 채운다(`slideglance_lsp::PRESENTATION_COMPLETION`,
-  서버의 `Options::completion`).
+  제품이 서버에 주는 `LspProduct::completion`).
 
 **TypePages.** 구조 컴포넌트는 문서, 문서 섹션, 머리글, 바닥글, 각주, 미주, 메모, 필드, 책갈피, 목차다. 문단(`P`)과 런(`R`)은
 WordprocessingML 타입의 컴포넌트다. 표 셀의 문단, 글상자의 문단, 머리글의 문단처럼 제품의 그릇이 자식을 받는 규칙이 있다. 패키지는
@@ -126,10 +126,10 @@ impl Registry {
 
 /// The completion items a product offers for a prop (TypeSlides: layout ids, placeholder
 /// types).
-pub struct ProductCompletion {
+pub struct ProductCompletion<P: LspProduct> {
     /// The items for the prop value at the asked offset; `None` where the product decides
     /// none, and the shared completion answers.
-    pub complete: fn(CompletionContext<'_>) -> Option<Vec<CompletionItem>>,
+    pub complete: fn(CompletionContext<'_, P>) -> Option<Vec<CompletionItem>>,
 }
 ```
 
@@ -248,10 +248,17 @@ impl Deref for Registry {
 
 `ProductComponents`, `ProductWriting`, `PartWrite`, `Units`, `RegistrationError`, `ProductQueries`, `SchemaOnly`, `Accepted`, `Code`,
 `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`, 중립 핵심 `Registry`는 `typecore-registry`에, 완성 항목의 등록
-(`ProductCompletion`)은 `typecore-lsp`에 있다. TypeSlides의 표, 기록 묶음(`Record`, `PRESENTATION_RECORDS`)과 린트는
-`typeslides-registry`, 완성 항목은 `typeslides-lang`에 있다.
+(`ProductCompletion`)과 제품이 언어 서버에 주는 것(`LspProduct`)은 `typecore-lsp`에 있다. TypeSlides의 표, 기록 묶음(`Record`,
+`PRESENTATION_RECORDS`)과 린트는 `typeslides-registry`에 있다. 프레젠테이션의 언어 서버 `typeslides-lsp`에는 `LspProduct`의
+구현(`Slides`), 덱 값의 완성 항목(`PRESENTATION_COMPLETION`), 정의 이동과 이름 바꾸기와 두 기호 목록의 처리기, `serve`가 있다.
+`typeslides-lang`은 LSP 타입에 의존하지 않는다.
 
 ## 택하지 않은 설계
+
+- **완성 항목과 탐색 처리기를 `typeslides-lang`에 두는 설계.** 완성 항목과 처리기는 `lsp-types`의 타입으로 답하고 서버의 문서 상태를
+  읽는다. `typeslides-lang`에 두면 편집기, MCP 서버, CLI의 질의처럼 `typeslides-lang`을 쓰는 모든 크레이트가 LSP 의존성(`lsp-types`,
+  `lsp-server`, `typecore-lsp`)을 함께 가져간다. 이 공유 계약은 이것들을 프레젠테이션의 언어 서버 크레이트에 두고, 언어 서버를 쓰는
+  CLI만 그 크레이트에 의존하게 한다.
 
 - **진단 코드를 공유 열거형과 제품 열거형으로 나누는 설계.** `enum Code<P> { Core(CoreCode), Product(P) }`는 컴파일러가 코드를 검사하지만
   `Diagnostic`이 제품 매개변수를 받게 되어, 진단을 다루는 공유 크레이트(`author`, `script`, `doc`, `lang`, `lsp`, `session`, `panels`)로
