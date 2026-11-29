@@ -1,5 +1,5 @@
 //! What the value chip query reads, held by its caller and brought up to date per edit, so one
-//! query costs the selected value's work, not the deck's (`docs/design/agent-authoring.md`,
+//! query costs the selected value's work, not the document's (`docs/design/agent-authoring.md`,
 //! 「원문 편집 질의」).
 //!
 //! Five parts, each filled on the first query that needs it:
@@ -22,8 +22,8 @@
 //!   it (the same source and the same calls, the items of a `map`), counted per piece and
 //!   over the pieces, for the nodes built in a `map` callback only.
 //!
-//! An update compares one pointer per piece: work that grows with the deck only by that, as
-//! the deck's slide list does.
+//! An update compares one pointer per piece: work that grows with the document only by that,
+//! as the document's list of pages does.
 //!
 //! Bound: one entry per module and one per import, one per call site resolved, the call
 //! facts of each module a resolution read, one per
@@ -216,7 +216,7 @@ impl SourceIndex {
         }
     }
 
-    /// Brings the index to `tree`, the tree the deck evaluates to now, over `files`, after an
+    /// Brings the index to `tree`, the tree the document evaluates to now, over `files`, after an
     /// edit that wrote the files `changed` (modules added and removed among them). `None`
     /// drops every part, for the next query to fill again.
     pub fn update(
@@ -781,7 +781,7 @@ impl Pieces {
 }
 
 impl Modules {
-    /// The modules the module at `path` imports from or re-exports, resolved over the deck's
+    /// The modules the module at `path` imports from or re-exports, resolved over the document's
     /// modules.
     fn imports_of(&self, path: &str, text: &str, work: &mut SourceIndexWork) -> BTreeSet<String> {
         work.modules_read += 1;

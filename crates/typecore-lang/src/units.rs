@@ -184,7 +184,7 @@ mod tests {
             .prop("padding", Prop::String("8pt 10mm".into()));
         assert_eq!(authoring_unit(&metric), AuthoringUnit::Cm);
         let inch = Node::new("Section").child(
-            Node::new("TextBox")
+            Node::new("Text")
                 .prop("x", Prop::String("1in".into()))
                 .prop("y", Prop::String("2.5in".into()))
                 .prop("w", Prop::String("3cm".into())),

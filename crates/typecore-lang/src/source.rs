@@ -1,5 +1,5 @@
 //! Where a value of an evaluated node was written and what editing it there changes, and the
-//! props of a deck component (`docs/design/agent-authoring.md`, 「원문 편집 질의」).
+//! props of a document's own component (`docs/design/agent-authoring.md`, 「원문 편집 질의」).
 
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -22,7 +22,7 @@ use crate::{ProductLang, QueryError, StructureValue};
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Chip {
     /// Written on the element itself, outside every function component it was built in
-    /// below its slide.
+    /// below its page.
     Set,
     /// Not written: the component's default or an inherited value.
     Default,
@@ -37,7 +37,7 @@ pub enum Chip {
     Shared { uses: usize },
     /// Computed: no literal to edit.
     Automatic,
-    /// Computed from what the deck holds, for the reason given: no literal to edit.
+    /// Computed from what the document holds, for the reason given: no literal to edit.
     Computed { reason: ComputedReason },
 }
 
@@ -45,8 +45,8 @@ pub enum Chip {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ComputedReason {
-    /// The deck structure: a slide's or a footnote's number, a slide reference's text
-    /// (`docs/design/deck-inputs.md`, 「덱 구조를 읽는 컴포넌트」).
+    /// The document's structure: a number or a reference's text that a structure component
+    /// writes from it (`docs/design/deck-inputs.md`, 「덱 구조를 읽는 컴포넌트」).
     Structure,
 }
 
@@ -96,7 +96,7 @@ pub struct ValueSource {
 /// A variant file's entry a value came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct VariantValue {
-    /// The variant file's deck path.
+    /// The variant file's path in the document folder.
     pub file: String,
     /// The entry's provenance key.
     pub key: String,
@@ -174,7 +174,7 @@ impl SourceIndex {
         path: &[String],
         overrides: &BTreeMap<String, Vec<Override>>,
     ) -> Result<ValueSource, QueryError> {
-        let (node, slide) =
+        let (node, page) =
             self.locate(files, tree, element)
                 .ok_or_else(|| QueryError::NoElement {
                     element: element.to_string(),
@@ -205,7 +205,7 @@ impl SourceIndex {
         let Some(site) = site else {
             return Ok(answer(Chip::Automatic));
         };
-        // A literal of a library design module is the design's default, no deck source.
+        // A literal of a library design module is the design's default, no document source.
         if self
             .product
             .author()
@@ -215,10 +215,10 @@ impl SourceIndex {
         {
             return Ok(answer(Chip::Default));
         }
-        // The calls the node's slide was built through (a slide module's own component) are
-        // outside: a literal inside a function component the node was built in below its slide
+        // The calls the node's page was built through (a page module's own component) are
+        // outside: a literal inside a function component the node was built in below its page
         // is shared by every run of that component.
-        let inside = node.call_stack.len() - slide.min(node.call_stack.len());
+        let inside = node.call_stack.len() - page.min(node.call_stack.len());
         let runs = (site.frame < inside)
             .then(|| self.function_uses(files, tree, &node.call_stack[site.frame]));
         let shared_binding = match site.hops.last() {
@@ -371,7 +371,7 @@ impl SourceIndex {
     }
 }
 
-/// The props of the function component `component` of the deck module `file`, read from
+/// The props of the function component `component` of the document module `file`, read from
 /// the TypeScript annotation of its parameter and the defaults its pattern gives.
 pub fn component_props(
     product: &dyn ProductLang,

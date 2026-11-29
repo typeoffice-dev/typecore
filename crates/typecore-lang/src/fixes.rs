@@ -13,7 +13,7 @@ use crate::ast::{source_edit, with_leading_space};
 use crate::authoring_unit;
 use typecore_author::edit::value_text;
 
-/// Where a diagnostic's element is written, read from the deck's files.
+/// Where a diagnostic's element is written, read from the document's files.
 struct Found<'f> {
     file: &'f str,
     source: &'f str,
@@ -111,7 +111,8 @@ fn fix(title: String, edits: Vec<SourceEdit>, applicability: Applicability) -> F
 /// The fixes of a diagnostic that names a prop, from the source ranges of its element:
 /// a choice of prop names for `prop-unknown`, a unit for `unit-missing`, the bound for
 /// `value-range`, taking the prop out for `override-redundant`, the theme slot for
-/// `hex-theme` and the default design for `design-unknown`. `tree` gives the deck's authoring unit.
+/// `hex-theme` and the default design for `design-unknown`. `tree` gives the document's
+/// authoring unit.
 fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
     let Some(prop) = d.prop.as_deref() else {
         return Vec::new();
@@ -155,7 +156,7 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
             ) else {
                 return Vec::new();
             };
-            // The unit of the kind of value the field holds; a length takes the deck's
+            // The unit of the kind of value the field holds; a length takes the document's
             // authoring unit.
             let Some(unit) = d.expected.first().map(|reads_as| {
                 reads_as.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-')
@@ -332,7 +333,7 @@ pub fn reads_file(d: &Diagnostic) -> bool {
 }
 
 /// The fixes [`attach`] gives `d`: made from the file `d` is at, and for `unit-missing` from
-/// the deck's authoring unit, which `tree` gives.
+/// the document's authoring unit, which `tree` gives.
 pub fn fixes_of(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
     match d.code {
         Code::TermVariant | Code::TermSpellingSplit => text_fixes(files, d),
@@ -358,12 +359,14 @@ mod tests {
     use typecore_registry::Source;
 
     use super::*;
-    use crate::ast::support::{TEXT, apply, files};
+    use crate::ast::support::{PATH, apply, files};
+
+    const TEXT: &str = "export default <Page>\n  <Text key=\"t\" frame={{ x: \"1cm\" }} size={12}>Hi</Text>\n  <Box fill=\"#1F4E79\" />\n</Page>;\n";
 
     fn diagnostic(code: Code, line: u32, prop: &str) -> Diagnostic {
         let mut d = Diagnostic::new(code, "m").prop(prop);
         d.source = Some(Source {
-            file: "slides/a.tsx".into(),
+            file: PATH.into(),
             line,
             column: 3,
             end_line: line,
@@ -420,11 +423,7 @@ mod tests {
                 .expected(["{ scheme: \"accent1\" }"]),
         );
         assert_eq!(slot[0].1, Applicability::MachineApplicable);
-        assert!(
-            slot[0]
-                .0
-                .contains("<Shape fill={{ scheme: \"accent1\" }} />")
-        );
+        assert!(slot[0].0.contains("<Box fill={{ scheme: \"accent1\" }} />"));
         let two = fixed(
             diagnostic(Code::HexTheme, 3, "fill")
                 .actual("#1f4e79")

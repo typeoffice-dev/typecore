@@ -1,13 +1,13 @@
-//! What the checks of one deck keep between runs beside the review: the fixes made for each
+//! What the checks of one document keep between runs beside the review: the fixes made for each
 //! diagnostic, kept by the bytes of the file the diagnostic is at, and the digests of the
 //! files that are not modules.
 //!
 //! A module's content reaches a check through the build alone, and every pass that reads the
-//! build keeps what it read by slide hash ([`Built::parts`](typecore_doc::Built)):
+//! build keeps what it read by part hash ([`Built::parts`](typecore_doc::Built)):
 //! the review, the glossary review and the plan check. The fixes read a module's text itself,
-//! so they are kept with that text. The files that are not modules (the deck's fonts, its
-//! media, its config, plan and glossary) reach the measures and the readings no slide hash
-//! covers, so they are told apart by a digest.
+//! so they are kept with that text. The files that are not modules (the document's fonts, its
+//! media, its configuration, plan and glossary) reach the measures and the readings no part
+//! hash covers, so they are told apart by a digest.
 //!
 //! Bound: one copy of each file a diagnostic of the last check was at, with that check's
 //! fixes of its diagnostics; one digest per file that is not a module.
@@ -40,7 +40,7 @@ pub struct FileDigests {
 
 impl FileDigests {
     /// The files that are not modules changed since the last check, every file at the first.
-    /// A module's change is left out: what the check keeps of it is kept by slide hash.
+    /// A module's change is left out: what the check keeps of it is kept by part hash.
     pub fn changed(&mut self, files: &Files) -> Changed {
         let digests: BTreeMap<String, u64> = files
             .iter()
@@ -122,8 +122,8 @@ impl KeptFixes {
     /// Gives each of `diagnostics` without fixes the ones [`fixes::attach`] gives it, taking
     /// the fixes of a diagnostic the last check had at a file whose bytes are unchanged. Only
     /// the fixes that read the file are kept ([`fixes::reads_file`]); the others are made at
-    /// once, as is a `unit-missing` fix, which reads the deck's authoring unit from the whole of
-    /// `tree`.
+    /// once, as is a `unit-missing` fix, which reads the document's authoring unit from the
+    /// whole of `tree`.
     pub fn attach(&mut self, files: &Files, tree: Option<&Node>, diagnostics: &mut [Diagnostic]) {
         let mut last = std::mem::take(&mut self.by_file);
         let mut giving: BTreeMap<String, Giving> = BTreeMap::new();

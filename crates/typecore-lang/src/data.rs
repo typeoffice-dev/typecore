@@ -1,10 +1,10 @@
 //! The data queries (`docs/design/deck-inputs.md`, 「데이터 원본」 「질의」): every data file a
-//! deck reads with its status, sheets, reads, values and the elements that show them
-//! ([`data_sources`], `sg data`, MCP `data_sources`), the data read a value of an element
-//! came from ([`data_value`], `data_value`), and a sheet's cells for picking the cells to
-//! read ([`data_read`], `sg data <deck> <file>`, `data_read`).
+//! document reads with its status, sheets, reads, values and the elements that show them
+//! ([`data_sources`]), the data read a value of an element came from ([`data_value`]), and a
+//! sheet's cells for picking the cells to read ([`data_read`]). MCP answers the three as tools
+//! of the same names; a product's command line answers the first and the last.
 //!
-//! The reads are the build's own (`typecore_doc::data::data_report`), so a deck whose data
+//! The reads are the build's own (`typecore_doc::data::data_report`), so a document whose data
 //! references do not resolve still answers what it reads and why it does not.
 
 use schemars::JsonSchema;
@@ -20,7 +20,7 @@ use crate::ast::node_at;
 use crate::ast::ops::reader;
 use crate::{ProductLang, QueryError};
 
-/// The data files a deck reads.
+/// The data files a document reads.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct DataSources {
     pub files: Vec<DataSource>,
@@ -87,7 +87,7 @@ fn elements(tree: &Node, read: &DataUse) -> Vec<String> {
     out
 }
 
-/// Every data file `files` reads, with each read, its value and, given the tree the deck
+/// Every data file `files` reads, with each read, its value and, given the tree the document
 /// evaluated to, the elements that show it.
 pub fn data_sources(product: &dyn ProductLang, files: &Files, tree: Option<&Node>) -> DataSources {
     let report = data_report(files, product.author().components);
@@ -231,7 +231,7 @@ pub fn data_read(
     let Some(bytes) = files.get(path) else {
         let candidates: Vec<String> = files.keys().filter(|p| is_data_path(p)).cloned().collect();
         return Err(failed(
-            format!("{path}: the deck folder has no such data file"),
+            format!("{path}: the document folder has no such data file"),
             candidates,
             path,
         ));

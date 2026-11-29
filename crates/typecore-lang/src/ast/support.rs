@@ -5,8 +5,11 @@ use typecore_author::offset;
 use typecore_doc::Files;
 use typecore_registry::SourceEdit;
 
+/// The path of the one module [`files`] holds.
+pub const PATH: &str = "pages/a.tsx";
+
 pub fn files(text: &str) -> Files {
-    [("slides/a.tsx".to_string(), text.as_bytes().to_vec())].into()
+    [(PATH.to_string(), text.as_bytes().to_vec())].into()
 }
 
 pub fn apply(text: &str, edits: &[SourceEdit]) -> String {
@@ -28,5 +31,3 @@ pub fn apply(text: &str, edits: &[SourceEdit]) -> String {
     }
     out
 }
-
-pub const TEXT: &str = "export default <Slide>\n  <TextBox key=\"t\" frame={{ x: \"1cm\" }} size={12}>Hi</TextBox>\n  <Shape fill=\"#1F4E79\" />\n</Slide>;\n";
