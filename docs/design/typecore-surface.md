@@ -9,7 +9,7 @@
 
 **TypeSlides.**
 
-- 캔버스: `slideglance_canvas::Canvas::new(surface: SlideSurface, index, options: &RenderOptions)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
+- 캔버스: `slideglance_canvas::Canvas::new(pages: SlideDrawer::new(deck, options), index)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
   `.layout(&SlideLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
 - 변환: `SlideTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
   `to_slide`, `slide_rect(PageBox)`. `to_slide`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).
@@ -95,19 +95,28 @@ pub struct DrawnFor { pub edit: bool, pub ranges: bool, pub units: bool, pub par
 pub trait PageDrawing: Answers + Send + Sync {
     /// The part kind of a page, whose changes drop its drawing (TypeSlides: `SLIDE`).
     const KIND: PartKind;
+    fn key(&self) -> &str;
     fn index(&self) -> usize;
     fn drawn_for(&self) -> DrawnFor;
     fn size(&self) -> (f64, f64);
     fn list(&self) -> &DisplayList;
     fn faces(&self) -> &[Arc<FontFace>];
     fn fonts(&self) -> &DrawingFonts;
+    /// The drawing with elements drawn alone put in (edit mode's words not built yet).
+    fn with_elements(&self, redrawn: &[(String, Rendered)]) -> Result<Self, CanvasError>
+    where
+        Self: Sized;
+    /// The drawing with an element's pictures drawn from other pixels (a picture retouched).
+    fn with_image(&self, key: &str, image: &ImageData) -> Result<Self, CanvasError>
+    where
+        Self: Sized;
 }
 
 /// What draws the pages of a product for the canvas's picture cache, which the canvas state
 /// holds. The cache keeps a drawing by its page's `PageId` and index and asks for a new one
 /// only when the page changed, moved, or is asked for more than the kept one records.
 pub trait PageDrawer {
-    type Drawing: PageDrawing;
+    type Drawing: PageDrawing + 'static;
     fn page_key(&self, page: usize) -> Option<&str>;
     fn draw(&self, page: usize, asked: DrawnFor) -> Result<Self::Drawing, CanvasError>;
     /// An element drawn alone with the edits of its words not built yet (edit mode's typing).
@@ -125,12 +134,19 @@ pub trait PageSource: Send + Sync {
 /// What the canvas asks of a page a product plays: what its drawing records, whether it rests,
 /// and the drawing of a position in the frame or ahead. TypeSlides' show implements it over its
 /// played layers, which keep their own textures and budget.
-pub trait Scene<D: PageDrawing> {
+pub trait Scene<P: PageDrawer + Surface + Copy, C: PageStore<Drawing = P::Drawing>> {
     fn drawn_for(&self) -> DrawnFor;
     fn is_change(&self) -> bool;
-    fn rests(&self, key: &str, kept: Option<&D>) -> bool;
+    fn rests(&self, key: &str, kept: Option<&P::Drawing>) -> bool;
     fn leave(&self, id: Id);
-    // paint, prepare, prepare_played: draw the position on the page's drawing.
+    // paint, prepare, prepare_played: draw the position on the page's drawing, given the
+    // canvas (`Canvas<'_, P, C>`), its state (`PageState<C>`) and what the drawing records.
+}
+
+/// What a product keeps its pages' drawings in: the canvas's picture cache, with what the
+/// product keeps beside it (TypeSlides: `SlideCache`, with the slide layout pictures).
+pub trait PageStore: Default + DerefMut<Target = PageCache<Self::Drawing>> {
+    type Drawing: PageDrawing + 'static;
 }
 
 /// Why the canvas could not draw a page: the shared reasons, and the product's own behind
@@ -213,6 +229,13 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Need::Ahead`로 요�
 제품 자신의 작업(TypeSlides: 쇼의 겹 래스터)도 함께 돌린다. 캐시는 그 작업의 내용을 모르고, 끝난 답을 제품에 돌려준다.
 TypeSlides의 `SlideCache`는 이 캐시를 감싸 덱과 그리기 옵션으로 묻는 메서드와 슬라이드 레이아웃 그림(`LayoutPictures`)을 더하고,
 `Deref`로 캐시와 같은 메서드를 제공한다.
+
+캔버스는 `Canvas<'a, P, C>`다. `P`는 쪽을 그리고(`PageDrawer`) 놓는(`Surface`) 제품의 값이고(TypeSlides: 덱과 빌드의 그리기 옵션을 가진
+`SlideDrawer`), `C`는 그 그림을 보관하는 `PageStore`다(TypeSlides: `SlideCache`). 캔버스의 상태는 `PageState<C>`다. `Scene`은 캔버스와
+그 상태를 받으므로 그 둘의 형식 인자 `P`와 `C`를 함께 받는다. 그림의 형식 `D`만 받으면 장면이 제품의 그리기 옵션과 제품의 캐시 메서드를
+쓸 수 없다. 편집 모드가 아직 빌드하지 않은 글자를 그림에 합치는 일과 다시 보정 중인 그림을 그리는 일은 `PageDrawing::with_elements`와
+`with_image`로 그림의 형식에 묻는다. TypeSlides의 제품 크레이트는 `Canvas<'a> = Canvas<'a, SlideDrawer<'a>, SlideCache>`와
+`PageState = PageState<SlideCache>`라는 이름을 둔다.
 
 쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼를 `Scene`으로 구현하고, 캔버스는 재생 중인 장면을 그 `Scene`에 그리게 한다.
 쇼의 장면은 겹(layer)마다 텍스처와 예산을 따로 두므로, 프레임마다 그리기 목록 하나를 돌려받아 다시 래스터화하지 않는다.
