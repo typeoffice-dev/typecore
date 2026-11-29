@@ -47,7 +47,7 @@ use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
-use typecore_registry::{BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
+use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
 use typecore_script::{Evaluated, Evaluator, ModuleSources};
 
 use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
@@ -825,6 +825,13 @@ impl Memo {
     /// What the product's step keeps, read as its own type `T`: `None` for another type.
     pub fn part_memo<T: PartMemo>(&self) -> Option<&T> {
         self.part.as_any().downcast_ref::<T>()
+    }
+
+    /// The corrected pictures the builds computed and put off, where the product corrects
+    /// pictures: an owner editing live sets them deferred and runs what they put off off its
+    /// build's thread.
+    pub fn bakes(&self) -> Option<&Bakes> {
+        self.part.bakes()
     }
 
     /// The product the memo builds through.
