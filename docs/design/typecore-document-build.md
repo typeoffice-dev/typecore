@@ -212,6 +212,12 @@ pub struct PartWork {
 단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
 있다.
 
+글꼴 해석 체인은 `typecore_doc::text_resolver(source, files, app, faces, report)`가 만든다. 순서는 문서 폴더의 `fonts/` 글꼴, 문서
+패키지에 포함된 글꼴, 앱 글꼴 세트다. 같은 이름의 글꼴이 둘이면 뒤의 것을 쓰므로 포함된 글꼴이 폴더의 글꼴보다 우선한다. 패키지의 어느 파트가
+포함된 글꼴인지와 파트 바이트를 글꼴로 읽는 규칙은 제품이 `EmbeddedSource::embedded(&mut DeckFaces) -> Embedded`로 답한다(TypeSlides:
+`p:embeddedFontLst`와 Embedded OpenType 컨테이너, `DeckEmbedded`). 체인을 만들지 못한 이유는 `ChainError::{Faces(String), App(AppFontError)}`이고,
+제품 오류는 이 값에서 변환하며 문구를 그대로 둔다. 체인은 빌드마다 한 번 만들고 편집 하나에 일을 더하지 않는다.
+
 문서 변형의 설정과 변형 파일 읽기, 모듈 사본 만들기(`variants::apply`, `Applied`와 그 `Overlaid` 구현), 변형 보고는 `typecore-doc`에
 있다. 제품은 `ProductVariants` 표로 설정 파일의 경로, 모듈을 색인하는 컴포넌트, 번역 문장을 감싸는 런 컴포넌트와 그 가져오기 이름, 크기
 값이 요소의 위치와 크기를 정하는 속성, 선택을 평가 트리에 적용하는 함수(`select`)를 준다. 크기 축의 옵션은 제품이 정하는 쪽 설정이다. 설정은
@@ -296,6 +302,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 | `Sites`, `ShapeSite`, `PartSites`, `UnitTable`, `SitesWork` | `typecore-registry`(`sites`) | 빌드 단위의 위치를 담고 진단과 편집 명령이 함께 읽으므로 `PartOrder`와 함께 둔다 |
 | `LayoutPlan`, `PartPlan`, `PlanArea`, `AreaValue` | `typecore-registry`(`layout`) | 배치 트리의 식별자(`PlanKey`, `Element`)와 함께 두고, `Built`가 담는다 |
 | `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo`, `DocError`, `ProductError` | `typecore-doc` | 빌드와 그 기억, 빌드가 실패한 이유를 담는다 |
+| `EmbeddedSource`, `OwnFaces`, `ChainError`, `text_resolver` | `typecore-doc` | 글꼴 면의 기억(`DeckFaces`)과 함께 두고, 레이아웃과 캔버스가 같은 체인으로 글자를 잰다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
 

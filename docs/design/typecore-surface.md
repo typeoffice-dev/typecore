@@ -75,6 +75,8 @@ pub trait Surface {
     fn page_key(&self, page: usize) -> Option<&str>;
     fn arrangement(&self) -> Arrangement;
     fn page_id(&self, page: usize) -> Option<PageId>;
+    /// What a screen reader reads of `page`, in the order the product walks its elements.
+    fn reading(&self, page: usize) -> Vec<Reading>;
     /// The page and the place on it of a text position: where a caret is drawn (TypePages).
     fn locate(&self, at: &TextPosition) -> Option<(usize, CaretBox)>;
     /// The pages whose drawing a build changed, by identity (TypePages).
@@ -93,6 +95,29 @@ pub struct DrawnPage {
     pub size: (f64, f64),
     pub list: DisplayList,
     pub answers: Box<dyn Answers + Send + Sync>,
+}
+
+/// Why the canvas could not draw a page: the shared reasons, and the product's own behind
+/// `Product`.
+#[derive(Clone, Debug)]
+pub enum CanvasError {
+    NoSlide(usize), Render(RenderError), MissingFace(usize), Raster(RasterError), Stopped,
+    BadWidth(usize), NoSize, Busy, Merge(MergeError), Retouch(DrawError), ImageTable,
+    Product(Arc<dyn Error + Send + Sync>),
+}
+
+/// The resolver chain a document's words are drawn through, made once a build and lent to
+/// every drawing of its pages.
+pub struct FontChain { /* resolver, mapping, UI language, linked source, layout memo */ }
+
+impl FontChain {
+    pub fn with_faces(source: &dyn EmbeddedSource, files: &dyn DeckFiles,
+        app: Option<&Arc<AppFonts>>, faces: &mut DeckFaces) -> Result<Self, ChainError>;
+    /// The text half of the product's drawing options (`typecore_render::text::TextOptions`).
+    pub fn text(&self) -> TextOptions<'_>;
+    /// `text` keeping the measured runs and laid lines from one drawing to the next.
+    pub fn edit_text(&self) -> TextOptions<'_>;
+    pub fn linked(&self) -> Option<&dyn LinkedSource>;
 }
 
 /// The map from the surface to the screen.
@@ -144,9 +169,15 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Surface::drawing(page
 그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 제품이 요소를 그리는 순서다
 ([typecore-drawing-element.md](typecore-drawing-element.md)).
 
+화면 읽기는 `Surface::reading`으로 제품에 묻는다. 그 값(`Reading`)과 접근성 노드를 만드는 일은 캔버스가 하고, 요소를 순회하는 일은
+제품이 한다(TypeSlides: 도형 트리 `p:spTree`의 순서). 쇼의 재생 위치, 슬라이드 레이아웃처럼 제품만 아는 이유로 그리지 못하면
+`CanvasError::Product`로 전달하고, 문구는 제품의 오류가 정한다(TypeSlides: `SlideError`). 캔버스의 글꼴 체인(`FontChain`)은 글자를
+그리는 절반(`TextOptions`: 글꼴, 레이아웃 기억, UI 언어)만 제공하고, 제품이 이를 자기 그리기 옵션에 적용한다(TypeSlides:
+`RenderOptions::with_text`를 쓰는 `DeckFonts`).
+
 ## 크레이트 위치
 
-`PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `DrawnPage`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
+`PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `Reading`, `DrawnPage`, `CanvasError`, `FontChain`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
 `PageChanges`는 `typecore-canvas`에 있다. `Surface::changed`가 받는 `PartChanges`는 문서 빌드 계약의 타입이다. TypeSlides의 슬라이드 화면과
 쇼 화면은 `typeslides-canvas`가 구현한다.
 
