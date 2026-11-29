@@ -1,6 +1,6 @@
-//! The documents and deck files the server holds: a deck read and its build thread started
+//! The documents and document files the server holds: a document read and its build thread started
 //! for the first file of it the client names, and the open buffers and watched files kept in
-//! step with the client, each change sent to the deck's build.
+//! step with the client, each change sent to the document's build.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -15,8 +15,8 @@ use super::{Deck, Open, ServeError, Server, worker};
 use crate::{LineIndex, uri_path};
 
 impl<P: LspProduct> Server<'_, P> {
-    /// The deck a file belongs to, read and its build started when it is the first file of
-    /// the deck the server sees.
+    /// The document a file belongs to, read and its build started when it is the first file of
+    /// the document the server sees.
     pub(super) fn deck_of(&mut self, file: &Path) -> Option<PathBuf> {
         if let Some(root) = self.decks.keys().find(|r| file.starts_with(r)) {
             return Some(root.clone());
@@ -34,6 +34,7 @@ impl<P: LspProduct> Server<'_, P> {
         .ok()?;
         let mut deck = Deck {
             lang: self.product.lang(),
+            source: self.product.diagnostic_source(),
             root: root.clone(),
             files: files.clone(),
             open: BTreeMap::new(),
@@ -120,7 +121,7 @@ impl<P: LspProduct> Server<'_, P> {
             return Ok(());
         };
         deck.open.remove(&path);
-        // The buffer goes; the file on disk is the deck's again.
+        // The buffer goes; the file on disk is the document's again.
         let disk = host.read_file(&root, &path).ok().flatten();
         if deck.files.get(&path) != disk.as_ref() {
             match &disk {

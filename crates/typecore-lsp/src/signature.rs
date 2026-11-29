@@ -73,7 +73,7 @@ pub(crate) fn signature_help<P: LspProduct>(
     let Some((element, prop, keys, active)) = found else {
         return Ok(None);
     };
-    // The props of a deck's own function component are its own, which tsserver knows.
+    // The props of a document's own function component are its own, which tsserver knows.
     let Tag::Runtime(component) = &element.tag else {
         return Ok(None);
     };

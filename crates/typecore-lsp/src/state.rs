@@ -1,4 +1,4 @@
-//! What the server holds: each deck with its files, open buffers and builds.
+//! What the server holds: each document with its files, open buffers and builds.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -29,14 +29,16 @@ pub(crate) struct Open {
     /// The last index parsed, and the edits made since it.
     pub(super) parsed: Option<Arc<StructureIndex>>,
     pub(super) since_parse: Vec<Edit>,
-    /// The edits since the deck's last build, by the edit count each brought the deck to.
+    /// The edits since the document's last build, by the edit count each brought the document to.
     pub edits: Vec<(u64, Edit)>,
 }
 
-/// One deck: its files with the open buffers over them, and its last build.
+/// One document: its files with the open buffers over them, and its last build.
 pub struct Deck<P: LspProduct> {
-    /// The product the deck's modules are written for.
+    /// The product the document's modules are written for.
     pub(crate) lang: &'static dyn ProductLang,
+    /// The name the protocol diagnostics of the document carry as their source.
+    pub(crate) source: &'static str,
     pub(crate) root: PathBuf,
     pub(crate) files: Files,
     pub(crate) open: BTreeMap<String, Open>,
@@ -45,8 +47,8 @@ pub struct Deck<P: LspProduct> {
     pub(super) jobs: Sender<Work>,
     pub(crate) generation: u64,
     pub(crate) snapshot: Option<Arc<Snapshot<P>>>,
-    /// The last build of the deck that built: what completion, hover, definition and the
-    /// reports answer from while the deck does not build.
+    /// The last build of the document that built: what completion, hover, definition and the
+    /// reports answer from while the document does not build.
     pub(crate) good: Option<Arc<Snapshot<P>>>,
     /// What was kept of the last builds' layout reports, by edit count, for `sinceVersion`.
     pub(crate) history: VecDeque<(u64, P::History)>,
@@ -81,7 +83,7 @@ impl<P: LspProduct> Deck<P> {
         parsed
     }
 
-    /// The edits made to `path` after the deck's edit count `generation`: those since the
+    /// The edits made to `path` after the document's edit count `generation`: those since the
     /// build that saw it.
     pub(crate) fn edits_since(&self, path: &str, generation: u64) -> Vec<Edit> {
         self.open
@@ -101,7 +103,7 @@ impl<P: LspProduct> Deck<P> {
         self.good.clone().or_else(|| self.snapshot.clone())
     }
 
-    /// The path of a file of the deck as the deck names it.
+    /// The path of a file of the document as the document names it.
     pub(crate) fn deck_path(&self, file: &Path) -> Option<String> {
         let rel = file.strip_prefix(&self.root).ok()?;
         let parts: Vec<String> = rel
@@ -118,7 +120,7 @@ impl<P: LspProduct> Deck<P> {
     pub(super) fn send(&mut self, delta: BTreeMap<String, Option<Vec<u8>>>, all: bool) {
         self.generation += 1;
         self.indexes.retain(|p, _| !delta.contains_key(p));
-        // A build thread that is gone leaves the deck answering from its last build.
+        // A build thread that is gone leaves the document answering from its last build.
         let _ = self.jobs.send(Work::Edit(Job {
             generation: self.generation,
             delta,

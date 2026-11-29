@@ -41,7 +41,7 @@ pub fn current<P: LspProduct>(
     let edits = deck.edits_since(&source.file, snapshot.generation);
     let range = match snapshot.text(&source.file) {
         Some(built) => source_range(built, source)?,
-        // A file that is not a module (the deck's declarations) is not built from; its
+        // A file that is not a module (the document's declarations) is not built from; its
         // positions count in it as it is.
         None => source_range(&deck.text(&source.file)?, source)?,
     };
@@ -78,6 +78,7 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
     path: &str,
     report_type_expressible: bool,
 ) -> Vec<LspDiagnostic> {
+    let source = deck.source;
     let mut out = Vec::new();
     let open_syntax = deck.open.get(path).map(|o| o.syntax.clone());
     let is_open = deck.open.contains_key(path);
@@ -86,6 +87,7 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
             if let Some(range) = d.source.as_ref().and_then(|s| source_range(&open.text, s)) {
                 out.push(protocol(
                     d,
+                    source,
                     open.lines.range(&open.text, range),
                     Vec::new(),
                     None,
@@ -136,7 +138,13 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
             generation: snapshot.generation,
             index: i,
         };
-        out.push(protocol(d, lines.range(&text, range), related, Some(data)));
+        out.push(protocol(
+            d,
+            source,
+            lines.range(&text, range),
+            related,
+            Some(data),
+        ));
     }
     out
 }
@@ -181,6 +189,7 @@ struct Data {
 
 fn protocol(
     d: &Diagnostic,
+    source: &str,
     range: LspRange,
     related: Vec<DiagnosticRelatedInformation>,
     data: Option<Data>,
@@ -193,7 +202,7 @@ fn protocol(
             Severity::Info => DiagnosticSeverity::INFORMATION,
         }),
         code: Some(NumberOrString::String(d.code.as_str().to_string())),
-        source: Some("slideglance".to_string()),
+        source: Some(source.to_string()),
         message: d.message.clone(),
         related_information: (!related.is_empty()).then_some(related),
         data: data.and_then(|d| serde_json::to_value(d).ok()),
@@ -276,7 +285,7 @@ pub(crate) fn resolve_action<P: LspProduct>(
     let stale = || {
         (
             ErrorCode::ContentModified,
-            "the deck changed since the fix was offered".to_string(),
+            "the document changed since the fix was offered".to_string(),
         )
     };
     let deck = server

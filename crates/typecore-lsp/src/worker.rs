@@ -1,9 +1,9 @@
-//! The build of one deck, on a thread of its own (`docs/design/agent-authoring.md`,
-//! processing order): edits wait until none has come for the debounce, then the deck is
+//! The build of one document, on a thread of its own (`docs/design/agent-authoring.md`,
+//! processing order): edits wait until none has come for the debounce, then the document is
 //! built through the memoized build and analysed once, and the snapshot goes back to the
 //! message loop. A build not yet started when a newer edit arrives is not started.
 //!
-//! The built deck stays on the thread (its layout plan cannot cross threads); a slide is
+//! The built document stays on the thread (its layout plan cannot cross threads); a part is
 //! drawn there, from the last build, when the loop asks, through the faces the build parsed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
+use lsp_server::RequestId;
 use slideglance_font::AppFonts;
 use typecore_doc::Built;
 use typecore_doc::Changed;
@@ -23,28 +24,28 @@ use typecore_registry::{Child, Diagnostic, Node};
 use super::{Analysed, Host, LspProduct, RenderFormat, RenderResult, base64};
 use typecore_lang::CheckReport;
 
-/// What the message loop sends a deck's build thread.
+/// What the message loop sends a document's build thread.
 pub(crate) enum Work {
     Edit(Job),
     Render(RenderJob),
 }
 
-/// A slide to draw from the last build, answered as [`Event::Rendered`].
+/// A part to draw from the last build, answered as [`Event::Rendered`].
 pub(crate) struct RenderJob {
-    pub id: lsp_server::RequestId,
+    pub id: RequestId,
     pub slide: String,
     pub format: RenderFormat,
     pub scale: f64,
 }
 
-/// The files changed since the last job, by deck path (`None`: removed), or every file of
-/// the deck.
+/// The files changed since the last job, by document path (`None`: removed), or every file of
+/// the document.
 #[derive(Debug)]
 pub(crate) struct Job {
-    /// The deck's edit count the job brings the files to.
+    /// The document's edit count the job brings the files to.
     pub generation: u64,
     pub delta: BTreeMap<String, Option<Vec<u8>>>,
-    /// Whether `delta` holds every file of the deck, the files before it dropped.
+    /// Whether `delta` holds every file of the document, the files before it dropped.
     pub all: bool,
 }
 
@@ -71,20 +72,21 @@ pub(crate) enum Event<P: LspProduct> {
     },
 }
 
-/// One build of a deck and everything the server answers from it.
+/// One build of a document and everything the server answers from it.
 pub struct Snapshot<P: LspProduct> {
-    /// The deck's edit count the build saw.
+    /// The document's edit count the build saw.
     pub generation: u64,
-    /// The module sources as built, by deck path: the text its source positions count in.
+    /// The module sources as built, by document path: the text its source positions count in.
     pub texts: BTreeMap<String, String>,
     /// Every diagnostic of the build, its review and its plan file.
     pub report: CheckReport,
     /// The tree the sources evaluated to; none where they did not.
     pub tree: Option<Node>,
-    /// The product's layout report and context, where the deck built.
+    /// The product's layout report and context, where the document built.
     pub layout: Option<P::Layout>,
     pub context: Option<P::Context>,
-    /// `deck-types-stale` where the deck's declarations differ from what its build gives.
+    /// The product's diagnostic where the document's declarations differ from what its build
+    /// gives.
     pub types_stale: Option<Diagnostic>,
     /// Every node of the evaluated tree by where its element starts (file, line, column),
     /// as its child indexes from the root.
@@ -117,7 +119,7 @@ impl<P: LspProduct> Snapshot<P> {
     }
 }
 
-/// Starts the build thread of the deck at `root`; it ends when the returned sender drops.
+/// Starts the build thread of the document at `root`; it ends when the returned sender drops.
 pub(crate) fn spawn<P: LspProduct>(
     product: Arc<P>,
     root: PathBuf,
@@ -128,7 +130,7 @@ pub(crate) fn spawn<P: LspProduct>(
 ) -> io::Result<Sender<Work>> {
     let (jobs, rx) = unbounded();
     thread::Builder::new()
-        .name("slideglance-lsp-build".to_string())
+        .name("language-server-build".to_string())
         .spawn(move || {
             let analyser = product.analyser();
             let mut thread = Thread {
@@ -147,15 +149,15 @@ pub(crate) fn spawn<P: LspProduct>(
 }
 
 struct Thread<P: LspProduct> {
-    /// The product the deck's modules are written for.
+    /// The product the document's modules are written for.
     product: Arc<P>,
     root: PathBuf,
     host: Arc<dyn Host>,
     fonts: Option<Arc<AppFonts>>,
     events: Sender<Event<P>>,
-    /// The last build, which slides are drawn from.
+    /// The last build, which parts are drawn from.
     built: Option<Built>,
-    /// The deck's files as the last edit left them.
+    /// The document's files as the last edit left them.
     files: Files,
     /// The memoized analysis the builds run through; a drawing takes the faces it parsed.
     analyser: P::Analyser,
@@ -187,12 +189,12 @@ impl<P: LspProduct> Thread<P> {
         }
     }
 
-    /// Draws a slide of the last build; false once the loop is gone.
+    /// Draws a part of the last build; false once the loop is gone.
     fn render(&mut self, r: RenderJob) -> bool {
         let result = match &self.built {
-            None => Err("the deck has not built".to_string()),
+            None => Err("the document has not built".to_string()),
             Some(built) => match self.product.part_named(built, &r.slide) {
-                None => Err(format!("the deck has no slide {:?}", r.slide)),
+                None => Err(format!("the document has no part {:?}", r.slide)),
                 Some(i) => self
                     .host
                     .render(
@@ -298,7 +300,7 @@ impl<P: LspProduct> Thread<P> {
                 layout,
                 context,
             };
-            // A deck that does not build keeps drawing from its last build.
+            // A document that does not build keeps drawing from its last build.
             if run.built.is_some() {
                 self.built = run.built;
             }

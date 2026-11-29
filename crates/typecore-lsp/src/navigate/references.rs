@@ -1,5 +1,5 @@
 //! References (`docs/design/agent-authoring.md`, language server, features): every place a
-//! code name of the deck is written, in its module and the deck modules that import it, so
+//! code name of the document is written, in its module and the document modules that import it, so
 //! the uses of a document variable or a component are found the way an edit renames them.
 
 use lsp_server::ErrorCode;

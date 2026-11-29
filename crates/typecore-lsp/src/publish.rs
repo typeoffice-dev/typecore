@@ -1,5 +1,5 @@
-//! What the server sends back from a build: the deck's snapshot kept, the edits a request
-//! still needs kept, the diagnostics of every file published, and `slideglance/built`.
+//! What the server sends back from a build: the document's snapshot kept, the edits a request
+//! still needs kept, the diagnostics of every file published, and the product's `built` notification.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -33,7 +33,7 @@ impl<P: LspProduct> Server<'_, P> {
             deck.good = Some(Arc::clone(&snapshot));
         }
         // The edits since the oldest build a request still reads are kept to place its
-        // positions; a deck broken for longer than EDITS_KEPT edits forgets its last good build.
+        // positions; a document broken for longer than EDITS_KEPT edits forgets its last good build.
         let since_good: usize = deck
             .good
             .as_ref()
@@ -73,7 +73,7 @@ impl<P: LspProduct> Server<'_, P> {
         )
     }
 
-    /// Publishes the diagnostics of every file of the deck that has any or had some.
+    /// Publishes the diagnostics of every file of the document that has any or had some.
     pub(super) fn publish(&mut self, root: &Path) -> Result<(), ServeError> {
         let Some(deck) = self.decks.get(root) else {
             return Ok(());
