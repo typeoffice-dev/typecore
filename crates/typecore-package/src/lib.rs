@@ -19,6 +19,7 @@ pub mod compound;
 pub mod crypto;
 mod drawing_root;
 pub mod limits;
+pub mod recover;
 pub mod strict;
 mod strict_percentages;
 
