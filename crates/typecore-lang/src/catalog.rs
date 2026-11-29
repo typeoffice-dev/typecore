@@ -9,7 +9,9 @@ use std::mem;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use typecore_doc::Files;
 use typecore_registry::catalog::{ComponentCatalog, ComponentEntry};
+use typecore_registry::diagnostic::nearest;
 
 use crate::QueryError;
 
@@ -239,6 +241,80 @@ pub fn get_component(
         pages: count,
         content: pages.swap_remove(page - 1),
     })
+}
+
+/// The files a product's catalog ships, by the path a card, a search hit or the authoring
+/// guide names them with, and the files of a new document.
+pub trait CatalogFiles {
+    /// Every catalog file with its bytes, sorted by path.
+    fn files(&self) -> &'static [(&'static str, &'static [u8])];
+    /// The package names a path may be written with before it.
+    fn packages(&self) -> &'static [&'static str];
+    /// The files of a new document, `language` (a BCP 47 tag) the language it declares for
+    /// its text where given.
+    ///
+    /// # Errors
+    ///
+    /// What reading the catalog files the new document copies refuses.
+    fn new_document(&self, language: Option<&str>) -> Result<Files, QueryError>;
+}
+
+/// The path of every catalog file of `catalog`, sorted.
+pub fn catalog_paths(catalog: &dyn CatalogFiles) -> Vec<&'static str> {
+    catalog.files().iter().map(|(path, _)| *path).collect()
+}
+
+/// The catalog file of `catalog` at `path`, with or without one of its package names before
+/// it: its path in the package and its bytes.
+///
+/// # Errors
+///
+/// [`QueryError::UnknownFile`] for a path no catalog file has, with the nearest paths.
+pub fn catalog_file(
+    catalog: &dyn CatalogFiles,
+    path: &str,
+) -> Result<(&'static str, &'static [u8]), QueryError> {
+    let path = catalog.packages().iter().fold(path, |path, package| {
+        path.trim_start_matches(format!("{package}/").as_str())
+    });
+    let files = catalog.files();
+    files
+        .binary_search_by(|(p, _)| p.cmp(&path))
+        .map(|i| files[i])
+        .map_err(|_| QueryError::UnknownFile {
+            path: path.to_string(),
+            nearest: nearest(path, catalog_paths(catalog), 3),
+        })
+}
+
+/// Whether `tag` reads as a BCP 47 language tag: a primary subtag of two or three letters, then
+/// subtags of one to eight letters or digits, joined by hyphens (`ko`, `ko-KR`, `zh-Hant-TW`).
+pub fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let primary = parts.next().unwrap_or_default();
+    (2..=3).contains(&primary.len())
+        && primary.chars().all(|c| c.is_ascii_alphabetic())
+        && parts.all(|p| (1..=8).contains(&p.len()) && p.chars().all(|c| c.is_ascii_alphanumeric()))
+}
+
+/// The files of a new document of `catalog`, declaring `language` where given.
+///
+/// # Errors
+///
+/// [`QueryError::LanguageTag`] for a `language` that is no language tag; what the product's
+/// template refuses.
+pub fn new_document(
+    catalog: &dyn CatalogFiles,
+    language: Option<&str>,
+) -> Result<Files, QueryError> {
+    if let Some(tag) = language
+        && !is_language_tag(tag)
+    {
+        return Err(QueryError::LanguageTag {
+            tag: tag.to_string(),
+        });
+    }
+    catalog.new_document(language)
 }
 
 #[cfg(test)]

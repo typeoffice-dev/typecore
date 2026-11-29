@@ -22,7 +22,10 @@ mod source_index;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
-pub use catalog::{CardPage, ComponentHit, get_component, score, search_components, words};
+pub use catalog::{
+    CardPage, CatalogFiles, ComponentHit, catalog_file, catalog_paths, get_component,
+    is_language_tag, new_document, score, search_components, words,
+};
 pub use check::{Analyser, Analysis, Caches, Checked, Checker, Outcome, Reuse, finish};
 pub use checking::{
     Answers, CheckOf, CheckSource, ProductAnswer, ProductCheck, ProductChecks, Run, Wants,
