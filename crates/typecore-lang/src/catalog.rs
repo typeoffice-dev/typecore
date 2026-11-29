@@ -14,7 +14,7 @@ use typecore_registry::catalog::{ComponentCatalog, ComponentEntry};
 use crate::QueryError;
 
 /// A text's words, lower-cased: runs of letters and digits, a name split where its case
-/// turns (`TextBox` is `text` and `box`).
+/// turns (`ListItem` is `list` and `item`).
 pub fn words(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut word = String::new();
@@ -258,8 +258,10 @@ mod tests {
 
     #[test]
     fn a_name_splits_where_its_case_turns() {
-        let w: Vec<String> = words("KpiTile, two-column TextBox").into_iter().collect();
-        assert_eq!(w, ["box", "column", "kpi", "text", "tile", "two"]);
+        let w: Vec<String> = words("PageNumber, two-column ListItem")
+            .into_iter()
+            .collect();
+        assert_eq!(w, ["column", "item", "list", "number", "page", "two"]);
     }
 
     /// Folded entries shaped as `catalog/card-details.json` holds a choice's variants:
@@ -270,10 +272,10 @@ mod tests {
         for i in 0..41 {
             details.insert(
                 format!("variant{i:02}"),
-                json!({ "type": format!("TransitionVariant{i}Props<U>"), "xml": format!("p:v{i}") }),
+                json!({ "type": format!("AlternateVariant{i}Props<U>"), "xml": format!("a:v{i}") }),
             );
         }
-        let card = json!({ "name": "SlideTransition", "props": { "choices": { "choice": 41 } } });
+        let card = json!({ "name": "AlternateChoice", "props": { "choices": { "choice": 41 } } });
         let pages = card_pages(card.clone(), details.clone(), LIMIT);
         assert_eq!(pages[0], card);
         assert!(pages.len() > 2, "{} pages", pages.len());
