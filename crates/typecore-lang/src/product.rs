@@ -1,6 +1,7 @@
 //! What a product gives the shared queries ([`ProductLang`]): its components and library, the
 //! members of its configuration the queries read, how its library calls are written and
-//! imported, how it prints an evaluated element, and how it pins library versions.
+//! imported, how it prints an evaluated element, how it pins library versions, and what its
+//! checks build, keep and read.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -8,11 +9,14 @@ use std::fmt;
 use serde_json::Value;
 use typecore_author::Product as AuthorProduct;
 use typecore_author::edit::Patch;
-use typecore_doc::{Files, ProfilePaths};
+use typecore_doc::variants::VariantEvaluated;
+use typecore_doc::{DocError, Files, Memo, ProfilePaths};
 use typecore_model::assets::DeckFiles;
+use typecore_registry::glossary::GlossaryFile;
+use typecore_registry::variants::VariantSelection;
 use typecore_registry::{Diagnostic, Node};
 
-use crate::QueryError;
+use crate::{ProductChecks, QueryError};
 
 /// The members of a document's configuration the shared queries read.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -75,4 +79,38 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     /// a literal as shared only when it is in a function component called below the nearest
     /// such element.
     fn page_component(&self) -> &'static str;
+    /// An empty memoized build of the product's documents.
+    fn memo(&self) -> Memo;
+    /// An empty state of what the product's checks keep between runs.
+    fn checks(&self) -> Box<dyn ProductChecks>;
+    /// The tree `files` evaluate to in `selection`, the entry module `entry`.
+    ///
+    /// # Errors
+    ///
+    /// The modules do not transform or do not evaluate.
+    fn evaluate(
+        &self,
+        files: &Files,
+        entry: &str,
+        selection: &VariantSelection,
+    ) -> Result<VariantEvaluated, DocError>;
+    /// Whether `e` stopped the build after the evaluation, which leaves the evaluated tree in
+    /// the memo.
+    fn failed_after_evaluation(&self, e: &DocError) -> bool;
+    /// Where the glossary is among the document's files.
+    fn glossary_path(&self) -> &'static str;
+    /// The finding that the product's plan file does not read, where it does not.
+    fn plan_unreadable(&self, files: &Files) -> Option<Diagnostic>;
+    /// The findings of the document variants' translations against `glossary`, the variants'
+    /// axes and options as written in `variants`.
+    fn translations(
+        &self,
+        files: &Files,
+        glossary: &GlossaryFile,
+        variants: Option<&Value>,
+    ) -> Vec<Diagnostic>;
+    /// Whether the file at `path`, which is not a module, is read without moving the measures
+    /// of the texts: a file only the queries read, or a record that reaches the build as a
+    /// module does.
+    fn read_beside_measures(&self, path: &str) -> bool;
 }

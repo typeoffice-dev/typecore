@@ -5,6 +5,7 @@ mod arrange;
 pub mod ast;
 pub mod batch;
 pub mod check_kept;
+mod checking;
 mod data;
 mod error;
 pub mod fixes;
@@ -15,6 +16,9 @@ mod source_index;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
+pub use checking::{
+    Answers, CheckOf, CheckSource, ProductAnswer, ProductCheck, ProductChecks, Run, Wants,
+};
 pub use data::{
     DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
     data_value,
