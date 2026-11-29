@@ -1,7 +1,7 @@
-//! Completion and `slideglance/allowedChildren` (`docs/design/agent-authoring.md`, language
-//! server, features): the components a parent takes at a child position, and the values a
-//! deck gives a prop (`Slide layout=`, a placeholder's `type` and `idx`, keys, theme colors
-//! and fonts). Prop names, enumerations and units are tsserver's.
+//! Completion and the product's children request (`allowedChildren` under its method prefix;
+//! `docs/design/agent-authoring.md`, language server, features): the components a parent takes
+//! at a child position, and the values a document gives a prop (the product's own values, keys,
+//! theme colors and fonts). Prop names, enumerations and units are tsserver's.
 
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use super::{Deck, Server, invalid};
 use super::{LspProduct, TagSnippet};
 use crate::LineIndex;
 
-/// The children a position takes (`slideglance/allowedChildren`).
+/// The children a position takes (the product's `allowedChildren` request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ChildrenAt {
     /// The component the children go to; none where the parent is not followed.
@@ -79,7 +79,7 @@ fn typed_tag(text: &str, offset: usize) -> Option<(usize, usize)> {
         .then(|| (name_start - 1, name_start))
 }
 
-/// The component a tag names, followed through the deck's function components to the
+/// The component a tag names, followed through the document's function components to the
 /// element that holds their `{children}`.
 pub fn component_of<P: LspProduct>(
     deck: &mut Deck<P>,
@@ -102,7 +102,7 @@ pub fn component_of<P: LspProduct>(
             Tag::Local(name) => (path.clone(), name.clone(), false),
             Tag::Imported { specifier, name } => {
                 let file = resolve_import(&path, specifier, |c| deck.files.contains_key(c))
-                    .ok_or_else(|| format!("{specifier} is not a module of the deck"))?;
+                    .ok_or_else(|| format!("{specifier} is not a module of the document"))?;
                 (
                     file,
                     name.clone().unwrap_or_else(|| "default".to_string()),
@@ -179,16 +179,16 @@ fn children_at<P: LspProduct>(
     }
 }
 
-/// `slideglance/allowedChildren`.
+/// the product's `allowedChildren` request.
 pub(crate) fn allowed_children_at<P: LspProduct>(
     server: &mut Server<'_, P>,
     p: TextDocumentPositionParams,
 ) -> Result<ChildrenAt, (ErrorCode, String)> {
     let (root, path) = server
         .locate(&p.text_document.uri)
-        .ok_or_else(|| invalid("the document is not in a deck"))?;
+        .ok_or_else(|| invalid("the file is not in a document"))?;
     let Server { decks, product, .. } = server;
-    let deck = decks.get_mut(&root).ok_or_else(|| invalid("no deck"))?;
+    let deck = decks.get_mut(&root).ok_or_else(|| invalid("no document"))?;
     let text = deck
         .text(&path)
         .ok_or_else(|| invalid("no such file"))?
@@ -203,7 +203,7 @@ pub(crate) fn allowed_children_at<P: LspProduct>(
     Ok(children_at(deck, product.as_ref(), &path, &index, offset))
 }
 
-/// Where a completion is asked: the deck, the file and its parse, and the offset.
+/// Where a completion is asked: the document, the file and its parse, and the offset.
 pub struct CompletionContext<'a, P: LspProduct> {
     pub deck: &'a mut Deck<P>,
     pub product: &'a P,
@@ -227,7 +227,7 @@ impl<P: LspProduct> Clone for ProductCompletion<P> {
 
 impl<P: LspProduct> Copy for ProductCompletion<P> {}
 
-/// Completion at a child position or in a prop value the deck decides.
+/// Completion at a child position or in a prop value the document decides.
 pub(crate) fn completion<P: LspProduct>(
     server: &mut Server<'_, P>,
     p: CompletionParams,

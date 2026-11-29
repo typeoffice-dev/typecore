@@ -77,6 +77,8 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     fn completion(&self) -> ProductCompletion<Self>;
     /// The name the server answers `initialize` with.
     fn server_name(&self) -> &'static str;
+    /// The name the server's diagnostics carry as their source.
+    fn diagnostic_source(&self) -> &'static str;
     /// The section of the client's settings the server reads.
     fn settings_section(&self) -> &'static str;
     /// What the server's own methods are named after (`<prefix>built`, `<prefix>render`,

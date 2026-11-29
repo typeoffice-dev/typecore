@@ -20,7 +20,7 @@ mod references;
 
 pub(crate) use references::references;
 
-/// A document position resolved to its deck: the deck root, the deck path, the text as it
+/// A document position resolved to its document: the document root, the document path, the text as it
 /// is now and the byte offset.
 pub struct At {
     pub root: PathBuf,

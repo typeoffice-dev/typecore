@@ -1,10 +1,10 @@
 //! The language server's message loop (`docs/design/agent-authoring.md`, language server):
-//! one loop over a [`Connection`], which `sg lsp` opens over standard input and output and a
+//! one loop over a [`Connection`], which the product's command opens over standard input and output and a
 //! test or a program in the same process opens in memory ([`Connection::memory`]).
 //!
 //! The loop answers from what it holds: each open file's text and structure index, parsed
-//! again on every change (the `A` requests), and each deck's last build (the `B` and `C`
-//! requests). Builds run on one thread per deck ([`worker`]) after the edits pause, so a
+//! again on every change (the `A` requests), and each document's last build (the `B` and `C`
+//! requests). Builds run on one thread per document ([`worker`]) after the edits pause, so a
 //! request is never held up by a build; positions from a build are moved over the edits made
 //! since it, and a diagnostic whose element was edited away is dropped. The server never
 //! writes a file: fixes and renames go back to the client as workspace edits.
@@ -84,18 +84,18 @@ pub use text::{Edit, LineIndex, path_uri, shift, source_offset, source_range, un
 use worker::Event;
 pub use worker::Snapshot;
 
-/// What a transport gives the message loop: the deck files on disk and drawing.
+/// What a transport gives the message loop: the document files on disk and drawing.
 pub trait Host: Send + Sync {
-    /// The deck folder a file belongs to: the nearest folder above it holding `deck.tsx`.
+    /// The document folder a file belongs to: the nearest folder above it holding
+    /// the product's entry module.
     fn deck_root(&self, file: &Path) -> Option<PathBuf>;
-    /// Every file of the deck folder `root`, by deck path.
+    /// Every file of the document folder `root`, by document path.
     fn read_deck(&self, root: &Path) -> io::Result<Files>;
-    /// The file at deck path `path` of the deck folder `root`; `None` where there is none.
+    /// The file at document path `path` of the document folder `root`; `None` where there is none.
     fn read_file(&self, root: &Path, path: &str) -> io::Result<Option<Vec<u8>>>;
-    /// Slide `slide` (from 0) of `built`, the deck built from `files`, drawn as `format` at
-    /// `scale`. `faces` holds the deck's own fonts as the build parsed them: a host that
-    /// resolves text through [`text_resolver_with`](slideglance_doc::text_resolver_with)
-    /// takes them rather than parsing the fonts again.
+    /// Part `slide` (from 0) of `built`, the document built from `files`, drawn as `format` at
+    /// `scale`. `faces` holds the document's own fonts as the build parsed them: a host that
+    /// resolves text through them takes them rather than parsing the fonts again.
     fn render(
         &self,
         built: &Built,
@@ -107,7 +107,7 @@ pub trait Host: Send + Sync {
     ) -> Result<Vec<u8>, String>;
 }
 
-/// What `slideglance/render` draws.
+/// What the product's `render` request draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum RenderFormat {
@@ -120,7 +120,7 @@ pub enum RenderFormat {
 pub struct Options {
     /// The app font set every build measures text in; by estimate where none is given.
     pub fonts: Option<Arc<AppFonts>>,
-    /// How long the edits of a deck pause before it is built.
+    /// How long the edits of a document pause before it is built.
     pub debounce: Duration,
 }
 
@@ -133,10 +133,10 @@ impl Default for Options {
     }
 }
 
-/// The pause after the last edit before a deck is built.
+/// The pause after the last edit before a document is built.
 pub const DEBOUNCE: Duration = Duration::from_millis(150);
 
-/// The edits kept since the last build that built, while the deck does not build: past them
+/// The edits kept since the last build that built, while the document does not build: past them
 /// the queries answer from the latest build instead.
 const EDITS_KEPT: usize = 4096;
 
@@ -168,7 +168,7 @@ impl From<ProtocolError> for ServeError {
     }
 }
 
-/// The client settings the server reads (`slideglance.*`).
+/// The client settings the server reads (under the product's settings section).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Settings {
@@ -190,8 +190,8 @@ impl Default for InlayHintSettings {
     }
 }
 
-/// The server's notification that a deck was built: the edit count the build saw, which a
-/// later `slideglance/layoutReport` names as `sinceVersion`.
+/// The server's notification that a document was built: the edit count the build saw, which a
+/// later layout report request names as `sinceVersion`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuiltParams {
@@ -326,7 +326,7 @@ impl<P: LspProduct> RequestDeck<'_, P> {
         self.good.as_deref().ok_or_else(|| {
             (
                 ErrorCode::ContentModified,
-                "the deck is not built yet".to_string(),
+                "the document is not built yet".to_string(),
             )
         })
     }
@@ -434,7 +434,7 @@ impl<P: LspProduct> Server<'_, P> {
 
     fn request(&mut self, request: Request) -> Result<(), ServeError> {
         let id = request.id.clone();
-        // A part is drawn on the deck's build thread, which answers when it is done.
+        // A part is drawn on the document's build thread, which answers when it is done.
         if request.method == format!("{}render", self.product.method_prefix()) {
             return match self.render(id.clone(), request.params) {
                 Ok(()) => Ok(()),
