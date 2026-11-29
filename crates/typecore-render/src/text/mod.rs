@@ -78,6 +78,7 @@ use crate::renderer::{
 use crate::shape::has_text;
 use crate::spec::Paints;
 use crate::transform::Frame;
+use crate::ui_language::UiLanguage;
 
 /// Why a shape's text is not drawn when no fonts were given.
 pub(crate) const TEXT_WITHOUT_FONTS: &str = "shape text (no fonts given to draw it in)";
@@ -97,6 +98,21 @@ pub struct TextFonts<'a> {
     /// Whose glyph-link lists a character the run's face lacks is looked up
     /// in.
     pub platform: CjkPlatform,
+}
+
+/// What a page's text is drawn with, as a font chain made for a build lends it: the text
+/// half of a product's drawing options.
+#[derive(Clone, Copy, Default)]
+pub struct TextOptions<'a> {
+    /// The faces text is measured and drawn in; `None` draws no text.
+    pub text: Option<TextFonts<'a>>,
+    /// What the drawings through [`Self::text`]'s faces keep from one drawing to the next
+    /// ([`LayoutMemo`]); `None` keeps nothing past one drawing. The drawing is the same
+    /// either way.
+    pub text_memo: Option<&'a LayoutMemo>,
+    /// The language of the text the renderer provides itself, such as a chart's display-unit
+    /// label.
+    pub ui_language: UiLanguage,
 }
 
 /// What every text body of one page is drawn with.
