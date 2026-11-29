@@ -17,7 +17,9 @@ use typecore_registry::{BuildProgress, Node, Profiles};
 use typecore_script::{Evaluated, ModuleSources, ProductModules};
 
 use crate::data::DataReport;
-use crate::{Built, Changed, DeckFaces, DocError, PartMemo, PartWork, VariantCache};
+use crate::{
+    Built, Changed, DeckFaces, DocError, PartMemo, PartWork, PlacedDiagnostic, VariantCache,
+};
 
 /// A future the memo runs on the thread that builds: it may hold the memo's own state.
 pub type LocalBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
@@ -69,6 +71,10 @@ pub trait Product: Send + Sync + 'static {
     /// Lets the asset store of `built`'s model release what `source` reads again, down to
     /// `budget` bytes held.
     fn release_assets(&self, built: &mut Built, source: &Arc<dyn AssetSource>, budget: usize);
+
+    /// Each of `diagnostics` with where it stands in the evaluated tree `root` (a build that
+    /// failed keeps it), in the order given.
+    fn place(&self, root: &Node, diagnostics: &[Diagnostic]) -> Vec<PlacedDiagnostic>;
 }
 
 /// What a changed file is to the product's inputs, beside modules, fonts and variant files,
