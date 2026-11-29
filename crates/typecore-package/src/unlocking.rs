@@ -6,6 +6,20 @@ use std::fmt;
 
 use typecore_model::language::Language;
 
+/// What an application asks before it opens a package it could not read as it is, by the reason
+/// the read refused it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// The package is encrypted and no password was given.
+    Password,
+    /// The password given does not open it.
+    WrongPassword,
+    /// The right password opened it and its integrity check is missing or does not match.
+    Unverified,
+    /// The package is damaged and can be repaired.
+    Repair,
+}
+
 /// A calendar date a repair writes into what it makes again (the date field of a master).
 ///
 /// The caller states it (the session's own clock, or a fixed date for a deterministic build);
