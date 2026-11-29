@@ -7,6 +7,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
+use typecore_package::Question;
 use typecore_registry::diagnostic::{Code, Diagnostic};
 use typecore_script::ScriptError;
 
@@ -37,6 +38,12 @@ pub trait ProductError: Error + Send + Sync + 'static {
 
     /// The error, to read back by its type.
     fn as_any(&self) -> &dyn Any;
+
+    /// The question an application asks before it opens again the package this refused: none
+    /// unless the product's read refused it for a password, its integrity or a repair.
+    fn question(&self) -> Option<Question> {
+        None
+    }
 
     /// Whether a build of the same inputs fails with this again, so the memo keeps it for
     /// them in place of building again: none unless the product says so.
@@ -93,6 +100,16 @@ impl DocError {
             }
             DocError::Script(_) => Vec::new(),
             DocError::Product(e) => e.diagnostics(),
+        }
+    }
+
+    /// The question an application asks before it opens again the package this refused
+    /// ([`ProductError::question`]); `None` for every refusal of the shared build.
+    #[must_use]
+    pub fn question(&self) -> Option<Question> {
+        match self {
+            DocError::Product(e) => e.question(),
+            _ => None,
         }
     }
 

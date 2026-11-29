@@ -20,6 +20,7 @@ slideglance-font.workspace = true
 slideglance-units.workspace = true
 typecore-author.workspace = true
 typecore-model.workspace = true
+typecore-package.workspace = true
 typecore-registry.workspace = true
 typecore-script.workspace = true
 typecore-text.workspace = true
