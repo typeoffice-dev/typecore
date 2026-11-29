@@ -4,6 +4,7 @@
 mod arrange;
 pub mod ast;
 pub mod batch;
+mod check;
 pub mod check_kept;
 mod checking;
 mod data;
@@ -16,6 +17,7 @@ mod source_index;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
+pub use check::{Analyser, Analysis, Caches, Checked, Checker, Outcome, Reuse, finish};
 pub use checking::{
     Answers, CheckOf, CheckSource, ProductAnswer, ProductCheck, ProductChecks, Run, Wants,
 };
