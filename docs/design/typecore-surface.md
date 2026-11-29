@@ -83,18 +83,32 @@ pub trait Surface {
     fn changed(&self, changes: &PartChanges) -> PageChanges;
 }
 
-/// What draws the pages of a product for the canvas's picture cache, which the canvas state
-/// holds. The cache asks it for a page's drawing, made now or ahead; no surface draws through
-/// a shared reference.
-pub trait PageDrawer {
-    fn drawing(&mut self, page: usize, need: Need) -> Result<Arc<DrawnPage>, CanvasError>;
+/// How soon a screen needs a picture.
+pub enum Need { Shown, Ahead }
+
+/// What a drawing records beyond its pixels; a drawing serves every request it covers.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrawnFor { pub edit: bool, pub ranges: bool, pub units: bool, pub parts: bool }
+
+/// One drawing of a page: its list and the faces its glyph runs name, what it answers, and the
+/// index and the requests it was drawn at.
+pub trait PageDrawing: Answers + Send + Sync {
+    fn index(&self) -> usize;
+    fn drawn_for(&self) -> DrawnFor;
+    fn size(&self) -> (f64, f64);
+    fn list(&self) -> &DisplayList;
+    fn faces(&self) -> &[Arc<FontFace>];
+    fn fonts(&self) -> &DrawingFonts;
 }
 
-/// The picture of one page and what it answers.
-pub struct DrawnPage {
-    pub size: (f64, f64),
-    pub list: DisplayList,
-    pub answers: Box<dyn Answers + Send + Sync>,
+/// What draws the pages of a product for the canvas's picture cache, which the canvas state
+/// holds. The cache keeps a drawing by its page's `PageId` and index and asks for a new one
+/// only when the page changed, moved, or is asked for more than the kept one records.
+pub trait PageDrawer {
+    type Drawing: PageDrawing;
+    fn page_key(&self, page: usize) -> Option<&str>;
+    fn drawn_for(&self) -> DrawnFor;
+    fn draw(&self, page: usize) -> Result<Self::Drawing, CanvasError>;
 }
 
 /// Why the canvas could not draw a page: the shared reasons, and the product's own behind
@@ -162,8 +176,12 @@ TypeSlides는 `Arrangement::Single`과 `Zoom::{Fit, Scale}`만 쓰고, 여러 �
 
 TypeSlides는 `Surface`를 슬라이드 한 장(`pages()`가 하나, `Arrangement::Single`)으로 구현하고, `PageId`는 슬라이드 키다. `Answers`와
 `Intent`의 좌표는 쪽 px이며 TypeSlides에서 쪽 px는 슬라이드 px다. `Selection::Text`의 두 위치는 TypeSlides에서 늘 같은 `body`이고,
-TypePages에서는 다를 수 있다. 미리 그리기는 `Surface::drawing(page, Need::Ahead)`으로 요청하고, 공용 패널의 그리기 예약은 쪽의 `PageId`로
-그림을 놓는다.
+TypePages에서는 다를 수 있다. 미리 그리기는 `Need::Ahead`로 요청하고, 공용 패널의 그리기 예약은 쪽의 `PageId`로 그림을 놓는다.
+
+쪽의 그림은 `PageDrawer::Drawing`의 형식 그대로 보관한다. 그림 하나에는 그리기 목록과 글리프 런이 가리키는 글꼴 면 표가 함께 있고,
+편집 중인 요소를 그림에 합치는 일(`typecore_render::merge::put_element`)이 이 둘을 함께 고친다. 그래서 목록을 응답과 따로 두지 않는다.
+캐시가 그림을 다시 쓰는 조건은 같은 쪽 번호에서 그린 그림이고, 그 그림이 기록한 것(`DrawnFor`)이 요청을 덮을 때다. 그림을 형식으로
+보관하므로 제품 코드가 자기 그림을 읽을 때 형식 변환이 없고, 글자 하나의 편집에 할당이 늘지 않는다.
 
 쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼 화면을 `Surface`로 구현하고, `drawing`이 재생 중인 장면의 그리기 목록을 돌려준다.
 그래서 `typecore-canvas`는 쇼 재생 크레이트에 의존하지 않는다. 화면 읽기 순서는 제품이 요소를 그리는 순서다
@@ -177,7 +195,7 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Surface::drawing(page
 
 ## 크레이트 위치
 
-`PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `Reading`, `DrawnPage`, `CanvasError`, `FontChain`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
+`PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `Reading`, `Need`, `DrawnFor`, `PageDrawing`, `PageDrawer`, `CanvasError`, `FontChain`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
 `PageChanges`는 `typecore-canvas`에 있다. `Surface::changed`가 받는 `PartChanges`는 문서 빌드 계약의 타입이다. TypeSlides의 슬라이드 화면과
 쇼 화면은 `typeslides-canvas`가 구현한다.
 
