@@ -11,7 +11,7 @@ use typecore_author::{ProvenanceKey, ValuePath, translate_unit};
 use typecore_author::{position, resolve_element, resolve_value};
 use typecore_model::assets::DeckFiles;
 use typecore_registry::variants::{Axis, VariantSelection, holds_variant};
-use typecore_registry::variants::{PageSize, Selected, VariantSettings};
+use typecore_registry::variants::{PageSetting, Selected, VariantSettings};
 use typecore_registry::{Code, Diagnostic, Node, Source};
 use typecore_script::Evaluated;
 
@@ -29,17 +29,17 @@ use super::OverlayFiles;
 
 /// What a selection makes of a document's files: the module copies, what the variant files and the
 /// settings found, and what the tree is fitted to.
-pub struct Applied {
+pub struct Applied<S: PageSetting + 'static> {
     /// What the product gives the build.
-    pub product: &'static ProductVariants,
+    pub product: &'static ProductVariants<S>,
     pub overlays: Overlays,
     pub findings: Vec<Diagnostic>,
-    pub size: Option<PageSize>,
+    pub size: Option<S>,
     /// The elements whose frame the size option's values wrote, by where they were written.
     pub framed: BTreeSet<(String, u32, u32)>,
     /// Each applied value and translation, by module.
     pub overrides: BTreeMap<String, Vec<Override>>,
-    pub settings: VariantSettings,
+    pub settings: VariantSettings<S>,
     /// The keys that found no literal.
     pub unresolved: Vec<String>,
     /// The paragraphs left untranslated in a language option.
@@ -48,9 +48,9 @@ pub struct Applied {
     pub stale: Vec<StaleUnit>,
 }
 
-impl Applied {
+impl<S: PageSetting + 'static> Applied<S> {
     /// What a selection makes of nothing yet: no copy, no finding.
-    fn of(product: &'static ProductVariants) -> Self {
+    fn of(product: &'static ProductVariants<S>) -> Self {
         Applied {
             product,
             overlays: Overlays::default(),
@@ -152,13 +152,13 @@ struct Pending {
 /// translations of the chosen options applied to module copies, `override-unresolved` for a key
 /// that finds no literal now, `translation-stale` for a translation whose source text changed,
 /// and, for a language option, `translation-missing` at each paragraph with no translation.
-pub fn apply(
+pub fn apply<S: PageSetting + 'static>(
     files: &dyn DeckFiles,
-    product: &'static ProductVariants,
+    product: &'static ProductVariants<S>,
     variants: Option<&Value>,
     selection: &VariantSelection,
     cache: &mut VariantCache,
-) -> Applied {
+) -> Applied<S> {
     let mut applied = Applied::of(product);
     cache.retain(files);
     let config = product.config;
@@ -192,7 +192,7 @@ pub fn apply(
         .size
         .as_deref()
         .and_then(|id| settings.size(id))
-        .and_then(|o| o.resolved());
+        .cloned();
     let lang = selection
         .language
         .as_deref()
@@ -233,10 +233,10 @@ pub fn apply(
 }
 
 /// One [`apply`] under way: the replacements found so far, by module and key.
-struct Run<'a> {
+struct Run<'a, S: PageSetting + 'static> {
     files: &'a dyn DeckFiles,
     cache: &'a mut VariantCache,
-    applied: Applied,
+    applied: Applied<S>,
     findings: Vec<Diagnostic>,
     /// Every replacement by module, a later axis's of one key replacing an earlier one's.
     pending: BTreeMap<String, BTreeMap<String, Pending>>,
@@ -244,7 +244,7 @@ struct Run<'a> {
     translated: BTreeSet<String>,
 }
 
-impl Run<'_> {
+impl<S: PageSetting + 'static> Run<'_, S> {
     /// The key of an entry, or `variant-invalid` where it is none or is of the other list's kind
     /// (`$text` only in `texts`).
     fn key(&mut self, text: &str, site: Source, translation: bool) -> Option<ProvenanceKey> {
@@ -523,7 +523,7 @@ fn unresolved(key: &str, file: &str, site: Source) -> Diagnostic {
     .at(Some(site))
 }
 
-impl Overlaid for Applied {
+impl<S: PageSetting + 'static> Overlaid for Applied<S> {
     fn findings(&self) -> &[Diagnostic] {
         &self.findings
     }

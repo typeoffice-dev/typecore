@@ -37,7 +37,7 @@ use typecore_author::position;
 use typecore_author::{Product as AuthorProduct, ProvenanceKey};
 use typecore_model::assets::DeckFiles;
 use typecore_registry::variants::{
-    Axis, Selected, VariantFile, VariantSettings, is_variant_path, variant_path,
+    Axis, PageSetting, Selected, VariantFile, VariantSettings, is_variant_path, variant_path,
 };
 use typecore_registry::{Code, Diagnostic, Node, Source};
 use typecore_script::Evaluated;
@@ -47,7 +47,7 @@ use crate::data::DataReport;
 /// What a product gives the variant builds: where its configuration is, the components its
 /// modules are indexed against, how a translation's text is wrapped in runs, the props whose
 /// size value places an element, and what a selection does to the evaluated tree.
-pub struct ProductVariants {
+pub struct ProductVariants<S: PageSetting> {
     /// The configuration's path among the document's files, which the findings name.
     pub config: &'static str,
     /// The components and library the modules are indexed against.
@@ -63,7 +63,7 @@ pub struct ProductVariants {
     pub place_props: &'static [&'static str],
     /// The tree `root` with the selection applied, told whether a `Variant` stands anywhere in
     /// it.
-    pub select: fn(root: Node, selected: &Selected, holds: bool) -> Node,
+    pub select: fn(root: Node, selected: &Selected<S>, holds: bool) -> Node,
 }
 
 /// A document evaluated in one variant selection: the tree with the selection applied, every
@@ -116,11 +116,11 @@ pub(super) fn entry_site(file: &str, text: &str, key: &str) -> Source {
 /// The document's variant settings: none without a `variants` entry, and `variant-invalid` at the
 /// entry when it does not read as the settings' schema, names an option id twice on an axis, or
 /// gives a size that is not a length.
-pub fn variant_settings(
+pub fn variant_settings<S: PageSetting>(
     files: &dyn DeckFiles,
-    product: &ProductVariants,
+    product: &ProductVariants<S>,
     variants: Option<&Value>,
-) -> Result<VariantSettings, Box<Diagnostic>> {
+) -> Result<VariantSettings<S>, Box<Diagnostic>> {
     let Some(value) = variants else {
         return Ok(VariantSettings::default());
     };
@@ -133,7 +133,7 @@ pub fn variant_settings(
     let site = || json_site(config, &text, "\"variants\"");
     let invalid =
         |message: String| Box::new(Diagnostic::new(Code::VariantInvalid, message).at(Some(site())));
-    let settings: VariantSettings = serde_json::from_value(value.clone())
+    let settings: VariantSettings<S> = serde_json::from_value(value.clone())
         .map_err(|e| invalid(format!("{config}: variants: {e}")))?;
     for axis in Axis::ALL {
         let mut seen = BTreeSet::new();
@@ -152,12 +152,8 @@ pub fn variant_settings(
         }
     }
     for option in &settings.size {
-        if option.resolved().is_none() {
-            return Err(invalid(format!(
-                "variants: the size option {:?} gives {:?} by {:?}: a size is two lengths with \
-                 their units",
-                option.id, option.width, option.height
-            )));
+        if let Some(problem) = option.problem() {
+            return Err(invalid(format!("variants: {problem}")));
         }
     }
     Ok(settings)
@@ -174,10 +170,10 @@ pub(super) struct ReadFile {
 /// Every variant file of the document, with `variant-invalid` for a file under `variants/` that is
 /// not `variants/<axis>/<id>.json` of an axis and option the settings name, and for one that
 /// does not read as `catalog/variant.schema.json`.
-pub(super) fn variant_files(
+pub(super) fn variant_files<S: PageSetting>(
     files: &dyn DeckFiles,
     config: &str,
-    settings: &VariantSettings,
+    settings: &VariantSettings<S>,
 ) -> (BTreeMap<(Axis, String), ReadFile>, Vec<Diagnostic>) {
     let mut out = BTreeMap::new();
     let mut findings = Vec::new();
@@ -283,9 +279,9 @@ pub(crate) struct LanguageTexts {
 /// The translations of every language option of the document, by the configuration's `variants`.
 /// A file, an entry or a key that does not read is the variant check's to report
 /// (`variant-invalid`, `override-unresolved`).
-pub(crate) fn language_texts(
+pub(crate) fn language_texts<S: PageSetting>(
     files: &dyn DeckFiles,
-    product: &ProductVariants,
+    product: &ProductVariants<S>,
     variants: Option<&Value>,
 ) -> Vec<LanguageTexts> {
     let Ok(settings) = variant_settings(files, product, variants) else {

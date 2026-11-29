@@ -15,6 +15,7 @@ use typecore_text::terms::{DictionaryState, dictionary_state, find_term};
 use super::{term_needs_dictionary, term_pattern};
 use crate::Files;
 use crate::variants::{ProductVariants, language_texts};
+use typecore_registry::variants::PageSetting;
 
 /// The spelling a term has in the language `lang`: its entry for the whole tag, else for the
 /// tag's language (`en` for `en-US`).
@@ -48,10 +49,10 @@ fn key_position(text: &str, key: &str) -> (u32, u32) {
 /// The `term-translation` diagnostics of the document's language variants, read by the
 /// configuration's `variants`, against `glossary`, at the entry of the variant file that holds
 /// the translation.
-pub fn check_translations(
+pub fn check_translations<S: PageSetting>(
     files: &Files,
     glossary: &GlossaryFile,
-    product: &ProductVariants,
+    product: &ProductVariants<S>,
     variants: Option<&Value>,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();

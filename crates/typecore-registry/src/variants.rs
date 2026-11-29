@@ -12,58 +12,55 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use schemars::JsonSchema;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slideglance_units::authored::length_emu;
 
 use crate::node::{Child, Node, Prop};
 
-/// How a size option fits the pages into its size.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum Fit {
-    /// The whole page fits, scaled by the smaller ratio.
-    #[default]
-    Contain,
-    /// The page fills the size, scaled by the larger ratio.
-    Cover,
-}
-
-/// One option of the `size` axis.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SizeOption {
-    pub id: String,
+/// An option of the `size` axis: the product's page setting, by its id and label. What a
+/// selection of it does to the evaluated tree is the product's.
+pub trait PageSetting:
+    fmt::Debug + Clone + PartialEq + Serialize + DeserializeOwned + JsonSchema
+{
+    fn id(&self) -> &str;
     /// The option's name, as an exported file and a picker show it.
-    pub label: String,
-    /// The page width, a length with its unit.
-    pub width: String,
-    /// The page height, a length with its unit.
-    pub height: String,
-    #[serde(default)]
-    pub fit: Fit,
+    fn label(&self) -> &str;
+    /// Why the setting does not read, where it does not.
+    fn problem(&self) -> Option<String>;
 }
 
 /// The configuration's `variants`: each axis's options. An axis with none is only its default.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct VariantSettings {
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    rename_all = "camelCase",
+    deny_unknown_fields,
+    bound = "S: PageSetting"
+)]
+#[schemars(rename = "VariantSettings")]
+pub struct VariantSettings<S: PageSetting> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub size: Vec<SizeOption>,
+    pub size: Vec<S>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub language: Vec<LanguageOption>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audience: Vec<AudienceOption>,
 }
 
-impl VariantSettings {
+impl<S: PageSetting> Default for VariantSettings<S> {
+    fn default() -> Self {
+        VariantSettings {
+            size: Vec::new(),
+            language: Vec::new(),
+            audience: Vec::new(),
+        }
+    }
+}
+
+impl<S: PageSetting> VariantSettings<S> {
     /// The ids and labels of an axis's options, in the order written.
     pub fn options(&self, axis: Axis) -> Vec<(&str, &str)> {
         match axis {
-            Axis::Size => self
-                .size
-                .iter()
-                .map(|o| (o.id.as_str(), o.label.as_str()))
-                .collect(),
+            Axis::Size => self.size.iter().map(|o| (o.id(), o.label())).collect(),
             Axis::Language => self
                 .language
                 .iter()
@@ -82,12 +79,56 @@ impl VariantSettings {
         self.options(axis).iter().any(|(i, _)| *i == id)
     }
 
-    pub fn size(&self, id: &str) -> Option<&SizeOption> {
-        self.size.iter().find(|o| o.id == id)
+    pub fn size(&self, id: &str) -> Option<&S> {
+        self.size.iter().find(|o| o.id() == id)
     }
 
     pub fn language(&self, id: &str) -> Option<&LanguageOption> {
         self.language.iter().find(|o| o.id == id)
+    }
+
+    /// Each axis's options by id and label, as a picker and a selection read them.
+    pub fn choices(&self) -> VariantChoices {
+        let of = |axis| {
+            self.options(axis)
+                .into_iter()
+                .map(|(id, label)| (id.to_string(), label.to_string()))
+                .collect()
+        };
+        VariantChoices {
+            size: of(Axis::Size),
+            language: of(Axis::Language),
+            audience: of(Axis::Audience),
+        }
+    }
+}
+
+/// Each axis's options by id and label: what a picker shows and a selection is checked
+/// against, whatever a product's page setting holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VariantChoices {
+    size: Vec<(String, String)>,
+    language: Vec<(String, String)>,
+    audience: Vec<(String, String)>,
+}
+
+impl VariantChoices {
+    /// The ids and labels of an axis's options, in the order written.
+    pub fn options(&self, axis: Axis) -> Vec<(&str, &str)> {
+        let options = match axis {
+            Axis::Size => &self.size,
+            Axis::Language => &self.language,
+            Axis::Audience => &self.audience,
+        };
+        options
+            .iter()
+            .map(|(id, label)| (id.as_str(), label.as_str()))
+            .collect()
+    }
+
+    /// Whether the axis has an option `id`.
+    pub fn has(&self, axis: Axis, id: &str) -> bool {
+        self.options(axis).iter().any(|(i, _)| *i == id)
     }
 
     /// Every selection: each axis's default and each of its options, the default of every
@@ -111,34 +152,25 @@ impl VariantSettings {
     }
 }
 
-/// A size option resolved: the page size in EMU and how the pages fit it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PageSize {
-    pub width: f64,
-    pub height: f64,
-    pub fit: Fit,
-}
-
-impl SizeOption {
-    /// The option's size in EMU; none when a side is not a length.
-    pub fn resolved(&self) -> Option<PageSize> {
-        Some(PageSize {
-            width: length_emu(&self.width)?,
-            height: length_emu(&self.height)?,
-            fit: self.fit,
-        })
-    }
-}
-
 /// What a selection does to an evaluated tree.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Selected {
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selected<S> {
     pub selection: VariantSelection,
-    /// The size the slides are fitted to; none at the size axis's default.
-    pub size: Option<PageSize>,
+    /// The size option chosen; none at the size axis's default.
+    pub size: Option<S>,
     /// The elements whose frame a value of the size option wrote, by where they were
     /// written: their frames are left as the option states them.
     pub framed: BTreeSet<(String, u32, u32)>,
+}
+
+impl<S> Default for Selected<S> {
+    fn default() -> Self {
+        Selected {
+            selection: VariantSelection::default(),
+            size: None,
+            framed: BTreeSet::new(),
+        }
+    }
 }
 
 /// The component that keeps or drops its children by the selection.

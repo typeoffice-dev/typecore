@@ -2,7 +2,7 @@
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use typecore_registry::variants::{Axis, VariantSelection};
+use typecore_registry::variants::{Axis, PageSetting, VariantSelection};
 use typecore_registry::{Code, Diagnostic};
 
 use serde_json::Value;
@@ -60,9 +60,9 @@ pub struct VariantsReport {
 }
 
 /// The variants report of a document's files, by the configuration's `variants`.
-pub fn variants_report(
+pub fn variants_report<S: PageSetting + 'static>(
     files: &dyn DeckFiles,
-    product: &'static ProductVariants,
+    product: &'static ProductVariants<S>,
     variants: Option<&Value>,
 ) -> VariantsReport {
     let mut cache = VariantCache::default();
