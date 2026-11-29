@@ -258,7 +258,8 @@ pub enum BuildState {
 
 /// `P` is the app's problem sentence type (`Snapshot<Message>`); it is not a product.
 pub struct Snapshot<P> {
-    pub built: Option<Built>,
+    /// Where the elements of the last build that succeeded were written.
+    pub sites: Option<Arc<Sites>>,
     pub problem: Option<P>,
     pub drawn_changes: PartChanges,
     pub changes: PartChanges,
@@ -281,6 +282,8 @@ pub enum Event<P> {
     Product(Box<dyn Any + Send>),
 }
 ```
+
+스냅샷은 빌드 결과(`Built`)를 담지 않는다. `Built`의 `LayoutPlan`은 파트 계획을 `Rc`로 쥐어 `Send`도 `Sync`도 아니므로, 세션 스레드가 화면 스레드로 보내는 스냅샷은 `Arc<Built>`로 빌드를 공유할 수 없다. 빌드마다 복제하면 진단과 데이터까지 복사하므로 편집 한 번에 드는 일이 문서 크기에 비례해 는다. 그래서 스냅샷은 그 빌드의 사이트(`Arc<Sites>`)와 제품이 만든 부분(`product`: TypeSlides는 덱과 슬라이드 키)을 담는다.
 
 TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `SessionThread::run(id, Job)`으로 보내는 작업이고, 세션은 그 결과를
 `Event::Product`로 보고한다.
