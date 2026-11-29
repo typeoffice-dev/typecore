@@ -1,0 +1,57 @@
+//! What a product gives the shared queries ([`ProductLang`]): its components and library, the
+//! members of its configuration the queries read, how its library calls are written and
+//! imported, how it prints an evaluated element, and how it pins library versions.
+
+use std::collections::BTreeSet;
+
+use serde_json::Value;
+use typecore_author::Product as AuthorProduct;
+use typecore_author::edit::Patch;
+use typecore_doc::{Files, ProfilePaths};
+use typecore_model::assets::DeckFiles;
+use typecore_registry::{Diagnostic, Node};
+
+use crate::QueryError;
+
+/// The members of a document's configuration the shared queries read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LangConfig {
+    /// The variables module's path in the document folder, where the configuration names one.
+    pub variables: Option<String>,
+    /// The document variants' axes and options, as written.
+    pub variants: Option<Value>,
+    /// The path rules of the lint profiles.
+    pub profiles: ProfilePaths,
+}
+
+/// What a product gives the shared queries.
+pub trait ProductLang: Send + Sync + 'static {
+    /// The components and library the document's modules are written against.
+    fn author(&self) -> AuthorProduct;
+    /// Where the configuration is among the document's files.
+    fn config_path(&self) -> &'static str;
+    /// The members of the configuration the queries read: the default when the document has
+    /// none, the finding that it does not read otherwise.
+    fn config(&self, files: &dyn DeckFiles) -> Result<LangConfig, Box<Diagnostic>>;
+    /// Whether `tag` is a tag of the product's library, imported from its library package.
+    fn library_tag(&self, tag: &str) -> bool;
+    /// The entry point a module imports the component `tag` from, the one of a module that
+    /// holds the import marker where `units`; none for a tag the product does not register.
+    fn entry_point(&self, tag: &str, units: bool) -> Option<String>;
+    /// `tsx` with every library call that names no design given its default design, so an
+    /// edit that writes a call pins the design it draws.
+    fn designed(&self, tsx: &str) -> String;
+    /// The JSX of the evaluated element `node`, a node `verbatim` answers written as it
+    /// answers, with the names it binds.
+    fn print_element(
+        &self,
+        node: &Node,
+        verbatim: &dyn Fn(&Node) -> Option<String>,
+    ) -> (String, BTreeSet<String>);
+    /// The patch of the configuration that pins the library `pins`, each a key and version.
+    ///
+    /// # Errors
+    ///
+    /// The configuration cannot be written to.
+    fn set_library_pins(&self, files: &Files, pins: &[(String, u32)]) -> Result<Patch, QueryError>;
+}
