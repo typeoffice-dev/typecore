@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn a_path_round_trips_through_its_uri() {
-        let path = Path::new("/tmp/덱 a/deck.tsx");
+        let path = Path::new("/tmp/문서 a/main.tsx");
         let uri = path_uri(path).unwrap();
         assert!(uri.as_str().starts_with("file:///tmp/"));
         assert_eq!(uri_path(&uri).as_deref(), Some(path));
