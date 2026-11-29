@@ -17,6 +17,7 @@ use typecore_model::ink::unread_units;
 use limits::is_xml;
 pub mod compound;
 pub mod crypto;
+pub mod deferred;
 mod drawing_root;
 pub mod limits;
 pub mod recover;
