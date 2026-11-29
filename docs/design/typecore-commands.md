@@ -117,15 +117,17 @@ pub struct EarlierIdentity {
 접두사로 시작한다(`DocumentFolder::storage_prefix`).
 
 `CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
-조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 이 모양은 뷰어의
-`slideglance_viewer::command_row` 모듈에 있고 뷰어의 표(`CommandSpec<Command, ViewerRow>`)와 메뉴 막대(`MenuSpec<Command>`)가 그 위에
-있다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
+조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 행의 모양(`CommandSpec`,
+`IconName`, `Input`, `Chord`, `Platforms`, `MenuSpec`, `MenuRow`, `MenuRole`, `SystemRow`)은 `typecore-commands`에 있고, 뷰어의
+표(`CommandSpec<Command, ViewerRow>`)와 메뉴 막대(`MenuSpec<Command>`)가 그 위에 있다. 행은 아이콘을 아이콘 묶음 안의 이름(`IconName`)으로
+적고, 공용 위젯 크레이트가 그 이름으로 그릴 아이콘을 찾는다(`Icon::named`). 운영 체제가 메뉴 막대에 넣는 행(`SystemRow`)의 이름은 앱이
+자기 화면 문구로 정한다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
 
 ## 크레이트 위치
 
 | 항목 | 크레이트 | 이유 |
 | --- | --- | --- |
-| `CommandSpec`, `Command`, `CoreCommand`, `CommandTable`, `Input`, `Chord`, `Platforms`, `IconName`, `MenuSpec`, `MenuRow`, `MenuRole` | `typecore-commands`(`typecore-l10n`과 egui에만 의존) | 뷰어 앱과 데스크톱 셸이 함께 쓰므로 둘보다 아래에 둔다 |
+| `CommandSpec`, `Command`, `CoreCommand`, `CommandTable`, `Input`, `Chord`, `Platforms`, `IconName`, `MenuSpec`, `MenuRow`, `MenuRole`, `SystemRow` | `typecore-commands`(`typecore-l10n`과 egui에만 의존) | 뷰어 앱과 데스크톱 셸이 함께 쓰므로 둘보다 아래에 둔다 |
 | `AppIdentity`, `EarlierIdentity`, `RecentKind` | `typecore-apphost` | |
 | TypeSlides의 표(뷰어의 슬라이드 명령, `MENU_BAR`) | `typeslides-viewer` | |
 
