@@ -3,6 +3,7 @@
 //! imported, how it prints an evaluated element, and how it pins library versions.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde_json::Value;
 use typecore_author::Product as AuthorProduct;
@@ -24,8 +25,20 @@ pub struct LangConfig {
     pub profiles: ProfilePaths,
 }
 
+/// Where a value a product's structure component writes comes from, as the value source
+/// query answers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StructureValue {
+    /// The structure computes it.
+    Computed,
+    /// Nothing writes it.
+    Unwritten,
+    /// It is the value at `path` of the element at `element`.
+    At { element: String, path: Vec<String> },
+}
+
 /// What a product gives the shared queries.
-pub trait ProductLang: Send + Sync + 'static {
+pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     /// The components and library the document's modules are written against.
     fn author(&self) -> AuthorProduct;
     /// Where the configuration is among the document's files.
@@ -54,4 +67,8 @@ pub trait ProductLang: Send + Sync + 'static {
     ///
     /// The configuration cannot be written to.
     fn set_library_pins(&self, files: &Files, pins: &[(String, u32)]) -> Result<Patch, QueryError>;
+    /// Where the value at `path` of `node`, an element of `tree`, comes from when one of the
+    /// product's structure components writes it from the document's structure; `None` for a
+    /// value no structure component writes.
+    fn structure_value(&self, tree: &Node, node: &Node, path: &[String]) -> Option<StructureValue>;
 }
