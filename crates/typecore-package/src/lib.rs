@@ -22,6 +22,7 @@ pub mod limits;
 pub mod recover;
 pub mod strict;
 mod strict_percentages;
+mod unlocking;
 
 pub use crypto::{CryptoError, Integrity};
 pub use drawing_root::{DRAWING_ROOT_ELEMENTS, DrawingRoot};
@@ -30,6 +31,7 @@ pub use limits::{
     RELATIONSHIPS, ReadLimits, TOTAL_BYTES, TOTAL_XML_BYTES, XML_PART_BYTES,
 };
 pub use strict::{to_strict, to_transitional};
+pub use unlocking::{RepairDate, Unlocking};
 
 /// The roots a product types: what a part's root element is read as.
 pub trait PartRoots: Sized + fmt::Debug + Clone + PartialEq {
