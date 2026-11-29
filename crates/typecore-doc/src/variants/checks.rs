@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use typecore_author::{Literal, Value};
 use typecore_registry::variants::Axis;
-use typecore_registry::variants::VariantSettings;
+use typecore_registry::variants::{PageSetting, VariantSettings};
 use typecore_registry::{Child, Code, Diagnostic, Node, Prop};
 
 /// Whether a JSON value is of the literal's kind.
@@ -56,10 +56,10 @@ pub(super) fn kind_of(written: &Value) -> &'static str {
 
 /// `variant-invalid` at each `Variant` of the tree whose `only` or `except` is not an object of
 /// option id lists by axis, or names an axis or an option the settings lack.
-pub(crate) fn variant_findings(
+pub(crate) fn variant_findings<S: PageSetting>(
     root: &Node,
     config: &str,
-    settings: &VariantSettings,
+    settings: &VariantSettings<S>,
 ) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     visit_variants(root, &mut |n: &Node| {

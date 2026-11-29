@@ -214,8 +214,10 @@ pub struct PartWork {
 
 문서 변형의 설정과 변형 파일 읽기, 모듈 사본 만들기(`variants::apply`, `Applied`와 그 `Overlaid` 구현), 변형 보고는 `typecore-doc`에
 있다. 제품은 `ProductVariants` 표로 설정 파일의 경로, 모듈을 색인하는 컴포넌트, 번역 문장을 감싸는 런 컴포넌트와 그 가져오기 이름, 크기
-값이 요소의 위치와 크기를 정하는 속성, 선택을 평가 트리에 적용하는 함수(`select`)를 준다. 크기 축의 옵션은 제품이 정하는 쪽 설정이므로 그 옵션을
-고른 선택을 트리에 적용하는 일은 `select`가 한다. `ProductInputs::overlays`는 제품의 `PartMemo`가 보관한 설정의 `variants`로 공유 `apply`를 호출한다. 표는 정적이고
+값이 요소의 위치와 크기를 정하는 속성, 선택을 평가 트리에 적용하는 함수(`select`)를 준다. 크기 축의 옵션은 제품이 정하는 쪽 설정이다. 설정은
+제품의 옵션 타입을 받는 `VariantSettings<S>`(`S: PageSetting`, 아이디 · 이름 · 읽기 오류만 공유한다)이고, 그 옵션을 고른 선택을 트리에 적용하는
+일은 `select`가 한다. 타입 매개변수는 변형 모듈과 설정, 제품 안에만 있다. 세션, 패널, 뷰어와 작성 지원 질의는 축마다 옵션의 아이디와 이름만 담은
+`VariantChoices`(`VariantSettings::choices()`)를 받고, 세션은 설정이 바뀔 때만 이것을 새로 만들고, 같으면 이전 `Arc`를 그대로 쓴다. `ProductInputs::overlays`는 제품의 `PartMemo`가 보관한 설정의 `variants`로 공유 `apply`를 호출한다. 표는 정적이고
 `apply`는 `Memo`가 이미 읽은 설정을 빌려 읽으므로 편집 하나에 더하는 일은 없다.
 빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 빌드하는
 스레드에서 `Memo`와 함께 있으므로 `Send`를 요구하지 않는다. TypeSlides의 배치 기억은 배치 계획을 `Rc`로 공유하고, `Memo`의 평가 엔진도
