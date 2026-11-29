@@ -121,7 +121,17 @@ pub struct EarlierIdentity {
 `IconName`, `Input`, `Chord`, `Platforms`, `MenuSpec`, `MenuRow`, `MenuRole`, `SystemRow`)은 `typecore-commands`에 있고, 뷰어의
 표(`CommandSpec<Command, ViewerRow>`)와 메뉴 막대(`MenuSpec<Command>`)가 그 위에 있다. 행은 아이콘을 아이콘 묶음 안의 이름(`IconName`)으로
 적고, 공용 위젯 크레이트가 그 이름으로 그릴 아이콘을 찾는다(`Icon::named`). 운영 체제가 메뉴 막대에 넣는 행(`SystemRow`)의 이름은 앱이
-자기 화면 문구로 정한다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
+자기 화면 문구로 정한다.
+
+이 공유 계약은 행의 모양에 다음을 더한다.
+
+- **단축키의 수정 키(`Chord`).** 단축키는 egui의 다섯 수정 키를 그대로 담는다. `command`(macOS의 ⌘, 다른 운영 체제의 Ctrl), `alt`,
+  `shift`에 더해 `ctrl`(Control 키가 따로 있는 macOS의 ⌃)과 `mac_cmd`(macOS에만 있는 단축키의 ⌘)가 있어, ⌃⌥와 ⌃⌘로 쓰는 단축키도 표의
+  행에 적는다. `Chord::of`는 egui의 수정 키에서 단축키를 만들고 `Chord::shortcut`은 같은 수정 키의 egui 단축키를 돌려주므로, egui로
+  단축키를 받는 화면은 표의 행을 그대로 읽는다. `ctrl`도 `mac_cmd`도 없는 단축키는 그 전과 같은 키 입력에만 맞는다.
+- **입력의 단축키(`Input::chord`).** 입력이 단축키이면 그 단축키를 돌려준다.
+- **하위 메뉴(`MenuRow::Sub`).** 메뉴의 행 하나가 제목과 자기 행을 가진 하위 메뉴가 된다. 데스크톱 앱은 하위 메뉴의 행을 하위 메뉴 안에
+  만든다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
 
 ## 크레이트 위치
 
