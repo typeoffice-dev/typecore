@@ -1,4 +1,4 @@
-//! The batch settings read against the deck and the data they name: everything that is
+//! The batch settings read against the document and the data they name: everything that is
 //! wrong before a row is built, as `batch-invalid`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,10 +26,10 @@ pub struct Mapped {
     pub meta: VariableMeta,
 }
 
-/// The settings checked against the deck's variables and the data, ready to run rows.
+/// The settings checked against the document's variables and the data, ready to run rows.
 #[derive(Debug, Clone)]
 pub struct Prepared {
-    /// The folder the files go to, a path from the deck folder.
+    /// The folder the files go to, a path from the document folder.
     pub out: String,
     pub formats: Vec<OutputFormat>,
     pub existing: BatchExisting,
@@ -76,7 +76,7 @@ fn invalid(path: &str, text: &str, needle: &str, message: String) -> Diagnostic 
     Diagnostic::new(Code::BatchInvalid, message).at(Some(locate(path, text, needle)))
 }
 
-/// Whether the deck-relative path `out` stays inside the deck folder.
+/// Whether `out`, a path from the document folder, stays inside that folder.
 pub fn out_inside_folder(out: &str) -> bool {
     if out.starts_with('/') || out.contains(':') && out.chars().nth(1) == Some(':') {
         return false;
@@ -95,9 +95,9 @@ pub fn out_inside_folder(out: &str) -> bool {
     true
 }
 
-/// Whether the deck-relative path `out` of the settings file reaches past the folder that
-/// holds the deck folder, or is absolute: a deck chooses where its files go no farther than
-/// beside itself; the command line's `--out` chooses any other place.
+/// Whether `out`, a path from the document folder in the settings file, reaches past the
+/// folder that holds the document folder, or is absolute: a document chooses where its files
+/// go no farther than beside itself; the command line's `--out` chooses any other place.
 pub fn out_escapes(out: &str) -> bool {
     let absolute = out.starts_with('/') || out.starts_with('\\') || out.chars().nth(1) == Some(':');
     let mut depth = 0i64;
@@ -114,16 +114,16 @@ pub fn out_escapes(out: &str) -> bool {
     absolute
 }
 
-/// The `batch-invalid` for an output folder inside the deck folder.
+/// The `batch-invalid` for an output folder inside the document folder.
 pub fn out_inside_folder_problem(out: &str) -> Diagnostic {
     Diagnostic::new(
         Code::BatchInvalid,
-        format!("`out` is `{out}`, a folder inside the deck folder: the files go outside it"),
+        format!("`out` is `{out}`, a folder inside the document folder: the files go outside it"),
     )
     .actual(out)
 }
 
-/// The variant axes with options and their option ids, as the deck config's `variants` names
+/// The variant axes with options and their option ids, as the configuration's `variants` names
 /// them; none where the settings do not read, which the build reports as `variant-invalid`.
 fn declared_variants(
     product: &dyn ProductLang,
@@ -178,7 +178,7 @@ pub fn prepare(
         return Err(vec![
             Diagnostic::new(
                 Code::BatchInvalid,
-                format!("the deck has no {path}: `sg batch` reads its settings there"),
+                format!("the document has no {path}: the batch reads its settings there"),
             )
             .expected([path]),
         ]);
@@ -210,7 +210,7 @@ pub fn prepare(
                 &text,
                 "out",
                 format!(
-                    "`out` is `{out}`: a deck's settings name a folder no farther than beside the deck folder; pass --out for another place"
+                    "`out` is `{out}`: a document's settings name a folder no farther than beside the document folder; pass --out for another place"
                 ),
             )
             .actual(out.clone()),
@@ -238,7 +238,7 @@ pub fn prepare(
                 path,
                 &text,
                 &settings.rows.file,
-                format!("`{}` is not among the deck's files", settings.rows.file),
+                format!("`{}` is not among the document's files", settings.rows.file),
             ));
             None
         }
@@ -274,7 +274,7 @@ pub fn prepare(
                 &text,
                 name,
                 format!(
-                    "`{name}` is not a document variable: the deck has no readable variables module"
+                    "`{name}` is not a document variable: the document has no readable variables module"
                 ),
             ));
             continue;
@@ -376,7 +376,7 @@ pub fn prepare(
                             path,
                             &text,
                             axis,
-                            format!("the deck config declares no variant axis `{axis}`"),
+                            format!("the configuration declares no variant axis `{axis}`"),
                         )
                         .expected(declared.keys().cloned()),
                     ),
