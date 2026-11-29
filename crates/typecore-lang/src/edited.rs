@@ -27,12 +27,13 @@ fn offset(text: &str, line: u32, column: u32) -> Option<usize> {
     (units == column).then_some(start + end_of_line)
 }
 
-/// `files` with `edits` applied, and the paths they change (`sg edit`'s reading of a request's
-/// source edits, which an owner applying a request to files it holds reads the same way). Every range is against the file
-/// before any edit; two edits whose ranges overlap are refused. An edit with `create` set
-/// makes a file the deck does not have hold its text, at `1:1` to `1:1`, and no edit without
-/// it touches that file in the request; an edit without it of a file the deck lacks is refused.
-/// An edit with `delete` set takes a file the deck has out, and no other edit touches it.
+/// `files` with `edits` applied, and the paths they change (a product's edit command reads a
+/// request's source edits so, and so does an owner applying a request to files it holds).
+/// Every range is against the file before any edit; two edits whose ranges overlap are
+/// refused. An edit with `create` set makes a file the document does not have hold its text,
+/// at `1:1` to `1:1`, and no edit without it touches that file in the request; an edit without
+/// it of a file the document lacks is refused. An edit with `delete` set takes a file the
+/// document has out, and no other edit touches it.
 pub fn edited(files: &Files, edits: &[SourceEdit]) -> Result<(Files, Vec<String>), QueryError> {
     let mut by_file: BTreeMap<&str, Vec<(usize, usize, &str)>> = BTreeMap::new();
     let mut created: BTreeSet<&str> = BTreeSet::new();
@@ -55,7 +56,7 @@ pub fn edited(files: &Files, edits: &[SourceEdit]) -> Result<(Files, Vec<String>
             }
             if !files.contains_key(&e.file) {
                 return Err(QueryError::edit(format!(
-                    "{}: no such file in the deck to delete",
+                    "{}: no such file in the document to delete",
                     e.file
                 )));
             }
@@ -70,7 +71,7 @@ pub fn edited(files: &Files, edits: &[SourceEdit]) -> Result<(Files, Vec<String>
         if e.create {
             if files.contains_key(&e.file) {
                 return Err(QueryError::edit(format!(
-                    "{}: the deck has this file already, so an edit cannot create it",
+                    "{}: the document has this file already, so an edit cannot create it",
                     e.file
                 )));
             }
@@ -92,7 +93,7 @@ pub fn edited(files: &Files, edits: &[SourceEdit]) -> Result<(Files, Vec<String>
             None if e.create => &empty,
             None => {
                 return Err(QueryError::edit(format!(
-                    "{}: no such file in the deck; an edit that creates a file sets `create`",
+                    "{}: no such file in the document; an edit that creates a file sets `create`",
                     e.file
                 )));
             }
@@ -165,8 +166,8 @@ pub fn identity(d: &Diagnostic) -> (Code, Option<String>, Option<String>, Option
 }
 
 /// Whether a diagnostic refuses an edit when the edit brings it in: an error, or a text
-/// overflow measured in the deck's faces in a module checked as authored. An estimated
-/// overflow, and one in a module an import marker or the deck config makes imported, is
+/// overflow measured in the document's faces in a module checked as authored. An estimated
+/// overflow, and one in a module an import marker or the configuration makes imported, is
 /// reported and refuses nothing.
 fn refuses(d: &Diagnostic, profiles: &Profiles) -> bool {
     d.severity == Severity::Error
@@ -176,7 +177,7 @@ fn refuses(d: &Diagnostic, profiles: &Profiles) -> bool {
 }
 
 /// The diagnostics of `after` that `keep` takes and `before` did not have, counted one for
-/// one, so a second copy of a mistake the deck had is new.
+/// one, so a second copy of a mistake the document had is new.
 fn new_in(
     before: &[Diagnostic],
     after: &[Diagnostic],
@@ -201,8 +202,9 @@ fn new_in(
 }
 
 /// The diagnostics of `after` that refuse an edit: refusing ones `before` did not have;
-/// and `plan-invalid` whether or not the deck had it, so a broken plan file refuses every
-/// edit until one fixes it. `profiles` are the edited deck's module profiles.
+/// and `plan-invalid` whether or not the document had it, so a plan file that does not read
+/// refuses every edit until one fixes it. `profiles` are the edited document's module
+/// profiles.
 pub fn refusing(
     before: &[Diagnostic],
     after: &[Diagnostic],
@@ -229,7 +231,7 @@ mod tests {
 
     fn source(line: u32) -> Source {
         Source {
-            file: "slides/a.tsx".into(),
+            file: "pages/a.tsx".into(),
             line,
             column: 1,
             end_line: line,
@@ -286,7 +288,7 @@ mod tests {
         assert_eq!(out["a.tsx"], b"1 two!\n3\n");
         assert_eq!(changed, ["a.tsx"]);
         assert!(edited(&files, &[edit(1, 1, 1, 5, "x"), edit(1, 3, 1, 6, "y")]).is_err());
-        // A range in a file the deck lacks is in no file.
+        // A range in a file the document lacks is in no file.
         let missing = SourceEdit {
             file: "b.tsx".into(),
             ..edit(1, 1, 1, 2, "")
@@ -314,7 +316,7 @@ mod tests {
         let (out, changed) = edited(&files, &[delete("b.tsx")]).expect("the file is deleted");
         assert!(!out.contains_key("b.tsx") && out.contains_key("a.tsx"));
         assert_eq!(changed, ["b.tsx"]);
-        // A file the deck lacks, a file another edit touches, and a delete with text.
+        // A file the document lacks, a file another edit touches, and a delete with text.
         assert!(edited(&files, &[delete("c.tsx")]).is_err());
         let touch = SourceEdit {
             text: "x".into(),
@@ -349,7 +351,7 @@ mod tests {
         // The same edit without the marker is a mistyped path and creates nothing.
         let refused = edited(&files, &[at_start("variables.ts", false)]).unwrap_err();
         assert!(refused.to_string().contains("no such file"), "{refused}");
-        // The marker does not overwrite a file the deck has.
+        // The marker does not overwrite a file the document has.
         let refused = edited(&files, &[at_start("a.tsx", true)]).unwrap_err();
         assert!(refused.to_string().contains("already"), "{refused}");
         // A created file has no range but its start, and no other kind of edit follows it.
@@ -416,7 +418,7 @@ mod tests {
         // and an error there still does.
         let imported = Profiles::new(
             [(
-                "slides/a.tsx",
+                "pages/a.tsx",
                 "// slideglance: imported\nexport default 1;\n",
             )],
             &ProfileRules::default(),
@@ -425,11 +427,11 @@ mod tests {
             refusing(&[], std::slice::from_ref(&measured), &imported),
             Vec::new()
         );
-        // So does one in a module the deck config's rules make imported.
+        // So does one in a module the configuration's rules make imported.
         let by_rule = Profiles::new(
-            [("slides/a.tsx", "export default 1;\n")],
+            [("pages/a.tsx", "export default 1;\n")],
             &ProfileRules {
-                imported: vec!["slides/*.tsx".into()],
+                imported: vec!["pages/*.tsx".into()],
                 authored: Vec::new(),
             },
         );
