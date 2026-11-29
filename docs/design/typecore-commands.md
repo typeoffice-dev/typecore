@@ -56,14 +56,15 @@ pub enum Command<P> {
     Product(P),
 }
 
-/// The table a window reads: the shared rows, then the product's.
+/// The table a window reads: every row of the app over `Command<P>`, its rows for the shared
+/// commands among its own in the order the app lists them.
 pub struct CommandTable<P: 'static, X: 'static> {
-    pub core: &'static [CommandSpec<CoreCommand, X>],
-    pub product: &'static [CommandSpec<P, X>],
+    pub rows: &'static [CommandSpec<Command<P>, X>],
 }
 
 impl<P: Copy + Eq + 'static, X> CommandTable<P, X> {
-    pub fn spec(&self, command: Command<P>) -> &CommandSpec<Command<P>, X>;
+    /// `None` for a shared command the app gives no row.
+    pub fn spec(&self, command: Command<P>) -> Option<&CommandSpec<Command<P>, X>>;
     pub fn from_id(&self, id: &str) -> Option<Command<P>>;
     pub fn for_input(&self, input: Input) -> Option<Command<P>>;
 }
@@ -131,7 +132,7 @@ pub struct EarlierIdentity {
   단축키를 받는 화면은 표의 행을 그대로 읽는다. `ctrl`도 `mac_cmd`도 없는 단축키는 그 전과 같은 키 입력에만 맞는다.
 - **입력의 단축키(`Input::chord`).** 입력이 단축키이면 그 단축키를 돌려준다.
 - **하위 메뉴(`MenuRow::Sub`).** 메뉴의 행 하나가 제목과 자기 행을 가진 하위 메뉴가 된다. 데스크톱 앱은 하위 메뉴의 행을 하위 메뉴 안에
-  만든다. `Command<P>`, `CoreCommand`, `CommandTable`은 공유 크레이트가 생겨 두 앱이 같은 공유 명령을 쓸 때 만든다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
+  만든다. `CoreCommand`는 공유 명령의 정체만 정한다. 두 앱은 같은 공유 명령에도 서로 다른 문구, 아이콘, 입력을 쓰므로(뷰어의 확대는 아이콘 없이 ⌘+, 편집기의 확대는 아이콘과 ⌘+, ⌘=), 각 앱이 자기 화면 문구로 공유 명령의 행을 쓰고 자기 행 사이에 자기 순서로 둔다. 바로 가기 목록과 메뉴를 표의 순서대로 만들므로, 표는 공유 행을 앞에 모으지 않고 앱이 쓴 순서를 그대로 지킨다. 앱이 행을 두지 않는 공유 명령은 그 앱의 입력과 메뉴에 나오지 않는다. `typecore-about-build`은 생성할 모듈 경로를 호출하는 쪽에서 받는다.
 
 ## 크레이트 위치
 
