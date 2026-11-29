@@ -15,9 +15,11 @@ use typecore_doc::variants::VariantEvaluated;
 use typecore_doc::{Built, Difference, DocError, FieldPath, Files, Memo, ProfilePaths, Tier};
 use typecore_model::assets::DeckFiles;
 use typecore_registry::glossary::GlossaryFile;
+use typecore_registry::variants::VariantChoices;
 use typecore_registry::variants::VariantSelection;
 use typecore_registry::{Diagnostic, Node, Source};
 
+use crate::batch::{BatchSettings, OutputFormat};
 use crate::{ProductAnswer, ProductChecks, QueryError, Run};
 
 /// The members of a document's configuration the shared queries read.
@@ -146,4 +148,19 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
         after_files: &Files,
         fonts: Option<&Arc<AppFonts>>,
     ) -> Option<Box<dyn ProductAnswer>>;
+    /// The entry module of a document.
+    fn entry(&self) -> &'static str;
+    /// Where the batch settings are among the document's files.
+    fn batch_path(&self) -> &'static str;
+    /// The batch settings written in `bytes`.
+    ///
+    /// # Errors
+    ///
+    /// The settings do not read.
+    fn read_batch(&self, bytes: &[u8]) -> Result<BatchSettings, serde_json::Error>;
+    /// The formats a batch writes files in.
+    fn batch_formats(&self) -> &'static [OutputFormat];
+    /// The variant axes' options the configuration's `variants` declares; none where they do
+    /// not read.
+    fn variant_choices(&self, files: &Files, variants: Option<&Value>) -> Option<VariantChoices>;
 }

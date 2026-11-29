@@ -135,4 +135,6 @@ pub trait ProductChecks: CheckSource + Any + Send {
     /// Drops what a change of a file beside the modules, or another variant selection, can
     /// move: the measures of the texts and the review.
     fn clear(&mut self);
+    /// How many parts had their texts measured rather than taken from what is kept.
+    fn measured(&self) -> u64;
 }
