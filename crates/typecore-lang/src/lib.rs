@@ -5,13 +5,20 @@ mod arrange;
 pub mod ast;
 pub mod batch;
 pub mod check_kept;
+mod data;
 mod error;
 pub mod fixes;
 mod product;
+mod rekey;
 mod units;
 
 pub use arrange::{BoxKind, box_kind_edits};
+pub use data::{
+    DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
+    data_value,
+};
 pub use error::{CheckReport, ProductQueryError, QueryError};
 pub use fixes::{number, safe_paths};
 pub use product::{LangConfig, ProductLang};
+pub use rekey::{Rekeyed, rekey_edits};
 pub use units::{AuthoringUnit, EmuRect, Length, Rect, Size, authoring_unit};
