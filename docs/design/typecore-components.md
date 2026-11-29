@@ -256,8 +256,8 @@ impl Deref for Registry {
 ## 택하지 않은 설계
 
 - **완성 항목과 탐색 처리기를 `typeslides-lang`에 두는 설계.** 완성 항목과 처리기는 `lsp-types`의 타입으로 답하고 서버의 문서 상태를
-  읽는다. `typeslides-lang`에 두면 편집기, MCP 서버, CLI의 질의처럼 `typeslides-lang`을 쓰는 모든 크레이트가 LSP 의존성(`lsp-types`,
-  `lsp-server`, `typecore-lsp`)을 함께 가져간다. 이 공유 계약은 이것들을 프레젠테이션의 언어 서버 크레이트에 두고, 언어 서버를 쓰는
+  읽는다. `typeslides-lang`에 두면 편집기, MCP 서버, CLI의 질의처럼 `typeslides-lang`을 쓰는 모든 크레이트가 LSP 크레이트(`lsp-types`,
+  `lsp-server`, `typecore-lsp`)에도 의존하게 된다. 이 공유 계약은 이것들을 프레젠테이션의 언어 서버 크레이트에 두고, 언어 서버를 쓰는
   CLI만 그 크레이트에 의존하게 한다.
 
 - **진단 코드를 공유 열거형과 제품 열거형으로 나누는 설계.** `enum Code<P> { Core(CoreCode), Product(P) }`는 컴파일러가 코드를 검사하지만
