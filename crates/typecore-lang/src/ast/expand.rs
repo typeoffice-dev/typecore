@@ -126,7 +126,7 @@ pub(super) fn expand(
     };
     let Some(tree) = tree else {
         return Err(QueryError::edit(
-            "the deck did not evaluate, so the call's result is unknown".into(),
+            "the document did not evaluate, so the call's result is unknown".into(),
         ));
     };
     let mut found = Vec::new();

@@ -37,7 +37,7 @@ impl PartialEq for Box<dyn ProductQueryError> {
     }
 }
 
-/// What checking a deck found.
+/// What checking a document found.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct CheckReport {
     /// Every diagnostic of the transform, the evaluation, the build and the layout, in the
@@ -50,12 +50,12 @@ pub struct CheckReport {
     /// What the text was measured with: `Estimate` where no app font set was given or
     /// none of its faces could be used.
     pub measured: Measured,
-    /// Why the deck could not be checked to the end, where what stopped it carries no
-    /// code: an engine failure, an exception the deck threw, a layout that failed.
+    /// Why the document could not be checked to the end, where what stopped it carries no
+    /// code: an engine failure, an exception the document threw, a layout that failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<String>,
-    /// Whether a term of the deck glossary in Han or kana waits for the word dictionary
-    /// (`slideglance_doc::install_dictionary`): its findings are not in `diagnostics` yet, so
+    /// Whether a term of the document glossary in Han or kana waits for the word dictionary
+    /// (`typecore_text::terms::install_dictionary`): its findings are not in `diagnostics` yet, so
     /// every build gives the same findings or says it has not given them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub glossary_pending: bool,
@@ -89,7 +89,7 @@ impl CheckReport {
         out
     }
 
-    /// Whether the deck builds: no error diagnostic and no failure.
+    /// Whether the document builds: no error diagnostic and no failure.
     pub fn passes(&self) -> bool {
         self.errors == 0 && self.failure.is_none()
     }
@@ -99,27 +99,27 @@ impl CheckReport {
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum QueryError {
-    /// The deck did not build, so a query that reads the built deck has nothing to read:
+    /// The document did not build, so a query that reads the build has nothing to read:
     /// the check says why.
     NotBuilt { check: Box<CheckReport> },
     /// No component has the name; `nearest` are the names a reader would take it for.
     UnknownComponent { name: String, nearest: Vec<String> },
     /// An edit cannot be applied to the files as they are.
     Edit { message: String },
-    /// A structured slide is not a node tree of `catalog/slide.schema.json`, or a slide
-    /// pattern gives no schema: its module does not evaluate to a slide with nothing found.
+    /// A structured unit is not a node tree of its schema, or a pattern gives no schema: its
+    /// module does not evaluate to a unit with nothing found.
     Structured { message: String },
     /// The card has no page of that number; its pages run from 1 to `pages`.
     NoPage { page: usize, pages: usize },
     /// No element of the evaluated tree is at the element path.
     NoElement { element: String },
-    /// A line `sg watch` read is not a query it answers.
+    /// A line a watching query read is not a query it answers.
     QueryInvalid { message: String },
-    /// The deck folder `sg watch` answers for cannot be read.
+    /// The document folder a watching query answers for cannot be read.
     DeckUnreadable { message: String },
     /// No catalog file is at the path; `nearest` are the paths a reader would take it for.
     UnknownFile { path: String, nearest: Vec<String> },
-    /// A new deck's language is no BCP 47 language tag.
+    /// A new document's language is no BCP 47 language tag.
     LanguageTag { tag: String },
     /// A data file, sheet or range a data query names cannot be read; `nearest` are the
     /// names a reader would take it for.
@@ -173,7 +173,7 @@ impl fmt::Display for QueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             QueryError::NotBuilt { check } => {
-                write!(f, "the deck does not build")?;
+                write!(f, "the document does not build")?;
                 for d in check.diagnostics.iter().filter(|d| d.is_error()) {
                     write!(f, "\n{d}")?;
                 }
@@ -196,7 +196,7 @@ impl fmt::Display for QueryError {
             QueryError::NoElement { element } => write!(f, "no element is at {element}"),
             QueryError::QueryInvalid { message } => write!(f, "not a query: {message}"),
             QueryError::DeckUnreadable { message } => {
-                write!(f, "the deck cannot be read: {message}")
+                write!(f, "the document cannot be read: {message}")
             }
             QueryError::UnknownFile { path, nearest } if nearest.is_empty() => {
                 write!(f, "no catalog file is at {path:?}")
