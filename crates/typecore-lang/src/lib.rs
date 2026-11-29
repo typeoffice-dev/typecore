@@ -17,6 +17,7 @@ pub mod fixes;
 mod product;
 mod rekey;
 mod safe;
+mod schemas;
 mod source;
 mod source_index;
 mod units;
@@ -42,6 +43,7 @@ pub use fixes::{number, safe_paths};
 pub use product::{LangConfig, ProductLang, StructureValue};
 pub use rekey::{Rekeyed, rekey_edits};
 pub use safe::{FixOutcome, FixResult, apply_safe_fixes, fix_document};
+pub use schemas::{answer_schemas, error_schema};
 pub use source::{
     Chip, ComputedReason, LiteralForm, ValueSource, VariantValue, component_props, value_source,
     value_source_in,
