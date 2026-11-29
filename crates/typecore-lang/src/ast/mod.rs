@@ -5,6 +5,8 @@
 
 mod expand;
 pub mod ops;
+#[cfg(any(test, feature = "test-support"))]
+pub mod support;
 
 use std::ops::Range;
 

@@ -10,6 +10,10 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The test helpers of the edits (`ast::support`), for the tests of a product's edits.
+test-support = []
+
 [dependencies]
 erased-serde.workspace = true
 schemars.workspace = true
