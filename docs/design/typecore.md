@@ -55,7 +55,7 @@ TypeSlides에 남는 것: PresentationML 스키마와 `Deck`, 레이아웃과 �
 | `typecore-l10n`, `typecore-l10n-build`, `typecore-about-build`, `typecore-compose`, `typecore-apphost` | 화면 문구, 정보 생성, 입력기 조합, 앱 자료와 긴 작업 |
 | `typecore-session`, `typecore-canvas`, `typecore-look`, `typecore-panels` | 세션, 캔버스, 공용 위젯과 토큰, 공용 패널 |
 | `typecore-commands` | 명령 표의 행, 명령, 입력, 메뉴 타입 |
-| `typecore-app`, `typecore-embed`, `typecore-desktop`, `typecore-web` | 앱의 호스트와 열기 흐름, 웹 임베드 프로토콜, 데스크톱 셸, 웹 셸 |
+| `typecore-app`, `typecore-embed`, `typecore-desktop`, `typecore-web` | 앱의 호스트와 열기 흐름, 웹 임베드 프로토콜, 데스크톱 셸과 창 호스트(제품은 자기 타입에 `DesktopProduct`를 구현한다, [typecore-document-build.md](typecore-document-build.md) 「앱과 제품」), 웹 셸 |
 
 ## TypePages의 요구
 
