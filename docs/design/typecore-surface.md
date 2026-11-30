@@ -251,7 +251,8 @@ TypeSlides의 `SlideCache`는 이 캐시를 감싸 덱과 그리기 옵션으로
 ## 크레이트 위치
 
 `PageBox`, `PageId`, `Arrangement`, `Zoom`, `Surface`, `Reading`, `Need`, `DrawnFor`, `PageDrawing`, `PageDrawer`, `PageSource`, `CanvasError`, `FontChain`, `SurfaceTransform`, `TextPosition`, `Affinity`, `CaretBox`, `Selection`,
-`PageChanges`는 `typecore-canvas`에 있다. `Surface::changed`가 받는 `PartChanges`는 문서 빌드 계약의 타입이다. TypeSlides의 슬라이드 화면과
+`PageChanges`, 캔버스 위젯(`Canvas`, `PageState`), 그림 캐시(`PageCache`, `PageStore`)와 그리기 스레드, 편집 모드(`EditState`, `Intent`),
+아직 빌드하지 않은 글자의 조합(`composed`), `Scene`은 `typecore-canvas`에 있다. `Surface::changed`가 받는 `PartChanges`는 문서 빌드 계약의 타입이다. TypeSlides의 슬라이드 화면과
 쇼 화면은 `typeslides-canvas`가 구현한다.
 
 ## 택하지 않은 설계
