@@ -305,6 +305,28 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 | `EmbeddedSource`, `OwnFaces`, `ChainError`, `text_resolver` | `typecore-doc` | 글꼴 면의 기억(`DeckFaces`)과 함께 두고, 레이아웃과 캔버스가 같은 체인으로 글자를 잰다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
+| `App`, `AppHooks`, `AppProduct`, `AppTexts` | `typecore-app` | 창마다 두는 앱의 값과 제품에 묻는 훅이다 |
+
+## 앱과 제품
+
+앱(`typecore-app`)은 빌드 단위와 모델을 전달하는 방식을 그대로 따르고, 명령 타입만 제품의 것을 쓴다. `App`은 창마다 두는 값(세션과
+보이는 빌드, 열기 흐름과 그 질문, 호스트, 모양, 언어와 화면 형태, 앱 자료, 글꼴, 긴 작업)을 담고 타입 매개변수가 없다. 제품의 앱은
+`App`과 제품의 부분을 함께 가지며(TypeSlides 뷰어의 `Viewer { app, slides }`), `AppHooks`를 구현한다. `AppHooks`는 `App`의 접근자와
+제품의 설정 값, 명령 표, 명령의 사용 가능 여부와 켜짐 상태, 앱이 직접 실행하지 않는 명령의 실행, 보기에 관한 값을 제공한다. 앱의 코드 가운데
+제품의 값을 읽는 부분은 모듈마다 `AppHooks` 위의 확장 트레이트(`DispatchCore`, `OpeningCore`, `SteppedCore` 등)로 쓰고 모든 `AppHooks`에
+일괄 구현한다. 이 트레이트와 훅은 공유 크레이트의 타입만 쓴다.
+
+- **확장 트레이트를 쓰는 이유.** 앱과 제품은 명령을 `typecore-commands`의 `Command<P>`로 주고받으므로 `AppHooks`는 제품의 명령 타입과
+  행 타입을 연관 타입으로 가진다. `dyn AppHooks` 위에 고유 구현을 써도 앱의 코드는 제품마다 따로 컴파일되고, 모든 호출이 `core()`를
+  거쳐야 한다. 앱 하나에는 제품이 하나이므로 확장 트레이트도 컴파일 비용이 같고, 호출의 형태(`viewer.run(ctx, command)`)를 바꾸지 않는다.
+- **제품의 부분이 훅을 구현하지 않는 이유.** 제품의 메서드 대부분이 `App`과 제품의 부분을 함께 읽는다. 부분이 훅을 구현하면 이 메서드를
+  모두 부분과 앱을 따로 받는 형태로 바꾸고 공개 메서드마다 위임을 두어야 한다.
+- **제품의 값은 `App::new`가 받는 `AppProduct`로 전달한다.** 앱의 정체(`AppIdentity`), 저장소 주소, 제품의 문구 키(`AppTexts`),
+  스냅샷을 보이는 빌드로 만드는 함수, 문서 오류와 세션 오류의 문장이다.
+- **제품의 개념을 쓰는 메시지는 제품의 자원에 둔다.** 값이나 속성 가운데 하나라도 제품의 개념을 쓰는 메시지는 메시지 전체를 제품의 `strings/`에
+  두고, 앱은 그 키를 `AppTexts`로 받는다. 나머지 메시지는 `typecore-app`의 `strings/`에 두며 메시지 식별자는 바꾸지 않는다.
+- **매 프레임 읽는 값은 상수 시간에 구한다.** 명령의 행은 표를 차례로 찾지 않고 행 번호로 찾으며(`command_spec`), 페이지가 기다리는
+  글꼴 묶음은 목록을 만들지 않고 페이지마다 콜백으로 전달한다(`fonts_waited_for`).
 
 ## 택하지 않은 설계
 
