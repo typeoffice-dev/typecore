@@ -2,8 +2,8 @@
 //! for `testing/powerpoint-probes/chartex-drawing` (`labels` slides 22 to 27: two boxes of
 //! nine deals each, the first with an outlier, a label at each position).
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 
 use super::readings::{FRAME, TICK_LABELS, VALUES, columns, draw_text};
 use super::{Rig, data_of, space};

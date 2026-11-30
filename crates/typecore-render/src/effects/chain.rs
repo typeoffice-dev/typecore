@@ -6,8 +6,8 @@
 
 use std::f64::consts::PI;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, BlendMode, CompositeOp, DisplayList, FilterSpace, Input, Paint, Path, Primitive, Rect,
     Transfer,
 };

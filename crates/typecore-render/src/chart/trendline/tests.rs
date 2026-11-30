@@ -1,7 +1,7 @@
 //! SlideGlance 1's tests of drawing trendlines.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{
     ChartData, ChartTrendline, ChartTrendlineLabel, NumberFormat, TrendlineType,
 };

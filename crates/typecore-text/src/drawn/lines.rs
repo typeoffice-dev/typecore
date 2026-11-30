@@ -2,12 +2,12 @@
 //! baseline and set across at its alignment, its bullet beside its first
 //! line (SlideGlance 1's `render_text_body_as_path`).
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     HorizontalOverflow, Paragraph, RunProperties, TextBody, TextVerticalType, VerticalAnchor,
     VerticalOverflow, WrapMode,
 };
-use slideglance_font::{ColumnMeasurer, TextMeasurer, UprightMeasurer};
-use slideglance_units::Pt;
+use typecore_font::{ColumnMeasurer, TextMeasurer, UprightMeasurer};
+use typecore_units::Pt;
 
 use super::frame::{LineShift, moves_lines, placement, shifts_of, vertical_turn};
 use super::layout::{
@@ -479,7 +479,7 @@ pub(super) fn draw(request: &DrawRequest<'_>, base: &dyn TextMeasurer) -> DrawnB
 fn first_direction(body: &TextBody) -> Direction {
     body.paragraphs.first().map_or(Direction::LeftToRight, |p| {
         let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
-        Direction::of_level(u8::from(slideglance_font::base_is_rtl(
+        Direction::of_level(u8::from(typecore_font::base_is_rtl(
             &text,
             p.properties.rtl,
         )))
@@ -543,7 +543,7 @@ impl Body<'_> {
 
     /// Where a line of `width` px starts in `column`, by `alignment`.
     pub(super) fn line_x(&self, line: &Line, column: &ParagraphColumn, inset_right: f64) -> f64 {
-        use slideglance_font::text_model::ParagraphAlignment;
+        use typecore_font::text_model::ParagraphAlignment;
         let text_start = column.left;
         let x = match line.alignment {
             Some(ParagraphAlignment::Ctr) => text_start + (column.width() - line.width) / 2.0,

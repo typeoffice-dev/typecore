@@ -6,7 +6,7 @@ pub(crate) mod radar;
 
 use std::f64::consts::PI;
 
-use slideglance_draw::{Path, PathBuilder};
+use typecore_draw::{Path, PathBuilder};
 
 use crate::chart::paint::{circle, pt};
 use crate::error::RenderError;

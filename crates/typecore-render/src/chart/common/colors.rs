@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use slideglance_color::{ResolvedColor, Rgb, styled_chart_color};
+use typecore_color::{ResolvedColor, Rgb, styled_chart_color};
 use typecore_model::chart::{ChartData, ChartSeries, ChartType};
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;

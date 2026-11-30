@@ -9,9 +9,9 @@
 
 use std::sync::Arc;
 
-use slideglance_draw::{ImageData, ImageFormat, SvgOrigin};
-use slideglance_emf::{detect_metafile_kind, extract_raster, to_svg};
-use slideglance_image::{tiff_header, webp_header};
+use typecore_draw::{ImageData, ImageFormat, SvgOrigin};
+use typecore_emf::{detect_metafile_kind, extract_raster, to_svg};
+use typecore_image::{tiff_header, webp_header};
 
 use crate::svg_picture::{as_powerpoint_draws, svg_size};
 
@@ -33,7 +33,7 @@ impl PictureData {
     /// The picture `bytes` hold, as PowerPoint draws it: a truecolour
     /// picture of 2 by 2 pixels becomes the one colour of its four pixels'
     /// mean, at the same size. A TIFF's and a WebP's header is read by
-    /// `slideglance-image`. `None` for a format whose size this module does
+    /// `typecore-image`. `None` for a format whose size this module does
     /// not read (a metafile, an SVG) or a header it cannot.
     pub fn read(bytes: &[u8]) -> Option<Self> {
         Self::read_shared(&Arc::from(bytes))
@@ -104,7 +104,7 @@ impl PictureData {
 
     /// An EMF or WMF picture: the SVG its records play to, which draws the
     /// whole picture; failing that, the bitmap a bitmap-wrapping metafile
-    /// carries (`slideglance-emf`). `None` for bytes that are no metafile,
+    /// carries (`typecore-emf`). `None` for bytes that are no metafile,
     /// or one neither plays nor holds a bitmap.
     pub fn metafile(bytes: &[u8]) -> Option<Self> {
         detect_metafile_kind(bytes)?;
@@ -272,7 +272,7 @@ fn bmp_size(bytes: &[u8]) -> Option<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use slideglance_draw::Alpha;
+    use typecore_draw::Alpha;
 
     use super::*;
     use crate::test_support::{encoded_png, pixels_of, png};

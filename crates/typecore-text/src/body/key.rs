@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use crate::{BlockAnchor, PlacedLine};
-use slideglance_font::text_model::Paragraph;
+use typecore_font::text_model::Paragraph;
 
 use super::{PlacedBlock, TextFlow, TextRequest};
 

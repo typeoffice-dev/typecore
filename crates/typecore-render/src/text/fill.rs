@@ -22,7 +22,7 @@
 //!   pattern fill, in one whose fill is stated only by an outer group, and in
 //!   no group at all (`text-group-*`).
 
-use slideglance_draw::{Affine, DisplayList, Paint, Rect};
+use typecore_draw::{Affine, DisplayList, Paint, Rect};
 use typecore_text::applied::TextFill;
 use typecore_text::drawn::DrawnLine;
 

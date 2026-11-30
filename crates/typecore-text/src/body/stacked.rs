@@ -2,11 +2,11 @@
 //! fill are the ones the drawing fills ([`crate::drawn::stacked`]), so the box a layout or
 //! an autofit sizes is the box the characters land in.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     AutoFit, BodyProperties, Paragraph, TextBody, TextVerticalType, VerticalAnchor, WrapMode,
 };
-use slideglance_font::{Kinsoku, TextMeasurer};
-use slideglance_units::Emu;
+use typecore_font::{Kinsoku, TextMeasurer};
+use typecore_units::Emu;
 
 use super::{EMU_PER_PX, MeasureConstraint, PlacedBlock, TextRequest};
 use crate::drawn::stacked::{StackedColumn, stacked_extent};

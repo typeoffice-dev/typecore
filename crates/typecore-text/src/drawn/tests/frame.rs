@@ -1,8 +1,8 @@
 //! What `a:bodyPr` does to the frame the words are drawn in: the turn, the
 //! columns and the overflow (SlideGlance 1's `text/body/frame.rs` tests).
 
-use slideglance_draw::{Affine, Point};
-use slideglance_font::text_model::{
+use typecore_draw::{Affine, Point};
+use typecore_font::text_model::{
     BodyProperties, HorizontalOverflow, ParagraphAlignment, ParagraphProperties, TextVerticalType,
     VerticalAnchor, VerticalOverflow,
 };

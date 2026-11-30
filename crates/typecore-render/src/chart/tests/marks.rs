@@ -1,7 +1,7 @@
 //! Category gridlines and tick marks, legend keys, the round charts' squares, a source-linked
 //! number format, an unstated tick mark and a combo's mid-category points.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     AxisGroup, BarDirection, ChartAxis, ChartData, ChartDataLabels, ChartLegend, ChartType,
     LegendPosition, NumberFormat, OfPieType, TickMark,

@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use slideglance_font::MeasureMemo;
+use typecore_font::MeasureMemo;
 
 use crate::text_wrap::incremental::{WrapMemo, WrapWork};
 
 /// The memo of one font chain's drawings: a measurer sharing [`Self::measure`]
-/// ([`slideglance_font::MemoisingMeasurer::sharing`]) answers from it and lays its paragraphs
+/// ([`typecore_font::MemoisingMeasurer::sharing`]) answers from it and lays its paragraphs
 /// out through [`Self::wraps`]. What it draws is what a drawing without the memo draws.
 ///
 /// The holder keeps one beside the font chain it draws with and calls [`Self::clear`] when the

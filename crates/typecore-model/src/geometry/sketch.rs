@@ -33,10 +33,10 @@
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-use slideglance_ooxml::Unknown;
-use slideglance_ooxml::value as units;
+use typecore_ooxml::Unknown;
+use typecore_ooxml::value as units;
 
-use slideglance_ooxml::Value;
+use typecore_ooxml::Value;
 
 use super::eval::{Resolved, ResolvedPath};
 use super::{Definition, PathFill};

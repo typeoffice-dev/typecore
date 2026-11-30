@@ -2,8 +2,8 @@
 //! focus box (`path="rect"`, and a `@shadeToTitle` background), and the
 //! shape's own outline shrunk towards its focus (`path="shape"`).
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     Affine, DrawError, Fill, FillRule, Group, Item, LinearGradient, Paint, Path, PathBuilder,
     PathItem, Pattern, Point, Rect, Spread, Stops, Stroke,
 };

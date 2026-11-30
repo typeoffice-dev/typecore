@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 
 use super::axis::ChartAxis;
 use super::labels::{ChartDataLabels, ChartLegend};

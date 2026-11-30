@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use slideglance_draw::DrawError;
+use typecore_draw::DrawError;
 use typecore_model::element::ElementKind;
 use typecore_model::resolve::ColorError;
 use typecore_text::applied::TextError;

@@ -16,7 +16,7 @@ use gltf::texture::{MagFilter, WrappingMode};
 // glTF's Animation, Material, Primitive, Texture and AlphaMode share their names with this
 // module's own types, so those stay written as `gltf::...`.
 use gltf::{Buffer, Gltf, Image};
-use slideglance_draw::{ImageData, ImageFormat};
+use typecore_draw::{ImageData, ImageFormat};
 
 use super::math::{M4, Quat, V3};
 
@@ -395,7 +395,7 @@ fn decode(
         width: 0,
         height: 0,
     };
-    let pixels = slideglance_image::decode(&data).ok()?;
+    let pixels = typecore_image::decode(&data).ok()?;
     let (width, height) = (pixels.width, pixels.height);
     let count = u64::from(width) * u64::from(height);
     if count == 0 || spent.saturating_add(count) > budget {

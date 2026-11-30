@@ -26,14 +26,14 @@
 //! The pixels made here go into the display list as [`ImageFormat::Rgba8`],
 //! so no encoder is needed and a backend needs no decoder for them. A keyed
 //! picture is held there uncompressed for the display list's lifetime: at
-//! most [`slideglance_image::MAX_PIXELS`] pixels, 64 MiB, per keyed picture;
+//! most [`typecore_image::MAX_PIXELS`] pixels, 64 MiB, per keyed picture;
 //! the decoded copy it is made from is dropped when the call returns.
 
 use std::sync::Arc;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{Alpha, ImageData};
-use slideglance_image::{Pixels, Samples, decode, reduced_size, sixteen_to_eight};
+use typecore_color::ResolvedColor;
+use typecore_draw::{Alpha, ImageData};
+use typecore_image::{Pixels, Samples, decode, reduced_size, sixteen_to_eight};
 
 /// The 2 by 2 picture of the one colour PowerPoint draws `image` as;
 /// `None` where the picture cannot be decoded or is not 2 by 2, which

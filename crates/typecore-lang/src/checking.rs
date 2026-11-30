@@ -12,10 +12,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde::Serialize;
-use slideglance_font::AppFonts;
 use typecore_doc::Built;
 use typecore_doc::DeckFaces;
 use typecore_doc::Files;
+use typecore_font::AppFonts;
 use typecore_registry::glossary::GlossaryFile;
 use typecore_registry::{Diagnostic, Measured, Node};
 

@@ -1,8 +1,8 @@
 //! The boxes, alignments, label positions and format indexes of an extended chart, each
 //! pinned to what PowerPoint 16.114 drew for `testing/powerpoint-probes/chartex-drawing`.
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 
 use super::Rig;
 use super::readings::{

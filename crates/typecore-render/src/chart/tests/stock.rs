@@ -1,8 +1,8 @@
 //! The stock chart rules measured in PowerPoint for Mac 16.113 on three- and four-series
 //! stock charts, one case each (SlideGlance 1's specialty tests).
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 use typecore_model::chart::{
     ChartAxis, ChartData, ChartLines, ChartMarker, ChartSeries, ChartType, ChartUpDownBars,
     MarkerSymbol, TickMark,

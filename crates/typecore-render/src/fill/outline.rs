@@ -1,7 +1,7 @@
 //! A line (`a:ln`) as a display list stroke: its paint, width, dashes, caps
 //! and corners as PowerPoint draws them.
 
-use slideglance_draw::{Affine, Dash, DrawError, LineCap, LineJoin, Paint, Path, Stroke};
+use typecore_draw::{Affine, Dash, DrawError, LineCap, LineJoin, Paint, Path, Stroke};
 use typecore_model::resolve::DrawingDefaults;
 
 use super::gradient::gradient_paint;

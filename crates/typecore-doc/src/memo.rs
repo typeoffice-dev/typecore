@@ -41,8 +41,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slideglance_font::{AppFonts, InstalledSeen};
 use typecore_author::DataSites;
+use typecore_font::{AppFonts, InstalledSeen};
 use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles, FileBytes};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
@@ -181,7 +181,7 @@ impl FontsSeen {
     }
 
     /// The family names whose installed face changed since this saw them, spelled as
-    /// [`InstalledRecord::asked`](slideglance_font::InstalledRecord::asked) spells them;
+    /// [`InstalledRecord::asked`](typecore_font::InstalledRecord::asked) spells them;
     /// `None` when every family may measure differently.
     pub fn installed_changes(&self, fonts: Option<&Arc<AppFonts>>) -> Option<BTreeSet<String>> {
         self.installed.changed_families(&installed_of(fonts))

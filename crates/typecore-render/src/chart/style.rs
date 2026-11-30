@@ -6,7 +6,7 @@
 //! Measured in PowerPoint 16.113 for Mac on column charts of three and seven series under
 //! every style from 17 to 48, saved as PDF and read back as vectors, under the Office 2007
 //! theme and under a copy whose third fill style and third effect style were replaced. The
-//! 48 styles run in six rows of eight (`slideglance_color::styled_chart_color` reads the
+//! 48 styles run in six rows of eight (`typecore_color::styled_chart_color` reads the
 //! place in the row):
 //!
 //! - Rows 3, 4 and 6 (17 to 32, 41 to 48) fill each bar with the theme's third fill style
@@ -23,7 +23,7 @@
 //! Whatever the chart or a series states of its own wins; these apply only where nothing is
 //! stated.
 
-use slideglance_color::{
+use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, PerMille, ResolvedColor, apply_color_transforms,
 };
 use typecore_model::chart::{ChartData, ChartSeries};

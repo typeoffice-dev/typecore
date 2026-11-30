@@ -27,8 +27,8 @@ pub mod text;
 
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, DisplayList, Group, Item, NodeKey, Rect};
-use slideglance_font::FontFace;
+use typecore_draw::{Affine, DisplayList, Group, Item, NodeKey, Rect};
+use typecore_font::FontFace;
 use typecore_text::outline::{MissingFace, covering};
 
 /// One keyed group of a drawing and the box it covers on the page.

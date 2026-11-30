@@ -2,7 +2,7 @@
 
 use crate::editing::{Arrow, ArrowModifier, Heading, Unit};
 use crate::writing::{Direction, Writing};
-use slideglance_font::text_model::TextVerticalType;
+use typecore_font::text_model::TextVerticalType;
 
 #[test]
 fn the_arrows_move_along_and_across_lines_as_each_writing_runs() {

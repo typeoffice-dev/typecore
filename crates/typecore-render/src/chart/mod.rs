@@ -43,11 +43,9 @@ use std::cell::RefCell;
 
 use std::mem;
 
-use slideglance_draw::{Group, Item, NodeKey, Point};
-use slideglance_font::{ChosenFaces, ScriptFontContext};
-use slideglance_font::{
-    HeuristicTextMeasurer, MemoisingMeasurer, PairedTextMeasurer, TextMeasurer,
-};
+use typecore_draw::{Group, Item, NodeKey, Point};
+use typecore_font::{ChosenFaces, ScriptFontContext};
+use typecore_font::{HeuristicTextMeasurer, MemoisingMeasurer, PairedTextMeasurer, TextMeasurer};
 use typecore_model::chart::palette as chart_palette;
 use typecore_model::element::ElementView;
 use typecore_model::relationship::{RelTarget, Relationship};

@@ -256,4 +256,4 @@ pub struct ShapePropsMonikerList {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DetachConnection, "oac:ST_DetachConnection", { Start => "start", End => "end", Both => "both" });
+typecore_ooxml::token_enum!(DetachConnection, "oac:ST_DetachConnection", { Start => "start", End => "end", Both => "both" });

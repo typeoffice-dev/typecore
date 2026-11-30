@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_ooxml::value::XsdDouble;
+use typecore_ooxml::value::XsdDouble;
 
 use crate::relationship::Relationship;
 use crate::schema::{a, c, cdr, cs, cx, dgm, dsp};

@@ -4,8 +4,8 @@
 
 use std::f64::consts::TAU;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     ColorMatrix, CompositeOp, Fill, FillRule, Input, Item, MorphologyOp, Paint, Path, PathItem,
     Primitive, Rect, Transfer,
 };

@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_draw::{Affine, Point};
+use typecore_draw::{Affine, Point};
 use typecore_model::geometry::{Contour, Definition, EditPath};
 
 use super::edit::{ElementFrame, ElementGeometry, PlacedHandle};

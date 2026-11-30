@@ -1,7 +1,7 @@
 //! The flat faces a 3D chart is built of, each lit by the way it faces, drawn back to front.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Item, PathBuilder};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Item, PathBuilder};
 
 use super::space::{P3, Space};
 use crate::chart::context::Chart;

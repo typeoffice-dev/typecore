@@ -10,8 +10,8 @@
 //! as its face is wide times the picture's proportions; a cylinder wrapped the picture round
 //! its front.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, Clip, EdgeMode, FillRule, Group, Item, Path, PathBuilder, Rect as DrawRect,
 };
 use typecore_model::chart::{ChartPictureOptions, ChartSeries, PictureFormat};
@@ -419,7 +419,7 @@ fn white() -> ResolvedColor {
 /// The mean colour of the picture's pixels, weighted by their alpha; `None` for a picture the
 /// decoder cannot read.
 fn mean_color(spec: &PictureSpec) -> Option<ResolvedColor> {
-    let pixels = slideglance_image::decode(&spec.data.image).ok()?;
+    let pixels = typecore_image::decode(&spec.data.image).ok()?;
     let rgba = pixels.to_rgba8();
     let (mut sum, mut weight) = ([0.0_f64; 3], 0.0_f64);
     for px in rgba.as_chunks::<4>().0 {

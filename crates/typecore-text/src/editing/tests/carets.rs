@@ -1,7 +1,7 @@
 //! Where a caret stands and which place a point picks.
 
-use slideglance_draw::Affine;
-use slideglance_font::text_model::ParagraphAlignment;
+use typecore_draw::Affine;
+use typecore_font::text_model::ParagraphAlignment;
 
 use super::*;
 use crate::drawn::char_boxes::char_boxes;

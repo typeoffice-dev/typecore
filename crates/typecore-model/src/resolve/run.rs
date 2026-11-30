@@ -6,7 +6,7 @@ use super::fonts::{self, Slot, Typeface};
 use super::text::{AppliedParagraph, Carrier, Stage, TextChain};
 use super::{Applied, DefaultRule, Source};
 use crate::schema::a;
-use slideglance_ooxml::value as units;
+use typecore_ooxml::value as units;
 
 /// The fill of a run's glyphs: as a stage states it, or the colour a font reference or a
 /// table style gives.

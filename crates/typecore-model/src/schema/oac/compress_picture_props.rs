@@ -451,7 +451,7 @@ pub struct ResourceUrl {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(CTResourceLinkage, "oac:CT_ResourceLinkage", { Embed => "embed", Link => "link", LinkAndEmbed => "linkAndEmbed" });
+typecore_ooxml::token_enum!(CTResourceLinkage, "oac:CT_ResourceLinkage", { Embed => "embed", Link => "link", LinkAndEmbed => "linkAndEmbed" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "oac:CT_SVGBlipMonikerList")]

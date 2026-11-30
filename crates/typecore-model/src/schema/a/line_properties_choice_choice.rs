@@ -24,7 +24,7 @@ pub struct PresetLineDashProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PresetLineDashVal, "a:ST_PresetLineDashVal", { Solid => "solid", Dot => "dot", Dash => "dash", LgDash => "lgDash", DashDot => "dashDot", LgDashDot => "lgDashDot", LgDashDotDot => "lgDashDotDot", SysDash => "sysDash", SysDot => "sysDot", SysDashDot => "sysDashDot", SysDashDotDot => "sysDashDotDot" });
+typecore_ooxml::token_enum!(PresetLineDashVal, "a:ST_PresetLineDashVal", { Solid => "solid", Dot => "dot", Dash => "dash", LgDash => "lgDash", DashDot => "dashDot", LgDashDot => "lgDashDot", LgDashDotDot => "lgDashDotDot", SysDash => "sysDash", SysDot => "sysDot", SysDashDot => "sysDashDot", SysDashDotDot => "sysDashDotDot" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_DashStopList")]
@@ -102,11 +102,11 @@ pub struct LineEndProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LineEndType, "a:ST_LineEndType", { None => "none", Triangle => "triangle", Stealth => "stealth", Diamond => "diamond", Oval => "oval", Arrow => "arrow" });
+typecore_ooxml::token_enum!(LineEndType, "a:ST_LineEndType", { None => "none", Triangle => "triangle", Stealth => "stealth", Diamond => "diamond", Oval => "oval", Arrow => "arrow" });
 
-slideglance_ooxml::token_enum!(LineEndWidth, "a:ST_LineEndWidth", { Sm => "sm", Med => "med", Lg => "lg" });
+typecore_ooxml::token_enum!(LineEndWidth, "a:ST_LineEndWidth", { Sm => "sm", Med => "med", Lg => "lg" });
 
-slideglance_ooxml::token_enum!(LineEndLength, "a:ST_LineEndLength", { Sm => "sm", Med => "med", Lg => "lg" });
+typecore_ooxml::token_enum!(LineEndLength, "a:ST_LineEndLength", { Sm => "sm", Med => "med", Lg => "lg" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_LinePropertiesExtensionList")]
@@ -190,7 +190,7 @@ pub struct Camera {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PresetCameraType, "a:ST_PresetCameraType", { LegacyObliqueTopLeft => "legacyObliqueTopLeft", LegacyObliqueTop => "legacyObliqueTop", LegacyObliqueTopRight => "legacyObliqueTopRight", LegacyObliqueLeft => "legacyObliqueLeft", LegacyObliqueFront => "legacyObliqueFront", LegacyObliqueRight => "legacyObliqueRight", LegacyObliqueBottomLeft => "legacyObliqueBottomLeft", LegacyObliqueBottom => "legacyObliqueBottom", LegacyObliqueBottomRight => "legacyObliqueBottomRight", LegacyPerspectiveTopLeft => "legacyPerspectiveTopLeft", LegacyPerspectiveTop => "legacyPerspectiveTop", LegacyPerspectiveTopRight => "legacyPerspectiveTopRight", LegacyPerspectiveLeft => "legacyPerspectiveLeft", LegacyPerspectiveFront => "legacyPerspectiveFront", LegacyPerspectiveRight => "legacyPerspectiveRight", LegacyPerspectiveBottomLeft => "legacyPerspectiveBottomLeft", LegacyPerspectiveBottom => "legacyPerspectiveBottom", LegacyPerspectiveBottomRight => "legacyPerspectiveBottomRight", OrthographicFront => "orthographicFront", IsometricTopUp => "isometricTopUp", IsometricTopDown => "isometricTopDown", IsometricBottomUp => "isometricBottomUp", IsometricBottomDown => "isometricBottomDown", IsometricLeftUp => "isometricLeftUp", IsometricLeftDown => "isometricLeftDown", IsometricRightUp => "isometricRightUp", IsometricRightDown => "isometricRightDown", IsometricOffAxis1Left => "isometricOffAxis1Left", IsometricOffAxis1Right => "isometricOffAxis1Right", IsometricOffAxis1Top => "isometricOffAxis1Top", IsometricOffAxis2Left => "isometricOffAxis2Left", IsometricOffAxis2Right => "isometricOffAxis2Right", IsometricOffAxis2Top => "isometricOffAxis2Top", IsometricOffAxis3Left => "isometricOffAxis3Left", IsometricOffAxis3Right => "isometricOffAxis3Right", IsometricOffAxis3Bottom => "isometricOffAxis3Bottom", IsometricOffAxis4Left => "isometricOffAxis4Left", IsometricOffAxis4Right => "isometricOffAxis4Right", IsometricOffAxis4Bottom => "isometricOffAxis4Bottom", ObliqueTopLeft => "obliqueTopLeft", ObliqueTop => "obliqueTop", ObliqueTopRight => "obliqueTopRight", ObliqueLeft => "obliqueLeft", ObliqueRight => "obliqueRight", ObliqueBottomLeft => "obliqueBottomLeft", ObliqueBottom => "obliqueBottom", ObliqueBottomRight => "obliqueBottomRight", PerspectiveFront => "perspectiveFront", PerspectiveLeft => "perspectiveLeft", PerspectiveRight => "perspectiveRight", PerspectiveAbove => "perspectiveAbove", PerspectiveBelow => "perspectiveBelow", PerspectiveAboveLeftFacing => "perspectiveAboveLeftFacing", PerspectiveAboveRightFacing => "perspectiveAboveRightFacing", PerspectiveContrastingLeftFacing => "perspectiveContrastingLeftFacing", PerspectiveContrastingRightFacing => "perspectiveContrastingRightFacing", PerspectiveHeroicLeftFacing => "perspectiveHeroicLeftFacing", PerspectiveHeroicRightFacing => "perspectiveHeroicRightFacing", PerspectiveHeroicExtremeLeftFacing => "perspectiveHeroicExtremeLeftFacing", PerspectiveHeroicExtremeRightFacing => "perspectiveHeroicExtremeRightFacing", PerspectiveRelaxed => "perspectiveRelaxed", PerspectiveRelaxedModerately => "perspectiveRelaxedModerately" });
+typecore_ooxml::token_enum!(PresetCameraType, "a:ST_PresetCameraType", { LegacyObliqueTopLeft => "legacyObliqueTopLeft", LegacyObliqueTop => "legacyObliqueTop", LegacyObliqueTopRight => "legacyObliqueTopRight", LegacyObliqueLeft => "legacyObliqueLeft", LegacyObliqueFront => "legacyObliqueFront", LegacyObliqueRight => "legacyObliqueRight", LegacyObliqueBottomLeft => "legacyObliqueBottomLeft", LegacyObliqueBottom => "legacyObliqueBottom", LegacyObliqueBottomRight => "legacyObliqueBottomRight", LegacyPerspectiveTopLeft => "legacyPerspectiveTopLeft", LegacyPerspectiveTop => "legacyPerspectiveTop", LegacyPerspectiveTopRight => "legacyPerspectiveTopRight", LegacyPerspectiveLeft => "legacyPerspectiveLeft", LegacyPerspectiveFront => "legacyPerspectiveFront", LegacyPerspectiveRight => "legacyPerspectiveRight", LegacyPerspectiveBottomLeft => "legacyPerspectiveBottomLeft", LegacyPerspectiveBottom => "legacyPerspectiveBottom", LegacyPerspectiveBottomRight => "legacyPerspectiveBottomRight", OrthographicFront => "orthographicFront", IsometricTopUp => "isometricTopUp", IsometricTopDown => "isometricTopDown", IsometricBottomUp => "isometricBottomUp", IsometricBottomDown => "isometricBottomDown", IsometricLeftUp => "isometricLeftUp", IsometricLeftDown => "isometricLeftDown", IsometricRightUp => "isometricRightUp", IsometricRightDown => "isometricRightDown", IsometricOffAxis1Left => "isometricOffAxis1Left", IsometricOffAxis1Right => "isometricOffAxis1Right", IsometricOffAxis1Top => "isometricOffAxis1Top", IsometricOffAxis2Left => "isometricOffAxis2Left", IsometricOffAxis2Right => "isometricOffAxis2Right", IsometricOffAxis2Top => "isometricOffAxis2Top", IsometricOffAxis3Left => "isometricOffAxis3Left", IsometricOffAxis3Right => "isometricOffAxis3Right", IsometricOffAxis3Bottom => "isometricOffAxis3Bottom", IsometricOffAxis4Left => "isometricOffAxis4Left", IsometricOffAxis4Right => "isometricOffAxis4Right", IsometricOffAxis4Bottom => "isometricOffAxis4Bottom", ObliqueTopLeft => "obliqueTopLeft", ObliqueTop => "obliqueTop", ObliqueTopRight => "obliqueTopRight", ObliqueLeft => "obliqueLeft", ObliqueRight => "obliqueRight", ObliqueBottomLeft => "obliqueBottomLeft", ObliqueBottom => "obliqueBottom", ObliqueBottomRight => "obliqueBottomRight", PerspectiveFront => "perspectiveFront", PerspectiveLeft => "perspectiveLeft", PerspectiveRight => "perspectiveRight", PerspectiveAbove => "perspectiveAbove", PerspectiveBelow => "perspectiveBelow", PerspectiveAboveLeftFacing => "perspectiveAboveLeftFacing", PerspectiveAboveRightFacing => "perspectiveAboveRightFacing", PerspectiveContrastingLeftFacing => "perspectiveContrastingLeftFacing", PerspectiveContrastingRightFacing => "perspectiveContrastingRightFacing", PerspectiveHeroicLeftFacing => "perspectiveHeroicLeftFacing", PerspectiveHeroicRightFacing => "perspectiveHeroicRightFacing", PerspectiveHeroicExtremeLeftFacing => "perspectiveHeroicExtremeLeftFacing", PerspectiveHeroicExtremeRightFacing => "perspectiveHeroicExtremeRightFacing", PerspectiveRelaxed => "perspectiveRelaxed", PerspectiveRelaxedModerately => "perspectiveRelaxedModerately" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_SphereCoords")]
@@ -218,9 +218,9 @@ pub struct LightRig {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LightRigType, "a:ST_LightRigType", { LegacyFlat1 => "legacyFlat1", LegacyFlat2 => "legacyFlat2", LegacyFlat3 => "legacyFlat3", LegacyFlat4 => "legacyFlat4", LegacyNormal1 => "legacyNormal1", LegacyNormal2 => "legacyNormal2", LegacyNormal3 => "legacyNormal3", LegacyNormal4 => "legacyNormal4", LegacyHarsh1 => "legacyHarsh1", LegacyHarsh2 => "legacyHarsh2", LegacyHarsh3 => "legacyHarsh3", LegacyHarsh4 => "legacyHarsh4", ThreePt => "threePt", Balanced => "balanced", Soft => "soft", Harsh => "harsh", Flood => "flood", Contrasting => "contrasting", Morning => "morning", Sunrise => "sunrise", Sunset => "sunset", Chilly => "chilly", Freezing => "freezing", Flat => "flat", TwoPt => "twoPt", Glow => "glow", BrightRoom => "brightRoom" });
+typecore_ooxml::token_enum!(LightRigType, "a:ST_LightRigType", { LegacyFlat1 => "legacyFlat1", LegacyFlat2 => "legacyFlat2", LegacyFlat3 => "legacyFlat3", LegacyFlat4 => "legacyFlat4", LegacyNormal1 => "legacyNormal1", LegacyNormal2 => "legacyNormal2", LegacyNormal3 => "legacyNormal3", LegacyNormal4 => "legacyNormal4", LegacyHarsh1 => "legacyHarsh1", LegacyHarsh2 => "legacyHarsh2", LegacyHarsh3 => "legacyHarsh3", LegacyHarsh4 => "legacyHarsh4", ThreePt => "threePt", Balanced => "balanced", Soft => "soft", Harsh => "harsh", Flood => "flood", Contrasting => "contrasting", Morning => "morning", Sunrise => "sunrise", Sunset => "sunset", Chilly => "chilly", Freezing => "freezing", Flat => "flat", TwoPt => "twoPt", Glow => "glow", BrightRoom => "brightRoom" });
 
-slideglance_ooxml::token_enum!(LightRigDirection, "a:ST_LightRigDirection", { Tl => "tl", T => "t", Tr => "tr", L => "l", R => "r", Bl => "bl", B => "b", Br => "br" });
+typecore_ooxml::token_enum!(LightRigDirection, "a:ST_LightRigDirection", { Tl => "tl", T => "t", Tr => "tr", L => "l", R => "r", Bl => "bl", B => "b", Br => "br" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_Backdrop")]
@@ -288,7 +288,7 @@ pub struct Shape3D {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PresetMaterialType, "a:ST_PresetMaterialType", { LegacyMatte => "legacyMatte", LegacyPlastic => "legacyPlastic", LegacyMetal => "legacyMetal", LegacyWireframe => "legacyWireframe", Matte => "matte", Plastic => "plastic", Metal => "metal", WarmMatte => "warmMatte", TranslucentPowder => "translucentPowder", Powder => "powder", DkEdge => "dkEdge", SoftEdge => "softEdge", Clear => "clear", Flat => "flat", Softmetal => "softmetal" });
+typecore_ooxml::token_enum!(PresetMaterialType, "a:ST_PresetMaterialType", { LegacyMatte => "legacyMatte", LegacyPlastic => "legacyPlastic", LegacyMetal => "legacyMetal", LegacyWireframe => "legacyWireframe", Matte => "matte", Plastic => "plastic", Metal => "metal", WarmMatte => "warmMatte", TranslucentPowder => "translucentPowder", Powder => "powder", DkEdge => "dkEdge", SoftEdge => "softEdge", Clear => "clear", Flat => "flat", Softmetal => "softmetal" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_Bevel")]
@@ -303,7 +303,7 @@ pub struct Bevel {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BevelPresetType, "a:ST_BevelPresetType", { RelaxedInset => "relaxedInset", Circle => "circle", Slope => "slope", Cross => "cross", Angle => "angle", SoftRound => "softRound", Convex => "convex", CoolSlant => "coolSlant", Divot => "divot", Riblet => "riblet", HardEdge => "hardEdge", ArtDeco => "artDeco" });
+typecore_ooxml::token_enum!(BevelPresetType, "a:ST_BevelPresetType", { RelaxedInset => "relaxedInset", Circle => "circle", Slope => "slope", Cross => "cross", Angle => "angle", SoftRound => "softRound", Convex => "convex", CoolSlant => "coolSlant", Divot => "divot", Riblet => "riblet", HardEdge => "hardEdge", ArtDeco => "artDeco" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_TextBody")]
@@ -373,15 +373,15 @@ pub struct TextBodyProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextVertOverflowType, "a:ST_TextVertOverflowType", { Overflow => "overflow", Ellipsis => "ellipsis", Clip => "clip" });
+typecore_ooxml::token_enum!(TextVertOverflowType, "a:ST_TextVertOverflowType", { Overflow => "overflow", Ellipsis => "ellipsis", Clip => "clip" });
 
-slideglance_ooxml::token_enum!(TextHorzOverflowType, "a:ST_TextHorzOverflowType", { Overflow => "overflow", Clip => "clip" });
+typecore_ooxml::token_enum!(TextHorzOverflowType, "a:ST_TextHorzOverflowType", { Overflow => "overflow", Clip => "clip" });
 
-slideglance_ooxml::token_enum!(TextVerticalType, "a:ST_TextVerticalType", { Horz => "horz", Vert => "vert", Vert270 => "vert270", WordArtVert => "wordArtVert", EaVert => "eaVert", MongolianVert => "mongolianVert", WordArtVertRtl => "wordArtVertRtl" });
+typecore_ooxml::token_enum!(TextVerticalType, "a:ST_TextVerticalType", { Horz => "horz", Vert => "vert", Vert270 => "vert270", WordArtVert => "wordArtVert", EaVert => "eaVert", MongolianVert => "mongolianVert", WordArtVertRtl => "wordArtVertRtl" });
 
-slideglance_ooxml::token_enum!(TextWrappingType, "a:ST_TextWrappingType", { None => "none", Square => "square" });
+typecore_ooxml::token_enum!(TextWrappingType, "a:ST_TextWrappingType", { None => "none", Square => "square" });
 
-slideglance_ooxml::token_enum!(TextAnchoringType, "a:ST_TextAnchoringType", { T => "t", Ctr => "ctr", B => "b", Just => "just", Dist => "dist" });
+typecore_ooxml::token_enum!(TextAnchoringType, "a:ST_TextAnchoringType", { T => "t", Ctr => "ctr", B => "b", Just => "just", Dist => "dist" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_PresetTextShape")]
@@ -394,7 +394,7 @@ pub struct PresetTextShape {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextShapeType, "a:ST_TextShapeType", { TextNoShape => "textNoShape", TextPlain => "textPlain", TextStop => "textStop", TextTriangle => "textTriangle", TextTriangleInverted => "textTriangleInverted", TextChevron => "textChevron", TextChevronInverted => "textChevronInverted", TextRingInside => "textRingInside", TextRingOutside => "textRingOutside", TextArchUp => "textArchUp", TextArchDown => "textArchDown", TextCircle => "textCircle", TextButton => "textButton", TextArchUpPour => "textArchUpPour", TextArchDownPour => "textArchDownPour", TextCirclePour => "textCirclePour", TextButtonPour => "textButtonPour", TextCurveUp => "textCurveUp", TextCurveDown => "textCurveDown", TextCanUp => "textCanUp", TextCanDown => "textCanDown", TextWave1 => "textWave1", TextWave2 => "textWave2", TextDoubleWave1 => "textDoubleWave1", TextWave4 => "textWave4", TextInflate => "textInflate", TextDeflate => "textDeflate", TextInflateBottom => "textInflateBottom", TextDeflateBottom => "textDeflateBottom", TextInflateTop => "textInflateTop", TextDeflateTop => "textDeflateTop", TextDeflateInflate => "textDeflateInflate", TextDeflateInflateDeflate => "textDeflateInflateDeflate", TextFadeRight => "textFadeRight", TextFadeLeft => "textFadeLeft", TextFadeUp => "textFadeUp", TextFadeDown => "textFadeDown", TextSlantUp => "textSlantUp", TextSlantDown => "textSlantDown", TextCascadeUp => "textCascadeUp", TextCascadeDown => "textCascadeDown" });
+typecore_ooxml::token_enum!(TextShapeType, "a:ST_TextShapeType", { TextNoShape => "textNoShape", TextPlain => "textPlain", TextStop => "textStop", TextTriangle => "textTriangle", TextTriangleInverted => "textTriangleInverted", TextChevron => "textChevron", TextChevronInverted => "textChevronInverted", TextRingInside => "textRingInside", TextRingOutside => "textRingOutside", TextArchUp => "textArchUp", TextArchDown => "textArchDown", TextCircle => "textCircle", TextButton => "textButton", TextArchUpPour => "textArchUpPour", TextArchDownPour => "textArchDownPour", TextCirclePour => "textCirclePour", TextButtonPour => "textButtonPour", TextCurveUp => "textCurveUp", TextCurveDown => "textCurveDown", TextCanUp => "textCanUp", TextCanDown => "textCanDown", TextWave1 => "textWave1", TextWave2 => "textWave2", TextDoubleWave1 => "textDoubleWave1", TextWave4 => "textWave4", TextInflate => "textInflate", TextDeflate => "textDeflate", TextInflateBottom => "textInflateBottom", TextDeflateBottom => "textDeflateBottom", TextInflateTop => "textInflateTop", TextDeflateTop => "textDeflateTop", TextDeflateInflate => "textDeflateInflate", TextDeflateInflateDeflate => "textDeflateInflateDeflate", TextFadeRight => "textFadeRight", TextFadeLeft => "textFadeLeft", TextFadeUp => "textFadeUp", TextFadeDown => "textFadeDown", TextSlantUp => "textSlantUp", TextSlantDown => "textSlantDown", TextCascadeUp => "textCascadeUp", TextCascadeDown => "textCascadeDown" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_TextNoAutofit")]

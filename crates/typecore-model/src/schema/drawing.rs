@@ -2,7 +2,7 @@
 //! which a document of any product shares. A product's tables follow these
 //! ([`super::bindings`]).
 
-use slideglance_ooxml::{TokenBinding, TypeBinding, UnionBinding};
+use typecore_ooxml::{TokenBinding, TypeBinding, UnionBinding};
 
 use super::{
     a, a3danim, a14, a15, a16, a1611, aanim, aclsh, adec, ahyp, aif, aink, alf, am3d, aoe, ask,

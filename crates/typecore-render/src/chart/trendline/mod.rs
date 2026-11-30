@@ -16,12 +16,12 @@
 
 mod fit;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
-use slideglance_units::Pt;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{ChartTrendline, TrendlineType};
 use typecore_text::chart::{ChartText, TextLook};
 use typecore_text::drawn::label::Anchor;
+use typecore_units::Pt;
 
 use super::common::colors::text_body_text;
 use super::context::Chart;
@@ -297,7 +297,7 @@ fn moving_average(
     to_px: &mut dyn FnMut(f64, f64) -> (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let mut prev: Option<(f64, f64)> = None;
-    let mut b = slideglance_draw::PathBuilder::new();
+    let mut b = typecore_draw::PathBuilder::new();
     let mut any = false;
     for point in ma {
         let Some((x, y)) = point else {

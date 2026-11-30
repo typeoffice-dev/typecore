@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, VecDeque};
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use slideglance_ooxml::{
+use typecore_model::relationship::Relationship;
+use typecore_ooxml::{
     ChoiceBinding, FieldBinding, FieldKind, TypeBinding, attribute_value, reference_text,
 };
-use typecore_model::relationship::Relationship;
 
 use crate::Registry;
 use crate::alternate;

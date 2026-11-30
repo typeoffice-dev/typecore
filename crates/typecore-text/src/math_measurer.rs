@@ -1,7 +1,7 @@
 //! The measurer that answers for a run standing in for an equation.
 //!
-//! `slideglance-font` decides where a line breaks and how tall it is, and it sits below
-//! `slideglance-math`, so it cannot typeset an equation. It asks its measurer instead,
+//! `typecore-font` decides where a line breaks and how tall it is, and it sits below
+//! `typecore-math`, so it cannot typeset an equation. It asks its measurer instead,
 //! through [`TextMeasurer::atomic_run_box`], and [`MathMeasurer`] is what answers: every
 //! ordinary measurement passes straight through to the measurer it wraps, and a run whose
 //! [`RunProperties::math`] holds markup answers with the box the equation is typeset into
@@ -14,18 +14,18 @@
 
 use std::cell::{OnceCell, RefCell};
 
-use slideglance_font::decoration::DecorationMetrics;
-use slideglance_font::fallback::RunGlyphs;
-use slideglance_font::font_resolver::FontResolver;
-use slideglance_font::line_metrics::PX_PER_PT;
-use slideglance_font::text_measurer::{
+use typecore_font::decoration::DecorationMetrics;
+use typecore_font::fallback::RunGlyphs;
+use typecore_font::font_resolver::FontResolver;
+use typecore_font::line_metrics::PX_PER_PT;
+use typecore_font::text_measurer::{
     AtomicRunBox, FaceExtents, FontStyle, StackedCell, TextMeasurer,
 };
-use slideglance_font::text_model::{Paragraph, RunProperties};
-use slideglance_math::MathError;
-use slideglance_math::typeset::{MathFace, MathFontSource, TypesetOptions, typeset_omml_with};
-use slideglance_units::Pt;
-use slideglance_units::lru::BytesLru;
+use typecore_font::text_model::{Paragraph, RunProperties};
+use typecore_math::MathError;
+use typecore_math::typeset::{MathFace, MathFontSource, TypesetOptions, typeset_omml_with};
+use typecore_units::Pt;
+use typecore_units::lru::BytesLru;
 
 use crate::paragraph_room::run_draws_something;
 
@@ -35,7 +35,7 @@ pub const EQUATION_FAMILY: &str = "Cambria Math";
 /// The face equations are set in: what `resolver` answers for [`EQUATION_FAMILY`] (a deck's
 /// embedded faces, its folder's, then the app font set, where the font mapping sends it to
 /// STIX Two Math) when that face carries a `MATH` table, and otherwise the STIX Two Math
-/// `slideglance-math` carries, which is also what a measurement with no faces sets them in.
+/// `typecore-math` carries, which is also what a measurement with no faces sets them in.
 /// The family is PowerPoint's choice, not the deck's, so it is asked as one the chain added
 /// and a face installed on the machine never answers it.
 #[must_use]

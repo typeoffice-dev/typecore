@@ -1,5 +1,5 @@
 use super::*;
-use slideglance_font::HeuristicTextMeasurer;
+use typecore_font::HeuristicTextMeasurer;
 
 fn geom(size: f64) -> LabelGeom {
     LabelGeom::new(

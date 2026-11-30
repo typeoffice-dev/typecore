@@ -3,7 +3,7 @@
 
 use super::{Applied, DefaultRule, Source};
 use crate::schema::a;
-use slideglance_ooxml::value as units;
+use typecore_ooxml::value as units;
 
 /// A text body's effective properties. A property the schema gives a default always has
 /// a value; the others are `None` where no stage states them.

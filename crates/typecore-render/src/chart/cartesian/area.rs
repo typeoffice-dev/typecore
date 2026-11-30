@@ -1,7 +1,7 @@
 //! Area charts: each series' area down to the axis, or its band over the series below it
 //! when stacked, and the labels over every area.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
 use super::axes::{

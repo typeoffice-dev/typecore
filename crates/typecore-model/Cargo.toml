@@ -16,10 +16,10 @@ libm.workspace = true
 kurbo.workspace = true
 # Shape merge (`geometry::merge`).
 linesweeper.workspace = true
-slideglance-units.workspace = true
-slideglance-color.workspace = true
-slideglance-ooxml.workspace = true
-slideglance-ooxml-derive.workspace = true
+typecore-units.workspace = true
+typecore-color.workspace = true
+typecore-ooxml.workspace = true
+typecore-ooxml-derive.workspace = true
 # Asset identities (`assets`).
 # The identity of an asset: a digest of its bytes that is fast on the big parts of a package.
 blake3 = { workspace = true, features = ["std"] }

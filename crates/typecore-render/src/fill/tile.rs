@@ -10,7 +10,7 @@
 //! those tiles at their own places; the drawing is the same and the cell is
 //! never longer than the area.
 
-use slideglance_draw::{Affine, DrawError, Group, ImageId, Item, Pattern, Picture, Rect};
+use typecore_draw::{Affine, DrawError, Group, ImageId, Item, Pattern, Picture, Rect};
 
 /// The tiles one axis of a pattern cell carries.
 #[derive(Debug, Clone, PartialEq)]
@@ -140,7 +140,7 @@ impl TiledPicture {
 mod tests {
     use std::sync::Arc;
 
-    use slideglance_draw::{DisplayList, ImageData, ImageFormat};
+    use typecore_draw::{DisplayList, ImageData, ImageFormat};
 
     use super::*;
 

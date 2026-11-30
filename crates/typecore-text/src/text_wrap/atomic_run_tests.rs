@@ -1,8 +1,8 @@
 use super::tests::make_paragraph_with_props;
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_font::text_model::{RunProperties, TextRun};
-use slideglance_units::Pt;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_model::{RunProperties, TextRun};
+use typecore_units::Pt;
 
 /// The advance the stub gives a run it measures itself.
 const OWN_ADVANCE: f64 = 40.0;
@@ -265,7 +265,7 @@ fn a_block_sets_an_equation_larger_than_its_text_as_text_of_its_size() {
         0.0,
         1.0,
         false,
-        &slideglance_font::kinsoku::Kinsoku::default(),
+        &typecore_font::kinsoku::Kinsoku::default(),
         &BoxedRunMeasurer,
     );
     let px = crate::text_block::PX_PER_PT;
@@ -301,7 +301,7 @@ fn a_block_sets_a_line_of_only_an_equation_at_the_floor_ratio() {
         0.0,
         1.0,
         false,
-        &slideglance_font::kinsoku::Kinsoku::default(),
+        &typecore_font::kinsoku::Kinsoku::default(),
         &BoxedRunMeasurer,
     );
     let px = crate::text_block::PX_PER_PT;
@@ -343,7 +343,7 @@ fn a_block_places_an_equation_line_by_its_parts_above_and_below() {
         0.0,
         1.0,
         false,
-        &slideglance_font::kinsoku::Kinsoku::default(),
+        &typecore_font::kinsoku::Kinsoku::default(),
         &BoxedRunMeasurer,
     );
     let px = crate::text_block::PX_PER_PT;

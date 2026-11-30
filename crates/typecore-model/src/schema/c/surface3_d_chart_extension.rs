@@ -56,7 +56,7 @@ pub struct SizeRepresents {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(SizeRepresents2, "c:ST_SizeRepresents", { Area => "area", W => "w" });
+typecore_ooxml::token_enum!(SizeRepresents2, "c:ST_SizeRepresents", { Area => "area", W => "w" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_BubbleChartExtensionList")]
@@ -197,7 +197,7 @@ pub struct Orientation {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Orientation2, "c:ST_Orientation", { MaxMin => "maxMin", MinMax => "minMax" });
+typecore_ooxml::token_enum!(Orientation2, "c:ST_Orientation", { MaxMin => "maxMin", MinMax => "minMax" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_AxPos")]
@@ -208,7 +208,7 @@ pub struct AxPos {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AxPos2, "c:ST_AxPos", { B => "b", L => "l", R => "r", T => "t" });
+typecore_ooxml::token_enum!(AxPos2, "c:ST_AxPos", { B => "b", L => "l", R => "r", T => "t" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_TickMark")]
@@ -219,7 +219,7 @@ pub struct TickMark {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TickMark2, "c:ST_TickMark", { Cross => "cross", In => "in", None => "none", Out => "out" });
+typecore_ooxml::token_enum!(TickMark2, "c:ST_TickMark", { Cross => "cross", In => "in", None => "none", Out => "out" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_TickLblPos")]
@@ -230,7 +230,7 @@ pub struct TickLblPos {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TickLblPos2, "c:ST_TickLblPos", { High => "high", Low => "low", NextTo => "nextTo", None => "none" });
+typecore_ooxml::token_enum!(TickLblPos2, "c:ST_TickLblPos", { High => "high", Low => "low", NextTo => "nextTo", None => "none" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_Crosses")]
@@ -241,7 +241,7 @@ pub struct Crosses {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Crosses2, "c:ST_Crosses", { AutoZero => "autoZero", Max => "max", Min => "min" });
+typecore_ooxml::token_enum!(Crosses2, "c:ST_Crosses", { AutoZero => "autoZero", Max => "max", Min => "min" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -261,7 +261,7 @@ pub struct CrossBetween {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(CrossBetween2, "c:ST_CrossBetween", { Between => "between", MidCat => "midCat" });
+typecore_ooxml::token_enum!(CrossBetween2, "c:ST_CrossBetween", { Between => "between", MidCat => "midCat" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_AxisUnit")]
@@ -294,7 +294,7 @@ pub struct BuiltInUnit {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BuiltInUnit2, "c:ST_BuiltInUnit", { Hundreds => "hundreds", Thousands => "thousands", TenThousands => "tenThousands", HundredThousands => "hundredThousands", Millions => "millions", TenMillions => "tenMillions", HundredMillions => "hundredMillions", Billions => "billions", Trillions => "trillions" });
+typecore_ooxml::token_enum!(BuiltInUnit2, "c:ST_BuiltInUnit", { Hundreds => "hundreds", Thousands => "thousands", TenThousands => "tenThousands", HundredThousands => "hundredThousands", Millions => "millions", TenMillions => "tenMillions", HundredMillions => "hundredMillions", Billions => "billions", Trillions => "trillions" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -409,7 +409,7 @@ pub struct LblAlgn {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LblAlgn2, "c:ST_LblAlgn", { Ctr => "ctr", L => "l", R => "r" });
+typecore_ooxml::token_enum!(LblAlgn2, "c:ST_LblAlgn", { Ctr => "ctr", L => "l", R => "r" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_LblOffset")]

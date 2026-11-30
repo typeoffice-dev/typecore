@@ -1,8 +1,8 @@
 //! A bar drawn in its series' chart-style paint and effects, and the shadows and glows a
 //! series' own effects draw under its marks (SlideGlance 1's chart `common.rs`).
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, PathBuilder};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, PathBuilder};
 use typecore_model::chart::ChartSeries;
 
 use crate::chart::bar_bevel::{bevel_overlay, face_light};

@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::ImageData;
-use slideglance_ooxml::{Element, read_fragment, read_understanding};
+use typecore_draw::ImageData;
 use typecore_model::schema::drawing;
+use typecore_ooxml::{Element, read_fragment, read_understanding};
 
 use crate::resources::DrawingFiles;
 
@@ -91,7 +91,7 @@ pub fn encoded_png(
 
 /// The pixels of `image` as straight RGBA, one array a pixel.
 pub fn pixels_of(image: &ImageData) -> Vec<[u8; 4]> {
-    slideglance_image::decode(image)
+    typecore_image::decode(image)
         .expect("decodes")
         .to_rgba8()
         .as_chunks::<4>()

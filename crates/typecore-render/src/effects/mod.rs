@@ -14,7 +14,7 @@ mod dag;
 mod graph;
 pub mod spec;
 
-use slideglance_draw::{Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, Rect};
+use typecore_draw::{Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, Rect};
 use typecore_model::resolve::{Effects, SchemaColor, Themed};
 use typecore_model::schema::a;
 

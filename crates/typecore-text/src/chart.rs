@@ -19,11 +19,11 @@
 //! A run's East Asian slot names the theme's minor East Asian face where the theme names
 //! one; an empty slot is left for the font crate to fill per script.
 
-use slideglance_color::ResolvedColor;
-use slideglance_font::text_model::{RunProperties, UnderlineType};
-use slideglance_units::Pt;
+use typecore_color::ResolvedColor;
+use typecore_font::text_model::{RunProperties, UnderlineType};
 use typecore_model::resolve::{ColorError, Palette, Theme, Typeface};
 use typecore_model::schema::a;
+use typecore_units::Pt;
 
 use crate::drawn::label::{LabelRun, break_text, line_width};
 
@@ -124,7 +124,7 @@ impl TextLook {
             bold: false,
             italic: false,
             underline: false,
-            color: ResolvedColor::opaque(slideglance_color::Rgb::new(0, 0, 0)),
+            color: ResolvedColor::opaque(typecore_color::Rgb::new(0, 0, 0)),
             lang: theme.lang.clone(),
         }
     }
@@ -483,7 +483,7 @@ impl ChartText {
     /// ([`break_text`]); a line of several runs is left whole. PowerPoint 16.113 for Mac
     /// broke "Horizontal" into "Horizo" and "ntal" for an axis title turned across its axis
     /// (`chart-text.pptx` slide 2).
-    pub fn wrapped(self, measurer: &dyn slideglance_font::TextMeasurer, limit: f64) -> Self {
+    pub fn wrapped(self, measurer: &dyn typecore_font::TextMeasurer, limit: f64) -> Self {
         let mut lines = Vec::with_capacity(self.lines.len());
         for line in self.lines {
             match line.as_slice() {

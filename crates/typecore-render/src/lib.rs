@@ -1,5 +1,5 @@
 //! Drawing every document shares: the DrawingML values a document states turned into
-//! `slideglance-draw` display list items.
+//! `typecore-draw` display list items.
 //!
 //! A fill, a line and its heads ([`fill`]), an effect list or container ([`effects`]), a preset
 //! or custom geometry ([`geometry`]) and a picture's bytes ([`picture_data`], [`pixels`],

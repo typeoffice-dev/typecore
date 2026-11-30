@@ -2,7 +2,7 @@
 //! face lit (or its projected outline, shaded across it), then the bevel
 //! and the contour in the face's turn.
 
-use slideglance_draw::{Clip, DisplayList, EdgeMode, FillRule, Group, Item, Path};
+use typecore_draw::{Clip, DisplayList, EdgeMode, FillRule, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
 
 use super::{Outline, ThreeD, clipped, lit, scene, wire};

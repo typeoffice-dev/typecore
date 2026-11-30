@@ -18,7 +18,7 @@
 
 use std::mem;
 
-use slideglance_draw::{Affine, Item};
+use typecore_draw::{Affine, Item};
 use typecore_model::element::ElementView;
 use typecore_model::schema::a;
 

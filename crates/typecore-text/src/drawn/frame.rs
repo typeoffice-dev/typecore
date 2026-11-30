@@ -6,9 +6,9 @@
 //! Each rule is PowerPoint's as its PDF export draws SlideGlance 1's
 //! `text-body` probe deck (`SlideGlance/slideglance:testing/corpus/measured/text-body.json`).
 
-use slideglance_draw::Affine;
-use slideglance_font::text_model::{BodyProperties, TextBody, TextVerticalType, VerticalAnchor};
-use slideglance_font::{Kinsoku, TextMeasurer};
+use typecore_draw::Affine;
+use typecore_font::text_model::{BodyProperties, TextBody, TextVerticalType, VerticalAnchor};
+use typecore_font::{Kinsoku, TextMeasurer};
 
 use super::layout::{BodyLayout, is_vertical};
 use crate::text_block::{BlockAnchor, BlockBox, PlacedLine, place_paragraphs};

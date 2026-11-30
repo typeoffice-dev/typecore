@@ -30,7 +30,7 @@ pub enum TextMathChoice {
     /// container in the presentation properties, and 2.2.5 requires `m:mathPr` as its direct
     /// child there. Inside a paragraph 2.2.5 allows only `m:oMath` and `m:oMathPara`, and
     /// PowerPoint 16.113 for Mac draws nothing for an equation stating one
-    /// (`slideglance_math::drawn_by_powerpoint`, math-settings.pptx).
+    /// (`typecore_math::drawn_by_powerpoint`, math-settings.pptx).
     #[ooxml(child = "m:mathPr")]
     MathPr(Box<m::MathPr>),
     #[ooxml(child = "m:oMathPara")]

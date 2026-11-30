@@ -4,8 +4,8 @@
 //! so each of these takes the pixel positions the caller computed rather than recomputing
 //! the scale. `c:dTable` is drawn by [`crate::chart::table`].
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{ChartLines, ChartSurface, ChartUpDownBars};
 
 use crate::chart::context::Chart;

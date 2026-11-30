@@ -15,13 +15,13 @@ mod readings_percentage;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{DisplayList, Item};
-use slideglance_font::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{DisplayList, Item};
+use typecore_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, HeuristicTextMeasurer,
     PairedTextMeasurer, ScriptFontContext, TextMeasurer,
 };
-use slideglance_math::typeset::MathFontSource;
+use typecore_math::typeset::MathFontSource;
 use typecore_model::chartex::{ChartExData, read};
 use typecore_model::schema::cx;
 use typecore_text::EquationFace;

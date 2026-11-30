@@ -146,7 +146,7 @@ pub struct Formula {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(FormulaDirection, "cx:ST_FormulaDirection", { Col => "col", Row => "row" });
+typecore_ooxml::token_enum!(FormulaDirection, "cx:ST_FormulaDirection", { Col => "col", Row => "row" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -201,7 +201,7 @@ pub struct AxisUnits {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AxisUnit, "cx:ST_AxisUnit", { Hundreds => "hundreds", Thousands => "thousands", TenThousands => "tenThousands", HundredThousands => "hundredThousands", Millions => "millions", TenMillions => "tenMillions", HundredMillions => "hundredMillions", Billions => "billions", Trillions => "trillions", Percentage => "percentage" });
+typecore_ooxml::token_enum!(AxisUnit, "cx:ST_AxisUnit", { Hundreds => "hundreds", Thousands => "thousands", TenThousands => "tenThousands", HundredThousands => "hundredThousands", Millions => "millions", TenMillions => "tenMillions", HundredMillions => "hundredMillions", Billions => "billions", Trillions => "trillions", Percentage => "percentage" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_AxisUnitsLabel")]
@@ -233,7 +233,7 @@ pub struct Binning {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(IntervalClosedSide, "cx:ST_IntervalClosedSide", { L => "l", R => "r" });
+typecore_ooxml::token_enum!(IntervalClosedSide, "cx:ST_IntervalClosedSide", { L => "l", R => "r" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -282,9 +282,9 @@ pub struct ChartTitle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(SidePos, "cx:ST_SidePos", { L => "l", T => "t", R => "r", B => "b" });
+typecore_ooxml::token_enum!(SidePos, "cx:ST_SidePos", { L => "l", T => "t", R => "r", B => "b" });
 
-slideglance_ooxml::token_enum!(PosAlign, "cx:ST_PosAlign", { Min => "min", Ctr => "ctr", Max => "max" });
+typecore_ooxml::token_enum!(PosAlign, "cx:ST_PosAlign", { Min => "min", Ctr => "ctr", Max => "max" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_PlotArea")]
@@ -362,7 +362,7 @@ pub struct Series {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(SeriesLayout, "cx:ST_SeriesLayout", { BoxWhisker => "boxWhisker", ClusteredColumn => "clusteredColumn", Funnel => "funnel", ParetoLine => "paretoLine", RegionMap => "regionMap", Sunburst => "sunburst", Treemap => "treemap", Waterfall => "waterfall" });
+typecore_ooxml::token_enum!(SeriesLayout, "cx:ST_SeriesLayout", { BoxWhisker => "boxWhisker", ClusteredColumn => "clusteredColumn", Funnel => "funnel", ParetoLine => "paretoLine", RegionMap => "regionMap", Sunburst => "sunburst", Treemap => "treemap", Waterfall => "waterfall" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_ValueColors")]

@@ -3,7 +3,7 @@
 use quick_xml::NsReader;
 use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
-use slideglance_ooxml::attribute_value;
+use typecore_ooxml::attribute_value;
 
 use super::preset;
 

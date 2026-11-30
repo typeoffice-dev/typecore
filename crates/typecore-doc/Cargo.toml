@@ -15,9 +15,9 @@ schemars.workspace = true
 serde.workspace = true
 serde_json = { version = "1", features = ["raw_value"] }
 sha2.workspace = true
-slideglance-data.workspace = true
-slideglance-font.workspace = true
-slideglance-units.workspace = true
+typecore-data.workspace = true
+typecore-font.workspace = true
+typecore-units.workspace = true
 typecore-author.workspace = true
 typecore-model.workspace = true
 typecore-package.workspace = true

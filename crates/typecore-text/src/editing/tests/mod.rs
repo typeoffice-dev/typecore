@@ -14,15 +14,15 @@ mod words;
 
 use std::sync::Arc;
 
-use slideglance_draw::Point;
-use slideglance_font::text_model::{
+use typecore_draw::Point;
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
     TextVerticalType,
 };
-use slideglance_font::{
+use typecore_font::{
     HeuristicTextMeasurer, Kinsoku, OpentypeTextMeasurer, SetFont, TextMeasurer, font_set_measurer,
 };
-use slideglance_units::{Emu, Pt};
+use typecore_units::{Emu, Pt};
 
 use super::{EditBody, TextPos};
 use crate::drawn::{DrawRequest, DrawnBody, draw_body};

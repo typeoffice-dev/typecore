@@ -155,7 +155,7 @@ pub struct XAlign {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(XAlign2, "m:ST_XAlign", { Left => "left", Center => "center", Right => "right" });
+typecore_ooxml::token_enum!(XAlign2, "m:ST_XAlign", { Left => "left", Center => "center", Right => "right" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_MR")]
@@ -391,7 +391,7 @@ pub struct Script {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Script2, "m:ST_Script", { Roman => "roman", Script => "script", Fraktur => "fraktur", DoubleStruck => "double-struck", SansSerif => "sans-serif", Monospace => "monospace" });
+typecore_ooxml::token_enum!(Script2, "m:ST_Script", { Roman => "roman", Script => "script", Fraktur => "fraktur", DoubleStruck => "double-struck", SansSerif => "sans-serif", Monospace => "monospace" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_Style")]
@@ -402,7 +402,7 @@ pub struct Style {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Style2, "m:ST_Style", { P => "p", B => "b", I => "i", Bi => "bi" });
+typecore_ooxml::token_enum!(Style2, "m:ST_Style", { P => "p", B => "b", I => "i", Bi => "bi" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_Text")]

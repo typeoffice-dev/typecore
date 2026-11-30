@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 
-use slideglance_ooxml::{ExtensionSet, TypeBinding};
 use typecore_model::facets::FacetTables;
 use typecore_model::relationship::{RelKind, RelTarget};
+use typecore_ooxml::{ExtensionSet, TypeBinding};
 
 use crate::diagnostic::{CORE_CODES, Code, CodeSpec, Problem};
 use crate::node::{Node, Prop};

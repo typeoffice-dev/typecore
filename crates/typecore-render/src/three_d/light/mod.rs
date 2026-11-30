@@ -2,7 +2,7 @@
 //! through the material's row, and the back of a shape by the
 //! [`LightRow`] measured for it.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::schema::{a::LightRigDirection, a::LightRigType, a::PresetMaterialType};
 
 use super::camera::rotation;

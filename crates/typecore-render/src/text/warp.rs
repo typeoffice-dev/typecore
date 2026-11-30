@@ -4,7 +4,7 @@
 //! glyph takes no outline, bold stroke, highlight, line or effect, as
 //! SlideGlance 1's path mode drew none.
 
-use slideglance_draw::{DisplayList, Fill, FillRule, Item, Paint, PathItem};
+use typecore_draw::{DisplayList, Fill, FillRule, Item, Paint, PathItem};
 use typecore_text::applied::ParagraphPaint;
 use typecore_text::drawn::DrawnWarp;
 

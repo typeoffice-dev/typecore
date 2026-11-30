@@ -7,8 +7,8 @@
 //! ([`crate::effects`]), so a run's shadow and a shape's shadow of the same
 //! values agree.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     CompositeOp, DrawError, Filter, FilterSpace, Group, Input, Item, MorphologyOp, Primitive, Rect,
     Transfer,
 };

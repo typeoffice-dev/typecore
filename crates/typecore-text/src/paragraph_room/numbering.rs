@@ -25,7 +25,7 @@
 //! - **Digits** of other scripts (full-width, Thai, Devanagari) replace the Arabic digits one
 //!   for one.
 
-use slideglance_font::text_model::AutoNumScheme;
+use typecore_font::text_model::AutoNumScheme;
 
 const LATIN: &[char] = &[
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's',

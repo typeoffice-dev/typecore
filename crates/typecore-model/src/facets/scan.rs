@@ -5,7 +5,7 @@
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use slideglance_ooxml::{ExtensionSet, FieldKind, TypeBinding, attribute_value, reference_text};
+use typecore_ooxml::{ExtensionSet, FieldKind, TypeBinding, attribute_value, reference_text};
 
 use super::{FacetTables, FacetViolation};
 

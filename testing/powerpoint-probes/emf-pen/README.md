@@ -42,7 +42,7 @@ drew this probe and `../math-wrap` in one session of 173 s, the reference tool's
   `MM_TWIPS` metafiles on the picture as the reference device's millimetres give them.
 
 `readings.json` holds every reading. `vendor/emf-core` strokes the pens by the first two results,
-`slideglance-emf` (`src/frame.rs`) maps the frame by the third, and
-`crates/slideglance-image/tests/emf_pen.rs` compares every line of the `MM_TEXT`, `MM_ISOTROPIC`
+`typecore-emf` (`src/frame.rs`) maps the frame by the third, and
+`crates/typecore-image/tests/emf_pen.rs` compares every line of the `MM_TEXT`, `MM_ISOTROPIC`
 and `MM_ANISOTROPIC` metafiles with these readings. `emf-core` does not map the metric modes: their
 lines fall outside the picture.

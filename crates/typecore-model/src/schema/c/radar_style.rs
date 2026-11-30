@@ -11,7 +11,7 @@ pub struct RadarStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(RadarStyle2, "c:ST_RadarStyle", { Standard => "standard", Marker => "marker", Filled => "filled" });
+typecore_ooxml::token_enum!(RadarStyle2, "c:ST_RadarStyle", { Standard => "standard", Marker => "marker", Filled => "filled" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_RadarChartExtensionList")]
@@ -61,7 +61,7 @@ pub struct ScatterStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ScatterStyle2, "c:ST_ScatterStyle", { None => "none", Line => "line", LineMarker => "lineMarker", Marker => "marker", Smooth => "smooth", SmoothMarker => "smoothMarker" });
+typecore_ooxml::token_enum!(ScatterStyle2, "c:ST_ScatterStyle", { None => "none", Line => "line", LineMarker => "lineMarker", Marker => "marker", Smooth => "smooth", SmoothMarker => "smoothMarker" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_ScatterChartExtensionList")]
@@ -228,7 +228,7 @@ pub struct BarDir {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BarDir2, "c:ST_BarDir", { Bar => "bar", Col => "col" });
+typecore_ooxml::token_enum!(BarDir2, "c:ST_BarDir", { Bar => "bar", Col => "col" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_BarGrouping")]
@@ -239,7 +239,7 @@ pub struct BarGrouping {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BarGrouping2, "c:ST_BarGrouping", { PercentStacked => "percentStacked", Clustered => "clustered", Standard => "standard", Stacked => "stacked" });
+typecore_ooxml::token_enum!(BarGrouping2, "c:ST_BarGrouping", { PercentStacked => "percentStacked", Clustered => "clustered", Standard => "standard", Stacked => "stacked" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_Overlap")]
@@ -355,7 +355,7 @@ pub struct OfPieType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(OfPieType2, "c:ST_OfPieType", { Pie => "pie", Bar => "bar" });
+typecore_ooxml::token_enum!(OfPieType2, "c:ST_OfPieType", { Pie => "pie", Bar => "bar" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_SplitType")]
@@ -366,7 +366,7 @@ pub struct SplitType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(SplitType2, "c:ST_SplitType", { Auto => "auto", Cust => "cust", Percent => "percent", Pos => "pos", Val => "val" });
+typecore_ooxml::token_enum!(SplitType2, "c:ST_SplitType", { Auto => "auto", Cust => "cust", Percent => "percent", Pos => "pos", Val => "val" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_CustSplit")]

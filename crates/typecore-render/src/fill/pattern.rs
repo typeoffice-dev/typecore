@@ -5,8 +5,8 @@
 //! black on white. Each cell is one point square, so a tile is eight points
 //! (the PDF states `/XStep 64` under a matrix of `0.125`).
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     Affine, DrawError, EdgeMode, Fill, FillRule, Group, Item, Paint, Path, PathItem, Pattern, Rect,
 };
 

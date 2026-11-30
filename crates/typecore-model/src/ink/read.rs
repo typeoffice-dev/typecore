@@ -6,7 +6,7 @@ use std::str;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
-use slideglance_ooxml::{attribute_value, reference_text};
+use typecore_ooxml::{attribute_value, reference_text};
 
 use super::time::{MAX_TIME_MS, parse_time_string};
 use super::trace::{Channel, Context, decode_trace, emu_per_unit, powerpoint_reads};

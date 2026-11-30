@@ -2,7 +2,7 @@
 //! along, where each next line stands, and the direction its characters
 //! read in, which a caret, a selection and the arrow keys follow.
 
-use slideglance_font::text_model::TextVerticalType;
+use typecore_font::text_model::TextVerticalType;
 
 /// A way across the frame, as it is drawn: `Down` is toward the frame's
 /// bottom edge.

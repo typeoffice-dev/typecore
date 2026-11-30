@@ -1,4 +1,4 @@
-use slideglance_draw::PathEl;
+use typecore_draw::PathEl;
 
 use super::*;
 use crate::test_support::xml;

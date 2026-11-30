@@ -24,7 +24,7 @@
 //! - A path gradient centres in the box where its `fillToRect` puts it and
 //!   ends on the circle through the box's corners, as a shape's does.
 
-use slideglance_draw::{
+use typecore_draw::{
     Affine, DrawError, LinearGradient, Paint, Point, RadialGradient, Rect, Spread,
 };
 use typecore_text::applied::TextFill;

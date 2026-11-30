@@ -5,7 +5,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn split_token_by_chars(
     token: &Token,
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     (first_width, rest_width): (f64, f64),
     kinsoku: &Kinsoku,
     hanging: bool,
@@ -118,7 +118,7 @@ pub(super) fn split_token_by_chars(
 /// merged into a neighbour's text.
 pub(super) fn line_segments(
     tokens: &[Token],
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
 ) -> Vec<LineSegment> {
     let mut segments: Vec<LineSegment> = Vec::new();
     // Whether each segment came from a run that measures itself, in the
@@ -202,7 +202,7 @@ pub(super) fn trim_trailing_spaces(
 /// deck's own set is stated for.
 pub(super) fn mark_no_break_before(
     tokens: &mut [Token],
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     rules: &Kinsoku,
     breaks: WordBreaks,
 ) {
@@ -249,7 +249,7 @@ pub(super) fn mark_no_break_before(
 /// caller asks only where no whitespace lies between the two tokens.
 pub(super) fn glued_at(
     tokens: &[Token],
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     index: usize,
     east_asian_words_whole: bool,
 ) -> bool {
@@ -286,7 +286,7 @@ pub(super) fn spaced_at(tokens: &[Token], index: usize) -> bool {
 
 /// The East Asian language of the run at `index`, as the rules read it.
 pub(super) fn run_language(
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     index: usize,
 ) -> Option<&str> {
     let properties = &runs.get(index)?.properties;
@@ -371,7 +371,7 @@ pub(super) fn honour_kinsoku(line: &mut Vec<Token>, next: &mut Vec<Token>, consu
 pub(super) fn keep_all_but_last(
     split: Vec<Vec<Token>>,
     lines: &mut Vec<WrappedLine>,
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
 ) -> (Vec<Token>, f64) {
     let last_idx = split.len().saturating_sub(1);
     let mut current = Vec::new();

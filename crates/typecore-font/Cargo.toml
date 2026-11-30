@@ -1,0 +1,40 @@
+[package]
+name = "typecore-font"
+description = "Fonts: face registration, the fallback chain, shaping and advance measurement"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+typecore-units.workspace = true
+ttf-parser.workspace = true
+rustybuzz.workspace = true
+self_cell.workspace = true
+unicode-bidi.workspace = true
+unicode-normalization.workspace = true
+unicode-segmentation.workspace = true
+wuff.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+# The cases that read PowerPoint for Mac's own faces are trials listed in every build and
+# ignored, with the reason, where those faces are absent.
+libtest-mimic.workspace = true
+serde_json.workspace = true
+ttf-parser.workspace = true
+
+[[test]]
+name = "cmap_high_glyph_ids"
+path = "tests/cmap_high_glyph_ids.rs"
+harness = false
+
+[[test]]
+name = "vertical_cells"
+path = "tests/vertical_cells.rs"
+harness = false

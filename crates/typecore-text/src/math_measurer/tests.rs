@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
 
 use super::*;
 

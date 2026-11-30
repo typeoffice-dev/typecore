@@ -41,10 +41,10 @@ mod laid;
 #[cfg(test)]
 mod tests;
 
-use slideglance_draw::{DrawError, Path, Rect};
-use slideglance_font::text_model::{ParagraphAlignment, TextBody};
-use slideglance_font::{OutlineCommand, TextMeasurer};
-use slideglance_units::Emu;
+use typecore_draw::{DrawError, Path, Rect};
+use typecore_font::text_model::{ParagraphAlignment, TextBody};
+use typecore_font::{OutlineCommand, TextMeasurer};
+use typecore_units::Emu;
 
 use crate::paragraph_room::run_draws_something;
 use bend::bend;

@@ -19,7 +19,7 @@ pub struct GradientFillProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TileFlipMode, "a:ST_TileFlipMode", { None => "none", X => "x", Y => "y", Xy => "xy" });
+typecore_ooxml::token_enum!(TileFlipMode, "a:ST_TileFlipMode", { None => "none", X => "x", Y => "y", Xy => "xy" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_GradientStopList")]
@@ -80,7 +80,7 @@ pub struct PathShadeProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PathShadeType, "a:ST_PathShadeType", { Shape => "shape", Circle => "circle", Rect => "rect" });
+typecore_ooxml::token_enum!(PathShadeType, "a:ST_PathShadeType", { Shape => "shape", Circle => "circle", Rect => "rect" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_RelativeRect")]
@@ -140,7 +140,7 @@ pub struct Blip {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BlipCompression, "a:ST_BlipCompression", { Email => "email", Screen => "screen", Print => "print", Hqprint => "hqprint", None => "none" });
+typecore_ooxml::token_enum!(BlipCompression, "a:ST_BlipCompression", { Email => "email", Screen => "screen", Print => "print", Hqprint => "hqprint", None => "none" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_AlphaBiLevelEffect")]
@@ -213,7 +213,7 @@ pub struct EffectContainer {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(EffectContainerType, "a:ST_EffectContainerType", { Sib => "sib", Tree => "tree" });
+typecore_ooxml::token_enum!(EffectContainerType, "a:ST_EffectContainerType", { Sib => "sib", Tree => "tree" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_EffectReference")]
@@ -271,7 +271,7 @@ pub struct BlendEffect {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BlendMode, "a:ST_BlendMode", { Over => "over", Mult => "mult", Screen => "screen", Darken => "darken", Lighten => "lighten" });
+typecore_ooxml::token_enum!(BlendMode, "a:ST_BlendMode", { Over => "over", Mult => "mult", Screen => "screen", Darken => "darken", Lighten => "lighten" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_BlurEffect")]
@@ -397,7 +397,7 @@ pub struct PatternFillProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PresetPatternVal, "a:ST_PresetPatternVal", { Pct5 => "pct5", Pct10 => "pct10", Pct20 => "pct20", Pct25 => "pct25", Pct30 => "pct30", Pct40 => "pct40", Pct50 => "pct50", Pct60 => "pct60", Pct70 => "pct70", Pct75 => "pct75", Pct80 => "pct80", Pct90 => "pct90", Horz => "horz", Vert => "vert", LtHorz => "ltHorz", LtVert => "ltVert", DkHorz => "dkHorz", DkVert => "dkVert", NarHorz => "narHorz", NarVert => "narVert", DashHorz => "dashHorz", DashVert => "dashVert", Cross => "cross", DnDiag => "dnDiag", UpDiag => "upDiag", LtDnDiag => "ltDnDiag", LtUpDiag => "ltUpDiag", DkDnDiag => "dkDnDiag", DkUpDiag => "dkUpDiag", WdDnDiag => "wdDnDiag", WdUpDiag => "wdUpDiag", DashDnDiag => "dashDnDiag", DashUpDiag => "dashUpDiag", DiagCross => "diagCross", SmCheck => "smCheck", LgCheck => "lgCheck", SmGrid => "smGrid", LgGrid => "lgGrid", DotGrid => "dotGrid", SmConfetti => "smConfetti", LgConfetti => "lgConfetti", HorzBrick => "horzBrick", DiagBrick => "diagBrick", SolidDmnd => "solidDmnd", OpenDmnd => "openDmnd", DotDmnd => "dotDmnd", Plaid => "plaid", Sphere => "sphere", Weave => "weave", Divot => "divot", Shingle => "shingle", Wave => "wave", Trellis => "trellis", ZigZag => "zigZag" });
+typecore_ooxml::token_enum!(PresetPatternVal, "a:ST_PresetPatternVal", { Pct5 => "pct5", Pct10 => "pct10", Pct20 => "pct20", Pct25 => "pct25", Pct30 => "pct30", Pct40 => "pct40", Pct50 => "pct50", Pct60 => "pct60", Pct70 => "pct70", Pct75 => "pct75", Pct80 => "pct80", Pct90 => "pct90", Horz => "horz", Vert => "vert", LtHorz => "ltHorz", LtVert => "ltVert", DkHorz => "dkHorz", DkVert => "dkVert", NarHorz => "narHorz", NarVert => "narVert", DashHorz => "dashHorz", DashVert => "dashVert", Cross => "cross", DnDiag => "dnDiag", UpDiag => "upDiag", LtDnDiag => "ltDnDiag", LtUpDiag => "ltUpDiag", DkDnDiag => "dkDnDiag", DkUpDiag => "dkUpDiag", WdDnDiag => "wdDnDiag", WdUpDiag => "wdUpDiag", DashDnDiag => "dashDnDiag", DashUpDiag => "dashUpDiag", DiagCross => "diagCross", SmCheck => "smCheck", LgCheck => "lgCheck", SmGrid => "smGrid", LgGrid => "lgGrid", DotGrid => "dotGrid", SmConfetti => "smConfetti", LgConfetti => "lgConfetti", HorzBrick => "horzBrick", DiagBrick => "diagBrick", SolidDmnd => "solidDmnd", OpenDmnd => "openDmnd", DotDmnd => "dotDmnd", Plaid => "plaid", Sphere => "sphere", Weave => "weave", Divot => "divot", Shingle => "shingle", Wave => "wave", Trellis => "trellis", ZigZag => "zigZag" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_GroupFillProperties")]

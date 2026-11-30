@@ -11,9 +11,7 @@
 //! stays one run: the run the build makes once the source literal is changed. A `\n` in the
 //! text starts a paragraph in the format of the one it splits, and a `\u{b}` breaks the line.
 
-use slideglance_font::text_model::{
-    Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
-};
+use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun};
 use typecore_text::applied::{ParagraphPaint, RunPaint};
 use typecore_text::editing::{TextPos, TextSpan};
 

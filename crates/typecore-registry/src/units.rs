@@ -4,7 +4,7 @@
 //! `"30deg"`, `"50%"`, `"40pt"`) and converted to the integer the field holds; a bare
 //! number is already in that integer unit.
 
-use slideglance_units::authored::length_emu;
+use typecore_units::authored::length_emu;
 
 use crate::node::Prop;
 

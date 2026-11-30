@@ -1,4 +1,4 @@
-use slideglance_draw::{PathEl as El, Point as P};
+use typecore_draw::{PathEl as El, Point as P};
 
 use super::*;
 use crate::fill::tests::{ROUND_JOINS, opaque};

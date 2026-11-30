@@ -8,10 +8,10 @@ use super::{
     c, c14, c15, c16, c16r3, cdr, cdr14, com14, comp, cs, cx, dgm, dgm14, dgm1611, dsp, m, oac,
     pic, sle, thm15, tsle,
 };
-use slideglance_ooxml::Unknown;
+use typecore_ooxml::Unknown;
 #[allow(unused_imports)]
-use slideglance_ooxml::value as units;
-use slideglance_ooxml_derive::Ooxml;
+use typecore_ooxml::value as units;
+use typecore_ooxml_derive::Ooxml;
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "aanim:CT_AnimationProperties")]
@@ -36,22 +36,22 @@ pub struct AnimationProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Indefinite, "aanim:ST_Indefinite", { Indefinite => "indefinite" });
+typecore_ooxml::token_enum!(Indefinite, "aanim:ST_Indefinite", { Indefinite => "indefinite" });
 
-slideglance_ooxml::union_value!(AnimationPropertiesCount, "aanim:CT_AnimationProperties@count", { value Integer(i64), token Indefinite(Indefinite) });
+typecore_ooxml::union_value!(AnimationPropertiesCount, "aanim:CT_AnimationProperties@count", { value Integer(i64), token Indefinite(Indefinite) });
 
 /// Every struct's binding table in this namespace.
-pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {
-    use slideglance_ooxml::Bound;
+pub fn bindings() -> Vec<typecore_ooxml::TypeBinding> {
+    use typecore_ooxml::Bound;
     vec![AnimationProperties::binding()]
 }
 
 /// Every token enum's binding table in this namespace.
-pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {
+pub fn token_bindings() -> Vec<typecore_ooxml::TokenBinding> {
     vec![Indefinite::BINDING]
 }
 
 /// Every union and list value type's binding table in this namespace.
-pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {
+pub fn union_bindings() -> Vec<typecore_ooxml::UnionBinding> {
     vec![AnimationPropertiesCount::BINDING]
 }

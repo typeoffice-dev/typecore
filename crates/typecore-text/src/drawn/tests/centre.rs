@@ -2,7 +2,7 @@
 //! by narrowing the column to the block (SlideGlance 1's `centre_block`
 //! tests).
 
-use slideglance_font::ADVANCE_GRID_PX;
+use typecore_font::ADVANCE_GRID_PX;
 
 use crate::drawn::layout::centre_block;
 

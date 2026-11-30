@@ -7,8 +7,8 @@
 //! a bar is drawn here as its own fill lit by [`face_light`] with a strip
 //! laid over each edge ([`bevel_overlay`]).
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, EdgeMode, Fill, FillRule, Filter, FilterSpace, GradientStop, Input, Item,
     LinearGradient, Paint, Path, PathItem, Point, Primitive, Rect, Spread, Stops, Transfer,
 };

@@ -1,7 +1,7 @@
 //! A line read from the model, one property at a time as the resolver
 //! applies it, with its colours resolved.
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 use typecore_model::resolve::AppliedLine;
 use typecore_model::resolve::{Fill, LineJoin, SchemaColor};
 use typecore_model::schema::a;

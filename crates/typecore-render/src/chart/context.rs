@@ -5,9 +5,9 @@
 use std::cell::RefCell;
 use std::ops::Deref;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{Affine, DisplayList, Group, Item, NodeKey};
-use slideglance_font::TextMeasurer;
+use typecore_color::ResolvedColor;
+use typecore_draw::{Affine, DisplayList, Group, Item, NodeKey};
+use typecore_font::TextMeasurer;
 use typecore_model::chart::ChartData;
 use typecore_model::linked::LinkedSource;
 use typecore_model::relationship::Relationship;

@@ -3,7 +3,7 @@
 //! PowerPoint 16.114 drew them (`testing/powerpoint-probes/chart-3d`, `view` slides 7 to 10,
 //! 14 and 15, `bars` slides 4 and 5).
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 

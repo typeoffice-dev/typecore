@@ -37,15 +37,14 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 
-use slideglance_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, NodeKey, Path, Rect};
-use slideglance_font::text_model::{AutoFit, TextBody};
-use slideglance_font::{
+use typecore_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, NodeKey, Path, Rect};
+use typecore_font::text_model::{AutoFit, TextBody};
+use typecore_font::{
     CjkPlatform, FontMapping, FontResolver, Kinsoku, MemoisingMeasurer, PairedTextMeasurer,
     ScriptFontContext, TextMeasurer,
 };
-use slideglance_units::Emu;
 use typecore_model::element::{ElementText, ElementView};
 use typecore_model::geometry::warp as warp_definition;
 use typecore_model::relationship::Relationship;
@@ -64,6 +63,7 @@ use typecore_text::leaf::TextLeaf;
 use typecore_text::math_measurer::equation_source;
 use typecore_text::units::{TextUnit, paragraph_units};
 use typecore_text::{EquationFace, LayoutMemo, MathMeasurer};
+use typecore_units::Emu;
 
 use crate::boxes::shape_edit::WarpFrame;
 use crate::element_style::TextAt;
@@ -91,7 +91,7 @@ const CLIP_REACH: f64 = 100_000.0;
 #[derive(Clone, Copy)]
 pub struct TextFonts<'a> {
     /// The resolver chain every run finds its faces through: the chain the
-    /// layout measured the words with (`slideglance_font::deck_resolver`).
+    /// layout measured the words with (`typecore_font::deck_resolver`).
     pub resolver: &'a dyn FontResolver,
     /// The substitution table from Office families to the font set's.
     pub mapping: &'a FontMapping,

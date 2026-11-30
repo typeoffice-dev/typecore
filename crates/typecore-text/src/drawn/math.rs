@@ -1,11 +1,11 @@
 //! Where a paragraph of equations stands across its line (SlideGlance 1's
 //! `paragraph_placement` of `text/math.rs`).
 
-use slideglance_font::effective_alignment;
-use slideglance_font::text_model::{Paragraph, ParagraphAlignment, TextRun};
-use slideglance_math::Justification;
-use slideglance_math::typeset::{TypesetOptions, typeset_omml_with};
-use slideglance_units::Pt;
+use typecore_font::effective_alignment;
+use typecore_font::text_model::{Paragraph, ParagraphAlignment, TextRun};
+use typecore_math::Justification;
+use typecore_math::typeset::{TypesetOptions, typeset_omml_with};
+use typecore_units::Pt;
 
 use crate::math_measurer::{EquationFace, math_markup};
 use crate::paragraph_room::run_draws_something;
@@ -60,9 +60,8 @@ pub fn paragraph_placement(
     {
         return keep;
     }
-    match slideglance_math::paragraph_justification(
-        math_markup(&first.properties).unwrap_or_default(),
-    ) {
+    match typecore_math::paragraph_justification(math_markup(&first.properties).unwrap_or_default())
+    {
         Some(Justification::Left) => {
             return ParagraphPlacement {
                 alignment: Some(ParagraphAlignment::L),

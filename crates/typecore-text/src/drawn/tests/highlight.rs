@@ -3,10 +3,10 @@
 //! falls back to, and as far as the break the line ends in, the break
 //! between it and the next line and no other.
 
-use slideglance_font::decoration::DecorationMetrics;
-use slideglance_font::text_model::{ParagraphProperties, RunProperties, TextRun};
-use slideglance_font::{FontStyle, Kinsoku, TextMeasurer};
-use slideglance_units::Pt;
+use typecore_font::decoration::DecorationMetrics;
+use typecore_font::text_model::{ParagraphProperties, RunProperties, TextRun};
+use typecore_font::{FontStyle, Kinsoku, TextMeasurer};
+use typecore_units::Pt;
 
 use super::{PX_PER_PT, body, paragraph};
 use crate::drawn::{DrawRequest, DrawnBody, draw_body};

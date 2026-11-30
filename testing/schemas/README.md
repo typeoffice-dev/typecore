@@ -310,7 +310,7 @@ to. Each file here is one namespace, written by hand in the SDK's description fo
 its `Types` where the SDK describes none, and a `Placements` list for each element [MS-PPTX] adds
 to a type's content model. `tools/model-gen/gen.py` reads every file here with the SDK descriptions (its
 `SUPPLEMENTS`), and `testing/coverage/rows.py` and `testing/schema-instances` read them through it;
-`slideglance-ooxml`'s namespace table holds each file's prefix.
+`typecore-ooxml`'s namespace table holds each file's prefix.
 
 - Source: [MS-PPTX] PowerPoint (.pptx) Extensions to the Office Open XML File Format, revision 25.0
   (2024-08-20), <https://learn.microsoft.com/en-us/openspecs/office_standards/ms-pptx/>; the DOCX

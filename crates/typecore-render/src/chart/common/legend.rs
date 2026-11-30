@@ -1,7 +1,7 @@
 //! The legend: its entries, their keys, and where they are drawn.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{Affine, Group, Item};
+use typecore_color::ResolvedColor;
+use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{
     BarDirection, ChartData, ChartGrouping, ChartLegend, ChartMarker, ChartSeries, ChartType,
     LegendPosition,

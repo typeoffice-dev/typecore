@@ -101,7 +101,7 @@ impl TabRuler {
 /// measures the part of a token before its separator.
 pub(super) fn finish_line(
     line: &mut [Token],
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     line_start: f64,
     ruler: &TabRuler,
     prefix_width: &dyn Fn(&Token, &str) -> f64,
@@ -143,7 +143,7 @@ pub(super) fn finish_line(
 /// The width of `text` set in `run`'s properties, measured as a token of
 /// the run is.
 pub(super) fn text_width(
-    run: &slideglance_font::text_model::TextRun,
+    run: &typecore_font::text_model::TextRun,
     text: &str,
     default_font_size: f64,
     font_scale: f64,
@@ -175,7 +175,7 @@ pub(super) fn text_width(
 /// by `,5` in a `de-DE` one aligns on the comma.
 pub(super) fn before_decimal_separator(
     run: &[&Token],
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     prefix_width: &dyn Fn(&Token, &str) -> f64,
 ) -> Option<f64> {
     let mut width = 0.0;

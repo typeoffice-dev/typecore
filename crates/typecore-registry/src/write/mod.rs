@@ -11,7 +11,7 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use slideglance_ooxml::{FieldBinding, FieldKind, TypeBinding};
+use typecore_ooxml::{FieldBinding, FieldKind, TypeBinding};
 
 use typecore_model::ids::{NodeId, guid};
 use typecore_model::relationship::{RelKind, RelTarget, Relationship};

@@ -4,7 +4,7 @@
 
 use std::mem;
 
-use slideglance_draw::{
+use typecore_draw::{
     Affine, DisplayList, DrawError, ImageData, ImageId, Item, Opacity, Paint, Pattern, Picture,
     Rect,
 };

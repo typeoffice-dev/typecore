@@ -7,8 +7,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use slideglance_font::AppFonts;
 use typecore_author::Product as AuthorProduct;
+use typecore_font::AppFonts;
 use typecore_model::assets::{AssetSource, DeckFiles};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::part::PartChanges;

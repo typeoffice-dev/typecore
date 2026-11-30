@@ -15,20 +15,20 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, DisplayList, DrawError, Fill, FillRule, Glyph, GlyphRun, Group, Item, Opacity, Paint,
     Path, PathBuilder, PathItem, Point,
 };
-use slideglance_font::FontFace;
-use slideglance_math::MathError;
-use slideglance_math::typeset::Rule;
-use slideglance_math::typeset::{
+use typecore_font::FontFace;
+use typecore_math::MathError;
+use typecore_math::typeset::Rule;
+use typecore_math::typeset::{
     Drawable, MathFace, MathFontSource, TypesetOptions, typeset_omml_with,
 };
-use slideglance_units::Pt;
 use typecore_text::drawn::{DrawnPiece, MATH_REFUSED};
 use typecore_text::math_measurer::math_markup;
+use typecore_units::Pt;
 
 use super::decoration::rect;
 use super::faces::Faces;

@@ -1,7 +1,7 @@
 use super::tests::make_paragraph_with_props;
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_units::Pt;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_units::Pt;
 
 /// Wraps `text` in a column of `width` at `level` and returns the
 /// lines as plain strings.

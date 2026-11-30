@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_font::text_model::{ParagraphAlignment, TextBody, TextVerticalType, WrapMode};
+use typecore_font::text_model::{ParagraphAlignment, TextBody, TextVerticalType, WrapMode};
 use typecore_model::geometry::Definition;
 
 use crate::body::{FRAME_ROUNDING_PX, MeasureConstraint, MeasureContext, TextRequest};

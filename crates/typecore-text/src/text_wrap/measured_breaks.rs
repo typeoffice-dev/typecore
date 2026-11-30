@@ -3,13 +3,13 @@
 //! word split by character wraps to. Every character is 10 px and a space
 //! 5 px, so each case states its break by counting.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     Paragraph, ParagraphProperties, RunProperties, TabStop, TabStopAlignment, TextRun,
 };
-use slideglance_units::Emu;
+use typecore_units::Emu;
 
 use super::{WrapColumn, WrappedLine, wrap_paragraph_with_first_line};
-use slideglance_font::text_measurer::{FontStyle, TextMeasurer};
+use typecore_font::text_measurer::{FontStyle, TextMeasurer};
 
 struct TenPx;
 
@@ -187,8 +187,8 @@ fn a_mark_past_the_column_breaks_as_the_runs_language_sets_it() {
 /// 16.113 for Mac: `가나다 이다`, the mark, ` 끝` at 12 pt in a column
 /// 0.3 pt wider than the text before the mark, one box per slide, and
 /// again with native text before the mark (see
-/// [`slideglance_font::kinsoku::EastAsianBreaking::hangs`] and
-/// [`slideglance_font::kinsoku::EastAsianBreaking::opens_line_on`]). A Korean run
+/// [`typecore_font::kinsoku::EastAsianBreaking::hangs`] and
+/// [`typecore_font::kinsoku::EastAsianBreaking::opens_line_on`]). A Korean run
 /// sets `이다` whole, so taking one down takes the word. CJK equality:
 /// the four scripts are each asked about the marks where they differ.
 #[test]

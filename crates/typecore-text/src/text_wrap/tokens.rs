@@ -11,7 +11,7 @@ pub(super) struct Token {
     pub(super) breakable: bool,
     pub(super) force_break: bool,
     /// A line may not open with this token: a kinsoku rule binds it to
-    /// what precedes it (see [`slideglance_font::kinsoku`]), or no break
+    /// what precedes it (see [`typecore_font::kinsoku`]), or no break
     /// opportunity lies before it ([`glued_at`]). Set by
     /// [`mark_no_break_before`] once the whole token list is known, and read by
     /// [`honour_kinsoku`] at every break point.
@@ -75,7 +75,7 @@ pub(super) struct WordBreaks {
 /// `runs` broken into tokens, each measured; a fragment's pieces come from `pieces` where it
 /// holds them ([`FragmentPieces`]).
 pub(super) fn tokenize_runs(
-    runs: &[slideglance_font::text_model::TextRun],
+    runs: &[typecore_font::text_model::TextRun],
     breaks: WordBreaks,
     default_font_size: f64,
     font_scale: f64,
@@ -181,7 +181,7 @@ pub(super) trait FragmentPieces {
 #[allow(clippy::too_many_arguments)] // Inline tokenizer scope needs all of these together.
 pub(super) fn tokenize_run_part(
     part: &str,
-    run: &slideglance_font::text_model::TextRun,
+    run: &typecore_font::text_model::TextRun,
     run_index: usize,
     breaks: WordBreaks,
     default_font_size: f64,
@@ -233,7 +233,7 @@ pub(super) fn tokenize_run_part(
     for (fragment, breakable) in fragments {
         let latin = !fragment
             .chars()
-            .any(|c| slideglance_font::is_cjk_codepoint(u32::from(c)));
+            .any(|c| typecore_font::is_cjk_codepoint(u32::from(c)));
         let by_grapheme = !(!breaks.inside_latin_words
             || is_space_only(&fragment)
             || (latin && latin_words_whole));

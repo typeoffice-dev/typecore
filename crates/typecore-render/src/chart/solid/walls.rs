@@ -2,7 +2,7 @@
 //! a slab as thick as its `c:thickness` states, the value gridlines across the walls, and the
 //! axes along the box's front edges.
 
-use slideglance_draw::{Item, Path, PathBuilder};
+use typecore_draw::{Item, Path, PathBuilder};
 use typecore_model::chart::ChartSurface;
 
 use super::axes::{self, Edge, Run};

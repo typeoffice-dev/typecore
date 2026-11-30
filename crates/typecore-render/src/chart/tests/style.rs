@@ -1,7 +1,7 @@
 //! The built-in chart styles (`c:style`) under the Office 2007 theme the probe documents were
 //! saved under: SlideGlance 1's chart style tests.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::ChartData;
 
 use crate::chart::paint::Outline;

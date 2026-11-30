@@ -36,8 +36,8 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
-use slideglance_draw::{Point, Rect};
-use slideglance_font::text_model::{TextBody, TextVerticalType};
+use typecore_draw::{Point, Rect};
+use typecore_font::text_model::{TextBody, TextVerticalType};
 
 use crate::drawn::DrawnBody;
 use crate::drawn::char_boxes::{CharBox, char_boxes};
@@ -233,7 +233,7 @@ impl EditBody {
                 }
                 let joined: String = text.iter().collect();
                 Paragraph {
-                    direction: Direction::of_level(u8::from(slideglance_font::base_is_rtl(
+                    direction: Direction::of_level(u8::from(typecore_font::base_is_rtl(
                         &joined,
                         p.properties.rtl,
                     ))),
@@ -320,7 +320,7 @@ impl EditBody {
     /// The body's answers mapped by `at` from its frame into the space the
     /// frame is placed in (a slide).
     #[must_use]
-    pub fn placed(&self, at: slideglance_draw::Affine) -> Placed<'_> {
+    pub fn placed(&self, at: typecore_draw::Affine) -> Placed<'_> {
         Placed::new(self, at)
     }
 

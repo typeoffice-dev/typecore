@@ -1,9 +1,9 @@
 //! An axis's tick labels, tick marks and gridlines, and the lines a chart states no
 //! outline for.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
-use slideglance_font::text_measurer::FaceExtents;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
+use typecore_font::text_measurer::FaceExtents;
 use typecore_model::chart::{ChartAxis, LabelAlign, TickLabelPosition, TickMark};
 use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;

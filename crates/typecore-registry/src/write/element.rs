@@ -229,7 +229,7 @@ impl<'r> Writer<'r> {
                                 .nth(1)
                                 .and_then(|r| r.split('"').next())
                                 .map(str::to_string)
-                                .or_else(|| slideglance_ooxml::uri_of(prefix).map(str::to_string));
+                                .or_else(|| typecore_ooxml::uri_of(prefix).map(str::to_string));
                             if let Some(uri) = uri {
                                 self.wrote_preserved.insert((uri, local.to_string()));
                             }
@@ -241,7 +241,7 @@ impl<'r> Writer<'r> {
                                 !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric())
                             })
                         {
-                            if slideglance_ooxml::uri_of(prefix).is_some() {
+                            if typecore_ooxml::uri_of(prefix).is_some() {
                                 self.prefixes.insert(prefix.to_string());
                             }
                         }

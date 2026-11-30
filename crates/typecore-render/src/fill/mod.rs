@@ -16,8 +16,8 @@ pub mod rect_path;
 pub mod stops;
 pub mod tile;
 
-use slideglance_draw::kurbo::Shape as _;
-use slideglance_draw::{Affine, DisplayList, Paint, Path, Rect};
+use typecore_draw::kurbo::Shape as _;
+use typecore_draw::{Affine, DisplayList, Paint, Path, Rect};
 
 use crate::error::RenderError;
 use crate::spec::{FillSpec, GradientKind};

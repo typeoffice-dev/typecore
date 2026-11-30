@@ -73,7 +73,7 @@ pub struct TimeUnit {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TimeUnit2, "c:ST_TimeUnit", { Days => "days", Months => "months", Years => "years" });
+typecore_ooxml::token_enum!(TimeUnit2, "c:ST_TimeUnit", { Days => "days", Months => "months", Years => "years" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_DateAxExtensionList")]
@@ -231,7 +231,7 @@ pub struct LegendPos {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LegendPos2, "c:ST_LegendPos", { B => "b", Tr => "tr", L => "l", R => "r", T => "t" });
+typecore_ooxml::token_enum!(LegendPos2, "c:ST_LegendPos", { B => "b", Tr => "tr", L => "l", R => "r", T => "t" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_LegendEntry")]
@@ -257,7 +257,7 @@ pub struct DispBlanksAs {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DispBlanksAs2, "c:ST_DispBlanksAs", { Span => "span", Gap => "gap", Zero => "zero" });
+typecore_ooxml::token_enum!(DispBlanksAs2, "c:ST_DispBlanksAs", { Span => "span", Gap => "gap", Zero => "zero" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_ChartExtensionList")]
@@ -367,7 +367,7 @@ pub struct PageSetup {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PageSetupOrientation, "c:ST_PageSetupOrientation", { Default => "default", Portrait => "portrait", Landscape => "landscape" });
+typecore_ooxml::token_enum!(PageSetupOrientation, "c:ST_PageSetupOrientation", { Default => "default", Portrait => "portrait", Landscape => "landscape" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_RelId")]

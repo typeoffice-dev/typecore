@@ -9,7 +9,6 @@ use crate::{
     Answers, CheckOf, CheckReport, CheckSource, ProductAnswer, ProductChecks, ProductLang, Run,
     Wants,
 };
-use slideglance_font::AppFonts;
 use typecore_doc::Built;
 use typecore_doc::Changed;
 use typecore_doc::DeckFaces;
@@ -20,6 +19,7 @@ use typecore_doc::Work;
 use typecore_doc::terms::read_glossary;
 use typecore_doc::variables_findings;
 use typecore_doc::{Files, is_module};
+use typecore_font::AppFonts;
 use typecore_registry::variants::{VariantSelection, is_variant_path};
 use typecore_registry::{Measured, Node};
 

@@ -1,6 +1,6 @@
 //! Where a bar chart's bars end, and the series lines that join them.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::ChartData;
 
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};

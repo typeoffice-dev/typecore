@@ -101,9 +101,9 @@ pub struct Colors {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ClrAppMethod, "dgm:ST_ClrAppMethod", { Span => "span", Cycle => "cycle", Repeat => "repeat" });
+typecore_ooxml::token_enum!(ClrAppMethod, "dgm:ST_ClrAppMethod", { Span => "span", Cycle => "cycle", Repeat => "repeat" });
 
-slideglance_ooxml::token_enum!(HueDir, "dgm:ST_HueDir", { Cw => "cw", Ccw => "ccw" });
+typecore_ooxml::token_enum!(HueDir, "dgm:ST_HueDir", { Cw => "cw", Ccw => "ccw" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -199,7 +199,7 @@ pub struct Pt {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PtType, "dgm:ST_PtType", { Node => "node", Asst => "asst", Doc => "doc", Pres => "pres", ParTrans => "parTrans", SibTrans => "sibTrans" });
+typecore_ooxml::token_enum!(PtType, "dgm:ST_PtType", { Node => "node", Asst => "asst", Doc => "doc", Pres => "pres", ParTrans => "parTrans", SibTrans => "sibTrans" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_ElemPropSet")]
@@ -338,7 +338,7 @@ pub struct Direction {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Direction2, "dgm:ST_Direction", { Norm => "norm", Rev => "rev" });
+typecore_ooxml::token_enum!(Direction2, "dgm:ST_Direction", { Norm => "norm", Rev => "rev" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_HierBranchStyle")]
@@ -349,7 +349,7 @@ pub struct HierBranchStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(HierBranchStyle2, "dgm:ST_HierBranchStyle", { L => "l", R => "r", Hang => "hang", Std => "std", Init => "init" });
+typecore_ooxml::token_enum!(HierBranchStyle2, "dgm:ST_HierBranchStyle", { L => "l", R => "r", Hang => "hang", Std => "std", Init => "init" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_AnimOne")]
@@ -360,7 +360,7 @@ pub struct AnimOne {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AnimOneStr, "dgm:ST_AnimOneStr", { None => "none", One => "one", Branch => "branch" });
+typecore_ooxml::token_enum!(AnimOneStr, "dgm:ST_AnimOneStr", { None => "none", One => "one", Branch => "branch" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_AnimLvl")]
@@ -371,7 +371,7 @@ pub struct AnimLvl {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AnimLvlStr, "dgm:ST_AnimLvlStr", { None => "none", Lvl => "lvl", Ctr => "ctr" });
+typecore_ooxml::token_enum!(AnimLvlStr, "dgm:ST_AnimLvlStr", { None => "none", Lvl => "lvl", Ctr => "ctr" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_ResizeHandles")]
@@ -382,7 +382,7 @@ pub struct ResizeHandles {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ResizeHandlesStr, "dgm:ST_ResizeHandlesStr", { Exact => "exact", Rel => "rel" });
+typecore_ooxml::token_enum!(ResizeHandlesStr, "dgm:ST_ResizeHandlesStr", { Exact => "exact", Rel => "rel" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_CxnList")]
@@ -420,7 +420,7 @@ pub struct Cxn {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(CxnType, "dgm:ST_CxnType", { ParOf => "parOf", PresOf => "presOf", PresParOf => "presParOf", UnknownRelationship => "unknownRelationship" });
+typecore_ooxml::token_enum!(CxnType, "dgm:ST_CxnType", { ParOf => "parOf", PresOf => "presOf", PresParOf => "presParOf", UnknownRelationship => "unknownRelationship" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "dgm:CT_DiagramDefinition")]

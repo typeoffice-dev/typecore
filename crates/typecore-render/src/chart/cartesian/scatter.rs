@@ -3,7 +3,7 @@
 //! labels as its own `c:spPr`, `c:marker` and `c:dLbls` state them
 //! (`testing/powerpoint-probes/chart-plot-area`, `scatter-labels`).
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
 use super::axes::value_axes_parts;

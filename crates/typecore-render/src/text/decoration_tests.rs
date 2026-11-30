@@ -3,11 +3,11 @@
 //! underline, the underline's own colour and stroke, lines that meet drawn
 //! as one band, and every line on the text block's point grid.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{DrawError, Item, Paint};
-use slideglance_font::decoration::DecorationMetrics;
-use slideglance_font::text_model::{RunProperties, StrikeType, TextOutline, UnderlineType};
-use slideglance_units::Emu;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{DrawError, Item, Paint};
+use typecore_font::decoration::DecorationMetrics;
+use typecore_font::text_model::{RunProperties, StrikeType, TextOutline, UnderlineType};
+use typecore_units::Emu;
 
 use super::decoration::{
     DecorationRect, LinePaints, decoration_items, decoration_rects, snap_to_point_grid,

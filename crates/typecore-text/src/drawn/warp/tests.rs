@@ -5,18 +5,18 @@
 
 use std::sync::Arc;
 
-use slideglance_draw::Rect;
-use slideglance_font::text_model::{
+use typecore_draw::Rect;
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TextBody,
     TextRun, TextWarp,
 };
-use slideglance_font::{
+use typecore_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, FontReport, HeuristicTextMeasurer,
     LastResortResolver, OutlineCommand, PairedTextMeasurer, ScriptFontContext, SetFont,
     TextMeasurer, font_set_measurer,
 };
-use slideglance_units::{Emu, Pt};
 use typecore_model::geometry::warp_names;
+use typecore_units::{Emu, Pt};
 
 use super::bend::{MAX_WARP_POINTS, bend};
 use super::geometry::WarpGeometry;

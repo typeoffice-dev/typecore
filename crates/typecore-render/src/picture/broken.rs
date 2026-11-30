@@ -9,19 +9,19 @@
 //! displayed, a linked SVG original that the picture cannot be displayed. The message is the
 //! renderer's own text ([`crate::UiLanguage`]), cut to the box.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, Clip, EdgeMode, Fill, FillRule, Group, Item, NodeKey, Paint, Path, PathItem, Rect,
     Stroke,
 };
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
     VerticalAnchor, WrapMode,
 };
-use slideglance_units::{Emu, Pt};
 use typecore_model::schema::a;
 use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::drawn::frame::ShapeBox;
+use typecore_units::{Emu, Pt};
 
 use crate::error::RenderError;
 use crate::renderer::{Part, Place, Renderer};

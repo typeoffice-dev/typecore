@@ -1,8 +1,8 @@
 //! SlideGlance 1's measured colours for averaged pictures, and the colour
 //! change keyed on a picture's pixels.
 
-use slideglance_color::Rgb;
-use slideglance_draw::{ImageFormat, SvgOrigin};
+use typecore_color::Rgb;
+use typecore_draw::{ImageFormat, SvgOrigin};
 
 use super::*;
 use crate::test_support::{encoded_png, pixels_of};
@@ -132,7 +132,7 @@ fn other_sizes_keep_their_pixels() {
 
 #[test]
 fn a_two_by_two_jpeg_is_averaged_too() {
-    let jpeg = include_bytes!("../../../slideglance-image/testdata/four-2x2.jpg");
+    let jpeg = include_bytes!("../../../typecore-image/testdata/four-2x2.jpg");
     let image = ImageData {
         format: ImageFormat::Jpeg,
         bytes: Arc::from(&jpeg[..]),

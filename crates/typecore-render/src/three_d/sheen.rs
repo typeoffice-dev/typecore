@@ -3,8 +3,8 @@
 //! the face is drawn with a gradient along the direction its lit colour
 //! changes fastest.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, DrawError, Fill, FillRule, GradientStop, Item, LinearGradient, Paint, Path, PathItem,
     Point, Spread, Stops,
 };

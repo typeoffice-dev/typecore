@@ -1,5 +1,5 @@
 //! The middle-dot and parenthesis line-break rule
-//! ([`slideglance_font::item_breaks`]) over a drawn body's paragraphs, the
+//! ([`typecore_font::item_breaks`]) over a drawn body's paragraphs, the
 //! drawing itself answering where each line starts (SlideGlance 1's
 //! `slide/item_breaks.rs`).
 //!
@@ -11,11 +11,11 @@
 //! the request and measurer the caller draws it with, so the lines
 //! reviewed are the lines the slide shows.
 
-use slideglance_font::TextMeasurer;
-use slideglance_font::item_breaks::{
+use typecore_font::TextMeasurer;
+use typecore_font::item_breaks::{
     LINE_BREAK, Laid, apply_tagged, is_separator, review, strip_tagged,
 };
-use slideglance_font::text_model::{Paragraph, TextBody, TextRun};
+use typecore_font::text_model::{Paragraph, TextBody, TextRun};
 
 use super::char_boxes::char_boxes;
 use super::{DrawRequest, draw_body};

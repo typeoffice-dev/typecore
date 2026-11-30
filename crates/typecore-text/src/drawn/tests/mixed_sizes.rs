@@ -1,10 +1,10 @@
 //! Lines holding runs of several sizes, laid out and drawn where PowerPoint
 //! sets them (`testing/powerpoint-probes/ppt-findings`, `mixed-sizes`).
 
-use slideglance_font::Kinsoku;
-use slideglance_font::text_measurer::{FontStyle, TextMeasurer};
-use slideglance_font::text_model::{ParagraphProperties, RunProperties, TextRun};
-use slideglance_units::Pt;
+use typecore_font::Kinsoku;
+use typecore_font::text_measurer::{FontStyle, TextMeasurer};
+use typecore_font::text_model::{ParagraphProperties, RunProperties, TextRun};
+use typecore_units::Pt;
 
 use super::{PX_PER_PT, body, draw_in, paragraph};
 use crate::drawn::frame::placement;

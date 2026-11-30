@@ -4,7 +4,7 @@ use super::*;
 
 /// The width `text` takes in a run with `props`, its `<a:rPr @spc>`
 /// tracking included, as the drawer steps it: each character's advance
-/// plus the tracking, never below zero ([`slideglance_font::shaping::tracking_step_px`]).
+/// plus the tracking, never below zero ([`typecore_font::shaping::tracking_step_px`]).
 ///
 /// A run tracked by zero or more, or tightened by less than any of its
 /// characters is wide, is its measured width plus [`tracking_px`], the
@@ -30,7 +30,7 @@ pub fn tracked_run_width(
 
 /// Each character's step in a run whose `<a:rPr @spc>` would step some
 /// character back past its own start, one entry per character, each
-/// never below zero ([`slideglance_font::shaping::tracked_advance_px`]); `None` for
+/// never below zero ([`typecore_font::shaping::tracked_advance_px`]); `None` for
 /// a run where no character is held, which a uniform letter spacing
 /// draws exactly.
 #[must_use]
@@ -53,7 +53,7 @@ pub fn clamped_char_advances(
     Some(
         advances
             .into_iter()
-            .map(|advance| slideglance_font::shaping::tracked_advance_px(advance, per_char))
+            .map(|advance| typecore_font::shaping::tracked_advance_px(advance, per_char))
             .collect(),
     )
 }

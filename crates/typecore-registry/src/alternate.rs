@@ -14,7 +14,7 @@ use crate::node::Prop;
 pub fn undeclared_namespaces(requires: &str, attrs: &[(String, String)]) -> Option<Prop> {
     let found: BTreeMap<String, Prop> = requires
         .split_whitespace()
-        .filter(|prefix| slideglance_ooxml::uri_of(prefix).is_none())
+        .filter(|prefix| typecore_ooxml::uri_of(prefix).is_none())
         .filter_map(|prefix| {
             let key = format!("xmlns:{prefix}");
             attrs
@@ -37,7 +37,7 @@ pub fn choice_declarations(requires: &str, namespaces: Option<&Prop>) -> (String
     let mut rest = Vec::new();
     for prefix in requires.split_whitespace() {
         match own.and_then(|m| m.get(prefix)) {
-            Some(Prop::String(uri)) if slideglance_ooxml::uri_of(prefix).is_none() => {
+            Some(Prop::String(uri)) if typecore_ooxml::uri_of(prefix).is_none() => {
                 declarations.push_str(&format!(" xmlns:{prefix}=\"{}\"", escape(uri)));
             }
             _ => rest.push(prefix.to_string()),

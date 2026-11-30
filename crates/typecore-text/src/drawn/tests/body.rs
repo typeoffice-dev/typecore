@@ -3,12 +3,12 @@
 //! oversized bullet, a right-to-left line with a tab, a centred line of
 //! several runs and a centred block on its own point grid.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BulletType, ParagraphAlignment, ParagraphProperties, RunProperties, TabStop, TabStopAlignment,
     TextRun, VerticalAnchor, WrapMode,
 };
-use slideglance_font::{FontStyle, HeuristicTextMeasurer, TextMeasurer};
-use slideglance_units::{Emu, HundredthPt};
+use typecore_font::{FontStyle, HeuristicTextMeasurer, TextMeasurer};
+use typecore_units::{Emu, HundredthPt};
 
 use super::{PX_PER_PT, body, draw, estimate, paragraph, pieces, run};
 

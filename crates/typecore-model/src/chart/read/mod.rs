@@ -10,7 +10,7 @@ mod tokens;
 
 use std::collections::BTreeMap;
 
-use slideglance_color::{
+use typecore_color::{
     ColorRef, ColorResolver, ColorTransform, ResolvedColor, Rgb, styled_chart_color,
 };
 

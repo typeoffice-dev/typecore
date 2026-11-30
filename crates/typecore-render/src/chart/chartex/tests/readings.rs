@@ -2,8 +2,8 @@
 //! each pinned to what PowerPoint 16.114 drew for `testing/powerpoint-probes/chartex-drawing`
 //! (a column chart in a frame 888 by 468 pt); the helpers the boxes' tests share.
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 
 use super::{Rig, space};
 use crate::chart::chartex::look::{PX_PER_PT, ascent, line_height};

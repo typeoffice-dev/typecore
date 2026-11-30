@@ -4,11 +4,11 @@
 //! box by the same figures, so a box it reserved holds the words where they
 //! are drawn, broken where the deck's line-breaking rules break them.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     AutoFit, BulletType, KinsokuSets, ParagraphProperties, SpacingValue, TextBody, VerticalAnchor,
 };
-use slideglance_font::{HeuristicTextMeasurer, Kinsoku, KinsokuLevel, TextMeasurer};
-use slideglance_units::{Emu, HundredthPt};
+use typecore_font::{HeuristicTextMeasurer, Kinsoku, KinsokuLevel, TextMeasurer};
+use typecore_units::{Emu, HundredthPt};
 
 use super::{PX_PER_PT, body, paragraph, run};
 use crate::drawn::frame::placement;

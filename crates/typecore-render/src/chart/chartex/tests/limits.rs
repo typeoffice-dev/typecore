@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 
 use super::{Rig, data_of, plot, space};
 use crate::chart::chartex::{MAX_BARS, MAX_DOTS, MAX_LEAVES};

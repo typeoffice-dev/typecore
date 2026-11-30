@@ -2,8 +2,8 @@
 //! cut into pieces short enough to bend with the warp before its points are
 //! mapped (SlideGlance 1's `warp_outline` of `text/warp_path.rs`).
 
-use slideglance_draw::{DrawError, Path, PathBuilder, Point};
-use slideglance_font::OutlineCommand;
+use typecore_draw::{DrawError, Path, PathBuilder, Point};
+use typecore_font::OutlineCommand;
 
 /// The longest straight piece of an unwarped outline, in pixels. A straight
 /// edge bends under the warp, so it is cut into pieces this long before its

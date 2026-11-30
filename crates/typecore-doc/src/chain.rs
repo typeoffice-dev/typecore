@@ -10,7 +10,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use slideglance_font::{
+use typecore_font::{
     AppFontError, AppFonts, FontReport, FontResolver, ParsedSetFont, deck_resolver_parsed,
 };
 use typecore_model::assets::DeckFiles;

@@ -111,5 +111,5 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PNGs by pdftocair
   regular, bold, italic and bold italic faces listed under `p:embeddedFontLst` (with `panose`,
   `pitchFamily` 34 and `charset` 0), each part an Embedded OpenType container of version
   0x00020002 whose payload is MicroType Express compressed (flags 0x4, no XOR), and
-  `embedTrueTypeFonts="1"` kept. `slideglance-font`'s decoder reads all four into faces that parse
+  `embedTrueTypeFonts="1"` kept. `typecore-font`'s decoder reads all four into faces that parse
   (950 glyphs each; macOS's own Verdana holds 913). Only scripted saves leave the faces out.

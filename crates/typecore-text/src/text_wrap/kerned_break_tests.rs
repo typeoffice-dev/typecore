@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use super::tests::make_paragraph_with_props;
 use super::*;
-use slideglance_font::{CjkPlatform, FontFace, FontMapping, OpentypeTextMeasurer};
-use slideglance_units::{HundredthPt, Pt};
+use typecore_font::{CjkPlatform, FontFace, FontMapping, OpentypeTextMeasurer};
+use typecore_units::{HundredthPt, Pt};
 
 fn dejavu() -> OpentypeTextMeasurer {
     let bytes = std::fs::read(concat!(

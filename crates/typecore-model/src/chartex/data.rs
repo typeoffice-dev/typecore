@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 
 use super::points::SeriesPoints;
 use crate::chart::ShapeLook;

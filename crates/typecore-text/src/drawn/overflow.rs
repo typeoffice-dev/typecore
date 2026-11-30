@@ -3,7 +3,7 @@
 //! whatever the anchor (SlideGlance 1's `cut_to_frame` of
 //! `text/body/frame.rs`).
 
-use slideglance_font::text_model::{Paragraph, TextBody, TextVerticalType, VerticalOverflow};
+use typecore_font::text_model::{Paragraph, TextBody, TextVerticalType, VerticalOverflow};
 
 use super::frame::LineShift;
 use super::layout::BodyLayout;

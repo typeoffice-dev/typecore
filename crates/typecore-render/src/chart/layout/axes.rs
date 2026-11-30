@@ -1,7 +1,7 @@
 //! The room an axis's titles, labels, levels and display-unit label take, measured before
 //! the plot is drawn.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartSeries, ChartType, LabelPosition, LayoutMode, TickLabelPosition,
 };

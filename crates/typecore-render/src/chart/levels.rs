@@ -19,7 +19,7 @@
 //! no rows: a group's label goes under its first point's label, on a line
 //! of its own.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     ChartAxis, ChartCategoryLabel, ChartData, MAX_CATEGORY_LEVELS, TickMark,
 };

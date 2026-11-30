@@ -1,0 +1,414 @@
+//! The display list of one slide: its size, the faces and images its items
+//! name, and the items, bottom first.
+
+use std::collections::BTreeSet;
+
+use crate::error::{DrawError, positive};
+use crate::geom::Rect;
+use crate::item::{Group, Item, visit_all};
+use crate::node::{Link, NodeKey};
+use crate::picture::{ImageData, ImageId};
+use crate::text::{FaceId, FaceRef};
+
+/// What one slide draws.
+///
+/// Faces and images are held once, in tables, and items name them by
+/// [`FaceId`] and [`ImageId`]. Ids come only from [`DisplayList::add_face`]
+/// and [`DisplayList::add_image`]; [`DisplayList::validate`] confirms every
+/// id an item names, at any depth, is one of this list's, which an item
+/// moved from another list may break.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayList {
+    width: f64,
+    height: f64,
+    faces: Vec<FaceRef>,
+    images: Vec<ImageData>,
+    /// The items, bottom first.
+    pub items: Vec<Item>,
+}
+
+impl DisplayList {
+    /// An empty list for a slide `width` by `height` px.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::NotPositive`] or [`DrawError::NotFinite`] when a side is
+    /// not a length above zero.
+    pub fn new(width: f64, height: f64) -> Result<Self, DrawError> {
+        positive(width, "a slide's width")?;
+        positive(height, "a slide's height")?;
+        Ok(Self {
+            width,
+            height,
+            faces: Vec::new(),
+            images: Vec::new(),
+            items: Vec::new(),
+        })
+    }
+
+    /// The slide's box, at the origin.
+    #[must_use]
+    pub fn bounds(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.width, self.height)
+    }
+
+    /// The id of `face`, adding it to the face table when it is not there
+    /// yet; `None` past `u32::MAX` faces.
+    pub fn add_face(&mut self, face: FaceRef) -> Option<FaceId> {
+        if let Some(index) = self.faces.iter().position(|f| *f == face) {
+            return FaceId::from_index(index);
+        }
+        let id = FaceId::from_index(self.faces.len())?;
+        self.faces.push(face);
+        Some(id)
+    }
+
+    /// The id of `image`, adding it to the image table when the same bytes
+    /// are not there yet; `None` past `u32::MAX` images.
+    pub fn add_image(&mut self, image: ImageData) -> Option<ImageId> {
+        if let Some(index) = self.images.iter().position(|i| *i == image) {
+            return ImageId::from_index(index);
+        }
+        let id = ImageId::from_index(self.images.len())?;
+        self.images.push(image);
+        Some(id)
+    }
+
+    /// The face table.
+    #[must_use]
+    pub fn faces(&self) -> &[FaceRef] {
+        &self.faces
+    }
+
+    /// The face `id` names; `None` when it is not this list's.
+    #[must_use]
+    pub fn face(&self, id: FaceId) -> Option<&FaceRef> {
+        self.faces.get(id.index())
+    }
+
+    /// The image table.
+    #[must_use]
+    pub fn images(&self) -> &[ImageData] {
+        &self.images
+    }
+
+    /// Every image of the table `with` answers for replaced by its answer, so every picture
+    /// naming it draws the new one.
+    pub fn replace_images(&mut self, mut with: impl FnMut(&ImageData) -> Option<ImageData>) {
+        for slot in &mut self.images {
+            if let Some(image) = with(slot) {
+                *slot = image;
+            }
+        }
+    }
+
+    /// The image `id` names; `None` when it is not this list's.
+    #[must_use]
+    pub fn image(&self, id: ImageId) -> Option<&ImageData> {
+        self.images.get(id.index())
+    }
+
+    /// `Ok` when every image of the table holds the pixels its size asks
+    /// for, every item, at any depth, names a face and an image of this
+    /// list, every picture's source lies inside its image, every path
+    /// item and glyph run paints something, no two groups carry one node
+    /// key, and no link names an empty URL.
+    ///
+    /// # Errors
+    ///
+    /// [`DrawError::UnknownFace`], [`DrawError::UnknownImage`],
+    /// [`DrawError::SourceOutsideImage`], [`DrawError::PaintsNothing`],
+    /// [`DrawError::DuplicateKey`] or [`DrawError::EmptyLink`] for the
+    /// first item, depth first, that breaks a rule, after
+    /// [`ImageData::check_pixels`]'s errors for the first image that does.
+    pub fn validate(&self) -> Result<(), DrawError> {
+        for image in &self.images {
+            image.check_pixels()?;
+        }
+        let mut keys = BTreeSet::new();
+        visit_all(&self.items, &mut |item| {
+            self.check_item(item)?;
+            check_identity(item, &mut keys)
+        })
+    }
+
+    fn check_item(&self, item: &Item) -> Result<(), DrawError> {
+        match item {
+            Item::Path(p) if !p.paints_anything() => Err(DrawError::PaintsNothing),
+            Item::Glyphs(run) if run.fill.is_none() && run.stroke.is_none() => {
+                Err(DrawError::PaintsNothing)
+            }
+            Item::Glyphs(run) => match self.face(run.face()) {
+                Some(_) => Ok(()),
+                None => Err(DrawError::UnknownFace(run.face())),
+            },
+            Item::Picture(picture) => {
+                let id = picture.image();
+                let image = self.image(id).ok_or(DrawError::UnknownImage(id))?;
+                let whole = Rect::new(0.0, 0.0, f64::from(image.width), f64::from(image.height));
+                if whole.contains_rect(picture.source_in(image)) {
+                    Ok(())
+                } else {
+                    Err(DrawError::SourceOutsideImage(id))
+                }
+            }
+            Item::Path(_) | Item::Group(_) | Item::Warp(_) => Ok(()),
+        }
+    }
+}
+
+/// `Ok` when the item's link names a target and its key is not in `keys`,
+/// which then holds it: a per-node cache and a hit test each need one
+/// group per element.
+fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawError> {
+    let link = match item {
+        Item::Glyphs(run) => run.link.as_ref(),
+        Item::Group(group) => keyed(group, keys)?,
+        Item::Warp(warp) => keyed(warp.source(), keys)?,
+        Item::Path(_) | Item::Picture(_) => None,
+    };
+    match link {
+        Some(
+            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } | Link::Anchor(url),
+        ) if url.is_empty() => Err(DrawError::EmptyLink),
+        _ => Ok(()),
+    }
+}
+
+/// The group's link, once its key, if any, is in `keys` and was not before.
+fn keyed<'g>(
+    group: &'g Group,
+    keys: &mut BTreeSet<NodeKey>,
+) -> Result<Option<&'g Link>, DrawError> {
+    // A key is a shared string, so holding it costs a count.
+    if let Some(key) = &group.key
+        && !keys.insert(key.clone())
+    {
+        return Err(DrawError::DuplicateKey(key.clone()));
+    }
+    Ok(group.link.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+    use std::sync::Arc;
+
+    use typecore_color::{ResolvedColor, Rgb};
+
+    use super::*;
+    use crate::geom::Point;
+    use crate::item::{Group, PathItem};
+    use crate::paint::Paint;
+    use crate::path::Path;
+    use crate::picture::{Alpha, ImageFormat, Picture};
+    use crate::style::{EdgeMode, Fill, FillRule};
+    use crate::text::GlyphRun;
+
+    fn list() -> DisplayList {
+        DisplayList::new(960.0, 540.0).expect("valid")
+    }
+
+    fn calibri() -> FaceRef {
+        FaceRef {
+            family: String::from("Calibri"),
+            weight: 400,
+            italic: false,
+        }
+    }
+
+    fn png(width: u32, height: u32) -> ImageData {
+        ImageData {
+            format: ImageFormat::Png,
+            bytes: Arc::from(vec![0x89, b'P', b'N', b'G']),
+            width,
+            height,
+        }
+    }
+
+    fn black() -> Fill {
+        Fill {
+            paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))),
+            rule: FillRule::NonZero,
+        }
+    }
+
+    fn run(face: FaceId) -> Item {
+        let mut run = GlyphRun::new(
+            face,
+            12.0,
+            Point::new(0.0, 12.0),
+            String::from("a"),
+            Vec::new(),
+        )
+        .expect("valid");
+        run.fill = Some(black());
+        Item::Glyphs(run)
+    }
+
+    #[test]
+    fn a_slide_has_two_sides_above_zero() {
+        assert!(DisplayList::new(0.0, 540.0).is_err());
+        assert!(DisplayList::new(960.0, f64::NAN).is_err());
+        assert_eq!(list().bounds(), Rect::new(0.0, 0.0, 960.0, 540.0));
+    }
+
+    #[test]
+    fn the_same_face_or_image_is_held_once() {
+        let mut list = list();
+        let a = list.add_face(calibri());
+        let b = list.add_face(calibri());
+        assert_eq!(a, b);
+        assert_eq!(list.faces().len(), 1);
+        let bold = list.add_face(FaceRef {
+            weight: 700,
+            ..calibri()
+        });
+        assert_ne!(a, bold);
+        assert_eq!(list.add_image(png(4, 4)), list.add_image(png(4, 4)));
+        assert_eq!(list.images().len(), 1);
+    }
+
+    #[test]
+    fn a_face_from_another_list_is_found_even_inside_a_group() {
+        let mut other = list();
+        other.add_face(calibri());
+        let foreign = other
+            .add_face(FaceRef {
+                family: String::from("Arial"),
+                ..calibri()
+            })
+            .expect("an id");
+        let mut list = list();
+        list.items.push(Item::Group(Group::new(vec![run(foreign)])));
+        assert_eq!(list.validate(), Err(DrawError::UnknownFace(foreign)));
+        let own = list.add_face(calibri()).expect("an id");
+        list.items = vec![Item::Group(Group::new(vec![run(own)]))];
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_picture_names_an_image_of_the_list_and_crops_inside_it() {
+        let mut list = list();
+        let id = list.add_image(png(40, 30)).expect("an id");
+        let dest = Rect::new(0.0, 0.0, 10.0, 10.0);
+        list.items = vec![Item::Picture(
+            Picture::new(id, dest, Some(Rect::new(10.0, 10.0, 30.0, 20.0))).expect("valid"),
+        )];
+        assert_eq!(list.validate(), Ok(()));
+        list.items = vec![Item::Picture(
+            Picture::new(id, dest, Some(Rect::new(10.0, 10.0, 31.0, 20.0))).expect("valid"),
+        )];
+        assert_eq!(list.validate(), Err(DrawError::SourceOutsideImage(id)));
+        let mut other = DisplayList::new(10.0, 10.0).expect("valid");
+        other.add_image(png(1, 1));
+        let foreign = other.add_image(png(2, 2)).expect("an id");
+        list.items = vec![Item::Picture(
+            Picture::new(foreign, dest, None).expect("valid"),
+        )];
+        assert_eq!(list.validate(), Err(DrawError::UnknownImage(foreign)));
+    }
+
+    #[test]
+    fn every_image_of_the_table_holds_its_pixels() {
+        let mut list = list();
+        // Fields set directly, past the checking constructor: one pixel
+        // short of a 2 by 2 image.
+        list.add_image(ImageData {
+            format: ImageFormat::Rgba8(Alpha::Straight),
+            bytes: Arc::from(vec![0_u8; 12]),
+            width: 2,
+            height: 2,
+        });
+        assert_eq!(
+            list.validate(),
+            Err(DrawError::PixelCount {
+                expected: 16,
+                found: 12
+            })
+        );
+    }
+
+    #[test]
+    fn a_path_that_paints_nothing_is_refused() {
+        let square = Path::rect(Rect::new(0.0, 0.0, 1.0, 1.0)).expect("valid");
+        let mut list = list();
+        list.items = vec![Item::Path(PathItem {
+            path: square.clone(),
+            fill: None,
+            stroke: None,
+            stroke_first: false,
+            edges: EdgeMode::Smooth,
+            frame: None,
+            growth: None,
+        })];
+        assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
+        list.items = vec![Item::Path(PathItem::filled(square, black()))];
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_node_key_names_one_group_of_the_list_at_any_depth() {
+        let key = || NodeKey::new("slides/cover.tsx#0.1").expect("valid");
+        let keyed = |items: Vec<Item>| {
+            let mut group = Group::new(items);
+            group.key = Some(key());
+            Item::Group(group)
+        };
+        let square = Path::rect(Rect::new(0.0, 0.0, 1.0, 1.0)).expect("valid");
+        let leaf = || Item::Path(PathItem::filled(square.clone(), black()));
+        let mut list = list();
+        // A shadow cloned from its shape's body, the body's key kept, inside
+        // the shape's own group.
+        list.items = vec![keyed(vec![keyed(vec![leaf()]), leaf()])];
+        assert_eq!(list.validate(), Err(DrawError::DuplicateKey(key())));
+        list.items = vec![keyed(vec![Item::Group(Group::new(vec![leaf()])), leaf()])];
+        assert_eq!(list.validate(), Ok(()));
+        // Two sibling elements with distinct keys.
+        let mut other = Group::new(vec![leaf()]);
+        other.key = Some(NodeKey::new("slides/cover.tsx#0.2").expect("valid"));
+        list.items.push(Item::Group(other));
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_link_names_a_target_on_a_group_and_on_a_glyph_run() {
+        let mut list = list();
+        let face = list.add_face(calibri()).expect("an id");
+        let Item::Glyphs(mut linked) = run(face) else {
+            unreachable!("run() makes a glyph run")
+        };
+        linked.link = Some(Link::Url(String::new()));
+        list.items = vec![Item::Glyphs(linked.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        linked.link = Some(Link::Url(String::from("https://example.com")));
+        list.items = vec![Item::Glyphs(linked)];
+        assert_eq!(list.validate(), Ok(()));
+        let mut group = Group::new(vec![run(face)]);
+        group.link = Some(Link::Url(String::new()));
+        list.items = vec![Item::Group(group.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        group.link = Some(Link::Anchor(String::new()));
+        list.items = vec![Item::Group(group.clone())];
+        assert_eq!(list.validate(), Err(DrawError::EmptyLink));
+        group.link = Some(Link::Internal(crate::node::Jump::Part(
+            NonZeroU32::new(3).expect("non-zero"),
+        )));
+        list.items = vec![Item::Group(group)];
+        assert_eq!(list.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_glyph_run_that_paints_nothing_is_refused() {
+        let mut list = list();
+        let face = list.add_face(calibri()).expect("an id");
+        let Item::Glyphs(mut bare) = run(face) else {
+            unreachable!("run() makes a glyph run")
+        };
+        bare.fill = None;
+        list.items = vec![Item::Glyphs(bare)];
+        assert_eq!(list.validate(), Err(DrawError::PaintsNothing));
+        list.items = vec![run(face)];
+        assert_eq!(list.validate(), Ok(()));
+    }
+}

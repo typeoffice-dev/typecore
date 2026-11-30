@@ -1,0 +1,35 @@
+[package]
+name = "typecore-pdf"
+description = "The PDF backend: a display list written as vector PDF with selectable text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+typecore-draw.workspace = true
+typecore-color.workspace = true
+typecore-font.workspace = true
+typecore-text.workspace = true
+typecore-image.workspace = true
+# A filtered group is drawn into pixels by the raster backend, the one place a page holds
+# pixels the slide's vectors did not, so the page and the PNG hold the same ones.
+typecore-raster.workspace = true
+pdf-writer.workspace = true
+subsetter.workspace = true
+miniz_oxide.workspace = true
+ttf-parser.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+# A TIFF and a lossless WebP written for the picture tests.
+image.workspace = true
+tiff.workspace = true
+# The reader the tests share for what a written PDF holds.
+slideglance-pdf-inspect = { path = "../../testing/pdf-inspect" }
+png.workspace = true
+ttf-parser.workspace = true

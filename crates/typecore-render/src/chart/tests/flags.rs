@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use slideglance_draw::{Item, Paint};
+use typecore_draw::{Item, Paint};
 use typecore_model::chart::{AxisKind, ChartAxis, ChartType, TimeUnit};
 
 use crate::chart::dates::dated_chart;

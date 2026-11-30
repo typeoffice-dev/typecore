@@ -4,9 +4,9 @@
 //! The scene's lengths are EMU at 36,000,000 to the metre (camera, lights, `preTrans`,
 //! `postTrans`), measured in PowerPoint 16.114 (`testing/powerpoint-probes/model3d`).
 
-use slideglance_ooxml::value::Percent;
 use typecore_model::resolve::SchemaColor;
 use typecore_model::schema::{a, am3d};
+use typecore_ooxml::value::Percent;
 
 use super::math::{M4, Quat, V3};
 use super::shade::linear_of_srgb;

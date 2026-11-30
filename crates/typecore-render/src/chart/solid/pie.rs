@@ -9,7 +9,7 @@
 
 use std::f64::consts::TAU;
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 
 use super::faces::{Budget, Face, draw, faces_viewer, lit, normal_of};
 use super::space::{P3, Space, View};

@@ -1,13 +1,13 @@
 //! A run's underline and strikethrough as filled rectangles, from the
-//! geometry `slideglance_font::decoration` gives (SlideGlance 1's
+//! geometry `typecore_font::decoration` gives (SlideGlance 1's
 //! `text/decoration.rs`).
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{DrawError, Fill, FillRule, Item, Paint, Path, PathBuilder, PathItem};
-use slideglance_font::decoration::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{DrawError, Fill, FillRule, Item, Paint, Path, PathBuilder, PathItem};
+use typecore_font::decoration::{
     DecorationLine, DecorationMetrics, DecorationPiece, line_pieces, strike_lines, underline_lines,
 };
-use slideglance_font::text_model::RunProperties;
+use typecore_font::text_model::RunProperties;
 
 use super::paint::solid;
 

@@ -1,7 +1,7 @@
 //! The middle-dot and parenthesis rule over drawn paragraphs.
 
-use slideglance_font::item_breaks::LINE_BREAK;
-use slideglance_font::text_model::ParagraphProperties;
+use typecore_font::item_breaks::LINE_BREAK;
+use typecore_font::text_model::ParagraphProperties;
 
 use super::*;
 use crate::drawn::item_breaks::item_breaks;

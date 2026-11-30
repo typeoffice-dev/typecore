@@ -3,7 +3,7 @@
 //! past the frame's edge, as PowerPoint 16.114's text ranges place it
 //! (`testing/powerpoint-probes/caret-places`, the `cut_*` boxes).
 
-use slideglance_font::text_model::{ParagraphAlignment, VerticalAnchor, VerticalOverflow};
+use typecore_font::text_model::{ParagraphAlignment, VerticalAnchor, VerticalOverflow};
 
 use super::*;
 use crate::editing::{Cursor, Heading, Unit};

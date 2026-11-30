@@ -2,8 +2,8 @@
 //! order, its bullet, the box its gradients are laid over and its highlight
 //! band (the line half of SlideGlance 1's `render_text_body_as_path`).
 
-use slideglance_font::text_model::{BulletType, RunProperties};
-use slideglance_font::visual_order;
+use typecore_font::text_model::{BulletType, RunProperties};
+use typecore_font::visual_order;
 
 use super::lines::Flow;
 use super::paragraph::{Item, Line, LineFigures, ParagraphPass};
@@ -43,7 +43,7 @@ impl ParagraphPass<'_> {
                     .into_iter()
                     .map(move |metrics| (size, metrics))
             });
-        let (above, below) = slideglance_font::decoration::highlight_band_pt(reaches)?;
+        let (above, below) = typecore_font::decoration::highlight_band_pt(reaches)?;
         Some((above * PX_PER_PT, below * PX_PER_PT))
     }
 
@@ -57,7 +57,7 @@ impl ParagraphPass<'_> {
             .map(|s| {
                 s.properties()
                     .font_size
-                    .map_or(layout.default_font_size, slideglance_units::Pt::raw)
+                    .map_or(layout.default_font_size, typecore_units::Pt::raw)
             })
             .fold(0.0, f64::max)
             * layout.font_scale

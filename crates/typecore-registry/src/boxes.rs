@@ -11,8 +11,8 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_layout::taffy::Style;
-use slideglance_layout::{LayoutNode, NodeKind};
+use typecore_layout::taffy::Style;
+use typecore_layout::{LayoutNode, NodeKind};
 
 use crate::authored::AuthoredNumbers;
 use crate::diagnostic::{Code, Diagnostic, Site};

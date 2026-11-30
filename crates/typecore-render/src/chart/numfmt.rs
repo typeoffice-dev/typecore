@@ -26,7 +26,7 @@
 
 use std::fmt::Write as _;
 
-use slideglance_units::float::det_powi;
+use typecore_units::float::det_powi;
 
 /// Format `value` through the spreadsheet format code `code`.
 ///

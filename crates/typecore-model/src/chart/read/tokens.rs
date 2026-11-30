@@ -25,7 +25,7 @@ pub(super) fn flag(b: Option<&c::Boolean>) -> Option<bool> {
 }
 
 /// A whole percent (`c:ST_GapAmount` and kin) as a number.
-pub(super) fn percent(v: Option<slideglance_ooxml::value::WholePercent>) -> Option<f64> {
+pub(super) fn percent(v: Option<typecore_ooxml::value::WholePercent>) -> Option<f64> {
     v.map(|p| p.0 as f64)
 }
 

@@ -200,8 +200,8 @@ pub(super) fn field_label(f: &FieldBinding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slideglance_ooxml::Bound;
     use typecore_model::schema::a;
+    use typecore_ooxml::Bound;
 
     #[test]
     fn the_names_of_a_type_are_worked_out_once() {

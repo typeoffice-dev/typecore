@@ -1,6 +1,6 @@
 //! Preserved parts and typed targets.
 
-use slideglance_ooxml::ExtensionSet;
+use typecore_ooxml::ExtensionSet;
 
 use super::*;
 

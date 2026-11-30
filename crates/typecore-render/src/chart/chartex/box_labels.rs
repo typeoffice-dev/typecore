@@ -9,7 +9,7 @@
 //! with its bottom on the mark's top, `b` below with its top on the mark's bottom, and
 //! `ctr` centres it on the mark. An outlier has no label at `ctr`.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chartex::{ChartExSeries, DataLabelPosition};
 
 use super::axes::UnitScale;

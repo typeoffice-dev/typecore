@@ -1,5 +1,5 @@
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_font::text_model::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
 };
 use typecore_text::applied::{ParagraphPaint, RunPaint};

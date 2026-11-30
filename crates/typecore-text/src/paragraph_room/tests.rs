@@ -1,6 +1,6 @@
 use super::*;
-use slideglance_font::HeuristicTextMeasurer;
-use slideglance_font::text_model::RunProperties;
+use typecore_font::HeuristicTextMeasurer;
+use typecore_font::text_model::RunProperties;
 
 fn px(pixels: f64) -> Emu {
     Emu::from_f64(pixels * 9525.0)

@@ -4,7 +4,7 @@
 //! `char_boxes_follow_vertical_bodies_as_drawn` and
 //! `char_boxes_follow_a_stacked_body_as_drawn`).
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     ParagraphProperties, TextCaps, TextVerticalType, TextWarp, WrapMode,
 };
 
@@ -153,7 +153,7 @@ fn a_vertical_bodys_boxes_run_down_its_column() {
     );
     let line = &unturned.lines[0];
     assert!((boxes[0].rect.width - 1.2 * line.size_pt * PX_PER_PT).abs() < 1e-9);
-    assert_ne!(drawn.turn, slideglance_draw::Affine::IDENTITY);
+    assert_ne!(drawn.turn, typecore_draw::Affine::IDENTITY);
 }
 
 #[test]

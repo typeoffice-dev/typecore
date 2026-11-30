@@ -82,7 +82,7 @@ where
 /// 0.15 missed 34. The same room sits above an equation on a later line:
 /// a line steps to an equation below it by its own descent plus the
 /// equation's ascent plus this room. A radical takes it above a box that
-/// reaches a little past its rule (`slideglance_math`'s radical boxes).
+/// reaches a little past its rule (`typecore_math`'s radical boxes).
 pub const EQUATION_ROOM_ABOVE_EM: f64 = 0.144;
 
 /// The least ascender ratio a line holding an equation is set with, the

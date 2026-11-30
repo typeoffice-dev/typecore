@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use slideglance_color::{
+use typecore_color::{
     Angle60k, ColorMap, ColorRef, ColorResolver, ColorScheme, ColorTransform, PerMille,
     ResolvedColor, Rgb, SchemeColorKey, TransformKind, apply_color_transforms,
 };
@@ -171,7 +171,7 @@ fn system_default(token: &a::SystemColorVal) -> Option<&'static str> {
     })
 }
 
-/// The `slideglance-color` reference for a schema colour. A `phClr` has none: it stands
+/// The `typecore-color` reference for a schema colour. A `phClr` has none: it stands
 /// for a colour only a style reference supplies ([`Palette::resolve_with`]).
 pub fn color_ref(color: SchemaColor<'_>) -> Result<ColorRef, ColorError> {
     Ok(match color {
@@ -195,7 +195,7 @@ pub fn color_ref(color: SchemaColor<'_>) -> Result<ColorRef, ColorError> {
             let name = c
                 .val
                 .as_ref()
-                .map_or_else(String::new, slideglance_ooxml::Value::format);
+                .map_or_else(String::new, typecore_ooxml::Value::format);
             // PowerPoint 16.114 for Mac draws `lastClr` whenever it is stated, and without it
             // a fixed colour for the token, whatever the system appearance
             // (testing/powerpoint-probes/pictures-text, `sysclr`).
@@ -220,7 +220,7 @@ pub fn color_ref(color: SchemaColor<'_>) -> Result<ColorRef, ColorError> {
                         token: token.clone(),
                     });
                 }
-                known => slideglance_ooxml::Value::format(known),
+                known => typecore_ooxml::Value::format(known),
             };
             ColorRef::Preset {
                 name,
@@ -240,7 +240,7 @@ pub fn color_ref(color: SchemaColor<'_>) -> Result<ColorRef, ColorError> {
                         token: token.clone(),
                     });
                 }
-                known => slideglance_ooxml::Value::format(known),
+                known => typecore_ooxml::Value::format(known),
             };
             ColorRef::Scheme {
                 name,

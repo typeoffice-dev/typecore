@@ -22,7 +22,7 @@
 //!    its `breakable` flag.
 //! 3. Kinsoku: a break the CJK line-breaking restrictions forbid moves
 //!    one position earlier, so a closing bracket never opens a line and
-//!    an opening one never closes it. See [`slideglance_font::kinsoku`]. A break
+//!    an opening one never closes it. See [`typecore_font::kinsoku`]. A break
 //!    with no opportunity behind it moves the same way: one before a
 //!    hyphen touching the character before it, and one at a run boundary
 //!    inside a word.
@@ -39,25 +39,23 @@
 //! [`TextMeasurer`] is a minimal trait so this module can stay
 //! independent of the ttf-parser-backed measurer.
 //! [`crate::HeuristicTextMeasurer`] delegates to
-//! [`slideglance_font::text_measure::measure_text_width`] and is the default for
+//! [`typecore_font::text_measure::measure_text_width`] and is the default for
 //! callers that have not yet plugged in an opentype-backed measurer.
 
-use slideglance_font::text_model::{
-    Paragraph, ParagraphProperties, RunProperties, TabStopAlignment,
-};
-use slideglance_units::Emu;
+use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TabStopAlignment};
+use typecore_units::Emu;
 
 use crate::memo::wraps_of;
 
-use slideglance_font::kinsoku::{
+use typecore_font::kinsoku::{
     EastAsianBreaking, Kinsoku, KinsokuLevel, east_asian_language, forbids_break_in_run,
     forbids_spaced_break_in_run,
 };
-use slideglance_font::text_measure::is_cjk_codepoint;
-use slideglance_font::text_measurer::{AtomicRunBox, FontStyle, TextMeasurer};
+use typecore_font::text_measure::is_cjk_codepoint;
+use typecore_font::text_measurer::{AtomicRunBox, FontStyle, TextMeasurer};
 use unicode_segmentation::UnicodeSegmentation;
 
-pub use slideglance_font::line_metrics::DEFAULT_FONT_SIZE;
+pub use typecore_font::line_metrics::DEFAULT_FONT_SIZE;
 
 /// How far a line's measured width may exceed its column and still fit:
 /// float noise only.
@@ -66,11 +64,11 @@ pub use slideglance_font::line_metrics::DEFAULT_FONT_SIZE;
 /// 16.113 for Mac, a 2.2 in box of 16 pt Yu Gothic (a 144 pt column) set
 /// eight kana to a line where nine measure 148.6 pt at PowerPoint's
 /// advances; the lines it keeps whole measure within the column once
-/// advances are on its grid ([`slideglance_font::shaping::ADVANCE_GRID_PX`]).
+/// advances are on its grid ([`typecore_font::shaping::ADVANCE_GRID_PX`]).
 const FIT_EPSILON_PX: f64 = 1e-6;
 
 /// The room a line has in a column `width` px wide: the width on
-/// PowerPoint's advance grid ([`slideglance_font::shaping::ADVANCE_GRID_PX`]),
+/// PowerPoint's advance grid ([`typecore_font::shaping::ADVANCE_GRID_PX`]),
 /// rounded down, so a line whose kerning leaves it off the grid fits
 /// only where the grid step it reaches into does.
 ///
@@ -83,7 +81,7 @@ const FIT_EPSILON_PX: f64 = 1e-6;
 /// the grid step 217.875 pt lies, between 3.75 pt and 3.6 pt insets and
 /// in `vert` boxes alike.
 fn line_room(width: f64) -> f64 {
-    let grid = slideglance_font::shaping::ADVANCE_GRID_PX;
+    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
     (width / grid + FIT_EPSILON_PX).floor() * grid
 }
 
@@ -93,7 +91,7 @@ fn line_room(width: f64) -> f64 {
 /// asks this, so the widest line stays whole when it is off the grid.
 #[must_use]
 pub fn column_holding(width: f64) -> f64 {
-    let grid = slideglance_font::shaping::ADVANCE_GRID_PX;
+    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
     (width / grid - FIT_EPSILON_PX).ceil() * grid
 }
 
@@ -153,7 +151,7 @@ fn atomic_box(
 /// run for having no text asks this instead.
 #[must_use]
 pub fn run_has_content(
-    run: &slideglance_font::text_model::TextRun,
+    run: &typecore_font::text_model::TextRun,
     default_font_size: f64,
     font_scale: f64,
     measurer: &dyn TextMeasurer,

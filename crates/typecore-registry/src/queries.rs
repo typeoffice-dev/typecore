@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use slideglance_ooxml::{FieldKind, TypeBinding};
+use typecore_ooxml::{FieldKind, TypeBinding};
 
 use crate::Registry;
 

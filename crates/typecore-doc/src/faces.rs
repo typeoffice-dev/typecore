@@ -15,7 +15,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use slideglance_font::{FontFace, ParsedSetFont, SetFont, is_ttc, ttc_face_count};
+use typecore_font::{FontFace, ParsedSetFont, SetFont, is_ttc, ttc_face_count};
 use typecore_model::assets::{AssetId, Assets, DeckFiles};
 
 use crate::fonts::is_font_path;
@@ -66,7 +66,7 @@ pub struct FolderFace {
     /// The file's content identity ([`AssetId`]).
     pub file: [u8; 32],
     /// Every family name its faces answer to, as
-    /// [`slideglance_font::InstalledRecord::named`] spells them.
+    /// [`typecore_font::InstalledRecord::named`] spells them.
     pub names: BTreeSet<String>,
 }
 

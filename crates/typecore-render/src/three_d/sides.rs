@@ -1,8 +1,8 @@
 //! The extrusion's sides and the face's projected outline, in the shape's
 //! own coordinates.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     DrawError, Fill, FillRule, Item, LineJoin, Paint, Path, PathBuilder, PathItem, Stroke,
 };
 

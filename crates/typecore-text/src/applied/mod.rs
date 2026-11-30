@@ -1,7 +1,7 @@
 //! The text the font crate measures, filled from a text body's effective values.
 //!
 //! A product's inheritance chain ([`TextChain`]) answers what each property comes to and
-//! where from; this module turns those answers into `slideglance_font::text_model` bodies,
+//! where from; this module turns those answers into `typecore_font::text_model` bodies,
 //! paragraphs and runs, the measuring subset the font crate reads, and the paint of their
 //! runs. What a value names in the document (a relationship, a file, a link) the document
 //! answers through [`TextSources`].
@@ -13,19 +13,19 @@ mod run;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use slideglance_font::ScriptFontContext;
-use slideglance_font::text_model::{
+use typecore_font::ScriptFontContext;
+use typecore_font::text_model::{
     AutoFit, BodyProperties, BulletFollowsText, BulletType, FontAlignment, HorizontalOverflow,
     Hyperlink, Paragraph, ParagraphAlignment, ParagraphProperties, SpacingValue, TabStop,
     TabStopAlignment, TextBody, TextRun, TextVerticalType, TextWarp, VerticalAnchor,
     VerticalOverflow, WrapMode,
 };
-use slideglance_math::{drawn_by_powerpoint, inline_omml};
-use slideglance_units::{Emu, HundredthPt, Pt};
+use typecore_math::{drawn_by_powerpoint, inline_omml};
 use typecore_model::relationship::Relationship;
 use typecore_model::resolve::{AppliedBody, AppliedParagraph, TextChain};
 use typecore_model::resolve::{Source, Theme};
 use typecore_model::schema::{a, a14};
+use typecore_units::{Emu, HundredthPt, Pt};
 
 pub use paint::{
     Glow, InnerShadow, OuterShadow, ParagraphPaint, RunEffects, RunPaint, TextFill, TextLine,
@@ -217,7 +217,7 @@ fn ratio(v: i64) -> f64 {
 /// A warp preset with its adjust values and whether the text fills it (`fromWordArt`);
 /// `textNoShape` is no warp.
 fn text_warp(w: &a::PresetTextShape, from_word_art: bool) -> Option<TextWarp> {
-    let preset = slideglance_ooxml::Value::format(w.prst.as_ref()?);
+    let preset = typecore_ooxml::Value::format(w.prst.as_ref()?);
     if preset == "textNoShape" {
         return None;
     }
@@ -300,7 +300,7 @@ fn math_run<'a>(
     applied: &AppliedParagraph<'a>,
     m: &a14::TextMath,
 ) -> Result<TextRun, TextError> {
-    let omml = slideglance_ooxml::write_fragment(m, "a14:m");
+    let omml = typecore_ooxml::write_fragment(m, "a14:m");
     let mut properties = run_properties(sources, &chain.run_properties(applied, None), None)?;
     if let Some(size) = omml_run_size(&omml) {
         properties.font_size = Some(size);

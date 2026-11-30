@@ -1,8 +1,8 @@
 //! A custom geometry's paths extruded into one solid, and a path stating `extrusionOk="0"`
 //! left on the face.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Clip, EdgeMode, FillRule};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Clip, EdgeMode, FillRule};
 use typecore_model::schema::a;
 
 use crate::geometry::{Drawn, Geometry};

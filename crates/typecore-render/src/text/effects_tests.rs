@@ -1,8 +1,8 @@
 //! Glows and shadows of runs as filtered layers (SlideGlance 1's
 //! `text/glow.rs` and `text/shadow.rs` tests).
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     CompositeOp, DrawError, FilterSpace, Group, Input, Item, MorphologyOp, Path, PathItem,
     Primitive, Rect, Transfer,
 };

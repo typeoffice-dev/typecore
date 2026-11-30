@@ -24,8 +24,8 @@
 //! - text is black unless `<c:txPr>` says otherwise, centred in its cell;
 //!   a series name starts after its key and stands left.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartData, ChartDataTable, ChartSeries, ChartType};
 use typecore_text::drawn::label::Anchor;
 

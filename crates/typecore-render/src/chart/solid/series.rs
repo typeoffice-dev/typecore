@@ -6,8 +6,8 @@
 //! colour and edged with that line, each strip lit by the way it faces; an area series as a
 //! slab, its front in its fill, its top strips and its near end lit.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::Item;
+use typecore_color::ResolvedColor;
+use typecore_draw::Item;
 use typecore_model::chart::ChartGrouping;
 
 use super::faces::{Budget, Face, draw, faces_viewer, lit, normal_of, quad};

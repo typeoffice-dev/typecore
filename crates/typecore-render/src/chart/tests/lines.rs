@@ -1,7 +1,7 @@
 //! Where a line's points stand, how wide series lines and their keys are drawn, and the
 //! second value axis.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     AxisGroup, BarDirection, ChartAxis, ChartData, ChartLegend, ChartLines, ChartTrendline,
     ChartType, CrossBetween, LegendPosition, ScatterStyle, TickMark, TrendlineType,

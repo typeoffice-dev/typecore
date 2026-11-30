@@ -8,11 +8,11 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde_json::Value;
-use slideglance_font::AppFonts;
 use typecore_author::Product as AuthorProduct;
 use typecore_author::edit::Patch;
 use typecore_doc::variants::VariantEvaluated;
 use typecore_doc::{Built, Difference, DocError, FieldPath, Files, Memo, ProfilePaths, Tier};
+use typecore_font::AppFonts;
 use typecore_model::assets::DeckFiles;
 use typecore_registry::glossary::GlossaryFile;
 use typecore_registry::variants::VariantChoices;

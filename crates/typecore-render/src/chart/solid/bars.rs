@@ -1,7 +1,7 @@
 //! 3D column charts (`c:bar3DChart` with `c:barDir val="col"`): boxes standing on the floor of
 //! the box the chart is seen in, with its walls, gridlines and axes.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{BarShape, ChartGrouping};
 
 use super::faces::{Budget, Face, draw, faces_viewer, lit};

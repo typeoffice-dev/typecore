@@ -1,6 +1,6 @@
 //! Where a stretched picture's pixels land in its frame.
 
-use slideglance_draw::{DrawError, ImageData, ImageId, Picture, Rect};
+use typecore_draw::{DrawError, ImageData, ImageId, Picture, Rect};
 
 use crate::spec::fill::RelRect;
 
@@ -65,7 +65,7 @@ fn same(a: Rect, b: Rect) -> bool {
 mod tests {
     use std::sync::Arc;
 
-    use slideglance_draw::{DisplayList, ImageFormat};
+    use typecore_draw::{DisplayList, ImageFormat};
 
     use super::*;
     use crate::fill::picture::stretched_picture_box;

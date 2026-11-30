@@ -5,8 +5,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, FaceId, FaceRef};
-use slideglance_font::FontFace;
+use typecore_draw::{DisplayList, FaceId, FaceRef};
+use typecore_font::FontFace;
 
 /// The faces a display list's glyph runs are drawn in, `faces[i]` drawing
 /// the runs that name `FaceId` `i`.

@@ -1,8 +1,8 @@
 //! The radial, stock, surface, of-pie and combination charts, and the axes of the
 //! cartesian ones.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartLegend, ChartLines, ChartType, LegendPosition, RadarStyle,
 };

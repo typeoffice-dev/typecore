@@ -11,8 +11,8 @@
 use std::f64::consts::SQRT_2;
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, GlyphRun, Item, LineJoin, Point, Rect, Stroke};
-use slideglance_font::{FontFace, OutlineCommand, glyph_outline};
+use typecore_draw::{Affine, GlyphRun, Item, LineJoin, Point, Rect, Stroke};
+use typecore_font::{FontFace, OutlineCommand, glyph_outline};
 
 /// The outlines of `run`'s glyphs drawn in `face`, in the run's user space.
 #[must_use]
@@ -128,8 +128,8 @@ fn item_covering(item: &Item, faces: &[Arc<FontFace>]) -> Result<Option<Rect>, M
 
 #[cfg(test)]
 mod tests {
-    use slideglance_color::{ResolvedColor, Rgb};
-    use slideglance_draw::{Fill, FillRule, Group, Paint, Path, PathItem};
+    use typecore_color::{ResolvedColor, Rgb};
+    use typecore_draw::{Fill, FillRule, Group, Paint, Path, PathItem};
 
     use super::*;
 

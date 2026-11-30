@@ -23,11 +23,11 @@ pub struct AxisProps {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Boolean, "cs:ST_Boolean", { False => "false", True => "true", Ninch => "ninch" });
+typecore_ooxml::token_enum!(Boolean, "cs:ST_Boolean", { False => "false", True => "true", Ninch => "ninch" });
 
-slideglance_ooxml::token_enum!(TickMark, "cs:ST_TickMark", { Cross => "cross", Inside => "inside", None => "none", Outside => "outside", Ninch => "ninch" });
+typecore_ooxml::token_enum!(TickMark, "cs:ST_TickMark", { Cross => "cross", Inside => "inside", None => "none", Outside => "outside", Ninch => "ninch" });
 
-slideglance_ooxml::token_enum!(TickLabelPosition, "cs:ST_TickLabelPosition", { High => "high", Low => "low", NextToAxis => "nextToAxis", None => "none", Ninch => "ninch" });
+typecore_ooxml::token_enum!(TickLabelPosition, "cs:ST_TickLabelPosition", { High => "high", Low => "low", NextToAxis => "nextToAxis", None => "none", Ninch => "ninch" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cs:CT_ChartStyle")]
@@ -172,9 +172,9 @@ pub struct StyleColor {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(StyleColorEnum, "cs:ST_StyleColorEnum", { Auto => "auto" });
+typecore_ooxml::token_enum!(StyleColorEnum, "cs:ST_StyleColorEnum", { Auto => "auto" });
 
-slideglance_ooxml::union_value!(StyleColorVal, "cs:CT_StyleColor@val", { value Integer(i64), token StyleColorEnum(StyleColorEnum), value String(String) });
+typecore_ooxml::union_value!(StyleColorVal, "cs:CT_StyleColor@val", { value Integer(i64), token StyleColorEnum(StyleColorEnum), value String(String) });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -280,7 +280,7 @@ pub struct MarkerLayout {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(MarkerStyle, "cs:ST_MarkerStyle", { Circle => "circle", Dash => "dash", Diamond => "diamond", Dot => "dot", Plus => "plus", Square => "square", Star => "star", Triangle => "triangle", X => "x" });
+typecore_ooxml::token_enum!(MarkerStyle, "cs:ST_MarkerStyle", { Circle => "circle", Dash => "dash", Diamond => "diamond", Dot => "dot", Plus => "plus", Square => "square", Star => "star", Triangle => "triangle", X => "x" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cs:CT_ColorStyle")]
@@ -299,9 +299,9 @@ pub struct ColorStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ColorStyleMethodEnum, "cs:ST_ColorStyleMethodEnum", { Cycle => "cycle", WithinLinear => "withinLinear", AcrossLinear => "acrossLinear", WithinLinearReversed => "withinLinearReversed", AcrossLinearReversed => "acrossLinearReversed" });
+typecore_ooxml::token_enum!(ColorStyleMethodEnum, "cs:ST_ColorStyleMethodEnum", { Cycle => "cycle", WithinLinear => "withinLinear", AcrossLinear => "acrossLinear", WithinLinearReversed => "withinLinearReversed", AcrossLinearReversed => "acrossLinearReversed" });
 
-slideglance_ooxml::union_value!(ColorStyleMeth, "cs:CT_ColorStyle@meth", { token ColorStyleMethodEnum(ColorStyleMethodEnum), value String(String) });
+typecore_ooxml::union_value!(ColorStyleMeth, "cs:CT_ColorStyle@meth", { token ColorStyleMethodEnum(ColorStyleMethodEnum), value String(String) });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -409,7 +409,7 @@ pub struct DataLabelsProps {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DataLabelsPosition, "cs:ST_DataLabelsPosition", { Center => "center", InsideEnd => "insideEnd", InsideBase => "insideBase", OutsideEnd => "outsideEnd", Ninch => "ninch" });
+typecore_ooxml::token_enum!(DataLabelsPosition, "cs:ST_DataLabelsPosition", { Center => "center", InsideEnd => "insideEnd", InsideBase => "insideBase", OutsideEnd => "outsideEnd", Ninch => "ninch" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cs:CT_DataSeriesProps")]
@@ -462,21 +462,21 @@ pub struct LegendProps {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LegendPosition, "cs:ST_LegendPosition", { Right => "right", Top => "top", Left => "left", Bottom => "bottom", Ninch => "ninch" });
+typecore_ooxml::token_enum!(LegendPosition, "cs:ST_LegendPosition", { Right => "right", Top => "top", Left => "left", Bottom => "bottom", Ninch => "ninch" });
 
-slideglance_ooxml::token_list!(
+typecore_ooxml::token_list!(
     StyleEntryMods,
     "cs:CT_StyleEntry@mods",
     StyleEntryModifierEnum
 );
 
-slideglance_ooxml::token_list!(
+typecore_ooxml::token_list!(
     StyleReferenceMods,
     "cs:CT_StyleReference@mods",
     StyleReferenceModifierEnum
 );
 
-slideglance_ooxml::token_list!(
+typecore_ooxml::token_list!(
     FontReferenceMods,
     "cs:CT_FontReference@mods",
     StyleReferenceModifierEnum

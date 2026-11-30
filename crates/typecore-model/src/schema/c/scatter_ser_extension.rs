@@ -130,7 +130,7 @@ pub struct Shape {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Shape2, "c:ST_Shape", { Cone => "cone", ConeToMax => "coneToMax", Box => "box", Cylinder => "cylinder", Pyramid => "pyramid", PyramidToMax => "pyramidToMax" });
+typecore_ooxml::token_enum!(Shape2, "c:ST_Shape", { Cone => "cone", ConeToMax => "coneToMax", Box => "box", Cylinder => "cylinder", Pyramid => "pyramid", PyramidToMax => "pyramidToMax" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_BarSerExtensionList")]

@@ -1,0 +1,79 @@
+//! The one place a page holds pixels: a filtered group, drawn by
+//! `typecore-raster` and placed as an image with an alpha mask.
+//!
+//! The whole group is drawn, its clip, mask and opacity with its filter, so
+//! the pixels are the ones a PNG of the slide holds there.
+
+use pdf_writer::Name;
+use typecore_draw::{Affine, DisplayList, Group, Item};
+
+use crate::draw::Walk;
+use crate::error::PageError;
+use crate::images::write_samples;
+use crate::page::Canvas;
+
+/// Raster pixels per slide pixel. Two keeps a blurred shadow smooth when
+/// the page is read at twice the slide's size.
+pub const RASTER_SCALE: f64 = 2.0;
+
+/// The longest side a raster may have; a larger group is drawn at the
+/// scale that fits.
+const MAX_SIDE: f64 = 8192.0;
+
+/// Draw `group`, a filtered group placed by `at` (its parent's space to
+/// the page's px), into pixels over the box its filter's region covers on
+/// the page, and place them there.
+pub(crate) fn render_rasterized(
+    group: &Group,
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let Some(filter) = &group.filter else {
+        return Ok(());
+    };
+    let with_group = at.then(group.transform);
+    // The filter draws inside its region and nowhere else.
+    let layer = with_group.covering(filter.region());
+    if !layer.has_area() {
+        return Ok(());
+    }
+    let mut scale = RASTER_SCALE;
+    let side = layer.width.max(layer.height);
+    if side * scale > MAX_SIDE {
+        scale = MAX_SIDE / side;
+    }
+    // Between 1 and MAX_SIDE + 1 by the scale chosen, so the casts are exact.
+    let width = (layer.width * scale).ceil().max(1.0) as u32;
+    let height = (layer.height * scale).ceil().max(1.0) as u32;
+    let to_raster = Affine::scale(scale, scale)
+        .then(Affine::translate(-layer.x, -layer.y))
+        .then(at);
+    let item = [Item::Group(group.clone())];
+    let raster = typecore_raster::render_items(scope, walk.faces, &item, to_raster, width, height)
+        .map_err(PageError::Raster)?;
+    walk.lose_svg(raster.losses.len());
+
+    let straight = raster.straight();
+    let mut rgb = Vec::with_capacity(straight.len() / 4 * 3);
+    let mut alpha = Vec::with_capacity(straight.len() / 4);
+    for p in straight.as_chunks::<4>().0 {
+        rgb.extend_from_slice(&p[..3]);
+        alpha.push(p[3]);
+    }
+    let id = write_samples(walk.writer, width, height, false, &rgb, Some(&alpha));
+    let name = canvas.x_object(id);
+    // The raster covers exactly the pixels it holds, so its box is the
+    // pixel count back at the slide's scale rather than the layer box.
+    let (w, h) = (
+        (f64::from(width) / scale) as f32,
+        (f64::from(height) / scale) as f32,
+    );
+    let content = &mut canvas.content;
+    content.save_state();
+    content.transform([w, 0.0, 0.0, -h, layer.x as f32, layer.y as f32 + h]);
+    content.x_object(Name(name.as_bytes()));
+    content.restore_state();
+    Ok(())
+}

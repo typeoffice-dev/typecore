@@ -1,6 +1,6 @@
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_units::{HundredthPt, Pt};
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_units::{HundredthPt, Pt};
 
 fn tracked(spc: i64) -> RunProperties {
     RunProperties {

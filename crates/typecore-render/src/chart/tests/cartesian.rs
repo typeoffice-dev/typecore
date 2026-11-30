@@ -1,8 +1,8 @@
 //! The cartesian plots drawn on their own: their value axes' budgets, where an area's points
 //! stand, and the style and series effects of bars, lines, pies and areas.
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartDataPoint, ChartType, CrossBetween,
 };

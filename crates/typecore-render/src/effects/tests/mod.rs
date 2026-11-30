@@ -4,8 +4,8 @@
 mod dag;
 mod list;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     BlendMode, CompositeOp, DisplayList, Fill, FillRule, Group, Input, Item, MorphologyOp, Paint,
     Path, PathItem, Point, Primitive, Rect,
 };

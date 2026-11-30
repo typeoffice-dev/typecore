@@ -1,6 +1,6 @@
 //! Bubble charts: each point a circle at its x and y, sized by its bubble size.
 
-use slideglance_draw::{Affine, Group, Item};
+use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{BubbleSizeRepresents, ChartSeries};
 use typecore_model::schema::{a::BevelPresetType, a::PresetMaterialType};
 

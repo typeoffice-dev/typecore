@@ -1,8 +1,8 @@
 //! Data labels: the settings in force at a point, the text they compose, and where the
 //! label and its leader line stand.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, Group, Item, PathBuilder};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, Group, Item, PathBuilder};
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartSeries, ChartType, LabelField, LabelPosition,
     ManualLayout, NumberFormat,

@@ -1,7 +1,7 @@
 //! Data labels, where they stand and how they wrap, the 3D bubble's dome, turned and
 //! wrapped axis text, and the legend's rows (`chart-text.pptx`).
 
-use slideglance_draw::{Item, Primitive};
+use typecore_draw::{Item, Primitive};
 use typecore_model::chart::{
     ChartAxis, ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint, ChartLegend, ChartType,
     LabelPosition, LegendPosition, ManualLayout,

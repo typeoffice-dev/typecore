@@ -1,6 +1,6 @@
 //! SlideGlance 1's tests of picture fills on bars.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartData, ChartPictureOptions, ChartSeries, PictureFormat};
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;

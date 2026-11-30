@@ -2,8 +2,8 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{FillRule, Item, Path, PathBuilder};
+use typecore_color::ResolvedColor;
+use typecore_draw::{FillRule, Item, Path, PathBuilder};
 use typecore_model::chart::{ChartData, ChartDataLabels, ChartSeries};
 
 use super::wedge;

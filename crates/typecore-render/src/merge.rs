@@ -4,7 +4,7 @@
 //! an element drawn alone is put into its slide's drawing ([`put_element`]).
 //!
 //! A list names its faces and images by its own table indices, so items cannot move between
-//! lists as they are. A face is added by its [`FaceRef`](slideglance_draw::FaceRef); where the
+//! lists as they are. A face is added by its [`FaceRef`](typecore_draw::FaceRef); where the
 //! receiving list already holds a face of the same name, the receiving list's face draws both,
 //! which for two slides of one deck resolved by one font chain is the same face.
 
@@ -13,11 +13,11 @@ use std::fmt;
 use std::mem;
 use std::sync::Arc;
 
-use slideglance_draw::{
+use typecore_draw::{
     DisplayList, DrawError, FaceId, Fill, Filter, GlyphRun, ImageId, Item, NodeKey, Paint, Pattern,
     Picture, Primitive, Stroke,
 };
-use slideglance_font::FontFace;
+use typecore_font::FontFace;
 
 use crate::renderer::Rendered;
 

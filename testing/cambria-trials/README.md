@@ -7,6 +7,6 @@ PowerPoint 16.113 for Mac drew: where Cambria is looked for (`testing/fixtures/f
 is absent (`SLIDEGLANCE_REQUIRE_FONTS` turns the absence into a failure), and the OMML
 builders the trials write their equations with.
 
-Used as a dev-dependency by `slideglance-math` (`tests/cambria_measured`) and
+Used as a dev-dependency by `typecore-math` (`tests/cambria_measured`) and
 `slideglance-text` (`tests/cambria_lines`). It keeps its own workspace, like
 `testing/ooxml-compare`.

@@ -18,8 +18,8 @@
 //! (one box over all four), and a stacked (`wordArtVert`) body puts a break
 //! between every two characters.
 
-use slideglance_draw::Rect;
-use slideglance_font::text_model::TextBody;
+use typecore_draw::Rect;
+use typecore_font::text_model::TextBody;
 
 use super::{DrawnBody, DrawnLine, DrawnPiece, PieceKind};
 use crate::text_block::{PX_PER_PT, SINGLE_LINE_PITCH_EM};
@@ -75,7 +75,7 @@ pub fn char_boxes(body: &TextBody, drawn: &DrawnBody) -> Vec<CharBox> {
         let strip = Strip::of(line);
         let levels = levels[line.paragraph].get_or_insert_with(|| {
             let text: String = paragraph.runs.iter().map(|r| r.text.as_str()).collect();
-            slideglance_font::char_levels(&text, paragraph.properties.rtl)
+            typecore_font::char_levels(&text, paragraph.properties.rtl)
         });
         for piece in &line.pieces {
             if piece.kind == PieceKind::Equation {

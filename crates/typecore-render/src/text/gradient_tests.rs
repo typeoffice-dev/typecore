@@ -2,8 +2,8 @@
 //! tests), against the shadings PowerPoint 16.113 for Mac wrote over a line
 //! of eight 54 pt Arial Bold `M`s.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{DrawError, Paint, Point, Spread};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{DrawError, Paint, Point, Spread};
 use typecore_model::resolve::GradientStop;
 use typecore_model::schema::a;
 use typecore_text::applied::TextFill;

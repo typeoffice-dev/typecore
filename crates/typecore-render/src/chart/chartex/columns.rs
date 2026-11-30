@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use slideglance_draw::{Item, PathBuilder};
+use typecore_draw::{Item, PathBuilder};
 use typecore_model::chartex::{
     BinRange, ChartExDataLabels, ChartExSeries, DataLabelPosition, SeriesLayout, bins,
 };

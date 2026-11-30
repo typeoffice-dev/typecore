@@ -913,11 +913,11 @@ class Gen:
             lines = [f"//! Schema-bound types of the `{m}` namespace.", "",
                      "#![allow(clippy::large_enum_variant, clippy::enum_variant_names)]", "",
                      "#[allow(unused_imports)]", "use super::{" + ", ".join(x for x in modules if x != m) + "};" if len(modules) > 1 else "",
-                     "#[allow(unused_imports)]", "use slideglance_ooxml::value as units;",
+                     "#[allow(unused_imports)]", "use typecore_ooxml::value as units;",
                      ""]
             has_types = any(kind in ("struct", "enum") for kind, _ in self.order[m])
             if has_types:
-                lines[-1:] = ["use slideglance_ooxml::Unknown;", "use slideglance_ooxml_derive::Ooxml;", ""]
+                lines[-1:] = ["use typecore_ooxml::Unknown;", "use typecore_ooxml_derive::Ooxml;", ""]
             structs = []
             for kind, key in self.order[m]:
                 if kind == "struct":
@@ -959,10 +959,10 @@ class Gen:
                 elif kind == "union":
                     _, name, st, members, is_list = self.unions[key]
                     if is_list:
-                        lines.append(f'slideglance_ooxml::token_list!({name}, "{st}", {members[0][2]});')
+                        lines.append(f'typecore_ooxml::token_list!({name}, "{st}", {members[0][2]});')
                     else:
                         arms = ", ".join(f"{k} {v}({r})" for k, v, r in members)
-                        lines.append(f'slideglance_ooxml::union_value!({name}, "{st}", {{ {arms} }});')
+                        lines.append(f'typecore_ooxml::union_value!({name}, "{st}", {{ {arms} }});')
                     lines.append("")
                 else:
                     _, name, toks = self.tokens[key]
@@ -975,24 +975,24 @@ class Gen:
                         used.add(v)
                         arms.append(f'{v} => "{t}"')
                     if arms:
-                        lines.append(f'slideglance_ooxml::token_enum!({name}, "{key}", {{ {", ".join(arms)} }});')
+                        lines.append(f'typecore_ooxml::token_enum!({name}, "{key}", {{ {", ".join(arms)} }});')
                         lines.append("")
             tokens = [self.tokens[k][1] for kind, k in self.order[m] if kind == "token" and self.tokens[k][2]]
             lines.append("/// Every struct's binding table in this namespace.")
-            lines.append("pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {")
+            lines.append("pub fn bindings() -> Vec<typecore_ooxml::TypeBinding> {")
             if structs:
-                lines.append("    use slideglance_ooxml::Bound;")
+                lines.append("    use typecore_ooxml::Bound;")
             lines.append("    vec![" + ", ".join(f"{n}::binding()" for n in structs) + "]")
             lines.append("}")
             lines.append("")
             lines.append("/// Every token enum's binding table in this namespace.")
-            lines.append("pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {")
+            lines.append("pub fn token_bindings() -> Vec<typecore_ooxml::TokenBinding> {")
             lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in tokens) + "]")
             lines.append("}")
             unions = [self.unions[k][1] for kind, k in self.order[m] if kind == "union"]
             lines.append("")
             lines.append("/// Every union and list value type's binding table in this namespace.")
-            lines.append("pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {")
+            lines.append("pub fn union_bindings() -> Vec<typecore_ooxml::UnionBinding> {")
             lines.append("    vec![" + ", ".join(f"{n}::BINDING" for n in unions) + "]")
             lines.append("}")
             write_module(out_dir, m, [l for l in lines if l is not None])
@@ -1000,11 +1000,11 @@ class Gen:
         mod += [f"pub mod {m};" for m in modules]
         mod += ["", "/// The namespace prefixes these modules model.",
                 "pub const MODELLED_PREFIXES: &[&str] = &[" + ", ".join(f'"{p}"' for p in sorted(self.sdk.modelled)) + "];", "",
-                "/// Every struct's binding table.", "pub fn bindings() -> Vec<slideglance_ooxml::TypeBinding> {",
+                "/// Every struct's binding table.", "pub fn bindings() -> Vec<typecore_ooxml::TypeBinding> {",
                 "    let mut out = Vec::new();"] + [f"    out.extend({m}::bindings());" for m in modules] + ["    out", "}", "",
-                "/// Every token enum's binding table.", "pub fn token_bindings() -> Vec<slideglance_ooxml::TokenBinding> {",
+                "/// Every token enum's binding table.", "pub fn token_bindings() -> Vec<typecore_ooxml::TokenBinding> {",
                 "    let mut out = Vec::new();"] + [f"    out.extend({m}::token_bindings());" for m in modules] + ["    out", "}", "",
-                "/// Every union and list value type's binding table.", "pub fn union_bindings() -> Vec<slideglance_ooxml::UnionBinding> {",
+                "/// Every union and list value type's binding table.", "pub fn union_bindings() -> Vec<typecore_ooxml::UnionBinding> {",
                 "    let mut out = Vec::new();"] + [f"    out.extend({m}::union_bindings());" for m in modules] + ["    out", "}", ""]
         with open(os.path.join(out_dir, "mod.rs"), "w") as f:
             f.write("\n".join(mod))
@@ -1024,7 +1024,7 @@ def write_module(out_dir, module, lines):
         with open(os.path.join(out_dir, f"{module}.rs"), "w") as f:
             f.write("\n".join(lines) + "\n")
         return
-    first = next(i for i, l in enumerate(lines) if l.startswith(("#[derive", "slideglance_ooxml::")))
+    first = next(i for i, l in enumerate(lines) if l.startswith(("#[derive", "typecore_ooxml::")))
     last = lines.index("/// Every struct's binding table in this namespace.")
     blocks, block = [], []
     for l in lines[first:last]:
@@ -1042,7 +1042,7 @@ def write_module(out_dir, module, lines):
     chunks.append(cur)
     taken, names, mods = set(), [], []
     for ch in chunks:
-        types = [t for b in ch for t in re.findall(r"^(?:pub (?:struct|enum) |slideglance_ooxml::(?:token_enum|union_value|token_list)!\()(\w+)", "\n".join(b), re.M)]
+        types = [t for b in ch for t in re.findall(r"^(?:pub (?:struct|enum) |typecore_ooxml::(?:token_enum|union_value|token_list)!\()(\w+)", "\n".join(b), re.M)]
         base = snake(types[0])
         while base in KEYWORDS or base == module or base in taken or base in modules_of(lines):
             base += "_types"

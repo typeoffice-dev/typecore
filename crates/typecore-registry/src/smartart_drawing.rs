@@ -1,12 +1,12 @@
-//! The drawing (`dsp:drawing`) of a SmartArt: the shapes `slideglance_layout::smartart`
+//! The drawing (`dsp:drawing`) of a SmartArt: the shapes `typecore_layout::smartart`
 //! lays out, each filled, lined and styled by its style label in the diagram's quick
 //! style (`dgm:styleDef`) and color definition (`dgm:colorsDef`), with its text as
 //! PowerPoint writes it for the `tx` algorithm.
 
-use slideglance_color::{Hsl, Rgb};
-use slideglance_layout::smartart::{Align, Anchor, Paragraph, PathCmd, Shape};
-use slideglance_ooxml::write_fragment;
+use typecore_color::{Hsl, Rgb};
+use typecore_layout::smartart::{Align, Anchor, Paragraph, PathCmd, Shape};
 use typecore_model::schema::{a, dgm};
+use typecore_ooxml::write_fragment;
 
 const A: &str = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 const DGM: &str = r#"xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram""#;
@@ -396,7 +396,7 @@ pub fn drawing(
 
 #[cfg(test)]
 mod tests {
-    use slideglance_ooxml::{Value, read_fragment};
+    use typecore_ooxml::{Value, read_fragment};
 
     use super::*;
 

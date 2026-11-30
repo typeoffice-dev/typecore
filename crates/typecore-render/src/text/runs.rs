@@ -6,14 +6,14 @@
 use std::cell::OnceCell;
 use std::sync::Arc;
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 
-use slideglance_draw::{
+use typecore_draw::{
     Affine, DisplayList, DrawError, Fill, FillRule, Glyph, GlyphRun, GradientStop, Group, Item,
     Paint, Picture, Point, Rect, Stops,
 };
-use slideglance_font::decoration::DecorationMetrics;
-use slideglance_font::{FontFace, TextMeasurer};
+use typecore_font::decoration::DecorationMetrics;
+use typecore_font::{FontFace, TextMeasurer};
 use typecore_text::EquationFace;
 use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::drawn::{

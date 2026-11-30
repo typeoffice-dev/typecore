@@ -3,11 +3,11 @@
 //! cut stands where the uncut body draws its line, with `@spcFirstLastPara` set
 //! or not.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     Paragraph, ParagraphProperties, SpacingValue, TextBody, TextVerticalType, VerticalAnchor,
     VerticalOverflow,
 };
-use slideglance_units::HundredthPt;
+use typecore_units::HundredthPt;
 
 use super::{TextPos, body, edit, middle, paragraph, run};
 

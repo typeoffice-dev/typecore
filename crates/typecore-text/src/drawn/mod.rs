@@ -36,9 +36,9 @@ mod tests;
 
 use std::sync::Arc;
 
-use slideglance_draw::Affine;
-use slideglance_font::text_model::{RunProperties, TextBody};
-use slideglance_font::{FontFace, Kinsoku, TextMeasurer};
+use typecore_draw::Affine;
+use typecore_font::text_model::{RunProperties, TextBody};
+use typecore_font::{FontFace, Kinsoku, TextMeasurer};
 
 use crate::math_measurer::EquationFace;
 use crate::writing::Writing;

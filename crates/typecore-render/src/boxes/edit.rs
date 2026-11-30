@@ -30,7 +30,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_draw::{Affine, Point, Rect};
+use typecore_draw::{Affine, Point, Rect};
 use typecore_model::element::{ElementKind, Locks};
 use typecore_model::geometry::{AdjustHandle, Definition, PathFill};
 

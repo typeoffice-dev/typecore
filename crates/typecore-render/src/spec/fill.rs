@@ -1,12 +1,12 @@
 //! A fill read from the model: its colours resolved against the palette,
 //! its picture's bytes found through the part's relationships.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::SvgOrigin;
-use slideglance_ooxml::Value;
-use slideglance_ooxml::value::Percent;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::SvgOrigin;
 use typecore_model::resolve::{Fill, GradientStop, Palette, SchemaColor};
 use typecore_model::schema::a;
+use typecore_ooxml::Value;
+use typecore_ooxml::value::Percent;
 
 use super::Paints;
 use crate::effects::blip::BlipEffects;

@@ -80,9 +80,9 @@ pub struct TextParagraphProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextAlignType, "a:ST_TextAlignType", { L => "l", Ctr => "ctr", R => "r", Just => "just", JustLow => "justLow", Dist => "dist", ThaiDist => "thaiDist" });
+typecore_ooxml::token_enum!(TextAlignType, "a:ST_TextAlignType", { L => "l", Ctr => "ctr", R => "r", Just => "just", JustLow => "justLow", Dist => "dist", ThaiDist => "thaiDist" });
 
-slideglance_ooxml::token_enum!(TextFontAlignType, "a:ST_TextFontAlignType", { Auto => "auto", T => "t", Ctr => "ctr", Base => "base", B => "b" });
+typecore_ooxml::token_enum!(TextFontAlignType, "a:ST_TextFontAlignType", { Auto => "auto", T => "t", Ctr => "ctr", Base => "base", B => "b" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_TextSpacing")]
@@ -194,7 +194,7 @@ pub struct TextFont {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PitchFamily, "a:ST_PitchFamily", { V00 => "00", V01 => "01", V02 => "02", V16 => "16", V17 => "17", V18 => "18", V32 => "32", V33 => "33", V34 => "34", V48 => "48", V49 => "49", V50 => "50", V64 => "64", V65 => "65", V66 => "66", V80 => "80", V81 => "81", V82 => "82" });
+typecore_ooxml::token_enum!(PitchFamily, "a:ST_PitchFamily", { V00 => "00", V01 => "01", V02 => "02", V16 => "16", V17 => "17", V18 => "18", V32 => "32", V33 => "33", V34 => "34", V48 => "48", V49 => "49", V50 => "50", V64 => "64", V65 => "65", V66 => "66", V80 => "80", V81 => "81", V82 => "82" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -223,7 +223,7 @@ pub struct TextAutonumberBullet {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextAutonumberScheme, "a:ST_TextAutonumberScheme", { AlphaLcParenBoth => "alphaLcParenBoth", AlphaUcParenBoth => "alphaUcParenBoth", AlphaLcParenR => "alphaLcParenR", AlphaUcParenR => "alphaUcParenR", AlphaLcPeriod => "alphaLcPeriod", AlphaUcPeriod => "alphaUcPeriod", ArabicParenBoth => "arabicParenBoth", ArabicParenR => "arabicParenR", ArabicPeriod => "arabicPeriod", ArabicPlain => "arabicPlain", RomanLcParenBoth => "romanLcParenBoth", RomanUcParenBoth => "romanUcParenBoth", RomanLcParenR => "romanLcParenR", RomanUcParenR => "romanUcParenR", RomanLcPeriod => "romanLcPeriod", RomanUcPeriod => "romanUcPeriod", CircleNumDbPlain => "circleNumDbPlain", CircleNumWdBlackPlain => "circleNumWdBlackPlain", CircleNumWdWhitePlain => "circleNumWdWhitePlain", ArabicDbPeriod => "arabicDbPeriod", ArabicDbPlain => "arabicDbPlain", Ea1ChsPeriod => "ea1ChsPeriod", Ea1ChsPlain => "ea1ChsPlain", Ea1ChtPeriod => "ea1ChtPeriod", Ea1ChtPlain => "ea1ChtPlain", Ea1JpnChsDbPeriod => "ea1JpnChsDbPeriod", Ea1JpnKorPlain => "ea1JpnKorPlain", Ea1JpnKorPeriod => "ea1JpnKorPeriod", Arabic1Minus => "arabic1Minus", Arabic2Minus => "arabic2Minus", Hebrew2Minus => "hebrew2Minus", ThaiAlphaPeriod => "thaiAlphaPeriod", ThaiAlphaParenR => "thaiAlphaParenR", ThaiAlphaParenBoth => "thaiAlphaParenBoth", ThaiNumPeriod => "thaiNumPeriod", ThaiNumParenR => "thaiNumParenR", ThaiNumParenBoth => "thaiNumParenBoth", HindiAlphaPeriod => "hindiAlphaPeriod", HindiNumPeriod => "hindiNumPeriod", HindiNumParenR => "hindiNumParenR", HindiAlpha1Period => "hindiAlpha1Period" });
+typecore_ooxml::token_enum!(TextAutonumberScheme, "a:ST_TextAutonumberScheme", { AlphaLcParenBoth => "alphaLcParenBoth", AlphaUcParenBoth => "alphaUcParenBoth", AlphaLcParenR => "alphaLcParenR", AlphaUcParenR => "alphaUcParenR", AlphaLcPeriod => "alphaLcPeriod", AlphaUcPeriod => "alphaUcPeriod", ArabicParenBoth => "arabicParenBoth", ArabicParenR => "arabicParenR", ArabicPeriod => "arabicPeriod", ArabicPlain => "arabicPlain", RomanLcParenBoth => "romanLcParenBoth", RomanUcParenBoth => "romanUcParenBoth", RomanLcParenR => "romanLcParenR", RomanUcParenR => "romanUcParenR", RomanLcPeriod => "romanLcPeriod", RomanUcPeriod => "romanUcPeriod", CircleNumDbPlain => "circleNumDbPlain", CircleNumWdBlackPlain => "circleNumWdBlackPlain", CircleNumWdWhitePlain => "circleNumWdWhitePlain", ArabicDbPeriod => "arabicDbPeriod", ArabicDbPlain => "arabicDbPlain", Ea1ChsPeriod => "ea1ChsPeriod", Ea1ChsPlain => "ea1ChsPlain", Ea1ChtPeriod => "ea1ChtPeriod", Ea1ChtPlain => "ea1ChtPlain", Ea1JpnChsDbPeriod => "ea1JpnChsDbPeriod", Ea1JpnKorPlain => "ea1JpnKorPlain", Ea1JpnKorPeriod => "ea1JpnKorPeriod", Arabic1Minus => "arabic1Minus", Arabic2Minus => "arabic2Minus", Hebrew2Minus => "hebrew2Minus", ThaiAlphaPeriod => "thaiAlphaPeriod", ThaiAlphaParenR => "thaiAlphaParenR", ThaiAlphaParenBoth => "thaiAlphaParenBoth", ThaiNumPeriod => "thaiNumPeriod", ThaiNumParenR => "thaiNumParenR", ThaiNumParenBoth => "thaiNumParenBoth", HindiAlphaPeriod => "hindiAlphaPeriod", HindiNumPeriod => "hindiNumPeriod", HindiNumParenR => "hindiNumParenR", HindiAlpha1Period => "hindiAlpha1Period" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_TextCharBullet")]
@@ -276,7 +276,7 @@ pub struct TextTabStop {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextTabAlignType, "a:ST_TextTabAlignType", { L => "l", Ctr => "ctr", R => "r", Dec => "dec" });
+typecore_ooxml::token_enum!(TextTabAlignType, "a:ST_TextTabAlignType", { L => "l", Ctr => "ctr", R => "r", Dec => "dec" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_TextCharacterProperties")]
@@ -352,11 +352,11 @@ pub struct TextCharacterProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TextUnderlineType, "a:ST_TextUnderlineType", { None => "none", Words => "words", Sng => "sng", Dbl => "dbl", Heavy => "heavy", Dotted => "dotted", DottedHeavy => "dottedHeavy", Dash => "dash", DashHeavy => "dashHeavy", DashLong => "dashLong", DashLongHeavy => "dashLongHeavy", DotDash => "dotDash", DotDashHeavy => "dotDashHeavy", DotDotDash => "dotDotDash", DotDotDashHeavy => "dotDotDashHeavy", Wavy => "wavy", WavyHeavy => "wavyHeavy", WavyDbl => "wavyDbl" });
+typecore_ooxml::token_enum!(TextUnderlineType, "a:ST_TextUnderlineType", { None => "none", Words => "words", Sng => "sng", Dbl => "dbl", Heavy => "heavy", Dotted => "dotted", DottedHeavy => "dottedHeavy", Dash => "dash", DashHeavy => "dashHeavy", DashLong => "dashLong", DashLongHeavy => "dashLongHeavy", DotDash => "dotDash", DotDashHeavy => "dotDashHeavy", DotDotDash => "dotDotDash", DotDotDashHeavy => "dotDotDashHeavy", Wavy => "wavy", WavyHeavy => "wavyHeavy", WavyDbl => "wavyDbl" });
 
-slideglance_ooxml::token_enum!(TextStrikeType, "a:ST_TextStrikeType", { NoStrike => "noStrike", SngStrike => "sngStrike", DblStrike => "dblStrike" });
+typecore_ooxml::token_enum!(TextStrikeType, "a:ST_TextStrikeType", { NoStrike => "noStrike", SngStrike => "sngStrike", DblStrike => "dblStrike" });
 
-slideglance_ooxml::token_enum!(TextCapsType, "a:ST_TextCapsType", { None => "none", Small => "small", All => "all" });
+typecore_ooxml::token_enum!(TextCapsType, "a:ST_TextCapsType", { None => "none", Small => "small", All => "all" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]

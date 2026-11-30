@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use slideglance_ooxml::{MC, MC_PREFIX_LISTS, uri_of};
+use typecore_ooxml::{MC, MC_PREFIX_LISTS, uri_of};
 
 use crate::node::Prop;
 

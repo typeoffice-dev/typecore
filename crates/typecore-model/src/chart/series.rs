@@ -1,6 +1,6 @@
 //! A chart's series and what they carry: data points, markers, error bars, trendlines.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 
 use super::axis::NumberFormat;
 use super::data::{AxisGroup, BarShape, ChartPictureOptions, ChartType, ManualLayout, ShapeLook};

@@ -2,16 +2,16 @@
 //! in the equation face and filled rules, on the baseline the piece gives,
 //! in the run's paint where the markup colours nothing.
 
-use slideglance_color::{ResolvedColor, Rgb};
 use std::sync::Arc;
+use typecore_color::{ResolvedColor, Rgb};
 
-use slideglance_draw::{
+use typecore_draw::{
     Affine, DisplayList, DrawError, GradientStop, Item, LinearGradient, Paint, Point, Spread, Stops,
 };
-use slideglance_font::text_model::RunProperties;
-use slideglance_math::typeset::{MathFontSource, Rule};
-use slideglance_units::Pt;
+use typecore_font::text_model::RunProperties;
+use typecore_math::typeset::{MathFontSource, Rule};
 use typecore_text::drawn::{DrawnPiece, MATH_REFUSED, PieceKind};
+use typecore_units::Pt;
 
 use super::faces::Faces;
 use super::math::{EquationFont, RunFill, equation, part_fill, rule};

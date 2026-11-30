@@ -325,7 +325,7 @@ pub(super) fn band_formats(b: Option<&c::BandFmts>) -> Vec<ChartBandFormat<'_>> 
 
 pub(super) fn view_3d(v: &c::View3D) -> ChartView3d {
     let whole =
-        |p: Option<slideglance_ooxml::value::WholePercent>| p.and_then(|p| u32::try_from(p.0).ok());
+        |p: Option<typecore_ooxml::value::WholePercent>| p.and_then(|p| u32::try_from(p.0).ok());
     ChartView3d {
         rotation_x: v
             .rot_x

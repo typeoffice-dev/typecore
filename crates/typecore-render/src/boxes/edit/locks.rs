@@ -1,6 +1,6 @@
 //! Whether an element holds content kept as written.
 
-use slideglance_ooxml::Unknown;
+use typecore_ooxml::Unknown;
 
 /// A model value's `walk`: it calls its argument with the undeclared content of the value
 /// and of every descendant.

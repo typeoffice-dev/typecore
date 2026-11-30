@@ -30,7 +30,7 @@ pub struct TitleProps {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TitlePosition, "cs:ST_TitlePosition", { Above => "above", Overlay => "overlay", Off => "off", Ninch => "ninch" });
+typecore_ooxml::token_enum!(TitlePosition, "cs:ST_TitlePosition", { Above => "above", Overlay => "overlay", Off => "off", Ninch => "ninch" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cs:CT_TrendlineProps")]
@@ -45,6 +45,6 @@ pub struct TrendlineProps {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(StyleEntryModifierEnum, "cs:ST_StyleEntryModifierEnum", { AllowNoFillOverride => "allowNoFillOverride", AllowNoLineOverride => "allowNoLineOverride" });
+typecore_ooxml::token_enum!(StyleEntryModifierEnum, "cs:ST_StyleEntryModifierEnum", { AllowNoFillOverride => "allowNoFillOverride", AllowNoLineOverride => "allowNoLineOverride" });
 
-slideglance_ooxml::token_enum!(StyleReferenceModifierEnum, "cs:ST_StyleReferenceModifierEnum", { IgnoreCSTransforms => "ignoreCSTransforms" });
+typecore_ooxml::token_enum!(StyleReferenceModifierEnum, "cs:ST_StyleReferenceModifierEnum", { IgnoreCSTransforms => "ignoreCSTransforms" });

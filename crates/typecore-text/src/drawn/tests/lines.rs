@@ -1,7 +1,7 @@
 //! Lines stepped to their baselines and set across at their alignment, with
 //! their bullets (SlideGlance 1's `text/path_mode` and `text/body` tests).
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     AutoNumScheme, BulletType, ParagraphAlignment, ParagraphProperties, TabStop, TabStopAlignment,
     VerticalAnchor, WrapMode,
 };
@@ -415,23 +415,23 @@ fn a_lines_words_leave_out_their_trailing_spaces_and_take_in_the_bullet() {
 }
 
 /// A bullet's `buFont` names its face in both slots: `§`, which a run draws in its East
-/// Asian face (`slideglance_font::EAST_ASIAN_SYMBOLS`), is the bullet face's own glyph.
+/// Asian face (`typecore_font::EAST_ASIAN_SYMBOLS`), is the bullet face's own glyph.
 /// PowerPoint 16.114 for Mac drew a `§` bullet in Wingdings and in Arial and a `■` bullet
 /// in Arial where `buFont` named them, and both in the run's East Asian face, Noto Sans CJK
 /// JP, where it named none, under `en-US` and `ja-JP` alike
 /// (`testing/powerpoint-probes/vertical-text`, `bullets`).
 #[test]
 fn a_bullet_font_draws_its_character_in_either_slot() {
-    let mut resolver = slideglance_font::BufferFontResolver::new();
+    let mut resolver = typecore_font::BufferFontResolver::new();
     resolver.insert("Liberation Sans", app_font("LiberationSans-Regular.ttf"));
     resolver.insert("Noto Sans CJK KR", app_font("NotoSansCJKkr-Regular.otf"));
-    let scripts = slideglance_font::ScriptFontContext::empty();
-    let mapping = slideglance_font::FontMapping::new();
-    let measurer = slideglance_font::PairedTextMeasurer::new(
+    let scripts = typecore_font::ScriptFontContext::empty();
+    let mapping = typecore_font::FontMapping::new();
+    let measurer = typecore_font::PairedTextMeasurer::new(
         &resolver,
         &scripts,
         &mapping,
-        slideglance_font::CjkPlatform::Other,
+        typecore_font::CjkPlatform::Other,
     );
     for (bullet_font, drawn_in) in [
         (Some("Liberation Sans"), "Liberation Sans"),

@@ -9,8 +9,8 @@ use super::{
     PX_PER_PT, SINGLE_LINE_PITCH_EM, baseline_on_whole_point_pt, below_baseline_pt,
     first_baseline_offset_pt, line_height_pt, resolve_spacing_px,
 };
-use slideglance_font::text_model::SpacingValue;
-use slideglance_font::text_model::{Paragraph, ParagraphProperties};
+use typecore_font::text_model::SpacingValue;
+use typecore_font::text_model::{Paragraph, ParagraphProperties};
 
 /// Half the PDF's 0.24 pt grid: how far a reading lies from the point it
 /// stands for.

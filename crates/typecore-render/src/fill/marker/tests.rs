@@ -1,5 +1,5 @@
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Paint, Path, PathEl, Point};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Paint, Path, PathEl, Point};
 
 use super::*;
 

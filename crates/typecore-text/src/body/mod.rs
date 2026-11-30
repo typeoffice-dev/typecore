@@ -26,11 +26,11 @@ use crate::text_wrap::column_holding;
 use crate::{
     BlockAnchor, BlockBox, PlacedLine, default_font_size_of, paragraph_rooms, place_paragraphs,
 };
-use slideglance_font::caps::resolve_caps_in;
-use slideglance_font::text_model::{AutoFit, Paragraph, TextBody, VerticalAnchor, WrapMode};
-use slideglance_font::{ColumnMeasurer, Kinsoku, MemoisingMeasurer, TextMeasurer};
-use slideglance_units::Pt;
-use slideglance_units::lru::BytesLru;
+use typecore_font::caps::resolve_caps_in;
+use typecore_font::text_model::{AutoFit, Paragraph, TextBody, VerticalAnchor, WrapMode};
+use typecore_font::{ColumnMeasurer, Kinsoku, MemoisingMeasurer, TextMeasurer};
+use typecore_units::Pt;
+use typecore_units::lru::BytesLru;
 
 use key::{MeasureKey, block_bytes, has_caps, key};
 

@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
-description = "Test support: reads the objects, streams and text back out of a PDF slideglance-pdf wrote"
+description = "Test support: reads the objects, streams and text back out of a PDF typecore-pdf wrote"
 
-# Standalone, like testing/ooxml-compare: slideglance-pdf takes it as a dev-dependency.
+# Standalone, like testing/ooxml-compare: typecore-pdf takes it as a dev-dependency.
 [workspace]
 
 [dependencies]

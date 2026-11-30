@@ -1,7 +1,7 @@
 //! Line charts: each series' line through its points, its markers, error bars, labels and
 //! trendlines, and the drop lines, high-low lines and up-down bars between the series.
 
-use slideglance_draw::{Item, Path, PathBuilder};
+use typecore_draw::{Item, Path, PathBuilder};
 
 use super::axes::{
     across_label_y, category_axis_inside, category_labels_drawn, category_reversed, fitted_labels,

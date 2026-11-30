@@ -2,7 +2,7 @@
 //! boxes covering it and the words around it (SlideGlance 1's
 //! `slide_search_boxes`).
 
-use slideglance_draw::Rect;
+use typecore_draw::Rect;
 use typecore_text::drawn::char_boxes::CharBox;
 
 use super::text::{SlideText, line_unions};

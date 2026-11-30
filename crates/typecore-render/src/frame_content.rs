@@ -4,7 +4,7 @@
 
 use crate::error::RenderError;
 use crate::transform::Frame;
-use slideglance_draw::{Affine, Group, Item, NodeKey};
+use typecore_draw::{Affine, Group, Item, NodeKey};
 use typecore_model::element::ElementView;
 
 use crate::renderer::{Part, Place, Renderer};

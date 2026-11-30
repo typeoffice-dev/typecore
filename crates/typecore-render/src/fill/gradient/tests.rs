@@ -1,4 +1,4 @@
-use slideglance_draw::{Item, Paint, Rect};
+use typecore_draw::{Item, Paint, Rect};
 
 use super::*;
 use crate::fill::tests::{gradient_of, opaque};
