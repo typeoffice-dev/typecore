@@ -91,6 +91,11 @@ pub struct AppIdentity {
     pub recent_kinds: &'static [RecentKind],
     /// Earlier identities whose data a first start reads once.
     pub earlier: &'static [EarlierIdentity],
+    /// The stem of the app's log files in its app data folder.
+    pub log_stem: &'static str,
+    /// The document the app keeps its windows' places in, in the app data folder the apps of
+    /// one product share.
+    pub window_document: &'static str,
 }
 
 /// What a recent entry opens: a kind the app's identity lists.
@@ -110,7 +115,7 @@ pub struct EarlierIdentity {
 
 제품의 값은 `slideglance_session::SLIDEGLANCE`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
 `document_dir!`), 내보낸 파일의 기본 이름(`default_stem`), 열 수 있는 확장자(`PPTX_EXTENSIONS`), 최근 목록의 종류(`FOLDER`, `PPTX`)이고,
-이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다. 뷰어와 편집기는 이 값에 자기 이름과 번들 식별자를 더해 정체를
+이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다. 로그 파일의 이름(`log_stem`)과 창 위치 문서(`window_document`)는 앱마다 다르므로 각 앱이 자기 정체에 적는다(뷰어는 `viewer`, `viewer-window.json`). 뷰어와 편집기는 이 값에 자기 이름과 번들 식별자를 더해 정체를
 만들고(`VIEWER`, `EDITOR`), 그 값이 번들의 `Info.plist.in`과 같은지 시험으로 확인한다. 앱 자료는 앱의 정체로 만들고
 (`AppData::new(identity, dir)`, `AppData::system(identity)`), 데스크톱에서는 시스템 자료 폴더 안의 `data_folder`에, 브라우저에서는
 `<data_folder>/<이름>` 키에 문서를 둔다. 최근 목록 파일은 종류를 이름으로 적고, 정체에 없는 이름이 하나라도 있으면 목록 전체를 읽지 못한
