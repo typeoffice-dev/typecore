@@ -5,7 +5,7 @@
 //! `indent` -18 pt, `marL` 0 and `indent` +/-18 pt, and `marL` 72 pt; at 347.875 pt with `indent`
 //! -36 pt; the text of a centred paragraph is centred in the column behind the bullet's push).
 
-use slideglance_font::text_model::{BulletType, ParagraphAlignment, ParagraphProperties};
+use typecore_font::text_model::{BulletType, ParagraphAlignment, ParagraphProperties};
 
 use super::*;
 use crate::drawn::{DrawnBody, DrawnBullet};

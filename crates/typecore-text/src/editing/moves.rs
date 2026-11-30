@@ -1,7 +1,7 @@
 //! Where a place stands, which place a point picks, and where a caret
 //! moves: by grapheme, word, line, paragraph or to an edge.
 
-use slideglance_draw::Point;
+use typecore_draw::Point;
 
 use super::words::{grapheme_bounds, words};
 use super::{Affinity, Caret, EditBody, TextPos, next_line, point, split};
@@ -144,10 +144,7 @@ impl EditBody {
     /// line the paragraph wraps after.
     #[must_use]
     pub fn hit(&self, at: Point) -> TextPos {
-        let (along, cross) = split(
-            self.writing,
-            slideglance_draw::Rect::new(at.x, at.y, 0.0, 0.0),
-        );
+        let (along, cross) = split(self.writing, typecore_draw::Rect::new(at.x, at.y, 0.0, 0.0));
         let Some(line) = self.nearest_line(cross.0, along.0) else {
             return self.start();
         };

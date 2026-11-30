@@ -1,8 +1,8 @@
 //! Edited paths written back: as a custom geometry (`a:custGeom`) as PowerPoint writes a shape
 //! it made from a path, and in the authored form of a deck's `geometry` prop.
 
-use slideglance_ooxml::Unknown;
-use slideglance_ooxml::value as units;
+use typecore_ooxml::Unknown;
+use typecore_ooxml::value as units;
 
 use super::PathFill;
 use super::points::{EditPart, EditPath, Point, Segment, whole};

@@ -130,9 +130,9 @@ slides read the same ink, form and name in every mark as on 16.113.4.
   Sans CJK faces turn all five in their own glyphs (`ˇ` 0.594 em). `￣` and `🈀` stand upright in
   their vertical forms in every face, as East Asian characters.
 
-`readings.json` holds every reading. `crate::shaping::vertical` in `slideglance-font` reads a
+`readings.json` holds every reading. `crate::shaping::vertical` in `typecore-font` reads a
 face by the forms rule, `data/extract-metrics.py` records each Office face's forms for the faces
-drawing in their stead, `split_run_by_script` and `stands_upright` in `slideglance-font` give a
+drawing in their stead, `split_run_by_script` and `stands_upright` in `typecore-font` give a
 mark its slot and its orientation, and `slideglance-text`'s `line_boxes` stands turned columns as
 horizontal lines; the tests `each_face_stands_the_marks_powerpoint_drew_in_vertical_forms`,
 `the_noto_faces_stand_the_quotes_and_colons_as_powerpoint_drew_them`,

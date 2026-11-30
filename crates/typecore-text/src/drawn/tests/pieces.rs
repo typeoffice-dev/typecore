@@ -2,8 +2,8 @@
 //! kerning, scripts, direction, superscripts and spelt-out runs
 //! (SlideGlance 1's `text/path_mode` segment tests).
 
-use slideglance_font::text_model::{ParagraphProperties, TextCaps};
-use slideglance_units::HundredthPt;
+use typecore_font::text_model::{ParagraphProperties, TextCaps};
+use typecore_units::HundredthPt;
 
 use super::*;
 use crate::drawn::SCRIPT_SHARE;
@@ -187,7 +187,7 @@ fn a_spelt_out_east_asian_run_widens_its_spaces() {
     let space = measurer.measure_run_width(
         " ",
         18.0,
-        slideglance_font::FontStyle::default(),
+        typecore_font::FontStyle::default(),
         &run(" ", 18.0).properties,
         None,
     );

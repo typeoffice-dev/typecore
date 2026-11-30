@@ -3,8 +3,8 @@
 //! line on, single or compound (`testing/powerpoint-probes/axis-edges`,
 //! `residue3`).
 
-use slideglance_draw::Path;
-use slideglance_draw::kurbo::{self, BezPath, PathEl};
+use typecore_draw::Path;
+use typecore_draw::kurbo::{self, BezPath, PathEl};
 
 /// How finely the moved geometry follows the curves, in pixels.
 const TOLERANCE: f64 = 0.01;

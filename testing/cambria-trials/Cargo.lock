@@ -98,7 +98,7 @@ name = "cambria-trials"
 version = "0.1.0"
 dependencies = [
  "libtest-mimic",
- "slideglance-math",
+ "typecore-math",
 ]
 
 [[package]]
@@ -320,42 +320,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "slideglance-formulary"
-version = "0.3.0"
-dependencies = [
- "harfrust",
- "read-fonts",
- "roxmltree",
- "skrifa",
-]
-
-[[package]]
-name = "slideglance-math"
-version = "0.1.0-preview.10"
-dependencies = [
- "pulldown-latex",
- "quick-xml",
- "regex",
- "roxmltree",
- "slideglance-formulary",
- "slideglance-ooxml",
- "slideglance-units",
- "thiserror",
- "ttf-parser",
-]
-
-[[package]]
-name = "slideglance-ooxml"
-version = "0.1.0-preview.10"
-dependencies = [
- "quick-xml",
-]
-
-[[package]]
-name = "slideglance-units"
-version = "0.1.0-preview.10"
-
-[[package]]
 name = "smallvec"
 version = "1.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -420,6 +384,42 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
+name = "typecore-formulary"
+version = "0.3.0"
+dependencies = [
+ "harfrust",
+ "read-fonts",
+ "roxmltree",
+ "skrifa",
+]
+
+[[package]]
+name = "typecore-math"
+version = "0.1.0-preview.10"
+dependencies = [
+ "pulldown-latex",
+ "quick-xml",
+ "regex",
+ "roxmltree",
+ "thiserror",
+ "ttf-parser",
+ "typecore-formulary",
+ "typecore-ooxml",
+ "typecore-units",
+]
+
+[[package]]
+name = "typecore-ooxml"
+version = "0.1.0-preview.10"
+dependencies = [
+ "quick-xml",
+]
+
+[[package]]
+name = "typecore-units"
+version = "0.1.0-preview.10"
 
 [[package]]
 name = "unicode-ident"

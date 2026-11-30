@@ -1,7 +1,7 @@
 //! Where a placed line's characters stand, and how each line ends.
 
 use super::*;
-use slideglance_font::CharacterGlyphs;
+use typecore_font::CharacterGlyphs;
 
 /// Where a block of text sits in its box: the insets of the box and the
 /// anchor its words are held by.
@@ -213,7 +213,7 @@ pub fn line_glyphs(
     let until = hanging_end(para, line.end);
     for (run_index, run) in para.runs.iter().enumerate() {
         let pt = run.properties.font_size.map_or(default_font_size, Pt::raw) * font_scale;
-        let style = slideglance_font::text_measurer::FontStyle {
+        let style = typecore_font::text_measurer::FontStyle {
             bold: run.properties.bold.unwrap_or(false),
             italic: run.properties.italic.unwrap_or(false),
         };
@@ -229,7 +229,7 @@ pub fn line_glyphs(
         let shaped = measurer.measure_run_glyphs(&run.text, pt, style, &run.properties, None);
         for (index, ch) in run.text.chars().enumerate() {
             if offset >= line.start && offset < until {
-                let advance = slideglance_font::shaping::tracked_advance_px(
+                let advance = typecore_font::shaping::tracked_advance_px(
                     shaped.advances.get(index).copied().unwrap_or(0.0),
                     crate::text_wrap::char_tracking_px(&run.properties),
                 );

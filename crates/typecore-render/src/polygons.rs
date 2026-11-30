@@ -4,10 +4,8 @@
 //! The polygons come from the paths the geometry already drew, flattened,
 //! rather than from a second statement of every preset's outline.
 
-use slideglance_draw::kurbo::{
-    CubicBez, ParamCurve, ParamCurveDeriv, Point as CurvePoint, QuadBez,
-};
-use slideglance_draw::{DrawError, Path, PathEl, Point};
+use typecore_draw::kurbo::{CubicBez, ParamCurve, ParamCurveDeriv, Point as CurvePoint, QuadBez};
+use typecore_draw::{DrawError, Path, PathEl, Point};
 
 /// How far a flattened curve may stray from the curve, in px.
 pub const TOLERANCE: f64 = 0.25;
@@ -303,8 +301,8 @@ fn reversed(els: &[PathEl]) -> Vec<PathEl> {
 
 #[cfg(test)]
 mod tests {
-    use slideglance_draw::PathBuilder;
-    use slideglance_draw::kurbo::{Ellipse, Point, Shape as _};
+    use typecore_draw::PathBuilder;
+    use typecore_draw::kurbo::{Ellipse, Point, Shape as _};
 
     use super::*;
 

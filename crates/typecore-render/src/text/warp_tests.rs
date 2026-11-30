@@ -3,8 +3,8 @@
 //! the whole warped text, a solid run in its colour and a run stating no
 //! fill not drawn.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{DisplayList, DrawError, Item, Paint, Path, Rect};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{DisplayList, DrawError, Item, Paint, Path, Rect};
 use typecore_model::resolve::GradientStop;
 use typecore_model::schema::a;
 use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};

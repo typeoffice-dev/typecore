@@ -2,9 +2,9 @@
 //! and the break opportunities a run boundary does not create.
 
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_font::text_model::TextRun;
-use slideglance_units::Pt;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_model::TextRun;
+use typecore_units::Pt;
 
 const KO: Option<&str> = Some("ko-KR");
 
@@ -38,7 +38,7 @@ fn lines_of(runs: &[(&str, Option<&str>)], width: f64) -> Vec<String> {
 /// `text` split as the builder splits it for a deck with a numeral
 /// family: every Roman numeral a run of its own with no language,
 /// the words around it runs in `lang`
-/// (`slideglance_layout::nodes::text_style::numeral_pieces` and
+/// (`typecore_layout::nodes::text_style::numeral_pieces` and
 /// `script_lang`).
 fn numeral_runs(text: &str, lang: Option<&'static str>) -> Vec<(String, Option<&'static str>)> {
     let numeral = |c: char| ('\u{2160}'..='\u{216B}').contains(&c);

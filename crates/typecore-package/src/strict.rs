@@ -8,7 +8,7 @@ use std::io::Cursor;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::ResolveResult;
 use quick_xml::{NsReader, Writer};
-use slideglance_ooxml::attribute_value;
+use typecore_ooxml::attribute_value;
 
 use crate::strict_percentages::PERCENTAGES;
 

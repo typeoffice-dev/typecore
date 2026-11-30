@@ -14,7 +14,7 @@
 
 use super::{Applied, DefaultRule, Origin, Source, Typeface, fonts};
 use crate::schema::a;
-use slideglance_ooxml::value as units;
+use typecore_ooxml::value as units;
 
 /// What holds a text body, where an answer depends on it rather than on the chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

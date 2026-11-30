@@ -18,13 +18,13 @@ cjk-dictionary = ["icu_segmenter/compiled_data"]
 
 [dependencies]
 libm.workspace = true
-slideglance-units.workspace = true
-slideglance-color.workspace = true
+typecore-units.workspace = true
+typecore-color.workspace = true
 typecore-model.workspace = true
-slideglance-font.workspace = true
-slideglance-draw.workspace = true
-slideglance-math.workspace = true
-slideglance-ooxml.workspace = true
+typecore-font.workspace = true
+typecore-draw.workspace = true
+typecore-math.workspace = true
+typecore-ooxml.workspace = true
 icu_segmenter.workspace = true
 icu_provider_blob.workspace = true
 sha2.workspace = true

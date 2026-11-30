@@ -1,7 +1,7 @@
 use super::tests::make_paragraph_with_props;
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_units::Pt;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_units::Pt;
 
 pub(super) fn lines(text: &str, width: f64) -> Vec<String> {
     let props = RunProperties {

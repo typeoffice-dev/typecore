@@ -1,9 +1,9 @@
 //! A chart element's fill, line and effects read with the page's palette, and the paths,
 //! strokes and fills a chart draws with (SlideGlance 1's chart SVG attributes as items).
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::kurbo::{Circle, RoundedRect, Shape as _};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::kurbo::{Circle, RoundedRect, Shape as _};
+use typecore_draw::{
     Affine, EdgeMode, Fill as DrawFill, FillRule, Item, Paint, Path, PathBuilder, PathItem, Point,
 };
 use typecore_model::chart::ShapeLook;
@@ -318,7 +318,7 @@ pub(crate) fn line_or(
 pub(crate) fn rect_path(rect: Rect) -> Result<Path, RenderError> {
     // `Rect` here is the chart's own (`super::scale::Rect`); the drawing's is
     // named in full.
-    Ok(Path::rect(slideglance_draw::Rect::new(
+    Ok(Path::rect(typecore_draw::Rect::new(
         rect.x, rect.y, rect.w, rect.h,
     ))?)
 }

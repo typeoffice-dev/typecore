@@ -43,7 +43,7 @@ and `../emf-pen` in one session of 173 s, the reference tool's build included.
   213.275 pt breaks in a column of 213 pt (`math/equation-wrap`) and fits one of 213.75 pt.
 
 `readings.json` holds every reading. `vendor/formulary` rounds the advances and compares the
-widths by the last two results (`LayoutOptions::advance_step`, set by `slideglance-math` to
-`ADVANCE_STEP_PT`), `slideglance-math` writes italic corrections to seven decimals of an em, and
-`crates/slideglance-math/tests/cambria_measured/wrap.rs` sets every box whose glyphs all reached
+widths by the last two results (`LayoutOptions::advance_step`, set by `typecore-math` to
+`ADVANCE_STEP_PT`), `typecore-math` writes italic corrections to seven decimals of an em, and
+`crates/typecore-math/tests/cambria_measured/wrap.rs` sets every box whose glyphs all reached
 the page and compares its lines and every step with these readings.

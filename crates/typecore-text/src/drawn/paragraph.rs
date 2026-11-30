@@ -3,8 +3,8 @@
 //! hung beside its first line (the paragraph half of SlideGlance 1's
 //! `render_text_body_as_path`).
 
-use slideglance_font::text_measurer::FaceLine;
-use slideglance_font::text_model::{Paragraph, ParagraphAlignment, RunProperties, TextRun};
+use typecore_font::text_measurer::FaceLine;
+use typecore_font::text_model::{Paragraph, ParagraphAlignment, RunProperties, TextRun};
 
 use super::BlankLine;
 use super::lines::{Body, Flow};

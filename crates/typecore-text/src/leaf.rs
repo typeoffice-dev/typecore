@@ -7,7 +7,7 @@
 //! before its commit is built reckons them through the same functions, so the words drawn while
 //! composing are the words the build draws after the commit.
 
-use slideglance_font::text_model::{AutoFit, TextBody};
+use typecore_font::text_model::{AutoFit, TextBody};
 use typecore_model::geometry::of_choice;
 use typecore_model::resolve::AppliedShape;
 

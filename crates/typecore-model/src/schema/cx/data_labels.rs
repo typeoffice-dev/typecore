@@ -27,7 +27,7 @@ pub struct DataLabels {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DataLabelPos, "cx:ST_DataLabelPos", { BestFit => "bestFit", B => "b", Ctr => "ctr", InBase => "inBase", InEnd => "inEnd", L => "l", OutEnd => "outEnd", R => "r", T => "t" });
+typecore_ooxml::token_enum!(DataLabelPos, "cx:ST_DataLabelPos", { BestFit => "bestFit", B => "b", Ctr => "ctr", InBase => "inBase", InEnd => "inEnd", L => "l", OutEnd => "outEnd", R => "r", T => "t" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_NumberFormat")]
@@ -126,7 +126,7 @@ pub struct ParentLabelLayout {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ParentLabelLayout2, "cx:ST_ParentLabelLayout", { None => "none", Banner => "banner", Overlapping => "overlapping" });
+typecore_ooxml::token_enum!(ParentLabelLayout2, "cx:ST_ParentLabelLayout", { None => "none", Banner => "banner", Overlapping => "overlapping" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_RegionLabelLayout")]
@@ -137,7 +137,7 @@ pub struct RegionLabelLayout {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(RegionLabelLayout2, "cx:ST_RegionLabelLayout", { None => "none", BestFitOnly => "bestFitOnly", ShowAll => "showAll" });
+typecore_ooxml::token_enum!(RegionLabelLayout2, "cx:ST_RegionLabelLayout", { None => "none", BestFitOnly => "bestFitOnly", ShowAll => "showAll" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_SeriesElementVisibilities")]
@@ -184,9 +184,9 @@ pub struct Geography {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(GeoProjectionType, "cx:ST_GeoProjectionType", { Mercator => "mercator", Miller => "miller", Robinson => "robinson", Albers => "albers" });
+typecore_ooxml::token_enum!(GeoProjectionType, "cx:ST_GeoProjectionType", { Mercator => "mercator", Miller => "miller", Robinson => "robinson", Albers => "albers" });
 
-slideglance_ooxml::token_enum!(GeoMappingLevel, "cx:ST_GeoMappingLevel", { DataOnly => "dataOnly", PostalCode => "postalCode", County => "county", State => "state", CountryRegion => "countryRegion", CountryRegionList => "countryRegionList", World => "world" });
+typecore_ooxml::token_enum!(GeoMappingLevel, "cx:ST_GeoMappingLevel", { DataOnly => "dataOnly", PostalCode => "postalCode", County => "county", State => "state", CountryRegion => "countryRegion", CountryRegionList => "countryRegionList", World => "world" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_GeoCache")]
@@ -253,7 +253,7 @@ pub struct GeoLocationQuery {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(EntityType, "cx:ST_EntityType", { Address => "Address", AdminDistrict => "AdminDistrict", AdminDistrict2 => "AdminDistrict2", AdminDistrict3 => "AdminDistrict3", Continent => "Continent", CountryRegion => "CountryRegion", Locality => "Locality", Ocean => "Ocean", Planet => "Planet", PostalCode => "PostalCode", Region => "Region", Unsupported => "Unsupported" });
+typecore_ooxml::token_enum!(EntityType, "cx:ST_EntityType", { Address => "Address", AdminDistrict => "AdminDistrict", AdminDistrict2 => "AdminDistrict2", AdminDistrict3 => "AdminDistrict3", Continent => "Continent", CountryRegion => "CountryRegion", Locality => "Locality", Ocean => "Ocean", Planet => "Planet", PostalCode => "PostalCode", Region => "Region", Unsupported => "Unsupported" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_GeoLocations")]

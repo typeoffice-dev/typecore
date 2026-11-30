@@ -1,7 +1,7 @@
 //! The legend key a data label draws before its text (`c:showLegendKey`).
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::Item;
+use typecore_color::ResolvedColor;
+use typecore_draw::Item;
 use typecore_text::drawn::label::Anchor;
 
 use super::pt_px;

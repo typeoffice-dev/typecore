@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use slideglance_draw::Link;
+use typecore_draw::Link;
 use typecore_model::parts::{Chart, Diagram, ExtendedChart};
 use typecore_model::relationship::Relationship;
 use typecore_model::schema::a;

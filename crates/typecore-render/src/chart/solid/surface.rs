@@ -11,8 +11,8 @@
 //! (`c:surfaceChart` under `c:rotX` 90) the same sheet seen from above, a square, and
 //! `c:wireframe` the pieces' edges alone in their bands' colours.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::Item;
+use typecore_color::ResolvedColor;
+use typecore_draw::Item;
 
 use super::faces::{
     Budget, Face, Light, SURFACE_AMBIENT, SURFACE_DIFFUSE, SURFACE_VIEW_LIGHT, draw, lit_by,

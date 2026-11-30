@@ -23,7 +23,7 @@ mod shade;
 
 use std::sync::Arc;
 
-use slideglance_draw::{Alpha, Group, ImageData, Item, NodeKey, Picture, Rect};
+use typecore_draw::{Alpha, Group, ImageData, Item, NodeKey, Picture, Rect};
 use typecore_model::element::ElementView;
 use typecore_model::schema::{a, am3d};
 

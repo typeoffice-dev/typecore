@@ -2,9 +2,9 @@
 //! as the words see them, the column they wrap in, the scale they are
 //! drawn at and the default line (SlideGlance 1's `text/body/mod.rs`).
 
-use slideglance_font::text_model::{BodyProperties, TextBody, TextVerticalType, WrapMode};
-use slideglance_font::{Kinsoku, TextMeasurer};
-use slideglance_units::Emu;
+use typecore_font::text_model::{BodyProperties, TextBody, TextVerticalType, WrapMode};
+use typecore_font::{Kinsoku, TextMeasurer};
+use typecore_units::Emu;
 
 use crate::text_block::{
     default_ascender_ratio_of, default_font_size_of, get_default_line_height_ratio,

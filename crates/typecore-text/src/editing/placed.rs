@@ -2,7 +2,7 @@
 //! carets, boxes and underlines carried out of it by the map its element
 //! places it with, so a turned or scaled shape's caret leans with it.
 
-use slideglance_draw::{Affine, Point};
+use typecore_draw::{Affine, Point};
 
 use super::moves::{Cursor, Heading, Unit};
 use super::{Caret, CompositionMark, EditBody, Quad, SelectionRect, TextPos, TextSpan};

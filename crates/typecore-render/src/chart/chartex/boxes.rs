@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use slideglance_draw::{Item, PathBuilder};
+use typecore_draw::{Item, PathBuilder};
 use typecore_model::chartex::{ChartExSeries, QuartileMethod, SeriesLayout, quartile};
 
 use super::axes::{Axes, gap_width};

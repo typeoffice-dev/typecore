@@ -1,7 +1,7 @@
 //! Bar and column charts: clustered, stacked and percent-stacked bars in either direction.
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::Item;
+use typecore_color::ResolvedColor;
+use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartSeries, TickLabelPosition};
 use typecore_text::drawn::label::Anchor;
 

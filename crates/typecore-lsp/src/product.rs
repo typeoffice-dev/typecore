@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use slideglance_font::AppFonts;
 use typecore_doc::Changed;
 use typecore_doc::{Built, DeckFaces, Files};
+use typecore_font::AppFonts;
 use typecore_lang::{ProductLang, Run};
 use typecore_registry::Diagnostic;
 

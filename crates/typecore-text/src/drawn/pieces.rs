@@ -4,14 +4,14 @@
 
 use std::ops::Range;
 
-use slideglance_font::fallback::CharacterGlyphs;
-use slideglance_font::shaping::tracked_advance_px;
-use slideglance_font::text_model::{ParagraphProperties, RunProperties};
-use slideglance_font::{
+use typecore_font::fallback::CharacterGlyphs;
+use typecore_font::shaping::tracked_advance_px;
+use typecore_font::text_model::{ParagraphProperties, RunProperties};
+use typecore_font::{
     FontStyle, TextMeasurer, is_cjk_codepoint, shapes_right_to_left, split_run_by_script,
     visual_chars, visual_order,
 };
-use slideglance_units::Pt;
+use typecore_units::Pt;
 
 use super::{DrawnGlyph, DrawnPiece, MATH_REFUSED, PieceKind};
 use crate::math_measurer::math_markup;
@@ -121,7 +121,7 @@ pub(super) struct Placed {
 /// ([`script_offset_pt`] places it). A run of several scripts is drawn part by part in
 /// visual order, each part from the glyphs the run was shaped into whole,
 /// so the theme face a Han part takes is the one the run's kana or Hangul
-/// chose ([`slideglance_font::ScriptFontContext::fallback_for_run`]); a
+/// chose ([`typecore_font::ScriptFontContext::fallback_for_run`]); a
 /// part the shaper laid right to left stands its characters right to left.
 pub(super) fn place_piece(
     measurer: &dyn TextMeasurer,

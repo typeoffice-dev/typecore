@@ -1,7 +1,7 @@
 //! The theme's text colour and line width on what a chart states nothing for, and the
 //! effects a series or a point states.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartDataPoint, ChartType, TickMark,
 };

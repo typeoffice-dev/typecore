@@ -4,8 +4,8 @@
 //! SlideGlance 1 drew these as SVG `<use>`s of the body; a display list
 //! holds no references, so the body's items are cloned into the copy.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, Fill, FillRule, Filter, FilterSpace, GradientStop, Group, Item, LinearGradient, Mask,
     MaskKind, Paint, Path, PathItem, Point, Primitive, Rect, Spread, Stops,
 };

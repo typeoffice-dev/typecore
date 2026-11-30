@@ -6,7 +6,7 @@ Archive entries are checked twice: the archive itself, then the member taken out
 
 Usage: scripts/fetch-fonts.py [--lock LOCK] [--dest DIR]
 The lock defaults to fonts/fonts.lock; fonts/metric-sources.lock pins the files
-crates/slideglance-font/data/extract-metrics.py reads beyond the app set. The destination
+crates/typecore-font/data/extract-metrics.py reads beyond the app set. The destination
 defaults to $SLIDEGLANCE_FONTS, then target/fonts under the repository.
 """
 

@@ -27,7 +27,7 @@ mod warps;
 
 use std::collections::BTreeMap;
 
-use slideglance_ooxml::Value;
+use typecore_ooxml::Value;
 
 use crate::schema::a;
 

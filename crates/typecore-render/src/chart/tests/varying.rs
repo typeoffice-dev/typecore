@@ -1,8 +1,8 @@
 //! Varied points and their lines, scatter styles and markers, the value axis's scale and
 //! number format, and the theme's text.
 
-use slideglance_color::Rgb;
-use slideglance_draw::Item;
+use typecore_color::Rgb;
+use typecore_draw::Item;
 use typecore_model::chart::{
     ChartAxis, ChartData, ChartDataLabels, ChartLegend, ChartMarker, ChartType, LegendPosition,
     MarkerSymbol, NumberFormat, RadarStyle, ScatterStyle, TickMark,

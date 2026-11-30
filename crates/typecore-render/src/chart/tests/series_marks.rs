@@ -1,8 +1,8 @@
 //! Series lines' width, dash and cap, where data labels stand and how their size and format
 //! draw them, a trendline's legend entry, a filled point's border, and where the axes cross.
 
-use slideglance_color::Rgb;
-use slideglance_draw::{Item, LineCap};
+use typecore_color::Rgb;
+use typecore_draw::{Item, LineCap};
 use typecore_model::chart::{
     AxisCrosses, BarDirection, ChartAxis, ChartData, ChartDataLabels, ChartLegend,
     ChartLegendEntry, ChartTrendline, ChartType, NumberFormat, ScatterStyle,

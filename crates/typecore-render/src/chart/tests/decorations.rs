@@ -2,7 +2,7 @@
 //! trendline labels, the legend's overlay and entries, the data table, blanks and the
 //! bubble chart's own properties.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     BubbleSizeRepresents, ChartAxis, ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint,
     ChartDataTable, ChartErrorBars, ChartLegend, ChartLegendEntry, ChartLines, ChartTrendline,

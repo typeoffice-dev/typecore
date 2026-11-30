@@ -3,10 +3,10 @@
 use super::hangul_wrap_tests::lines;
 use super::tests::make_paragraph_with_props;
 use super::*;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_units::Pt;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_units::Pt;
 
-use slideglance_font::kinsoku::forbids_break_for;
+use typecore_font::kinsoku::forbids_break_for;
 
 /// Every adjacent line pair whose break a kinsoku rule forbids.
 fn kinsoku_violations(out: &[String]) -> Vec<String> {

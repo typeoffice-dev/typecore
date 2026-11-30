@@ -7,7 +7,7 @@
 //! (`external:Book1`), or another slide (`slide:results`). The registry gives the part a
 //! relationship for it and writes the relationship's ID.
 
-use slideglance_image::corrections::Corrections;
+use typecore_image::corrections::Corrections;
 use typecore_model::relationship::{ProductTarget, RelKind, RelTarget};
 
 /// The relationship each referring attribute of a DrawingML element makes, by

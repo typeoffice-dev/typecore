@@ -1,6 +1,6 @@
 //! SlideGlance 1's tests of the lines and bars between a chart's points.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{ChartData, ChartLines, ChartUpDownBars};
 
 use super::{drop_lines, hi_low_lines, up_down_bars};

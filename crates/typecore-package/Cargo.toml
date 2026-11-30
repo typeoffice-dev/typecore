@@ -12,7 +12,7 @@ workspace = true
 
 [dependencies]
 typecore-model.workspace = true
-slideglance-ooxml.workspace = true
+typecore-ooxml.workspace = true
 zip = { workspace = true, features = ["unreserved"] }
 # The inflate backend the ZIP reader decompresses with.
 flate2.workspace = true

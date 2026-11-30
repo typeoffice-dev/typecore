@@ -12,12 +12,12 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use slideglance_font::AppFonts;
 use typecore_author::edit::{Patch, set_variable};
 use typecore_doc::Built;
 use typecore_doc::Changed;
 use typecore_doc::DeckFaces;
 use typecore_doc::Files;
+use typecore_font::AppFonts;
 use typecore_registry::batch::BatchExisting;
 use typecore_registry::variants::{Axis, VariantSelection};
 use typecore_registry::{Code, Diagnostic, Severity, StepName};

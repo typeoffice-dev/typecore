@@ -4,10 +4,10 @@
 
 use std::sync::OnceLock;
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BulletType, ParagraphAlignment, TabStop, TabStopAlignment, TextVerticalType, VerticalAnchor,
 };
-use slideglance_font::{GLYPH_CACHE_BYTES, MemoisingMeasurer, RUN_CACHE_BYTES};
+use typecore_font::{GLYPH_CACHE_BYTES, MemoisingMeasurer, RUN_CACHE_BYTES};
 
 use super::*;
 use crate::drawn::DrawnLine;

@@ -1,7 +1,7 @@
 //! What a request states besides its words: how its words run in the box, and its insets.
 
-use slideglance_font::text_model::{BodyProperties, TextVerticalType};
-use slideglance_units::Emu;
+use typecore_font::text_model::{BodyProperties, TextVerticalType};
+use typecore_units::Emu;
 
 use super::EMU_PER_PX;
 
@@ -38,7 +38,7 @@ pub enum TextFlow {
     /// Lines are turned a quarter (`vert`, `vert270`, `eaVert`, `mongolianVert`): a line
     /// runs down the box, so the column is the box's height, the lines stack across its
     /// width, and each character takes the advance it is drawn with standing in a
-    /// column (`slideglance_font`'s `ColumnMeasurer`).
+    /// column (`typecore_font`'s `ColumnMeasurer`).
     Turned,
     /// Characters stand one under another in columns (`wordArtVert`,
     /// `wordArtVertRtl`): measured as the drawing places them

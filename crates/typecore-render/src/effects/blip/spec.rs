@@ -1,6 +1,6 @@
 //! A blip's colour effects read from the model, colours resolved.
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 use typecore_model::resolve::SchemaColor;
 use typecore_model::schema::a;
 

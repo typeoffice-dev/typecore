@@ -1,0 +1,22 @@
+[package]
+name = "typecore-layout"
+description = "Layout: taffy's flex, grid, block and positioned placement computed into absolute frames, measuring text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libm.workspace = true
+typecore-units.workspace = true
+typecore-model.workspace = true
+typecore-ooxml.workspace = true
+typecore-text.workspace = true
+taffy.workspace = true
+
+[dev-dependencies]
+typecore-font.workspace = true

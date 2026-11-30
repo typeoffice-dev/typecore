@@ -214,7 +214,7 @@ pub struct Grouping {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Grouping2, "c:ST_Grouping", { PercentStacked => "percentStacked", Standard => "standard", Stacked => "stacked" });
+typecore_ooxml::token_enum!(Grouping2, "c:ST_Grouping", { PercentStacked => "percentStacked", Standard => "standard", Stacked => "stacked" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_AreaChartExtensionList")]

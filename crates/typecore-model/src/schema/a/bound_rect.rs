@@ -153,7 +153,7 @@ pub struct AnimationDgmElement {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DgmBuildStep, "a:ST_DgmBuildStep", { Sp => "sp", Bg => "bg" });
+typecore_ooxml::token_enum!(DgmBuildStep, "a:ST_DgmBuildStep", { Sp => "sp", Bg => "bg" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_AnimationChartElement")]
@@ -168,7 +168,7 @@ pub struct AnimationChartElement {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ChartBuildStep, "a:ST_ChartBuildStep", { Category => "category", PtInCategory => "ptInCategory", Series => "series", PtInSeries => "ptInSeries", AllPts => "allPts", GridLegend => "gridLegend" });
+typecore_ooxml::token_enum!(ChartBuildStep, "a:ST_ChartBuildStep", { Category => "category", PtInCategory => "ptInCategory", Series => "series", PtInSeries => "ptInSeries", AllPts => "allPts", GridLegend => "gridLegend" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -225,11 +225,11 @@ pub struct AnimationDgmBuildProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AnimationBuildType, "a:ST_AnimationBuildType", { AllAtOnce => "allAtOnce" });
+typecore_ooxml::token_enum!(AnimationBuildType, "a:ST_AnimationBuildType", { AllAtOnce => "allAtOnce" });
 
-slideglance_ooxml::token_enum!(AnimationDgmOnlyBuildType, "a:ST_AnimationDgmOnlyBuildType", { One => "one", LvlOne => "lvlOne", LvlAtOnce => "lvlAtOnce" });
+typecore_ooxml::token_enum!(AnimationDgmOnlyBuildType, "a:ST_AnimationDgmOnlyBuildType", { One => "one", LvlOne => "lvlOne", LvlAtOnce => "lvlAtOnce" });
 
-slideglance_ooxml::union_value!(AnimationDgmBuildType, "a:ST_AnimationDgmBuildType", { token AnimationBuildType(AnimationBuildType), token AnimationDgmOnlyBuildType(AnimationDgmOnlyBuildType) });
+typecore_ooxml::union_value!(AnimationDgmBuildType, "a:ST_AnimationDgmBuildType", { token AnimationBuildType(AnimationBuildType), token AnimationDgmOnlyBuildType(AnimationDgmOnlyBuildType) });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_AnimationChartBuildProperties")]
@@ -242,9 +242,9 @@ pub struct AnimationChartBuildProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(AnimationChartOnlyBuildType, "a:ST_AnimationChartOnlyBuildType", { Series => "series", Category => "category", SeriesEl => "seriesEl", CategoryEl => "categoryEl" });
+typecore_ooxml::token_enum!(AnimationChartOnlyBuildType, "a:ST_AnimationChartOnlyBuildType", { Series => "series", Category => "category", SeriesEl => "seriesEl", CategoryEl => "categoryEl" });
 
-slideglance_ooxml::union_value!(AnimationChartBuildType, "a:ST_AnimationChartBuildType", { token AnimationBuildType(AnimationBuildType), token AnimationChartOnlyBuildType(AnimationChartOnlyBuildType) });
+typecore_ooxml::union_value!(AnimationChartBuildType, "a:ST_AnimationChartBuildType", { token AnimationBuildType(AnimationBuildType), token AnimationChartOnlyBuildType(AnimationChartOnlyBuildType) });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]

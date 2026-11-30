@@ -15,8 +15,8 @@
 
 pub mod spec;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{
+use typecore_color::ResolvedColor;
+use typecore_draw::{
     ColorMatrix, CompositeOp, DisplayList, Filter, FilterSpace, Group, Input, Item, Opacity,
     Primitive, Rect, Transfer,
 };

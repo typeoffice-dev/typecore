@@ -17,16 +17,16 @@ test-support = ["dep:png"]
 
 [dependencies]
 libm.workspace = true
-slideglance-units.workspace = true
-slideglance-color.workspace = true
+typecore-units.workspace = true
+typecore-color.workspace = true
 typecore-model.workspace = true
-slideglance-font.workspace = true
+typecore-font.workspace = true
 typecore-text.workspace = true
-slideglance-draw.workspace = true
-slideglance-math.workspace = true
-slideglance-emf.workspace = true
-slideglance-image.workspace = true
-slideglance-ooxml.workspace = true
+typecore-draw.workspace = true
+typecore-math.workspace = true
+typecore-emf.workspace = true
+typecore-image.workspace = true
+typecore-ooxml.workspace = true
 roxmltree.workspace = true
 gltf.workspace = true
 base64.workspace = true

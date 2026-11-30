@@ -48,7 +48,7 @@ pub struct BreakBin {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BreakBin2, "m:ST_BreakBin", { Before => "before", After => "after", Repeat => "repeat" });
+typecore_ooxml::token_enum!(BreakBin2, "m:ST_BreakBin", { Before => "before", After => "after", Repeat => "repeat" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_BreakBinSub")]
@@ -59,7 +59,7 @@ pub struct BreakBinSub {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(BreakBinSub2, "m:ST_BreakBinSub", { V => "--", V2 => "-+", V3 => "+-" });
+typecore_ooxml::token_enum!(BreakBinSub2, "m:ST_BreakBinSub", { V => "--", V2 => "-+", V3 => "+-" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_OnOff")]
@@ -70,7 +70,7 @@ pub struct OnOff {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(OnOff2, "m:ST_OnOff", { True => "true", False => "false", On => "on", Off => "off", V0 => "0", V1 => "1" });
+typecore_ooxml::token_enum!(OnOff2, "m:ST_OnOff", { True => "true", False => "false", On => "on", Off => "off", V0 => "0", V1 => "1" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_TwipsMeasure")]
@@ -90,7 +90,7 @@ pub struct OMathJc {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Jc, "m:ST_Jc", { Left => "left", Right => "right", Center => "center", CenterGroup => "centerGroup" });
+typecore_ooxml::token_enum!(Jc, "m:ST_Jc", { Left => "left", Right => "right", Center => "center", CenterGroup => "centerGroup" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -110,7 +110,7 @@ pub struct LimLoc {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LimLoc2, "m:ST_LimLoc", { UndOvr => "undOvr", SubSup => "subSup" });
+typecore_ooxml::token_enum!(LimLoc2, "m:ST_LimLoc", { UndOvr => "undOvr", SubSup => "subSup" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_OMathPara")]
@@ -246,7 +246,7 @@ pub struct TopBot {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TopBot2, "m:ST_TopBot", { Top => "top", Bot => "bot" });
+typecore_ooxml::token_enum!(TopBot2, "m:ST_TopBot", { Top => "top", Bot => "bot" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_Box")]
@@ -364,7 +364,7 @@ pub struct Shp {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(Shp2, "m:ST_Shp", { Centered => "centered", Match => "match" });
+typecore_ooxml::token_enum!(Shp2, "m:ST_Shp", { Centered => "centered", Match => "match" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_EqArr")]
@@ -405,7 +405,7 @@ pub struct YAlign {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(YAlign2, "m:ST_YAlign", { Top => "top", Center => "center", Bottom => "bottom", Bot => "bot" });
+typecore_ooxml::token_enum!(YAlign2, "m:ST_YAlign", { Top => "top", Center => "center", Bottom => "bottom", Bot => "bot" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_SpacingRule")]
@@ -449,7 +449,7 @@ pub struct FType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(FType2, "m:ST_FType", { Bar => "bar", Skw => "skw", Lin => "lin", NoBar => "noBar" });
+typecore_ooxml::token_enum!(FType2, "m:ST_FType", { Bar => "bar", Skw => "skw", Lin => "lin", NoBar => "noBar" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "m:CT_Func")]

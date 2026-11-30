@@ -18,8 +18,8 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, CompositeOp, Input, MorphologyOp, Primitive, Transfer};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, CompositeOp, Input, MorphologyOp, Primitive, Transfer};
 
 use super::chain::{ChainCx, blend_mode, fill_image};
 use super::graph::{Graph, round_2, round_4};

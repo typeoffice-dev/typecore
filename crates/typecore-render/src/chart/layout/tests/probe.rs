@@ -6,9 +6,7 @@
 //! the edge it stands on, and the plot's left edge where no tick labels take room.
 
 use serde_json::Value;
-use slideglance_font::text_measurer::{
-    FaceExtents, FontStyle, HeuristicTextMeasurer, TextMeasurer,
-};
+use typecore_font::text_measurer::{FaceExtents, FontStyle, HeuristicTextMeasurer, TextMeasurer};
 
 use typecore_model::chart::ChartAxis;
 use typecore_text::chart::ChartText;

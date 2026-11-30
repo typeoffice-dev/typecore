@@ -4,7 +4,7 @@
 //!
 //! PowerPoint draws the characters of every run, Latin and digits
 //! included, standing upright, each in a cell whose height is the face's
-//! own ([`slideglance_font::stacked_cell_of`]: 7/6 of its single-line
+//! own ([`typecore_font::stacked_cell_of`]: 7/6 of its single-line
 //! extent, so Malgun Gothic at 18 pt steps 27.94 pt and Yu Gothic 31.62)
 //! whatever the paragraph's line spacing. A column is as wide as its cells
 //! are tall and each character stands centred across it; the next column
@@ -16,10 +16,8 @@
 //! a dash steps down the column by its own advance instead
 //! ([`mark_step`]). Nothing turns.
 
-use slideglance_font::text_model::{Paragraph, RunProperties, TextBody, TextRun, WrapMode};
-use slideglance_font::{
-    FontStyle, Kinsoku, TextMeasurer, east_asian_language, forbids_break_in_run,
-};
+use typecore_font::text_model::{Paragraph, RunProperties, TextBody, TextRun, WrapMode};
+use typecore_font::{FontStyle, Kinsoku, TextMeasurer, east_asian_language, forbids_break_in_run};
 
 use crate::text_block::PX_PER_PT;
 

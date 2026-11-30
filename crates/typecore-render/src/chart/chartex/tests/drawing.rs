@@ -1,7 +1,7 @@
 //! The title and legend a person moved in an extended chart (SlideGlance 1's
 //! `chartex_fallback.rs`).
 
-use slideglance_draw::{Item, Point};
+use typecore_draw::{Item, Point};
 use typecore_model::schema::cx;
 
 use super::{Rig, data_of, plot, space};

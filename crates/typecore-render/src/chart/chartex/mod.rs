@@ -32,9 +32,9 @@ mod squarify;
 #[cfg(test)]
 mod tests;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::{Group, Item, NodeKey};
-use slideglance_font::ChosenFaces;
+use typecore_color::ResolvedColor;
+use typecore_draw::{Group, Item, NodeKey};
+use typecore_font::ChosenFaces;
 use typecore_model::chartex::{ChartExData, ChartExKind, palette as chartex_palette};
 use typecore_model::element::ElementView;
 use typecore_model::relationship::RelTarget;

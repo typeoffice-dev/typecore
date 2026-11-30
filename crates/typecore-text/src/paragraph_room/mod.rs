@@ -26,15 +26,15 @@
 //! measures `marL` and `indent` from the right inset, and `marR` narrows
 //! the column from the left.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     AutoNumScheme, BulletType, Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties,
     TextRun,
 };
-use slideglance_units::{Emu, Pt};
+use typecore_units::{Emu, Pt};
 
 use crate::math_measurer::math_markup;
 use crate::text_block::PX_PER_PT;
-use slideglance_font::text_measurer::{FontStyle, TextMeasurer};
+use typecore_font::text_measurer::{FontStyle, TextMeasurer};
 
 /// Returns true if `props` describes a paragraph with an active bullet:
 /// a character, an auto-number or a picture, but not `<a:buNone/>`.

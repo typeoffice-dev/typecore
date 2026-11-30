@@ -1,7 +1,7 @@
 //! What the editing operations take and answer: places, ranges, carets,
 //! the boxes a selection covers and the underline of a composition.
 
-use slideglance_draw::{Point, Rect};
+use typecore_draw::{Point, Rect};
 
 use crate::writing::Direction;
 

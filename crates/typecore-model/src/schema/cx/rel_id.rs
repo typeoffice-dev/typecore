@@ -11,4 +11,4 @@ pub struct RelId {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ExtensionDropMode, "cx:ST_ExtensionDropMode", { Never => "never", OnModelChange => "onModelChange", OnDataChange => "onDataChange", Always => "always" });
+typecore_ooxml::token_enum!(ExtensionDropMode, "cx:ST_ExtensionDropMode", { Never => "never", OnModelChange => "onModelChange", OnDataChange => "onDataChange", Always => "always" });

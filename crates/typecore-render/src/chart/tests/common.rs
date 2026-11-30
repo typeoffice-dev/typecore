@@ -4,8 +4,8 @@
 
 use std::f64::consts::PI;
 
-use slideglance_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
-use slideglance_draw::PathEl;
+use typecore_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
+use typecore_draw::PathEl;
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartTrendline,
     ChartType, DisplayBlanksAs, NumberFormat, TickMark, TrendlineType,

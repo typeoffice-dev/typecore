@@ -1,8 +1,8 @@
 //! The model's units as the renderer draws them: EMU as CSS pixels at 96
 //! dpi, angles in degrees, percentages as fractions.
 
-use slideglance_ooxml::value::{Angle, Emu, Percent};
-use slideglance_units::{DEFAULT_DPI, EMU_PER_INCH, rotation_to_degrees};
+use typecore_ooxml::value::{Angle, Emu, Percent};
+use typecore_units::{DEFAULT_DPI, EMU_PER_INCH, rotation_to_degrees};
 
 /// EMU in one pixel at the renderer's resolution.
 pub const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;

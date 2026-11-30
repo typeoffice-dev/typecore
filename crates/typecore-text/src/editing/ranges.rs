@@ -2,7 +2,7 @@
 //! paragraph, the underline of an input method's composition, and the
 //! characters around a caret an input method deletes.
 
-use slideglance_draw::Rect;
+use typecore_draw::Rect;
 
 use super::words::words;
 use super::{CompositionMark, EditBody, Quad, SelectionRect, TextPos, TextSpan, point};

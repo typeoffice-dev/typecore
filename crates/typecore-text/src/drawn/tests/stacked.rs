@@ -1,10 +1,10 @@
 //! `wordArtVert`: characters stacked upright in columns (SlideGlance 1's
 //! `text/stacked.rs` tests and the stacked `text/path_mode` tests).
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     ParagraphAlignment, ParagraphProperties, TextVerticalType, VerticalAnchor, WrapMode,
 };
-use slideglance_font::{FontStyle, Kinsoku};
+use typecore_font::{FontStyle, Kinsoku};
 
 use super::*;
 use crate::drawn::layout::is_stacked;
@@ -168,7 +168,7 @@ fn only_the_word_art_verts_stack() {
 
 /// The characters of `text` a table cell's stacked columns `height` by `width` pt draw,
 /// each with its column's left edge, 12 pt Calibri's 17.08 pt cells
-/// ([`slideglance_font::stacked_cell_of`]).
+/// ([`typecore_font::stacked_cell_of`]).
 fn cell_columns(text: &str, height: f64, width: f64, rtl: bool) -> Vec<(char, f64)> {
     const PITCH: f64 = 17.08;
     let chars: Vec<String> = text.chars().map(String::from).collect();
@@ -232,7 +232,7 @@ fn a_stacked_table_cell_stands_a_word_a_column_and_cuts_what_starts_past_it() {
 fn a_word_art_vert_box_stacks_its_glyphs_in_one_upright_column() {
     let measurer = dejavu();
     let drawn = draw_in(&stacked(vec!["HH"]), (960.0, 540.0), &measurer);
-    assert_eq!(drawn.turn, slideglance_draw::Affine::IDENTITY);
+    assert_eq!(drawn.turn, typecore_draw::Affine::IDENTITY);
     let all = pieces(&drawn);
     assert_eq!(all.len(), 2);
     assert!((all[0].glyphs[0].x - all[1].glyphs[0].x).abs() < 0.01);

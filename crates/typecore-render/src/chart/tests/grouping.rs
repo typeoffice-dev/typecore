@@ -2,7 +2,7 @@
 //! categories sit on the axis: SlideGlance 1's chart fidelity tests, each drawing a chart
 //! with a property unstated and stated.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartGrouping, ChartMarker, ChartType, CrossBetween,
     MarkerSymbol, RadarStyle,

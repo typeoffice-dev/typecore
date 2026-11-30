@@ -3,7 +3,7 @@
 //! text objects of a page, and the text they read back to through the
 //! `ToUnicode` map.
 //!
-//! Most of it reads the files `slideglance-pdf` writes and no others:
+//! Most of it reads the files `typecore-pdf` writes and no others:
 //! enough of the grammar for those streams and dictionaries, not a PDF
 //! parser. [`read_glyphs`] is the exception: it reads any page's glyphs
 //! (PowerPoint's Quartz export as well as ours) through a lexer that

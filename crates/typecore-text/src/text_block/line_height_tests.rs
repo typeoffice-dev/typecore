@@ -1,8 +1,8 @@
 use super::{PX_PER_PT, fixed_line_height_pt, get_line_spacing, layout_paragraphs, line_height_pt};
 use crate::text_wrap::WrapColumn;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextRun};
-use slideglance_units::{HundredthPt, Pt};
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextRun};
+use typecore_units::{HundredthPt, Pt};
 
 fn para(percent: Option<f64>, points: Option<HundredthPt>) -> Paragraph {
     let properties = ParagraphProperties {

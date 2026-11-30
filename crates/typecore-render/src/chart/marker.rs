@@ -5,9 +5,9 @@
 //! or no symbol takes the symbol PowerPoint gives the series' place (none on a `filled`
 //! radar), and `picture` draws the marker's own `a:blipFill` picture.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::kurbo::{Circle, Shape as _};
-use slideglance_draw::{Item, Path, PathBuilder};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::kurbo::{Circle, Shape as _};
+use typecore_draw::{Item, Path, PathBuilder};
 use typecore_model::chart::{
     ChartErrorBars, ChartMarker, ChartSeries, ErrorBarDirection, ErrorBarType, ErrorValueType,
     MarkerSymbol,

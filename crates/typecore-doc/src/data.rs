@@ -19,13 +19,13 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Value as Json, json};
-use slideglance_data::{
-    CellOptions, Data, DataError, DataLimits, Header, Problem, REF, Read, Reference, RowRead,
-    Target, is_data_path, kind, parse_reference, read, written_sheet,
-};
 use typecore_author::{
     Arg, DataCall, DataHandle, DataMethod, DataSites, Receiver, RowCall, RowMethod, data_sites,
     position, resolve_import,
+};
+use typecore_data::{
+    CellOptions, Data, DataError, DataLimits, Header, Problem, REF, Read, Reference, RowRead,
+    Target, is_data_path, kind, parse_reference, read, written_sheet,
 };
 use typecore_model::assets::{AssetError, AssetId, DeckFiles};
 use typecore_registry::diagnostic::nearest;

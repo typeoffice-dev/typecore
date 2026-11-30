@@ -189,7 +189,7 @@ fn a_translucent_face_is_drawn_at_its_opacity_and_shows_none_of_itself_under_its
     assert!(out.face_clip.is_some());
     let face = PathItem::filled(
         rect(120.0, 80.0),
-        slideglance_draw::Fill {
+        typecore_draw::Fill {
             paint: Paint::Solid(rgb(0x80_8080)),
             rule: FillRule::NonZero,
         },
@@ -200,11 +200,11 @@ fn a_translucent_face_is_drawn_at_its_opacity_and_shows_none_of_itself_under_its
     };
     let filter = g.filter.as_ref().expect("a filter");
     let alpha = filter.primitives().iter().find_map(|p| match p {
-        slideglance_draw::Primitive::ComponentTransfer { a, .. } => Some(a.clone()),
+        typecore_draw::Primitive::ComponentTransfer { a, .. } => Some(a.clone()),
         _ => None,
     });
     match alpha {
-        Some(slideglance_draw::Transfer::Linear { slope, intercept }) => {
+        Some(typecore_draw::Transfer::Linear { slope, intercept }) => {
             assert!(
                 (slope * 255.0 - 25.0).abs() < 1.5 && intercept.abs() < 1e-9,
                 "{slope}"

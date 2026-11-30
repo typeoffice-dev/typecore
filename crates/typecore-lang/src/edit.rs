@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use slideglance_font::AppFonts;
 use typecore_doc::Changed;
 use typecore_doc::Difference;
 use typecore_doc::Files;
 use typecore_doc::PartMemo;
 use typecore_doc::Work;
 use typecore_doc::profiles;
+use typecore_font::AppFonts;
 use typecore_registry::{Diagnostic, SourceEdit};
 
 use crate::ast::{AstEdit, lower};

@@ -1,6 +1,6 @@
 //! The title and the legend around an extended chart's plot.
 
-use slideglance_draw::{Affine, Group, Item};
+use typecore_draw::{Affine, Group, Item};
 use typecore_model::chartex::{PosAlign, SidePosition};
 use typecore_text::drawn::label::Anchor;
 

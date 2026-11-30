@@ -4,16 +4,16 @@
 
 use std::cell::Cell;
 
-use slideglance_font::decoration::DecorationMetrics;
-use slideglance_font::fallback::RunGlyphs;
-use slideglance_font::text_model::{
+use typecore_font::decoration::DecorationMetrics;
+use typecore_font::fallback::RunGlyphs;
+use typecore_font::text_model::{
     AutoFit, BodyProperties, ParagraphProperties, RunProperties, TextBody, TextRun, VerticalAnchor,
     WrapMode,
 };
-use slideglance_font::{
+use typecore_font::{
     AtomicRunBox, FontStyle, HeuristicTextMeasurer, Kinsoku, StackedCell, TextMeasurer,
 };
-use slideglance_units::Pt;
+use typecore_units::Pt;
 
 use super::{draw_in, paragraph};
 use crate::drawn::layout::body_layout;

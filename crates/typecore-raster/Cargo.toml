@@ -1,0 +1,34 @@
+[package]
+name = "typecore-raster"
+description = "The raster backend: a display list drawn into pixels, for the screen and for PNG"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+typecore-draw.workspace = true
+typecore-color.workspace = true
+typecore-font.workspace = true
+typecore-image.workspace = true
+typecore-text.workspace = true
+vello_cpu.workspace = true
+fearless_simd.workspace = true
+libm.workspace = true
+png.workspace = true
+# The content id the print raster cache keys a picture and a face file by.
+sha2.workspace = true
+blake3.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# A large target drawn on worker threads; wasm32 has none.
+vello_cpu = { workspace = true, features = ["multithreading"] }
+
+[dev-dependencies]
+# A TIFF and a lossless WebP written for the picture tests.
+image.workspace = true
+tiff.workspace = true

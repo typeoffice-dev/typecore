@@ -5,7 +5,7 @@
 //! and the flip that mirrors the element inside its own box, in that order
 //! (SlideGlance 1's `transform.rs` and `affine.rs`).
 
-use slideglance_draw::Affine;
+use typecore_draw::Affine;
 use typecore_model::schema::a;
 
 use crate::units::{degrees, emu_px};
@@ -136,8 +136,8 @@ pub fn upright_picture(rotation: f64, w: f64, h: f64) -> Affine {
 
 #[cfg(test)]
 mod tests {
-    use slideglance_draw::Point;
-    use slideglance_ooxml::value::{Angle, Emu};
+    use typecore_draw::Point;
+    use typecore_ooxml::value::{Angle, Emu};
 
     use super::*;
 

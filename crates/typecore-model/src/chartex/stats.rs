@@ -1,7 +1,7 @@
 //! The statistics a layout computes from its points: histogram bins and quartiles.
 
 use super::data::{BinRule, Binning, DoubleOrAuto, IntervalClosedSide, QuartileMethod};
-use slideglance_units::float::det_powi;
+use typecore_units::float::det_powi;
 
 /// The most histogram bins: a bin narrower than a pixel on any slide is not told apart,
 /// and a deck stating a tiny `binSize` over a wide range would otherwise ask for millions.

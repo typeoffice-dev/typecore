@@ -1,8 +1,8 @@
 //! SlideGlance 1's blip effect tests, asserting primitives where it
 //! asserted filter markup.
 
-use slideglance_color::Rgb;
-use slideglance_draw::{BlendMode, DisplayList};
+use typecore_color::Rgb;
+use typecore_draw::{BlendMode, DisplayList};
 
 use super::*;
 use crate::effects::spec::{Blend, FillOverlay};

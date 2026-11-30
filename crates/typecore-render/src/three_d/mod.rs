@@ -40,8 +40,8 @@ pub(crate) mod words;
 #[cfg(test)]
 mod tests;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, Clip, DrawError, EdgeMode, FillRule, Filter, FilterSpace, Group, Input, Item, Paint,
     Path, PathItem, Primitive, Rect, Stroke, Transfer,
 };

@@ -93,9 +93,9 @@ PowerPoint 16.114 (build 16.114.26101123), macOS 26.1, system and Office languag
   `zh-CN`, and `ko-KR` opens on `′ ″` and holds `￠`.
 
 `readings.json` holds every reading. `EAST_ASIAN_SYMBOLS` and `split_run_by_script` in
-`slideglance-font` give a mark its slot, `crate::resolve` in `slideglance-model` reads a paragraph's
+`typecore-font` give a mark its slot, `crate::resolve` in `slideglance-model` reads a paragraph's
 `defRPr` into a run's chain, `breaks_like_ideograph` in `slideglance-text`'s `text_wrap` and
-`EastAsianBreaking` in `slideglance-font`'s `kinsoku` break the lines; the tests
+`EastAsianBreaking` in `typecore-font`'s `kinsoku` break the lines; the tests
 `the_unread_east_asian_blocks_take_the_slot_powerpoint_gave_their_marks` and
 `a_quote_takes_the_slot_of_the_language_its_chain_gives_the_run` (`east_asian_slot`),
 `a_paragraphs_default_run_properties_stand_between_the_run_and_the_list_style`

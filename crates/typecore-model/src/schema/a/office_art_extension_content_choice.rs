@@ -1,7 +1,7 @@
 //! The schema type `OfficeArtExtensionContentChoice`.
 
 use super::*;
-use slideglance_ooxml::ProductElement;
+use typecore_ooxml::ProductElement;
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice, extension_point = "a:ext")]

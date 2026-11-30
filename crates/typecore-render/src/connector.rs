@@ -8,7 +8,7 @@
 //! geometry's own `a:cxnLst` and a shape in a scaled group) is drawn short of
 //! them in PowerPoint's export (SlideGlance 1's `connector.rs`).
 
-use slideglance_draw::{Group, Item, NodeKey};
+use typecore_draw::{Group, Item, NodeKey};
 use typecore_model::element::{ElementKind, ElementView};
 use typecore_model::resolve::{Source, group_effects};
 

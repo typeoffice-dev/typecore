@@ -2,11 +2,11 @@
 //! glyphs before the warp bends them (SlideGlance 1's `lay_out_lines` and
 //! `outlines_of` of `text/warp_path.rs`).
 
-use slideglance_font::text_model::{ParagraphAlignment, RunProperties, TextBody};
-use slideglance_font::{
+use typecore_font::text_model::{ParagraphAlignment, RunProperties, TextBody};
+use typecore_font::{
     CharacterGlyphs, FontStyle, OutlineCommand, TextMeasurer, glyph_is_coloured, glyph_outline,
 };
-use slideglance_units::Pt;
+use typecore_units::Pt;
 
 use super::LINE_HEIGHT_EM;
 use crate::text_block::PX_PER_PT;

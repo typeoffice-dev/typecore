@@ -1,9 +1,8 @@
 //! What every part of an extended chart is drawn with: its defaults resolved against the
 //! theme, its text, its fills and lines, the boxes around its texts, and the chart space.
 
-use slideglance_color::{Hsl, ResolvedColor, Rgb};
-use slideglance_draw::Item;
-use slideglance_units::float::det_powi;
+use typecore_color::{Hsl, ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::ShapeLook;
 use typecore_model::chartex::{ChartExAxis, ChartExData, ChartExOffset};
 use typecore_model::resolve::{Fill, Theme};
@@ -12,6 +11,7 @@ use typecore_text::chart::{
     ChartText, TextLook, stated_bold, stated_color, stated_face, stated_faces, stated_size_pt,
 };
 use typecore_text::drawn::{label::Anchor, label::LabelRun, label::line_width};
+use typecore_units::float::det_powi;
 
 use crate::chart::context::Env;
 use crate::chart::paint::{circle, line_or, plain_line, rect_path, segment};

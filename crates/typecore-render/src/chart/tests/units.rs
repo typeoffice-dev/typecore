@@ -1,6 +1,6 @@
 //! Display units: what they divide the values by, and where and how their label is drawn.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     BarDirection, BuiltInUnit, ChartAxis, ChartData, ChartType, DisplayUnits, DisplayUnitsLabel,
 };

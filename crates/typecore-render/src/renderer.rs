@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, DisplayList, ImageData, Item, Paint, Rect};
-use slideglance_font::{ChosenFaces, FontFace, FontResolver, FontStep, FontStyle, resolve_styled};
+use typecore_draw::{Affine, DisplayList, ImageData, Item, Paint, Rect};
+use typecore_font::{ChosenFaces, FontFace, FontResolver, FontStep, FontStyle, resolve_styled};
 // `Walk` is also the edit geometry's walk over the shape tree.
-use slideglance_font::Walk as FontWalk;
+use typecore_font::Walk as FontWalk;
 use typecore_model::element::ElementView;
 use typecore_model::resolve::{DrawingDefaults, Palette};
 

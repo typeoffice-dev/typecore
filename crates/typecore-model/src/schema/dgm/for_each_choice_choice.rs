@@ -262,6 +262,6 @@ pub struct StyleDefinitionHeaderLst {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(HorizontalAlignment, "dgm:ST_HorizontalAlignment", { L => "l", Ctr => "ctr", R => "r", None => "none" });
+typecore_ooxml::token_enum!(HorizontalAlignment, "dgm:ST_HorizontalAlignment", { L => "l", Ctr => "ctr", R => "r", None => "none" });
 
-slideglance_ooxml::token_enum!(TextAlignment, "dgm:ST_TextAlignment", { L => "l", Ctr => "ctr", R => "r" });
+typecore_ooxml::token_enum!(TextAlignment, "dgm:ST_TextAlignment", { L => "l", Ctr => "ctr", R => "r" });

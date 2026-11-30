@@ -2,9 +2,9 @@
 //! boxes every later one steps through (SlideGlance 1's `text/layout.rs`,
 //! `text/column_rule.rs` and `first_baseline` of `text/body/mod.rs`).
 
-use slideglance_font::text_model::{Paragraph, TextBody};
-use slideglance_font::{TextMeasurer, is_cjk_codepoint};
-use slideglance_units::Pt;
+use typecore_font::text_model::{Paragraph, TextBody};
+use typecore_font::{TextMeasurer, is_cjk_codepoint};
+use typecore_units::Pt;
 
 use super::layout::stands_east_asian_upright;
 use crate::text_block::{

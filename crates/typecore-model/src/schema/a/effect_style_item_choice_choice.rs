@@ -123,7 +123,7 @@ pub struct FontReference {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(FontCollectionIndex, "a:ST_FontCollectionIndex", { Major => "major", Minor => "minor", None => "none" });
+typecore_ooxml::token_enum!(FontCollectionIndex, "a:ST_FontCollectionIndex", { Major => "major", Minor => "minor", None => "none" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -195,7 +195,7 @@ pub struct ColorMapping {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ColorSchemeIndex, "a:ST_ColorSchemeIndex", { Dk1 => "dk1", Lt1 => "lt1", Dk2 => "dk2", Lt2 => "lt2", Accent1 => "accent1", Accent2 => "accent2", Accent3 => "accent3", Accent4 => "accent4", Accent5 => "accent5", Accent6 => "accent6", Hlink => "hlink", FolHlink => "folHlink" });
+typecore_ooxml::token_enum!(ColorSchemeIndex, "a:ST_ColorSchemeIndex", { Dk1 => "dk1", Lt1 => "lt1", Dk2 => "dk2", Lt2 => "lt2", Accent1 => "accent1", Accent2 => "accent2", Accent3 => "accent3", Accent4 => "accent4", Accent5 => "accent5", Accent6 => "accent6", Hlink => "hlink", FolHlink => "folHlink" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "a:CT_CustomColorList")]
@@ -440,7 +440,7 @@ pub struct TableStyleTextStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(OnOffStyleType, "a:ST_OnOffStyleType", { On => "on", Off => "off", Def => "def" });
+typecore_ooxml::token_enum!(OnOffStyleType, "a:ST_OnOffStyleType", { On => "on", Off => "off", Def => "def" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]

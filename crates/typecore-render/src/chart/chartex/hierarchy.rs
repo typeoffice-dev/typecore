@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
-use slideglance_draw::Item;
-use slideglance_draw::Path;
-use slideglance_draw::kurbo::{Arc, BezPath, Point as KPoint, Vec2};
+use typecore_draw::Item;
+use typecore_draw::Path;
+use typecore_draw::kurbo::{Arc, BezPath, Point as KPoint, Vec2};
 use typecore_model::chartex::{ChartExSeries, ParentLabelLayout, SeriesLayout, SeriesPoints};
 use typecore_text::chart::TextLook;
 use typecore_text::drawn::label::Anchor;

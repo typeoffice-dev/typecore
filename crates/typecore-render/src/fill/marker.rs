@@ -2,13 +2,13 @@
 //! line's open ends: the display list has no markers (SlideGlance 1's
 //! `fill/marker.rs`, which wrote SVG `<marker>`s in user space).
 
-use slideglance_draw::kurbo::{Ellipse, Shape as _};
-use slideglance_draw::{
+use typecore_draw::kurbo::{Ellipse, Shape as _};
+use typecore_draw::{
     Affine, DrawError, Fill, FillRule, Group, Item, LineCap, LineJoin, Paint, Path, PathBuilder,
     PathEl, PathItem, Point, Stroke,
 };
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 
 use crate::spec::OutlineSpec;
 use crate::spec::line::{ArrowEnd, ArrowSize, ArrowType, LineFill};

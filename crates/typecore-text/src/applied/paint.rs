@@ -7,7 +7,7 @@
 //! [`cell_text_paint`] walk a body's paragraphs as [`super::shape_text_body`] and
 //! [`super::cell_text_body`] do, so `paint[p].runs[r]` paints `body.paragraphs[p].runs[r]`.
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 use typecore_model::resolve::{AppliedRun, RunFill, TextChain};
 use typecore_model::resolve::{ColorError, GradientStop, Palette, SchemaColor};
 use typecore_model::schema::{a, ahyp};

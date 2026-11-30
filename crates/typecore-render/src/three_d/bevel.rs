@@ -12,8 +12,8 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, Clip, DrawError, Fill, FillRule, GradientStop, Group, Item, LinearGradient, Paint,
     Path, PathBuilder, PathItem, Point, Spread, Stops, Stroke,
 };

@@ -9,7 +9,7 @@
 
 use std::f64::consts::PI;
 
-use slideglance_draw::{
+use typecore_draw::{
     Affine, DrawError, Fill, FillRule, Group, Item, LinearGradient, Paint, Path, PathItem, Pattern,
     Point, RadialGradient, Rect, Spread, Stops,
 };

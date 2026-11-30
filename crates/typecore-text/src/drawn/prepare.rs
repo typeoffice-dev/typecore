@@ -3,9 +3,9 @@
 //! casing turned into letters and a stacked box stacked (SlideGlance 1's
 //! `prepared_body` and `text/autofit.rs` `snap_scaled_sizes`).
 
-use slideglance_font::caps::resolve_caps_in_tracked;
-use slideglance_font::text_model::{AutoFit, Paragraph, TextBody, WrapMode};
-use slideglance_units::Pt;
+use typecore_font::caps::resolve_caps_in_tracked;
+use typecore_font::text_model::{AutoFit, Paragraph, TextBody, WrapMode};
+use typecore_units::Pt;
 
 use super::layout::{
     is_stacked, lays_out_in_columns, resolve_text_dimensions, stands_east_asian_upright,

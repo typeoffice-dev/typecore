@@ -1,7 +1,7 @@
 use super::{BlockAnchor, BlockBox, LineEnding, place_paragraphs};
-use slideglance_font::kinsoku::Kinsoku;
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
-use slideglance_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextRun};
+use typecore_font::kinsoku::Kinsoku;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties, TextRun};
 
 fn paragraph(runs: &[&str]) -> Paragraph {
     Paragraph {

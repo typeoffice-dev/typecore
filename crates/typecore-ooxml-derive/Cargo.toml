@@ -1,0 +1,19 @@
+[package]
+name = "typecore-ooxml-derive"
+description = "The derive that turns per-field schema bindings into an OOXML codec and a binding table"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
+
+[dependencies]
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"

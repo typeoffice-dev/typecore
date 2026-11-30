@@ -1,0 +1,15 @@
+[package]
+name = "typecore-emf"
+description = "EMF and WMF metafiles: a vector metafile played to SVG, a bitmap-wrap metafile's bitmap lifted out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The vector interpreter; see the crate's module doc for why this one.
+emf-core.workspace = true

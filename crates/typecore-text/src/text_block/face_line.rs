@@ -1,5 +1,5 @@
 //! Lines set by their face's own line, as the text of a diagram's drawing is set
-//! ([`slideglance_font::text_model::BodyProperties::face_lines`]).
+//! ([`typecore_font::text_model::BodyProperties::face_lines`]).
 //!
 //! A text box sets a single-spaced line at 1.2 of its size and divides it by the face's
 //! share above the baseline. A diagram's node text takes the face's own line instead
@@ -16,8 +16,8 @@
 //! 1652 baselines of process and list SmartArts in fourteen faces, held at the top and the
 //! middle, at 80, 90, 100 and 150 % line spacing and 0, 15, 35 and 50 % space after.
 
-use slideglance_font::text_measurer::{FaceExtents, FaceLine, TextMeasurer};
-use slideglance_font::text_model::{Paragraph, RunProperties};
+use typecore_font::text_measurer::{FaceExtents, FaceLine, TextMeasurer};
+use typecore_font::text_model::{Paragraph, RunProperties};
 
 use super::SINGLE_LINE_PITCH_EM;
 use crate::text_wrap::WrappedLine;

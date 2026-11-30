@@ -1,13 +1,11 @@
 //! A run's properties as the font crate measures them, with its links.
 
-use slideglance_font::text_model::{
-    RunProperties, StrikeType, TextCaps, TextOutline, UnderlineType,
-};
-use slideglance_units::{Emu, HundredthPt, Pt};
+use typecore_font::text_model::{RunProperties, StrikeType, TextCaps, TextOutline, UnderlineType};
 use typecore_model::resolve::AppliedRun;
 use typecore_model::resolve::Typeface;
 use typecore_model::resolve::{Applied, Source};
 use typecore_model::schema::a;
+use typecore_units::{Emu, HundredthPt, Pt};
 
 use crate::drawn::SCRIPT_SHARE;
 

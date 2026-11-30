@@ -29,7 +29,7 @@ pub struct PlacedLine {
     /// measurer call per character, which a layout pass pays many times
     /// over for one settled line while probing candidate widths. A
     /// caller that wants them for a *settled* line calls [`line_glyphs`]
-    /// once itself, the way `slideglance-layout`'s final line-placement
+    /// once itself, the way `typecore-layout`'s final line-placement
     /// pass does for the editor's model.
     pub glyphs: Vec<LineGlyph>,
 }
@@ -206,19 +206,19 @@ pub(super) fn line_anchor(
 ) -> (f64, &'static str) {
     let margin_left = para
         .and_then(|p| p.properties.margin_left)
-        .map_or(0.0, slideglance_units::Emu::to_pixels);
+        .map_or(0.0, typecore_units::Emu::to_pixels);
     // `<a:pPr @marR>` takes room off the right of the column, so a
     // line has less of it and a right-aligned line ends further in.
     let margin_right = para
         .and_then(|p| p.properties.margin_right)
-        .map_or(0.0, slideglance_units::Emu::to_pixels);
+        .map_or(0.0, typecore_units::Emu::to_pixels);
     let start_x = at.margin_left + margin_left;
     let column = text_width - margin_left - margin_right;
     let (anchor_x, anchor) = match para.and_then(|p| p.properties.alignment) {
-        Some(slideglance_font::text_model::ParagraphAlignment::Ctr) => {
+        Some(typecore_font::text_model::ParagraphAlignment::Ctr) => {
             (start_x + column / 2.0, "middle")
         }
-        Some(slideglance_font::text_model::ParagraphAlignment::R) => {
+        Some(typecore_font::text_model::ParagraphAlignment::R) => {
             (at.width - at.margin_right - margin_right, "end")
         }
         _ => (start_x, "start"),

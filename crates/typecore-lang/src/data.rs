@@ -9,8 +9,8 @@
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use slideglance_data::{DataLimits, Problem, Value, is_data_path, read as read_data};
 use typecore_author::{data_of, position};
+use typecore_data::{DataLimits, Problem, Value, is_data_path, read as read_data};
 use typecore_doc::Files;
 use typecore_doc::data::{DataFile, DataUse, data_report};
 use typecore_registry::diagnostic::nearest;

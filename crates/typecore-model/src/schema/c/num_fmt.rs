@@ -22,7 +22,7 @@ pub struct DLblPos {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(DLblPos2, "c:ST_DLblPos", { BestFit => "bestFit", B => "b", Ctr => "ctr", InBase => "inBase", InEnd => "inEnd", L => "l", OutEnd => "outEnd", R => "r", T => "t" });
+typecore_ooxml::token_enum!(DLblPos2, "c:ST_DLblPos", { BestFit => "bestFit", B => "b", Ctr => "ctr", InBase => "inBase", InEnd => "inEnd", L => "l", OutEnd => "outEnd", R => "r", T => "t" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_DLblExtensionList")]
@@ -366,7 +366,7 @@ pub struct TrendlineType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TrendlineType2, "c:ST_TrendlineType", { Exp => "exp", Linear => "linear", Log => "log", MovingAvg => "movingAvg", Poly => "poly", Power => "power" });
+typecore_ooxml::token_enum!(TrendlineType2, "c:ST_TrendlineType", { Exp => "exp", Linear => "linear", Log => "log", MovingAvg => "movingAvg", Poly => "poly", Power => "power" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_Order")]
@@ -439,7 +439,7 @@ pub struct ErrDir {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ErrDir2, "c:ST_ErrDir", { X => "x", Y => "y" });
+typecore_ooxml::token_enum!(ErrDir2, "c:ST_ErrDir", { X => "x", Y => "y" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_ErrBarType")]
@@ -450,7 +450,7 @@ pub struct ErrBarType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ErrBarType2, "c:ST_ErrBarType", { Both => "both", Minus => "minus", Plus => "plus" });
+typecore_ooxml::token_enum!(ErrBarType2, "c:ST_ErrBarType", { Both => "both", Minus => "minus", Plus => "plus" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_ErrValType")]
@@ -461,7 +461,7 @@ pub struct ErrValType {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(ErrValType2, "c:ST_ErrValType", { Cust => "cust", FixedVal => "fixedVal", Percentage => "percentage", StdDev => "stdDev", StdErr => "stdErr" });
+typecore_ooxml::token_enum!(ErrValType2, "c:ST_ErrValType", { Cust => "cust", FixedVal => "fixedVal", Percentage => "percentage", StdDev => "stdDev", StdErr => "stdErr" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_ScatterSerExtensionList")]

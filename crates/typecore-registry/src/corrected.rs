@@ -1,6 +1,6 @@
 //! The corrected pictures a build computes: a picture whose `corrections` name no `picture`
 //! of their own draws the one computed from its original
-//! ([`slideglance_image::corrections::correct_file`]), named by
+//! ([`typecore_image::corrections::correct_file`]), named by
 //! [`rels::corrected_path`] and put into the document's assets.
 //!
 //! **Memory and edits.** The picture's bytes are held by the document's asset store like any other
@@ -52,16 +52,14 @@ use std::error::Error;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use slideglance_image::Pixels;
-use slideglance_image::corrections::{
-    CorrectError, Corrections, Preview, correct_file, encode_png,
-};
+use typecore_image::Pixels;
+use typecore_image::corrections::{CorrectError, Corrections, Preview, correct_file, encode_png};
 use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles};
 
 use crate::rels;
 
 /// The bytes of corrected pictures [`Bakes`] holds beside the one used last: a picture at the
-/// pixel budget of `slideglance-image` (4096 by 3072, 48 MiB of RGBA) fits as a PNG, with room
+/// pixel budget of `typecore-image` (4096 by 3072, 48 MiB of RGBA) fits as a PNG, with room
 /// for smaller ones.
 pub const BAKE_BUDGET: usize = 64 * 1024 * 1024;
 

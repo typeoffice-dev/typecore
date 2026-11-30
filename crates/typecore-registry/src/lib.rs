@@ -10,8 +10,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use slideglance_ooxml::TypeBinding;
 use typecore_model::relationship::RelKind;
+use typecore_ooxml::TypeBinding;
 
 pub mod alternate;
 pub mod authored;

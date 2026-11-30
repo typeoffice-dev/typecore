@@ -178,7 +178,7 @@ pub struct MarkerStyle {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(MarkerStyle2, "c:ST_MarkerStyle", { Circle => "circle", Dash => "dash", Diamond => "diamond", Dot => "dot", None => "none", Picture => "picture", Plus => "plus", Square => "square", Star => "star", Triangle => "triangle", X => "x", Auto => "auto" });
+typecore_ooxml::token_enum!(MarkerStyle2, "c:ST_MarkerStyle", { Circle => "circle", Dash => "dash", Diamond => "diamond", Dot => "dot", None => "none", Picture => "picture", Plus => "plus", Square => "square", Star => "star", Triangle => "triangle", X => "x", Auto => "auto" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_MarkerSize")]
@@ -264,7 +264,7 @@ pub struct PictureFormat {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PictureFormat2, "c:ST_PictureFormat", { Stretch => "stretch", Stack => "stack", StackScale => "stackScale" });
+typecore_ooxml::token_enum!(PictureFormat2, "c:ST_PictureFormat", { Stretch => "stretch", Stack => "stack", StackScale => "stackScale" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_PictureStackUnit")]
@@ -423,7 +423,7 @@ pub struct LayoutTarget {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LayoutTarget2, "c:ST_LayoutTarget", { Inner => "inner", Outer => "outer" });
+typecore_ooxml::token_enum!(LayoutTarget2, "c:ST_LayoutTarget", { Inner => "inner", Outer => "outer" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_LayoutMode")]
@@ -434,7 +434,7 @@ pub struct LayoutMode {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LayoutMode2, "c:ST_LayoutMode", { Edge => "edge", Factor => "factor" });
+typecore_ooxml::token_enum!(LayoutMode2, "c:ST_LayoutMode", { Edge => "edge", Factor => "factor" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "c:CT_Double")]

@@ -1,6 +1,6 @@
 //! SlideGlance 1's combination chart tests.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     AxisGroup, ChartAxis, ChartData, ChartGrouping, ChartSeries, ChartSubChart, ChartType,
     CrossBetween,

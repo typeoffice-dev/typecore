@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
-use slideglance_font::text_model::TextWarp;
+use typecore_font::text_model::TextWarp;
 use typecore_model::geometry::{ArcSegment, PathCommand, warp};
 
 /// EMU per pixel at 96 dpi. The guides are evaluated in EMU, the unit the

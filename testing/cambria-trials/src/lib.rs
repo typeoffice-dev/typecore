@@ -16,7 +16,7 @@ use std::slice;
 
 pub use libtest_mimic::Failed;
 use libtest_mimic::{Arguments, Trial};
-use slideglance_math::typeset::MathFace;
+use typecore_math::typeset::MathFace;
 
 /// The collection's file name in the repository's folders.
 const CAMBRIA: &str = "Cambria.ttc";

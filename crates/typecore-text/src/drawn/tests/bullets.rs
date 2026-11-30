@@ -3,8 +3,8 @@
 //! for each margin and indent, the square a picture bullet draws in, and
 //! how auto-numbers count across paragraphs and levels.
 
-use slideglance_font::text_model::{AutoNumScheme, BulletType, ParagraphProperties};
-use slideglance_units::Emu;
+use typecore_font::text_model::{AutoNumScheme, BulletType, ParagraphProperties};
+use typecore_units::Emu;
 
 use crate::paragraph_room::{
     AutoNumCounters, ParagraphColumn, first_line_text_x, picture_bullet_size_px,

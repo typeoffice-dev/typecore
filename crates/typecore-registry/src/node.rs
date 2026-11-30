@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::Serialize;
-use slideglance_ooxml::value::XsdDouble;
+use typecore_ooxml::value::XsdDouble;
 
 /// A prop value as the JSX runtime hands it over. Equality is total: a number equals
 /// another when both are `NaN` or their bits are equal ([`XsdDouble`]), so a tree whose

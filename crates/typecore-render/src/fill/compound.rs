@@ -28,9 +28,9 @@
 //! an arrowhead where PowerPoint stops it ([`line_cut_px`]), so neither a
 //! cap nor the stroke's corners show past a narrow tip.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::kurbo::{self, BezPath, PathEl as KPathEl, Point, Shape as _};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::kurbo::{self, BezPath, PathEl as KPathEl, Point, Shape as _};
+use typecore_draw::{
     Clip, DrawError, EdgeMode, Fill, FillRule, Group, Item, LineCap, Mask, MaskKind, Paint, Path,
     PathBuilder, PathItem, Rect, Stroke,
 };

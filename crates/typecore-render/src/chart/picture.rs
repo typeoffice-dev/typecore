@@ -12,7 +12,7 @@
 //! - `stackScale` repeats it from the base with each copy standing for `pictureStackUnit`
 //!   units of the value axis.
 
-use slideglance_draw::{Clip, EdgeMode, FillRule, Group, Item};
+use typecore_draw::{Clip, EdgeMode, FillRule, Group, Item};
 use typecore_model::chart::{ChartSeries, PictureFormat};
 
 use crate::chart::context::Chart;

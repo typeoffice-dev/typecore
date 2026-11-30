@@ -1,6 +1,6 @@
 //! A cartesian plot's axis lines and labels, and where its axes stand.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition, TickMark,
 };

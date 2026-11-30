@@ -50,7 +50,7 @@ pub(super) fn line_width(
                 measurer,
                 &seg.text,
                 pt,
-                slideglance_font::text_measurer::FontStyle {
+                typecore_font::text_measurer::FontStyle {
                     bold: seg.properties.bold.unwrap_or(false),
                     italic: seg.properties.italic.unwrap_or(false),
                 },

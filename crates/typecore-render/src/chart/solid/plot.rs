@@ -2,7 +2,7 @@
 //! value scale along it, where each category and series stands, its walls and the view it is
 //! fitted into the plot with.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartGrouping, ChartType};
 
 use super::space::{Space, View};

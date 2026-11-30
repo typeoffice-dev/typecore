@@ -2,11 +2,11 @@
 //! and text, in another text format, or with its words as edits not built yet leave them. Each
 //! is one element's overrides, keyed by its element key.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_font::text_model::{Paragraph, RunProperties, TextBody, UnderlineType};
-use slideglance_units::Pt;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_font::text_model::{Paragraph, RunProperties, TextBody, UnderlineType};
 use typecore_model::resolve::AppliedLine;
 use typecore_text::applied::ParagraphPaint;
+use typecore_units::Pt;
 
 use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, OutlineSpec, Paints};

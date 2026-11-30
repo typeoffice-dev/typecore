@@ -1,7 +1,7 @@
 //! Fills painted onto a path, read back from the paints they make.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{
     Affine, DisplayList, Item, Paint, Path, PathEl, Pattern, Picture, Point, Rect, Spread,
 };
 // The product's join value is named apart from the display list's `LineJoin`.

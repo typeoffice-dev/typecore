@@ -1,8 +1,8 @@
 use super::*;
 
-use slideglance_font::kinsoku::Kinsoku;
-use slideglance_font::text_measurer::FontStyle;
-use slideglance_font::text_model::ParagraphProperties;
+use typecore_font::kinsoku::Kinsoku;
+use typecore_font::text_measurer::FontStyle;
+use typecore_font::text_model::ParagraphProperties;
 
 /// Where a top-anchored box with no extra spacing draws a first
 /// baseline of ratio `ratio` at `size` pt, in whole points.
@@ -244,7 +244,7 @@ fn a_space_before_in_points_counts_whole_points() {
     let px = |hundredths: i64| {
         resolve_spacing_px(
             SpacingValue::Pts {
-                value: slideglance_units::HundredthPt::new(hundredths),
+                value: typecore_units::HundredthPt::new(hundredths),
             },
             18.0,
         ) / PX_PER_PT

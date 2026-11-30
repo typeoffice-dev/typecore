@@ -1,7 +1,7 @@
 //! A paragraph's bullet as the font crate draws it: a character, a number, or a
 //! picture read through the part that states it.
 
-use slideglance_font::text_model::{AutoNumScheme, BulletType};
+use typecore_font::text_model::{AutoNumScheme, BulletType};
 use typecore_model::relationship::{RelTarget, Relationship};
 use typecore_model::resolve::Applied;
 use typecore_model::schema::a;

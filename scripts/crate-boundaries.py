@@ -16,7 +16,7 @@ holds or names:
     private = ["slideglance-edit", ...] # crates of a private repository
 
     [pending]                          # crates TypeCORE takes once a later cut is made,
-    "slideglance-raster" = ["slideglance-text"]  # with the product crates each still names
+    "typecore-raster" = ["slideglance-text"]  # with the product crates each still names
 
 A SlideGlance crate is a workspace member or a dependency read from a path or from a git
 repository of one of the table's `git_owners`. The check fails when:

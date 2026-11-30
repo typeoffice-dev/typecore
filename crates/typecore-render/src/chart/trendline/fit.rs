@@ -1,8 +1,8 @@
 //! The six trendline fits over a series' points, the curve's samples and its equation
 //! (SlideGlance 1's `trendline.rs` fits).
 
-use slideglance_units::float::det_powi;
 use typecore_model::chart::{ChartTrendline, TrendlineType};
+use typecore_units::float::det_powi;
 
 use crate::chart::common::values::value_text;
 

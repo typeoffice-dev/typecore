@@ -5,14 +5,14 @@
 //! and Traditional Chinese alike; a Latin or a horizontal body keeps the
 //! plain line-box pitch.
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
     TextVerticalType, VerticalAnchor,
 };
-use slideglance_font::{
+use typecore_font::{
     ColumnMeasurer, FontStyle, HeuristicTextMeasurer, Kinsoku, TextMeasurer, UprightMeasurer,
 };
-use slideglance_units::{Emu, Pt};
+use typecore_units::{Emu, Pt};
 
 use super::{PX_PER_PT, draw_in};
 use crate::drawn::frame::{placement, shifts_of};

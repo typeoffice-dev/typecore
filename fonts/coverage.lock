@@ -1,6 +1,6 @@
 # Which pages of 128 code points each file the chain ends in maps, one bit per page,
 # keyed by the file's pinned SHA-256. Written by the font_coverage example of
-# slideglance-font from the fetched files; a test compares it with their character maps.
+# typecore-font from the fetched files; a test compares it with their character maps.
 
 [[file]]
 file = "STIXTwoMath-Regular.ttf"

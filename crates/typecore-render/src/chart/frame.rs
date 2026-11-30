@@ -3,7 +3,7 @@
 //! display-unit labels, in the order PowerPoint layers them (SlideGlance 1's
 //! `render_chart_in`).
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartType, ShapeLook, TickLabelPosition, TickMark,
 };

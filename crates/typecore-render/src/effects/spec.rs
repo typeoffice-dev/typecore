@@ -2,11 +2,11 @@
 //! `a:effectLst` as its eight optional effects, an `a:effectDag` as its
 //! graph.
 
-use slideglance_color::ResolvedColor;
-use slideglance_ooxml::Value;
-use slideglance_ooxml::value::{Angle, Percent};
+use typecore_color::ResolvedColor;
 use typecore_model::resolve::{Fill, SchemaColor};
 use typecore_model::schema::a;
+use typecore_ooxml::Value;
+use typecore_ooxml::value::{Angle, Percent};
 
 use crate::error::RenderError;
 use crate::spec::fill::states_both_colours;

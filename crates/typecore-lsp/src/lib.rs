@@ -57,10 +57,10 @@ use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use slideglance_font::AppFonts;
 use typecore_doc::Built;
 use typecore_doc::DeckFaces;
 use typecore_doc::Files;
+use typecore_font::AppFonts;
 use typecore_lang::QueryError;
 use typecore_registry::Diagnostic;
 

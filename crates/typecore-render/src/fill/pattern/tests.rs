@@ -1,4 +1,4 @@
-use slideglance_draw::{Item, Paint, Pattern};
+use typecore_draw::{Item, Paint, Pattern};
 
 use super::*;
 use crate::fill::tests::opaque;

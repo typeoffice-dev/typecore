@@ -7,11 +7,11 @@
 pub mod face;
 mod inset;
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 // The model's `Fill` is the shape's resolved fill; the display list's is
 // what a path is painted with.
-use slideglance_draw::Fill as DrawFill;
-use slideglance_draw::{
+use typecore_draw::Fill as DrawFill;
+use typecore_draw::{
     Affine, DrawError, EdgeMode, FillRule, Group, Item, NodeKey, Paint, Path, PathBuilder, PathEl,
     PathItem, Point,
 };

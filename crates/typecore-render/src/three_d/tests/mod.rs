@@ -7,10 +7,8 @@ mod slide;
 mod translucent;
 mod views;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{
-    Clip, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, PathEl, PathItem,
-};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Clip, EdgeMode, FillRule, Item, Paint, Path, PathBuilder, PathEl, PathItem};
 use typecore_model::schema::a;
 
 use super::camera::Placing;

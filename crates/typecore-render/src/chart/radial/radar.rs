@@ -2,8 +2,8 @@
 
 use std::f64::consts::PI;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::Item;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::Item;
 use typecore_model::chart::{MarkerSymbol, RadarStyle};
 use typecore_text::drawn::label::Anchor;
 

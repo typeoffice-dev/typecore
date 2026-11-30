@@ -8,7 +8,7 @@
 # with, and `bytes` is the file's size, from which a group's size is summed.
 # `coverage.lock` beside it pins, for each file the chain ends in, the code point pages the file
 # maps; a change of one of those files regenerates it with scripts/font-coverage.sh, and a test
-# of slideglance-font compares the two.
+# of typecore-font compares the two.
 
 [[file]]
 file = "Carlito-Regular.ttf"

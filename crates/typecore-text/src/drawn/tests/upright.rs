@@ -3,8 +3,8 @@
 //! 1's `emit_cjk_upright` and `kumimoji` tests), for Korean, Japanese,
 //! Simplified and Traditional Chinese alike.
 
-use slideglance_font::text_model::{ParagraphProperties, TextVerticalType};
-use slideglance_font::{
+use typecore_font::text_model::{ParagraphProperties, TextVerticalType};
+use typecore_font::{
     BufferFontResolver, CjkPlatform, FontMapping, PairedTextMeasurer, ScriptFontContext,
 };
 

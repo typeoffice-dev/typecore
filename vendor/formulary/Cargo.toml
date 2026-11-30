@@ -21,7 +21,7 @@
 # upstream package are left out, so the crate example that reads a font
 # from fonts/ is marked no_run. The library keeps the name `formulary`.
 [package]
-name = "slideglance-formulary"
+name = "typecore-formulary"
 version = "0.3.0"
 edition = "2021"
 rust-version = "1.87"

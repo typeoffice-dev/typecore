@@ -11,8 +11,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Cursor, Write};
 
-use slideglance_ooxml::{Opaque, ReadError, Reader, Unknown};
 use typecore_model::ink::unread_units;
+use typecore_ooxml::{Opaque, ReadError, Reader, Unknown};
 
 use limits::is_xml;
 pub mod compound;
@@ -172,7 +172,7 @@ const INKML: &str = "http://www.w3.org/2003/InkML";
 fn root_qname(xml: &[u8]) -> Option<(String, usize)> {
     let mut r = Reader::new(xml);
     let start = r.root().ok()?;
-    let prefix = slideglance_ooxml::NAMESPACES
+    let prefix = typecore_ooxml::NAMESPACES
         .iter()
         .find(|(_, u)| *u == start.uri)
         .map(|(p, _)| *p)?;

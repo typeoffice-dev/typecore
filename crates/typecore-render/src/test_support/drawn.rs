@@ -1,8 +1,8 @@
 //! What a display list holds, as the drawing tests assert it: its paths with their boxes,
 //! fills and lines, its runs of text, and what its groups carry.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, Item, LineCap, Paint, PathEl, Point, Primitive, Rect};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, Item, LineCap, Paint, PathEl, Point, Primitive, Rect};
 
 use crate::fill::tight_bounds;
 

@@ -4,7 +4,7 @@
 //! after a space a line wraps at stands past it, a run of them reaches past
 //! the frame, and alignment leaves them out.
 
-use slideglance_font::text_model::ParagraphAlignment;
+use typecore_font::text_model::ParagraphAlignment;
 
 use super::*;
 use crate::editing::{Affinity, Slot, TextSpan};
@@ -200,7 +200,7 @@ fn a_line_that_does_not_wrap_draws_its_spaces_with_their_advances() {
         vec![paragraph(vec![run("alpha   ", "en-US")])],
         TextVerticalType::Horz,
     );
-    b.body_properties.wrap = slideglance_font::text_model::WrapMode::None;
+    b.body_properties.wrap = typecore_font::text_model::WrapMode::None;
     let e = EditBody::new(&b, &drawn(&b, (60.0, 400.0), &dejavu()));
     let word_end = slot(&e, 0, 4).trail;
     let step = reach(slot(&e, 0, 5));

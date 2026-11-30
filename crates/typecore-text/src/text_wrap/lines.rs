@@ -5,7 +5,7 @@ use super::*;
 /// What lays a paragraph's tokens into lines: the paragraph's runs and every figure of the
 /// column and the paragraph the lines are filled by.
 pub(super) struct Filler<'a> {
-    pub(super) runs: &'a [slideglance_font::text_model::TextRun],
+    pub(super) runs: &'a [typecore_font::text_model::TextRun],
     pub(super) available_width: f64,
     pub(super) first_line_width: f64,
     pub(super) kinsoku: &'a Kinsoku,
@@ -252,7 +252,7 @@ impl ParagraphEnd {
         &self,
         mut lines: Vec<WrappedLine>,
         mut current_line: Vec<Token>,
-        runs: &[slideglance_font::text_model::TextRun],
+        runs: &[typecore_font::text_model::TextRun],
         ruler: &TabRuler,
         prefix_width: &dyn Fn(&Token, &str) -> f64,
     ) -> Vec<WrappedLine> {

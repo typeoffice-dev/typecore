@@ -1,6 +1,6 @@
 //! Stock and surface charts.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::TickMark;
 use typecore_text::drawn::label::Anchor;
 

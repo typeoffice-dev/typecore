@@ -246,7 +246,7 @@ SLACK = 1.0
 BREAK_LATIN, BREAK_EA = "Arial Unicode MS", "Noto Sans CJK JP"
 
 # The code points PowerPoint draws in the East Asian slot outside the East Asian blocks
-# (`EAST_ASIAN_SYMBOLS` in slideglance-font's script.rs) and the quotation marks it draws there
+# (`EAST_ASIAN_SYMBOLS` in typecore-font's script.rs) and the quotation marks it draws there
 # under an East Asian language.
 EA_SYMBOLS = [(0x00A7, 0x00A8), (0x00B0, 0x00B1), (0x00B4, 0x00B4), (0x00D7, 0x00D7),
               (0x00F7, 0x00F7), (0x203C, 0x203C), (0x2047, 0x2049), (0x2122, 0x2122),
@@ -384,7 +384,7 @@ def glued_deck():
                 cols=3, stride=236)
 
 
-# The characters of slideglance-font's kinsoku tables (`predicates.rs`) the decks above do not
+# The characters of typecore-font's kinsoku tables (`predicates.rs`) the decks above do not
 # hold, with the won and pound signs.
 KOREAN_MARKS = ")]}〉》】〕｝〗〙〛｠⟩｣>＞›〞＂＇｀.,!?;:｡､∶・･‥⋯‧•–—―‖╴｜～¨ˇˉ゛゜ﾞﾟゝゞヽヾ〻〳〴〵〃" \
     "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶｧｨｩｪｫｬｭｮｯｰ([{〈《【〔｛〖〘〚｟⟨｢〝‵#＃\\€₽₹₩￦£"

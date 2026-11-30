@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_draw::{Affine, DisplayList, NodeKey, Rect};
+use typecore_draw::{Affine, DisplayList, NodeKey, Rect};
 use typecore_text::drawn::char_boxes::CharBox;
 use typecore_text::drawn::item_breaks::ItemBreakFinding;
 use typecore_text::editing::{EditBody, Placed};

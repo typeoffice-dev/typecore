@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
-use slideglance_ooxml::reference_text;
 use typecore_model::chart::formula::formula_range;
 use typecore_model::parts::{CellValue, Sheet};
+use typecore_ooxml::reference_text;
 
 use crate::node::Prop;
 

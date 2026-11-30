@@ -11,13 +11,13 @@
 
 use std::ops::Range;
 
-use slideglance_font::fallback::RunGlyphs;
-use slideglance_font::text_model::RunProperties;
-use slideglance_font::{
+use ttf_parser::GlyphId;
+use typecore_font::fallback::RunGlyphs;
+use typecore_font::text_model::RunProperties;
+use typecore_font::{
     FontFace, TextPart, kumimoji_pieces, shapes_right_to_left, split_by_orientation,
     upright_glyph_centre_of, visual_order,
 };
-use ttf_parser::GlyphId;
 
 use super::pieces::{LETTER_SPACING_TRICK_PAD_EM, is_letter_spacing_trick, place_chars};
 use super::{DrawnGlyph, DrawnPiece, PieceKind};
@@ -223,8 +223,8 @@ fn kumimoji(
     let mut at = start;
     for piece in kumimoji_pieces(&part.text) {
         let (text, digits) = match piece {
-            slideglance_font::KumimojiPiece::Turned(text) => (text, false),
-            slideglance_font::KumimojiPiece::Digits(digits) => (digits, true),
+            typecore_font::KumimojiPiece::Turned(text) => (text, false),
+            typecore_font::KumimojiPiece::Digits(digits) => (digits, true),
         };
         let count = text.chars().count();
         if !digits {

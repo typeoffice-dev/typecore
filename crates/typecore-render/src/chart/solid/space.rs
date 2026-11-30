@@ -6,7 +6,7 @@
 //! 16.114 for Mac's renders of `testing/powerpoint-probes/chart-3d` (`view`, `bars`), the
 //! vector tick marks PowerPoint drew over the 300 dpi picture of each plot.
 
-use slideglance_draw::Point;
+use typecore_draw::Point;
 use typecore_model::chart::{ChartData, ChartType};
 
 use crate::chart::common::pt_px;

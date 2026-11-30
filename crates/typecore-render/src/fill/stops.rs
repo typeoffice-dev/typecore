@@ -3,8 +3,8 @@
 
 use std::f64::consts::PI;
 
-use slideglance_color::{ResolvedColor, Rgb, srgb_decode, srgb_encode};
-use slideglance_draw::{DrawError, GradientStop, Stops};
+use typecore_color::{ResolvedColor, Rgb, srgb_decode, srgb_encode};
+use typecore_draw::{DrawError, GradientStop, Stops};
 
 use crate::spec::GradientSpec;
 use crate::spec::fill::Stop;

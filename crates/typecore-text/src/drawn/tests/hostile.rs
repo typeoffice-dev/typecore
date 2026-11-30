@@ -6,13 +6,13 @@
 //! equation or a capitalised run (SlideGlance 1's
 //! `text/body/hostile_values_tests.rs`).
 
-use slideglance_draw::Affine;
-use slideglance_font::text_model::{
+use typecore_draw::Affine;
+use typecore_font::text_model::{
     AutoFit, BodyProperties, HorizontalOverflow, ParagraphProperties, RunProperties, TextBody,
     TextCaps, TextRun, TextVerticalType, VerticalOverflow, WrapMode,
 };
-use slideglance_font::{HeuristicTextMeasurer, TextMeasurer};
-use slideglance_units::{Emu, Pt};
+use typecore_font::{HeuristicTextMeasurer, TextMeasurer};
+use typecore_units::{Emu, Pt};
 
 use super::{dejavu, draw_in, paragraph};
 use crate::drawn::DrawnBody;

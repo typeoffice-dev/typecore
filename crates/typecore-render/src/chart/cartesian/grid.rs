@@ -1,7 +1,7 @@
 //! A cartesian plot's value scale, its categories' slots, and the category axis's
 //! gridlines and tick marks.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, ChartData, ChartSeries};
 
 use super::axes::category_reversed;

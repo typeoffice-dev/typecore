@@ -3,7 +3,7 @@
 //! consulted, whether it stands in a placeholder, and whether it takes its build unit's
 //! background. The product implements it over its own scopes.
 
-use slideglance_font::text_model::TextBody;
+use typecore_font::text_model::TextBody;
 use typecore_model::element::ElementView;
 use typecore_model::resolve::{Applied, AppliedBody, AppliedShape, Theme};
 use typecore_model::schema::a;

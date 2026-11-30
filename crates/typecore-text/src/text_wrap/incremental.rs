@@ -23,9 +23,9 @@ use std::ptr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use slideglance_font::DrawingFonts;
-use slideglance_font::text_model::{Paragraph, ParagraphProperties, RunProperties};
-use slideglance_units::lru::BytesLru;
+use typecore_font::DrawingFonts;
+use typecore_font::text_model::{Paragraph, ParagraphProperties, RunProperties};
+use typecore_units::lru::BytesLru;
 
 use super::{
     Fill, FillState, Filler, FragmentPieces, LineSegment, PieceSetting, TabRuler, TextMeasurer,

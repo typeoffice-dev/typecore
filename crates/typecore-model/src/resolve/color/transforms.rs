@@ -139,7 +139,7 @@ pub(super) fn missing(element: &'static str, attribute: &str) -> ColorError {
 
 /// A transform amount in 1/1000 of a percent.
 fn per_mille(
-    v: Option<slideglance_ooxml::value::Percent>,
+    v: Option<typecore_ooxml::value::Percent>,
     element: &'static str,
 ) -> Result<PerMille, ColorError> {
     let v = v.ok_or_else(|| missing(element, "val"))?;
@@ -153,7 +153,7 @@ fn per_mille(
 
 /// A transform angle in 1/60000 of a degree.
 fn angle(
-    v: Option<slideglance_ooxml::value::Angle>,
+    v: Option<typecore_ooxml::value::Angle>,
     element: &'static str,
 ) -> Result<Angle60k, ColorError> {
     let v = v.ok_or_else(|| missing(element, "val"))?;
@@ -180,7 +180,7 @@ pub(super) fn hsl_component(
 }
 
 pub(super) fn scrgb_component(
-    v: Option<slideglance_ooxml::value::Percent>,
+    v: Option<typecore_ooxml::value::Percent>,
     attribute: &str,
 ) -> Result<i32, ColorError> {
     let v = v.ok_or_else(|| missing("a:scrgbClr", attribute))?;

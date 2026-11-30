@@ -6,9 +6,9 @@
 //! shaped when it measured the run, at the advances it measured, so the width a chart lays
 //! its labels out by is the width drawn.
 
-use slideglance_font::TextMeasurer;
-use slideglance_font::text_model::RunProperties;
-use slideglance_units::Pt;
+use typecore_font::TextMeasurer;
+use typecore_font::text_model::RunProperties;
+use typecore_units::Pt;
 
 use super::DrawnLine;
 use super::pieces::{Sizing, place_piece, shifted_all, text_width};

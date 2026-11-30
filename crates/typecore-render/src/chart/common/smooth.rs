@@ -1,6 +1,6 @@
 //! The smoothed curve PowerPoint draws through a line's points.
 
-use slideglance_draw::{Path, PathBuilder};
+use typecore_draw::{Path, PathBuilder};
 use typecore_model::chart::ChartSeries;
 
 use crate::chart::paint::pt;

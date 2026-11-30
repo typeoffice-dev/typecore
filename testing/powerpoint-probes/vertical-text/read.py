@@ -13,7 +13,7 @@ Needs PyMuPDF (fitz), numpy and fontTools.
   `horizontal` or `vertical`, by the same figures of the face's own glyphs (the nominal glyph
   and the one its GSUB `vert` feature substitutes) and the glyph PowerPoint's reading of the
   `vert` lookups predicts (`powerpoint`, `vertical_forms` of
-  `crates/slideglance-font/data/extract-metrics.py`), read from the face file found on this
+  `crates/typecore-font/data/extract-metrics.py`), read from the face file found on this
   machine; the font name the PDF records; and each mark's name in the PDF and whether it is
   the name of the glyph the rule predicts (`named_as_rule`, `rule_named`). A box's text is
   FORMS unless it names its own.
@@ -32,7 +32,7 @@ from fontTools.ttLib import TTCollection, TTFont
 DECKS, OUT, DEST = sys.argv[1:4]
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
 _spec = importlib.util.spec_from_file_location(
-    "extract_metrics", os.path.join(REPO, "crates/slideglance-font/data/extract-metrics.py"))
+    "extract_metrics", os.path.join(REPO, "crates/typecore-font/data/extract-metrics.py"))
 extract_metrics = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(extract_metrics)
 BOXES = json.load(open(os.path.join(DECKS, "boxes.json")))

@@ -10,7 +10,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use slideglance_draw::ImageData;
+use typecore_draw::ImageData;
 
 use super::Layout;
 use super::asset::{Asset, AssetError};

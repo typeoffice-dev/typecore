@@ -109,7 +109,7 @@ pub struct OuterShadowEffect {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(RectAlignment, "a:ST_RectAlignment", { Tl => "tl", T => "t", Tr => "tr", L => "l", Ctr => "ctr", R => "r", Bl => "bl", B => "b", Br => "br" });
+typecore_ooxml::token_enum!(RectAlignment, "a:ST_RectAlignment", { Tl => "tl", T => "t", Tr => "tr", L => "l", Ctr => "ctr", R => "r", Bl => "bl", B => "b", Br => "br" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -143,7 +143,7 @@ pub struct PresetShadowEffect {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PresetShadowVal, "a:ST_PresetShadowVal", { Shdw1 => "shdw1", Shdw2 => "shdw2", Shdw3 => "shdw3", Shdw4 => "shdw4", Shdw5 => "shdw5", Shdw6 => "shdw6", Shdw7 => "shdw7", Shdw8 => "shdw8", Shdw9 => "shdw9", Shdw10 => "shdw10", Shdw11 => "shdw11", Shdw12 => "shdw12", Shdw13 => "shdw13", Shdw14 => "shdw14", Shdw15 => "shdw15", Shdw16 => "shdw16", Shdw17 => "shdw17", Shdw18 => "shdw18", Shdw19 => "shdw19", Shdw20 => "shdw20" });
+typecore_ooxml::token_enum!(PresetShadowVal, "a:ST_PresetShadowVal", { Shdw1 => "shdw1", Shdw2 => "shdw2", Shdw3 => "shdw3", Shdw4 => "shdw4", Shdw5 => "shdw5", Shdw6 => "shdw6", Shdw7 => "shdw7", Shdw8 => "shdw8", Shdw9 => "shdw9", Shdw10 => "shdw10", Shdw11 => "shdw11", Shdw12 => "shdw12", Shdw13 => "shdw13", Shdw14 => "shdw14", Shdw15 => "shdw15", Shdw16 => "shdw16", Shdw17 => "shdw17", Shdw18 => "shdw18", Shdw19 => "shdw19", Shdw20 => "shdw20" });
 
 #[derive(Debug, Clone, PartialEq, Ooxml)]
 #[ooxml(choice)]
@@ -462,8 +462,8 @@ pub struct LineProperties {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(LineCap, "a:ST_LineCap", { Rnd => "rnd", Sq => "sq", Flat => "flat" });
+typecore_ooxml::token_enum!(LineCap, "a:ST_LineCap", { Rnd => "rnd", Sq => "sq", Flat => "flat" });
 
-slideglance_ooxml::token_enum!(CompoundLine, "a:ST_CompoundLine", { Sng => "sng", Dbl => "dbl", ThickThin => "thickThin", ThinThick => "thinThick", Tri => "tri" });
+typecore_ooxml::token_enum!(CompoundLine, "a:ST_CompoundLine", { Sng => "sng", Dbl => "dbl", ThickThin => "thickThin", ThinThick => "thinThick", Tri => "tri" });
 
-slideglance_ooxml::token_enum!(PenAlignment, "a:ST_PenAlignment", { Ctr => "ctr", In => "in" });
+typecore_ooxml::token_enum!(PenAlignment, "a:ST_PenAlignment", { Ctr => "ctr", In => "in" });

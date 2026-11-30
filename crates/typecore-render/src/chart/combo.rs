@@ -35,7 +35,7 @@
 //! Measured in PowerPoint 16.113 for Mac on
 //! `SlideGlance/slideglance:testing/corpus/decks/probes/chart-combo.pptx`.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{
     AxisGroup, BarDirection, ChartAxis, ChartData, ChartSeries, ChartSubChart, ChartType,
     CrossBetween, TickLabelPosition, TickMark,

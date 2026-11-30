@@ -253,7 +253,7 @@ impl<'r> Writer<'r> {
         });
         let mut decls = String::new();
         for prefix in std::mem::take(&mut self.prefixes) {
-            match slideglance_ooxml::uri_of(&prefix) {
+            match typecore_ooxml::uri_of(&prefix) {
                 Some(uri) => decls.push_str(&format!(" xmlns:{prefix}=\"{uri}\"")),
                 None => self.finding(
                     Code::PreservedInvalid,

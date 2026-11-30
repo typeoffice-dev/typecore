@@ -13,7 +13,7 @@ use super::points::series_points;
 use crate::chart::{ShapeLook, scheme_rgb};
 use crate::resolve::{ColorError, Palette, Theme};
 use crate::schema::{a, cx};
-use slideglance_ooxml::value::XsdDouble;
+use typecore_ooxml::value::XsdDouble;
 
 const ACCENTS: [&str; 6] = [
     "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",

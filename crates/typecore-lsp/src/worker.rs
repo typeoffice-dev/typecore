@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use lsp_server::RequestId;
-use slideglance_font::AppFonts;
 use typecore_doc::Built;
 use typecore_doc::Changed;
 use typecore_doc::{Files, is_module};
+use typecore_font::AppFonts;
 use typecore_registry::{Child, Diagnostic, Node};
 
 use super::{Analysed, Host, LspProduct, RenderFormat, RenderResult, base64};

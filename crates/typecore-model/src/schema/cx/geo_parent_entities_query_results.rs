@@ -71,7 +71,7 @@ pub struct Statistics {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(QuartileMethod, "cx:ST_QuartileMethod", { Inclusive => "inclusive", Exclusive => "exclusive" });
+typecore_ooxml::token_enum!(QuartileMethod, "cx:ST_QuartileMethod", { Inclusive => "inclusive", Exclusive => "exclusive" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_Subtotals")]
@@ -155,7 +155,7 @@ pub struct NumericDimension {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(NumericDimensionType, "cx:ST_NumericDimensionType", { Val => "val", X => "x", Y => "y", Size => "size", ColorVal => "colorVal" });
+typecore_ooxml::token_enum!(NumericDimensionType, "cx:ST_NumericDimensionType", { Val => "val", X => "x", Y => "y", Size => "size", ColorVal => "colorVal" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_NumericLevel")]
@@ -198,7 +198,7 @@ pub struct StringDimension {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(StringDimensionType, "cx:ST_StringDimensionType", { Cat => "cat", ColorStr => "colorStr", EntityId => "entityId" });
+typecore_ooxml::token_enum!(StringDimensionType, "cx:ST_StringDimensionType", { Cat => "cat", ColorStr => "colorStr", EntityId => "entityId" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_StringLevel")]
@@ -366,7 +366,7 @@ pub struct PageSetup {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(PageOrientation, "cx:ST_PageOrientation", { Default => "default", Portrait => "portrait", Landscape => "landscape" });
+typecore_ooxml::token_enum!(PageOrientation, "cx:ST_PageOrientation", { Default => "default", Portrait => "portrait", Landscape => "landscape" });
 
 #[derive(Debug, Clone, Default, PartialEq, Ooxml)]
 #[ooxml(ct = "cx:CT_Gridlines")]
@@ -399,4 +399,4 @@ pub struct TickMarks {
     pub unknown: Unknown,
 }
 
-slideglance_ooxml::token_enum!(TickMarksType, "cx:ST_TickMarksType", { In => "in", Out => "out", Cross => "cross", None => "none" });
+typecore_ooxml::token_enum!(TickMarksType, "cx:ST_TickMarksType", { In => "in", Out => "out", Cross => "cross", None => "none" });

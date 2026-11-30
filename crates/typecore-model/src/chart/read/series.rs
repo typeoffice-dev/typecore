@@ -1,6 +1,6 @@
 //! One series read: its caches, its colour and what it carries.
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 
 use crate::chart::data::{ChartType, ShapeLook};
 use crate::chart::series::ChartSeries;

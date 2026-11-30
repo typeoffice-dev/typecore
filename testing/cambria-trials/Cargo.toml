@@ -10,7 +10,7 @@ description = "The harness of the trials that set equations in PowerPoint's Camb
 
 [dependencies]
 libtest-mimic = "0.8"
-slideglance-math = { path = "../../crates/slideglance-math" }
+typecore-math = { path = "../../crates/typecore-math" }
 
 [lints.rust]
 unsafe_code = "forbid"

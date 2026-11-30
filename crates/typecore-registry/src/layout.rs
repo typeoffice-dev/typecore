@@ -3,7 +3,7 @@
 //! `Style`; and the identities of a part's layout tree.
 //!
 //! A value is CSS syntax with authored lengths and is read by taffy's own parser through
-//! `slideglance_layout::css`; a bare number is EMU. CSS shorthands taffy's parser does not
+//! `typecore_layout::css`; a bare number is EMU. CSS shorthands taffy's parser does not
 //! take (`padding`, `margin` and `inset` with one to four values, `gap` with one or two,
 //! `gridRow` and `gridColumn` as `start / end`, `gridTemplateAreas` as quoted rows) are
 //! split here.
@@ -15,9 +15,9 @@ use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use slideglance_layout::LayoutNode;
-use slideglance_layout::css::{CssError, parse};
-use slideglance_layout::taffy::{
+use typecore_layout::LayoutNode;
+use typecore_layout::css::{CssError, parse};
+use typecore_layout::taffy::{
     AlignContent, AlignItems, BoxSizing, Clear, Contain, Dimension, Direction, Display,
     FlexDirection, FlexWrap, Float, GridAutoFlow, GridAutoTracks, GridPlacement, GridTemplateArea,
     GridTemplateAreas, GridTemplateComponent, GridTemplateTracks, LengthPercentage,

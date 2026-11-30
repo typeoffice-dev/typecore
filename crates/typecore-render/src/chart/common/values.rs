@@ -1,8 +1,8 @@
 //! Values as labels draw them, and series stacked, laid out in slots and read through
 //! `c:dispBlanksAs`.
 
-use slideglance_units::float::det_powi;
 use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries, DisplayBlanksAs};
+use typecore_units::float::det_powi;
 
 use crate::chart::numfmt::format_number;
 

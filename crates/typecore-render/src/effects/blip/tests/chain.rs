@@ -1,8 +1,8 @@
 //! The alpha modulation, the colour change, the step table and the group
 //! a filter rides.
 
-use slideglance_color::Rgb;
-use slideglance_draw::{DisplayList, Fill, FillRule, Paint, Path, PathItem};
+use typecore_color::Rgb;
+use typecore_draw::{DisplayList, Fill, FillRule, Paint, Path, PathItem};
 
 use super::*;
 use crate::pixels::ColourChange;

@@ -1,7 +1,7 @@
 //! The lines of an extended chart's column plot: the plot surface's box, the gridlines, and
 //! the axis lines with their tick marks.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::ShapeLook;
 use typecore_model::chartex::TickMarksType;
 

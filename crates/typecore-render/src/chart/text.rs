@@ -3,10 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::ResolvedColor;
-use slideglance_draw::Item;
-use slideglance_font::text_measurer::FaceExtents;
-use slideglance_font::{ScriptFontContext, split_by_script};
+use typecore_color::ResolvedColor;
+use typecore_draw::Item;
+use typecore_font::text_measurer::FaceExtents;
+use typecore_font::{ScriptFontContext, split_by_script};
 use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ManualLayout};
 use typecore_model::resolve::{Palette, Theme};
 use typecore_model::schema::a;
@@ -41,7 +41,7 @@ const UNSTATED_RICH_UNIT_PT: f64 = 18.0;
 /// The faces a chart's text falls back to that are the renderer's choice, not the document's:
 /// [`UNSTATED_BODY_FACE`] and [`UNSTATED_TITLE_FACE`], each unless the theme's minor font or
 /// a text body of the chart states it. The chart's text is measured and drawn with these
-/// asked as names the chain added ([`slideglance_font::ChosenFaces`]), so a face installed on
+/// asked as names the chain added ([`typecore_font::ChosenFaces`]), so a face installed on
 /// the machine never answers them.
 pub(crate) fn chosen_faces(schemes: &Theme<'_>, chart: &ChartData<'_>) -> Vec<&'static str> {
     let mut stated: Vec<String> = chart_bodies(chart)

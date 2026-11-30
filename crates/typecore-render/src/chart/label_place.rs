@@ -19,7 +19,7 @@
 //! turned label (`<a:bodyPr rot>`) stands by the turned box's extent,
 //! centred across the mark.
 
-use slideglance_font::TextMeasurer;
+use typecore_font::TextMeasurer;
 use typecore_model::chart::LabelPosition;
 use typecore_text::drawn::label::Anchor;
 

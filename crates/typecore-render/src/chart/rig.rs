@@ -6,12 +6,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use slideglance_draw::{DisplayList, Item};
-use slideglance_font::{
+use typecore_draw::{DisplayList, Item};
+use typecore_font::{
     BufferFontResolver, CjkPlatform, FontFace, FontMapping, HeuristicTextMeasurer,
     PairedTextMeasurer, ScriptFontContext, TextMeasurer,
 };
-use slideglance_math::typeset::MathFontSource;
+use typecore_math::typeset::MathFontSource;
 use typecore_model::chart::{ChartData, ChartSeries, ChartType};
 use typecore_model::relationship::{RelKind, RelTarget, Relationship};
 use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language};

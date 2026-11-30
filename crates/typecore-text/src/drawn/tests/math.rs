@@ -3,14 +3,14 @@
 //! displayed, and centred by the space after its last line (SlideGlance 1's
 //! `text/math.rs` tests).
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     Paragraph, ParagraphAlignment, ParagraphProperties, RunProperties, TextBody, TextRun,
 };
-use slideglance_font::{FontStyle, HeuristicTextMeasurer, Kinsoku, TextMeasurer};
-use slideglance_math::typeset::{MathFontSource, TypesetOptions, typeset_omml_with};
-use slideglance_units::Pt;
+use typecore_font::{FontStyle, HeuristicTextMeasurer, Kinsoku, TextMeasurer};
+use typecore_math::typeset::{MathFontSource, TypesetOptions, typeset_omml_with};
+use typecore_units::Pt;
 
-use slideglance_font::line_metrics::baseline_on_whole_point_pt;
+use typecore_font::line_metrics::baseline_on_whole_point_pt;
 
 use super::{PX_PER_PT, body, paragraph};
 use crate::drawn::math::paragraph_placement;
@@ -327,7 +327,7 @@ fn a_displayed_equation_is_given_its_column_width_and_nothing_else() {
 }
 
 /// `markup`'s typeset box at `size` pt, as the measurer answers it.
-fn typeset_box(markup: &str, size: f64) -> slideglance_font::AtomicRunBox {
+fn typeset_box(markup: &str, size: f64) -> typecore_font::AtomicRunBox {
     let face = face();
     let measurer = MathMeasurer::new(Box::new(HeuristicTextMeasurer), &face);
     let props = RunProperties {

@@ -10,8 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, DrawError, Path, PathBuilder, Point, Rect};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, DrawError, Path, PathBuilder, Point, Rect};
 
 use crate::polygons::even_odd;
 use typecore_model::geometry::{

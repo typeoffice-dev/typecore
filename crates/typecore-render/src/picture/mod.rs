@@ -19,8 +19,8 @@
 mod broken;
 mod place;
 
-use slideglance_draw::kurbo::{self, BezPath, PathEl, Shape as _};
-use slideglance_draw::{
+use typecore_draw::kurbo::{self, BezPath, PathEl, Shape as _};
+use typecore_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, Item, NodeKey, Path,
     PathItem, Rect,
 };

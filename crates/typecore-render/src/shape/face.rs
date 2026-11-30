@@ -4,7 +4,7 @@
 //! fill drawn as the picture clipped to the geometry (SlideGlance 1's
 //! `shape.rs`).
 
-use slideglance_draw::{
+use typecore_draw::{
     Clip, Coverage, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, Growth, Item, Mask,
     Paint, Path, PathEl, PathItem, Picture, Rect, Snap, Stroke,
 };

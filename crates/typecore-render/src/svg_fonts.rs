@@ -9,7 +9,7 @@
 //! family is available when the resolver answers for its name.
 //!
 //! The backends set an SVG picture's text in the faces of the display list's face table
-//! (`slideglance-image`'s `SvgFonts`), by the families those faces name. So each family list
+//! (`typecore-image`'s `SvgFonts`), by the families those faces name. So each family list
 //! is rewritten to the one face family it resolves to, the faces it resolves to are added to
 //! the face table, and a document holding text gets that default on its root, where every
 //! element without a family of its own inherits it. Family lists are read from the

@@ -10,7 +10,7 @@ mod webp;
 
 use std::str::from_utf8;
 
-use slideglance_units::authored::length_emu;
+use typecore_units::authored::length_emu;
 
 /// The size `bytes` states, in CSS pixels; `None` for a format with no size here, which
 /// the layout sizes from the element's own props.

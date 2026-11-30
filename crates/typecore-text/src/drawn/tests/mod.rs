@@ -23,13 +23,13 @@ mod upright;
 
 use std::sync::Arc;
 
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
 };
-use slideglance_font::{
+use typecore_font::{
     HeuristicTextMeasurer, Kinsoku, OpentypeTextMeasurer, SetFont, TextMeasurer, font_set_measurer,
 };
-use slideglance_units::{Emu, Pt};
+use typecore_units::{Emu, Pt};
 
 use super::{DrawRequest, DrawnBody, DrawnPiece, draw_body};
 
@@ -127,12 +127,12 @@ fn pieces(drawn: &DrawnBody) -> Vec<&DrawnPiece> {
 
 /// A file of the app font set (`$SLIDEGLANCE_FONTS`, or `target/fonts` at
 /// the repository root).
-fn app_font(name: &str) -> slideglance_font::FontFace {
+fn app_font(name: &str) -> typecore_font::FontFace {
     let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
         || std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/fonts")),
         std::path::PathBuf::from,
     );
     let bytes = std::fs::read(dir.join(name))
         .unwrap_or_else(|e| panic!("{name}: {e}; run scripts/fetch-fonts.py"));
-    slideglance_font::FontFace::from_bytes(bytes, 0).expect("the face parses")
+    typecore_font::FontFace::from_bytes(bytes, 0).expect("the face parses")
 }

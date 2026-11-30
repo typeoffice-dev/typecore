@@ -1,7 +1,7 @@
 //! Which axes draw, where their labels stand and how much room they take, the frame's corners
 //! and manual layouts.
 
-use slideglance_color::Rgb;
+use typecore_color::Rgb;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartGrouping, ChartLegend, ChartType, LayoutMode,
     LayoutTarget, LegendPosition, ManualLayout, TickLabelPosition,

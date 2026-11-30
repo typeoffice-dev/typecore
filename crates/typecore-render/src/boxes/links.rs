@@ -7,8 +7,8 @@
 use std::slice;
 use std::sync::Arc;
 
-use slideglance_draw::{Affine, DisplayList, Item, Link, Rect};
-use slideglance_font::FontFace;
+use typecore_draw::{Affine, DisplayList, Item, Link, Rect};
+use typecore_font::FontFace;
 use typecore_text::outline::{MissingFace, covering};
 
 use super::intersection;
@@ -107,8 +107,8 @@ fn walk(
 
 #[cfg(test)]
 mod tests {
-    use slideglance_color::{ResolvedColor, Rgb};
-    use slideglance_draw::{Fill, FillRule, Group, Jump, Paint, Path, PathItem, Run};
+    use typecore_color::{ResolvedColor, Rgb};
+    use typecore_draw::{Fill, FillRule, Group, Jump, Paint, Path, PathItem, Run};
 
     use super::*;
 

@@ -11,7 +11,7 @@ pub(crate) mod line;
 pub(crate) mod points;
 pub(crate) mod scatter;
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ChartSeries};
 
 use super::common::axis::axis_text;

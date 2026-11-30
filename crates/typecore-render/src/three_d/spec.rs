@@ -6,7 +6,7 @@
 //! names none: `orthographicFront`, `threePt` from `t`, `warmMatte`, and a
 //! six point `circle` bevel (SlideGlance 1's parser did the same).
 
-use slideglance_color::ResolvedColor;
+use typecore_color::ResolvedColor;
 use typecore_model::resolve::SchemaColor;
 use typecore_model::schema::a;
 

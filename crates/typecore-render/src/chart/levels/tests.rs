@@ -1,6 +1,6 @@
 //! SlideGlance 1's tests of the multi-level category axis.
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, ChartCategoryLabel, ChartData, TickMark};
 
 use super::{

@@ -10,8 +10,8 @@
 //! edges along its side. A bevel with no extrusion is as deep as its
 //! height. A contour and the text are drawn as on any shape.
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{DrawError, Item, Paint, PathBuilder, PathItem, Stroke};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{DrawError, Item, Paint, PathBuilder, PathItem, Stroke};
 
 use super::camera::Projection;
 use super::{Outline, ThreeD, contour};

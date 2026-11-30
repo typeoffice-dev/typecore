@@ -10,8 +10,8 @@
 
 use std::mem;
 
-use slideglance_draw::{Affine, DrawError, Group, Item, Paint, Path, PathBuilder, Point, Rect};
-use slideglance_font::OutlineCommand;
+use typecore_draw::{Affine, DrawError, Group, Item, Paint, Path, PathBuilder, Point, Rect};
+use typecore_font::OutlineCommand;
 use typecore_model::resolve::AppliedBody;
 use typecore_model::schema::a;
 use typecore_text::outline::{outline_bounds, run_outline};

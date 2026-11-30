@@ -2,9 +2,9 @@
 //! underline's own colour (SlideGlance 1's `build_path_attrs`,
 //! `should_synthesize_bold` and `underline_color`).
 
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{DrawError, Fill, FillRule, Paint, Stroke};
-use slideglance_font::FontFace;
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{DrawError, Fill, FillRule, Paint, Stroke};
+use typecore_font::FontFace;
 use typecore_text::applied::{RunPaint, TextFill};
 
 /// The colour glyphs draw in when no stage of their run states a fill:
@@ -92,7 +92,7 @@ pub(crate) fn solid(color: ResolvedColor) -> Fill {
 
 #[cfg(test)]
 mod tests {
-    use slideglance_color::{ResolvedColor, Rgb};
+    use typecore_color::{ResolvedColor, Rgb};
 
     use super::UNSTATED;
 

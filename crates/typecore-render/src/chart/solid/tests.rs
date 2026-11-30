@@ -1,7 +1,7 @@
 //! The 3D chart's box, faces and columns against PowerPoint 16.114 for Mac's renders of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{
     BarShape, ChartBandFormat, ChartData, ChartGrouping, ChartPictureOptions, ChartType,
     ChartView3d, PictureFormat, ShapeLook,

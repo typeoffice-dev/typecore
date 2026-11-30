@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use slideglance_draw::ImageData;
+use typecore_draw::ImageData;
 use typecore_model::schema::am3d::Model3D;
 
 use super::asset::Asset;

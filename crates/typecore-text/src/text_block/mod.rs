@@ -13,14 +13,14 @@
 //! well, since the renderer draws with the same numbers.
 
 use crate::text_wrap::{LineSegment, WrapColumn, run_has_content};
-use slideglance_font::kinsoku::Kinsoku;
-pub use slideglance_font::line_metrics::{
+use typecore_font::kinsoku::Kinsoku;
+pub use typecore_font::line_metrics::{
     PX_PER_PT, SAME_SHARE, SINGLE_LINE_PITCH_EM, baseline_on_whole_point_pt, default_font_size_of,
     line_ascender_ratio,
 };
-use slideglance_font::text_measurer::{FaceLine, TextMeasurer};
-use slideglance_font::text_model::{Paragraph, RunProperties, SpacingValue, TextBody, TextRun};
-use slideglance_units::Pt;
+use typecore_font::text_measurer::{FaceLine, TextMeasurer};
+use typecore_font::text_model::{Paragraph, RunProperties, SpacingValue, TextBody, TextRun};
+use typecore_units::Pt;
 
 /// The line spacing factor when `<a:lnSpc>` is absent (single spacing).
 pub const DEFAULT_LINE_SPACING: f64 = 1.0;

@@ -1,9 +1,9 @@
-use slideglance_font::text_model::{
+use typecore_font::text_model::{
     BulletFollowsText, ParagraphAlignment, ParagraphProperties, TextRun,
 };
-use slideglance_units::Pt;
+use typecore_units::Pt;
 
-use slideglance_font::text_measurer::HeuristicTextMeasurer;
+use typecore_font::text_measurer::HeuristicTextMeasurer;
 
 use super::*;
 
@@ -298,7 +298,7 @@ fn no_line_runs_past_its_column() {
     let para = make_paragraph(&["abc def"]);
     let m = measurer();
     let whole = m.measure_text_width("abc def", 18.0, FontStyle::default(), None, None);
-    let grid = slideglance_font::shaping::ADVANCE_GRID_PX;
+    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
     let room = (whole / grid).ceil() * grid;
     assert_eq!(wrap_paragraph(&para, room - 0.01, 18.0, 1.0, &m).len(), 2);
     assert_eq!(wrap_paragraph(&para, room, 18.0, 1.0, &m).len(), 1);
@@ -312,7 +312,7 @@ fn no_line_runs_past_its_column() {
 /// from, on the grid or off it.
 #[test]
 fn a_column_sized_from_a_line_holds_it() {
-    let grid = slideglance_font::shaping::ADVANCE_GRID_PX;
+    let grid = typecore_font::shaping::ADVANCE_GRID_PX;
     for width in [290.375, 212.0, 1000.25 * grid, 0.01] {
         let column = column_holding(width);
         assert!(line_room(column) >= width, "{width}: {column}");

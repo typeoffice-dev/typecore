@@ -1,0 +1,312 @@
+//! Each format decoded from a file written for the test, and the budget.
+
+use std::sync::Arc;
+
+use png::{BitDepth, ColorType, Encoder};
+use typecore_draw::SvgOrigin;
+
+use super::*;
+
+pub(super) fn image(format: ImageFormat, bytes: Vec<u8>) -> ImageData {
+    ImageData {
+        format,
+        bytes: Arc::from(bytes),
+        width: 0,
+        height: 0,
+    }
+}
+
+/// A PNG of `width` by `height` in `colour` at `depth`, holding `data`.
+pub(super) fn png_file(
+    width: u32,
+    height: u32,
+    colour: ColorType,
+    depth: BitDepth,
+    data: &[u8],
+    trns: Option<&[u8]>,
+    palette: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = Encoder::new(&mut out, width, height);
+    encoder.set_color(colour);
+    encoder.set_depth(depth);
+    if let Some(p) = palette {
+        encoder.set_palette(p.to_vec());
+    }
+    if let Some(t) = trns {
+        encoder.set_trns(t.to_vec());
+    }
+    let mut writer = encoder.write_header().expect("a header");
+    writer.write_image_data(data).expect("the pixels");
+    writer.finish().expect("the end");
+    out
+}
+
+fn eight(pixels: &Pixels) -> &[u8] {
+    match &pixels.samples {
+        Samples::Eight(v) => v,
+        Samples::Sixteen(_) => panic!("sixteen-bit samples"),
+    }
+}
+
+#[test]
+fn a_png_of_every_colour_type_widens_to_rgba() {
+    let rgb = png_file(
+        2,
+        1,
+        ColorType::Rgb,
+        BitDepth::Eight,
+        &[255, 0, 0, 0, 0, 255],
+        None,
+        None,
+    );
+    let p = decode(&image(ImageFormat::Png, rgb)).expect("an RGB PNG");
+    assert_eq!((p.width, p.height), (2, 1));
+    assert_eq!(eight(&p), [255, 0, 0, 255, 0, 0, 255, 255]);
+
+    let grey_alpha = png_file(
+        1,
+        1,
+        ColorType::GrayscaleAlpha,
+        BitDepth::Eight,
+        &[90, 128],
+        None,
+        None,
+    );
+    let p = decode(&image(ImageFormat::Png, grey_alpha)).expect("a grey PNG");
+    assert_eq!(eight(&p), [90, 90, 90, 128]);
+
+    // A palette with a transparent second entry, at 4 bits a pixel.
+    let palette = png_file(
+        2,
+        1,
+        ColorType::Indexed,
+        BitDepth::Four,
+        &[0x01],
+        Some(&[255, 0]),
+        Some(&[10, 20, 30, 40, 50, 60]),
+    );
+    let p = decode(&image(ImageFormat::Png, palette)).expect("a palette PNG");
+    assert_eq!(eight(&p), [10, 20, 30, 255, 40, 50, 60, 0]);
+}
+
+#[test]
+fn a_sixteen_bit_png_keeps_its_sixteen_bits() {
+    let grey = png_file(
+        2,
+        1,
+        ColorType::Grayscale,
+        BitDepth::Sixteen,
+        &[0x12, 0x34, 0xFF, 0xFF],
+        None,
+        None,
+    );
+    let p = decode(&image(ImageFormat::Png, grey)).expect("a 16-bit PNG");
+    assert_eq!(
+        p.samples,
+        Samples::Sixteen(vec![
+            0x1234, 0x1234, 0x1234, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
+        ])
+    );
+    // 0x1234 is 4660 of 65535: 18.13 levels of 255, rounded to 18.
+    assert_eq!(p.to_rgba8()[..4], [18, 18, 18, 255]);
+}
+
+#[test]
+fn a_jpeg_decodes_to_opaque_rgba_the_same_every_time() {
+    let flat = include_bytes!("../testdata/flat-8x8.jpg").to_vec();
+    let p = decode(&image(ImageFormat::Jpeg, flat.clone())).expect("a JPEG");
+    assert_eq!((p.width, p.height), (8, 8));
+    let px = eight(&p);
+    assert_eq!(px.len(), 8 * 8 * 4);
+    for c in px.as_chunks::<4>().0 {
+        assert!(c[0].abs_diff(200) <= 2 && c[1].abs_diff(100) <= 2 && c[2].abs_diff(50) <= 2);
+        assert_eq!(c[3], 255);
+    }
+    let again = decode(&image(ImageFormat::Jpeg, flat)).expect("a JPEG");
+    assert_eq!(p, again);
+
+    let grey = include_bytes!("../testdata/grey-4x4.jpg").to_vec();
+    let p = decode(&image(ImageFormat::Jpeg, grey)).expect("a grey JPEG");
+    assert!(
+        eight(&p)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|c| c[0] == c[1] && c[1] == c[2] && c[0].abs_diff(90) <= 1 && c[3] == 255)
+    );
+}
+
+/// A GIF whose 1 by 1 frame sits at (1, 0) of a 2 by 1 screen.
+fn offset_gif() -> Vec<u8> {
+    let mut out = Vec::new();
+    {
+        let palette = [255, 0, 0, 0, 0, 255];
+        let mut encoder = gif::Encoder::new(&mut out, 2, 1, &palette).expect("a header");
+        let mut frame = gif::Frame {
+            left: 1,
+            top: 0,
+            width: 1,
+            height: 1,
+            ..gif::Frame::default()
+        };
+        frame.buffer = std::borrow::Cow::Owned(vec![1]);
+        encoder.write_frame(&frame).expect("a frame");
+    }
+    out
+}
+
+#[test]
+fn a_gifs_first_frame_is_laid_where_it_stands_on_a_clear_screen() {
+    let p = decode(&image(ImageFormat::Gif, offset_gif())).expect("a GIF");
+    assert_eq!((p.width, p.height), (2, 1));
+    assert_eq!(eight(&p), [0, 0, 0, 0, 0, 0, 255, 255]);
+}
+
+/// A 2 by 2 BMP of 24 bits a pixel, bottom row first, each row padded to
+/// four bytes.
+fn bmp_file() -> Vec<u8> {
+    let rows: [[u8; 8]; 2] = [
+        // Bottom row: blue, white (BGR order), two bytes of padding.
+        [255, 0, 0, 255, 255, 255, 0, 0],
+        // Top row: red, green.
+        [0, 0, 255, 0, 255, 0, 0, 0],
+    ];
+    let mut out = b"BM".to_vec();
+    out.extend_from_slice(&(54u32 + 16).to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&54u32.to_le_bytes());
+    out.extend_from_slice(&40u32.to_le_bytes());
+    out.extend_from_slice(&2i32.to_le_bytes());
+    out.extend_from_slice(&2i32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&24u16.to_le_bytes());
+    out.extend_from_slice(&[0; 24]);
+    for row in rows {
+        out.extend_from_slice(&row);
+    }
+    out
+}
+
+#[test]
+fn a_bmp_is_read_bottom_up_into_rgba() {
+    let p = decode(&image(ImageFormat::Bmp, bmp_file())).expect("a BMP");
+    assert_eq!((p.width, p.height), (2, 2));
+    assert_eq!(
+        eight(&p),
+        [
+            255, 0, 0, 255, 0, 255, 0, 255, // red, green
+            0, 0, 255, 255, 255, 255, 255, 255, // blue, white
+        ]
+    );
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// One PNG chunk of `kind` holding `body`, appended to `out`.
+pub(super) fn chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
+    out.extend_from_slice(&u32::try_from(body.len()).expect("small").to_be_bytes());
+    let mut covered = kind.to_vec();
+    covered.extend_from_slice(body);
+    out.extend_from_slice(&covered);
+    out.extend_from_slice(&crc32(&covered).to_be_bytes());
+}
+
+/// A PNG whose header states `width` by `height` and holds one empty data
+/// chunk: a few dozen bytes that claim a huge picture.
+pub(super) fn png_claiming(width: u32, height: u32) -> Vec<u8> {
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, *b"IHDR", &header);
+    chunk(&mut out, *b"IDAT", &[]);
+    chunk(&mut out, *b"IEND", &[]);
+    out
+}
+
+#[test]
+fn a_side_past_the_largest_is_refused_and_a_huge_claim_with_no_pixels_is_malformed() {
+    let claim = png_claiming(65_536, 2);
+    assert!(claim.len() < 100);
+    assert_eq!(
+        decode(&image(ImageFormat::Png, claim)),
+        Err(ImageError::TooLarge {
+            width: 65_536,
+            height: 2
+        })
+    );
+    // Decoded reduced, row by row: the missing rows are found missing.
+    assert!(matches!(
+        decode(&image(ImageFormat::Png, png_claiming(65_535, 65_535))),
+        Err(ImageError::Malformed(_))
+    ));
+    assert!(matches!(
+        decode(&image(ImageFormat::Png, png_claiming(0, 4))),
+        Err(ImageError::Empty | ImageError::Malformed(_))
+    ));
+}
+
+#[test]
+fn decoded_pixels_pass_through_and_premultiplied_ones_are_straightened() {
+    let straight =
+        ImageData::rgba8(1, 1, Alpha::Straight, Arc::from(vec![10, 20, 30, 128])).expect("pixels");
+    assert_eq!(
+        decode(&straight).map(|p| p.samples),
+        Ok(Samples::Eight(vec![10, 20, 30, 128]))
+    );
+    let premultiplied =
+        ImageData::rgba8(1, 1, Alpha::Premultiplied, Arc::from(vec![64, 0, 128, 128]))
+            .expect("pixels");
+    assert_eq!(
+        decode(&premultiplied).map(|p| p.samples),
+        Ok(Samples::Eight(vec![128, 0, 255, 128]))
+    );
+}
+
+#[test]
+fn svg_is_not_decoded_into_pixels_and_a_broken_file_says_so() {
+    assert_eq!(
+        decode(&image(ImageFormat::Svg(SvgOrigin::Blip), b"x".to_vec())),
+        Err(ImageError::Unsupported(ImageFormat::Svg(SvgOrigin::Blip)))
+    );
+    for format in [
+        ImageFormat::Png,
+        ImageFormat::Jpeg,
+        ImageFormat::Gif,
+        ImageFormat::Bmp,
+        ImageFormat::Tiff,
+        ImageFormat::Webp,
+    ] {
+        assert!(matches!(
+            decode(&image(format, b"not a picture".to_vec())),
+            Err(ImageError::Malformed(_))
+        ));
+    }
+}
+
+#[test]
+fn pixels_become_a_display_list_image() {
+    let p = Pixels {
+        width: 1,
+        height: 1,
+        samples: Samples::Sixteen(vec![0xFFFF, 0x8000, 0, 0xFFFF]),
+    };
+    let data = p.into_image_data().expect("an image");
+    assert_eq!(data.format, ImageFormat::Rgba8(Alpha::Straight));
+    assert_eq!(&*data.bytes, [255, 128, 0, 255]);
+}

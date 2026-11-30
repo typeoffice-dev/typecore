@@ -5,7 +5,7 @@
 //! The rules cited as `chartex-drawing` were read from PowerPoint 16.114 for Mac's PDF of
 //! `testing/powerpoint-probes/chartex-drawing` (a column chart 888 by 468 pt).
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chartex::{
     AxisScaling, AxisUnit, ChartExAxis, ChartExData, ChartExOffset, DoubleOrAuto,
 };

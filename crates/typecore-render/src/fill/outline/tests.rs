@@ -1,5 +1,5 @@
-use slideglance_color::{ResolvedColor, Rgb};
-use slideglance_draw::{Affine, LineCap, LineJoin, Paint, Path, PathEl, Point, Rect};
+use typecore_color::{ResolvedColor, Rgb};
+use typecore_draw::{Affine, LineCap, LineJoin, Paint, Path, PathEl, Point, Rect};
 
 use super::*;
 use crate::fill::pattern::pattern_paint;

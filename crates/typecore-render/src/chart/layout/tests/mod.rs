@@ -2,7 +2,7 @@
 //! same chart (the probe document's plot area, legend and title fills read back from its PDF),
 //! the text measured by the heuristic measurer SlideGlance 1 measured with.
 
-use slideglance_color::{ResolvedColor, Rgb};
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartCategoryLabel, ChartData, ChartDataTable, ChartLegend,
     ChartSeries, ChartType, LegendPosition,

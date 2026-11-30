@@ -3,7 +3,7 @@
 
 use std::f64::consts::PI;
 
-use slideglance_draw::Item;
+use typecore_draw::Item;
 use typecore_model::chart::{ChartData, OfPieSplitType, OfPieType};
 
 use super::wedge;

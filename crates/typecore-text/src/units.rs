@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use slideglance_font::text_model::Paragraph;
+use typecore_font::text_model::Paragraph;
 
 use crate::editing::each_char_a_word;
 use crate::editing::{words::grapheme_bounds, words::words};
