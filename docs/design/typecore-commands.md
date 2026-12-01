@@ -3,7 +3,7 @@
 명령과 도구 계약은 제품이 명령 표와 메뉴 막대에 무엇을 더하는지와 공유 라이브러리가 모든 앱에 무엇을 제공하는지 정한다. 명령 하나는
 표의 행 하나이고, 메뉴 막대, 바로 가기 키, 명령 검색, 웹에 넣은 화면의 프로토콜이 같은 행을 읽는다. 앱의 이름과 위치(앱 자료 폴더, 번들 식별자,
 파일 이름)도 제품이 이 공유 계약으로 준다. 편집기에만 있는 틀과 그 계약은 편집기 저장소의 설계 문서가 정한다. 공유 범위는
-[typecore.md](typecore.md), 뷰어의 명령과 화면은 [viewer.md](viewer.md), 에이전트 연결은 [agent-authoring.md](agent-authoring.md)가
+[typecore.md](typecore.md), 뷰어의 명령과 화면은 [viewer.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/viewer.md), 에이전트 연결은 [agent-authoring.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/agent-authoring.md)가
 정한다.
 
 ## TypeSlides와 TypePages의 요구
@@ -14,7 +14,7 @@
   `Input::{Chord(Chord), Click, ShapeClick, …}`, `Chord{key, command, alt, shift}`, `When{views, over_pages, needs: Need}`,
   `Group::{Presentation, View, Show}`, `MenuSpec`, `MenuRole::Help`, `ELEMENT_MENU`, `SLIDE_MENU`. 사용 가능 여부는 선언(`When`)으로 정한다.
 - 메뉴 막대: 뷰어는 자기 `MENU_BAR`를 데스크톱 앱에서 `muda`로 만든다.
-- MCP 도구의 이름은 [agent-authoring.md](agent-authoring.md)의 표를 따른다.
+- MCP 도구의 이름은 [agent-authoring.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/agent-authoring.md)의 표를 따른다.
 - 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `slideglance_session::SLIDEGLANCE`),
   쓰기 잠금 `.slideglance/lock`, 빌드 스크립트가 `typecore-about-build`에 넘기는 정보 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
   문서 형식.
