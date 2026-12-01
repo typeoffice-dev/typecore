@@ -1,0 +1,1008 @@
+[
+ {
+  "case": "ko_spaced",
+  "lang": "ko-KR",
+  "text": "한국어 문장을 단어로 나눕니다.",
+  "characters": 17,
+  "words": [
+   "한국어 ",
+   "문장을 ",
+   "단어로 ",
+   "나눕니다",
+   "."
+  ],
+  "starts": [
+   0,
+   4,
+   8,
+   12,
+   16
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "ko_unspaced",
+  "lang": "ko-KR",
+  "text": "대한민국국회의사당에서회의합니다",
+  "characters": 16,
+  "words": [
+   "대한민국국회의사당에서회의합니다"
+  ],
+  "starts": [
+   0
+  ],
+  "word_count": 1
+ },
+ {
+  "case": "ko_latin",
+  "lang": "ko-KR",
+  "text": "SlideGlance로 PPTX를 만든다",
+  "characters": 22,
+  "words": [
+   "SlideGlance",
+   "로 ",
+   "PPTX",
+   "를 ",
+   "만든다"
+  ],
+  "starts": [
+   0,
+   11,
+   13,
+   17,
+   19
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "ko_digits",
+  "lang": "ko-KR",
+  "text": "2024년 3월 15일, 슬라이드 12장",
+  "characters": 22,
+  "words": [
+   "2024",
+   "년 ",
+   "3",
+   "월 ",
+   "15",
+   "일",
+   ", ",
+   "슬라이드 ",
+   "12",
+   "장"
+  ],
+  "starts": [
+   0,
+   4,
+   6,
+   7,
+   9,
+   11,
+   12,
+   14,
+   19,
+   21
+  ],
+  "word_count": 10
+ },
+ {
+  "case": "ko_punct",
+  "lang": "ko-KR",
+  "text": "「제목」·부제(설명) 끝.",
+  "characters": 14,
+  "words": [
+   "「",
+   "제목",
+   "」·",
+   "부제",
+   "(",
+   "설명",
+   ") ",
+   "끝",
+   "."
+  ],
+  "starts": [
+   0,
+   1,
+   3,
+   5,
+   7,
+   8,
+   10,
+   12,
+   13
+  ],
+  "word_count": 9
+ },
+ {
+  "case": "ko_as_en",
+  "lang": "en-US",
+  "text": "한국어 문장을 단어로 나눕니다.",
+  "characters": 17,
+  "words": [
+   "한국어 ",
+   "문장을 ",
+   "단어로 ",
+   "나눕니다",
+   "."
+  ],
+  "starts": [
+   0,
+   4,
+   8,
+   12,
+   16
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "ja_mixed",
+  "lang": "ja-JP",
+  "text": "日本語の文章を単語に分けます。",
+  "characters": 15,
+  "words": [
+   "日",
+   "本",
+   "語",
+   "の",
+   "文",
+   "章",
+   "を",
+   "単",
+   "語",
+   "に",
+   "分",
+   "け",
+   "ま",
+   "す",
+   "。"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14
+  ],
+  "word_count": 15
+ },
+ {
+  "case": "ja_kana",
+  "lang": "ja-JP",
+  "text": "カタカナとひらがなと漢字の境目",
+  "characters": 15,
+  "words": [
+   "カ",
+   "タ",
+   "カ",
+   "ナ",
+   "と",
+   "ひ",
+   "ら",
+   "が",
+   "な",
+   "と",
+   "漢",
+   "字",
+   "の",
+   "境",
+   "目"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14
+  ],
+  "word_count": 15
+ },
+ {
+  "case": "ja_latin",
+  "lang": "ja-JP",
+  "text": "PowerPointで2024年のスライドを作る",
+  "characters": 24,
+  "words": [
+   "P",
+   "o",
+   "w",
+   "e",
+   "r",
+   "P",
+   "o",
+   "i",
+   "n",
+   "t",
+   "で",
+   "2",
+   "0",
+   "2",
+   "4",
+   "年",
+   "の",
+   "ス",
+   "ラ",
+   "イ",
+   "ド",
+   "を",
+   "作",
+   "る"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23
+  ],
+  "word_count": 24
+ },
+ {
+  "case": "ja_punct",
+  "lang": "ja-JP",
+  "text": "「引用」と、句読点。・中黒",
+  "characters": 13,
+  "words": [
+   "「",
+   "引",
+   "用",
+   "」",
+   "と",
+   "、",
+   "句",
+   "読",
+   "点",
+   "。",
+   "・",
+   "中",
+   "黒"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ],
+  "word_count": 13
+ },
+ {
+  "case": "ja_as_en",
+  "lang": "en-US",
+  "text": "日本語の文章を単語に分けます。",
+  "characters": 15,
+  "words": [
+   "日本語の文章を単語に分けます",
+   "。"
+  ],
+  "starts": [
+   0,
+   14
+  ],
+  "word_count": 2
+ },
+ {
+  "case": "zh_hans",
+  "lang": "zh-CN",
+  "text": "我们使用简体中文编辑幻灯片。",
+  "characters": 14,
+  "words": [
+   "我",
+   "们",
+   "使",
+   "用",
+   "简",
+   "体",
+   "中",
+   "文",
+   "编",
+   "辑",
+   "幻",
+   "灯",
+   "片",
+   "。"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13
+  ],
+  "word_count": 14
+ },
+ {
+  "case": "zh_hans_latin",
+  "lang": "zh-CN",
+  "text": "用PowerPoint编辑2024年的幻灯片",
+  "characters": 22,
+  "words": [
+   "用",
+   "P",
+   "o",
+   "w",
+   "e",
+   "r",
+   "P",
+   "o",
+   "i",
+   "n",
+   "t",
+   "编",
+   "辑",
+   "2",
+   "0",
+   "2",
+   "4",
+   "年",
+   "的",
+   "幻",
+   "灯",
+   "片"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21
+  ],
+  "word_count": 22
+ },
+ {
+  "case": "zh_hant",
+  "lang": "zh-TW",
+  "text": "我們使用繁體中文編輯投影片。",
+  "characters": 14,
+  "words": [
+   "我",
+   "們",
+   "使",
+   "用",
+   "繁",
+   "體",
+   "中",
+   "文",
+   "編",
+   "輯",
+   "投",
+   "影",
+   "片",
+   "。"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13
+  ],
+  "word_count": 14
+ },
+ {
+  "case": "zh_hant_latin",
+  "lang": "zh-TW",
+  "text": "用PowerPoint編輯2024年的投影片",
+  "characters": 22,
+  "words": [
+   "用",
+   "P",
+   "o",
+   "w",
+   "e",
+   "r",
+   "P",
+   "o",
+   "i",
+   "n",
+   "t",
+   "編",
+   "輯",
+   "2",
+   "0",
+   "2",
+   "4",
+   "年",
+   "的",
+   "投",
+   "影",
+   "片"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21
+  ],
+  "word_count": 22
+ },
+ {
+  "case": "zh_as_en",
+  "lang": "en-US",
+  "text": "我们使用简体中文编辑幻灯片。",
+  "characters": 14,
+  "words": [
+   "我们使用简体中文编辑幻灯片",
+   "。"
+  ],
+  "starts": [
+   0,
+   13
+  ],
+  "word_count": 2
+ },
+ {
+  "case": "mixed_all",
+  "lang": "ko-KR",
+  "text": "한글 日本語 中文 English 123",
+  "characters": 21,
+  "words": [
+   "한글 ",
+   "日本語 ",
+   "中文 ",
+   "English ",
+   "123"
+  ],
+  "starts": [
+   0,
+   3,
+   7,
+   10,
+   18
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "en_plain",
+  "lang": "en-US",
+  "text": "Hello, world. It's 3.14 apples and e-mail.",
+  "characters": 42,
+  "words": [
+   "Hello",
+   ", ",
+   "world",
+   ". ",
+   "It's ",
+   "3.14 ",
+   "apples ",
+   "and ",
+   "e-mail",
+   "."
+  ],
+  "starts": [
+   0,
+   5,
+   7,
+   12,
+   14,
+   19,
+   24,
+   31,
+   35,
+   41
+  ],
+  "word_count": 10
+ },
+ {
+  "case": "ja_spaces",
+  "lang": "ja-JP",
+  "text": "日本 語 abc def",
+  "characters": 12,
+  "words": [
+   "日",
+   "本 ",
+   "語 ",
+   "a",
+   "b",
+   "c ",
+   "d",
+   "e",
+   "f"
+  ],
+  "starts": [
+   0,
+   1,
+   3,
+   5,
+   6,
+   7,
+   9,
+   10,
+   11
+  ],
+  "word_count": 9
+ },
+ {
+  "case": "ja_hangul",
+  "lang": "ja-JP",
+  "text": "한국어 문장",
+  "characters": 6,
+  "words": [
+   "한",
+   "국",
+   "어 ",
+   "문",
+   "장"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   4,
+   5
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "zh_spaces",
+  "lang": "zh-CN",
+  "text": "中文 abc 中文",
+  "characters": 9,
+  "words": [
+   "中",
+   "文 ",
+   "a",
+   "b",
+   "c ",
+   "中",
+   "文"
+  ],
+  "starts": [
+   0,
+   1,
+   3,
+   4,
+   5,
+   7,
+   8
+  ],
+  "word_count": 7
+ },
+ {
+  "case": "ko_han_kana",
+  "lang": "ko-KR",
+  "text": "한글日本語カナ漢字",
+  "characters": 9,
+  "words": [
+   "한글日本語カナ漢字"
+  ],
+  "starts": [
+   0
+  ],
+  "word_count": 1
+ },
+ {
+  "case": "en_han_kana",
+  "lang": "en-US",
+  "text": "漢字ひらがなカタカナ漢字",
+  "characters": 12,
+  "words": [
+   "漢字ひらがなカタカナ漢字"
+  ],
+  "starts": [
+   0
+  ],
+  "word_count": 1
+ },
+ {
+  "case": "en_hangul_han",
+  "lang": "en-US",
+  "text": "한글漢字abc",
+  "characters": 7,
+  "words": [
+   "한글漢字",
+   "abc"
+  ],
+  "starts": [
+   0,
+   4
+  ],
+  "word_count": 2
+ },
+ {
+  "case": "en_fullwidth",
+  "lang": "en-US",
+  "text": "ＡＢＣ１２３ａｂｃ　ｄｅｆ",
+  "characters": 13,
+  "words": [
+   "ＡＢＣ",
+   "１２３",
+   "ａｂｃ　",
+   "ｄｅｆ"
+  ],
+  "starts": [
+   0,
+   3,
+   6,
+   10
+  ],
+  "word_count": 4
+ },
+ {
+  "case": "en_alnum",
+  "lang": "en-US",
+  "text": "abc123 v2.0 x_y a/b a.b.c 1,000",
+  "characters": 31,
+  "words": [
+   "abc123 ",
+   "v2.0 ",
+   "x",
+   "_",
+   "y ",
+   "a",
+   "/",
+   "b ",
+   "a",
+   ".",
+   "b",
+   ".",
+   "c ",
+   "1,000"
+  ],
+  "starts": [
+   0,
+   7,
+   12,
+   13,
+   14,
+   16,
+   17,
+   18,
+   20,
+   21,
+   22,
+   23,
+   24,
+   26
+  ],
+  "word_count": 14
+ },
+ {
+  "case": "en_punct_runs",
+  "lang": "en-US",
+  "text": "Wow!? Yes... (ok) [no] \"q\" end",
+  "characters": 30,
+  "words": [
+   "Wow",
+   "!? ",
+   "Yes",
+   "... ",
+   "(",
+   "ok",
+   ") ",
+   "[",
+   "no",
+   "] ",
+   "\"",
+   "q",
+   "\" ",
+   "end"
+  ],
+  "starts": [
+   0,
+   3,
+   6,
+   9,
+   13,
+   14,
+   16,
+   18,
+   19,
+   21,
+   23,
+   24,
+   25,
+   27
+  ],
+  "word_count": 14
+ },
+ {
+  "case": "en_apostrophe",
+  "lang": "en-US",
+  "text": "don't rock'n'roll O’Neil",
+  "characters": 24,
+  "words": [
+   "don't ",
+   "rock'n'roll ",
+   "O’Neil"
+  ],
+  "starts": [
+   0,
+   6,
+   18
+  ],
+  "word_count": 3
+ },
+ {
+  "case": "en_dashes",
+  "lang": "en-US",
+  "text": "well-known a–b c\u2014d",
+  "characters": 18,
+  "words": [
+   "well-known ",
+   "a",
+   "–",
+   "b ",
+   "c",
+   "\u2014",
+   "d"
+  ],
+  "starts": [
+   0,
+   11,
+   12,
+   13,
+   15,
+   16,
+   17
+  ],
+  "word_count": 7
+ },
+ {
+  "case": "en_spaces",
+  "lang": "en-US",
+  "text": "a  b   c",
+  "characters": 8,
+  "words": [
+   "a  ",
+   "b   ",
+   "c"
+  ],
+  "starts": [
+   0,
+   3,
+   7
+  ],
+  "word_count": 3
+ },
+ {
+  "case": "ko_symbols",
+  "lang": "ko-KR",
+  "text": "가①나■다§라",
+  "characters": 7,
+  "words": [
+   "가",
+   "①",
+   "나",
+   "■",
+   "다",
+   "§",
+   "라"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "word_count": 7
+ },
+ {
+  "case": "ko_no_spaces_punct",
+  "lang": "ko-KR",
+  "text": "가.나,다!라?마",
+  "characters": 9,
+  "words": [
+   "가",
+   ".",
+   "나",
+   ",",
+   "다",
+   "!",
+   "라",
+   "?",
+   "마"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "word_count": 9
+ },
+ {
+  "case": "ko_units",
+  "lang": "ko-KR",
+  "text": "1,000원 3.5% 10km",
+  "characters": 16,
+  "words": [
+   "1,000",
+   "원 ",
+   "3.5",
+   "% ",
+   "10km"
+  ],
+  "starts": [
+   0,
+   5,
+   7,
+   10,
+   12
+  ],
+  "word_count": 5
+ },
+ {
+  "case": "en_url",
+  "lang": "en-US",
+  "text": "www.example.com/path?q=1",
+  "characters": 24,
+  "words": [
+   "www",
+   ".",
+   "example",
+   ".",
+   "com",
+   "/",
+   "path",
+   "?",
+   "q",
+   "=",
+   "1"
+  ],
+  "starts": [
+   0,
+   3,
+   4,
+   11,
+   12,
+   15,
+   16,
+   20,
+   21,
+   22,
+   23
+  ],
+  "word_count": 11
+ },
+ {
+  "case": "zh_hant_punct",
+  "lang": "zh-TW",
+  "text": "「投影片」，編輯。",
+  "characters": 9,
+  "words": [
+   "「",
+   "投",
+   "影",
+   "片",
+   "」",
+   "，",
+   "編",
+   "輯",
+   "。"
+  ],
+  "starts": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "word_count": 9
+ },
+ {
+  "case": "ko_kana_lang_ko",
+  "lang": "ko-KR",
+  "text": "カタカナひらがな",
+  "characters": 8,
+  "words": [
+   "カタカナひらがな"
+  ],
+  "starts": [
+   0
+  ],
+  "word_count": 1
+ }
+]
