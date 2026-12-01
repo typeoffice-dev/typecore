@@ -25,7 +25,6 @@ cargo test --workspace
 python3 -I scripts/crate-boundaries.py
 python3 -I testing/schemas/verify.py
 python3 -m unittest discover -s testing/schemas -p "test_*.py"
-python3 -m unittest discover -s testing/powerpoint-probes -p "test_*.py"
 python3 -I tools/model-gen/facets.py testing/schemas/open-xml-sdk testing/schemas/ecma-376 \
     crates/typecore-model/src/schema=crates/typecore-model/src/facets --check
 python3 -I tools/model-gen/roots.py testing/schemas/open-xml-sdk \
