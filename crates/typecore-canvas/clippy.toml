@@ -1,5 +1,5 @@
 # The determinism entries of the workspace's clippy.toml without its widget entries: the canvas
-# draws the slides with egui's painter, and slides are not UI widgets. The look's `lint` test
+# draws the document's pages with egui's painter, and pages are not UI widgets. The look's `lint` test
 # keeps this list equal to the workspace's entries above its marker.
 disallowed-methods = [
     { path = "f64::sin", reason = "transcendental results differ by target: call libm" },
