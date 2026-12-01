@@ -59,7 +59,7 @@ schemas skips a reference into a namespace no loaded file declares.
 The Strict conformance class's schemas, from Part 1's `OfficeOpenXML-XMLSchema-Strict.zip`
 (SHA-256 `73fab4b04ddd93da020ed07583f755466dcaf69f115b2ff6649af7ae16a816f7`). `strict-percentages.py`
 reads them beside the transitional ones to list the attributes a package written Strict states as
-percentage strings (`crates/slideglance-pptx/src/strict_percentages.rs`).
+percentage strings (`crates/typecore-package/src/strict_percentages.rs`).
 
 | File | Namespace | SHA-256 |
 | --- | --- | --- |

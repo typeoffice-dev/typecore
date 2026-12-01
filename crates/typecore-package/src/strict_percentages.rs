@@ -5,7 +5,7 @@
 //! transitional type also admits an integer: (transitional namespace of the element, element,
 //! attribute, whether the integer counts whole percents rather than thousandths).
 
-pub const PERCENTAGES: &[(&str, &str, &str, bool)] = &[
+pub(crate) const PERCENTAGES: &[(&str, &str, &str, bool)] = &[
     (
         "http://schemas.openxmlformats.org/drawingml/2006/chart",
         "bubbleScale",

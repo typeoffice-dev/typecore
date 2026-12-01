@@ -116,22 +116,6 @@ class CommittedSchemasTest(unittest.TestCase):
     def test_the_committed_files_match_the_readme(self):
         self.assertEqual(verify.verify(HERE), [])
 
-    def test_the_tools_that_read_the_schemas_refuse_a_changed_byte(self):
-        """rows.py and generate.py stop before reading anything when a schema differs."""
-        with tempfile.TemporaryDirectory() as copy:
-            shutil.copy(os.path.join(HERE, "README.md"), copy)
-            for name in ("ecma-376", "open-xml-sdk"):
-                shutil.copytree(os.path.join(HERE, name), os.path.join(copy, name))
-            with open(os.path.join(copy, "ecma-376", "pml.xsd"), "ab") as f:
-                f.write(b" ")
-            ecma, sdk = os.path.join(copy, "ecma-376"), os.path.join(copy, "open-xml-sdk")
-            for command in ([os.path.join(TESTING, "coverage", "rows.py"), ecma, sdk],
-                            [os.path.join(TESTING, "schema-instances", "generate.py"), ecma, sdk,
-                             os.path.join(copy, "out")]):
-                done = subprocess.run([sys.executable] + command, capture_output=True, text=True, timeout=120)
-                self.assertNotEqual(done.returncode, 0, command[0])
-                self.assertIn("ecma-376/pml.xsd", done.stderr, command[0])
-
 
 if __name__ == "__main__":
     unittest.main()

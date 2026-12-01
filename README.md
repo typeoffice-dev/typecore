@@ -16,6 +16,8 @@ products are in `docs/design/` (Korean).
 - Rust: the toolchain `rust-toolchain.toml` names, with the `wasm32-unknown-unknown` target.
 - The app font set the text tests measure with: `python3 scripts/fetch-fonts.py` fetches the
   faces `fonts/fonts.lock` pins into `target/fonts`; `SLIDEGLANCE_FONTS` names another folder.
+- The look's and the localizer's tests hold tokens and lists to the tables of the TypeSlides
+  builder's `docs/design/viewer.md`: `SLIDEGLANCE_VIEWER_MD` names that file.
 
 ```
 cargo fmt --all --check
@@ -23,7 +25,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 python3 -I scripts/crate-boundaries.py
+python3 -I testing/schemas/verify.py
+python3 -m unittest discover -s testing/schemas -p "test_*.py"
+python3 -m unittest discover -s testing/powerpoint-probes -p "test_*.py"
+python3 -I tools/model-gen/facets.py testing/schemas/open-xml-sdk testing/schemas/ecma-376 \
+    crates/typecore-model/src/schema=crates/typecore-model/src/facets --check
 ```
+
+The generators write the files they name and leave the tree as committed:
+`scripts/gen-geometry.py` (the preset geometries of typecore-model),
+`testing/schemas/strict-percentages.py` (typecore-package's percentage table),
+`scripts/build-cjk-dictionary.py` (typecore-text's dictionary) and `scripts/font-coverage.sh`
+(`fonts/coverage.lock`).
 
 ## Layout
 
