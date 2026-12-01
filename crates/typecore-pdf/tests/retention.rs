@@ -5,10 +5,10 @@ mod common;
 
 use std::sync::Arc;
 
-use typecore_pdf_inspect::count;
 use typecore_draw::{DisplayList, ImageData, ImageFormat, Item, Picture, Point, Rect, SvgOrigin};
 use typecore_font::FontFace;
 use typecore_pdf::{PdfOptions, PdfOutput, PdfPage, export};
+use typecore_pdf_inspect::count;
 
 use common::{dejavu, png, run, slide};
 
