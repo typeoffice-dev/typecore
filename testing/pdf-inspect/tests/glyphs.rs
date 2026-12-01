@@ -12,7 +12,7 @@
 //! answers a different number.
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
-use slideglance_pdf_inspect::{GlyphError, read_glyphs};
+use typecore_pdf_inspect::{GlyphError, read_glyphs};
 
 mod common;
 

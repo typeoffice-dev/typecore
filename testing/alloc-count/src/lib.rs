@@ -4,7 +4,7 @@
 //!
 //! ```ignore
 //! #[global_allocator]
-//! static ALLOCATOR: slideglance_alloc_count::Counting = slideglance_alloc_count::Counting;
+//! static ALLOCATOR: typecore_alloc_count::Counting = typecore_alloc_count::Counting;
 //! ```
 
 use std::alloc::{GlobalAlloc, Layout, System};

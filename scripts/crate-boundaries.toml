@@ -1,0 +1,57 @@
+# Where each crate this repository holds or names belongs (scripts/crate-boundaries.py checks
+# it). Every crate here is TypeCORE's: a neutral crate depends on neutral crates only, and no
+# crate depends on a product's or a private repository's crate.
+public = true
+git_owners = ["typeoffice-dev"]
+
+neutral = [
+    "typecore-about-build",
+    "typecore-app",
+    "typecore-apphost",
+    "typecore-author",
+    "typecore-canvas",
+    "typecore-color",
+    "typecore-commands",
+    "typecore-compose",
+    "typecore-data",
+    "typecore-desktop",
+    "typecore-doc",
+    "typecore-draw",
+    "typecore-embed",
+    "typecore-emf",
+    "typecore-font",
+    "typecore-image",
+    "typecore-l10n-build",
+    "typecore-l10n",
+    "typecore-lang",
+    "typecore-layout",
+    "typecore-look",
+    "typecore-lsp",
+    "typecore-math",
+    "typecore-model",
+    "typecore-ooxml-derive",
+    "typecore-ooxml",
+    "typecore-package",
+    "typecore-panels",
+    "typecore-pdf",
+    "typecore-raster",
+    "typecore-registry",
+    "typecore-render",
+    "typecore-script",
+    "typecore-session",
+    "typecore-svg",
+    "typecore-text",
+    "typecore-units",
+    "typecore-web",
+    "typecore-alloc-count",
+    "cambria-trials",
+    "ooxml-compare",
+    "typecore-pdf-inspect",
+    "typecore-formulary",
+]
+
+product = []
+
+private = []
+
+[pending]

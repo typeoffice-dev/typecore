@@ -12,7 +12,7 @@ mod common;
 
 use std::sync::LazyLock;
 
-use slideglance_pdf_inspect::{
+use typecore_pdf_inspect::{
     Object, Token, names, numbers_after, objects, ref_after, text_after, tokens,
 };
 use typecore_draw::DisplayList;

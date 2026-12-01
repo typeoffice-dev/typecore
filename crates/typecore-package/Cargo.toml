@@ -27,4 +27,4 @@ cfb.workspace = true
 base64.workspace = true
 
 [dev-dependencies]
-slideglance-alloc-count = { path = "../../testing/alloc-count" }
+typecore-alloc-count = { path = "../../testing/alloc-count" }

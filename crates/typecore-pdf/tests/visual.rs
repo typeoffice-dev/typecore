@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
-use slideglance_pdf_inspect::{contains, count, inflated_streams, page_content};
+use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 use tiff::encoder::{TiffEncoder, colortype};
 use typecore_draw::{
     Affine, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,

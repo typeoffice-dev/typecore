@@ -1,0 +1,132 @@
+TypeCORE
+Copyright (c) 2026 SimpleCORE Inc.
+
+Licensed under the MIT License (see LICENSE-MIT).
+
+----------------------------------------------------------------------
+
+The XML Schema files under testing/schemas/ecma-376/ are unmodified
+copies of the schemas Ecma International distributes with ECMA-376,
+Office Open XML File Formats, 5th edition (Part 4 transitional
+schemas, Part 2 Open Packaging Conventions), Copyright (c) Ecma
+International; mc.xsd is a transcription of Part 3. The JSON schema
+descriptions under testing/schemas/open-xml-sdk/ are copied from the
+Open XML SDK (https://github.com/dotnet/Open-XML-SDK), Copyright (c)
+.NET Foundation and Contributors, MIT License. Both sets are read by
+tools/model-gen and ship in no build artifact; the
+archive, commit and checksum of every file are recorded in the README.md
+and LICENSE.txt beside it.
+
+----------------------------------------------------------------------
+
+The filter primitives in crates/typecore-raster/src/filter/noise.rs,
+lighting.rs and convolve.rs are ported from resvg 0.47
+(https://github.com/linebender/resvg, crates/resvg/src/filter/turbulence.rs,
+lighting.rs and convolve_matrix.rs), Copyright (c) 2020 the Resvg Authors,
+used under the MIT License (resvg is dual licensed Apache-2.0 OR MIT).
+
+----------------------------------------------------------------------
+
+The JPEG decoder in crates/typecore-image/src/jpeg/ follows libjpeg-turbo 3
+(https://github.com/libjpeg-turbo/libjpeg-turbo): its arithmetic decoding and probability
+table (jdarith.c, jaricom.c), progressive Huffman decoding (jdphuff.c), lossless
+undifferencing (jdlossls.c), accurate integer inverse DCT (jidctint.c), upsampling
+(jdsample.c) and colour conversion (jdcolor.c) are ported from it. This software is based
+in part on the work of the Independent JPEG Group. libjpeg-turbo is Copyright (c) the
+libjpeg-turbo Project and the Independent JPEG Group, under the IJG License and the
+Modified (3-clause) BSD License.
+
+----------------------------------------------------------------------
+
+crates/typecore-image decodes HD Photo (JPEG XR) pictures with
+openreadout-jpegxr 0.4.0 (https://github.com/openreadout/openreadout), a
+Rust port of the decoder path of jxrlib, under the BSD 2-Clause License:
+
+  Copyright (c) 2009, Microsoft
+  Copyright (c) 2026, The OpenReadout Authors (Rust port and changes)
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are
+  met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+  IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+  THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+  PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+----------------------------------------------------------------------
+
+Fluent UI System Icons
+  Version: 1.1.344
+  License: MIT
+  Used for: icons
+  Source: the npm package @fluentui/svg-icons (https://github.com/microsoft/fluentui-system-icons),
+  the regular designs of the icons the apps use, copied unchanged to
+  crates/typecore-look/icons/*.svg.
+
+  MIT License
+
+  Copyright (c) 2020 Microsoft Corporation
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+----------------------------------------------------------------------
+
+SlideGlance logo
+  License: MIT
+  Used for: logo
+  Source: apps/landing/icon.svg of the SlideGlance repository (https://github.com/SlideGlance/slideglance),
+  copied unchanged to crates/typecore-look/assets/slideglance-icon.svg.
+
+  MIT License
+
+  Copyright (c) 2026 SimpleCORE Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

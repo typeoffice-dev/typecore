@@ -2,7 +2,7 @@
 //! objects, and the comparison of the glyphs read against the expected
 //! origins.
 
-use slideglance_pdf_inspect::Glyph;
+use typecore_pdf_inspect::Glyph;
 
 /// What two answers may differ by: far below the 0.01 pt the writer's
 /// operands carry, far above `f64` noise.
