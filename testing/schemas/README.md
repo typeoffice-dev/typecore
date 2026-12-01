@@ -292,7 +292,7 @@ copy.
 
 `verify.py` checks every file under the three directories above against the table that records it
 and fails on a changed byte, a recorded file that is missing and a file no table records.
-`rows.py` and `generate.py` run it on the directories they read and refuse to continue on a
+A tool that reads these directories first calls `verify.require` on each one and stops on a
 mismatch. A table row with a `File` column and a `SHA-256` column records a copy or a file written
 here; a `File` column and a `Not a copy` column lists a file that has no published original, so it
 is listed without a hash.
@@ -309,7 +309,7 @@ to. Each file here is one namespace, written by hand in the SDK's description fo
 [MS-PPTX] sections its `Source` field names, with the namespace's `Prefix` and `TargetNamespace`,
 its `Types` where the SDK describes none, and a `Placements` list for each element [MS-PPTX] adds
 to a type's content model. `tools/model-gen/gen.py` reads every file here with the SDK descriptions (its
-`SUPPLEMENTS`), and `testing/coverage/rows.py` and `testing/schema-instances` read them through it;
+`SUPPLEMENTS`), and the tools that import the generator read them through it;
 `typecore-ooxml`'s namespace table holds each file's prefix.
 
 - Source: [MS-PPTX] PowerPoint (.pptx) Extensions to the Office Open XML File Format, revision 25.0
