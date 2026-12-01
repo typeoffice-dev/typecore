@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes crates/slideglance-pptx/src/strict_percentages.rs from the schemas in this directory.
+"""Writes crates/typecore-package/src/strict_percentages.rs from the schemas in this directory.
 
 A Strict package states a percentage as a string ("50%"), where a transitional package may state
 it as an integer: thousandths of a percent in DrawingML, PresentationML and diagrams, whole
@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
-OUT = os.path.join(ROOT, "crates", "slideglance-pptx", "src", "strict_percentages.rs")
+OUT = os.path.join(ROOT, "crates", "typecore-package", "src", "strict_percentages.rs")
 XS = "{http://www.w3.org/2001/XMLSchema}"
 STRICT_PERCENT = ("http://purl.oclc.org/ooxml/officeDocument/sharedTypes", "ST_Percentage")
 CHART = "http://schemas.openxmlformats.org/drawingml/2006/chart"
