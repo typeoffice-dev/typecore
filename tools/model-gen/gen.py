@@ -72,7 +72,10 @@ def caller_config(argv):
     """The caller's configuration, the JSON object `--config=<file>` names; empty without one.
     Its keys: `generator`, how a generated file's header names the generator (default
     `tools/model-gen`, the folder's path inside its own repository); `xsd`, the ECMA-376 schema
-    files `gen.py` also generates from; `roots`, the document root table `roots.py` writes."""
+    files `gen.py` also generates from; `roots`, the document root table `roots.py` writes;
+    `other_families`, what becomes of the namespaces the descriptions hold that no `<schema-dir>`
+    models (see `Gen.target`): `"drop"` (the default) leaves their elements out, `"extension"`
+    keeps them known without generating them."""
     paths = [a.partition("=")[2] for a in argv if a.startswith("--config=")]
     if len(paths) > 1:
         sys.exit("model-gen: give one --config")
@@ -121,6 +124,8 @@ class Sdk:
         for doc in supplements():
             self.supplement(doc)
         self.correct(load(CORRECTIONS))
+        # Every namespace the descriptions hold, modelled or not.
+        self.described = set(self.modelled)
         if prefixes is not None:
             self.modelled &= set(prefixes)
 
@@ -273,12 +278,15 @@ class XsdDefs:
         self.complex, self.simple, self.groups, self.agroups, self.elements = {}, {}, {}, {}, {}
         self.qualified_attrs = set()
         self.in_scope = set()
+        # Every namespace an ECMA-376 schema file defines: a main namespace, never an extension's.
+        self.main = set()
         for path in sorted(glob.glob(os.path.join(directory, "*.xsd"))):
             root = etree.parse(path).getroot()
             tns = root.get("targetNamespace")
             if tns not in prefix_of:
                 continue
             p = prefix_of[tns]
+            self.main.add(p)
             if root.get("attributeFormDefault") == "qualified":
                 self.qualified_attrs.add(p)
             if os.path.basename(path) in scope:
@@ -508,8 +516,14 @@ def leaves_of(p):
 
 
 class Gen:
-    def __init__(self, sdk, units, xsd):
+    def __init__(self, sdk, units, xsd, other_families="drop"):
+        if other_families not in ("drop", "extension"):
+            raise Stop(f"other_families: {other_families!r} is neither \"drop\" nor \"extension\"")
         self.sdk, self.units, self.xsd = sdk, units, xsd
+        # The namespaces whose elements the output places: the modelled ones, and with
+        # `other_families` "extension" every namespace the descriptions hold.
+        self.extension = other_families == "extension"
+        self.known = sdk.described if self.extension else set(sdk.modelled)
         self.structs = {}      # ct -> (module, name, ct, fields, text)
         self.enums = {}        # (module, name) -> variants
         self.tokens = {}       # st -> (module, name, tokens)
@@ -777,7 +791,7 @@ class Gen:
             for key, entries in sorted(self.sdk.entries.items()):
                 for t in entries:
                     ct_key, _, elem = t["Name"].partition("/")
-                    if elem and elem.split(":")[0] in self.sdk.modelled and elem.split(":")[0] not in self.xsd.in_scope and not ct_key.startswith("xsd:"):
+                    if elem and elem.split(":")[0] in self.known and elem.split(":")[0] not in self.xsd.main and not ct_key.startswith("xsd:"):
                         names.append(t["Name"])
         declared = leaf_names(d.get("Particle"))
         # Where one element name has several types of its own namespace (`cs:title` is a
@@ -797,7 +811,7 @@ class Gen:
         out, seen = [], set()
         for n in names:
             elem = n.split("/", 1)[1]
-            if elem in declared or elem.split(":")[0] not in self.sdk.modelled:
+            if elem in declared or elem.split(":")[0] not in self.known:
                 continue
             every = orphans[elem]
             if None not in every and len(set(every)) > 1:
@@ -847,6 +861,10 @@ class Gen:
         return out
 
     def target(self, module, item):
+        """How an element declaration (`ct/elem`) is held: `(how, rust, elem)`, where `how` is
+        "simple", "complex" or "extension"; None when its type has no description. An element whose
+        type belongs to a namespace that is known but not modelled is an "extension": the product
+        that models that namespace reads it, so the output holds it as a `ProductElement`."""
         ct, _, elem = item.partition("/")
         if ct.startswith("xsd:"):
             entries = self.sdk.entries.get(ct, [])
@@ -857,6 +875,8 @@ class Gen:
         d = self.merged(ct)
         if d is None:
             return None
+        if self.extension and ct.split(":")[0] not in self.sdk.modelled:
+            return ("extension", "ProductElement", elem)
         if d.get("IsLeafText") and not d.get("Attributes"):
             entry = next((e for e in self.sdk.entries[ct] if e["Name"] == item), d)
             return ("simple", self.leaf_value(entry), elem)
@@ -871,6 +891,8 @@ class Gen:
             if t is None:
                 return
             how, rust, elem = t
+            if how == "extension":
+                raise Stop(f"{owner}: child {elem} of a namespace that is not modelled")
             if any(f.get("xml") == elem and f["kind"] == "child" for f in fields):
                 f = next(f for f in fields if f.get("xml") == elem and f["kind"] == "child")
                 f["rust"] = re.sub(r"^Option<(?:Box<)?(.*?)>?>$", r"Vec<\1>", f["rust"])
@@ -920,17 +942,20 @@ class Gen:
             if t is None:
                 continue
             how, rust, elem = t
-            if (elem, rust) in seen_elems:
+            # An extension holds no type of its own; its element's type tells it apart.
+            ty = leaf.partition("/")[0] if how == "extension" else rust
+            if (elem, ty) in seen_elems:
                 continue
             # A name several types share (`open_content`) names its later variants by type.
             shared = any(e == elem for e, _ in seen_elems)
-            seen_elems.add((elem, rust))
-            vname = camel(rust.split("::")[-1]) if shared else camel(elem.split(":")[1])
+            seen_elems.add((elem, ty))
+            by_type = camel(ty.split(":", 1)[1].removeprefix("CT_")) if how == "extension" else camel(rust.split("::")[-1])
+            vname = by_type if shared else camel(elem.split(":")[1])
             base, i = vname, 2
             while vname in vused:
                 vname, i = f"{base}{i}", i + 1
             vused.add(vname)
-            variants.append((vname, rust if how == "simple" else f"Box<{rust}>", elem, how == "simple"))
+            variants.append((vname, f"Box<{rust}>" if how == "complex" else rust, elem, how))
         if not variants:
             return
         owner_name = self.structs[owner][1]
@@ -956,6 +981,8 @@ class Gen:
             has_types = any(kind in ("struct", "enum") for kind, _ in self.order[m])
             if has_types:
                 lines[-1:] = ["use typecore_ooxml::Unknown;", "use typecore_ooxml_derive::Ooxml;", ""]
+            if any(how == "extension" for kind, key in self.order[m] if kind == "enum" for *_, how in self.enums[(m, key)]):
+                lines[-1:] = [PRODUCT_ELEMENT, ""]
             structs = []
             for kind, key in self.order[m]:
                 if kind == "struct":
@@ -989,8 +1016,9 @@ class Gen:
                     lines.append("#[derive(Debug, Clone, PartialEq, Ooxml)]")
                     lines.append("#[ooxml(choice)]")
                     lines.append(f"pub enum {key} {{")
-                    for vname, rust, elem, simple in self.enums[(m, key)]:
-                        lines.append(f'    #[ooxml(child = "{elem}"{", simple" if simple else ""})]')
+                    for vname, rust, elem, how in self.enums[(m, key)]:
+                        flag = {"simple": ", simple", "extension": ", extension"}.get(how, "")
+                        lines.append(f'    #[ooxml(child = "{elem}"{flag})]')
                         lines.append(f"    {vname}({rust}),")
                     lines.append("}")
                     lines.append("")
@@ -1049,6 +1077,7 @@ class Gen:
 
 
 MAX_FILE_LINES = 470
+PRODUCT_ELEMENT = "use typecore_ooxml::ProductElement;"
 
 
 def write_module(out_dir, module, lines):
@@ -1091,9 +1120,11 @@ def write_module(out_dir, module, lines):
             body.pop()
         os.makedirs(os.path.join(out_dir, module), exist_ok=True)
         with open(os.path.join(out_dir, module, f"{base}.rs"), "w") as f:
-            f.write("\n".join([f"//! {doc}", "", "use super::*;", ""] + body) + "\n")
+            imports = ["use super::*;"] + ([PRODUCT_ELEMENT] if any("ProductElement" in l for l in body) else [])
+            f.write("\n".join([f"//! {doc}", ""] + imports + [""] + body) + "\n")
         mods.append(base)
-    head = lines[:first]
+    # The chunk files that hold a product's element import it themselves.
+    head = [l for l in lines[:first] if l != PRODUCT_ELEMENT]
     while head and head[-1] == "":
         head.pop()
     out = head + [""] + [f"mod {m};" for m in mods] + [""] + [f"pub use {m}::*;" for m in mods] + [""] + lines[last:]
@@ -1121,8 +1152,8 @@ def main():
     sdk = Sdk(sdk_dir, prefixes)
     prefix_of = {u: p for p, u in sdk.prefix_uri.items()}
     xsd = XsdDefs(ecma_dir, prefix_of, set(config["xsd"]))
-    gen = Gen(sdk, XsdUnits(ecma_dir, prefix_of), xsd)
     try:
+        gen = Gen(sdk, XsdUnits(ecma_dir, prefix_of), xsd, config.get("other_families", "drop"))
         for ct in sorted(sdk.entries):
             prefix = ct.split(":")[0]
             if prefix in sdk.modelled and ct.split(":", 1)[1].startswith("CT_"):
