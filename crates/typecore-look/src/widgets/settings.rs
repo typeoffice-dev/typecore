@@ -75,7 +75,7 @@ impl SettingRow {
         }
         let width = ui.available_width();
         // The value column's width as the last frame measured it: 280 or the widest value.
-        let measured = ui.make_persistent_id(("slideglance-look setting row", self.name.as_str()));
+        let measured = ui.make_persistent_id(("typecore-look setting row", self.name.as_str()));
         let value_width = ui
             .data(|d| d.get_temp::<f32>(measured))
             .unwrap_or(SETTING_VALUE_WIDTH)

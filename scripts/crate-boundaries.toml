@@ -44,8 +44,8 @@ neutral = [
     "typecore-units",
     "typecore-web",
     "typecore-alloc-count",
-    "cambria-trials",
-    "ooxml-compare",
+    "typecore-cambria-trials",
+    "typecore-ooxml-compare",
     "typecore-pdf-inspect",
     "typecore-formulary",
 ]

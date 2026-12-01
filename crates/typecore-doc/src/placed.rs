@@ -28,9 +28,9 @@ pub struct ElementDescription {
 pub struct DiagnosticPlace {
     /// The part's number, from 1, in document order; `None` for a diagnostic that stands on
     /// no part the product numbers.
-    pub slide: Option<usize>,
+    pub page: Option<usize>,
     /// The part's key.
-    pub slide_key: Option<String>,
+    pub page_key: Option<String>,
     /// The element inside the part the diagnostic is about; `None` where it is about the
     /// part itself or names no element.
     pub element: Option<ElementDescription>,

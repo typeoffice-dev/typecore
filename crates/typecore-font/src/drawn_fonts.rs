@@ -263,8 +263,8 @@ pub struct SubstitutedFamily {
     pub step: FontStep,
     /// The family drawn instead; `None` where nothing answered.
     pub used: Option<String>,
-    /// The slides it was drawn on, by index from 0, ascending.
-    pub slides: Vec<usize>,
+    /// The pages it was drawn on, by index from 0, ascending.
+    pub pages: Vec<usize>,
 }
 
 /// A group of the app set the deck's text waits for, and the slides that wait for it.
@@ -274,8 +274,8 @@ pub struct WaitingGroup {
     pub group: String,
     /// The group's size in bytes: what fetching it takes.
     pub bytes: u64,
-    /// The slides that wait for it, by index from 0, ascending.
-    pub slides: Vec<usize>,
+    /// The pages that wait for it, by index from 0, ascending.
+    pub pages: Vec<usize>,
 }
 
 /// A family the deck's text named that a face installed on the machine drew, and the slides
@@ -286,8 +286,8 @@ pub struct InstalledFamily {
     pub requested: String,
     /// The family of the installed face that drew it.
     pub used: String,
-    /// The slides it was drawn on, by index from 0, ascending.
-    pub slides: Vec<usize>,
+    /// The pages it was drawn on, by index from 0, ascending.
+    pub pages: Vec<usize>,
 }
 
 /// What a deck's slides were drawn in: the families drawn in another face, the families drawn
@@ -318,7 +318,7 @@ impl DocumentFontUse {
             .map(|g| WaitingGroup {
                 group: g.id.clone(),
                 bytes: g.bytes,
-                slides: Vec::new(),
+                pages: Vec::new(),
             })
             .collect();
         for (index, fonts) in slides {
@@ -333,13 +333,13 @@ impl DocumentFontUse {
                             requested: row.requested.clone(),
                             step: row.step,
                             used: row.used.clone(),
-                            slides: Vec::new(),
+                            pages: Vec::new(),
                         });
                         let last = substituted.len() - 1;
                         &mut substituted[last]
                     }
                 };
-                family.slides.push(index);
+                family.pages.push(index);
             }
             for row in &fonts.installed.used {
                 let Some(used) = &row.used else { continue };
@@ -347,34 +347,34 @@ impl DocumentFontUse {
                     .iter_mut()
                     .find(|f| f.requested == row.requested && f.used == *used)
                 {
-                    Some(family) => family.slides.push(index),
+                    Some(family) => family.pages.push(index),
                     None => installed.push(InstalledFamily {
                         requested: row.requested.clone(),
                         used: used.clone(),
-                        slides: vec![index],
+                        pages: vec![index],
                     }),
                 }
             }
             for group in fonts.groups() {
                 if let Some(row) = waiting.iter_mut().find(|w| w.group == group) {
-                    row.slides.push(index);
+                    row.pages.push(index);
                 }
             }
         }
         for family in &mut substituted {
-            family.slides.sort_unstable();
-            family.slides.dedup();
+            family.pages.sort_unstable();
+            family.pages.dedup();
         }
         substituted
             .sort_by(|a, b| (&a.requested, &a.used, a.step).cmp(&(&b.requested, &b.used, b.step)));
         waiting.retain_mut(|w| {
-            w.slides.sort_unstable();
-            w.slides.dedup();
-            !w.slides.is_empty()
+            w.pages.sort_unstable();
+            w.pages.dedup();
+            !w.pages.is_empty()
         });
         for family in &mut installed {
-            family.slides.sort_unstable();
-            family.slides.dedup();
+            family.pages.sort_unstable();
+            family.pages.dedup();
         }
         installed.sort_by(|a, b| (&a.requested, &a.used).cmp(&(&b.requested, &b.used)));
         Self {
@@ -501,13 +501,13 @@ mod tests {
                     requested: "Calibri".into(),
                     step: FontStep::Mapped,
                     used: Some("Carlito".into()),
-                    slides: vec![3, 8],
+                    pages: vec![3, 8],
                 },
                 SubstitutedFamily {
                     requested: "Yu Gothic".into(),
                     step: FontStep::CjkFallback,
                     used: Some("Noto Sans CJK KR".into()),
-                    slides: vec![3],
+                    pages: vec![3],
                 },
             ]
         );
@@ -517,12 +517,12 @@ mod tests {
                 WaitingGroup {
                     group: "sans-jp".into(),
                     bytes: 2,
-                    slides: vec![3, 8],
+                    pages: vec![3, 8],
                 },
                 WaitingGroup {
                     group: "serif-jp".into(),
                     bytes: 3,
-                    slides: vec![3],
+                    pages: vec![3],
                 },
             ]
         );
@@ -560,12 +560,12 @@ mod tests {
                 InstalledFamily {
                     requested: "Montserrat".into(),
                     used: "Montserrat".into(),
-                    slides: vec![0],
+                    pages: vec![0],
                 },
                 InstalledFamily {
                     requested: "Pretendard".into(),
                     used: "Pretendard".into(),
-                    slides: vec![0, 4],
+                    pages: vec![0, 4],
                 },
             ]
         );

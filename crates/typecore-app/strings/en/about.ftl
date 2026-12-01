@@ -1,3 +1,3 @@
-viewer-about-label-license = License
+app-about-label-license = License
 
-viewer-about-repository = GitHub Repository
+app-about-repository = GitHub Repository

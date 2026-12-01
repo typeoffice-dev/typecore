@@ -19,7 +19,7 @@ use typecore_look::widgets::{
     DialogButton, DialogKind, DialogOutcome, DialogSpec, Label, StatusSegment, StatusState, Tone,
 };
 use typecore_look::{Icon, Look};
-use typecore_panels::keys::VIEWER_REASON_SLIDE_WAITING;
+use typecore_panels::keys::PANELS_REASON_SLIDE_WAITING;
 use typecore_render::RenderError;
 
 use crate::App;
@@ -69,15 +69,15 @@ fn megabytes(bytes: u64) -> f64 {
 #[must_use]
 pub fn group_name(id: &str) -> Option<Key> {
     Some(match id {
-        "base" => keys::VIEWER_FONTS_SET_BASE,
-        "sans-kr" => keys::VIEWER_FONTS_SET_SANS_KR,
-        "sans-jp" => keys::VIEWER_FONTS_SET_SANS_JP,
-        "sans-sc" => keys::VIEWER_FONTS_SET_SANS_SC,
-        "sans-tc" => keys::VIEWER_FONTS_SET_SANS_TC,
-        "serif-kr" => keys::VIEWER_FONTS_SET_SERIF_KR,
-        "serif-jp" => keys::VIEWER_FONTS_SET_SERIF_JP,
-        "serif-sc" => keys::VIEWER_FONTS_SET_SERIF_SC,
-        "serif-tc" => keys::VIEWER_FONTS_SET_SERIF_TC,
+        "base" => keys::APP_FONTS_SET_BASE,
+        "sans-kr" => keys::APP_FONTS_SET_SANS_KR,
+        "sans-jp" => keys::APP_FONTS_SET_SANS_JP,
+        "sans-sc" => keys::APP_FONTS_SET_SANS_SC,
+        "sans-tc" => keys::APP_FONTS_SET_SANS_TC,
+        "serif-kr" => keys::APP_FONTS_SET_SERIF_KR,
+        "serif-jp" => keys::APP_FONTS_SET_SERIF_JP,
+        "serif-sc" => keys::APP_FONTS_SET_SERIF_SC,
+        "serif-tc" => keys::APP_FONTS_SET_SERIF_TC,
         _ => return None,
     })
 }
@@ -97,11 +97,11 @@ fn github_repo(base: &str) -> Option<String> {
 fn address_message(base: &str) -> Message {
     match github_repo(base) {
         Some(repo) => Message::new(
-            keys::VIEWER_FONTS_PLACE_GITHUB,
+            keys::APP_FONTS_PLACE_GITHUB,
             Args::new().text("repo", repo).text("address", base),
         ),
         None => Message::new(
-            keys::VIEWER_FONTS_PLACE_ADDRESS,
+            keys::APP_FONTS_PLACE_ADDRESS,
             Args::new().text("address", base),
         ),
     }
@@ -110,7 +110,7 @@ fn address_message(base: &str) -> Message {
 /// `first` and how many more places there are.
 fn with_more(first: Message, more: usize) -> Message {
     Message::new(
-        keys::VIEWER_FONTS_PLACE_MORE,
+        keys::APP_FONTS_PLACE_MORE,
         Args::new()
             .message("first", first)
             .number("more", more as f64),
@@ -125,17 +125,17 @@ pub fn place_message(place: &FontPlace) -> Message {
     match place {
         FontPlace::Lock(bases) => match bases.split_first() {
             Some((first, rest)) => with_more(address_message(first), rest.len()),
-            None => Message::from(keys::VIEWER_FONTS_PLACE_UNKNOWN),
+            None => Message::from(keys::APP_FONTS_PLACE_UNKNOWN),
         },
         FontPlace::Mirror(base) => Message::new(
-            keys::VIEWER_FONTS_PLACE_MIRROR,
+            keys::APP_FONTS_PLACE_MIRROR,
             Args::new().text("address", base),
         ),
         FontPlace::Page(Some(base)) => Message::new(
-            keys::VIEWER_FONTS_PLACE_PAGE,
+            keys::APP_FONTS_PLACE_PAGE,
             Args::new().text("address", base),
         ),
-        FontPlace::Page(None) => Message::from(keys::VIEWER_FONTS_PLACE_PAGE_BARE),
+        FontPlace::Page(None) => Message::from(keys::APP_FONTS_PLACE_PAGE_BARE),
     }
 }
 
@@ -151,15 +151,12 @@ pub fn place_summary(place: &FontPlace) -> Message {
         let (key, message) = match github_repo(base) {
             Some(repo) => (
                 repo.clone(),
-                Message::new(
-                    keys::VIEWER_FONTS_PLACE_REPO,
-                    Args::new().text("repo", repo),
-                ),
+                Message::new(keys::APP_FONTS_PLACE_REPO, Args::new().text("repo", repo)),
             ),
             None => (
                 base.clone(),
                 Message::new(
-                    keys::VIEWER_FONTS_PLACE_ADDRESS,
+                    keys::APP_FONTS_PLACE_ADDRESS,
                     Args::new().text("address", base),
                 ),
             ),
@@ -171,7 +168,7 @@ pub fn place_summary(place: &FontPlace) -> Message {
     let mut kinds = kinds.into_iter().map(|(_, m)| m);
     match kinds.next() {
         Some(first) => with_more(first, kinds.count()),
-        None => Message::from(keys::VIEWER_FONTS_PLACE_UNKNOWN),
+        None => Message::from(keys::APP_FONTS_PLACE_UNKNOWN),
     }
 }
 
@@ -244,19 +241,19 @@ impl App {
 pub fn fonts_spec(l10n: &Localizer, export: bool) -> DialogSpec {
     let (anyway, download) = match !export {
         true => (
-            keys::VIEWER_FONTS_CONFIRM_START,
-            keys::VIEWER_FONTS_CONFIRM_DOWNLOAD_START,
+            keys::APP_FONTS_CONFIRM_START,
+            keys::APP_FONTS_CONFIRM_DOWNLOAD_START,
         ),
         false => (
-            keys::VIEWER_FONTS_CONFIRM_EXPORT,
-            keys::VIEWER_FONTS_CONFIRM_DOWNLOAD_EXPORT,
+            keys::APP_FONTS_CONFIRM_EXPORT,
+            keys::APP_FONTS_CONFIRM_DOWNLOAD_EXPORT,
         ),
     };
     DialogSpec {
-        title: l10n.text(keys::VIEWER_FONTS_CONFIRM_TITLE),
+        title: l10n.text(keys::APP_FONTS_CONFIRM_TITLE),
         kind: DialogKind::Question,
         buttons: vec![
-            DialogButton::secondary(l10n.text(keys::VIEWER_FONTS_CANCEL)),
+            DialogButton::secondary(l10n.text(keys::APP_FONTS_CANCEL)),
             DialogButton::secondary(l10n.text(anyway)),
             DialogButton::primary(l10n.text(download)),
         ],
@@ -274,16 +271,16 @@ pub(crate) fn fonts_body(
     for (group, place) in missing {
         // The sentence names the place; the address stands on a line of its own under it.
         let args = group_args(&group.group, group.bytes, place_summary(place))
-            .text("slides", page_numbers(&group.slides))
-            .number("count", group.slides.len() as f64);
+            .text("pages", page_numbers(&group.pages))
+            .number("count", group.pages.len() as f64);
         ui.add(Label::new(l10n.text_with(texts.fonts_confirm_message, &args)).wrap());
         let addresses = Args::new().text("addresses", place.bases().join("\n"));
         ui.add(
-            Label::new(l10n.text_with(keys::VIEWER_FONTS_CONFIRM_ADDRESSES, &addresses))
+            Label::new(l10n.text_with(keys::APP_FONTS_CONFIRM_ADDRESSES, &addresses))
                 .tone(Tone::Secondary)
                 .wrap(),
         );
-        pages.extend(&group.slides);
+        pages.extend(&group.pages);
     }
     pages.sort_unstable();
     pages.dedup();
@@ -333,7 +330,7 @@ pub fn waiting_card(
             Some(_) if missing.is_empty() => FailedPage::new(
                 look,
                 l10n.text_with(texts.fonts_missing_title, &number),
-                l10n.text(VIEWER_REASON_SLIDE_WAITING),
+                l10n.text(PANELS_REASON_SLIDE_WAITING),
                 rect,
             ),
             _ => FailedPage::new(
@@ -360,7 +357,7 @@ pub fn waiting_card(
         )
         .icon(Icon::TextFont);
         match offer {
-            true => card.action(l10n.text(keys::VIEWER_FONTS_DOWNLOAD)),
+            true => card.action(l10n.text(keys::APP_FONTS_DOWNLOAD)),
             false => card,
         }
     };
@@ -399,18 +396,18 @@ pub trait FontsUiCore: AppHooks {
             .map(|g| WaitingGroup {
                 group: g.id.clone(),
                 bytes: g.bytes,
-                slides: Vec::new(),
+                pages: Vec::new(),
             })
             .collect();
         self.fonts_waited_for(&mut |index, groups| {
             for row in missing.iter_mut().filter(|m| groups.contains(&m.group)) {
-                row.slides.push(index);
+                row.pages.push(index);
             }
         });
         missing.retain_mut(|m| {
-            m.slides.sort_unstable();
-            m.slides.dedup();
-            !m.slides.is_empty()
+            m.pages.sort_unstable();
+            m.pages.dedup();
+            !m.pages.is_empty()
         });
         missing
     }
@@ -467,7 +464,7 @@ pub trait FontsUiCore: AppHooks {
             let args = group_args(group, bytes, place_message(&self.app().group_place(group)))
                 .message("reason", fetch_reason(why));
             return Some(FontBar::Failed(Message::new(
-                keys::VIEWER_FONTS_FAILED_MESSAGE,
+                keys::APP_FONTS_FAILED_MESSAGE,
                 args,
             )));
         }
@@ -480,7 +477,7 @@ pub trait FontsUiCore: AppHooks {
                 _ => (received as f64 / total as f64) as f32,
             };
             return Some(FontBar::Fetching(
-                Message::new(keys::VIEWER_FONTS_DOWNLOADING_MESSAGE, args),
+                Message::new(keys::APP_FONTS_DOWNLOADING_MESSAGE, args),
                 share,
             ));
         }
@@ -498,8 +495,8 @@ pub trait FontsUiCore: AppHooks {
             first.bytes,
             place_message(&self.app().group_place(&first.group)),
         )
-        .text("slides", page_numbers(&first.slides))
-        .number("count", first.slides.len() as f64);
+        .text("pages", page_numbers(&first.pages))
+        .number("count", first.pages.len() as f64);
         Some(FontBar::Confirm(Message::new(
             texts.fonts_download_message,
             args,
@@ -516,7 +513,7 @@ pub trait FontsUiCore: AppHooks {
                 _ => (received.saturating_mul(100) / total).min(100),
             };
             let text = self.app().l10n.text_with(
-                keys::VIEWER_STATUS_FONTS_DOWNLOADING,
+                keys::APP_STATUS_FONTS_DOWNLOADING,
                 &Args::new().number("percent", percent as f64),
             );
             ui.add(self.app().indicator(StatusSegment::indicator(
@@ -531,7 +528,7 @@ pub trait FontsUiCore: AppHooks {
             return None;
         }
         let text = self.app().l10n.text_with(
-            keys::VIEWER_STATUS_FONTS_MISSING,
+            keys::APP_STATUS_FONTS_MISSING,
             &Args::new().number("count", count as f64),
         );
         Some(

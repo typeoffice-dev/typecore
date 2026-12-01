@@ -42,7 +42,7 @@ impl PageScrollBars {
                 pos2(from, area.bottom() - BAR_INSET - BAR_WIDTH),
                 vec2(length, BAR_WIDTH),
             );
-            scrolled.x = bar(ui, thumb, "slideglance-viewer scroll x").x * k;
+            scrolled.x = bar(ui, thumb, "typecore-app scroll x").x * k;
         }
         if page.height() > area.height() + 0.5 {
             let (from, length, k) = along(area.top(), area.height(), page.top(), page.height());
@@ -50,7 +50,7 @@ impl PageScrollBars {
                 pos2(area.right() - BAR_INSET - BAR_WIDTH, from),
                 vec2(BAR_WIDTH, length),
             );
-            scrolled.y = bar(ui, thumb, "slideglance-viewer scroll y").y * k;
+            scrolled.y = bar(ui, thumb, "typecore-app scroll y").y * k;
         }
         scrolled
     }

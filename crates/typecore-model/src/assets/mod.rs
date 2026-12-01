@@ -23,7 +23,7 @@
 //! A content computed from other files ([`Assets::insert_computed`], a corrected picture) has
 //! a source of its own that computes it again when it is loaded while released.
 //!
-//! [`DeckFiles`] is a deck's files as a build reads them: by path, each read through the store
+//! [`DocumentFiles`] is a deck's files as a build reads them: by path, each read through the store
 //! that holds it.
 
 use std::collections::BTreeMap;
@@ -629,7 +629,7 @@ impl<P: Into<String>> Extend<(P, Vec<u8>)> for Assets {
 
 /// A deck's files by deck path, as a build reads them: its module sources and the files they
 /// refer to.
-pub trait DeckFiles {
+pub trait DocumentFiles {
     /// The paths of the files, in order.
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_>;
 
@@ -650,14 +650,14 @@ pub trait DeckFiles {
         Assets::new()
     }
 
-    /// Puts the file at `path` into `assets`, which [`DeckFiles::assets`] made.
+    /// Puts the file at `path` into `assets`, which [`DocumentFiles::assets`] made.
     fn put(&self, path: &str, assets: &mut Assets) -> Result<AssetId, AssetError> {
         let bytes = self.read(path)?;
         Ok(assets.insert(path.to_owned(), bytes.to_vec()))
     }
 }
 
-impl DeckFiles for BTreeMap<String, Vec<u8>> {
+impl DocumentFiles for BTreeMap<String, Vec<u8>> {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         Box::new(self.keys().map(String::as_str))
     }
@@ -673,7 +673,7 @@ impl DeckFiles for BTreeMap<String, Vec<u8>> {
     }
 }
 
-impl<T: DeckFiles + ?Sized> DeckFiles for &T {
+impl<T: DocumentFiles + ?Sized> DocumentFiles for &T {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         (**self).paths()
     }

@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn a_fallback_and_a_failed_save_come_back_with_their_error() {
         let dir =
-            std::env::temp_dir().join(format!("slideglance-window-places-{}", std::process::id()));
+            std::env::temp_dir().join(format!("typecore-window-places-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }
@@ -567,8 +567,7 @@ mod tests {
     /// next window opens at, and a place another window kept on another display stays.
     #[test]
     fn the_window_that_saved_last_gives_the_next_windows_place() {
-        let dir =
-            std::env::temp_dir().join(format!("slideglance-two-windows-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("typecore-two-windows-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }

@@ -13,7 +13,7 @@ use typecore_registry::variants::VariantChoices;
 use typecore_registry::variants::{Axis, VariantSelection};
 
 use crate::App;
-use crate::keys::{VIEWER_VARIANTS_DEFAULT, VIEWER_VARIANTS_OPTION};
+use crate::keys::{APP_VARIANTS_DEFAULT, APP_VARIANTS_OPTION};
 
 /// The name of the option `id` of `axis`: its label as the document writes it, or 「기본」.
 pub fn option_name(
@@ -30,8 +30,8 @@ pub fn option_name(
             .map(|(_, label)| label.to_string())
     });
     match label {
-        Some(label) => l10n.text_with(VIEWER_VARIANTS_OPTION, &Args::new().text("value", label)),
-        None => l10n.text(VIEWER_VARIANTS_DEFAULT),
+        Some(label) => l10n.text_with(APP_VARIANTS_OPTION, &Args::new().text("value", label)),
+        None => l10n.text(APP_VARIANTS_DEFAULT),
     }
 }
 

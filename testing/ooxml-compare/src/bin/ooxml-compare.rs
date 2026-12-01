@@ -12,7 +12,7 @@ fn main() -> ExitCode {
     let read = |p: &str| std::fs::read(p).map_err(|e| format!("{p}: {e}"));
     let result = read(a)
         .and_then(|x| read(b).map(|y| (x, y)))
-        .and_then(|(x, y)| ooxml_compare::diff_packages(&x, &y).map_err(|e| e.to_string()));
+        .and_then(|(x, y)| typecore_ooxml_compare::diff_packages(&x, &y).map_err(|e| e.to_string()));
     match result {
         Ok(diffs) => {
             for d in &diffs {

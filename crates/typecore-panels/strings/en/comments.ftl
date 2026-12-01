@@ -1,12 +1,12 @@
 # The comments pane.
 
-viewer-comments-pane-name = Comments
-viewer-comments-replies = { $count ->
+panels-comments-pane-name = Comments
+panels-comments-replies = { $count ->
         [one] 1 reply
        *[other] { $count } replies
     }
-viewer-comments-author-unknown = Unknown author
-viewer-comments-previous = Previous
-viewer-comments-next = Next
-viewer-comments-close = Close the comments pane
-viewer-comments-resolved = Resolved · { $date }
+panels-comments-author-unknown = Unknown author
+panels-comments-previous = Previous
+panels-comments-next = Next
+panels-comments-close = Close the comments pane
+panels-comments-resolved = Resolved · { $date }

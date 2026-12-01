@@ -12,7 +12,7 @@
 //!   those always builds;
 //! - what the product's step keeps of its units ([`PartMemo`]), so a build writes again only
 //!   the units whose nodes or inherited inputs changed;
-//! - the faces of the document's own fonts, by content ([`DeckFaces`]), so a font is read and
+//! - the faces of the document's own fonts, by content ([`DocumentFaces`]), so a font is read and
 //!   parsed once while its content stays;
 //! - the structure index and translation units of each module a variant build reads
 //!   ([`VariantCache`]), by content; the module copies a selection evaluates are transformed
@@ -43,7 +43,7 @@ use std::sync::Arc;
 
 use typecore_author::DataSites;
 use typecore_font::{AppFonts, InstalledSeen};
-use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles, FileBytes};
+use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
@@ -53,8 +53,8 @@ use typecore_script::{Evaluated, Evaluator, ModuleSources};
 use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
 use crate::product::{BuildRequest, InputKind, Product, ProductInputs};
 use crate::{
-    Built, Changed, DeckFaces, DocError, EvalWork, ModuleIndexes, PartMemo, PartWork, ProductError,
-    TransformCache, VariantCache, is_font_path, is_module,
+    Built, Changed, DocError, DocumentFaces, EvalWork, ModuleIndexes, PartMemo, PartWork,
+    ProductError, TransformCache, VariantCache, is_font_path, is_module,
 };
 
 /// The least total source of the unit modules that have a stand-in for a preview to evaluate
@@ -93,7 +93,7 @@ pub struct Work {
     /// Units built from an evaluated tree and laid out.
     pub builds: u64,
     /// Font files under `fonts/` and embedded font parts read and parsed, by the builds and by
-    /// the readings handed [`Memo::deck_faces`].
+    /// the readings handed [`Memo::document_faces`].
     pub faces_parsed: u64,
     /// Data files read and parsed; a file whose content the build before read is taken from
     /// then.
@@ -229,11 +229,11 @@ struct Last {
 
 /// `base` with the unit modules `stubs` names read as their stand-ins.
 struct StandIns<'f> {
-    base: &'f dyn DeckFiles,
+    base: &'f dyn DocumentFiles,
     stubs: &'f BTreeMap<String, String>,
 }
 
-impl DeckFiles for StandIns<'_> {
+impl DocumentFiles for StandIns<'_> {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         self.base.paths()
     }
@@ -279,7 +279,7 @@ pub struct Memo {
     /// What the last build evaluated, the app font set it measured with, and what it built.
     last: Option<Last>,
     /// The faces of the fonts under `fonts/` and of the embedded parts, by content.
-    faces: DeckFaces,
+    faces: DocumentFaces,
     /// The data files the modules name, as read, by content.
     data: DataCache,
     /// Where every build's asset store reads a released asset again, and the bytes it
@@ -316,7 +316,7 @@ impl Memo {
             inputs,
             part,
             last: None,
-            faces: DeckFaces::default(),
+            faces: DocumentFaces::default(),
             data: DataCache::default(),
             assets: None,
             variants: VariantCache::default(),
@@ -332,7 +332,7 @@ impl Memo {
     /// names the files changed since the last build.
     pub fn build(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -357,7 +357,7 @@ impl Memo {
     /// [`build`](Self::build) in a variant selection.
     pub fn build_variant(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -372,7 +372,7 @@ impl Memo {
     /// makes, and keeps in the memo what that keeps.
     pub async fn build_stepping(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -385,7 +385,7 @@ impl Memo {
     /// [`build_stepping`](Self::build_stepping) runs [`build`](Self::build).
     pub async fn build_variant_stepping(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -413,7 +413,7 @@ impl Memo {
     )]
     pub async fn build_preview_stepping(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -439,7 +439,7 @@ impl Memo {
 
     async fn build_selection_stepping(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -465,7 +465,7 @@ impl Memo {
 
     async fn build_selection(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         fonts: Option<&Arc<AppFonts>>,
         changed: &Changed,
@@ -708,7 +708,7 @@ impl Memo {
     /// evaluated so.
     fn stub_modules(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         wanted: &BTreeSet<usize>,
     ) -> BTreeMap<String, String> {
@@ -741,7 +741,7 @@ impl Memo {
     /// `units` among them; `None` when the document did not evaluate.
     fn modules_of_units(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         stubs: &BTreeMap<String, String>,
         units: &BTreeSet<usize>,
@@ -790,7 +790,7 @@ impl Memo {
 
     fn transform(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<ModuleSources, DocError> {
         self.transformed
@@ -851,7 +851,7 @@ impl Memo {
 
     /// The faces of the fonts under `fonts/` and of the embedded parts the last build parsed,
     /// for a reading of the build it returned to take rather than parse again.
-    pub fn deck_faces(&mut self) -> &mut DeckFaces {
+    pub fn document_faces(&mut self) -> &mut DocumentFaces {
         &mut self.faces
     }
 

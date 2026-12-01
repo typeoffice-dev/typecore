@@ -147,14 +147,14 @@ impl Logo {
 
     /// The texture of the logo at `pixels` pixels a side, made once per size.
     fn texture(&self, ui: &Ui, pixels: u16) -> Option<TextureHandle> {
-        let id = ui.make_persistent_id(("slideglance-look logo", self.svg.len(), pixels));
+        let id = ui.make_persistent_id(("typecore-look logo", self.svg.len(), pixels));
         if let Some(texture) = ui.data(|d| d.get_temp::<TextureHandle>(id)) {
             return Some(texture);
         }
         let bytes = rasterize_logo(self.svg, pixels).ok()?;
         let image = ColorImage::from_rgba_premultiplied([usize::from(pixels); 2], &bytes);
         let texture = ui.ctx().load_texture(
-            format!("slideglance-look logo {pixels}"),
+            format!("typecore-look logo {pixels}"),
             image,
             TextureOptions::LINEAR,
         );

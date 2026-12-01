@@ -116,7 +116,7 @@ pub enum QueryError {
     /// A line a watching query read is not a query it answers.
     QueryInvalid { message: String },
     /// The document folder a watching query answers for cannot be read.
-    DeckUnreadable { message: String },
+    DocumentUnreadable { message: String },
     /// No catalog file is at the path; `nearest` are the paths a reader would take it for.
     UnknownFile { path: String, nearest: Vec<String> },
     /// A new document's language is no BCP 47 language tag.
@@ -195,7 +195,7 @@ impl fmt::Display for QueryError {
             }
             QueryError::NoElement { element } => write!(f, "no element is at {element}"),
             QueryError::QueryInvalid { message } => write!(f, "not a query: {message}"),
-            QueryError::DeckUnreadable { message } => {
+            QueryError::DocumentUnreadable { message } => {
                 write!(f, "the document cannot be read: {message}")
             }
             QueryError::UnknownFile { path, nearest } if nearest.is_empty() => {

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use typecore_author::{ProvenanceKey, ValuePath, translate_unit};
 use typecore_author::{position, resolve_element, resolve_value};
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 use typecore_registry::variants::{Axis, VariantSelection, holds_variant};
 use typecore_registry::variants::{PageSetting, Selected, VariantSettings};
 use typecore_registry::{Code, Diagnostic, Node, Source};
@@ -153,7 +153,7 @@ struct Pending {
 /// that finds no literal now, `translation-stale` for a translation whose source text changed,
 /// and, for a language option, `translation-missing` at each paragraph with no translation.
 pub fn apply<S: PageSetting + 'static>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     product: &'static ProductVariants<S>,
     variants: Option<&Value>,
     selection: &VariantSelection,
@@ -234,7 +234,7 @@ pub fn apply<S: PageSetting + 'static>(
 
 /// One [`apply`] under way: the replacements found so far, by module and key.
 struct Run<'a, S: PageSetting + 'static> {
-    files: &'a dyn DeckFiles,
+    files: &'a dyn DocumentFiles,
     cache: &'a mut VariantCache,
     applied: Applied<S>,
     findings: Vec<Diagnostic>,
@@ -532,7 +532,7 @@ impl<S: PageSetting + 'static> Overlaid for Applied<S> {
         self.overlays.is_empty()
     }
 
-    fn files<'a>(&'a self, base: &'a dyn DeckFiles) -> Box<dyn DeckFiles + 'a> {
+    fn files<'a>(&'a self, base: &'a dyn DocumentFiles) -> Box<dyn DocumentFiles + 'a> {
         Box::new(OverlayFiles {
             base,
             overlays: &self.overlays,

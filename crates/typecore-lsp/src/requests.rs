@@ -52,7 +52,7 @@ impl<P: LspProduct> Server<'_, P> {
         deck.jobs
             .send(Work::Render(RenderJob {
                 id,
-                slide: p.slide,
+                page: p.page,
                 format: p.format,
                 scale: p.scale.unwrap_or(1.0),
             }))
@@ -87,7 +87,9 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct RenderParams {
     pub root: Option<String>,
-    pub slide: String,
+    /// The part's key; `slide` is read for one release.
+    #[serde(alias = "slide")]
+    pub page: String,
     pub format: RenderFormat,
     pub scale: Option<f64>,
 }

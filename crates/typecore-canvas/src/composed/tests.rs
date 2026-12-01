@@ -9,7 +9,7 @@ use std::sync::Arc;
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{
     Alpha, DisplayList, Fill, FillRule, Group, ImageData, Item, NodeKey, Paint, Path, PathItem,
-    Rect as SlideRect,
+    Rect as PageRect,
 };
 use typecore_font::{DrawingFonts, FontFace};
 use typecore_raster::{ImageCache, render_cached};
@@ -23,14 +23,14 @@ use typecore_render::text::Faces;
 use typecore_text::editing::{Placed, TextPos};
 
 use super::band::{Change, changed};
-use super::{ComposedSlide, device_box, device_rows, intersect, raster_box, raster_rows, wanted};
+use super::{ComposedPage, device_box, device_rows, intersect, raster_box, raster_rows, wanted};
 use crate::edit::{Composition, EditState, Retouched, Words};
 use crate::error::CanvasError;
 use crate::hit::Answers;
 use crate::page::{DrawnFor, PageDrawer, PageDrawing};
 
 /// A box filled with `rgb`.
-fn filled(r: SlideRect, rgb: Rgb) -> Item {
+fn filled(r: PageRect, rgb: Rgb) -> Item {
     Item::Path(PathItem::filled(
         Path::rect(r).unwrap(),
         Fill {
@@ -48,10 +48,10 @@ fn keyed(key: &str, items: Vec<Item>) -> Item {
 }
 
 /// A page of 200 by 100 px: a grey ground and the element `box` drawn blue at `at`.
-fn list(at: SlideRect) -> DisplayList {
+fn list(at: PageRect) -> DisplayList {
     let mut list = DisplayList::new(200.0, 100.0).unwrap();
     list.items.push(filled(
-        SlideRect::new(0.0, 0.0, 200.0, 100.0),
+        PageRect::new(0.0, 0.0, 200.0, 100.0),
         Rgb::new(200, 200, 200),
     ));
     list.items
@@ -144,7 +144,7 @@ impl PageDrawer for TestDrawer {
     }
     fn draw(&self, _: usize, _: DrawnFor) -> Result<TestPage, CanvasError> {
         Ok(TestPage {
-            list: list(SlideRect::new(20.0, 20.0, 40.0, 30.0)),
+            list: list(PageRect::new(20.0, 20.0, 40.0, 30.0)),
             fonts: DrawingFonts::default(),
             put: Vec::new(),
         })
@@ -160,7 +160,7 @@ impl PageDrawer for TestDrawer {
         drawn.items.push(keyed(
             composing.key,
             vec![filled(
-                SlideRect::new(60.0, 20.0, 40.0, 30.0),
+                PageRect::new(60.0, 20.0, 40.0, 30.0),
                 Rgb::new(0, 0, 255),
             )],
         ));
@@ -207,26 +207,26 @@ fn the_edits_wanted_are_the_composition_over_the_selection_of_the_words_edited()
 
 #[test]
 fn a_device_box_takes_two_pixels_for_the_edges_and_stays_inside_the_picture() {
-    let r = SlideRect::new(10.0, 10.0, 20.0, 5.0);
+    let r = PageRect::new(10.0, 10.0, 20.0, 5.0);
     assert_eq!(device_box(r, 2.0, [400, 200]), Some([18, 18, 62, 32]));
     assert_eq!(
-        device_box(SlideRect::new(-5.0, 90.0, 300.0, 50.0), 1.0, [200, 100]),
+        device_box(PageRect::new(-5.0, 90.0, 300.0, 50.0), 1.0, [200, 100]),
         Some([0, 88, 200, 100]),
         "clamped to the picture"
     );
     assert_eq!(
-        device_box(SlideRect::new(300.0, 0.0, 5.0, 5.0), 1.0, [200, 100]),
+        device_box(PageRect::new(300.0, 0.0, 5.0, 5.0), 1.0, [200, 100]),
         None
     );
 }
 
 #[test]
 fn boxes_intersect_in_the_area_they_share_or_not_at_all() {
-    let a = SlideRect::new(0.0, 0.0, 10.0, 10.0);
-    let b = SlideRect::new(5.0, 5.0, 10.0, 10.0);
-    assert_eq!(intersect(a, b), Some(SlideRect::new(5.0, 5.0, 5.0, 5.0)));
+    let a = PageRect::new(0.0, 0.0, 10.0, 10.0);
+    let b = PageRect::new(5.0, 5.0, 10.0, 10.0);
+    assert_eq!(intersect(a, b), Some(PageRect::new(5.0, 5.0, 5.0, 5.0)));
     assert_eq!(
-        intersect(a, SlideRect::new(10.0, 0.0, 5.0, 5.0)),
+        intersect(a, PageRect::new(10.0, 0.0, 5.0, 5.0)),
         None,
         "edges only"
     );
@@ -248,7 +248,7 @@ fn a_box_rastered_apart_is_the_pictures_pixels_in_that_box() {
     .unwrap();
     for scale in [1.0, 2.0] {
         let (whole, size) = picture(&page.list, scale);
-        let target = device_box(SlideRect::new(15.0, 15.0, 50.0, 40.0), scale, size).unwrap();
+        let target = device_box(PageRect::new(15.0, 15.0, 50.0, 40.0), scale, size).unwrap();
         let apart =
             raster_box(&page.list, &page, scale, target, &ImageCache::new(1 << 20)).unwrap();
         let w = target[2] - target[0];
@@ -272,13 +272,13 @@ fn rows_drawn_again_are_the_boxs_rows_byte_for_byte() {
     now.list.items[1] = keyed(
         "box",
         vec![filled(
-            SlideRect::new(20.0, 30.0, 40.0, 30.0),
+            PageRect::new(20.0, 30.0, 40.0, 30.0),
             Rgb::new(0, 0, 255),
         )],
     );
     let scale = 2.0;
     let size = [400, 200];
-    let target = device_box(SlideRect::new(10.0, 10.0, 60.0, 60.0), scale, size).unwrap();
+    let target = device_box(PageRect::new(10.0, 10.0, 60.0, 60.0), scale, size).unwrap();
     let images = ImageCache::new(1 << 20);
     let whole = raster_box(&now.list, &now, scale, target, &images).unwrap();
     let Change::Within(r) = changed(&before.list, &now.list) else {
@@ -300,7 +300,7 @@ fn a_composed_page_is_drawn_once_for_its_edits_and_the_page_itself_without_any()
         composed: Cell::new(0),
     };
     let base = Arc::new(drawer.draw(0, DrawnFor::default()).unwrap());
-    let mut composed = ComposedSlide::default();
+    let mut composed = ComposedPage::default();
     let asked = DrawnFor::default();
     let none = composed
         .drawn(&drawer, 0, &base, asked, (Vec::new(), None, None))
@@ -325,7 +325,7 @@ fn a_composed_page_is_drawn_once_for_its_edits_and_the_page_itself_without_any()
     assert_eq!((drawer.composed.get(), composed.work().composed), (1, 1));
     // The reach of the element before and after its edit, and the box laid over the picture.
     let reach = composed.made.as_ref().and_then(|m| m.reach).unwrap();
-    assert_eq!(reach, SlideRect::new(20.0, 20.0, 80.0, 30.0));
+    assert_eq!(reach, PageRect::new(20.0, 20.0, 80.0, 30.0));
 }
 
 #[test]
@@ -336,11 +336,11 @@ fn the_composed_box_is_the_commits_box_byte_for_byte() {
     let base = Arc::new(drawer.draw(0, DrawnFor::default()).unwrap());
     // The commit's build draws the element where composing drew it alone.
     let committed = TestPage {
-        list: list(SlideRect::new(60.0, 20.0, 40.0, 30.0)),
+        list: list(PageRect::new(60.0, 20.0, 40.0, 30.0)),
         fonts: DrawingFonts::default(),
         put: Vec::new(),
     };
-    let mut composed = ComposedSlide::default();
+    let mut composed = ComposedPage::default();
     let edit = composing("box", 0, 0, "가");
     let drawn = composed
         .drawn(
@@ -356,10 +356,10 @@ fn the_composed_box_is_the_commits_box_byte_for_byte() {
     for (scale, shown) in [
         (1.0, None),
         (4.0, None),
-        (4.0, Some(SlideRect::new(30.0, 25.0, 40.0, 20.0))),
+        (4.0, Some(PageRect::new(30.0, 25.0, 40.0, 20.0))),
     ] {
         let (_, size) = picture(&base.list, scale);
-        let shown = shown.unwrap_or(SlideRect::new(0.0, 0.0, 200.0, 100.0));
+        let shown = shown.unwrap_or(PageRect::new(0.0, 0.0, 200.0, 100.0));
         let target = device_box(intersect(reach, shown).unwrap(), scale, size).unwrap();
         let composed_box = raster_box(&drawn.list, &*drawn, scale, target, &images).unwrap();
         let committed_box =
@@ -385,7 +385,7 @@ fn a_retouch_is_drawn_once_and_ending_it_draws_the_page_itself() {
         composed: Cell::new(0),
     };
     let base = Arc::new(drawer.draw(0, DrawnFor::default()).unwrap());
-    let mut composed = ComposedSlide::default();
+    let mut composed = ComposedPage::default();
     let asked = DrawnFor::default();
     let r = retouch(40);
     let made = composed
@@ -414,10 +414,10 @@ fn each_retouch_step_rasters_the_box_again() {
         composed: Cell::new(0),
     };
     let base = Arc::new(drawer.draw(0, DrawnFor::default()).unwrap());
-    let mut composed = ComposedSlide::default();
+    let mut composed = ComposedPage::default();
     let ctx = egui::Context::default();
     let cache = ImageCache::new(1 << 20);
-    let shown = SlideRect::new(0.0, 0.0, 200.0, 100.0);
+    let shown = PageRect::new(0.0, 0.0, 200.0, 100.0);
     let mut step = |level: u8| {
         let r = retouch(level);
         composed

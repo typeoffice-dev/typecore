@@ -35,8 +35,8 @@ use crate::hosts::BarCommand;
 use crate::hosts::HostsCore;
 use crate::keys;
 use crate::keys::{
-    VIEWER_SETTINGS_SECTION_ABOUT, VIEWER_SETTINGS_SECTION_ACCESSIBILITY,
-    VIEWER_SETTINGS_SECTION_FONTS, VIEWER_SETTINGS_SECTION_GENERAL,
+    APP_SETTINGS_SECTION_ABOUT, APP_SETTINGS_SECTION_ACCESSIBILITY, APP_SETTINGS_SECTION_FONTS,
+    APP_SETTINGS_SECTION_GENERAL,
 };
 use crate::settings::Motion;
 use crate::settings::Section;
@@ -103,10 +103,10 @@ fn menu_intent(answer: SideMenuAnswer<Section>) -> Intent {
 impl Section {
     fn label(self) -> Key {
         match self {
-            Section::General => VIEWER_SETTINGS_SECTION_GENERAL,
-            Section::Fonts => VIEWER_SETTINGS_SECTION_FONTS,
-            Section::Accessibility => VIEWER_SETTINGS_SECTION_ACCESSIBILITY,
-            Section::About => VIEWER_SETTINGS_SECTION_ABOUT,
+            Section::General => APP_SETTINGS_SECTION_GENERAL,
+            Section::Fonts => APP_SETTINGS_SECTION_FONTS,
+            Section::Accessibility => APP_SETTINGS_SECTION_ACCESSIBILITY,
+            Section::About => APP_SETTINGS_SECTION_ABOUT,
             Section::Product(section) => section.label,
         }
     }
@@ -188,17 +188,14 @@ pub trait SettingsUiCore: AppHooks {
             }
             let name = l10n.text(texts.settings_a11y_motion);
             let options = vec![
-                (
-                    Motion::Play,
-                    l10n.text(keys::VIEWER_SETTINGS_A11Y_MOTION_PLAY),
-                ),
+                (Motion::Play, l10n.text(keys::APP_SETTINGS_A11Y_MOTION_PLAY)),
                 (
                     Motion::Reduce,
-                    l10n.text(keys::VIEWER_SETTINGS_A11Y_MOTION_REDUCE),
+                    l10n.text(keys::APP_SETTINGS_A11Y_MOTION_REDUCE),
                 ),
                 (
                     Motion::System,
-                    l10n.text(keys::VIEWER_SETTINGS_A11Y_MOTION_SYSTEM),
+                    l10n.text(keys::APP_SETTINGS_A11Y_MOTION_SYSTEM),
                 ),
             ];
             let chosen = options
@@ -214,8 +211,8 @@ pub trait SettingsUiCore: AppHooks {
                 intents.push(Intent::Motion(motion));
             }
             let mut focus = self.app_settings().focus_always();
-            SettingRow::new(l10n.text(keys::VIEWER_SETTINGS_A11Y_FOCUS))
-                .description(l10n.text(keys::VIEWER_SETTINGS_A11Y_FOCUS__DESCRIPTION))
+            SettingRow::new(l10n.text(keys::APP_SETTINGS_A11Y_FOCUS))
+                .description(l10n.text(keys::APP_SETTINGS_A11Y_FOCUS__DESCRIPTION))
                 .checkbox(ui, look, &mut focus);
             if focus != self.app_settings().focus_always() {
                 intents.push(Intent::FocusAlways(focus));
@@ -229,15 +226,15 @@ pub trait SettingsUiCore: AppHooks {
         let texts = self.app().texts;
 
         let (look, l10n) = (&self.app().look, &self.app().l10n);
-        let name = l10n.text(keys::VIEWER_SETTINGS_PDF_FOLDER);
+        let name = l10n.text(keys::APP_SETTINGS_PDF_FOLDER);
         let options = vec![
             (
                 PdfFolder::Last,
-                l10n.text(keys::VIEWER_SETTINGS_PDF_FOLDER_LAST),
+                l10n.text(keys::APP_SETTINGS_PDF_FOLDER_LAST),
             ),
             (
                 PdfFolder::Documents,
-                l10n.text(keys::VIEWER_SETTINGS_PDF_FOLDER_DOCUMENTS),
+                l10n.text(keys::APP_SETTINGS_PDF_FOLDER_DOCUMENTS),
             ),
             (
                 PdfFolder::Beside,
@@ -249,7 +246,7 @@ pub trait SettingsUiCore: AppHooks {
             .position(|(folder, _)| *folder == self.app_settings().pdf_folder())
             .unwrap_or(0);
         let (_, picked) = SettingRow::new(name.clone())
-            .description(l10n.text(keys::VIEWER_SETTINGS_PDF_FOLDER__DESCRIPTION))
+            .description(l10n.text(keys::APP_SETTINGS_PDF_FOLDER__DESCRIPTION))
             .show(ui, |ui| {
                 Dropdown::new(look, name, options, chosen, SETTING_VALUE_WIDTH).show(ui)
             });
@@ -262,7 +259,7 @@ pub trait SettingsUiCore: AppHooks {
     #[cfg(not(target_arch = "wasm32"))]
     fn pdf_open_row(&self, ui: &mut Ui, intents: &mut Vec<Intent>) {
         let mut open = self.app_settings().pdf_open();
-        SettingRow::new(self.app().l10n.text(keys::VIEWER_SETTINGS_PDF_OPEN)).checkbox(
+        SettingRow::new(self.app().l10n.text(keys::APP_SETTINGS_PDF_OPEN)).checkbox(
             ui,
             &self.app().look,
             &mut open,
@@ -280,12 +277,12 @@ pub trait SettingsUiCore: AppHooks {
         use typecore_look::tokens::settings::NUMBER_DROPDOWN_WIDTH;
 
         let (look, l10n) = (&self.app().look, &self.app().l10n);
-        SettingGroup::titled(l10n.text(keys::VIEWER_SETTINGS_GROUP_START)).show(ui, |ui| {
-            let name = l10n.text(keys::VIEWER_SETTINGS_STARTUP);
+        SettingGroup::titled(l10n.text(keys::APP_SETTINGS_GROUP_START)).show(ui, |ui| {
+            let name = l10n.text(keys::APP_SETTINGS_STARTUP);
             let options = vec![
                 (
                     Startup::StartPage,
-                    l10n.text(keys::VIEWER_SETTINGS_STARTUP_START_PAGE),
+                    l10n.text(keys::APP_SETTINGS_STARTUP_START_PAGE),
                 ),
                 (
                     Startup::LastDocument,
@@ -316,7 +313,7 @@ pub trait SettingsUiCore: AppHooks {
                     let clear = ui
                         .add(Button::secondary(
                             look,
-                            l10n.text(keys::VIEWER_SETTINGS_RECENT_CLEAR),
+                            l10n.text(keys::APP_SETTINGS_RECENT_CLEAR),
                         ))
                         .clicked();
                     (picked, clear)
@@ -328,8 +325,8 @@ pub trait SettingsUiCore: AppHooks {
                 intents.push(Intent::ClearRecent);
             }
             let mut on = self.app_settings().auto_apply();
-            SettingRow::new(l10n.text(keys::VIEWER_SETTINGS_AUTO_APPLY))
-                .description(l10n.text(keys::VIEWER_SETTINGS_AUTO_APPLY__DESCRIPTION))
+            SettingRow::new(l10n.text(keys::APP_SETTINGS_AUTO_APPLY))
+                .description(l10n.text(keys::APP_SETTINGS_AUTO_APPLY__DESCRIPTION))
                 .checkbox(ui, look, &mut on);
             if on != self.app_settings().auto_apply() {
                 intents.push(Intent::AutoApply(on));
@@ -384,7 +381,7 @@ pub trait SettingsUiCore: AppHooks {
                             }
                         }
                         ui.add(PageTitle(l10n.text(section.label())));
-                        scrolled(ui, "slideglance-viewer-settings", |ui| match section {
+                        scrolled(ui, "typecore-app-settings", |ui| match section {
                             Section::General => self.general_rows(ui, &mut intents),
                             Section::Product(_) => {
                                 self.product_settings_rows(ui, section, &mut intents);
@@ -416,9 +413,9 @@ pub trait SettingsUiCore: AppHooks {
         let texts = self.app().texts;
         let (look, l10n) = (&self.app().look, &self.app().l10n);
         ui.spacing_mut().item_spacing.y = 0.0;
-        SettingGroup::titled(l10n.text(keys::VIEWER_SETTINGS_GROUP_LANGUAGE)).show(ui, |ui| {
+        SettingGroup::titled(l10n.text(keys::APP_SETTINGS_GROUP_LANGUAGE)).show(ui, |ui| {
             let system = l10n.text_with(
-                keys::VIEWER_SETTINGS_LANGUAGE_SYSTEM,
+                keys::APP_SETTINGS_LANGUAGE_SYSTEM,
                 &Args::new().text("name", self.app().system_language().native_name()),
             );
             let mut options = vec![(None, system)];
@@ -476,7 +473,7 @@ pub trait SettingsUiCore: AppHooks {
                 info_page(ui, |ui| {
                     let crumb = Crumb::new(
                         look,
-                        l10n.text(keys::VIEWER_SETTINGS_SECTION_ABOUT),
+                        l10n.text(keys::APP_SETTINGS_SECTION_ABOUT),
                         l10n.text(ABOUT_LICENSES_HEADING),
                     );
                     if crumb.show(ui) {
@@ -556,8 +553,8 @@ impl App {
             entries.push(SideMenuEntry::Separator);
             entries.push(row(Section::About));
         }
-        SideMenu::new(look, l10n.text(keys::VIEWER_SETTINGS_BACK), entries)
-            .name(l10n.text(keys::VIEWER_SETTINGS_SECTIONS))
+        SideMenu::new(look, l10n.text(keys::APP_SETTINGS_BACK), entries)
+            .name(l10n.text(keys::APP_SETTINGS_SECTIONS))
             .chosen(chosen)
     }
 
@@ -584,7 +581,7 @@ impl App {
             (l10n.text(ABOUT_LABEL_MADE_BY), l10n.text(ABOUT_MADE_BY)),
             (l10n.text(ABOUT_LABEL_COPYRIGHT), l10n.text(ABOUT_COPYRIGHT)),
             (
-                l10n.text(keys::VIEWER_ABOUT_LABEL_LICENSE),
+                l10n.text(keys::APP_ABOUT_LABEL_LICENSE),
                 l10n.text(texts.about_license),
             ),
         ];
@@ -604,7 +601,7 @@ impl App {
                 if ui
                     .add(Button::secondary(
                         look,
-                        l10n.text(keys::VIEWER_ABOUT_REPOSITORY),
+                        l10n.text(keys::APP_ABOUT_REPOSITORY),
                     ))
                     .clicked()
                 {

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use typecore_author::{IndexedModule, Product};
 use typecore_registry::Diagnostic;
 
-use crate::DeckFiles;
+use crate::DocumentFiles;
 
 /// Why a module has no structure index.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,7 +78,7 @@ impl ModuleIndexes {
     /// [`ModuleIndexError`] for a module that does not read or does not parse.
     pub fn module(
         &self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         path: &str,
     ) -> Result<Arc<IndexedModule>, ModuleIndexError> {
         if let Some(held) = self.lock().get(path) {
@@ -109,7 +109,7 @@ impl ModuleIndexes {
     /// the patches it wrote ([`IndexedModule::patched`]) gives it here after the build, in
     /// place of the parse the next ask would make. Whether it is held; a module whose text
     /// is not the file's is not.
-    pub fn hold(&self, files: &dyn DeckFiles, module: Arc<IndexedModule>) -> bool {
+    pub fn hold(&self, files: &dyn DocumentFiles, module: Arc<IndexedModule>) -> bool {
         let current = files
             .read(&module.file)
             .is_ok_and(|bytes| *bytes == *module.text.as_bytes());

@@ -90,7 +90,7 @@ impl ElementGeometry {
     /// [`ElementGeometry::edit_path`] stand on the page.
     #[must_use]
     pub fn emu_to_slide(&self) -> Affine {
-        self.box_to_slide()
+        self.box_to_page()
             .then(Affine::scale(1.0 / EMU_PER_PX, 1.0 / EMU_PER_PX))
     }
 
@@ -116,7 +116,7 @@ impl ElementGeometry {
 
     /// The map from the warp's frame in EMU to the page in px.
     fn warp_to_slide(&self, warp: &WarpFrame) -> Affine {
-        self.box_to_slide()
+        self.box_to_page()
             .then(warp.to_box)
             .then(Affine::scale(1.0 / EMU_PER_PX, 1.0 / EMU_PER_PX))
     }
@@ -189,7 +189,7 @@ impl ElementGeometry {
         let crop = self.crop.as_ref()?;
         let (x, y, w, h) = stretched_picture_box(Some(&crop.src.rel()), Some(&crop.fill.rel()));
         let (bw, bh) = (self.frame.width, self.frame.height);
-        let at = self.box_to_slide();
+        let at = self.box_to_page();
         let (x0, y0, x1, y1) = (x * bw, y * bh, (x + w) * bw, (y + h) * bh);
         Some([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(px, py)| at.apply(Point::new(px, py))))
     }
@@ -203,7 +203,7 @@ impl ElementGeometry {
     #[must_use]
     pub fn crop_for(&self, frame: &ElementFrame, picture: [Point; 4]) -> Option<CropRect> {
         let crop = self.crop.as_ref()?;
-        let to_box = self.to_slide.then(frame.affine()).inverse()?;
+        let to_box = self.to_page.then(frame.affine()).inverse()?;
         let [tl, _, br, _] = picture.map(|p| to_box.apply(p));
         let (pw, ph) = (br.x - tl.x, br.y - tl.y);
         if pw.abs() < f64::EPSILON || ph.abs() < f64::EPSILON {

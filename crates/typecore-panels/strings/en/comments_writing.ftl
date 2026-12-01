@@ -1,6 +1,6 @@
 # Writing a comment in the comments pane (an app that writes comments).
 
-viewer-comments-new = New Comment
-viewer-comments-field = Type a comment
-viewer-comments-post = Post
-viewer-comments-cancel = Cancel
+panels-comments-new = New Comment
+panels-comments-field = Type a comment
+panels-comments-post = Post
+panels-comments-cancel = Cancel

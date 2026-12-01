@@ -1,3 +1,3 @@
-viewer-variants-default = Default
+app-variants-default = Default
 
-viewer-variants-option = { $value }
+app-variants-option = { $value }

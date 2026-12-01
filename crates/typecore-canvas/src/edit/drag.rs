@@ -531,7 +531,7 @@ impl EditState {
         let frame = resized(e, side, point(from), point(at))?;
         let kept = e.locks.no_change_aspect && side.is_corner();
         match self.grid {
-            Some(g) if !kept && snaps_frame(&e.to_slide, frame.rotation) => {
+            Some(g) if !kept && snaps_frame(&e.to_page, frame.rotation) => {
                 let r = g.resized(side, Rect::new(frame.x, frame.y, frame.width, frame.height));
                 Some(ElementFrame {
                     x: r.x,
@@ -568,7 +568,7 @@ fn drawn_corner(from: (f64, f64), at: (f64, f64), square: bool) -> (f64, f64) {
 /// at `scale` screen points a slide px; `free` (⌘) keeps them off any layout container. A
 /// layout container under the point takes them; failing that, a layout item goes back into
 /// its own container within [`LEAVE_REACH`] of the area a drop goes into it within
-/// ([`crate::SlideLayout::drop_area`]: the items of a container over the whole slide) and is taken
+/// ([`crate::PageLayout::drop_area`]: the items of a container over the whole slide) and is taken
 /// out past it, and a free element stays free.
 fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free: bool) -> Moved {
     let Some(layout) = slide.layout() else {

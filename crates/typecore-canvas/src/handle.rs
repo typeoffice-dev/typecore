@@ -141,7 +141,7 @@ pub fn handles(e: &ElementGeometry, scale: f64) -> Vec<(Handle, Point)> {
     match e.kind {
         ElementKind::Connector if locks.no_resize => {}
         ElementKind::Connector => {
-            let at = e.box_to_slide();
+            let at = e.box_to_page();
             out.push((Handle::End(End::Start), at.apply(Point::new(0.0, 0.0))));
             out.push((
                 Handle::End(End::End),
@@ -189,7 +189,7 @@ pub fn box_map(e: &ElementGeometry) -> Affine {
 /// The map from the unflipped box of `frame`, stated in `e`'s parent's space, to the page.
 fn frame_map(e: &ElementGeometry, frame: &ElementFrame) -> Affine {
     let (cx, cy) = (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0);
-    e.to_slide
+    e.to_page
         .then(Affine::rotate(frame.rotation, cx, cy))
         .then(Affine::translate(frame.x, frame.y))
 }
@@ -246,7 +246,7 @@ fn kept_aspect(side: Side, whole: Rect, dragged: Rect) -> Rect {
 /// does. `None` for a parent mapped to nothing.
 #[must_use]
 pub fn rotated(e: &ElementGeometry, from: Point, to: Point, snap: bool) -> Option<f64> {
-    let back = e.to_slide.inverse()?;
+    let back = e.to_page.inverse()?;
     let f = e.frame;
     let (cx, cy) = (f.x + f.width / 2.0, f.y + f.height / 2.0);
     let angle = |p: Point| {
@@ -303,5 +303,5 @@ pub fn end_point(e: &ElementGeometry, end: End) -> Point {
         End::Start => Point::new(0.0, 0.0),
         End::End => Point::new(e.frame.width, e.frame.height),
     };
-    e.box_to_slide().apply(p)
+    e.box_to_page().apply(p)
 }

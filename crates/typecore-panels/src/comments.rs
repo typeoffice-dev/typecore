@@ -22,9 +22,9 @@ use typecore_registry::part::{PartChanges, PartKind};
 
 use crate::PanelEnv;
 use crate::keys::{
-    VIEWER_COMMENTS_AUTHOR_UNKNOWN, VIEWER_COMMENTS_CANCEL, VIEWER_COMMENTS_CLOSE,
-    VIEWER_COMMENTS_FIELD, VIEWER_COMMENTS_NEW, VIEWER_COMMENTS_NEXT, VIEWER_COMMENTS_PANE_NAME,
-    VIEWER_COMMENTS_POST, VIEWER_COMMENTS_PREVIOUS, VIEWER_COMMENTS_RESOLVED,
+    PANELS_COMMENTS_AUTHOR_UNKNOWN, PANELS_COMMENTS_CANCEL, PANELS_COMMENTS_CLOSE,
+    PANELS_COMMENTS_FIELD, PANELS_COMMENTS_NEW, PANELS_COMMENTS_NEXT, PANELS_COMMENTS_PANE_NAME,
+    PANELS_COMMENTS_POST, PANELS_COMMENTS_PREVIOUS, PANELS_COMMENTS_RESOLVED,
 };
 use crate::widgets::{CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard};
 
@@ -208,7 +208,7 @@ fn author_name(l10n: &Localizer, note: &Note) -> String {
     match &note.author {
         Some(name) => name.clone(),
         None => l10n
-            .text(VIEWER_COMMENTS_AUTHOR_UNKNOWN)
+            .text(PANELS_COMMENTS_AUTHOR_UNKNOWN)
             .as_str()
             .to_owned(),
     }
@@ -242,7 +242,7 @@ pub fn comments_list(
             let mut when = date(&t.comment);
             if t.resolved {
                 when = Some(l10n.text_with(
-                    VIEWER_COMMENTS_RESOLVED,
+                    PANELS_COMMENTS_RESOLVED,
                     &Args::new().text(
                         "date",
                         when.map(|w| w.as_str().to_owned()).unwrap_or_default(),
@@ -266,11 +266,11 @@ pub fn comments_list(
         .collect();
     let mut list = CommentsList::new(
         env.look,
-        l10n.text(VIEWER_COMMENTS_PANE_NAME),
-        l10n.text(VIEWER_COMMENTS_CLOSE),
+        l10n.text(PANELS_COMMENTS_PANE_NAME),
+        l10n.text(PANELS_COMMENTS_CLOSE),
         [
-            l10n.text(VIEWER_COMMENTS_PREVIOUS),
-            l10n.text(VIEWER_COMMENTS_NEXT),
+            l10n.text(PANELS_COMMENTS_PREVIOUS),
+            l10n.text(PANELS_COMMENTS_NEXT),
         ],
         &cards,
         pane.current,
@@ -281,13 +281,13 @@ pub fn comments_list(
             initials: writer.initials.map(str::to_owned),
             place: (places.page)(d.page),
             text: &mut d.text,
-            field: l10n.text(VIEWER_COMMENTS_FIELD),
-            post: l10n.text(VIEWER_COMMENTS_POST),
-            cancel: l10n.text(VIEWER_COMMENTS_CANCEL),
+            field: l10n.text(PANELS_COMMENTS_FIELD),
+            post: l10n.text(PANELS_COMMENTS_POST),
+            cancel: l10n.text(PANELS_COMMENTS_CANCEL),
             focus: mem::take(&mut d.focus),
         });
         list = list.writing(CommentWriting {
-            new_comment: l10n.text(VIEWER_COMMENTS_NEW),
+            new_comment: l10n.text(PANELS_COMMENTS_NEW),
             draft,
         });
     }

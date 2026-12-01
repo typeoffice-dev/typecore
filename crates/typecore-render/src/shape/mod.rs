@@ -234,7 +234,7 @@ pub fn draw<'a>(
             kind: ElementKind::Shape,
             frame,
             frame_inherited: xfrm.source != Source::Own,
-            to_slide: place.to_page,
+            to_page: place.to_page,
             geometry: (!bodiless).then_some(text_geometry),
             fills: !undrawn
                 && (use_background && background.is_some()

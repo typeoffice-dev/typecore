@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use typecore_author::{DataSites, data_sites, jsx_tags, module_state, transform};
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 use typecore_registry::{Code, Diagnostic, ProductComponents, Source};
 use typecore_script::{ModuleSources, ScriptError};
 
@@ -55,7 +55,7 @@ impl Error for EvalError {}
 /// [`EvalError::Author`] with every module that does not read, is not UTF-8 or does not
 /// transform.
 pub fn transform_modules(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     mut held: impl FnMut(&str) -> Option<Rc<str>>,
     mut transform: impl FnMut(&str, &str, &[u8]) -> Result<Rc<str>, Vec<Diagnostic>>,
 ) -> Result<ModuleSources, EvalError> {
@@ -151,7 +151,7 @@ impl TransformCache {
     /// [`EvalError::Author`], as [`transform_modules`] answers it.
     pub fn transform(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<ModuleSources, EvalError> {
         self.held

@@ -181,7 +181,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         index: usize,
         asked: DrawnFor,
     ) -> Result<Arc<D>, CanvasError> {
-        let key = drawer.page_key(index).ok_or(CanvasError::NoSlide(index))?;
+        let key = drawer.page_key(index).ok_or(CanvasError::NoPage(index))?;
         self.clock += 1;
         if let Some(kept) = self.drawn.get_mut(key)
             && kept.drawn.index() == index
@@ -218,7 +218,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         index: usize,
         asked: DrawnFor,
     ) -> Result<(f64, f64), CanvasError> {
-        let key = drawer.page_key(index).ok_or(CanvasError::NoSlide(index))?;
+        let key = drawer.page_key(index).ok_or(CanvasError::NoPage(index))?;
         let known = self
             .sizes
             .get(key)
@@ -246,7 +246,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         asked: DrawnFor,
         scale: f64,
     ) -> Result<(TextureId, [usize; 2]), CanvasError> {
-        let page = drawer.page_key(index).ok_or(CanvasError::NoSlide(index))?;
+        let page = drawer.page_key(index).ok_or(CanvasError::NoPage(index))?;
         let (w, h) = self.size_by(drawer, index, asked)?;
         // The screen takes no texture with a side past its limit: past it the picture is
         // drawn at the largest scale it takes and shown stretched.
@@ -272,7 +272,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         .map_err(CanvasError::Raster)?;
         let drawn_size = [raster.width() as usize, raster.height() as usize];
         let image = ColorImage::from_rgba_premultiplied(drawn_size, raster.premultiplied());
-        let name = format!("slide {} {}x{}", page, drawn_size[0], drawn_size[1]);
+        let name = format!("page {} {}x{}", page, drawn_size[0], drawn_size[1]);
         let texture = ctx.load_texture(name, image, TextureOptions::LINEAR);
         let id = texture.id();
         self.pictures
@@ -427,7 +427,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     ) -> Ahead {
         let (Some(page), Some((w, h))) = (pages.page_key(index), self.size_ahead_by(pages, index))
         else {
-            return Ahead::Failed(CanvasError::NoSlide(index));
+            return Ahead::Failed(CanvasError::NoPage(index));
         };
         let side = ctx.input(|i| i.max_texture_side) as f64;
         let scale = scale.min(side / w.max(h).max(1.0));
@@ -577,7 +577,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         for (asked, image) in pictures {
             self.work.rastered += 1;
             let size = [image.size[0], image.size[1]];
-            let name = format!("slide {} {}x{}", job.key, size[0], size[1]);
+            let name = format!("page {} {}x{}", job.key, size[0], size[1]);
             let texture = ctx.load_texture(name, image, TextureOptions::LINEAR);
             self.pictures.insert(
                 (job.key.clone(), job.index, asked),
@@ -765,7 +765,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     ///
     /// # Errors
     ///
-    /// [`CanvasError::NoSlide`] when there is no such page, [`CanvasError::BadWidth`] for a
+    /// [`CanvasError::NoPage`] when there is no such page, [`CanvasError::BadWidth`] for a
     /// width of 0 or past [`MAX_PIXELS_SIDE`], [`CanvasError::NoSize`] for a page with no
     /// finite size, [`CanvasError::Busy`] when the queue is full. A page whose shape would make
     /// the raster longer than [`MAX_PIXELS_SIDE`] or larger than [`crate::MAX_PIXELS_AREA`] is
@@ -781,7 +781,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     ) -> Result<(), CanvasError> {
         let (Some(key), Some((w, h))) = (pages.page_key(index), self.size_ahead_by(pages, index))
         else {
-            return Err(CanvasError::NoSlide(index));
+            return Err(CanvasError::NoPage(index));
         };
         let (size, scale) = pixel_size(w, h, width)?;
         self.clock += 1;

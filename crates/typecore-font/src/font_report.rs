@@ -444,7 +444,7 @@ impl FontReport {
                         row.requested,
                         used.unwrap_or_else(|| "an unnamed face".to_string()),
                         match step {
-                            FontStep::ThemeScript => "the deck's own theme font",
+                            FontStep::ThemeScript => "the document's own theme font",
                             FontStep::Mapped => "a metric-compatible replacement",
                             FontStep::CjkFallback => "a platform CJK fallback",
                             FontStep::Listed => "a later family of its own family list",
@@ -544,7 +544,7 @@ mod tests {
         report.record("F", FontStep::Unresolved, None);
         let lines = report.lines();
         assert_eq!(lines.len(), 6);
-        assert!(lines[0].contains("the deck's own theme font"));
+        assert!(lines[0].contains("the document's own theme font"));
         assert!(lines[5].contains("was not drawn"));
         assert_eq!(report.substitution_events(), 6);
     }

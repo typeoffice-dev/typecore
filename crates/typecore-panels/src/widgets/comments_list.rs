@@ -180,7 +180,7 @@ impl<'a> CommentsList<'a> {
                 });
                 ui.add_space(CARD_GAP);
                 ScrollArea::vertical()
-                    .id_salt("slideglance-viewer comments")
+                    .id_salt("typecore-panels comments")
                     .auto_shrink(false)
                     .show(ui, |ui| {
                         if let Some(card) = draft {

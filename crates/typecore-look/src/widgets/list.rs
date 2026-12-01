@@ -204,7 +204,7 @@ impl<'a> SectionedList<'a> {
     ) -> Self {
         SectionedList {
             look,
-            id: Id::unique(("slideglance-look list", id_salt)),
+            id: Id::unique(("typecore-look list", id_salt)),
             sections,
             row_height,
             top: 0.0,

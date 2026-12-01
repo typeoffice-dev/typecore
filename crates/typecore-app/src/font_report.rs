@@ -19,10 +19,10 @@ use typecore_l10n::{Args, Key, Localizer, ScreenText};
 use typecore_look::widgets::{ReportRow, ReportSection};
 
 use crate::keys::{
-    VIEWER_FONTS_INSTALLED_HINT, VIEWER_FONTS_INSTALLED_TITLE, VIEWER_FONTS_NOT_DRAWN,
-    VIEWER_FONTS_REPLACEMENT_ROW, VIEWER_FONTS_UNREAD_BARE, VIEWER_FONTS_UNREAD_COMPRESSED,
-    VIEWER_FONTS_UNREAD_HINT, VIEWER_FONTS_UNREAD_MALFORMED, VIEWER_FONTS_UNREAD_NOT_A_FONT,
-    VIEWER_FONTS_UNREAD_ROW,
+    APP_FONTS_INSTALLED_HINT, APP_FONTS_INSTALLED_TITLE, APP_FONTS_NOT_DRAWN,
+    APP_FONTS_REPLACEMENT_ROW, APP_FONTS_UNREAD_BARE, APP_FONTS_UNREAD_COMPRESSED,
+    APP_FONTS_UNREAD_HINT, APP_FONTS_UNREAD_MALFORMED, APP_FONTS_UNREAD_NOT_A_FONT,
+    APP_FONTS_UNREAD_ROW,
 };
 use crate::texts::AppTexts;
 
@@ -78,34 +78,35 @@ impl FontReport {
     pub fn sections(&self, l10n: &Localizer, texts: &AppTexts) -> Vec<ReportSection> {
         let mut sections = Vec::new();
         if !self.substituted.is_empty() {
-            let rows =
-                self.substituted
-                    .iter()
-                    .map(|family| {
-                        let replacement = family.used.clone().unwrap_or_else(|| {
-                            l10n.text(VIEWER_FONTS_NOT_DRAWN).as_str().to_owned()
-                        });
-                        let slides = page_list(&family.slides);
-                        ReportRow {
-                            name: family.requested.clone(),
-                            detail: Some(
-                                l10n.text_with(
-                                    texts.fonts_pages,
-                                    &Args::new()
-                                        .text("slides", &slides)
-                                        .number("count", family.slides.len() as f64),
-                                ),
-                            ),
-                            label: l10n.text_with(
-                                VIEWER_FONTS_REPLACEMENT_ROW,
+            let rows = self
+                .substituted
+                .iter()
+                .map(|family| {
+                    let replacement = family
+                        .used
+                        .clone()
+                        .unwrap_or_else(|| l10n.text(APP_FONTS_NOT_DRAWN).as_str().to_owned());
+                    let slides = page_list(&family.pages);
+                    ReportRow {
+                        name: family.requested.clone(),
+                        detail: Some(
+                            l10n.text_with(
+                                texts.fonts_pages,
                                 &Args::new()
-                                    .text("name", &family.requested)
-                                    .text("replacement", &replacement),
+                                    .text("pages", &slides)
+                                    .number("count", family.pages.len() as f64),
                             ),
-                            replacement: Some(replacement),
-                        }
-                    })
-                    .collect();
+                        ),
+                        label: l10n.text_with(
+                            APP_FONTS_REPLACEMENT_ROW,
+                            &Args::new()
+                                .text("name", &family.requested)
+                                .text("replacement", &replacement),
+                        ),
+                        replacement: Some(replacement),
+                    }
+                })
+                .collect();
             sections.push(ReportSection {
                 title: l10n.text(texts.fonts_substituted_title),
                 rows,
@@ -121,7 +122,7 @@ impl FontReport {
                     ReportRow {
                         name: font.name.clone(),
                         label: l10n.text_with(
-                            VIEWER_FONTS_UNREAD_ROW,
+                            APP_FONTS_UNREAD_ROW,
                             &Args::new()
                                 .text("name", &font.name)
                                 .text("reason", reason.as_str()),
@@ -134,7 +135,7 @@ impl FontReport {
             sections.push(ReportSection {
                 title: l10n.text(texts.fonts_unread_title),
                 rows,
-                hint: Some(l10n.text(VIEWER_FONTS_UNREAD_HINT)),
+                hint: Some(l10n.text(APP_FONTS_UNREAD_HINT)),
             });
         }
         sections
@@ -151,7 +152,7 @@ impl FontReport {
             .iter()
             .map(|family| {
                 let pages = family
-                    .slides
+                    .pages
                     .iter()
                     .map(|i| (i + 1).to_string())
                     .collect::<Vec<_>>()
@@ -159,8 +160,8 @@ impl FontReport {
                 l10n.text_with(
                     texts.pdf_installed,
                     &Args::new()
-                        .text("slides", pages)
-                        .number("count", family.slides.len() as f64)
+                        .text("pages", pages)
+                        .number("count", family.pages.len() as f64)
                         .text("name", &family.used),
                 )
             })
@@ -179,13 +180,13 @@ impl FontReport {
                 let pages = l10n.text_with(
                     texts.fonts_pages,
                     &Args::new()
-                        .text("slides", page_list(&family.slides))
-                        .number("count", family.slides.len() as f64),
+                        .text("pages", page_list(&family.pages))
+                        .number("count", family.pages.len() as f64),
                 );
                 let replacement = (family.used != family.requested).then(|| family.used.clone());
                 let label = match &replacement {
                     Some(used) => l10n.text_with(
-                        VIEWER_FONTS_REPLACEMENT_ROW,
+                        APP_FONTS_REPLACEMENT_ROW,
                         &Args::new()
                             .text("name", &family.requested)
                             .text("replacement", used),
@@ -194,7 +195,7 @@ impl FontReport {
                         texts.fonts_installed_row,
                         &Args::new()
                             .text("name", &family.requested)
-                            .text("slides", pages.as_str()),
+                            .text("pages", pages.as_str()),
                     ),
                 };
                 ReportRow {
@@ -206,9 +207,9 @@ impl FontReport {
             })
             .collect();
         vec![ReportSection {
-            title: l10n.text(VIEWER_FONTS_INSTALLED_TITLE),
+            title: l10n.text(APP_FONTS_INSTALLED_TITLE),
             rows,
-            hint: Some(l10n.text(VIEWER_FONTS_INSTALLED_HINT)),
+            hint: Some(l10n.text(APP_FONTS_INSTALLED_HINT)),
         }]
     }
 }
@@ -226,10 +227,10 @@ fn page_list(pages: &[usize]) -> String {
 fn reason_key(reason: UnreadReason, texts: &AppTexts) -> Key {
     match reason {
         UnreadReason::Missing => texts.fonts_unread_missing,
-        UnreadReason::Compressed => VIEWER_FONTS_UNREAD_COMPRESSED,
-        UnreadReason::Malformed => VIEWER_FONTS_UNREAD_MALFORMED,
-        UnreadReason::NotAFont => VIEWER_FONTS_UNREAD_NOT_A_FONT,
+        UnreadReason::Compressed => APP_FONTS_UNREAD_COMPRESSED,
+        UnreadReason::Malformed => APP_FONTS_UNREAD_MALFORMED,
+        UnreadReason::NotAFont => APP_FONTS_UNREAD_NOT_A_FONT,
         UnreadReason::NotEnabled => texts.fonts_unread_not_enabled,
-        UnreadReason::Bare => VIEWER_FONTS_UNREAD_BARE,
+        UnreadReason::Bare => APP_FONTS_UNREAD_BARE,
     }
 }

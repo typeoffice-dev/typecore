@@ -84,7 +84,7 @@ pub use work::{ParseWork, parse_work};
 
 /// The prop every JSX element is given with the end of its source range, `[line,
 /// column]`: the development runtime takes it off the props and into the element's source.
-pub const END_PROP: &str = "__sgEnd";
+pub const END_PROP: &str = "__tcEnd";
 
 /// `(line, column)` of a byte offset, both from 1, the column in UTF-16 code units: the
 /// one position function for the source transform's messages and the positions the JSX

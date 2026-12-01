@@ -266,7 +266,7 @@ impl<D> DialogHost<D> {
         let spec = spec(open);
         // A dialog of its own title keeps an area of its own: the area remembers its size, and a
         // question opened in place of a taller dialog would keep the taller one's height.
-        let id = Id::unique("slideglance-look dialog host").with(spec.title.as_str());
+        let id = Id::unique("typecore-look dialog host").with(spec.title.as_str());
         let mut dialog = Dialog::new(look, id, spec.title);
         dialog = dialog.kind(spec.kind);
         for button in spec.buttons {

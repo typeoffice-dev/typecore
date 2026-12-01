@@ -35,8 +35,8 @@ impl DisplayList {
     /// [`DrawError::NotPositive`] or [`DrawError::NotFinite`] when a side is
     /// not a length above zero.
     pub fn new(width: f64, height: f64) -> Result<Self, DrawError> {
-        positive(width, "a slide's width")?;
-        positive(height, "a slide's height")?;
+        positive(width, "a page's width")?;
+        positive(height, "a page's height")?;
         Ok(Self {
             width,
             height,

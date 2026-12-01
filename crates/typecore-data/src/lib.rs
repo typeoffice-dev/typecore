@@ -188,12 +188,12 @@ pub fn kind(path: &str) -> Result<Kind, DataError> {
         "xlsx" | "xlsm" => Ok(Kind::Workbook),
         "json" => Ok(Kind::Json),
         e if REFUSED.contains(&e) => Err(DataError::Format {
-            message: format!("{path}: a .{e} file is not read: a deck reads .xlsx workbooks"),
+            message: format!("{path}: a .{e} file is not read: a document reads .xlsx workbooks"),
             expected: vec!["save as .xlsx".to_string()],
         }),
         _ => Err(DataError::Format {
             message: format!(
-                "{path}: not a data file: a deck reads .csv, .tsv, .xlsx, .xlsm and .json"
+                "{path}: not a data file: a document reads .csv, .tsv, .xlsx, .xlsm and .json"
             ),
             expected: EXTENSIONS.iter().map(|e| format!(".{e}")).collect(),
         }),

@@ -46,7 +46,7 @@ pub trait ProductReasons {
 pub fn canvas_error(error: &CanvasError, texts: &ReasonTexts) -> Message {
     match error {
         CanvasError::Render(e) => render_error(e, texts),
-        CanvasError::NoSlide(_)
+        CanvasError::NoPage(_)
         | CanvasError::MissingFace(_)
         | CanvasError::Raster(_)
         | CanvasError::Stopped
@@ -79,7 +79,7 @@ pub fn render_error(error: &RenderError, texts: &ReasonTexts) -> Message {
         | RenderError::ForeignElement(_) => Message::from(texts.page_unreadable),
         // Its text waits for faces that have not arrived: it is not drawn in another face
         // (viewer.md D11).
-        RenderError::Waiting(_) => Message::from(keys::VIEWER_REASON_SLIDE_WAITING),
+        RenderError::Waiting(_) => Message::from(keys::PANELS_REASON_SLIDE_WAITING),
     }
 }
 
@@ -115,7 +115,7 @@ fn source_problems(diagnostics: &[Diagnostic], texts: &ReasonTexts) -> Message {
         (_, errors) => errors,
     };
     Message::new(
-        keys::VIEWER_REASON_SOURCE,
+        keys::PANELS_REASON_SOURCE,
         Args::new().number("count", count as f64),
     )
 }
@@ -124,10 +124,10 @@ fn source_problems(diagnostics: &[Diagnostic], texts: &ReasonTexts) -> Message {
 #[must_use]
 pub fn crypto_error(error: &CryptoError) -> Message {
     match error {
-        CryptoError::WrongPassword => Message::from(keys::VIEWER_REASON_WRONG_PASSWORD),
-        CryptoError::Integrity => Message::from(keys::VIEWER_REASON_INTEGRITY),
-        CryptoError::Unsupported(_) => Message::from(keys::VIEWER_REASON_ENCRYPTION_UNSUPPORTED),
-        CryptoError::Damaged(_) => Message::from(keys::VIEWER_REASON_ENCRYPTION_DAMAGED),
+        CryptoError::WrongPassword => Message::from(keys::PANELS_REASON_WRONG_PASSWORD),
+        CryptoError::Integrity => Message::from(keys::PANELS_REASON_INTEGRITY),
+        CryptoError::Unsupported(_) => Message::from(keys::PANELS_REASON_ENCRYPTION_UNSUPPORTED),
+        CryptoError::Damaged(_) => Message::from(keys::PANELS_REASON_ENCRYPTION_DAMAGED),
     }
 }
 
@@ -136,14 +136,14 @@ pub fn crypto_error(error: &CryptoError) -> Message {
 pub fn limit_exceeded(exceeded: &LimitExceeded, texts: &ReasonTexts) -> Message {
     let size = Args::new().number("size", megabytes(exceeded.bound));
     match exceeded.limit {
-        Limit::InputBytes => Message::new(keys::VIEWER_REASON_TOO_LARGE, size),
+        Limit::InputBytes => Message::new(keys::PANELS_REASON_TOO_LARGE, size),
         Limit::LoadedPartBytes => Message::new(texts.part_too_large, size),
         Limit::PartBytes | Limit::TotalBytes => {
-            Message::new(keys::VIEWER_REASON_TOO_MUCH_CONTENT, size)
+            Message::new(keys::PANELS_REASON_TOO_MUCH_CONTENT, size)
         }
         Limit::XmlPartBytes | Limit::TotalXmlBytes => Message::new(texts.structure_too_large, size),
         Limit::EndRecords | Limit::Entries | Limit::Relationships | Limit::DirectoryBytes => {
-            Message::from(keys::VIEWER_REASON_TOO_MANY_PARTS)
+            Message::from(keys::PANELS_REASON_TOO_MANY_PARTS)
         }
     }
 }
@@ -157,11 +157,11 @@ mod tests {
     use crate::RESOURCES;
 
     const TEXTS: ReasonTexts = ReasonTexts {
-        page_unreadable: keys::VIEWER_REASON_UNKNOWN,
-        page_unsupported: keys::VIEWER_REASON_UNKNOWN,
-        script_failed: keys::VIEWER_REASON_UNKNOWN,
-        structure_too_large: keys::VIEWER_REASON_TOO_LARGE,
-        part_too_large: keys::VIEWER_REASON_TOO_LARGE,
+        page_unreadable: keys::PANELS_REASON_UNKNOWN,
+        page_unsupported: keys::PANELS_REASON_UNKNOWN,
+        script_failed: keys::PANELS_REASON_UNKNOWN,
+        structure_too_large: keys::PANELS_REASON_TOO_LARGE,
+        part_too_large: keys::PANELS_REASON_TOO_LARGE,
     };
 
     /// A page whose text waits for faces that have not arrived is told as not drawn for its
@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn a_page_waiting_for_its_fonts_is_told_so() {
         let waiting = render_error(&RenderError::Waiting(vec!["sans-jp".to_owned()]), &TEXTS);
-        assert_eq!(waiting, Message::from(keys::VIEWER_REASON_SLIDE_WAITING));
+        assert_eq!(waiting, Message::from(keys::PANELS_REASON_SLIDE_WAITING));
         let l10n = Localizer::new(Language::Korean, &[&RESOURCES]);
         assert_eq!(
             l10n.message(&waiting).as_str(),
@@ -188,7 +188,7 @@ mod tests {
         };
         let count = |n: usize| {
             Message::new(
-                keys::VIEWER_REASON_SOURCE,
+                keys::PANELS_REASON_SOURCE,
                 Args::new().number("count", n as f64),
             )
         };

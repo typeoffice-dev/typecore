@@ -20,7 +20,7 @@ use eframe::egui::Context;
 use rfd::AsyncFileDialog;
 use typecore_app::App;
 use typecore_app::export::LocationRequest;
-use typecore_app::keys::VIEWER_OPEN_DIALOG_TITLE;
+use typecore_app::keys::APP_OPEN_DIALOG_TITLE;
 
 /// The answer of a dialog shown: the path the user chose, or `None` when they cancelled.
 pub type Answer = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
@@ -112,7 +112,7 @@ pub fn take_ask(app: &mut App) -> Option<Ask> {
     if app.take_open_request() {
         let l10n = app.localizer();
         return Some(Ask::Open {
-            title: l10n.text(VIEWER_OPEN_DIALOG_TITLE).as_str().to_owned(),
+            title: l10n.text(APP_OPEN_DIALOG_TITLE).as_str().to_owned(),
             filter: l10n
                 .text(app.texts().open_dialog_filter)
                 .as_str()

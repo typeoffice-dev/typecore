@@ -58,7 +58,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use typecore_doc::Built;
-use typecore_doc::DeckFaces;
+use typecore_doc::DocumentFaces;
 use typecore_doc::Files;
 use typecore_font::AppFonts;
 use typecore_lang::QueryError;
@@ -88,9 +88,9 @@ pub use worker::Snapshot;
 pub trait Host: Send + Sync {
     /// The document folder a file belongs to: the nearest folder above it holding
     /// the product's entry module.
-    fn deck_root(&self, file: &Path) -> Option<PathBuf>;
+    fn document_root(&self, file: &Path) -> Option<PathBuf>;
     /// Every file of the document folder `root`, by document path.
-    fn read_deck(&self, root: &Path) -> io::Result<Files>;
+    fn read_document(&self, root: &Path) -> io::Result<Files>;
     /// The file at document path `path` of the document folder `root`; `None` where there is none.
     fn read_file(&self, root: &Path, path: &str) -> io::Result<Option<Vec<u8>>>;
     /// Part `slide` (from 0) of `built`, the document built from `files`, drawn as `format` at
@@ -100,7 +100,7 @@ pub trait Host: Send + Sync {
         &self,
         built: &Built,
         files: &Files,
-        faces: &mut DeckFaces,
+        faces: &mut DocumentFaces,
         slide: usize,
         format: RenderFormat,
         scale: f64,
@@ -301,7 +301,7 @@ pub struct Decks<'d, P: LspProduct> {
 }
 
 /// The document a product's request names, read from its last good build.
-pub struct RequestDeck<'d, P: LspProduct> {
+pub struct RequestDocument<'d, P: LspProduct> {
     good: Option<Arc<Snapshot<P>>>,
     history: &'d VecDeque<(u64, P::History)>,
 }
@@ -312,16 +312,16 @@ impl<'d, P: LspProduct> Decks<'d, P> {
     /// # Errors
     ///
     /// No document is open at `root`, or none or several are open and no root is named.
-    pub fn named(&self, root: Option<&str>) -> Result<RequestDeck<'d, P>, (ErrorCode, String)> {
+    pub fn named(&self, root: Option<&str>) -> Result<RequestDocument<'d, P>, (ErrorCode, String)> {
         let deck = requests::deck_in(self.decks, root)?;
-        Ok(RequestDeck {
+        Ok(RequestDocument {
             good: deck.good(),
             history: &deck.history,
         })
     }
 }
 
-impl<P: LspProduct> RequestDeck<'_, P> {
+impl<P: LspProduct> RequestDocument<'_, P> {
     fn good(&self) -> Result<&Snapshot<P>, (ErrorCode, String)> {
         self.good.as_deref().ok_or_else(|| {
             (

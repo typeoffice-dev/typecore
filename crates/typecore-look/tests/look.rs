@@ -49,7 +49,7 @@ fn the_ui_fonts_follow_viewer_md() {
     let bold_chain = &fonts.definitions.families[&bold()];
     assert_eq!(bold_chain[0], "Selawik Bold");
     assert_eq!(bold_chain[1], "Noto Sans CJK KR Bold");
-    assert_eq!(BOLD_FAMILY, "slideglance-bold");
+    assert_eq!(BOLD_FAMILY, "typecore-bold");
 }
 
 /// UI text stands on lines 1.2 times its size high, whatever its characters: egui takes the

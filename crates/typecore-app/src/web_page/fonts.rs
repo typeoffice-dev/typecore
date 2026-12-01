@@ -26,8 +26,8 @@ use crate::font_store::{FontStore, readable_fonts};
 use crate::fonts_ui::FontsUiCore;
 use crate::fonts_ui::place_message;
 use crate::hooks::AppHooks;
-use crate::keys::{VIEWER_FONTS_UNFETCHED, VIEWER_FONTS_UNREAD, VIEWER_WEB_FONTS_FAILED_MESSAGE};
-use crate::keys::{VIEWER_REASON_DOWNLOAD, VIEWER_REASON_DOWNLOAD_MISSING};
+use crate::keys::{APP_FONTS_UNFETCHED, APP_FONTS_UNREAD, APP_WEB_FONTS_FAILED_MESSAGE};
+use crate::keys::{APP_REASON_DOWNLOAD, APP_REASON_DOWNLOAD_MISSING};
 
 /// What the fetches hand to the frames.
 #[derive(Default)]
@@ -307,7 +307,7 @@ impl Fonts {
                 .collect::<Vec<_>>()
                 .join(", ");
             app.app_mut().fonts_failed(Message::new(
-                VIEWER_FONTS_UNFETCHED,
+                APP_FONTS_UNFETCHED,
                 Args::new()
                     .text("files", files)
                     .message("place", place_message(&self.place())),
@@ -386,7 +386,7 @@ impl Fonts {
 /// The message that the app font set could not be read; the cause goes to the console.
 fn unread(cause: &impl std::fmt::Debug) -> Message {
     web_sys::console::error_1(&format!("{cause:?}").into());
-    Message::from(VIEWER_FONTS_UNREAD)
+    Message::from(APP_FONTS_UNREAD)
 }
 
 /// The message that the first face of the app font set, `file`, could not be fetched, so no
@@ -397,17 +397,17 @@ fn unfetched(file: &str, cause: &Fetched, place: &FontPlace) -> Message {
         Fetched::Status(status) => {
             web_sys::console::error_1(&format!("{file}: {status}").into());
             match status {
-                404 => VIEWER_REASON_DOWNLOAD_MISSING,
-                _ => VIEWER_REASON_DOWNLOAD,
+                404 => APP_REASON_DOWNLOAD_MISSING,
+                _ => APP_REASON_DOWNLOAD,
             }
         }
         Fetched::Failed(e) => {
             web_sys::console::error_2(&file.into(), e);
-            VIEWER_REASON_DOWNLOAD
+            APP_REASON_DOWNLOAD
         }
     };
     Message::new(
-        VIEWER_WEB_FONTS_FAILED_MESSAGE,
+        APP_WEB_FONTS_FAILED_MESSAGE,
         Args::new()
             .message("reason", Message::from(reason))
             .message("place", place_message(place)),

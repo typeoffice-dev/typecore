@@ -182,7 +182,7 @@ pub struct TextRangeBox {
     pub frame: Rect,
     /// The map from the body's layout px to the page's px, where the words stand unmoved by
     /// an effect.
-    pub to_slide: Affine,
+    pub to_page: Affine,
     /// The word or the letter the box is of ([`Renderer::text_units`]); `None` for the
     /// paragraph's own box.
     pub unit: Option<TextUnitPlace>,

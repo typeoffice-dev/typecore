@@ -41,7 +41,7 @@ use crate::refusal::OpenRefusal;
 use crate::unlocking::UnlockingCore;
 use typecore_commands::Command as SharedCommand;
 use typecore_commands::CoreCommand;
-use typecore_panels::keys::VIEWER_PASSWORD_RETRY;
+use typecore_panels::keys::PANELS_PASSWORD_RETRY;
 
 /// The dialog the PDF export shows.
 #[cfg(not(target_arch = "wasm32"))]
@@ -179,36 +179,29 @@ impl App {
             let fixing = self
                 .shown
                 .as_ref()
-                .and_then(|shown| shown.errors().iter().find_map(|e| e.slide));
+                .and_then(|shown| shown.errors().iter().find_map(|e| e.page));
             let message = match fixing {
                 Some(number) => Message::new(
                     texts.rebuild_broken_message,
                     Args::new().number("number", number as f64),
                 ),
-                None => Message::from(keys::VIEWER_REFRESH_FAILED),
+                None => Message::from(keys::APP_REFRESH_FAILED),
             };
             let bar = Bar::new(MessageKind::Warning, message)
-                .action(keys::VIEWER_REFRESH_DETAILS, BarCommand::Details);
+                .action(keys::APP_REFRESH_DETAILS, BarCommand::Details);
             return Some((Source::Failed, bar));
         }
         // A view of the product's own, an imported file and automatic refresh off all wait
         // for the same button.
         if self.refresh_waiting() {
-            let bar = Bar::new(
-                MessageKind::Info,
-                Message::from(keys::VIEWER_REFRESH_CHANGED),
-            )
-            .primary_action(keys::VIEWER_REFRESH_RELOAD, BarCommand::Refresh);
+            let bar = Bar::new(MessageKind::Info, Message::from(keys::APP_REFRESH_CHANGED))
+                .primary_action(keys::APP_REFRESH_RELOAD, BarCommand::Refresh);
             return Some((Source::Refresh, bar));
         }
         self.refresh_updated().then(|| {
             (
                 Source::Updated,
-                Bar::new(
-                    MessageKind::Info,
-                    Message::from(keys::VIEWER_REFRESH_UPDATED),
-                )
-                .closable(),
+                Bar::new(MessageKind::Info, Message::from(keys::APP_REFRESH_UPDATED)).closable(),
             )
         })
     }
@@ -259,10 +252,10 @@ impl App {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn failure_spec(l10n: &Localizer) -> DialogSpec {
     DialogSpec {
-        title: l10n.text(keys::VIEWER_REFRESH_FAILED),
+        title: l10n.text(keys::APP_REFRESH_FAILED),
         kind: DialogKind::Question,
         buttons: vec![DialogButton::primary(
-            l10n.text(keys::VIEWER_REFRESH_DETAILS_OK),
+            l10n.text(keys::APP_REFRESH_DETAILS_OK),
         )],
     }
 }
@@ -290,7 +283,7 @@ pub trait HostsCore: AppHooks {
             let bar = Bar::new(MessageKind::Error, refusal.message(self.app().texts));
             let bar = match refusal {
                 OpenRefusal::WrongPassword { .. } => {
-                    bar.action(VIEWER_PASSWORD_RETRY, BarCommand::RetryPassword)
+                    bar.action(PANELS_PASSWORD_RETRY, BarCommand::RetryPassword)
                 }
                 _ => bar.action(refusal.again().label(), BarCommand::OpenAgain),
             };
@@ -309,7 +302,7 @@ pub trait HostsCore: AppHooks {
             bars.push((
                 Source::Gone,
                 Bar::new(MessageKind::Error, message)
-                    .action(keys::VIEWER_EXTERNAL_REOPEN, BarCommand::OpenAgain)
+                    .action(keys::APP_EXTERNAL_REOPEN, BarCommand::OpenAgain)
                     .closable(),
             ));
         }
@@ -323,7 +316,7 @@ pub trait HostsCore: AppHooks {
                 Source::Restart,
                 Bar::new(
                     MessageKind::Info,
-                    Message::from(keys::VIEWER_SETTINGS_LANGUAGE_RESTART),
+                    Message::from(keys::APP_SETTINGS_LANGUAGE_RESTART),
                 )
                 .closable(),
             ));
@@ -338,7 +331,7 @@ pub trait HostsCore: AppHooks {
             bars.push((
                 Source::Fonts,
                 Bar::new(MessageKind::Error, message.clone())
-                    .action(keys::VIEWER_FONTS_RETRY, BarCommand::RetryFonts)
+                    .action(keys::APP_FONTS_RETRY, BarCommand::RetryFonts)
                     .closable(),
             ));
         }
@@ -347,20 +340,20 @@ pub trait HostsCore: AppHooks {
                 Source::Groups,
                 Bar::new(MessageKind::Info, message)
                     .icon(Icon::TextFont)
-                    .primary_action(keys::VIEWER_FONTS_DOWNLOAD, BarCommand::FetchGroups)
-                    .action(keys::VIEWER_FONTS_LATER, BarCommand::LaterGroups),
+                    .primary_action(keys::APP_FONTS_DOWNLOAD, BarCommand::FetchGroups)
+                    .action(keys::APP_FONTS_LATER, BarCommand::LaterGroups),
             )),
             Some(FontBar::Fetching(message, share)) => bars.push((
                 Source::Groups,
                 Bar::new(MessageKind::Info, message)
                     .icon(Icon::ArrowDownload)
                     .progress(share)
-                    .action(keys::VIEWER_FONTS_CANCEL, BarCommand::CancelGroups),
+                    .action(keys::APP_FONTS_CANCEL, BarCommand::CancelGroups),
             )),
             Some(FontBar::Failed(message)) => bars.push((
                 Source::Groups,
                 Bar::new(MessageKind::Error, message)
-                    .action(keys::VIEWER_FONTS_RETRY, BarCommand::RetryGroups)
+                    .action(keys::APP_FONTS_RETRY, BarCommand::RetryGroups)
                     .closable(),
             )),
             None => {}

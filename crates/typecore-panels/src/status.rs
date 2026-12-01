@@ -18,7 +18,7 @@ use typecore_look::widgets::{StatusSegment, WindowLayout, ZoomAnswer, ZoomNames,
 
 use crate::PanelEnv;
 use crate::keys::{
-    VIEWER_STATUS_ERRORS, VIEWER_STATUS_LANGUAGE, VIEWER_ZOOM_PERCENT, VIEWER_ZOOM_SLIDER,
+    PANELS_STATUS_ERRORS, PANELS_STATUS_LANGUAGE, PANELS_ZOOM_PERCENT, PANELS_ZOOM_SLIDER,
 };
 
 /// One cell of the status bar.
@@ -122,7 +122,7 @@ fn cells<R>(
             StatusCell::Errors => {
                 if let Some(count) = values.errors {
                     let errors = env.l10n.text_with(
-                        VIEWER_STATUS_ERRORS,
+                        PANELS_STATUS_ERRORS,
                         &Args::new().number("count", count as f64),
                     );
                     ui.add(StatusSegment::new(env.look, errors));
@@ -147,7 +147,7 @@ fn cells<R>(
 #[must_use]
 pub fn language_name(l10n: &Localizer) -> ScreenText {
     l10n.text_with(
-        VIEWER_STATUS_LANGUAGE,
+        PANELS_STATUS_LANGUAGE,
         &Args::new().text("name", l10n.language().native_name()),
     )
 }
@@ -158,14 +158,14 @@ fn zoom_control(ui: &mut Ui, fitted: bool, env: &PanelEnv<'_>, cell: ZoomCell) -
     let shown = cell.shown;
     let percent = cell.percent.map(|scale| {
         env.l10n.text_with(
-            VIEWER_ZOOM_PERCENT,
+            PANELS_ZOOM_PERCENT,
             &Args::new().number("percent", (f64::from(scale) * 100.0).round()),
         )
     });
     let names = ZoomNames {
         zoom_out: cell.zoom_out,
         zoom_in: cell.zoom_in,
-        slider: env.l10n.text(VIEWER_ZOOM_SLIDER),
+        slider: env.l10n.text(PANELS_ZOOM_SLIDER),
         fit: cell.fit,
     };
     let form = env.form;

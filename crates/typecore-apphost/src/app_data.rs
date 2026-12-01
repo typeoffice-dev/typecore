@@ -408,10 +408,8 @@ mod tests {
     }
 
     fn scratch(name: &str) -> AppData {
-        let dir = std::env::temp_dir().join(format!(
-            "slideglance-app-data-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("typecore-app-data-{name}-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }

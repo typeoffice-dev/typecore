@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use typecore_doc::Changed;
-use typecore_doc::{Built, DeckFaces, Files};
+use typecore_doc::{Built, DocumentFaces, Files};
 use typecore_font::AppFonts;
 use typecore_lang::{ProductLang, Run};
 use typecore_registry::Diagnostic;
@@ -96,7 +96,7 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
         fonts: Option<&Arc<AppFonts>>,
     ) -> Analysed<Self::Layout, Self::Context>;
     /// The faces of the document's own fonts the analysis's build parsed.
-    fn deck_faces<'a>(&self, analyser: &'a mut Self::Analyser) -> &'a mut DeckFaces;
+    fn document_faces<'a>(&self, analyser: &'a mut Self::Analyser) -> &'a mut DocumentFaces;
     /// The finding that a file the product derives from the build is out of date, with its
     /// fix; none where it is current or absent.
     fn stale(&self, files: &Files, built: &Built) -> Option<Diagnostic>;

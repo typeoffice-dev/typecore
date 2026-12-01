@@ -15,7 +15,7 @@ use crate::host_pixels::MAX_PIXELS_SIDE;
 #[derive(Clone, Debug)]
 pub enum CanvasError {
     /// The deck has no slide at this index.
-    NoSlide(usize),
+    NoPage(usize),
     /// The renderer refused the slide.
     Render(RenderError),
     /// A glyph run names this face of the drawing's face table, which the drawing does not
@@ -47,7 +47,7 @@ pub enum CanvasError {
 impl fmt::Display for CanvasError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CanvasError::NoSlide(i) => write!(f, "the document has no page {}", i + 1),
+            CanvasError::NoPage(i) => write!(f, "the document has no page {}", i + 1),
             CanvasError::Render(e) => write!(f, "{e}"),
             CanvasError::MissingFace(i) => {
                 write!(

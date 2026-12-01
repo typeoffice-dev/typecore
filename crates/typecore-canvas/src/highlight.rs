@@ -3,7 +3,7 @@
 
 use egui::layers::ShapeIdx;
 use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
-use typecore_draw::{Point, Rect as SlideRect};
+use typecore_draw::{Point, Rect as PageRect};
 
 /// The rounding of a mark whose radius is not given, in screen points.
 const DEFAULT_ROUNDING: f32 = 2.0;
@@ -15,7 +15,7 @@ const ARC_PIECES: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HighlightArea {
     /// A box with its sides along the page's.
-    Box(SlideRect),
+    Box(PageRect),
     /// Four corners in order around the area (either way round), such as a turned element's
     /// box (`DrawnSlide::element`'s corners). A quadrilateral that is not convex is
     /// drawn as the convex polygon its corners' order makes.
@@ -60,7 +60,7 @@ impl MarkSlot {
 impl Highlight {
     /// The box `rect` filled with `fill`, unoutlined, its corners rounded by 2 screen points.
     #[must_use]
-    pub fn boxed(rect: SlideRect, fill: Color32) -> Self {
+    pub fn boxed(rect: PageRect, fill: Color32) -> Self {
         Highlight {
             area: HighlightArea::Box(rect),
             radius: None,

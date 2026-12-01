@@ -453,7 +453,7 @@ impl App {
             return;
         };
         if host.reveal(folder).is_err() {
-            self.notify(Message::from(keys::VIEWER_REASON_FOLDER_UNREADABLE));
+            self.notify(Message::from(keys::APP_REASON_FOLDER_UNREADABLE));
         }
     }
 
@@ -464,7 +464,7 @@ impl App {
         };
         if host.reveal(path).is_err() {
             self.notify(Message::new(
-                keys::VIEWER_PDF_OPEN_FAILED,
+                keys::APP_PDF_OPEN_FAILED,
                 Args::new().text("file", file),
             ));
         }
@@ -477,7 +477,7 @@ impl App {
         };
         if host.open(path).is_err() {
             self.notify(Message::new(
-                keys::VIEWER_PDF_OPEN_FAILED,
+                keys::APP_PDF_OPEN_FAILED,
                 Args::new().text("file", file),
             ));
         }
@@ -490,7 +490,7 @@ impl App {
         };
         Some(
             self.l10n.text_with(
-                keys::VIEWER_PDF_PROGRESS,
+                keys::APP_PDF_PROGRESS,
                 &Args::new()
                     .number(
                         "done",
@@ -552,14 +552,14 @@ pub fn cause_text(l10n: &Localizer, texts: &AppTexts, cause: &ExportCause) -> Sc
             },
             *number,
         ),
-        ExportCause::Document => l10n.text(keys::VIEWER_PDF_CAUSE_DOCUMENT),
-        ExportCause::WriteDenied => l10n.text(keys::VIEWER_PDF_CAUSE_WRITE_DENIED),
-        ExportCause::FolderMissing => l10n.text(keys::VIEWER_PDF_CAUSE_FOLDER_MISSING),
-        ExportCause::DiskFull => l10n.text(keys::VIEWER_PDF_CAUSE_DISK_FULL),
-        ExportCause::WriteFailed => l10n.text(keys::VIEWER_PDF_CAUSE_WRITE_FAILED),
-        ExportCause::Appeared => l10n.text(keys::VIEWER_PDF_CAUSE_APPEARED),
-        ExportCause::Unstarted => l10n.text(keys::VIEWER_PDF_CAUSE_UNSTARTED),
-        ExportCause::Interrupted => l10n.text(keys::VIEWER_PDF_CAUSE_INTERRUPTED),
+        ExportCause::Document => l10n.text(keys::APP_PDF_CAUSE_DOCUMENT),
+        ExportCause::WriteDenied => l10n.text(keys::APP_PDF_CAUSE_WRITE_DENIED),
+        ExportCause::FolderMissing => l10n.text(keys::APP_PDF_CAUSE_FOLDER_MISSING),
+        ExportCause::DiskFull => l10n.text(keys::APP_PDF_CAUSE_DISK_FULL),
+        ExportCause::WriteFailed => l10n.text(keys::APP_PDF_CAUSE_WRITE_FAILED),
+        ExportCause::Appeared => l10n.text(keys::APP_PDF_CAUSE_APPEARED),
+        ExportCause::Unstarted => l10n.text(keys::APP_PDF_CAUSE_UNSTARTED),
+        ExportCause::Interrupted => l10n.text(keys::APP_PDF_CAUSE_INTERRUPTED),
     }
 }
 

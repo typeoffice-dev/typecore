@@ -17,7 +17,7 @@ use crate::{PdfDate, PdfError, PdfOptions, PdfOutput, PdfPage};
 const FLATE_LEVEL: u8 = 6;
 
 /// The `/Producer` string.
-const PRODUCER: &str = concat!("slideglance-pdf ", env!("CARGO_PKG_VERSION"));
+const PRODUCER: &str = concat!("typecore-pdf ", env!("CARGO_PKG_VERSION"));
 
 /// The file under construction, the next free object number, and the
 /// image objects written so far.

@@ -5,10 +5,10 @@
 //! the PDF and ink read from the page at 8 px per pt. The harness that
 //! finds Cambria and ignores a trial where it is absent is `cambria-trials`.
 
-pub(crate) use cambria_trials::{
+use ttf_parser::{Face, GlyphId};
+pub(crate) use typecore_cambria_trials::{
     Check, Failed, close, column, d, frac, math_index, nary, o_math, r, rad, sup,
 };
-use ttf_parser::{Face, GlyphId};
 use typecore_math::typeset::{Drawable, Glyph, MathFace, TypesetOptions, typeset_omml_with};
 
 mod fences_and_letters;
@@ -100,5 +100,5 @@ fn checks() -> Vec<Check> {
 }
 
 fn main() {
-    cambria_trials::run(checks());
+    typecore_cambria_trials::run(checks());
 }

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use typecore_app::font_store::{FETCHED_FOLDER, FontStore};
-use typecore_app::keys::{VIEWER_FONTS_NO_FACE, VIEWER_FONTS_UNREAD};
+use typecore_app::keys::{APP_FONTS_NO_FACE, APP_FONTS_UNREAD};
 use typecore_apphost::app_data::AppData;
 use typecore_apphost::identity::AppIdentity;
 use typecore_font::{AppFonts, InstalledFonts};
@@ -68,7 +68,7 @@ pub fn desktop_fonts(
     installed_only: Key,
 ) -> (Option<Arc<AppFonts>>, Option<Message>) {
     let Some(Ok(set)) = store.map(AppFonts::new) else {
-        return (None, Some(Message::from(VIEWER_FONTS_UNREAD)));
+        return (None, Some(Message::from(APP_FONTS_UNREAD)));
     };
     let own = set.reads_an_own_face();
     let set = match installed {
@@ -80,7 +80,7 @@ pub fn desktop_fonts(
     } else if set.reads_a_face() {
         (Some(Arc::new(set)), Some(Message::from(installed_only)))
     } else {
-        (None, Some(Message::from(VIEWER_FONTS_NO_FACE)))
+        (None, Some(Message::from(APP_FONTS_NO_FACE)))
     }
 }
 
@@ -128,11 +128,11 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use typecore_app::keys::VIEWER_OPEN_DIALOG_TITLE;
+    use typecore_app::keys::APP_OPEN_DIALOG_TITLE;
 
     /// The message a product shows when the set reads none of its faces: a key no other answer
     /// of `desktop_fonts` gives.
-    const INSTALLED_ONLY: Key = VIEWER_OPEN_DIALOG_TITLE;
+    const INSTALLED_ONLY: Key = APP_OPEN_DIALOG_TITLE;
 
     /// A folder of its own for one test, removed after.
     struct Folder(PathBuf);
@@ -260,6 +260,6 @@ mod tests {
             INSTALLED_ONLY,
         );
         assert!(set.is_none());
-        assert_eq!(message, Some(Message::from(VIEWER_FONTS_NO_FACE)));
+        assert_eq!(message, Some(Message::from(APP_FONTS_NO_FACE)));
     }
 }

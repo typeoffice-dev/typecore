@@ -30,7 +30,7 @@ use typecore_font::{
 };
 use typecore_l10n::Message;
 
-use crate::keys::{VIEWER_FONTS_NO_FACE, VIEWER_FONTS_UNREAD};
+use crate::keys::{APP_FONTS_NO_FACE, APP_FONTS_UNREAD};
 
 use crate::font_fetch::FetchFailure;
 
@@ -366,9 +366,9 @@ mod tests;
 ///
 /// The message to show when the set's lock does not read or the set reads no face.
 pub fn readable_fonts(set: Result<AppFonts, AppFontError>) -> Result<Arc<AppFonts>, Message> {
-    let set = set.map_err(|_| Message::from(VIEWER_FONTS_UNREAD))?;
+    let set = set.map_err(|_| Message::from(APP_FONTS_UNREAD))?;
     if !set.reads_a_face() {
-        return Err(Message::from(VIEWER_FONTS_NO_FACE));
+        return Err(Message::from(APP_FONTS_NO_FACE));
     }
     Ok(Arc::new(set))
 }

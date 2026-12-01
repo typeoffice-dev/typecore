@@ -140,10 +140,10 @@ pub trait Product: Send + Sync + 'static {
 /// What the memo hands the product's step of one build.
 pub struct BuildRequest<'a> {
     pub evaluated: &'a Evaluated,
-    pub files: &'a dyn DeckFiles,
+    pub files: &'a dyn DocumentFiles,
     pub changed: &'a Changed,
     pub fonts: Option<&'a Arc<AppFonts>>,
-    pub faces: &'a mut DeckFaces,
+    pub faces: &'a mut DocumentFaces,
     /// What the variants and the data references found.
     pub findings: &'a [Diagnostic],
     /// The modules the build was told are unchanged.
@@ -160,14 +160,14 @@ pub struct BuildRequest<'a> {
 pub trait ProductInputs: Send + Sync + 'static {
     fn author(&self) -> AuthorProduct;
     fn modules(&self) -> &'static dyn ProductModules;
-    fn check(&self, files: &dyn DeckFiles, memo: &mut dyn PartMemo,
+    fn check(&self, files: &dyn DocumentFiles, memo: &mut dyn PartMemo,
         modules_changed: Option<&BTreeSet<String>>) -> Profiles;
-    fn overlays(&self, files: &dyn DeckFiles, memo: &dyn PartMemo,
+    fn overlays(&self, files: &dyn DocumentFiles, memo: &dyn PartMemo,
         selection: &VariantSelection, cache: &mut VariantCache) -> Box<dyn Overlaid>;
-    fn link<'t>(&self, files: &dyn DeckFiles, entry: &str, modules: &mut ModuleSources,
+    fn link<'t>(&self, files: &dyn DocumentFiles, entry: &str, modules: &mut ModuleSources,
         tags: &dyn Fn(&str) -> Option<&'t BTreeSet<String>>);
-    fn records(&self, files: &dyn DeckFiles) -> [u8; 32];
-    fn config_kept(&self, files: &dyn DeckFiles, memo: &mut dyn PartMemo) -> bool;
+    fn records(&self, files: &dyn DocumentFiles) -> [u8; 32];
+    fn config_kept(&self, files: &dyn DocumentFiles, memo: &mut dyn PartMemo) -> bool;
     fn kind(&self, path: &str) -> InputKind;
     fn holds_file(&self, built: &Built, path: &str) -> bool;
     fn stand_in(&self, source: &str) -> Option<String>;
@@ -202,7 +202,7 @@ pub struct PartWork {
 ```
 
 `Memo`는 `Arc<dyn Product>`, `Arc<dyn ProductInputs>`, `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면
-(`DeckFaces`), 문서 변형(`VariantCache`)의 기억을 보관한다. 설정과 린트 프로필 읽기, 변형 사본, 컴포넌트 기록과 모듈 연결, 미리 보기의
+(`DocumentFaces`), 문서 변형(`VariantCache`)의 기억을 보관한다. 설정과 린트 프로필 읽기, 변형 사본, 컴포넌트 기록과 모듈 연결, 미리 보기의
 대역 모듈처럼 평가 전에 제품의 개념을 읽는 단계는 `ProductInputs`에 묻는다. 이 단계들이 평가보다 먼저 실행되므로 빌드 단위를 빌드하는
 `Product`와 따로 둔다. 바뀐 파일이 제품의 입력에서 무엇인지는 `ProductInputs::kind`(`InputKind`)로 판정하고, 모듈, 글꼴 파일, 변형 파일은
 `Memo`가 직접 가린다. `Product::build`는 평가 결과와 함께 빌드에 쓰는 입력 전부를 `BuildRequest`로 받고, 빌드 단위 사이에서 양보하는
@@ -214,7 +214,7 @@ pub struct PartWork {
 
 글꼴 해석 체인은 `typecore_doc::text_resolver(source, files, app, faces, report)`가 만든다. 순서는 문서 폴더의 `fonts/` 글꼴, 문서
 패키지에 포함된 글꼴, 앱 글꼴 세트다. 같은 이름의 글꼴이 둘이면 뒤의 것을 쓰므로 포함된 글꼴이 폴더의 글꼴보다 우선한다. 패키지의 어느 파트가
-포함된 글꼴인지와 파트 바이트를 글꼴로 읽는 규칙은 제품이 `EmbeddedSource::embedded(&mut DeckFaces) -> Embedded`로 답한다(TypeSlides:
+포함된 글꼴인지와 파트 바이트를 글꼴로 읽는 규칙은 제품이 `EmbeddedSource::embedded(&mut DocumentFaces) -> Embedded`로 답한다(TypeSlides:
 `p:embeddedFontLst`와 Embedded OpenType 컨테이너, `DeckEmbedded`). 체인을 만들지 못한 이유는 `ChainError::{Faces(String), App(AppFontError)}`이고,
 제품 오류는 이 값에서 변환하며 문구를 그대로 둔다. 체인은 빌드마다 한 번 만들고 편집 하나에 일을 더하지 않는다.
 
@@ -302,7 +302,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 | `Sites`, `ShapeSite`, `PartSites`, `UnitTable`, `SitesWork` | `typecore-registry`(`sites`) | 빌드 단위의 위치를 담고 진단과 편집 명령이 함께 읽으므로 `PartOrder`와 함께 둔다 |
 | `LayoutPlan`, `PartPlan`, `PlanArea`, `AreaValue` | `typecore-registry`(`layout`) | 배치 트리의 식별자(`PlanKey`, `Element`)와 함께 두고, `Built`가 담는다 |
 | `DocumentModel`, `Built`, `Product`, `PartMemo`, `PartWork`, `Memo`, `DocError`, `ProductError` | `typecore-doc` | 빌드와 그 기억, 빌드가 실패한 이유를 담는다 |
-| `EmbeddedSource`, `OwnFaces`, `ChainError`, `text_resolver` | `typecore-doc` | 글꼴 면의 기억(`DeckFaces`)과 함께 두고, 레이아웃과 캔버스가 같은 체인으로 글자를 잰다 |
+| `EmbeddedSource`, `OwnFaces`, `ChainError`, `text_resolver` | `typecore-doc` | 글꼴 면의 기억(`DocumentFaces`)과 함께 두고, 레이아웃과 캔버스가 같은 체인으로 글자를 잰다 |
 | `BuildState`, `Snapshot`, `Event` | `typecore-session` | 세션의 값이다 |
 | `Deck`의 `DocumentModel`, 슬라이드 빌드의 `Product`와 `PartMemo` | `typeslides-doc` | TypeSlides의 구현이다 |
 | `App`, `AppHooks`, `AppProduct`, `AppTexts` | `typecore-app` | 창마다 두는 앱의 값과 제품에 묻는 훅이다 |

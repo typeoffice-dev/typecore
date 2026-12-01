@@ -135,10 +135,10 @@ fn find_results_snapshot() {
             },
         ];
         let title = l10n.text_with(
-            Key::message("viewer-find-results-title"),
+            Key::message("panels-find-results-title"),
             &Args::new().text("name", "매출").number("count", 3.0),
         );
-        let name = l10n.text(Key::message("viewer-find-results-name"));
+        let name = l10n.text(Key::message("panels-find-results-name"));
         Frame::new()
             .fill(Surface::Workspace.fill(colors(ui)))
             .show(ui, |ui| {
@@ -184,11 +184,11 @@ fn comments_list_snapshot() {
                 ui.set_min_size(ui.available_size());
                 CommentsList::new(
                     &s.look,
-                    text("viewer-comments-pane-name"),
-                    text("viewer-comments-close"),
+                    text("panels-comments-pane-name"),
+                    text("panels-comments-close"),
                     [
-                        text("viewer-comments-previous"),
-                        text("viewer-comments-next"),
+                        text("panels-comments-previous"),
+                        text("panels-comments-next"),
                     ],
                     &cards,
                     Some(0),
@@ -223,26 +223,26 @@ fn writing_pane(ui: &mut Ui, s: &mut State, draft: &mut String, answers: &mut Ve
             ui.set_min_size(ui.available_size());
             let list = CommentsList::new(
                 &s.look,
-                text("viewer-comments-pane-name"),
-                text("viewer-comments-close"),
+                text("panels-comments-pane-name"),
+                text("panels-comments-close"),
                 [
-                    text("viewer-comments-previous"),
-                    text("viewer-comments-next"),
+                    text("panels-comments-previous"),
+                    text("panels-comments-next"),
                 ],
                 &cards,
                 None,
             )
             .headless()
             .writing(CommentWriting {
-                new_comment: text("viewer-comments-new"),
+                new_comment: text("panels-comments-new"),
                 draft: Some(DraftCard {
                     author: "박서연".to_owned(),
                     initials: None,
                     place,
                     text: draft,
-                    field: text("viewer-comments-field"),
-                    post: text("viewer-comments-post"),
-                    cancel: text("viewer-comments-cancel"),
+                    field: text("panels-comments-field"),
+                    post: text("panels-comments-post"),
+                    cancel: text("panels-comments-cancel"),
                     focus: false,
                 }),
             });
@@ -271,8 +271,8 @@ fn the_comment_written_is_posted_once_it_holds_words() {
         writing_pane(ui, s, &mut w.borrow_mut(), &mut out);
         a.borrow_mut().extend(out);
     });
-    let post = h.state().l10n.text(Key::message("viewer-comments-post"));
-    let cancel = h.state().l10n.text(Key::message("viewer-comments-cancel"));
+    let post = h.state().l10n.text(Key::message("panels-comments-post"));
+    let cancel = h.state().l10n.text(Key::message("panels-comments-cancel"));
     h.get_by_label(post.as_str()).click();
     h.run();
     assert!(
@@ -303,18 +303,18 @@ fn the_comments_list_without_its_header_keeps_its_steps_and_cards() {
                 author: "김민준".to_owned(),
                 initials: None,
                 when: None,
-                place: text("viewer-comments-pane-name"),
+                place: text("panels-comments-pane-name"),
                 text: "확정치입니다.".to_owned(),
                 replies: Vec::new(),
                 resolved: false,
             }];
             let list = CommentsList::new(
                 &s.look,
-                text("viewer-comments-pane-name"),
-                text("viewer-comments-close"),
+                text("panels-comments-pane-name"),
+                text("panels-comments-close"),
                 [
-                    text("viewer-comments-previous"),
-                    text("viewer-comments-next"),
+                    text("panels-comments-previous"),
+                    text("panels-comments-next"),
                 ],
                 &cards,
                 None,
@@ -324,11 +324,11 @@ fn the_comments_list_without_its_header_keeps_its_steps_and_cards() {
                 false => list.show(ui),
             };
         });
-        let close = h.state().l10n.text(Key::message("viewer-comments-close"));
+        let close = h.state().l10n.text(Key::message("panels-comments-close"));
         let previous = h
             .state()
             .l10n
-            .text(Key::message("viewer-comments-previous"));
+            .text(Key::message("panels-comments-previous"));
         assert_eq!(
             h.query_by_label(close.as_str()).is_some(),
             !headless,

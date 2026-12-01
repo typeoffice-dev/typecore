@@ -1,9 +1,9 @@
-//! The faces of a document's own fonts, kept by content ([`DeckFaces`]): the font files of its
+//! The faces of a document's own fonts, kept by content ([`DocumentFaces`]): the font files of its
 //! folder's `fonts/`, and the faces it embeds in its package, which the product lists and reads
 //! ([`EmbeddedList`], [`EmbeddedPart`]). Each is registered under the names its faces report,
 //! or under the typeface the document's list names for an embedded face.
 //!
-//! A file or part is read and parsed once per content: [`DeckFaces`] keeps each file's faces by
+//! A file or part is read and parsed once per content: [`DocumentFaces`] keeps each file's faces by
 //! its identity, which the document's files and assets give without reading a released file
 //! again, and a build with the same content takes the faces kept, with what they computed for
 //! the build before.
@@ -16,18 +16,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use typecore_font::{FontFace, ParsedSetFont, SetFont, is_ttc, ttc_face_count};
-use typecore_model::assets::{AssetId, Assets, DeckFiles};
+use typecore_model::assets::{AssetId, Assets, DocumentFiles};
 
 use crate::fonts::is_font_path;
 
 thread_local! {
     /// The font files read and parsed on this thread, the work a caller sharing one
-    /// [`DeckFaces`] between its build and its review is counted by.
+    /// [`DocumentFaces`] between its build and its review is counted by.
     static PARSES: Cell<u64> = const { Cell::new(0) };
 }
 
 /// The font files read and parsed on the calling thread so far, the files under `fonts/`
-/// and the embedded parts alike, by every [`DeckFaces`].
+/// and the embedded parts alike, by every [`DocumentFaces`].
 pub fn face_parses() -> u64 {
     PARSES.with(Cell::get)
 }
@@ -114,7 +114,7 @@ type Key = (String, String, AssetId);
 /// The faces of a document's own fonts, kept by content: the files under `fonts/` and the
 /// parts its product lists as embedded.
 #[derive(Default)]
-pub struct DeckFaces {
+pub struct DocumentFaces {
     /// Each content's faces, or none where it holds no font.
     parsed: BTreeMap<AssetId, Option<Arc<ParsedSetFont>>>,
     /// What each embedded part gave.
@@ -123,10 +123,13 @@ pub struct DeckFaces {
     parses: u64,
 }
 
-impl DeckFaces {
+impl DocumentFaces {
     /// The folder's fonts, in path order, and the files under `fonts/` with a font extension
     /// that hold no font, from what is kept where the content is unchanged.
-    pub fn faces(&mut self, files: &dyn DeckFiles) -> (Vec<Arc<ParsedSetFont>>, Vec<UnreadFace>) {
+    pub fn faces(
+        &mut self,
+        files: &dyn DocumentFiles,
+    ) -> (Vec<Arc<ParsedSetFont>>, Vec<UnreadFace>) {
         let mut faces = Vec::new();
         let mut unread = Vec::new();
         let mut kept = BTreeMap::new();

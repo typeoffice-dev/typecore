@@ -11,8 +11,8 @@ use crate::{
 };
 use typecore_doc::Built;
 use typecore_doc::Changed;
-use typecore_doc::DeckFaces;
 use typecore_doc::DocError;
+use typecore_doc::DocumentFaces;
 use typecore_doc::Memo;
 use typecore_doc::PartMemo;
 use typecore_doc::Work;
@@ -144,7 +144,7 @@ pub enum Outcome<'a> {
 pub struct Checker {
     product: &'static dyn ProductLang,
     caches: Caches,
-    faces: DeckFaces,
+    faces: DocumentFaces,
     selection: VariantSelection,
     digests: FileDigests,
 }
@@ -155,7 +155,7 @@ impl Checker {
         Checker {
             product,
             caches: Caches::new(product),
-            faces: DeckFaces::default(),
+            faces: DocumentFaces::default(),
             selection: VariantSelection::default(),
             digests: FileDigests::default(),
         }
@@ -179,7 +179,7 @@ impl Checker {
             Changed::Files(paths) => paths.iter().any(|p| !is_module(p)),
         };
         if fonts_moved {
-            self.faces = DeckFaces::default();
+            self.faces = DocumentFaces::default();
         }
         self.caches
             .prepare(self.product, &changed, selection, &mut self.selection);
@@ -277,7 +277,7 @@ impl Analyser {
             fonts,
             wants,
             Reuse::Caches(&mut self.caches),
-            Some(self.memo.deck_faces()),
+            Some(self.memo.document_faces()),
         )
     }
 
@@ -322,8 +322,8 @@ impl Analyser {
 
     /// The faces of the document's fonts the memoized build parsed, for a drawing of the build
     /// it returned to take rather than parse again.
-    pub fn deck_faces(&mut self) -> &mut DeckFaces {
-        self.memo.deck_faces()
+    pub fn document_faces(&mut self) -> &mut DocumentFaces {
+        self.memo.document_faces()
     }
 
     /// The work the memoized build has done.
@@ -347,7 +347,7 @@ pub fn finish(
     fonts: Option<&Arc<AppFonts>>,
     wants: Wants,
     caches: Reuse<'_>,
-    folder: Option<&mut DeckFaces>,
+    folder: Option<&mut DocumentFaces>,
 ) -> Analysis {
     let (tree, e) = match outcome {
         Ok((tree, Ok(built))) => {
@@ -410,7 +410,7 @@ fn finish_built(
     fonts: Option<&Arc<AppFonts>>,
     wants: Wants,
     caches: Reuse<'_>,
-    folder: Option<&mut DeckFaces>,
+    folder: Option<&mut DocumentFaces>,
 ) -> Analysis {
     let Checked {
         report,
@@ -439,10 +439,10 @@ fn checked_built(
     fonts: Option<&Arc<AppFonts>>,
     wants: Wants,
     caches: Reuse<'_>,
-    folder: Option<&mut DeckFaces>,
+    folder: Option<&mut DocumentFaces>,
 ) -> Checked {
     // The faces under the fonts folder the build parsed, where the build was memoized.
-    let mut own = DeckFaces::default();
+    let mut own = DocumentFaces::default();
     let folder = folder.unwrap_or(&mut own);
     let of = CheckOf {
         files,

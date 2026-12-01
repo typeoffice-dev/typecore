@@ -1,4 +1,4 @@
-# cambria-trials
+# typecore-cambria-trials
 
 The harness of the trials that set equations in Cambria Math and compare them with what
 PowerPoint 16.113 for Mac drew: where Cambria is looked for (`testing/fixtures/fonts`, then

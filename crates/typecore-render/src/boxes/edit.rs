@@ -156,7 +156,7 @@ pub struct ElementGeometry {
     /// element did not have.
     pub frame_inherited: bool,
     /// The map from the element's parent's space to the page, px.
-    pub to_slide: Affine,
+    pub to_page: Affine,
     /// Its geometry; `None` for one drawn by its box (a graphic frame, ink) or stating none.
     pub definition: Option<Definition>,
     /// The adjust values its `a:avLst` states.
@@ -184,8 +184,8 @@ pub struct ElementGeometry {
 impl ElementGeometry {
     /// The map from the element's own box to the page, turn and flip included.
     #[must_use]
-    pub fn box_to_slide(&self) -> Affine {
-        self.to_slide.then(self.frame.frame().affine())
+    pub fn box_to_page(&self) -> Affine {
+        self.to_page.then(self.frame.frame().affine())
     }
 
     /// The corners of the element's box on the page, from its top left clockwise as the box
@@ -194,7 +194,7 @@ impl ElementGeometry {
     #[must_use]
     pub fn corners(&self) -> [Point; 4] {
         let f = self.frame.frame();
-        let turned = self.to_slide.then(
+        let turned = self.to_page.then(
             Frame {
                 flip_h: false,
                 flip_v: false,
@@ -210,7 +210,7 @@ impl ElementGeometry {
     #[must_use]
     pub fn centre(&self) -> Point {
         let f = self.frame.frame();
-        self.box_to_slide().apply(Point::new(f.w / 2.0, f.h / 2.0))
+        self.box_to_page().apply(Point::new(f.w / 2.0, f.h / 2.0))
     }
 
     /// The middle of the edge the box's top is drawn on and the point `distance` px beyond it,
@@ -221,7 +221,7 @@ impl ElementGeometry {
     #[must_use]
     pub fn rotation_handle(&self, distance: f64) -> (Point, Point) {
         let w = self.frame.width;
-        let at = self.box_to_slide();
+        let at = self.box_to_page();
         let top = at.apply(Point::new(w / 2.0, 0.0));
         let centre = self.centre();
         let (dx, dy) = (top.x - centre.x, top.y - centre.y);
@@ -249,7 +249,7 @@ impl ElementGeometry {
     /// The page point `p` in the element's own box, px; `None` for a box with no extent.
     #[must_use]
     pub fn to_box(&self, p: Point) -> Option<Point> {
-        self.box_to_slide().inverse().map(|inv| inv.apply(p))
+        self.box_to_page().inverse().map(|inv| inv.apply(p))
     }
 
     /// Every connection site of the element's geometry on the page, in the geometry's order.
@@ -259,7 +259,7 @@ impl ElementGeometry {
             return Vec::new();
         };
         let f = self.frame.frame();
-        let at = self.box_to_slide();
+        let at = self.box_to_page();
         def.connection_sites(f.w * EMU_PER_PX, f.h * EMU_PER_PX, &self.adjust)
             .into_iter()
             .enumerate()
@@ -282,7 +282,7 @@ impl ElementGeometry {
             return Vec::new();
         };
         let f = self.frame.frame();
-        let at = self.box_to_slide();
+        let at = self.box_to_page();
         def.adjust_handles(f.w * EMU_PER_PX, f.h * EMU_PER_PX, &self.adjust)
             .into_iter()
             .enumerate()
@@ -328,7 +328,7 @@ impl ElementGeometry {
             (Some(def), kind) if kind != ElementKind::Group => {
                 let geometry = Geometry::defined(def.clone(), adjust.clone());
                 let f = self.frame.frame();
-                outline(Some(&geometry), f.w, f.h, self.box_to_slide())
+                outline(Some(&geometry), f.w, f.h, self.box_to_page())
             }
             _ => self.outline.clone(),
         }
@@ -350,7 +350,7 @@ impl ElementGeometry {
     /// The corners of `cell` on the page, from its top left clockwise as the table stands.
     #[must_use]
     pub fn cell_corners(&self, cell: &CellFrame) -> [Point; 4] {
-        let at = self.box_to_slide();
+        let at = self.box_to_page();
         let r = cell.rect;
         [
             (r.x, r.y),
@@ -518,7 +518,7 @@ pub struct Record<'g> {
     pub kind: ElementKind,
     pub frame: Frame,
     pub frame_inherited: bool,
-    pub to_slide: Affine,
+    pub to_page: Affine,
     /// The element's geometry; `None` records its box as its outline.
     pub geometry: Option<&'g Geometry>,
     pub fills: bool,
@@ -545,7 +545,7 @@ pub(crate) fn record(
         None => r.key.to_owned(),
     };
     let (w, h) = (r.frame.w, r.frame.h);
-    let at = r.to_slide.then(r.frame.affine());
+    let at = r.to_page.then(r.frame.affine());
     let outline = match r.kind {
         ElementKind::Group => Vec::new(),
         _ => outline(r.geometry, w, h, at),
@@ -569,7 +569,7 @@ pub(crate) fn record(
         kind: r.kind,
         frame: r.frame.into(),
         frame_inherited: r.frame_inherited,
-        to_slide: r.to_slide,
+        to_page: r.to_page,
         definition,
         adjust,
         fills: r.fills,

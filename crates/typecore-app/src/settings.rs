@@ -37,7 +37,7 @@ impl Notified for DisplayLanguage {
     }
 
     fn unsaved_message(_texts: &AppTexts) -> Message {
-        Message::from(keys::VIEWER_SETTINGS_UNSAVED_MESSAGE)
+        Message::from(keys::APP_SETTINGS_UNSAVED_MESSAGE)
     }
 }
 
@@ -119,10 +119,10 @@ pub trait AppSettings {
 pub fn reset_message(fallback: &Fallback) -> Message {
     match fallback {
         Fallback::Older { .. } | Fallback::Newer { .. } => {
-            Message::from(keys::VIEWER_SETTINGS_RESET_VERSION_MESSAGE)
+            Message::from(keys::APP_SETTINGS_RESET_VERSION_MESSAGE)
         }
         Fallback::Damaged(_) | Fallback::Unreadable(_) => {
-            Message::from(keys::VIEWER_SETTINGS_RESET_MESSAGE)
+            Message::from(keys::APP_SETTINGS_RESET_MESSAGE)
         }
     }
 }

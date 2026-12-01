@@ -575,14 +575,14 @@ pub fn body_items<'p>(
                     let units = text_units.then(|| Units::of(&body, &drawn));
                     let (items, boxes) =
                         paragraph_groups(&mut painter, &drawn.lines, key, units.as_ref())?;
-                    let to_slide = input.box_to_page.then(body_frame.to_shape).then(drawn.turn);
+                    let to_page = input.box_to_page.then(body_frame.to_shape).then(drawn.turn);
                     r.range_boxes
                         .extend(boxes.into_iter().map(|b| TextRangeBox {
                             shape: key.to_owned(),
                             paragraph: b.paragraph,
                             key: b.key,
                             frame: b.frame,
-                            to_slide,
+                            to_page,
                             unit: b.unit,
                         }));
                     items

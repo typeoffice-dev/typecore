@@ -57,10 +57,10 @@ pub use host_pixels::{
 };
 pub use linked_marks::LinkedMark;
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
-pub use place::{Drop, LEAVE_REACH, Mark, Place, SlideLayout};
+pub use place::{Drop, LEAVE_REACH, Mark, PageLayout, Place};
 pub use reading::Reading;
 pub use scene::{Prepared, Scene};
 pub use style::{HandleShape, OverlayStyle};
 pub use surface::{PageId, Surface};
-pub use transform::{Arrangement, PageBox, SlideTransform, ZOOM_STEPS, Zoom};
+pub use transform::{Arrangement, PageBox, PageTransform, ZOOM_STEPS, Zoom};
 pub use view_lines::{Guide, MIN_GAP, ViewLines, gridline_step};

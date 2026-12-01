@@ -127,10 +127,10 @@ pub trait OpeningCore: AppHooks {
         // The document being opened names the window from the moment it was chosen.
         let opening = || self.app().being_read().map(|reading| reading.name.clone());
         match self.app().document_name().or_else(opening) {
-            Some(name) => self.app().l10n.text_with(
-                keys::VIEWER_WINDOW_TITLE_OPEN,
-                &Args::new().text("name", name),
-            ),
+            Some(name) => self
+                .app()
+                .l10n
+                .text_with(keys::APP_WINDOW_TITLE_OPEN, &Args::new().text("name", name)),
             None => self.app().l10n.text(texts.window_title),
         }
     }

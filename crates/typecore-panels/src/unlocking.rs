@@ -29,10 +29,10 @@ use typecore_model::language::Language as RepairLanguage;
 use typecore_package::{Question, RepairDate, Unlocking};
 
 use crate::keys::{
-    VIEWER_PASSWORD_CANCEL, VIEWER_PASSWORD_FIELD, VIEWER_PASSWORD_FILE_NAME, VIEWER_PASSWORD_OPEN,
-    VIEWER_PASSWORD_TITLE, VIEWER_PASSWORD_WRONG, VIEWER_REPAIR_CANCEL, VIEWER_REPAIR_DO,
-    VIEWER_REPAIR_DONE, VIEWER_UNVERIFIED_NO, VIEWER_UNVERIFIED_QUESTION, VIEWER_UNVERIFIED_TITLE,
-    VIEWER_UNVERIFIED_YES,
+    PANELS_PASSWORD_CANCEL, PANELS_PASSWORD_FIELD, PANELS_PASSWORD_FILE_NAME, PANELS_PASSWORD_OPEN,
+    PANELS_PASSWORD_TITLE, PANELS_PASSWORD_WRONG, PANELS_REPAIR_CANCEL, PANELS_REPAIR_DO,
+    PANELS_REPAIR_DONE, PANELS_UNVERIFIED_NO, PANELS_UNVERIFIED_QUESTION, PANELS_UNVERIFIED_TITLE,
+    PANELS_UNVERIFIED_YES,
 };
 use crate::platform::system_date;
 
@@ -206,11 +206,11 @@ impl fmt::Debug for PasswordForm {
 #[must_use]
 pub fn password_spec(l10n: &Localizer) -> DialogSpec {
     DialogSpec {
-        title: l10n.text(VIEWER_PASSWORD_TITLE),
+        title: l10n.text(PANELS_PASSWORD_TITLE),
         kind: DialogKind::Question,
         buttons: vec![
-            DialogButton::secondary(l10n.text(VIEWER_PASSWORD_CANCEL)),
-            DialogButton::primary(l10n.text(VIEWER_PASSWORD_OPEN)),
+            DialogButton::secondary(l10n.text(PANELS_PASSWORD_CANCEL)),
+            DialogButton::primary(l10n.text(PANELS_PASSWORD_OPEN)),
         ],
     }
 }
@@ -225,21 +225,21 @@ pub fn password_body(
     form: &mut PasswordForm,
 ) {
     ui.add(Label::new(l10n.text(texts.password_prompt)).wrap());
-    Grid::new("slideglance-viewer-password-fields")
+    Grid::new("typecore-panels-password-fields")
         .num_columns(2)
         .min_col_width(LABEL_WIDTH)
         // A row is as high as what it holds: the file's name a line, the field its height.
         .min_row_height(0.0)
         .spacing(vec2(COLUMN_GAP, ROW_GAP))
         .show(ui, |ui| {
-            ui.add(Label::new(l10n.text(VIEWER_PASSWORD_FILE_NAME)).tone(Tone::Secondary));
+            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FILE_NAME)).tone(Tone::Secondary));
             ui.add(Label::written(form.name.as_str()));
             ui.end_row();
-            ui.add(Label::new(l10n.text(VIEWER_PASSWORD_FIELD)).tone(Tone::Secondary));
+            ui.add(Label::new(l10n.text(PANELS_PASSWORD_FIELD)).tone(Tone::Secondary));
             let field = TextField::new(
                 look,
                 &mut form.password,
-                l10n.text(VIEWER_PASSWORD_FIELD),
+                l10n.text(PANELS_PASSWORD_FIELD),
                 FIELD_WIDTH,
             )
             .dialog()
@@ -261,18 +261,18 @@ pub fn password_body(
 #[must_use]
 pub fn unverified_spec(l10n: &Localizer) -> DialogSpec {
     DialogSpec {
-        title: l10n.text(VIEWER_UNVERIFIED_TITLE),
+        title: l10n.text(PANELS_UNVERIFIED_TITLE),
         kind: DialogKind::Question,
         buttons: vec![
-            DialogButton::secondary(l10n.text(VIEWER_UNVERIFIED_NO)),
-            DialogButton::primary(l10n.text(VIEWER_UNVERIFIED_YES)),
+            DialogButton::secondary(l10n.text(PANELS_UNVERIFIED_NO)),
+            DialogButton::primary(l10n.text(PANELS_UNVERIFIED_YES)),
         ],
     }
 }
 
 /// Draws the integrity question's sentence.
 pub fn unverified_body(ui: &mut Ui, l10n: &Localizer) {
-    ui.add(Label::new(l10n.text(VIEWER_UNVERIFIED_QUESTION)).wrap());
+    ui.add(Label::new(l10n.text(PANELS_UNVERIFIED_QUESTION)).wrap());
 }
 
 /// The title, width and buttons of the question before a damaged package is repaired;
@@ -283,8 +283,8 @@ pub fn repair_spec(l10n: &Localizer, texts: &UnlockingTexts) -> DialogSpec {
         title: l10n.text(texts.repair_title),
         kind: DialogKind::Question,
         buttons: vec![
-            DialogButton::secondary(l10n.text(VIEWER_REPAIR_CANCEL)),
-            DialogButton::primary(l10n.text(VIEWER_REPAIR_DO)),
+            DialogButton::secondary(l10n.text(PANELS_REPAIR_CANCEL)),
+            DialogButton::primary(l10n.text(PANELS_REPAIR_DO)),
         ],
     }
 }
@@ -301,16 +301,16 @@ pub fn repair_body(ui: &mut Ui, l10n: &Localizer, texts: &UnlockingTexts, name: 
 }
 
 /// The error bar's sentence when the password given does not open the file `name`; the bar
-/// offers 「암호 다시 입력…」 ([`crate::keys::VIEWER_PASSWORD_RETRY`]).
+/// offers 「암호 다시 입력…」 ([`crate::keys::PANELS_PASSWORD_RETRY`]).
 #[must_use]
 pub fn wrong_password(name: &str) -> Message {
-    Message::new(VIEWER_PASSWORD_WRONG, Args::new().text("name", name))
+    Message::new(PANELS_PASSWORD_WRONG, Args::new().text("name", name))
 }
 
 /// The bar's sentence when the file `name` was repaired as it opened.
 #[must_use]
 pub fn repaired(name: &str) -> Message {
-    Message::new(VIEWER_REPAIR_DONE, Args::new().text("name", name))
+    Message::new(PANELS_REPAIR_DONE, Args::new().text("name", name))
 }
 
 #[cfg(test)]

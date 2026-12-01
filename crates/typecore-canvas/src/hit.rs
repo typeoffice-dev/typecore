@@ -24,7 +24,7 @@ use typecore_render::boxes::text::SlideText;
 use typecore_render::boxes::{ElementBox, element_at};
 use typecore_text::editing::Placed;
 
-use crate::place::SlideLayout;
+use crate::place::PageLayout;
 
 /// How far beyond a line's half width a press still lands on it, in screen points.
 pub const LINE_REACH: f64 = 7.0;
@@ -136,7 +136,7 @@ pub trait Answers {
 
     /// The page's laid-out tree, where drops in a layout are answered; `None` when the caller
     /// gave none, and every drag is then a free move.
-    fn layout(&self) -> Option<&SlideLayout> {
+    fn layout(&self) -> Option<&PageLayout> {
         None
     }
 }
@@ -147,7 +147,7 @@ pub trait Answers {
 pub struct Laid<'a> {
     pub drawn: &'a dyn Answers,
     pub key: &'a str,
-    pub layout: Option<&'a SlideLayout>,
+    pub layout: Option<&'a PageLayout>,
 }
 
 impl Answers for Laid<'_> {
@@ -193,7 +193,7 @@ impl Answers for Laid<'_> {
         self.drawn.sites_at(x, y, scale, except)
     }
 
-    fn layout(&self) -> Option<&SlideLayout> {
-        self.layout.filter(|l| l.slide == self.key)
+    fn layout(&self) -> Option<&PageLayout> {
+        self.layout.filter(|l| l.page == self.key)
     }
 }

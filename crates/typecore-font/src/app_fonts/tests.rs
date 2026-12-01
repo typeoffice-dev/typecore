@@ -92,7 +92,7 @@ fn a_family_the_source_lacks_answers_absent_and_says_why() {
 
 #[test]
 fn a_failure_names_the_folder_a_directory_source_reads() {
-    let dir = std::env::temp_dir().join("slideglance-no-such-font-folder");
+    let dir = std::env::temp_dir().join("typecore-no-such-font-folder");
     assert!(!dir.exists(), "{} exists", dir.display());
     let set = AppFonts::new(DirectorySource::new(dir.clone())).expect("the lock reads");
     assert!(!set.reads_a_face());
@@ -127,7 +127,7 @@ fn an_empty_source_reads_no_face() {
 
 #[test]
 fn a_checked_set_over_a_missing_folder_is_refused_with_the_first_file() {
-    let dir = std::env::temp_dir().join("slideglance-no-such-font-folder");
+    let dir = std::env::temp_dir().join("typecore-no-such-font-folder");
     assert!(!dir.exists(), "{} exists", dir.display());
     let Err(error) = AppFonts::checked(DirectorySource::new(dir.clone())) else {
         panic!("a set that reads no face is refused");

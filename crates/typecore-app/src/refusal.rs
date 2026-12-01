@@ -133,7 +133,7 @@ impl OpenRefusal {
                 Args::new().text("name", name),
             ),
             OpenRefusal::UnreadableFolder { name } => Message::new(
-                keys::VIEWER_OPEN_FOLDER_UNREADABLE,
+                keys::APP_OPEN_FOLDER_UNREADABLE,
                 Args::new().text("name", name),
             ),
             OpenRefusal::WrongPassword { name } => wrong_password(name),
@@ -157,8 +157,8 @@ impl OpenAgain {
     #[must_use]
     pub fn label(self) -> Key {
         match self {
-            OpenAgain::Folder => keys::VIEWER_OPEN_OTHER_FOLDER,
-            OpenAgain::File => keys::VIEWER_OPEN_OTHER_FILE,
+            OpenAgain::Folder => keys::APP_OPEN_OTHER_FOLDER,
+            OpenAgain::File => keys::APP_OPEN_OTHER_FILE,
         }
     }
 }
@@ -263,7 +263,7 @@ impl App {
         let reading = self.reading.as_ref()?;
         if !reading.making {
             return Some(Message::new(
-                keys::VIEWER_STATUS_READING,
+                keys::APP_STATUS_READING,
                 Args::new()
                     .number("received", megabytes(reading.read))
                     .number("total", megabytes(reading.total)),

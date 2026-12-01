@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use typecore_doc::Built;
-use typecore_doc::DeckFaces;
+use typecore_doc::DocumentFaces;
 use typecore_doc::Files;
 use typecore_font::AppFonts;
 use typecore_registry::glossary::GlossaryFile;
@@ -124,7 +124,7 @@ pub trait CheckSource {
     fn begin<'a>(
         &'a mut self,
         of: CheckOf<'a>,
-        folder: &'a mut DeckFaces,
+        folder: &'a mut DocumentFaces,
     ) -> Box<dyn ProductCheck + 'a>;
 }
 

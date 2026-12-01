@@ -38,7 +38,7 @@ typecore-text = { path = ".", features = ["cjk-dictionary"] }
 # The lines measured against PowerPoint set their equations in Cambria Math, which is not
 # redistributable: trials listed in every build and ignored, with the reason, where it is
 # absent.
-cambria-trials = { path = "../../testing/cambria-trials" }
+typecore-cambria-trials = { path = "../../testing/cambria-trials" }
 # The text-metrics probe's readings, laid out again in PowerPoint's own faces: trials listed in
 # every build and ignored, with the reason, where those faces are absent.
 libtest-mimic.workspace = true

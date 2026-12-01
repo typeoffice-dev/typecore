@@ -666,7 +666,7 @@ impl EditState {
     /// screen point at the scale the slide is drawn at, further while it is held ([`Nudge`]),
     /// and with the grid on on to the next line from there ([`Grid`]; a
     /// layout item selected alone trades places with its neighbour along the flow instead,
-    /// [`crate::SlideLayout::step`]), ⇧ and an arrow key size the selected elements a step about
+    /// [`crate::PageLayout::step`]), ⇧ and an arrow key size the selected elements a step about
     /// their centres ([`SCALE_STEP`]), ⌥← and ⌥→ turn them 15 degrees each about its own centre,
     /// Tab and ⇧Tab select the next and the previous element drawn on the slide (wrapping), ⌘A selects every element drawn on the slide, Enter enters the words of the
     /// one element selected with the caret at their end, text typed or composed is written at
