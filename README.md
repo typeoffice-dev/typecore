@@ -45,6 +45,11 @@ python3 -I tools/model-gen/gen.py testing/schemas/open-xml-sdk testing/schemas/e
     crates/typecore-model/src/schema --config=tools/model-gen/typecore-model.json
 ```
 
+That configuration keeps the namespaces typecore-model does not model known (`other_families`):
+their elements at the open positions (`a:ext`, `c:ext`, `cx:ext`, `a:graphicData`) stay variants
+of the shared choices, typed where the element's type is modelled here and a `ProductElement`
+otherwise, and none of their types is generated.
+
 A product runs the same generators for its own schema family with a configuration of its own
 (`--config`, described in `gen.py`'s `caller_config`): the ECMA-376 schema files its types come
 from, the name its generated headers give the generator, and its document root table (the noun,

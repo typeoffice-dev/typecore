@@ -124,6 +124,11 @@ pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>>;
 요소도 변형으로 두되, 변형의 이름, XML 이름, 순서는 그대로 두고 값만 제품이 정하는 타입(`ProductElement`)으로 둔다. 제품은 그 요소를
 읽는 코덱을 표(`ExtensionSet`)로 주고, 리더는 그 표를 보관하며(`Reader::with_extensions`), 대응 표를 순회하는 코드는 그 표를 인자로 받는다.
 
+생성기(`tools/model-gen/gen.py`)는 설정의 `other_families`가 `"extension"`이면 생성하지 않는 계열의 요소도 이 위치의 변형으로 쓴다. 요소의
+형식이 생성하는 계열에 있으면(`p14:laserClr`의 `a:CT_Color`) 그 형식의 변형이고, 아니면 `extension` 표시를 단 `ProductElement` 변형이다.
+변형의 이름과 순서는 두 계열을 함께 생성할 때와 같다. typecore-model의 설정(`tools/model-gen/typecore-model.json`)이 이 방식을 쓰고,
+설정이 없으면(`"drop"`) 생성하지 않는 계열의 요소는 변형으로 쓰지 않는다.
+
 ```rust
 // typecore-ooxml
 
