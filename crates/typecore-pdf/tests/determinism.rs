@@ -3,12 +3,12 @@
 
 mod common;
 
-use typecore_pdf_inspect::contains;
 use typecore_draw::{
     Affine, Fill, FillRule, Filter, GradientStop, Group, Input, Item, LinearGradient, Mask,
     MaskKind, Opacity, Paint, PathItem, Pattern, Point, Primitive, Rect, Spread, Stops, Stroke,
 };
 use typecore_pdf::{PdfDate, PdfError, PdfOptions, PdfPage, export};
+use typecore_pdf_inspect::contains;
 
 use common::{color, filled, rect, slide, solid};
 

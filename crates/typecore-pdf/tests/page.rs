@@ -6,12 +6,12 @@ mod common;
 
 use std::sync::Arc;
 
-use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 use typecore_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
     Opacity, Paint, PathItem, Picture, Rect, Stroke, SvgOrigin,
 };
 use typecore_pdf::{PdfError, PdfOptions, PdfPage, export};
+use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 
 use common::{color, export_one, filled, jpeg, png, rect, slide, solid};
 

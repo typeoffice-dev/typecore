@@ -9,7 +9,6 @@ use std::sync::Arc;
 
 use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
-use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 use tiff::encoder::{TiffEncoder, colortype};
 use typecore_draw::{
     Affine, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,
@@ -17,6 +16,7 @@ use typecore_draw::{
     Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
 };
 use typecore_pdf::PdfError;
+use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 
 use common::{color, export_one, filled, jpeg, rect, slide};
 

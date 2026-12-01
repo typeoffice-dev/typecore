@@ -6,10 +6,10 @@ mod common;
 
 use std::sync::Arc;
 
-use typecore_pdf_inspect::{Token, objects, page_stream, text_objects, tokens};
 use typecore_draw::{Item, Point};
 use typecore_font::FontFace;
 use typecore_pdf::{PdfOptions, PdfOutput, PdfPage, Undrawn, UndrawnKind, export};
+use typecore_pdf_inspect::{Token, objects, page_stream, text_objects, tokens};
 
 use common::{run, slide};
 

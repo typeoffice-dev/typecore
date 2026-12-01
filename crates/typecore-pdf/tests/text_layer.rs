@@ -6,16 +6,16 @@ mod common;
 
 use std::sync::Arc;
 
-use typecore_pdf_inspect::{
-    Item as TextItem, Token, object_with, objects, page_stream, read_glyphs, shown_text,
-    text_objects, to_unicode, tokens, widths,
-};
 use typecore_draw::{
     Affine, DisplayList, Fill, FillRule, GlyphRun, GradientStop, Group, Item, LinearGradient,
     Paint, Point, Spread, Stops,
 };
 use typecore_font::FontFace;
 use typecore_pdf::{PdfOptions, PdfPage, export};
+use typecore_pdf_inspect::{
+    Item as TextItem, Token, object_with, objects, page_stream, read_glyphs, shown_text,
+    text_objects, to_unicode, tokens, widths,
+};
 
 use common::{color, dejavu, run, slide};
 

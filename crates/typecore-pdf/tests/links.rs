@@ -8,11 +8,11 @@ mod common;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use typecore_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
 use typecore_draw::{
     Group, ImageData, ImageFormat, Item, Jump, Link, Picture, Point, Rect, SvgOrigin,
 };
 use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
+use typecore_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
 
 use common::{dejavu, export_one, filled, rect, run, slide};
 
