@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
-"""Checks where the crates of the SlideGlance repositories may depend, by their place after
-TypeCORE is cut out of them.
+"""Checks where the crates of TypeCORE and of the products built on it may depend.
 
 Usage: crate-boundaries.py [<repository dir>...]
 The repositories default to this checkout alone; a product repository runs the check over
 itself and the TypeCORE checkouts it names.
 
-Each repository's scripts/crate-boundaries.toml classes every SlideGlance crate its workspace
-holds or names:
+Each repository's scripts/crate-boundaries.toml classes every crate of these repositories its
+workspace holds or names:
 
     public = true                      # the repository is public
-    git_owners = ["SlideGlance"]       # the GitHub owners whose repositories hold sibling crates
+    git_owners = ["typeoffice-dev"]    # the GitHub owners whose repositories hold sibling crates
     neutral = ["typecore-model", ...]  # crates TypeCORE takes
-    product = ["slideglance-pptx", ...] # crates that stay in the product
-    private = ["slideglance-edit", ...] # crates of a private repository
+    product = ["typeslides-pptx", ...]  # crates that stay in the product
+    private = ["typecore-edit", ...]   # crates of a private repository
 
     [pending]                          # crates TypeCORE takes once a later cut is made,
-    "typecore-raster" = ["slideglance-text"]  # with the product crates each still names
+    "typecore-raster" = ["typeslides-text"]  # with the product crates each still names
 
-A SlideGlance crate is a workspace member or a dependency read from a path or from a git
+Such a crate is a workspace member or a dependency read from a path or from a git
 repository of one of the table's `git_owners`. The check fails when:
 
 - a member or such a dependency is in no class, or in two;
