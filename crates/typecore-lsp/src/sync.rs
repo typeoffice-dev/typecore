@@ -21,8 +21,8 @@ impl<P: LspProduct> Server<'_, P> {
         if let Some(root) = self.decks.keys().find(|r| file.starts_with(r)) {
             return Some(root.clone());
         }
-        let root = self.host.deck_root(file)?;
-        let files = self.host.read_deck(&root).ok()?;
+        let root = self.host.document_root(file)?;
+        let files = self.host.read_document(&root).ok()?;
         let jobs = worker::spawn(
             Arc::clone(&self.product),
             root.clone(),

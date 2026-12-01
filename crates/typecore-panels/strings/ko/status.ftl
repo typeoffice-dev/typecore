@@ -2,7 +2,7 @@
 # the zoom control's percentage and slider. The UI language is named in itself (its native name
 # fills $name).
 
-viewer-zoom-percent = { $percent }%
-viewer-zoom-slider = 확대/축소
-viewer-status-language = { $name }
-viewer-status-errors = 오류 { $count }
+panels-zoom-percent = { $percent }%
+panels-zoom-slider = 확대/축소
+panels-status-language = { $name }
+panels-status-errors = 오류 { $count }

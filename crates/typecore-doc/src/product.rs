@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use typecore_author::Product as AuthorProduct;
 use typecore_font::AppFonts;
-use typecore_model::assets::{AssetSource, DeckFiles};
+use typecore_model::assets::{AssetSource, DocumentFiles};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::part::PartChanges;
 use typecore_registry::variants::VariantSelection;
@@ -18,7 +18,7 @@ use typecore_script::{Evaluated, ModuleSources, ProductModules};
 
 use crate::data::DataReport;
 use crate::{
-    Built, Changed, DeckFaces, DocError, PartMemo, PartWork, PlacedDiagnostic, VariantCache,
+    Built, Changed, DocError, DocumentFaces, PartMemo, PartWork, PlacedDiagnostic, VariantCache,
 };
 
 /// A future the memo runs on the thread that builds: it may hold the memo's own state.
@@ -28,13 +28,13 @@ pub type LocalBoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 /// the step reads beside it.
 pub struct BuildRequest<'a> {
     pub evaluated: &'a Evaluated,
-    pub files: &'a dyn DeckFiles,
+    pub files: &'a dyn DocumentFiles,
     /// The files changed since the last build.
     pub changed: &'a Changed,
     /// The app font set text is measured in; `None` measures by estimate.
     pub fonts: Option<&'a Arc<AppFonts>>,
     /// The faces of the document's own fonts, kept by content.
-    pub faces: &'a mut DeckFaces,
+    pub faces: &'a mut DocumentFaces,
     /// What the variants and the data references found, put beside the build's findings.
     pub findings: &'a [Diagnostic],
     /// The modules the build was told are unchanged, when it was told which changed.
@@ -98,7 +98,7 @@ pub trait Overlaid {
     /// Whether no module copy is written.
     fn is_empty(&self) -> bool;
     /// `base` with the module copies in place of the modules.
-    fn files<'a>(&'a self, base: &'a dyn DeckFiles) -> Box<dyn DeckFiles + 'a>;
+    fn files<'a>(&'a self, base: &'a dyn DocumentFiles) -> Box<dyn DocumentFiles + 'a>;
     /// `error` with its positions moved to the sources as written.
     fn script_error(&self, error: DocError) -> DocError;
     /// `report` with its positions moved to the sources as written.
@@ -128,14 +128,14 @@ pub trait ProductInputs: Send + Sync + 'static {
     /// modules `modules_changed` names when it names them, and answers the profiles.
     fn check(
         &self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         memo: &mut dyn PartMemo,
         modules_changed: Option<&BTreeSet<String>>,
     ) -> Profiles;
     /// The module copies `selection` writes, read through the configuration `memo` holds.
     fn overlays(
         &self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         memo: &dyn PartMemo,
         selection: &VariantSelection,
         cache: &mut VariantCache,
@@ -144,16 +144,16 @@ pub trait ProductInputs: Send + Sync + 'static {
     /// they name (`tags`, by module path).
     fn link<'t>(
         &self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         entry: &str,
         modules: &mut ModuleSources,
         tags: &dyn Fn(&str) -> Option<&'t BTreeSet<String>>,
     );
     /// The identity of the component records the build reads.
-    fn records(&self, files: &dyn DeckFiles) -> [u8; 32];
+    fn records(&self, files: &dyn DocumentFiles) -> [u8; 32];
     /// Whether the configuration differs from the one `memo` last read only in what the
     /// records already carry; `memo` keeps the one read now.
-    fn config_kept(&self, files: &dyn DeckFiles, memo: &mut dyn PartMemo) -> bool;
+    fn config_kept(&self, files: &dyn DocumentFiles, memo: &mut dyn PartMemo) -> bool;
     /// What a changed file at `path` is to the product's inputs.
     fn kind(&self, path: &str) -> InputKind;
     /// Whether `built`'s model holds the file at `path` among its own (an embedded data file).

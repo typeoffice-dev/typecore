@@ -147,7 +147,7 @@ mod tests {
             import_name("a.tsx", module, "brand", "./variables", &same).unwrap(),
             None
         );
-        let none = "// slideglance: imported\nexport default 1;\n";
+        let none = "// typecore: imported\nexport default 1;\n";
         assert_eq!(
             apply(
                 none,
@@ -155,7 +155,7 @@ mod tests {
                     .unwrap()
                     .unwrap()]
             ),
-            "// slideglance: imported\nimport { x } from \"./variables\";\nexport default 1;\n"
+            "// typecore: imported\nimport { x } from \"./variables\";\nexport default 1;\n"
         );
         let other = "import { Slide } from \"@slideglance/components\";\nconst accent = 1;\n";
         let line = apply(

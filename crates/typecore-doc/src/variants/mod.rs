@@ -35,7 +35,7 @@ use serde::Serialize;
 use serde_json::Value;
 use typecore_author::position;
 use typecore_author::{Product as AuthorProduct, ProvenanceKey};
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 use typecore_registry::variants::{
     Axis, PageSetting, Selected, VariantFile, VariantSettings, is_variant_path, variant_path,
 };
@@ -117,7 +117,7 @@ pub(super) fn entry_site(file: &str, text: &str, key: &str) -> Source {
 /// entry when it does not read as the settings' schema, names an option id twice on an axis, or
 /// gives a size that is not a length.
 pub fn variant_settings<S: PageSetting>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     product: &ProductVariants<S>,
     variants: Option<&Value>,
 ) -> Result<VariantSettings<S>, Box<Diagnostic>> {
@@ -171,7 +171,7 @@ pub(super) struct ReadFile {
 /// not `variants/<axis>/<id>.json` of an axis and option the settings name, and for one that
 /// does not read as `catalog/variant.schema.json`.
 pub(super) fn variant_files<S: PageSetting>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     config: &str,
     settings: &VariantSettings<S>,
 ) -> (BTreeMap<(Axis, String), ReadFile>, Vec<Diagnostic>) {
@@ -280,7 +280,7 @@ pub(crate) struct LanguageTexts {
 /// A file, an entry or a key that does not read is the variant check's to report
 /// (`variant-invalid`, `override-unresolved`).
 pub(crate) fn language_texts<S: PageSetting>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     product: &ProductVariants<S>,
     variants: Option<&Value>,
 ) -> Vec<LanguageTexts> {

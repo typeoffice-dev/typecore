@@ -2,7 +2,7 @@
 //! asset store that releases bytes past a budget and reads them again from where the document
 //! lives.
 //!
-//! A build reads [`Sources`] as [`DeckFiles`]: the document it builds keeps the files its parts
+//! A build reads [`Sources`] as [`DocumentFiles`]: the document it builds keeps the files its parts
 //! refer to in the same store, naming the contents the sources name without reading them, so a
 //! picture is held once for the sources, the build a memo keeps and the copy an owner shows,
 //! and one clock decides which bytes those copies let go of together.
@@ -19,7 +19,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles, FileBytes};
+use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes};
 
 use crate::{Files, is_module};
 
@@ -259,7 +259,7 @@ impl Sources {
     }
 }
 
-impl DeckFiles for Sources {
+impl DocumentFiles for Sources {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         Box::new(Sources::paths(self).into_iter())
     }

@@ -74,7 +74,7 @@ pub trait ShellCore: AppHooks {
         });
         let mut bar = match name {
             Some(name) => TitleBar::written(&self.app().look, window_buttons, name)
-                .state(self.app().l10n.text(keys::VIEWER_TITLE_READ_ONLY)),
+                .state(self.app().l10n.text(keys::APP_TITLE_READ_ONLY)),
             None => TitleBar::new(
                 &self.app().look,
                 window_buttons,

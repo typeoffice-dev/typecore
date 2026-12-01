@@ -41,12 +41,12 @@ impl App {
                     .text("file", &done.file)
                     .text("folder", &done.folder);
                 let (kind, message) = if done.left_out.is_empty() {
-                    (MessageKind::Info, Message::new(keys::VIEWER_PDF_DONE, args))
+                    (MessageKind::Info, Message::new(keys::APP_PDF_DONE, args))
                 } else {
                     (
                         MessageKind::Warning,
                         Message::new(
-                            keys::VIEWER_PDF_DONE_PARTLY,
+                            keys::APP_PDF_DONE_PARTLY,
                             args.message("reason", self.left_out_message(&done.left_out)),
                         ),
                     )
@@ -55,18 +55,18 @@ impl App {
                     kind,
                     message,
                     actions: vec![
-                        (keys::VIEWER_PDF_REVEAL, ExportBarAction::Reveal),
-                        (keys::VIEWER_PDF_OPEN, ExportBarAction::Open),
+                        (keys::APP_PDF_REVEAL, ExportBarAction::Reveal),
+                        (keys::APP_PDF_OPEN, ExportBarAction::Open),
                     ],
                 })
             }
             Stage::Failed(failed) => Some(ExportBar {
                 kind: MessageKind::Error,
                 message: Message::new(
-                    keys::VIEWER_PDF_FAILURE,
+                    keys::APP_PDF_FAILURE,
                     Args::new().text("reason", cause_text(&self.l10n, self.texts, &failed.cause)),
                 ),
-                actions: vec![(keys::VIEWER_PDF_RETRY, ExportBarAction::Retry)],
+                actions: vec![(keys::APP_PDF_RETRY, ExportBarAction::Retry)],
             }),
             _ => None,
         }
@@ -82,7 +82,7 @@ impl App {
                     .map(|number| {
                         self.l10n
                             .text_with(
-                                keys::VIEWER_PDF_PAGE,
+                                keys::APP_PDF_PAGE,
                                 &Args::new().number("number", *number as f64),
                             )
                             .to_string()
@@ -93,18 +93,16 @@ impl App {
         };
         match (pages(LeftOutKind::Text), pages(LeftOutKind::SvgPicture)) {
             (Some(text), Some(svg)) => Message::new(
-                keys::VIEWER_PDF_LEFT_OUT_BOTH,
+                keys::APP_PDF_LEFT_OUT_BOTH,
                 Args::new().text("text_pages", text).text("svg_pages", svg),
             ),
-            (Some(text), None) => Message::new(
-                keys::VIEWER_PDF_LEFT_OUT_TEXT,
-                Args::new().text("pages", text),
-            ),
-            (None, Some(svg)) => Message::new(
-                keys::VIEWER_PDF_LEFT_OUT_SVG,
-                Args::new().text("pages", svg),
-            ),
-            (None, None) => Message::new(keys::VIEWER_PDF_DONE, Args::new()),
+            (Some(text), None) => {
+                Message::new(keys::APP_PDF_LEFT_OUT_TEXT, Args::new().text("pages", text))
+            }
+            (None, Some(svg)) => {
+                Message::new(keys::APP_PDF_LEFT_OUT_SVG, Args::new().text("pages", svg))
+            }
+            (None, None) => Message::new(keys::APP_PDF_DONE, Args::new()),
         }
     }
 

@@ -15,10 +15,10 @@ use egui::{
     PointerButton, Pos2, Rect, Response, Role, Sense, Shadow, Shape, Stroke, StrokeKind, TextureId,
     Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
-use typecore_draw::{Affine, NodeKey, Point, Rect as SlideRect};
+use typecore_draw::{Affine, NodeKey, Point, Rect as PageRect};
 use typecore_raster::ImageCache;
 
-use crate::composed::{ComposeWork, ComposedSlide, composition_range, wanted};
+use crate::composed::{ComposeWork, ComposedPage, composition_range, wanted};
 use crate::drag_tip::{self, TipLabels};
 use crate::drawn::PageStore;
 use crate::drawn::{Ahead, picture_scale};
@@ -30,12 +30,12 @@ use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::linked_marks::{self, LinkedMark};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
-use crate::place::{Mark, SlideLayout};
+use crate::place::{Mark, PageLayout};
 use crate::pointed::{Pointed, lands};
 use crate::scene::{Prepared, Scene};
 use crate::style::{HandleShape, OverlayStyle};
 use crate::surface::Surface;
-use crate::transform::{Arrangement, SlideTransform, Zoom};
+use crate::transform::{Arrangement, PageTransform, Zoom};
 use crate::view_lines::{self, ViewLines};
 use typecore_registry::part::PartChanges;
 
@@ -88,7 +88,7 @@ pub struct PageState<C: PageStore> {
     pub tip_labels: Option<TipLabels>,
     pub(crate) cache: C,
     /// The slide shown drawn with the edits of words not built yet.
-    composed: ComposedSlide<C::Drawing>,
+    composed: ComposedPage<C::Drawing>,
     /// When and where read mode's last primary press was, to tell a double click where the
     /// host gives no click counts.
     last_press: Option<(f64, Pos2)>,
@@ -110,7 +110,7 @@ impl<C: PageStore> Default for PageState<C> {
             view_lines: ViewLines::default(),
             tip_labels: None,
             cache: C::default(),
-            composed: ComposedSlide::default(),
+            composed: ComposedPage::default(),
             last_press: None,
             click_counts: VecDeque::new(),
             ime_rect: None,
@@ -180,9 +180,9 @@ pub struct CanvasOutput {
     /// in edit mode the one the hit rule picks.
     pub hovered: Option<NodeKey>,
     /// Where the slide stood, when it was drawn.
-    pub transform: Option<SlideTransform>,
-    /// The rectangle the slide is drawn in on the screen, when it was drawn.
-    pub slide: Option<Rect>,
+    pub transform: Option<PageTransform>,
+    /// The rectangle the page is drawn in on the screen, when it was drawn.
+    pub page: Option<Rect>,
     /// What edit mode drew over the slide.
     pub overlay: Overlay,
     /// Why the slide could not be drawn.
@@ -263,12 +263,12 @@ impl Overlay {
     pub fn of(
         edit: &EditState,
         slide: &dyn Answers,
-        t: &SlideTransform,
+        t: &PageTransform,
         size: (f64, f64),
         dragged: Option<&Dragged>,
     ) -> Self {
         let boxes = slide.boxes();
-        let bounds = SlideRect::new(0.0, 0.0, size.0, size.1);
+        let bounds = PageRect::new(0.0, 0.0, size.0, size.1);
         let screen = |p: Point| t.to_screen(p.x, p.y);
         let mut overlay = Overlay {
             off_slide: top_level(boxes)
@@ -575,14 +575,14 @@ impl Overlay {
 fn quad(slide: &dyn Answers, key: &NodeKey) -> Option<[Point; 4]> {
     match slide.element(key) {
         Some(e) => Some(e.corners()),
-        None => box_of(slide.boxes(), key).map(SlideRect::corners),
+        None => box_of(slide.boxes(), key).map(PageRect::corners),
     }
 }
 
 /// The ghost of an element drawn in the box `from` that a drag would move by the map `m`:
 /// the part of `from` on the slide, cut from the slide's picture and mapped. `None` for an
 /// element wholly off the slide, whose pixels the picture does not hold.
-fn ghost(from: SlideRect, m: Affine, slide: SlideRect, t: &SlideTransform) -> Option<Ghost> {
+fn ghost(from: PageRect, m: Affine, slide: PageRect, t: &PageTransform) -> Option<Ghost> {
     let cut = intersection(from, slide)?;
     let uv = Rect::from_min_max(
         pos2((cut.x / slide.width) as f32, (cut.y / slide.height) as f32),
@@ -601,10 +601,10 @@ fn ghost(from: SlideRect, m: Affine, slide: SlideRect, t: &SlideTransform) -> Op
 }
 
 /// The part `a` and `b` share; `None` where they share no area.
-fn intersection(a: SlideRect, b: SlideRect) -> Option<SlideRect> {
+fn intersection(a: PageRect, b: PageRect) -> Option<PageRect> {
     let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
     let (x1, y1) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
-    (x1 > x0 && y1 > y0).then(|| SlideRect::new(x0, y0, x1 - x0, y1 - y0))
+    (x1 > x0 && y1 > y0).then(|| PageRect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
 /// The corners of `r`, from its top left clockwise.
@@ -644,7 +644,7 @@ where
     ahead: bool,
     fit_margin: f32,
     shadow: Option<Shadow>,
-    layout: Option<&'a SlideLayout>,
+    layout: Option<&'a PageLayout>,
     scene: Option<&'a dyn Scene<P, C>>,
     label: Option<String>,
     reading: bool,
@@ -724,10 +724,10 @@ where
 
     /// The slide's laid-out tree from the build `deck` came from (the product's, as a presentation's `slide_layout`), which
     /// edit mode reads drops in a layout from and the elements whose composed words it fits
-    /// again as the build will ([`SlideLayout::refits`]); without it every drag is a free move
+    /// again as the build will ([`PageLayout::refits`]); without it every drag is a free move
     /// and composed words are drawn at their stated fit. A layout of another slide is not read.
     #[must_use]
-    pub fn layout(mut self, layout: &'a SlideLayout) -> Self {
+    pub fn layout(mut self, layout: &'a PageLayout) -> Self {
         self.layout = Some(layout);
         self
     }
@@ -809,9 +809,9 @@ where
     pub fn show(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let label = self.label.clone();
         let reading = self.reading.then(|| self.pages.reading(self.index));
-        let out = self.show_slide(ui, state);
+        let out = self.show_page(ui, state);
         // The slide's node stands where the slide is drawn, not over the space around it.
-        if let (Some(_), Some(r)) = (label, out.slide) {
+        if let (Some(_), Some(r)) = (label, out.page) {
             ui.ctx().accesskit_node_builder(out.response.id, |node| {
                 node.set_bounds(egui::accesskit::Rect {
                     x0: f64::from(r.min.x),
@@ -838,7 +838,7 @@ where
         out
     }
 
-    fn show_slide(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
+    fn show_page(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let sense = match (self.mode, self.touch_pan) {
             (Mode::View, false) => Sense::hover(),
             (Mode::View, true) => Sense::drag(),
@@ -853,7 +853,7 @@ where
             intents: Vec::new(),
             hovered: None,
             transform: None,
-            slide: None,
+            page: None,
             overlay: Overlay::default(),
             error: None,
             waiting: false,
@@ -905,14 +905,14 @@ where
             Some(_) => Vec2::ZERO,
             None => state.pan,
         };
-        let space = SlideTransform::space(rect, zoom, self.fit_margin);
-        let t = SlideTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let space = PageTransform::space(rect, zoom, self.fit_margin);
+        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
         out.transform = Some(t);
-        out.slide = Some(t.slide_rect(size.into()));
-        out.fits = rect.expand(0.5).contains_rect(t.slide_rect(size.into()));
+        out.page = Some(t.page_rect(size.into()));
+        out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
         let painter = ui.painter_at(rect);
         if let Some(shadow) = self.shadow {
-            painter.add(shadow.as_shape(t.slide_rect(size.into()), 0));
+            painter.add(shadow.as_shape(t.page_rect(size.into()), 0));
         }
         let scale = f64::from(t.scale * ui.ctx().pixels_per_point());
         let mut played = false;
@@ -939,7 +939,7 @@ where
             {
                 Ok((texture, pixels)) => {
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    painter.image(texture, t.slide_rect(size.into()), uv, Color32::WHITE);
+                    painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
                     picture_size = Some(pixels);
                     Some(texture)
                 }
@@ -962,7 +962,7 @@ where
         let zoomed = f64::from(t.scale);
         if self.mode != Mode::Edit {
             out.hovered = pointer.and_then(|p| {
-                let (x, y) = t.to_slide(p);
+                let (x, y) = t.to_page(p);
                 drawn.element_at(x, y).cloned()
             });
             if self.mode == Mode::Read {
@@ -989,7 +989,7 @@ where
             }
         };
         out.hovered = pointer.and_then(|p| {
-            let (x, y) = t.to_slide(p);
+            let (x, y) = t.to_page(p);
             drawn.target(x, y, zoomed).map(|hit| hit.key)
         });
 
@@ -1026,7 +1026,7 @@ where
             _ => None,
         });
         if let Some(p) = context {
-            let (x, y) = t.to_slide(p);
+            let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let slide = Laid {
                 drawn: &*drawn,
@@ -1039,7 +1039,7 @@ where
         if let Some((modifiers, p)) = press {
             out.response.request_focus();
             let handle = before.handle_at(p);
-            let (x, y) = t.to_slide(p);
+            let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let slide = Laid {
                 drawn: &*drawn,
@@ -1072,7 +1072,7 @@ where
         if ui.input(|i| i.pointer.primary_down())
             && let Some(p) = at
         {
-            state.edit.drag_words(slide, t.to_slide(p));
+            state.edit.drag_words(slide, t.to_page(p));
         }
         if ui.input(|i| i.pointer.primary_released())
             && state.edit.drag.is_some()
@@ -1081,7 +1081,7 @@ where
             out.intents.extend(
                 state
                     .edit
-                    .release_with(slide, t.to_slide(p), zoomed, modifiers),
+                    .release_with(slide, t.to_page(p), zoomed, modifiers),
             );
         }
         // A menu row asked for the words: answered as the key that does the same.
@@ -1141,15 +1141,15 @@ where
         if let (Some(slot), Some(pixels)) = (composed_slot, picture_size) {
             let side = ui.ctx().input(|i| i.max_texture_side) as f64;
             let drawn_at = (picture_scale(size, scale, side), pixels);
-            let (x0, y0) = t.to_slide(rect.min);
-            let (x1, y1) = t.to_slide(rect.max);
-            let shown = SlideRect::new(x0, y0, x1 - x0, y1 - y0);
+            let (x0, y0) = t.to_page(rect.min);
+            let (x1, y1) = t.to_page(rect.max);
+            let shown = PageRect::new(x0, y0, x1 - x0, y1 - y0);
             match state
                 .composed
                 .picture(ui.ctx(), drawn_at, shown, state.cache.images())
             {
                 Ok(Some((texture, place))) => {
-                    let r = t.slide_rect(size.into());
+                    let r = t.page_rect(size.into());
                     let at =
                         |u: f32, v: f32| pos2(r.min.x + u * r.width(), r.min.y + v * r.height());
                     let screen = Rect::from_min_max(
@@ -1168,7 +1168,7 @@ where
         let dragged = at.and_then(|p| {
             state
                 .edit
-                .dragged_with(&slide, t.to_slide(p), zoomed, modifiers)
+                .dragged_with(&slide, t.to_page(p), zoomed, modifiers)
         });
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
@@ -1182,10 +1182,10 @@ where
                 &state.overlay_style,
             );
             if let Some(p) = at {
-                let lines = state.edit.smart_lines(&slide, t.to_slide(p), modifiers);
+                let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
                 view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
                 let tip = state.tip_labels.as_ref().and_then(|labels| {
-                    let tip = state.edit.drag_tip(&slide, t.to_slide(p), modifiers)?;
+                    let tip = state.edit.drag_tip(&slide, t.to_page(p), modifiers)?;
                     Some((tip, labels))
                 });
                 if let Some((tip, labels)) = tip {
@@ -1350,8 +1350,8 @@ where
         if self.ahead && self.scene.is_some() && self.rest_drawn_ahead(state) {
             let size = self.size_ahead(state);
             let space =
-                SlideTransform::space(rect, self.zoom.unwrap_or(state.zoom), self.fit_margin);
-            let t = SlideTransform::place(
+                PageTransform::space(rect, self.zoom.unwrap_or(state.zoom), self.fit_margin);
+            let t = PageTransform::place(
                 &[size.into()],
                 Arrangement::Single,
                 space,
@@ -1387,8 +1387,8 @@ where
             Some(_) => Vec2::ZERO,
             None => state.pan,
         };
-        let space = SlideTransform::space(rect, zoom, self.fit_margin);
-        let t = SlideTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let space = PageTransform::space(rect, zoom, self.fit_margin);
+        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
         let scale = f64::from(t.scale * ctx.pixels_per_point());
         // A picture at rest is the whole slide's raster: drawn ahead only when it fits.
         let whole = (size.0 * scale) * (size.1 * scale);
@@ -1430,14 +1430,14 @@ where
             Some(_) => Vec2::ZERO,
             None => state.pan,
         };
-        let space = SlideTransform::space(rect, zoom, self.fit_margin);
-        let t = SlideTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let space = PageTransform::space(rect, zoom, self.fit_margin);
+        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
         out.transform = Some(t);
-        out.slide = Some(t.slide_rect(size.into()));
-        out.fits = rect.expand(0.5).contains_rect(t.slide_rect(size.into()));
+        out.page = Some(t.page_rect(size.into()));
+        out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
         let painter = ui.painter_at(rect);
         if let Some(shadow) = self.shadow {
-            painter.add(shadow.as_shape(t.slide_rect(size.into()), 0));
+            painter.add(shadow.as_shape(t.page_rect(size.into()), 0));
         }
         let scale = f64::from(t.scale * ui.ctx().pixels_per_point());
         let shown = state.cache.picture_ahead_by(
@@ -1470,10 +1470,10 @@ where
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
         match shown {
             Ahead::Drawn(texture) => {
-                painter.image(texture, t.slide_rect(size.into()), uv, Color32::WHITE);
+                painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
             }
             Ahead::Standing(texture) => {
-                painter.image(texture, t.slide_rect(size.into()), uv, Color32::WHITE);
+                painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
                 out.standing = true;
             }
             Ahead::Waiting => out.waiting = true,
@@ -1485,7 +1485,7 @@ where
         let key = Surface::page_key(&self.pages, self.index);
         out.hovered = out.response.hover_pos().and_then(|p| {
             let drawn = state.cache.kept(key?, self.index)?;
-            let (x, y) = t.to_slide(p);
+            let (x, y) = t.to_page(p);
             drawn.element_at(x, y).cloned()
         });
     }
@@ -1536,11 +1536,11 @@ where
         for event in events {
             let (button, modifiers, p) = match event {
                 Pointed::Move(at) => {
-                    state.edit.drag_words(slide, t.to_slide(at));
+                    state.edit.drag_words(slide, t.to_page(at));
                     continue;
                 }
                 Pointed::Release(at) => {
-                    state.edit.drag_words(slide, t.to_slide(at));
+                    state.edit.drag_words(slide, t.to_page(at));
                     state.edit.drag = None;
                     continue;
                 }
@@ -1555,7 +1555,7 @@ where
             }
             let index = presses;
             presses += 1;
-            let (x, y) = t.to_slide(p);
+            let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let secondary = button == PointerButton::Secondary;
             // A second primary press near the first within the double-click delay selects
@@ -1594,7 +1594,7 @@ where
         if ui.input(|i| i.pointer.primary_down())
             && let Some(p) = at
         {
-            state.edit.drag_words(slide, t.to_slide(p));
+            state.edit.drag_words(slide, t.to_page(p));
         }
         // Read mode takes no keyboard focus, so the host's keys (arrows that turn the slide)
         // stay the host's; Escape and ⌘A are read while no other widget has the keyboard.
@@ -1627,7 +1627,7 @@ where
         size: (f64, f64),
         rect: Rect,
     ) {
-        let overhangs = SlideTransform::clamp_pan(
+        let overhangs = PageTransform::clamp_pan(
             &[size.into()],
             Arrangement::Single,
             rect,
@@ -1635,7 +1635,7 @@ where
             Vec2::splat(f32::MAX),
         ) != Vec2::ZERO;
         if response.dragged() && overhangs && ui.input(|i| i.any_touches()) {
-            state.pan = SlideTransform::clamp_pan(
+            state.pan = PageTransform::clamp_pan(
                 &[size.into()],
                 Arrangement::Single,
                 rect,
@@ -1659,11 +1659,11 @@ where
     fn place_undrawn(&self, state: &PageState<C>, rect: Rect, out: &mut CanvasOutput) {
         let size = self.size_ahead(state);
         let zoom = self.zoom.unwrap_or(state.zoom);
-        let space = SlideTransform::space(rect, zoom, self.fit_margin);
-        let t = SlideTransform::place(&[size.into()], Arrangement::Single, space, zoom, Vec2::ZERO);
+        let space = PageTransform::space(rect, zoom, self.fit_margin);
+        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, Vec2::ZERO);
         out.transform = Some(t);
-        out.slide = Some(t.slide_rect(size.into()));
-        out.fits = rect.expand(0.5).contains_rect(t.slide_rect(size.into()));
+        out.page = Some(t.page_rect(size.into()));
+        out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
     }
 
     /// ⌘+, ⌘− and ⌘0 while no other widget has the keyboard and the host has not kept them
@@ -1682,8 +1682,8 @@ where
                 .ctx()
                 .memory(|m| m.focused().is_none_or(|id| id == response.id));
         if free {
-            let space = SlideTransform::space(rect, state.zoom, self.fit_margin);
-            let shown = SlideTransform::place(
+            let space = PageTransform::space(rect, state.zoom, self.fit_margin);
+            let shown = PageTransform::place(
                 &[size.into()],
                 Arrangement::Single,
                 space,
@@ -1708,7 +1708,7 @@ where
             let scrolled = ui.input(|i| i.smooth_scroll_delta);
             state.pan -= scrolled;
         }
-        state.pan = SlideTransform::clamp_pan(
+        state.pan = PageTransform::clamp_pan(
             &[size.into()],
             Arrangement::Single,
             rect,

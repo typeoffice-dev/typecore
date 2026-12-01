@@ -105,7 +105,7 @@ fn the_date_is_the_callers_and_the_trailer_has_no_id() {
     );
     assert!(contains(&fixed.pdf, b"/ModDate (D:20000101000000"));
     assert!(!contains(&fixed.pdf, b"/ID"), "no file identifier");
-    assert!(contains(&fixed.pdf, b"/Producer (slideglance-pdf "));
+    assert!(contains(&fixed.pdf, b"/Producer (typecore-pdf "));
 
     let dated = export(
         &pages,

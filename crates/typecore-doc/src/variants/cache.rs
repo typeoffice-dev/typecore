@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use typecore_author::{Product, StructureIndex, TextUnit, index, text_units};
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 
 use crate::is_module;
 
@@ -41,7 +41,7 @@ impl VariantCache {
     /// while its content stays.
     pub fn module(
         &mut self,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         module: &str,
         product: Product,
     ) -> Option<&ModuleKeys> {
@@ -70,7 +70,7 @@ impl VariantCache {
     }
 
     /// Lets go of the modules that are no longer among `files`.
-    pub fn retain(&mut self, files: &dyn DeckFiles) {
+    pub fn retain(&mut self, files: &dyn DocumentFiles) {
         self.modules
             .retain(|path, _| files.contains(path) && is_module(path));
     }

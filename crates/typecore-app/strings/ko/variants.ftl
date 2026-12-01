@@ -1,3 +1,3 @@
-viewer-variants-default = 기본
+app-variants-default = 기본
 
-viewer-variants-option = { $value }
+app-variants-option = { $value }

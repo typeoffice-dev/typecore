@@ -38,8 +38,7 @@ use crate::font_store::FontStore;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::jobs;
 use crate::keys::{
-    VIEWER_REASON_DOWNLOAD, VIEWER_REASON_DOWNLOAD_CORRUPT, VIEWER_REASON_DOWNLOAD_MISSING,
-    VIEWER_REASON_WRITE,
+    APP_REASON_DOWNLOAD, APP_REASON_DOWNLOAD_CORRUPT, APP_REASON_DOWNLOAD_MISSING, APP_REASON_WRITE,
 };
 use typecore_apphost::app_data::Document;
 use typecore_apphost::identity::AppIdentity;
@@ -817,9 +816,9 @@ mod tests;
 #[must_use]
 pub fn fetch_reason(failure: FetchFailure) -> Message {
     Message::from(match failure {
-        FetchFailure::Missing => VIEWER_REASON_DOWNLOAD_MISSING,
-        FetchFailure::Network => VIEWER_REASON_DOWNLOAD,
-        FetchFailure::Corrupt => VIEWER_REASON_DOWNLOAD_CORRUPT,
-        FetchFailure::Write => VIEWER_REASON_WRITE,
+        FetchFailure::Missing => APP_REASON_DOWNLOAD_MISSING,
+        FetchFailure::Network => APP_REASON_DOWNLOAD,
+        FetchFailure::Corrupt => APP_REASON_DOWNLOAD_CORRUPT,
+        FetchFailure::Write => APP_REASON_WRITE,
     })
 }

@@ -15,7 +15,7 @@ use serde::Serialize;
 use typecore_author::edit::{Patch, set_variable};
 use typecore_doc::Built;
 use typecore_doc::Changed;
-use typecore_doc::DeckFaces;
+use typecore_doc::DocumentFaces;
 use typecore_doc::Files;
 use typecore_font::AppFonts;
 use typecore_registry::batch::BatchExisting;
@@ -78,7 +78,7 @@ pub trait BatchSink {
         format: OutputFormat,
         built: &Built,
         files: &Files,
-        faces: &mut DeckFaces,
+        faces: &mut DocumentFaces,
     ) -> Result<(), String>;
 }
 
@@ -117,7 +117,7 @@ pub struct RowDiagnostic {
     pub code: Code,
     pub severity: Severity,
     /// The key of the page the element stands on.
-    #[serde(rename = "slide", skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
     /// Where the element stands in the evaluated tree.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -200,16 +200,13 @@ pub struct BatchWork {
     /// Modules transformed.
     pub transforms: u64,
     /// Parts the build wrote.
-    #[serde(rename = "slides_built")]
     pub parts_built: u64,
     /// Parts taken from the build of the row before.
-    #[serde(rename = "slides_reused")]
     pub parts_reused: u64,
     /// Modules run again by the evaluations after the first.
     pub modules_rerun: u64,
     /// Parts whose texts the review measured; a part that reads no changed variable keeps
     /// the measures of the row before.
-    #[serde(rename = "slides_measured")]
     pub parts_measured: u64,
 }
 
@@ -444,7 +441,8 @@ pub fn batch(
                         skipped += 1;
                         FileOutcome::Skipped
                     } else {
-                        match sink.write(&file, format, built, &document, analyser.deck_faces()) {
+                        match sink.write(&file, format, built, &document, analyser.document_faces())
+                        {
                             Ok(()) => {
                                 written += 1;
                                 FileOutcome::Written

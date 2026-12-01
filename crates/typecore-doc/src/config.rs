@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeOwned, Deserializer};
 use typecore_author::edit::variable_problems;
 use typecore_author::position;
-use typecore_model::assets::{AssetError, DeckFiles};
+use typecore_model::assets::{AssetError, DocumentFiles};
 use typecore_registry::{Code, Diagnostic, ProfileRules, Profiles, Source};
 
 use crate::is_module;
@@ -16,7 +16,7 @@ use crate::is_module;
 /// The configuration at `path` among `files`, read as `T`: the default when the document has
 /// none, and a `value-invalid` diagnostic at the file when it does not read.
 pub fn read_config<T: DeserializeOwned + Default>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     path: &str,
 ) -> Result<T, Box<Diagnostic>> {
     let bytes = match files.read(path) {
@@ -145,7 +145,7 @@ impl ProfilePaths {
 
 /// The lint profile of each module among `files`, by the configuration's path rules and the
 /// modules' import markers.
-pub fn profiles(files: &dyn DeckFiles, paths: &ProfilePaths) -> Profiles {
+pub fn profiles(files: &dyn DocumentFiles, paths: &ProfilePaths) -> Profiles {
     let read: Vec<_> = files
         .paths()
         .filter(|p| is_module(p))
@@ -162,7 +162,7 @@ pub fn profiles(files: &dyn DeckFiles, paths: &ProfilePaths) -> Profiles {
 /// not among the document's files, and at every statement of the module that is not an
 /// `export const` of a string or number literal.
 pub fn variables_findings(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     path: &str,
     variables: Option<&str>,
 ) -> Vec<Diagnostic> {

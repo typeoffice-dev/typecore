@@ -10,9 +10,9 @@
 **TypeSlides.**
 
 - 캔버스: `slideglance_canvas::Canvas::new(pages: SlideDrawer::new(deck, options), index)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
-  `.layout(&SlideLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
-- 변환: `SlideTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
-  `to_slide`, `slide_rect(PageBox)`. `to_slide`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).
+  `.layout(&PageLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
+- 변환: `PageTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
+  `to_page`, `page_rect(PageBox)`. `to_page`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).
   `Zoom::{Fit, Scale}`, `ZOOM_STEPS`(10 %부터 400 %까지 11단계).
 - 그림: `SlideCache`, `DrawnSlide{size, list, element_at, element_box, holds_text, text, elements, element, body, on_glyph}`,
   `SlideCache::invalidate(&PartChanges)`, `release_larger_than`, `size_ahead`, 미리 그리기(`ahead::{DrawSource, DRAWERS, Need}`,
@@ -153,7 +153,7 @@ pub trait PageStore: Default + DerefMut<Target = PageCache<Self::Drawing>> {
 /// `Product`.
 #[derive(Clone, Debug)]
 pub enum CanvasError {
-    NoSlide(usize), Render(RenderError), MissingFace(usize), Raster(RasterError), Stopped,
+    NoPage(usize), Render(RenderError), MissingFace(usize), Raster(RasterError), Stopped,
     BadWidth(usize), NoSize, Busy, Merge(MergeError), Retouch(DrawError), ImageTable,
     Product(Arc<dyn Error + Send + Sync>),
 }
@@ -163,8 +163,8 @@ pub enum CanvasError {
 pub struct FontChain { /* resolver, mapping, UI language, linked source, layout memo */ }
 
 impl FontChain {
-    pub fn with_faces(source: &dyn EmbeddedSource, files: &dyn DeckFiles,
-        app: Option<&Arc<AppFonts>>, faces: &mut DeckFaces) -> Result<Self, ChainError>;
+    pub fn with_faces(source: &dyn EmbeddedSource, files: &dyn DocumentFiles,
+        app: Option<&Arc<AppFonts>>, faces: &mut DocumentFaces) -> Result<Self, ChainError>;
     /// The text half of the product's drawing options (`typecore_render::text::TextOptions`).
     pub fn text(&self) -> TextOptions<'_>;
     /// `text` keeping the measured runs and laid lines from one drawing to the next.

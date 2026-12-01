@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use typecore_model::assets::{AssetError, AssetId, Assets, DeckFiles, FileBytes};
+use typecore_model::assets::{AssetError, AssetId, Assets, DocumentFiles, FileBytes};
 use typecore_registry::{Child, Diagnostic, Node, Source};
 
 use typecore_script::Evaluated;
@@ -249,11 +249,11 @@ impl Overlays {
 
 /// A document's files with each overlaid module read as its copy.
 pub struct OverlayFiles<'f> {
-    pub base: &'f dyn DeckFiles,
+    pub base: &'f dyn DocumentFiles,
     pub overlays: &'f Overlays,
 }
 
-impl DeckFiles for OverlayFiles<'_> {
+impl DocumentFiles for OverlayFiles<'_> {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         self.base.paths()
     }

@@ -74,7 +74,7 @@ impl LicenseTable<'_> {
         let (header, _) = ui.allocate_exact_size(vec2(width, header_height), Sense::hover());
         columns.paint_header(ui, header, &self.headers, &font);
         ScrollArea::vertical()
-            .id_salt("slideglance-viewer-licenses")
+            .id_salt("typecore-look-licenses")
             .auto_shrink(false)
             .show_viewport(ui, |ui, view| {
                 let total = self.rows.len() as f32 * row_height + body_height;

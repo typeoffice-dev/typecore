@@ -42,7 +42,7 @@ struct Pace {
 }
 
 fn pace_id() -> Id {
-    Id::unique("slideglance-look pace")
+    Id::unique("typecore-look pace")
 }
 
 /// The refresh interval of a display refreshing `millihertz` times a thousand seconds;

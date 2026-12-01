@@ -593,7 +593,7 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                 ToolbarItem::Separator => false,
             })
             .and_then(|find| (find..plan.shown.len()).find(|i| plan.shown[*i] != Shown::Menu));
-        let id = ui.make_persistent_id("slideglance-look toolbar");
+        let id = ui.make_persistent_id("typecore-look toolbar");
         let find_open_id = id.with("find open");
         let mut answer = ToolbarResponse::default();
         let mut menu = Vec::new();

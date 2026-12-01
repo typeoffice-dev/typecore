@@ -28,20 +28,20 @@ use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime, Value
 use crate::modules::{Graph, Modules, Relinkable};
 use crate::{
     Evaluated, HOST_GLOBAL, Host, HostSlot, INTERRUPT_BUDGET, KeptNodes, MEMORY_LIMIT,
-    ModuleSources, ProductModules, ScriptError, read_deck, read_patched, read_tree, thrown,
+    ModuleSources, ProductModules, ScriptError, read_document, read_patched, read_tree, thrown,
 };
 use typecore_registry::Node;
 
 /// The globals the JSX runtime answers its component records' generation by, makes the calls
 /// of modules run again in a tree by, and holds that tree in.
-const GENERATION_GLOBAL: &str = "__sgGeneration";
-const RELINK_GLOBAL: &str = "__sgRelink";
-const RELINKED_GLOBAL: &str = "__sgRelinked";
+const GENERATION_GLOBAL: &str = "__tcGeneration";
+const RELINK_GLOBAL: &str = "__tcRelink";
+const RELINKED_GLOBAL: &str = "__tcRelinked";
 
 /// The global the JSX runtime starts an evaluation by.
-const EVALUATION_GLOBAL: &str = "__sgEvaluation";
+const EVALUATION_GLOBAL: &str = "__tcEvaluation";
 /// The global answering the elements the JSX runtime has made.
-const CALLS_GLOBAL: &str = "__sgElementsMade";
+const CALLS_GLOBAL: &str = "__tcElementsMade";
 
 /// The source bytes of superseded module instances a kept engine may hold whatever the document's
 /// size, so a small document is not started anew every few edits.
@@ -193,7 +193,7 @@ impl Live {
                     .map_err(|e| thrown(&ctx, e))?;
                 let namespace: Object =
                     promise.finish().catch(&ctx).map_err(|e| thrown(&ctx, e))?;
-                read_deck(product, &ctx, namespace, entry, kept, read)
+                read_document(product, &ctx, namespace, entry, kept, read)
             };
             let run: Option<Function> = ctx
                 .globals()
@@ -307,7 +307,7 @@ impl Live {
                 .map_err(|e| ScriptError::Engine(e.to_string()))?;
             let changes: Option<Value> = tree
                 .as_object()
-                .map(|o| o.get("$$sgChanges"))
+                .map(|o| o.get("$$tcChanges"))
                 .transpose()
                 .map_err(|e| ScriptError::Engine(e.to_string()))?;
             let evaluated = match (tree.as_object(), last.as_ref()) {

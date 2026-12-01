@@ -43,7 +43,7 @@ use std::sync::Arc;
 use std::thread::Builder;
 
 use egui::{Context, Rect, TextureHandle, TextureOptions, pos2};
-use typecore_draw::{Affine, DisplayList, NodeKey, Rect as SlideRect};
+use typecore_draw::{Affine, DisplayList, NodeKey, Rect as PageRect};
 use typecore_raster::ImageCache;
 use typecore_render::element_style::Composing;
 use typecore_render::text::Composed;
@@ -53,7 +53,7 @@ use self::band::{Change, changed, items_within};
 use crate::edit::{EditState, Retouched};
 use crate::error::CanvasError;
 use crate::page::{DrawnFor, PageDrawer, PageDrawing};
-use crate::place::SlideLayout;
+use crate::place::PageLayout;
 use crate::reach::{PixelBox, box_bytes, items_reaching, reach_of_key};
 
 /// The edits of one element's words drawn before they are built: the element, its table
@@ -65,7 +65,7 @@ pub(crate) struct Wanted {
     pub edits: Vec<(TextSpan, String)>,
 }
 
-/// What [`ComposedSlide`] has done since it was made, counted: the elements it drew again
+/// What [`ComposedPage`] has done since it was made, counted: the elements it drew again
 /// alone, the targets it rastered (a whole box, or the rows of one a key changed) and their
 /// pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,16 +80,16 @@ pub struct ComposeWork {
 pub const RETOUCH_IMAGE_BYTES: usize = 64 << 20;
 
 /// The slide shown drawn with its edits not built yet, and its picture.
-pub(crate) struct ComposedSlide<D> {
+pub(crate) struct ComposedPage<D> {
     made: Option<Made<D>>,
     work: ComposeWork,
     /// The images the box of a retouched picture was rastered with, while one is retouched.
     retouch_images: Option<ImageCache>,
 }
 
-impl<D> Default for ComposedSlide<D> {
+impl<D> Default for ComposedPage<D> {
     fn default() -> Self {
-        ComposedSlide {
+        ComposedPage {
             made: None,
             work: ComposeWork::default(),
             retouch_images: None,
@@ -106,7 +106,7 @@ fn release(images: ImageCache) {
     {
         // A thread the system does not give drops the pictures here, with its closure.
         let _freed_apart = Builder::new()
-            .name("slideglance-retouch-release".to_owned())
+            .name("typecore-retouch-release".to_owned())
             .spawn(move || drop(images))
             .is_ok();
     }
@@ -130,7 +130,7 @@ struct Made<D> {
     retouch: Option<Retouched>,
     drawn: Arc<D>,
     /// The box, in slide px, the redrawn elements reach before and after their edits.
-    reach: Option<SlideRect>,
+    reach: Option<PageRect>,
     picture: Option<Laid<D>>,
 }
 
@@ -196,7 +196,7 @@ pub(crate) fn composition_range(
     (range, active)
 }
 
-impl<D: PageDrawing> ComposedSlide<D> {
+impl<D: PageDrawing> ComposedPage<D> {
     /// What has been done since the canvas was made.
     pub(crate) fn work(&self) -> ComposeWork {
         self.work
@@ -206,7 +206,7 @@ impl<D: PageDrawing> ComposedSlide<D> {
     /// with the edits
     /// `wanted`: the one kept when it was made from the same drawing and edits, else drawn
     /// now; `base` itself for no edits. An element whose text the build fits (`layout`, the
-    /// slide's layout from the same build, [`SlideLayout::refits`]) has its text fitted again
+    /// slide's layout from the same build, [`PageLayout::refits`]) has its text fitted again
     /// as the build fits it.
     pub(crate) fn drawn<P: PageDrawer<Drawing = D>>(
         &mut self,
@@ -214,7 +214,7 @@ impl<D: PageDrawing> ComposedSlide<D> {
         index: usize,
         base: &Arc<D>,
         asked: DrawnFor,
-        (wanted, layout, retouch): (Vec<Wanted>, Option<&SlideLayout>, Option<&Retouched>),
+        (wanted, layout, retouch): (Vec<Wanted>, Option<&PageLayout>, Option<&Retouched>),
     ) -> Result<Arc<D>, CanvasError> {
         if retouch.is_none()
             && let Some(images) = self.retouch_images.take()
@@ -270,7 +270,7 @@ impl<D: PageDrawing> ComposedSlide<D> {
                 ]
             })
             .flatten()
-            .reduce(SlideRect::union);
+            .reduce(PageRect::union);
         // The box's texture stays over the same drawing of the slide, to be drawn again where
         // this drawing differs from it. Over another (a build landed) it is rastered whole: the
         // drawings name their faces by family, which a build can read from other files.
@@ -298,7 +298,7 @@ impl<D: PageDrawing> ComposedSlide<D> {
         &mut self,
         ctx: &Context,
         (scale, size): (f64, [usize; 2]),
-        shown: SlideRect,
+        shown: PageRect,
         images: &ImageCache,
     ) -> Result<Option<(TextureHandle, Rect)>, CanvasError> {
         let Some(made) = self.made.as_mut() else {
@@ -379,7 +379,7 @@ impl<D: PageDrawing> ComposedSlide<D> {
 
 /// The device pixels of a picture of `size` pixels at `scale` that `r` (slide px) covers, with
 /// two pixels for the edges' smoothing; `None` for none.
-fn device_box(r: SlideRect, scale: f64, size: [usize; 2]) -> Option<PixelBox> {
+fn device_box(r: PageRect, scale: f64, size: [usize; 2]) -> Option<PixelBox> {
     let edge = |v: f64, limit: usize| (v.max(0.0) as usize).min(limit);
     let x0 = edge((r.x * scale).floor() - 2.0, size[0]);
     let y0 = edge((r.y * scale).floor() - 2.0, size[1]);
@@ -390,7 +390,7 @@ fn device_box(r: SlideRect, scale: f64, size: [usize; 2]) -> Option<PixelBox> {
 
 /// The rows of `target` (from its top) that `r` (slide px) reaches at `scale`, with two pixels
 /// for the edges' smoothing; `None` for none.
-fn device_rows(r: SlideRect, scale: f64, target: PixelBox) -> Option<Range<usize>> {
+fn device_rows(r: PageRect, scale: f64, target: PixelBox) -> Option<Range<usize>> {
     let row = |v: f64| (v.max(0.0) as usize).clamp(target[1], target[3]) - target[1];
     let rows = row((r.y * scale).floor() - 2.0)..row((r.bottom() * scale).ceil() + 2.0);
     (!rows.is_empty()).then_some(rows)
@@ -410,7 +410,7 @@ fn raster_rows(
     let w = target[2] - target[0];
     let at = Affine::translate(-(target[0] as f64), -(target[1] as f64))
         .then(Affine::scale(scale, scale));
-    let inside = SlideRect::new(
+    let inside = PageRect::new(
         target[0] as f64 / scale,
         (target[1] + rows.start) as f64 / scale,
         w as f64 / scale,
@@ -447,7 +447,7 @@ fn raster_box(
     let at = Affine::translate(-(target[0] as f64), -(target[1] as f64))
         .then(Affine::scale(scale, scale));
     // Only the slide's items that can draw in the box are drawn: the rest leave it as it is.
-    let inside = SlideRect::new(
+    let inside = PageRect::new(
         target[0] as f64 / scale,
         target[1] as f64 / scale,
         w as f64 / scale,
@@ -471,10 +471,10 @@ fn raster_box(
     ))
 }
 
-fn intersect(a: SlideRect, b: SlideRect) -> Option<SlideRect> {
+fn intersect(a: PageRect, b: PageRect) -> Option<PageRect> {
     let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
     let (x1, y1) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
-    (x1 > x0 && y1 > y0).then(|| SlideRect::new(x0, y0, x1 - x0, y1 - y0))
+    (x1 > x0 && y1 > y0).then(|| PageRect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
 mod band;

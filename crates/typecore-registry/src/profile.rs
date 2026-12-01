@@ -6,7 +6,10 @@ use std::collections::BTreeSet;
 
 /// The first line the printer writes into every module it prints, which marks the module
 /// as imported (`docs/design/import-restructuring.md`, the imported module's mark).
-pub const IMPORT_MARKER: &str = "// slideglance: imported";
+pub const IMPORT_MARKER: &str = "// typecore: imported";
+
+/// The marks earlier printers wrote, which still mark a module as imported: decks keep them.
+const EARLIER_IMPORT_MARKERS: &[&str] = &["// slideglance: imported"];
 
 /// The rule set a module is checked with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,7 +24,8 @@ pub enum Profile {
 /// Whether a module's source starts with the import marker.
 pub fn is_marked(source: &str) -> bool {
     let source = source.strip_prefix('\u{feff}').unwrap_or(source);
-    source.lines().next().map(str::trim_end) == Some(IMPORT_MARKER)
+    let first = source.lines().next().map(str::trim_end);
+    first.is_some_and(|line| line == IMPORT_MARKER || EARLIER_IMPORT_MARKERS.contains(&line))
 }
 
 /// A path pattern of the deck config: `/`-separated segments, `*` any run of characters
@@ -145,6 +149,7 @@ mod tests {
 
     #[test]
     fn the_marker_is_the_first_line_only() {
+        assert!(is_marked("// typecore: imported\nexport default 1;\n"));
         assert!(is_marked("// slideglance: imported\nexport default 1;\n"));
         assert!(is_marked("\u{feff}// slideglance: imported  \r\nx"));
         assert!(!is_marked("\n// slideglance: imported\n"));
@@ -165,10 +170,7 @@ mod tests {
     fn a_rule_or_the_marker_makes_a_module_imported() {
         let files = [
             ("deck.tsx", "export default 1;"),
-            (
-                "slides/a.tsx",
-                "// slideglance: imported\nexport default 1;",
-            ),
+            ("slides/a.tsx", "// typecore: imported\nexport default 1;"),
             ("legacy/b.tsx", "export default 1;"),
             (
                 "slides/c.tsx",

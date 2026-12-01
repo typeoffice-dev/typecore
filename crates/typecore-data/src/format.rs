@@ -110,12 +110,12 @@ fn tokens(section: &str) -> Result<Vec<Token>, FormatError> {
             }
             'e' | 'E' if matches!(chars.get(i + 1), Some('+' | '-')) => {
                 return Err(FormatError(format!(
-                    "{section}: scientific notation is not in the formats a deck writes"
+                    "{section}: scientific notation is not in the formats a document writes"
                 )));
             }
             '@' | '*' | '_' | '[' | '?' | '/' => {
                 return Err(FormatError(format!(
-                    "{section}: `{c}` is not in the formats a deck writes (0 # , . % text and date tokens)"
+                    "{section}: `{c}` is not in the formats a document writes (0 # , . % text and date tokens)"
                 )));
             }
             other => literal(&mut out, &other.to_string()),
@@ -300,7 +300,7 @@ fn number_section(tokens: &[Token], n: f64, negative: bool) -> Result<String, Fo
             Token::Percent => {}
             other => {
                 return Err(FormatError(format!(
-                    "{other:?} between digit placeholders is not in the formats a deck writes"
+                    "{other:?} between digit placeholders is not in the formats a document writes"
                 )));
             }
         }
@@ -505,7 +505,7 @@ fn format_date(serial: f64, tokens: &[Token], date1904: bool) -> Result<String, 
             Token::Literal(l) => out.push_str(l),
             Token::Zero | Token::Hash => {
                 return Err(FormatError(
-                    "a digit placeholder in a date format is not in the formats a deck writes"
+                    "a digit placeholder in a date format is not in the formats a document writes"
                         .into(),
                 ));
             }
@@ -539,7 +539,7 @@ fn format_date(serial: f64, tokens: &[Token], date1904: bool) -> Result<String, 
                     ('s', 2) => format!("{s:02}"),
                     (c, n) => {
                         return Err(FormatError(format!(
-                            "`{}` is not in the formats a deck writes (yyyy yy m mm d dd h hh ss)",
+                            "`{}` is not in the formats a document writes (yyyy yy m mm d dd h hh ss)",
                             c.to_string().repeat(*n)
                         )));
                     }

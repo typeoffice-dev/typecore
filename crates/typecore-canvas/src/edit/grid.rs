@@ -133,8 +133,8 @@ pub(super) fn bounds_of(slide: &dyn Answers, keys: &[NodeKey]) -> Option<Rect> {
 
 /// Whether an element's frame is stated in the slide's own space, unturned: the frames a
 /// resize snaps edge by edge.
-pub(super) fn snaps_frame(to_slide: &Affine, rotation: f64) -> bool {
-    *to_slide == Affine::IDENTITY && rotation == 0.0
+pub(super) fn snaps_frame(to_page: &Affine, rotation: f64) -> bool {
+    *to_page == Affine::IDENTITY && rotation == 0.0
 }
 
 #[cfg(test)]

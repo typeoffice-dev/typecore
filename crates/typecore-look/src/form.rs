@@ -170,7 +170,7 @@ impl Form {
     }
 
     fn id() -> Id {
-        Id::unique("slideglance-look form")
+        Id::unique("typecore-look form")
     }
 
     /// Hands the form to `ctx` for the frame's widgets to read.

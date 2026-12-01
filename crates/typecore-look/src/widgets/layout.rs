@@ -112,7 +112,7 @@ impl<'u> WindowLayout<'u> {
     /// The layout of `ui`'s whole area; `id_salt` tells it from another layout in the same
     /// window (a view and the show over it).
     pub fn new(ui: &'u mut Ui, id_salt: impl AsIdSalt) -> Self {
-        let id = ui.make_persistent_id(("slideglance-look layout", id_salt));
+        let id = ui.make_persistent_id(("typecore-look layout", id_salt));
         WindowLayout {
             ui,
             id,

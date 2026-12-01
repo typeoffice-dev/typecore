@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use typecore_doc::{Sources, is_font_path};
-use typecore_model::assets::{AssetError, AssetId, DeckFiles, FileBytes};
+use typecore_model::assets::{AssetError, AssetId, DocumentFiles, FileBytes};
 
 /// The font files of a document's `fonts/` folder, as one build read them: what its text is
 /// drawn through beside its embedded faces and the app font set (the product's text
@@ -65,16 +65,16 @@ impl FontFiles {
     }
 }
 
-impl DeckFiles for FontFiles {
+impl DocumentFiles for FontFiles {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        DeckFiles::paths(&self.files)
+        DocumentFiles::paths(&self.files)
     }
 
     fn contains(&self, path: &str) -> bool {
-        DeckFiles::contains(&self.files, path)
+        DocumentFiles::contains(&self.files, path)
     }
 
     fn read(&self, path: &str) -> Result<FileBytes<'_>, AssetError> {
-        DeckFiles::read(&self.files, path)
+        DocumentFiles::read(&self.files, path)
     }
 }

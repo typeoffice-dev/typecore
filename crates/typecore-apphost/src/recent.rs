@@ -326,7 +326,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn scratch(name: &str) -> AppData {
         let dir =
-            std::env::temp_dir().join(format!("slideglance-recent-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("typecore-recent-{name}-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }

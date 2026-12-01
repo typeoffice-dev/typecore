@@ -191,7 +191,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         // The bar itself first, so the buttons drawn over it take their own presses.
         let bar = ui.interact(
             area,
-            ui.make_persistent_id("slideglance-look title bar"),
+            ui.make_persistent_id("typecore-look title bar"),
             Sense::click_and_drag(),
         );
         let mut answer = TitleBarResponse {
@@ -252,7 +252,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         ui.painter().galley(at, galley, ink);
         let mut response = ui.interact(
             Rect::from_min_size(at, size),
-            ui.make_persistent_id("slideglance-look reading title"),
+            ui.make_persistent_id("typecore-look reading title"),
             Sense::hover(),
         );
         if cut {
@@ -322,7 +322,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         }
         let mut response = ui.interact(
             rect,
-            ui.make_persistent_id("slideglance-look title"),
+            ui.make_persistent_id("typecore-look title"),
             Sense::hover(),
         );
         if cut {

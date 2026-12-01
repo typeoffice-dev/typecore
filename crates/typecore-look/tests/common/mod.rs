@@ -31,7 +31,7 @@ pub fn app_fonts() -> Arc<AppFonts> {
 
 /// The copy the widget snapshots draw, the viewer's wording from viewer.md.
 pub static TEST_RESOURCES: Resources = Resources::new(
-    "slideglance-look tests",
+    "typecore-look tests",
     &[
         ResourceFile::new(
             "ko",

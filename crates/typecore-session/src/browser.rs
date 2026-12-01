@@ -20,7 +20,7 @@ use std::rc::Rc;
 use js_sys::{
     Array, AsyncIterator, Date, Error as JsError, Function, Object, Promise, Reflect, Uint8Array,
 };
-use typecore_doc::{Files, skipped_in_deck_folder};
+use typecore_doc::{Files, skipped_in_document_folder};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
@@ -223,7 +223,7 @@ impl BrowserFolder {
                     .map_err(|e| browser(&prefix, &e))?
                     .unchecked_into();
                 let name = pair.get(0).as_string().unwrap_or_default();
-                if skipped_in_deck_folder(&name) {
+                if skipped_in_document_folder(&name) {
                     continue;
                 }
                 let path = format!("{prefix}{name}");

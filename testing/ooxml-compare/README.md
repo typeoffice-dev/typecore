@@ -1,4 +1,4 @@
-# ooxml-compare
+# typecore-ooxml-compare
 
 Compares OOXML parts and packages as normalized XML infosets, for the round trips in
 `docs/design/coverage.md`.

@@ -6,7 +6,7 @@ use typecore_registry::variants::{Axis, PageSetting, VariantSelection};
 use typecore_registry::{Code, Diagnostic};
 
 use serde_json::Value;
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 
 use super::{ProductVariants, VariantCache, apply, variant_files, variant_settings};
 
@@ -61,7 +61,7 @@ pub struct VariantsReport {
 
 /// The variants report of a document's files, by the configuration's `variants`.
 pub fn variants_report<S: PageSetting + 'static>(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     product: &'static ProductVariants<S>,
     variants: Option<&Value>,
 ) -> VariantsReport {

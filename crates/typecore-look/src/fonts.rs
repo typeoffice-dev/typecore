@@ -33,7 +33,7 @@ pub const CJK: [&str; 4] = [
 pub const SYMBOLS: &str = "STIX Two Math";
 
 /// The name of the family bold UI text is set in (headings, a dialog's title).
-pub const BOLD_FAMILY: &str = "slideglance-bold";
+pub const BOLD_FAMILY: &str = "typecore-bold";
 
 /// The family bold UI text is set in.
 #[must_use]

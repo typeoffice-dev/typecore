@@ -13,15 +13,15 @@ use std::sync::Arc;
 use typecore_font::{
     AppFontError, AppFonts, FontReport, FontResolver, ParsedSetFont, deck_resolver_parsed,
 };
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 
-use crate::faces::{DeckFaces, Embedded, UnreadFace};
+use crate::faces::{DocumentFaces, Embedded, UnreadFace};
 
 /// What a document's product reads of the faces its package embeds.
 pub trait EmbeddedSource {
     /// The faces the document embeds and the parts that gave none, taken from what `faces`
-    /// keeps where a part's content is unchanged ([`DeckFaces::embedded`]).
-    fn embedded(&self, faces: &mut DeckFaces) -> Embedded;
+    /// keeps where a part's content is unchanged ([`DocumentFaces::embedded`]).
+    fn embedded(&self, faces: &mut DocumentFaces) -> Embedded;
 }
 
 /// Why a resolver chain could not be made.
@@ -77,8 +77,8 @@ impl OwnFaces {
 /// read: the embedded parts' first, then the folder's.
 pub fn own_faces(
     source: &dyn EmbeddedSource,
-    files: &dyn DeckFiles,
-    faces: &mut DeckFaces,
+    files: &dyn DocumentFiles,
+    faces: &mut DocumentFaces,
 ) -> (OwnFaces, Vec<UnreadFace>) {
     let embedded = source.embedded(faces);
     let mut unread = embedded.unread;
@@ -114,9 +114,9 @@ pub fn require_readable(app: &AppFonts) -> Result<(), ChainError> {
 /// document's embedded faces does not parse.
 pub fn text_resolver(
     source: &dyn EmbeddedSource,
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     app: &Arc<AppFonts>,
-    faces: &mut DeckFaces,
+    faces: &mut DocumentFaces,
     report: &Arc<FontReport>,
 ) -> Result<Box<dyn FontResolver + Send + Sync>, ChainError> {
     require_readable(app)?;

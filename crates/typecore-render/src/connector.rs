@@ -54,7 +54,7 @@ pub fn draw<'a>(
             kind: ElementKind::Connector,
             frame,
             frame_inherited: xfrm.source != Source::Own,
-            to_slide: place.to_page,
+            to_page: place.to_page,
             geometry: Some(&geometry),
             fills: false,
             line_width: outline.as_ref().map_or(0.0, |o| o.width),

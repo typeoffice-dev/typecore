@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::error::CanvasError;
 use crate::page::{DrawnFor, PageDrawer};
 use crate::surface::Surface;
-use crate::transform::SlideTransform;
+use crate::transform::PageTransform;
 use egui::{Context, Id, Painter, Rect, Ui};
 
 use crate::canvas::{AheadLimits, Canvas, PageState};
@@ -68,7 +68,7 @@ where
         state: &mut PageState<C>,
         drawn: &Arc<P::Drawing>,
         asked: DrawnFor,
-        t: &SlideTransform,
+        t: &PageTransform,
         scale: f64,
     ) -> Result<bool, CanvasError>;
 

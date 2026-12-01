@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::{ExportCause, create_new, create_part, write_whole};
 
 fn scratch(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("slideglance-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("typecore-{name}-{}", std::process::id()));
     if root.exists() {
         std::fs::remove_dir_all(&root).unwrap();
     }

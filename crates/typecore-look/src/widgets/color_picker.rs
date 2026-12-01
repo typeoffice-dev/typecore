@@ -235,7 +235,7 @@ impl<'a> ColorPicker<'a> {
             title,
             recent,
         } = self;
-        let shown = Area::new(Id::unique("slideglance-look color picker"))
+        let shown = Area::new(Id::unique("typecore-look color picker"))
             .order(Order::Foreground)
             .fixed_pos(at)
             .constrain(true)

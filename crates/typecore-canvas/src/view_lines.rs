@@ -11,7 +11,7 @@ use egui::{Painter, Rect, Shape, Stroke, pos2};
 
 use crate::edit::{Grid, SmartLine};
 use crate::style::OverlayStyle;
-use crate::transform::SlideTransform;
+use crate::transform::PageTransform;
 
 /// The least distance, in screen points, between two gridlines drawn.
 pub const MIN_GAP: f32 = 40.0;
@@ -61,7 +61,7 @@ fn positions(origin: f64, spacing: f64, step: u32, length: f64) -> impl Iterator
 /// Draws `lines` over the slide of `size` slide px placed by `t`, within `area` (the edit area).
 pub fn paint(
     painter: &Painter,
-    t: &SlideTransform,
+    t: &PageTransform,
     size: (f64, f64),
     area: Rect,
     lines: &ViewLines,
@@ -112,7 +112,7 @@ pub fn paint(
 /// Draws the smart guides of a move in progress, placed by `t`.
 pub fn paint_smart(
     painter: &Painter,
-    t: &SlideTransform,
+    t: &PageTransform,
     lines: &[SmartLine],
     style: &OverlayStyle,
 ) {

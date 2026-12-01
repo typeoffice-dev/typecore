@@ -714,14 +714,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cambria-trials"
-version = "0.1.0"
-dependencies = [
- "libtest-mimic",
- "typecore-math",
-]
-
-[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5822,6 +5814,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "typecore-cambria-trials"
+version = "0.1.0"
+dependencies = [
+ "libtest-mimic",
+ "typecore-math",
+]
+
+[[package]]
 name = "typecore-canvas"
 version = "0.1.0-preview.10"
 dependencies = [
@@ -6097,7 +6097,6 @@ dependencies = [
 name = "typecore-math"
 version = "0.1.0-preview.10"
 dependencies = [
- "cambria-trials",
  "pulldown-latex",
  "quick-xml 0.42.0",
  "regex",
@@ -6105,6 +6104,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "ttf-parser",
+ "typecore-cambria-trials",
  "typecore-formulary",
  "typecore-ooxml",
  "typecore-units",
@@ -6325,7 +6325,6 @@ dependencies = [
 name = "typecore-text"
 version = "0.1.0-preview.10"
 dependencies = [
- "cambria-trials",
  "icu_provider_blob",
  "icu_segmenter",
  "libm",
@@ -6333,6 +6332,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "ttf-parser",
+ "typecore-cambria-trials",
  "typecore-color",
  "typecore-draw",
  "typecore-font",

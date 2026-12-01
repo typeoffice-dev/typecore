@@ -4,7 +4,7 @@
 //! Bound: a raster target is the reach of its items, never past the target it is cut from: a
 //! filter's reach is its region, past which it draws nothing.
 
-use typecore_draw::{Affine, Item, Rect as SlideRect};
+use typecore_draw::{Affine, Item, Rect as PageRect};
 
 /// A box of a target's device pixels: left, top, right and bottom, the last two past it.
 pub type PixelBox = [usize; 4];
@@ -17,7 +17,7 @@ pub fn box_bytes(b: PixelBox) -> usize {
 /// What an item can draw: nothing, or inside a box of slide px.
 enum Reach {
     Nothing,
-    Inside(SlideRect),
+    Inside(PageRect),
 }
 
 impl Reach {
@@ -51,7 +51,7 @@ pub fn reach(items: &[Item], scale: f64, size: [u32; 2]) -> Option<PixelBox> {
 
 /// What `item` can draw in slide px, `at` mapping its space to the slide's; `None` for
 /// nothing.
-pub(crate) fn item_reach(item: &Item, at: Affine) -> Option<SlideRect> {
+pub(crate) fn item_reach(item: &Item, at: Affine) -> Option<PageRect> {
     match reach_of(item, at) {
         Reach::Inside(r) => Some(r),
         Reach::Nothing => None,
@@ -86,7 +86,7 @@ fn reach_of(item: &Item, at: Affine) -> Reach {
                     .stroke
                     .as_ref()
                     .map_or(0.0, |s| s.width() * s.miter_limit().max(1.0) / 2.0);
-            let b = SlideRect::new(o.x + x0, o.y + y0, x1 - x0, y1 - y0);
+            let b = PageRect::new(o.x + x0, o.y + y0, x1 - x0, y1 - y0);
             Reach::Inside(at.covering(inflate(b, out)))
         }
         Item::Picture(p) => Reach::Inside(at.covering(p.dest())),
@@ -120,7 +120,7 @@ fn reach_of(item: &Item, at: Affine) -> Reach {
 
 /// What the group keyed `key` among `items` (at any depth, each group's transform taken in)
 /// can draw, in slide px; `None` when no group is so keyed or it draws nothing.
-pub(crate) fn reach_of_key(items: &[Item], key: &str) -> Option<SlideRect> {
+pub(crate) fn reach_of_key(items: &[Item], key: &str) -> Option<PageRect> {
     fn find(items: &[Item], key: &str, at: Affine) -> Option<Reach> {
         items.iter().find_map(|item| match item {
             Item::Group(g) if g.key.as_ref().is_some_and(|k| k.as_str() == key) => {
@@ -138,7 +138,7 @@ pub(crate) fn reach_of_key(items: &[Item], key: &str) -> Option<SlideRect> {
 
 /// The items of `items` that can draw inside `r` (slide px), in order: the others leave every
 /// pixel there as it is, so drawing these alone gives the same pixels there.
-pub(crate) fn items_reaching(items: &[Item], r: SlideRect) -> Vec<Item> {
+pub(crate) fn items_reaching(items: &[Item], r: PageRect) -> Vec<Item> {
     items
         .iter()
         .filter(|item| match reach_of(item, Affine::IDENTITY) {
@@ -149,14 +149,14 @@ pub(crate) fn items_reaching(items: &[Item], r: SlideRect) -> Vec<Item> {
         .collect()
 }
 
-fn inflate(r: SlideRect, by: f64) -> SlideRect {
-    SlideRect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by)
+fn inflate(r: PageRect, by: f64) -> PageRect {
+    PageRect::new(r.x - by, r.y - by, r.width + 2.0 * by, r.height + 2.0 * by)
 }
 
-fn intersect(a: SlideRect, b: SlideRect) -> Option<SlideRect> {
+fn intersect(a: PageRect, b: PageRect) -> Option<PageRect> {
     let (x0, y0) = (a.x.max(b.x), a.y.max(b.y));
     let (x1, y1) = (a.right().min(b.right()), a.bottom().min(b.bottom()));
-    (x1 > x0 && y1 > y0).then(|| SlideRect::new(x0, y0, x1 - x0, y1 - y0))
+    (x1 > x0 && y1 > y0).then(|| PageRect::new(x0, y0, x1 - x0, y1 - y0))
 }
 
 #[cfg(test)]
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn a_filtered_group_reaches_its_filter_region_not_the_whole_target() {
         let square = Item::Path(PathItem::filled(
-            Path::rect(SlideRect::new(100.0, 100.0, 50.0, 50.0)).unwrap(),
+            Path::rect(PageRect::new(100.0, 100.0, 50.0, 50.0)).unwrap(),
             Fill {
                 paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 0))),
                 rule: FillRule::NonZero,
@@ -184,7 +184,7 @@ mod tests {
         };
         let mut shadow = Group::new(vec![square]);
         shadow.filter = Some(Box::new(
-            Filter::new(SlideRect::new(80.0, 80.0, 90.0, 90.0), vec![blur]).unwrap(),
+            Filter::new(PageRect::new(80.0, 80.0, 90.0, 90.0), vec![blur]).unwrap(),
         ));
         let reach = reach(&[Item::Group(shadow)], 2.0, [1000, 1000]);
         assert_eq!(

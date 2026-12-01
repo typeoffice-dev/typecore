@@ -54,7 +54,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use typecore_image::Pixels;
 use typecore_image::corrections::{CorrectError, Corrections, Preview, correct_file, encode_png};
-use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DeckFiles};
+use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles};
 
 use crate::rels;
 
@@ -701,7 +701,7 @@ impl AssetSource for Recompute {
 /// [`BakeError`] for a picture that cannot be made, which the caller reports naming it.
 pub fn put_corrected(
     assets: &mut Assets,
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     bakes: &Bakes,
     path: &str,
     original: &str,

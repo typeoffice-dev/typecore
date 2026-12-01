@@ -33,7 +33,7 @@ pub(crate) enum Work {
 /// A part to draw from the last build, answered as [`Event::Rendered`].
 pub(crate) struct RenderJob {
     pub id: RequestId,
-    pub slide: String,
+    pub page: String,
     pub format: RenderFormat,
     pub scale: f64,
 }
@@ -193,14 +193,14 @@ impl<P: LspProduct> Thread<P> {
     fn render(&mut self, r: RenderJob) -> bool {
         let result = match &self.built {
             None => Err("the document has not built".to_string()),
-            Some(built) => match self.product.part_named(built, &r.slide) {
-                None => Err(format!("the document has no part {:?}", r.slide)),
+            Some(built) => match self.product.part_named(built, &r.page) {
+                None => Err(format!("the document has no part {:?}", r.page)),
                 Some(i) => self
                     .host
                     .render(
                         built,
                         &self.files,
-                        self.product.deck_faces(&mut self.analyser),
+                        self.product.document_faces(&mut self.analyser),
                         i,
                         r.format,
                         r.scale,

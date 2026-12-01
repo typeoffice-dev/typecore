@@ -8,7 +8,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 use typecore_canvas::Highlight;
-use typecore_draw::Rect as SlideRect;
+use typecore_draw::Rect as PageRect;
 use typecore_l10n::ScreenText;
 use typecore_look::Look;
 use typecore_look::fonts::bold;
@@ -93,7 +93,7 @@ impl<'a> FindResults<'a> {
         let p = colors(ui);
         let mut pressed = None;
         let name = self.name.as_str().to_owned();
-        Area::new(Id::unique("slideglance-viewer find results"))
+        Area::new(Id::unique("typecore-panels find results"))
             .order(Order::Foreground)
             .fixed_pos(at)
             .constrain_to(area)
@@ -117,7 +117,7 @@ impl<'a> FindResults<'a> {
                             });
                         rule(ui, Surface::Panel);
                         let list = ScrollArea::vertical()
-                            .id_salt("slideglance-viewer find rows")
+                            .id_salt("typecore-panels find rows")
                             .max_height(height)
                             .show(ui, |ui| {
                                 for (i, row) in self.rows.iter().enumerate() {
@@ -192,7 +192,7 @@ fn result_row(ui: &mut Ui, row: &ResultRow, width: f32, current: bool) -> Respon
 /// The find's mark on a hit in the selection colour of `theme`: a hit's 22 % fill, the current
 /// hit's 38 % fill and its 3 point outline (viewer.md 「치수」 찾기).
 #[must_use]
-pub fn hit_mark(theme: Theme, rect: SlideRect, current: bool) -> Highlight {
+pub fn hit_mark(theme: Theme, rect: PageRect, current: bool) -> Highlight {
     let select = Palette::of(theme).select;
     match current {
         true => Highlight::boxed(rect, select.gamma_multiply(CURRENT_OPACITY))
@@ -204,7 +204,7 @@ pub fn hit_mark(theme: Theme, rect: SlideRect, current: bool) -> Highlight {
 /// The outline a comment's element takes for a moment when its thread is pressed: the
 /// selection colour of `theme`, 3 points, unfilled (mockup 「뷰어 · 메모 창」).
 #[must_use]
-pub fn element_mark(theme: Theme, rect: SlideRect) -> Highlight {
+pub fn element_mark(theme: Theme, rect: PageRect) -> Highlight {
     let select = Palette::of(theme).select;
     Highlight::boxed(rect, Color32::TRANSPARENT).stroke(Stroke::new(CURRENT_OUTLINE, select))
 }

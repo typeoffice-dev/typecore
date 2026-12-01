@@ -73,16 +73,16 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             let description = match store.fetched_folder() {
                 Some(folder) => l10n.text_with(
-                    keys::VIEWER_SETTINGS_DOWNLOADED_FONTS_WHERE,
+                    keys::APP_SETTINGS_DOWNLOADED_FONTS_WHERE,
                     &size
                         .clone()
                         .text("folder", location(folder, dirs::home_dir().as_deref())),
                 ),
-                None => l10n.text_with(keys::VIEWER_SETTINGS_DOWNLOADED_FONTS_SIZE, &size),
+                None => l10n.text_with(keys::APP_SETTINGS_DOWNLOADED_FONTS_SIZE, &size),
             };
             #[cfg(target_arch = "wasm32")]
-            let description = l10n.text_with(keys::VIEWER_SETTINGS_DOWNLOADED_FONTS_SIZE, &size);
-            SettingRow::new(l10n.text(keys::VIEWER_SETTINGS_DOWNLOADED_FONTS))
+            let description = l10n.text_with(keys::APP_SETTINGS_DOWNLOADED_FONTS_SIZE, &size);
+            SettingRow::new(l10n.text(keys::APP_SETTINGS_DOWNLOADED_FONTS))
                 .description(description)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -90,14 +90,14 @@ impl App {
                         if ui
                             .add(Button::secondary(
                                 look,
-                                l10n.text(keys::VIEWER_SETTINGS_REVEAL),
+                                l10n.text(keys::APP_SETTINGS_REVEAL),
                             ))
                             .clicked()
                         {
                             intents.push(FontIntent::Reveal);
                         }
                         let forget =
-                            Button::secondary(look, l10n.text(keys::VIEWER_SETTINGS_DELETE_FONTS))
+                            Button::secondary(look, l10n.text(keys::APP_SETTINGS_DELETE_FONTS))
                                 .enabled(fetched > 0);
                         if ui.add(forget).clicked() {
                             intents.push(FontIntent::ForgetAll);
@@ -110,7 +110,7 @@ impl App {
                     let all = Button::secondary(
                         look,
                         l10n.text_with(
-                            keys::VIEWER_SETTINGS_DOWNLOAD_ALL,
+                            keys::APP_SETTINGS_DOWNLOAD_ALL,
                             &Args::new().number("size", megabytes(missing)),
                         ),
                     )
@@ -123,21 +123,20 @@ impl App {
             // names when it names one.
             if let Some(place) = self.font_downloads.place() {
                 let key = match place {
-                    FontPlace::Lock(_) => keys::VIEWER_SETTINGS_FONT_SOURCE__LOCK,
-                    FontPlace::Mirror(_) => keys::VIEWER_SETTINGS_FONT_SOURCE__MIRROR,
-                    FontPlace::Page(_) => keys::VIEWER_SETTINGS_FONT_SOURCE__PAGE,
+                    FontPlace::Lock(_) => keys::APP_SETTINGS_FONT_SOURCE__LOCK,
+                    FontPlace::Mirror(_) => keys::APP_SETTINGS_FONT_SOURCE__MIRROR,
+                    FontPlace::Page(_) => keys::APP_SETTINGS_FONT_SOURCE__PAGE,
                 };
                 let args = Args::new().message("place", place_summary(&place));
-                SettingRow::new(l10n.text(keys::VIEWER_SETTINGS_FONT_SOURCE))
+                SettingRow::new(l10n.text(keys::APP_SETTINGS_FONT_SOURCE))
                     .description(l10n.text_with(key, &args))
                     .show(ui, |_| {});
                 // The full base address of each folder, one to a line.
                 let addresses = Args::new().text("addresses", place.bases().join("\n"));
-                SettingRow::new(l10n.text(keys::VIEWER_SETTINGS_FONT_ADDRESSES))
-                    .description(l10n.text_with(
-                        keys::VIEWER_SETTINGS_FONT_ADDRESSES__DESCRIPTION,
-                        &addresses,
-                    ))
+                SettingRow::new(l10n.text(keys::APP_SETTINGS_FONT_ADDRESSES))
+                    .description(
+                        l10n.text_with(keys::APP_SETTINGS_FONT_ADDRESSES__DESCRIPTION, &addresses),
+                    )
                     .show(ui, |_| {});
             }
         });
@@ -154,46 +153,43 @@ impl App {
                 let name = match (group_name(&g.id), g.essential && g.id == "base") {
                     (Some(key), true) => l10n.text(key),
                     (Some(key), false) => l10n.text_with(
-                        keys::VIEWER_FONTS_SET_ROW,
+                        keys::APP_FONTS_SET_ROW,
                         &Args::new()
                             .message("name", Message::from(key))
                             .text("family", family),
                     ),
                     (None, _) => l10n.text_with(
-                        keys::VIEWER_FONTS_SET_ROW,
+                        keys::APP_FONTS_SET_ROW,
                         &Args::new().text("name", &g.id).text("family", family),
                     ),
                 };
                 let size = l10n.text_with(
-                    keys::VIEWER_SETTINGS_DOWNLOADED_FONTS_SIZE,
+                    keys::APP_SETTINGS_DOWNLOADED_FONTS_SIZE,
                     &Args::new().number("size", megabytes(g.bytes)),
                 );
                 let (state, action) = match self.font_downloads.state_of(g) {
                     GroupState::Included => (
-                        FontGroupState::Text(l10n.text(keys::VIEWER_FONTS_STATE_INCLUDED)),
+                        FontGroupState::Text(l10n.text(keys::APP_FONTS_STATE_INCLUDED)),
                         None,
                     ),
                     GroupState::Fetched => (
-                        FontGroupState::Fetched(l10n.text(keys::VIEWER_FONTS_STATE_DOWNLOADED)),
-                        Some(l10n.text(keys::VIEWER_FONTS_DELETE)),
+                        FontGroupState::Fetched(l10n.text(keys::APP_FONTS_STATE_DOWNLOADED)),
+                        Some(l10n.text(keys::APP_FONTS_DELETE)),
                     ),
                     GroupState::Missing => (
-                        FontGroupState::Text(l10n.text(keys::VIEWER_FONTS_STATE_NOT_DOWNLOADED)),
-                        Some(l10n.text(keys::VIEWER_FONTS_DOWNLOAD)),
+                        FontGroupState::Text(l10n.text(keys::APP_FONTS_STATE_NOT_DOWNLOADED)),
+                        Some(l10n.text(keys::APP_FONTS_DOWNLOAD)),
                     ),
                     GroupState::Fetching(share) => (
                         FontGroupState::Fetching(
                             share,
-                            l10n.text(keys::VIEWER_FONTS_STATE_DOWNLOADING),
+                            l10n.text(keys::APP_FONTS_STATE_DOWNLOADING),
                         ),
-                        Some(l10n.text(keys::VIEWER_FONTS_CANCEL)),
+                        Some(l10n.text(keys::APP_FONTS_CANCEL)),
                     ),
                     GroupState::Queued => (
-                        FontGroupState::Fetching(
-                            0.0,
-                            l10n.text(keys::VIEWER_FONTS_STATE_DOWNLOADING),
-                        ),
-                        Some(l10n.text(keys::VIEWER_FONTS_CANCEL)),
+                        FontGroupState::Fetching(0.0, l10n.text(keys::APP_FONTS_STATE_DOWNLOADING)),
+                        Some(l10n.text(keys::APP_FONTS_CANCEL)),
                     ),
                 };
                 FontGroupRow {
@@ -207,9 +203,9 @@ impl App {
         let table = FontGroupTable {
             look,
             headers: [
-                l10n.text(keys::VIEWER_FONTS_COLUMN_NAME),
-                l10n.text(keys::VIEWER_FONTS_COLUMN_SIZE),
-                l10n.text(keys::VIEWER_FONTS_COLUMN_STATE),
+                l10n.text(keys::APP_FONTS_COLUMN_NAME),
+                l10n.text(keys::APP_FONTS_COLUMN_SIZE),
+                l10n.text(keys::APP_FONTS_COLUMN_STATE),
             ],
             rows: &rows,
         };
@@ -271,7 +267,7 @@ impl App {
         };
         // The fonts folder refused a removal: the files before it are gone, the rest stay.
         if forgot.is_err() {
-            self.notify(Message::from(keys::VIEWER_REASON_WRITE));
+            self.notify(Message::from(keys::APP_REASON_WRITE));
         }
     }
 }

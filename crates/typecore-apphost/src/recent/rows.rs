@@ -129,7 +129,7 @@ mod tests {
     /// only the entries shown are read, and an entry that is gone has no date.
     #[test]
     fn the_rows_are_the_entries_shown_dated_by_the_folder_or_its_module() {
-        let dir = std::env::temp_dir().join(format!("slideglance-rows-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("typecore-rows-{}", std::process::id()));
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }

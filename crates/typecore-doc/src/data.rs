@@ -27,7 +27,7 @@ use typecore_data::{
     CellOptions, Data, DataError, DataLimits, Header, Problem, REF, Read, Reference, RowRead,
     Target, is_data_path, kind, parse_reference, read, written_sheet,
 };
-use typecore_model::assets::{AssetError, AssetId, DeckFiles};
+use typecore_model::assets::{AssetError, AssetId, DocumentFiles};
 use typecore_registry::diagnostic::nearest;
 use typecore_registry::product::ProductComponents;
 use typecore_registry::{Applicability, Code, Diagnostic, Fix, Source, SourceEdit};
@@ -78,7 +78,11 @@ pub struct DataCache {
 impl DataCache {
     /// The files `wanted` names as `files` holds them now: a file whose content is the one read
     /// before is taken from then, and a file no longer wanted is let go.
-    pub fn store(&mut self, files: &dyn DeckFiles, wanted: &BTreeSet<DataKey>) -> Arc<DataStore> {
+    pub fn store(
+        &mut self,
+        files: &dyn DocumentFiles,
+        wanted: &BTreeSet<DataKey>,
+    ) -> Arc<DataStore> {
         self.kept.retain(|key, _| wanted.contains(key));
         let mut store = DataStore::default();
         for key in wanted {
@@ -118,7 +122,7 @@ impl DataCache {
 /// The data references of every module of `files`, by path, as the product's `components`
 /// read them; a module with none is left out.
 pub fn module_sites(
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     components: &ProductComponents,
 ) -> BTreeMap<String, Arc<DataSites>> {
     files
@@ -162,7 +166,7 @@ pub struct DataInputs {
 impl DataInputs {
     /// The data references of `files`' modules, as the product's `components` read them, and
     /// the files they name, read.
-    pub fn of(files: &dyn DeckFiles, components: &ProductComponents) -> Self {
+    pub fn of(files: &dyn DocumentFiles, components: &ProductComponents) -> Self {
         let sites = module_sites(files, components);
         let store = DataCache::default().store(files, &wanted(&sites));
         DataInputs { sites, store }
@@ -174,7 +178,7 @@ impl DataInputs {
     }
 
     /// What the references read and found.
-    pub fn report(&self, files: &dyn DeckFiles) -> DataReport {
+    pub fn report(&self, files: &dyn DocumentFiles) -> DataReport {
         report(&self.sites, &self.store, files)
     }
 }
@@ -182,7 +186,7 @@ impl DataInputs {
 /// What the data references of `files`' modules read and found, as the product's `components`
 /// read them: the files with their status and sheets, every read with its value, and the
 /// diagnostics a build reports of them. It answers whether or not the document builds.
-pub fn data_report(files: &dyn DeckFiles, components: &ProductComponents) -> DataReport {
+pub fn data_report(files: &dyn DocumentFiles, components: &ProductComponents) -> DataReport {
     DataInputs::of(files, components).report(files)
 }
 
@@ -348,7 +352,7 @@ const NEAREST: usize = 3;
 
 /// The modules' texts, read once each.
 struct Texts<'f> {
-    files: &'f dyn DeckFiles,
+    files: &'f dyn DocumentFiles,
     texts: BTreeMap<String, String>,
 }
 
@@ -564,7 +568,7 @@ fn call_range(call: &DataCall) -> Range<usize> {
 /// The diagnostic of a handle whose file is missing or does not read.
 fn handle_diagnostic(
     texts: &mut Texts<'_>,
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
     module: &str,
     handle: &DataHandle,
     loaded: &Loaded,
@@ -644,7 +648,7 @@ fn located(read: &Read<impl Sized>) -> Option<String> {
 pub fn report(
     sites: &BTreeMap<String, Arc<DataSites>>,
     store: &DataStore,
-    files: &dyn DeckFiles,
+    files: &dyn DocumentFiles,
 ) -> DataReport {
     let mut out = DataReport::default();
     if sites.values().all(|s| s.is_empty()) {

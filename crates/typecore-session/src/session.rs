@@ -716,8 +716,8 @@ impl Session {
                 .map(|diagnostic| PlacedDiagnostic {
                     diagnostic,
                     place: DiagnosticPlace {
-                        slide: None,
-                        slide_key: None,
+                        page: None,
+                        page_key: None,
                         element: None,
                     },
                 })

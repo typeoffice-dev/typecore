@@ -20,7 +20,7 @@ pub struct BuildError {
     /// Where it stands: the page and what stands on it; `None` for one on no page.
     pub place: Option<Message>,
     /// The number of the page it stands on, from 1.
-    pub slide: Option<usize>,
+    pub page: Option<usize>,
 }
 
 /// What a product tells of its diagnostics in the list of a build's errors.
@@ -45,7 +45,7 @@ pub fn build_errors(placed: &[PlacedDiagnostic], places: &dyn DiagnosticPlaces) 
         .map(|p| BuildError {
             sentence: places.sentence(p.diagnostic.code),
             place: places.place(&p.place),
-            slide: p.place.slide,
+            page: p.place.page,
         })
         .collect()
 }

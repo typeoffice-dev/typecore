@@ -10,7 +10,7 @@
 //! items that can draw in the changed rows, and lays those rows over the box's texture; the
 //! rows above them are drawn by few items and thrown away.
 
-use typecore_draw::{Affine, DisplayList, Group, Item, Rect as SlideRect};
+use typecore_draw::{Affine, DisplayList, Group, Item, Rect as PageRect};
 
 use crate::reach::item_reach;
 
@@ -20,7 +20,7 @@ pub(super) enum Change {
     /// They draw the same pixels.
     Same,
     /// They draw the same pixels outside this box, in slide px.
-    Within(SlideRect),
+    Within(PageRect),
     /// They may differ anywhere: an index of their face or image tables names another entry
     /// in each.
     Anywhere,
@@ -47,13 +47,13 @@ fn extends<T: PartialEq>(a: &[T], b: &[T]) -> bool {
     a[..n] == b[..n]
 }
 
-fn add(out: &mut Option<SlideRect>, item: &Item, at: Affine) {
+fn add(out: &mut Option<PageRect>, item: &Item, at: Affine) {
     if let Some(r) = item_reach(item, at) {
         *out = Some(out.map_or(r, |o| o.union(r)));
     }
 }
 
-fn differing(a: &[Item], b: &[Item], at: Affine, out: &mut Option<SlideRect>) {
+fn differing(a: &[Item], b: &[Item], at: Affine, out: &mut Option<PageRect>) {
     let head = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let (a, b) = (&a[head..], &b[head..]);
     let tail = a
@@ -103,11 +103,11 @@ fn same_but_items(g: &Group, h: &Group) -> bool {
 /// The items of `items` that can draw inside `r` (slide px), groups that composite pixel by
 /// pixel cut to their own items that can: the rest draw nothing in `r`, so drawing these gives
 /// the same pixels there.
-pub(super) fn items_within(items: &[Item], r: SlideRect) -> Vec<Item> {
+pub(super) fn items_within(items: &[Item], r: PageRect) -> Vec<Item> {
     within(items, r, Affine::IDENTITY)
 }
 
-fn within(items: &[Item], r: SlideRect, at: Affine) -> Vec<Item> {
+fn within(items: &[Item], r: PageRect, at: Affine) -> Vec<Item> {
     let mut out = Vec::new();
     for item in items {
         if !item_reach(item, at).is_some_and(|b| overlaps(b, r)) {
@@ -136,6 +136,6 @@ fn within(items: &[Item], r: SlideRect, at: Affine) -> Vec<Item> {
     out
 }
 
-fn overlaps(a: SlideRect, b: SlideRect) -> bool {
+fn overlaps(a: PageRect, b: PageRect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }

@@ -13,7 +13,7 @@ use typecore_look::widgets::{Notice, Report, StatusSegment, StatusState, report_
 
 use crate::hosts::StatusPopover;
 use crate::keys;
-use crate::keys::{VIEWER_STATUS_EDITING, VIEWER_STATUS_EDITOR_NAME};
+use crate::keys::{APP_STATUS_EDITING, APP_STATUS_EDITOR_NAME};
 use typecore_session::Holder;
 
 /// Where the page list stands (viewer.md 「너비 등급과 터치 배치」).
@@ -144,7 +144,7 @@ impl App {
             return None;
         }
         let text = self.l10n.text_with(
-            keys::VIEWER_STATUS_FONTS_INSTALLED,
+            keys::APP_STATUS_FONTS_INSTALLED,
             &Args::new().number("count", count as f64),
         );
         let state = match self.hosts.popovers.is_open(&StatusPopover::Installed) {
@@ -168,7 +168,7 @@ impl App {
             self.hosts.popovers.toggle(StatusPopover::Installed);
         }
         let sections = self.font_report.installed_sections(&self.l10n, self.texts);
-        let link = self.l10n.text(keys::VIEWER_FONTS_INSTALLED_TURN_OFF);
+        let link = self.l10n.text(keys::APP_FONTS_INSTALLED_TURN_OFF);
         let look = &self.look;
         let frame = report_frame(colors_of(&anchor.ctx));
         let mut turn_off = false;
@@ -193,7 +193,7 @@ impl App {
             return None;
         }
         let text = self.l10n.text_with(
-            keys::VIEWER_STATUS_FONTS_SUBSTITUTED,
+            keys::APP_STATUS_FONTS_SUBSTITUTED,
             &Args::new().number("count", count as f64),
         );
         let state = match self.hosts.popovers.is_open(&StatusPopover::Fonts) {
@@ -258,8 +258,8 @@ impl App {
 #[must_use]
 pub fn writer_message(holder: &Holder, editor_program: &str) -> Message {
     let args = match holder.program == editor_program {
-        true => Args::new().message("name", Message::from(VIEWER_STATUS_EDITOR_NAME)),
+        true => Args::new().message("name", Message::from(APP_STATUS_EDITOR_NAME)),
         false => Args::new().text("name", &holder.program),
     };
-    Message::new(VIEWER_STATUS_EDITING, args)
+    Message::new(APP_STATUS_EDITING, args)
 }

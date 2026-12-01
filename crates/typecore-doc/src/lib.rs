@@ -47,7 +47,7 @@ pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_
 pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
 pub use faces::{
-    DeckFaces, Embedded, EmbeddedList, EmbeddedPart, EmbeddedTypeface, FolderFace, UnreadFace,
+    DocumentFaces, Embedded, EmbeddedList, EmbeddedPart, EmbeddedTypeface, FolderFace, UnreadFace,
     UnreadReason, face_parses,
 };
 pub use fonts::is_font_path;
@@ -62,7 +62,7 @@ pub use same::{Difference, FieldPath, Tier, ValueOrigin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 pub use variants::{ModuleKeys, VariantCache};
 pub use work::{PartMemo, PartWork};
 
@@ -83,13 +83,13 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 /// depth): a hidden entry or `node_modules`. The hidden files a product keeps are read besides.
 /// A host that reads a folder without [`read_folder`] skips the same entries.
 #[must_use]
-pub fn skipped_in_deck_folder(name: &str) -> bool {
+pub fn skipped_in_document_folder(name: &str) -> bool {
     name.starts_with('.') || name == "node_modules"
 }
 
 /// Reads a document folder: every file under it, by document-relative path with `/`
 /// separators, skipping `node_modules` and hidden entries but for the hidden files `kept`
-/// ([`skipped_in_deck_folder`]).
+/// ([`skipped_in_document_folder`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_folder(root: &Path, kept: &[&str]) -> io::Result<Files> {
     let mut out = BTreeMap::new();
@@ -112,5 +112,5 @@ fn visit_folder(
             visit(kept.to_string(), deck.read(kept)?);
         }
     }
-    deck.walk(skipped_in_deck_folder, visit)
+    deck.walk(skipped_in_document_folder, visit)
 }

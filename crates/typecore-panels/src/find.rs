@@ -22,7 +22,7 @@ use typecore_registry::part::{PartChanges, PartKind};
 use typecore_render::boxes::search::SearchExcerpt;
 
 use crate::PanelEnv;
-use crate::keys::{VIEWER_FIND_RESULTS_NAME, VIEWER_FIND_RESULTS_TITLE};
+use crate::keys::{PANELS_FIND_RESULTS_NAME, PANELS_FIND_RESULTS_TITLE};
 use crate::widgets::{FindResults, ResultRow, hit_mark};
 
 /// One place the words searched for were found.
@@ -287,7 +287,7 @@ pub fn find_results<P: Copy + Ord>(
     });
     let l10n = env.l10n;
     let title = l10n.text_with(
-        VIEWER_FIND_RESULTS_TITLE,
+        PANELS_FIND_RESULTS_TITLE,
         &Args::new()
             .text("name", find.query.as_str())
             .number("count", find.hits.len() as f64),
@@ -302,7 +302,7 @@ pub fn find_results<P: Copy + Ord>(
         .collect();
     let mut results = FindResults::new(
         env.look,
-        l10n.text(VIEWER_FIND_RESULTS_NAME),
+        l10n.text(PANELS_FIND_RESULTS_NAME),
         title,
         &rows,
         find.hit,

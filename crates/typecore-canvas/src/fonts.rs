@@ -3,11 +3,11 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use typecore_doc::{ChainError, DeckFaces, EmbeddedSource, text_resolver};
+use typecore_doc::{ChainError, DocumentFaces, EmbeddedSource, text_resolver};
 use typecore_font::{
     AppFonts, CjkPlatform, FontMapping, FontReport, FontResolver, default_font_mapping,
 };
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 use typecore_model::linked::LinkedSource;
 use typecore_render::UiLanguage;
 use typecore_render::text::{TextFonts, TextOptions};
@@ -91,10 +91,10 @@ impl FontChain {
     /// [`ChainError`] when one of the document's faces does not parse or `app` reads no face.
     pub fn new(
         source: &dyn EmbeddedSource,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         app: Option<&Arc<AppFonts>>,
     ) -> Result<Self, ChainError> {
-        FontChain::with_faces(source, files, app, &mut DeckFaces::default())
+        FontChain::with_faces(source, files, app, &mut DocumentFaces::default())
     }
 
     /// [`FontChain::new`] taking the document's own faces from `faces` where their content is
@@ -106,9 +106,9 @@ impl FontChain {
     /// [`ChainError`] when one of the document's faces does not parse or `app` reads no face.
     pub fn with_faces(
         source: &dyn EmbeddedSource,
-        files: &dyn DeckFiles,
+        files: &dyn DocumentFiles,
         app: Option<&Arc<AppFonts>>,
-        faces: &mut DeckFaces,
+        faces: &mut DocumentFaces,
     ) -> Result<Self, ChainError> {
         let report = Arc::new(FontReport::default());
         let resolver = app

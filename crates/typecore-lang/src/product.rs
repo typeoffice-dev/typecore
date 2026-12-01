@@ -13,7 +13,7 @@ use typecore_author::edit::Patch;
 use typecore_doc::variants::VariantEvaluated;
 use typecore_doc::{Built, Difference, DocError, FieldPath, Files, Memo, ProfilePaths, Tier};
 use typecore_font::AppFonts;
-use typecore_model::assets::DeckFiles;
+use typecore_model::assets::DocumentFiles;
 use typecore_registry::glossary::GlossaryFile;
 use typecore_registry::variants::VariantChoices;
 use typecore_registry::variants::VariantSelection;
@@ -53,7 +53,7 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     fn config_path(&self) -> &'static str;
     /// The members of the configuration the queries read: the default when the document has
     /// none, the finding that it does not read otherwise.
-    fn config(&self, files: &dyn DeckFiles) -> Result<LangConfig, Box<Diagnostic>>;
+    fn config(&self, files: &dyn DocumentFiles) -> Result<LangConfig, Box<Diagnostic>>;
     /// Whether `tag` is a tag of the product's library, imported from its library package.
     fn library_tag(&self, tag: &str) -> bool;
     /// The entry point a module imports the component `tag` from, the one of a module that

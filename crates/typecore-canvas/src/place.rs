@@ -5,7 +5,7 @@
 //!
 //! Every answer is the layout's ([`Laid::container_at`], [`Laid::insertion`],
 //! [`GridTracks::cell_at`], [`GridTracks::area`]); the canvas only turns page px into EMU and
-//! back. A [`SlideLayout`] belongs to one build of one page: the caller makes it again from
+//! back. A [`PageLayout`] belongs to one build of one page: the caller makes it again from
 //! the build that redrew the page, as the canvas draws the page again
 //! (`CanvasState::invalidate`).
 
@@ -65,9 +65,9 @@ pub enum Mark {
 
 /// The laid-out tree of one page, with its nodes matched to the elements the page draws.
 #[derive(Clone, Debug)]
-pub struct SlideLayout {
+pub struct PageLayout {
     /// The page's key.
-    pub slide: String,
+    pub page: String,
     laid: Laid<PlanKey>,
     /// The layout node each drawn element was laid out as: a leaf, or a `Box` written as a
     /// group.
@@ -77,7 +77,7 @@ pub struct SlideLayout {
     refits: BTreeSet<NodeKey>,
 }
 
-impl SlideLayout {
+impl PageLayout {
     /// The laid-out tree `laid` of the page `page` (its key), with the layout node each drawn
     /// element was laid out as (`plans`) and the drawn elements whose text the build fits
     /// (`refits`): what the product's build placed on the page.
@@ -89,8 +89,8 @@ impl SlideLayout {
         refits: BTreeSet<NodeKey>,
     ) -> Self {
         let elements = plans.iter().map(|(k, p)| (p.clone(), k.clone())).collect();
-        SlideLayout {
-            slide: page,
+        PageLayout {
+            page,
             laid,
             plans,
             elements,

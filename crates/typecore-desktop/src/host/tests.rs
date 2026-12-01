@@ -11,7 +11,7 @@ use std::sync::Arc;
 use eframe::egui::{Context, Rect, ViewportBuilder, ViewportId, ViewportInfo, pos2, vec2};
 use typecore_app::dispatch::DispatchCore;
 use typecore_app::hooks::AppHooks;
-use typecore_app::keys::VIEWER_SETTINGS_BACK;
+use typecore_app::keys::APP_SETTINGS_BACK;
 use typecore_app::opening::OpeningCore;
 use typecore_app::window_place::{Display, Place, WindowPlaces};
 use typecore_apphost::recent::RecentEntry;
@@ -83,8 +83,8 @@ fn seams() -> Seams<TestDesktop> {
         app: |_, _| TestProduct::default(),
         viewport,
         dialogs: Rfd::new(&["doc"], "doc"),
-        installed_only: VIEWER_SETTINGS_BACK,
-        menu_failed: VIEWER_SETTINGS_BACK,
+        installed_only: APP_SETTINGS_BACK,
+        menu_failed: APP_SETTINGS_BACK,
     }
 }
 

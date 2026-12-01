@@ -417,10 +417,7 @@ mod tests {
         // The same overflow in a module the import marker makes imported refuses nothing,
         // and an error there still does.
         let imported = Profiles::new(
-            [(
-                "pages/a.tsx",
-                "// slideglance: imported\nexport default 1;\n",
-            )],
+            [("pages/a.tsx", "// typecore: imported\nexport default 1;\n")],
             &ProfileRules::default(),
         );
         assert_eq!(

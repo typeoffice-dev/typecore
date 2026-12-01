@@ -40,7 +40,7 @@ pub trait Host {
 pub type HostSlot = Rc<RefCell<Option<Rc<dyn Host>>>>;
 
 /// The global the components' data module calls the host by.
-const HOST_GLOBAL: &str = "__sgHost";
+const HOST_GLOBAL: &str = "__tcHost";
 
 /// The memory a document may use.
 pub const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
@@ -136,7 +136,7 @@ fn thrown(ctx: &Ctx<'_>, e: CaughtError<'_>) -> ScriptError {
 }
 
 /// What the last reading of a kept engine's document read from each element the JSX runtime kept
-/// between evaluations, by the identity the runtime gave it (`$$sgMemo`), with the paths
+/// between evaluations, by the identity the runtime gave it (`$$tcMemo`), with the paths
 /// assigned: an element the runtime hands again is the same object, so it reads the same.
 /// Bound: the kept elements of the last reading, those inside an element it took left out.
 pub(crate) type KeptNodes = HashMap<u64, Shared>;
@@ -183,7 +183,7 @@ const NEAREST: usize = 3;
 /// What an object the runtime made is: an element, an error element, or neither.
 fn marker(object: &Object<'_>) -> Result<Option<String>, ScriptError> {
     let value: Value = object
-        .get("$$sg")
+        .get("$$tc")
         .map_err(|e| ScriptError::Export(e.to_string()))?;
     if value.is_undefined() || value.is_null() {
         return Ok(None);
@@ -223,7 +223,7 @@ fn source(value: Option<Object<'_>>) -> Result<Option<Source>, ScriptError> {
 }
 
 impl Reader {
-    /// The diagnostic an error element `{ $$sg: "error", code, message, source }` stands for.
+    /// The diagnostic an error element `{ $$tc: "error", code, message, source }` stands for.
     /// One that names the component written (an unknown type) gives the element, with its
     /// path where it stands at `index` among its parent's elements, and the component names
     /// nearest it.
@@ -400,7 +400,7 @@ impl Reader {
     fn node(&mut self, object: &Object<'_>, index: usize) -> Result<Shared, ScriptError> {
         let err = |e: rquickjs::Error| ScriptError::Export(e.to_string());
         // An element the runtime kept is the one read before; only the runtime marks one.
-        let memo: Option<f64> = object.get("$$sgMemo").map_err(err)?;
+        let memo: Option<f64> = object.get("$$tcMemo").map_err(err)?;
         let memo = memo.map(|m| m as u64);
         if let Some(id) = memo
             && let Some(node) = self.kept.get(&id)
@@ -506,7 +506,7 @@ pub fn evaluate_with_host(
 
 /// Reads the document the entry module's namespace holds: its default export, an element or a
 /// function returning one, as the tree it evaluated to.
-fn read_deck<'js>(
+fn read_document<'js>(
     product: &'static dyn ProductModules,
     ctx: &Ctx<'js>,
     namespace: Object<'js>,
@@ -566,11 +566,11 @@ fn read_tree(
 
 impl Reader {
     /// The node `object` stands for, a copy the JSX runtime made of the element `previous` was
-    /// read from with some of its children made anew (`$$sgChanges`, each child by its place
+    /// read from with some of its children made anew (`$$tcChanges`, each child by its place
     /// among the children read): `previous` with those children read, the others shared.
     fn patched(&mut self, object: &Object<'_>, previous: &Node) -> Result<Node, ScriptError> {
         let err = |e: rquickjs::Error| ScriptError::Export(e.to_string());
-        let changes: Vec<rquickjs::Array> = object.get("$$sgChanges").map_err(err)?;
+        let changes: Vec<rquickjs::Array> = object.get("$$tcChanges").map_err(err)?;
         let mut node = previous.clone();
         for change in changes {
             let at: usize = change.get(0).map_err(err)?;
@@ -583,7 +583,7 @@ impl Reader {
                 .filter(|c| matches!(c, Child::Node(_)))
                 .count();
             self.chain.push(at);
-            let changes: Option<Value> = child.get("$$sgChanges").map_err(err)?;
+            let changes: Option<Value> = child.get("$$tcChanges").map_err(err)?;
             let new = if changes.is_some_and(|c| !c.is_undefined()) {
                 Shared::from(self.patched(&child, &old)?)
             } else {
@@ -596,7 +596,7 @@ impl Reader {
             self.chain.pop();
             node.children[at] = Child::Node(new);
         }
-        let memo: Option<f64> = object.get("$$sgMemo").map_err(err)?;
+        let memo: Option<f64> = object.get("$$tcMemo").map_err(err)?;
         if let Some(id) = memo {
             self.kept_now.insert(id as u64, Shared::from(node.clone()));
         }
@@ -615,7 +615,7 @@ fn read_patched(
     read: &mut u64,
 ) -> Result<Evaluated, ScriptError> {
     let err = |e: rquickjs::Error| ScriptError::Export(e.to_string());
-    let replaced: Vec<f64> = tree.get("$$sgReplaced").map_err(err)?;
+    let replaced: Vec<f64> = tree.get("$$tcReplaced").map_err(err)?;
     let mut reader = Reader::new(product, std::mem::take(kept));
     let root = reader.patched(tree, previous)?;
     *read += reader.read;
