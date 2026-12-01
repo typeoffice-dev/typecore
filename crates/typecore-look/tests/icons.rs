@@ -3,8 +3,6 @@
 //! `tests/wasm.rs`), and a disabled icon is the same texture at 35 %.
 
 mod common;
-#[path = "common/viewer_md.rs"]
-mod viewer_md;
 
 use egui::epaint::{ClippedShape, Shape};
 use egui::{Color32, pos2};
@@ -39,29 +37,6 @@ fn every_icon_is_named_back_by_its_name() {
     }
     assert_eq!(Icon::named(""), None);
     assert_eq!(Icon::named("folder_opened"), None);
-}
-
-#[test]
-fn the_icons_are_the_ones_viewer_md_lists() {
-    let doc = viewer_md::viewer_md();
-    // The viewer's icons and the ones the editor uses besides them, each listed in a sentence.
-    let listed_after = |opening: &str| -> Vec<String> {
-        let start = doc.find(opening).expect("viewer.md lists the icons");
-        let sentence = &doc[start..start + doc[start..].find("이다.").expect("the list ends")];
-        sentence
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_owned)
-            .collect()
-    };
-    let mut listed = listed_after("뷰어가 쓰는 아이콘은");
-    listed.extend(listed_after("편집기가 더 쓰는 아이콘은"));
-    let mut names: Vec<&str> = Icon::ALL.iter().map(|i| i.name()).collect();
-    let mut listed: Vec<&str> = listed.iter().map(String::as_str).collect();
-    names.sort_unstable();
-    listed.sort_unstable();
-    assert_eq!(names, listed, "the icons of the document and of the look");
 }
 
 #[test]

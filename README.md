@@ -16,8 +16,6 @@ products are in `docs/design/` (Korean).
 - Rust: the toolchain `rust-toolchain.toml` names, with the `wasm32-unknown-unknown` target.
 - The app font set the text tests measure with: `python3 scripts/fetch-fonts.py` fetches the
   faces `fonts/fonts.lock` pins into `target/fonts`; `SLIDEGLANCE_FONTS` names another folder.
-- The look's and the localizer's tests hold tokens and lists to the tables of the TypeSlides
-  builder's `docs/design/viewer.md`: `SLIDEGLANCE_VIEWER_MD` names that file.
 
 ```
 cargo fmt --all --check

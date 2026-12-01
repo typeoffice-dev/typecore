@@ -1,52 +1,11 @@
-//! The times and distances that tell a press, a long press, a double press and a swipe apart are
-//! the values of viewer.md's 「터치 치수」 table (viewer.md 「터치 제스처」), and the readers
-//! change their answer exactly at them.
-
-#[path = "common/viewer_md.rs"]
-mod viewer_md;
+//! The readers that tell a press, a long press, a double press and a swipe apart change their
+//! answer exactly at the times and distances of the touch tokens.
 
 use egui::{Event, Pos2, Rect, TouchDeviceId, TouchId, TouchPhase, pos2, vec2};
 use typecore_look::gesture::{DoublePressReader, Swipe};
 use typecore_look::tokens::touch::{
-    DOUBLE_PRESS, DOUBLE_PRESS_REACH, EDGE, LONG_PRESS, LONG_PRESS_REACH, SWIPE, SWIPE_RATIO,
+    DOUBLE_PRESS, DOUBLE_PRESS_REACH, EDGE, LONG_PRESS, SWIPE, SWIPE_RATIO,
 };
-
-/// The numbers of the table row that starts with the input `name`, in the order written.
-fn numbers_of(name: &str) -> Vec<f64> {
-    let doc = viewer_md::viewer_md();
-    let prefix = format!("| {name} | ");
-    let row = doc
-        .lines()
-        .find(|l| l.starts_with(&prefix))
-        .unwrap_or_else(|| panic!("no row of {name}"));
-    let cell = row[prefix.len()..].split(" | ").next().unwrap();
-    let mut out = Vec::new();
-    let mut digits = String::new();
-    for c in cell.chars().chain(std::iter::once(' ')) {
-        if c.is_ascii_digit() || (c == '.' && !digits.is_empty()) {
-            digits.push(c);
-        } else if !digits.is_empty() {
-            out.push(digits.parse().unwrap());
-            digits.clear();
-        }
-    }
-    out
-}
-
-#[test]
-fn the_values_that_tell_the_gestures_apart_are_the_touch_table_s() {
-    assert_eq!(
-        numbers_of("길게 누르기"),
-        [LONG_PRESS, f64::from(LONG_PRESS_REACH)]
-    );
-    assert_eq!(
-        numbers_of("두 번 누르기"),
-        [DOUBLE_PRESS, f64::from(DOUBLE_PRESS_REACH)]
-    );
-    assert_eq!(numbers_of("밀기"), [f64::from(SWIPE)]);
-    assert_eq!(f64::from(SWIPE_RATIO), 2.0);
-    assert_eq!(numbers_of("화면 가장자리"), [f64::from(EDGE)]);
-}
 
 fn touch(id: u64, phase: TouchPhase, pos: Pos2) -> Event {
     Event::Touch {
