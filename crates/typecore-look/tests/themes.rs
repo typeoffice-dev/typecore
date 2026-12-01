@@ -11,25 +11,21 @@ use egui::{Color32, Theme};
 use typecore_look::palette::Palette;
 
 /// The folders whose sources draw: the look's widgets and style, the shared panels and their
-/// widgets, the viewer's screens and components, and the apps. The palette and the tokens are
-/// where colours are written.
-const DRAWING: [&str; 5] = [
+/// widgets, and the app's screens and components. The palette and the tokens are where colours
+/// are written.
+const DRAWING: [&str; 4] = [
     "typecore-look/src/widgets",
     "typecore-look/src/style.rs",
-    "slideglance-panels/src",
-    "slideglance-viewer/src",
-    "../apps",
+    "typecore-panels/src",
+    "typecore-app/src",
 ];
 
-/// The token file under those folders: the presentation's parts write their colours there, as
-/// the look writes its own in its palette and tokens.
-const TOKENS: [&str; 1] = ["slideglance-panels/src/tokens.rs"];
+/// The token files under those folders: a crate that draws writes its colours there, as the
+/// look writes its own in its palette and tokens.
+const TOKENS: [&str; 0] = [];
 
 /// Test-only sources under those folders: the widget galleries paint a sample picture.
-const TEST_ONLY: [&str; 2] = [
-    "slideglance-viewer/src/components/gallery.rs",
-    "slideglance-panels/src/widgets/gallery.rs",
-];
+const TEST_ONLY: [&str; 1] = ["typecore-panels/src/widgets/gallery.rs"];
 
 fn sources(path: &Path, out: &mut Vec<PathBuf>) {
     if path.is_file() {

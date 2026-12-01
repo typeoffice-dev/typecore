@@ -1,7 +1,7 @@
 //! The lint that keeps every screen on the widgets: the workspace's clippy.toml refuses the
-//! egui calls a screen would draw with itself, and the look, the canvases and the embedding, which
-//! draw with them or hand the host's colours to the slides, carry their own clippy.toml (clippy
-//! reads the nearest one) holding the workspace's other entries only. This test keeps those copies
+//! egui calls a screen would draw with itself, and the look and the canvas, which draw with
+//! them, carry their own clippy.toml (clippy reads the nearest one) holding the workspace's other
+//! entries only. This test keeps those copies
 //! equal to the workspace's entries above
 //! its marker, so a determinism entry added there reaches them too, and checks that every widget
 //! entry below the marker names egui.
@@ -27,7 +27,7 @@ fn read(path: &Path) -> String {
 }
 
 #[test]
-fn the_look_the_canvas_and_the_embedding_carry_the_workspaces_entries_without_the_widget_ones() {
+fn the_look_and_the_canvas_carry_the_workspaces_entries_without_the_widget_ones() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let workspace = read(&crates.join("../clippy.toml"));
     let at = workspace
@@ -41,12 +41,7 @@ fn the_look_the_canvas_and_the_embedding_carry_the_workspaces_entries_without_th
             "a widget entry names egui: {path}"
         );
     }
-    for copy in [
-        "typecore-look",
-        "typecore-canvas",
-        "slideglance-canvas",
-        "slideglance-embed",
-    ] {
+    for copy in ["typecore-look", "typecore-canvas"] {
         let own = entries(&read(&crates.join(copy).join("clippy.toml")));
         assert_eq!(own, determinism, "{copy}/clippy.toml");
     }

@@ -21,7 +21,7 @@ fn every_ftl_the_workspace_ships_has_every_key_in_every_supported_language() {
         .filter_map(|f| f.parent()?.file_name()?.to_str())
         .collect();
     assert!(names.contains(&"typecore-l10n"), "{names:?}");
-    assert!(names.contains(&"slideglance-viewer"), "{names:?}");
+    assert!(names.contains(&"typecore-app"), "{names:?}");
     let problems = check_tree(&root, &SUPPORTED).unwrap();
     assert!(
         problems.is_empty(),
