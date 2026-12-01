@@ -3,7 +3,7 @@
 
 mod common;
 
-use slideglance_pdf_inspect::contains;
+use typecore_pdf_inspect::contains;
 use typecore_draw::{
     Affine, Fill, FillRule, Filter, GradientStop, Group, Input, Item, LinearGradient, Mask,
     MaskKind, Opacity, Paint, PathItem, Pattern, Point, Primitive, Rect, Spread, Stops, Stroke,

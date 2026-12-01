@@ -3,8 +3,8 @@
 TypeCORE is cut out of them.
 
 Usage: crate-boundaries.py [<repository dir>...]
-The repositories default to this checkout and its siblings slideglance-viewer and
-slideglance-editor where they exist.
+The repositories default to this checkout alone; a product repository runs the check over
+itself and the TypeCORE checkouts it names.
 
 Each repository's scripts/crate-boundaries.toml classes every SlideGlance crate its workspace
 holds or names:
@@ -33,7 +33,7 @@ Prints one line per finding and exits 1 when there is any.
 import json, pathlib, subprocess, sys, tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT = [HERE] + [HERE.parent / n for n in ("slideglance-viewer", "slideglance-editor")]
+DEFAULT = [HERE]
 CLASSES = ("neutral", "pending", "product", "private")
 
 

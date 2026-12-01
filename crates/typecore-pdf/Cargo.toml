@@ -30,6 +30,6 @@ libm.workspace = true
 image.workspace = true
 tiff.workspace = true
 # The reader the tests share for what a written PDF holds.
-slideglance-pdf-inspect = { path = "../../testing/pdf-inspect" }
+typecore-pdf-inspect = { path = "../../testing/pdf-inspect" }
 png.workspace = true
 ttf-parser.workspace = true

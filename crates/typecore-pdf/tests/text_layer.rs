@@ -6,7 +6,7 @@ mod common;
 
 use std::sync::Arc;
 
-use slideglance_pdf_inspect::{
+use typecore_pdf_inspect::{
     Item as TextItem, Token, object_with, objects, page_stream, read_glyphs, shown_text,
     text_objects, to_unicode, tokens, widths,
 };
@@ -208,7 +208,7 @@ fn every_run_is_one_invisible_text_object_naming_its_font() {
 }
 
 /// The embedded font program, parsed.
-fn embedded_face(objects: &[slideglance_pdf_inspect::Object]) -> ttf_parser::Face<'static> {
+fn embedded_face(objects: &[typecore_pdf_inspect::Object]) -> ttf_parser::Face<'static> {
     let program = object_with(objects, "/Length1");
     let bytes: &'static [u8] = Box::leak(
         program

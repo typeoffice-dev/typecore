@@ -10,7 +10,7 @@ use typecore_image::corrections::{
 use typecore_image::{MAX_PIXELS, Pixels, Samples};
 
 #[global_allocator]
-static ALLOCATOR: slideglance_alloc_count::Counting = slideglance_alloc_count::Counting;
+static ALLOCATOR: typecore_alloc_count::Counting = typecore_alloc_count::Counting;
 
 /// The most one correction of the largest picture may take, generously: the crate is built
 /// optimized in tests, and a correction there takes seconds.
@@ -53,12 +53,12 @@ fn the_largest_picture_is_sharpened_and_softened_within_its_bounds() {
             sharpness: amount,
             ..Corrections::NEUTRAL
         };
-        let before = slideglance_alloc_count::bytes_alive();
-        slideglance_alloc_count::reset_peak();
+        let before = typecore_alloc_count::bytes_alive();
+        typecore_alloc_count::reset_peak();
         let started = Instant::now();
         let out = correct_pixels(&pixels, &c).expect("corrected");
         let took = started.elapsed();
-        let peak = slideglance_alloc_count::peak_bytes() - before;
+        let peak = typecore_alloc_count::peak_bytes() - before;
         assert_eq!(out.len(), written);
         assert!(
             peak <= WORK_BUDGET + written,
@@ -81,10 +81,10 @@ fn a_picture_past_the_budget_is_refused_before_it_allocates() {
         sharpness: 100_000,
         ..Corrections::NEUTRAL
     };
-    let before = slideglance_alloc_count::bytes_alive();
-    slideglance_alloc_count::reset_peak();
+    let before = typecore_alloc_count::bytes_alive();
+    typecore_alloc_count::reset_peak();
     let refused = correct_pixels(&pixels, &c);
-    let peak = slideglance_alloc_count::peak_bytes() - before;
+    let peak = typecore_alloc_count::peak_bytes() - before;
     assert!(
         matches!(refused, Err(CorrectError::Refused(Refusal::TooLarge))),
         "{refused:?}"

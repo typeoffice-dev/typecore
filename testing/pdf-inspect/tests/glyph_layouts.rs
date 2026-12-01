@@ -12,7 +12,7 @@
 
 use std::fmt::Write as _;
 
-use slideglance_pdf_inspect::{GlyphError, read_glyphs};
+use typecore_pdf_inspect::{GlyphError, read_glyphs};
 
 mod common;
 

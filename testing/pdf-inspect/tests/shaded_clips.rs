@@ -2,7 +2,7 @@
 //! export gives gradient-filled text: glyph outlines clipped (`W* n`) and
 //! filled by `sh`, with no text operator on the page.
 
-use slideglance_pdf_inspect::{ShadedClip, read_glyphs};
+use typecore_pdf_inspect::{ShadedClip, read_glyphs};
 
 // The glyph assertions in `common` are for the cases that read text.
 #[allow(dead_code)]

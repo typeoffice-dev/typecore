@@ -8,7 +8,7 @@ mod common;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use slideglance_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
+use typecore_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
 use typecore_draw::{
     Group, ImageData, ImageFormat, Item, Jump, Link, Picture, Point, Rect, SvgOrigin,
 };

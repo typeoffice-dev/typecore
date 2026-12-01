@@ -10,7 +10,7 @@
 
 mod common;
 
-use slideglance_pdf_inspect::{Object, Token, names, numbers_after, objects, ref_after, tokens};
+use typecore_pdf_inspect::{Object, Token, names, numbers_after, objects, ref_after, tokens};
 use typecore_draw::DisplayList;
 use typecore_pdf::{Handout, HandoutSlots, Paper, PdfOptions, PdfPage, export};
 

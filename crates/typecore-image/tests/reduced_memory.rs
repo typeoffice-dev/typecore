@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use png::{BitDepth, ColorType, Encoder};
-use slideglance_alloc_count::{Counting, bytes_alive, peak_bytes, reset_peak};
+use typecore_alloc_count::{Counting, bytes_alive, peak_bytes, reset_peak};
 use typecore_draw::{ImageData, ImageFormat};
 use typecore_image::{Samples, decode, decode_within};
 

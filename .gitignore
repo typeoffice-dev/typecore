@@ -1,0 +1,15 @@
+/target/
+/target-*/
+.DS_Store
+*.log
+.claude/
+CLAUDE.md
+__pycache__/
+
+# build outputs of the workspaces under testing/
+target/
+
+# Snapshot files egui_kittest writes beside a snapshot that did not match.
+*.new.png
+*.diff.png
+*.old.png

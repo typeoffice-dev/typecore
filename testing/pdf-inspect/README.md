@@ -10,14 +10,14 @@ page's content stream (PowerPoint's Quartz export included) into each glyph's or
 and text, and reports malformed input as a `GlyphError` instead of panicking.
 
 ```rust
-use slideglance_pdf_inspect::{document_text, objects, page_stream, text_objects};
+use typecore_pdf_inspect::{document_text, objects, page_stream, text_objects};
 
 let pages = document_text(&pdf);           // one line of extracted text per page
 let objects = objects(&pdf);               // indirect objects in file order
 let texts = text_objects(&page_stream(&objects));
 ```
 
-Moved from SlideGlance 1 (`crates/slideglance-pdf-inspect` at 9acafe0). Standalone, like
+Moved from SlideGlance 1 (`crates/typecore-pdf-inspect` at 9acafe0). Standalone, like
 `testing/ooxml-compare`: `typecore-pdf` takes it as a dev-dependency and it is excluded from
 the workspace.
 

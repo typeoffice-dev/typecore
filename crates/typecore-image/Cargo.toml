@@ -24,6 +24,6 @@ usvg.workspace = true
 roxmltree.workspace = true
 
 [dev-dependencies]
-slideglance-alloc-count = { path = "../../testing/alloc-count" }
+typecore-alloc-count = { path = "../../testing/alloc-count" }
 typecore-emf.workspace = true
 serde_json = "1"
