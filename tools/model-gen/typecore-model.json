@@ -1,0 +1,4 @@
+{
+  "xsd": ["dml-chart.xsd", "dml-chartDrawing.xsd", "dml-diagram.xsd", "dml-lockedCanvas.xsd", "dml-main.xsd",
+          "dml-picture.xsd", "shared-math.xsd"]
+}

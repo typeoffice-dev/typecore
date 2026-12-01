@@ -1,11 +1,17 @@
-"""Generates the schema-bound model types (typecore-model's DrawingML family, slideglance-model's
-PresentationML family) from the Open XML SDK schema descriptions under testing/schemas/open-xml-sdk.
+"""Generates the schema-bound model types of one or more schema families from the Open XML SDK
+schema descriptions under testing/schemas/open-xml-sdk.
 
-Usage: python3 tools/model-gen/gen.py <sdk-dir> <ecma-376-dir> <out-dir>
+Usage: python3 tools/model-gen/gen.py <sdk-dir> <ecma-376-dir> <out-dir> [<schema-dir>...] --config=<file>
+
+The caller's configuration (a JSON object, see `caller_config`) names under `xsd` the ECMA-376
+schema files whose types are also generated from the XSDs where the SDK descriptions leave them
+out; `tools/model-gen/typecore-model.json` is typecore-model's. Each `<schema-dir>`'s family
+modules (a file declaring `pub const PREFIXES`) name the namespace prefixes the output models;
+without one, every selected namespace is modelled.
 
 The output is generated once and then owned and edited by hand (see
 docs/design/model.md); rerun only to start a namespace that is not yet modelled.
-Every complex type of every selected namespace becomes a struct in the module of
+Every complex type of every modelled namespace becomes a struct in the module of
 its namespace prefix; the XSDs are read only to give ECMA-376 attributes their
 unit types. A construct the generator does not translate stops it with an error.
 
@@ -62,10 +68,41 @@ def load(path):
         return json.load(f)
 
 
-class Sdk:
-    """The selected schema descriptions, indexed by type and by enum class."""
+def caller_config(argv):
+    """The caller's configuration, the JSON object `--config=<file>` names; empty without one.
+    Its keys: `generator`, how a generated file's header names the generator (default
+    `tools/model-gen`, the folder's path inside its own repository); `xsd`, the ECMA-376 schema
+    files `gen.py` also generates from; `roots`, the document root table `roots.py` writes."""
+    paths = [a.partition("=")[2] for a in argv if a.startswith("--config=")]
+    if len(paths) > 1:
+        sys.exit("model-gen: give one --config")
+    return load(paths[0]) if paths else {}
 
-    def __init__(self, directory):
+
+def generated_by(config, script):
+    """The generator as a generated file's header names it."""
+    return f"{config.get('generator', 'tools/model-gen')}/{script}"
+
+
+def family_prefixes(schema_dir):
+    """{family: prefixes} from the family modules of a schema folder (each `<family>.rs` that
+    declares `pub const PREFIXES`)."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(schema_dir, "*.rs"))):
+        text = open(path, encoding="utf-8").read()
+        found = re.search(r"pub const PREFIXES: &\[&str\] = &\[(.*?)\];", text, re.S)
+        if found:
+            family = os.path.splitext(os.path.basename(path))[0]
+            out[family] = set(re.findall(r'"([^"]+)"', found.group(1)))
+    return out
+
+
+class Sdk:
+    """The selected schema descriptions, indexed by type and by enum class. `prefixes`, when
+    given, limits the modelled namespaces to those; the descriptions of the others stay
+    readable but are not modelled."""
+
+    def __init__(self, directory, prefixes=None):
         self.selection = load(os.path.join(directory, "selection.json"))
         self.prefix_uri = {n["Prefix"]: n["Uri"] for n in load(os.path.join(directory, "namespaces.json")) if n["Prefix"]}
         self.entries = collections.defaultdict(list)
@@ -84,6 +121,8 @@ class Sdk:
         for doc in supplements():
             self.supplement(doc)
         self.correct(load(CORRECTIONS))
+        if prefixes is not None:
+            self.modelled &= set(prefixes)
 
     def supplement(self, doc):
         """Adds a supplementary description: its namespace, types and enums as a selected
@@ -220,16 +259,15 @@ class XsdUnits:
 
 class XsdDefs:
     """ECMA-376 complex types in the Open XML SDK's description form, and every
-    enumeration's tokens, so the generator can fill what the SDK descriptions leave out."""
+    enumeration's tokens, so the generator can fill what the SDK descriptions leave out. The
+    namespaces of the schema files `scope` names are the ones generated from the XSDs."""
 
-    SCOPE = {"pml.xsd", "dml-main.xsd", "dml-chart.xsd", "dml-chartDrawing.xsd", "dml-diagram.xsd",
-             "dml-picture.xsd", "dml-lockedCanvas.xsd", "shared-math.xsd"}
     INTEGER = {"int", "long", "short", "byte", "integer", "nonNegativeInteger", "positiveInteger", "unsignedInt",
                "unsignedShort", "unsignedByte", "negativeInteger", "nonPositiveInteger"}
     MEASURE = {"ST_Percentage", "ST_UniversalMeasure", "ST_PositivePercentage", "ST_FixedPercentage",
                "ST_PositiveFixedPercentage", "ST_TwipsMeasure", "ST_PositiveUniversalMeasure"}
 
-    def __init__(self, directory, prefix_of):
+    def __init__(self, directory, prefix_of, scope=()):
         from lxml import etree
         self.prefix_of = prefix_of
         self.complex, self.simple, self.groups, self.agroups, self.elements = {}, {}, {}, {}, {}
@@ -243,7 +281,7 @@ class XsdDefs:
             p = prefix_of[tns]
             if root.get("attributeFormDefault") == "qualified":
                 self.qualified_attrs.add(p)
-            if os.path.basename(path) in self.SCOPE:
+            if os.path.basename(path) in scope:
                 self.in_scope.add(p)
             for c in root:
                 name = c.get("name")
@@ -1070,10 +1108,19 @@ def modules_of(lines):
 
 
 def main():
-    sdk_dir, ecma_dir, out_dir = sys.argv[1:4]
-    sdk = Sdk(sdk_dir)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    config = caller_config(sys.argv[1:])
+    if len(args) < 3 or "xsd" not in config:
+        sys.exit("usage: gen.py <sdk-dir> <ecma-376-dir> <out-dir> [<schema-dir>...] --config=<file with `xsd`>")
+    sdk_dir, ecma_dir, out_dir, *schema_dirs = args
+    prefixes = None
+    if schema_dirs:
+        prefixes = set().union(*(p for d in schema_dirs for p in family_prefixes(d).values()))
+        if not prefixes:
+            sys.exit(f"model-gen: {', '.join(schema_dirs)} declare no schema family (`pub const PREFIXES`)")
+    sdk = Sdk(sdk_dir, prefixes)
     prefix_of = {u: p for p, u in sdk.prefix_uri.items()}
-    xsd = XsdDefs(ecma_dir, prefix_of)
+    xsd = XsdDefs(ecma_dir, prefix_of, set(config["xsd"]))
     gen = Gen(sdk, XsdUnits(ecma_dir, prefix_of), xsd)
     try:
         for ct in sorted(sdk.entries):

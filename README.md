@@ -28,6 +28,8 @@ python3 -m unittest discover -s testing/schemas -p "test_*.py"
 python3 -m unittest discover -s testing/powerpoint-probes -p "test_*.py"
 python3 -I tools/model-gen/facets.py testing/schemas/open-xml-sdk testing/schemas/ecma-376 \
     crates/typecore-model/src/schema=crates/typecore-model/src/facets --check
+python3 -I tools/model-gen/roots.py testing/schemas/open-xml-sdk \
+    --drawing=crates/typecore-model/src/schema=crates/typecore-package/src/drawing_root.rs --check
 ```
 
 The generators write the files they name and leave the tree as committed:
@@ -35,6 +37,19 @@ The generators write the files they name and leave the tree as committed:
 `testing/schemas/strict-percentages.py` (typecore-package's percentage table),
 `scripts/build-cjk-dictionary.py` (typecore-text's dictionary) and `scripts/font-coverage.sh`
 (`fonts/coverage.lock`).
+
+`tools/model-gen/gen.py` writes the schema types a namespace starts from, which are then edited by
+hand; typecore-model's run names its configuration and its schema folder:
+
+```
+python3 -I tools/model-gen/gen.py testing/schemas/open-xml-sdk testing/schemas/ecma-376 <out-dir> \
+    crates/typecore-model/src/schema --config=tools/model-gen/typecore-model.json
+```
+
+A product runs the same generators for its own schema family with a configuration of its own
+(`--config`, described in `gen.py`'s `caller_config`): the ECMA-376 schema files its types come
+from, the name its generated headers give the generator, and its document root table (the noun,
+the schema module and the part reader `roots.py --document` writes into it).
 
 ## Layout
 
