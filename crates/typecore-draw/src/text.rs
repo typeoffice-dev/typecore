@@ -1,8 +1,8 @@
-//! Glyph runs: the glyphs `slideglance-text` placed, drawn where it placed
+//! Glyph runs: the glyphs `typeslides-text` placed, drawn where it placed
 //! them.
 //!
-//! A run is never shaped again. `slideglance-render` builds each run from a
-//! settled line's `LineGlyph`s (`slideglance-text`'s `line_glyphs`): each
+//! A run is never shaped again. `typeslides-render` builds each run from a
+//! settled line's `LineGlyph`s (`typeslides-text`'s `line_glyphs`): each
 //! line glyph names the face and the shaped glyphs of the cluster it starts
 //! (`LineGlyph::drawn`), so a run holds the line glyphs one face draws, a
 //! glyph's id is the shaper's, its `x` the line glyph's `x` plus its place in
@@ -97,7 +97,7 @@ pub struct GlyphRun {
 
 /// The run's fields; `text_layer` only when false, so a run drawn as every run was before the
 /// field existed prints as it did, and a printed display list hashes the same
-/// (`slideglance-doc`'s `library_versions` test holds published designs to those hashes).
+/// (`typeslides-doc`'s `library_versions` test holds published designs to those hashes).
 impl fmt::Debug for GlyphRun {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("GlyphRun");

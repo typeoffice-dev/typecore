@@ -734,7 +734,7 @@ mod tests {
             version: "0.9.1",
             license: "MIT",
             used_by: UsedBy::Crates {
-                names: &["typecore-layout", "slideglance-doc", "slideglance-render"],
+                names: &["typecore-layout", "typeslides-doc", "typeslides-render"],
                 more: 4,
             },
             text: None,

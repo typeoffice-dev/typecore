@@ -1,7 +1,7 @@
 //! How a path is filled and stroked.
 //!
 //! Arrowheads (SVG's `<marker>`) and text decorations are not styles here:
-//! `slideglance-render` draws each as paths of its own, so a backend has no
+//! `typeslides-render` draws each as paths of its own, so a backend has no
 //! marker or decoration to place.
 
 use crate::error::{DrawError, finite, positive};

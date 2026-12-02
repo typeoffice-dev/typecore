@@ -19,7 +19,7 @@ in px at 96 dpi from a frame standing 36 pt in from the page's top-left; the dec
 stands lower (`writer-chart`, `gradient-chart`, `effect-charts`) read 112 px lower than their
 frame's top. `read.py` replaces only the decks whose render folder it is given, so a run of some
 decks keeps the others' readings.
-`crates/slideglance-render/src/chart/layout/tests/probe.rs` lays every slide out again and
+`crates/typeslides-render/src/chart/layout/tests/probe.rs` lays every slide out again and
 compares it with these readings.
 
 | Deck | Slides | What varies |

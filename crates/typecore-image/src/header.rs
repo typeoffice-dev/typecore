@@ -1,5 +1,5 @@
 //! A TIFF's or a WebP's size and stated resolution, read from its header
-//! without decoding a pixel: what `slideglance-render` places a picture by
+//! without decoding a pixel: what `typeslides-render` places a picture by
 //! before any backend decodes it.
 
 use std::io::Cursor;

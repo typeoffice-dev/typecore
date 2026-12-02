@@ -3,7 +3,7 @@
 //!
 //! A group holds its own items. A drawing SlideGlance 1 wrote once and
 //! referenced twice (a shape body and its shadow copy, SVG's `<use>`) is
-//! two subtrees here: `slideglance-render` clones the body into the
+//! two subtrees here: `typeslides-render` clones the body into the
 //! shadow's group, so no backend resolves references.
 
 use crate::error::{DrawError, Opacity};

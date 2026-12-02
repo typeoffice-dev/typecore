@@ -16,7 +16,7 @@ PowerPoint draw them through `testing/reference render`, which takes the PowerPo
 (do not wrap it in `lockf`), and `read.py` (PyMuPDF) writes `readings.json`: per slide the plot
 area, every straight stroke as `[colour, orientation, position, from, to, width]` and every text
 span with its colour, all in pt from the frame's top-left.
-`crates/slideglance-render/src/chart/layout/tests/second.rs` lays the `side`, `side-room` and
+`crates/typeslides-render/src/chart/layout/tests/second.rs` lays the `side`, `side-room` and
 `side-step` slides out again and compares them with these readings.
 
 | Deck | What varies |

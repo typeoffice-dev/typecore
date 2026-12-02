@@ -1,4 +1,4 @@
-//! A shape's text drawn: its body laid out by `slideglance-text`
+//! A shape's text drawn: its body laid out by `typeslides-text`
 //! ([`typecore_text::drawn`]) in the frame its `a:bodyPr` turns, its runs
 //! painted (SlideGlance 1's text group).
 //!
@@ -481,7 +481,7 @@ pub struct DrawnText {
     pub warp: Option<WarpFrame>,
 }
 
-/// `input`'s words laid out by `slideglance-text` and painted, with the map
+/// `input`'s words laid out by `typeslides-text` and painted, with the map
 /// from the body's frame to the box; `None` when they draw nothing. The
 /// caller has checked that text is drawn ([`Renderer::text`] is set).
 pub fn body_items<'p>(

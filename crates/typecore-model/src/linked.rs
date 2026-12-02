@@ -10,7 +10,7 @@
 //! The model never reads a file system. The renderer asks a [`LinkedSource`] for each linked
 //! file a drawn picture needs, by the target as the relationship writes it, so only the
 //! files drawn pictures use are ever read; the owner of an opened deck supplies the source (a
-//! desktop owner one reading from beside the deck, `slideglance_doc::LinkedReader`; a web
+//! desktop owner one reading from beside the deck, `typeslides_doc::LinkedReader`; a web
 //! owner none, which reaches no file). [`LinkedFiles`] is a source of bytes held in memory.
 //!
 //! **What is never opened.** A target [`LinkPlace::of`] classifies as [`LinkPlace::Elsewhere`]

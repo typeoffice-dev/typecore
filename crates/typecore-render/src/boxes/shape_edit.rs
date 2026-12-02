@@ -2,7 +2,7 @@
 //! map that puts them on the page, an element's filled region for shape merge, the adjust
 //! handles of a text warp, and a picture's crop.
 //!
-//! The geometry is answered by `slideglance-model` in the element's own box, in EMU
+//! The geometry is answered by `typeslides-model` in the element's own box, in EMU
 //! ([`Definition::edit_path`] and its shape merge); this module
 //! carries it to the page with the map the drawing used. A warp's handles stand in the frame
 //! the warp bends the words in, which the text drawing recorded ([`WarpFrame`]); a picture's

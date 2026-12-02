@@ -1,5 +1,5 @@
 //! Layout: taffy's flex, grid, block and positioned placement computed into absolute frames, measuring text
-//! through `slideglance-text`.
+//! through `typeslides-text`.
 //!
 //! A caller hands over a tree of [`LayoutNode`]s, each with a `taffy::Style` as it is
 //! (re-exported as [`taffy`], so every crate builds the same version) and a key the

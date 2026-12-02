@@ -6,7 +6,7 @@
 
 ## TypeSlides와 TypePages의 요구
 
-**TypeSlides.** 상속 값은 슬라이드, 슬라이드 레이아웃, 마스터, 테마 순서로 찾는다(`slideglance_model::resolve`). 이 상속을 구현하는 타입은
+**TypeSlides.** 상속 값은 슬라이드, 슬라이드 레이아웃, 마스터, 테마 순서로 찾는다(`typeslides_model::resolve`). 이 상속을 구현하는 타입은
 다음과 같다.
 
 - `Scope<'a>{deck, master, layout, slide}`: `Scope::slide`, `layout`, `master`, `notes`, `notes_master`가 만든다.
@@ -14,9 +14,9 @@
   찾고, `Scope::theme`이 세 구성과 색 대응(`color_map`)을 `Theme`으로 준다. `typeface`, `palette`, `rels(Source)`.
 - 요소의 적용 값: `shape_properties`, `picture_properties`, `connector_properties`, `group_fill`, `group_effects`, `body_properties`,
   `shape_text`, `paragraph`, `run_properties`, `transform`, `placeholder_transform`. 적용 값과 출처는 `Applied<'a, T>{value, source}`이고,
-  검토의 글자 크기 안내(`slideglance_doc::review`)가 출처를 문장으로 표시한다.
+  검토의 글자 크기 안내(`typeslides_doc::review`)가 출처를 문장으로 표시한다.
 - 선의 꺾임(`LineJoin`)은 단계가 정하지 않으면 둥근 꺾임(`PRESENTATION_DRAWING_DEFAULTS`)이다. PowerPoint의 PDF 내보내기가 그렇게 그린다.
-- 텍스트: `slideglance_text::applied`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`(본문이 없는 도형에 첫 글자를 쓸 때의
+- 텍스트: `typeslides_text::applied`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`(본문이 없는 도형에 첫 글자를 쓸 때의
   빈 본문)는 개체 틀 상속으로 본문의 상속 사슬(`Scope::shape_text`, `cell_text`)과 본문 속성(`body_properties`)을 구하고,
   `typecore_text::applied::text_body`로 텍스트 모델을 채운다. 문자 체계별 글꼴(`script_fonts`)은 `Theme`만 읽는다. 텍스트 채우기
   (`body_paint`)는 사슬과 팔레트를, 런 속성과 글머리 기호는 그림 글머리 기호와 링크가 있는 파트의 관계, 덱의 파일, 링크의 해석을
@@ -130,7 +130,7 @@ DrawingML만 읽는 타입이다. `applied_join`은 단계가 정한 꺾임이 �
 구현한다.
 
 TypeSlides는 `Scope`를 감싼 `SlideScope`로 `Inheritance`를 구현한다. `SlideScope`는 보기의 `product`에서 `p:` 요소를 꺼내 개체 틀과
-상속을 찾는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `slideglance_model::resolve::stage`의 상수다.
+상속을 찾는다. TypeSlides의 상속 단계는 `Origin`으로 다음과 같이 쓰고, 단계 이름은 `typeslides_model::resolve::stage`의 상수다.
 `stage::layout`, `stage::master`, `stage::master_text_style`, `stage::presentation_default` 함수가 이 값을 만들고(`Source`는
 `typecore-model`에 있으므로 TypeSlides는 그 형식에 고유 구현을 정의하지 않는다), `MasterTextStyle::of_stage`가 텍스트 스타일의
 종류를 다시 읽는다. TypeSlides가 단계가 정하지 않은 값에 쓰는 기본값은 `PRESENTATION_DRAWING_DEFAULTS`다.

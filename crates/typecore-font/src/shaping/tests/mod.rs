@@ -537,7 +537,7 @@ fn an_east_asian_face_kerned_by_gpos_alone_is_set_unkerned() {
 /// A face that is not East Asian is kerned by its `GPOS` once the run
 /// asks, and one with a TrueType `kern` table as well (the East Asian faces
 /// with one, Malgun Gothic, Meiryo and Microsoft JhengHei, are
-/// PowerPoint's own and are checked in `slideglance-text`'s
+/// PowerPoint's own and are checked in `typeslides-text`'s
 /// `text_metrics_probe`).
 #[test]
 fn a_latin_face_is_kerned() {

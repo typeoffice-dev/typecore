@@ -1,7 +1,7 @@
 //! Geometry on paths: elliptical arcs as cubic curves, paths flattened into
 //! polylines, and the outline a stroke covers, computed with `kurbo`.
 //!
-//! `slideglance-render` needs all three while it builds items: the model's
+//! `typeslides-render` needs all three while it builds items: the model's
 //! geometry states SVG endpoint arcs, a compound line's bands and a 3D
 //! extrusion's faces are built from flattened outlines, and a band is the
 //! area between two stroke outlines. They live here, beside [`Path`], so

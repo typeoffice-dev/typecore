@@ -2,7 +2,7 @@
 //!
 //! The image bytes live once in the display list's image table and a
 //! picture names them by [`ImageId`], so a logo on every slide is held once.
-//! `slideglance-render` resolves how the image fits its box (SVG's
+//! `typeslides-render` resolves how the image fits its box (SVG's
 //! `preserveAspectRatio`, a picture's crop and stretch) into the
 //! destination and source rectangles, so a backend only maps one rectangle
 //! of pixels onto another.
@@ -45,7 +45,7 @@ pub enum Alpha {
 pub enum ImageFormat {
     /// Decoded pixels: four bytes per pixel, red, green, blue and alpha,
     /// rows top first with no padding, so the bytes number width times
-    /// height times four. What `slideglance-render` makes when it changes
+    /// height times four. What `typeslides-render` makes when it changes
     /// a picture's pixels itself (a colour change, an averaged tile), so
     /// it needs no encoder and a backend no decoder.
     Rgba8(Alpha),

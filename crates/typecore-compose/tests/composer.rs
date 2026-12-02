@@ -82,7 +82,7 @@ fn the_empty_preedit_before_a_duplicate_commit_keeps_it_dropped() {
 }
 
 /// 2-Set Korean shows a space it is handed with nothing composing and commits it unchanged
-/// (recorded: slideglance-ui tests/ime/macos/hang-2set-undo-run.jsonl): the commit is typed
+/// (recorded: typeslides-ui tests/ime/macos/hang-2set-undo-run.jsonl): the commit is typed
 /// text. A composition that showed more, or a text that is not ASCII, is no such commit: a
 /// jamo shown alone and committed as it stood (ㅎ, then a digit) keeps the steps of a Hangul
 /// composition, and a kana or a full-width space the same shape stays one composition.
@@ -119,7 +119,7 @@ fn a_text_the_input_method_passed_through_unchanged_is_typed() {
 }
 
 /// macOS hands the key that ended a dead key's composition on with the committed accent in
-/// front of the key's own text (recorded: slideglance-ui tests/ime/macos/abc-dead-key-x.jsonl,
+/// front of the key's own text (recorded: typeslides-ui tests/ime/macos/abc-dead-key-x.jsonl,
 /// ⌥E and X give the commit ´ and then the text ´x): the first typed text after the commit is
 /// written without it. A text that does not start with the commit, or is only the commit, is
 /// written whole, and the commit is looked for once.
