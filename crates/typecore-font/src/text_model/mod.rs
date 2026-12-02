@@ -1,7 +1,7 @@
 //! The text the font crate measures and shapes: bodies, paragraphs and runs with the
 //! values that apply to them, every inherited value already resolved. These are the
 //! measuring subset of the model's text, so the font crate depends on no model type;
-//! `slideglance-text` fills them from the model's applied values.
+//! `typeslides-text` fills them from the model's applied values.
 
 use std::collections::BTreeMap;
 

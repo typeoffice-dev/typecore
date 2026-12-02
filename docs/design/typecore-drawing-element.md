@@ -12,20 +12,20 @@
 
 - 렌더의 요소 그리기는 `&mut Renderer`, `Part`와 `p::Shape`, `p::Picture`, `p::Connector`, `p::GraphicalObjectFrame`, `p::GroupShape`를
   받는다. 차트 그리기의 입구는 `chart::draw(r, part, place, &p::GraphicalObjectFrame, key)`이고, 도형의 텍스트는
-  `slideglance_text::leaf::leaf_of(&Scope, &p::Shape)`로 읽는다.
+  `typeslides_text::leaf::leaf_of(&Scope, &p::Shape)`로 읽는다.
 - 렌더가 덱에서 읽는 것은 자산(`deck.assets`: 그림, 미디어, 잉크), 차트와 확장 차트와 SmartArt 파트(`deck.charts`, `extended_charts`,
   `diagrams`), 하이퍼링크의 슬라이드 이동과 잉크(`deck.slides`), 마스터(`deck.masters`), 프레젠테이션(`deck.presentation`)이다.
-- 요소 상자(`slideglance_render::boxes::edit::ElementGeometry{key, top, own_part, kind, frame, frame_inherited, …}`)는 편집 모드의 기하다.
-- 컴포넌트 대응: `slideglance_registry`의 `CHILD_WRAPS`(`p:CT_Shape`, `p:CT_GraphicalObjectFrame`), 쓰기의 `p:CT_Shape`와 `p:CT_Picture`
+- 요소 상자(`typeslides_render::boxes::edit::ElementGeometry{key, top, own_part, kind, frame, frame_inherited, …}`)는 편집 모드의 기하다.
+- 컴포넌트 대응: `typeslides_registry`의 `CHILD_WRAPS`(`p:CT_Shape`, `p:CT_GraphicalObjectFrame`), 쓰기의 `p:CT_Shape`와 `p:CT_Picture`
   자동 맞춤 특례, `convenience/`의 편리 컴포넌트(`p:CT_Shape` 34곳, `p:CT_Picture` 29곳, `p:CT_Connector` 16곳).
-- 요소의 기본 이름은 PowerPoint의 규칙(`slideglance_model::names`: 요소 종류의 낱말과 `p:cNvPr@id`에서 1을 뺀 번호)으로 정한다.
+- 요소의 기본 이름은 PowerPoint의 규칙(`typeslides_model::names`: 요소 종류의 낱말과 `p:cNvPr@id`에서 1을 뺀 번호)으로 정한다.
 - 스키마: DrawingML 이름공간의 파일은 PresentationML 타입을 이름 짓지 않는다. `a:graphicData`, `a:ext`, `c:ext`, `cx:ext`에 오는
   PresentationML 요소(`p`, `p14`, `pc`, `p15`, `p188`, `p1912`, `p223`, `p228`, `p232`의 요소)는 `ProductElement` 변형이고, 그 코덱은 제품이
   준다(아래 「제품이 채우는 선택지」). 스키마 모듈은 공유하는 DrawingML 계열(`schema::drawing`)과 PresentationML 계열(`schema::presentation`)로 나뉘고, 모델의 표
   (`schema::bindings()`, `token_bindings`, `union_bindings`, `MODELLED_PREFIXES`, `PRESENTATION_FACETS`)는 두 계열의 표를 합친 것이다(아래
   「스키마 계열의 표」). `#[derive(Ooxml)]`은 타입 매개변수를 받지 않는다.
-- 패키지: `slideglance_pptx::Content::Typed{prolog, root: Root}`의 `Root`는 `p:` 루트를 포함한 모델 루트의 열거형이다.
-- 링크: `slideglance_render::hyperlink::link(&a::Hyperlink, rels, &Deck)`가 PowerPoint의 링크 동작(`ppaction://`)과 슬라이드 관계를
+- 패키지: `typeslides_pptx::Content::Typed{prolog, root: Root}`의 `Root`는 `p:` 루트를 포함한 모델 루트의 열거형이다.
+- 링크: `typeslides_render::hyperlink::link(&a::Hyperlink, rels, &Deck)`가 PowerPoint의 링크 동작(`ppaction://`)과 슬라이드 관계를
   `Link`로 읽는다. 슬라이드 번호를 찾으려고 덱의 슬라이드 목록을 읽는다.
 
 **TypePages.** DOCX의 그리기 요소는 `wps:wsp`(도형; `wps:cNvPr`, `wps:cNvSpPr`, `wps:spPr`, `wps:style`, `wps:txbx` › `w:txbxContent`,
@@ -331,7 +331,7 @@ pub trait LinkTargets {
 담은 쪽(`PdfPage::anchors`)을 표시하는 동작으로 쓰고, `End`, `LastViewed`, `Product`는 쓰지 않는다.
 
 TypeSlides는 슬라이드 번호를 `Jump::Part`, 쇼 끝을 `Jump::End`, 재구성한 쇼를 `Jump::Product{kind: CUSTOM_SHOW, id, back}`, 다른
-프레젠테이션을 `Link::Document{path, part}`로 쓴다. SVG 조각 이름은 `slideglance_render::slide_fragment`(`slide-3`, `next-slide`,
+프레젠테이션을 `Link::Document{path, part}`로 쓴다. SVG 조각 이름은 `typeslides_render::slide_fragment`(`slide-3`, `next-slide`,
 `custom-show-2-return` 같은 이름)이고, 슬라이드 쇼 재생은 `Jump::Product` 가운데 `CUSTOM_SHOW` 종류만 읽는다.
 
 ## 공유 계약: 자원

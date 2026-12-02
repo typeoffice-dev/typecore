@@ -3,7 +3,7 @@
 //!
 //! A chart is read into the values it draws by `typecore_model::chart`; its fills, lines
 //! and effects are read here with the page's palette and the chart part's relationships,
-//! and its text is laid out and placed by `slideglance-text` (`applied::chart`,
+//! and its text is laid out and placed by `typeslides-text` (`applied::chart`,
 //! `drawn::label`) with the measurer the page's text is drawn with, so a label measured
 //! to fit is the label drawn.
 

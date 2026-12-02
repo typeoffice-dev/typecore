@@ -13,7 +13,7 @@
 //!   (the text a node shows, sized by the caller's measurement).
 //!
 //! The quick style and the colors are applied where the drawing is written
-//! (`slideglance-registry`). Lengths are EMU from the graphic frame's top left; a shape's
+//! (`typeslides-registry`). Lengths are EMU from the graphic frame's top left; a shape's
 //! box is truncated to whole EMU, as PowerPoint writes it.
 
 mod composite;

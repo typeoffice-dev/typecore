@@ -3,7 +3,7 @@
 //! ([`read_svg`]).
 //!
 //! The renderer and the backends both need a picture's pixels:
-//! `slideglance-render` to recolour or average a picture before it is drawn
+//! `typeslides-render` to recolour or average a picture before it is drawn
 //! (a colour change keyed on the picture's own pixels, the one colour
 //! PowerPoint draws a 2 by 2 picture as), and a backend to draw a format it
 //! cannot embed as it is (`typecore-svg` re-encodes a BMP, a TIFF and a

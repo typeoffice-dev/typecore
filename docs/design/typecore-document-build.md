@@ -10,26 +10,26 @@
 TypeSlides가 이 공유 계약을 구현하는 타입은 다음과 같다.
 
 - TypeSlides의 빌드 결과는 `typecore_doc::Built`이고, 그 모델(`Built::model`)은 덱(`Arc<Deck>`)과 배치 결과(`Arc<LayoutInfo>`)를 담은
-  `slideglance_doc::DeckModel`이다. 덱이나 배치 결과를 읽는 함수는 `DeckModel::of(&built)`로 모델을 한 번 꺼내 아래 단계에 전달하고,
-  슬라이드나 요소마다 꺼내지 않는다. `slideglance_doc::deck_built`는 덱과 배치 결과로 빌드 결과를 만들고, `with_deck`은 배치 결과를
+  `typeslides_doc::DeckModel`이다. 덱이나 배치 결과를 읽는 함수는 `DeckModel::of(&built)`로 모델을 한 번 꺼내 아래 단계에 전달하고,
+  슬라이드나 요소마다 꺼내지 않는다. `typeslides_doc::deck_built`는 덱과 배치 결과로 빌드 결과를 만들고, `with_deck`은 배치 결과를
   그대로 두고 덱만 바꾼다. 슬라이드 해시(슬라이드의 파트, 노트, 메모, 관계한 파트와 파일의 내용으로 만든다)는 `Built::parts`의
   `PartIndex`에 덱 순서로 담긴다. 슬라이드 키가 이전 빌드와 같은 순서이면 순서를 이전 빌드와 공유하고, 해시가 바뀐 64개 묶음만 새로
   만든다.
-- `slideglance_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`slideglance_registry::build_deck_reusing`), 린트 결과, 슬라이드별 배치와
+- `typeslides_doc::Memo`가 보관하는 슬라이드와 마스터의 파트(`typeslides_registry::build_deck_reusing`), 린트 결과, 슬라이드별 배치와
   SmartArt 그림, 마지막 빌드가 읽은 덱 설정은 TypeSlides의 `PartMemo`인 `SlidesMemo`다. 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면, 문서
   변형의 기억은 `Memo`의 공유 부분이다. 마스터, 확장, 슬라이드 검사, 배치, SmartArt 그림을 만든 수와 가져온 수는 `SlidesMemo::work`
   (`SlidesWork`)가 세고, 읽는 쪽은 `Memo::part_memo::<SlidesMemo>()`로 꺼낸다.
-- `slideglance_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 TypeSlides가 덱과
-  `Sites`로 서로 바꾼다(`slideglance_registry::part_id`, `slideglance_registry::part_at`). 빌드 단위의 종류는 `slideglance_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
+- `typeslides_registry::layout::PartRef{Master, Layout, Slide}`는 빌드 하나 안의 위치이고, `PartId`와 `PartRef`는 TypeSlides가 덱과
+  `Sites`로 서로 바꾼다(`typeslides_registry::part_id`, `typeslides_registry::part_at`). 빌드 단위의 종류는 `typeslides_registry::kinds`의 `SLIDE`, `LAYOUT`, `MASTER`다. 슬라이드와 마스터의
   키는 각자의 JSX 키이고(빌드되는 덱에서 겹치지 않는다), 슬라이드 레이아웃의 키는 `kinds::layout_key`로 마스터 키의 바이트 길이, `:`,
   마스터 키, `/`, 레이아웃 키를 잇는다. 키에는 어떤 글자든 올 수 있으므로 구분 글자 대신 길이를 앞에 두며, 서로 다른 (마스터, 레이아웃)
   쌍은 같은 키를 만들지 않고, 이 키를 다시 나누어 읽는 곳은 없다.
-- `PartKind`, `PartId`, `PartChanges`는 `slideglance_registry::part`에 있다. TypeSlides의 `PartChanges`가 담는 빌드 단위는 슬라이드
-  (`slideglance_doc::SLIDE`)이고, 레이아웃이나 마스터가 바뀌면 그 레이아웃이나 마스터를 상속하는 슬라이드를 담는다.
-- 두 빌드가 다른 슬라이드(`slideglance_doc::changes_between`, `drawn_changes_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
-  슬라이드만 읽는 비교(`Fresh`)는 빌드 옆의 `slideglance_doc::changes`가 정하고, 세션은 그 결과를 보관해 전달한다. 세션의 `Snapshot`,
+- `PartKind`, `PartId`, `PartChanges`는 `typeslides_registry::part`에 있다. TypeSlides의 `PartChanges`가 담는 빌드 단위는 슬라이드
+  (`typeslides_doc::SLIDE`)이고, 레이아웃이나 마스터가 바뀌면 그 레이아웃이나 마스터를 상속하는 슬라이드를 담는다.
+- 두 빌드가 다른 슬라이드(`typeslides_doc::changes_between`, `drawn_changes_between`)와 빌드의 슬라이드 키 색인(`SlideKeys`), 새로 만든
+  슬라이드만 읽는 비교(`Fresh`)는 빌드 옆의 `typeslides_doc::changes`가 정하고, 세션은 그 결과를 보관해 전달한다. 세션의 `Snapshot`,
   `Event`, `BuildState`는 아래의 공유 계약 타입이 된다. 숨긴 슬라이드, 슬라이드 잉크, PPTX
-  패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`(`slideglance_session::SlidesSnapshot`)와
+  패키지 이름(`PackageNames`), 연결된 쇼는 TypeSlides가 `Snapshot::product`(`typeslides_session::SlidesSnapshot`)와
   `Event::Product`(`SlidesEvent`)로 전달하고, 읽는 쪽은 다른 제품의 값을 `ForeignProduct` 오류로 거부한다.
 - 공용 패널의 `Shown`과 보기 상태(`DeckView`)는 빌드 결과와 `PartChanges`만 읽고, 그리기 예약(`DeckView::end_frame`, `share_build`)과
   캔버스의 그림 보관(`SlideCache::invalidate`, `picture_ahead`)은 빌드 단위의 키로 그림을 무효로 한다.
@@ -235,7 +235,7 @@ pub struct PartWork {
 반환한다. 오류를 공유해야 하므로 `Box`가 아닌 `Arc`로 담는다. TypeSlides에서는 배치 실패(`DeckError::Layout`)가 `kept`다. `DocError::diagnostics`는 제품의 오류에 그 답을 묻는다.
 TypeSlides는 PPTX 조립이 거부한 이유를 진단 코드로 나타내고(`KeyDuplicate`, `LayoutUnknown` 등), 빌드 오류를 진단으로 읽는 곳은 이
 코드를 받는다. `Box<dyn Error + Send + Sync>`만으로는 이 답을 물을 수 없다. 제품은 `DocError::product::<E>()`로 자기 오류를 다시 읽고,
-TypeSlides의 오류 타입은 `slideglance_doc::DeckError`다.
+TypeSlides의 오류 타입은 `typeslides_doc::DeckError`다.
 
 `Sites`는 빌드 단위의 `PartId`와 빌드 안의 위치를 서로 바꾼다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
 뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.
@@ -244,9 +244,9 @@ TypeSlides의 오류 타입은 `slideglance_doc::DeckError`다.
 영역(`areas`)은 제품이 정한 값을 담는 `PlanArea`다. `PlanArea`는 `Arc<dyn AreaValue>`이고, `AreaValue`는 `Any + Send + Sync`에 같은
 타입의 값과 같은지 보는 `same`과 원래 타입으로 다시 읽는 `as_any`를 더한다. 같음을 비교할 수 있는 타입은 모두 `AreaValue`다. 증분
 빌드와 전체 빌드를 비교하는 시험과 배치 기억이 계획을 값으로 비교하므로, 영역도 값으로 비교할 수 있어야 한다. TypeSlides의 영역은
-슬라이드 레이아웃의 개체 틀(`slideglance_registry::layout::Area`, 종류와 번호)이고, 배치는 다른 타입의 영역을 받으면 실패로
+슬라이드 레이아웃의 개체 틀(`typeslides_registry::layout::Area`, 종류와 번호)이고, 배치는 다른 타입의 영역을 받으면 실패로
 처리한다. 계획은 마스터, 슬라이드 레이아웃, 슬라이드 순서로 놓이고, 계획마다 덱 안의 위치(`PartRef`)는 TypeSlides의 빌드
-결과(`slideglance_registry::Built::plan_parts`)가 같은 순서로 담는다.
+결과(`typeslides_registry::Built::plan_parts`)가 같은 순서로 담는다.
 
 `LayoutPlan::part(order, kind, key)`는 빌드 단위의 계획을 그 단위의 `PartOrder` 위치로 찾는다. 빌드 단위의 계획은 다른 파트의
 계획 뒤에 `order` 순서로 놓이므로, 계획을 하나씩 비교하지 않고 위치로 이진 탐색한다. 계획이 없는 빌드 단위가 있어 계획 목록 안의

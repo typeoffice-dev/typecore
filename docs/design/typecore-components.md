@@ -10,8 +10,8 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 
 **TypeSlides.**
 
-- 프레젠테이션의 등록은 `slideglance_registry::PRESENTATION_COMPONENTS`(`ProductComponents`)다. `Registry::new(&PRESENTATION_COMPONENTS)`는
-  그 등록의 `bindings`(`slideglance_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 자식 묶기 표를 등록에서, 구조
+- 프레젠테이션의 등록은 `typeslides_registry::PRESENTATION_COMPONENTS`(`ProductComponents`)다. `Registry::new(&PRESENTATION_COMPONENTS)`는
+  그 등록의 `bindings`(`typeslides_model::schema::bindings()`)의 모든 행에서 컴포넌트를 만들고 자식 묶기 표를 등록에서, 구조
   컴포넌트를 프레젠테이션의 기록 묶음(`PRESENTATION_RECORDS`)에서 읽으며, `Registry::shared()`는 프로세스에 하나인 정적 값이다. 패키지 이름과 생성 타입의 이름도 이 등록에서 읽는다.
 - 구조 컴포넌트(`PRESENTATION_RECORDS.structure`, 라이브러리 컴포넌트는 `PRESENTATION_RECORDS.library`): `Presentation`, `Master`, `Layout`, `Slide`, `Notes`, `NotesMaster`, `HandoutMaster`, `Theme`,
   `ThemeOverride`, `Section`, `Chart`, `ExtendedChart`, `SmartArt`, `Diagram`, `AlternateContent`, `Choice`, `Fallback`, `Preserved`,
@@ -26,13 +26,13 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
   `plan-slide-unplanned`, `morph-unpaired`, `deck-types-stale`, `slide-title-missing`, `slide-title-duplicate`, `kit-invalid`다.
   `Registry::code`는 공유 코드와 제품의 코드에서 행을 찾는다. `Code::ALL`의 순서는 설계 표의 순서 그대로다.
 - 패키지 이름: `@slideglance/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@slideglance/library`. 두 이름은
-  `slideglance_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `slideglance-script`의
-  모듈 적재, `slideglance-registry`의 선언 생성(생성 타입 `SlideGlanceElements`, `SlideGlanceElement`, `SlideGlanceNode`, `SlideGlanceText`),
-  새 덱의 원문(`slideglance_lang::new_deck`), 덱 원문의 모든 `import`에 있다. 코드의 두 이름은 `PRESENTATION_COMPONENTS`의 `package`와
+  `typeslides_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `typeslides-script`의
+  모듈 적재, `typeslides-registry`의 선언 생성(생성 타입 `SlideGlanceElements`, `SlideGlanceElement`, `SlideGlanceNode`, `SlideGlanceText`),
+  새 덱의 원문(`typeslides_lang::new_deck`), 덱 원문의 모든 `import`에 있다. 코드의 두 이름은 `PRESENTATION_COMPONENTS`의 `package`와
   `library`이고, 그 아래 모듈 이름(`CONTENT_PART_MODULE`, `PRESERVED_MODULE`, 스크립트의 모듈 표, 카탈로그 경로)은 두 이름을 담은
   매크로(`presentation_package!`, `presentation_library!`)에 하위 경로를 이어 만든다.
 - 편리 컴포넌트, 라이브러리 컴포넌트의 계약과 디자인, 키트, 계획 파일, 슬라이드 패턴은 슬라이드를 그리는 내용이다.
-- 언어 서버의 완성 항목은 슬라이드 레이아웃 아이디와 개체 틀의 `type`, `idx`를 채운다(`slideglance_lsp::PRESENTATION_COMPLETION`,
+- 언어 서버의 완성 항목은 슬라이드 레이아웃 아이디와 개체 틀의 `type`, `idx`를 채운다(`typeslides_lsp::PRESENTATION_COMPLETION`,
   제품이 서버에 주는 `LspProduct::completion`).
 
 **TypePages.** 구조 컴포넌트는 문서, 문서 섹션, 머리글, 바닥글, 각주, 미주, 메모, 필드, 책갈피, 목차다. 문단(`P`)과 런(`R`)은

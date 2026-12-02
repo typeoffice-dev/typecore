@@ -133,7 +133,7 @@ slides read the same ink, form and name in every mark as on 16.113.4.
 `readings.json` holds every reading. `crate::shaping::vertical` in `typecore-font` reads a
 face by the forms rule, `data/extract-metrics.py` records each Office face's forms for the faces
 drawing in their stead, `split_run_by_script` and `stands_upright` in `typecore-font` give a
-mark its slot and its orientation, and `slideglance-text`'s `line_boxes` stands turned columns as
+mark its slot and its orientation, and `typeslides-text`'s `line_boxes` stands turned columns as
 horizontal lines; the tests `each_face_stands_the_marks_powerpoint_drew_in_vertical_forms`,
 `the_noto_faces_stand_the_quotes_and_colons_as_powerpoint_drew_them`,
 `a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face` and
@@ -141,6 +141,6 @@ horizontal lines; the tests `each_face_stands_the_marks_powerpoint_drew_in_verti
 tests of `east_asian_slot` (every reading of `slots` and `sweep`),
 `a_body_stands_upright_the_characters_powerpoint_stood` and
 `a_bullet_font_draws_its_character_in_either_slot` and
-`a_latin_face_without_vertical_metrics_stands_a_mark_in_its_typographic_cell` (`slideglance-text`),
+`a_latin_face_without_vertical_metrics_stands_a_mark_in_its_typographic_cell` (`typeslides-text`),
 `powerpoint_reads_a_range_coverage_by_its_last_glyphs` and
 `turned_columns_stand_where_powerpoint_drew_them_for_every_script` pin the readings.

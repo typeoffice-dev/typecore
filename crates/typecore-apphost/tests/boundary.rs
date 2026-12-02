@@ -88,7 +88,7 @@ fn dependencies() -> Vec<Dependency> {
 /// The crate depends on no app and names none: the viewer and the editor both build on it.
 #[test]
 fn the_app_host_depends_on_no_app() {
-    let apps = ["slideglance-viewer", "slideglance-embed", "slideglance-ui"];
+    let apps = ["typeslides-viewer", "typeslides-embed", "typeslides-ui"];
     for dependency in dependencies() {
         assert!(
             !apps.contains(&dependency.name.as_str()),
@@ -96,7 +96,7 @@ fn the_app_host_depends_on_no_app() {
             dependency.name
         );
     }
-    let found = named(&["slideglance_viewer", "slideglance_embed", "slideglance_ui"]);
+    let found = named(&["typeslides_viewer", "typeslides_embed", "typeslides_ui"]);
     assert!(found.is_empty(), "the app host names an app: {found:#?}");
 }
 
@@ -131,16 +131,16 @@ fn the_app_host_depends_on_no_ui_library() {
 #[test]
 fn the_app_host_reads_no_session_and_holds_no_deck() {
     let deck = [
-        "slideglance-session",
-        "slideglance-canvas",
-        "slideglance-panels",
+        "typeslides-session",
+        "typeslides-canvas",
+        "typeslides-panels",
         "typecore-look",
-        "slideglance-model",
-        "slideglance-doc",
-        "slideglance-render",
+        "typeslides-model",
+        "typeslides-doc",
+        "typeslides-render",
         "typecore-draw",
-        "slideglance-author",
-        "slideglance-pptx",
+        "typeslides-author",
+        "typeslides-pptx",
         "typecore-pdf",
     ];
     for dependency in dependencies() {
@@ -153,11 +153,11 @@ fn the_app_host_reads_no_session_and_holds_no_deck() {
     let found = named(&[
         "Session",
         "SessionThread",
-        "slideglance_session",
-        "slideglance_canvas",
-        "slideglance_panels",
+        "typeslides_session",
+        "typeslides_canvas",
+        "typeslides_panels",
         "typecore_look",
-        "slideglance_doc",
+        "typeslides_doc",
     ]);
     assert!(found.is_empty(), "the app host names a deck: {found:#?}");
 }

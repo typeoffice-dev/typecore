@@ -1,7 +1,7 @@
 //! Element identity and links: which deck element a group draws, and where
 //! a click on a group or a glyph run goes.
 //!
-//! A [`NodeKey`] is made by `slideglance-render` from the element's
+//! A [`NodeKey`] is made by `typeslides-render` from the element's
 //! provenance (the source file, the JSX element path, an explicit key, or
 //! for a read deck the part name and element path), never from the order
 //! the list was built in, so a key names the same element after an undo,

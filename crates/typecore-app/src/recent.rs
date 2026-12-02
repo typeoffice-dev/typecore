@@ -1,6 +1,6 @@
 //! The recent documents and the names the viewer shows: the list, its rows and the names
 //! are `typecore-apphost`'s, which the editor uses too, and the names an export takes are
-//! the product's (`slideglance-session`); the sentences that tell a list read as empty or not
+//! the product's (`typeslides-session`); the sentences that tell a list read as empty or not
 //! saved are the viewer's.
 
 use typecore_l10n::Message;

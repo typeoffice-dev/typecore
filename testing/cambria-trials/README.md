@@ -8,5 +8,5 @@ is absent (`SLIDEGLANCE_REQUIRE_FONTS` turns the absence into a failure), and th
 builders the trials write their equations with.
 
 Used as a dev-dependency by `typecore-math` (`tests/cambria_measured`) and
-`slideglance-text` (`tests/cambria_lines`). It keeps its own workspace, like
+`typeslides-text` (`tests/cambria_lines`). It keeps its own workspace, like
 `testing/ooxml-compare`.

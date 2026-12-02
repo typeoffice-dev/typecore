@@ -2,7 +2,7 @@
 //!
 //! Every paint is in the user space of the item it paints. SVG's
 //! `objectBoundingBox` units (a gradient or a pattern stated as fractions of
-//! the shape's box) are resolved by `slideglance-render`, which knows the
+//! the shape's box) are resolved by `typeslides-render`, which knows the
 //! box: it states the same paint in user space with the box's map in the
 //! paint's `transform`.
 

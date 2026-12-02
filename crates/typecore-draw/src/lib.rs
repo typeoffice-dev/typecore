@@ -2,7 +2,7 @@
 //!
 //! Every backend reads only the display list, so the screen, PNG, SVG and PDF draw the same thing.
 //!
-//! `slideglance-render` produces a [`DisplayList`] per slide; `typecore-svg`,
+//! `typeslides-render` produces a [`DisplayList`] per slide; `typecore-svg`,
 //! `typecore-raster` and `typecore-pdf` consume it. Each item states the
 //! final drawing: what SVG let SlideGlance 1 leave to the viewer is decided
 //! before an item is made.
@@ -15,7 +15,7 @@
 //! - A drawing used twice is two subtrees; there are no references ([`item`]), but for a
 //!   warp, which lays one drawing onto the plane a triangle at a time ([`warp`]).
 //! - Effects are filter graphs of SVG's primitives ([`filter`]).
-//! - Text is glyphs `slideglance-text` placed, never shaped again ([`text`]).
+//! - Text is glyphs `typeslides-text` placed, never shaped again ([`text`]).
 //! - Pictures map a source rectangle of pixels onto a destination ([`picture`]).
 //! - A group names the deck element it draws by a key from provenance, and
 //!   groups and glyph runs carry where a click goes ([`node`]).

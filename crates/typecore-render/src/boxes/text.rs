@@ -4,7 +4,7 @@
 //!
 //! The renderer records, for each body it draws when asked
 //! ([`Renderer::records_text`]), the character boxes
-//! `slideglance-text` reads off the drawing, in the body's frame, with the
+//! `typeslides-text` reads off the drawing, in the body's frame, with the
 //! map from that frame into its element's group. [`SlideText`] puts each
 //! body on the page through its element's group as the display list
 //! places it. A range is unioned where the words are laid out and mapped

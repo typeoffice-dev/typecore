@@ -1,7 +1,7 @@
 //! The words of the element being edited: where the caret is, what is selected and what an
 //! input method is composing, and the edits a key, typed text or a composition asks for.
 //!
-//! Every place, move and range is answered by the body `slideglance-text` laid out
+//! Every place, move and range is answered by the body `typeslides-text` laid out
 //! (`typecore_text::editing::Placed`, read through `SlideText::body`): a press picks a place
 //! with `hit`, an arrow key moves by the unit and the heading the body's writing gives it
 //! (`Writing::arrow`), Backspace and Delete take the grapheme `move_caret` steps over. Edit

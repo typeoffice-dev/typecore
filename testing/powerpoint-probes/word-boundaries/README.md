@@ -3,7 +3,7 @@
 Reads PowerPoint's own word boundaries without touching the screen: the words of a shape's
 text range (`words of text range of text frame`) through AppleScript, on one deck of Korean,
 Japanese, Simplified and Traditional Chinese, mixed and Latin texts, each in a run stating its
-language. `slideglance-text`'s editing operations (`word_at`, word movement) follow these
+language. `typeslides-text`'s editing operations (`word_at`, word movement) follow these
 readings, and `editing::tests::words` checks every case against `readings.json`.
 
 ```bash

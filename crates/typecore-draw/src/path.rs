@@ -1,7 +1,7 @@
 //! Paths: moves, lines, quadratic and cubic curves, closes.
 //!
 //! A path carries no arcs. The model's geometry states elliptical arcs
-//! (`slideglance-model`'s `PathCommand::ArcTo`), and `slideglance-render`
+//! (`typeslides-model`'s `PathCommand::ArcTo`), and `typeslides-render`
 //! turns each into cubic curves once with [`PathBuilder::arc_to`]
 //! ([`crate::curve`]), so no backend converts arcs itself and every
 //! backend draws the same curve (PDF has no arc operator).

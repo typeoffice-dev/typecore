@@ -303,7 +303,7 @@ impl Session {
     }
 
     /// [`Session::with_sources`] whose first build runs in steps
-    /// ([`slideglance_doc::Memo::build_stepping`]): it yields after the evaluation, after each
+    /// ([`typeslides_doc::Memo::build_stepping`]): it yields after the evaluation, after each
     /// part built and as the layout starts, so an owner with no thread to spare (the browser)
     /// runs it between its frames. Run to its end it makes what the build at once makes.
     pub async fn with_sources_stepping(
@@ -682,7 +682,7 @@ impl Session {
     /// evaluated and failed after it (a model error) leaves its tree, so an editor still finds
     /// where the diagnostics stand.
     ///
-    /// `slideglance_author::literal_of` and `typecore_lang::value_source` take its
+    /// `typeslides_author::literal_of` and `typecore_lang::value_source` take its
     /// [`Evaluated::root`] to find where a value written through a binding, a function
     /// parameter or a map item comes from.
     #[must_use]
@@ -1625,7 +1625,7 @@ impl Session {
         block_on(self.build_stepping());
     }
 
-    /// [`Session::build`] run in steps ([`slideglance_doc::Memo::build_stepping`]).
+    /// [`Session::build`] run in steps ([`typeslides_doc::Memo::build_stepping`]).
     async fn build_stepping(&mut self) {
         let changed = std::mem::replace(&mut self.changed, Changed::Files(BTreeSet::new()));
         let config_read = self.product.reads_config(&changed);

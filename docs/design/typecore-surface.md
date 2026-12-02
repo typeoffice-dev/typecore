@@ -9,7 +9,7 @@
 
 **TypeSlides.**
 
-- 캔버스: `slideglance_canvas::Canvas::new(pages: SlideDrawer::new(deck, options), index)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
+- 캔버스: `typeslides_canvas::Canvas::new(pages: SlideDrawer::new(deck, options), index)`, `.mode(Mode::{View, Edit, Read})`, `.zoom(Zoom)`,
   `.layout(&PageLayout)`, `.playing(Playing)`, `.ahead()`, `.show(ui, &mut CanvasState) -> CanvasOutput`.
 - 변환: `PageTransform::place(&[PageBox], Arrangement::Single, space, zoom, pan)`, `space`, `clamp_pan`, `to_screen`, `rect_to_screen`,
   `to_page`, `page_rect(PageBox)`. `to_page`는 슬라이드 밖의 점에도 답한다(끌기와 손이 닿는 범위의 클릭 판정이 이를 쓴다).

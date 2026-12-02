@@ -1,5 +1,5 @@
 //! The bounds a data file is read within, and a workbook's ZIP read inside them: the
-//! package's bounds as `slideglance_pptx`'s `ReadLimits` states them (input bytes judged before
+//! package's bounds as `typeslides_pptx`'s `ReadLimits` states them (input bytes judged before
 //! the central directory is parsed, end records, entries, the bytes a part and every part
 //! inflate to), with the cells every sheet holds together.
 

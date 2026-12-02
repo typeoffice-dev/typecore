@@ -79,7 +79,7 @@ rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
 # together so the shaper is made once per face.
 self_cell = "1.2"
 # Dictionary word segmentation of Chinese and Japanese text, for the deck glossary's term matching;
-# the compiled dictionary is the `cjk-dictionary` feature of slideglance-text.
+# the compiled dictionary is the `cjk-dictionary` feature of typeslides-text.
 icu_segmenter = { version = "2.3", default-features = false, features = ["serde"] }
 # The dictionary blob the web build installs at run time instead of compiling the data in.
 icu_provider_blob = { version = "2.3", default-features = false, features = ["alloc"] }
@@ -93,12 +93,12 @@ sha2 = "0.11.1"
 # 2026-08-20), several times SHA-256's speed on wasm32 with simd128. `no_std`, the SIMD paths of x86, arm
 # and wasm32 chosen at compile time.
 blake3 = { version = "1.8.7", default-features = false, features = ["wasm32_simd"] }
-# MS-OFFCRYPTO for `slideglance-pptx`: AES block decryption and encryption under the modes the
+# MS-OFFCRYPTO for `typeslides-pptx`: AES block decryption and encryption under the modes the
 # package code writes out itself, the hashes its key derivation names and the integrity HMAC.
 aes = "0.9.3"
 sha1 = "0.11.0"
 hmac = "0.13.0"
-# Compound files (MS-CFB) for `slideglance-pptx`: the streams of an encrypted package and of a
+# Compound files (MS-CFB) for `typeslides-pptx`: the streams of an encrypted package and of a
 # binary presentation, and the container an encrypted package is written into.
 cfb = "0.16.0"
 # The language server's message loop and the LSP types it answers in.
@@ -109,7 +109,7 @@ libtest-mimic = "0.8"
 fluent-syntax = "0.12.0"
 # JSON reading for the tests that check the layout against a probe's recorded readings.
 serde_json = "1.0.154"
-# The slides package a browser's `ppt/slides` clipboard data carries in base64 (slideglance-doc's
+# The slides package a browser's `ppt/slides` clipboard data carries in base64 (typeslides-doc's
 # clip import); the version usvg already pulls in.
 base64 = "0.23.1"
 # LaTeX to MathML, the front end of typecore-math.

@@ -35,7 +35,7 @@ use crate::{BuildState, SourceState};
 #[derive(Clone)]
 pub struct Snapshot<P> {
     /// Where the elements of the last build that succeeded were written: what
-    /// `slideglance_doc::locate` reads beside the document to name an element.
+    /// `typeslides_doc::locate` reads beside the document to name an element.
     pub sites: Option<Arc<Sites>>,
     /// The document's own font files as the last build that succeeded read them: what its text is
     /// drawn through beside its embedded faces and the app font set ([`Session::font_files`]).

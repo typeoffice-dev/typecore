@@ -10,12 +10,12 @@
 
 **TypeSlides.**
 
-- 뷰어: `slideglance_viewer::commands::CommandSpec{command, id, group, label, icon, inputs: &[Input], when: When, desktop_only}`.
+- 뷰어: `typeslides_viewer::commands::CommandSpec{command, id, group, label, icon, inputs: &[Input], when: When, desktop_only}`.
   `Input::{Chord(Chord), Click, ShapeClick, …}`, `Chord{key, command, alt, shift}`, `When{views, over_pages, needs: Need}`,
   `Group::{Presentation, View, Show}`, `MenuSpec`, `MenuRole::Help`, `ELEMENT_MENU`, `SLIDE_MENU`. 사용 가능 여부는 선언(`When`)으로 정한다.
 - 메뉴 막대: 뷰어는 자기 `MENU_BAR`를 데스크톱 앱에서 `muda`로 만든다.
 - MCP 도구의 이름은 [agent-authoring.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/agent-authoring.md)의 표를 따른다.
-- 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `slideglance_session::SLIDEGLANCE`),
+- 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `typeslides_session::SLIDEGLANCE`),
   쓰기 잠금 `.slideglance/lock`, 빌드 스크립트가 `typecore-about-build`에 넘기는 정보 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
   문서 형식.
 
@@ -113,7 +113,7 @@ pub struct EarlierIdentity {
 }
 ```
 
-제품의 값은 `slideglance_session::SLIDEGLANCE`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
+제품의 값은 `typeslides_session::SLIDEGLANCE`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
 `document_dir!`), 내보낸 파일의 기본 이름(`default_stem`), 열 수 있는 확장자(`PPTX_EXTENSIONS`), 최근 목록의 종류(`FOLDER`, `PPTX`)이고,
 이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다. 로그 파일의 이름(`log_stem`)과 창 위치 문서(`window_document`)는 앱마다 다르므로 각 앱이 자기 정체에 적는다(뷰어는 `viewer`, `viewer-window.json`). 뷰어와 편집기는 이 값에 자기 이름과 번들 식별자를 더해 정체를
 만들고(`VIEWER`, `EDITOR`), 그 값이 번들의 `Info.plist.in`과 같은지 시험으로 확인한다. 앱 자료는 앱의 정체로 만들고
