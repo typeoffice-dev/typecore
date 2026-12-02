@@ -26,8 +26,8 @@
 //! a slow target holds up no other lookup. A budget is reached by what was committed under the
 //! lock, so concurrent lookups never read past it.
 //!
-//! **Who reads.** The desktop apps read links, as PowerPoint does. The `sg` CLI and other
-//! headless callers read them only when asked (`sg render --linked-files`), since a document from
+//! **Who reads.** The desktop apps read links, as PowerPoint does. The `typeslides` CLI and other
+//! headless callers read them only when asked (`typeslides render --linked-files`), since a document from
 //! anywhere could name any file on the machine. The bytes read are drawn; no writer of a
 //! package copies them into the document.
 
