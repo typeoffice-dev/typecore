@@ -504,7 +504,7 @@ mod tests {
     use super::*;
     use crate::edit::support::apply;
 
-    const SLIDE: &str = "import { Shape, Slide, TextBox } from \"@slideglance/components\";\n\nconst brand = \"#1F4E79\";\n\n// The plan slide.\nexport default function Plan({ items }) {\n  return (\n    <Slide>\n      <Shape fill={brand} name=\"Badge\" />\n      <TextBox size={12}>Plan</TextBox>\n      {items.map((it) => (\n        <TextBox key={it}>{it}</TextBox>\n      ))}\n    </Slide>\n  );\n}\n";
+    const SLIDE: &str = "import { Shape, Slide, TextBox } from \"@typeslides/components\";\n\nconst brand = \"#1F4E79\";\n\n// The plan slide.\nexport default function Plan({ items }) {\n  return (\n    <Slide>\n      <Shape fill={brand} name=\"Badge\" />\n      <TextBox size={12}>Plan</TextBox>\n      {items.map((it) => (\n        <TextBox key={it}>{it}</TextBox>\n      ))}\n    </Slide>\n  );\n}\n";
 
     fn at(of: &str) -> usize {
         SLIDE.find(of).unwrap()
@@ -535,7 +535,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             apply(SLIDE, &patches),
-            "import { Shape, Slide, TextBox } from \"@slideglance/components\";\n\nconst brand = \"#1F4E79\";\n\nfunction Badge({ label = \"Badge\", title = \"Plan\" }: { /** Label */ label?: string; title?: string }) {\n  return (\n    <>\n      <Shape fill={brand} name={label} />\n      <TextBox size={12}>{title}</TextBox>\n    </>\n  );\n}\n\n// The plan slide.\nexport default function Plan({ items }) {\n  return (\n    <Slide>\n      <Badge />\n      {items.map((it) => (\n        <TextBox key={it}>{it}</TextBox>\n      ))}\n    </Slide>\n  );\n}\n"
+            "import { Shape, Slide, TextBox } from \"@typeslides/components\";\n\nconst brand = \"#1F4E79\";\n\nfunction Badge({ label = \"Badge\", title = \"Plan\" }: { /** Label */ label?: string; title?: string }) {\n  return (\n    <>\n      <Shape fill={brand} name={label} />\n      <TextBox size={12}>{title}</TextBox>\n    </>\n  );\n}\n\n// The plan slide.\nexport default function Plan({ items }) {\n  return (\n    <Slide>\n      <Badge />\n      {items.map((it) => (\n        <TextBox key={it}>{it}</TextBox>\n      ))}\n    </Slide>\n  );\n}\n"
         );
     }
 

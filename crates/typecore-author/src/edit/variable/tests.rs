@@ -1,7 +1,7 @@
 use super::*;
 use crate::edit::support::apply_to;
 
-const SLIDE: &str = "import { Shape, Slide } from \"@slideglance/components\";\n\nexport default (\n  <Slide>\n    <Shape fill=\"#1F4E79\" name={\"Box\"}>Brand</Shape>\n  </Slide>\n);\n";
+const SLIDE: &str = "import { Shape, Slide } from \"@typeslides/components\";\n\nexport default (\n  <Slide>\n    <Shape fill=\"#1F4E79\" name={\"Box\"}>Brand</Shape>\n  </Slide>\n);\n";
 
 fn uses() -> Vec<Use> {
     let fill = SLIDE.find("\"#1F4E79\"").unwrap();
@@ -53,7 +53,7 @@ fn a_new_variable_creates_the_module_with_its_comment_and_the_uses_import_it() {
     assert_eq!(read[0].value, Literal::String("#1F4E79".into()));
     assert_eq!(
         apply_to("slides/a.tsx", SLIDE, &patches),
-        "import { Shape, Slide } from \"@slideglance/components\";\nimport { brand } from \"../variables\";\n\nexport default (\n  <Slide>\n    <Shape fill={brand} name={brand}>{brand}</Shape>\n  </Slide>\n);\n"
+        "import { Shape, Slide } from \"@typeslides/components\";\nimport { brand } from \"../variables\";\n\nexport default (\n  <Slide>\n    <Shape fill={brand} name={brand}>{brand}</Shape>\n  </Slide>\n);\n"
     );
     // A value that is no literal of the kind is refused.
     let computed = NewVariable {

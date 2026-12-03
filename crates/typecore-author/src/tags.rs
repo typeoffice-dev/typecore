@@ -78,7 +78,7 @@ mod tests {
 
     #[test]
     fn tags_are_named_as_imported() {
-        let source = "import { KpiCard as Card } from \"../components\";\nimport { Slide } from \"@slideglance/components\";\nexport default <Slide><Card /><Loose /><lib.Badge /></Slide>;\n";
+        let source = "import { KpiCard as Card } from \"../components\";\nimport { Slide } from \"@typeslides/components\";\nexport default <Slide><Card /><Loose /><lib.Badge /></Slide>;\n";
         let tags: Vec<String> = jsx_tags("slides/a.tsx", source).into_iter().collect();
         assert_eq!(tags, ["Badge", "KpiCard", "Loose", "Slide"]);
     }

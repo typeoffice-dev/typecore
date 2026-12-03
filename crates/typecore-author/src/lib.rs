@@ -67,7 +67,7 @@ pub use keys::{
 };
 pub use library::{Product, ProductLibrary};
 pub use linking::{child_value_imports, element_type_imports};
-pub use lint::{import_in_scope, lint};
+pub use lint::{import_in_scope, lint, one_import_renamed};
 pub use provenance::{
     ArraySite, CallFacts, CallResolution, DataOrigin, Extraction, Form, Hop, LiteralSite,
     array_in_prop, array_of, called_function, data_of, extract_prop, extract_props,

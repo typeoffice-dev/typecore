@@ -25,9 +25,9 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
   나뉜다. 프레젠테이션의 코드는 `layout-unknown`, `placeholder-unpaired`, `layout-off-slide`, `plan-slide-missing`,
   `plan-slide-unplanned`, `morph-unpaired`, `deck-types-stale`, `slide-title-missing`, `slide-title-duplicate`, `kit-invalid`다.
   `Registry::code`는 공유 코드와 제품의 코드에서 행을 찾는다. `Code::ALL`의 순서는 설계 표의 순서 그대로다.
-- 패키지 이름: `@slideglance/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@slideglance/library`. 두 이름은
+- 패키지 이름: `@typeslides/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@typeslides/library`. 두 이름은
   `typeslides_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `typeslides-script`의
-  모듈 적재, `typeslides-registry`의 선언 생성(생성 타입 `SlideGlanceElements`, `SlideGlanceElement`, `SlideGlanceNode`, `SlideGlanceText`),
+  모듈 적재, `typeslides-registry`의 선언 생성(생성 타입 `TypeSlidesElements`, `TypeSlidesElement`, `TypeSlidesNode`, `TypeSlidesText`),
   새 덱의 원문(`typeslides_lang::new_deck`), 덱 원문의 모든 `import`에 있다. 코드의 두 이름은 `PRESENTATION_COMPONENTS`의 `package`와
   `library`이고, 그 아래 모듈 이름(`CONTENT_PART_MODULE`, `PRESERVED_MODULE`, 스크립트의 모듈 표, 카탈로그 경로)은 두 이름을 담은
   매크로(`presentation_package!`, `presentation_library!`)에 하위 경로를 이어 만든다.
