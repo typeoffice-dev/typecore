@@ -55,8 +55,9 @@ struct Inbox {
     fetching: bool,
     /// The context of the page's frames, which an arrival asks for the frame that takes it.
     repaint: Option<Context>,
-    /// The name of the browser's cache that keeps the font groups the user confirmed.
-    kept: &'static str,
+    /// The names of the browser's cache that keeps the font groups the user confirmed: its own,
+    /// then the names earlier versions of the product kept them under, newest first.
+    kept: &'static [&'static str],
 }
 
 /// The app font set of a page and the fetches that fill it.
@@ -83,10 +84,11 @@ pub struct Fonts {
 impl Fonts {
     /// Starts fetching the font set from the folder `base` (with or without its trailing `/`),
     /// beginning with its first face, and reads back the groups the user confirmed on an
-    /// earlier visit from the browser's cache `kept`. `hosted` indexes the faces the page's host serves; a file of it is
+    /// earlier visit from the browser's cache `kept` (its name, then the names earlier versions
+    /// kept them under, which are read and copied into it). `hosted` indexes the faces the page's host serves; a file of it is
     /// fetched, from the url the page gave and no other, when the document's text first asks for it.
     #[must_use]
-    pub fn start(base: &str, hosted: Vec<HostedFace>, kept: &'static str) -> Fonts {
+    pub fn start(base: &str, hosted: Vec<HostedFace>, kept: &'static [&'static str]) -> Fonts {
         let base: Rc<str> = match base.ends_with('/') || base.is_empty() {
             true => base.into(),
             false => format!("{base}/").into(),
@@ -554,10 +556,14 @@ async fn fetch_group(
     ctx.request_repaint();
 }
 
-/// Keeps `bytes` as `file` in the browser's cache, for the next visit. A page whose browser
-/// gives it no cache (a page not served over a secure connection) keeps nothing.
-async fn keep_file(kept: &str, base: &str, file: &str, bytes: &[u8]) {
-    let Some(cache) = kept_fonts(kept).await else {
+/// Keeps `bytes` as `file` in the browser's cache `kept` (its first name), for the next visit. A
+/// page whose browser gives it no cache (a page not served over a secure connection) keeps
+/// nothing.
+async fn keep_file(kept: &[&str], base: &str, file: &str, bytes: &[u8]) {
+    let Some(name) = kept.first() else {
+        return;
+    };
+    let Some(cache) = kept_fonts(name).await else {
         return;
     };
     let array = Uint8Array::from(bytes);
@@ -571,12 +577,23 @@ async fn keep_file(kept: &str, base: &str, file: &str, bytes: &[u8]) {
 }
 
 /// Reads back the files of the groups the user confirmed on an earlier visit, each checked
-/// against the lock again.
+/// against the lock again: from the cache's own name, else from the first earlier name that
+/// holds the file, which is then kept under the own name.
 async fn read_kept_groups(base: Rc<str>, inbox: Rc<RefCell<Inbox>>) {
     let kept = inbox.borrow().kept;
-    let Some(cache) = kept_fonts(kept).await else {
+    let mut caches = Vec::new();
+    for (index, name) in kept.iter().enumerate() {
+        // An earlier cache is opened only when the browser holds it, so none is made empty.
+        if index > 0 && !has_cache(name).await {
+            continue;
+        }
+        if let Some(cache) = kept_fonts(name).await {
+            caches.push((index, cache));
+        }
+    }
+    if caches.is_empty() {
         return;
-    };
+    }
     let Some(source) = inbox.borrow().source.clone() else {
         return;
     };
@@ -587,26 +604,48 @@ async fn read_kept_groups(base: Rc<str>, inbox: Rc<RefCell<Inbox>>) {
         .flat_map(|g| g.files.clone())
         .collect();
     for file in files {
-        let Ok(found) = JsFuture::from(cache.match_with_str(&format!("{base}{file}"))).await else {
-            continue;
-        };
-        // The cache answers with a response; the page's own `Response` is egui's.
-        let Ok(response) = found.dyn_into::<web_sys::Response>() else {
-            continue;
-        };
-        let Ok(buffer) = response.array_buffer() else {
-            continue;
-        };
-        if let Ok(bytes) = bytes(JsFuture::from(buffer).await)
-            && source.take(&file, Arc::new(bytes)).is_err()
-        {
-            // A copy that is not the pinned file is dropped from the cache.
-            let _ = JsFuture::from(cache.delete_with_str(&format!("{base}{file}"))).await;
+        let url = format!("{base}{file}");
+        for (index, cache) in &caches {
+            let Ok(found) = JsFuture::from(cache.match_with_str(&url)).await else {
+                continue;
+            };
+            // The cache answers with a response; the page's own `Response` is egui's.
+            let Ok(response) = found.dyn_into::<web_sys::Response>() else {
+                continue;
+            };
+            let Ok(buffer) = response.array_buffer() else {
+                continue;
+            };
+            let Ok(bytes) = bytes(JsFuture::from(buffer).await) else {
+                continue;
+            };
+            let shared = Arc::new(bytes);
+            if source.take(&file, Arc::clone(&shared)).is_err() {
+                // A copy that is not the pinned file is dropped from the cache.
+                let _ = JsFuture::from(cache.delete_with_str(&url)).await;
+                continue;
+            }
+            if *index > 0 {
+                keep_file(kept, &base, &file, &shared).await;
+            }
+            break;
         }
     }
     if let Some(ctx) = &inbox.borrow().repaint {
         ctx.request_repaint();
     }
+}
+
+/// Whether the browser holds the cache `name`.
+async fn has_cache(name: &str) -> bool {
+    let Some(caches) = web_sys::window().and_then(|w| w.caches().ok()) else {
+        return false;
+    };
+    JsFuture::from(caches.has(name))
+        .await
+        .ok()
+        .and_then(|held| held.as_bool())
+        .unwrap_or(false)
 }
 
 /// The browser's cache `kept` of the confirmed groups, or `None` where the browser gives the
