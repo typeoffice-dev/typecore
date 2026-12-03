@@ -486,12 +486,11 @@ impl Session {
     ) -> Result<Self, SessionError> {
         let kept = product.folder();
         let watch = FolderWatch::new(root, kept)?;
-        let files = Sources::read_folder(root, kept.kept, ASSET_BUDGET).map_err(|error| {
-            SessionError::Io {
+        let files = Sources::read_folder(root, Some(&kept.own()), kept.kept, ASSET_BUDGET)
+            .map_err(|error| SessionError::Io {
                 path: root.to_path_buf(),
                 error,
-            }
-        })?;
+            })?;
         let using = match lock {
             Some(_) => Use::Write,
             None => Use::View,

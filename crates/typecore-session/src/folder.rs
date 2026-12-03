@@ -2,12 +2,17 @@
 //! write lock, the watch's socket and the history, the hidden files a document reads, and the
 //! app data folder's name, whose lower case starts the names a browser keeps a document under.
 
+use typecore_doc::OwnFolder;
+
 /// What a product keeps in a document folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DocumentFolder {
     /// The folder inside a document folder that holds the write lock, the socket and the
     /// history.
     pub document_dir: &'static str,
+    /// The names earlier versions of the product gave that folder, newest first: one is read
+    /// while the folder is absent, and the first writing open moves it to the folder's name.
+    pub earlier_dirs: &'static [&'static str],
     /// The hidden files a document reads, by document path; every other hidden entry is left
     /// out of its files.
     pub kept: &'static [&'static str],
@@ -21,6 +26,25 @@ impl DocumentFolder {
     #[must_use]
     pub fn lock_file(&self) -> String {
         format!("{}/lock", self.document_dir)
+    }
+
+    /// The lock files of the earlier folders, which a writer holds too while a document may
+    /// still be opened by an app of an earlier version.
+    #[must_use]
+    pub fn earlier_lock_files(&self) -> Vec<String> {
+        self.earlier_dirs
+            .iter()
+            .map(|dir| format!("{dir}/lock"))
+            .collect()
+    }
+
+    /// The folder and its earlier names, as the folder's reading takes them.
+    #[must_use]
+    pub fn own(&self) -> OwnFolder {
+        OwnFolder {
+            name: self.document_dir,
+            earlier: self.earlier_dirs,
+        }
     }
 
     /// What the names a browser keeps a document under start with: the app data folder's name
@@ -54,6 +78,7 @@ mod tests {
     fn the_browser_names_start_with_the_lower_case_app_data_folder() {
         let folder = DocumentFolder {
             document_dir: ".type-app",
+            earlier_dirs: &[],
             kept: &[],
             data_folder: "TypeApp",
         };

@@ -21,6 +21,8 @@ use std::sync::Arc;
 
 use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::OwnFolder;
 use crate::{Files, is_module};
 
 /// The texts of a document's files as a query reads them, by borrow: a query over an owner's
@@ -115,18 +117,24 @@ impl Sources {
         out
     }
 
-    /// Reads the document folder `root` as [`read_folder`](crate::read_folder)
-    /// does with the hidden files `kept`, releasing files past `budget` as it goes, so no more
-    /// than the budget and one file are held at once.
+    /// Reads the document folder `root` as [`read_folder_in`](crate::read_folder_in)
+    /// does with the product's own folder `own` and the hidden files `kept`, releasing files
+    /// past `budget` as it goes, so no more than the budget and one file are held at once.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn read_folder(root: &Path, kept: &[&str], budget: usize) -> io::Result<Self> {
+    pub fn read_folder(
+        root: &Path,
+        own: Option<&OwnFolder>,
+        kept: &[&str],
+        budget: usize,
+    ) -> io::Result<Self> {
         let mut out = Sources::with_source(
             Arc::new(FolderSource {
                 root: root.to_path_buf(),
+                own: own.map(|own| (*own, own.read_from(root))),
             }),
             budget,
         );
-        crate::visit_folder(root, kept, |path, bytes| {
+        crate::visit_folder(root, own, kept, |path, bytes| {
             let module = is_module(&path);
             out.put_file(path, bytes);
             if !module {
@@ -297,12 +305,17 @@ impl DocumentFiles for Sources {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FolderSource {
     pub root: PathBuf,
+    /// The product's own folder and the folder its files were read from.
+    pub own: Option<(OwnFolder, &'static str)>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AssetSource for FolderSource {
     fn read(&self, path: &str) -> Result<Vec<u8>, String> {
-        crate::read_deck_file(&self.root, path).map_err(|e| e.to_string())
+        let read = self
+            .own
+            .map_or_else(|| path.to_string(), |(own, from)| own.read_path(path, from));
+        crate::read_deck_file(&self.root, &read).map_err(|e| e.to_string())
     }
 }
 

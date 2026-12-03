@@ -21,6 +21,7 @@ mod linked;
 mod memo;
 mod model;
 mod modules;
+mod own_folder;
 mod picture;
 mod placed;
 mod product;
@@ -55,6 +56,7 @@ pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use memo::{FontsSeen, Memo, STUB_MIN_BYTES, Work};
 pub use model::DocumentModel;
 pub use modules::{ModuleIndexError, ModuleIndexes};
+pub use own_folder::OwnFolder;
 pub use picture::pixel_size;
 pub use placed::{DiagnosticPlace, ElementDescription, PlacedDiagnostic};
 pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
@@ -92,8 +94,16 @@ pub fn skipped_in_document_folder(name: &str) -> bool {
 /// ([`skipped_in_document_folder`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_folder(root: &Path, kept: &[&str]) -> io::Result<Files> {
+    read_folder_in(root, None, kept)
+}
+
+/// Reads a document folder as [`read_folder`] does, the kept files inside the product's own
+/// folder `own` read from an earlier folder while the folder is absent
+/// ([`OwnFolder::read_from`]), under their own paths.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_folder_in(root: &Path, own: Option<&OwnFolder>, kept: &[&str]) -> io::Result<Files> {
     let mut out = BTreeMap::new();
-    visit_folder(root, kept, |path, bytes| {
+    visit_folder(root, own, kept, |path, bytes| {
         out.insert(path, bytes);
     })?;
     Ok(out)
@@ -103,13 +113,16 @@ pub fn read_folder(root: &Path, kept: &[&str]) -> io::Result<Files> {
 #[cfg(not(target_arch = "wasm32"))]
 fn visit_folder(
     root: &Path,
+    own: Option<&OwnFolder>,
     kept: &[&str],
     mut visit: impl FnMut(String, Vec<u8>),
 ) -> io::Result<()> {
     let deck = confine::DeckRoot::new(root)?;
+    let from = own.map(|own| (own, own.read_from(root)));
     for &kept in kept {
-        if root.join(kept).is_file() {
-            visit(kept.to_string(), deck.read(kept)?);
+        let read = from.map_or_else(|| kept.to_string(), |(own, from)| own.read_path(kept, from));
+        if root.join(&read).is_file() {
+            visit(kept.to_string(), deck.read(&read)?);
         }
     }
     deck.walk(skipped_in_document_folder, visit)

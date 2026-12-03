@@ -351,6 +351,7 @@ mod tests {
     /// The folder the tests read: its document folder and the hidden files it keeps.
     const FOLDER: DocumentFolder = DocumentFolder {
         document_dir: ".document",
+        earlier_dirs: &[],
         kept: &[".document/config.json", ".document/plan.json"],
         data_folder: "Document",
     };

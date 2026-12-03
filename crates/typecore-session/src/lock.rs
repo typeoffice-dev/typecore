@@ -13,6 +13,11 @@
 //! changed, which a writer's own write of its name causes after it holds the lock; only a writer
 //! asking at the instant a view opens is refused as by another writer.
 //!
+//! A product that renamed the folder ([`DocumentFolder::earlier_dirs`]) moves an earlier folder to
+//! its name when it takes the lock, unless an app of the earlier version holds that folder's lock,
+//! and holds the earlier folder's lock as well while that version may still open the document, so
+//! neither version writes the document while the other does.
+//!
 //! The document folder is not trusted: a view reads the lock file only when it is a regular file,
 //! opened without following a link and without waiting on a pipe, and reads at most
 //! [`HOLDER_BYTES`] of it.
@@ -62,7 +67,15 @@ impl Holder {
     /// so names no one.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn of(root: &Path, folder: &DocumentFolder) -> Option<Self> {
-        let file = open_regular(&root.join(folder.lock_file()))?;
+        std::iter::once(folder.lock_file())
+            .chain(folder.earlier_lock_files())
+            .find_map(|lock| Holder::of_file(&root.join(lock)))
+    }
+
+    /// The holder of the lock file at `path`, read without taking the lock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn of_file(path: &Path) -> Option<Self> {
+        let file = open_regular(path)?;
         match file.try_lock_shared() {
             // No writer holds the lock: a name the file still holds is a crashed writer's.
             Ok(()) => None,
@@ -138,45 +151,78 @@ fn open_regular(path: &Path) -> Option<File> {
 #[derive(Debug)]
 pub struct WriteLock {
     file: File,
+    /// The earlier folders' lock files, held with the folder's own.
+    earlier: Vec<File>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl WriteLock {
     /// Takes the write lock of the document folder `root`, in the product's `folder`.
     pub fn acquire(root: &Path, folder: &DocumentFolder) -> Result<Self, SessionError> {
-        let path = root.join(folder.lock_file());
-        let io = |error| SessionError::Io {
-            path: path.clone(),
-            error,
-        };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(io)?;
-        }
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(io)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => {
-                let mut text = String::new();
-                file.read_to_string(&mut text).map_err(io)?;
+        // An app of an earlier version that holds its folder's lock is writing the document:
+        // the folder is not moved from under it.
+        for lock in folder.earlier_lock_files() {
+            let path = root.join(lock);
+            if let Some(file) = open_regular(&path)
+                && let Err(TryLockError::WouldBlock) = file.try_lock_shared()
+            {
                 return Err(SessionError::Locked {
-                    holder: Holder::read(&text),
+                    holder: Holder::of_file(&path),
                 });
             }
-            Err(TryLockError::Error(error)) => return Err(io(error)),
         }
-        file.set_len(0).map_err(io)?;
-        file.seek(SeekFrom::Start(0)).map_err(io)?;
-        file.write_all(Holder::this().write().as_bytes())
-            .and_then(|()| file.flush())
-            .map_err(io)?;
-        Ok(WriteLock { file })
+        let own = folder.own();
+        own.move_earlier(root).map_err(|error| SessionError::Io {
+            path: root.join(own.name),
+            error,
+        })?;
+        let file = take(&root.join(folder.lock_file()))?;
+        // An earlier folder that is a link leads out of the document: no lock is made there.
+        let earlier = folder
+            .earlier_dirs
+            .iter()
+            .filter(|dir| std::fs::symlink_metadata(root.join(dir)).map_or(true, |m| m.is_dir()))
+            .map(|dir| take(&root.join(dir).join("lock")))
+            .collect::<Result<_, _>>()?;
+        Ok(WriteLock { file, earlier })
     }
+}
+
+/// The lock file at `path` taken and named as this process's, its folder made when missing;
+/// refused with the holder named when another session holds it.
+#[cfg(not(target_arch = "wasm32"))]
+fn take(path: &Path) -> Result<File, SessionError> {
+    let io = |error| SessionError::Io {
+        path: path.to_path_buf(),
+        error,
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io)?;
+    }
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(io)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            let mut text = String::new();
+            file.read_to_string(&mut text).map_err(io)?;
+            return Err(SessionError::Locked {
+                holder: Holder::read(&text),
+            });
+        }
+        Err(TryLockError::Error(error)) => return Err(io(error)),
+    }
+    file.set_len(0).map_err(io)?;
+    file.seek(SeekFrom::Start(0)).map_err(io)?;
+    file.write_all(Holder::this().write().as_bytes())
+        .and_then(|()| file.flush())
+        .map_err(io)?;
+    Ok(file)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -185,6 +231,9 @@ impl Drop for WriteLock {
         // The holder line goes with the lock. Closing the file releases the lock itself,
         // whether or not clearing the line succeeds, so its failure changes nothing.
         let _ = self.file.set_len(0);
+        for file in &self.earlier {
+            let _ = file.set_len(0);
+        }
     }
 }
 
@@ -198,6 +247,7 @@ mod tests {
     /// The folder the tests keep the lock in.
     const FOLDER: DocumentFolder = DocumentFolder {
         document_dir: ".document",
+        earlier_dirs: &[],
         kept: &[],
         data_folder: "Document",
     };
@@ -250,6 +300,60 @@ mod tests {
                 tab_opened: None,
             })
         );
+    }
+
+    /// The folder of a product that renamed it from `.earlier`.
+    const RENAMED: DocumentFolder = DocumentFolder {
+        document_dir: ".document",
+        earlier_dirs: &[".earlier"],
+        kept: &[],
+        data_folder: "Document",
+    };
+
+    /// A document folder that holds only the earlier folder, with a file in it.
+    fn earlier_deck(name: &str) -> PathBuf {
+        let root = deck(name);
+        std::fs::remove_dir_all(root.join(".document")).unwrap();
+        std::fs::create_dir_all(root.join(".earlier")).unwrap();
+        std::fs::write(root.join(".earlier/config.json"), b"{}").unwrap();
+        root
+    }
+
+    #[test]
+    fn a_writer_moves_the_earlier_folder_and_holds_both_locks() {
+        let root = earlier_deck("moved");
+        let lock = WriteLock::acquire(&root, &RENAMED).unwrap();
+        assert_eq!(
+            std::fs::read(root.join(".document/config.json")).unwrap(),
+            b"{}"
+        );
+        assert!(!root.join(".earlier/config.json").exists());
+        // An app of the earlier version finds its own folder's lock held.
+        let earlier = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.join(".earlier/lock"))
+            .unwrap();
+        assert!(matches!(earlier.try_lock(), Err(TryLockError::WouldBlock)));
+        assert_eq!(
+            Holder::of(&root, &RENAMED).map(|h| h.pid),
+            Some(std::process::id())
+        );
+        drop(lock);
+        assert_eq!(Holder::of(&root, &RENAMED), None);
+    }
+
+    #[test]
+    fn an_earlier_app_holding_its_lock_keeps_the_folder_where_it_is() {
+        let root = earlier_deck("earlier-writer");
+        let _theirs = held(&root.join(".earlier/lock"), "pid 9\nprogram old-editor\n");
+        let refused = WriteLock::acquire(&root, &RENAMED);
+        assert!(
+            matches!(&refused, Err(SessionError::Locked { holder: Some(h) }) if h.pid == 9),
+            "{refused:?}"
+        );
+        assert!(root.join(".earlier/config.json").exists());
+        assert!(!root.join(".document").exists());
     }
 
     #[cfg(unix)]
