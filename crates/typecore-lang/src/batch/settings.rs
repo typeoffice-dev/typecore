@@ -167,7 +167,7 @@ fn combo_name(axes: &BTreeMap<String, String>) -> String {
     }
 }
 
-/// Reads `.slideglance/batch.json` of `files` and the data it names, and checks them.
+/// Reads the batch settings file of `files` and the data it names, and checks them.
 pub fn prepare(
     product: &dyn ProductLang,
     files: &Files,
