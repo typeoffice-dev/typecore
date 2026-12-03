@@ -354,6 +354,7 @@ mod tests {
         earlier_dirs: &[],
         kept: &[".document/config.json", ".document/plan.json"],
         data_folder: "Document",
+        earlier_data_folders: &[],
     };
 
     #[test]
