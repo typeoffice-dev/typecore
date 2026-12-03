@@ -253,11 +253,11 @@ impl App {
 }
 
 /// What the status bar says of `holder`, the program writing the document: 「편집기에서 고치는
-/// 중」 for the product's editor, whose lock files name it `editor_program`, else the program
-/// as its lock file names it.
+/// 중」 for the product's editor, whose lock files name it one of `editor_programs` (its program
+/// file name now and the names earlier versions had), else the program as its lock file names it.
 #[must_use]
-pub fn writer_message(holder: &Holder, editor_program: &str) -> Message {
-    let args = match holder.program == editor_program {
+pub fn writer_message(holder: &Holder, editor_programs: &[&str]) -> Message {
+    let args = match editor_programs.contains(&holder.program.as_str()) {
         true => Args::new().message("name", Message::from(APP_STATUS_EDITOR_NAME)),
         false => Args::new().text("name", &holder.program),
     };
