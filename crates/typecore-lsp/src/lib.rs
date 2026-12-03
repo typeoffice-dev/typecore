@@ -232,6 +232,22 @@ pub fn serve_product<P: LspProduct>(
     server.run(&built)
 }
 
+/// `method` named under `prefix` when it is named after one of the `earlier` prefixes.
+fn current_method(method: &str, prefix: &str, earlier: &[&str]) -> Option<String> {
+    earlier
+        .iter()
+        .find_map(|e| method.strip_prefix(e))
+        .map(|name| format!("{prefix}{name}"))
+}
+
+/// The client's settings under `section`, else under the first of the `earlier` sections they
+/// hold.
+fn settings_section<'a>(settings: &'a Value, section: &str, earlier: &[&str]) -> Option<&'a Value> {
+    std::iter::once(section)
+        .chain(earlier.iter().copied())
+        .find_map(|name| settings.get(name))
+}
+
 fn capabilities<P: LspProduct>(product: &P) -> ServerCapabilities {
     let answers = |method: &str| product.server_requests().iter().any(|r| r.method == method);
     ServerCapabilities {
@@ -432,7 +448,14 @@ impl<P: LspProduct> Server<'_, P> {
         )))
     }
 
-    fn request(&mut self, request: Request) -> Result<(), ServeError> {
+    fn request(&mut self, mut request: Request) -> Result<(), ServeError> {
+        if let Some(method) = current_method(
+            &request.method,
+            self.product.method_prefix(),
+            self.product.earlier_method_prefixes(),
+        ) {
+            request.method = method;
+        }
         let id = request.id.clone();
         // A part is drawn on the document's build thread, which answers when it is done.
         if request.method == format!("{}render", self.product.method_prefix()) {
@@ -524,7 +547,11 @@ impl<P: LspProduct> Server<'_, P> {
             }
             DidChangeConfiguration::METHOD => {
                 if let Ok(p) = serde_json::from_value::<DidChangeConfigurationParams>(n.params)
-                    && let Some(s) = p.settings.get(self.product.settings_section())
+                    && let Some(s) = settings_section(
+                        &p.settings,
+                        self.product.settings_section(),
+                        self.product.earlier_settings_sections(),
+                    )
                     && let Ok(settings) = serde_json::from_value::<Settings>(s.clone())
                 {
                     self.settings = settings;
@@ -537,5 +564,40 @@ impl<P: LspProduct> Server<'_, P> {
             _ => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod earlier_names {
+    use super::*;
+
+    #[test]
+    fn a_method_named_after_an_earlier_prefix_is_answered_under_the_prefix() {
+        let earlier = ["before/", "older/"];
+        assert_eq!(
+            current_method("before/render", "now/", &earlier).as_deref(),
+            Some("now/render")
+        );
+        assert_eq!(
+            current_method("older/catalog", "now/", &earlier).as_deref(),
+            Some("now/catalog")
+        );
+        assert_eq!(current_method("now/render", "now/", &earlier), None);
+        assert_eq!(current_method("textDocument/hover", "now/", &earlier), None);
+    }
+
+    #[test]
+    fn the_earlier_settings_section_is_read_while_the_section_is_absent() {
+        let earlier = serde_json::json!({ "before": { "fonts": "a" } });
+        assert_eq!(
+            settings_section(&earlier, "now", &["before"]),
+            Some(&serde_json::json!({ "fonts": "a" }))
+        );
+        let both = serde_json::json!({ "now": { "fonts": "b" }, "before": { "fonts": "a" } });
+        assert_eq!(
+            settings_section(&both, "now", &["before"]),
+            Some(&serde_json::json!({ "fonts": "b" }))
+        );
+        assert_eq!(settings_section(&both, "other", &[]), None);
     }
 }

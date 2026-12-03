@@ -84,6 +84,17 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     /// What the server's own methods are named after (`<prefix>built`, `<prefix>render`,
     /// `<prefix>allowedChildren`).
     fn method_prefix(&self) -> &'static str;
+    /// The prefixes earlier versions of the product named its methods after, newest first: a
+    /// request named after one is answered as the method of that name under
+    /// [`method_prefix`](Self::method_prefix), for one release.
+    fn earlier_method_prefixes(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// The settings sections earlier versions of the product read, newest first: read while the
+    /// client's settings hold no [`settings_section`](Self::settings_section), for one release.
+    fn earlier_settings_sections(&self) -> &'static [&'static str] {
+        &[]
+    }
     /// A new, empty analysis.
     fn analyser(&self) -> Self::Analyser;
     /// The analysis of `files` (`changed` since the last), with the layout report and the
