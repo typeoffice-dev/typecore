@@ -160,7 +160,7 @@ impl Code {
 
     /// Whether TypeScript already reports the same mistake in an editor that runs tsserver:
     /// the language server sends such a code only when the client asks for it
-    /// (`slideglance.reportTypeExpressible`); the CLI and MCP always do.
+    /// (its `reportTypeExpressible` setting); the CLI and MCP always do.
     pub fn type_expressible(self) -> bool {
         self.spec().type_expressible
     }
