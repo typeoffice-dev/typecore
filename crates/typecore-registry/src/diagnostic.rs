@@ -261,6 +261,7 @@ codes! {
     BatchValueType = "batch-value-type", Error, Data, false, core;
     BatchNameDuplicate = "batch-name-duplicate", Error, Data, false, core;
     BatchRangeBelow = "batch-range-below", Warning, Data, false, core;
+    ImportRenamed = "import-renamed", Warning, Source, false, core;
     LintImportScope = "lint-import-scope", Error, Source, false, core;
     LintStatementSubset = "lint-statement-subset", Warning, Source, false, core;
     LintExpressionSubset = "lint-expression-subset", Warning, Source, false, core;

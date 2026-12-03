@@ -2,7 +2,7 @@ use super::*;
 use crate::edit::support::apply_to;
 
 const THEME: &str = "export const brand = \"#1F4E79\";\nexport const accent = brand;\n";
-const SLIDE: &str = "import { Shape } from \"@slideglance/components\";\nimport { brand } from \"../theme\";\nimport { accent as tone } from \"../theme\";\n\nfunction Card({ fill = brand }) {\n  const style = { fill };\n  return <Card2 fill={style.fill}>{brand}</Card2>;\n}\n\nfunction Card2({ fill, children }) {\n  return <Shape fill={fill} name={tone}>{children}</Shape>;\n}\n\nexport default <Card />;\n";
+const SLIDE: &str = "import { Shape } from \"@typeslides/components\";\nimport { brand } from \"../theme\";\nimport { accent as tone } from \"../theme\";\n\nfunction Card({ fill = brand }) {\n  const style = { fill };\n  return <Card2 fill={style.fill}>{brand}</Card2>;\n}\n\nfunction Card2({ fill, children }) {\n  return <Shape fill={fill} name={tone}>{children}</Shape>;\n}\n\nexport default <Card />;\n";
 
 fn modules() -> Vec<(&'static str, &'static str)> {
     vec![("theme.ts", THEME), ("slides/a.tsx", SLIDE)]

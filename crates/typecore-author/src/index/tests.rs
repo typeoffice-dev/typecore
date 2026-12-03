@@ -18,7 +18,7 @@ fn a_relative_import_resolves_by_extension_and_index_and_stays_in_the_deck() {
     );
     assert_eq!(resolve_import("deck.tsx", "../outside", exists), None);
     assert_eq!(
-        resolve_import("deck.tsx", "@slideglance/components", exists),
+        resolve_import("deck.tsx", "@typeslides/components", exists),
         None
     );
 }

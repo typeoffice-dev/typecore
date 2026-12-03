@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn a_name_joins_the_import_of_its_source_or_a_new_line() {
         let same = |s: &str| s == "./variables";
-        let module = "import { Slide } from \"@slideglance/components\";\nimport { brand } from \"./variables\";\n\nexport default <Slide />;\n";
+        let module = "import { Slide } from \"@typeslides/components\";\nimport { brand } from \"./variables\";\n\nexport default <Slide />;\n";
         let joined = apply(
             module,
             &[import_name("a.tsx", module, "accent", "./variables", &same)
@@ -157,14 +157,14 @@ mod tests {
             ),
             "// typecore: imported\nimport { x } from \"./variables\";\nexport default 1;\n"
         );
-        let other = "import { Slide } from \"@slideglance/components\";\nconst accent = 1;\n";
+        let other = "import { Slide } from \"@typeslides/components\";\nconst accent = 1;\n";
         let line = apply(
             other,
             &[import_name("a.tsx", other, "brand", "./variables", &same)
                 .unwrap()
                 .unwrap()],
         );
-        assert!(line.starts_with("import { Slide } from \"@slideglance/components\";\nimport { brand } from \"./variables\";\n"), "{line}");
+        assert!(line.starts_with("import { Slide } from \"@typeslides/components\";\nimport { brand } from \"./variables\";\n"), "{line}");
         assert!(import_name("a.tsx", other, "accent", "./variables", &same).is_err());
     }
 }

@@ -24,7 +24,9 @@ use oxc::ast::ast::{
 use oxc::diagnostics::Severity;
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType, Span};
-use typecore_registry::{Code, Diagnostic, ProductComponents, Source};
+use typecore_registry::{
+    Applicability, Code, Diagnostic, Fix, ProductComponents, Source, SourceEdit,
+};
 
 use crate::position;
 use crate::provenance::literal_value;
@@ -63,6 +65,42 @@ pub fn lint(path: &str, source: &str, components: &ProductComponents) -> Vec<Dia
         lint.top_level(statement);
     }
     lint.found
+}
+
+/// The `import-renamed` warnings of a document's modules as the one warning the document has:
+/// the first module's place, every module's edits in its fix. Every other diagnostic stays.
+pub fn one_import_renamed(found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut out = Vec::with_capacity(found.len());
+    let mut renamed: Option<(usize, usize)> = None;
+    for diagnostic in found {
+        if diagnostic.code != Code::ImportRenamed {
+            out.push(diagnostic);
+            continue;
+        }
+        match renamed {
+            None => {
+                renamed = Some((out.len(), 1));
+                out.push(diagnostic);
+            }
+            Some((at, count)) => {
+                renamed = Some((at, count + 1));
+                if let (Some(fix), Some(more)) = (
+                    out[at].fixes.first_mut(),
+                    diagnostic.fixes.into_iter().next(),
+                ) {
+                    fix.edits.extend(more.edits);
+                }
+            }
+        }
+    }
+    if let Some((at, count)) = renamed.filter(|(_, count)| *count > 1) {
+        let first = &mut out[at];
+        first.message = format!(
+            "{} ({count} imports of earlier package names)",
+            first.message
+        );
+    }
+    out
 }
 
 /// Whether `specifier`, imported by the module at `path`, is an entry an authored module may
@@ -216,7 +254,8 @@ impl Lint<'_> {
                     for s in i.specifiers.iter().flatten() {
                         let local = s.local().name.to_string();
                         if let ImportDeclarationSpecifier::ImportSpecifier(spec) = s
-                            && i.source.value == self.components.package
+                            && self.components.resolve_specifier(&i.source.value)
+                                == self.components.package
                             && spec.imported.name() == "data"
                         {
                             self.data.functions.insert(local.clone());
@@ -458,6 +497,35 @@ impl Lint<'_> {
     }
 
     fn import_scope(&mut self, specifier: &str, span: Span) {
+        let resolved = self.components.resolve_specifier(specifier);
+        if resolved != specifier {
+            let inner = Span::new(span.start + 1, span.end - 1);
+            let at = self.at(inner);
+            let edit = SourceEdit {
+                file: at.file.clone(),
+                line: at.line,
+                column: at.column,
+                end_line: at.end_line,
+                end_column: at.end_column,
+                text: resolved.to_string(),
+                create: false,
+                delete: false,
+            };
+            self.found.push(
+                Diagnostic::new(
+                    Code::ImportRenamed,
+                    format!("{specifier:?} is an earlier name of {resolved:?}, which it builds as"),
+                )
+                .actual(specifier)
+                .expected([resolved.to_string()])
+                .at(Some(self.at(span)))
+                .fix(Fix {
+                    title: "import the package by its name".to_string(),
+                    edits: vec![edit],
+                    applicability: Applicability::MachineApplicable,
+                }),
+            );
+        }
         if import_in_scope(self.path, specifier, self.components) {
             return;
         }

@@ -433,8 +433,11 @@ impl Resolver for Modules {
         _attributes: Option<ImportAttributes<'js>>,
     ) -> rquickjs::Result<String> {
         let product = self.0.borrow().product;
+        // A component module is named by the package it is, an alias by the package it stands
+        // for: its own relative imports then resolve inside that package, and an alias and the
+        // package are one module.
         if component(product, name).is_some() || design_error(product, name).is_some() {
-            return Ok(name.to_string());
+            return Ok(product.components().resolve_specifier(name).into_owned());
         }
         let not_found = || rquickjs::Error::new_resolving(base, name);
         let mut graph = self.0.borrow_mut();

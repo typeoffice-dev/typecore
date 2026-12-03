@@ -197,7 +197,7 @@ fn data_names(program: &Program<'_>, components: &ProductComponents) -> Vec<Stri
     let mut out = Vec::new();
     for s in &program.body {
         if let Statement::ImportDeclaration(i) = s
-            && i.source.value == components.package
+            && components.resolve_specifier(&i.source.value) == components.package
         {
             for spec in i.specifiers.iter().flatten() {
                 if let ImportDeclarationSpecifier::ImportSpecifier(s) = spec
