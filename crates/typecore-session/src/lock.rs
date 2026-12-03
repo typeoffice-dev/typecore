@@ -206,6 +206,11 @@ fn take(path: &Path) -> Result<File, SessionError> {
     };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(io)?;
+        // The lock's own folder inside the document is a folder, not a link that would put the
+        // lock file somewhere outside the document.
+        if !std::fs::symlink_metadata(dir).map_err(io)?.is_dir() {
+            return Err(not_regular());
+        }
     }
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && !meta.file_type().is_file()
@@ -219,7 +224,14 @@ fn take(path: &Path) -> Result<File, SessionError> {
     #[cfg(unix)]
     options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     let mut file = options.open(path).map_err(io)?;
-    if !file.metadata().map_err(io)?.is_file() {
+    let meta = file.metadata().map_err(io)?;
+    if !meta.is_file() {
+        return Err(not_regular());
+    }
+    // A hard link shares its data with another name: writing the holder line would change that
+    // other file too.
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&meta) > 1 {
         return Err(not_regular());
     }
     match file.try_lock() {
@@ -316,6 +328,29 @@ mod tests {
             Err(SessionError::Io { .. })
         ));
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_is_a_hard_link_or_in_a_linked_folder_is_refused() {
+        let root = deck("hard");
+        let target = root.join("elsewhere.txt");
+        std::fs::write(&target, "kept").unwrap();
+        std::fs::hard_link(&target, root.join(FOLDER.lock_file())).unwrap();
+        assert!(WriteLock::acquire(&root, &FOLDER).is_err());
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
+
+        let root = deck("linked-folder");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("lock"), "kept").unwrap();
+        std::fs::remove_dir_all(root.join(FOLDER.document_dir)).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(FOLDER.document_dir)).unwrap();
+        assert!(WriteLock::acquire(&root, &FOLDER).is_err());
+        assert_eq!(
+            std::fs::read_to_string(outside.join("lock")).unwrap(),
+            "kept"
+        );
     }
 
     #[test]
