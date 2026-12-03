@@ -1,4 +1,4 @@
-//! A filter graph built primitive by primitive, and the pieces SlideGlance
+//! A filter graph built primitive by primitive, and the pieces TypeSlides
 //! 1's effects share: a disc dilation, a disc erosion, an alpha painted in a
 //! colour.
 

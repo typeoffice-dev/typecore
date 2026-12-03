@@ -1,4 +1,4 @@
-//! The cartesian chart family: bar and column, line, area, scatter and bubble (SlideGlance
+//! The cartesian chart family: bar and column, line, area, scatter and bubble (TypeSlides
 //! 1's `cartesian.rs`).
 
 pub(crate) mod area;

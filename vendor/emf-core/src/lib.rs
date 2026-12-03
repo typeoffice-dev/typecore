@@ -33,7 +33,7 @@
 //! [MS-EMFPLUS]: https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-emfplus/5f92c789-64f2-46b5-9ed4-15a9bb0946c6
 //! [OSP]: https://go.microsoft.com/fwlink/?LinkId=214445
 
-// Patched for SlideGlance: the record handlers name their record number for
+// Patched for TypeSlides: the record handlers name their record number for
 // the `tracing` spans alone, which the workspace builds without.
 #![cfg_attr(not(feature = "tracing"), allow(unused_variables))]
 #![allow(

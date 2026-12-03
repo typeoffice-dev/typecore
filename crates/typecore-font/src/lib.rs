@@ -1,4 +1,4 @@
-//! Fonts for SlideGlance: the faces a deck is measured and drawn in, the chain that picks one
+//! Fonts for TypeSlides: the faces a deck is measured and drawn in, the chain that picks one
 //! for every run, shaping, and advance measurement.
 //!
 //! The faces read are the deck's own (embedded and from its `fonts/` folder), the faces

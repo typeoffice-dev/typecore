@@ -23,7 +23,7 @@ What PowerPoint 16.114 reads:
 - In any other language there is no dictionary. East Asian letters (Hangul, Han and kana alike)
   run together (`한글日本語カナ漢字`), Latin letters with digits (`abc123`, `10km`), and a run of
   punctuation is one word (`!?`, `...`, `」·`); a change between those classes ends a word
-  (`SlideGlance|로`, `2024|년`). Fullwidth letters and fullwidth digits are classes of their own.
+  (`TypeSlides|로`, `2024|년`). Fullwidth letters and fullwidth digits are classes of their own.
 - `'`, `’` and `-` between two letters join them (`don't`, `O’Neil`, `e-mail`), `.` and `,` between
   two digits (`3.14`, `1,000`); `a.b.c`, `x_y`, `a/b` and dashes divide.
 - The white space after a word, an ideographic space included, is part of it.

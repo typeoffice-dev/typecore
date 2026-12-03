@@ -384,7 +384,7 @@ impl App {
     }
 
     /// Draws `page` over the view, in place of the page already over it: what the commands
-    /// 「설정」, 「SlideGlance Viewer 정보」 and 「키보드 바로 가기」 do, and what a link to a
+    /// 「설정」, 「TypeSlides Viewer 정보」 and 「키보드 바로 가기」 do, and what a link to a
     /// section of the settings does (「설정에서 끄기」 opens 글꼴).
     pub fn open_page(&mut self, page: Page) {
         if self.page != Some(page) {

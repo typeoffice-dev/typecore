@@ -307,7 +307,7 @@ fn arc_points(from: (f64, f64), arc: &ArcSegment, points: &mut Vec<(f64, f64)>) 
         sweep -= TAU;
     }
     // DrawingML arc angles are visual angles, the direction of a point from
-    // the centre, so the arc is cut into equal visual steps, as SlideGlance
+    // the centre, so the arc is cut into equal visual steps, as TypeSlides
     // 1 cut it: the first and last steps of a flat ellipse set the direction
     // a line along the path starts and ends in.
     let visual = |t: f64| libm::atan2(ry * libm::sin(t), rx * libm::cos(t));
