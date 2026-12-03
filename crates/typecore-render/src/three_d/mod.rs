@@ -1,4 +1,4 @@
-//! `a:scene3d` and `a:sp3d` drawn as `PowerPoint` draws them (SlideGlance
+//! `a:scene3d` and `a:sp3d` drawn as `PowerPoint` draws them (TypeSlides
 //! 1's `three_d/`).
 //!
 //! A 3D shape is a face seen through a camera and lit by a rig:

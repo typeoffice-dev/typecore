@@ -3,7 +3,7 @@
 //! family, `a:alphaMod`, `a:fillOverlay`) as one filter over the picture
 //! (SlideGlance 1's `blip_effects.rs`).
 //!
-//! The stages run in the order of OOXML's image colour stack as SlideGlance
+//! The stages run in the order of OOXML's image colour stack as TypeSlides
 //! 1 ran them, each reading the one before; an absent stage is skipped. The
 //! filter works in sRGB. It is laid on a group around the picture alone,
 //! apart from the element's own effects, so the two chains stay independent.

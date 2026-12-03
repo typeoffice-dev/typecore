@@ -2,7 +2,7 @@
 //!
 //! Numbers are written in the shortest form that reads back as the same
 //! `f64`, with no decimal point on an integral value and `-0` written as
-//! `0`, so the same display list always gives the same bytes (SlideGlance
+//! `0`, so the same display list always gives the same bytes (TypeSlides
 //! 1's `geometry/fmt.rs`).
 
 use std::fmt;

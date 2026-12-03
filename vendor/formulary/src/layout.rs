@@ -1303,7 +1303,7 @@ fn script_shifts(ctx: &Ctx, _base: &MathBox, subs: &[&MathBox], sups: &[&MathBox
         } else {
             ctx.constant(c.superscript_shift_up())
         };
-        // SlideGlance patch: PowerPoint raises a superscript by
+        // TypeSlides patch: PowerPoint raises a superscript by
         // SuperscriptShiftUp alone and never by the base's ascent less
         // SuperscriptBaselineDropMax, so the baseline-drop term is not applied.
         sup_shift = preferred;
@@ -1316,7 +1316,7 @@ fn script_shifts(ctx: &Ctx, _base: &MathBox, subs: &[&MathBox], sups: &[&MathBox
     // Subscript shift below the baseline (v in TeX terms).
     let mut sub_shift = 0.0_f32;
     if !subs.is_empty() {
-        // SlideGlance patch: PowerPoint lowers a subscript by
+        // TypeSlides patch: PowerPoint lowers a subscript by
         // SubscriptShiftDown alone and never by the base's descent plus
         // SubscriptBaselineDropMin, so the baseline-drop term is not applied.
         sub_shift = ctx.constant(c.subscript_shift_down());

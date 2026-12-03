@@ -61,7 +61,7 @@ impl BlipEffects {
 
 impl Paints<'_> {
     /// The colour effects of `blip` and its `a:alphaModFix` opacity, from 0
-    /// to 1. An effect missing a colour it needs is dropped, as SlideGlance
+    /// to 1. An effect missing a colour it needs is dropped, as TypeSlides
     /// 1's parser dropped it.
     pub fn blip_effects(&self, blip: &a::Blip) -> Result<(BlipEffects, f64), RenderError> {
         type C = a::BlipChoiceChoice;

@@ -89,7 +89,7 @@ impl<'a> Subtable4<'a> {
                         return None;
                     }
 
-                    // Patched for SlideGlance: the sum is taken modulo 65536,
+                    // Patched for TypeSlides: the sum is taken modulo 65536,
                     // as the OpenType `cmap` format 4 specification states.
                     // Upstream read the glyph id as `i16` and dropped every
                     // id from 32768, so Batang's 尾 (glyph 32952) was missing.

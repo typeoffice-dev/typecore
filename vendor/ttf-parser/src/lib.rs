@@ -34,7 +34,7 @@ Font parsing starts with a [`Face`].
 
 #![no_std]
 #![forbid(unsafe_code)]
-// Patched for SlideGlance: the published sources predate this lint, which
+// Patched for TypeSlides: the published sources predate this lint, which
 // a path dependency reports where a registry one is capped.
 #![allow(mismatched_lifetime_syntaxes)]
 #![warn(missing_docs)]
@@ -446,7 +446,7 @@ impl Transform {
     /// Creates a new rotation transform.
     #[inline]
     pub fn new_rotate(angle: f32) -> Self {
-        // Patched for SlideGlance: libm on every target, so the transform is
+        // Patched for TypeSlides: libm on every target, so the transform is
         // the same natively and in wasm32.
         let cc = libm::cosf(angle * core::f32::consts::PI);
         let ss = libm::sinf(angle * core::f32::consts::PI);

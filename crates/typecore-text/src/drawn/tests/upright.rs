@@ -1,5 +1,5 @@
 //! A body standing its East Asian characters upright: each in its cell,
-//! turned back a quarter, a `kumimoji` run's digits two to a row (SlideGlance
+//! turned back a quarter, a `kumimoji` run's digits two to a row (TypeSlides
 //! 1's `emit_cjk_upright` and `kumimoji` tests), for Korean, Japanese,
 //! Simplified and Traditional Chinese alike.
 

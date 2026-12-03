@@ -10,7 +10,7 @@
 //! giving alpha to transparency or any other primitive is unbounded, and the
 //! filter keeps its region.
 //!
-//! Only [`FilterKind::Effect`] filters are cut: their graphs are SlideGlance's
+//! Only [`FilterKind::Effect`] filters are cut: their graphs are TypeSlides's
 //! own, and every one ends in what its source drew. An SVG picture's filter keeps
 //! its region as the picture states it.
 

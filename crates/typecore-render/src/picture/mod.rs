@@ -1,4 +1,4 @@
-//! `p:pic`: a picture drawn into its frame, as one keyed group (SlideGlance
+//! `p:pic`: a picture drawn into its frame, as one keyed group (TypeSlides
 //! 1's `image.rs`).
 //!
 //! The picture is laid in the frame's own box: stretched into `a:stretch`'s
