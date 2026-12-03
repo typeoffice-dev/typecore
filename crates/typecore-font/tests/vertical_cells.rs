@@ -7,7 +7,7 @@
 //! The faces are PowerPoint for Mac's, which this repository may use but
 //! not distribute, so every case reads them from where Office installs
 //! them and is ignored with the reason where they are absent, unless
-//! `SLIDEGLANCE_REQUIRE_FONTS` is set. CJK equality: each rule is checked
+//! `TYPECORE_REQUIRE_FONTS` is set. CJK equality: each rule is checked
 //! in a Japanese, a Korean, a Simplified and a Traditional Chinese face.
 
 use libtest_mimic::{Arguments, Failed, Trial};
@@ -22,7 +22,12 @@ use typecore_font::{
 const DFONTS: &str = "/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts";
 
 fn face_path(file: &str) -> String {
-    std::env::var("SLIDEGLANCE_DFONTS").unwrap_or_else(|_| DFONTS.to_string()) + "/" + file
+    typecore_font::env::DFONTS
+        .get()
+        .and_then(|v| v.into_string().ok())
+        .unwrap_or_else(|| DFONTS.to_string())
+        + "/"
+        + file
 }
 
 fn load(file: &str) -> Result<FontFace, Failed> {
@@ -178,7 +183,7 @@ fn slug(family: &str) -> String {
 
 fn main() {
     let args = Arguments::from_args();
-    let required = std::env::var_os("SLIDEGLANCE_REQUIRE_FONTS").is_some();
+    let required = typecore_font::env::REQUIRE_FONTS.is_set();
     let mut trials = Vec::new();
     for (family, file, cell) in CELLS {
         let name = format!("upright_punctuation_steps_one_cell_in_{}", slug(family));

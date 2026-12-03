@@ -1,5 +1,5 @@
 //! Font files for the integration tests: the repository's fixtures first, then the app font
-//! cache that `scripts/fetch-fonts.py` fills (`$SLIDEGLANCE_FONTS`, or `target/fonts` at the
+//! cache that `scripts/fetch-fonts.py` fills (`$TYPECORE_FONTS`, or `target/fonts` at the
 //! repository root).
 
 use std::path::PathBuf;
@@ -11,7 +11,9 @@ pub fn root() -> PathBuf {
 
 /// The directory the app font set is cached in.
 pub fn app_font_dir() -> PathBuf {
-    std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(|| root().join("target/fonts"), PathBuf::from)
+    typecore_font::env::FONTS
+        .get()
+        .map_or_else(|| root().join("target/fonts"), PathBuf::from)
 }
 
 /// The bytes of `name`, a fixture or a file of the app font set.

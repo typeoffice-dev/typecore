@@ -5,7 +5,7 @@
 # the lazy_faces test of typecore-font fails until the two agree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-fonts=${SLIDEGLANCE_FONTS:-target/fonts}
+fonts=${TYPECORE_FONTS:-target/fonts}
 out=$(mktemp)
 trap 'rm -f -- "${out:?}"' EXIT
 cargo run -q -p typecore-font --example font_coverage -- "$fonts" > "$out"

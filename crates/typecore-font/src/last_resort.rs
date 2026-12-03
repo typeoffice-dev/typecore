@@ -68,7 +68,7 @@ mod tests {
     use crate::app_fonts::{AppFonts, DirectorySource, LAST_RESORT_FAMILIES};
 
     fn faces() -> Vec<Arc<FontFace>> {
-        let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+        let dir = crate::env::FONTS.get().map_or_else(
             || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
             std::path::PathBuf::from,
         );

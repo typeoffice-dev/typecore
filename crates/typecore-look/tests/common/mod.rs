@@ -13,12 +13,12 @@ use typecore_l10n::{Key, Language, Localizer, ResourceFile, Resources, ScreenTex
 use typecore_look::widgets::{RecentTexts, StartTexts};
 use typecore_look::{Icon, IconSize, Scale, rasterize};
 
-/// The app font set under `$SLIDEGLANCE_FONTS` (`scripts/fetch-fonts.py` in
+/// The app font set under `$TYPECORE_FONTS` (`scripts/fetch-fonts.py` in
 /// `slideglance-builder` fetches it).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn app_fonts() -> Arc<AppFonts> {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map(PathBuf::from).expect(
-        "SLIDEGLANCE_FONTS names the app font set; run slideglance-builder's scripts/fetch-fonts.py",
+    let dir = typecore_font::env::FONTS.get().map(PathBuf::from).expect(
+        "TYPECORE_FONTS names the app font set; run slideglance-builder's scripts/fetch-fonts.py",
     );
     let fonts = AppFonts::new(DirectorySource::new(dir)).expect("the app font set's lock reads");
     assert!(

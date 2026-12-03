@@ -10,7 +10,7 @@
 //! The first case builds the subtable itself and always runs; the second
 //! reads Batang from PowerPoint for Mac's bundle, a face this repository
 //! may not ship, and is ignored with the reason where it is absent unless
-//! `SLIDEGLANCE_REQUIRE_FONTS` is set.
+//! `TYPECORE_REQUIRE_FONTS` is set.
 
 use libtest_mimic::{Arguments, Failed, Trial};
 use ttf_parser::cmap::Subtable4;
@@ -71,7 +71,7 @@ fn batang() -> Result<(), Failed> {
 
 fn main() {
     let args = Arguments::from_args();
-    let required = std::env::var_os("SLIDEGLANCE_REQUIRE_FONTS").is_some();
+    let required = typecore_font::env::REQUIRE_FONTS.is_set();
     let absent = !std::path::Path::new(BATANG).exists();
     if absent && !args.list {
         println!("batang_carries_its_high_glyph_ids: ignored, {BATANG} is not on this machine");

@@ -125,10 +125,10 @@ fn pieces(drawn: &DrawnBody) -> Vec<&DrawnPiece> {
     drawn.lines.iter().flat_map(|l| &l.pieces).collect()
 }
 
-/// A file of the app font set (`$SLIDEGLANCE_FONTS`, or `target/fonts` at
+/// A file of the app font set (`$TYPECORE_FONTS`, or `target/fonts` at
 /// the repository root).
 fn app_font(name: &str) -> typecore_font::FontFace {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+    let dir = typecore_font::env::FONTS.get().map_or_else(
         || std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/fonts")),
         std::path::PathBuf::from,
     );

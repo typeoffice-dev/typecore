@@ -107,7 +107,7 @@ fn a_failure_names_the_folder_a_directory_source_reads() {
 
 #[test]
 fn a_set_over_the_fetched_folder_reads_a_face() {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+    let dir = crate::env::FONTS.get().map_or_else(
         || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
         std::path::PathBuf::from,
     );
@@ -157,7 +157,7 @@ fn a_checked_set_over_an_empty_source_is_refused() {
 
 #[test]
 fn a_checked_set_over_the_fetched_folder_is_kept() {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+    let dir = crate::env::FONTS.get().map_or_else(
         || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
         std::path::PathBuf::from,
     );
@@ -245,7 +245,7 @@ fn every_font_file_has_a_group_and_the_essential_set_is_the_one_the_apps_ship() 
 
 #[test]
 fn the_sizes_the_lock_states_are_the_fetched_files_sizes() {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+    let dir = crate::env::FONTS.get().map_or_else(
         || std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
         std::path::PathBuf::from,
     );

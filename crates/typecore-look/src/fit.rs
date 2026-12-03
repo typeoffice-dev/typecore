@@ -15,7 +15,7 @@ use egui::{FontDefinitions, FullOutput, Pos2, Rect, Shape};
 use typecore_font::{AppFonts, DirectorySource};
 use typecore_l10n::Language;
 
-/// The UI fonts of the pseudo language, read from the app font set `$SLIDEGLANCE_FONTS`
+/// The UI fonts of the pseudo language, read from the app font set `$TYPECORE_FONTS`
 /// names: the chain `typecore-look` makes ([`crate::ui_fonts`]: Selawik, the Noto
 /// Sans CJK faces and STIX Two Math, and the bold family), which draws every language a test
 /// draws in. A width measured with no font says nothing about a width on screen.
@@ -25,9 +25,10 @@ use typecore_l10n::Language;
 /// When the variable is not set or the set's lock does not read.
 #[must_use]
 pub fn ui_fonts() -> FontDefinitions {
-    let dir = std::env::var_os("SLIDEGLANCE_FONTS")
+    let dir = typecore_font::env::FONTS
+        .get()
         .map(PathBuf::from)
-        .expect("SLIDEGLANCE_FONTS names the app font set");
+        .expect("TYPECORE_FONTS names the app font set");
     let app = AppFonts::new(DirectorySource::new(dir)).expect("the app font set's lock reads");
     crate::ui_fonts(&app, Language::Pseudo).definitions
 }

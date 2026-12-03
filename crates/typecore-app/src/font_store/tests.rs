@@ -10,11 +10,12 @@ use typecore_font::AppFontSource;
 use super::FontStore;
 use crate::font_fetch::FetchFailure;
 
-/// The app font set every test reads its bytes from, from `$SLIDEGLANCE_FONTS`.
+/// The app font set every test reads its bytes from, from `$TYPECORE_FONTS`.
 fn app_fonts_dir() -> PathBuf {
-    std::env::var_os("SLIDEGLANCE_FONTS")
+    typecore_font::env::FONTS
+        .get()
         .map(PathBuf::from)
-        .expect("SLIDEGLANCE_FONTS names the app font set")
+        .expect("TYPECORE_FONTS names the app font set")
 }
 
 /// An empty folder of its own in the system's temporary folder.
