@@ -1,7 +1,7 @@
 # A fork of crates.io formulary 0.3.0 by Jeffrey T. Peckham (Ophymx),
 # https://github.com/ophymx/formulary, MIT OR Apache-2.0; both licence
 # texts are kept beside this manifest and travel in the package. Published
-# under its own name so the slideglance crates on crates.io depend on the
+# under its own name so the TypeCORE crates on crates.io depend on the
 # code they are tested with: a [patch.crates-io] applies only inside this
 # workspace. Changes from the published source: `script_shifts` in
 # src/layout.rs shifts sub- and superscripts by SubscriptShiftDown /
@@ -27,10 +27,10 @@ edition = "2021"
 rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 authors = ["Jeffrey T. Peckham (Ophymx)", "Taehwan Kwag <dev@simplecore.kr>"]
-description = "Native MathML Core layout (a fork of formulary 0.3.0 with PowerPoint's script placement), for slideglance"
+description = "Native MathML Core layout (a fork of formulary 0.3.0 with PowerPoint's script placement), for TypeCORE"
 keywords = ["mathml", "math", "layout", "typesetting"]
 categories = ["mathematics", "text-processing"]
-repository = "https://github.com/SlideGlance/slideglance"
+repository = "https://github.com/typeoffice-dev/typecore"
 include = ["src/**/*.rs", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
 
 # The crate this one forks, which scripts/dependency-audit.py compares its version with.
