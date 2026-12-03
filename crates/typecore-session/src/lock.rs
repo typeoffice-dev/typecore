@@ -278,6 +278,7 @@ mod tests {
         earlier_dirs: &[],
         kept: &[],
         data_folder: "Document",
+        earlier_data_folders: &[],
     };
 
     #[test]
@@ -373,6 +374,7 @@ mod tests {
         earlier_dirs: &[".earlier"],
         kept: &[],
         data_folder: "Document",
+        earlier_data_folders: &[],
     };
 
     /// A document folder that holds only the earlier folder, with a file in it.

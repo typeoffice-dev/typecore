@@ -51,7 +51,7 @@ pub fn packaged_fonts(exe: &Path) -> Option<PathBuf> {
 /// and the groups fetched on confirmation kept in the app data's font folder; `None` when the
 /// lock does not read.
 pub fn font_store(identity: &AppIdentity, dir: Option<PathBuf>) -> Option<FontStore> {
-    let fetched = AppData::system(*identity).map(|data| data.dir().join(FETCHED_FOLDER));
+    let fetched = AppData::system(*identity).map(|data| data.carried(FETCHED_FOLDER));
     FontStore::desktop(dir, fetched)
         .map_err(|why| log::warn!("the app font set's lock does not read: {why}"))
         .ok()

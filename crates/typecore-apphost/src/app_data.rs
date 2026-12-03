@@ -233,14 +233,54 @@ impl AppData {
         &self.dir
     }
 
-    fn read(&self, name: &str) -> Result<Option<String>, AppDataError> {
-        match std::fs::read(self.dir.join(name)) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .map(Some)
-                .map_err(|_| AppDataError::NotText),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(AppDataError::Io(e)),
+    /// The folder `name` in the app data folder. While it is not there and the folder of an
+    /// earlier identity beside it holds one, that one is moved in first; when the move fails it
+    /// is answered where it is, so its contents stay read.
+    #[must_use]
+    pub fn carried(&self, name: &str) -> PathBuf {
+        let path = self.dir.join(name);
+        if std::fs::symlink_metadata(&path).is_ok() {
+            return path;
         }
+        let Some(earlier) = self
+            .earlier_dirs()
+            .map(|dir| dir.join(name))
+            .find(|dir| std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()))
+        else {
+            return path;
+        };
+        match std::fs::create_dir_all(&self.dir).and_then(|()| std::fs::rename(&earlier, &path)) {
+            Ok(()) => path,
+            // The earlier folder cannot be moved (another program holds it, the volume is read
+            // only): its contents are read where they are.
+            Err(_) => earlier,
+        }
+    }
+
+    /// The folders of the earlier identities beside the app data folder, newest first.
+    fn earlier_dirs(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let parent = self.dir.parent();
+        self.identity
+            .earlier
+            .iter()
+            .filter_map(move |earlier| parent.map(|p| p.join(earlier.data_folder)))
+    }
+
+    /// The document `name`: the app data folder's copy, else the first copy an earlier
+    /// identity's folder holds, which is read until the document is saved under this one.
+    fn read(&self, name: &str) -> Result<Option<String>, AppDataError> {
+        for dir in std::iter::once(self.dir.clone()).chain(self.earlier_dirs()) {
+            match std::fs::read(dir.join(name)) {
+                Ok(bytes) => {
+                    return String::from_utf8(bytes)
+                        .map(Some)
+                        .map_err(|_| AppDataError::NotText);
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(AppDataError::Io(e)),
+            }
+        }
+        Ok(None)
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), AppDataError> {
@@ -269,10 +309,19 @@ impl AppData {
         storage().ok().map(|_| AppData { identity })
     }
 
+    /// The document `name`: its key's value, else the first value an earlier identity's key
+    /// holds, which is read until the document is saved under this one.
     fn read(&self, name: &str) -> Result<Option<String>, AppDataError> {
-        storage()?
-            .get_item(&key(&self.identity, name))
-            .map_err(|e| AppDataError::Storage(format!("{e:?}")))
+        let storage = storage()?;
+        for key in keys(&self.identity, name) {
+            let found = storage
+                .get_item(&key)
+                .map_err(|e| AppDataError::Storage(format!("{e:?}")))?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
     }
 
     fn write(&self, name: &str, text: &str) -> Result<(), AppDataError> {
@@ -296,6 +345,20 @@ fn storage() -> Result<web_sys::Storage, AppDataError> {
 #[cfg(any(target_arch = "wasm32", test))]
 fn key(identity: &AppIdentity, name: &str) -> String {
     format!("{}/{name}", identity.data_folder)
+}
+
+/// The storage keys the document `name` is read from: its own, then each earlier identity's,
+/// newest first.
+#[cfg(any(target_arch = "wasm32", test))]
+fn keys(identity: &AppIdentity, name: &str) -> Vec<String> {
+    std::iter::once(key(identity, name))
+        .chain(
+            identity
+                .earlier
+                .iter()
+                .map(|earlier| format!("{}/{name}", earlier.data_folder)),
+        )
+        .collect()
 }
 
 /// What a window tells of the app data, one bar per document at most: the documents read as
@@ -383,6 +446,7 @@ impl<M> DataNotices<M> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::identity::EarlierIdentity;
     use crate::test_app::TEST_APP;
 
     #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -576,6 +640,64 @@ mod tests {
     #[test]
     fn a_browser_keeps_each_document_under_the_app_data_folders_name() {
         assert_eq!(key(&TEST_APP, "recent.json"), "TestApp/recent.json");
+    }
+
+    /// The test app as a version that kept its data under `TestAppBefore`.
+    const RENAMED: AppIdentity = AppIdentity {
+        earlier: &[EarlierIdentity {
+            data_folder: "TestAppBefore",
+            document_dir: ".test-app-before",
+        }],
+        ..TEST_APP
+    };
+
+    /// A scratch system data folder holding the renamed app's folder and the earlier one.
+    fn renamed(name: &str) -> (PathBuf, AppData) {
+        let system = std::env::temp_dir().join(format!(
+            "typecore-app-renamed-{name}-{}",
+            std::process::id()
+        ));
+        if system.exists() {
+            std::fs::remove_dir_all(&system).unwrap();
+        }
+        std::fs::create_dir_all(system.join("TestAppBefore")).unwrap();
+        let data = AppData::new(RENAMED, system.join(RENAMED.data_folder));
+        (system, data)
+    }
+
+    #[test]
+    fn a_document_is_read_from_the_earlier_folder_until_it_is_saved() {
+        let (system, data) = renamed("read");
+        std::fs::write(system.join("TestAppBefore/probe.json"), "before").unwrap();
+        assert_eq!(data.read("probe.json").unwrap().as_deref(), Some("before"));
+        data.write("probe.json", "now").unwrap();
+        assert_eq!(data.read("probe.json").unwrap().as_deref(), Some("now"));
+        let before = std::fs::read_to_string(system.join("TestAppBefore/probe.json")).unwrap();
+        assert_eq!(before, "before");
+        assert_eq!(data.read("absent.json").unwrap(), None);
+        std::fs::remove_dir_all(&system).unwrap();
+    }
+
+    #[test]
+    fn a_folder_of_the_earlier_app_data_is_moved_in_once() {
+        let (system, data) = renamed("carried");
+        std::fs::create_dir_all(system.join("TestAppBefore/fonts")).unwrap();
+        std::fs::write(system.join("TestAppBefore/fonts/a.ttf"), b"face").unwrap();
+        let fonts = data.carried("fonts");
+        assert_eq!(fonts, data.dir().join("fonts"));
+        assert_eq!(std::fs::read(fonts.join("a.ttf")).unwrap(), b"face");
+        assert!(!system.join("TestAppBefore/fonts").exists());
+        assert_eq!(data.carried("fonts"), fonts);
+        assert_eq!(data.carried("logs"), data.dir().join("logs"));
+        std::fs::remove_dir_all(&system).unwrap();
+    }
+
+    #[test]
+    fn a_browser_reads_the_earlier_key_after_its_own() {
+        assert_eq!(
+            keys(&RENAMED, "recent.json"),
+            ["TestApp/recent.json", "TestAppBefore/recent.json"]
+        );
     }
 
     #[test]

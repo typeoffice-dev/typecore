@@ -191,15 +191,19 @@ impl BrowserFolder {
         Ok(files)
     }
 
-    /// The name of the Web Locks lock of the document: the same folder always takes the same name,
+    /// The names of the Web Locks lock of the document, each with its holder key, its own first,
+    /// then the names an earlier version's tab takes for the same folder: the same folder always takes the same name,
     /// so two tabs writing one folder never miss each other; two folders of one name are taken
     /// for one, and the second is refused with the first named.
-    fn lock_name(&self) -> String {
-        let kind = match self.kind {
+    fn lock_names(&self) -> Vec<(String, String)> {
+        self.folder.lock_names(self.kind_name(), &self.name)
+    }
+
+    fn kind_name(&self) -> &'static str {
+        match self.kind {
             Kind::Local => "local",
             Kind::Private => "private",
-        };
-        self.folder.lock_name(kind, &self.name)
+        }
     }
 
     /// Every file of the folder with its handle, by document path.
@@ -443,8 +447,14 @@ impl BrowserPoll {
     }
 }
 
-/// The document's Web Locks lock, held while it lives.
+/// The document's Web Locks lock, held while it lives: its own name and the names an earlier
+/// version's tab would take for the same folder.
 pub struct BrowserLock {
+    held: Vec<Held>,
+}
+
+/// One Web Locks lock held.
+struct Held {
     /// Ends the lock's callback, which lets the lock go.
     release: Function,
     /// The local storage key of the holder record.
@@ -454,7 +464,7 @@ pub struct BrowserLock {
 }
 
 impl BrowserLock {
-    /// Takes the lock of `folder` at once, or says who holds it.
+    /// Takes the lock of `folder` at once under each of its names, or says who holds one.
     ///
     /// # Errors
     ///
@@ -462,7 +472,26 @@ impl BrowserLock {
     /// (its title and when it took the lock); [`SessionError::Browser`] when the browser has
     /// no Web Locks.
     pub async fn take(folder: &BrowserFolder) -> Result<BrowserLock, SessionError> {
-        let name = folder.lock_name();
+        let mut lock = BrowserLock { held: Vec::new() };
+        for (name, key) in folder.lock_names() {
+            match Held::take(&name, key.clone()).await? {
+                Some(held) => lock.held.push(held),
+                // The names already held go with `lock`.
+                None => {
+                    return Err(SessionError::Locked {
+                        holder: holder_record(&key),
+                    });
+                }
+            }
+        }
+        Ok(lock)
+    }
+}
+
+impl Held {
+    /// The lock `name` taken at once with its holder recorded under `key`, or `None` when
+    /// another tab holds it.
+    async fn take(name: &str, key: String) -> Result<Option<Held>, SessionError> {
         // Answers whether the lock was granted; its own resolve ends the hold.
         let answer: Rc<RefCell<Option<Function>>> = Rc::default();
         let release: Rc<RefCell<Option<Function>>> = Rc::default();
@@ -481,34 +510,31 @@ impl BrowserLock {
         }) as Box<dyn FnMut(JsValue) -> Promise>);
         let options = Object::new();
         Reflect::set(&options, &"ifAvailable".into(), &JsValue::TRUE)
-            .map_err(|e| browser(&name, &e))?;
+            .map_err(|e| browser(name, &e))?;
         // The request's own promise settles when the lock is let go; nothing waits for it.
-        let _ = request_lock(&name, &options, callback.as_ref().unchecked_ref());
+        let _ = request_lock(name, &options, callback.as_ref().unchecked_ref());
         let got = JsFuture::from(granted)
             .await
-            .map_err(|e| browser(&name, &e))?
+            .map_err(|e| browser(name, &e))?
             .as_bool()
             .unwrap_or(false);
-        let key = folder.folder.holder_key(&name);
         if !got {
-            return Err(SessionError::Locked {
-                holder: holder_record(&key),
-            });
+            return Ok(None);
         }
         let release = release
             .borrow_mut()
             .take()
-            .ok_or_else(|| browser_message(&name, "the lock was granted without a hold"))?;
+            .ok_or_else(|| browser_message(name, "the lock was granted without a hold"))?;
         write_holder_record(&key);
-        Ok(BrowserLock {
+        Ok(Some(Held {
             release,
             key,
             _callback: callback,
-        })
+        }))
     }
 }
 
-impl Drop for BrowserLock {
+impl Drop for Held {
     fn drop(&mut self) {
         if let Some(storage) = window().and_then(|w| w.local_storage().ok().flatten()) {
             // A record left behind names a holder the next refusal would not find holding.
@@ -563,7 +589,8 @@ fn write_holder_record(key: &str) {
 }
 
 /// The root of the origin private file system's document folders, named by the product's
-/// storage prefix.
+/// storage prefix; while the browser holds none of that name, the first root an earlier version
+/// kept (read and written where it is, as the browser moves no folder), else a new one.
 async fn private_root(folder: &DocumentFolder) -> Result<FileSystemDirectoryHandle, SessionError> {
     let root_name = &folder.storage_prefix();
     let navigator = window()
@@ -573,6 +600,12 @@ async fn private_root(folder: &DocumentFolder) -> Result<FileSystemDirectoryHand
         .await
         .map_err(|e| browser(root_name, &e))?
         .unchecked_into();
+    for name in std::iter::once(root_name.clone()).chain(folder.earlier_storage_prefixes()) {
+        // A root that is not there answers NotFoundError; the next name is tried.
+        if let Ok(found) = directory(&root, &name, false, &name).await {
+            return Ok(found);
+        }
+    }
     directory(&root, root_name, true, root_name).await
 }
 

@@ -89,7 +89,7 @@ pub struct AppIdentity {
     pub default_stem: &'static str,
     pub open_extensions: &'static [&'static str],
     pub recent_kinds: &'static [RecentKind],
-    /// Earlier identities whose data a first start reads once.
+    /// Earlier identities, newest first, whose app data is read while this identity holds none.
     pub earlier: &'static [EarlierIdentity],
     /// The stem of the app's log files in its app data folder.
     pub log_stem: &'static str,
@@ -106,14 +106,14 @@ pub struct RecentKind {
     pub folder: bool,
 }
 
-/// An identity an app had before, read once on a first start under the new identity.
+/// An identity an app had before, read under the new identity until it keeps its own.
 pub struct EarlierIdentity {
     pub data_folder: &'static str,
     pub document_dir: &'static str,
 }
 ```
 
-제품의 값은 `typeslides_session::SLIDEGLANCE`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
+제품의 값은 `typeslides_session::TYPESLIDES`에 있다. 앱 자료 폴더(`data_folder`), 문서 폴더 안의 폴더(`document_dir`,
 `document_dir!`), 내보낸 파일의 기본 이름(`default_stem`), 열 수 있는 확장자(`PPTX_EXTENSIONS`), 최근 목록의 종류(`FOLDER`, `PPTX`)이고,
 이전 정체(`earlier`)는 이름을 바꿀 때 첫 행과 함께 만든다. 로그 파일의 이름(`log_stem`)과 창 위치 문서(`window_document`)는 앱마다 다르므로 각 앱이 자기 정체에 적는다(뷰어는 `viewer`, `viewer-window.json`). 뷰어와 편집기는 이 값에 자기 이름과 번들 식별자를 더해 정체를
 만들고(`VIEWER`, `EDITOR`), 그 값이 번들의 `Info.plist.in`과 같은지 시험으로 확인한다. 앱 자료는 앱의 정체로 만들고
@@ -121,6 +121,12 @@ pub struct EarlierIdentity {
 `<data_folder>/<이름>` 키에 문서를 둔다. 최근 목록 파일은 종류를 이름으로 적고, 정체에 없는 이름이 하나라도 있으면 목록 전체를 읽지 못한
 것으로 처리한다. 브라우저가 문서 폴더를 두는 이름(개인 폴더, 잠금 이름, 잠금 보유자 키)은 `data_folder`를 ASCII 소문자로 바꾼
 접두사로 시작한다(`DocumentFolder::storage_prefix`).
+
+이전 정체가 있으면 앱 자료 문서는 새 정체의 사본이 없는 동안 이전 정체의 폴더(브라우저에서는 이전 키)에서 읽고, 저장은 새 정체에만
+한다. 받은 글꼴처럼 앱 자료 폴더 안의 폴더는 처음 쓸 때 이전 정체의 폴더에서 옮겨 온다(`AppData::carried`). 옮기지 못하면 그
+자리에서 읽는다. 브라우저의 문서 폴더는 새 접두사의 개인 폴더가 없는 동안 이전 접두사의 개인 폴더를 그 자리에서 읽고 쓴다(브라우저는
+폴더를 옮기지 않는다). 쓰기 잠금은 새 이름과 이전 이름을 모두 잡아, 이전 버전의 탭이 같은 폴더를 함께 쓰지 못하게 한다
+(`DocumentFolder::earlier_data_folders`).
 
 `CoreCommand`는 「공유 라이브러리가 모든 앱에 제공하는 항목」의 명령을 담는다. 명령을 지금 쓸 수 있는지는 앱이 정한다. 뷰어는 보기와 필요
 조건을 적은 선언(`When`)으로 정하고, 그 선언과 단축키 표의 묶음을 행에 더한다(`X`가 `ViewerRow{group, when}`). 행의 모양(`CommandSpec`,

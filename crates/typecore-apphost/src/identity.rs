@@ -24,7 +24,10 @@ pub struct AppIdentity {
     pub open_extensions: &'static [&'static str],
     /// The kinds of entry its recent list records.
     pub recent_kinds: &'static [RecentKind],
-    /// Earlier identities whose data a first start reads once.
+    /// Earlier identities, newest first: a document of the app data is read from the first of
+    /// their folders (or storage keys) that holds it while this identity holds no copy, and a
+    /// folder of the app data ([`AppData::carried`](crate::app_data::AppData::carried)) is moved
+    /// in from theirs.
     pub earlier: &'static [EarlierIdentity],
     /// The stem of the app's log files in its app data folder.
     pub log_stem: &'static str,
@@ -33,8 +36,8 @@ pub struct AppIdentity {
     pub window_document: &'static str,
 }
 
-/// An identity an app had before: where its data was kept, read once on a first start under
-/// the new identity.
+/// An identity an app had before: where its data was kept, read under the new identity until
+/// the new identity keeps its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EarlierIdentity {
     /// The app data folder's name the earlier identity kept its data in.
