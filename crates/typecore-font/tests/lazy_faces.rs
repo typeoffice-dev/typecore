@@ -22,7 +22,7 @@ struct Recording {
 
 impl Recording {
     fn new(fetched: &[&str]) -> Arc<Self> {
-        let dir = std::env::var_os("SLIDEGLANCE_FONTS").map_or_else(
+        let dir = typecore_font::env::FONTS.get().map_or_else(
             || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fonts"),
             PathBuf::from,
         );

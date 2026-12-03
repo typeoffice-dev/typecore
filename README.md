@@ -15,7 +15,7 @@ products are in `docs/design/` (Korean).
 
 - Rust: the toolchain `rust-toolchain.toml` names, with the `wasm32-unknown-unknown` target.
 - The app font set the text tests measure with: `python3 scripts/fetch-fonts.py` fetches the
-  faces `fonts/fonts.lock` pins into `target/fonts`; `SLIDEGLANCE_FONTS` names another folder.
+  faces `fonts/fonts.lock` pins into `target/fonts`; `TYPECORE_FONTS` names another folder.
 
 ```
 cargo fmt --all --check

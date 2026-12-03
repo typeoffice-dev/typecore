@@ -2,11 +2,11 @@
 //! what PowerPoint drew with it.
 //!
 //! Cambria Math is not redistributable, so the trials look for `Cambria.ttc` in
-//! `testing/fixtures/fonts`, then in the font cache (`$SLIDEGLANCE_FONTS`, or `target/fonts`
+//! `testing/fixtures/fonts`, then in the font cache (`$TYPECORE_FONTS`, or `target/fonts`
 //! at the workspace root), then where Office or the system installs it. They are
 //! `libtest-mimic` trials listed in every build: where the face is absent each is ignored
 //! with the reason printed, so a run says how many did not run, and
-//! `SLIDEGLANCE_REQUIRE_FONTS` turns the absence into a failure on a runner that is
+//! `TYPECORE_REQUIRE_FONTS` turns the absence into a failure on a runner that is
 //! supposed to have it.
 
 use std::env;
@@ -39,8 +39,10 @@ fn root() -> PathBuf {
 /// systems.
 #[must_use]
 pub fn candidates() -> Vec<PathBuf> {
-    let cache =
-        env::var_os("SLIDEGLANCE_FONTS").map_or_else(|| root().join("target/fonts"), PathBuf::from);
+    let cache = env::var_os("TYPECORE_FONTS")
+        // The earlier name answers for one release.
+        .or_else(|| env::var_os("SLIDEGLANCE_FONTS"))
+        .map_or_else(|| root().join("target/fonts"), PathBuf::from);
     let mut paths = vec![
         root().join("testing/fixtures/fonts").join(CAMBRIA),
         cache.join(CAMBRIA),
@@ -56,7 +58,8 @@ pub fn cambria() -> Option<Vec<u8>> {
 }
 
 fn fonts_required() -> bool {
-    env::var_os("SLIDEGLANCE_REQUIRE_FONTS").is_some()
+    env::var_os("TYPECORE_REQUIRE_FONTS").is_some()
+        || env::var_os("SLIDEGLANCE_REQUIRE_FONTS").is_some()
 }
 
 /// The collection's face that carries a `MATH` table.
@@ -100,7 +103,7 @@ pub fn run(checks: Vec<Check>) -> ! {
             Trial::test(name, move || match (&bytes, &why) {
                 (Some(bytes), _) => check(bytes),
                 (None, Some(why)) if required => Err(format!(
-                    "SLIDEGLANCE_REQUIRE_FONTS is set, so this runner was supposed to have the \
+                    "TYPECORE_REQUIRE_FONTS is set, so this runner was supposed to have the \
                      face. {why}"
                 )
                 .into()),

@@ -53,7 +53,7 @@ fn a_size_draws_from_the_smallest_design_at_least_as_large() {
 #[test]
 fn the_pixels_are_the_recorded_ones() {
     let lines = common::icon_pixel_lines();
-    if std::env::var_os("SLIDEGLANCE_LOOK_RECORD").is_some() {
+    if std::env::var_os("TYPECORE_LOOK_RECORD").is_some() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/icon-pixels.txt");
         std::fs::write(path, lines.join("\n") + "\n").expect("the record is written");
         return;

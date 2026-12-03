@@ -28,9 +28,10 @@ struct Recorder {
 impl Recorder {
     fn new(gate: Option<Arc<AtomicUsize>>) -> Self {
         Recorder {
-            dir: std::env::var_os("SLIDEGLANCE_FONTS")
+            dir: typecore_font::env::FONTS
+                .get()
                 .map(PathBuf::from)
-                .expect("SLIDEGLANCE_FONTS names the app font set"),
+                .expect("TYPECORE_FONTS names the app font set"),
             asked: Mutex::new(Vec::new()),
             parts: AtomicUsize::new(0),
             gate,

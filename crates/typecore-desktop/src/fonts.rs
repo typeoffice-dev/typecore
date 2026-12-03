@@ -161,8 +161,9 @@ mod tests {
 
     fn app_font_set() -> PathBuf {
         PathBuf::from(
-            std::env::var_os("SLIDEGLANCE_FONTS")
-                .expect("SLIDEGLANCE_FONTS names the app font set; run scripts/fetch-fonts.py"),
+            typecore_font::env::FONTS
+                .get()
+                .expect("TYPECORE_FONTS names the app font set; run scripts/fetch-fonts.py"),
         )
     }
 

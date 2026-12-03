@@ -7,7 +7,7 @@ Archive entries are checked twice: the archive itself, then the member taken out
 Usage: scripts/fetch-fonts.py [--lock LOCK] [--dest DIR]
 The lock defaults to fonts/fonts.lock; fonts/metric-sources.lock pins the files
 crates/typecore-font/data/extract-metrics.py reads beyond the app set. The destination
-defaults to $SLIDEGLANCE_FONTS, then target/fonts under the repository.
+defaults to $TYPECORE_FONTS, then target/fonts under the repository.
 """
 
 import argparse
@@ -78,7 +78,7 @@ def main() -> int:
     parser.add_argument("--lock", type=Path, default=LOCK)
     parser.add_argument("--dest", type=Path)
     args = parser.parse_args()
-    dest = args.dest or Path(os.environ.get("SLIDEGLANCE_FONTS", ROOT / "target" / "fonts"))
+    dest = args.dest or Path(os.environ.get("TYPECORE_FONTS", ROOT / "target" / "fonts"))
     dest.mkdir(parents=True, exist_ok=True)
     lock = tomllib.loads(args.lock.read_text(encoding="utf-8"))
     archives: dict = {}

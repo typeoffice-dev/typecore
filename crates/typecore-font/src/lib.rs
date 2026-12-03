@@ -68,6 +68,7 @@ pub mod decoration;
 pub mod drawn_fonts;
 pub mod embedded;
 pub mod embedding;
+pub mod env;
 pub mod extracted_metrics;
 pub mod fallback;
 pub mod fallback_metrics;

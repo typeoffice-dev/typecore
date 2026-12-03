@@ -1,7 +1,7 @@
 //! Font files for this crate's unit tests.
 //!
 //! A file is looked for among the repository's fixtures first and then in the app font cache
-//! that `scripts/fetch-fonts.py` fills (`$SLIDEGLANCE_FONTS`, or `target/fonts` at the
+//! that `scripts/fetch-fonts.py` fills (`$TYPECORE_FONTS`, or `target/fonts` at the
 //! repository root).
 
 use std::io;
@@ -18,7 +18,8 @@ pub(crate) fn read(name: &str) -> io::Result<Vec<u8>> {
     if fixture.exists() {
         return std::fs::read(fixture);
     }
-    let cache = std::env::var_os("SLIDEGLANCE_FONTS")
+    let cache = crate::env::FONTS
+        .get()
         .map_or_else(|| root.join("target/fonts"), PathBuf::from);
     std::fs::read(cache.join(name)).map_err(|error| {
         io::Error::new(
@@ -38,7 +39,8 @@ pub(crate) fn read(name: &str) -> io::Result<Vec<u8>> {
 /// When the cache lacks one of them, naming the script that fills it.
 pub(crate) fn last_resort_faces() -> Vec<std::sync::Arc<crate::opentype::FontFace>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let cache = std::env::var_os("SLIDEGLANCE_FONTS")
+    let cache = crate::env::FONTS
+        .get()
         .map_or_else(|| root.join("target/fonts"), PathBuf::from);
     let set = crate::app_fonts::AppFonts::new(crate::app_fonts::DirectorySource::new(cache))
         .expect("the lock reads");
