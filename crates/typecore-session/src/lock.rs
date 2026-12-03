@@ -196,16 +196,32 @@ fn take(path: &Path) -> Result<File, SessionError> {
         path: path.to_path_buf(),
         error,
     };
+    // A lock file is written, so anything at its path but a regular file is refused: a link in a
+    // shared document folder would otherwise have this process write the file it points at.
+    let not_regular = || {
+        io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the lock path is not a regular file",
+        ))
+    };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(io)?;
     }
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)
-        .map_err(io)?;
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && !meta.file_type().is_file()
+    {
+        return Err(not_regular());
+    }
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    // Unix opens the path itself, not a link put there after the check, and does not wait for a
+    // pipe's writer; elsewhere the check above is all there is.
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    let mut file = options.open(path).map_err(io)?;
+    if !file.metadata().map_err(io)?.is_file() {
+        return Err(not_regular());
+    }
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
@@ -286,6 +302,20 @@ mod tests {
             .unwrap();
         file.try_lock().unwrap();
         file
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_is_a_link_is_refused_and_its_target_left_alone() {
+        let root = deck("linked");
+        let target = root.join("elsewhere.txt");
+        std::fs::write(&target, "kept").unwrap();
+        std::os::unix::fs::symlink(&target, root.join(FOLDER.lock_file())).unwrap();
+        assert!(matches!(
+            WriteLock::acquire(&root, &FOLDER),
+            Err(SessionError::Io { .. })
+        ));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "kept");
     }
 
     #[test]
