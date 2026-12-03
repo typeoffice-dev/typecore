@@ -2,8 +2,8 @@
 
 구조 컴포넌트 계약은 제품이 공유 컴포넌트 기계 장치에 더하는 것을 정한다: 구조 컴포넌트, 자식을 묶는 규칙, 컴포넌트 패키지의 이름, 제품
 스키마의 대응 표, 제품이 더하는 진단 코드. 컴포넌트와 props의 정의 방식, 원문 변환, 출처, 평가, 진단 기록, 작성 지원 질의, 언어 서버는
-TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한다. 컴포넌트와 props는 [components.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/components.md), 컴포넌트 계약과 디자인은
-[component-model.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/component-model.md), 진단 코드의 목록은 [agent-authoring.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/agent-authoring.md) 「코드 목록」, 공유 범위는
+TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한다. 컴포넌트와 props는 [components.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/components.md), 컴포넌트 계약과 디자인은
+[component-model.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/component-model.md), 진단 코드의 목록은 [agent-authoring.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/agent-authoring.md) 「코드 목록」, 공유 범위는
 [typecore.md](typecore.md)가 정한다.
 
 ## TypeSlides와 TypePages의 요구

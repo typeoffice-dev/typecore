@@ -5,9 +5,9 @@ TypePages(Word 문서와 한글 문서), 스프레드시트 제품 TypeSheets는
 TypeCORE에 두는지 정하는 규칙, TypePages가 공유 라이브러리에 요구하는 것, 제품의 타입을 공유 코드에서 떼어 내는 공유 계약(shared contract)의
 목록을 정한다. 공유 계약 하나는 문서 하나다.
 
-- 크레이트 구성과 의존 방향은 [architecture.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/architecture.md)가 정한다. TypeCORE의 크레이트도 같은 의존 방향 규칙을 따르고,
+- 크레이트 구성과 의존 방향은 [architecture.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/architecture.md)가 정한다. TypeCORE의 크레이트도 같은 의존 방향 규칙을 따르고,
   TypeCORE의 어떤 크레이트도 제품 크레이트에 의존하지 않는다.
-- 편집 하나가 지나는 증분 경로와 차분 시험은 [architecture.md](https://github.com/SlideGlance/slideglance-builder/blob/main/docs/design/architecture.md) 「편집」이 정한다. 공유 계약마다 그 경로에서 편집 하나의
+- 편집 하나가 지나는 증분 경로와 차분 시험은 [architecture.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/architecture.md) 「편집」이 정한다. 공유 계약마다 그 경로에서 편집 하나의
   비용과 차분 시험을 적는다.
 
 | 공유 계약 | 문서 | 정하는 것 |
