@@ -15,7 +15,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("sg-hosted-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("typeslides-hosted-{}-{name}", std::process::id()));
         // A folder left by an earlier run of this test holds nothing this one reads.
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("the test folder is made");
@@ -55,39 +56,39 @@ fn supplied(fixtures: &[&str]) -> HostedFonts {
 
 #[test]
 fn a_face_answers_nothing_until_its_file_arrives_and_is_pending_meanwhile() {
-    let hosted = HostedFonts::new(entries(&["SlideglanceTest-Regular.ttf"]));
+    let hosted = HostedFonts::new(entries(&["TypecoreTest-Regular.ttf"]));
     let index = hosted.index();
-    assert!(index.face("Slideglance Test").is_none());
-    assert_eq!(hosted.pending(), vec!["SlideglanceTest-Regular.ttf"]);
-    match index.lookup("Slideglance Test") {
+    assert!(index.face("Typecore Test").is_none());
+    assert_eq!(hosted.pending(), vec!["TypecoreTest-Regular.ttf"]);
+    match index.lookup("Typecore Test") {
         HostedLookup::Waiting(waiting) => {
-            assert_eq!(waiting.file, "SlideglanceTest-Regular.ttf");
+            assert_eq!(waiting.file, "TypecoreTest-Regular.ttf");
             assert_eq!(waiting.group, HOSTED_GROUP);
         }
         other => panic!("expected a waiting face, got {other:?}"),
     }
-    assert!(!hosted.has_arrived("SlideglanceTest-Regular.ttf"));
+    assert!(!hosted.has_arrived("TypecoreTest-Regular.ttf"));
     let before = hosted.generation();
     hosted.supply(
-        "SlideglanceTest-Regular.ttf",
-        bytes("SlideglanceTest-Regular.ttf"),
+        "TypecoreTest-Regular.ttf",
+        bytes("TypecoreTest-Regular.ttf"),
     );
     assert!(hosted.generation() > before);
-    assert!(hosted.has_arrived("SlideglanceTest-Regular.ttf"));
+    assert!(hosted.has_arrived("TypecoreTest-Regular.ttf"));
     // The reading taken before the arrival answers the face now.
-    let face = index.face("Slideglance Test").expect("the face arrived");
-    assert_eq!(face.family_name().as_deref(), Some("Slideglance Test"));
+    let face = index.face("Typecore Test").expect("the face arrived");
+    assert_eq!(face.family_name().as_deref(), Some("Typecore Test"));
     assert!(hosted.pending().is_empty());
     // The same face every time.
     assert!(Arc::ptr_eq(
         &face,
-        &index.face("Slideglance Test").expect("held")
+        &index.face("Typecore Test").expect("held")
     ));
 }
 
 #[test]
 fn a_family_the_index_lacks_answers_nothing_and_asks_for_no_file() {
-    let hosted = supplied(&["SlideglanceTest-Regular.ttf"]);
+    let hosted = supplied(&["TypecoreTest-Regular.ttf"]);
     let index = hosted.index();
     assert!(matches!(
         index.lookup("Nonesuch Display"),
@@ -99,60 +100,58 @@ fn a_family_the_index_lacks_answers_nothing_and_asks_for_no_file() {
 
 #[test]
 fn a_name_spelled_with_other_case_or_spacing_finds_the_same_face() {
-    let hosted = supplied(&["SlideglanceTest-Regular.ttf"]);
+    let hosted = supplied(&["TypecoreTest-Regular.ttf"]);
     let index = hosted.index();
-    let face = index.face("Slideglance Test").expect("the family");
+    let face = index.face("Typecore Test").expect("the family");
     for spelling in [
-        "slideglance test",
-        "SlideglanceTest",
-        "slideglance-test",
-        "Slideglance_Test",
-        "SLIDEGLANCE  TEST",
+        "typecore test",
+        "TypecoreTest",
+        "typecore-test",
+        "Typecore_Test",
+        "TYPECORE  TEST",
     ] {
         let other = index.face(spelling).expect(spelling);
         assert!(Arc::ptr_eq(&face, &other), "{spelling}");
     }
     // An entry a host spelled by hand is normalized the same way.
     let by_hand = HostedFonts::new(vec![HostedFace::new(
-        ["Slideglance  Test"],
+        ["Typecore  Test"],
         false,
         false,
-        "SlideglanceTest-Regular.ttf",
+        "TypecoreTest-Regular.ttf",
         0,
     )]);
     by_hand.supply(
-        "SlideglanceTest-Regular.ttf",
-        bytes("SlideglanceTest-Regular.ttf"),
+        "TypecoreTest-Regular.ttf",
+        bytes("TypecoreTest-Regular.ttf"),
     );
-    assert!(by_hand.index().face("slideglance-test").is_some());
+    assert!(by_hand.index().face("typecore-test").is_some());
 }
 
 #[test]
 fn the_bold_slot_is_the_bold_face_and_a_family_without_one_answers_none() {
     let hosted = supplied(&[
-        "SlideglanceTest-PairBold.otf",
-        "SlideglanceTest-PairRegular.otf",
-        "SlideglanceTest-Regular.ttf",
+        "TypecoreTest-PairBold.otf",
+        "TypecoreTest-PairRegular.otf",
+        "TypecoreTest-Regular.ttf",
     ]);
     let index = hosted.index();
-    let regular = index.face("Slideglance Test Pair").expect("regular");
-    let bold = index
-        .styled_face("Slideglance Test Pair", BOLD)
-        .expect("bold");
+    let regular = index.face("Typecore Test Pair").expect("regular");
+    let bold = index.styled_face("Typecore Test Pair", BOLD).expect("bold");
     assert!(regular.weight() < 600, "{}", regular.weight());
     assert!(bold.weight() >= 600, "{}", bold.weight());
     // A style the index holds no face for: the regular face is drawn in it.
-    assert!(index.styled_face("Slideglance Test", BOLD).is_none());
+    assert!(index.styled_face("Typecore Test", BOLD).is_none());
     let plain = FontStyle::default();
-    assert!(index.styled_face("Slideglance Test Pair", plain).is_none());
+    assert!(index.styled_face("Typecore Test Pair", plain).is_none());
 }
 
-/// `SlideglanceTest.ttc` holds Regular (400), Bold (700), Light (300) and Black (900), every
-/// one of them registered under `Slideglance Test`.
+/// `TypecoreTest.ttc` holds Regular (400), Bold (700), Light (300) and Black (900), every
+/// one of them registered under `Typecore Test`.
 #[test]
 fn an_entry_of_a_collection_selects_its_own_face() {
-    let collection = bytes("SlideglanceTest.ttc");
-    let entries = HostedFace::from_font_bytes(&collection, "SlideglanceTest.ttc")
+    let collection = bytes("TypecoreTest.ttc");
+    let entries = HostedFace::from_font_bytes(&collection, "TypecoreTest.ttc")
         .expect("the collection parses");
     assert_eq!(
         entries
@@ -162,16 +161,16 @@ fn an_entry_of_a_collection_selects_its_own_face() {
         vec![(0, 400), (1, 700), (2, 300), (3, 900)]
     );
     let hosted = HostedFonts::new(entries);
-    hosted.supply("SlideglanceTest.ttc", collection);
+    hosted.supply("TypecoreTest.ttc", collection);
     let index = hosted.index();
     // The regular slot is the weight nearest 400 and the bold slot the weight nearest 700.
     let at = |face: Option<Arc<FontFace>>| face.expect("a face answers").face_index();
-    assert_eq!(at(index.face("Slideglance Test")), 0);
-    assert_eq!(at(index.styled_face("Slideglance Test", BOLD)), 1);
+    assert_eq!(at(index.face("Typecore Test")), 0);
+    assert_eq!(at(index.styled_face("Typecore Test", BOLD)), 1);
     // A suffixed name is its own face's.
-    assert_eq!(at(index.face("Slideglance Test Light")), 2);
-    assert_eq!(at(index.face("Slideglance Test Black")), 3);
-    assert_eq!(at(index.styled_face("Slideglance Test Black", BOLD)), 3);
+    assert_eq!(at(index.face("Typecore Test Light")), 2);
+    assert_eq!(at(index.face("Typecore Test Black")), 3);
+    assert_eq!(at(index.styled_face("Typecore Test Black", BOLD)), 3);
     // One file, read once: the faces share its bytes.
     assert!(hosted.pending().is_empty());
 }
@@ -193,15 +192,15 @@ fn a_file_that_does_not_parse_answers_nothing_and_is_reported() {
 
 #[test]
 fn a_file_given_up_answers_as_absent_and_counts_as_an_arrival() {
-    let hosted = HostedFonts::new(entries(&["SlideglanceTest-Regular.ttf"]));
-    assert!(hosted.index().face("Slideglance Test").is_none());
+    let hosted = HostedFonts::new(entries(&["TypecoreTest-Regular.ttf"]));
+    assert!(hosted.index().face("Typecore Test").is_none());
     let before = hosted.generation();
-    hosted.fail("SlideglanceTest-Regular.ttf", "404");
+    hosted.fail("TypecoreTest-Regular.ttf", "404");
     assert!(hosted.generation() > before);
-    assert!(hosted.has_arrived("SlideglanceTest-Regular.ttf"));
+    assert!(hosted.has_arrived("TypecoreTest-Regular.ttf"));
     assert!(hosted.pending().is_empty());
     assert!(matches!(
-        hosted.index().lookup("Slideglance Test"),
+        hosted.index().lookup("Typecore Test"),
         HostedLookup::Absent
     ));
     assert!(hosted.failures()[0].contains("404"));
@@ -209,53 +208,53 @@ fn a_file_given_up_answers_as_absent_and_counts_as_an_arrival() {
 
 #[test]
 fn a_new_index_keeps_what_was_supplied_and_names_exactly_the_families_that_changed() {
-    let hosted = supplied(&["SlideglanceTest-Regular.ttf"]);
+    let hosted = supplied(&["TypecoreTest-Regular.ttf"]);
     let old = hosted.index();
-    assert!(old.face("Slideglance Test").is_some());
+    assert!(old.face("Typecore Test").is_some());
     // The same faces again: no new index.
-    assert!(!hosted.set_faces(entries(&["SlideglanceTest-Regular.ttf"])));
+    assert!(!hosted.set_faces(entries(&["TypecoreTest-Regular.ttf"])));
     assert!(Arc::ptr_eq(&old, &hosted.index()));
 
     assert!(hosted.set_faces(entries(&[
-        "SlideglanceTest-PairRegular.otf",
-        "SlideglanceTest-Regular.ttf",
+        "TypecoreTest-PairRegular.otf",
+        "TypecoreTest-Regular.ttf",
     ])));
     let new = hosted.index();
     assert_eq!(new.generation(), old.generation() + 1);
     assert_eq!(
         old.changed_families(&new),
         BTreeSet::from([
-            "slideglancetestpair".to_owned(),
-            "slideglancetestpairregular".to_owned()
+            "typecoretestpair".to_owned(),
+            "typecoretestpairregular".to_owned()
         ])
     );
     assert_eq!(new.changed_families(&old), old.changed_families(&new));
     // The file supplied before answers without being fetched again.
-    assert!(new.face("Slideglance Test").is_some());
+    assert!(new.face("Typecore Test").is_some());
     // The new family waits for its file; a later index that drops it no longer asks for it.
-    assert!(new.face("Slideglance Test Pair").is_none());
-    assert_eq!(hosted.pending(), vec!["SlideglanceTest-PairRegular.otf"]);
-    assert!(hosted.set_faces(entries(&["SlideglanceTest-Regular.ttf"])));
+    assert!(new.face("Typecore Test Pair").is_none());
+    assert_eq!(hosted.pending(), vec!["TypecoreTest-PairRegular.otf"]);
+    assert!(hosted.set_faces(entries(&["TypecoreTest-Regular.ttf"])));
     assert!(hosted.pending().is_empty());
 }
 
 #[test]
 fn a_face_added_in_another_weight_changes_only_the_slot_it_takes() {
-    let before = HostedFonts::new(entries(&["SlideglanceTest-PairRegular.otf"])).index();
+    let before = HostedFonts::new(entries(&["TypecoreTest-PairRegular.otf"])).index();
     let after = HostedFonts::new(entries(&[
-        "SlideglanceTest-PairBold.otf",
-        "SlideglanceTest-PairRegular.otf",
+        "TypecoreTest-PairBold.otf",
+        "TypecoreTest-PairRegular.otf",
     ]))
     .index();
     // The bold face answers the family's bold slot and its own suffixed name.
     assert_eq!(
         before.changed_families(&after),
         BTreeSet::from([
-            "slideglancetestpair".to_owned(),
-            "slideglancetestpairbold".to_owned()
+            "typecoretestpair".to_owned(),
+            "typecoretestpairbold".to_owned()
         ])
     );
-    let same = HostedFonts::new(entries(&["SlideglanceTest-PairRegular.otf"])).index();
+    let same = HostedFonts::new(entries(&["TypecoreTest-PairRegular.otf"])).index();
     assert!(before.changed_families(&same).is_empty());
     assert_eq!(before.listing_digest(), same.listing_digest());
     assert_ne!(before.listing_digest(), after.listing_digest());
@@ -271,11 +270,11 @@ const FAMILIES: [&str; 16] = [
     "Microsoft YaHei Light",
     "Yu Gothic",
     "Arial",
-    "Slideglance Test",
-    "Slideglance Test SemiBold",
-    "Slideglance Test Pair",
-    "Slideglance Test Localized",
-    "slideglance-test-pair",
+    "Typecore Test",
+    "Typecore Test SemiBold",
+    "Typecore Test Pair",
+    "Typecore Test Localized",
+    "typecore-test-pair",
     "Nonesuch Display",
     "Microsoft JhengHei",
     "Microsoft JhengHei Light",
@@ -283,30 +282,30 @@ const FAMILIES: [&str; 16] = [
 
 /// The fixture files a machine of these families holds, in the order its folder lists them.
 const MACHINE: [&str; 24] = [
-    "SlideglanceTest-Localized.ttf",
-    "SlideglanceTest-LocalizedSemilight.ttf",
-    "SlideglanceTest-PairBold.otf",
-    "SlideglanceTest-PairRegular.otf",
-    "SlideglanceTest-Regular.ttf",
-    "SlideglanceTest-SemiBold.ttf",
-    "SlideglanceTest-Shape-Arial-Regular.ttf",
-    "SlideglanceTest-Shape-Calibri-Bold.ttf",
-    "SlideglanceTest-Shape-Calibri-Light.ttf",
-    "SlideglanceTest-Shape-Calibri-LightItalic.ttf",
-    "SlideglanceTest-Shape-Calibri-Regular.ttf",
-    "SlideglanceTest-Shape-MalgunGothic-Bold.ttf",
-    "SlideglanceTest-Shape-MalgunGothic-Regular.ttf",
-    "SlideglanceTest-Shape-MalgunGothic-Semilight.ttf",
-    "SlideglanceTest-Shape-MicrosoftJhengHei-Bold.ttf",
-    "SlideglanceTest-Shape-MicrosoftJhengHei-Light.ttf",
-    "SlideglanceTest-Shape-MicrosoftJhengHei-Regular.ttf",
-    "SlideglanceTest-Shape-MicrosoftYaHei-Bold.ttf",
-    "SlideglanceTest-Shape-MicrosoftYaHei-Light.ttf",
-    "SlideglanceTest-Shape-MicrosoftYaHei-Regular.ttf",
-    "SlideglanceTest-Shape-YuGothic-Bold.ttf",
-    "SlideglanceTest-Shape-YuGothic-Light.ttf",
-    "SlideglanceTest-Shape-YuGothic-Regular.ttf",
-    "SlideglanceTest.ttc",
+    "TypecoreTest-Localized.ttf",
+    "TypecoreTest-LocalizedSemilight.ttf",
+    "TypecoreTest-PairBold.otf",
+    "TypecoreTest-PairRegular.otf",
+    "TypecoreTest-Regular.ttf",
+    "TypecoreTest-SemiBold.ttf",
+    "TypecoreTest-Shape-Arial-Regular.ttf",
+    "TypecoreTest-Shape-Calibri-Bold.ttf",
+    "TypecoreTest-Shape-Calibri-Light.ttf",
+    "TypecoreTest-Shape-Calibri-LightItalic.ttf",
+    "TypecoreTest-Shape-Calibri-Regular.ttf",
+    "TypecoreTest-Shape-MalgunGothic-Bold.ttf",
+    "TypecoreTest-Shape-MalgunGothic-Regular.ttf",
+    "TypecoreTest-Shape-MalgunGothic-Semilight.ttf",
+    "TypecoreTest-Shape-MicrosoftJhengHei-Bold.ttf",
+    "TypecoreTest-Shape-MicrosoftJhengHei-Light.ttf",
+    "TypecoreTest-Shape-MicrosoftJhengHei-Regular.ttf",
+    "TypecoreTest-Shape-MicrosoftYaHei-Bold.ttf",
+    "TypecoreTest-Shape-MicrosoftYaHei-Light.ttf",
+    "TypecoreTest-Shape-MicrosoftYaHei-Regular.ttf",
+    "TypecoreTest-Shape-YuGothic-Bold.ttf",
+    "TypecoreTest-Shape-YuGothic-Light.ttf",
+    "TypecoreTest-Shape-YuGothic-Regular.ttf",
+    "TypecoreTest.ttc",
 ];
 
 /// The faces the installed index and the hosted index built from the same files answer for
@@ -365,15 +364,15 @@ fn assert_same_face(family: &str, installed: &FontFace, hosted: &FontFace) {
 #[test]
 fn the_last_resort_faces_are_the_hosted_faces_of_those_families_that_arrived() {
     let hosted = HostedFonts::new(entries(&[
-        "SlideglanceTest-PairRegular.otf",
-        "SlideglanceTest-Regular.ttf",
+        "TypecoreTest-PairRegular.otf",
+        "TypecoreTest-Regular.ttf",
     ]));
     hosted.supply(
-        "SlideglanceTest-Regular.ttf",
-        bytes("SlideglanceTest-Regular.ttf"),
+        "TypecoreTest-Regular.ttf",
+        bytes("TypecoreTest-Regular.ttf"),
     );
-    let faces = hosted.last_resort_faces(&["Slideglance Test Pair", "Slideglance Test"]);
+    let faces = hosted.last_resort_faces(&["Typecore Test Pair", "Typecore Test"]);
     assert_eq!(faces.len(), 1);
-    assert_eq!(faces[0].family_name().as_deref(), Some("Slideglance Test"));
-    assert_eq!(hosted.pending(), vec!["SlideglanceTest-PairRegular.otf"]);
+    assert_eq!(faces[0].family_name().as_deref(), Some("Typecore Test"));
+    assert_eq!(hosted.pending(), vec!["TypecoreTest-PairRegular.otf"]);
 }

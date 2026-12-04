@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-Symbol.ttf from SlideglanceTest-Regular.ttf.
+"""Derive TypecoreTest-Symbol.ttf from TypecoreTest-Regular.ttf.
 
 A symbol font (Wingdings, Symbol, Webdings and their kind) says so in
 the face: the OS/2 code page range sets bit 31, the symbol character
@@ -23,10 +23,10 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables._c_m_a_p import CmapSubtable
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-Regular.ttf"
-TARGET = HERE / "SlideglanceTest-Symbol.ttf"
+SOURCE = HERE / "TypecoreTest-Regular.ttf"
+TARGET = HERE / "TypecoreTest-Symbol.ttf"
 
-FAMILY = "Slideglance Test Pictures"
+FAMILY = "Typecore Test Pictures"
 SYMBOL_CODE_PAGE = 1 << 31
 
 
@@ -38,7 +38,7 @@ def main() -> None:
     for platform, encoding, language in ((3, 1, 0x409), (1, 0, 0)):
         name.setName(FAMILY, 1, platform, encoding, language)
         name.setName(FAMILY, 4, platform, encoding, language)
-    name.setName("SlideglanceTest-Pictures", 6, 3, 1, 0x409)
+    name.setName("TypecoreTest-Pictures", 6, 3, 1, 0x409)
 
     os2 = font["OS/2"]
     assert os2.version >= 1, "ulCodePageRange1 needs OS/2 version 1"

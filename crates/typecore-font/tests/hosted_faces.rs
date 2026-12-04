@@ -14,7 +14,7 @@ use typecore_font::{
 };
 
 /// The fixture that carries Calibri's names over the test outlines.
-const CALIBRI: &str = "SlideglanceTest-Shape-Calibri-Regular.ttf";
+const CALIBRI: &str = "TypecoreTest-Shape-Calibri-Regular.ttf";
 const SIZE_PT: f64 = 18.0;
 const TEXT: &str = "Abxyz zyx";
 
@@ -153,10 +153,10 @@ fn the_decks_own_face_answers_before_the_hosted_one() {
     );
     let own = typecore_font::BufferFontResolver::from_entries([(
         "Calibri",
-        typecore_font::FontFace::from_bytes(common::font("SlideglanceTest-Regular.ttf"), 0)
+        typecore_font::FontFace::from_bytes(common::font("TypecoreTest-Regular.ttf"), 0)
             .expect("parses"),
     )]);
     let chain = DocumentFontResolver::new(own, app);
     let face = chain.resolve("Calibri").expect("answered");
-    assert_eq!(face.family_name().as_deref(), Some("Slideglance Test"));
+    assert_eq!(face.family_name().as_deref(), Some("Typecore Test"));
 }

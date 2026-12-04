@@ -31,7 +31,7 @@ from probe_deck import LAYOUT_REL, Slide, deck_at, png, relationships, slide_xml
 FIXTURES_COMMIT = "f2cc0b84deaabf1144b6834ca70392c7f9a88b5e"
 BASE = "testing/fixtures/writer/05_charts.pptx"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-INK_DECK = os.path.join(REPO, "testing", "corpus", "decks", "slideglance1", "ink.pptx")
+INK_DECK = os.path.join(REPO, "testing", "corpus", "decks", "first-product", "ink.pptx")
 FONT = os.environ.get("TYPECORE_FONTS", os.path.join(REPO, "target", "fonts"))
 OUT = sys.argv[1]
 CASES = {}

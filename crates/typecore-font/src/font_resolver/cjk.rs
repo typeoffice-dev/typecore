@@ -211,7 +211,7 @@ impl<R: FontVariantResolver> CjkFallbackResolver<R> {
 /// [`BufferFontResolver`] populated from PPTX-embedded font binaries)
 /// is wrapped first by [`FontMapping`] (PPTX → OSS substitution) and
 /// then by the per-platform CJK fallback walker. This matches the
-/// ordering used by the CLI (`slideglance` binary) and the WASM bridge.
+/// ordering used by the CLI (`typeslides` binary) and the WASM bridge.
 pub fn standard_resolver_chain<R: FontVariantResolver + Send + Sync + 'static>(
     inner: R,
     mapping: FontMapping,

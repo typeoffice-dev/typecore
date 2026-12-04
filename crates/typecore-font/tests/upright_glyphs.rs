@@ -209,13 +209,13 @@ fn an_upright_glyph_centres_on_the_ideographic_em_box() {
 fn a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face() {
     for (file, family, variable) in [
         (
-            "SlideglanceTest-VertVariable.ttf",
-            "Slideglance Test Vert Variable",
+            "TypecoreTest-VertVariable.ttf",
+            "Typecore Test Vert Variable",
             true,
         ),
         (
-            "SlideglanceTest-VertStatic.ttf",
-            "Slideglance Test Vert Static",
+            "TypecoreTest-VertStatic.ttf",
+            "Typecore Test Vert Static",
             false,
         ),
     ] {
@@ -263,13 +263,13 @@ fn a_turned_ellipsis_takes_its_vertical_form_in_a_variable_face() {
 fn a_turned_substitute_steps_by_its_own_advance() {
     for (file, family, variable) in [
         (
-            "SlideglanceTest-VertVariable.ttf",
-            "Slideglance Test Vert Variable",
+            "TypecoreTest-VertVariable.ttf",
+            "Typecore Test Vert Variable",
             true,
         ),
         (
-            "SlideglanceTest-VertStatic.ttf",
-            "Slideglance Test Vert Static",
+            "TypecoreTest-VertStatic.ttf",
+            "Typecore Test Vert Static",
             false,
         ),
     ] {

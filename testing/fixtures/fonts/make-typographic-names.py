@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-SemiBold.ttf from SlideglanceTest-Regular.ttf.
+"""Derive TypecoreTest-SemiBold.ttf from TypecoreTest-Regular.ttf.
 
 A face of a family with more weights than regular and bold names the
 family two ways: its legacy family (name ID 1) carries the weight,
-`Slideglance Test SemiBold`, and its typographic family (name ID 16)
-does not, `Slideglance Test`. A document asks for either, and the
+`Typecore Test SemiBold`, and its typographic family (name ID 16)
+does not, `Typecore Test`. A document asks for either, and the
 renderer draws both with this face, since it registers a face under
 every family-bearing name it carries (IDs 1, 4, 6, 16 and 21). A
 reader that takes only one of the two calls the other missing.
@@ -22,15 +22,15 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-Regular.ttf"
-TARGET = HERE / "SlideglanceTest-SemiBold.ttf"
+SOURCE = HERE / "TypecoreTest-Regular.ttf"
+TARGET = HERE / "TypecoreTest-SemiBold.ttf"
 
 NAMES = {
-    1: "Slideglance Test SemiBold",
+    1: "Typecore Test SemiBold",
     2: "Regular",
-    4: "Slideglance Test SemiBold",
-    6: "SlideglanceTest-SemiBold",
-    16: "Slideglance Test",
+    4: "Typecore Test SemiBold",
+    6: "TypecoreTest-SemiBold",
+    16: "Typecore Test",
     17: "SemiBold",
 }
 

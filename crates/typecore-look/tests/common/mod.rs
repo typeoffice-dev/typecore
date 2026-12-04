@@ -14,11 +14,11 @@ use typecore_look::widgets::{RecentTexts, StartTexts};
 use typecore_look::{Icon, IconSize, Scale, rasterize};
 
 /// The app font set under `$TYPECORE_FONTS` (`scripts/fetch-fonts.py` in
-/// `slideglance-builder` fetches it).
+/// `typeslides-builder` fetches it).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn app_fonts() -> Arc<AppFonts> {
     let dir = typecore_font::env::FONTS.get().map(PathBuf::from).expect(
-        "TYPECORE_FONTS names the app font set; run slideglance-builder's scripts/fetch-fonts.py",
+        "TYPECORE_FONTS names the app font set; run typeslides-builder's scripts/fetch-fonts.py",
     );
     let fonts = AppFonts::new(DirectorySource::new(dir)).expect("the app font set's lock reads");
     assert!(

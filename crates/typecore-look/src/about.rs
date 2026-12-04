@@ -190,9 +190,9 @@ mod tests {
             groups: &[],
             texts: &[],
         };
-        let text = about.version_text("SlideGlance Viewer");
+        let text = about.version_text("TypeSlides Viewer");
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "SlideGlance Viewer");
+        assert_eq!(lines[0], "TypeSlides Viewer");
         assert_eq!(lines[1], "Version: 1.2.3");
         assert_eq!(lines[2], "Commit: abc1234");
         assert!(lines[3].starts_with("OS: "));
@@ -200,9 +200,6 @@ mod tests {
             commit: None,
             ..about
         };
-        assert_eq!(
-            without.version_text("SlideGlance Viewer").lines().count(),
-            3
-        );
+        assert_eq!(without.version_text("TypeSlides Viewer").lines().count(), 3);
     }
 }

@@ -10,7 +10,7 @@ fn register_file_keeps_the_bare_family_on_the_regular_face() {
     let bytes = Arc::new(
         std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../testing/fixtures/fonts/SlideglanceTest.ttc"
+            "/../../testing/fixtures/fonts/TypecoreTest.ttc"
         ))
         .expect("font fixture"),
     );
@@ -23,14 +23,14 @@ fn register_file_keeps_the_bare_family_on_the_regular_face() {
         claims.into_deferred().is_empty(),
         "regular claimed the bare name"
     );
-    let bare = buffer.resolve("Slideglance Test").expect("bare family");
+    let bare = buffer.resolve("Typecore Test").expect("bare family");
     assert_eq!(bare.weight(), 400);
     let bold = buffer
-        .resolve("Slideglance Test Bold")
+        .resolve("Typecore Test Bold")
         .expect("suffixed alias");
     assert_eq!(bold.weight(), 700);
     let black = buffer
-        .resolve("Slideglance Test Black")
+        .resolve("Typecore Test Black")
         .expect("suffixed alias");
     assert_eq!(black.weight(), 900);
     assert!(
@@ -57,13 +57,13 @@ fn a_localized_typographic_family_stays_on_the_regular_face() {
             .expect("font fixture"),
         )
     };
-    let regular = read("SlideglanceTest-Localized.ttf");
-    let light = read("SlideglanceTest-LocalizedSemilight.ttf");
+    let regular = read("TypecoreTest-Localized.ttf");
+    let light = read("TypecoreTest-LocalizedSemilight.ttf");
     for files in [[&regular, &light], [&light, &regular]] {
         let (buffer, refused) = BufferFontResolver::from_files(files);
         assert_eq!(refused.len(), 0);
         for name in [
-            "Slideglance Test Localized",
+            "Typecore Test Localized",
             "슬라이드글랜스 시험체",
             "スライドグランス試験体",
             "幻灯片测试体",
@@ -109,7 +109,7 @@ fn a_family_name_goes_to_the_face_nearest_the_plain_style() {
         .map(|stem| {
             Arc::new(
                 std::fs::read(format!(
-                    "{}/../../testing/fixtures/fonts/SlideglanceTest-Shape-{stem}.ttf",
+                    "{}/../../testing/fixtures/fonts/TypecoreTest-Shape-{stem}.ttf",
                     env!("CARGO_MANIFEST_DIR")
                 ))
                 .expect("font fixture"),
@@ -153,7 +153,7 @@ fn a_collection_named_in_mac_roman_keeps_the_bare_family_on_the_regular_face() {
     let bytes = Arc::new(
         std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../testing/fixtures/fonts/SlideglanceTest-MacNames.ttc"
+            "/../../testing/fixtures/fonts/TypecoreTest-MacNames.ttc"
         ))
         .expect("font fixture"),
     );
@@ -165,12 +165,12 @@ fn a_collection_named_in_mac_roman_keeps_the_bare_family_on_the_regular_face() {
     for (name, face) in claims.into_deferred() {
         buffer.insert_arc(name, face);
     }
-    let bare = buffer.resolve("Slideglance Test").expect("bare family");
+    let bare = buffer.resolve("Typecore Test").expect("bare family");
     assert_eq!(bare.weight(), 400, "the bare name is the regular face");
     for (alias, weight) in [
-        ("Slideglance Test Bold", 700),
-        ("Slideglance Test Light", 300),
-        ("Slideglance Test Black", 900),
+        ("Typecore Test Bold", 700),
+        ("Typecore Test Light", 300),
+        ("Typecore Test Black", 900),
     ] {
         let face = buffer.resolve(alias).expect(alias);
         assert_eq!(face.weight(), weight, "{alias}");

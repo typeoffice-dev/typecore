@@ -9,7 +9,7 @@
 //! one way through its range in every preset, and an `ahPolar` axis, whose angle wraps, by
 //! sampling its range and narrowing the best interval. The value is held to the range the
 //! handle states, which is the standard's rule; how PowerPoint treats a drag past the range is
-//! an open reading (`slideglance-editor` interactions.md, 「측정 항목」).
+//! an open reading (`typeslides-editor` interactions.md, 「측정 항목」).
 
 use std::collections::BTreeMap;
 

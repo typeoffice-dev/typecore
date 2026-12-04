@@ -80,9 +80,8 @@ fn static_metric_siblings(family: &str, top_n: usize) -> Vec<&'static str> {
 /// (`sans-serif` / `serif`).
 ///
 /// Used by [`build_font_family_value`] to compose the final attribute
-/// string and by `slideglance::font_usage` to expose the same chain to host
-/// UIs (so a viewer can probe `document.fonts.check()` against each
-/// entry to identify the actually-rendered font).
+/// string; a host UI reads the same chain to probe `document.fonts.check()`
+/// against each entry and identify the font actually drawn.
 ///
 /// Returns an empty `Vec` when every supplied entry is `None` or empty.
 #[must_use]

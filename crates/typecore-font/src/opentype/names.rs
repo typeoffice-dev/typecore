@@ -120,9 +120,7 @@ pub fn display_family_names(data: &[u8]) -> Vec<String> {
 /// The `OS/2` `fsType` of every face of `data`, in the file's order, as
 /// the table stores it; a face with no `OS/2` table answers `0`, which is
 /// the installable licence the specification reads an absent table as.
-/// What a value permits is the writer's to say
-/// (`slideglance_writer::fonts::sfnt::fs_type_permits_embedding`); this
-/// only reads it. Bytes that do not read answer nothing.
+/// What a value permits is the writer's to say; this only reads it. Bytes that do not read answer nothing.
 #[must_use]
 pub fn face_fs_types(data: &[u8]) -> Vec<u16> {
     let face_count = ttf_parser::fonts_in_collection(data).unwrap_or(1);

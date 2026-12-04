@@ -2,10 +2,10 @@
 //! set of the theme its context draws in ([`colors`]), never a set by name, so a theme switch
 //! repaints every widget in the other set with no widget knowing of themes.
 //!
-//! Every value comes from the public viewer design (`slideglance-builder`
+//! Every value comes from the public viewer design (`typeslides-builder`
 //! `docs/design/viewer.md` 「색」, whose rows give the light and the dark value side by side) or,
 //! where that design names a widget without its colour, from the viewer frames of the editor's
-//! UI mockup (`slideglance-editor` `docs/design/mockup`). Each field says which.
+//! UI mockup (`typeslides-editor` `docs/design/mockup`). Each field says which.
 //!
 //! The colours that do not follow the theme stay constants of [`tokens`](crate::tokens): the
 //! show, a dark view and their dark menu are drawn dark in both themes, as

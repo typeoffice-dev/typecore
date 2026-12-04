@@ -5,7 +5,7 @@
 //! end it with its text kept, as `typecore_compose::Trigger::ending` says, and ask the platform
 //! to drop its own copy; the input method's commit of a text the field already kept is not
 //! written twice. The frames are the shapes macOS (winit) and Chrome (eframe's text agent) send,
-//! as recorded for the canvas (`slideglance-editor` crates/typeslides-ui/tests/ime).
+//! as recorded for the canvas (`typeslides-editor` crates/typeslides-ui/tests/ime).
 #![cfg(not(target_arch = "wasm32"))]
 
 mod common;
@@ -178,7 +178,7 @@ fn a_composition_is_no_value_until_it_is_committed() {
 }
 
 /// ⌥E, then X, a letter the accent does not go on, then a space, as macOS sends them (recorded:
-/// `slideglance-editor` crates/typeslides-ui/tests/ime/macos/abc-dead-key-x.jsonl): the accent
+/// `typeslides-editor` crates/typeslides-ui/tests/ime/macos/abc-dead-key-x.jsonl): the accent
 /// is committed and the X key then comes with the text ´x, the accent in front of the letter.
 /// The field writes the accent once.
 #[test]

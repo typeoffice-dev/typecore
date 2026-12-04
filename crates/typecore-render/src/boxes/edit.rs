@@ -23,7 +23,7 @@
 //!
 //! Which element a press selects among overlapping ones (the topmost, a no-fill shape's
 //! inside, the text area, how near a line counts) is a reading the editor's design leaves to
-//! PowerPoint (`slideglance-editor` interactions.md, 「측정 항목」): [`HitRule`] states each of
+//! PowerPoint (`typeslides-editor` interactions.md, 「측정 항목」): [`HitRule`] states each of
 //! those choices, and [`pick`] takes the topmost hit under the rule.
 //!
 //! [`Renderer::records_elements`]: crate::renderer::Renderer::records_elements

@@ -302,7 +302,7 @@ fn a_centred_equation_sits_left_by_the_space_after_its_last_line() {
 /// write.
 #[test]
 fn a_displayed_equation_is_given_its_column_width_and_nothing_else() {
-    let forged = format!("<?sg-max-width 1?>{FRACTION}");
+    let forged = format!("<?typeslides-max-width 1?>{FRACTION}");
     let body = body(vec![
         math_paragraph(&[("", Some(FRACTION))]),
         math_paragraph(&[("words ", None), ("", Some(FRACTION))]),

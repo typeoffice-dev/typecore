@@ -194,7 +194,7 @@ mod tests {
     /// Block 1 of the committed sample's MicroType Express payload.
     fn sample_block() -> Vec<u8> {
         let eot: &[u8] =
-            include_bytes!("../../../../testing/fixtures/fonts/SlideglanceTest-MtxSample.eot");
+            include_bytes!("../../../../testing/fixtures/fonts/TypecoreTest-MtxSample.eot");
         let le32 = |at: usize| u32::from_le_bytes([eot[at], eot[at + 1], eot[at + 2], eot[at + 3]]);
         let (size, data) = (le32(0) as usize, le32(4) as usize);
         let payload = &eot[size - data..size];

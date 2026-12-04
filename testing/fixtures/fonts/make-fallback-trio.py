@@ -6,12 +6,12 @@ that carries it, so a test needs faces whose coverage it knows exactly,
 and three of them, because with two the order they are asked in cannot
 be seen:
 
-* `SlideglanceTest-FallbackA.ttf`: Latin letters, a space and a
+* `TypecoreTest-FallbackA.ttf`: Latin letters, a space and a
   combining acute from DejaVu Sans. It carries no `#` and no East Asian
   character, so it is the face a run is chosen to draw in and lacks
   something.
-* `SlideglanceTest-FallbackB.ttf`: `#` alone from DejaVu Sans.
-* `SlideglanceTest-FallbackC.otf`: `#`, Hangul `한`, kana `か`, Han `漢`
+* `TypecoreTest-FallbackB.ttf`: `#` alone from DejaVu Sans.
+* `TypecoreTest-FallbackC.otf`: `#`, Hangul `한`, kana `か`, Han `漢`
   and the Latin letters from Noto Sans CJK KR.
 
 `#` is carried by both B and C, so a run asking B first and a run asking
@@ -34,9 +34,9 @@ DEJAVU = HERE / "DejaVuSans.ttf"
 NOTO = HERE.parents[2] / "target" / "fonts" / "NotoSansCJKkr-Regular.otf"
 
 FACES = [
-    (DEJAVU, "SlideglanceTest-FallbackA.ttf", "Slideglance Test Fallback A", "xyze \u0301"),
-    (DEJAVU, "SlideglanceTest-FallbackB.ttf", "Slideglance Test Fallback B", "#"),
-    (NOTO, "SlideglanceTest-FallbackC.otf", "Slideglance Test Fallback C", "#한か漢xyz "),
+    (DEJAVU, "TypecoreTest-FallbackA.ttf", "Typecore Test Fallback A", "xyze \u0301"),
+    (DEJAVU, "TypecoreTest-FallbackB.ttf", "Typecore Test Fallback B", "#"),
+    (NOTO, "TypecoreTest-FallbackC.otf", "Typecore Test Fallback C", "#한か漢xyz "),
 ]
 
 

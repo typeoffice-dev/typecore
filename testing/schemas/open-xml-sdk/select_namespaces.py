@@ -1,4 +1,4 @@
-"""Select the Open XML SDK schema descriptions SlideGlance models.
+"""Select the Open XML SDK schema descriptions TypeCORE models.
 
 A schema description is selected when its target namespace belongs to
 PresentationML, DrawingML, the PowerPoint extensions, the drawing extensions or

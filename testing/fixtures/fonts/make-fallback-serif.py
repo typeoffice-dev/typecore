@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-FallbackSerif.ttf from SlideglanceTest-FallbackA.ttf.
+"""Derive TypecoreTest-FallbackSerif.ttf from TypecoreTest-FallbackA.ttf.
 
 The faces PowerPoint draws an East Asian character a run's face lacks in
 depend on that face's letterform, which the `OS/2` PANOSE states: a Latin
@@ -19,9 +19,9 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-FallbackA.ttf"
-TARGET = HERE / "SlideglanceTest-FallbackSerif.ttf"
-FAMILY = "Slideglance Test Fallback Serif"
+SOURCE = HERE / "TypecoreTest-FallbackA.ttf"
+TARGET = HERE / "TypecoreTest-FallbackSerif.ttf"
+FAMILY = "Typecore Test Fallback Serif"
 
 
 def main() -> None:

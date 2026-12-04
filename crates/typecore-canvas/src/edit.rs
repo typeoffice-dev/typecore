@@ -23,7 +23,7 @@
 //! that cell, a press in another cell of the table being edited moves the caret there and
 //! reports the cell entered, and Enter on a selected table enters its first cell.
 //!
-//! Locks are kept (slideglance-editor interactions.md, 「원칙」): an element locked against
+//! Locks are kept (typeslides-editor interactions.md, 「원칙」): an element locked against
 //! selection is passed over by Tab, ⌘A and a drag rectangle (and by a press, `crate::hit`), one
 //! locked against moving stays where it is when the selection is dragged or nudged, and the
 //! words of one locked against text editing, or holding content kept as written, are not

@@ -311,7 +311,7 @@ fn latin_text_asks_the_theme_for_no_script_font() {
 #[test]
 fn a_mixed_line_takes_the_script_its_own_characters_identify() {
     let ctx = fixture();
-    assert_eq!(ctx.fallback_for_text("SlideGlance 한글"), Some("맑은 고딕"));
+    assert_eq!(ctx.fallback_for_text("TypeSlides 한글"), Some("맑은 고딕"));
     assert_eq!(ctx.fallback_for_text("漢字とかな"), Some("Yu Gothic"));
     assert_eq!(ctx.fallback_for_text("한국어 漢字"), Some("맑은 고딕"));
 }

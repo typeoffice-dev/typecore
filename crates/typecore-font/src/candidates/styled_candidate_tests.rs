@@ -23,7 +23,7 @@ fn faces() -> BufferFontResolver {
     .map(|stem| {
         Arc::new(
             std::fs::read(format!(
-                "{}/../../testing/fixtures/fonts/SlideglanceTest-Shape-{stem}.ttf",
+                "{}/../../testing/fixtures/fonts/TypecoreTest-Shape-{stem}.ttf",
                 env!("CARGO_MANIFEST_DIR")
             ))
             .expect("font fixture"),

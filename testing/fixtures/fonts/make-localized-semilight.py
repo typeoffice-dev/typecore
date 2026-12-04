@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-LocalizedSemilight.ttf from SlideglanceTest-Localized.ttf.
+"""Derive TypecoreTest-LocalizedSemilight.ttf from TypecoreTest-Localized.ttf.
 
 A lighter weight of a family a CJK system names in its own language
 spells its typographic family (name ID 16) in every language the family
@@ -23,11 +23,11 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-Localized.ttf"
-TARGET = HERE / "SlideglanceTest-LocalizedSemilight.ttf"
+SOURCE = HERE / "TypecoreTest-Localized.ttf"
+TARGET = HERE / "TypecoreTest-LocalizedSemilight.ttf"
 
 FAMILIES = {
-    0x0409: "Slideglance Test Localized",
+    0x0409: "Typecore Test Localized",
     0x0412: "슬라이드글랜스 시험체",
     0x0411: "スライドグランス試験体",
     0x0804: "幻灯片测试体",
@@ -46,7 +46,7 @@ def main() -> None:
         name.setName(f"{family} Semilight", 4, 3, 1, lang)
         name.setName(family, 16, 3, 1, lang)
         name.setName("Semilight", 17, 3, 1, lang)
-    name.setName("SlideglanceTest-LocalizedSemilight", 6, 3, 1, 0x409)
+    name.setName("TypecoreTest-LocalizedSemilight", 6, 3, 1, 0x409)
     font["OS/2"].usWeightClass = 300
     font.save(str(TARGET))
 

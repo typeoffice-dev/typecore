@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-ColourGlyph.ttf from SlideglanceTest-FallbackA.ttf.
+"""Derive TypecoreTest-ColourGlyph.ttf from TypecoreTest-FallbackA.ttf.
 
 A colour emoji face such as Apple Color Emoji draws its glyphs from bitmaps in an `sbix`
 table; the glyph's outline is two lone points at the corners of its em, which enclose nothing.
@@ -24,9 +24,9 @@ from fontTools.ttLib.tables.sbixGlyph import Glyph as SbixGlyph
 from fontTools.ttLib.tables.sbixStrike import Strike
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-FallbackA.ttf"
-TARGET = HERE / "SlideglanceTest-ColourGlyph.ttf"
-FAMILY = "Slideglance Test Colour"
+SOURCE = HERE / "TypecoreTest-FallbackA.ttf"
+TARGET = HERE / "TypecoreTest-ColourGlyph.ttf"
+FAMILY = "Typecore Test Colour"
 NAME = "smile"
 CODE_POINT = 0x1F600
 
@@ -83,7 +83,7 @@ def main() -> None:
     for platform, encoding, language in ((3, 1, 0x409), (1, 0, 0)):
         name.setName(FAMILY, 1, platform, encoding, language)
         name.setName(FAMILY, 4, platform, encoding, language)
-    name.setName("SlideglanceTest-Colour", 6, 3, 1, 0x409)
+    name.setName("TypecoreTest-Colour", 6, 3, 1, 0x409)
     font.save(str(TARGET))
     print(f"wrote {TARGET}")
 

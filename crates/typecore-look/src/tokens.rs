@@ -2,9 +2,9 @@
 //! [`palette`](crate::palette)'s), the content widths of an information page and the sizes
 //! the widgets are drawn at, in screen points.
 //!
-//! Every value comes from the public viewer design (`slideglance-builder`
+//! Every value comes from the public viewer design (`typeslides-builder`
 //! `docs/design/viewer.md` 「모양」) or, where that design names a widget without its numbers,
-//! from the viewer frames of the editor's UI mockup (`slideglance-editor`
+//! from the viewer frames of the editor's UI mockup (`typeslides-editor`
 //! `docs/design/mockup`), which viewer.md names as the source of a value it calls 「목업」.
 //! Each constant says which.
 

@@ -15,8 +15,8 @@
   `Group::{Presentation, View, Show}`, `MenuSpec`, `MenuRole::Help`, `ELEMENT_MENU`, `SLIDE_MENU`. 사용 가능 여부는 선언(`When`)으로 정한다.
 - 메뉴 막대: 뷰어는 자기 `MENU_BAR`를 데스크톱 앱에서 `muda`로 만든다.
 - MCP 도구의 이름은 [agent-authoring.md](https://github.com/typeoffice-dev/typeslides-builder/blob/main/docs/design/agent-authoring.md)의 표를 따른다.
-- 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `typeslides_session::SLIDEGLANCE`),
-  쓰기 잠금 `.slideglance/lock`, 빌드 스크립트가 `typecore-about-build`에 넘기는 정보 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
+- 앱의 이름과 위치: 앱 자료 폴더 이름, 내보낸 파일의 기본 이름, 최근 목록의 종류(모두 `typeslides_session::TYPESLIDES`),
+  쓰기 잠금 `.typeslides/lock`, 빌드 스크립트가 `typecore-about-build`에 넘기는 정보 모듈 경로, 뷰어가 편집기 앱을 부르는 이름, 열 수 있는 확장자, 번들의
   문서 형식.
 
 **TypePages.** 같은 틀에 문서의 명령을 더한다: 문단 스타일, 쪽 나누기, 문서 섹션 나누기, 머리글과 바닥글 편집, 각주 넣기, 목차 갱신, 쪽

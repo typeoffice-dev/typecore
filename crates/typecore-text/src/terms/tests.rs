@@ -48,10 +48,10 @@ fn latin_words_end_at_punctuation_and_case_follows_the_term() {
     assert_eq!(word("Revenue, up.", "revenue"), ["Revenue"]);
     assert!(word("Revenues grew", "revenue").is_empty());
     assert!(word("pre-revenue", "revenue").is_empty());
-    assert!(found("Slideglance", "SlideGlance", TermMatch::Word, true).is_empty());
+    assert!(found("Typeslides", "TypeSlides", TermMatch::Word, true).is_empty());
     assert_eq!(
-        found("SlideGlance", "SlideGlance", TermMatch::Word, true),
-        ["SlideGlance"]
+        found("TypeSlides", "TypeSlides", TermMatch::Word, true),
+        ["TypeSlides"]
     );
     assert_eq!(word("매출Q3는", "Q3"), ["Q3"]);
 }
@@ -126,7 +126,7 @@ fn a_text_gives_each_word_and_each_joined_pair() {
 fn a_difference_of_a_capital_at_the_start_is_not_a_split() {
     assert!(!differs_beyond_case("Revenue", "revenue"));
     assert!(!differs_beyond_case("Key Metrics", "key metrics"));
-    assert!(differs_beyond_case("SlideGlance", "Slideglance"));
+    assert!(differs_beyond_case("TypeSlides", "Typeslides"));
     assert!(differs_beyond_case("e-mail", "email"));
     assert!(differs_beyond_case("REVENUE", "revenue"));
 }

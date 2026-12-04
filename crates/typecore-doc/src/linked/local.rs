@@ -227,7 +227,8 @@ mod tests {
 
     #[test]
     fn a_file_on_a_file_system_that_is_not_local_is_not_opened() {
-        let path = std::env::temp_dir().join(format!("sg-local-open-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("typeslides-local-open-{}", std::process::id()));
         fs::write(&path, b"x").unwrap();
         assert!(open_regular(&path).unwrap().is_some());
         assert!(
@@ -253,7 +254,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_link_in_the_last_component_is_not_opened() {
-        let dir = std::env::temp_dir().join(format!("sg-local-nofollow-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("typeslides-local-nofollow-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("real"), b"x").unwrap();
@@ -266,7 +268,8 @@ mod tests {
 
     #[test]
     fn the_open_file_is_local() {
-        let path = std::env::temp_dir().join(format!("sg-local-handle-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("typeslides-local-handle-{}", std::process::id()));
         fs::write(&path, b"x").unwrap();
         assert!(is_local_file(&File::open(&path).unwrap()));
         fs::remove_file(&path).unwrap();

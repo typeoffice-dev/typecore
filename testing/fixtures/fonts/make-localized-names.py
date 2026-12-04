@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-Localized.ttf from SlideglanceTest-Regular.ttf.
+"""Derive TypecoreTest-Localized.ttf from TypecoreTest-Regular.ttf.
 
 A family installed on a machine names itself in English and, on the
 Windows platform, in the languages it was made for. A deck written on a
@@ -21,10 +21,10 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-Regular.ttf"
-TARGET = HERE / "SlideglanceTest-Localized.ttf"
+SOURCE = HERE / "TypecoreTest-Regular.ttf"
+TARGET = HERE / "TypecoreTest-Localized.ttf"
 
-ENGLISH = "Slideglance Test Localized"
+ENGLISH = "Typecore Test Localized"
 # Windows language id -> the family's name in that language.
 LOCALIZED = {
     0x0412: "슬라이드글랜스 시험체",  # Korean
@@ -42,7 +42,7 @@ def main() -> None:
     name.setName(ENGLISH, 1, 3, 1, 0x409)
     name.setName(ENGLISH, 1, 1, 0, 0)
     name.setName(ENGLISH, 4, 3, 1, 0x409)
-    name.setName("SlideglanceTest-Localized", 6, 3, 1, 0x409)
+    name.setName("TypecoreTest-Localized", 6, 3, 1, 0x409)
     for language, text in LOCALIZED.items():
         name.setName(text, 1, 3, 1, language)
     font.save(str(TARGET))
