@@ -78,7 +78,7 @@ mod tests {
         let file: GlossaryFile = serde_json::from_str(
             r#"{ "terms": [
                 { "use": "매출", "avoid": ["수익"], "translations": { "en": "revenue" } },
-                { "use": "SlideGlance", "caseSensitive": true, "keep": true, "match": "substring" }
+                { "use": "TypeSlides", "caseSensitive": true, "keep": true, "match": "substring" }
             ] }"#,
         )
         .expect("reads");

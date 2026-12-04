@@ -8,12 +8,12 @@ run names the run's own family for that character too. The chain must
 keep the family in its own place rather than move it behind another
 entry, and a test of that needs exactly this gap:
 
-* `SlideglanceTest-PairRegular.otf`: Latin letters, a space, Hangul `한`,
+* `TypecoreTest-PairRegular.otf`: Latin letters, a space, Hangul `한`,
   kana `か`, simplified Han `汉` and traditional Han `漢`, weight 400.
-* `SlideglanceTest-PairBold.otf`: the Latin letters and a space alone,
+* `TypecoreTest-PairBold.otf`: the Latin letters and a space alone,
   weight 700, bold.
 
-Both name the family `Slideglance Test Pair`. The outlines are Noto Sans
+Both name the family `Typecore Test Pair`. The outlines are Noto Sans
 CJK KR's regular ones, renamed as the SIL Open Font License asks of a
 modified face; the bold file's weight is its descriptors, not its ink.
 
@@ -29,13 +29,13 @@ from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
 NOTO = HERE.parents[2] / "target" / "fonts" / "NotoSansCJKkr-Regular.otf"
-FAMILY = "Slideglance Test Pair"
+FAMILY = "Typecore Test Pair"
 LATIN = "Abxyz "
 CJK = "한か汉漢"
 
 FACES = [
-    ("SlideglanceTest-PairRegular.otf", "Regular", 400, LATIN + CJK),
-    ("SlideglanceTest-PairBold.otf", "Bold", 700, LATIN),
+    ("TypecoreTest-PairRegular.otf", "Regular", 400, LATIN + CJK),
+    ("TypecoreTest-PairBold.otf", "Bold", 700, LATIN),
 ]
 
 

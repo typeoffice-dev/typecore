@@ -13,11 +13,11 @@ use typecore_font::embedded::embedded_face_bytes;
 use typecore_font::mtx;
 
 fn sample() -> Vec<u8> {
-    common::font("SlideglanceTest-MtxSample.ttf")
+    common::font("TypecoreTest-MtxSample.ttf")
 }
 
 fn compressed_part() -> Vec<u8> {
-    common::font("SlideglanceTest-MtxSample.eot")
+    common::font("TypecoreTest-MtxSample.eot")
 }
 
 /// The MicroType Express payload of an Embedded OpenType file.

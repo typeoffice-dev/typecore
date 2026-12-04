@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-MtxSample.ttf from DejaVuSans.ttf beside it, and the
+"""Derive TypecoreTest-MtxSample.ttf from DejaVuSans.ttf beside it, and the
 MicroType Express compressed Embedded OpenType forms of both:
-SlideglanceTest-MtxSample.eot and DejaVuSans.mtx.eot.
+TypecoreTest-MtxSample.eot and DejaVuSans.mtx.eot.
 
 The face is the printable ASCII and a row of accented letters of DejaVu Sans, hinted
 (`cvt `, `fpgm`, `prep` and glyph instructions kept) so the compressed form carries
@@ -27,8 +27,8 @@ from fontTools.ttLib import TTFont, newTable
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "DejaVuSans.ttf"
-TARGET = HERE / "SlideglanceTest-MtxSample.ttf"
-COMPRESSED = HERE / "SlideglanceTest-MtxSample.eot"
+TARGET = HERE / "TypecoreTest-MtxSample.ttf"
+COMPRESSED = HERE / "TypecoreTest-MtxSample.eot"
 WHOLE_COMPRESSED = HERE / "DejaVuSans.mtx.eot"
 FAMILY = "Slideglance Test Mtx Sample"
 TEXT = "".join(chr(c) for c in range(0x20, 0x7F)) + "ÀÉÎÕÜàéîõüÅåÇç"

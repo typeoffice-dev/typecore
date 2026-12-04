@@ -1,6 +1,6 @@
 //! Layout: element tree + MATH metrics → display list.
 //!
-//! Modified from formulary 0.2.0 for slideglance: see the changes listed in
+//! Modified from formulary 0.2.0 for TypeCORE: see the changes listed in
 //! this package's Cargo.toml.
 //!
 //! ## Coordinate system

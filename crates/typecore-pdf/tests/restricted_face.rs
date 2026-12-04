@@ -17,7 +17,7 @@ use common::{run, slide};
 /// which carries the bitmap-only bit.
 fn face_with(fs_type: u16) -> Arc<FontFace> {
     let mut bytes =
-        include_bytes!("../../../testing/fixtures/fonts/SlideglanceTest-Regular.ttf").to_vec();
+        include_bytes!("../../../testing/fixtures/fonts/TypecoreTest-Regular.ttf").to_vec();
     let tables = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
     let record = (0..tables)
         .map(|i| 12 + 16 * i)

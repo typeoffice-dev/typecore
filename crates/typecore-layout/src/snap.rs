@@ -8,7 +8,7 @@
 //! the guides to draw. Lengths are in whatever unit the boxes are given in.
 //!
 //! Which of these PowerPoint shows, and how near it snaps, is a reading the editor's design
-//! leaves open (`slideglance-editor` interactions.md, 「스마트 안내선」); the tolerance is the
+//! leaves open (`typeslides-editor` interactions.md, 「스마트 안내선」); the tolerance is the
 //! caller's.
 
 /// A box, from its top left corner.

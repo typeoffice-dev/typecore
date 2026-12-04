@@ -215,7 +215,7 @@ fn a_face_forbidding_subsets_is_embedded_whole() {
 
 #[test]
 fn a_cff_face_is_embedded_whole() {
-    let source = common::font("SlideglanceTest-FallbackC.otf");
+    let source = common::font("TypecoreTest-FallbackC.otf");
     let part = embed_face(&source, 0, Some(&chars("abc"))).unwrap();
     assert_eq!(part.whole_because, Some(WholeReason::Cff));
     let sfnt = embedded_face_bytes(&part.bytes, PART).unwrap();
@@ -224,7 +224,7 @@ fn a_cff_face_is_embedded_whole() {
 
 #[test]
 fn a_collection_member_is_embedded_alone() {
-    let source = common::font("SlideglanceTest-MacNames.ttc");
+    let source = common::font("TypecoreTest-MacNames.ttc");
     let count = ttf_parser::fonts_in_collection(&source).unwrap();
     assert!(count >= 2);
     for index in 0..count {

@@ -397,8 +397,10 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("sg-link-target-{}-{name}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!(
+                "typeslides-link-target-{}-{name}",
+                std::process::id()
+            ));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("a folder");
             Folder(fs::canonicalize(&dir).expect("resolved"))

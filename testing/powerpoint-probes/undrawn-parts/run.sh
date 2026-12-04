@@ -27,17 +27,17 @@ start=$(date +%s)
 for deck in "${decks[@]}"; do
   name="$(basename "$deck")"
   if [ $save -eq 1 ]; then
-    sg_ppt_locked /bin/bash -c '
-      . "$SG_PPT_LIB/powerpoint.sh"
-      sg_ppt_lock
-      sg_ppt_launch
-      sg_ppt_refuse_if_blocked "$4" || exit 3
-      sg_ppt_watch "$4"
-      SG_PPT_PENDING_OUTPUT="$3/saved/$4" sg_ppt_osascript 120 "$3/$4.out" \
+    typeslides_ppt_locked /bin/bash -c '
+      . "$TYPESLIDES_PPT_LIB/powerpoint.sh"
+      typeslides_ppt_lock
+      typeslides_ppt_launch
+      typeslides_ppt_refuse_if_blocked "$4" || exit 3
+      typeslides_ppt_watch "$4"
+      TYPESLIDES_PPT_PENDING_OUTPUT="$3/saved/$4" typeslides_ppt_osascript 120 "$3/$4.out" \
         "$1/../smartart-drawing/save_copy.applescript" "$2" "$3/saved/$4" "$4" "$4"
       if [ $? -eq 124 ]; then echo "TIMEOUT on $4: $(osascript "$1/../cancel-dialog.applescript" "$4")"
       fi
-      sg_ppt_close_left || exit 4
+      typeslides_ppt_close_left || exit 4
     ' _ "$here" "$deck" "$dir" "$name"
   elif [ -n "${REFERENCE:-}" ]; then
     "$REFERENCE" render "$deck" --out "$dir/out" --repo-root "$dir/decks" || echo "undrawn-parts: $name failed"

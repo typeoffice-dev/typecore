@@ -9,7 +9,7 @@ commit `f2cc0b84deaabf1144b6834ca70392c7f9a88b5e` holds it (`FIXTURES_COMMIT`); 
 `writer-chart` deck is written over `testing/feature-deck/feature-deck.pptx`.
 
 ```bash
-./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/sg-powerpoint/<work-dir>
+./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/typeslides-powerpoint/<work-dir>
 ```
 
 `run.sh` writes the decks and `slides.json` (what each slide states), has PowerPoint draw them

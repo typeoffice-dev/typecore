@@ -293,11 +293,11 @@ fn a_run_without_an_east_asian_family_splits_its_mixed_parts() {
 fn an_absent_leading_face_is_followed_by_the_platform_substitute() {
     let none = ScriptFontContext::empty();
     let mapping = empty_mapping();
-    let fonts = [Some("Slideglance Absent"), Some("Malgun Gothic")];
+    let fonts = [Some("Typecore Absent"), Some("Malgun Gothic")];
     let names = |platform| build_font_family_chain(&fonts, &mapping, platform, &none);
     let mac = names(CjkPlatform::MacOs);
     let at = |chain: &[String], name: &str| chain.iter().position(|n| n == name);
-    assert_eq!(at(&mac, "Slideglance Absent"), Some(0));
+    assert_eq!(at(&mac, "Typecore Absent"), Some(0));
     assert_eq!(at(&mac, "Calibri"), Some(1));
     assert!(at(&mac, "Malgun Gothic") > Some(1));
     let windows = names(CjkPlatform::Windows);

@@ -140,7 +140,7 @@ fn constants_name_messages_and_attributes() {
 
 #[test]
 fn the_generated_code_embeds_every_file_and_names_every_key() {
-    let dir = std::env::temp_dir().join(format!("sg-l10n-build-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("typeslides-l10n-build-{}", std::process::id()));
     for (lang, text) in [
         ("en", EN),
         (

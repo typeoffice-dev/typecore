@@ -8,7 +8,7 @@ readings, and `editing::tests::words` checks every case against `readings.json`.
 
 ```bash
 testing/powerpoint-probes/word-boundaries/run.sh \
-  ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/sg-powerpoint/<name>
+  ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/typeslides-powerpoint/<name>
 ```
 
 `run.sh` writes the deck (`make_deck.py`, one text box per case named by it), reads it under the

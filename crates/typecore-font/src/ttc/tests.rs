@@ -8,7 +8,7 @@ use super::*;
 fn parse_font_data_shares_one_buffer_across_faces() {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../testing/fixtures/fonts/SlideglanceTest.ttc"
+        "/../../testing/fixtures/fonts/TypecoreTest.ttc"
     ))
     .expect("font fixture");
     let faces = parse_font_data(bytes).expect("parse collection");

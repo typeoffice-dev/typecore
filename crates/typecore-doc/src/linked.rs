@@ -231,7 +231,8 @@ mod tests {
 
     /// A fresh folder for one test.
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sg-linked-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("typeslides-linked-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

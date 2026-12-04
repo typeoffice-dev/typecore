@@ -53,7 +53,7 @@ impl FontResolver for Linked {
     }
 }
 
-const RUN_FACE: &str = "Slideglance Test Pair";
+const RUN_FACE: &str = "Typecore Test Pair";
 
 /// The name the platform links the East Asian face under.
 const LINKED: &str = "Linked East Asian";
@@ -64,7 +64,7 @@ const LINKED: &str = "Linked East Asian";
 /// mark.
 fn drawn_in(ch: char, lang: &str, alt_lang: Option<&str>) -> Option<String> {
     let mut inner = BufferFontResolver::new();
-    inner.insert_arc(RUN_FACE, face("SlideglanceTest-PairRegular.otf"));
+    inner.insert_arc(RUN_FACE, face("TypecoreTest-PairRegular.otf"));
     inner.declare(face("DejaVuSans.ttf"));
     let resolver = Linked {
         inner,
@@ -93,7 +93,7 @@ fn drawn_in(ch: char, lang: &str, alt_lang: Option<&str>) -> Option<String> {
 
 #[test]
 fn a_quote_the_runs_face_lacks_asks_the_linked_faces_of_the_slot_its_language_gives_it() {
-    let pair = face("SlideglanceTest-PairRegular.otf");
+    let pair = face("TypecoreTest-PairRegular.otf");
     let linked = face("NotoSansCJKkr-Regular.otf").family_name();
     let declared = face("DejaVuSans.ttf").family_name();
     for ch in ['‘', '’', '‚', '“', '”', '„'] {

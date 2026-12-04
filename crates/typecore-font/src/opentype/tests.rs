@@ -19,7 +19,7 @@ fn fixture(name: &str) -> Vec<u8> {
 /// gigabytes and the process is killed before it draws a slide.
 #[test]
 fn clone_shares_the_buffer() {
-    let face = FontFace::from_bytes(fixture("SlideglanceTest-Regular.ttf"), 0).unwrap();
+    let face = FontFace::from_bytes(fixture("TypecoreTest-Regular.ttf"), 0).unwrap();
     let twin = face.clone();
     assert_eq!(
         face.data().as_ptr(),
@@ -35,7 +35,7 @@ fn clone_shares_the_buffer() {
 /// by its face count.
 #[test]
 fn collection_faces_share_one_buffer() {
-    let shared = Arc::new(fixture("SlideglanceTest.ttc"));
+    let shared = Arc::new(fixture("TypecoreTest.ttc"));
     let first = FontFace::from_shared(Arc::clone(&shared), 0).unwrap();
     let last = FontFace::from_shared(Arc::clone(&shared), 3).unwrap();
     assert_eq!(

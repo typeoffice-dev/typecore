@@ -24,8 +24,10 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let dir =
-            std::env::temp_dir().join(format!("sg-installed-faces-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "typeslides-installed-faces-{}-{name}",
+            std::process::id()
+        ));
         // A folder an earlier run left holds nothing this one reads.
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("the folder is made");
@@ -88,7 +90,7 @@ fn width_with(
 #[test]
 fn a_family_the_deck_names_is_measured_in_the_installed_face_and_reported_with_its_file() {
     let folder = Folder::new("named");
-    let bytes = folder.put("SlideglanceTest-Regular.ttf");
+    let bytes = folder.put("TypecoreTest-Regular.ttf");
     let on = with_installed(&folder);
     let own = [SetFont {
         bytes: Arc::new(bytes.clone()),
@@ -98,38 +100,34 @@ fn a_family_the_deck_names_is_measured_in_the_installed_face_and_reported_with_i
         &own,
         &Arc::new(app()),
         &Arc::new(FontReport::new()),
-        "Slideglance Test",
+        "Typecore Test",
         false,
     );
     let report = Arc::new(FontReport::new());
-    assert_eq!(width(&on, &report, "Slideglance Test", false), measured_own);
+    assert_eq!(width(&on, &report, "Typecore Test", false), measured_own);
     let rows: Vec<_> = report
         .rows()
         .into_iter()
-        .filter(|row| row.requested == "Slideglance Test")
+        .filter(|row| row.requested == "Typecore Test")
         .collect();
     let digest: [u8; 32] = Sha256::digest(&bytes).into();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].step, FontStep::Installed);
-    assert_eq!(rows[0].used.as_deref(), Some("Slideglance Test"));
+    assert_eq!(rows[0].used.as_deref(), Some("Typecore Test"));
     assert_eq!(rows[0].file, Some(digest));
     assert!(!report.substituted(), "{:?}", report.rows());
     let record = report.take_installed();
     assert_eq!(record.used, rows);
-    assert!(
-        record.asked.contains("slideglancetest"),
-        "{:?}",
-        record.asked
-    );
+    assert!(record.asked.contains("typecoretest"), "{:?}", record.asked);
 
     // Asked by name alone, the family is one installed row too, not a supplied one beside it.
     let report = Arc::new(FontReport::new());
     let chain = deck_resolver(&[], &on, &report).expect("no deck faces to parse");
-    assert!(chain.resolve("Slideglance Test").is_some());
+    assert!(chain.resolve("Typecore Test").is_some());
     let steps: Vec<FontStep> = report
         .rows()
         .into_iter()
-        .filter(|row| row.requested == "Slideglance Test")
+        .filter(|row| row.requested == "Typecore Test")
         .map(|row| row.step)
         .collect();
     assert_eq!(steps, vec![FontStep::Installed]);
@@ -137,10 +135,7 @@ fn a_family_the_deck_names_is_measured_in_the_installed_face_and_reported_with_i
     // The same set without the installed faces draws the family in the last resort.
     let off = Arc::new(app());
     let report = Arc::new(FontReport::new());
-    assert_ne!(
-        width(&off, &report, "Slideglance Test", false),
-        measured_own
-    );
+    assert_ne!(width(&off, &report, "Typecore Test", false), measured_own);
     assert!(report.rows().iter().all(|r| r.step != FontStep::Installed));
     assert!(report.take_installed().is_empty());
 }
@@ -150,8 +145,8 @@ fn a_family_the_deck_names_is_measured_in_the_installed_face_and_reported_with_i
 #[test]
 fn an_installed_family_is_found_as_the_decks_own_folder_finds_it() {
     let folder = Folder::new("bold");
-    let regular = folder.put("SlideglanceTest-PairRegular.otf");
-    let bold = folder.put("SlideglanceTest-PairBold.otf");
+    let regular = folder.put("TypecoreTest-PairRegular.otf");
+    let bold = folder.put("TypecoreTest-PairBold.otf");
     let installed = with_installed(&folder);
     let own = [
         SetFont {
@@ -167,8 +162,8 @@ fn an_installed_family_is_found_as_the_decks_own_folder_finds_it() {
     for styled in [false, true] {
         let report = Arc::new(FontReport::new());
         assert_eq!(
-            width(&installed, &report, "Slideglance Test Pair", styled),
-            width_with(&own, &plain, &report, "Slideglance Test Pair", styled),
+            width(&installed, &report, "Typecore Test Pair", styled),
+            width_with(&own, &plain, &report, "Typecore Test Pair", styled),
             "bold: {styled}"
         );
     }
@@ -179,11 +174,11 @@ fn an_installed_family_is_found_as_the_decks_own_folder_finds_it() {
         italic: false,
     };
     let styled = chain
-        .resolve_variant_face("Slideglance Test Pair", bold)
+        .resolve_variant_face("Typecore Test Pair", bold)
         .expect("the family has a bold file");
     assert!(styled.weight() >= 600, "{}", styled.weight());
     let plain = chain
-        .resolve("Slideglance Test Pair")
+        .resolve("Typecore Test Pair")
         .expect("the family has a regular file");
     assert!(plain.weight() < 600, "{}", plain.weight());
 }
@@ -253,10 +248,10 @@ fn a_chosen_family_is_not_asked_of_the_machine() {
 #[test]
 fn without_an_app_set_the_installed_last_resort_ends_the_chain() {
     let folder = Folder::new("no-app-set");
-    folder.put("SlideglanceTest-Regular.ttf");
+    folder.put("TypecoreTest-Regular.ttf");
     let missing = folder.0.join("no-such-app-set");
-    let installed = InstalledFonts::in_directories(vec![folder.0.clone()])
-        .with_last_resort(&["Slideglance Test"]);
+    let installed =
+        InstalledFonts::in_directories(vec![folder.0.clone()]).with_last_resort(&["Typecore Test"]);
     let set = Arc::new(
         AppFonts::new(DirectorySource::new(missing.clone()))
             .expect("the lock reads")
@@ -268,7 +263,7 @@ fn without_an_app_set_the_installed_last_resort_ends_the_chain() {
         .expect("the installed faces end the chain");
     let faces = set.last_resort_faces();
     assert_eq!(faces.len(), 1);
-    assert_eq!(faces[0].family_name().as_deref(), Some("Slideglance Test"));
+    assert_eq!(faces[0].family_name().as_deref(), Some("Typecore Test"));
 
     // A family neither the deck, the machine nor the absent set carries is measured in the
     // installed last resort, as the same face measures it when named.
@@ -277,12 +272,7 @@ fn without_an_app_set_the_installed_last_resort_ends_the_chain() {
     assert!(unknown > 0.0);
     assert_eq!(
         unknown,
-        width(
-            &set,
-            &Arc::new(FontReport::new()),
-            "Slideglance Test",
-            false
-        )
+        width(&set, &Arc::new(FontReport::new()), "Typecore Test", false)
     );
 
     // The same absent set without the installed faces ends in nothing.
@@ -294,9 +284,9 @@ fn without_an_app_set_the_installed_last_resort_ends_the_chain() {
 #[test]
 fn an_app_set_that_reads_keeps_its_own_last_resort_with_the_installed_faces_on() {
     let folder = Folder::new("own-last-resort");
-    folder.put("SlideglanceTest-Regular.ttf");
-    let installed = InstalledFonts::in_directories(vec![folder.0.clone()])
-        .with_last_resort(&["Slideglance Test"]);
+    folder.put("TypecoreTest-Regular.ttf");
+    let installed =
+        InstalledFonts::in_directories(vec![folder.0.clone()]).with_last_resort(&["Typecore Test"]);
     let on = app().with_installed(Arc::new(installed));
     let own: Vec<Option<String>> = app()
         .last_resort_faces()

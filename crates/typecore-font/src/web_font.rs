@@ -119,11 +119,11 @@ mod tests {
     fn a_woff2_decodes_to_the_face_its_ttf_is() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testing/fixtures/fonts/");
         let read = |name: &str| std::fs::read(format!("{dir}{name}")).expect("the fixture");
-        let woff2 = read("SlideglanceTest-Regular.woff2");
+        let woff2 = read("TypecoreTest-Regular.woff2");
         assert_eq!(&woff2[..4], WOFF2_SIGNATURE, "the fixture is a WOFF2");
         let decoded = FontFace::from_bytes(sfnt_bytes(woff2).expect("decodes"), 0).expect("parses");
         let original =
-            FontFace::from_bytes(read("SlideglanceTest-Regular.ttf"), 0).expect("the TTF parses");
+            FontFace::from_bytes(read("TypecoreTest-Regular.ttf"), 0).expect("the TTF parses");
         assert_eq!(decoded.family_name(), original.family_name());
         assert_eq!(decoded.units_per_em(), original.units_per_em());
         for ch in ['a', 'b', 'c', ' '] {

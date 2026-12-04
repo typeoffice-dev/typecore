@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive the SlideglanceTest-Shape-*.ttf faces from SlideglanceTest-Regular.ttf.
+"""Derive the TypecoreTest-Shape-*.ttf faces from TypecoreTest-Regular.ttf.
 
 Each face carries the `name` table and the weight and slant bits of an
 installed family's face, so a test can register a family the way a
@@ -35,7 +35,7 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest-Regular.ttf"
+SOURCE = HERE / "TypecoreTest-Regular.ttf"
 
 EN = 0x409
 # (file stem, weight, italic, {lang: (id1, id2, id16 or None, id17 or None)})
@@ -86,8 +86,8 @@ def main() -> None:
             if typo is not None:
                 name.setName(typo, 16, 3, 1, lang)
                 name.setName(typo_sub, 17, 3, 1, lang)
-        name.setName(f"SlideglanceTestShape-{stem}", 6, 3, 1, EN)
-        name.setName(f"SlideglanceTestShape-{stem};fixture", 3, 3, 1, EN)
+        name.setName(f"TypecoreTestShape-{stem}", 6, 3, 1, EN)
+        name.setName(f"TypecoreTestShape-{stem};fixture", 3, 3, 1, EN)
         os2 = font["OS/2"]
         os2.usWeightClass = weight
         if weight >= 700:
@@ -96,7 +96,7 @@ def main() -> None:
         if italic:
             os2.fsSelection = (os2.fsSelection | 0x01) & ~0x40
             font["head"].macStyle |= 0x02
-        font.save(str(HERE / f"SlideglanceTest-Shape-{stem}.ttf"))
+        font.save(str(HERE / f"TypecoreTest-Shape-{stem}.ttf"))
 
 
 if __name__ == "__main__":

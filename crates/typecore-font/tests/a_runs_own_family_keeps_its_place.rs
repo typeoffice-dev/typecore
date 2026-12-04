@@ -2,7 +2,7 @@
 //! for it, even where the measurer took some of the run's characters from
 //! another file of that family.
 //!
-//! The family is `testing/fixtures/fonts/SlideglanceTest-Pair{Regular,Bold}`
+//! The family is `testing/fixtures/fonts/TypecoreTest-Pair{Regular,Bold}`
 //! (`make-bold-gap-pair.py`): the regular file carries Latin letters and
 //! Hangul `한`, kana `か`, simplified `汉` and traditional `漢`; the bold
 //! file carries the Latin letters alone. A bold run of all of them is
@@ -21,7 +21,7 @@ use typecore_font::{
     ScriptFontContext, build_font_family_candidates_with,
 };
 
-const FAMILY: &str = "Slideglance Test Pair";
+const FAMILY: &str = "Typecore Test Pair";
 const TEXT: &str = "Ab 한 か 汉 漢";
 
 fn face(file: &str) -> FontFace {
@@ -38,14 +38,14 @@ fn face(file: &str) -> FontFace {
 /// character the bold file lacks has somewhere else to go than the
 /// family's regular file.
 fn measurer() -> OpentypeTextMeasurer {
-    let regular = face("SlideglanceTest-PairRegular.otf");
-    let bold = face("SlideglanceTest-PairBold.otf");
+    let regular = face("TypecoreTest-PairRegular.otf");
+    let bold = face("TypecoreTest-PairBold.otf");
     let fonts: BTreeMap<String, FontFace> = [
         (FAMILY.to_owned(), regular.clone()),
         (format!("{FAMILY} Bold"), bold.clone()),
     ]
     .into();
-    let end = Arc::new(face("SlideglanceTest-FallbackC.otf"));
+    let end = Arc::new(face("TypecoreTest-FallbackC.otf"));
     OpentypeTextMeasurer::from_fonts(fonts, vec![end], FontMapping::new(), CjkPlatform::Other)
         .with_family_siblings([(FAMILY.to_owned(), vec![Arc::new(regular), Arc::new(bold)])].into())
 }
@@ -74,8 +74,8 @@ fn chain_for(measurer: &OpentypeTextMeasurer, bold: bool) -> Vec<String> {
 
 #[test]
 fn the_bold_file_lacks_what_the_regular_file_carries() {
-    let regular = face("SlideglanceTest-PairRegular.otf");
-    let bold = face("SlideglanceTest-PairBold.otf");
+    let regular = face("TypecoreTest-PairRegular.otf");
+    let bold = face("TypecoreTest-PairBold.otf");
     for ch in ['한', 'か', '汉', '漢'] {
         assert!(
             regular.glyph_index(ch).is_some(),

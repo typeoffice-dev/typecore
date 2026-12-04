@@ -2373,7 +2373,7 @@ const POINTER_TARGETS: [(&str, &str); 8] = [
     ("secondary_button", "취소"),
     ("primary_button", "내보내기"),
     ("status_segment", "노트"),
-    ("light_menu_item", "SlideGlance Viewer 정보"),
+    ("light_menu_item", "TypeSlides Viewer 정보"),
     ("dark_menu_item", "검은 화면"),
     ("section_header", "실적"),
     ("recent_row", "분기 보고"),
@@ -2695,7 +2695,7 @@ fn about_card_snapshot() {
                 l10n.text(keys::ABOUT_LOGO_NAME),
                 tokens::about::LOGO,
             );
-            AboutCard::new(logo, "SlideGlance Viewer", version, facts).show(ui, |ui| {
+            AboutCard::new(logo, "TypeSlides Viewer", version, facts).show(ui, |ui| {
                 button_row(ui, |ui| {
                     for text in [
                         l10n.text(keys::ABOUT_OPEN_SOURCE),

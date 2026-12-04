@@ -42,10 +42,10 @@ pub(super) fn load_noto_cjk() -> FontFace {
 pub(super) fn load_arabic_kern() -> FontFace {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../testing/fixtures/fonts/SlideglanceTest-ArabicKern.ttf"
+        "/../../testing/fixtures/fonts/TypecoreTest-ArabicKern.ttf"
     ))
-    .expect("SlideglanceTest-ArabicKern.ttf");
-    FontFace::from_bytes(bytes, 0).expect("parse SlideglanceTest-ArabicKern.ttf")
+    .expect("TypecoreTest-ArabicKern.ttf");
+    FontFace::from_bytes(bytes, 0).expect("parse TypecoreTest-ArabicKern.ttf")
 }
 
 pub(super) fn isolated_glyph(face: &FontFace, ch: char) -> GlyphId {

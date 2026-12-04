@@ -1,6 +1,6 @@
 //! A `WordArt` body bent onto its warp (SlideGlance 1's `text/warp_path.rs`
 //! and `text/warp_geometry.rs` tests), in the fixture faces
-//! `SlideglanceTest-Fallback{A,B}` (`make-fallback-trio.py`): A carries
+//! `TypecoreTest-Fallback{A,B}` (`make-fallback-trio.py`): A carries
 //! `xyze` and a space, B carries `#` alone.
 
 use std::sync::Arc;
@@ -38,7 +38,7 @@ fn fixture(file: &str) -> Arc<Vec<u8>> {
 /// A measurer reading fixture face A as `Fallback A` and nothing else.
 fn face_a() -> impl TextMeasurer {
     font_set_measurer(&[SetFont {
-        bytes: fixture("SlideglanceTest-FallbackA.ttf"),
+        bytes: fixture("TypecoreTest-FallbackA.ttf"),
         family: Some("Fallback A".to_owned()),
     }])
     .expect("the fixture measures")
@@ -193,8 +193,8 @@ fn warped_with_and_without_the_carrying_face() -> (DrawnWarp, DrawnWarp) {
     let read =
         |file: &str| Arc::new(FontFace::from_shared(fixture(file), 0).expect("the fixture parses"));
     let (a, b) = (
-        read("SlideglanceTest-FallbackA.ttf"),
-        read("SlideglanceTest-FallbackB.ttf"),
+        read("TypecoreTest-FallbackA.ttf"),
+        read("TypecoreTest-FallbackB.ttf"),
     );
     let body = body(Some("textArchUp"), &["x#z"], ParagraphAlignment::L);
     let drawn = |with_b: bool| {
@@ -237,7 +237,7 @@ fn a_warped_character_the_face_lacks_is_drawn_from_the_face_that_carries_it() {
 #[test]
 fn a_colour_glyph_without_an_outline_is_bent_as_its_box() {
     let measurer = font_set_measurer(&[SetFont {
-        bytes: fixture("SlideglanceTest-ColourGlyph.ttf"),
+        bytes: fixture("TypecoreTest-ColourGlyph.ttf"),
         family: Some("Fallback A".to_owned()),
     }])
     .expect("the fixture measures");

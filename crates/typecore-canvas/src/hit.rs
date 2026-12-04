@@ -1,5 +1,5 @@
 //! Which element a press lands on in edit mode, under the rule PowerPoint 16.114 was read to
-//! follow (`testing/powerpoint-probes/screen-readings` in slideglance-builder, reading 4):
+//! follow (`testing/powerpoint-probes/screen-readings` in typeslides-builder, reading 4):
 //!
 //! - a shape that paints no fill takes no press in its empty inside, and the press goes to
 //!   what is drawn under it ([`HitRule::unfilled_inside`] off);

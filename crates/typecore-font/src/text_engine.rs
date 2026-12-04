@@ -23,9 +23,8 @@ use crate::text_measurer::{HeuristicTextMeasurer, TextMeasurer};
 /// elements; no resolver is needed but text may render with substitute
 /// fonts (or vanish entirely in viewers without the declared faces).
 ///
-/// This enum lives in `typecore-font` per Plan Review Resolution **R-C3**:
-/// `slideglance::convert::RenderMode` re-exports this type so there is one
-/// authoritative definition shared by every layer.
+/// This enum lives in `typecore-font` so that every layer shares one
+/// definition of it.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum RenderMode {
     /// Glyph outlines (`<path>`). Requires a resolver.
@@ -79,11 +78,10 @@ impl TextEngine {
 
 /// Builder for [`TextEngine`].
 ///
-/// Decomposed builder pattern (per the layer rule that
-/// `typecore-font ← slideglance`): the builder accepts the inputs it can express
-/// without depending on `slideglance` types. The owner crate (`slideglance`)
-/// projects its `FontConfig` into these fields when assembling the
-/// engine for a conversion call.
+/// Decomposed builder pattern: the builder accepts only the inputs
+/// `typecore-font` can express itself, so a crate above it projects its own
+/// font settings into these fields when it assembles the engine for a
+/// conversion call.
 pub struct TextEngineBuilder {
     measurer: Option<Arc<dyn TextMeasurer + Send + Sync>>,
     resolver: Option<Box<dyn FontResolver + Send + Sync>>,

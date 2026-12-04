@@ -294,7 +294,7 @@ fn the_same_pages_twice_are_byte_identical() {
 
 fn fallback_face() -> Arc<FontFace> {
     let bytes =
-        include_bytes!("../../../testing/fixtures/fonts/SlideglanceTest-FallbackA.ttf").to_vec();
+        include_bytes!("../../../testing/fixtures/fonts/TypecoreTest-FallbackA.ttf").to_vec();
     Arc::new(FontFace::from_bytes(bytes, 0).expect("the fallback face parses"))
 }
 
@@ -312,7 +312,7 @@ fn a_run_in_a_second_face_is_embedded_from_that_face() {
     let latin = run(&mut list, &first, "ab", 18.0, Point::new(10.0, 30.0));
     let id = list
         .add_face(typecore_draw::FaceRef {
-            family: "SlideglanceTest FallbackA".to_owned(),
+            family: "TypecoreTest FallbackA".to_owned(),
             weight: 400,
             italic: false,
         })

@@ -13,7 +13,7 @@
         {
           "QName": ":option",
           "PropertyName": "Option",
-          "Type": "EnumValue<SlideGlance.MsPptx.P159.TransitionMorphOptionValues>",
+          "Type": "EnumValue<TypeCore.MsPptx.P159.TransitionMorphOptionValues>",
           "PropertyComments": "The level of detail for matching objects on the slide.",
           "Validators": [
             {

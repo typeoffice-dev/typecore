@@ -11,7 +11,7 @@ const XOR_FLAG: u32 = 0x1000_0000;
 const COMPRESSED_FLAG: u32 = 0x0000_0004;
 
 fn face() -> Vec<u8> {
-    common::font("SlideglanceTest-Regular.ttf")
+    common::font("TypecoreTest-Regular.ttf")
 }
 
 /// `payload` in an EOT container: the fixed header, a name block, then the payload.

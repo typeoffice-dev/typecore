@@ -139,8 +139,10 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir()
-                .join(format!("sg-desktop-fonts-{}-{name}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!(
+                "typeslides-desktop-fonts-{}-{name}",
+                std::process::id()
+            ));
             // A folder an earlier run left holds nothing this one reads.
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("the folder is made");

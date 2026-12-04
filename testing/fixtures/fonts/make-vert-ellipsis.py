@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write SlideglanceTest-VertVariable.ttf and SlideglanceTest-VertStatic.ttf.
+"""Write TypecoreTest-VertVariable.ttf and TypecoreTest-VertStatic.ttf.
 
 Two faces alike but for an `fvar` table: the variable one carries a weight axis
 (and an empty `gvar`), the static one neither. Both map `日`, `、`, `。`, `，`,
@@ -73,7 +73,7 @@ def square():
 
 
 def build(variable: bool, path: Path) -> None:
-    family = "Slideglance Test Vert " + ("Variable" if variable else "Static")
+    family = "Typecore Test Vert " + ("Variable" if variable else "Static")
     order = [".notdef"] + [name for name, _ in MAPPED]
     fb = FontBuilder(UPEM, isTTF=True)
     fb.setupGlyphOrder(order)
@@ -108,8 +108,8 @@ def coverage_format(path: Path) -> int:
 
 
 def main() -> None:
-    build(True, HERE / "SlideglanceTest-VertVariable.ttf")
-    build(False, HERE / "SlideglanceTest-VertStatic.ttf")
+    build(True, HERE / "TypecoreTest-VertVariable.ttf")
+    build(False, HERE / "TypecoreTest-VertStatic.ttf")
 
 
 if __name__ == "__main__":

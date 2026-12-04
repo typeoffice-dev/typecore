@@ -7,7 +7,7 @@ DrawingML picture (`pic:pic`) in a graphic frame, a chart's label ranges (`c15:d
 `c15:showDataLabelsRange`) and label field tables (`c15:dlblFieldTable`), and text in a face the
 deck embeds (`p:embeddedFontLst`). Each deck is written over the masters of
 `writer/05_charts.pptx` as commit `f2cc0b84deaabf1144b6834ca70392c7f9a88b5e` holds it; the ink is
-`ppt/ink/ink1.xml` of `testing/corpus/decks/slideglance1/ink.pptx`.
+`ppt/ink/ink1.xml` of `testing/corpus/decks/first-product/ink.pptx`.
 
 ```bash
 ./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/<work-dir> [<deck>...]

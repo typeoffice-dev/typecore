@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-MacNames.ttc from SlideglanceTest.ttc.
+"""Derive TypecoreTest-MacNames.ttc from TypecoreTest.ttc.
 
 Apple's bundled collections (HelveticaNeue.ttc among them) name most
 of their faces through Macintosh-platform records only, in Mac Roman,
@@ -22,8 +22,8 @@ from pathlib import Path
 from fontTools.ttLib import TTCollection
 
 HERE = Path(__file__).resolve().parent
-SOURCE = HERE / "SlideglanceTest.ttc"
-TARGET = HERE / "SlideglanceTest-MacNames.ttc"
+SOURCE = HERE / "TypecoreTest.ttc"
+TARGET = HERE / "TypecoreTest-MacNames.ttc"
 MACINTOSH = 1
 WINDOWS = 3
 # The face that keeps its Unicode records, by OS/2 weight class.

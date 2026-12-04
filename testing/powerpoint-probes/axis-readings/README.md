@@ -8,7 +8,7 @@ mark setting. Every deck is written over the masters of `writer/05_charts.pptx` 
 with dark labels and the second green with green labels, so a slide reads back from the PDF.
 
 ```bash
-./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/sg-powerpoint/<work-dir> [<deck>...]
+./run.sh ~/Library/Containers/com.microsoft.Powerpoint/Data/tmp/typeslides-powerpoint/<work-dir> [<deck>...]
 ```
 
 `make_decks.py` writes the decks and `cases.json` (what each slide states); `run.sh` has

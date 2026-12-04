@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive SlideglanceTest-ArabicKern.ttf from DejaVuSans.ttf beside it.
+"""Derive TypecoreTest-ArabicKern.ttf from DejaVuSans.ttf beside it.
 
 A face with Arabic contextual forms in `GSUB`, a legacy `kern` table
 and no `GPOS` is the shape that sends a shaper down its `kern`-table
@@ -25,8 +25,8 @@ from fontTools.ttLib import TTFont, newTable
 
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE / "DejaVuSans.ttf"
-TARGET = HERE / "SlideglanceTest-ArabicKern.ttf"
-FAMILY = "Slideglance Test Arabic Kern"
+TARGET = HERE / "TypecoreTest-ArabicKern.ttf"
+FAMILY = "Typecore Test Arabic Kern"
 # The Arabic letters of the two words the test shapes, and the Latin
 # pair the kern entry is between.
 TEXT = "عربيالأبجدة AV"
@@ -70,7 +70,7 @@ def main() -> None:
         elif record.nameID == 4:
             record.string = f"{FAMILY} Book"
         elif record.nameID == 6:
-            record.string = "SlideglanceTestArabicKern-Book"
+            record.string = "TypecoreTestArabicKern-Book"
     font.save(str(TARGET))
     print(f"wrote {TARGET}")
 
