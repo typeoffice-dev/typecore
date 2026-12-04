@@ -11,9 +11,9 @@ use std::sync::Arc;
 use egui::epaint::Vertex;
 use egui::output::IMEOutput;
 use egui::{
-    Color32, Context, Event, EventFilter, IMEPurpose, Key, KeyboardShortcut, Mesh, Modifiers,
-    PointerButton, Pos2, Rect, Response, Role, Sense, Shadow, Shape, Stroke, StrokeKind, TextureId,
-    Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    Color32, Context, Event, EventFilter, IMEPurpose, ImeEvent, Key, KeyboardShortcut, Mesh,
+    Modifiers, PointerButton, Pos2, Rect, Response, Role, Sense, Shadow, Shape, Stroke, StrokeKind,
+    TextureId, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
 use typecore_draw::{Affine, NodeKey, Point, Rect as PageRect};
 use typecore_raster::ImageCache;
@@ -1215,7 +1215,22 @@ where
             Some(_) => None,
             None => state.edit.typed_into(&slide, |k| drawn.holds_text(k)),
         };
-        if (state.edit.editing.is_some() || typed_into.is_some()) && owns_ime {
+        // With nothing typed into it is asked for as well, while the canvas holds the keyboard
+        // or no other widget does: a press that enters words is answered by the frame after
+        // the press, and a key that reaches the window before that frame would otherwise pass
+        // uncomposed (the platform decides at each key whether the input method sees it). A
+        // composition that arrives with nothing to write into is ended at once, so it does not
+        // carry its letters into the words a later press enters.
+        let target = state.edit.editing.is_some() || typed_into.is_some();
+        let free = ui.memory(|m| m.focused().is_none());
+        let stray = !target
+            && ui.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(e, Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) if !text.is_empty())
+                })
+            });
+        let interrupt = interrupt || stray;
+        if (target && owns_ime) || (!target && (owns_ime || free)) {
             let typed_caret = typed_into.as_ref().and_then(|w| {
                 let c = slide.body(&w.key, w.cell)?.caret(w.cursor.pos)?;
                 Some([t.to_screen(c.from.x, c.from.y), t.to_screen(c.to.x, c.to.y)])
