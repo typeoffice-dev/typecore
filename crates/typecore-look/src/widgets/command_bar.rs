@@ -127,6 +127,8 @@ pub struct FindField<'a> {
     stretch: bool,
     focus: bool,
     enabled: bool,
+    /// The name of the button that empties the field while it holds words.
+    clear: Option<ScreenText>,
 }
 
 /// The previous and next result buttons after the find field's labels: their names (with
@@ -164,7 +166,16 @@ impl<'a> FindField<'a> {
             stretch: false,
             focus: false,
             enabled: true,
+            clear: None,
         }
+    }
+
+    /// Ends the field in a button named `name` while it holds words, which empties it and
+    /// leaves it the keyboard ([`TextField::clear`]; PowerPoint 16.114's search, measured).
+    #[must_use]
+    pub fn clear(mut self, name: ScreenText) -> Self {
+        self.clear = Some(name);
+        self
     }
 
     /// Draws the field as wide as the row leaves, as the phone's find bar does (viewer.md
@@ -564,6 +575,14 @@ impl<'a, A: Clone> Toolbar<'a, A> {
         plan
     }
 
+    /// The width the row takes with every item at its full size, the find's count and result
+    /// buttons included: what a screen keeps for the row so that it shows whole.
+    #[must_use]
+    pub fn full_width(&self, ui: &Ui) -> f32 {
+        let widths = self.widths(ui);
+        self.width_of(&self.plan(f32::INFINITY, &widths), &widths)
+    }
+
     /// Draws the row in `ui`'s width; what was pressed and where the find field is.
     pub fn show(self, ui: &mut Ui) -> ToolbarResponse<A> {
         let widths = self.widths(ui);
@@ -666,11 +685,15 @@ impl<'a, A: Clone> Toolbar<'a, A> {
                         stretch: _,
                         focus,
                         enabled,
+                        clear,
                     } = f;
                     let mut field = TextField::new(look, query, name.clone(), plan.find_width)
                         .icon(Icon::Search)
                         .hint(name)
                         .enabled(enabled);
+                    if let Some(clear) = clear {
+                        field = field.clear(clear);
+                    }
                     if let Some(shortcut) = shortcut
                         && plan.find_width >= widths.find_full
                     {
@@ -778,6 +801,7 @@ fn find_popup(
         stretch: _,
         focus,
         enabled: _,
+        clear,
     } = f;
     let shown = Popup::from_response(anchor)
         .id(open_id.with("popup"))
@@ -789,6 +813,9 @@ fn find_popup(
                 let mut field = TextField::new(look, query, name.clone(), FIND_WIDTH)
                     .icon(Icon::Search)
                     .hint(name);
+                if let Some(clear) = clear {
+                    field = field.clear(clear);
+                }
                 if let Some(shortcut) = shortcut {
                     field = field.shortcut(shortcut);
                 }
