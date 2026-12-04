@@ -187,6 +187,14 @@ impl<'a> TextField<'a> {
 
 impl Widget for TextField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
+        self.show(ui).0
+    }
+}
+
+impl TextField<'_> {
+    /// Draws the field; its text's response and the box it is drawn in, which what stands
+    /// inside the field's end (a size field's arrows) or under it (a list) is placed by.
+    pub fn show(self, ui: &mut Ui) -> (Response, Rect) {
         let font = FontId::new(text::BODY, FontFamily::Proportional);
         let multiline = self.rows > 1;
         // A field of several lines is a one-line field's height and a line more for each
@@ -377,7 +385,7 @@ impl Widget for TextField<'_> {
             (false, false) => Role::TextInput,
         };
         response.widget_info(move || WidgetInfo::labeled(role, true, name.clone()));
-        response
+        (response, rect)
     }
 }
 
