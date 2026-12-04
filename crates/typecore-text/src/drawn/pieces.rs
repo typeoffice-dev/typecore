@@ -15,7 +15,7 @@ use typecore_units::Pt;
 
 use super::{DrawnGlyph, DrawnPiece, MATH_REFUSED, PieceKind};
 use crate::math_measurer::math_markup;
-use crate::paragraph_room::bullet_font_size_pt;
+use crate::paragraph_room::{bullet_as_drawn, bullet_font_size_pt};
 use crate::text_block::PX_PER_PT;
 use crate::text_wrap::{char_tracking_px, tracked_run_width};
 
@@ -328,7 +328,7 @@ pub(super) fn bullet_glyphs(
         bold,
         italic: false,
     };
-    let shaped_in = |family: Option<String>, family_ea: Option<String>| {
+    let shaped_in = |text: &str, family: Option<String>, family_ea: Option<String>| {
         let props = RunProperties {
             font_family: family,
             font_family_ea: family_ea,
@@ -340,17 +340,21 @@ pub(super) fn bullet_glyphs(
     };
     let run_family = || first_run.and_then(|run| run.font_family.clone());
     let run_family_ea = || first_run.and_then(|run| run.font_family_ea.clone());
+    // A symbol face no face answers for draws the characters its letters
+    // stand for, in the run's faces.
+    let (text, face) = bullet_as_drawn(text, para, first_run, size, measurer);
+    let text = text.as_ref();
     // A `buFont` names the bullet's face in both slots: PowerPoint 16.114
     // drew `§` and `■` bullets in their `buFont` (Wingdings, Arial) though a
     // run draws both in its East Asian face (`vertical-text`, `bullets`).
-    let mut shaped = match &para.bullet_font {
-        Some(font) => shaped_in(Some(font.clone()), Some(font.clone())),
-        None => shaped_in(run_family(), run_family_ea()),
+    let mut shaped = match face {
+        Some(font) => shaped_in(text, Some(font.to_owned()), Some(font.to_owned())),
+        None => shaped_in(text, run_family(), run_family_ea()),
     };
     // A `buFont` no face answers for (pptxgenjs writes `+mj-lt` beside
     // every number) draws in the run's own face, as the run's text does.
-    if para.bullet_font.is_some() && shaped.glyphs.iter().all(Option::is_none) {
-        shaped = shaped_in(run_family(), run_family_ea());
+    if face.is_some() && shaped.glyphs.iter().all(Option::is_none) {
+        shaped = shaped_in(text, run_family(), run_family_ea());
     }
     let mut glyphs = Vec::new();
     if shapes_right_to_left(text) {
