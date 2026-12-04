@@ -392,8 +392,8 @@ impl<'a> PairedTextMeasurer<'a> {
     /// `text` and `props` as drawn where a symbol face the run names draws none of its characters
     /// itself (no face answers for it, and the chain falls back to another face that would draw
     /// the letters): each character of that face becomes the first of the Unicode characters it
-    /// stands for that the run's other faces hold ([`symbol_equivalents`]), and the face leaves
-    /// the run's slot. The Latin slot names the face of a run's letters, the symbol slot the face
+    /// stands for that the run's other faces hold ([`symbol_equivalents`]), or keeps its letter
+    /// when they hold none, and the face leaves the run's slot. The Latin slot names the face of a run's letters, the symbol slot the face
     /// of its private use characters (U+F020 to U+F0FF). Every other run comes back as it is; a
     /// character maps to one character, so a run keeps its character count.
     fn symbol_stand_ins<'t>(
@@ -450,12 +450,9 @@ impl<'a> PairedTextMeasurer<'a> {
                 let Some(equivalents) = family.and_then(|f| symbol_equivalents(f, c)) else {
                     return c;
                 };
-                equivalents
-                    .iter()
-                    .copied()
-                    .find(|e| held(*e))
-                    .or_else(|| equivalents.first().copied())
-                    .unwrap_or(c)
+                // A character none of whose equivalents is held keeps its letter: a missing
+                // glyph's box stands for nothing.
+                equivalents.iter().copied().find(|e| held(*e)).unwrap_or(c)
             })
             .collect();
         (Cow::Owned(mapped), Cow::Owned(stand_in))

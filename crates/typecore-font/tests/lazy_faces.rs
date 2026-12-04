@@ -69,6 +69,7 @@ const HEBREW: &str = "NotoSansHebrew-Variable.ttf";
 const DEVANAGARI: &str = "NotoSansDevanagari-Variable.ttf";
 const THAI: &str = "NotoSansThai-Variable.ttf";
 const MATH: &str = "STIXTwoMath-Regular.ttf";
+const SYMBOLS: &str = "NotoSansSymbols2-Regular.ttf";
 
 fn list(fetched: &[&str]) -> (Arc<Recording>, Arc<AppFonts>, FaceList) {
     let source = Recording::new(fetched);
@@ -120,9 +121,12 @@ fn each_script_reads_its_own_face_and_not_the_faces_before_it_that_cannot_carry_
         ("हिन्दी", "Noto Sans Devanagari", &[DEVANAGARI][..]),
         ("ไทย", "Noto Sans Thai", &[THAI][..]),
         ("\u{1D465}", "STIX Two Math", &[MATH][..]),
+        ("\u{1F5F9}", "Noto Sans Symbols 2", &[SYMBOLS][..]),
         ("한글", "Noto Sans CJK KR", &[KOREAN][..]),
     ] {
-        let all = [LIBERATION, KOREAN, ARABIC, HEBREW, DEVANAGARI, THAI, MATH];
+        let all = [
+            LIBERATION, KOREAN, ARABIC, HEBREW, DEVANAGARI, THAI, MATH, SYMBOLS,
+        ];
         let (source, _, list) = list(&all);
         let picked = list.face_for_text(text);
         assert_eq!(
@@ -215,7 +219,9 @@ fn the_coverage_table_is_the_character_maps_of_the_fetched_files() {
 /// face carries.
 #[test]
 fn the_lazy_pick_is_the_pick_of_the_whole_list() {
-    let all = [LIBERATION, KOREAN, ARABIC, HEBREW, DEVANAGARI, THAI, MATH];
+    let all = [
+        LIBERATION, KOREAN, ARABIC, HEBREW, DEVANAGARI, THAI, MATH, SYMBOLS,
+    ];
     let (_, _, lazy) = list(&all);
     let faces = lazy.resolved();
     assert_eq!(faces.len(), LAST_RESORT_FAMILIES.len());
@@ -239,6 +245,7 @@ fn the_lazy_pick_is_the_pick_of_the_whole_list() {
         "x \u{2211} y",
         "\u{2713} done",
         "1 \u{2192} 2",
+        "\u{1F5F9} \u{2B9A}",
         "عربي 123 (ok)",
         "עברית 한글",
         "",

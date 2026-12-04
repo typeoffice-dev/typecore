@@ -236,8 +236,8 @@ fn every_font_file_has_a_group_and_the_essential_set_is_the_one_the_apps_ship() 
         .filter(|g| !g.essential)
         .map(|g| g.bytes)
         .sum();
-    // The sizes the viewer design states: 44.3 MB shipped, 301 MB more fetched.
-    assert_eq!(essential.div_ceil(100_000), 443, "{essential}");
+    // The sizes the viewer design states: 45.0 MB shipped, 301 MB more fetched.
+    assert_eq!(essential.div_ceil(100_000), 450, "{essential}");
     assert_eq!((fetched + 500_000) / 1_000_000, 301, "{fetched}");
     let size = |id: &str| groups.iter().find(|g| g.id == id).map(|g| g.bytes);
     assert_eq!(size("sans-jp").map(|b| (b + 50_000) / 100_000), Some(335));

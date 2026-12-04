@@ -115,6 +115,7 @@ mod tests {
             ("हिन्दी", "Noto Sans Devanagari"),
             ("ไทย", "Noto Sans Thai"),
             ("\u{1D465}", "STIX Two Math"),
+            ("\u{1F5F9}", "Noto Sans Symbols 2"),
         ] {
             assert_eq!(pick(&faces, text), family, "{text}");
         }
