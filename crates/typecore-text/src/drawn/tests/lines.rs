@@ -476,6 +476,82 @@ fn a_symbol_face_no_face_answers_for_draws_what_its_letter_stands_for() {
     assert!((room - diamond).abs() < 1e-9, "{room} {diamond}");
 }
 
+/// A run in Wingdings where no face answers for it draws what its letters stand for, in the
+/// run's East Asian face, one character for each: `u` and `v` as 「◆」 and 「❖」, and a private
+/// use character in the symbol slot the same way. A run in a face that answers is untouched.
+#[test]
+fn a_run_in_a_symbol_face_no_face_answers_for_draws_what_its_letters_stand_for() {
+    let mut resolver = typecore_font::BufferFontResolver::new();
+    resolver.insert("Liberation Sans", app_font("LiberationSans-Regular.ttf"));
+    resolver.insert("Noto Sans CJK KR", app_font("NotoSansCJKkr-Regular.otf"));
+    let scripts = typecore_font::ScriptFontContext::empty();
+    let mapping = typecore_font::FontMapping::new();
+    let measurer = typecore_font::PairedTextMeasurer::new(
+        &resolver,
+        &scripts,
+        &mapping,
+        typecore_font::CjkPlatform::Other,
+    );
+    let drawn_faces = |text: &str, props: &RunProperties| {
+        let glyphs = measurer.measure_run_glyphs(
+            text,
+            18.0,
+            typecore_font::FontStyle::default(),
+            props,
+            None,
+        );
+        assert_eq!(glyphs.advances.len(), text.chars().count());
+        glyphs
+            .glyphs
+            .iter()
+            .map(|g| g.as_ref().and_then(|g| g.face.family_name()))
+            .collect::<Vec<_>>()
+    };
+    let korean = Some("Noto Sans CJK KR".to_owned());
+    let letters = RunProperties {
+        font_family: Some("Wingdings".to_owned()),
+        font_family_ea: Some("Noto Sans CJK KR".to_owned()),
+        ..RunProperties::default()
+    };
+    assert_eq!(
+        drawn_faces("uv", &letters),
+        vec![korean.clone(), korean.clone()]
+    );
+    let diamond = measurer.measure_run_width(
+        "\u{25C6}\u{2756}",
+        18.0,
+        typecore_font::FontStyle::default(),
+        &RunProperties {
+            font_family_ea: Some("Noto Sans CJK KR".to_owned()),
+            ..RunProperties::default()
+        },
+        None,
+    );
+    let drawn = measurer.measure_run_width(
+        "uv",
+        18.0,
+        typecore_font::FontStyle::default(),
+        &letters,
+        None,
+    );
+    assert!((drawn - diamond).abs() < 1e-9, "{drawn} {diamond}");
+    let private = RunProperties {
+        font_family: Some("Liberation Sans".to_owned()),
+        font_family_ea: Some("Noto Sans CJK KR".to_owned()),
+        font_family_sym: Some("Wingdings".to_owned()),
+        ..RunProperties::default()
+    };
+    assert_eq!(drawn_faces("\u{F075}", &private), vec![korean]);
+    let plain = RunProperties {
+        font_family: Some("Liberation Sans".to_owned()),
+        ..RunProperties::default()
+    };
+    assert_eq!(
+        drawn_faces("u", &plain),
+        vec![Some("Liberation Sans".to_owned())]
+    );
+}
+
 /// A bullet's `buFont` names its face in both slots: `§`, which a run draws in its East
 /// Asian face (`typecore_font::EAST_ASIAN_SYMBOLS`), is the bullet face's own glyph.
 /// PowerPoint 16.114 for Mac drew a `§` bullet in Wingdings and in Arial and a `■` bullet
