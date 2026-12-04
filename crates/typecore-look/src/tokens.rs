@@ -820,6 +820,10 @@ pub mod fold {
     /// `.vae-body`: 4 above, 6 below).
     pub const BODY_TOP: f32 = 4.0;
     pub const BODY_BOTTOM: f32 = 6.0;
+    /// A format pane's section (PowerPoint 16.114's, measured): a header 24 high and a line of
+    /// 1 under it and under the open body, so closed sections stand 25 apart.
+    pub const PANE_HEADER_HEIGHT: f32 = 24.0;
+    pub const PANE_LINE: f32 = 1.0;
 }
 
 /// The colour picker a colour menu's 「다른 색...」 opens (viewer.md 「치수」 색 선택, editor

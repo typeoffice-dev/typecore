@@ -20,6 +20,10 @@ pub struct FoldSection<'a> {
     open_at_first: bool,
     /// The space above and below the body.
     body_space: (f32, f32),
+    /// The header row's height.
+    header_height: f32,
+    /// Whether a line stands under the header and under the open body.
+    lined: bool,
 }
 
 impl<'a> FoldSection<'a> {
@@ -32,6 +36,8 @@ impl<'a> FoldSection<'a> {
             title,
             open_at_first: false,
             body_space: (BODY_TOP, BODY_BOTTOM),
+            header_height: HEADER_HEIGHT,
+            lined: false,
         }
     }
 
@@ -50,14 +56,25 @@ impl<'a> FoldSection<'a> {
         self
     }
 
+    /// A section of a format pane: a header [`PANE_HEADER_HEIGHT`] high, a line of [`PANE_LINE`]
+    /// under it and another under the open body, as PowerPoint 16.114 draws its sections.
+    #[must_use]
+    pub fn pane(mut self) -> Self {
+        self.header_height = PANE_HEADER_HEIGHT;
+        self.lined = true;
+        self
+    }
+
     /// Draws the header and, while the section is open, `body`; the body's answer.
     pub fn show<R>(self, ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         let open = ui
             .ctx()
             .data_mut(|d| *d.get_temp_mut_or::<bool>(self.id, self.open_at_first));
         let p = colors(ui);
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), Sense::click());
+        let (rect, response) = ui.allocate_exact_size(
+            vec2(ui.available_width(), self.header_height),
+            Sense::click(),
+        );
         let fill = match response.hovered() {
             true => p.hover,
             false => p.accent_soft.gamma_multiply(0.0),
@@ -96,15 +113,28 @@ impl<'a> FoldSection<'a> {
         if now != open {
             ui.ctx().data_mut(|d| d.insert_temp(self.id, now));
         }
+        // The line is a row boundary's colour, as the mockup's `.sec` border.
+        let line = |ui: &mut Ui| {
+            if self.lined {
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), PANE_LINE), Sense::hover());
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::ZERO, colors(ui).line_soft);
+            }
+        };
+        line(ui);
         now.then(|| {
-            ui.scope(|ui| {
-                let (top, bottom) = self.body_space;
-                ui.add_space(top);
-                let r = body(ui);
-                ui.add_space(bottom);
-                r
-            })
-            .inner
+            let r = ui
+                .scope(|ui| {
+                    let (top, bottom) = self.body_space;
+                    ui.add_space(top);
+                    let r = body(ui);
+                    ui.add_space(bottom);
+                    r
+                })
+                .inner;
+            line(ui);
+            r
         })
     }
 }
