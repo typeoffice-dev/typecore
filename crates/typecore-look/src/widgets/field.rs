@@ -166,6 +166,23 @@ impl<'a> TextField<'a> {
         self.enabled = enabled;
         self
     }
+
+    /// The height of the field's box: a one-line field's height and a line more for each
+    /// further line, never under the least target the screen asks for. The text edit stands in
+    /// the middle of it, so a list placed under the field is placed under this box.
+    pub fn height(&self, ui: &Ui) -> f32 {
+        let font = FontId::new(text::BODY, FontFamily::Proportional);
+        let line = ui.ctx().fonts_mut(|f| f.row_height(&font));
+        let extra = (self.rows - 1) as f32 * line;
+        (self.base() + extra).max(Metrics::of(ui).min_target)
+    }
+
+    fn base(&self) -> f32 {
+        match self.dialog {
+            true => DIALOG_HEIGHT,
+            false => HEIGHT,
+        }
+    }
 }
 
 impl Widget for TextField<'_> {
@@ -175,12 +192,8 @@ impl Widget for TextField<'_> {
         // A field of several lines is a one-line field's height and a line more for each
         // further line, its first line where a one-line field's stands.
         let line = ui.ctx().fonts_mut(|f| f.row_height(&font));
-        let extra = (self.rows - 1) as f32 * line;
-        let base = match self.dialog {
-            true => DIALOG_HEIGHT,
-            false => HEIGHT,
-        };
-        let height = (base + extra).max(Metrics::of(ui).min_target);
+        let base = self.base();
+        let height = self.height(ui);
         let salt = self
             .id_salt
             .unwrap_or_else(|| IdSalt::new(self.name.as_str()));
