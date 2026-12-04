@@ -489,6 +489,12 @@ pub mod field {
     pub const GAP: f32 = 6.0;
     /// The focus ring's width (`box-shadow 0 0 0 2px`).
     pub const RING: f32 = 2.0;
+    /// The button that empties a field while it holds words: a disc of this side with a cross
+    /// whose arms reach `CLEAR_CROSS` from its centre, drawn `CLEAR_STROKE` thick (PowerPoint
+    /// 16.114's title bar search, measured: a disc 12.5 across, 5.5 in from the field's edge).
+    pub const CLEAR_SIZE: f32 = 12.0;
+    pub const CLEAR_CROSS: f32 = 2.75;
+    pub const CLEAR_STROKE: f32 = 1.5;
 }
 
 /// The checkbox (mockup `.check`, `.check i`, `.vw-sr small`).
