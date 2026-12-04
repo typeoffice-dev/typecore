@@ -217,8 +217,9 @@ pub fn bullet_width_px(
 /// A symbol face (Wingdings, Symbol and the like, [`symbol_equivalents`]) draws pictures at
 /// Latin codes: where no face answers for it, its letters are not drawn but the Unicode
 /// characters they stand for, each the first of its equivalents the first run's faces hold
-/// (Wingdings `u` is drawn as 「◆」, not as the letter). A face that answers, and any other
-/// face, keeps the text as written.
+/// (Wingdings `u` is drawn as 「◆」, not as the letter). A character none of whose equivalents
+/// those faces hold keeps its letter, never a missing glyph's box. A face that answers, and any
+/// other face, keeps the text as written.
 #[must_use]
 pub fn bullet_as_drawn<'a>(
     text: &'a str,
@@ -279,7 +280,6 @@ pub fn bullet_as_drawn<'a>(
                     );
                     !held.glyphs.is_empty() && held.glyphs.iter().all(Option::is_some)
                 })
-                .or_else(|| equivalents.first().copied())
                 .unwrap_or(c)
         })
         .collect();

@@ -175,6 +175,28 @@ file = "LICENSE-NotoSansThai.txt"
 url = "https://raw.githubusercontent.com/google/fonts/6159c1997ff813fb7d14a4cebeb2ebfedd7b6dc9/ofl/notosansthai/OFL.txt"
 sha256 = "2e98fd23a52d253db8612cd5942c8f2ff4111b21d2367050fdca91d8ccc374a0"
 
+# Noto Sans Symbols 2 2.008, the notofonts/symbols release of 2023-10-13 (its latest, checked
+# 2026-12-04): the face a symbol face's stand-ins (Wingdings, Webdings, Symbol) are drawn in
+# when no other face holds them.
+[[file]]
+file = "NotoSansSymbols2-Regular.ttf"
+family = "Noto Sans Symbols 2"
+style = "regular"
+group = "base"
+essential = true
+bytes = 671568
+url = "https://github.com/notofonts/symbols/releases/download/NotoSansSymbols2-v2.008/NotoSansSymbols2-v2.008.zip"
+archive_sha256 = "346c930bbe8eb946701a05c54e9c11a2094dee1d93c387bf1771c0a3e335688f"
+member = "NotoSansSymbols2/unhinted/ttf/NotoSansSymbols2-Regular.ttf"
+sha256 = "c4a0a80f0041ce4be81e2478faad22776d23edb98ae3f0d19bd37044820ecf9d"
+
+[[file]]
+file = "LICENSE-NotoSansSymbols2.txt"
+url = "https://github.com/notofonts/symbols/releases/download/NotoSansSymbols2-v2.008/NotoSansSymbols2-v2.008.zip"
+archive_sha256 = "346c930bbe8eb946701a05c54e9c11a2094dee1d93c387bf1771c0a3e335688f"
+member = "OFL.txt"
+sha256 = "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0"
+
 [[file]]
 file = "NotoSansCJKkr-Regular.otf"
 family = "Noto Sans CJK KR"

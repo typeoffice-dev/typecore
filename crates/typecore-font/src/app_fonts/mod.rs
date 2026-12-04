@@ -56,7 +56,9 @@ const LOCK: &str = include_str!("../../../../fonts/fonts.lock");
 /// Liberation Sans is first because a family nothing maps draws in it (the design's last row:
 /// Latin text of an unknown family takes Liberation Sans). The rest carry the scripts it lacks;
 /// [`crate::last_resort::face_for_text`] takes the first face covering a run, so their order
-/// matters only where two of them cover the same characters.
+/// matters only where two of them cover the same characters. Noto Sans Symbols 2 ends the list:
+/// it holds the pictographs a symbol face's characters stand for ([`crate::symbol_faces`]) that
+/// the faces before it lack.
 pub const LAST_RESORT_FAMILIES: &[&str] = &[
     "Liberation Sans",
     "Noto Sans CJK KR",
@@ -65,6 +67,7 @@ pub const LAST_RESORT_FAMILIES: &[&str] = &[
     "Noto Sans Devanagari",
     "Noto Sans Thai",
     "STIX Two Math",
+    "Noto Sans Symbols 2",
 ];
 
 /// Which face of a family a file is.
