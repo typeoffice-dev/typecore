@@ -6,8 +6,8 @@ use std::mem;
 use egui::containers::menu::{MenuConfig, SubMenu};
 use egui::style::StyleModifier;
 use egui::{
-    Color32, CornerRadius, FontFamily, Frame, Popup, Response, Role, Sense, Stroke, Ui, Widget,
-    WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, FontFamily, Frame, Label, Popup, Rect, RectAlign, Response, Role, Sense,
+    Stroke, Tooltip, Ui, Widget, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
@@ -426,8 +426,8 @@ impl<'a> MenuItem<'a> {
         self
     }
 
-    /// Why a disabled row cannot be pressed, shown under the pointer while it rests on the
-    /// row (mockup 「흐린 명령의 이유」).
+    /// Why a disabled row cannot be pressed, shown beside the menu at the row's height while the
+    /// pointer rests on the row (mockup 「흐린 명령의 이유」, [`why_disabled_beside`]).
     #[must_use]
     pub fn reason(mut self, reason: Option<ScreenText>) -> Self {
         self.reason = reason;
@@ -540,7 +540,11 @@ impl Widget for MenuItem<'_> {
             None => name(&response, Role::Button, self.enabled, &self.text),
         }
         match (self.enabled, self.reason) {
-            (false, Some(reason)) => why_disabled(response, reason),
+            (false, Some(reason)) => {
+                // The menu stands around the rows: their room and the frame's margin and border.
+                let menu = ui.max_rect() + menu_frame(self.kind, colors(ui)).total_margin();
+                why_disabled_beside(response, reason, menu)
+            }
             _ => response,
         }
     }
@@ -552,4 +556,44 @@ impl Widget for MenuItem<'_> {
 /// through this.
 pub fn why_disabled(response: Response, reason: ScreenText) -> Response {
     response.on_hover_text(reason.as_str())
+}
+
+/// [`why_disabled`] for a row of a menu standing in `menu`: the reason stands beside the menu
+/// at the row's height, right of it, or left of it where the window leaves no room on the right
+/// (mockup 「리본과 창 · 흐린 명령의 이유」 and 「리본과 창 · 명령 검색」), so it covers none of the
+/// menu's rows.
+pub fn why_disabled_beside(response: Response, reason: ScreenText, menu: Rect) -> Response {
+    describe(&response, reason.as_str());
+    let beside = Rect::from_x_y_ranges(menu.x_range(), response.rect.y_range());
+    let mut tip = Tooltip::for_enabled(&response);
+    tip.popup = tip
+        .popup
+        .anchor(beside)
+        .align(RectAlign::RIGHT_START)
+        .align_alternatives(&[RectAlign::LEFT_START])
+        .gap(menu::REASON_GAP);
+    tip.show(|ui| {
+        ui.set_max_width(ui.spacing().tooltip_width);
+        ui.add(Label::new(reason.as_str()));
+    });
+    response
+}
+
+/// Gives `response`'s node `text` as its description, as a tip shown on hover does, and as its
+/// name when it has none.
+fn describe(response: &Response, text: &str) {
+    if !response.ctx.has_accesskit_node(response.id) {
+        return;
+    }
+    response.ctx.accesskit_node_builder(response.id, |node| {
+        if node.description().is_none() {
+            node.set_description(text);
+        }
+        if node.role() != Role::Label
+            && node.labelled_by().is_empty()
+            && node.label().is_none_or(str::is_empty)
+        {
+            node.set_label(text);
+        }
+    });
 }
