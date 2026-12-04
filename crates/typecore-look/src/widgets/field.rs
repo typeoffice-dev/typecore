@@ -51,6 +51,9 @@ pub struct TextField<'a> {
     dialog: bool,
     /// The room kept at its right end for what the owner draws inside it (a size field's arrows).
     inset_right: f32,
+    /// The name of the button that empties the field, drawn at its right end while it holds
+    /// words.
+    clear: Option<ScreenText>,
 }
 
 impl<'a> TextField<'a> {
@@ -72,6 +75,7 @@ impl<'a> TextField<'a> {
             bare: false,
             dialog: false,
             inset_right: 0.0,
+            clear: None,
         }
     }
 
@@ -96,6 +100,15 @@ impl<'a> TextField<'a> {
     #[must_use]
     pub fn inset_right(mut self, width: f32) -> Self {
         self.inset_right = width;
+        self
+    }
+
+    /// Draws a button named `name` at the field's right end while the field holds words; a
+    /// press empties the field and leaves it the keyboard (PowerPoint 16.114's title bar search,
+    /// measured).
+    #[must_use]
+    pub fn clear(mut self, name: ScreenText) -> Self {
+        self.clear = Some(name);
         self
     }
 
@@ -197,6 +210,16 @@ impl Widget for TextField<'_> {
             left += side + GAP;
         }
         let mut right = rect.right() - PADDING - self.inset_right;
+        // The clear button's room is kept whether or not it is drawn, so the text does not move
+        // under the caret when the first letter is typed.
+        let clear_rect = self.clear.as_ref().map(|_| {
+            let side = Rect::from_center_size(
+                pos2(right - CLEAR_SIZE / 2.0, rect.center().y),
+                vec2(CLEAR_SIZE, CLEAR_SIZE),
+            );
+            right -= CLEAR_SIZE + GAP;
+            side
+        });
         let shortcut = self.shortcut.as_ref().map(|s| {
             let galley = shortcut_galley(ui, s);
             right -= galley.size().x + GAP;
@@ -269,6 +292,39 @@ impl Widget for TextField<'_> {
                 rect.center().y - galley.size().y / 2.0,
             );
             ui.painter().galley(at, galley, quiet);
+        }
+        if let (Some(name), Some(at)) = (&self.clear, clear_rect)
+            && !self.text.is_empty()
+            && self.enabled
+        {
+            let press = ui.interact(at, edit_id.with("clear"), Sense::click());
+            if ui.is_rect_visible(at) {
+                let p = colors(ui);
+                let disc = match press.hovered() {
+                    true => p.ink_2,
+                    false => p.ink_3,
+                };
+                ui.painter()
+                    .circle_filled(at.center(), CLEAR_SIZE / 2.0, disc);
+                let c = at.center();
+                let cross = Stroke::new(CLEAR_STROKE, p.panel);
+                for (dx, dy) in [(1.0, 1.0), (1.0, -1.0)] {
+                    ui.painter().line_segment(
+                        [
+                            pos2(c.x - dx * CLEAR_CROSS, c.y - dy * CLEAR_CROSS),
+                            pos2(c.x + dx * CLEAR_CROSS, c.y + dy * CLEAR_CROSS),
+                        ],
+                        cross,
+                    );
+                }
+            }
+            let label = name.as_str().to_owned();
+            press.widget_info(move || WidgetInfo::labeled(Role::Button, true, label.clone()));
+            if press.clicked() {
+                self.text.clear();
+                response.mark_changed();
+                ui.memory_mut(|m| m.request_focus(edit_id));
+            }
         }
         let radius = CornerRadius::same(RADIUS);
         let border = match (focused, self.enabled) {
