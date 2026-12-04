@@ -826,6 +826,11 @@ pub mod fold {
     /// 1 under it and under the open body, so closed sections stand 25 apart.
     pub const PANE_HEADER_HEIGHT: f32 = 24.0;
     pub const PANE_LINE: f32 = 1.0;
+    /// A format pane's header: the space left of its chevron and between the chevron and the
+    /// title, so the chevron's mark starts 11.5 and the title 22.5 from the pane's edge
+    /// (PowerPoint 16.114, measured on 30-pane-02).
+    pub const PANE_PAD: f32 = 7.0;
+    pub const PANE_GAP: f32 = 3.5;
 }
 
 /// The colour picker a colour menu's 「다른 색...」 opens (viewer.md 「치수」 색 선택, editor

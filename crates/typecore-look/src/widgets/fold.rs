@@ -75,9 +75,15 @@ impl<'a> FoldSection<'a> {
             vec2(ui.available_width(), self.header_height),
             Sense::click(),
         );
+        // A format pane's header is a band of its own with a small chevron (PowerPoint
+        // 16.114's sections, mockup `.sec-h`); another pane's header is the pane's own colour.
+        let (band, chevron, pad, gap) = match self.lined {
+            true => (p.section_band, IconSize::S12, PANE_PAD, PANE_GAP),
+            false => (p.accent_soft.gamma_multiply(0.0), IconSize::S16, PAD, GAP),
+        };
         let fill = match response.hovered() {
             true => p.hover,
-            false => p.accent_soft.gamma_multiply(0.0),
+            false => band,
         };
         ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
         let mid = rect.center().y;
@@ -85,16 +91,17 @@ impl<'a> FoldSection<'a> {
             true => Icon::ChevronDown,
             false => Icon::ChevronRight,
         };
+        let side = f32::from(chevron.points());
         self.look.paint_icon(
             ui,
             icon,
-            IconSize::S16,
-            pos2(rect.left() + PAD, mid - 8.0),
+            chevron,
+            pos2(rect.left() + pad, mid - side / 2.0),
             p.ink_2,
             true,
         );
         ui.painter().text(
-            pos2(rect.left() + PAD + 16.0 + GAP, mid),
+            pos2(rect.left() + pad + side + gap, mid),
             Align2::LEFT_CENTER,
             self.title.as_str(),
             FontId::new(TITLE_TEXT, FontFamily::Proportional),
