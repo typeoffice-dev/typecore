@@ -23,6 +23,8 @@
 //! - [`last_resort`] - the rule that picks which last-resort face draws a run.
 //! - [`script_context`] - the theme's per-script faces, every script kept.
 //! - [`fallback_metrics`] - character-width tables for a family no face answers for.
+//! - [`symbol_faces`] - the Unicode characters a symbol face's characters stand for, drawn where
+//!   no face answers for it.
 //! - [`text_measurer`] - measurers over a resolver chain, among them [`PairedTextMeasurer`],
 //!   which measures in the face the renderer draws.
 //! - [`text_wrap`], [`text_block`], [`paragraph_room`] - line breaking and paragraph layout.
@@ -97,6 +99,7 @@ pub mod script_context;
 mod sfnt;
 mod shaper;
 pub mod shaping;
+pub mod symbol_faces;
 #[cfg(test)]
 mod test_fonts;
 pub mod text_engine;

@@ -34,6 +34,9 @@ use typecore_units::{Emu, Pt};
 
 use crate::math_measurer::math_markup;
 use crate::text_block::PX_PER_PT;
+use std::borrow::Cow;
+
+use typecore_font::symbol_faces::{is_symbol_face, symbol_equivalents};
 use typecore_font::text_measurer::{FontStyle, TextMeasurer};
 
 /// Returns true if `props` describes a paragraph with an active bullet:
@@ -189,19 +192,15 @@ pub fn bullet_width_px(
     measurer: &dyn TextMeasurer,
     chain: Option<&str>,
 ) -> f64 {
-    let family = props
-        .bullet_font
-        .as_deref()
-        .or_else(|| first_run.and_then(|run| run.font_family.as_deref()));
+    let size_pt = bullet_font_size_pt(props, text_font_size_pt);
+    let (bullet_text, face) = bullet_as_drawn(bullet_text, props, first_run, size_pt, measurer);
+    let family = face.or_else(|| first_run.and_then(|run| run.font_family.as_deref()));
     // A `buFont` names the bullet's face in both slots, as the bullet is
     // drawn ([`crate::drawn`]'s `bullet_glyphs`).
-    let family_ea = props
-        .bullet_font
-        .as_deref()
-        .or_else(|| first_run.and_then(|run| run.font_family_ea.as_deref()));
+    let family_ea = face.or_else(|| first_run.and_then(|run| run.font_family_ea.as_deref()));
     measurer.measure_text_width_with_chain(
-        bullet_text,
-        bullet_font_size_pt(props, text_font_size_pt),
+        &bullet_text,
+        size_pt,
         FontStyle {
             bold: first_run.is_some_and(|run| run.bold.unwrap_or(false)),
             italic: false,
@@ -210,6 +209,81 @@ pub fn bullet_width_px(
         family_ea,
         chain,
     )
+}
+
+/// What a bullet of `props` draws: its text and the face its `buFont` names for it, or the text a
+/// symbol face's characters stand for and no face, so the first run's faces draw it.
+///
+/// A symbol face (Wingdings, Symbol and the like, [`symbol_equivalents`]) draws pictures at
+/// Latin codes: where no face answers for it, its letters are not drawn but the Unicode
+/// characters they stand for, each the first of its equivalents the first run's faces hold
+/// (Wingdings `u` is drawn as 「◆」, not as the letter). A face that answers, and any other
+/// face, keeps the text as written.
+#[must_use]
+pub fn bullet_as_drawn<'a>(
+    text: &'a str,
+    props: &'a ParagraphProperties,
+    first_run: Option<&RunProperties>,
+    size_pt: f64,
+    measurer: &dyn TextMeasurer,
+) -> (Cow<'a, str>, Option<&'a str>) {
+    let face = props.bullet_font.as_deref();
+    let Some(symbol) = face.filter(|f| is_symbol_face(f)) else {
+        return (Cow::Borrowed(text), face);
+    };
+    if measurer.measures_by_ratio() {
+        return (Cow::Borrowed(text), face);
+    }
+    let style = FontStyle {
+        bold: first_run.is_some_and(|run| run.bold.unwrap_or(false)),
+        italic: false,
+    };
+    let drawn_in = |text: &str, family: Option<String>, family_ea: Option<String>| {
+        let props = RunProperties {
+            font_family: family,
+            font_family_ea: family_ea,
+            bold: Some(style.bold),
+            italic: Some(false),
+            ..RunProperties::default()
+        };
+        measurer.measure_run_glyphs(text, size_pt, style, &props, None)
+    };
+    // The face answers when it draws every character itself: a chain that falls back draws the
+    // letters in another face.
+    let own = drawn_in(text, Some(symbol.to_owned()), Some(symbol.to_owned()));
+    let answered = !own.glyphs.is_empty()
+        && own.glyphs.iter().all(|g| {
+            g.as_ref().is_some_and(|g| {
+                g.face
+                    .family_name()
+                    .is_some_and(|family| family.eq_ignore_ascii_case(symbol))
+            })
+        });
+    if answered {
+        return (Cow::Borrowed(text), face);
+    }
+    let run_family = first_run.and_then(|run| run.font_family.clone());
+    let run_family_ea = first_run.and_then(|run| run.font_family_ea.clone());
+    let mapped = text
+        .chars()
+        .map(|c| {
+            let equivalents = symbol_equivalents(symbol, c).unwrap_or(&[]);
+            equivalents
+                .iter()
+                .copied()
+                .find(|e| {
+                    let held = drawn_in(
+                        e.encode_utf8(&mut [0; 4]),
+                        run_family.clone(),
+                        run_family_ea.clone(),
+                    );
+                    !held.glyphs.is_empty() && held.glyphs.iter().all(Option::is_some)
+                })
+                .or_else(|| equivalents.first().copied())
+                .unwrap_or(c)
+        })
+        .collect();
+    (Cow::Owned(mapped), None)
 }
 
 /// The size the first line's text of `para` is drawn at, in points.

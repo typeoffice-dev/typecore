@@ -414,6 +414,68 @@ fn a_lines_words_leave_out_their_trailing_spaces_and_take_in_the_bullet() {
     );
 }
 
+/// A Wingdings bullet where no face answers for Wingdings draws the character its letter stands
+/// for in the run's faces, never the letter: `u` is drawn as 「◆」 (U+25C6), and its room is
+/// measured in the same face. (Liberation Sans holds a `u`, so the chain falling back to it is no
+/// answer for Wingdings.)
+#[test]
+fn a_symbol_face_no_face_answers_for_draws_what_its_letter_stands_for() {
+    let mut resolver = typecore_font::BufferFontResolver::new();
+    resolver.insert("Liberation Sans", app_font("LiberationSans-Regular.ttf"));
+    resolver.insert("Noto Sans CJK KR", app_font("NotoSansCJKkr-Regular.otf"));
+    let scripts = typecore_font::ScriptFontContext::empty();
+    let mapping = typecore_font::FontMapping::new();
+    let measurer = typecore_font::PairedTextMeasurer::new(
+        &resolver,
+        &scripts,
+        &mapping,
+        typecore_font::CjkPlatform::Other,
+    );
+    let props = ParagraphProperties {
+        bullet: Some(BulletType::Char {
+            char: "u".to_owned(),
+        }),
+        bullet_font: Some("Wingdings".to_owned()),
+        ..ParagraphProperties::default()
+    };
+    let mut r = run("x", 18.0);
+    r.properties.font_family = Some("Liberation Sans".to_owned());
+    r.properties.font_family_ea = Some("Noto Sans CJK KR".to_owned());
+    let (text, face) =
+        crate::paragraph_room::bullet_as_drawn("u", &props, Some(&r.properties), 18.0, &measurer);
+    assert_eq!((text.as_ref(), face), ("\u{25C6}", None));
+    let drawn = draw_in(
+        &body(vec![paragraph(props.clone(), vec![r.clone()])]),
+        (540.0, 960.0),
+        &measurer,
+    );
+    let Some(DrawnBullet::Text { glyphs, .. }) = &drawn.lines[0].bullet else {
+        panic!("a character bullet");
+    };
+    assert_eq!(glyphs.len(), 1);
+    assert_eq!(
+        glyphs[0].face.family_name().as_deref(),
+        Some("Noto Sans CJK KR")
+    );
+    let diamond = measurer.measure_text_width_with_chain(
+        "\u{25C6}",
+        18.0,
+        typecore_font::FontStyle::default(),
+        Some("Liberation Sans"),
+        Some("Noto Sans CJK KR"),
+        None,
+    );
+    let room = crate::paragraph_room::bullet_width_px(
+        "u",
+        &props,
+        Some(&r.properties),
+        18.0,
+        &measurer,
+        None,
+    );
+    assert!((room - diamond).abs() < 1e-9, "{room} {diamond}");
+}
+
 /// A bullet's `buFont` names its face in both slots: `§`, which a run draws in its East
 /// Asian face (`typecore_font::EAST_ASIAN_SYMBOLS`), is the bullet face's own glyph.
 /// PowerPoint 16.114 for Mac drew a `§` bullet in Wingdings and in Arial and a `■` bullet
