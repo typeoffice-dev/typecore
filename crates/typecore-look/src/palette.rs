@@ -60,6 +60,8 @@ pub struct Palette {
     pub panel: Color32,
     /// Panes and the variant bar (viewer.md 「색」 패널 · 창).
     pub pane: Color32,
+    /// A format pane's section header (viewer.md 「색」 절 머리글).
+    pub section_band: Color32,
     /// Borders between areas (viewer.md 「색」 선).
     pub line: Color32,
     /// Borders between table rows (viewer.md 「색」 선).
@@ -159,6 +161,7 @@ pub const LIGHT: Palette = Palette {
     notes_ink: rgb(0x000000),
     panel: rgb(0xFFFFFF),
     pane: rgb(0xFAFAFA),
+    section_band: rgb(0xEFEFEF),
     line: rgb(0xD4D4D4),
     line_soft: rgb(0xE2E2E2),
     hover: rgb(0xD9D9D9),
@@ -229,6 +232,7 @@ pub const DARK: Palette = Palette {
     notes_ink: rgb(0xFFFFFF),
     panel: rgb(0x303030),
     pane: rgb(0x2A2A2A),
+    section_band: rgb(0x333333),
     line: rgb(0x000000),
     line_soft: rgb(0x3C3C3C),
     hover: rgb(0x3D3D3D),
