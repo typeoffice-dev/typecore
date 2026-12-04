@@ -1,5 +1,6 @@
 //! The measurer that pairs a primary face with a drawn one.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
@@ -7,6 +8,7 @@ use super::*;
 use crate::candidates::RunFaceChoice;
 use crate::drawn_fonts::DrawingFonts;
 use crate::fallback::{FallbackFaces, FallbackTextKey};
+use crate::symbol_faces::{is_symbol_face, symbol_equivalents};
 
 /// A measurer that sizes a run in the face the renderer will draw it in.
 ///
@@ -387,6 +389,78 @@ impl<'a> PairedTextMeasurer<'a> {
         segment
     }
 
+    /// `text` and `props` as drawn where a symbol face the run names draws none of its characters
+    /// itself (no face answers for it, and the chain falls back to another face that would draw
+    /// the letters): each character of that face becomes the first of the Unicode characters it
+    /// stands for that the run's other faces hold ([`symbol_equivalents`]), and the face leaves
+    /// the run's slot. The Latin slot names the face of a run's letters, the symbol slot the face
+    /// of its private use characters (U+F020 to U+F0FF). Every other run comes back as it is; a
+    /// character maps to one character, so a run keeps its character count.
+    fn symbol_stand_ins<'t>(
+        &self,
+        text: &'t str,
+        props: &'t RunProperties,
+    ) -> (Cow<'t, str>, Cow<'t, RunProperties>) {
+        let unanswered = |family: Option<&'t str>, script| -> Option<&'t str> {
+            family.filter(|f| is_symbol_face(f)).filter(|family| {
+                self.face_for(text, script, props, None)
+                    .and_then(|face| face.family_name())
+                    .is_none_or(|drawn| !drawn.eq_ignore_ascii_case(family))
+            })
+        };
+        let latin = unanswered(props.font_family.as_deref(), text_measure::Script::Latin);
+        let sym = unanswered(
+            props.font_family_sym.as_deref(),
+            text_measure::Script::Symbol,
+        );
+        if latin.is_none() && sym.is_none() {
+            return (Cow::Borrowed(text), Cow::Borrowed(props));
+        }
+        let stand_in = RunProperties {
+            font_family: if latin.is_some() {
+                None
+            } else {
+                props.font_family.clone()
+            },
+            font_family_sym: if sym.is_some() {
+                None
+            } else {
+                props.font_family_sym.clone()
+            },
+            ..props.clone()
+        };
+        // A character is held when the run's faces draw it, a face their chain falls back to
+        // included; the run without its symbol face names none, so this asks nothing again.
+        let held = |c: char| {
+            let size_pt = stand_in.font_size.map_or(18.0, Pt::raw);
+            let drawn = self.measure_run_glyphs(
+                &c.to_string(),
+                size_pt,
+                FontStyle::default(),
+                &stand_in,
+                None,
+            );
+            !drawn.glyphs.is_empty() && drawn.glyphs.iter().all(Option::is_some)
+        };
+        let mapped = text
+            .chars()
+            .map(|c| {
+                let private = (0xF020..=0xF0FF).contains(&u32::from(c));
+                let family = if private { sym.or(latin) } else { latin };
+                let Some(equivalents) = family.and_then(|f| symbol_equivalents(f, c)) else {
+                    return c;
+                };
+                equivalents
+                    .iter()
+                    .copied()
+                    .find(|e| held(*e))
+                    .or_else(|| equivalents.first().copied())
+                    .unwrap_or(c)
+            })
+            .collect();
+        (Cow::Owned(mapped), Cow::Owned(stand_in))
+    }
+
     /// Every script part of `text` as the segment it is drawn as: the face
     /// the renderer draws the part in, with a cluster that face lacks in
     /// the face that carries it, through the call the drawer makes. `None`
@@ -398,6 +472,8 @@ impl<'a> PairedTextMeasurer<'a> {
         style: FontStyle,
         props: &RunProperties,
     ) -> Vec<MeasuredPart> {
+        let (text, props) = self.symbol_stand_ins(text, props);
+        let (text, props) = (text.as_ref(), props.as_ref());
         // The renderer decides the theme entry once per run, from the
         // whole run's text, and the faces once per script segment.
         let theme_fallback = self.script_fonts.fallback_for_run(
@@ -549,6 +625,8 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         props: &RunProperties,
         _chain: Option<&str>,
     ) -> f64 {
+        let (text, props) = self.symbol_stand_ins(text, props);
+        let (text, props) = (text.as_ref(), props.as_ref());
         let theme_fallback = self.script_fonts.fallback_for_run(
             text,
             props.lang.as_deref(),
@@ -594,6 +672,8 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
         props: &RunProperties,
         _chain: Option<&str>,
     ) -> RunGlyphs {
+        let (text, props) = self.symbol_stand_ins(text, props);
+        let (text, props) = (text.as_ref(), props.as_ref());
         let theme_fallback = self.script_fonts.fallback_for_run(
             text,
             props.lang.as_deref(),
@@ -669,6 +749,8 @@ impl TextMeasurer for PairedTextMeasurer<'_> {
     }
 
     fn text_face_extents(&self, text: &str, props: &RunProperties) -> Vec<FaceExtents> {
+        let (text, props) = self.symbol_stand_ins(text, props);
+        let (text, props) = (text.as_ref(), props.as_ref());
         if text.is_empty() {
             return self
                 .first_face(props, "")
