@@ -9,6 +9,7 @@ use typecore_units::{Emu, HundredthPt, Pt};
 
 use crate::drawn::SCRIPT_SHARE;
 
+use super::paint::DEFAULT_LINE_WIDTH;
 use super::{TextError, TextSources};
 
 /// A face's name; a theme slot that names none leaves the run's slot empty, which the
@@ -24,11 +25,11 @@ fn face(v: &Option<Applied<'_, Typeface<'_>>>) -> Option<String> {
     named(v.as_ref().map(|f| f.value))
 }
 
-/// A line drawn around the glyphs or under them: only a solid line draws, at the
-/// schema's default width of one point where none is stated, as SlideGlance 1 read it.
+/// A line drawn around the glyphs or under them: only a solid line draws, at
+/// [`DEFAULT_LINE_WIDTH`] where none is stated.
 fn drawn_line(ln: &a::LineProperties) -> Option<TextOutline> {
     matches!(ln.choice, Some(a::LinePropertiesChoiceChoice::SolidFill(_))).then(|| TextOutline {
-        width: Emu::new(ln.w.map_or(12_700, |w| w.0)),
+        width: Emu::new(ln.w.map_or(DEFAULT_LINE_WIDTH, |w| w.0)),
     })
 }
 
