@@ -290,7 +290,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
                 menu_heading(ui, MenuKind::Light, &more.title);
                 for (i, (name, shown)) in more.rows.into_iter().enumerate() {
                     if ui
-                        .add(MenuItem::new(self.look, MenuKind::Light, name).checked(shown))
+                        .add(MenuItem::new(self.look, MenuKind::Light, name).toggled(shown))
                         .clicked()
                     {
                         toggled = Some(i);

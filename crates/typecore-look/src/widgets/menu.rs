@@ -358,6 +358,9 @@ pub struct MenuItem<'a> {
     icon: Option<Icon>,
     shortcut: Option<ScreenText>,
     checked: Option<bool>,
+    /// Whether a checked row stands for a choice of one (its name bold) or for something shown
+    /// or hidden (its name in its usual weight).
+    toggle: bool,
     enabled: bool,
     reason: Option<ScreenText>,
     submenu: bool,
@@ -376,6 +379,7 @@ impl<'a> MenuItem<'a> {
             icon: None,
             shortcut: None,
             checked: None,
+            toggle: false,
             enabled: true,
             reason: None,
             submenu: false,
@@ -431,6 +435,16 @@ impl<'a> MenuItem<'a> {
         self
     }
 
+    /// Makes the row turn something on or off: a check mark before its name while it is on, the
+    /// name in its usual weight either way, the place of the mark kept on every row (PowerPoint
+    /// 16.114's 「빠른 실행 도구 모음 사용자 지정」 menu, measured).
+    #[must_use]
+    pub fn toggled(mut self, on: bool) -> Self {
+        self.checked = Some(on);
+        self.toggle = true;
+        self
+    }
+
     /// Whether the row can be pressed; a disabled row draws faint.
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -451,8 +465,8 @@ impl Widget for MenuItem<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let m = self.kind.metrics_in(ui);
         let ink = if self.enabled { m.ink } else { m.faint };
-        let family = match self.checked {
-            Some(true) => bold(),
+        let family = match (self.checked, self.toggle) {
+            (Some(true), false) => bold(),
             _ => FontFamily::Proportional,
         };
         let galley = line(ui, &self.text, m.text, family, ink);
@@ -558,8 +572,12 @@ impl Widget for MenuItem<'_> {
         match self.checked {
             Some(checked) => {
                 let label = self.text.as_str().to_owned();
+                let role = match self.toggle {
+                    true => Role::MenuItemCheckBox,
+                    false => Role::MenuItemRadio,
+                };
                 response.widget_info(move || {
-                    WidgetInfo::selected(Role::MenuItemRadio, self.enabled, checked, label.clone())
+                    WidgetInfo::selected(role, self.enabled, checked, label.clone())
                 });
             }
             None => name(&response, Role::Button, self.enabled, &self.text),
