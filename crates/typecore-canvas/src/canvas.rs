@@ -1039,6 +1039,17 @@ where
         if let Some((modifiers, p)) = press {
             out.response.request_focus();
             let handle = before.handle_at(p);
+            // A press while elements are selected that found no handle: where it landed, how
+            // many elements were selected and how many handles were drawn, for the app's log.
+            if handle.is_none() && !before.outlines.is_empty() {
+                log::info!(
+                    "press found no handle: at ({:.1}, {:.1}), {} selected, {} handles drawn",
+                    p.x,
+                    p.y,
+                    before.outlines.len(),
+                    before.handles.len()
+                );
+            }
             let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let slide = Laid {

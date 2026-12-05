@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 egui.workspace = true
 libm.workspace = true
+log.workspace = true
 typecore-draw.workspace = true
 typecore-font.workspace = true
 typecore-layout.workspace = true
