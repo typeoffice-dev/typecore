@@ -60,6 +60,11 @@ const DOUBLE_REACH: f32 = 6.0;
 /// How far from a handle, in screen points, a press still takes it.
 pub const HANDLE_REACH: f32 = 6.0;
 
+/// The log target of the lines that record a key, a text or an input method event reaching
+/// the words being typed into; an app's log may end each such line with the input source the
+/// system held then.
+pub const TEXT_ENTRY_LOG: &str = "text-entry";
+
 /// ⌘+ (and ⌘=, the same key without ⇧), ⌘− and ⌘0: the next zoom step larger, smaller, and
 /// the slide fitted to the space.
 const ZOOM_IN: [KeyboardShortcut; 2] = [
@@ -567,6 +572,19 @@ impl Overlay {
         if let Some([a, b]) = self.caret {
             painter.line_segment([a, b], Stroke::new(style.stroke, ink));
         }
+    }
+}
+
+/// Writes to the app's log at info that `event` reached the words being typed into, and whether
+/// the canvas asked for the input method in the frame before. A pointer or other event is not
+/// written.
+fn log_text_entry(event: &Event, ime_asked: bool) {
+    let typed = matches!(
+        event,
+        Event::Key { pressed: true, .. } | Event::Text(_) | Event::Ime(_)
+    );
+    if typed {
+        log::info!(target: TEXT_ENTRY_LOG, "text entry took {event:?}; input method asked: {ime_asked}");
     }
 }
 
@@ -1123,6 +1141,9 @@ where
             state.edit.nudge.at(zoomed, ui.input(|i| i.time));
             state.edit.scale = zoomed;
             state.edit.size = size;
+            // The input method is asked for at the end of a frame, so the frame before this
+            // one's ask governs how this frame's keys arrived.
+            let ime_asked = state.ime_rect.is_some();
             for event in ui.input(|i| i.filtered_events(&filter)) {
                 let Some(now) = recompose(state, &mut out) else {
                     return out;
@@ -1132,8 +1153,12 @@ where
                     key: now.key(),
                     layout: self.layout,
                 };
+                let entered = state.edit.editing.is_some();
                 out.intents
                     .extend(state.edit.event(&event, &slide, |k| now.holds_text(k)));
+                if entered || state.edit.editing.is_some() {
+                    log_text_entry(&event, ime_asked);
+                }
             }
         } else if state.edit.editing.is_some() {
             // Keyboard focus left the words while an input method was composing.

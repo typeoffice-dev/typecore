@@ -36,6 +36,7 @@ pub mod view_lines;
 pub use ahead::{DRAWERS, IMAGE_BUDGET};
 pub use canvas::{
     AheadLimits, Canvas, CanvasOutput, Ghost, HANDLE_REACH, Mode, Overlay, PageState,
+    TEXT_ENTRY_LOG,
 };
 pub use composed::ComposeWork;
 pub use drag_tip::{DragTip, TipLabels};
