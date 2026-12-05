@@ -67,6 +67,7 @@ star_off
 cursor_click
 arrow_flow_up_right
 save
+save_edit
 home
 position_to_front
 rotate_right

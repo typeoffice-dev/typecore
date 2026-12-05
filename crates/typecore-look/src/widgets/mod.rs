@@ -93,7 +93,7 @@ pub use start::{
 pub use status::{StatusSegment, StatusState, status_bar_frame, status_group};
 pub use swatches::Swatches;
 pub use text::{Label, Notice, Tone};
-pub use title_bar::{TitleBar, TitleBarResponse};
+pub use title_bar::{TitleBar, TitleBarResponse, TitleMore};
 pub use toolbar::{ToolbarButton, toolbar_frame, toolbar_separator};
 pub use variant_bar::{VariantAxis, VariantBar};
 pub use warning_line::WarningLine;

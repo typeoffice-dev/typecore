@@ -24,7 +24,7 @@ use typecore_apphost::appearance::Appearance;
 use typecore_font::AppFonts;
 use typecore_l10n::{Args, Key, Language, Localizer, ScreenText};
 use typecore_look::form::{Form, InputKind};
-use typecore_look::tokens::window::WINDOW_BUTTONS_WIDTH;
+use typecore_look::tokens::window::{TITLE_MENU_GAP, WINDOW_BUTTONS_WIDTH};
 use typecore_look::widgets::page::{info_page, info_page_with_side};
 use typecore_look::widgets::{AboutCard, AppearanceGroup, Crumb, LicenseRow, LicenseTable};
 use typecore_look::widgets::{
@@ -33,9 +33,9 @@ use typecore_look::widgets::{
     MessageBar, MessageHost, MessageKind, Notice, PageTitle, PopoverHost, RecentEntry, RecentKind,
     RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList, SettingGroup,
     SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction, StartPage,
-    StatusSegment, StatusState, Surface, TextField, TitleBar, Tone, Toolbar, ToolbarButton,
-    ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout, ZoomNames,
-    ZoomSlider, button_row, context_menu, context_menu_items, focus_ring, focus_shown,
+    StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
+    ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
+    ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items, focus_ring, focus_shown,
     light_submenu, menu_frame, menu_separator, report_frame, rule, scrolled, status_group,
 };
 use typecore_look::widgets::{
@@ -2032,6 +2032,65 @@ fn title_bar_snapshot() {
         layout.body(Surface::Workspace, |_| {});
     });
     finish_allowing_ellipsis(&mut h, "title_bar", &["w-doc-long"], &[]);
+}
+
+/// The 「…」 after the title bar's buttons opens its menu under the button from its left end,
+/// [`TITLE_MENU_GAP`] below it: a title row, then a row for each command, checked while the bar
+/// shows it; a press on a row answers its place.
+#[test]
+fn the_title_bars_more_menu_answers_the_row_pressed() {
+    let toggled = Rc::new(Cell::new(None));
+    let seen = toggled.clone();
+    let mut h = harness(700.0, 300.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        let mut layout = WindowLayout::new(ui, "more title bar");
+        let more = TitleMore {
+            name: copy(l10n, "w-more"),
+            title: copy(l10n, "w-more-title"),
+            rows: vec![
+                (copy(l10n, "w-open"), true),
+                (copy(l10n, "w-open-other"), false),
+            ],
+        };
+        let answer = layout.title_bar(
+            TitleBar::<u8>::new(look, WINDOW_BUTTONS_WIDTH, copy(l10n, "w-doc-name")).more(more),
+        );
+        if answer.toggled.is_some() {
+            seen.set(answer.toggled);
+        }
+        layout.body(Surface::Workspace, |_| {});
+    });
+    h.run_steps(2);
+    let l10n = &h.state().l10n;
+    let (more, title, shown, hidden) = (
+        copy(l10n, "w-more"),
+        copy(l10n, "w-more-title"),
+        copy(l10n, "w-open"),
+        copy(l10n, "w-open-other"),
+    );
+    h.get_by_label(more.as_str()).click();
+    h.run_steps(2);
+    let button = h.get_by_label(more.as_str()).rect();
+    let heading = h.get_by_label(title.as_str()).rect();
+    assert!(
+        heading.top() >= button.bottom() + TITLE_MENU_GAP - 0.5,
+        "the menu's title {heading:?} stands under the button {button:?} by the gap"
+    );
+    assert!(
+        (heading.left() - button.left()).abs() <= 12.0,
+        "the menu {heading:?} opens from the button's left end {button:?}"
+    );
+    assert_eq!(
+        h.get_by_label(shown.as_str()).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True)
+    );
+    assert_eq!(
+        h.get_by_label(hidden.as_str()).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::False)
+    );
+    h.get_by_label(hidden.as_str()).click();
+    h.run_steps(2);
+    assert_eq!(toggled.get(), Some(1));
 }
 
 /// The title stays out of the room kept at the bar's right end for what the app draws over it:
