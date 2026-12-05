@@ -12,11 +12,11 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::identity::AppIdentity;
 use flexi_logger::{
     Cleanup, Criterion, FileSpec, FlexiLoggerError, Logger, LoggerHandle, Naming, WriteMode,
     detailed_format,
 };
-use typecore_apphost::identity::AppIdentity;
 
 /// The folder of the log in the app data folder.
 pub const LOG_FOLDER: &str = "logs";

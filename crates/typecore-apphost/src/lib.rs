@@ -1,5 +1,6 @@
 //! What the apps of a product host the same way, written once: the identity they are known by
-//! ([`identity`]), the app data they read and write ([`app_data`]), the display language and
+//! ([`identity`]), the app data they read and write ([`app_data`]) and the log they keep in it
+//! ([`app_log`]), the display language and
 //! the recent list they share in it ([`language`], [`recent`]), the theme their settings choose
 //! ([`appearance`]), the names they show and give
 //! files ([`names`]) and the runner of their long jobs ([`jobs`]).
@@ -13,6 +14,8 @@
 //! setting, a window's place or the recent list changes, and a job runs on its own thread.
 
 pub mod app_data;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod app_log;
 pub mod appearance;
 pub mod identity;
 #[cfg(not(target_arch = "wasm32"))]

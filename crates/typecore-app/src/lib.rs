@@ -2,8 +2,8 @@
 //! window they wake ([`jobs`]), the app font set it reads ([`font_store`]) and fetches on the
 //! user's confirmation ([`font_fetch`]), the window's form ([`form`]), the end of a scroll
 //! gesture held to the next frame ([`wheel`]), which online videos a page lets play
-//! ([`online_video`]), where a document chosen in a window opens ([`windows`]), the places of
-//! its windows ([`window_place`]) and its log ([`app_log`]).
+//! ([`online_video`]), where a document chosen in a window opens ([`windows`]) and the places of
+//! its windows ([`window_place`]). Its log is the app host's (`typecore_apphost::app_log`).
 
 use crate::dispatch::DispatchCore;
 #[cfg(not(target_arch = "wasm32"))]
@@ -62,8 +62,6 @@ use typecore_font::InstalledSeen;
 
 pub mod about;
 pub mod app_data;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod app_log;
 pub mod components;
 pub mod dispatch;
 pub mod download;
