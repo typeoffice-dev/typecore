@@ -264,9 +264,9 @@ fn pattern<'a>(
     })
 }
 
-/// The width a line takes where it states none: one point, as the text model's outline
-/// reads it.
-const DEFAULT_LINE_WIDTH: i64 = 12_700;
+/// The width a text outline takes where its `a:ln` states none: 0.75 pt (9,525 EMU), the width
+/// PowerPoint 16.114 draws it at (measured from the pictures it saves).
+pub(crate) const DEFAULT_LINE_WIDTH: i64 = 9_525;
 
 fn line<'a>(palette: &Palette, l: &'a a::LineProperties) -> Result<TextLine<'a>, ColorError> {
     let fill = match l.choice.as_ref() {
