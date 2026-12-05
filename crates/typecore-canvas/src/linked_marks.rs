@@ -75,6 +75,14 @@ pub(crate) fn marks(
         .collect()
 }
 
+/// The screen rectangle a mark's run covers: the union of its lines.
+pub(crate) fn run_rect(mark: &LinkedMark) -> Rect {
+    mark.lines
+        .iter()
+        .map(bounds)
+        .fold(Rect::NOTHING, |all, line| all.union(line))
+}
+
 /// The colour of a link.
 fn colour(style: &OverlayStyle, kind: LinkKind) -> Color32 {
     match kind {
