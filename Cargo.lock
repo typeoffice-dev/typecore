@@ -5756,7 +5756,6 @@ version = "0.1.0-preview.10"
 dependencies = [
  "dirs",
  "egui",
- "flexi_logger",
  "icu_calendar",
  "js-sys",
  "libm",
@@ -5792,9 +5791,11 @@ name = "typecore-apphost"
 version = "0.1.0-preview.10"
 dependencies = [
  "dirs",
+ "flexi_logger",
  "icu_calendar",
  "icu_datetime",
  "jiff",
+ "log",
  "serde",
  "serde_json",
  "typecore-l10n",
@@ -5827,6 +5828,7 @@ version = "0.1.0-preview.10"
 dependencies = [
  "egui",
  "libm",
+ "log",
  "typecore-color",
  "typecore-compose",
  "typecore-doc",
