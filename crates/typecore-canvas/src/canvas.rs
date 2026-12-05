@@ -852,6 +852,18 @@ where
                 }
             }
         }
+        // The label over a run of linked text (「변수 · 발표일」) is read where it is drawn, under
+        // the slide's node; like the reading nodes it senses no press.
+        let parent = out.response.id;
+        for (i, mark) in out.overlay.linked.iter().enumerate() {
+            let Some(label) = mark.label.clone() else {
+                continue;
+            };
+            let at = linked_marks::run_rect(mark);
+            ui.new_child(UiBuilder::new().max_rect(at).accessibility_parent(parent))
+                .interact(at, parent.with(("linked", i)), Sense::hover())
+                .widget_info(move || WidgetInfo::labeled(Role::Label, true, &label));
+        }
         out
     }
 
