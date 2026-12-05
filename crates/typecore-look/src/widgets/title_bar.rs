@@ -8,12 +8,13 @@
 use std::mem;
 
 use egui::{
-    Align, Color32, Context, FontFamily, Layout, Rect, Response, Role, Sense, Ui, UiBuilder,
-    ViewportCommand, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, FontFamily, Layout, Popup, Rect, RectAlign, Response, Role, Sense, Ui,
+    UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
 use super::command_bar::ToolbarCommand;
+use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading};
 use super::toolbar::ToolbarButton;
 use super::{describe, line, line_within};
 use crate::Look;
@@ -21,7 +22,7 @@ use crate::icons::{Icon, IconSize};
 use crate::palette::{Palette, colors};
 use crate::tokens::dark::{self, TITLE_HEIGHT};
 use crate::tokens::text;
-use crate::tokens::window::{TITLE_BAR_HEIGHT, TITLE_BUTTONS_LEFT, TITLE_GAP};
+use crate::tokens::window::{TITLE_BAR_HEIGHT, TITLE_BUTTONS_LEFT, TITLE_GAP, TITLE_MENU_GAP};
 
 /// What the title bar's user did this frame.
 #[derive(Debug)]
@@ -32,6 +33,9 @@ pub struct TitleBarResponse<A> {
     pub drag_started: bool,
     /// The bar was double-clicked: the window zooms, or returns from its zoom.
     pub double_clicked: bool,
+    /// The row of the 「…」 menu pressed ([`TitleBar::more`]): the command at that place is to
+    /// be shown if it is hidden and hidden if it is shown.
+    pub toggled: Option<usize>,
 }
 
 impl<A> TitleBarResponse<A> {
@@ -47,6 +51,19 @@ impl<A> TitleBarResponse<A> {
         }
         self.pressed
     }
+}
+
+/// The 「…」 after the bar's buttons and the menu it opens: under a title row that presses nothing,
+/// a row for each command the bar can show, checked while the bar shows it (viewer.md 「치수」
+/// 창 · 제목 표시줄 단추).
+#[derive(Debug)]
+pub struct TitleMore {
+    /// The button's name: its tooltip and what a screen reader reads.
+    pub name: ScreenText,
+    /// The menu's title row.
+    pub title: ScreenText,
+    /// Each command's name and whether the bar shows it, in the menu's order.
+    pub rows: Vec<(ScreenText, bool)>,
 }
 
 /// The title bar: `buttons` after the window buttons' room, and the document `icon`, its name and
@@ -72,6 +89,8 @@ pub struct TitleBar<'a, A> {
     joined: bool,
     /// The room at the right end that the app draws over and the title stays out of.
     right: f32,
+    /// The 「…」 after the buttons, when the app lets the bar's commands be chosen.
+    more: Option<TitleMore>,
 }
 
 impl<'a, A: Clone> TitleBar<'a, A> {
@@ -96,6 +115,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             dark: false,
             joined: false,
             right: 0.0,
+            more: None,
         }
     }
 
@@ -171,6 +191,14 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         }
     }
 
+    /// Ends the buttons with 「…」, which opens the menu `more` (PowerPoint 16.114's 「빠른 실행
+    /// 도구 모음 사용자 지정」, observed).
+    #[must_use]
+    pub fn more(mut self, more: TitleMore) -> Self {
+        self.more = Some(more);
+        self
+    }
+
     /// Adds `button` after the window buttons' room, drawn as its icon alone.
     #[must_use]
     pub fn button(mut self, button: ToolbarCommand<A>) -> Self {
@@ -198,6 +226,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             pressed: None,
             drag_started: bar.drag_started(),
             double_clicked: bar.double_clicked(),
+            toggled: None,
         };
         // The buttons start where PowerPoint's quick access starts in a window with the
         // system's buttons, and at the bar's left end in one without.
@@ -224,6 +253,9 @@ impl<'a, A: Clone> TitleBar<'a, A> {
                 answer.pressed = Some(b.action);
             }
         }
+        if let Some(more) = self.more.take() {
+            answer.toggled = self.more_menu(&mut row, more);
+        }
         let buttons_end = row
             .min_rect()
             .right()
@@ -234,6 +266,43 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             self.title(ui, area, buttons_end + TITLE_GAP);
         }
         answer
+    }
+
+    /// The 「…」 button in `row` and its menu, which opens under the button from its left end and
+    /// stays lit while open; the row pressed.
+    fn more_menu(&self, row: &mut Ui, more: TitleMore) -> Option<usize> {
+        let open_id = row.make_persistent_id("typecore-look title bar more open");
+        let open = row.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+        let button = row.add(
+            ToolbarButton::icon_only(self.look, Icon::MoreHorizontal, more.name)
+                .title_bar()
+                .on(open),
+        );
+        let mut toggled = None;
+        let shown = Popup::menu(&button)
+            .align(RectAlign::BOTTOM_START)
+            .align_alternatives(&[])
+            .gap(TITLE_MENU_GAP)
+            .frame(menu_frame(MenuKind::Light, colors(row)))
+            .show(|ui| {
+                // Rows stand one under the next with no gap, as the mockup's menus draw them.
+                ui.spacing_mut().item_spacing.y = 0.0;
+                menu_heading(ui, MenuKind::Light, &more.title);
+                for (i, (name, shown)) in more.rows.into_iter().enumerate() {
+                    if ui
+                        .add(MenuItem::new(self.look, MenuKind::Light, name).checked(shown))
+                        .clicked()
+                    {
+                        toggled = Some(i);
+                    }
+                }
+            });
+        let now_open = shown.is_some();
+        if now_open != open {
+            row.data_mut(|d| d.insert_temp(open_id, now_open));
+            row.ctx().request_repaint();
+        }
+        toggled
     }
 
     /// The reading view's title, from just after the window buttons' room, cut with an

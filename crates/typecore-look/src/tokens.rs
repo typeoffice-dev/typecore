@@ -298,6 +298,10 @@ pub mod window {
     pub const TITLE_BUTTONS_LEFT: f32 = 100.0;
     pub const TITLE_BUTTON_WIDTH: f32 = 28.0;
     pub const TITLE_BUTTON_HEIGHT: f32 = 24.0;
+    /// The space between the 「…」 at the end of the title bar's buttons and the menu it opens
+    /// under it from its left end (viewer.md 「치수」 창 · 제목 표시줄 단추; PowerPoint 16.114,
+    /// measured: the menu's top 6 under the button's).
+    pub const TITLE_MENU_GAP: f32 = 6.0;
     /// The space between the title bar's buttons and the document's name, and between the
     /// name's icon, the name and its state (mockup `.titlebar` gap 10, `.doc-title` gap 6).
     pub const TITLE_GAP: f32 = 6.0;

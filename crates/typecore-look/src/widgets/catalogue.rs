@@ -49,7 +49,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "TitleBar",
-        parts: &["TitleBarResponse"],
+        parts: &["TitleBarResponse", "TitleMore"],
         mockup: "titlebar (template.html, .titlebar, .qat, .doc-title) with viewer: 1",
     },
     CatalogueEntry {
