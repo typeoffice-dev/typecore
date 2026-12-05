@@ -1266,7 +1266,17 @@ where
                 })
             });
         let interrupt = interrupt || stray;
-        if (target && owns_ime) || (!target && (owns_ime || free)) {
+        let was_asked = state.ime_rect.is_some();
+        let asks = (target && owns_ime) || (!target && (owns_ime || free));
+        // The app's log records each frame the input method is asked for again or no longer,
+        // and each ask to end the composition, beside the keys that reach the words.
+        if asks != was_asked || interrupt {
+            log::info!(
+                target: TEXT_ENTRY_LOG,
+                "input method asked: {asks} (was {was_asked}), composition interrupted: {interrupt}"
+            );
+        }
+        if asks {
             let typed_caret = typed_into.as_ref().and_then(|w| {
                 let c = slide.body(&w.key, w.cell)?.caret(w.cursor.pos)?;
                 Some([t.to_screen(c.from.x, c.from.y), t.to_screen(c.to.x, c.to.y)])
