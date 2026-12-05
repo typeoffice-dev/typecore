@@ -61,8 +61,7 @@ const DOUBLE_REACH: f32 = 6.0;
 pub const HANDLE_REACH: f32 = 6.0;
 
 /// The log target of the lines that record a key, a text or an input method event reaching
-/// the words being typed into; an app's log may end each such line with the input source the
-/// system held then.
+/// the words being typed into, and each turn of the canvas's ask for the input method.
 pub const TEXT_ENTRY_LOG: &str = "text-entry";
 
 /// ⌘+ (and ⌘=, the same key without ⇧), ⌘− and ⌘0: the next zoom step larger, smaller, and

@@ -7,11 +7,6 @@
 //! unset, the log writes warnings and errors, and a value that names no level is written to the
 //! log as a warning. The apps have no setting for it.
 //!
-//! Input source: a line written to one of the targets the app names at install
-//! ([`AppLog::install_noting_source`]) ends with the keyboard input source the system holds
-//! selected at that moment (macOS, [`crate::input_source`]), so a key typed into words is told
-//! apart by the source it came through.
-//!
 //! Bound: the file being written, [`log_file`] in [`LOG_FOLDER`], is closed and kept once it
 //! passes the bound ([`LOG_FILE_BOUND`] bytes unless the app sets one), and the
 //! [`LOG_FILES_KEPT`] closed files written last are kept beside it; an older one is deleted
@@ -21,16 +16,13 @@
 
 use std::ffi::OsStr;
 use std::fmt;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use crate::identity::AppIdentity;
 use flexi_logger::{
-    Cleanup, Criterion, DeferredNow, FileSpec, FlexiLoggerError, Logger, LoggerHandle, Naming,
-    WriteMode, detailed_format,
+    Cleanup, Criterion, FileSpec, FlexiLoggerError, Logger, LoggerHandle, Naming, WriteMode,
+    detailed_format,
 };
-use log::Record;
 
 /// The folder of the log in the app data folder.
 pub const LOG_FOLDER: &str = "logs";
@@ -117,8 +109,6 @@ pub struct LogSetup {
     pub level: LogLevel,
     /// The size in bytes past which the file being written is closed.
     pub bound: u64,
-    /// The targets whose lines end with the input source selected at that moment.
-    pub source_targets: &'static [&'static str],
 }
 
 impl Default for LogSetup {
@@ -126,13 +116,9 @@ impl Default for LogSetup {
         LogSetup {
             level: LogLevel::default(),
             bound: LOG_FILE_BOUND,
-            source_targets: &[],
         }
     }
 }
-
-/// The targets whose lines carry the input source, set once with the process's logger.
-static SOURCE_TARGETS: OnceLock<&'static [&'static str]> = OnceLock::new();
 
 /// The log installed for the process; dropping it writes what is buffered and closes the file.
 pub struct AppLog {
@@ -149,26 +135,12 @@ impl AppLog {
     ///
     /// When a logger is installed already or the folder cannot be made.
     pub fn install(identity: &AppIdentity, app_data: &Path) -> Result<AppLog, FlexiLoggerError> {
-        AppLog::install_noting_source(identity, app_data, &[])
-    }
-
-    /// [`AppLog::install`], with the lines written to `targets` ending in the input source.
-    ///
-    /// # Errors
-    ///
-    /// When a logger is installed already or the folder cannot be made.
-    pub fn install_noting_source(
-        identity: &AppIdentity,
-        app_data: &Path,
-        targets: &'static [&'static str],
-    ) -> Result<AppLog, FlexiLoggerError> {
         let (level, unknown) = LogLevel::from_var(std::env::var_os(LEVEL_VAR).as_deref());
         let log = AppLog::install_at(
             identity,
             app_data,
             LogSetup {
                 level,
-                source_targets: targets,
                 ..LogSetup::default()
             },
         )?;
@@ -211,8 +183,6 @@ impl AppLog {
         setup: LogSetup,
     ) -> Result<AppLog, FlexiLoggerError> {
         let dir = app_data.join(LOG_FOLDER);
-        // The process holds one logger: the targets of the first install stand.
-        SOURCE_TARGETS.get_or_init(|| setup.source_targets);
         let handle = Logger::try_with_str(setup.level.spec())?
             .log_to_file(
                 FileSpec::default()
@@ -229,7 +199,7 @@ impl AppLog {
             .cleanup_in_background_thread(false)
             .append()
             .write_mode(WriteMode::Direct)
-            .format_for_files(line)
+            .format_for_files(detailed_format)
             .start()?;
         Ok(AppLog { handle, dir })
     }
@@ -244,33 +214,6 @@ impl AppLog {
     pub fn flush(&self) {
         self.handle.flush();
     }
-}
-
-/// One line of the log: its time, level, place and text, and for a target that notes the input
-/// source, the source selected now.
-fn line(w: &mut dyn Write, now: &mut DeferredNow, record: &Record) -> io::Result<()> {
-    detailed_format(w, now, record)?;
-    if SOURCE_TARGETS
-        .get()
-        .is_some_and(|targets| targets.contains(&record.target()))
-    {
-        write_source(w)?;
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn write_source(w: &mut dyn Write) -> io::Result<()> {
-    match crate::input_source::selected() {
-        Ok(source) => write!(w, "; input source {source}"),
-        Err(why) => write!(w, "; input source unread: {why}"),
-    }
-}
-
-/// Elsewhere the system's selected source is not read: the line carries the events alone.
-#[cfg(not(target_os = "macos"))]
-fn write_source(_: &mut dyn Write) -> io::Result<()> {
-    Ok(())
 }
 
 impl fmt::Debug for AppLog {
@@ -304,11 +247,8 @@ mod tests {
         window_document: "log-test-window.json",
     };
 
-    const TYPED: &str = "log-test-typing";
-
-    /// At the info level an info line is written and a debug line is not, and a line of a
-    /// target that notes the input source ends with it on macOS; the process's logger is
-    /// installed once, so this is the only test that installs it.
+    /// At the info level an info line is written and a debug line is not; the process's logger
+    /// is installed once, so this is the only test that installs it.
     #[test]
     fn the_info_level_writes_info_lines_and_no_finer() {
         let dir = std::env::temp_dir().join(format!("typecore-app-log-{}", std::process::id()));
@@ -318,29 +258,18 @@ mod tests {
             &dir,
             LogSetup {
                 level: LogLevel::Info,
-                source_targets: &[TYPED],
                 ..LogSetup::default()
             },
         )
         .expect("the log installs");
         log::info!("a press found no handle");
-        log::info!(target: TYPED, "a key reached text entry");
         log::debug!("a frame was drawn");
         log.flush();
         let text = std::fs::read_to_string(log.dir().join(log_file(&IDENTITY)))
             .expect("the log file reads");
         drop(log);
         std::fs::remove_dir_all(&dir).expect("the folder is removed");
-        let press = text.lines().find(|l| l.contains("a press found no handle"));
-        assert!(press.is_some_and(|l| !l.contains("input source")), "{text}");
-        let typed = text
-            .lines()
-            .find(|l| l.contains("a key reached text entry"));
-        assert_eq!(
-            typed.is_some_and(|l| l.contains("; input source ")),
-            cfg!(target_os = "macos"),
-            "{text}"
-        );
+        assert!(text.contains("a press found no handle"), "{text}");
         assert!(!text.contains("a frame was drawn"), "{text}");
     }
 
