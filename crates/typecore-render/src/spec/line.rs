@@ -11,9 +11,10 @@ use super::fill::{GradientSpec, PatternSpec, gradient, pattern};
 use crate::error::RenderError;
 use crate::units::{fraction, px};
 
-/// The width of a line that states none: one point (SlideGlance 1's
-/// parser default of 12,700 EMU).
-const DEFAULT_WIDTH_EMU: i64 = 12_700;
+/// The width of a line that states none: 0.75 pt (9,525 EMU), the width
+/// PowerPoint 16.114 draws a shape's or a connector's `a:ln` without `w` at
+/// (measured from its PDF).
+const DEFAULT_WIDTH_EMU: i64 = 9_525;
 /// The limit of a miter whose `a:miter` states no `lim`.
 const UNSTATED_MITER_LIMIT: f64 = 8.0;
 
@@ -138,11 +139,15 @@ impl Paints<'_> {
     /// with). A pattern paints the stroke, its missing colours black and white as a
     /// shape's are: PowerPoint 16.114 for Mac drew a 24 pt outline in `lgCheck` with
     /// both colours, and black for a missing foreground and white for a missing
-    /// background (`testing/powerpoint-probes/not-drawn`, `pattern`).
+    /// background (`testing/powerpoint-probes/not-drawn`, `pattern`). A line of width 0
+    /// is not stroked (PowerPoint 16.114, measured from its PDF).
     pub fn outline(&self, line: &AppliedLine<'_>) -> Result<Option<OutlineSpec>, RenderError> {
         let Some(applied) = &line.fill else {
             return Ok(None);
         };
+        if line.width.as_ref().is_some_and(|w| w.value == 0) {
+            return Ok(None);
+        }
         let placeholder = applied.value.placeholder_color.map(SchemaColor::from);
         let fill = match applied.value.value {
             Fill::Solid(s) => LineFill::Solid(self.palette.solid(s, placeholder)?),
