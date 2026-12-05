@@ -11,7 +11,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::{line, name};
+use super::{describe as describe_under, line, name};
 use crate::Look;
 use crate::fonts::bold;
 use crate::form;
@@ -347,12 +347,14 @@ pub struct ContextRow {
     pub reason: Option<ScreenText>,
 }
 
-/// A menu row: an optional icon, its name and its shortcut at the right end.
+/// A menu row: an optional icon, its name with an optional line under it, and its shortcut at
+/// the right end.
 #[derive(Debug)]
 pub struct MenuItem<'a> {
     look: &'a Look,
     kind: MenuKind,
     text: ScreenText,
+    detail: Option<ScreenText>,
     icon: Option<Icon>,
     shortcut: Option<ScreenText>,
     checked: Option<bool>,
@@ -370,6 +372,7 @@ impl<'a> MenuItem<'a> {
             look,
             kind,
             text,
+            detail: None,
             icon: None,
             shortcut: None,
             checked: None,
@@ -393,6 +396,15 @@ impl<'a> MenuItem<'a> {
     pub fn submenu(mut self) -> Self {
         self.submenu = true;
         self.shortcut = None;
+        self
+    }
+
+    /// Draws `detail` under the name, small and faint: what the row does where its name alone
+    /// does not say (mockup `.popmenu small`). A screen reader reads it as the row's
+    /// description.
+    #[must_use]
+    pub fn detail(mut self, detail: ScreenText) -> Self {
+        self.detail = Some(detail);
         self
     }
 
@@ -444,6 +456,10 @@ impl Widget for MenuItem<'_> {
             _ => FontFamily::Proportional,
         };
         let galley = line(ui, &self.text, m.text, family, ink);
+        let detail = self
+            .detail
+            .as_ref()
+            .map(|d| line(ui, d, m.shortcut, FontFamily::Proportional, m.faint));
         let shortcut = self
             .shortcut
             .as_ref()
@@ -469,14 +485,21 @@ impl Widget for MenuItem<'_> {
             (None, true) => menu::SHORTCUT_GAP + chevron,
             (None, false) => 0.0,
         };
-        let content = m.padding.0 * 2.0 + icon_width + galley.size().x + shortcut_width;
+        let words = match &detail {
+            Some(d) => vec2(
+                galley.size().x.max(d.size().x),
+                galley.size().y + d.size().y,
+            ),
+            None => galley.size(),
+        };
+        let content = m.padding.0 * 2.0 + icon_width + words.x + shortcut_width;
         // A row is as wide as the widest row of its menu when the menu lays its rows out
         // justified, as egui's menus do.
         let mut width = content.max(m.min_width);
         if ui.layout().horizontal_justify() {
             width = width.max(ui.available_width());
         }
-        let height = (m.padding.1 * 2.0 + galley.size().y).max(form::Metrics::of(ui).min_target);
+        let height = (m.padding.1 * 2.0 + words.y).max(form::Metrics::of(ui).min_target);
         let sense = if self.enabled {
             Sense::click()
         } else {
@@ -503,11 +526,13 @@ impl Widget for MenuItem<'_> {
             // A row with an icon place keeps it whether the icon is drawn or not, so an
             // unchecked row's name stands under the checked one's (mockup `.vw-ddm div > i`).
             x += icon_width;
-            ui.painter().galley(
-                pos2(x, rect.center().y - galley.size().y / 2.0),
-                galley,
-                ink,
-            );
+            // The name and the line under it stand together in the middle of the row.
+            let top = rect.center().y - words.y / 2.0;
+            let below = top + galley.size().y;
+            ui.painter().galley(pos2(x, top), galley, ink);
+            if let Some(d) = detail {
+                ui.painter().galley(pos2(x, below), d, m.faint);
+            }
             if let Some(g) = shortcut {
                 let at = pos2(
                     rect.right() - m.padding.0 - g.size().x,
@@ -538,6 +563,12 @@ impl Widget for MenuItem<'_> {
                 });
             }
             None => name(&response, Role::Button, self.enabled, &self.text),
+        }
+        // A dimmed row's reason is its description where it has one.
+        if let Some(detail) = &self.detail
+            && (self.enabled || self.reason.is_none())
+        {
+            describe_under(&response, detail);
         }
         match (self.enabled, self.reason) {
             (false, Some(reason)) => {
