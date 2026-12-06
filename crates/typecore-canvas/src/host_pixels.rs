@@ -79,13 +79,13 @@ impl Pixels {
     /// The pixels of `image`, whose colours the alpha has multiplied.
     #[must_use]
     pub fn from_premultiplied(image: &ColorImage) -> Self {
-        let mut rgba = Vec::with_capacity(image.pixels.len() * 4);
-        for pixel in &image.pixels {
+        let mut rgba = Vec::with_capacity(image.pixels().len() * 4);
+        for pixel in image.pixels() {
             rgba.extend_from_slice(&pixel.to_srgba_unmultiplied());
         }
         Pixels {
-            width: image.size[0],
-            height: image.size[1],
+            width: image.width(),
+            height: image.height(),
             rgba,
         }
     }

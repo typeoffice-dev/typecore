@@ -576,7 +576,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             .retain(|(k, i, _), p| !(p.stale && *k == job.key && *i == job.index));
         for (asked, image) in pictures {
             self.work.rastered += 1;
-            let size = [image.size[0], image.size[1]];
+            let size = image.resolution();
             let name = format!("page {} {}x{}", job.key, size[0], size[1]);
             let texture = ctx.load_texture(name, image, TextureOptions::LINEAR);
             self.pictures.insert(
