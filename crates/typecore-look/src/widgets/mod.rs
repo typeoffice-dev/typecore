@@ -129,8 +129,9 @@ fn wrapped(ui: &Ui, text: &ScreenText, size: f32, color: Color32, width: f32) ->
 }
 
 /// Gives the screen reader node of `response` the description `text`: what a widget draws
-/// under its name (a checkbox's or a setting's explanation).
-fn describe(response: &Response, text: &ScreenText) {
+/// under its name (a checkbox's or a setting's explanation), or what a screen draws apart from
+/// the widget that it explains.
+pub fn describe(response: &Response, text: &ScreenText) {
     let description = text.as_str().to_owned();
     response
         .ctx
