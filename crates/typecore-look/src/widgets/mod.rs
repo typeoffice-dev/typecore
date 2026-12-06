@@ -39,6 +39,7 @@ mod title_bar;
 mod toolbar;
 mod variant_bar;
 mod warning_line;
+mod wrap;
 mod zoom;
 
 use std::sync::Arc;
@@ -97,6 +98,7 @@ pub use title_bar::{TitleBar, TitleBarResponse, TitleMore};
 pub use toolbar::{ToolbarButton, toolbar_frame, toolbar_separator};
 pub use variant_bar::{VariantAxis, VariantBar};
 pub use warning_line::WarningLine;
+pub use wrap::{wrap_job, wrap_text};
 pub use zoom::{ZoomAnswer, ZoomNames, ZoomSlider};
 
 pub use crate::tokens::dialog::DIALOG_WIDTH;
@@ -120,7 +122,8 @@ fn line_within(ui: &Ui, text: &str, size: f32, color: Color32, width: f32) -> Ar
 
 /// `text` laid out to wrap at `width`, in `size` points.
 fn wrapped(ui: &Ui, text: &ScreenText, size: f32, color: Color32, width: f32) -> Arc<Galley> {
-    ui.painter().layout(
+    wrap_text(
+        ui,
         text.as_str().to_owned(),
         FontId::new(size, FontFamily::Proportional),
         color,

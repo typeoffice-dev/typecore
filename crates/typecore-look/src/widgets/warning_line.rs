@@ -10,6 +10,7 @@ use crate::icons::{Icon, IconSize};
 use crate::palette::colors;
 use crate::tokens::text;
 use crate::tokens::warning_line::{GAP, ICON_DROP};
+use crate::widgets::wrap_text;
 
 /// A warning sentence with its icon, as wide as the place it is drawn in; the sentence wraps.
 /// Screen readers read it as text.
@@ -31,7 +32,8 @@ impl Widget for WarningLine<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let tone = colors(ui).message_warning;
         let icon = f32::from(IconSize::S14.points());
-        let galley = ui.painter().layout(
+        let galley = wrap_text(
+            ui,
             self.text.as_str().to_owned(),
             FontId::new(text::STATUS, FontFamily::Proportional),
             tone.text,

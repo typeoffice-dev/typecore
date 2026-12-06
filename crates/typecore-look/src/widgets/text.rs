@@ -2,13 +2,15 @@
 //! area (viewer.md 「정보 쪽」 빈 상태와 오류 안내 문구).
 
 use egui::text::LayoutJob;
+use std::sync::Arc;
+
 use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Label as EguiLabel, Rect, Response, RichText,
-    Role, Sense, Ui, Widget, pos2, vec2,
+    Align, Color32, CornerRadius, FontFamily, FontId, FontSelection, Label as EguiLabel, Rect,
+    Response, RichText, Role, Sense, Ui, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
-use super::{describe, name};
+use super::{describe, name, wrap_job};
 use crate::Look;
 use crate::fonts::bold;
 use crate::icons::{Icon, IconSize};
@@ -171,13 +173,30 @@ impl Widget for Label {
             .line_height(self.line_height)
             .family(FontFamily::Proportional)
             .color(self.tone.color(colors(ui)));
-        let label = EguiLabel::new(rich).selectable(false);
-        let label = if self.wrap {
-            label.wrap()
-        } else {
-            label.extend()
-        };
-        ui.add(label)
+        if self.wrap {
+            // Wrapped as the system wraps (`wrap_job`); read as the whole sentence.
+            let job = WidgetText::from(rich).into_layout_job(
+                ui.style(),
+                FontSelection::Default,
+                ui.text_valign(),
+            );
+            let mut job = Arc::unwrap_or_clone(job);
+            job.halign = ui.layout().horizontal_placement();
+            let galley = wrap_job(ui, job, ui.available_width());
+            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+            let at = match galley.job.halign {
+                Align::LEFT => rect.left_top(),
+                Align::Center => rect.center_top(),
+                Align::RIGHT => rect.right_top(),
+            };
+            let read = self.content.as_str().to_owned();
+            let enabled = ui.is_enabled();
+            let ink = self.tone.color(colors(ui));
+            response.widget_info(move || WidgetInfo::labeled(Role::Label, enabled, read.clone()));
+            ui.painter().galley(at, galley, ink);
+            return response;
+        }
+        ui.add(EguiLabel::new(rich).selectable(false).extend())
     }
 }
 

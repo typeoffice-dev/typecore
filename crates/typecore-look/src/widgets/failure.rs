@@ -9,7 +9,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::{Button, describe};
+use super::{Button, describe, wrap_text};
 use crate::fonts::bold;
 use crate::palette::{LIGHT, colors};
 use crate::tokens::{LINE_WIDTH, NOTICE_GAP, NOTICE_WIDTH, errors, preview, text as text_size};
@@ -88,13 +88,15 @@ impl<'a> FailedPage<'a> {
         painter.add(preview::FAILED_SHADOW.as_shape(rect, CornerRadius::ZERO));
         painter.rect_filled(rect, CornerRadius::ZERO, LIGHT.panel);
         let width = (rect.width() - 2.0 * NOTICE_GAP).clamp(0.0, NOTICE_WIDTH);
-        let title = painter.layout(
+        let title = wrap_text(
+            ui,
             self.title.as_str().to_owned(),
             FontId::new(preview::FAILED_TITLE, bold()),
             LIGHT.ink,
             width,
         );
-        let reason = painter.layout(
+        let reason = wrap_text(
+            ui,
             self.reason.as_str().to_owned(),
             FontId::new(preview::FAILED_REASON, FontFamily::Proportional),
             LIGHT.ink_2,
@@ -215,14 +217,15 @@ impl BuildFailure<'_> {
         let (pad_x, pad_y) = errors::ROW_PADDING;
         let icon = f32::from(IconSize::S15.points());
         let text_width = (list_width - 2.0 * pad_x - icon - errors::ICON_GAP).max(0.0);
-        let painter = ui.painter();
-        let title = painter.layout(
+        let title = wrap_text(
+            ui,
             self.title.as_str().to_owned(),
             FontId::new(text_size::NOTICE_TITLE, bold()),
             p.ink,
             notice_width,
         );
-        let hint = painter.layout(
+        let hint = wrap_text(
+            ui,
             self.hint.as_str().to_owned(),
             FontId::new(text_size::NOTICE_HINT, FontFamily::Proportional),
             p.ink_2,
@@ -232,14 +235,16 @@ impl BuildFailure<'_> {
             .rows
             .iter()
             .map(|row| LaidRow {
-                sentence: painter.layout(
+                sentence: wrap_text(
+                    ui,
                     row.sentence.as_str().to_owned(),
                     FontId::new(errors::TEXT, FontFamily::Proportional),
                     p.ink,
                     text_width,
                 ),
                 place: row.place.as_ref().map(|place| {
-                    painter.layout(
+                    wrap_text(
+                        ui,
                         place.as_str().to_owned(),
                         FontId::new(errors::PLACE, FontFamily::Proportional),
                         p.ink_3,

@@ -11,7 +11,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::{describe, name, wrapped};
+use super::{describe, name, wrap_text, wrapped};
 use crate::Look;
 use crate::fonts::bold;
 use crate::icons::{Icon, IconSize};
@@ -155,7 +155,8 @@ fn header(ui: &mut Ui, title: &ScreenText, after_section: bool) -> Response {
     let p = colors(ui);
     let (pad_x, pad_y) = popover::HEADER_PADDING;
     let width = popover::REPORT_WIDTH;
-    let galley = ui.painter().layout(
+    let galley = wrap_text(
+        ui,
         title.as_str().to_owned(),
         FontId::new(text::BODY, bold()),
         p.ink,
@@ -245,7 +246,8 @@ fn report_row(ui: &mut Ui, look: &Look, row: &ReportRow) -> Response {
 
 /// A name the document or a font writes, wrapped at `width` in body text.
 fn written(ui: &Ui, words: &str, color: Color32, width: f32) -> Arc<Galley> {
-    ui.painter().layout(
+    wrap_text(
+        ui,
         words.to_owned(),
         FontId::new(text::BODY, FontFamily::Proportional),
         color,
