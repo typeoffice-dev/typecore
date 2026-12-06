@@ -255,7 +255,7 @@ fn a_box_rastered_apart_is_the_pictures_pixels_in_that_box() {
         for y in target[1]..target[3] {
             for x in target[0]..target[2] {
                 let at = (y * size[0] + x) * 4;
-                let p = apart.pixels[(y - target[1]) * w + x - target[0]].to_array();
+                let p = apart.pixels()[(y - target[1]) * w + x - target[0]].to_array();
                 assert_eq!(&whole[at..at + 4], &p, "pixel {x}, {y} at {scale}");
             }
         }
@@ -288,8 +288,8 @@ fn rows_drawn_again_are_the_boxs_rows_byte_for_byte() {
     let band = raster_rows(&now.list, &now, scale, target, rows.clone(), &images).unwrap();
     let w = target[2] - target[0];
     assert_eq!(
-        band.pixels,
-        whole.pixels[rows.start * w..rows.end * w],
+        band.pixels(),
+        &whole.pixels()[rows.start * w..rows.end * w],
         "the rows drawn again"
     );
 }
@@ -365,7 +365,8 @@ fn the_composed_box_is_the_commits_box_byte_for_byte() {
         let committed_box =
             raster_box(&committed.list, &committed, scale, target, &images).unwrap();
         assert_eq!(
-            composed_box.pixels, committed_box.pixels,
+            composed_box.pixels(),
+            committed_box.pixels(),
             "at {scale}: the composed box is the commit's box, exactly"
         );
     }

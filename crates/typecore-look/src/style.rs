@@ -127,7 +127,6 @@ pub fn visuals(theme: Theme) -> Visuals {
         faint_bg_color: pane,
         extreme_bg_color: panel,
         text_edit_bg_color: Some(panel),
-        code_bg_color: panel,
         warn_fg_color: message_warning.icon,
         error_fg_color: error,
         window_corner_radius: CornerRadius::same(popover::RADIUS),
@@ -146,6 +145,9 @@ pub fn visuals(theme: Theme) -> Visuals {
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(LINE_WIDTH, ink);
     visuals.weak_text_color = Some(ink_3);
     visuals.text_cursor.stroke = Stroke::new(LINE_WIDTH, ink);
+    visuals.code.bg_color = panel;
+    // Grids lay out fields and labels; no screen draws a grid's rows in stripes.
+    visuals.grid.striped = false;
     visuals
 }
 

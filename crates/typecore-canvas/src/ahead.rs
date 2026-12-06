@@ -184,7 +184,7 @@ impl<D> Landed<D> {
         match &self.drawn {
             Ok((_, pictures)) => pictures
                 .iter()
-                .map(|(_, image)| image.pixels.len() * 4)
+                .map(|(_, image)| image.pixels().len() * 4)
                 .sum(),
             Err(_) => 0,
         }
