@@ -49,6 +49,9 @@ pub struct TextField<'a> {
     bare: bool,
     /// A dialog's field: 25.5 high where the others are 24 (viewer.md 「위젯」 대화상자 글자 칸).
     dialog: bool,
+    /// The height of its box where its place sets one (the animation pane's fields, mockup
+    /// `.vae-field`), over the usual and the dialog's.
+    box_height: Option<f32>,
     /// The room kept at its right end for what the owner draws inside it (a size field's arrows).
     inset_right: f32,
     /// The name of the button that empties the field, drawn at its right end while it holds
@@ -74,6 +77,7 @@ impl<'a> TextField<'a> {
             id_salt: None,
             bare: false,
             dialog: false,
+            box_height: None,
             inset_right: 0.0,
             clear: None,
         }
@@ -92,6 +96,13 @@ impl<'a> TextField<'a> {
     #[must_use]
     pub fn dialog(mut self) -> Self {
         self.dialog = true;
+        self
+    }
+
+    /// Draws the field's box `height` points high, as the place it stands in sets it.
+    #[must_use]
+    pub fn box_height(mut self, height: f32) -> Self {
+        self.box_height = Some(height);
         self
     }
 
@@ -178,9 +189,10 @@ impl<'a> TextField<'a> {
     }
 
     fn base(&self) -> f32 {
-        match self.dialog {
-            true => DIALOG_HEIGHT,
-            false => HEIGHT,
+        match (self.box_height, self.dialog) {
+            (Some(height), _) => height,
+            (None, true) => DIALOG_HEIGHT,
+            (None, false) => HEIGHT,
         }
     }
 }
