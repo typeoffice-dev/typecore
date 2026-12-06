@@ -216,7 +216,7 @@ pub fn serve_product<P: LspProduct>(
         .unwrap_or_default();
     let result = serde_json::json!({
         "capabilities": capabilities(&product),
-        "serverInfo": { "name": product.server_name(), "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": { "name": product.server_name(), "version": product.server_version() },
     });
     connection.initialize_finish(id, result)?;
     let (events, built) = unbounded();
