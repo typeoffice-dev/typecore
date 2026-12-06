@@ -79,7 +79,7 @@ pub use list::{
 pub use logo::{Logo, LogoError, rasterize_logo};
 pub use menu::{
     ContextItem, ContextRow, MenuItem, MenuKind, context_menu, context_menu_items, light_submenu,
-    menu_frame, menu_heading, menu_separator, why_disabled,
+    list_heading, menu_frame, menu_heading, menu_separator, why_disabled,
 };
 pub use message::{MessageBar, MessageBarResponse, MessageKind};
 pub use overlay::{Drawer, OverlayResponse, Sheet};

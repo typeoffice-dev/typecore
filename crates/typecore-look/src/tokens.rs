@@ -227,6 +227,15 @@ pub mod menu {
     pub const REASON_GAP: f32 = 4.0;
     /// A light menu's narrowest width (mockup `.vw-ddm`).
     pub const LIGHT_MIN_WIDTH: f32 = 170.0;
+    /// The name over a list's rows (mockup `.dropmenu .h`): 11 point, 12 at the ends, 6 above and
+    /// 2 below.
+    pub const LIST_HEADING_TEXT: f32 = 11.0;
+    pub const LIST_HEADING_PADDING: Margin = Margin {
+        left: 12,
+        right: 12,
+        top: 6,
+        bottom: 2,
+    };
     /// The space above and below a light separator (mockup `.popmenu hr`).
     pub const LIGHT_SEPARATOR_MARGIN: f32 = 4.0;
     /// A dark row's space at its ends and above and below its text (viewer.md: 4 x 16, a row
