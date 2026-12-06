@@ -17,7 +17,10 @@ use typecore_look::palette::colors;
 use std::iter;
 use std::path::Path;
 
-use egui::{Color32, FontFamily, Frame, FullOutput, Id, Pos2, Rect, Role, Shape, Theme, Ui, vec2};
+use egui::{
+    Align, Color32, FontFamily, Frame, FullOutput, Id, Layout, Pos2, Rect, Role, Shape, Theme, Ui,
+    vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
 use typecore_apphost::appearance::Appearance;
@@ -36,7 +39,8 @@ use typecore_look::widgets::{
     StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
     ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
     ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items, focus_ring, focus_shown,
-    light_submenu, menu_frame, menu_separator, report_frame, rule, scrolled, status_group,
+    light_submenu, list_heading, menu_frame, menu_separator, report_frame, rule, scrolled,
+    status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, key_card,
@@ -1204,6 +1208,39 @@ fn dropdown_snapshot() {
     h.get_by_role(egui::Role::ComboBox).click();
     h.run();
     finish(&mut h, "dropdown");
+}
+
+/// A list headed by the command that waits for its choice: the small faint name over its rows.
+#[test]
+fn list_heading_snapshot() {
+    let mut h = harness(320.0, 140.0, 1.0, |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Frame::new()
+            .fill(colors(ui).panel)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                menu_frame(MenuKind::Light, colors(ui)).show(ui, |ui| {
+                    ui.set_width(240.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
+                        list_heading(ui, &copy(l10n, "w-language-row"));
+                        ui.add(MenuItem::new(
+                            look,
+                            MenuKind::Light,
+                            l10n.language_name(Language::Korean),
+                        ));
+                        ui.add(MenuItem::new(
+                            look,
+                            MenuKind::Light,
+                            l10n.language_name(Language::English),
+                        ));
+                    });
+                });
+            });
+    });
+    h.run();
+    finish(&mut h, "list_heading");
 }
 
 /// A dropdown whose options stand in named groups: each group's name over its first option.
@@ -2521,6 +2558,7 @@ const GALLERY: &[(&str, &[&str])] = &[
         "dropdown_headings",
         &["Dropdown", "MenuItem", "menu_frame", "menu_heading"],
     ),
+    ("list_heading", &["list_heading", "MenuItem", "menu_frame"]),
     ("variant_bar", &["VariantBar", "WindowLayout", "Dropdown"]),
     ("drawer", &["Drawer", "Label"]),
     ("sheet", &["Sheet", "Label"]),

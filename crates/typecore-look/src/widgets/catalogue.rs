@@ -166,6 +166,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: "hr in .popmenu and in VW_MORE",
     },
     CatalogueEntry {
+        widget: "list_heading",
+        parts: &[],
+        mockup: "the command's name over command search's list (.dropmenu .h) in 「리본과 창 · 명령 검색 · 슬라이드 레이아웃 고르기」",
+    },
+    CatalogueEntry {
         widget: "menu_heading",
         parts: &[],
         mockup: "the group names of a list (.pn-ddh in parts/90-panels.js) in 「리본과 창 · 서식 창 · 재질 목록」",

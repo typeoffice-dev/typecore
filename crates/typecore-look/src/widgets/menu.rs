@@ -178,6 +178,40 @@ pub fn menu_heading(ui: &mut Ui, kind: MenuKind, text: &ScreenText) -> Response 
     response
 }
 
+/// The name over a list's rows (command search's list headed by the command that waits for its
+/// choice; mockup `.dropmenu .h`): drawn small in the faint ink, not pressed, not reached by the
+/// keyboard, and read by screen readers as a heading named `text`.
+pub fn list_heading(ui: &mut Ui, text: &ScreenText) -> Response {
+    let ink = colors(ui).ink_3;
+    let galley = line(
+        ui,
+        text,
+        menu::LIST_HEADING_TEXT,
+        FontFamily::Proportional,
+        ink,
+    );
+    let pad = menu::LIST_HEADING_PADDING;
+    let mut width = pad.sum().x + galley.size().x;
+    if ui.layout().horizontal_justify() {
+        width = width.max(ui.available_width());
+    }
+    let height = pad.sum().y + galley.size().y;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    if ui.is_rect_visible(rect) {
+        ui.painter().galley(
+            pos2(
+                rect.left() + f32::from(pad.left),
+                rect.top() + f32::from(pad.top),
+            ),
+            galley,
+            ink,
+        );
+    }
+    let label = text.as_str().to_string();
+    response.widget_info(move || WidgetInfo::labeled(Role::Heading, true, label.clone()));
+    response
+}
+
 /// The light menu a secondary click on `response` opens at the pointer (viewer.md 「위젯」
 /// 바로 가기 메뉴; mockup `.vw-ddm`), a row for each of `rows` with its shortcut, a disabled
 /// row drawn faint. Escape or a press outside closes it, as a pressed row does. Answers the
