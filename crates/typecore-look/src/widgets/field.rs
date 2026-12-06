@@ -52,6 +52,8 @@ pub struct TextField<'a> {
     /// The height of its box where its place sets one (the animation pane's fields, mockup
     /// `.vae-field`), over the usual and the dialog's.
     box_height: Option<f32>,
+    /// The size of its text where its place sets one (the format pane's fields, mockup `.inp`).
+    text_size: Option<f32>,
     /// The room kept at its right end for what the owner draws inside it (a size field's arrows).
     inset_right: f32,
     /// The name of the button that empties the field, drawn at its right end while it holds
@@ -78,6 +80,7 @@ impl<'a> TextField<'a> {
             bare: false,
             dialog: false,
             box_height: None,
+            text_size: None,
             inset_right: 0.0,
             clear: None,
         }
@@ -104,6 +107,18 @@ impl<'a> TextField<'a> {
     pub fn box_height(mut self, height: f32) -> Self {
         self.box_height = Some(height);
         self
+    }
+
+    /// Draws the field's text `size` points high, as the place it stands in sets it.
+    #[must_use]
+    pub fn text_size(mut self, size: f32) -> Self {
+        self.text_size = Some(size);
+        self
+    }
+
+    /// The size of the field's text.
+    fn text_points(&self) -> f32 {
+        self.text_size.unwrap_or(text::BODY)
     }
 
     /// Keeps `width` points at the field's right end free of its text, for what the owner draws
@@ -182,7 +197,7 @@ impl<'a> TextField<'a> {
     /// further line, never under the least target the screen asks for. The text edit stands in
     /// the middle of it, so a list placed under the field is placed under this box.
     pub fn height(&self, ui: &Ui) -> f32 {
-        let font = FontId::new(text::BODY, FontFamily::Proportional);
+        let font = FontId::new(self.text_points(), FontFamily::Proportional);
         let line = ui.ctx().fonts_mut(|f| f.row_height(&font));
         let extra = (self.rows - 1) as f32 * line;
         (self.base() + extra).max(Metrics::of(ui).min_target)
@@ -207,7 +222,7 @@ impl TextField<'_> {
     /// Draws the field; its text's response and the box it is drawn in, which what stands
     /// inside the field's end (a size field's arrows) or under it (a list) is placed by.
     pub fn show(self, ui: &mut Ui) -> (Response, Rect) {
-        let font = FontId::new(text::BODY, FontFamily::Proportional);
+        let font = FontId::new(self.text_points(), FontFamily::Proportional);
         let multiline = self.rows > 1;
         // A field of several lines is a one-line field's height and a line more for each
         // further line, its first line where a one-line field's stands.
@@ -307,7 +322,7 @@ impl TextField<'_> {
         {
             let galley = ui.painter().layout_no_wrap(
                 hint.as_str().to_owned(),
-                FontId::new(text::BODY, FontFamily::Proportional),
+                FontId::new(self.text_points(), FontFamily::Proportional),
                 quiet,
             );
             let top = match multiline {

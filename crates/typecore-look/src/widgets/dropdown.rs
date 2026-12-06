@@ -39,6 +39,8 @@ pub struct Dropdown<'a, T> {
     none: bool,
     height: f32,
     radius: u8,
+    /// The size of the shown name (the format pane's lists, mockup `.inp`).
+    text_size: f32,
     /// The names of groups of options, each standing over the option at its index.
     headings: Vec<(usize, ScreenText)>,
 }
@@ -65,6 +67,7 @@ impl<'a, T: Clone> Dropdown<'a, T> {
             none: false,
             height: HEIGHT,
             radius: RADIUS,
+            text_size: text::BODY,
             headings: Vec::new(),
         }
     }
@@ -82,6 +85,13 @@ impl<'a, T: Clone> Dropdown<'a, T> {
     pub fn unchosen(mut self, text: ScreenText) -> Self {
         self.shown = Some(text);
         self.none = true;
+        self
+    }
+
+    /// Draws the shown name `size` points high, as the place the box stands in sets it.
+    #[must_use]
+    pub fn text_size(mut self, size: f32) -> Self {
+        self.text_size = size;
         self
     }
 
@@ -128,7 +138,7 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         };
         let galley = shown
             .as_ref()
-            .map(|name| line(ui, name, text::BODY, FontFamily::Proportional, ink));
+            .map(|name| line(ui, name, self.text_size, FontFamily::Proportional, ink));
         // The box is as wide as it was asked for, or as wide as its value needs: a widget does
         // not cut the app's text.
         let arrow = f32::from(IconSize::S12.points());
