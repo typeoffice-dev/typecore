@@ -11,17 +11,18 @@
 
 use std::collections::BTreeMap;
 
-use typecore_layout::taffy::Style;
 use typecore_layout::{LayoutNode, NodeKind};
 
 use crate::authored::AuthoredNumbers;
 use crate::diagnostic::{Code, Diagnostic, Site};
-use crate::layout::{BOX, Element, ElementKind, PlanKey, apply, is_container_prop, is_item_prop};
+use crate::layout::{
+    BOX, Element, ElementKind, PlanKey, PlanNode, PlanStyle, is_container_prop, is_item_prop,
+};
 use crate::node::{Child, Node, Prop, Source};
 use crate::profile::{Profile, Profiles};
 use crate::units::{bare_reads_as, number};
 
-type Plan = LayoutNode<PlanKey, Element>;
+type Plan = PlanNode;
 
 /// Whether a layout prop's value is a length (`LayoutLength`), where a bare number is EMU.
 pub fn takes_length(name: &str) -> bool {
@@ -69,7 +70,7 @@ pub fn expand<A>(
     profiles: Option<&Profiles>,
     authored_numbers: &AuthoredNumbers,
     root_source: Option<&Source>,
-    root_style: Style,
+    root_style: PlanStyle,
     shapes: Vec<Child>,
 ) -> Expansion<A> {
     let mut walk = Walk {
@@ -134,8 +135,12 @@ impl<A> Walk<'_, A> {
 
     /// Splits a node's layout props off, applying them to a style. `container` says
     /// whether container props are taken too.
-    fn take_style(&mut self, node: &mut Node, container: bool) -> (Style, bool, Option<String>) {
-        let mut style = Style::default();
+    fn take_style(
+        &mut self,
+        node: &mut Node,
+        container: bool,
+    ) -> (PlanStyle, bool, Option<String>) {
+        let mut style = PlanStyle::default();
         let mut stated = false;
         let mut anchor = None;
         let names: Vec<String> = node
@@ -161,7 +166,7 @@ impl<A> Walk<'_, A> {
                 continue;
             }
             self.check_unit(node, &name, &value);
-            if let Err(e) = apply(&mut style, &name, &value) {
+            if let Err(e) = style.set(&name, value) {
                 self.report(
                     Diagnostic::new(Code::ValueInvalid, e)
                         .prop(name.as_str())
