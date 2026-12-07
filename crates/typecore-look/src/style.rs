@@ -1,7 +1,7 @@
 //! The egui `Style` and `Visuals` made from the tokens, one for each theme: [`style`] makes the
 //! style of a theme in its palette and [`Look`](crate::Look) makes both once.
 
-use egui::style::{Selection, WidgetVisuals, Widgets};
+use egui::style::{ScrollStyle, Selection, WidgetVisuals, Widgets};
 use egui::{
     Color32, Context, CornerRadius, FontFamily, FontId, Stroke, Style, TextStyle, Theme,
     ThemePreference, Visuals,
@@ -9,7 +9,7 @@ use egui::{
 
 use crate::fonts::bold;
 use crate::palette::Palette;
-use crate::tokens::{LINE_WIDTH, SELECTION_OPACITY, button, popover, text};
+use crate::tokens::{LINE_WIDTH, SELECTION_OPACITY, button, popover, scroll, text};
 
 /// The egui style of the look in `theme`: text sizes, widget colours and the visuals of
 /// [`visuals`].
@@ -39,7 +39,45 @@ pub fn style(theme: Theme) -> Style {
         ),
     ]
     .into();
+    style.spacing.scroll = scroll_style(theme);
     style
+}
+
+/// The scroll bars of every scroll area: a thumb that floats over the content's right edge and
+/// stays drawn at rest while the content runs past the area, in the palette's thumb colour.
+/// egui draws the thumb in the widgets' ink at an opacity, so the opacity is the one that lays the
+/// ink over the panel as the thumb colour.
+#[must_use]
+pub fn scroll_style(theme: Theme) -> ScrollStyle {
+    let Palette {
+        ink,
+        panel,
+        scroll_thumb,
+        ..
+    } = *Palette::of(theme);
+    let rest = thumb_opacity(ink, panel, scroll_thumb);
+    ScrollStyle {
+        bar_width: scroll::WIDTH,
+        floating_width: scroll::WIDTH,
+        bar_outer_margin: scroll::MARGIN,
+        dormant_handle_opacity: rest,
+        active_handle_opacity: rest,
+        interact_handle_opacity: (rest * scroll::HOVER_DARKEN).min(1.0),
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        ..ScrollStyle::floating()
+    }
+}
+
+/// The opacity at which `ink` laid over `panel` gives `thumb`, read on the red channel (the
+/// palette's greys share it).
+fn thumb_opacity(ink: Color32, panel: Color32, thumb: Color32) -> f32 {
+    let span = f32::from(ink.r()) - f32::from(panel.r());
+    if span == 0.0 {
+        return 1.0;
+    }
+    ((f32::from(thumb.r()) - f32::from(panel.r())) / span).clamp(0.0, 1.0)
 }
 
 /// The visuals of the look in `theme`, drawn in its palette: the chrome colour behind panels, the panel colour of
