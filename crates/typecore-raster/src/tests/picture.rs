@@ -383,3 +383,20 @@ fn a_picture_that_does_not_decode_is_a_white_box_the_raster_reports() {
     );
     assert_eq!(again.undrawn.len(), 1);
 }
+
+/// A picture whose bytes no reader recognises is drawn as a white box over its destination and
+/// reported, as a picture that does not decode is.
+#[test]
+fn a_picture_no_reader_recognises_is_a_white_box_the_raster_reports() {
+    let image = ImageData::unread(Arc::from(vec![7u8; 64]));
+    let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
+    l.items = vec![
+        filled(rect(0.0, 0.0, 40.0, 20.0), "#FF0000"),
+        Item::Picture(picture),
+    ];
+    let r = drawn(&l);
+    assert_eq!(r.undrawn.len(), 1);
+    assert_eq!(r.undrawn[0].frame, [5.0, 5.0, 10.0, 10.0]);
+    assert_eq!(px(&r, 10, 10), [255, 255, 255, 255], "the frame is white");
+    assert_eq!(px(&r, 1, 1), [255, 0, 0, 255], "the rest is drawn");
+}

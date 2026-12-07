@@ -287,7 +287,9 @@ pub fn decode_within(image: &ImageData, budget: u64) -> Result<Pixels, ImageErro
         ImageFormat::Bmp => via_image::decode(&image.bytes, Codec::Bmp, budget),
         ImageFormat::Webp => via_image::decode(&image.bytes, Codec::WebP, budget),
         ImageFormat::Tiff => from_tiff::decode(&image.bytes, budget),
-        ImageFormat::Svg(origin) => Err(ImageError::Unsupported(ImageFormat::Svg(origin))),
+        format @ (ImageFormat::Svg(_) | ImageFormat::Unread) => {
+            Err(ImageError::Unsupported(format))
+        }
     }
 }
 

@@ -248,7 +248,9 @@ impl Paints<'_> {
                     PictureData::read_shared(bytes).or_else(|| PictureData::metafile(bytes))
                 })
             });
-        let Some(mut data) = data else {
+        // A file no reader recognises is still the picture's: it is drawn as a box marked as
+        // a picture that cannot be shown.
+        let Some(mut data) = data.or_else(|| raster.as_ref().map(PictureData::unread)) else {
             return Ok(FillSpec::Unsupported(UNREAD_PICTURE));
         };
         let (mut effects, alpha) = self.blip_effects(blip)?;

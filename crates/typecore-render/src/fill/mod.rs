@@ -17,9 +17,10 @@ pub mod stops;
 pub mod tile;
 
 use typecore_draw::kurbo::Shape as _;
-use typecore_draw::{Affine, DisplayList, Paint, Path, Rect};
+use typecore_draw::{Affine, DisplayList, ImageFormat, Paint, Path, Rect};
 
 use crate::error::RenderError;
+use crate::spec::fill::UNREAD_PICTURE;
 use crate::spec::{FillSpec, GradientKind};
 
 /// Where a fill is painted: the shape's box, its turn, and the map from its
@@ -68,6 +69,12 @@ pub fn paint(
         FillSpec::None => Ok(None),
         FillSpec::Unsupported(what) => {
             notes.push(what);
+            Ok(None)
+        }
+        // A shape's picture fill whose file no reader recognises paints nothing; a picture
+        // element draws it as a box (`crate::picture`).
+        FillSpec::Picture(p) if p.data.image.format == ImageFormat::Unread => {
+            notes.push(UNREAD_PICTURE);
             Ok(None)
         }
         FillSpec::Solid(color) => Ok(Some(Paint::Solid(*color))),
