@@ -408,6 +408,9 @@ impl<'a> IntoIterator for &'a mut Children {
 /// A hasher for keys a deck's author writes, which need not withstand keys chosen to
 /// collide: each word folded in by a rotate, an exclusive or and a multiply (the recipe of
 /// rustc's FxHash), far cheaper than the default for the short strings of element paths.
+/// The multiply carries each bit upwards only, so the low bits a hash table picks its slot by
+/// would depend on a few input bits alone: the hash is turned at the end to bring the mixed
+/// high bits down, and paths that differ in one key spread over the table.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FastHasher(u64);
 
@@ -449,9 +452,13 @@ impl Hasher for FastHasher {
     }
 
     fn finish(&self) -> u64 {
-        self.0
+        self.0.rotate_left(FAST_TURN)
     }
 }
+
+/// How far [`FastHasher::finish`] turns the hash: the low bits then come from the middle of
+/// the last product, which every input bit below them reaches.
+const FAST_TURN: u32 = 26;
 
 /// Builds [`FastHasher`]s.
 pub type FastBuild = BuildHasherDefault<FastHasher>;
