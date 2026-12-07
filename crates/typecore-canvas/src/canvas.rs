@@ -36,7 +36,7 @@ use crate::scene::{Prepared, Scene};
 use crate::style::{HandleShape, OverlayStyle};
 use crate::surface::Surface;
 use crate::transform::{Arrangement, PageTransform, Zoom};
-use crate::unshown;
+use crate::unshown::{self, UnshownMark};
 use crate::view_lines::{self, ViewLines};
 use typecore_registry::part::PartChanges;
 
@@ -666,7 +666,7 @@ where
     scene: Option<&'a dyn Scene<P, C>>,
     label: Option<String>,
     reading: bool,
-    unshown: Option<&'a str>,
+    unshown: Option<UnshownMark<'a>>,
 }
 
 impl<'a, P, C> Canvas<'a, P, C>
@@ -703,12 +703,12 @@ where
         self
     }
 
-    /// The host's words for a picture on the slide that cannot be shown (「그림을 표시할 수
-    /// 없습니다.」), written in the box the picture stands in ([`crate::unshown`]); without
-    /// them the box is marked by its border and icon only.
+    /// How the host marks a picture on the slide that cannot be shown: its words for it
+    /// (「그림을 표시할 수 없습니다.」) and its icon ([`crate::unshown`]); without them the box
+    /// is marked by its border only.
     #[must_use]
-    pub fn unshown(mut self, words: &'a str) -> Self {
-        self.unshown = Some(words);
+    pub fn unshown(mut self, mark: UnshownMark<'a>) -> Self {
+        self.unshown = Some(mark);
         self
     }
 
@@ -984,7 +984,7 @@ where
                         &painter,
                         page,
                         state.cache.unshown_by(texture),
-                        self.unshown,
+                        self.unshown.as_ref(),
                     );
                     picture_size = Some(pixels);
                     Some(texture)
@@ -1565,7 +1565,7 @@ where
                     &painter,
                     page,
                     state.cache.unshown_by(texture),
-                    self.unshown,
+                    self.unshown.as_ref(),
                 );
             }
             Ahead::Standing(texture) => {
@@ -1574,7 +1574,7 @@ where
                     &painter,
                     page,
                     state.cache.unshown_by(texture),
-                    self.unshown,
+                    self.unshown.as_ref(),
                 );
                 out.standing = true;
             }
