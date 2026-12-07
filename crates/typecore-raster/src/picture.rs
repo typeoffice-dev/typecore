@@ -8,11 +8,12 @@
 
 use std::sync::Arc;
 
-use typecore_draw::{Alpha, DisplayList, ImageData, ImageFormat, Picture};
+use typecore_draw::{Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect};
+use typecore_image::ImageError;
 use typecore_image::{Samples, decode, read_svg, sixteen_to_eight};
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo;
-use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
+use vello_cpu::peniko::{Color, Extend, Fill, ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, Pixmap};
 
 use crate::canvas::{
@@ -20,6 +21,7 @@ use crate::canvas::{
 };
 use crate::convert;
 use crate::error::RasterError;
+use crate::output::UndrawnPicture;
 
 impl Painter<'_> {
     pub(crate) fn picture(
@@ -47,7 +49,17 @@ impl Painter<'_> {
         if image.format.is_svg() {
             return self.svg_picture(target, image, picture, at, place, opacity);
         }
-        let pixmap = self.pixmap(image)?;
+        let pixmap = match self.pixmap(image) {
+            Ok(pixmap) => pixmap,
+            // A picture whose file does not decode leaves the rest of the page drawn: its frame
+            // is a white box the host marks as a picture that cannot be shown, as PowerPoint
+            // 16.114 draws one (measured).
+            Err(RasterError::Image(error)) => {
+                self.undrawn_box(target, dest, at, error);
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
         // A picture past the decoder's budget is decoded reduced: its pixels
         // stretched back over the picture's own size.
         let reduced = kurbo::Affine::scale_non_uniform(
@@ -124,18 +136,58 @@ impl Painter<'_> {
         drawn
     }
 
-    /// `image`'s pixels, premultiplied, decoded on first use.
+    /// The white box a picture that does not decode leaves at `dest`, and its frame on the
+    /// target kept for the host.
+    fn undrawn_box(
+        &mut self,
+        target: &mut Target,
+        dest: Rect,
+        at: kurbo::Affine,
+        error: ImageError,
+    ) {
+        let ctx = &mut target.ctx;
+        ctx.set_transform(at);
+        ctx.set_fill_rule(Fill::NonZero);
+        ctx.set_paint(Color::WHITE);
+        ctx.fill_rect(&convert::rect(dest));
+        let frame = at.transform_rect_bbox(convert::rect(dest));
+        self.undrawn.push(UndrawnPicture {
+            frame: [frame.x0, frame.y0, frame.width(), frame.height()],
+            error,
+        });
+    }
+
+    /// `image`'s pixels, premultiplied, decoded on first use. A picture that does not decode
+    /// is tried once: the call and the cache keep why.
     fn pixmap(&mut self, image: &ImageData) -> Result<Arc<Pixmap>, RasterError> {
         let key = bytes_key(&image.bytes);
         if let Some(pixmap) = self.pixmaps.get(&key) {
             return Ok(pixmap.clone());
+        }
+        if let Some(error) = self.failed.get(&key) {
+            return Err(RasterError::Image(error.clone()));
         }
         let cached = self.cache.map(|cache| (cache, cache.key(image)));
         if let Some(pixmap) = cached.as_ref().and_then(|(cache, k)| cache.get(k)) {
             self.pixmaps.insert(key, pixmap.clone());
             return Ok(pixmap);
         }
-        let pixmap = Arc::new(premultiplied(image)?);
+        if let Some(error) = cached.as_ref().and_then(|(cache, k)| cache.failed(k)) {
+            self.failed.insert(key, error.clone());
+            return Err(RasterError::Image(error));
+        }
+        let pixmap = match premultiplied(image) {
+            Ok(pixmap) => Arc::new(pixmap),
+            Err(RasterError::Image(error)) => {
+                self.decoded += 1;
+                self.failed.insert(key, error.clone());
+                if let Some((cache, k)) = cached {
+                    cache.fail(k, error.clone());
+                }
+                return Err(RasterError::Image(error));
+            }
+            Err(e) => return Err(e),
+        };
         self.decoded += 1;
         self.pixmaps.insert(key, pixmap.clone());
         if let Some((cache, k)) = cached {

@@ -54,7 +54,7 @@ mod warp;
 
 pub use error::RasterError;
 pub use image_cache::{IMAGE_CACHE_BYTES, ImageCache};
-pub use output::Raster;
+pub use output::{Raster, UndrawnPicture};
 pub use print::{
     PRINT_CACHE_BYTES, PRINT_DPI, PrintBox, PrintKey, print_area, print_box, print_raster_bytes,
     release_print_rasters,
@@ -103,14 +103,15 @@ pub fn print_raster(
     };
     let mut painter = canvas::Painter::new(faces);
     let (pixmap, key) = painter.print_pixmap(image, svg, convert::affine(place), print)?;
-    let (losses, decoded, printed, warped) = painter.finish();
+    let finished = painter.finish();
     Ok(Some(PrintRaster {
         raster: Raster::new(
             print.width,
             print.height,
             pixmap,
-            losses,
-            (decoded, printed, warped),
+            finished.losses,
+            finished.undrawn,
+            finished.counts,
         ),
         print,
         key,
@@ -222,13 +223,14 @@ pub fn render_items_cached(
     // The planes one filter frees are kept for the next until the drawing ends.
     filter::keeping_planes(|| painter.items(&mut target, list, items, convert::affine(transform)))?;
     let pixels = target.finish();
-    let (losses, decoded, printed, warped) = painter.finish();
+    let finished = painter.finish();
     Ok(Raster::new(
         u32::from(pixels.width()),
         u32::from(pixels.height()),
         Arc::new(pixels),
-        losses,
-        (decoded, printed, warped),
+        finished.losses,
+        finished.undrawn,
+        finished.counts,
     ))
 }
 

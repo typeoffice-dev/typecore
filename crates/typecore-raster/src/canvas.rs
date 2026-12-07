@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use typecore_draw::{Coverage, DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
 use typecore_font::{FontFace, OutlineCommand};
-use typecore_image::{SvgFonts, SvgLoss, SvgPicture};
+use typecore_image::{ImageError, SvgFonts, SvgLoss, SvgPicture};
 use typecore_text::outline::run_outline;
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo::{self, BezPath};
@@ -17,6 +17,7 @@ use crate::convert;
 use crate::error::RasterError;
 use crate::image_cache::ImageCache;
 use crate::outline::{Fit, line_fit};
+use crate::output::UndrawnPicture;
 use crate::sampled;
 use crate::{MAX_PIXELS, MAX_SIDE};
 
@@ -146,6 +147,10 @@ pub(crate) struct Painter<'f> {
     /// The faces SVG pictures set their text in, loaded on first use.
     svg_fonts: Option<SvgFonts>,
     losses: Vec<SvgLoss>,
+    /// The pictures that did not decode, each its frame on the target in pixels.
+    pub(crate) undrawn: Vec<UndrawnPicture>,
+    /// Pictures that did not decode in this call, keyed by where their bytes live.
+    pub(crate) failed: BTreeMap<(usize, usize), ImageError>,
     /// How many picture files were decoded or read, each once.
     pub(crate) decoded: usize,
     /// How many SVG pictures were drawn into a print raster, and
@@ -169,6 +174,8 @@ impl<'f> Painter<'f> {
             svgs: BTreeMap::new(),
             svg_fonts: None,
             losses: Vec::new(),
+            undrawn: Vec::new(),
+            failed: BTreeMap::new(),
             decoded: 0,
             printed: (0, 0),
             warped: (0, 0),
@@ -181,13 +188,17 @@ impl<'f> Painter<'f> {
         self.faces
     }
 
-    /// What SVG pictures lost, each kind once, how many picture files
-    /// were decoded or read, the print rasters drawn and reused, and the
-    /// warp sources drawn and reused.
-    pub(crate) fn finish(mut self) -> (Vec<SvgLoss>, usize, (usize, usize), (usize, usize)) {
+    /// What SVG pictures lost, each kind once, the pictures that did not decode, how many
+    /// picture files were decoded or read, the print rasters drawn and reused, and the warp
+    /// sources drawn and reused.
+    pub(crate) fn finish(mut self) -> Finished {
         self.losses.sort();
         self.losses.dedup();
-        (self.losses, self.decoded, self.printed, self.warped)
+        Finished {
+            losses: self.losses,
+            undrawn: self.undrawn,
+            counts: (self.decoded, self.printed, self.warped),
+        }
     }
 
     pub(crate) fn lose(&mut self, losses: &[SvgLoss]) {
@@ -570,4 +581,11 @@ pub(crate) fn run_path(run: &GlyphRun, face: &FontFace) -> BezPath {
 /// display list holding them.
 pub(crate) fn bytes_key(bytes: &Arc<[u8]>) -> (usize, usize) {
     (Arc::as_ptr(bytes).cast::<u8>() as usize, bytes.len())
+}
+
+/// What a painter leaves once its drawing is done.
+pub(crate) struct Finished {
+    pub(crate) losses: Vec<SvgLoss>,
+    pub(crate) undrawn: Vec<UndrawnPicture>,
+    pub(crate) counts: (usize, (usize, usize), (usize, usize)),
 }
