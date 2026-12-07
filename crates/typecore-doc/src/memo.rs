@@ -38,7 +38,6 @@
 //! encoding the modules name.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use typecore_font::{AppFonts, InstalledSeen};
@@ -619,7 +618,7 @@ impl Memo {
         self.work.evaluations += 1;
         let reuse = self.transformed.stateless();
         self.evaluator
-            .set_host(Some(Rc::new(DataHost(Arc::clone(&store)))));
+            .set_host(Some(Arc::new(DataHost(Arc::clone(&store)))));
         let again = readers(&sites, &data_changed);
         let handed = match modules {
             Handed::Changes(changes) => {
@@ -799,7 +798,7 @@ impl Memo {
         let store = self.data.store(files, &wanted);
         let reuse = self.transformed.stateless();
         self.evaluator
-            .set_host(Some(Rc::new(DataHost(Arc::clone(&store)))));
+            .set_host(Some(Arc::new(DataHost(Arc::clone(&store)))));
         let evaluated = self
             .evaluator
             .evaluate_changed(

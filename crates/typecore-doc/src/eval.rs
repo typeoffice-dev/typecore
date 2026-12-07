@@ -9,7 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use typecore_author::{DataSites, data_sites, jsx_tags, module_state, transform};
@@ -56,8 +55,8 @@ impl Error for EvalError {}
 /// transform.
 pub fn transform_modules(
     files: &dyn DocumentFiles,
-    mut held: impl FnMut(&str) -> Option<Rc<str>>,
-    mut transform: impl FnMut(&str, &str, &[u8]) -> Result<Rc<str>, Vec<Diagnostic>>,
+    mut held: impl FnMut(&str) -> Option<Arc<str>>,
+    mut transform: impl FnMut(&str, &str, &[u8]) -> Result<Arc<str>, Vec<Diagnostic>>,
 ) -> Result<ModuleSources, EvalError> {
     let mut modules = BTreeMap::new();
     let mut errors = Vec::new();
@@ -87,8 +86,8 @@ pub fn transform_modules(
 fn module_js(
     files: &dyn DocumentFiles,
     path: &str,
-    transform: &mut impl FnMut(&str, &str, &[u8]) -> Result<Rc<str>, Vec<Diagnostic>>,
-) -> Result<Rc<str>, Vec<Diagnostic>> {
+    transform: &mut impl FnMut(&str, &str, &[u8]) -> Result<Arc<str>, Vec<Diagnostic>>,
+) -> Result<Arc<str>, Vec<Diagnostic>> {
     let source = |message: String| {
         vec![Diagnostic::new(Code::Syntax, message).at(Some(Source {
             file: path.to_string(),
@@ -109,7 +108,7 @@ fn module_js(
 pub struct Transformed {
     /// The source it was transformed from.
     pub source: Vec<u8>,
-    pub js: Rc<str>,
+    pub js: Arc<str>,
     /// Whether the module can write state another module's evaluation reads
     /// ([`module_state`]).
     pub stateful: bool,
@@ -229,7 +228,7 @@ impl TransformCache {
 
     /// The transform of the module at `path`, read as `text` and `bytes`: the one held while
     /// its source is the same, else made and held.
-    fn module(&mut self, path: &str, text: &str, bytes: &[u8]) -> Result<Rc<str>, Vec<Diagnostic>> {
+    fn module(&mut self, path: &str, text: &str, bytes: &[u8]) -> Result<Arc<str>, Vec<Diagnostic>> {
         self.work.modules_compared += 1;
         if let Some(t) = self.held.get(path)
             && t.source == bytes
@@ -237,7 +236,7 @@ impl TransformCache {
             return Ok(t.js.clone());
         }
         self.work.transforms += 1;
-        let js: Rc<str> = Rc::from(transform(path, text, self.components)?);
+        let js: Arc<str> = Arc::from(transform(path, text, self.components)?);
         let made = Transformed {
             source: bytes.to_vec(),
             js: js.clone(),
