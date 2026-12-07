@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use typecore_draw::{ImageData, ImageFormat};
+use typecore_image::ImageError;
 use vello_cpu::Pixmap;
 
 use crate::canvas::bytes_key;
@@ -51,6 +52,8 @@ struct Inner {
     digests: HashMap<(usize, usize), Digested>,
     /// Pictures and the use they were last taken at.
     pictures: HashMap<Key, (Arc<Pixmap>, u64)>,
+    /// Pictures that did not decode and why: a picture is tried once, not on every draw.
+    failed: HashMap<Key, ImageError>,
     bytes: usize,
     clock: u64,
 }
@@ -126,6 +129,17 @@ impl ImageCache {
         let key = self.key(image);
         self.put(key, Arc::new(pixmap));
         Ok(())
+    }
+
+    /// Why the picture under `key` did not decode, when a raster call tried it before.
+    pub(crate) fn failed(&self, key: &Key) -> Option<ImageError> {
+        self.lock().failed.get(key).cloned()
+    }
+
+    /// Keeps that the picture under `key` does not decode, and why. The bytes that failed are
+    /// held under their digest, so the entry stands for them alone.
+    pub(crate) fn fail(&self, key: Key, error: ImageError) {
+        self.lock().failed.insert(key, error);
     }
 
     /// The picture under `key`, if the cache holds it.

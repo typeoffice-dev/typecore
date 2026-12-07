@@ -170,19 +170,6 @@ fn a_tiff_and_a_webp_picture_are_decoded() {
     }
 }
 
-#[test]
-fn a_picture_that_does_not_decode_is_refused() {
-    let image = ImageData {
-        format: ImageFormat::Png,
-        bytes: Arc::from(&b"not a png"[..]),
-        width: 1,
-        height: 1,
-    };
-    let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
-    l.items = vec![Item::Picture(picture)];
-    assert!(matches!(render(&l, &[], 1.0), Err(RasterError::Image(_))));
-}
-
 fn svg(text: &str, width: u32, height: u32) -> ImageData {
     ImageData {
         format: ImageFormat::Svg(SvgOrigin::Blip),
@@ -363,4 +350,36 @@ fn eight_bit_pictures_premultiply_to_the_same_pixels_whatever_their_alpha() {
         let got: Vec<[u8; 4]> = pixmap.data().iter().map(|p| [p.r, p.g, p.b, p.a]).collect();
         assert_eq!(got, want, "{name}");
     }
+}
+
+/// A picture whose file does not decode leaves the page drawn: its frame is a white box, the
+/// raster reports it with why, and a caller's cache keeps that it failed so the next call does
+/// not decode it again (PowerPoint 16.114 draws such a picture as a box, measured).
+#[test]
+fn a_picture_that_does_not_decode_is_a_white_box_the_raster_reports() {
+    let image = ImageData {
+        format: ImageFormat::Png,
+        bytes: Arc::from(vec![7u8; 64]),
+        width: 10,
+        height: 10,
+    };
+    let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
+    l.items = vec![
+        filled(rect(0.0, 0.0, 40.0, 20.0), "#FF0000"),
+        Item::Picture(picture),
+    ];
+    let cache = ImageCache::default();
+    let r = render_cached(&l, &[], 1.0, Some(&cache)).expect("the page is drawn");
+    assert_eq!(r.undrawn.len(), 1);
+    assert_eq!(r.undrawn[0].frame, [5.0, 5.0, 10.0, 10.0]);
+    assert_eq!(px(&r, 10, 10), [255, 255, 255, 255], "the frame is white");
+    assert_eq!(px(&r, 1, 1), [255, 0, 0, 255], "the rest is drawn");
+    assert_eq!(r.decoded(), 1, "tried once");
+    let again = render_cached(&l, &[], 1.0, Some(&cache)).expect("drawn again");
+    assert_eq!(
+        again.decoded(),
+        0,
+        "the cache keeps that it does not decode"
+    );
+    assert_eq!(again.undrawn.len(), 1);
 }

@@ -3,10 +3,19 @@
 use std::sync::Arc;
 
 use png::{BitDepth, ColorType, Compression, Encoder};
-use typecore_image::SvgLoss;
+use typecore_image::{ImageError, SvgLoss};
 use vello_cpu::Pixmap;
 
 use crate::error::RasterError;
+
+/// A picture that could not be decoded: where it stands on the target, in pixels, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UndrawnPicture {
+    /// The picture's frame on the target: left, top, width and height of its bounds.
+    pub frame: [f64; 4],
+    /// Why its file did not decode.
+    pub error: ImageError,
+}
 
 /// Pixels a display list was drawn into.
 #[derive(Clone, Debug)]
@@ -18,6 +27,9 @@ pub struct Raster {
     /// order (`typecore_image::SvgPicture::losses` of every SVG picture
     /// drawn).
     pub losses: Vec<SvgLoss>,
+    /// The pictures that could not be decoded, in drawing order: each is left as a white box
+    /// on the target, which a host marks as a picture that cannot be shown.
+    pub undrawn: Vec<UndrawnPicture>,
     decoded: usize,
     printed: (usize, usize),
     warped: (usize, usize),
@@ -29,6 +41,7 @@ impl Raster {
         height: u32,
         pixmap: Arc<Pixmap>,
         losses: Vec<SvgLoss>,
+        undrawn: Vec<UndrawnPicture>,
         (decoded, printed, warped): (usize, (usize, usize), (usize, usize)),
     ) -> Self {
         Self {
@@ -36,6 +49,7 @@ impl Raster {
             height,
             pixmap,
             losses,
+            undrawn,
             decoded,
             printed,
             warped,
