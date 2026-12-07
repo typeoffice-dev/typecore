@@ -31,12 +31,16 @@ pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
 
 /// One node of the tree to lay out.
+///
+/// `S` is the node's style: a `taffy::Style` for a tree that is laid out, or the form a
+/// caller keeps a plan in between layouts, turned into taffy's by [`LayoutNode::map_style`]
+/// before [`layout`] is called.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LayoutNode<K, C> {
+pub struct LayoutNode<K, C, S = Style> {
     /// What the node's frame is filed under. Unique in the tree.
     pub key: K,
-    pub style: Style,
-    pub kind: NodeKind<K, C>,
+    pub style: S,
+    pub kind: NodeKind<K, C, S>,
     /// For an out-of-flow node (`absolute` or `fixed`), the node its inset is measured from in place
     /// of its containing block: an element placed against another element.
     pub anchor: Option<K>,
@@ -44,15 +48,15 @@ pub struct LayoutNode<K, C> {
 
 /// A container of children, or a leaf the caller measures.
 #[derive(Debug, Clone, PartialEq)]
-pub enum NodeKind<K, C> {
-    Container(Vec<LayoutNode<K, C>>),
+pub enum NodeKind<K, C, S = Style> {
+    Container(Vec<LayoutNode<K, C, S>>),
     /// A leaf and what the measure function needs to size it.
     Leaf(C),
 }
 
-impl<K, C> LayoutNode<K, C> {
+impl<K, C, S> LayoutNode<K, C, S> {
     /// A container laid out by `style`.
-    pub fn container(key: K, style: Style, children: Vec<LayoutNode<K, C>>) -> Self {
+    pub fn container(key: K, style: S, children: Vec<LayoutNode<K, C, S>>) -> Self {
         LayoutNode {
             key,
             style,
@@ -62,7 +66,7 @@ impl<K, C> LayoutNode<K, C> {
     }
 
     /// A leaf sized by the measure function from `context`.
-    pub fn leaf(key: K, style: Style, context: C) -> Self {
+    pub fn leaf(key: K, style: S, context: C) -> Self {
         LayoutNode {
             key,
             style,
@@ -76,6 +80,25 @@ impl<K, C> LayoutNode<K, C> {
     pub fn anchored(mut self, anchor: K) -> Self {
         self.anchor = Some(anchor);
         self
+    }
+
+    /// The same tree with each node's style turned into another form by `f`, in pre-order.
+    pub fn map_style<T>(&self, f: &mut impl FnMut(&S) -> T) -> LayoutNode<K, C, T>
+    where
+        K: Clone,
+        C: Clone,
+    {
+        LayoutNode {
+            key: self.key.clone(),
+            style: f(&self.style),
+            kind: match &self.kind {
+                NodeKind::Container(children) => {
+                    NodeKind::Container(children.iter().map(|c| c.map_style(f)).collect())
+                }
+                NodeKind::Leaf(context) => NodeKind::Leaf(context.clone()),
+            },
+            anchor: self.anchor.clone(),
+        }
     }
 }
 
