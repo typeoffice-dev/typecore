@@ -925,11 +925,9 @@ where
         let drawn = match state.cache.drawn_by(&drawer, self.index, asked) {
             Ok(d) => d,
             Err(e) => {
-                // A show's slide that cannot be drawn, or waits for faces, is placed as it
-                // would be, so its host stands the failure card or the fonts card there.
-                if self.scene.is_some() {
-                    self.place_undrawn(state, rect, &mut out);
-                }
+                // A slide that cannot be drawn, or waits for faces, is placed as it would be,
+                // so its host stands the failure card or the fonts card there.
+                self.place_undrawn(state, rect, &mut out);
                 out.error = Some(e);
                 return out;
             }
