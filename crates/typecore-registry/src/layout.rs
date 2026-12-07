@@ -133,6 +133,48 @@ pub struct Element {
     pub kind: ElementKind,
 }
 
+/// A plan node's layout props as the source states them, in the order they apply.
+///
+/// The plan keeps the props rather than the `taffy::Style` they make, which a thread cannot
+/// share, so a built plan can move to another thread; [`PlanStyle::style`] makes the style
+/// when the node is laid out. A value [`apply`] refuses is never held.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlanStyle {
+    props: Vec<(String, Prop)>,
+}
+
+impl PlanStyle {
+    /// Adds `value` for `name`, applied after the props held; a value [`apply`] refuses is
+    /// answered and not held.
+    pub fn set(&mut self, name: &str, value: Prop) -> Result<(), String> {
+        apply(&mut Style::default(), name, &value)?;
+        self.props.push((name.to_owned(), value));
+        Ok(())
+    }
+
+    /// The props held, in the order they apply.
+    #[must_use]
+    pub fn props(&self) -> &[(String, Prop)] {
+        &self.props
+    }
+
+    /// The taffy style the props make.
+    #[must_use]
+    pub fn style(&self) -> Style {
+        let mut style = Style::default();
+        for (name, value) in &self.props {
+            // `set` holds only values `apply` takes, and `apply` reads nothing but the value.
+            if let Err(e) = apply(&mut style, name, value) {
+                unreachable!("a held layout prop is refused: {e}");
+            }
+        }
+        style
+    }
+}
+
+/// A node of a part's layout tree as the plan keeps it.
+pub type PlanNode = LayoutNode<PlanKey, Element, PlanStyle>;
+
 /// One part's layout tree, where each `Box` written as a group (`group`) is in the part's
 /// shape tree, the area of the product each `Box` with an `area` takes its frame from, the
 /// shapes that ask the build to fit their text and the sketched shapes whose size the build
@@ -140,7 +182,7 @@ pub struct Element {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartPlan {
     pub part: PartId,
-    pub root: LayoutNode<PlanKey, Element>,
+    pub root: PlanNode,
     pub groups: BTreeMap<PlanKey, Vec<usize>>,
     pub areas: BTreeMap<PlanKey, PlanArea>,
     /// The shapes at the top of the part's shape tree, by location, that ask the build to
@@ -156,6 +198,12 @@ pub struct PartPlan {
 }
 
 impl PartPlan {
+    /// The layout tree with each node's taffy style made from its props, ready to lay out.
+    #[must_use]
+    pub fn tree(&self) -> LayoutNode<PlanKey, Element> {
+        self.root.map_style(&mut PlanStyle::style)
+    }
+
     /// Whether the plan is the one of the part of `kind` keyed `key`.
     #[must_use]
     pub fn of(&self, kind: PartKind, key: &str) -> bool {
