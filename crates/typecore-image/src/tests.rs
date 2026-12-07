@@ -310,3 +310,46 @@ fn pixels_become_a_display_list_image() {
     assert_eq!(data.format, ImageFormat::Rgba8(Alpha::Straight));
     assert_eq!(&*data.bytes, [255, 128, 0, 255]);
 }
+
+/// A PNG cut short keeps the rows read before the cut and is opaque black past it, whole or
+/// reduced; one that ends before its first row stays malformed (PowerPoint 16.114 draws a PNG
+/// part cut in half so, measured).
+#[test]
+fn a_png_cut_short_keeps_its_rows_and_is_black_past_the_cut() {
+    let (w, h) = (64u32, 64u32);
+    // Rows of noise compress poorly, so half the file holds some whole rows.
+    let data: Vec<u8> = (0..w * h * 3)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+        .collect();
+    let whole = png_file(w, h, ColorType::Rgb, BitDepth::Eight, &data, None, None);
+    let cut = whole[..whole.len() / 2].to_vec();
+    let full = decode(&image(ImageFormat::Png, whole)).expect("the whole PNG");
+    let part = decode(&image(ImageFormat::Png, cut.clone())).expect("the PNG cut short");
+    let (Samples::Eight(full), Samples::Eight(part)) = (full.samples, part.samples) else {
+        panic!("eight-bit samples");
+    };
+    assert_eq!(part.len(), full.len(), "the picture keeps its size");
+    let row = w as usize * 4;
+    assert_eq!(part[..row], full[..row], "the first row is read");
+    assert_eq!(
+        part[part.len() - row..],
+        [0, 0, 0, 255].repeat(w as usize)[..],
+        "the last row is opaque black"
+    );
+    // Reduced, the picture past the cut is black too.
+    let reduced = decode_within(&image(ImageFormat::Png, cut), 16 * 16).expect("reduced");
+    let Samples::Eight(reduced) = reduced.samples else {
+        panic!("eight-bit samples");
+    };
+    let last = &reduced[reduced.len() - 4..];
+    assert_eq!(
+        last,
+        [0, 0, 0, 255],
+        "the reduced corner past the cut is black"
+    );
+    let head = png_file(w, h, ColorType::Rgb, BitDepth::Eight, &data, None, None)[..40].to_vec();
+    assert!(
+        decode(&image(ImageFormat::Png, head)).is_err(),
+        "no row read"
+    );
+}
