@@ -39,3 +39,6 @@ look-picker-cancel = 취소
 
 look-group-personal = 개인 설정
 look-dark-mode-off = 어둡게 모드 끄기
+look-group-start = 시작
+look-startup = 시작할 때
+look-recent-clear = 목록 지우기

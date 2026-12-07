@@ -39,3 +39,6 @@ look-picker-cancel = Cancel
 
 look-group-personal = Personalize
 look-dark-mode-off = Turn off Dark Mode
+look-group-start = Start
+look-startup = On startup
+look-recent-clear = Clear List

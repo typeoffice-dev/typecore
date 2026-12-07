@@ -12,17 +12,11 @@ app-settings-section-about = 정보
 
 app-settings-group-language = 언어
 
-app-settings-group-start = 시작
-
 app-settings-language-restart = 열기·저장 대화 상자는 앱을 다시 시작하면 새 언어로 표시합니다.
 
 app-settings-language-system = 시스템 언어 사용({ $name })
 
-app-settings-startup = 시작할 때
-
 app-settings-startup-start-page = 시작 쪽 표시
-
-app-settings-recent-clear = 목록 지우기
 
 app-settings-auto-apply = 파일이 수정되면 자동으로 새로 고침
     .description = 파일이 수정되면 바로 다시 표시합니다. 끄면 「새로 고침」을 눌러야 다시 표시합니다.
