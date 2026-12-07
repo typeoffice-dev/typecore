@@ -168,6 +168,11 @@ impl RecentList {
         self.entries.truncate(RECENT_MAX);
     }
 
+    /// Drops every entry (「목록 지우기」).
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     /// Drops the entry at `path`; whether there was one.
     pub fn remove(&mut self, path: &Path) -> bool {
         let before = self.entries.len();
@@ -263,6 +268,15 @@ mod tests {
             shown(OsStr::new(&format!("{decomposed}.xlsx"))),
             "매출.xlsx"
         );
+    }
+
+    #[test]
+    fn clearing_drops_every_entry() {
+        let mut list = RecentList::default();
+        list.record(entry("/a", 1));
+        list.record(entry("/b", 2));
+        list.clear();
+        assert!(list.entries().is_empty());
     }
 
     #[test]
