@@ -60,3 +60,47 @@ impl BuildState {
         (phase != BuildPhase::Idle).then_some(BuildState::Building { phase, done, total })
     }
 }
+
+/// The step of the first build a window names while a document is being opened, read from where
+/// the build stands ([`BuildState::of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpeningStep {
+    /// No build runs yet: the document is being read.
+    Reading,
+    /// The modules run, or the parts are being built before they are counted.
+    Running,
+    /// `done` of the document's `total` parts are built.
+    Making { done: usize, total: usize },
+    /// The parts are being laid out.
+    LayingOut,
+}
+
+impl OpeningStep {
+    /// The step a first build that stands at `build` is at; `None` is a build not begun.
+    #[must_use]
+    pub fn of(build: Option<BuildState>) -> Self {
+        match build {
+            Some(BuildState::Building {
+                phase: BuildPhase::BuildingParts,
+                done,
+                total,
+            }) if total > 0 => OpeningStep::Making { done, total },
+            Some(BuildState::Building {
+                phase: BuildPhase::LayingOut,
+                ..
+            }) => OpeningStep::LayingOut,
+            Some(BuildState::Building { .. }) => OpeningStep::Running,
+            _ => OpeningStep::Reading,
+        }
+    }
+
+    /// How much of the parts are built (0 to 1), for a bar that fills; `None` while how long the
+    /// step takes is not known, for a bar that sweeps.
+    #[must_use]
+    pub fn made(self) -> Option<f32> {
+        match self {
+            OpeningStep::Making { done, total } => Some(done as f32 / total as f32),
+            OpeningStep::Reading | OpeningStep::Running | OpeningStep::LayingOut => None,
+        }
+    }
+}

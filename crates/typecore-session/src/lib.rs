@@ -49,6 +49,6 @@ pub use session::{BAKE_THREADS, Completed, Completion, Saved, Session, Use};
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::{FollowedPlace, Own, Stamp};
 pub use snapshot::Snapshot;
-pub use state::{BuildState, SourceState, State};
+pub use state::{BuildState, OpeningStep, SourceState, State};
 #[cfg(not(target_arch = "wasm32"))]
 pub use watch::{DRAIN_INTERVAL, FolderWatch, Report, WATCH_CAPACITY, Waker};

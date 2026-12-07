@@ -26,9 +26,8 @@ use typecore_package::ReadLimits;
 use typecore_package::Unlocking;
 use typecore_package::deferred::PackageOrigin;
 use typecore_panels::unlocking::wrong_password;
-use typecore_registry::BuildPhase;
 use typecore_registry::BuildProgress;
-use typecore_session::BuildState;
+use typecore_session::{BuildState, OpeningStep};
 
 use crate::App;
 use crate::AppCore;
@@ -269,22 +268,15 @@ impl App {
                     .number("total", megabytes(reading.total)),
             ));
         }
-        Some(match reading.progress {
-            Some(BuildState::Building {
-                phase: BuildPhase::BuildingParts,
-                done,
-                total,
-            }) if total > 0 => Message::new(
+        Some(match OpeningStep::of(reading.progress) {
+            OpeningStep::Making { done, total } => Message::new(
                 texts.status_building,
                 Args::new()
                     .number("number", done as f64)
                     .number("count", total as f64),
             ),
-            Some(BuildState::Building {
-                phase: BuildPhase::LayingOut,
-                ..
-            }) => Message::from(texts.status_laying_out),
-            _ => match reading.kind.folder {
+            OpeningStep::LayingOut => Message::from(texts.status_laying_out),
+            OpeningStep::Reading | OpeningStep::Running => match reading.kind.folder {
                 false => Message::from(texts.status_importing),
                 true => Message::from(texts.status_running),
             },
@@ -328,31 +320,25 @@ impl App {
             (false, _) if reading.total > 0 => {
                 opening(ReadingBar::Done(reading.read as f32 / reading.total as f32))
             }
-            (false, _) | (true, None) => opening(ReadingBar::Busy),
-            (
-                true,
-                Some(BuildState::Building {
-                    phase: BuildPhase::BuildingParts,
-                    done,
-                    total,
-                }),
-            ) if total > 0 => making(
-                Message::new(
-                    texts.making_pages,
-                    Args::new()
-                        .number("number", done as f64)
-                        .number("count", total as f64),
-                ),
-                ReadingBar::Done(done as f32 / total as f32),
-            ),
-            (
-                true,
-                Some(BuildState::Building {
-                    phase: BuildPhase::LayingOut,
-                    ..
-                }),
-            ) => making(Message::from(texts.making_laying_out), ReadingBar::Busy),
-            (true, Some(_)) => making(Message::from(texts.making_running), ReadingBar::Busy),
+            (false, _) => opening(ReadingBar::Busy),
+            (true, progress) => {
+                let step = OpeningStep::of(progress);
+                let bar = step.made().map_or(ReadingBar::Busy, ReadingBar::Done);
+                match step {
+                    OpeningStep::Reading => opening(bar),
+                    OpeningStep::Making { done, total } => making(
+                        Message::new(
+                            texts.making_pages,
+                            Args::new()
+                                .number("number", done as f64)
+                                .number("count", total as f64),
+                        ),
+                        bar,
+                    ),
+                    OpeningStep::LayingOut => making(Message::from(texts.making_laying_out), bar),
+                    OpeningStep::Running => making(Message::from(texts.making_running), bar),
+                }
+            }
         })
     }
 }
