@@ -6,10 +6,9 @@ use std::any::Any;
 use typecore_registry::Bakes;
 
 /// What a product keeps between builds of its units, behind the memo, with the work only it
-/// counts. The product reads its own type back through `as_any` and `as_any_mut`. It lives
-/// with the memo on the thread that builds, so it need not be sent to another: the layout it
-/// keeps shares its plans by `Rc`.
-pub trait PartMemo: Any {
+/// counts. The product reads its own type back through `as_any` and `as_any_mut`. It moves
+/// with the memo to the thread a document is handed to once opened and first built.
+pub trait PartMemo: Any + Send {
     /// The units it holds, for the memory bound.
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;

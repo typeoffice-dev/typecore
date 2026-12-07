@@ -3,9 +3,8 @@
 //! from outside and builds again, and hands the window a [`Snapshot`] of each build. The window
 //! keeps drawing the snapshot it holds while the thread works.
 //!
-//! A [`Session`] cannot leave the thread that made it (its build holds the script runtime and the
-//! layout plan, neither of which may cross threads), so the thread makes it and keeps it; what
-//! crosses is the snapshot, whose parts are shared, not copied, except the document's module sources.
+//! The thread makes the [`Session`] and keeps it; what crosses to the window is the snapshot, whose
+//! parts are shared, not copied, except the document's module sources.
 //!
 //! **Changes from outside.** The watch wakes the thread at each change. The thread drains the
 //! watch and builds once the document has been quiet for [`QUIET`], so a burst of writes is one
