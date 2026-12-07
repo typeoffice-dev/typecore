@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::DerefMut;
 use std::sync::Arc;
 
-use egui::{ColorImage, Context, TextureHandle, TextureId, TextureOptions};
+use egui::{ColorImage, Context, Rect, TextureHandle, TextureId, TextureOptions};
 use typecore_font::DrawingFonts;
 use typecore_raster::ImageCache;
 use typecore_render::RenderError;
@@ -45,6 +45,7 @@ use crate::error::CanvasError;
 use crate::host_pixels::{Answer, HostPixels, Pixels, Wanted, pixel_size};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 use crate::surface::{PageId, Surface};
+use crate::unshown;
 use typecore_registry::part::PartChanges;
 
 /// The most pages whose drawing the canvas keeps: the page a show shows, the ones a press on
@@ -73,6 +74,8 @@ struct Picture {
     used: u64,
     /// Whether the page changed since it was drawn: it only stands in for the new picture.
     stale: bool,
+    /// The boxes of the pictures on the page that could not be drawn, as shares of its size.
+    unshown: Vec<Rect>,
 }
 
 /// What a screen has of a page's picture it asked to be drawn ahead
@@ -272,6 +275,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         .map_err(CanvasError::Raster)?;
         let drawn_size = [raster.width() as usize, raster.height() as usize];
         let image = ColorImage::from_rgba_premultiplied(drawn_size, raster.premultiplied());
+        let unshown = unshown::frames(&raster);
         let name = format!("page {} {}x{}", page, drawn_size[0], drawn_size[1]);
         let texture = ctx.load_texture(name, image, TextureOptions::LINEAR);
         let id = texture.id();
@@ -285,10 +289,22 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                 bytes: drawn_size[0] * drawn_size[1] * 4,
                 used: self.clock,
                 stale: false,
+                unshown,
             },
         );
         self.release_pictures();
         Ok((id, drawn_size))
+    }
+
+    /// The boxes of the pictures that could not be drawn on the page picture `texture`, as
+    /// shares of its size ([`crate::unshown::paint`]); none for a texture the cache does not
+    /// hold.
+    #[must_use]
+    pub fn unshown_by(&self, texture: TextureId) -> &[Rect] {
+        self.pictures
+            .values()
+            .find(|p| p.texture.id() == texture)
+            .map_or(&[], |p| p.unshown.as_slice())
     }
 
     /// The decoded pictures the cache draws with, which a drawing of its own reuses and an
@@ -574,7 +590,8 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         // What stood in for this page goes once its new pictures are here.
         self.pictures
             .retain(|(k, i, _), p| !(p.stale && *k == job.key && *i == job.index));
-        for (asked, image) in pictures {
+        for made in pictures {
+            let (asked, image) = (made.asked, made.image);
             self.work.rastered += 1;
             let size = image.resolution();
             let name = format!("page {} {}x{}", job.key, size[0], size[1]);
@@ -587,6 +604,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                     bytes: size[0] * size[1] * 4,
                     used: self.clock,
                     stale: false,
+                    unshown: made.unshown,
                 },
             );
         }
@@ -866,7 +884,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             self.sizes
                 .insert(PageId::from(job.key.as_str()), (job.index, drawing.size()));
             self.note_fonts(&job.key, job.index, drawing.fonts());
-            let (_, image) = pictures.pop().ok_or(CanvasError::Stopped)?;
+            let image = pictures.pop().ok_or(CanvasError::Stopped)?.image;
             self.work.rastered += 1;
             Ok(Arc::new(Pixels::from_premultiplied(&image)))
         });

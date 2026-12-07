@@ -31,6 +31,7 @@ pub mod scene;
 pub mod style;
 pub mod surface;
 pub mod transform;
+pub mod unshown;
 pub mod view_lines;
 
 pub use ahead::{DRAWERS, IMAGE_BUDGET};
