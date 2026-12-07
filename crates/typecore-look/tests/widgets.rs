@@ -2932,6 +2932,7 @@ fn every_gallery_frame_fits_in_every_language() {
             start_page_in_english_snapshot,
         ),
         ("labels_and_notice_snapshot", labels_and_notice_snapshot),
+        ("list_heading_snapshot", list_heading_snapshot),
         ("title_bar_snapshot", title_bar_snapshot),
         ("focus_ring_snapshot", focus_ring_snapshot),
         ("window_layout_snapshot", window_layout_snapshot),
