@@ -1,7 +1,7 @@
 //! The document: object numbering, the page tree, the info dictionary and
 //! the streams every page writes through.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pdf_writer::types::PageMode;
 use pdf_writer::{Date, Filter, Finish, Pdf, Ref, TextStr};
@@ -29,6 +29,9 @@ pub(crate) struct Writer {
     /// object. The pages borrowed for the export hold the bytes, so no
     /// address comes back as another picture's while this lives.
     pub(crate) images: BTreeMap<(usize, usize), (Ref, u32, u32)>,
+    /// The pictures, by the same key, that did not decode: each is tried once and drawn as a
+    /// box wherever it stands.
+    pub(crate) unread: BTreeSet<(usize, usize)>,
     /// The image object of every filtered SVG picture's print raster, by
     /// its cache key, so a picture laid the same way on many pages is one
     /// object.
@@ -52,6 +55,7 @@ impl Writer {
             pdf: Pdf::new(),
             next_ref: 1,
             images: BTreeMap::new(),
+            unread: BTreeSet::new(),
             prints: BTreeMap::new(),
             print_pixels: 0,
             print_budget: PRINT_BUDGET,
