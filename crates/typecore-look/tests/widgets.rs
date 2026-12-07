@@ -2672,8 +2672,8 @@ fn the_catalogue_lists_every_widget_the_look_exports() {
     // The page module's widgets, which the catalogue lists under their own names.
     exported.push("info_page".to_string());
     exported.push("info_page_with_side".to_string());
-    // What the module exports besides the widgets: the catalogue itself and the sizes a
-    // caller lays out around a widget with.
+    // What the module exports besides the widgets: the catalogue itself, the sizes a caller
+    // lays out around a widget with, and the wrapping a widget lays its text out by.
     let besides = [
         "CATALOGUE",
         "CatalogueEntry",
@@ -2682,6 +2682,8 @@ fn the_catalogue_lists_every_widget_the_look_exports() {
         "SETTING_VALUE_WIDTH",
         "STATUS_BAR_HEIGHT",
         "TOOLBAR_HEIGHT",
+        "wrap_job",
+        "wrap_text",
     ];
     let listed = |name: &str| {
         CATALOGUE
