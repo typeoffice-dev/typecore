@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use pdf_writer::{Filter, Finish, Name, Ref};
+use pdf_writer::{Content, Filter, Finish, Name, Ref};
 use typecore_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect, SvgOrigin};
 use typecore_image::{
     ImageError, SvgFonts, SvgPicture, decode, read_svg, reduced_size, unpremultiply,
@@ -158,8 +158,6 @@ pub(crate) fn image_object(
                 .collect();
             (image.width, image.height, &straight)
         }
-        // A picture whose bytes no reader recognises is drawn white.
-        ImageFormat::Unread => (1, 1, &[255, 255, 255, 255][..]),
         _ => {
             let pixels = decode(image)?;
             straight = pixels.to_rgba8();
@@ -206,13 +204,24 @@ pub(crate) fn render_picture(
         Arc::as_ptr(&image.bytes).cast::<u8>() as usize,
         image.bytes.len(),
     );
+    if image.format == ImageFormat::Unread || walk.writer.unread.contains(&key) {
+        unshown_box(dest, at, &mut canvas.content);
+        return Ok(());
+    }
     let (id, width, height) = match walk.writer.images.get(&key) {
         Some(found) => *found,
-        None => {
-            let made = image_object(walk.writer, image).map_err(PageError::Image)?;
-            walk.writer.images.insert(key, made);
-            made
-        }
+        None => match image_object(walk.writer, image) {
+            Ok(made) => {
+                walk.writer.images.insert(key, made);
+                made
+            }
+            // A picture that does not decode is drawn as a box, and the export goes on.
+            Err(_) => {
+                walk.writer.unread.insert(key);
+                unshown_box(dest, at, &mut canvas.content);
+                return Ok(());
+            }
+        },
     };
     let name = canvas.x_object(id);
     let gs = (opacity < 1.0).then(|| {
@@ -239,6 +248,41 @@ pub(crate) fn render_picture(
     content.x_object(Name(name.as_bytes()));
     content.restore_state();
     Ok(())
+}
+
+/// The width of the border round a picture that cannot be shown, in points.
+const UNSHOWN_BORDER_PT: f64 = 1.0;
+
+/// A picture that cannot be shown, at `dest` under `at`: a white box with a black border of
+/// one point inside it, as PowerPoint 16.114 writes such a picture into its PDF (measured, with
+/// its icon and words, which this writer does not draw).
+fn unshown_box(dest: Rect, at: Affine, content: &mut Content) {
+    push_transform(content, at);
+    emit_rect(dest, None, content);
+    content.set_fill_rgb(1.0, 1.0, 1.0);
+    content.fill_nonzero();
+    // One point on the page, whatever scale `at` places the box at.
+    let [a, b, c, d, _, _] = at.matrix();
+    let scale = (a * d - b * c).abs().sqrt();
+    let width = if scale > 0.0 {
+        UNSHOWN_BORDER_PT / scale
+    } else {
+        UNSHOWN_BORDER_PT
+    };
+    let half = width / 2.0;
+    if dest.width > width && dest.height > width {
+        let inner = Rect::new(
+            dest.x + half,
+            dest.y + half,
+            dest.width - width,
+            dest.height - width,
+        );
+        emit_rect(inner, None, content);
+        content.set_stroke_rgb(0.0, 0.0, 0.0);
+        content.set_line_width(width as f32);
+        content.stroke();
+    }
+    content.restore_state();
 }
 
 /// An SVG picture: an `asvg:svgBlip` as its print raster ([`printed_svg`]),
@@ -414,16 +458,6 @@ mod tests {
     }
 
     /// A JPEG past the budget is not passed through: its reduced samples are written.
-    /// A picture whose bytes no reader recognises is written as one white pixel, stretched
-    /// over the picture's place.
-    #[test]
-    fn a_picture_no_reader_recognises_is_written_white() {
-        let image = ImageData::unread(Arc::from(vec![7u8; 64]));
-        let (_, width, height) =
-            image_object(&mut Writer::new(), &image).expect("a white pixel is written");
-        assert_eq!((width, height), (1, 1));
-    }
-
     #[test]
     fn a_jpeg_past_the_budget_is_written_reduced() {
         let mut big = encoded_jpeg();

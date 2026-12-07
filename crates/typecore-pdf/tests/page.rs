@@ -268,3 +268,46 @@ fn a_transformed_group_places_its_items() {
     let ops = page_content(&out.pdf, "405");
     assert!(ops.contains("1 0 0 1 30 40 cm"), "{ops}");
 }
+
+/// A picture that does not decode, or whose bytes no reader recognises, is written as a white
+/// box with a one point black border, and the export goes on to the pages after it, as
+/// PowerPoint 16.114 writes such a picture into its PDF (measured).
+#[test]
+fn a_picture_that_does_not_decode_is_a_box_and_the_export_goes_on() {
+    let whole = png(2, 2, &[255, 0, 0, 255].repeat(4));
+    let mut list = slide(Vec::new());
+    let cut = picture(
+        &mut list,
+        ImageData {
+            format: ImageFormat::Png,
+            bytes: Arc::from(whole[..40].to_vec()),
+            width: 2,
+            height: 2,
+        },
+        Rect::new(100.0, 100.0, 200.0, 150.0),
+    );
+    let unread = picture(
+        &mut list,
+        ImageData::unread(Arc::from(vec![7u8; 64])),
+        Rect::new(400.0, 100.0, 200.0, 150.0),
+    );
+    list.items = vec![cut, unread];
+    let after = slide(vec![filled(rect(0.0, 0.0, 10.0, 10.0), "00AA00")]);
+    let out = export(
+        &[PdfPage::new(&list, &[]), PdfPage::new(&after, &[])],
+        &PdfOptions::default(),
+    )
+    .expect("the export goes on past the pictures");
+    let ops = page_content(&out.pdf, "405");
+    assert_eq!(
+        count(ops.as_bytes(), b"1 1 1 rg"),
+        2,
+        "two white boxes: {ops}"
+    );
+    assert_eq!(
+        count(ops.as_bytes(), b"0 0 0 RG"),
+        2,
+        "each with a black border"
+    );
+    assert!(!contains(ops.as_bytes(), b" Do"), "no image is drawn");
+}
