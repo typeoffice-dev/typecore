@@ -29,6 +29,10 @@ pub const IMAGE_CACHE_BYTES: usize = 256 << 20;
 /// again are not hashed again; past it the memo starts over.
 const DIGEST_MEMO: usize = 1024;
 
+/// How many pictures that did not decode are remembered; past it the memo starts over. A part
+/// that changes has other bytes and so another key, and its old entry goes with the memo.
+pub(crate) const FAILED_MEMO: usize = 256;
+
 /// A picture's identity: the digest of its bytes, their format and the decoded size.
 type Key = ([u8; 32], ImageFormat, u32, u32);
 
@@ -52,7 +56,8 @@ struct Inner {
     digests: HashMap<(usize, usize), Digested>,
     /// Pictures and the use they were last taken at.
     pictures: HashMap<Key, (Arc<Pixmap>, u64)>,
-    /// Pictures that did not decode and why: a picture is tried once, not on every draw.
+    /// Pictures that did not decode and why, without the decoder's words ([`compact`]): a
+    /// picture is tried once, not on every draw, and at most [`FAILED_MEMO`] are kept.
     failed: HashMap<Key, ImageError>,
     bytes: usize,
     clock: u64,
@@ -136,10 +141,20 @@ impl ImageCache {
         self.lock().failed.get(key).cloned()
     }
 
-    /// Keeps that the picture under `key` does not decode, and why. The bytes that failed are
-    /// held under their digest, so the entry stands for them alone.
+    /// Keeps that the picture under `key` does not decode, and why ([`compact`]). The bytes
+    /// that failed are held under their digest, so the entry stands for them alone.
     pub(crate) fn fail(&self, key: Key, error: ImageError) {
-        self.lock().failed.insert(key, error);
+        let mut inner = self.lock();
+        if inner.failed.len() >= FAILED_MEMO {
+            inner.failed.clear();
+        }
+        inner.failed.insert(key, compact(error));
+    }
+
+    /// How many pictures that did not decode the cache remembers.
+    #[cfg(test)]
+    pub(crate) fn failed_count(&self) -> usize {
+        self.lock().failed.len()
     }
 
     /// The picture under `key`, if the cache holds it.
@@ -179,6 +194,38 @@ impl ImageCache {
             if let Some((gone, _)) = inner.pictures.remove(&oldest) {
                 inner.bytes -= gone.data().len() * 4;
             }
+        }
+    }
+}
+
+/// `error` without the decoder's own words, the kind a raster reports for a picture that does
+/// not decode: every report of the same picture is the same, and an entry holds no text.
+pub(crate) fn compact(error: ImageError) -> ImageError {
+    match error {
+        ImageError::Malformed(_) => ImageError::Malformed(String::new()),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// However many distinct pictures fail, the cache keeps at most `FAILED_MEMO` of them, each
+    /// without the decoder's words.
+    #[test]
+    fn the_failed_pictures_stay_within_their_cap_and_hold_no_text() {
+        let cache = ImageCache::default();
+        for i in 0..(FAILED_MEMO * 4) as u32 {
+            let mut digest = [0u8; 32];
+            digest[..4].copy_from_slice(&i.to_le_bytes());
+            let key = (digest, ImageFormat::Png, 1, 1);
+            cache.fail(key, ImageError::Malformed("x".repeat(4096)));
+            assert!(cache.failed_count() <= FAILED_MEMO, "{i}");
+            assert_eq!(
+                cache.failed(&key),
+                Some(ImageError::Malformed(String::new()))
+            );
         }
     }
 }
