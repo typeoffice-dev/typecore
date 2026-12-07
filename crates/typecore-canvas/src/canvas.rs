@@ -36,6 +36,7 @@ use crate::scene::{Prepared, Scene};
 use crate::style::{HandleShape, OverlayStyle};
 use crate::surface::Surface;
 use crate::transform::{Arrangement, PageTransform, Zoom};
+use crate::unshown;
 use crate::view_lines::{self, ViewLines};
 use typecore_registry::part::PartChanges;
 
@@ -665,6 +666,7 @@ where
     scene: Option<&'a dyn Scene<P, C>>,
     label: Option<String>,
     reading: bool,
+    unshown: Option<&'a str>,
 }
 
 impl<'a, P, C> Canvas<'a, P, C>
@@ -689,6 +691,7 @@ where
             scene: None,
             label: None,
             reading: false,
+            unshown: None,
         }
     }
 
@@ -697,6 +700,15 @@ where
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// The host's words for a picture on the slide that cannot be shown (「그림을 표시할 수
+    /// 없습니다.」), written in the box the picture stands in ([`crate::unshown`]); without
+    /// them the box is marked by its border and icon only.
+    #[must_use]
+    pub fn unshown(mut self, words: &'a str) -> Self {
+        self.unshown = Some(words);
         self
     }
 
@@ -968,7 +980,14 @@ where
             {
                 Ok((texture, pixels)) => {
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
+                    let page = t.page_rect(size.into());
+                    painter.image(texture, page, uv, Color32::WHITE);
+                    unshown::paint(
+                        &painter,
+                        page,
+                        state.cache.unshown_by(texture),
+                        self.unshown,
+                    );
                     picture_size = Some(pixels);
                     Some(texture)
                 }
@@ -1540,12 +1559,25 @@ where
             }
         }
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        let page = t.page_rect(size.into());
         match shown {
             Ahead::Drawn(texture) => {
-                painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
+                painter.image(texture, page, uv, Color32::WHITE);
+                unshown::paint(
+                    &painter,
+                    page,
+                    state.cache.unshown_by(texture),
+                    self.unshown,
+                );
             }
             Ahead::Standing(texture) => {
-                painter.image(texture, t.page_rect(size.into()), uv, Color32::WHITE);
+                painter.image(texture, page, uv, Color32::WHITE);
+                unshown::paint(
+                    &painter,
+                    page,
+                    state.cache.unshown_by(texture),
+                    self.unshown,
+                );
                 out.standing = true;
             }
             Ahead::Waiting => out.waiting = true,

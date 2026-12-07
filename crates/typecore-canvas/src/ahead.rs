@@ -25,9 +25,10 @@ use std::thread::JoinHandle;
 
 use crate::error::CanvasError;
 use crate::page::{Need, PageDrawing, PageSource};
+use crate::unshown;
 #[cfg(not(target_arch = "wasm32"))]
 use egui::ViewportId;
-use egui::{ColorImage, Context};
+use egui::{ColorImage, Context, Rect};
 use typecore_raster::ImageCache;
 
 /// How many threads draw ahead, and so how many pictures are in flight at most: one for a
@@ -152,8 +153,16 @@ impl<D> Clone for Job<D> {
     }
 }
 
-/// A page's pictures, each with the size it was asked at.
-pub(crate) type Pictures = Vec<([usize; 2], ColorImage)>;
+/// A picture of a page made at the size it was asked at, with the boxes of the pictures on
+/// it that could not be drawn ([`crate::unshown`]).
+pub(crate) struct Made {
+    pub asked: [usize; 2],
+    pub image: ColorImage,
+    pub unshown: Vec<Rect>,
+}
+
+/// A page's pictures.
+pub(crate) type Pictures = Vec<Made>;
 
 /// A job done: the page's drawing and its pictures.
 pub(crate) struct Landed<D> {
@@ -184,7 +193,7 @@ impl<D> Landed<D> {
         match &self.drawn {
             Ok((_, pictures)) => pictures
                 .iter()
-                .map(|(_, image)| image.pixels().len() * 4)
+                .map(|made| made.image.pixels().len() * 4)
                 .sum(),
             Err(_) => 0,
         }
@@ -241,7 +250,11 @@ pub(crate) fn draw_job<D: PageDrawing>(
                     .map_err(CanvasError::Raster)?;
             let made = [raster.width() as usize, raster.height() as usize];
             let image = ColorImage::from_rgba_premultiplied(made, raster.premultiplied());
-            pictures.push((*size, image));
+            pictures.push(Made {
+                asked: *size,
+                image,
+                unshown: unshown::frames(&raster),
+            });
         }
         Ok((drawn, pictures))
     });
