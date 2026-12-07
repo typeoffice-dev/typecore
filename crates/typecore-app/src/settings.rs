@@ -24,12 +24,13 @@ use crate::hooks::AppHooks;
 use crate::keys;
 use crate::texts::AppTexts;
 use typecore_apphost::app_data::Fallback;
+use typecore_apphost::recent::RECENT_SHOWN;
 
 /// How many recent documents the start page may show: the counts the settings offer.
-pub const RECENT_COUNTS: [usize; 3] = [5, 10, 20];
+pub use typecore_apphost::recent::RECENT_COUNTS;
 
 /// The count the start page shows until the settings say otherwise.
-pub const DEFAULT_RECENT_COUNT: usize = 10;
+pub const DEFAULT_RECENT_COUNT: usize = RECENT_SHOWN;
 
 impl Notified for DisplayLanguage {
     fn fallback_message(fallback: &Fallback, _texts: &AppTexts) -> Message {

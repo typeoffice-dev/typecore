@@ -37,6 +37,9 @@ pub const RECENT_MAX: usize = 20;
 /// How many entries the start page shows until the settings say otherwise.
 pub const RECENT_SHOWN: usize = 10;
 
+/// The counts of entries the settings offer the start page.
+pub const RECENT_COUNTS: [usize; 3] = [5, RECENT_SHOWN, RECENT_MAX];
+
 /// The schema version of the recent list's file.
 pub const RECENT_SCHEMA: u32 = 1;
 
