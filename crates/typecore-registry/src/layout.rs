@@ -11,7 +11,6 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -168,7 +167,7 @@ impl PartPlan {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LayoutPlan {
     /// Each part's plan, shared with the builds that made it.
-    pub parts: Vec<Rc<PartPlan>>,
+    pub parts: Vec<Arc<PartPlan>>,
 }
 
 impl LayoutPlan {
@@ -176,7 +175,7 @@ impl LayoutPlan {
     /// units stand after every other part's plan, in `order`, so the plan is found by the
     /// unit's position, without a walk of the plans.
     #[must_use]
-    pub fn part(&self, order: &PartOrder, kind: PartKind, key: &str) -> Option<&Rc<PartPlan>> {
+    pub fn part(&self, order: &PartOrder, kind: PartKind, key: &str) -> Option<&Arc<PartPlan>> {
         let at = order.position(kind, key)?;
         let first = self.parts.partition_point(|p| {
             order
