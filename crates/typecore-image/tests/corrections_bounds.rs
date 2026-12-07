@@ -4,13 +4,14 @@
 
 use std::time::{Duration, Instant};
 
+use typecore_alloc_count::{Counting, bytes_alive, measuring, peak_bytes, reset_peak};
 use typecore_image::corrections::{
     CorrectError, Corrections, Refusal, WORK_BUDGET, correct_pixels,
 };
 use typecore_image::{MAX_PIXELS, Pixels, Samples};
 
 #[global_allocator]
-static ALLOCATOR: typecore_alloc_count::Counting = typecore_alloc_count::Counting;
+static ALLOCATOR: Counting = Counting;
 
 /// The most one correction of the largest picture may take, generously: the crate is built
 /// optimized in tests, and a correction there takes seconds.
@@ -44,6 +45,7 @@ fn picture(w: u32, h: u32) -> Pixels {
 /// in one test, one after the other, so no other allocation is counted with them.
 #[test]
 fn the_largest_picture_is_sharpened_and_softened_within_its_bounds() {
+    let _counts = measuring();
     let (w, h) = (4096, 3072);
     assert_eq!(u64::from(w) * u64::from(h), MAX_PIXELS);
     let pixels = picture(w, h);
@@ -53,12 +55,12 @@ fn the_largest_picture_is_sharpened_and_softened_within_its_bounds() {
             sharpness: amount,
             ..Corrections::NEUTRAL
         };
-        let before = typecore_alloc_count::bytes_alive();
-        typecore_alloc_count::reset_peak();
+        let before = bytes_alive();
+        reset_peak();
         let started = Instant::now();
         let out = correct_pixels(&pixels, &c).expect("corrected");
         let took = started.elapsed();
-        let peak = typecore_alloc_count::peak_bytes() - before;
+        let peak = peak_bytes() - before;
         assert_eq!(out.len(), written);
         assert!(
             peak <= WORK_BUDGET + written,
@@ -74,6 +76,7 @@ fn the_largest_picture_is_sharpened_and_softened_within_its_bounds() {
 /// to nothing while it is.
 #[test]
 fn a_picture_past_the_budget_is_refused_before_it_allocates() {
+    let _counts = measuring();
     // Sharpen 100 %: a radius of 12, 27 rows of 32 bytes a pixel.
     let w = u32::try_from(WORK_BUDGET / (27 * 32) + 1).expect("a width");
     let pixels = picture(w, 30);
@@ -81,10 +84,10 @@ fn a_picture_past_the_budget_is_refused_before_it_allocates() {
         sharpness: 100_000,
         ..Corrections::NEUTRAL
     };
-    let before = typecore_alloc_count::bytes_alive();
-    typecore_alloc_count::reset_peak();
+    let before = bytes_alive();
+    reset_peak();
     let refused = correct_pixels(&pixels, &c);
-    let peak = typecore_alloc_count::peak_bytes() - before;
+    let peak = peak_bytes() - before;
     assert!(
         matches!(refused, Err(CorrectError::Refused(Refusal::TooLarge))),
         "{refused:?}"
