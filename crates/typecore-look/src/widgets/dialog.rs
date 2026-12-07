@@ -214,8 +214,11 @@ impl<'a> Dialog<'a> {
                             }
                         });
                     }
+                    // One row from the right, as tall as its buttons: a layout given the
+                    // rest of the box would stretch the row to every height it is offered.
                     false => {
-                        ui.with_layout(
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), 0.0),
                             Layout::right_to_left(Align::Center).with_main_wrap(true),
                             |ui| {
                                 ui.spacing_mut().item_spacing.x = BUTTON_GAP;
