@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use png::{BitDepth, ColorType, Encoder};
-use typecore_alloc_count::{Counting, bytes_alive, peak_bytes, reset_peak};
+use typecore_alloc_count::{Counting, bytes_alive, measuring, peak_bytes, reset_peak};
 use typecore_draw::{ImageData, ImageFormat};
 use typecore_image::{Samples, decode, decode_within};
 
@@ -145,6 +145,7 @@ fn flat_blocks_jpeg(width: u16, height: u16) -> Vec<u8> {
 
 #[test]
 fn a_9000_by_6000_png_decodes_reduced_holding_about_its_output() {
+    let _counts = measuring();
     let image = picture(ImageFormat::Png, grey_png(9000, 6000));
     reset_peak();
     let before = bytes_alive();
@@ -162,6 +163,7 @@ fn a_9000_by_6000_png_decodes_reduced_holding_about_its_output() {
 
 #[test]
 fn a_9000_by_6000_jpeg_decodes_reduced_in_the_dct_domain() {
+    let _counts = measuring();
     let image = picture(ImageFormat::Jpeg, flat_blocks_jpeg(9000, 6000));
     reset_peak();
     let before = bytes_alive();
@@ -183,6 +185,7 @@ fn a_9000_by_6000_jpeg_decodes_reduced_in_the_dct_domain() {
 
 #[test]
 fn decoding_a_reduced_picture_k_times_holds_nothing_after() {
+    let _counts = measuring();
     let png = ImageData {
         format: ImageFormat::Png,
         bytes: Arc::from(grey_png(300, 200)),

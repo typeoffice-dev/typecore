@@ -9,10 +9,22 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+static MEASURING: Mutex<()> = Mutex::new(());
+
+/// Holds the counts for the caller while it reads them. The counts are the whole process's and
+/// the tests of a binary run side by side, so a test that reads them holds this from its first
+/// reading to its last: another test that reads them waits, and the allocations of one test
+/// never land in another's measure. A test that panicked holding it leaves the counts as good
+/// as any other, so the next one goes on.
+pub fn measuring() -> MutexGuard<'static, ()> {
+    MEASURING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The system allocator, counting each allocation made and freed.
 pub struct Counting;
