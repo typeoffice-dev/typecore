@@ -11,6 +11,7 @@ use crate::fonts::Fonts;
 use crate::handout::write_sheet;
 use crate::outline::{Bookmark, write_outline};
 use crate::page::{PendingPage, finish_form, finish_page, walk_page};
+use crate::unshown::UnshownMark;
 use crate::{PdfDate, PdfError, PdfOptions, PdfOutput, PdfPage};
 
 /// The Flate level every stream is deflated at.
@@ -32,6 +33,8 @@ pub(crate) struct Writer {
     /// The pictures, by the same key, that did not decode: each is tried once and drawn as a
     /// box wherever it stands.
     pub(crate) unread: BTreeSet<(usize, usize)>,
+    /// How a picture that cannot be shown is marked ([`PdfOptions::unshown`]).
+    pub(crate) unshown: Option<UnshownMark>,
     /// The image object of every filtered SVG picture's print raster, by
     /// its cache key, so a picture laid the same way on many pages is one
     /// object.
@@ -56,6 +59,7 @@ impl Writer {
             next_ref: 1,
             images: BTreeMap::new(),
             unread: BTreeSet::new(),
+            unshown: None,
             prints: BTreeMap::new(),
             print_pixels: 0,
             print_budget: PRINT_BUDGET,
@@ -116,6 +120,7 @@ pub(crate) fn export_within(
 ) -> Result<PdfOutput, PdfError> {
     let mut writer = Writer::new();
     writer.print_budget = print_budget;
+    writer.unshown = options.unshown.clone();
     let catalog_id = writer.alloc();
     let page_tree_id = writer.alloc();
     let info_id = writer.alloc();
