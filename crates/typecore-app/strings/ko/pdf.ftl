@@ -10,7 +10,7 @@ app-pdf-left-out-text = { $pages }의 일부 글자는 윤곽선으로만 그려
 
 app-pdf-left-out-svg = { $pages }의 SVG 그림은 일부를 그리지 못했습니다.
 
-app-pdf-left-out-both = { $text_pages }의 일부 글자는 윤곽선으로만 그려 PDF에서 선택하거나 찾을 수 없습니다. { $svg_pages }의 SVG 그림은 일부를 그리지 못했습니다.
+app-pdf-left-out-picture = { $pages }의 그림은 파일을 읽을 수 없어 테두리 상자로 그렸습니다.
 
 app-pdf-failure = PDF를 만들지 못했습니다. { $reason }
 

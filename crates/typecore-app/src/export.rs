@@ -140,6 +140,8 @@ pub enum LeftOutKind {
     Text,
     /// Part of an SVG picture the PDF cannot carry.
     SvgPicture,
+    /// A picture whose file does not read, drawn as a bordered box.
+    Picture,
 }
 
 /// One kind of content left out, and the pages of the document it is left out of.
