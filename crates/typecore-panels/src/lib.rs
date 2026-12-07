@@ -21,6 +21,7 @@ pub mod shown;
 pub mod status;
 pub mod stepping;
 pub mod unlocking;
+pub mod unshown;
 pub mod web_address;
 pub mod widgets;
 
