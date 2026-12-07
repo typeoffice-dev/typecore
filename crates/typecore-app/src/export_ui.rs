@@ -47,7 +47,7 @@ impl App {
                         MessageKind::Warning,
                         Message::new(
                             keys::APP_PDF_DONE_PARTLY,
-                            args.message("reason", self.left_out_message(&done.left_out)),
+                            args.text("reason", self.left_out_text(&done.left_out)),
                         ),
                     )
                 };
@@ -72,38 +72,39 @@ impl App {
         }
     }
 
-    /// The message that says, for each kind of content the document left out, which pages
-    /// it concerns.
-    fn left_out_message(&self, left_out: &[LeftOut]) -> Message {
-        let pages = |kind: LeftOutKind| {
-            left_out.iter().find(|l| l.kind == kind).map(|l| {
-                l.pages
-                    .iter()
-                    .map(|number| {
-                        self.l10n
-                            .text_with(
-                                keys::APP_PDF_PAGE,
-                                &Args::new().number("number", *number as f64),
-                            )
-                            .to_string()
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" \u{b7} ")
-            })
+    /// The sentences that say, for each kind of content the document left out in the order of
+    /// [`LeftOutKind`], which pages it concerns.
+    fn left_out_text(&self, left_out: &[LeftOut]) -> String {
+        let pages = |l: &LeftOut| {
+            l.pages
+                .iter()
+                .map(|number| {
+                    self.l10n
+                        .text_with(
+                            keys::APP_PDF_PAGE,
+                            &Args::new().number("number", *number as f64),
+                        )
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
+                .join(" \u{b7} ")
         };
-        match (pages(LeftOutKind::Text), pages(LeftOutKind::SvgPicture)) {
-            (Some(text), Some(svg)) => Message::new(
-                keys::APP_PDF_LEFT_OUT_BOTH,
-                Args::new().text("text_pages", text).text("svg_pages", svg),
-            ),
-            (Some(text), None) => {
-                Message::new(keys::APP_PDF_LEFT_OUT_TEXT, Args::new().text("pages", text))
-            }
-            (None, Some(svg)) => {
-                Message::new(keys::APP_PDF_LEFT_OUT_SVG, Args::new().text("pages", svg))
-            }
-            (None, None) => Message::new(keys::APP_PDF_DONE, Args::new()),
-        }
+        [
+            (LeftOutKind::Text, keys::APP_PDF_LEFT_OUT_TEXT),
+            (LeftOutKind::SvgPicture, keys::APP_PDF_LEFT_OUT_SVG),
+            (LeftOutKind::Picture, keys::APP_PDF_LEFT_OUT_PICTURE),
+        ]
+        .into_iter()
+        .filter_map(|(kind, key)| {
+            let left = left_out.iter().find(|l| l.kind == kind)?;
+            Some(
+                self.l10n
+                    .text_with(key, &Args::new().text("pages", pages(left)))
+                    .to_string(),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
     }
 
     /// Closes the bar the export showed once it ended.

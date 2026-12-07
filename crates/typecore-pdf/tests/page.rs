@@ -10,7 +10,7 @@ use typecore_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
     Opacity, Paint, PathItem, Picture, Rect, Stroke, SvgOrigin,
 };
-use typecore_pdf::{PdfError, PdfOptions, PdfPage, export};
+use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
 use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 
 use common::{color, export_one, filled, jpeg, png, rect, slide, solid};
@@ -310,4 +310,13 @@ fn a_picture_that_does_not_decode_is_a_box_and_the_export_goes_on() {
         "each with a black border"
     );
     assert!(!contains(ops.as_bytes(), b" Do"), "no image is drawn");
+    assert_eq!(
+        out.undrawn,
+        vec![Undrawn {
+            page: 1,
+            kind: UndrawnKind::Picture,
+            count: 2,
+        }],
+        "the two pictures are told as left out of the first page"
+    );
 }

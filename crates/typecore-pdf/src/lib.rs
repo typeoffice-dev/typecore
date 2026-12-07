@@ -243,6 +243,8 @@ pub enum UndrawnKind {
     /// Something an SVG picture holds that its display list cannot carry
     /// (`typecore_image::SvgLoss`).
     SvgPicture,
+    /// A picture whose file does not decode, written as a box with a border.
+    Picture,
 }
 
 /// How many times one kind of content was left out of one page.

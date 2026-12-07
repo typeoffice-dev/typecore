@@ -10,7 +10,7 @@ app-pdf-left-out-text = Some text on { $pages } is drawn as outlines only, so it
 
 app-pdf-left-out-svg = Part of an SVG picture on { $pages } could not be drawn.
 
-app-pdf-left-out-both = Some text on { $text_pages } is drawn as outlines only, so it cannot be selected or searched in the PDF. Part of an SVG picture on { $svg_pages } could not be drawn.
+app-pdf-left-out-picture = A picture on { $pages } could not be read and is drawn as a bordered box.
 
 app-pdf-failure = The PDF could not be made. { $reason }
 

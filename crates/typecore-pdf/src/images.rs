@@ -206,6 +206,7 @@ pub(crate) fn render_picture(
     );
     if image.format == ImageFormat::Unread || walk.writer.unread.contains(&key) {
         unshown_box(dest, at, &mut canvas.content);
+        walk.lose_picture();
         return Ok(());
     }
     let (id, width, height) = match walk.writer.images.get(&key) {
@@ -219,6 +220,7 @@ pub(crate) fn render_picture(
             Err(_) => {
                 walk.writer.unread.insert(key);
                 unshown_box(dest, at, &mut canvas.content);
+                walk.lose_picture();
                 return Ok(());
             }
         },

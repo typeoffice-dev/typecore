@@ -87,6 +87,11 @@ impl<'w, 'f> Walk<'w, 'f> {
         }
     }
 
+    /// Count a picture whose file did not decode, written as a box.
+    pub(crate) fn lose_picture(&mut self) {
+        *self.undrawn.entry(UndrawnKind::Picture).or_insert(0) += 1;
+    }
+
     /// The SVG picture `image` as a display list, read on first use, its
     /// text set in the page's faces.
     pub(crate) fn svg_picture(&mut self, image: &ImageData) -> Result<Arc<SvgPicture>, PageError> {
