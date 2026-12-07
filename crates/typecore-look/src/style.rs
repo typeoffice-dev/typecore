@@ -44,7 +44,7 @@ pub fn style(theme: Theme) -> Style {
 }
 
 /// The scroll bars of every scroll area: a thumb that floats over the content's right edge and
-/// stays drawn at rest while the content runs past the area, in the palette's thumb colour.
+/// stays drawn at rest while the content runs past the area, in the palette's pane thumb colour.
 /// egui draws the thumb in the widgets' ink at an opacity, so the opacity is the one that lays the
 /// ink over the panel as the thumb colour.
 #[must_use]
@@ -52,10 +52,10 @@ pub fn scroll_style(theme: Theme) -> ScrollStyle {
     let Palette {
         ink,
         panel,
-        scroll_thumb,
+        pane_scroll_thumb,
         ..
     } = *Palette::of(theme);
-    let rest = thumb_opacity(ink, panel, scroll_thumb);
+    let rest = thumb_opacity(ink, panel, pane_scroll_thumb);
     ScrollStyle {
         bar_width: scroll::WIDTH,
         floating_width: scroll::WIDTH,
