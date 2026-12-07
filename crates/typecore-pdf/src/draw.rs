@@ -205,6 +205,20 @@ fn render_run(
     let index = run.face().index();
     let face = walk.faces.get(index).ok_or(PageError::NoFace(index))?;
     let face = face.clone();
+    render_run_in(run, &face, scope, at, canvas, walk)
+}
+
+/// [`render_run`] set in `face`, whatever face the run names: a run the writer makes itself
+/// (the words of a picture that cannot be shown) in a face the caller gave.
+pub(crate) fn render_run_in(
+    run: &GlyphRun,
+    face: &Arc<FontFace>,
+    scope: &DisplayList,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let face = face.clone();
     let commands = run_outline(run, &face);
     if let Some(path) = outline_path(&commands) {
         let item = PathItem {

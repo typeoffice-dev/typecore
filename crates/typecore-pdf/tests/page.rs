@@ -6,14 +6,15 @@ mod common;
 
 use std::sync::Arc;
 
+use typecore_color::Rgb;
 use typecore_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, ImageData, ImageFormat, Item,
     Opacity, Paint, PathItem, Picture, Rect, Stroke, SvgOrigin,
 };
-use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
-use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
+use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, UnshownMark, export};
+use typecore_pdf_inspect::{contains, count, document_text, inflated_streams, page_content};
 
-use common::{color, export_one, filled, jpeg, png, rect, slide, solid};
+use common::{color, dejavu, export_one, filled, jpeg, png, rect, slide, solid};
 
 fn picture(list: &mut DisplayList, image: ImageData, dest: Rect) -> Item {
     let id = list.add_image(image).expect("an id");
@@ -318,5 +319,42 @@ fn a_picture_that_does_not_decode_is_a_box_and_the_export_goes_on() {
             count: 2,
         }],
         "the two pictures are told as left out of the first page"
+    );
+}
+
+/// With the caller's mark, the box holds the icon, drawn in the mark's ink, and the words,
+/// which the page's text layer carries, as PowerPoint 16.114 writes them (measured).
+#[test]
+fn a_picture_that_does_not_decode_is_marked_with_the_callers_icon_and_words() {
+    let mut list = slide(Vec::new());
+    let unread = picture(
+        &mut list,
+        ImageData::unread(Arc::from(vec![7u8; 64])),
+        Rect::new(100.0, 100.0, 300.0, 200.0),
+    );
+    list.items = vec![unread];
+    let mut icon = DisplayList::new(20.0, 20.0).expect("a list");
+    icon.items = vec![filled(rect(2.0, 2.0, 16.0, 16.0), "212121")];
+    let options = PdfOptions {
+        unshown: Some(UnshownMark {
+            words: "The picture can't be displayed.".to_string(),
+            face: dejavu(),
+            icon: Some(Arc::new(icon)),
+            ink: Rgb::new(0xEB, 0x48, 0x3F),
+        }),
+        ..PdfOptions::default()
+    };
+    let out = export(&[PdfPage::new(&list, &[])], &options).expect("the export");
+    let text = document_text(&out.pdf);
+    assert!(
+        text[0]
+            .replace('\n', " ")
+            .contains("The picture can't be displayed."),
+        "{text:?}"
+    );
+    let ops = page_content(&out.pdf, "405");
+    assert!(
+        contains(ops.as_bytes(), b"0.92156863 0.28235295 0.24705882 rg"),
+        "{ops}"
     );
 }

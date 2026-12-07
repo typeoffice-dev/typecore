@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use pdf_writer::{Content, Filter, Finish, Name, Ref};
+use pdf_writer::{Filter, Finish, Name, Ref};
 use typecore_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect, SvgOrigin};
 use typecore_image::{
     ImageError, SvgFonts, SvgPicture, decode, read_svg, reduced_size, unpremultiply,
@@ -23,6 +23,7 @@ use crate::error::PageError;
 use crate::jpeg::{JpegInfo, probe_jpeg};
 use crate::page::{Canvas, GroupColor, SoftMask, push_transform, write_form};
 use crate::paths::emit_rect;
+use crate::unshown::unshown_box;
 use crate::writer::{Writer, deflate};
 
 /// A pixel count as the integer a stream dictionary takes.
@@ -205,7 +206,8 @@ pub(crate) fn render_picture(
         image.bytes.len(),
     );
     if image.format == ImageFormat::Unread || walk.writer.unread.contains(&key) {
-        unshown_box(dest, at, &mut canvas.content);
+        let mark = walk.writer.unshown.clone();
+        unshown_box(dest, at, mark.as_ref(), canvas, walk)?;
         walk.lose_picture();
         return Ok(());
     }
@@ -219,7 +221,8 @@ pub(crate) fn render_picture(
             // A picture that does not decode is drawn as a box, and the export goes on.
             Err(_) => {
                 walk.writer.unread.insert(key);
-                unshown_box(dest, at, &mut canvas.content);
+                let mark = walk.writer.unshown.clone();
+                unshown_box(dest, at, mark.as_ref(), canvas, walk)?;
                 walk.lose_picture();
                 return Ok(());
             }
@@ -250,41 +253,6 @@ pub(crate) fn render_picture(
     content.x_object(Name(name.as_bytes()));
     content.restore_state();
     Ok(())
-}
-
-/// The width of the border round a picture that cannot be shown, in points.
-const UNSHOWN_BORDER_PT: f64 = 1.0;
-
-/// A picture that cannot be shown, at `dest` under `at`: a white box with a black border of
-/// one point inside it, as PowerPoint 16.114 writes such a picture into its PDF (measured, with
-/// its icon and words, which this writer does not draw).
-fn unshown_box(dest: Rect, at: Affine, content: &mut Content) {
-    push_transform(content, at);
-    emit_rect(dest, None, content);
-    content.set_fill_rgb(1.0, 1.0, 1.0);
-    content.fill_nonzero();
-    // One point on the page, whatever scale `at` places the box at.
-    let [a, b, c, d, _, _] = at.matrix();
-    let scale = (a * d - b * c).abs().sqrt();
-    let width = if scale > 0.0 {
-        UNSHOWN_BORDER_PT / scale
-    } else {
-        UNSHOWN_BORDER_PT
-    };
-    let half = width / 2.0;
-    if dest.width > width && dest.height > width {
-        let inner = Rect::new(
-            dest.x + half,
-            dest.y + half,
-            dest.width - width,
-            dest.height - width,
-        );
-        emit_rect(inner, None, content);
-        content.set_stroke_rgb(0.0, 0.0, 0.0);
-        content.set_line_width(width as f32);
-        content.stroke();
-    }
-    content.restore_state();
 }
 
 /// An SVG picture: an `asvg:svgBlip` as its print raster ([`printed_svg`]),

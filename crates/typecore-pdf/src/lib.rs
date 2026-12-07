@@ -76,10 +76,12 @@ mod raster;
 mod shading;
 mod text;
 mod tiling;
+mod unshown;
 mod writer;
 
 pub use error::PdfError;
 pub use raster::RASTER_SCALE;
+pub use unshown::UnshownMark;
 
 use std::sync::Arc;
 
@@ -185,6 +187,9 @@ pub struct PdfOptions {
     /// page. A page marked [`PdfPage::notes`] takes no slot: the notes
     /// follow the sheets at their own size, each on a page of its own.
     pub handout: Option<Handout>,
+    /// The icon and the words a picture that cannot be shown is marked with inside its box;
+    /// without them the box has its border alone.
+    pub unshown: Option<UnshownMark>,
 }
 
 /// One page to export: a slide's display list and the faces its glyph
