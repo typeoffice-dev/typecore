@@ -63,6 +63,24 @@ pub enum ImageFormat {
     Webp,
     /// An SVG document, and where it came from.
     Svg(SvgOrigin),
+    /// Bytes no reader recognises: kept as they are, decoded by no backend, which draws a
+    /// picture of them as a white box (a raster reports the box as a picture it could not
+    /// draw), as PowerPoint 16.114 draws a picture part whose header does not read
+    /// (measured). The image states no size: its width and height are 1.
+    Unread,
+}
+
+impl ImageData {
+    /// The picture of `bytes`, whose format no reader recognises ([`ImageFormat::Unread`]).
+    #[must_use]
+    pub fn unread(bytes: Arc<[u8]>) -> Self {
+        Self {
+            format: ImageFormat::Unread,
+            bytes,
+            width: 1,
+            height: 1,
+        }
+    }
 }
 
 impl ImageFormat {

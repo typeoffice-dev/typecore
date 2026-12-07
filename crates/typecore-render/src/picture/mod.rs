@@ -21,8 +21,8 @@ mod place;
 
 use typecore_draw::kurbo::{self, BezPath, PathEl, Shape as _};
 use typecore_draw::{
-    Affine, Clip, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, Item, NodeKey, Path,
-    PathItem, Rect,
+    Affine, Clip, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, ImageFormat, Item,
+    NodeKey, Path, PathItem, Rect,
 };
 use typecore_model::element::ElementView;
 use typecore_model::resolve::{DrawingDefaults, group_effects};
@@ -347,7 +347,8 @@ fn picture_items(
 ) -> Result<Vec<Item>, RenderError> {
     let (w, h) = (input.frame.w, input.frame.h);
     let rotation = input.frame.rotation;
-    if pic.tile.is_some() {
+    // A file no reader recognises is drawn as one box over the frame, tiled or not.
+    if pic.tile.is_some() && pic.data.image.format != ImageFormat::Unread {
         // The tile is the measured rule of a shape's picture fill: the
         // picture at its own size scaled by `@sx` `@sy`, aligned and
         // mirrored, upright where it stays upright.

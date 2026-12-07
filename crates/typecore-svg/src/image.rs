@@ -41,6 +41,12 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             encoded = encode_png(image.width, image.height, alpha, &image.bytes)?;
             &encoded
         }
+        // A picture whose bytes no reader recognises is drawn white.
+        ImageFormat::Unread => {
+            media = "image/png";
+            encoded = encode_png(1, 1, Alpha::Straight, &[255, 255, 255, 255])?;
+            &encoded
+        }
         ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => {
             let pixels = decode(image).map_err(SvgError::Image)?;
             media = "image/png";
@@ -152,6 +158,13 @@ mod tests {
             .encode(&[0, 0, 255, 255], 1, 1, ExtendedColorType::Rgba8)
             .expect("a WebP");
         out
+    }
+
+    /// A picture whose bytes no reader recognises is drawn white.
+    #[test]
+    fn a_picture_no_reader_recognises_is_white() {
+        let url = data_url(&image(ImageFormat::Unread, &[7u8; 64])).expect("a PNG");
+        assert_eq!(decoded_pixel(&url), vec![255, 255, 255, 255]);
     }
 
     #[test]

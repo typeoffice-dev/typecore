@@ -86,6 +86,17 @@ impl PictureData {
         Some(Self { image, dpi })
     }
 
+    /// The picture of `shared`, bytes whose format no reader here recognises: drawn as a
+    /// white box that a raster reports ([`ImageFormat::Unread`]), as PowerPoint 16.114 draws
+    /// a picture part whose header does not read (measured). It states no resolution.
+    #[must_use]
+    pub fn unread(shared: &Arc<[u8]>) -> Self {
+        Self {
+            image: ImageData::unread(Arc::clone(shared)),
+            dpi: None,
+        }
+    }
+
     /// An SVG document from `origin` as a picture, as PowerPoint draws it:
     /// its gradients' focal radii dropped, at its intrinsic size in px (96
     /// dots per inch). `None` for a document whose size cannot be read.

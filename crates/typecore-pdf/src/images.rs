@@ -158,6 +158,8 @@ pub(crate) fn image_object(
                 .collect();
             (image.width, image.height, &straight)
         }
+        // A picture whose bytes no reader recognises is drawn white.
+        ImageFormat::Unread => (1, 1, &[255, 255, 255, 255][..]),
         _ => {
             let pixels = decode(image)?;
             straight = pixels.to_rgba8();
@@ -412,6 +414,16 @@ mod tests {
     }
 
     /// A JPEG past the budget is not passed through: its reduced samples are written.
+    /// A picture whose bytes no reader recognises is written as one white pixel, stretched
+    /// over the picture's place.
+    #[test]
+    fn a_picture_no_reader_recognises_is_written_white() {
+        let image = ImageData::unread(Arc::from(vec![7u8; 64]));
+        let (_, width, height) =
+            image_object(&mut Writer::new(), &image).expect("a white pixel is written");
+        assert_eq!((width, height), (1, 1));
+    }
+
     #[test]
     fn a_jpeg_past_the_budget_is_written_reduced() {
         let mut big = encoded_jpeg();
