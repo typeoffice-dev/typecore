@@ -70,7 +70,7 @@ typecore-web = { path = "crates/typecore-web", version = "0.1.0-preview.10" }
 serde = { version = "1.0.229", features = ["derive"] }
 erased-serde = "0.4.11"
 oxc = { version = "0.154", features = ["semantic", "transformer", "codegen", "ast_visit"] }
-rquickjs = { version = "0.15", features = ["loader"] }
+rquickjs = { version = "0.15", features = ["loader", "parallel"] }
 schemars = { version = "1", default-features = false, features = ["derive", "std"] }
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "apple-layout", "variable-fonts"] }
 # The `std` feature lets rustybuzz take a ttf-parser face rather than raw bytes.

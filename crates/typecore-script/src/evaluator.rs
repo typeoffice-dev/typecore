@@ -16,11 +16,9 @@
 //! ones or [`SUPERSEDED_FLOOR`], whichever is larger, which bounds what it holds at twice the
 //! document's modules (a small document's at that floor).
 
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use rquickjs::context::intrinsic;
 use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime, Value};
@@ -28,8 +26,8 @@ use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime, Value
 use crate::modules::{Given, Graph, Modules, Relinkable};
 use crate::{
     Evaluated, HOST_GLOBAL, Host, HostSlot, INTERRUPT_BUDGET, KeptNodes, MEMORY_LIMIT,
-    ModuleChanges, ModuleSources, ProductModules, ScriptError, read_document, read_patched,
-    read_tree, thrown,
+    ModuleChanges, ModuleSources, ProductModules, ScriptError, locked, read_document,
+    read_patched, read_tree, thrown,
 };
 use typecore_registry::Node;
 
@@ -57,7 +55,7 @@ pub(crate) struct Live {
     // Dropped before the runtime that owns it.
     context: Context,
     runtime: Runtime,
-    graph: Rc<RefCell<Graph>>,
+    graph: Arc<Mutex<Graph>>,
     /// The times the engine has asked whether to stop, in the evaluation running now.
     ticks: Arc<AtomicU64>,
     entry: String,
@@ -98,7 +96,7 @@ impl Live {
         runtime.set_interrupt_handler(Some(Box::new(move || {
             t.fetch_add(1, Ordering::Relaxed) > INTERRUPT_BUDGET
         })));
-        let graph = Rc::new(RefCell::new(Graph::new(product, modules)));
+        let graph = Arc::new(Mutex::new(Graph::new(product, modules)));
         let loader = Modules(graph.clone());
         runtime.set_loader(loader.clone(), loader);
         // Everything a document needs except Date, so no module can read the clock.
@@ -120,7 +118,7 @@ impl Live {
             // The data module asks the host of the evaluation running now, so the engine kept
             // between evaluations reads each one's files.
             let ask = Function::new(ctx.clone(), move |request: String| -> String {
-                match host.borrow().as_ref() {
+                match locked(&host).as_ref() {
                     Some(host) => host.call(&request),
                     None => r#"{"error":"data(): this evaluation reads no data files"}"#.to_string(),
                 }
@@ -154,7 +152,7 @@ impl Live {
     fn run(&mut self) -> Result<Evaluated, ScriptError> {
         self.ticks.store(0, Ordering::Relaxed);
         let specifier = {
-            let mut graph = self.graph.borrow_mut();
+            let mut graph = locked(&self.graph);
             if graph.files.contains_key(&self.entry) {
                 graph.entry(&self.entry)
             } else {
@@ -224,21 +222,18 @@ impl Live {
         modules: Given,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<Relinked, ScriptError> {
-        let relinkable = self
-            .graph
-            .borrow_mut()
-            .relinkable(modules, &self.entry, changed);
+        let relinkable = locked(&self.graph).relinkable(modules, &self.entry, changed);
         let Some(Relinkable { changed, values }) = relinkable else {
             return Ok(Relinked::Not(0));
         };
         self.ticks.store(0, Ordering::Relaxed);
-        let entry_specifier = self.graph.borrow_mut().entry(&self.entry);
+        let entry_specifier = locked(&self.graph).entry(&self.entry);
         let relinked = self.relinked.as_deref() == Some(entry_specifier.as_str());
         let olds: Vec<String> = {
-            let graph = self.graph.borrow();
+            let graph = locked(&self.graph);
             changed.iter().filter_map(|p| graph.current(p)).collect()
         };
-        let graph = Rc::clone(&self.graph);
+        let graph = Arc::clone(&self.graph);
         let entry = self.entry.clone();
         let Live {
             product,
@@ -293,7 +288,7 @@ impl Live {
                 .iter()
                 .map(|s| import(s))
                 .collect::<Result<Vec<_>, _>>()?;
-            let news = graph.borrow_mut().respecify(&changed);
+            let news = locked(&graph).respecify(&changed);
             // A module that throws now throws in the full evaluation too, through its importer.
             let Ok(new_namespaces) = news
                 .iter()
@@ -344,7 +339,7 @@ impl Live {
                 Ok(Relinked::Done(Box::new(evaluated), changed.len()))
             }
             Ok(None) => {
-                let mut graph = self.graph.borrow_mut();
+                let mut graph = locked(&self.graph);
                 if graph.current(&changed[0]).as_deref() != olds.first().map(String::as_str) {
                     let importers = graph.rerun_importers(&changed);
                     return Ok(Relinked::Not(changed.len() + importers));
@@ -352,7 +347,7 @@ impl Live {
                 Ok(Relinked::Not(0))
             }
             Err(e) => {
-                self.graph.borrow_mut().rerun_importers(&changed);
+                locked(&self.graph).rerun_importers(&changed);
                 Err(e)
             }
         }
@@ -507,7 +502,7 @@ impl Evaluator {
         let live = self.live.take();
         let fits = live.as_ref().is_some_and(|live| {
             reuse && live.entry == entry && {
-                let graph = live.graph.borrow();
+                let graph = locked(&live.graph);
                 graph.superseded() <= graph.live().max(SUPERSEDED_FLOOR)
             }
         });
@@ -520,7 +515,7 @@ impl Evaluator {
                 Some(Given::All(all)) => modules = Some(all),
                 Some(changes) => {
                     if let Some(held) = live.as_ref() {
-                        let mut graph = held.graph.borrow_mut();
+                        let mut graph = locked(&held.graph);
                         graph.take(changes, changed);
                         modules = Some(graph.take_files());
                     }
@@ -535,7 +530,7 @@ impl Evaluator {
             let relinked = if again.is_empty() {
                 live.relink(given, changed)
             } else {
-                live.graph.borrow_mut().take(given, changed);
+                locked(&live.graph).take(given, changed);
                 Ok(Relinked::Not(0))
             };
             let mut respecified = 0;
@@ -556,7 +551,7 @@ impl Evaluator {
                 }
             }
             let (read, calls) = (live.read, live.calls);
-            let rerun = live.graph.borrow_mut().update(again) + respecified;
+            let rerun = locked(&live.graph).update(again) + respecified;
             match live.run() {
                 Ok(evaluated) => {
                     self.reuse.elements_read += live.read - read;
@@ -572,14 +567,14 @@ impl Evaluator {
                 }
                 Err(_) => self.reuse.retried += 1,
             }
-            modules = Some(live.graph.borrow_mut().take_files());
+            modules = Some(locked(&live.graph).take_files());
         }
         self.reuse.full += 1;
         let (live, evaluated) = Live::start(
             self.product,
             modules.unwrap_or_default(),
             entry,
-            Rc::clone(&self.host),
+            Arc::clone(&self.host),
         )?;
         self.reuse.elements_read += live.read;
         self.reuse.elements_made += live.calls;
@@ -590,8 +585,8 @@ impl Evaluator {
     }
 
     /// Sets the host the evaluations from now on read data files from.
-    pub fn set_host(&mut self, host: Option<Rc<dyn Host>>) {
-        *self.host.borrow_mut() = host;
+    pub fn set_host(&mut self, host: Option<Arc<dyn Host>>) {
+        *locked(&self.host) = host;
     }
 
     /// What the evaluations so far have run.
@@ -603,7 +598,7 @@ impl Evaluator {
     /// and the bytes it has allocated; zero when no engine is kept.
     pub fn held(&self) -> (usize, i64) {
         self.live.as_ref().map_or((0, 0), |live| {
-            let graph = live.graph.borrow();
+            let graph = locked(&live.graph);
             (graph.live() + graph.superseded(), live.memory())
         })
     }
@@ -613,7 +608,7 @@ impl Evaluator {
     pub fn entries(&self) -> usize {
         self.live
             .as_ref()
-            .map_or(0, |live| live.graph.borrow().entries())
+            .map_or(0, |live| locked(&live.graph).entries())
     }
 
     /// Drops the kept engine: the next evaluation runs every module on a new one.
