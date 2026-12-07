@@ -185,6 +185,23 @@ pub mod icon {
     pub const S48: u16 = 48;
 }
 
+/// The mark over a picture on a slide that cannot be shown (viewer.md 「치수」 슬라이드 · 그릴 수
+/// 없는 그림), in screen points whatever the zoom, as PowerPoint 16.114 draws it (measured at
+/// 60 % and 119 %).
+pub mod unshown {
+    /// The border's width.
+    pub const BORDER_WIDTH: f32 = 1.0;
+    /// The icon's side, and how far in from the box's top left corner it and the words stand.
+    pub const ICON: f32 = 14.0;
+    pub const INSET: f32 = 7.0;
+    /// Where the words start from the box's left edge, and what they keep clear of its right.
+    pub const WORDS_LEFT: f32 = 27.5;
+    pub const WORDS_RIGHT: f32 = 4.0;
+    /// The words' size and line spacing.
+    pub const WORDS_SIZE: f32 = 10.5;
+    pub const WORDS_LINE: f32 = 12.5;
+}
+
 /// A scroll area's thumb while its content runs past it, shown at rest as PowerPoint 16.114's
 /// 도형 서식 pane shows it (measured: 9 pt wide, 4 pt from the area's right edge; mockup
 /// `.sbar-mark`).

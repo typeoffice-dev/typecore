@@ -134,6 +134,13 @@ pub struct Palette {
     /// A pane's scroll thumb, drawn at rest while its rows run past it (viewer.md 「색」 창 스크롤
     /// 막대).
     pub pane_scroll_thumb: Color32,
+    /// The border round a picture on a slide that cannot be shown (viewer.md 「색」 그릴 수 없는
+    /// 그림), drawn over the slide and so the same in both themes.
+    pub unshown_border: Color32,
+    /// The icon beside the words of a picture that cannot be shown.
+    pub unshown_icon: Color32,
+    /// The words of a picture that cannot be shown.
+    pub unshown_ink: Color32,
 }
 
 /// A colour that is a widget's value, not the theme's (the colour a picker holds), from its red,
@@ -218,6 +225,9 @@ pub const LIGHT: Palette = Palette {
     hidden_plate: rgb(0xFFFFFF),
     scroll_thumb: rgb(0xC9C9C9),
     pane_scroll_thumb: rgb(0xC9C9C9),
+    unshown_border: rgb(0x6D6D6D),
+    unshown_icon: rgb(0xEB483F),
+    unshown_ink: rgb(0x000000),
 };
 
 /// The dark theme: the colours measured from PowerPoint for Mac in the dark appearance where a
@@ -290,6 +300,9 @@ pub const DARK: Palette = Palette {
     hidden_plate: rgb(0x2B2B2B),
     scroll_thumb: rgb(0x5A5A5A),
     pane_scroll_thumb: rgb(0x9E9E9E),
+    unshown_border: rgb(0x6D6D6D),
+    unshown_icon: rgb(0xEB483F),
+    unshown_ink: rgb(0x000000),
 };
 
 impl Palette {
