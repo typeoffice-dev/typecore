@@ -7,16 +7,15 @@
 //! module it imports is loaded again, it is loaded again under `path#generation`, so the
 //! modules it does not reach keep their instance and the ones it reaches run anew.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::module::Declared;
 use rquickjs::{Ctx, Module};
 use typecore_author::{child_value_imports, element_type_imports};
 
-use crate::{ModuleChanges, ModuleSources, ProductModules};
+use crate::{ModuleChanges, ModuleSources, ProductModules, locked};
 
 /// Collapses `.` and `..` segments.
 fn normalize(path: &str) -> Option<String> {
@@ -129,7 +128,7 @@ pub(crate) struct Graph {
     superseded: usize,
     /// The imports each loaded module uses only as element types, with the source they were
     /// read from.
-    element_types: HashMap<String, (Rc<str>, Uses)>,
+    element_types: HashMap<String, (Arc<str>, Uses)>,
 }
 
 impl Graph {
@@ -455,7 +454,7 @@ impl Graph {
 
 /// Resolves and loads the document's modules and the components' modules.
 #[derive(Clone)]
-pub(crate) struct Modules(pub(crate) Rc<RefCell<Graph>>);
+pub(crate) struct Modules(pub(crate) Arc<Mutex<Graph>>);
 
 impl Resolver for Modules {
     fn resolve<'js>(
@@ -465,7 +464,7 @@ impl Resolver for Modules {
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> rquickjs::Result<String> {
-        let product = self.0.borrow().product;
+        let product = locked(&self.0).product;
         // A component module is named by the package it is, an alias by the package it stands
         // for: its own relative imports then resolve inside that package, and an alias and the
         // package are one module.
@@ -473,7 +472,7 @@ impl Resolver for Modules {
             return Ok(product.components().resolve_specifier(name).into_owned());
         }
         let not_found = || rquickjs::Error::new_resolving(base, name);
-        let mut graph = self.0.borrow_mut();
+        let mut graph = locked(&self.0);
         // The entry is imported by its specifier, with no module importing it.
         if base.is_empty() && graph.path_of.contains_key(name) {
             return Ok(name.to_string());
@@ -507,14 +506,14 @@ impl Loader for Modules {
         name: &str,
         _attributes: Option<ImportAttributes<'js>>,
     ) -> rquickjs::Result<Module<'js, Declared>> {
-        let product = self.0.borrow().product;
+        let product = locked(&self.0).product;
         if let Some(e) = design_error(product, name) {
             return Err(rquickjs::Error::new_loading_message(name, e));
         }
-        let source: Rc<str> = match component(product, name) {
-            Some(s) => Rc::from(s),
+        let source: Arc<str> = match component(product, name) {
+            Some(s) => Arc::from(s),
             None => {
-                let mut graph = self.0.borrow_mut();
+                let mut graph = locked(&self.0);
                 let path = graph
                     .path_of
                     .get(name)

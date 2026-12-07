@@ -13,10 +13,9 @@ mod evaluator;
 mod modules;
 mod product;
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use evaluator::Live;
 pub use evaluator::{Evaluator, Reuse, SUPERSEDED_FLOOR};
@@ -32,12 +31,19 @@ use typecore_registry::{
 /// What an evaluation asks of the build beyond its modules: the reads of the document's data
 /// files (the `data` module of the product's components package). A request and its answer are JSON texts: the answer
 /// is `{ "value": … }`, or `{ "error": "…" }`, which the document's call throws.
-pub trait Host {
+pub trait Host: Send + Sync {
     fn call(&self, request: &str) -> String;
 }
 
 /// Where an engine finds the host of the evaluation it runs now; empty, a data read throws.
-pub type HostSlot = Rc<RefCell<Option<Rc<dyn Host>>>>;
+pub type HostSlot = Arc<Mutex<Option<Arc<dyn Host>>>>;
+
+/// The value a `Mutex` of the script holds. The engine and its records are used by one thread
+/// at a time, so a lock is never contended; one left poisoned by a panic holds a value as good
+/// as any other.
+pub(crate) fn locked<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The global the components' data module calls the host by.
 const HOST_GLOBAL: &str = "__tcHost";
@@ -480,11 +486,11 @@ impl Reader {
 }
 
 /// A document's transformed ES modules by path, each source shared with the builds that hold it.
-pub type ModuleSources = BTreeMap<String, Rc<str>>;
+pub type ModuleSources = BTreeMap<String, Arc<str>>;
 
 /// What changed of a document's transformed ES modules since an evaluation read them: each
 /// path with its source now, or `None` for a module taken out of the document.
-pub type ModuleChanges = Vec<(String, Option<Rc<str>>)>;
+pub type ModuleChanges = Vec<(String, Option<Arc<str>>)>;
 
 /// Evaluates a document: `modules` are the document's transformed ES modules by path, `entry` the
 /// one whose default export is the document. Every module runs in a new engine; an
@@ -502,10 +508,9 @@ pub fn evaluate_with_host(
     product: &'static dyn ProductModules,
     modules: ModuleSources,
     entry: &str,
-    host: Option<Rc<dyn Host>>,
+    host: Option<Arc<dyn Host>>,
 ) -> Result<Evaluated, ScriptError> {
-    Live::start(product, modules, entry, Rc::new(RefCell::new(host)))
-        .map(|(_, evaluated)| evaluated)
+    Live::start(product, modules, entry, Arc::new(Mutex::new(host))).map(|(_, evaluated)| evaluated)
 }
 
 /// Reads the document the entry module's namespace holds: its default export, an element or a
