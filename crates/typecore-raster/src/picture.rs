@@ -21,6 +21,7 @@ use crate::canvas::{
 };
 use crate::convert;
 use crate::error::RasterError;
+use crate::image_cache::compact;
 use crate::output::UndrawnPicture;
 
 impl Painter<'_> {
@@ -179,6 +180,7 @@ impl Painter<'_> {
         let pixmap = match premultiplied(image) {
             Ok(pixmap) => Arc::new(pixmap),
             Err(RasterError::Image(error)) => {
+                let error = compact(error);
                 self.decoded += 1;
                 self.failed.insert(key, error.clone());
                 if let Some((cache, k)) = cached {
