@@ -105,7 +105,9 @@ fn to_rgba<T: Copy>(samples: &[T], channels: usize, opaque: T) -> Vec<T> {
 }
 
 /// The RGBA samples of a progressive picture of `(width, height)`, row by row: the rows read
-/// before a cut and opaque black past it.
+/// before a cut and opaque black past it. The picture is decoded whole only within the pixel
+/// budget (the plan reduces any larger one), so the black rows are part of an output of at
+/// most the budget's pixels.
 fn progressive<T: Level>(
     reader: &mut Reader<Cursor<&[u8]>>,
     (width, height): (usize, usize),
@@ -211,16 +213,11 @@ fn read_rows<T: Level>(
                 Err(_) => break,
             }
         }
-        // Past a cut the picture is opaque black, as it is decoded whole.
-        let black: Vec<T> = [T::default(), T::default(), T::default(), T::MAX]
-            .iter()
-            .copied()
-            .cycle()
-            .take(plan.width as usize * 4)
-            .collect();
-        for _ in read..plan.height as usize {
-            rows.push(&black);
-        }
+        // Past a cut the picture is opaque black, as it is decoded whole: the rows the file
+        // does not hold are summed in closed form, so the work follows the reduced picture,
+        // not the height the header declares.
+        let black = [T::default(), T::default(), T::default(), T::MAX];
+        rows.push_repeated(black, (plan.height as usize).saturating_sub(read));
         return rows.finish();
     }
     let mut grid = Grid::new::<T>(plan);
