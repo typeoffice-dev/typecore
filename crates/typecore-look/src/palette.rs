@@ -131,6 +131,9 @@ pub struct Palette {
     pub hidden_plate: Color32,
     /// A zoomed page's scroll bars (viewer.md 「색」 스크롤 막대).
     pub scroll_thumb: Color32,
+    /// A pane's scroll thumb, drawn at rest while its rows run past it (viewer.md 「색」 창 스크롤
+    /// 막대).
+    pub pane_scroll_thumb: Color32,
 }
 
 /// A colour that is a widget's value, not the theme's (the colour a picker holds), from its red,
@@ -214,6 +217,7 @@ pub const LIGHT: Palette = Palette {
     page_label: rgb(0x212121),
     hidden_plate: rgb(0xFFFFFF),
     scroll_thumb: rgb(0xC9C9C9),
+    pane_scroll_thumb: rgb(0xC9C9C9),
 };
 
 /// The dark theme: the colours measured from PowerPoint for Mac in the dark appearance where a
@@ -285,6 +289,7 @@ pub const DARK: Palette = Palette {
     page_label: rgb(0xFFFFFF),
     hidden_plate: rgb(0x2B2B2B),
     scroll_thumb: rgb(0x5A5A5A),
+    pane_scroll_thumb: rgb(0x9E9E9E),
 };
 
 impl Palette {
