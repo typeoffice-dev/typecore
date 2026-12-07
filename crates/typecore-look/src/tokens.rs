@@ -185,6 +185,18 @@ pub mod icon {
     pub const S48: u16 = 48;
 }
 
+/// A scroll area's thumb while its content runs past it, shown at rest as PowerPoint 16.114's
+/// 도형 서식 pane shows it (measured: 9 pt wide, 4 pt from the area's right edge; mockup
+/// `.sbar-mark`).
+pub mod scroll {
+    /// The thumb's width.
+    pub const WIDTH: f32 = 9.0;
+    /// The space between the thumb and the area's edge.
+    pub const MARGIN: f32 = 4.0;
+    /// How much darker the thumb is drawn under the pointer, as a multiple of its rest opacity.
+    pub const HOVER_DARKEN: f32 = 1.6;
+}
+
 /// Popovers and the light menu (viewer.md 「위젯」 팝오버와 메뉴; mockup `.vw-pop`, `.vw-ddm`).
 pub mod popover {
     use egui::{Color32, Margin, Shadow};
