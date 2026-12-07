@@ -9,11 +9,13 @@ use egui::{
 use typecore_apphost::appearance::Appearance;
 use typecore_l10n::{Key, Localizer, ScreenText};
 
-use super::{Checkbox, describe, name};
+use super::{Button, Checkbox, Dropdown, describe, name};
 use crate::Look;
 use crate::fonts::bold;
 use crate::form::Form;
-use crate::keys::{LOOK_DARK_MODE_OFF, LOOK_GROUP_PERSONAL};
+use crate::keys::{
+    LOOK_DARK_MODE_OFF, LOOK_GROUP_PERSONAL, LOOK_GROUP_START, LOOK_RECENT_CLEAR, LOOK_STARTUP,
+};
 use crate::palette::colors;
 use crate::tokens::settings::*;
 use crate::tokens::{LINE_WIDTH, PROSE_WIDTH, text};
@@ -279,6 +281,116 @@ impl<'a> AppearanceGroup<'a> {
                 .description(l10n.text(self.description))
                 .checkbox(ui, look, &mut on);
             toggled.changed().then(|| Appearance::dark_mode_off(on))
+        })
+    }
+}
+
+/// What [`StartGroup`] was asked this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartPick {
+    /// 「시작할 때」 chosen: the document opened last (`true`) or the start page.
+    Startup { last: bool },
+    /// 「최근 … 수」 chosen: the count of recent documents listed.
+    RecentCount(usize),
+    /// 「목록 지우기」 pressed.
+    ClearRecent,
+}
+
+/// 「시작」, as the viewer's settings and the editor's options both draw it: 「시작할 때」 (the
+/// start page or the document opened last), the count of recent documents the start page lists
+/// with 「목록 지우기」 beside it, and the rows a product adds after them. The two choices of
+/// 「시작할 때」 and the count's name and description are the product's words.
+#[derive(Debug)]
+pub struct StartGroup<'a> {
+    look: &'a Look,
+    l10n: &'a Localizer,
+    last: bool,
+    choices: [ScreenText; 2],
+    count: usize,
+    counts: &'a [usize],
+    count_name: ScreenText,
+    count_description: ScreenText,
+}
+
+impl<'a> StartGroup<'a> {
+    /// The group showing whether the document opened last opens at start (`last`), named
+    /// `start_page` and `last_document`, and the `count` of recent documents among `counts`,
+    /// its row named `count_name` and described by `count_description`.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        look: &'a Look,
+        l10n: &'a Localizer,
+        last: bool,
+        start_page: ScreenText,
+        last_document: ScreenText,
+        count: usize,
+        counts: &'a [usize],
+        count_name: ScreenText,
+        count_description: ScreenText,
+    ) -> Self {
+        StartGroup {
+            look,
+            l10n,
+            last,
+            choices: [start_page, last_document],
+            count,
+            counts,
+            count_name,
+            count_description,
+        }
+    }
+
+    /// Draws the group, then `more` (the product's own rows of the group); what was asked this
+    /// frame and what `more` returned.
+    pub fn show<R>(self, ui: &mut Ui, more: impl FnOnce(&mut Ui) -> R) -> (Option<StartPick>, R) {
+        let (look, l10n) = (self.look, self.l10n);
+        SettingGroup::titled(l10n.text(LOOK_GROUP_START)).show(ui, |ui| {
+            let mut asked = None;
+            let name = l10n.text(LOOK_STARTUP);
+            let [start_page, last_document] = self.choices;
+            let options = vec![(false, start_page), (true, last_document)];
+            let (_, picked) = SettingRow::new(name.clone()).show(ui, |ui| {
+                Dropdown::new(
+                    look,
+                    name,
+                    options,
+                    usize::from(self.last),
+                    SETTING_VALUE_WIDTH,
+                )
+                .show(ui)
+            });
+            if let Some(last) = picked {
+                asked = Some(StartPick::Startup { last });
+            }
+            let options: Vec<(usize, ScreenText)> = self
+                .counts
+                .iter()
+                .map(|count| (*count, l10n.number(*count as f64, Some(0))))
+                .collect();
+            let at = self
+                .counts
+                .iter()
+                .position(|count| *count == self.count)
+                .unwrap_or(0);
+            let name = self.count_name;
+            let (_, (picked, clear)) = SettingRow::new(name.clone())
+                .description(self.count_description)
+                .show(ui, |ui| {
+                    let picked =
+                        Dropdown::new(look, name, options, at, NUMBER_DROPDOWN_WIDTH).show(ui);
+                    let clear = ui
+                        .add(Button::secondary(look, l10n.text(LOOK_RECENT_CLEAR)))
+                        .clicked();
+                    (picked, clear)
+                });
+            if let Some(count) = picked {
+                asked = Some(StartPick::RecentCount(count));
+            }
+            if clear {
+                asked = Some(StartPick::ClearRecent);
+            }
+            (asked, more(ui))
         })
     }
 }

@@ -52,6 +52,8 @@ use typecore_look::about::License;
 use typecore_look::widgets::{
     AboutCard, AppearanceGroup, Crumb, LicenseRow, LicenseTable, PageTitle, SettingGroup,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use typecore_look::widgets::{StartGroup, StartPick};
 
 /// What the user did on a page of the settings.
 #[derive(Debug)]
@@ -274,64 +276,38 @@ pub trait SettingsUiCore: AppHooks {
     fn start_rows(&self, ui: &mut Ui, intents: &mut Vec<Intent>) {
         let texts = self.app().texts;
         use crate::settings::RECENT_COUNTS;
-        use typecore_look::tokens::settings::NUMBER_DROPDOWN_WIDTH;
 
         let (look, l10n) = (&self.app().look, &self.app().l10n);
-        SettingGroup::titled(l10n.text(keys::APP_SETTINGS_GROUP_START)).show(ui, |ui| {
-            let name = l10n.text(keys::APP_SETTINGS_STARTUP);
-            let options = vec![
-                (
-                    Startup::StartPage,
-                    l10n.text(keys::APP_SETTINGS_STARTUP_START_PAGE),
-                ),
-                (
-                    Startup::LastDocument,
-                    l10n.text(texts.settings_startup_last),
-                ),
-            ];
-            let chosen = usize::from(self.app_settings().startup() == Startup::LastDocument);
-            let (_, picked) = SettingRow::new(name.clone()).show(ui, |ui| {
-                Dropdown::new(look, name, options, chosen, SETTING_VALUE_WIDTH).show(ui)
-            });
-            if let Some(startup) = picked {
-                intents.push(Intent::Startup(startup));
-            }
-            let name = l10n.text(texts.settings_recent_count);
-            let options: Vec<(usize, _)> = RECENT_COUNTS
-                .iter()
-                .map(|count| (*count, l10n.number(*count as f64, Some(0))))
-                .collect();
-            let chosen = RECENT_COUNTS
-                .iter()
-                .position(|count| *count == self.app_settings().recent_count())
-                .unwrap_or(0);
-            let (_, (picked, clear)) = SettingRow::new(name.clone())
-                .description(l10n.text(texts.settings_recent_count_description))
-                .show(ui, |ui| {
-                    let picked =
-                        Dropdown::new(look, name, options, chosen, NUMBER_DROPDOWN_WIDTH).show(ui);
-                    let clear = ui
-                        .add(Button::secondary(
-                            look,
-                            l10n.text(keys::APP_SETTINGS_RECENT_CLEAR),
-                        ))
-                        .clicked();
-                    (picked, clear)
-                });
-            if let Some(count) = picked {
-                intents.push(Intent::RecentCount(count));
-            }
-            if clear {
-                intents.push(Intent::ClearRecent);
-            }
+        let group = StartGroup::new(
+            look,
+            l10n,
+            self.app_settings().startup() == Startup::LastDocument,
+            l10n.text(keys::APP_SETTINGS_STARTUP_START_PAGE),
+            l10n.text(texts.settings_startup_last),
+            self.app_settings().recent_count(),
+            &RECENT_COUNTS,
+            l10n.text(texts.settings_recent_count),
+            l10n.text(texts.settings_recent_count_description),
+        );
+        let (asked, auto_apply) = group.show(ui, |ui| {
             let mut on = self.app_settings().auto_apply();
             SettingRow::new(l10n.text(keys::APP_SETTINGS_AUTO_APPLY))
                 .description(l10n.text(keys::APP_SETTINGS_AUTO_APPLY__DESCRIPTION))
                 .checkbox(ui, look, &mut on);
-            if on != self.app_settings().auto_apply() {
-                intents.push(Intent::AutoApply(on));
-            }
+            on
         });
+        match asked {
+            Some(StartPick::Startup { last }) => intents.push(Intent::Startup(match last {
+                true => Startup::LastDocument,
+                false => Startup::StartPage,
+            })),
+            Some(StartPick::RecentCount(count)) => intents.push(Intent::RecentCount(count)),
+            Some(StartPick::ClearRecent) => intents.push(Intent::ClearRecent),
+            None => {}
+        }
+        if auto_apply != self.app_settings().auto_apply() {
+            intents.push(Intent::AutoApply(auto_apply));
+        }
     }
 
     /// The settings page at `section`, over the whole window.

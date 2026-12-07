@@ -29,7 +29,9 @@ use typecore_l10n::{Args, Key, Language, Localizer, ScreenText};
 use typecore_look::form::{Form, InputKind};
 use typecore_look::tokens::window::{TITLE_MENU_GAP, WINDOW_BUTTONS_WIDTH};
 use typecore_look::widgets::page::{info_page, info_page_with_side};
-use typecore_look::widgets::{AboutCard, AppearanceGroup, Crumb, LicenseRow, LicenseTable};
+use typecore_look::widgets::{
+    AboutCard, AppearanceGroup, Crumb, LicenseRow, LicenseTable, StartGroup, StartPick,
+};
 use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
     DialogKind, DialogSpec, Drawer, Edge, FindField, Label, ListSection, MenuItem, MenuKind,
@@ -1060,6 +1062,48 @@ fn appearance_group_snapshot() {
             });
     });
     finish(&mut h, "appearance_group");
+}
+
+/// 「시작」 with the start page chosen and ten recent presentations, then with the last
+/// presentation chosen and five, a row of the product's own after it; pressing 「목록 지우기」
+/// asks for the list to be cleared.
+#[test]
+fn start_group_snapshot() {
+    let pressed = Rc::new(Cell::new(None));
+    let seen = Rc::clone(&pressed);
+    let mut h = harness(1000.0, 330.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Frame::new()
+            .fill(colors(ui).panel)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (last, count) in [(false, 10), (true, 5)] {
+                    let group = StartGroup::new(
+                        look,
+                        l10n,
+                        last,
+                        l10n.text(Key::message("w-start-page")),
+                        l10n.text(Key::message("w-last-presentation")),
+                        count,
+                        &[5, 10, 20],
+                        l10n.text(Key::message("w-recent-count")),
+                        l10n.text(Key::message("w-recent-count-description")),
+                    );
+                    // Each group under its own id, as a page draws one of them.
+                    let (asked, ()) = ui.push_id(count, |ui| group.show(ui, |_| ())).inner;
+                    if asked.is_some() {
+                        seen.set(asked);
+                    }
+                }
+            });
+    });
+    finish(&mut h, "start_group");
+    let clear = common::localizer(language()).text(keys::LOOK_RECENT_CLEAR);
+    h.get_all_by_label(clear.as_str()).next().unwrap().click();
+    h.run_steps(2);
+    assert_eq!(pressed.get(), Some(StartPick::ClearRecent));
 }
 
 /// The keyboard sheet's cards side by side, a long list of keys wrapping in its cap, a row of
@@ -2551,6 +2595,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ("settings_rows", &["SettingRow"]),
     ("setting_groups", &["SettingGroup", "SettingRow"]),
     ("appearance_group", &["AppearanceGroup"]),
+    ("start_group", &["StartGroup"]),
     ("settings_checkbox_rows", &["SettingRow", "Checkbox"]),
     ("side_menu", &["SideMenu", "WindowLayout"]),
     ("dropdown", &["Dropdown", "MenuItem", "menu_frame"]),
@@ -2915,6 +2960,7 @@ fn every_gallery_frame_fits_in_every_language() {
         ("settings_rows_snapshot", settings_rows_snapshot),
         ("setting_groups_snapshot", setting_groups_snapshot),
         ("appearance_group_snapshot", appearance_group_snapshot),
+        ("start_group_snapshot", start_group_snapshot),
         (
             "settings_checkbox_rows_snapshot",
             settings_checkbox_rows_snapshot,

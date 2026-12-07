@@ -12,17 +12,11 @@ app-settings-section-about = About
 
 app-settings-group-language = Language
 
-app-settings-group-start = Start
-
 app-settings-language-restart = The open and save dialogs use the new language after the app restarts.
 
 app-settings-language-system = Use system language ({ $name })
 
-app-settings-startup = On startup
-
 app-settings-startup-start-page = Show the start page
-
-app-settings-recent-clear = Clear List
 
 app-settings-auto-apply = Reload automatically when the file changes
     .description = Shows the file again as soon as it changes. When off, click Reload.
