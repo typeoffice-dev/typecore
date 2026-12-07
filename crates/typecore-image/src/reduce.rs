@@ -161,6 +161,30 @@ impl<T: Level> Rows<T> {
         }
     }
 
+    /// Adds `count` input rows of the one pixel `px`, as many pushes of such a row would, in
+    /// work that grows with the output's rows, not the input's: each output row's share of
+    /// them is summed once. Rows past the picture's last are ignored.
+    pub(crate) fn push_repeated(&mut self, px: [T; 4], count: usize) {
+        let mut left = count.min(self.height - self.seen);
+        while left > 0 {
+            let room = (1usize << self.shift) - self.filled;
+            let n = left.min(room);
+            let rows = u32::try_from(n).unwrap_or(u32::MAX);
+            for ox in 0..self.out_width {
+                let pixels = covered(self.width, ox, self.shift) * rows;
+                for (sum, sample) in self.sums[ox * 4..ox * 4 + 4].iter_mut().zip(px) {
+                    *sum += sample.wide() * pixels;
+                }
+            }
+            self.seen += n;
+            self.filled += n;
+            left -= n;
+            if self.filled == 1 << self.shift || self.seen == self.height {
+                self.flush();
+            }
+        }
+    }
+
     fn flush(&mut self) {
         let rows = u32::try_from(self.filled).unwrap_or(u32::MAX);
         for ox in 0..self.out_width {
