@@ -46,7 +46,7 @@ use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
 use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
-use typecore_script::{Evaluated, Evaluator, ModuleChanges, ModuleSources};
+use typecore_script::{Evaluated, Evaluator, ModuleChanges, ModuleSources, Spare, SpareRequest};
 
 use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
 use crate::product::{BuildRequest, InputKind, Product, ProductInputs};
@@ -78,6 +78,9 @@ pub struct Work {
     pub modules_handed: u64,
     /// Unit modules a preview evaluated as their stand-ins and not as written.
     pub modules_stubbed: u64,
+    /// Spare engines taken in place of the kept one, started away from the edits
+    /// ([`Memo::take_spare`]).
+    pub spares_taken: u64,
     /// Evaluations that ran every module on a new engine; the others ran again only the
     /// modules an edit reached.
     pub full_evaluations: u64,
@@ -291,6 +294,10 @@ pub struct Memo {
     /// Whether the engine kept holds the modules the last build linked, as it read them: the
     /// next build told which modules changed hands it those alone.
     modules_held: bool,
+    /// Whether the engine kept is a spare taken since the last build ([`Memo::take_spare`]):
+    /// started from the modules and data as they were when it was asked for, so the next
+    /// evaluation compares every module and runs again every module reading a data file.
+    spare_taken: bool,
     /// What the last build evaluated, the app font set it measured with, and what it built.
     last: Option<Last>,
     /// The faces of the fonts under `fonts/` and of the embedded parts, by content.
@@ -327,6 +334,7 @@ impl Memo {
             transformed: TransformCache::new(author.components),
             evaluator: Evaluator::new(inputs.modules()),
             modules_held: false,
+            spare_taken: false,
             modules: Arc::new(ModuleIndexes::new(author)),
             product,
             inputs,
@@ -549,7 +557,10 @@ impl Memo {
         // Told which modules changed, of modules the engine kept on holds as the last
         // evaluation read them, the evaluation is handed those alone. A build that ends before
         // it evaluates leaves the engine holding modules older than the next build's changes.
-        let engine_holds = std::mem::take(&mut self.modules_held) && self.evaluator.holds_modules();
+        let spare_taken = std::mem::take(&mut self.spare_taken);
+        let engine_holds = std::mem::take(&mut self.modules_held)
+            && !spare_taken
+            && self.evaluator.holds_modules();
         let modules = match hint.as_ref().filter(|_| engine_holds) {
             Some(changed) => self
                 .transformed
@@ -619,7 +630,13 @@ impl Memo {
         let reuse = self.transformed.stateless();
         self.evaluator
             .set_host(Some(Arc::new(DataHost(Arc::clone(&store)))));
-        let again = readers(&sites, &data_changed);
+        let again = if spare_taken {
+            readers(&sites, &wanted.iter().map(|(p, _)| p.clone()).collect())
+        } else {
+            readers(&sites, &data_changed)
+        };
+        // A spare engine is compared module by module with what the build linked.
+        let hint = hint.filter(|_| !spare_taken);
         let handed = match modules {
             Handed::Changes(changes) => {
                 self.work.modules_handed += changes.len() as u64;
@@ -822,6 +839,36 @@ impl Memo {
         )
     }
 
+    /// Whether the engine kept, evaluating `entry`, nears the bound past which an edit starts a
+    /// new one, and an owner that runs long jobs starts a spare for it
+    /// ([`Memo::spare_request`]); never while a variant overlays the modules.
+    pub fn wants_spare(&self, entry: &str) -> bool {
+        !self.overlaid && self.evaluator.wants_spare(entry)
+    }
+
+    /// The request that starts a spare engine with every module of `files`, whose entry is
+    /// `entry`, as the last build linked them: a long job its owner runs away from the edits
+    /// and hands back ([`Memo::take_spare`]).
+    ///
+    /// # Errors
+    ///
+    /// [`DocError`] where a module does not transform: the last build failed on it.
+    pub fn spare_request(
+        &mut self,
+        files: &dyn DocumentFiles,
+        entry: &str,
+    ) -> Result<SpareRequest, DocError> {
+        let modules = self.linked(files, files, entry, Some(&BTreeSet::new()))?;
+        Ok(self.evaluator.spare_request(modules, entry))
+    }
+
+    /// Takes `spare` in place of the engine kept: the next build evaluates on it, comparing
+    /// every module with the ones it was started from.
+    pub fn take_spare(&mut self, spare: Spare) {
+        self.evaluator.take_spare(spare);
+        self.spare_taken = true;
+    }
+
     /// Every module of `copies`, the module copies of `files`, transformed and linked.
     fn linked(
         &mut self,
@@ -888,6 +935,7 @@ impl Memo {
             modules_compared,
             faces_parsed: self.faces.parses(),
             full_evaluations: reuse.full,
+            spares_taken: reuse.spares,
             modules_rerun: reuse.modules_rerun,
             relinked_evaluations: reuse.relinked,
             elements_read: reuse.elements_read,
