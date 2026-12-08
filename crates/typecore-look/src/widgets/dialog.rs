@@ -2,8 +2,8 @@
 //! buttons at the bottom right, the primary one at the right end (viewer.md 「위젯」 대화상자 틀).
 
 use egui::{
-    Align, Align2, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, Rect, RichText, Sense,
-    Stroke, Ui, Vec2, Widget, accesskit, vec2,
+    Align, Align2, AreaState, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, Rect,
+    RichText, Sense, Stroke, Ui, Vec2, Widget, accesskit, vec2,
 };
 use typecore_l10n::ScreenText;
 
@@ -154,6 +154,11 @@ impl<'a> Dialog<'a> {
         let mut area = Modal::default_area(self.id).accessible_name(self.title.as_str());
         if sheet {
             area = area.anchor(Align2::CENTER_BOTTOM, Vec2::ZERO);
+        } else {
+            area = area.anchor(
+                Align2::CENTER_CENTER,
+                whole_point_offset(ctx, self.id, screen),
+            );
         }
         let modal = Modal::new(self.id)
             .area(area)
@@ -262,4 +267,16 @@ fn separator(ui: &mut Ui) {
         Stroke::new(LINE_WIDTH, colors(ui).line_soft),
     );
     ui.add_space(1.0);
+}
+
+/// How far a box centred in `screen` moves for its top left corner to stand on whole points,
+/// read from the size it had last frame (none the first): the position of a centred box of an
+/// odd size is half a point, which one pixel a point rounds one way and two pixels a point
+/// another, so its contents would stand half a point apart on the two screens.
+fn whole_point_offset(ctx: &Context, id: Id, screen: Rect) -> Vec2 {
+    let Some(size) = AreaState::load(ctx, id).and_then(|s| s.size) else {
+        return Vec2::ZERO;
+    };
+    let at = screen.center() - size / 2.0;
+    vec2(at.x.round() - at.x, at.y.round() - at.y)
 }
