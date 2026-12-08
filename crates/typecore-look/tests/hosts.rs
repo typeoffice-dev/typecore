@@ -269,3 +269,43 @@ fn a_dialog_opened_in_place_of_a_taller_one_takes_its_own_height() {
         "alone {alone}, in place of a taller dialog {replacing}"
     );
 }
+
+/// A dialog stands on whole points whatever the window's size: its contents are placed alike
+/// at one and at two pixels a point, where a centred box of an odd size would stand half a
+/// point off.
+#[test]
+fn a_dialog_stands_on_whole_points() {
+    for height in [700.0, 701.0] {
+        for ppp in [1.0, 2.0] {
+            let mut h = Harness::builder()
+                .with_theme(Theme::Light)
+                .with_size(vec2(1000.0, height))
+                .with_pixels_per_point(ppp)
+                .build_ui_state(draw, {
+                    State {
+                        look: Look::new(),
+                        app: common::app_fonts(),
+                        l10n: common::localizer(Language::Korean),
+                        bars: MessageHost::default(),
+                        dialogs: DialogHost::default(),
+                        bar_outcomes: Vec::new(),
+                        dialog_outcomes: Vec::new(),
+                    }
+                });
+            h.state_mut().dialogs.open(Export {
+                hidden: false,
+                asked: 0,
+            });
+            h.run();
+            let at = h
+                .get_by_role_and_label(Role::Dialog, copy(&h.state().l10n, "w-export").as_str())
+                .rect()
+                .min;
+            assert_eq!(
+                (at.x.fract(), at.y.fract()),
+                (0.0, 0.0),
+                "window height {height}, {ppp} pixels a point: {at:?}"
+            );
+        }
+    }
+}
