@@ -190,7 +190,7 @@ usvg = { version = "0.48", default-features = false, features = ["text"] }
 pdf-writer = "0.15"
 subsetter = { version = "0.2", default-features = false }
 miniz_oxide = "0.9"
-taffy = { version = "0.15", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "content_size", "detailed_layout_info", "parse"] }
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "content_size", "detailed_layout_info", "parse"] }
 egui = "0.38"
 eframe = "0.38"
 egui_kittest = "0.38"
