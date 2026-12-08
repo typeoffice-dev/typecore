@@ -2,6 +2,8 @@
 //! and the element by its component and its words, with no file name or source position. The
 //! product places a build's diagnostics ([`Product::place`](crate::Product::place)).
 
+use std::sync::Arc;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 use typecore_registry::Diagnostic;
@@ -36,9 +38,10 @@ pub struct DiagnosticPlace {
     pub element: Option<ElementDescription>,
 }
 
-/// A diagnostic and where it stands.
+/// A diagnostic and where it stands. The diagnostic is the one the check found, shared: placing
+/// a check's diagnostics copies none of them.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct PlacedDiagnostic {
-    pub diagnostic: Diagnostic,
+    pub diagnostic: Arc<Diagnostic>,
     pub place: DiagnosticPlace,
 }

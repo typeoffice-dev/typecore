@@ -27,6 +27,7 @@ use typecore_model::linked::LinkedSource;
 use typecore_package::deferred::PackageOrigin;
 use typecore_package::{ReadLimits, Unlocking};
 use typecore_registry::BuildProgress;
+use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::part::PartChanges;
 use typecore_registry::steps::block_on;
 use typecore_registry::variants::VariantChoices;
@@ -715,7 +716,8 @@ impl Session {
         let Some(problem) = &self.problem else {
             return Vec::new();
         };
-        let diagnostics = problem.diagnostics();
+        let diagnostics: Vec<Arc<Diagnostic>> =
+            problem.diagnostics().into_iter().map(Arc::new).collect();
         match self.evaluated() {
             Some(evaluated) => self.memo.product().place(&evaluated.root, &diagnostics),
             None => diagnostics

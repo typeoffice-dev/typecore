@@ -74,7 +74,7 @@ pub trait Product: Send + Sync + 'static {
 
     /// Each of `diagnostics` with where it stands in the evaluated tree `root` (a build that
     /// failed keeps it), in the order given.
-    fn place(&self, root: &Node, diagnostics: &[Diagnostic]) -> Vec<PlacedDiagnostic>;
+    fn place(&self, root: &Node, diagnostics: &[Arc<Diagnostic>]) -> Vec<PlacedDiagnostic>;
 }
 
 /// What a changed file is to the product's inputs, beside modules, fonts and variant files,
