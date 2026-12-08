@@ -301,6 +301,12 @@ impl TextField<'_> {
                 true => Align2::LEFT_TOP,
                 false => Align2::LEFT_CENTER,
             });
+        // A one-line field in a box its place sets fills the box, so its text stands in the
+        // box's middle (the animation pane's fields, mockup `.vae-field`: `align-items: center`).
+        let edit = match (multiline, self.box_height) {
+            (false, Some(_)) => edit.min_size(vec2(0.0, inner.height())),
+            _ => edit,
+        };
         let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
         let output = child.add_enabled_ui(self.enabled, |ui| edit.show(ui)).inner;
         let mut response = output.response.response.on_hover_cursor(CursorIcon::Text);
