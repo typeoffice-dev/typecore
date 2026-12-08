@@ -34,6 +34,7 @@ w-password = Password
 w-pdf-file-name = File name
 w-pdf-hidden = Include hidden slides (1 slide)
 w-pdf-note = Exports 5 slides, one to a page. Text can be selected and found in the PDF.
+w-close-pane = Close pane
 w-cancel = Cancel
 w-export-button = Export
 w-black = Black Screen

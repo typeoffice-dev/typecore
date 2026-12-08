@@ -246,6 +246,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: ".bs-page as backstage places it",
     },
     CatalogueEntry {
+        widget: "PaneClose",
+        parts: &[],
+        mockup: ".pane-h .x (template.html), the close button of a pane's header",
+    },
+    CatalogueEntry {
         widget: "PageTitle",
         parts: &[],
         mockup: ".bs-page h3 (vwSettings, backstage)",

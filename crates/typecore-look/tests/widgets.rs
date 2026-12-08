@@ -35,10 +35,10 @@ use typecore_look::widgets::{
 use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
     DialogKind, DialogSpec, Drawer, Edge, FindField, Label, ListSection, MenuItem, MenuKind,
-    MessageBar, MessageHost, MessageKind, Notice, PageTitle, PopoverHost, RecentEntry, RecentKind,
-    RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList, SettingGroup,
-    SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction, StartPage,
-    StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
+    MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose, PopoverHost, RecentEntry,
+    RecentKind, RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList,
+    SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction,
+    StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
     ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
     ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items, focus_ring, focus_shown,
     light_submenu, list_heading, menu_frame, menu_separator, report_frame, rule, scrolled,
@@ -2628,6 +2628,7 @@ const GALLERY: &[(&str, &[&str])] = &[
         &["info_page_with_side", "SettingRow", "Label"],
     ),
     ("page_title", &["info_page", "PageTitle", "Label"]),
+    ("pane_close", &["PaneClose"]),
     (
         "window_layout",
         &[
@@ -2775,6 +2776,37 @@ fn info_page_with_a_side_column_snapshot() {
         );
     });
     finish(&mut h, "info_page_side");
+}
+
+/// A pane header's close button, and the same button under the pointer, which darkens it.
+#[test]
+fn pane_close_snapshot() {
+    let mut h = harness(120.0, 42.0, 1.0, |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Frame::new()
+            .fill(colors(ui).panel)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    ui.add(PaneClose::new(look, copy(l10n, "w-close-pane")));
+                    ui.add(PaneClose::new(look, copy(l10n, "w-cancel")));
+                });
+            });
+    });
+    let (hovered, plain) = {
+        let l10n = &h.state().l10n;
+        (copy(l10n, "w-cancel"), copy(l10n, "w-close-pane"))
+    };
+    let at = h.get_by_label(hovered.as_str()).rect().center();
+    h.hover_at(at);
+    h.run();
+    assert_eq!(
+        h.get_by_label(plain.as_str()).rect().size(),
+        vec2(PaneClose::SIDE, PaneClose::SIDE)
+    );
+    finish(&mut h, "pane_close");
 }
 
 /// An information page's title above its first paragraph.
@@ -2989,6 +3021,7 @@ fn every_gallery_frame_fits_in_every_language() {
             info_page_with_a_side_column_snapshot,
         ),
         ("page_title_snapshot", page_title_snapshot),
+        ("pane_close_snapshot", pane_close_snapshot),
         ("crumb_snapshot", crumb_snapshot),
         ("about_card_snapshot", about_card_snapshot),
         ("license_table_snapshot", license_table_snapshot),

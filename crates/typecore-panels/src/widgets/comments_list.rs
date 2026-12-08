@@ -2,13 +2,14 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Label as EguiLabel,
-    Layout, Margin, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, vec2,
+    Layout, Margin, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
+    vec2,
 };
 use typecore_l10n::ScreenText;
 use typecore_look::fonts::bold;
 use typecore_look::palette::colors;
 use typecore_look::tokens::LINE_WIDTH;
-use typecore_look::widgets::{Button, TextField, ToolbarButton};
+use typecore_look::widgets::{Button, PaneClose, TextField};
 use typecore_look::{Icon, Look};
 
 /// One thread of the comments pane: its comment's author, date and place, its text and its
@@ -83,10 +84,13 @@ pub struct CommentsList<'a> {
     writing: Option<CommentWriting<'a>>,
 }
 
-/// The pane's padding, its header's text size, the space under the buttons, a card's padding,
+/// The pane's padding, its header's padding above and below its row (the close button's
+/// height) and its text size, the space under the buttons, a card's padding,
 /// the space between cards, the space above a draft's field and above its buttons, and the
 /// avatar's side (mockup `.pn-pane`, `.pane-h`, `vgComments`, `.pn-th`, `.mn-card`, `.pn-av`).
 const PANE_PADDING: f32 = 14.0;
+const HEADER_PADDING_TOP: f32 = 12.0;
+const HEADER_PADDING_BOTTOM: f32 = 8.0;
 const HEADER_TEXT: f32 = 14.0;
 const BUTTONS_GAP: f32 = 10.0;
 const CARD_PADDING: f32 = 10.0;
@@ -145,7 +149,7 @@ impl<'a> CommentsList<'a> {
         // Without its header the content starts at the host's header line: the buttons stand
         // right under it, as under `.pane-h`.
         let top = match self.header {
-            true => PANE_PADDING,
+            true => HEADER_PADDING_TOP,
             false => 0.0,
         };
         Frame::new()
@@ -155,21 +159,28 @@ impl<'a> CommentsList<'a> {
             })
             .show(ui, |ui| {
                 if self.header {
-                    ui.horizontal(|ui| {
-                        let title = RichText::new(self.title.as_str())
-                            .size(HEADER_TEXT)
-                            .family(bold())
-                            .color(p.ink);
-                        ui.add(EguiLabel::new(title).selectable(false));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let close =
-                                ToolbarButton::icon_only(self.look, Icon::Dismiss, self.close);
-                            if ui.add(close).clicked() {
-                                answer = Some(CommentsAnswer::Close);
-                            }
-                        });
+                    // The row is the close button's height; the title stands in its middle
+                    // however tall its line is, as `.pane-h` centres it.
+                    let (row, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), PaneClose::SIDE),
+                        Sense::hover(),
+                    );
+                    let mut row = ui.new_child(
+                        UiBuilder::new()
+                            .max_rect(row)
+                            .layout(Layout::left_to_right(Align::Center)),
+                    );
+                    let title = RichText::new(self.title.as_str())
+                        .size(HEADER_TEXT)
+                        .family(bold())
+                        .color(p.ink);
+                    row.add(EguiLabel::new(title).selectable(false));
+                    row.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(PaneClose::new(self.look, self.close)).clicked() {
+                            answer = Some(CommentsAnswer::Close);
+                        }
                     });
-                    ui.add_space(CARD_GAP);
+                    space(ui, HEADER_PADDING_BOTTOM);
                 }
                 let mut draft = None;
                 ui.horizontal(|ui| {
@@ -190,7 +201,7 @@ impl<'a> CommentsList<'a> {
                         answer = Some(CommentsAnswer::Next);
                     }
                 });
-                ui.add_space(BUTTONS_GAP);
+                space(ui, BUTTONS_GAP);
                 ScrollArea::vertical()
                     .id_salt("typecore-panels comments")
                     .auto_shrink(false)
@@ -211,6 +222,12 @@ impl<'a> CommentsList<'a> {
             });
         answer
     }
+}
+
+/// Space of `gap` points between the item before and the next, the layout's own spacing counted
+/// in.
+fn space(ui: &mut Ui, gap: f32) {
+    ui.add_space(gap - ui.spacing().item_spacing.y);
 }
 
 /// The card of the comment being written; what was pressed in it.
