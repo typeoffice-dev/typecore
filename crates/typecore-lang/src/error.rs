@@ -248,3 +248,33 @@ impl fmt::Display for QueryError {
 }
 
 impl Error for QueryError {}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json, to_value};
+    use typecore_registry::{Code, Diagnostic, Measured, Severity};
+
+    use super::CheckReport;
+
+    /// A report writes its shared diagnostics as the diagnostics themselves: the JSON a reader
+    /// gets is the one a list of owned diagnostics writes.
+    #[test]
+    fn a_report_writes_its_shared_diagnostics_as_plain_diagnostics() {
+        let diagnostics = vec![
+            Diagnostic::new(Code::ValueInvalid, "bad value"),
+            Diagnostic {
+                severity: Severity::Info,
+                ..Diagnostic::new(Code::SlideTitleDuplicate, "the same title")
+            },
+        ];
+        let report = CheckReport::new(diagnostics.clone(), Measured::Estimate, None);
+        let written = to_value(&report).expect("a report writes");
+        let owned: Vec<Value> = diagnostics
+            .iter()
+            .map(|d| to_value(d).expect("a diagnostic writes"))
+            .collect();
+        assert_eq!(written["diagnostics"], Value::Array(owned));
+        assert_eq!(written["errors"], json!(report.errors));
+        assert_eq!(written["infos"], json!(1));
+    }
+}
