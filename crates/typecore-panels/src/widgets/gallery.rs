@@ -349,34 +349,40 @@ fn the_comments_list_without_its_header_keeps_its_steps_and_cards() {
 }
 
 /// The buttons stand where the mockup puts them: without the list's own header, right under
-/// the host's header line (`vgComments`: no padding above them); a draft's place line follows
-/// its author's row with no space between (`.mn-card .pn-at`).
+/// the host's header line (`vgComments`: no padding above them), and under its own header 38
+/// points down (`.pane-h`: 12 above, the 18 point close button's row, 8 below); a draft's place
+/// line follows its author's row with no space between (`.mn-card .pn-at`).
 #[test]
 fn the_comments_buttons_and_the_draft_stand_where_the_mockup_puts_them() {
-    let origin = Rc::new(Cell::new(f32::NAN));
-    let o = origin.clone();
-    let h = harness(320.0, 420.0, move |ui, s| {
-        o.set(ui.cursor().top());
-        let text = |key: &'static str| s.l10n.text(Key::message(key));
-        let list = CommentsList::new(
-            &s.look,
-            text("panels-comments-pane-name"),
-            text("panels-comments-close"),
-            [
-                text("panels-comments-previous"),
-                text("panels-comments-next"),
-            ],
-            &[],
-            None,
-        );
-        list.headless().show(ui);
-    });
-    let previous = h
-        .state()
-        .l10n
-        .text(Key::message("panels-comments-previous"));
-    let top = h.get_by_label(previous.as_str()).rect().top() - origin.get();
-    assert_eq!(top, 0.0, "the buttons' top under the host's header");
+    for (headless, want) in [(true, 0.0), (false, 38.0)] {
+        let origin = Rc::new(Cell::new(f32::NAN));
+        let o = origin.clone();
+        let h = harness(320.0, 420.0, move |ui, s| {
+            o.set(ui.cursor().top());
+            let text = |key: &'static str| s.l10n.text(Key::message(key));
+            let list = CommentsList::new(
+                &s.look,
+                text("panels-comments-pane-name"),
+                text("panels-comments-close"),
+                [
+                    text("panels-comments-previous"),
+                    text("panels-comments-next"),
+                ],
+                &[],
+                None,
+            );
+            match headless {
+                true => list.headless().show(ui),
+                false => list.show(ui),
+            };
+        });
+        let previous = h
+            .state()
+            .l10n
+            .text(Key::message("panels-comments-previous"));
+        let top = h.get_by_label(previous.as_str()).rect().top() - origin.get();
+        assert_eq!(top, want, "the buttons' top, headless {headless}");
+    }
     let mut draft = "12%는 잠정치인가요?".to_owned();
     let h = harness(320.0, 420.0, move |ui, s| {
         writing_pane(ui, s, &mut draft, &mut Vec::new());

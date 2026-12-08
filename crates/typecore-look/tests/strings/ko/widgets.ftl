@@ -34,6 +34,7 @@ w-password = 암호
 w-pdf-file-name = 파일 이름
 w-pdf-hidden = 숨긴 슬라이드 포함 (슬라이드 1개)
 w-pdf-note = 슬라이드 5장을 한 쪽에 한 장씩 내보냅니다. 글자는 PDF에서 선택하고 찾을 수 있습니다.
+w-close-pane = 창 닫기
 w-cancel = 취소
 w-export-button = 내보내기
 w-black = 검은 화면
