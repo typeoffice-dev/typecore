@@ -55,6 +55,8 @@ mod draft;
 mod kept;
 mod preview;
 mod source_index;
+#[cfg(not(target_arch = "wasm32"))]
+mod spare;
 pub use baking::BAKE_THREADS;
 #[cfg(not(target_arch = "wasm32"))]
 use baking::Baking;
@@ -225,6 +227,10 @@ pub struct Session {
     /// none in the browser, where no thread computes them.
     #[cfg(not(target_arch = "wasm32"))]
     baking: Baking,
+    /// The spare script engine started away from the edits, or held for the next one; none in
+    /// the browser, where the edit past the bound starts the engine itself.
+    #[cfg(not(target_arch = "wasm32"))]
+    spares: spare::Spares,
 }
 
 /// What a session is opened for, fixed before its first build.
@@ -299,6 +305,8 @@ impl Session {
             draft: None,
             #[cfg(not(target_arch = "wasm32"))]
             baking: Baking::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            spares: spare::Spares::default(),
         }
     }
 
@@ -1642,6 +1650,8 @@ impl Session {
             .as_ref()
             .zip(self.memo.kept())
             .is_some_and(|(shown, kept)| self.product.same_build(shown, kept));
+        #[cfg(not(target_arch = "wasm32"))]
+        self.take_spare();
         match self
             .memo
             .build_variant_stepping(
@@ -1657,6 +1667,8 @@ impl Session {
                 let fresh = fresh_known.then(|| self.product.fresh_parts(&self.memo).to_vec());
                 self.take_built(built, fresh.as_deref());
                 self.take_bakes(true);
+                #[cfg(not(target_arch = "wasm32"))]
+                self.start_spare();
             }
             Err(e) => {
                 self.problem = Some(e);

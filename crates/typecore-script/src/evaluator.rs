@@ -400,7 +400,44 @@ pub struct Reuse {
     /// it kept, by the evaluations that relinked it; an element made before every call made
     /// again, or holding none of them, is passed over unwalked.
     pub elements_walked: u64,
+    /// Spare engines taken in place of the kept one ([`Evaluator::take_spare`]).
+    pub spares: u64,
 }
+
+/// A new engine with a document's modules evaluated in it, started away from the edits
+/// ([`SpareRequest::start`]), for an evaluator to take in place of its kept engine before that
+/// engine's superseded module instances pass their bound ([`Evaluator::take_spare`]).
+pub struct Spare {
+    live: Live,
+}
+
+/// What starting a spare engine reads, taken from an evaluator while its superseded module
+/// instances near their bound ([`Evaluator::spare_request`]): the modules of the document as
+/// linked now, its entry and the host its data reads go to. It holds no reference into the
+/// evaluator, so the long start runs wherever its owner runs long jobs.
+pub struct SpareRequest {
+    product: &'static dyn ProductModules,
+    modules: ModuleSources,
+    entry: String,
+    host: HostSlot,
+}
+
+impl SpareRequest {
+    /// The new engine, every module of the request evaluated in it.
+    ///
+    /// # Errors
+    ///
+    /// The [`ScriptError`] the evaluation gave; the evaluator then starts anew in an edit, as
+    /// it does without a spare.
+    pub fn start(self) -> Result<Spare, ScriptError> {
+        let (live, _) = Live::start(self.product, self.modules, &self.entry, self.host)?;
+        Ok(Spare { live })
+    }
+}
+
+/// The share of the superseded module instances' bound past which an evaluator asks for a
+/// spare engine: a quarter of the bound is left for the spare to start in.
+const SPARE_AT: (usize, usize) = (3, 4);
 
 /// Evaluates a document again and again, keeping the engine and the modules an edit does not
 /// reach between evaluations. Every evaluation answers what [`evaluate`](crate::evaluate)
@@ -489,6 +526,37 @@ impl Evaluator {
     /// ([`Evaluator::evaluate_edited`]).
     pub fn holds_modules(&self) -> bool {
         self.live.is_some()
+    }
+
+    /// Whether the kept engine, evaluating `entry`, holds superseded module instances past
+    /// three quarters of their bound: an owner that runs long jobs starts a spare engine
+    /// ([`Evaluator::spare_request`]) so no edit starts one itself.
+    pub fn wants_spare(&self, entry: &str) -> bool {
+        self.live.as_ref().is_some_and(|live| {
+            let graph = locked(&live.graph);
+            let bound = graph.live().max(SUPERSEDED_FLOOR);
+            live.entry == entry && graph.superseded() * SPARE_AT.1 >= bound * SPARE_AT.0
+        })
+    }
+
+    /// The request to start a spare engine with `modules`, every module of the document as
+    /// linked now, whose entry is `entry`; its data reads go to this evaluator's host.
+    pub fn spare_request(&self, modules: ModuleSources, entry: &str) -> SpareRequest {
+        SpareRequest {
+            product: self.product,
+            modules,
+            entry: entry.to_string(),
+            host: Arc::clone(&self.host),
+        }
+    }
+
+    /// Takes `spare` as the kept engine, the one it replaces let go with every module instance
+    /// it set aside. The next evaluation compares every module with the ones the spare
+    /// evaluated (it was started from the modules as they were then) and runs again those that
+    /// changed since.
+    pub fn take_spare(&mut self, spare: Spare) {
+        self.reuse.spares += 1;
+        self.live = Some(spare.live);
     }
 
     fn evaluate_given(

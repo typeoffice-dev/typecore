@@ -18,7 +18,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use evaluator::Live;
-pub use evaluator::{Evaluator, Reuse, SUPERSEDED_FLOOR};
+pub use evaluator::{Evaluator, Reuse, SUPERSEDED_FLOOR, Spare, SpareRequest};
 pub use product::ProductModules;
 
 use rquickjs::{CatchResultExt, CaughtError, Ctx, Function, Object, Value};
