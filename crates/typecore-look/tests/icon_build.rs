@@ -41,7 +41,7 @@ fn the_crate_folder_passes() {
     );
     let code = generate_code(&crate_icons()).expect("the code is written");
     assert!(code.contains("    FolderOpen,\n"));
-    assert!(code.contains("pub const ALL: [Icon; 132]"));
+    assert!(code.contains("pub const ALL: [Icon; 133]"));
 }
 
 #[test]
