@@ -36,6 +36,17 @@ impl<T> Runs<T> {
         self.runs.iter().flat_map(|r| r.iter()).chain(&self.open)
     }
 
+    /// The runs closed so far, each shared with the lists it was added to, in order; the
+    /// items added after the last of them are [`Runs::open`].
+    pub fn shared(&self) -> &[Arc<[T]>] {
+        &self.runs
+    }
+
+    /// The items added since the last run closed, after every run of [`Runs::shared`].
+    pub fn open(&self) -> &[T] {
+        &self.open
+    }
+
     pub fn push(&mut self, item: T) {
         self.open.push(item);
     }
