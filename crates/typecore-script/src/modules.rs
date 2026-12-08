@@ -16,7 +16,7 @@ use rquickjs::module::Declared;
 use rquickjs::{Ctx, Module};
 use typecore_author::{child_value_imports, element_type_imports};
 
-use crate::{ModuleSources, ProductModules};
+use crate::{ModuleChanges, ModuleSources, ProductModules};
 
 /// Collapses `.` and `..` segments.
 fn normalize(path: &str) -> Option<String> {
@@ -88,6 +88,13 @@ fn resolve_in(files: &ModuleSources, base: &str, name: &str) -> Option<String> {
 struct Uses {
     types: BTreeSet<String>,
     values: BTreeSet<String>,
+}
+
+/// The modules an evaluation reads: every one of the document's, or what changed of those the
+/// graph holds.
+pub(crate) enum Given {
+    All(ModuleSources),
+    Changes(ModuleChanges),
 }
 
 /// The loaded modules whose source changed, which can be run again without the modules
@@ -175,9 +182,41 @@ impl Graph {
         self.current.len() + self.path_of.len() + self.loaded.len() + self.edges.len()
     }
 
-    /// Takes `files` as the document's modules, giving no module a new specifier.
-    pub(crate) fn set_files(&mut self, files: ModuleSources) {
-        self.files = files;
+    /// Takes `given` as the document's modules, giving no module a new specifier. Answers
+    /// whether the paths the document holds are the ones it held, told the modules that changed
+    /// (`hint`): each of them stood in the document before and stands in it now.
+    pub(crate) fn take(&mut self, given: Given, hint: Option<&BTreeSet<String>>) -> bool {
+        match given {
+            Given::All(files) => {
+                let same_paths = match hint {
+                    Some(hint) => hint
+                        .iter()
+                        .all(|p| self.files.contains_key(p) && files.contains_key(p)),
+                    None => self.files.len() == files.len() && self.files.keys().eq(files.keys()),
+                };
+                self.files = files;
+                same_paths
+            }
+            Given::Changes(changes) => {
+                let mut same_paths = true;
+                for (path, source) in changes {
+                    let stood = match source {
+                        Some(source) => self.files.insert(path, source).is_some(),
+                        None => {
+                            same_paths = false;
+                            self.files.remove(&path).is_some()
+                        }
+                    };
+                    same_paths &= stood;
+                }
+                same_paths
+            }
+        }
+    }
+
+    /// The document's modules, taken out.
+    pub(crate) fn take_files(&mut self) -> ModuleSources {
+        std::mem::take(&mut self.files)
     }
 
     /// Gives every loaded module whose evaluation the modules the graph holds now (`files`)
@@ -276,19 +315,13 @@ impl Graph {
     /// element ([`typecore_author::child_value_imports`]). `None` where any of that fails.
     pub(crate) fn relinkable(
         &mut self,
-        files: ModuleSources,
+        given: Given,
         entry: &str,
         hint: Option<&BTreeSet<String>>,
     ) -> Option<Relinkable> {
         // An import resolves by the paths the document holds alone; told the modules that
         // changed, each of them in the document before and now, the paths are the same.
-        let same_paths = match hint {
-            Some(hint) => hint
-                .iter()
-                .all(|p| self.files.contains_key(p) && files.contains_key(p)),
-            None => self.files.len() == files.len() && self.files.keys().eq(files.keys()),
-        };
-        self.files = files;
+        let same_paths = self.take(given, hint);
         // Told which modules changed, the graph compares those alone.
         let changed: Vec<String> = match hint {
             Some(hint) => hint

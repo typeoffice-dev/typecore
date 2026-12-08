@@ -41,14 +41,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use typecore_author::DataSites;
 use typecore_font::{AppFonts, InstalledSeen};
 use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
 use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
-use typecore_script::{Evaluated, Evaluator, ModuleSources};
+use typecore_script::{Evaluated, Evaluator, ModuleChanges, ModuleSources};
 
 use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
 use crate::product::{BuildRequest, InputKind, Product, ProductInputs};
@@ -74,6 +73,10 @@ pub struct Work {
     pub modules_compared: u64,
     /// Documents evaluated.
     pub evaluations: u64,
+    /// Modules handed to the evaluations: every module of the document to one not told which
+    /// changed, and to one told so, while the engine kept on holds the others, those changed
+    /// alone.
+    pub modules_handed: u64,
     /// Unit modules a preview evaluated as their stand-ins and not as written.
     pub modules_stubbed: u64,
     /// Evaluations that ran every module on a new engine; the others ran again only the
@@ -192,6 +195,13 @@ fn installed_of(fonts: Option<&Arc<AppFonts>>) -> InstalledSeen {
     fonts.map(|f| f.installed_seen()).unwrap_or_default()
 }
 
+/// The modules a build hands its evaluation: every one of the document's, or what an edit
+/// changed of those the engine kept on holds.
+enum Handed {
+    All(ModuleSources),
+    Changes(ModuleChanges),
+}
+
 /// Why a kept tree did not build, as the memo keeps it for a build of the same inputs.
 #[derive(Debug, Clone)]
 enum Failure {
@@ -276,6 +286,9 @@ pub struct Memo {
     transformed: TransformCache,
     /// The engine the document evaluates in, with the modules no edit reached since loaded.
     evaluator: Evaluator,
+    /// Whether the engine kept holds the modules the last build linked, as it read them: the
+    /// next build told which modules changed hands it those alone.
+    modules_held: bool,
     /// What the last build evaluated, the app font set it measured with, and what it built.
     last: Option<Last>,
     /// The faces of the fonts under `fonts/` and of the embedded parts, by content.
@@ -311,6 +324,7 @@ impl Memo {
         Memo {
             transformed: TransformCache::new(author.components),
             evaluator: Evaluator::new(inputs.modules()),
+            modules_held: false,
             modules: Arc::new(ModuleIndexes::new(author)),
             product,
             inputs,
@@ -530,20 +544,22 @@ impl Memo {
         let overlaid = !applied.is_empty() || !stubs.is_empty();
         let hint = modules_changed.filter(|_| !overlaid && !self.overlaid);
         self.overlaid = overlaid;
-        let modules = self.transform(&*copies, hint.as_ref()).map(|mut modules| {
-            let transformed = &self.transformed;
-            self.inputs.link(files, entry, &mut modules, &|path| {
-                transformed.get(path).map(|t| &t.tags)
-            });
-            modules
-        });
+        // Told which modules changed, of modules the engine kept on holds as the last
+        // evaluation read them, the evaluation is handed those alone. A build that ends before
+        // it evaluates leaves the engine holding modules older than the next build's changes.
+        let engine_holds = std::mem::take(&mut self.modules_held) && self.evaluator.holds_modules();
+        let modules = match hint.as_ref().filter(|_| engine_holds) {
+            Some(changed) => self
+                .transformed
+                .transform_changed(&*copies, changed)
+                .map_err(DocError::from)
+                .map(|changes| Handed::Changes(self.link_changes(files, entry, changes))),
+            None => self
+                .linked(files, &*copies, entry, hint.as_ref())
+                .map(Handed::All),
+        };
         let records = self.inputs.records(files);
-        let sites: BTreeMap<String, Arc<DataSites>> = self
-            .transformed
-            .iter()
-            .filter(|(_, t)| !t.sites.is_empty())
-            .map(|(path, t)| (path.clone(), Arc::clone(&t.sites)))
-            .collect();
+        let sites = self.transformed.sites().clone();
         let wanted = wanted(&sites);
         let reads_before = self.data.reads;
         let store = self.data.store(files, &wanted);
@@ -601,16 +617,37 @@ impl Memo {
         let reuse = self.transformed.stateless();
         self.evaluator
             .set_host(Some(Rc::new(DataHost(Arc::clone(&store)))));
-        let evaluated = self
-            .evaluator
-            .evaluate_changed(
-                modules,
-                entry,
-                reuse,
-                &readers(&sites, &data_changed),
-                hint.as_ref(),
-            )
-            .map_err(|e| applied.script_error(DocError::Script(e)))?;
+        let again = readers(&sites, &data_changed);
+        let handed = match modules {
+            Handed::Changes(changes) => {
+                self.work.modules_handed += changes.len() as u64;
+                self.evaluator
+                    .evaluate_edited(changes, entry, reuse, &again)
+            }
+            Handed::All(modules) => {
+                self.work.modules_handed += modules.len() as u64;
+                Some(
+                    self.evaluator
+                        .evaluate_changed(modules, entry, reuse, &again, hint.as_ref()),
+                )
+            }
+        };
+        // An engine that holds no modules after all is handed every one.
+        let evaluated = match handed {
+            Some(evaluated) => evaluated,
+            None => {
+                let modules = self
+                    .linked(files, &*copies, entry, hint.as_ref())
+                    .map_err(|e| applied.script_error(e))?;
+                self.work.modules_handed += modules.len() as u64;
+                self.evaluator
+                    .evaluate_changed(modules, entry, reuse, &again, hint.as_ref())
+            }
+        }
+        .map_err(|e| applied.script_error(DocError::Script(e)))?;
+        // The engine holds the modules this build linked, unless a variant or a stand-in
+        // overlaid them.
+        self.modules_held = !overlaid;
         let data = applied.data_report(report(&sites, &store, &*copies));
         drop(copies);
         let holds = self.holds.holds(&evaluated.root);
@@ -754,12 +791,7 @@ impl Memo {
                 transformed.get(path).map(|t| &t.tags)
             });
         }
-        let sites: BTreeMap<String, Arc<DataSites>> = self
-            .transformed
-            .iter()
-            .filter(|(_, t)| !t.sites.is_empty())
-            .map(|(path, t)| (path.clone(), Arc::clone(&t.sites)))
-            .collect();
+        let sites = self.transformed.sites().clone();
         let wanted = wanted(&sites);
         let store = self.data.store(files, &wanted);
         let reuse = self.transformed.stateless();
@@ -786,6 +818,48 @@ impl Memo {
                 .filter(|file| stubs.contains_key(file))
                 .collect(),
         )
+    }
+
+    /// Every module of `copies`, the module copies of `files`, transformed and linked.
+    fn linked(
+        &mut self,
+        files: &dyn DocumentFiles,
+        copies: &dyn DocumentFiles,
+        entry: &str,
+        hint: Option<&BTreeSet<String>>,
+    ) -> Result<ModuleSources, DocError> {
+        let mut modules = self.transform(copies, hint)?;
+        let transformed = &self.transformed;
+        self.inputs.link(files, entry, &mut modules, &|path| {
+            transformed.get(path).map(|t| &t.tags)
+        });
+        Ok(modules)
+    }
+
+    /// `changes`, the modules an edit changed transformed, linked as the build links every
+    /// module: each present one through the product's link, with what the link adds.
+    fn link_changes(
+        &self,
+        files: &dyn DocumentFiles,
+        entry: &str,
+        changes: ModuleChanges,
+    ) -> ModuleChanges {
+        let mut present = ModuleSources::new();
+        let mut gone = Vec::new();
+        for (path, source) in changes {
+            match source {
+                Some(source) => {
+                    present.insert(path, source);
+                }
+                None => gone.push((path, None)),
+            }
+        }
+        let transformed = &self.transformed;
+        self.inputs.link(files, entry, &mut present, &|path| {
+            transformed.get(path).map(|t| &t.tags)
+        });
+        gone.extend(present.into_iter().map(|(path, js)| (path, Some(js))));
+        gone
     }
 
     fn transform(

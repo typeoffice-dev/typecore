@@ -15,7 +15,7 @@ use std::sync::Arc;
 use typecore_author::{DataSites, data_sites, jsx_tags, module_state, transform};
 use typecore_model::assets::DocumentFiles;
 use typecore_registry::{Code, Diagnostic, ProductComponents, Source};
-use typecore_script::{ModuleSources, ScriptError};
+use typecore_script::{ModuleChanges, ModuleSources, ScriptError};
 
 use crate::is_module;
 
@@ -62,42 +62,47 @@ pub fn transform_modules(
     let mut modules = BTreeMap::new();
     let mut errors = Vec::new();
     for path in files.paths().filter(|p| is_module(p)) {
-        if let Some(js) = held(path) {
-            modules.insert(path.to_string(), js);
-            continue;
-        }
-        let source = |message: String| {
-            Diagnostic::new(Code::Syntax, message).at(Some(Source {
-                file: path.to_string(),
-                line: 1,
-                column: 1,
-                end_line: 1,
-                end_column: 1,
-            }))
+        let js = match held(path) {
+            Some(js) => js,
+            None => match module_js(files, path, &mut transform) {
+                Ok(js) => js,
+                Err(e) => {
+                    errors.extend(e);
+                    continue;
+                }
+            },
         };
-        let bytes = match files.read(path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                errors.push(source(e.to_string()));
-                continue;
-            }
-        };
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            errors.push(source("the source is not UTF-8".to_string()));
-            continue;
-        };
-        match transform(path, text, &bytes) {
-            Ok(js) => {
-                modules.insert(path.to_string(), js);
-            }
-            Err(e) => errors.extend(e),
-        }
+        modules.insert(path.to_string(), js);
     }
     if errors.is_empty() {
         Ok(modules)
     } else {
         Err(EvalError::Author(errors))
     }
+}
+
+/// The module at `path` of `files` read and transformed by `transform`, given its text and
+/// bytes; the `syntax` diagnostics of a module that does not read, is not UTF-8 or does not
+/// transform.
+fn module_js(
+    files: &dyn DocumentFiles,
+    path: &str,
+    transform: &mut impl FnMut(&str, &str, &[u8]) -> Result<Rc<str>, Vec<Diagnostic>>,
+) -> Result<Rc<str>, Vec<Diagnostic>> {
+    let source = |message: String| {
+        vec![Diagnostic::new(Code::Syntax, message).at(Some(Source {
+            file: path.to_string(),
+            line: 1,
+            column: 1,
+            end_line: 1,
+            end_column: 1,
+        }))]
+    };
+    let bytes = files.read(path).map_err(|e| source(e.to_string()))?;
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Err(source("the source is not UTF-8".to_string()));
+    };
+    transform(path, text, &bytes)
 }
 
 /// A module's transform, kept while its source stays.
@@ -128,6 +133,10 @@ pub struct EvalWork {
 pub struct TransformCache {
     components: &'static ProductComponents,
     held: BTreeMap<String, Transformed>,
+    /// The data references of the modules held that write any, by path.
+    sites: BTreeMap<String, Arc<DataSites>>,
+    /// The modules held that can write state another module's evaluation reads.
+    stateful: usize,
     work: EvalWork,
 }
 
@@ -138,6 +147,8 @@ impl TransformCache {
         TransformCache {
             components,
             held: BTreeMap::new(),
+            sites: BTreeMap::new(),
+            stateful: 0,
             work: EvalWork::default(),
         }
     }
@@ -154,15 +165,18 @@ impl TransformCache {
         files: &dyn DocumentFiles,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<ModuleSources, EvalError> {
-        self.held
-            .retain(|path, _| files.contains(path) && is_module(path));
-        let TransformCache {
-            components,
-            held: transformed,
-            work,
-        } = self;
+        let gone: Vec<String> = self
+            .held
+            .keys()
+            .filter(|path| !files.contains(path) || !is_module(path))
+            .cloned()
+            .collect();
+        for path in gone {
+            self.release(&path);
+        }
         let mut held: ModuleSources = match changed {
-            Some(changed) => transformed
+            Some(changed) => self
+                .held
                 .iter()
                 .filter(|(p, _)| !changed.contains(*p))
                 .map(|(p, t)| (p.clone(), t.js.clone()))
@@ -172,28 +186,84 @@ impl TransformCache {
         transform_modules(
             files,
             |path| held.remove(path),
-            |path, text, bytes| {
-                work.modules_compared += 1;
-                if let Some(t) = transformed.get(path)
-                    && t.source == bytes
-                {
-                    return Ok(t.js.clone());
-                }
-                work.transforms += 1;
-                let js: Rc<str> = Rc::from(transform(path, text, components)?);
-                transformed.insert(
-                    path.to_string(),
-                    Transformed {
-                        source: bytes.to_vec(),
-                        js: js.clone(),
-                        stateful: module_state(path, text).is_some(),
-                        sites: Arc::new(data_sites(path, text, components)),
-                        tags: jsx_tags(path, text),
-                    },
-                );
-                Ok(js)
-            },
+            |path, text, bytes| self.module(path, text, bytes),
         )
+    }
+
+    /// What `changed` names of the modules of `files`, the others taken as the last transform
+    /// left them: each module among `files` transformed, from the cache where its source is
+    /// unchanged, and each one no longer among them released and answered `None`. What an
+    /// edit changed of the modules it hands an evaluation kept on
+    /// (`typecore_script::Evaluator::evaluate_edited`).
+    ///
+    /// # Errors
+    ///
+    /// [`EvalError::Author`] with every changed module that does not read, is not UTF-8 or
+    /// does not transform.
+    pub fn transform_changed(
+        &mut self,
+        files: &dyn DocumentFiles,
+        changed: &BTreeSet<String>,
+    ) -> Result<ModuleChanges, EvalError> {
+        let mut out = Vec::new();
+        let mut errors = Vec::new();
+        for path in changed.iter().filter(|p| is_module(p)) {
+            if !files.contains(path) {
+                self.release(path);
+                out.push((path.clone(), None));
+                continue;
+            }
+            match module_js(files, path, &mut |path, text, bytes| {
+                self.module(path, text, bytes)
+            }) {
+                Ok(js) => out.push((path.clone(), Some(js))),
+                Err(e) => errors.extend(e),
+            }
+        }
+        if errors.is_empty() {
+            Ok(out)
+        } else {
+            Err(EvalError::Author(errors))
+        }
+    }
+
+    /// The transform of the module at `path`, read as `text` and `bytes`: the one held while
+    /// its source is the same, else made and held.
+    fn module(&mut self, path: &str, text: &str, bytes: &[u8]) -> Result<Rc<str>, Vec<Diagnostic>> {
+        self.work.modules_compared += 1;
+        if let Some(t) = self.held.get(path)
+            && t.source == bytes
+        {
+            return Ok(t.js.clone());
+        }
+        self.work.transforms += 1;
+        let js: Rc<str> = Rc::from(transform(path, text, self.components)?);
+        let made = Transformed {
+            source: bytes.to_vec(),
+            js: js.clone(),
+            stateful: module_state(path, text).is_some(),
+            sites: Arc::new(data_sites(path, text, self.components)),
+            tags: jsx_tags(path, text),
+        };
+        self.release(path);
+        if made.stateful {
+            self.stateful += 1;
+        }
+        if !made.sites.is_empty() {
+            self.sites.insert(path.to_string(), Arc::clone(&made.sites));
+        }
+        self.held.insert(path.to_string(), made);
+        Ok(js)
+    }
+
+    /// Lets go of the transform held of the module at `path`.
+    fn release(&mut self, path: &str) {
+        if let Some(gone) = self.held.remove(path) {
+            if gone.stateful {
+                self.stateful -= 1;
+            }
+            self.sites.remove(path);
+        }
     }
 
     /// The transform held of the module at `path`.
@@ -206,7 +276,13 @@ impl TransformCache {
     /// evaluation may keep the instances of the modules an edit does not reach.
     #[must_use]
     pub fn stateless(&self) -> bool {
-        self.held.values().all(|t| !t.stateful)
+        self.stateful == 0
+    }
+
+    /// The data references of the modules held that write any, by path.
+    #[must_use]
+    pub fn sites(&self) -> &BTreeMap<String, Arc<DataSites>> {
+        &self.sites
     }
 
     /// Every transform held, by module path.
