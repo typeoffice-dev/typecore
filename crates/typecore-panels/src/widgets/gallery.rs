@@ -3,7 +3,7 @@
 //! (`UPDATE_SNAPSHOTS=1` writes them anew), and a widget this module defines but the catalogue
 //! or the gallery lacks fails a test.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -346,6 +346,54 @@ fn the_comments_list_without_its_header_keeps_its_steps_and_cards() {
                 .is_some()
         );
     }
+}
+
+/// The buttons stand where the mockup puts them: without the list's own header, right under
+/// the host's header line (`vgComments`: no padding above them); a draft's place line follows
+/// its author's row with no space between (`.mn-card .pn-at`).
+#[test]
+fn the_comments_buttons_and_the_draft_stand_where_the_mockup_puts_them() {
+    let origin = Rc::new(Cell::new(f32::NAN));
+    let o = origin.clone();
+    let h = harness(320.0, 420.0, move |ui, s| {
+        o.set(ui.cursor().top());
+        let text = |key: &'static str| s.l10n.text(Key::message(key));
+        let list = CommentsList::new(
+            &s.look,
+            text("panels-comments-pane-name"),
+            text("panels-comments-close"),
+            [
+                text("panels-comments-previous"),
+                text("panels-comments-next"),
+            ],
+            &[],
+            None,
+        );
+        list.headless().show(ui);
+    });
+    let previous = h
+        .state()
+        .l10n
+        .text(Key::message("panels-comments-previous"));
+    let top = h.get_by_label(previous.as_str()).rect().top() - origin.get();
+    assert_eq!(top, 0.0, "the buttons' top under the host's header");
+    let mut draft = "12%는 잠정치인가요?".to_owned();
+    let h = harness(320.0, 420.0, move |ui, s| {
+        writing_pane(ui, s, &mut draft, &mut Vec::new());
+    });
+    let name = h.get_by_label("박서연").rect();
+    let place = h
+        .get_all_by_label("슬라이드 3")
+        .next()
+        .expect("the draft's place")
+        .rect();
+    // The author's row is the avatar's 22 points with the name in its middle; the place line
+    // follows the row with no space between.
+    let below = place.top() - name.bottom();
+    assert!(
+        (below - (22.0 - name.height()) / 2.0).abs() < 0.5,
+        "the draft's place stands {below} under the author's name"
+    );
 }
 
 #[test]
