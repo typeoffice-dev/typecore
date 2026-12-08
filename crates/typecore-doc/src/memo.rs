@@ -93,6 +93,9 @@ pub struct Work {
     /// Elements the JSX runtime made, function component calls among them; the others were
     /// taken from the evaluation before.
     pub elements_made: u64,
+    /// Elements the JSX runtime walked to make the calls of the modules an edit ran again in
+    /// the tree it kept; an element holding none of them is passed over unwalked.
+    pub elements_walked: u64,
     /// Units built from an evaluated tree and laid out.
     pub builds: u64,
     /// Font files under `fonts/` and embedded font parts read and parsed, by the builds and by
@@ -890,6 +893,7 @@ impl Memo {
             relinked_evaluations: reuse.relinked,
             elements_read: reuse.elements_read,
             elements_made: reuse.elements_made,
+            elements_walked: reuse.elements_walked,
             pictures_corrected: bakes.map_or(0, |b| b.computed()),
             pictures_previewed: bakes.map_or(0, |b| b.previewed()),
             ..self.work
