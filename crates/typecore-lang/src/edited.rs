@@ -2,6 +2,7 @@
 //! diagnostics after an edit it opened ([`opened`]) and which refuse it ([`refusing`])
 //! (`docs/design/agent-authoring.md`, 「편집 검사」).
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_doc::Files;
@@ -178,17 +179,18 @@ fn refuses(d: &Diagnostic, profiles: &Profiles) -> bool {
 
 /// The diagnostics of `after` that `keep` takes and `before` did not have, counted one for
 /// one, so a second copy of a mistake the document had is new.
-fn new_in(
-    before: &[Diagnostic],
-    after: &[Diagnostic],
+fn new_in<A: Borrow<Diagnostic>, B: Borrow<Diagnostic>>(
+    before: &[A],
+    after: &[B],
     keep: impl Fn(&Diagnostic) -> bool,
 ) -> Vec<Diagnostic> {
     let mut had: BTreeMap<_, usize> = BTreeMap::new();
-    for d in before.iter().filter(|d| keep(d)) {
+    for d in before.iter().map(Borrow::borrow).filter(|d| keep(d)) {
         *had.entry(identity(d)).or_insert(0) += 1;
     }
     after
         .iter()
+        .map(Borrow::borrow)
         .filter(|d| keep(d))
         .filter(|d| match had.get_mut(&identity(d)) {
             Some(n) if *n > 0 => {
@@ -205,21 +207,24 @@ fn new_in(
 /// and `plan-invalid` whether or not the document had it, so a plan file that does not read
 /// refuses every edit until one fixes it. `profiles` are the edited document's module
 /// profiles.
-pub fn refusing(
-    before: &[Diagnostic],
-    after: &[Diagnostic],
+pub fn refusing<A: Borrow<Diagnostic>, B: Borrow<Diagnostic>>(
+    before: &[A],
+    after: &[B],
     profiles: &Profiles,
 ) -> Vec<Diagnostic> {
-    let had: Vec<Diagnostic> = before
+    let had: Vec<&Diagnostic> = before
         .iter()
+        .map(Borrow::borrow)
         .filter(|d| d.code != Code::PlanInvalid)
-        .cloned()
         .collect();
     new_in(&had, after, |d| refuses(d, profiles))
 }
 
 /// The diagnostics `after` has that `before` did not: those an edit opened.
-pub fn opened(before: &[Diagnostic], after: &[Diagnostic]) -> Vec<Diagnostic> {
+pub fn opened<A: Borrow<Diagnostic>, B: Borrow<Diagnostic>>(
+    before: &[A],
+    after: &[B],
+) -> Vec<Diagnostic> {
     new_in(before, after, |_| true)
 }
 
@@ -402,16 +407,19 @@ mod tests {
         // A warning refuses nothing; an overflow measured in the faces does, an
         // estimated one does not.
         assert_eq!(
-            refusing(&[], &[at(Code::LayoutOverlap, 1, 0)], &authored),
+            refusing::<Diagnostic, _>(&[], &[at(Code::LayoutOverlap, 1, 0)], &authored),
             Vec::new()
         );
         let mut measured = at(Code::LayoutOverflow, 1, 0);
         measured.measured = Some(Measured::Faces);
         let mut estimated = measured.clone();
         estimated.measured = Some(Measured::Estimate);
-        assert_eq!(refusing(&[], &[estimated], &authored), Vec::new());
         assert_eq!(
-            refusing(&[], std::slice::from_ref(&measured), &authored),
+            refusing::<Diagnostic, _>(&[], &[estimated], &authored),
+            Vec::new()
+        );
+        assert_eq!(
+            refusing::<Diagnostic, _>(&[], std::slice::from_ref(&measured), &authored),
             vec![measured.clone()]
         );
         // The same overflow in a module the import marker makes imported refuses nothing,
@@ -421,7 +429,7 @@ mod tests {
             &ProfileRules::default(),
         );
         assert_eq!(
-            refusing(&[], std::slice::from_ref(&measured), &imported),
+            refusing::<Diagnostic, _>(&[], std::slice::from_ref(&measured), &imported),
             Vec::new()
         );
         // So does one in a module the configuration's rules make imported.
@@ -432,10 +440,13 @@ mod tests {
                 authored: Vec::new(),
             },
         );
-        assert_eq!(refusing(&[], &[measured], &by_rule), Vec::new());
+        assert_eq!(
+            refusing::<Diagnostic, _>(&[], &[measured], &by_rule),
+            Vec::new()
+        );
         let error = at(Code::PropUnknown, 1, 0);
         assert_eq!(
-            refusing(&[], std::slice::from_ref(&error), &imported),
+            refusing::<Diagnostic, _>(&[], std::slice::from_ref(&error), &imported),
             vec![error]
         );
     }

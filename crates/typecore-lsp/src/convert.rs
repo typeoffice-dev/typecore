@@ -102,6 +102,7 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
         .report
         .diagnostics
         .iter()
+        .map(AsRef::as_ref)
         .chain(&snapshot.types_stale)
         .enumerate();
     for (i, d) in records {
@@ -234,6 +235,7 @@ pub(crate) fn code_actions<P: LspProduct>(
         .report
         .diagnostics
         .iter()
+        .map(AsRef::as_ref)
         .chain(&snapshot.types_stale)
         .collect();
     let mut out = Vec::new();
@@ -300,6 +302,7 @@ pub(crate) fn resolve_action<P: LspProduct>(
         .report
         .diagnostics
         .iter()
+        .map(AsRef::as_ref)
         .chain(&snapshot.types_stale)
         .nth(data.index)
         .ok_or_else(stale)?;

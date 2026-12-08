@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::check_kept::{FileDigests, KeptFixes};
+use crate::check_kept::{FileDigests, KeptBuilt, KeptFixes};
 use crate::fixes;
 use crate::{
     Answers, CheckOf, CheckReport, CheckSource, ProductAnswer, ProductChecks, ProductLang, Run,
@@ -21,7 +21,7 @@ use typecore_doc::variables_findings;
 use typecore_doc::{Files, is_module};
 use typecore_font::AppFonts;
 use typecore_registry::variants::{VariantSelection, is_variant_path};
-use typecore_registry::{Measured, Node};
+use typecore_registry::{Diagnostic, Measured, Node};
 
 /// One run over a document's files with the answers [`Wants`] asked for, all computed from
 /// one reading of the built document's texts: the review and the answers each measure every
@@ -59,6 +59,8 @@ pub struct Caches {
     product: Box<dyn ProductChecks>,
     /// The fixes of the last run's diagnostics, by the bytes of the file each is at.
     fixes: KeptFixes,
+    /// The build's own diagnostics as the last run shared them.
+    built: KeptBuilt,
 }
 
 impl Caches {
@@ -66,6 +68,7 @@ impl Caches {
         Caches {
             product: product.checks(),
             fixes: KeptFixes::default(),
+            built: KeptBuilt::default(),
         }
     }
 
@@ -107,6 +110,11 @@ impl Caches {
     /// The fixes kept of the last run's diagnostics.
     pub fn fixes(&self) -> &KeptFixes {
         &self.fixes
+    }
+
+    /// The build's own diagnostics as the last run shared them.
+    pub fn built(&self) -> &KeptBuilt {
+        &self.built
     }
 }
 
@@ -376,15 +384,16 @@ fn failed_report(
     tree: Option<&Node>,
     e: &DocError,
 ) -> CheckReport {
-    let mut diagnostics = e.diagnostics();
+    let mut diagnostics: Vec<Arc<Diagnostic>> = e.diagnostics().into_iter().map(Arc::new).collect();
     fixes::attach(files, tree, &mut diagnostics);
     let failure = diagnostics.is_empty().then(|| e.to_string());
-    diagnostics.extend(product.plan_unreadable(files));
+    diagnostics.extend(product.plan_unreadable(files).into_iter().map(Arc::new));
     diagnostics.extend(
         read_glossary(files, product.glossary_path())
             .err()
             .into_iter()
-            .flatten(),
+            .flatten()
+            .map(Arc::new),
     );
     // A document that did not evaluate reports its variables module too, which an import of
     // a module the configuration names but the document lacks is the cause of; a build
@@ -392,11 +401,11 @@ fn failed_report(
     if !(matches!(e, DocError::Model(_)) || product.failed_after_evaluation(e))
         && let Ok(config) = product.config(files)
     {
-        diagnostics.extend(variables_findings(
-            files,
-            product.config_path(),
-            config.variables.as_deref(),
-        ));
+        diagnostics.extend(
+            variables_findings(files, product.config_path(), config.variables.as_deref())
+                .into_iter()
+                .map(Arc::new),
+        );
     }
     CheckReport::new(diagnostics, Measured::Estimate, failure)
 }
@@ -451,24 +460,32 @@ fn checked_built(
         fonts,
         wants,
     };
-    let (source, kept): (&mut dyn CheckSource, Option<&mut KeptFixes>) = match caches {
+    let (source, kept, kept_built): (
+        &mut dyn CheckSource,
+        Option<&mut KeptFixes>,
+        Option<&mut KeptBuilt>,
+    ) = match caches {
         Reuse::Caches(Caches {
             product: checks,
             fixes,
-        }) => (checks.as_mut(), Some(fixes)),
-        Reuse::Once(source) => (source, None),
+            built,
+        }) => (checks.as_mut(), Some(fixes), Some(built)),
+        Reuse::Once(source) => (source, None, None),
     };
     let mut check = source.begin(of, folder);
     let measured = check.measured();
     // The review codes are computed over the built document, after the build's own.
-    let mut diagnostics = built.diagnostics.clone();
+    let mut diagnostics: Vec<Arc<Diagnostic>> = match kept_built {
+        Some(kept) => kept.shared(&built.diagnostics),
+        None => built.diagnostics.iter().cloned().map(Arc::new).collect(),
+    };
     diagnostics.extend(check.review());
     // A glossary that does not read holds nothing; the document's spellings are still
     // compared.
     let glossary = match read_glossary(files, product.glossary_path()) {
         Ok(glossary) => glossary,
         Err(invalid) => {
-            diagnostics.extend(invalid);
+            diagnostics.extend(invalid.into_iter().map(Arc::new));
             None
         }
     };
@@ -476,7 +493,12 @@ fn checked_built(
     let glossary_pending = check.terms_pending();
     if let Some(glossary) = &glossary {
         let variants = product.config(files).ok().and_then(|c| c.variants);
-        diagnostics.extend(product.translations(files, glossary, variants.as_ref()));
+        diagnostics.extend(
+            product
+                .translations(files, glossary, variants.as_ref())
+                .into_iter()
+                .map(Arc::new),
+        );
     }
     match kept {
         Some(fixes) => fixes.attach(files, Some(tree), &mut diagnostics),

@@ -101,7 +101,12 @@ fn apply_edit_by(
     // checks them, before and after, so a design an edit breaks refuses it and one already
     // broken does not.
     let mut had = before.report.diagnostics.clone();
-    had.extend(product.component_findings(files, before.tree.as_ref(), fonts, &changed));
+    had.extend(
+        product
+            .component_findings(files, before.tree.as_ref(), fonts, &changed)
+            .into_iter()
+            .map(Arc::new),
+    );
     let written = product.component_findings(&after_files, after.tree.as_ref(), fonts, &changed);
     after.report = after.report.with(written);
     let config = product.config(&after_files).unwrap_or_default();

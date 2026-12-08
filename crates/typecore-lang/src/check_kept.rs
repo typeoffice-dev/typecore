@@ -1,6 +1,11 @@
 //! What the checks of one document keep between runs beside the review: the fixes made for each
-//! diagnostic, kept by the bytes of the file the diagnostic is at, and the digests of the
-//! files that are not modules.
+//! diagnostic, kept by the bytes of the file the diagnostic is at, the build's own diagnostics
+//! as the last check shared them, and the digests of the files that are not modules.
+//!
+//! A check's diagnostics are shared ([`Arc`]): the product's passes hand on the diagnostics
+//! they made before for what an edit did not change, and a diagnostic handed on is given the
+//! fixes it had by pointer, so a check after an edit makes and compares the diagnostics of
+//! what the edit changed alone.
 //!
 //! A module's content reaches a check through the build alone, and every pass that reads the
 //! build keeps what it read by part hash ([`Built::parts`](typecore_doc::Built)):
@@ -10,10 +15,12 @@
 //! hash covers, so they are told apart by a digest.
 //!
 //! Bound: one copy of each file a diagnostic of the last check was at, with that check's
-//! fixes of its diagnostics; one digest per file that is not a module.
+//! diagnostics with and without their fixes; the build's diagnostics of the last check; one
+//! digest per file that is not a module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
 
 use typecore_doc::Changed;
 use typecore_doc::{Files, is_module};
@@ -72,42 +79,99 @@ impl FileDigests {
 /// The fixes of the diagnostics at one file, with the bytes they were made from.
 struct FileFixes {
     bytes: Option<Vec<u8>>,
-    /// Each diagnostic, without fixes, and the fixes made for it.
-    fixes: Vec<(Diagnostic, Vec<Fix>)>,
+    /// Each diagnostic as the check gave it, without fixes, and as it was handed on, with
+    /// them.
+    given: Vec<Given>,
+}
+
+/// One diagnostic as a check gave it and as it was handed on with its fixes.
+#[derive(Clone)]
+struct Given {
+    without: Arc<Diagnostic>,
+    with: Arc<Diagnostic>,
 }
 
 /// The fixes of one file while a check gives them: the last check's, where the file's bytes
 /// are unchanged, each taken once, and this check's.
 struct Giving {
     bytes: Option<Vec<u8>>,
-    last: Vec<Option<(Diagnostic, Vec<Fix>)>>,
+    /// The last check's, by the diagnostic it was given, where the bytes are unchanged.
+    by_pointer: HashMap<*const Diagnostic, usize>,
+    last: Vec<Option<Given>>,
     /// Where in `last` the next diagnostic is looked for first: a file's diagnostics come in
     /// the order the last check gave them.
     next: usize,
-    now: Vec<(Diagnostic, Vec<Fix>)>,
+    now: Vec<Given>,
 }
 
 impl Giving {
-    /// The fixes kept for `d`, taken out of the last check's or found among this check's.
-    fn take(&mut self, d: &Diagnostic) -> Option<Vec<Fix>> {
-        let at = (self.next..self.last.len())
-            .chain(0..self.next.min(self.last.len()))
-            .find(|&i| self.last[i].as_ref().is_some_and(|(seen, _)| seen == d));
-        if let Some((seen, fixes)) = at.and_then(|i| {
+    fn new(bytes: Option<Vec<u8>>, last: Vec<Given>) -> Self {
+        Giving {
+            bytes,
+            by_pointer: last
+                .iter()
+                .enumerate()
+                .map(|(i, g)| (Arc::as_ptr(&g.without), i))
+                .collect(),
+            last: last.into_iter().map(Some).collect(),
+            next: 0,
+            now: Vec::new(),
+        }
+    }
+
+    /// `d` with the fixes kept for it, taken out of the last check's (the very diagnostic
+    /// first, then one equal to it) or found among this check's.
+    fn take(&mut self, d: &Arc<Diagnostic>, compared: &mut u64) -> Option<Arc<Diagnostic>> {
+        let at = self
+            .by_pointer
+            .get(&Arc::as_ptr(d))
+            .copied()
+            .filter(|&i| self.last[i].is_some())
+            .or_else(|| {
+                (self.next..self.last.len())
+                    .chain(0..self.next.min(self.last.len()))
+                    .find(|&i| {
+                        self.last[i].as_ref().is_some_and(|g| {
+                            *compared += 1;
+                            *g.without == **d
+                        })
+                    })
+            });
+        if let Some(given) = at.and_then(|i| {
             self.next = i + 1;
             self.last[i].take()
         }) {
-            self.now.push((seen, fixes.clone()));
-            return Some(fixes);
+            let with = Arc::clone(&given.with);
+            self.now.push(Given {
+                without: Arc::clone(d),
+                with: given.with,
+            });
+            return Some(with);
         }
-        let fixes = self
+        let with = self
             .now
             .iter()
-            .find(|(seen, _)| seen == d)
-            .map(|(_, fixes)| fixes.clone())?;
-        self.now.push((d.clone(), fixes.clone()));
-        Some(fixes)
+            .find(|g| {
+                *compared += 1;
+                *g.without == **d
+            })
+            .map(|g| Arc::clone(&g.with))?;
+        self.now.push(Given {
+            without: Arc::clone(d),
+            with: Arc::clone(&with),
+        });
+        Some(with)
     }
+}
+
+/// `d` with `fixes`, shared as it is where there are none.
+fn with_fixes(d: &Arc<Diagnostic>, fixes: Vec<Fix>) -> Arc<Diagnostic> {
+    if fixes.is_empty() {
+        return Arc::clone(d);
+    }
+    let mut out = Diagnostic::clone(d);
+    out.fixes = fixes;
+    Arc::new(out)
 }
 
 /// The fixes made for the diagnostics of the last check ([`fixes::attach`]).
@@ -116,15 +180,24 @@ pub struct KeptFixes {
     by_file: BTreeMap<String, FileFixes>,
     /// Diagnostics whose fixes were made rather than taken from the last check.
     made: u64,
+    /// Diagnostics compared with one of the last check's to find its fixes: those not handed
+    /// on by pointer.
+    compared: u64,
 }
 
 impl KeptFixes {
     /// Gives each of `diagnostics` without fixes the ones [`fixes::attach`] gives it, taking
-    /// the fixes of a diagnostic the last check had at a file whose bytes are unchanged. Only
-    /// the fixes that read the file are kept ([`fixes::reads_file`]); the others are made at
-    /// once, as is a `unit-missing` fix, which reads the document's authoring unit from the
-    /// whole of `tree`.
-    pub fn attach(&mut self, files: &Files, tree: Option<&Node>, diagnostics: &mut [Diagnostic]) {
+    /// the fixes of a diagnostic the last check had at a file whose bytes are unchanged: by
+    /// pointer where the check hands on the diagnostic it gave before, else by an equal one.
+    /// Only the fixes that read the file are kept ([`fixes::reads_file`]); the others are made
+    /// at once, as is a `unit-missing` fix, which reads the document's authoring unit from the
+    /// whole of `tree`. A diagnostic that gets no fixes is handed on as it is.
+    pub fn attach(
+        &mut self,
+        files: &Files,
+        tree: Option<&Node>,
+        diagnostics: &mut [Arc<Diagnostic>],
+    ) {
         let mut last = std::mem::take(&mut self.by_file);
         let mut giving: BTreeMap<String, Giving> = BTreeMap::new();
         for d in diagnostics.iter_mut().filter(|d| d.fixes.is_empty()) {
@@ -133,40 +206,37 @@ impl KeptFixes {
                     source.file.as_str()
                 }
                 _ => {
-                    d.fixes = fixes::fixes_of(files, tree, d);
+                    let fixes = fixes::fixes_of(files, tree, d);
+                    *d = with_fixes(d, fixes);
                     continue;
                 }
             };
             if !giving.contains_key(file) {
                 let bytes = files.get(file);
                 let entry = match last.remove(file) {
-                    Some(kept) if kept.bytes.as_ref() == bytes => Giving {
-                        bytes: kept.bytes,
-                        last: kept.fixes.into_iter().map(Some).collect(),
-                        next: 0,
-                        now: Vec::new(),
-                    },
-                    _ => Giving {
-                        bytes: bytes.cloned(),
-                        last: Vec::new(),
-                        next: 0,
-                        now: Vec::new(),
-                    },
+                    Some(kept) if kept.bytes.as_ref() == bytes => {
+                        Giving::new(kept.bytes, kept.given)
+                    }
+                    _ => Giving::new(bytes.cloned(), Vec::new()),
                 };
                 giving.insert(file.to_string(), entry);
             }
             let Some(entry) = giving.get_mut(file) else {
                 continue;
             };
-            d.fixes = match entry.take(d) {
-                Some(fixes) => fixes,
+            let with = match entry.take(d, &mut self.compared) {
+                Some(with) => with,
                 None => {
                     self.made += 1;
-                    let made = fixes::fixes_of(files, tree, d);
-                    entry.now.push((d.clone(), made.clone()));
-                    made
+                    let with = with_fixes(d, fixes::fixes_of(files, tree, d));
+                    entry.now.push(Given {
+                        without: Arc::clone(d),
+                        with: Arc::clone(&with),
+                    });
+                    with
                 }
             };
+            *d = with;
         }
         self.by_file = giving
             .into_iter()
@@ -175,7 +245,7 @@ impl KeptFixes {
                     file,
                     FileFixes {
                         bytes: g.bytes,
-                        fixes: g.now,
+                        given: g.now,
                     },
                 )
             })
@@ -187,9 +257,57 @@ impl KeptFixes {
         self.made
     }
 
+    /// How many diagnostics were compared with the last check's to find their fixes rather
+    /// than found by pointer.
+    pub fn compared(&self) -> u64 {
+        self.compared
+    }
+
     /// The diagnostics whose fixes are kept, and the files kept with them.
     pub fn held(&self) -> (usize, usize) {
-        let fixes = self.by_file.values().map(|f| f.fixes.len()).sum();
+        let fixes = self.by_file.values().map(|f| f.given.len()).sum();
         (fixes, self.by_file.len())
+    }
+}
+
+/// How many of the last check's diagnostics a build's diagnostic is looked for past the place
+/// it stood: a slide inserted or removed shifts the build's diagnostics by its own few.
+const SHIFT: usize = 8;
+
+/// The build's own diagnostics as the last check shared them, so a check of a build that kept
+/// them shares the same ones again instead of copying each.
+#[derive(Default)]
+pub struct KeptBuilt {
+    last: Vec<Arc<Diagnostic>>,
+    /// Diagnostics copied rather than shared from the last check.
+    copied: u64,
+}
+
+impl KeptBuilt {
+    /// `diagnostics`, the build's, shared: each one equal to the last check's diagnostic where
+    /// it stood (or a few places on) is that one, every other is copied.
+    pub fn shared(&mut self, diagnostics: &[Diagnostic]) -> Vec<Arc<Diagnostic>> {
+        let mut at = 0;
+        let mut out = Vec::with_capacity(diagnostics.len());
+        for d in diagnostics {
+            let found = (at..self.last.len().min(at + SHIFT)).find(|&i| *self.last[i] == *d);
+            match found {
+                Some(i) => {
+                    out.push(Arc::clone(&self.last[i]));
+                    at = i + 1;
+                }
+                None => {
+                    self.copied += 1;
+                    out.push(Arc::new(d.clone()));
+                }
+            }
+        }
+        self.last = out.clone();
+        out
+    }
+
+    /// How many of the build's diagnostics were copied rather than shared from the last check.
+    pub fn copied(&self) -> u64 {
+        self.copied
     }
 }
