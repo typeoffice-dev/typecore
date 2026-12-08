@@ -22,6 +22,8 @@ struct State {
     app: Arc<AppFonts>,
     text: String,
     boxes: Vec<Rect>,
+    /// The text edit of the tall field.
+    tall_text: Rect,
 }
 
 #[test]
@@ -32,6 +34,7 @@ fn a_field_takes_the_box_height_its_place_sets() {
         app: common::app_fonts(),
         text: "0.5".to_string(),
         boxes: Vec::new(),
+        tall_text: Rect::NOTHING,
     };
     let mut h = Harness::builder()
         .with_theme(Theme::Light)
@@ -46,11 +49,12 @@ fn a_field_takes_the_box_height_its_place_sets() {
                 s.boxes.clear();
                 let name = copy(&s.l10n, "w-language-row");
                 let (_, usual) = TextField::new(&s.look, &mut s.text, name.clone(), 200.0).show(ui);
-                let (_, tall) = TextField::new(&s.look, &mut s.text, name, 200.0)
+                let (text, tall) = TextField::new(&s.look, &mut s.text, name, 200.0)
                     .id_salt("tall")
                     .box_height(28.0)
                     .show(ui);
                 s.boxes = vec![usual, tall];
+                s.tall_text = text.rect;
             },
             state,
         );
@@ -58,4 +62,11 @@ fn a_field_takes_the_box_height_its_place_sets() {
     let boxes = &h.state().boxes;
     assert!((boxes[0].height() - HEIGHT).abs() < 0.01, "{boxes:?}");
     assert!((boxes[1].height() - 28.0).abs() < 0.01, "{boxes:?}");
+    // The value stands in the middle of the tall box, as the mockup's field centres it.
+    let text = h.state().tall_text;
+    assert!(
+        (text.center().y - boxes[1].center().y).abs() < 0.5,
+        "{text:?} in {:?}",
+        boxes[1]
+    );
 }
