@@ -228,7 +228,12 @@ impl TransformCache {
 
     /// The transform of the module at `path`, read as `text` and `bytes`: the one held while
     /// its source is the same, else made and held.
-    fn module(&mut self, path: &str, text: &str, bytes: &[u8]) -> Result<Arc<str>, Vec<Diagnostic>> {
+    fn module(
+        &mut self,
+        path: &str,
+        text: &str,
+        bytes: &[u8],
+    ) -> Result<Arc<str>, Vec<Diagnostic>> {
         self.work.modules_compared += 1;
         if let Some(t) = self.held.get(path)
             && t.source == bytes
