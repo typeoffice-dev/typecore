@@ -53,6 +53,7 @@ use crate::{PatchError, SessionProduct, SourcePatch};
 
 mod baking;
 mod draft;
+mod file_log;
 mod kept;
 mod preview;
 mod source_index;
@@ -65,6 +66,7 @@ pub use preview::{Completed, Completion};
 #[cfg(not(target_arch = "wasm32"))]
 mod waiver;
 
+pub use file_log::FilesMark;
 #[cfg(not(target_arch = "wasm32"))]
 pub use kept::Own;
 pub use kept::Saved;
@@ -185,6 +187,8 @@ pub struct Session {
     history: History,
     /// The files changed since the last build.
     changed: Changed,
+    /// Every change of the files, for a reader that keeps its own copy of them.
+    file_log: file_log::FileLog,
     /// The parts whose applied values the builds since the last [`Session::take_changes`]
     /// changed.
     part_changes: PartChanges,
@@ -288,6 +292,7 @@ impl Session {
             reimport_fresh: false,
             history: History::default(),
             changed: Changed::All,
+            file_log: file_log::FileLog::new(),
             part_changes: PartChanges::default(),
             drawn_changes: PartChanges::default(),
             font_files: FontFiles::none(),
@@ -1601,6 +1606,7 @@ impl Session {
     }
 
     fn mark(&mut self, touched: BTreeSet<String>) {
+        self.file_log.record(&touched);
         if let Changed::Files(paths) = &mut self.changed {
             paths.extend(touched);
         }

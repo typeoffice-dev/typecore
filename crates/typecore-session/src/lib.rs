@@ -45,7 +45,7 @@ pub use lock::{HOLDER_BYTES, Holder};
 pub use patch::{PatchError, SourcePatch};
 pub use product::{PackageImport, SessionProduct};
 pub use read_limits::{BROWSER_READ_LIMITS, DESKTOP_READ_LIMITS, READ_LIMITS};
-pub use session::{BAKE_THREADS, Completed, Completion, Saved, Session, Use};
+pub use session::{BAKE_THREADS, Completed, Completion, FilesMark, Saved, Session, Use};
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::{FollowedPlace, Own, Stamp};
 pub use snapshot::Snapshot;
