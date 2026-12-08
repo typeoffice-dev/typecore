@@ -6,7 +6,8 @@
 //! module: one edit then waits for the whole document's evaluation. When the instances set aside
 //! pass three quarters of their bound ([`typecore_doc::Memo::wants_spare`]), the session asks the
 //! memo for the request that starts a new engine with the modules as linked now and runs it on
-//! the apps' runner of long jobs (`typecore_apphost::jobs::JobRunner`).
+//! the app's host of long jobs (`typecore_apphost::jobs::JobHost`), which the app gives the
+//! session ([`Session::set_jobs`]) and which wakes the app's window when the start ends.
 //!
 //! **What lands.** The edit after the start ended takes the spare before it builds
 //! ([`typecore_doc::Memo::take_spare`]): that build compares every module with the ones the spare
@@ -18,49 +19,41 @@
 //! **One edit.** An edit's build only looks whether a start ended and, after it, whether to ask
 //! for one; the start runs apart and touches nothing of the session.
 //!
-//! **The browser.** No thread runs there: the edit past the bound starts the new engine.
+//! **The browser, and a session given no host.** No spare is started: the edit past the bound
+//! starts the new engine.
 //!
 //! Bound: one spare engine started or held at a time.
 
-use std::sync::Arc;
-
-use typecore_apphost::jobs::{JobEnd, JobId, JobRunner, Waker};
+use typecore_apphost::jobs::{HostedJob, JobEnd, JobHost, JobSpec};
 use typecore_script::{ScriptError, Spare};
 
 use super::Session;
 
-/// The spare engine started, or held for the next edit.
+/// The spare engine started, or held for the next edit, and the app's host of long jobs it
+/// starts on.
+#[derive(Default)]
 pub(super) struct Spares {
-    runner: JobRunner<Spare, ScriptError>,
-    running: Option<JobId>,
+    host: Option<JobHost>,
+    running: Option<HostedJob<Spare, ScriptError>>,
     ready: Option<Spare>,
 }
 
-impl Default for Spares {
-    fn default() -> Self {
-        Spares {
-            runner: JobRunner::new(1),
-            running: None,
-            ready: None,
-        }
-    }
-}
-
 impl Session {
+    /// Gives the session the app's host of long jobs, on which it starts its spare engines; a
+    /// session without one starts the engine in the edit past the bound.
+    pub fn set_jobs(&mut self, host: JobHost) {
+        self.spares.host = Some(host);
+    }
+
     /// Hands the memo the spare engine whose start ended, before an edit's build.
     pub(super) fn take_spare(&mut self) {
-        if self.spares.running.is_some() {
-            for (id, end) in self.spares.runner.poll() {
-                if Some(id) != self.spares.running {
-                    continue;
-                }
-                self.spares.running = None;
-                match end {
-                    JobEnd::Done(spare) => self.spares.ready = Some(spare),
-                    JobEnd::Failed(e) => log::warn!("a spare script engine did not start: {e}"),
-                    JobEnd::Interrupted => {
-                        log::warn!("a spare script engine's start was interrupted")
-                    }
+        if let Some(end) = self.spares.running.as_mut().and_then(HostedJob::poll) {
+            self.spares.running = None;
+            match end {
+                JobEnd::Done(spare) => self.spares.ready = Some(spare),
+                JobEnd::Failed(e) => log::warn!("a spare script engine did not start: {e}"),
+                JobEnd::Interrupted => {
+                    log::warn!("a spare script engine's start was interrupted")
                 }
             }
         }
@@ -69,9 +62,12 @@ impl Session {
         }
     }
 
-    /// Starts a spare engine after a build when the engine kept nears its bound and none is
-    /// started or held.
+    /// Starts a spare engine after a build on the app's host when the engine kept nears its
+    /// bound and none is started or held.
     pub(super) fn start_spare(&mut self) {
+        let Some(host) = &self.spares.host else {
+            return;
+        };
         if self.spares.running.is_some()
             || self.spares.ready.is_some()
             || !self.memo.wants_spare(&self.entry)
@@ -85,14 +81,13 @@ impl Session {
                 return;
             }
         };
-        // Nothing waits on the start: the next edit looks whether it ended.
-        let wake: Waker = Arc::new(|| {});
-        match self
-            .spares
-            .runner
-            .start(wake, "script-spare", 1, move |_| request.start())
-        {
-            Ok(id) => self.spares.running = Some(id),
+        let spec = JobSpec {
+            name: "script-spare",
+            total: 1,
+            stack: None,
+        };
+        match host.start(spec, move |_| request.start()) {
+            Ok(job) => self.spares.running = Some(job),
             Err(e) => log::warn!("no spare script engine is started: {e:?}"),
         }
     }

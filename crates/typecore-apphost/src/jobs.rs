@@ -22,6 +22,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
+mod host;
+
+pub use host::{HostedJob, JobEnding, JobHost, JobSpec};
+
 /// How often running jobs are looked at while the window is otherwise idle: after
 /// [`JobRunner::poll`], the app asks for its next frame within this while the runner holds a
 /// job.
