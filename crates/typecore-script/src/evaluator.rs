@@ -26,8 +26,8 @@ use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime, Value
 use crate::modules::{Given, Graph, Modules, Relinkable};
 use crate::{
     Evaluated, HOST_GLOBAL, Host, HostSlot, INTERRUPT_BUDGET, KeptNodes, MEMORY_LIMIT,
-    ModuleChanges, ModuleSources, ProductModules, ScriptError, locked, read_document,
-    read_patched, read_tree, thrown,
+    ModuleChanges, ModuleSources, ProductModules, ScriptError, locked, read_document, read_patched,
+    read_tree, thrown,
 };
 use typecore_registry::Node;
 
