@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::error::Error;
 use std::fmt;
+use std::sync::Arc;
 
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -43,7 +44,9 @@ pub struct CheckReport {
     /// Every diagnostic of the transform, the evaluation, the build and the layout, in the
     /// order they were found, then the review's, then the glossary's (`glossary-invalid`,
     /// `term-*`), then the plan file's (`plan-*`).
-    pub diagnostics: Vec<Diagnostic>,
+    // Shared, so a check that keeps what it found hands on the diagnostics an edit did not
+    // change by pointer.
+    pub diagnostics: Vec<Arc<Diagnostic>>,
     pub errors: usize,
     pub warnings: usize,
     pub infos: usize,
@@ -63,7 +66,12 @@ pub struct CheckReport {
 
 impl CheckReport {
     /// The report of `diagnostics`, counted by severity.
-    pub fn new(diagnostics: Vec<Diagnostic>, measured: Measured, failure: Option<String>) -> Self {
+    pub fn new<D: Into<Arc<Diagnostic>>>(
+        diagnostics: impl IntoIterator<Item = D>,
+        measured: Measured,
+        failure: Option<String>,
+    ) -> Self {
+        let diagnostics: Vec<Arc<Diagnostic>> = diagnostics.into_iter().map(Into::into).collect();
         let count = |s: Severity| diagnostics.iter().filter(|d| d.severity == s).count();
         CheckReport {
             errors: count(Severity::Error),
@@ -77,13 +85,14 @@ impl CheckReport {
     }
 
     /// The report with `more` added after its own diagnostics, counted.
-    pub fn with(self, more: Vec<Diagnostic>) -> Self {
-        if more.is_empty() {
+    pub fn with<D: Into<Arc<Diagnostic>>>(self, more: impl IntoIterator<Item = D>) -> Self {
+        let mut more = more.into_iter().peekable();
+        if more.peek().is_none() {
             return self;
         }
         let glossary_pending = self.glossary_pending;
         let mut diagnostics = self.diagnostics;
-        diagnostics.extend(more);
+        diagnostics.extend(more.map(Into::into));
         let mut out = CheckReport::new(diagnostics, self.measured, self.failure);
         out.glossary_pending = glossary_pending;
         out

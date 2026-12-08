@@ -81,7 +81,13 @@ impl<P: LspProduct> Server<'_, P> {
         let mut paths: BTreeSet<String> = deck.published.clone();
         paths.extend(deck.open.keys().cloned());
         if let Some(s) = &deck.snapshot {
-            for d in s.report.diagnostics.iter().chain(&s.types_stale) {
+            for d in s
+                .report
+                .diagnostics
+                .iter()
+                .map(AsRef::as_ref)
+                .chain(&s.types_stale)
+            {
                 paths.insert(convert::file_of(d, deck.lang.entry()).to_string());
             }
         }

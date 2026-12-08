@@ -118,7 +118,7 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     fn part_named(&self, built: &Built, key: &str) -> Option<usize>;
     /// What a later layout report is compared with, kept of `layout` and the build's
     /// `diagnostics`.
-    fn history(&self, layout: &Self::Layout, diagnostics: &[Diagnostic]) -> Self::History;
+    fn history(&self, layout: &Self::Layout, diagnostics: &[Arc<Diagnostic>]) -> Self::History;
     /// The hover of the element named `name` whose tag starts at `file:line:column`, as
     /// Markdown paragraphs; none where the layout report holds no element there.
     fn hover(

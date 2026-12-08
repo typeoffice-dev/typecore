@@ -360,7 +360,7 @@ impl<P: LspProduct> RequestDocument<'_, P> {
     /// # Errors
     ///
     /// The document has not built yet, or its last build gave no report.
-    pub fn layout(&self) -> Result<(&P::Layout, &[Diagnostic]), RequestError> {
+    pub fn layout(&self) -> Result<(&P::Layout, &[Arc<Diagnostic>]), RequestError> {
         let snapshot = self.good()?;
         let layout = snapshot
             .layout

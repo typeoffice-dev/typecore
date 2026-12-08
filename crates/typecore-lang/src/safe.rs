@@ -5,6 +5,8 @@
 //! not have. A product's fix command and `apply_edit` apply the fixes that pass; one that does
 //! not is reported `MaybeIncorrect`.
 
+use std::borrow::Borrow;
+
 use schemars::JsonSchema;
 use serde::Serialize;
 use typecore_doc::Files;
@@ -122,15 +124,16 @@ fn judge(
 /// `files`, and applies those that pass together, each run of fixed files made by `run`. Two
 /// passing fixes whose edits overlap keep the first. Returns the judgements and, when any fix
 /// was applied, the fixed files and the paths they change.
-pub fn apply_safe_fixes(
+pub fn apply_safe_fixes<D: Borrow<Diagnostic>>(
     product: &dyn ProductLang,
     files: &Files,
     run: &dyn Fn(&Files) -> Run,
     base: &Run,
-    candidates: &[Diagnostic],
+    candidates: &[D],
 ) -> (Vec<FixResult>, Option<(Files, Vec<String>)>) {
     let mut results: Vec<FixResult> = candidates
         .iter()
+        .map(Borrow::borrow)
         .filter_map(|d| safe_fix(d).map(|f| judge(product, files, run, base, d, f)))
         .collect();
     let mut chosen: Vec<SourceEdit> = Vec::new();

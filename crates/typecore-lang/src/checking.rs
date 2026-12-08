@@ -105,14 +105,17 @@ pub struct CheckOf<'a> {
 pub trait ProductCheck {
     /// What the document's texts were measured with.
     fn measured(&self) -> Measured;
-    /// The product's review findings, which follow the build's own.
-    fn review(&mut self) -> Vec<Diagnostic>;
-    /// The glossary findings over the document's texts, against `glossary` where it reads.
-    fn terms(&mut self, glossary: Option<&GlossaryFile>) -> Vec<Diagnostic>;
+    /// The product's review findings, which follow the build's own, each shared with what the
+    /// product keeps for the next check.
+    fn review(&mut self) -> Vec<Arc<Diagnostic>>;
+    /// The glossary findings over the document's texts, against `glossary` where it reads,
+    /// each shared with what the product keeps for the next check.
+    fn terms(&mut self, glossary: Option<&GlossaryFile>) -> Vec<Arc<Diagnostic>>;
     /// Whether a term's findings wait for the word dictionary.
     fn terms_pending(&self) -> bool;
-    /// The plan findings, which come after the fixes are given.
-    fn plan(&mut self) -> Vec<Diagnostic>;
+    /// The plan findings, which come after the fixes are given, each shared with what the
+    /// product keeps for the next check.
+    fn plan(&mut self) -> Vec<Arc<Diagnostic>>;
     /// The answers the check was asked for.
     fn answers(self: Box<Self>) -> Answers;
 }

@@ -3,6 +3,7 @@
 //! (`docs/design/agent-authoring.md`, 「수정안의 등급」).
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use typecore_author::{ElementRanges, Literal, LiteralRange, Value, element_at};
 use typecore_doc::Files;
@@ -313,9 +314,12 @@ fn text_fixes(files: &Files, d: &Diagnostic) -> Vec<Fix> {
 
 /// Gives each diagnostic that names a prop, and each term diagnostic, the fixes its element's
 /// source ranges make, where it has none.
-pub fn attach(files: &Files, tree: Option<&Node>, diagnostics: &mut [Diagnostic]) {
+pub fn attach(files: &Files, tree: Option<&Node>, diagnostics: &mut [Arc<Diagnostic>]) {
     for d in diagnostics.iter_mut().filter(|d| d.fixes.is_empty()) {
-        d.fixes = fixes_of(files, tree, d);
+        let fixes = fixes_of(files, tree, d);
+        if !fixes.is_empty() {
+            Arc::make_mut(d).fixes = fixes;
+        }
     }
 }
 
