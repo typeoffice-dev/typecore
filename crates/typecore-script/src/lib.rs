@@ -482,6 +482,10 @@ impl Reader {
 /// A document's transformed ES modules by path, each source shared with the builds that hold it.
 pub type ModuleSources = BTreeMap<String, Rc<str>>;
 
+/// What changed of a document's transformed ES modules since an evaluation read them: each
+/// path with its source now, or `None` for a module taken out of the document.
+pub type ModuleChanges = Vec<(String, Option<Rc<str>>)>;
+
 /// Evaluates a document: `modules` are the document's transformed ES modules by path, `entry` the
 /// one whose default export is the document. Every module runs in a new engine; an
 /// [`Evaluator`] runs again only the modules an edit reaches and answers the same.

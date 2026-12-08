@@ -25,10 +25,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rquickjs::context::intrinsic;
 use rquickjs::{CatchResultExt, Context, Function, Module, Object, Runtime, Value};
 
-use crate::modules::{Graph, Modules, Relinkable};
+use crate::modules::{Given, Graph, Modules, Relinkable};
 use crate::{
     Evaluated, HOST_GLOBAL, Host, HostSlot, INTERRUPT_BUDGET, KeptNodes, MEMORY_LIMIT,
-    ModuleSources, ProductModules, ScriptError, read_document, read_patched, read_tree, thrown,
+    ModuleChanges, ModuleSources, ProductModules, ScriptError, read_document, read_patched,
+    read_tree, thrown,
 };
 use typecore_registry::Node;
 
@@ -215,7 +216,7 @@ impl Live {
     /// importers as [`Graph::update`] would, for [`Live::run`] to evaluate.
     fn relink(
         &mut self,
-        modules: ModuleSources,
+        modules: Given,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<Relinked, ScriptError> {
         let relinkable = self
@@ -447,24 +448,78 @@ impl Evaluator {
     /// other module's source; `None` compares every one.
     pub fn evaluate_changed(
         &mut self,
-        mut modules: ModuleSources,
+        modules: ModuleSources,
         entry: &str,
         reuse: bool,
         again: &BTreeSet<String>,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<Evaluated, ScriptError> {
-        let kept = self.live.take().filter(|live| {
+        self.evaluate_given(Given::All(modules), entry, reuse, again, changed)
+    }
+
+    /// [`Evaluator::evaluate_again`] handed only what changed of the modules the last
+    /// evaluation read, each path with its source now or `None` for a module taken out: the
+    /// kept engine holds the others as that evaluation read them, so an edit hands the
+    /// evaluator the modules it changed alone. `None`, with nothing evaluated, when no engine
+    /// is kept: the caller then hands every module ([`Evaluator::evaluate_changed`]).
+    pub fn evaluate_edited(
+        &mut self,
+        changes: ModuleChanges,
+        entry: &str,
+        reuse: bool,
+        again: &BTreeSet<String>,
+    ) -> Option<Result<Evaluated, ScriptError>> {
+        self.live.as_ref()?;
+        let changed: BTreeSet<String> = changes.iter().map(|(path, _)| path.clone()).collect();
+        Some(self.evaluate_given(Given::Changes(changes), entry, reuse, again, Some(&changed)))
+    }
+
+    /// Whether an engine is kept, holding the modules the last evaluation read
+    /// ([`Evaluator::evaluate_edited`]).
+    pub fn holds_modules(&self) -> bool {
+        self.live.is_some()
+    }
+
+    fn evaluate_given(
+        &mut self,
+        given: Given,
+        entry: &str,
+        reuse: bool,
+        again: &BTreeSet<String>,
+        changed: Option<&BTreeSet<String>>,
+    ) -> Result<Evaluated, ScriptError> {
+        let live = self.live.take();
+        let fits = live.as_ref().is_some_and(|live| {
             reuse && live.entry == entry && {
                 let graph = live.graph.borrow();
                 graph.superseded() <= graph.live().max(SUPERSEDED_FLOOR)
             }
         });
-        if let Some(mut live) = kept {
+        // An engine not kept on gives the new one the modules it held, with what changed of
+        // them taken in.
+        let mut modules = None;
+        let mut given = Some(given);
+        if !fits {
+            match given.take() {
+                Some(Given::All(all)) => modules = Some(all),
+                Some(changes) => {
+                    if let Some(held) = live.as_ref() {
+                        let mut graph = held.graph.borrow_mut();
+                        graph.take(changes, changed);
+                        modules = Some(graph.take_files());
+                    }
+                }
+                None => {}
+            }
+        }
+        if let Some(mut live) = live.filter(|_| fits)
+            && let Some(given) = given
+        {
             let (read, calls) = (live.read, live.calls);
             let relinked = if again.is_empty() {
-                live.relink(modules, changed)
+                live.relink(given, changed)
             } else {
-                live.graph.borrow_mut().set_files(modules);
+                live.graph.borrow_mut().take(given, changed);
                 Ok(Relinked::Not(0))
             };
             let mut respecified = 0;
@@ -500,10 +555,15 @@ impl Evaluator {
                 }
                 Err(_) => self.reuse.retried += 1,
             }
-            modules = std::mem::take(&mut live.graph.borrow_mut().files);
+            modules = Some(live.graph.borrow_mut().take_files());
         }
         self.reuse.full += 1;
-        let (live, evaluated) = Live::start(self.product, modules, entry, Rc::clone(&self.host))?;
+        let (live, evaluated) = Live::start(
+            self.product,
+            modules.unwrap_or_default(),
+            entry,
+            Rc::clone(&self.host),
+        )?;
         self.reuse.elements_read += live.read;
         self.reuse.elements_made += live.calls;
         if reuse {
