@@ -83,12 +83,15 @@ pub struct CommentsList<'a> {
     writing: Option<CommentWriting<'a>>,
 }
 
-/// The pane's padding, its header's text size, a card's padding, the space between cards and
-/// the avatar's side (mockup `.pn-pane`, `.pane-h`, `.pn-th`, `.pn-av`).
+/// The pane's padding, its header's text size, the space under the buttons, a card's padding,
+/// the space between cards, the space above a draft's field and above its buttons, and the
+/// avatar's side (mockup `.pn-pane`, `.pane-h`, `vgComments`, `.pn-th`, `.mn-card`, `.pn-av`).
 const PANE_PADDING: f32 = 14.0;
 const HEADER_TEXT: f32 = 14.0;
+const BUTTONS_GAP: f32 = 10.0;
 const CARD_PADDING: f32 = 10.0;
 const CARD_GAP: f32 = 8.0;
+const DRAFT_GAP: f32 = 6.0;
 const AVATAR: f32 = 22.0;
 const CARD_RADIUS: u8 = 6;
 const CARD_TEXT: f32 = 12.5;
@@ -139,8 +142,17 @@ impl<'a> CommentsList<'a> {
         let p = colors(ui);
         let mut answer = None;
         let [previous, next] = self.steps;
+        // Without its header the content starts at the host's header line: the buttons stand
+        // right under it, as under `.pane-h`.
+        let top = match self.header {
+            true => PANE_PADDING,
+            false => 0.0,
+        };
         Frame::new()
-            .inner_margin(Margin::same(PANE_PADDING as i8))
+            .inner_margin(Margin {
+                top: top as i8,
+                ..Margin::same(PANE_PADDING as i8)
+            })
             .show(ui, |ui| {
                 if self.header {
                     ui.horizontal(|ui| {
@@ -178,7 +190,7 @@ impl<'a> CommentsList<'a> {
                         answer = Some(CommentsAnswer::Next);
                     }
                 });
-                ui.add_space(CARD_GAP);
+                ui.add_space(BUTTONS_GAP);
                 ScrollArea::vertical()
                     .id_salt("typecore-panels comments")
                     .auto_shrink(false)
@@ -212,12 +224,13 @@ fn draft_card(look: &Look, ui: &mut Ui, card: DraftCard<'_>) -> Option<CommentsA
         .inner_margin(Margin::same(CARD_PADDING as i8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
             who(ui, &card.author, card.initials.as_deref(), None, |c| c);
             let place = RichText::new(card.place.as_str())
                 .size(CARD_SMALL)
                 .color(p.ink_2);
             ui.add(EguiLabel::new(place).selectable(false));
+            ui.add_space(DRAFT_GAP);
             let width = ui.available_width();
             let field = TextField::new(look, card.text, card.field.clone(), width).hint(card.field);
             let response = ui.add(field);
@@ -233,6 +246,7 @@ fn draft_card(look: &Look, ui: &mut Ui, card: DraftCard<'_>) -> Option<CommentsA
                     }
                 });
             }
+            ui.add_space(DRAFT_GAP);
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let post =
