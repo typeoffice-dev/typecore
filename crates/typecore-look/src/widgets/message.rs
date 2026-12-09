@@ -234,7 +234,13 @@ impl<'a> MessageBar<'a> {
             true => tallest + padding.2,
             false => 0.0,
         };
-        let height = (first + second + padding.2 * 2.0).max(m.message_min);
+        // The padding holds the content above the bar's bottom line, as `.msgbar` does. The bar
+        // stands on whole points, so what the window lays out under it does too: a button's
+        // line height (26.4 points) would otherwise leave everything below on a fraction of a
+        // point.
+        let height = (first + second + padding.2 * 2.0 + LINE_WIDTH)
+            .max(m.message_min)
+            .round();
         let bar = Rect::from_min_size(top, vec2(width, height));
         let response = ui.allocate_rect(bar, Sense::hover());
         ui.painter().rect_filled(bar, 0.0, colors.fill);
@@ -245,7 +251,7 @@ impl<'a> MessageBar<'a> {
         );
         let middle = match narrow {
             true => bar.top() + padding.2 + first / 2.0,
-            false => bar.center().y,
+            false => bar.top() + (bar.height() - LINE_WIDTH) / 2.0,
         };
         self.look.paint_icon(
             ui,
