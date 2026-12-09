@@ -789,3 +789,67 @@ fn a_move_within_reach_of_another_top_is_pulled_onto_it_and_the_grid_keeps_the_o
         })
     );
 }
+
+/// In words mode a press selects no element and starts no drag that moves one: on an element
+/// that draws no body nothing is entered, and on nothing nothing happens.
+#[test]
+fn in_words_mode_a_press_selects_nothing_and_a_drag_moves_nothing() {
+    let slide = boxes();
+    let mut s = EditState::default();
+    for at in [(50.0, 20.0), (220.0, 20.0), (20.0, 120.0), (500.0, 500.0)] {
+        let target = slide.target(at.0, at.1, 1.0);
+        assert_eq!(s.words_press(&slide, target, at, Modifiers::NONE), vec![]);
+        assert!(s.selected.is_empty());
+        assert_eq!(s.drag, None);
+        assert_eq!(release(&mut s, &slide, (at.0 + 30.0, at.1 + 30.0)), None);
+    }
+    let target = slide.target(50.0, 20.0, 1.0);
+    assert_eq!(
+        s.words_press(&slide, target, (50.0, 20.0), Modifiers::SHIFT),
+        vec![]
+    );
+    assert!(s.selected.is_empty());
+}
+
+/// Outside words no key acts in words mode: there is no element to select, nudge, size, turn,
+/// walk to or delete, and nothing typed is written.
+#[test]
+fn in_words_mode_no_key_acts_outside_words() {
+    let slide = boxes();
+    let mut s = EditState::default();
+    let events = [
+        pressed(Key::Tab, Modifiers::NONE),
+        pressed(Key::Tab, Modifiers::SHIFT),
+        pressed(Key::A, Modifiers::COMMAND),
+        pressed(Key::Enter, Modifiers::NONE),
+        pressed(Key::Escape, Modifiers::NONE),
+        pressed(Key::Delete, Modifiers::NONE),
+        pressed(Key::Backspace, Modifiers::NONE),
+        pressed(Key::ArrowLeft, Modifiers::NONE),
+        pressed(Key::ArrowRight, Modifiers::SHIFT),
+        pressed(Key::ArrowUp, Modifiers::ALT),
+        Event::Text("x".to_owned()),
+    ];
+    for event in &events {
+        assert_eq!(s.words_event(event, &slide, no_text), vec![], "{event:?}");
+    }
+    assert!(s.selected.is_empty());
+    assert_eq!(s.editing, None);
+    assert_eq!(s.unsettled().count(), 0);
+}
+
+/// Entered words are left in words mode by a press outside their element, handing back the
+/// words no longer edited and nothing about the element.
+#[test]
+fn in_words_mode_a_press_outside_the_words_leaves_them_and_selects_nothing() {
+    let slide = boxes();
+    let mut s = EditState {
+        editing: Some(Words::at(key("t"), None, TextPos::new(0, 0))),
+        ..EditState::default()
+    };
+    let target = slide.target(220.0, 20.0, 1.0);
+    let out = s.words_press(&slide, target, (220.0, 20.0), Modifiers::NONE);
+    assert_eq!(out, vec![Intent::Text(None)]);
+    assert!(s.selected.is_empty());
+    assert_eq!(s.editing, None);
+}
