@@ -53,6 +53,20 @@ pub enum Mode {
     /// changes (`crate::edit::read`). The slide shown is drawn with its edit geometry from the
     /// first press on it.
     Read,
+    /// Edits the words of the page's bodies alone, handing back [`Intent::Replace`] and
+    /// [`Intent::Text`] only: a press on a body enters its words, with no element selected,
+    /// no handle drawn and nothing moved, resized or deleted (`crate::edit::words_only`). For
+    /// a page that shows one body of words to type into.
+    Words,
+}
+
+impl Mode {
+    /// Whether the canvas edits words in this mode, drawing the page with its edit geometry
+    /// and the words being edited with their edits not built yet.
+    #[must_use]
+    pub fn edits(self) -> bool {
+        matches!(self, Mode::Edit | Mode::Words)
+    }
 }
 
 /// How far apart, in screen points, the two presses of a double click may be.
@@ -883,7 +897,7 @@ where
         let sense = match (self.mode, self.touch_pan) {
             (Mode::View, false) => Sense::hover(),
             (Mode::View, true) => Sense::drag(),
-            (Mode::Edit | Mode::Read, _) => Sense::click_and_drag(),
+            (Mode::Edit | Mode::Read | Mode::Words, _) => Sense::click_and_drag(),
         };
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
         if let Some(label) = &self.label {
@@ -902,7 +916,7 @@ where
             fits: false,
             marks: None,
         };
-        if self.ahead && self.mode != Mode::Edit && self.rest_drawn_ahead(state) {
+        if self.ahead && !self.mode.edits() && self.rest_drawn_ahead(state) {
             // A show's slide at rest is its picture: what the place drew played is over.
             if let Some(scene) = self.scene {
                 scene.leave(out.response.id);
@@ -997,16 +1011,16 @@ where
         };
         // The pixels the edits of words not built yet change lie over the picture and under
         // everything drawn after it; they are known once this frame's input is taken.
-        let composed_slot = (self.mode == Mode::Edit).then(|| painter.add(Shape::Noop));
+        let composed_slot = self.mode.edits().then(|| painter.add(Shape::Noop));
         for h in &state.highlights {
             h.paint(&painter, |x, y| t.to_screen(x, y), t.scale);
         }
-        if self.mode == Mode::Edit {
+        if self.mode.edits() {
             out.marks = Some(MarkSlot::new(painter.clone(), painter.add(Shape::Noop)));
         }
         let pointer = out.response.hover_pos();
         let zoomed = f64::from(t.scale);
-        if self.mode != Mode::Edit {
+        if !self.mode.edits() {
             out.hovered = pointer.and_then(|p| {
                 let (x, y) = t.to_page(p);
                 drawn.element_at(x, y).cloned()
@@ -1016,6 +1030,7 @@ where
             }
             return out;
         }
+        let words_only = self.mode == Mode::Words;
         let base = drawn;
         let composed = |state: &mut PageState<C>| {
             let wanted = wanted(&state.edit);
@@ -1071,7 +1086,8 @@ where
             } if lands(ui, &out.response, rect, at) => Some(at),
             _ => None,
         });
-        if let Some(p) = context {
+        // Words mode selects no element for a shortcut menu.
+        if let Some(p) = context.filter(|_| !words_only) {
             let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let slide = Laid {
@@ -1103,8 +1119,10 @@ where
                 key: drawn.key(),
                 layout: self.layout,
             };
-            out.intents
-                .extend(state.edit.press(&slide, target, (x, y), handle, modifiers));
+            out.intents.extend(match words_only {
+                true => state.edit.words_press(&slide, target, (x, y), modifiers),
+                false => state.edit.press(&slide, target, (x, y), handle, modifiers),
+            });
         }
         // Each event reads the words as the events before it left them.
         let recompose = |state: &mut PageState<C>, out: &mut CanvasOutput| match composed(state) {
@@ -1182,8 +1200,11 @@ where
                     layout: self.layout,
                 };
                 let entered = state.edit.editing.is_some();
-                out.intents
-                    .extend(state.edit.event(&event, &slide, |k| now.holds_text(k)));
+                let holds_text = |k: &NodeKey| now.holds_text(k);
+                out.intents.extend(match words_only {
+                    true => state.edit.words_event(&event, &slide, holds_text),
+                    false => state.edit.event(&event, &slide, holds_text),
+                });
                 if entered || state.edit.editing.is_some() {
                     log_text_entry(&event, ime_asked);
                 }
@@ -1236,6 +1257,11 @@ where
         });
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
+        // Words mode frames no element: the words alone show where typing goes.
+        let editing_frame = match words_only {
+            true => out.overlay.editing.take(),
+            false => out.overlay.editing,
+        };
         if state.overlay_style.painted {
             view_lines::paint(
                 &painter,
@@ -1317,7 +1343,7 @@ where
                 .map(|[a, b]| Rect::from_two_pos(a, b));
             let cursor_rect = answered
                 .or(state.ime_rect)
-                .or_else(|| out.overlay.editing.map(|q| Rect::from_points(&q)))
+                .or_else(|| editing_frame.map(|q| Rect::from_points(&q)))
                 .unwrap_or(rect);
             state.ime_rect = Some(cursor_rect);
             ui.ctx().output_mut(|o| {
@@ -1428,7 +1454,7 @@ where
         ahead: AheadLimits,
     ) -> Result<Prepared, CanvasError> {
         let asked = DrawnFor {
-            edit: self.mode == Mode::Edit,
+            edit: self.mode.edits(),
             ranges: self.scene.is_some_and(|s| s.drawn_for().ranges),
             units: self.scene.is_some_and(|s| s.drawn_for().units),
             parts: self.scene.is_some_and(|s| s.drawn_for().parts),
