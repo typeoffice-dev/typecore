@@ -202,7 +202,11 @@ pub fn insert_child(
 
 /// Whether the element of `source` starting at `start` is written as a child of an element
 /// or a fragment, which is what lets it be taken out or put elsewhere as it is.
-fn is_child(path: &str, source: &str, start: usize) -> Result<bool, EditError> {
+///
+/// # Errors
+///
+/// A module that does not parse, and a `start` at which no JSX element starts.
+pub fn is_child(path: &str, source: &str, start: usize) -> Result<bool, EditError> {
     parsed(path, source, |_, semantic| {
         let nodes = semantic.nodes();
         nodes.iter().find_map(|n| match n.kind() {
