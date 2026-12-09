@@ -1,7 +1,8 @@
 //! Words mode ([`crate::Mode::Words`]): edit mode's words alone, for a page that shows one
 //! body of words to type into and no element to arrange. A press on an element that draws a
 //! body, its characters or the empty body an element with no words takes a caret in, enters
-//! its words with the caret there (a shape stating no words, at the start of the body its
+//! its words with the caret there; since nothing is arranged, a press anywhere inside a shape
+//! that paints no inside (an empty body) lands on it (a shape stating no words, at the start of the body its
 //! first letter starts); a press inside the words being edited places the caret
 //! (⇧ extends the selection) and a drag selects; a press anywhere else leaves them. Inside
 //! words every event is the words' ([`Words`]), as in edit mode, and Escape leaves them.
@@ -69,7 +70,7 @@ impl EditState {
             out.extend(words.end(Trigger::LeaveWords));
             out.push(Intent::Text(None));
         }
-        let Some(target) = target else {
+        let Some(target) = target.or_else(|| inside_shape(slide, at)) else {
             return out;
         };
         let key: NodeKey = target.key;
@@ -109,4 +110,20 @@ impl EditState {
         }
         self.event(event, slide, holds_text)
     }
+}
+
+/// The topmost shape of the page's own tree whose box holds the page point `at`: what a press
+/// in words mode lands on where the hit rule finds no painted inside, line or words, such as
+/// an empty body.
+fn inside_shape(slide: &dyn Answers, at: (f64, f64)) -> Option<Target> {
+    slide.elements().iter().rev().find_map(|e| {
+        let key = NodeKey::new(e.key.as_str()).ok()?;
+        let inside = e.own_part && e.kind == ElementKind::Shape && inside_element(slide, &key, at);
+        inside.then_some(Target {
+            key,
+            top: NodeKey::new(e.top.as_str()).ok()?,
+            glyph: false,
+            cell: None,
+        })
+    })
 }
