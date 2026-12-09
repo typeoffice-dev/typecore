@@ -441,6 +441,7 @@ fn accelerator(chord: &Chord) -> Option<KeyAccelerator> {
         egui::Key::Space => MenuKey::Character(" ".to_string()),
         egui::Key::Plus => MenuKey::Character("+".to_string()),
         egui::Key::Minus => MenuKey::Character("-".to_string()),
+        egui::Key::Quote => MenuKey::Character("'".to_string()),
         other => {
             let name = other.symbol_or_name();
             if name.chars().count() != 1 {
@@ -450,8 +451,12 @@ fn accelerator(chord: &Chord) -> Option<KeyAccelerator> {
         }
     };
     let mut modifiers = MenuModifiers::empty();
-    if chord.command {
+    // ⌘ is the command key on a Mac; a chord of the Mac alone names it as `mac_cmd`.
+    if chord.command || chord.mac_cmd {
         modifiers |= MenuModifiers::META;
+    }
+    if chord.ctrl {
+        modifiers |= MenuModifiers::CONTROL;
     }
     if chord.alt {
         modifiers |= MenuModifiers::ALT;
@@ -464,7 +469,38 @@ fn accelerator(chord: &Chord) -> Option<KeyAccelerator> {
 
 #[cfg(test)]
 mod tests {
-    use super::{WINDOW_ID, needs_building_again, recent_id, recent_index};
+    use eframe::egui::{Key, Modifiers};
+    use muda::accelerator::{Key as MenuKey, KeyAccelerator, Modifiers as MenuModifiers};
+    use typecore_commands::Chord;
+
+    use super::{WINDOW_ID, accelerator, needs_building_again, recent_id, recent_index};
+
+    /// A chord of the Mac alone (⌃⌘V, ⌃⌥⌘G) keeps its ⌘ and ⌃ in the menu, and ⌘' its key.
+    #[test]
+    fn a_menu_key_keeps_every_modifier_of_its_chord() {
+        let mac = Modifiers::MAC_CMD.plus(Modifiers::CTRL);
+        assert_eq!(
+            accelerator(&Chord::of(mac, Key::V)),
+            Some(KeyAccelerator::new(
+                MenuModifiers::META | MenuModifiers::CONTROL,
+                MenuKey::Character("v".to_string())
+            ))
+        );
+        assert_eq!(
+            accelerator(&Chord::of(mac.plus(Modifiers::ALT), Key::G)),
+            Some(KeyAccelerator::new(
+                MenuModifiers::META | MenuModifiers::CONTROL | MenuModifiers::ALT,
+                MenuKey::Character("g".to_string())
+            ))
+        );
+        assert_eq!(
+            accelerator(&Chord::of(Modifiers::COMMAND, Key::Quote)),
+            Some(KeyAccelerator::new(
+                MenuModifiers::META,
+                MenuKey::Character("'".to_string())
+            ))
+        );
+    }
 
     /// A row of the recent submenu names its entry, and a row of the window list its place.
     #[test]
