@@ -2,8 +2,8 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Label as EguiLabel,
-    Layout, Margin, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, WidgetInfo,
-    vec2,
+    Layout, Margin, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder,
+    WidgetInfo, vec2,
 };
 use typecore_l10n::ScreenText;
 use typecore_look::fonts::bold;
@@ -43,6 +43,8 @@ pub enum CommentsAnswer {
     Post,
     /// 「취소」 on the comment being written, or Escape in its field: drop it.
     Cancel,
+    /// 「삭제」 on the thread selected, by its index: delete the thread with its replies.
+    DeleteThread(usize),
 }
 
 /// What the pane draws for writing comments, in an app that writes them: the 「새 메모」 button
@@ -82,6 +84,8 @@ pub struct CommentsList<'a> {
     current: Option<usize>,
     header: bool,
     writing: Option<CommentWriting<'a>>,
+    /// 「삭제」 of the thread selected, in an app that deletes comments.
+    delete: Option<ScreenText>,
 }
 
 /// The pane's padding, its header's padding above and below its row (the close button's
@@ -96,6 +100,8 @@ const BUTTONS_GAP: f32 = 10.0;
 const CARD_PADDING: f32 = 10.0;
 const CARD_GAP: f32 = 8.0;
 const DRAFT_GAP: f32 = 6.0;
+/// The space above a selected thread's buttons (mockup `.pn-acts`).
+const ACTIONS_GAP: f32 = 6.0;
 const AVATAR: f32 = 22.0;
 const CARD_RADIUS: u8 = 6;
 const CARD_TEXT: f32 = 12.5;
@@ -123,7 +129,16 @@ impl<'a> CommentsList<'a> {
             current,
             header: true,
             writing: None,
+            delete: None,
         }
+    }
+
+    /// Draws 「삭제」 (named `delete`) under the thread selected, which answers
+    /// [`CommentsAnswer::DeleteThread`] (mockup 「검토와 원문 · 메모 창 · 스레드 삭제」).
+    #[must_use]
+    pub fn deletes(mut self, delete: ScreenText) -> Self {
+        self.delete = Some(delete);
+        self
     }
 
     /// Draws the 「새 메모」 button and the card of a comment being written.
@@ -213,7 +228,12 @@ impl<'a> CommentsList<'a> {
                             ui.add_space(CARD_GAP);
                         }
                         for (i, card) in self.cards.iter().enumerate() {
-                            if thread_card(ui, card, self.current == Some(i)).clicked() {
+                            let current = self.current == Some(i);
+                            let delete = self.delete.clone().filter(|_| current);
+                            let pressed = thread_card(self.look, ui, card, current, delete);
+                            if pressed.delete {
+                                answer = Some(CommentsAnswer::DeleteThread(i));
+                            } else if pressed.card.clicked() {
                                 answer = Some(CommentsAnswer::Thread(i));
                             }
                             ui.add_space(CARD_GAP);
@@ -280,8 +300,20 @@ fn draft_card(look: &Look, ui: &mut Ui, card: DraftCard<'_>) -> Option<CommentsA
     answer
 }
 
-/// One thread's card, lit when `current`.
-fn thread_card(ui: &mut Ui, card: &ThreadCard, current: bool) -> Response {
+/// What was pressed on a thread's card: the card, and its 「삭제」.
+struct CardPressed {
+    card: Response,
+    delete: bool,
+}
+
+/// One thread's card, lit when `current`, with 「삭제」 (`delete`) at its foot.
+fn thread_card(
+    look: &Look,
+    ui: &mut Ui,
+    card: &ThreadCard,
+    current: bool,
+    delete: Option<ScreenText>,
+) -> CardPressed {
     let p = colors(ui);
     let ink = |c: Color32| match card.resolved {
         true => c.gamma_multiply(RESOLVED_OPACITY),
@@ -311,7 +343,7 @@ fn thread_card(ui: &mut Ui, card: &ThreadCard, current: bool) -> Response {
                 .color(ink(p.ink_2));
             ui.add(EguiLabel::new(place).selectable(false));
             if card.resolved {
-                return;
+                return None;
             }
             if !card.text.is_empty() {
                 let body = RichText::new(card.text.as_str())
@@ -327,6 +359,15 @@ fn thread_card(ui: &mut Ui, card: &ThreadCard, current: bool) -> Response {
                     ui.add(EguiLabel::new(body).selectable(false).wrap());
                 });
             }
+            delete.map(|text| {
+                let button = Button::secondary(look, text).icon(Icon::Delete);
+                ui.add_space(ACTIONS_GAP);
+                let (row, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), button.size(ui).y),
+                    Sense::hover(),
+                );
+                (row, button)
+            })
         });
     let response = ui.interact(
         frame.response.rect,
@@ -348,7 +389,16 @@ fn thread_card(ui: &mut Ui, card: &ThreadCard, current: bool) -> Response {
         card.text
     );
     response.widget_info(move || WidgetInfo::selected(Role::Button, true, current, name.clone()));
-    response
+    // The button is put after the card's own sense, so a press on it is the button's.
+    let delete = frame.inner.is_some_and(|(row, button)| {
+        let size = button.size(ui);
+        let at = Rect::from_min_size(row.min, size);
+        ui.put(at, button).clicked()
+    });
+    CardPressed {
+        card: response,
+        delete,
+    }
 }
 
 /// A note's author line: the avatar with the initials, the name, bold, and the date.
