@@ -12,7 +12,7 @@ use typecore_font::AppFonts;
 use typecore_l10n::{Language, Localizer};
 use typecore_look::Look;
 use typecore_look::icons::Icon;
-use typecore_look::widgets::Button;
+use typecore_look::widgets::{Button, MessageBar, MessageKind};
 
 use common::copy;
 
@@ -23,6 +23,7 @@ struct State {
     regular: Rect,
     with_icon: Rect,
     large: Rect,
+    bar: Rect,
 }
 
 #[test]
@@ -34,6 +35,7 @@ fn a_button_takes_the_mockups_height() {
         regular: Rect::NOTHING,
         with_icon: Rect::NOTHING,
         large: Rect::NOTHING,
+        bar: Rect::NOTHING,
     };
     let mut h = Harness::builder()
         .with_theme(Theme::Light)
@@ -61,6 +63,16 @@ fn a_button_takes_the_mockups_height() {
                             .large(),
                     )
                     .rect;
+                s.bar = MessageBar::new(
+                    &s.look,
+                    &s.l10n,
+                    MessageKind::Info,
+                    copy(&s.l10n, "w-fetch-fonts"),
+                )
+                .primary_action(copy(&s.l10n, "w-fetch"))
+                .show(ui)
+                .response
+                .rect;
             },
             state,
         );
@@ -76,4 +88,7 @@ fn a_button_takes_the_mockups_height() {
     );
     // `.vw-openrow .pbtn`: its 16 point icon is higher than the 13 × 1.2 line, 6 above and below.
     assert!((s.large.height() - 30.0).abs() < 0.01, "{:?}", s.large);
+    // `.msgbar`: 7 above and below a button and a bottom line of 1, 41.4, on whole points, so
+    // a window laid out on whole points stays on them under it.
+    assert_eq!(s.bar.height(), 41.0, "{:?}", s.bar);
 }
