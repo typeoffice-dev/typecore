@@ -111,6 +111,8 @@ pub struct CommentsList<'a> {
     steps: [ScreenText; 2],
     cards: &'a [ThreadCard],
     current: Option<usize>,
+    /// Whether the current card is scrolled into view.
+    reveal: bool,
     header: bool,
     writing: Option<CommentWriting<'a>>,
     /// The edit commands of the thread selected, in an app that edits comments.
@@ -158,10 +160,19 @@ impl<'a> CommentsList<'a> {
             steps,
             cards,
             current,
+            reveal: false,
             header: true,
             writing: None,
             edits: None,
         }
+    }
+
+    /// Scrolls the current thread's card to the top of the list, as far as the list scrolls,
+    /// when `reveal`.
+    #[must_use]
+    pub fn reveal(mut self, reveal: bool) -> Self {
+        self.reveal = reveal;
+        self
     }
 
     /// Draws the edit commands of the thread selected ([`ThreadEdits`]).
@@ -261,6 +272,9 @@ impl<'a> CommentsList<'a> {
                             let current = self.current == Some(i);
                             let edits = self.edits.as_mut().filter(|_| current);
                             let pressed = thread_card(self.look, ui, card, current, edits);
+                            if current && self.reveal {
+                                pressed.card.scroll_to_me(Some(Align::Min));
+                            }
                             if let Some(edit) = pressed.edit {
                                 answer = Some(edit.answer(i));
                             } else if pressed.card.clicked() {
