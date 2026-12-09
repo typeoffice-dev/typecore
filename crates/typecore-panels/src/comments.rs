@@ -97,6 +97,9 @@ pub struct CommentsPane {
     pub threads: Vec<Thread>,
     /// The thread last pressed or stepped to.
     pub current: Option<usize>,
+    /// Whether the pane scrolls the current thread's card into view at the next frame it draws,
+    /// as it does when the thread is chosen outside the pane (a marker on the page).
+    pub reveal: bool,
     /// The element outlined on its page, and the input time it goes at.
     pub flash: Option<(usize, Rect, Option<f64>)>,
     /// The comment being written, in an app that writes comments.
@@ -211,7 +214,8 @@ impl CommentsPane {
 
 /// The name a note's author is shown by: as the document writes it, or the line for an author
 /// the document does not name.
-fn author_name(l10n: &Localizer, note: &Note) -> String {
+#[must_use]
+pub fn author_name(l10n: &Localizer, note: &Note) -> String {
     match &note.author {
         Some(name) => name.clone(),
         None => l10n
@@ -283,7 +287,8 @@ pub fn comments_list(
         ],
         &cards,
         pane.current,
-    );
+    )
+    .reveal(mem::take(&mut pane.reveal));
     if let Some(writer) = writer {
         let draft = pane.draft.as_mut().map(|d| DraftCard {
             author: writer.author.to_owned(),
