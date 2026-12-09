@@ -31,6 +31,7 @@ const GALLERY: &[(&str, &[&str])] = &[
         "viewer_comments_writing",
         &["CommentsList", "CommentWriting", "DraftCard"],
     ),
+    ("viewer_comments_delete", &["CommentsList"]),
 ];
 
 /// A product's wording the gallery draws, for the tests only: where a hit or a comment stands.
@@ -290,6 +291,91 @@ fn the_comment_written_is_posted_once_it_holds_words() {
     assert_eq!(
         answers.borrow().as_slice(),
         [CommentsAnswer::Post, CommentsAnswer::Cancel]
+    );
+}
+
+/// The pane of an app that deletes comments, its first thread selected: 「삭제」 under that
+/// thread and under no other.
+fn deleting_pane(ui: &mut Ui, s: &mut State, answers: &mut Vec<CommentsAnswer>) {
+    let l10n = &s.l10n;
+    let text = |key: &'static str| l10n.text(Key::message(key));
+    let place = l10n.text_with(
+        Key::message("gallery-place"),
+        &Args::new().number("number", 3.0),
+    );
+    let cards = [
+        ThreadCard {
+            author: "박서연".to_owned(),
+            initials: None,
+            when: None,
+            place: place.clone(),
+            text: "412억은 결산 확정치인가요?".to_owned(),
+            replies: vec![("김민준".to_owned(), None, "확정치입니다.".to_owned())],
+            resolved: false,
+        },
+        ThreadCard {
+            author: "최도윤".to_owned(),
+            initials: Some("CD".to_owned()),
+            when: None,
+            place,
+            text: "요약을 고쳐 주세요.".to_owned(),
+            replies: Vec::new(),
+            resolved: false,
+        },
+    ];
+    Frame::new()
+        .fill(Surface::Pane.fill(colors(ui)))
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            let list = CommentsList::new(
+                &s.look,
+                text("panels-comments-pane-name"),
+                text("panels-comments-close"),
+                [
+                    text("panels-comments-previous"),
+                    text("panels-comments-next"),
+                ],
+                &cards,
+                Some(0),
+            )
+            .headless()
+            .deletes(text("panels-comments-delete"));
+            answers.extend(list.show(ui));
+        });
+}
+
+#[test]
+fn comments_delete_snapshot() {
+    let mut h = harness(320.0, 420.0, move |ui, s| {
+        deleting_pane(ui, s, &mut Vec::new());
+    });
+    h.run();
+    h.snapshot("viewer_comments_delete");
+}
+
+/// 「삭제」 stands under the selected thread alone and answers `DeleteThread` of that thread,
+/// not the press on its card.
+#[test]
+fn the_selected_thread_is_deleted_by_its_own_button() {
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let a = answers.clone();
+    let mut h = harness(320.0, 420.0, move |ui, s| {
+        let mut out = Vec::new();
+        deleting_pane(ui, s, &mut out);
+        a.borrow_mut().extend(out);
+    });
+    h.run();
+    let delete = h.state().l10n.text(Key::message("panels-comments-delete"));
+    assert_eq!(
+        h.query_all_by_label(delete.as_str()).count(),
+        1,
+        "one 「삭제」, under the selected thread"
+    );
+    h.get_by_label(delete.as_str()).click();
+    h.run();
+    assert_eq!(
+        answers.borrow().as_slice(),
+        [CommentsAnswer::DeleteThread(0)]
     );
 }
 

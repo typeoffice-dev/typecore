@@ -23,8 +23,9 @@ use typecore_registry::part::{PartChanges, PartKind};
 use crate::PanelEnv;
 use crate::keys::{
     PANELS_COMMENTS_AUTHOR_UNKNOWN, PANELS_COMMENTS_CANCEL, PANELS_COMMENTS_CLOSE,
-    PANELS_COMMENTS_FIELD, PANELS_COMMENTS_NEW, PANELS_COMMENTS_NEXT, PANELS_COMMENTS_PANE_NAME,
-    PANELS_COMMENTS_POST, PANELS_COMMENTS_PREVIOUS, PANELS_COMMENTS_RESOLVED,
+    PANELS_COMMENTS_DELETE, PANELS_COMMENTS_FIELD, PANELS_COMMENTS_NEW, PANELS_COMMENTS_NEXT,
+    PANELS_COMMENTS_PANE_NAME, PANELS_COMMENTS_POST, PANELS_COMMENTS_PREVIOUS,
+    PANELS_COMMENTS_RESOLVED,
 };
 use crate::widgets::{CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard};
 
@@ -222,15 +223,16 @@ pub struct CommentPlaces<'p> {
     pub page: &'p dyn Fn(usize) -> ScreenText,
 }
 
-/// The pane's header (when `header`), its 「이전」 · 「다음」 and the threads' cards, and, for an
-/// app that writes comments (`writer`), 「새 메모」 and the card of the comment being written;
-/// what was pressed.
+/// The pane's header (when `header`), its 「이전」 · 「다음」 and the threads' cards, for an app
+/// that writes comments (`writer`) 「새 메모」 and the card of the comment being written, and for
+/// one that deletes them (`deletes`) 「삭제」 under the thread selected; what was pressed.
 pub fn comments_list(
     ui: &mut Ui,
     pane: &mut CommentsPane,
     env: &PanelEnv<'_>,
     header: bool,
     writer: Option<CommentWriter<'_>>,
+    deletes: bool,
     places: &CommentPlaces<'_>,
 ) -> Option<CommentsAnswer> {
     let l10n = env.l10n;
@@ -290,6 +292,9 @@ pub fn comments_list(
             new_comment: l10n.text(PANELS_COMMENTS_NEW),
             draft,
         });
+    }
+    if deletes {
+        list = list.deletes(l10n.text(PANELS_COMMENTS_DELETE));
     }
     match header {
         true => list.show(ui),
