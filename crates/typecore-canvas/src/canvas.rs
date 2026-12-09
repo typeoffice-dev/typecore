@@ -941,7 +941,7 @@ where
             Err(e) => {
                 // A slide that cannot be drawn, or waits for faces, is placed as it would be,
                 // so its host stands the failure card or the fonts card there.
-                self.place_undrawn(state, rect, &mut out);
+                self.place_undrawn(ui, state, rect, &mut out);
                 out.error = Some(e);
                 return out;
             }
@@ -959,7 +959,14 @@ where
             None => state.pan,
         };
         let space = PageTransform::space(rect, zoom, self.fit_margin);
-        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let t = PageTransform::place(
+            &[size.into()],
+            Arrangement::Single,
+            space,
+            zoom,
+            pan,
+            ui.ctx().pixels_per_point(),
+        );
         out.transform = Some(t);
         out.page = Some(t.page_rect(size.into()));
         out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
@@ -1472,6 +1479,7 @@ where
                 space,
                 self.zoom.unwrap_or(state.zoom),
                 Vec2::ZERO,
+                ctx.pixels_per_point(),
             );
             let scale = f64::from(t.scale * ctx.pixels_per_point());
             // Asked for, it is done here: the thread that draws it wakes the window.
@@ -1503,7 +1511,14 @@ where
             None => state.pan,
         };
         let space = PageTransform::space(rect, zoom, self.fit_margin);
-        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let t = PageTransform::place(
+            &[size.into()],
+            Arrangement::Single,
+            space,
+            zoom,
+            pan,
+            ctx.pixels_per_point(),
+        );
         let scale = f64::from(t.scale * ctx.pixels_per_point());
         // A picture at rest is the whole slide's raster: drawn ahead only when it fits.
         let whole = (size.0 * scale) * (size.1 * scale);
@@ -1546,7 +1561,14 @@ where
             None => state.pan,
         };
         let space = PageTransform::space(rect, zoom, self.fit_margin);
-        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, pan);
+        let t = PageTransform::place(
+            &[size.into()],
+            Arrangement::Single,
+            space,
+            zoom,
+            pan,
+            ui.ctx().pixels_per_point(),
+        );
         out.transform = Some(t);
         out.page = Some(t.page_rect(size.into()));
         out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
@@ -1784,11 +1806,18 @@ where
 
     /// Places the slide of this canvas, which has no drawing, in `rect` by the size the cache
     /// knows or the deck's, as [`Canvas::show`] places a slide it drew.
-    fn place_undrawn(&self, state: &PageState<C>, rect: Rect, out: &mut CanvasOutput) {
+    fn place_undrawn(&self, ui: &Ui, state: &PageState<C>, rect: Rect, out: &mut CanvasOutput) {
         let size = self.size_ahead(state);
         let zoom = self.zoom.unwrap_or(state.zoom);
         let space = PageTransform::space(rect, zoom, self.fit_margin);
-        let t = PageTransform::place(&[size.into()], Arrangement::Single, space, zoom, Vec2::ZERO);
+        let t = PageTransform::place(
+            &[size.into()],
+            Arrangement::Single,
+            space,
+            zoom,
+            Vec2::ZERO,
+            ui.ctx().pixels_per_point(),
+        );
         out.transform = Some(t);
         out.page = Some(t.page_rect(size.into()));
         out.fits = rect.expand(0.5).contains_rect(t.page_rect(size.into()));
@@ -1817,6 +1846,7 @@ where
                 space,
                 state.zoom,
                 state.pan,
+                ui.ctx().pixels_per_point(),
             )
             .scale;
             let (larger, smaller, fit) = ui.input_mut(|i| {
