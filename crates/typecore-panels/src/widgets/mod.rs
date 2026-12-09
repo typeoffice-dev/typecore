@@ -18,7 +18,9 @@ mod find_results;
 #[cfg(test)]
 mod gallery;
 
-pub use comments_list::{CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard};
+pub use comments_list::{
+    CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard, ThreadEdits,
+};
 pub use find_results::{FindResults, ResultRow, element_mark, hit_mark};
 
 /// One widget of a panels' widget module, as the look's catalogue lists its own: the widget, the
@@ -43,8 +45,9 @@ pub const CATALOGUE: &[PanelWidget] = &[
             "CommentsAnswer",
             "CommentWriting",
             "DraftCard",
+            "ThreadEdits",
         ],
-        mockup: "vgComments (.pn-pane, .pn-th)",
+        mockup: "vgComments (.pn-pane, .pn-th, .pn-more, .pn-in)",
     },
     PanelWidget {
         widget: "FindResults",

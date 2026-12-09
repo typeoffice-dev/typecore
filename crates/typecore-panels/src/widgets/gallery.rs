@@ -20,7 +20,7 @@ use typecore_render::boxes::search::SearchExcerpt;
 
 use super::{
     CATALOGUE, CommentWriting, CommentsAnswer, CommentsList, DraftCard, FindResults, ResultRow,
-    ThreadCard,
+    ThreadCard, ThreadEdits,
 };
 
 /// Which snapshot draws which widget of the catalogue.
@@ -31,7 +31,8 @@ const GALLERY: &[(&str, &[&str])] = &[
         "viewer_comments_writing",
         &["CommentsList", "CommentWriting", "DraftCard"],
     ),
-    ("viewer_comments_delete", &["CommentsList"]),
+    ("viewer_comments_edit", &["CommentsList"]),
+    ("viewer_comments_resolved", &["CommentsList"]),
 ];
 
 /// A product's wording the gallery draws, for the tests only: where a hit or a comment stands.
@@ -294,9 +295,15 @@ fn the_comment_written_is_posted_once_it_holds_words() {
     );
 }
 
-/// The pane of an app that deletes comments, its first thread selected: 「삭제」 under that
-/// thread and under no other.
-fn deleting_pane(ui: &mut Ui, s: &mut State, answers: &mut Vec<CommentsAnswer>) {
+/// The pane of an app that edits comments, the thread `selected` selected: an open thread with
+/// a reply, and a resolved one.
+fn editing_pane(
+    ui: &mut Ui,
+    s: &mut State,
+    selected: usize,
+    reply: &mut String,
+    answers: &mut Vec<CommentsAnswer>,
+) {
     let l10n = &s.l10n;
     let text = |key: &'static str| l10n.text(Key::message(key));
     let place = l10n.text_with(
@@ -320,7 +327,7 @@ fn deleting_pane(ui: &mut Ui, s: &mut State, answers: &mut Vec<CommentsAnswer>) 
             place,
             text: "요약을 고쳐 주세요.".to_owned(),
             replies: Vec::new(),
-            resolved: false,
+            resolved: true,
         },
     ];
     Frame::new()
@@ -336,46 +343,151 @@ fn deleting_pane(ui: &mut Ui, s: &mut State, answers: &mut Vec<CommentsAnswer>) 
                     text("panels-comments-next"),
                 ],
                 &cards,
-                Some(0),
+                Some(selected),
             )
             .headless()
-            .deletes(text("panels-comments-delete"));
+            .edits(ThreadEdits {
+                thread_actions: text("panels-comments-thread-actions"),
+                resolve: text("panels-comments-resolve"),
+                delete_thread: text("panels-comments-delete-thread"),
+                reply_actions: text("panels-comments-reply-actions"),
+                delete_reply: text("panels-comments-delete-reply"),
+                reopen: text("panels-comments-reopen"),
+                reply_field: text("panels-comments-reply-field"),
+                post_reply: text("panels-comments-post-reply"),
+                reply,
+            });
             answers.extend(list.show(ui));
         });
 }
 
-#[test]
-fn comments_delete_snapshot() {
-    let mut h = harness(320.0, 420.0, move |ui, s| {
-        deleting_pane(ui, s, &mut Vec::new());
-    });
-    h.run();
-    h.snapshot("viewer_comments_delete");
-}
-
-/// 「삭제」 stands under the selected thread alone and answers `DeleteThread` of that thread,
-/// not the press on its card.
-#[test]
-fn the_selected_thread_is_deleted_by_its_own_button() {
+/// A harness drawing [`editing_pane`] with `selected` selected; the answers and the reply.
+#[allow(clippy::type_complexity)]
+fn editing(
+    selected: usize,
+) -> (
+    Harness<'static, State>,
+    Rc<RefCell<Vec<CommentsAnswer>>>,
+    Rc<RefCell<String>>,
+) {
     let answers = Rc::new(RefCell::new(Vec::new()));
-    let a = answers.clone();
-    let mut h = harness(320.0, 420.0, move |ui, s| {
+    let reply = Rc::new(RefCell::new(String::new()));
+    let (a, r) = (answers.clone(), reply.clone());
+    let h = harness(320.0, 460.0, move |ui, s| {
         let mut out = Vec::new();
-        deleting_pane(ui, s, &mut out);
+        editing_pane(ui, s, selected, &mut r.borrow_mut(), &mut out);
         a.borrow_mut().extend(out);
     });
+    (h, answers, reply)
+}
+
+fn label(h: &Harness<'static, State>, key: &'static str) -> String {
+    h.state().l10n.text(Key::message(key)).as_str().to_owned()
+}
+
+#[test]
+fn comments_edit_snapshot() {
+    let (mut h, _, _) = editing(0);
     h.run();
-    let delete = h.state().l10n.text(Key::message("panels-comments-delete"));
+    h.snapshot("viewer_comments_edit");
+}
+
+#[test]
+fn comments_resolved_snapshot() {
+    let (mut h, _, _) = editing(1);
+    h.run();
+    h.snapshot("viewer_comments_resolved");
+}
+
+/// The open thread selected has its 「추가 스레드 작업」 menu, a 「메모 액션 더 보기」 menu for its
+/// reply and the 회신 field; no other thread has any. The menus answer the thread's and the
+/// reply's commands.
+#[test]
+fn the_open_thread_selected_is_resolved_deleted_and_its_reply_deleted_from_its_menus() {
+    let (mut h, answers, _) = editing(0);
+    h.run();
+    let thread_actions = label(&h, "panels-comments-thread-actions");
+    let reply_actions = label(&h, "panels-comments-reply-actions");
+    assert_eq!(h.query_all_by_label(&thread_actions).count(), 1);
+    assert_eq!(h.query_all_by_label(&reply_actions).count(), 1);
     assert_eq!(
-        h.query_all_by_label(delete.as_str()).count(),
-        1,
-        "one 「삭제」, under the selected thread"
+        h.query_all_by_label(&label(&h, "panels-comments-reply-field"))
+            .count(),
+        1
     );
-    h.get_by_label(delete.as_str()).click();
+    for (row, answer) in [
+        ("panels-comments-resolve", CommentsAnswer::ResolveThread(0)),
+        (
+            "panels-comments-delete-thread",
+            CommentsAnswer::DeleteThread(0),
+        ),
+    ] {
+        h.get_by_label(&thread_actions).click();
+        h.run();
+        h.get_by_label(&label(&h, row)).click();
+        h.run();
+        assert_eq!(answers.borrow_mut().pop(), Some(answer), "{row}");
+    }
+    h.get_by_label(&reply_actions).click();
+    h.run();
+    h.get_by_label(&label(&h, "panels-comments-delete-reply"))
+        .click();
     h.run();
     assert_eq!(
         answers.borrow().as_slice(),
-        [CommentsAnswer::DeleteThread(0)]
+        [CommentsAnswer::DeleteReply {
+            thread: 0,
+            reply: 0
+        }]
+    );
+}
+
+/// 「댓글 게시」 waits for words; with words it answers `PostReply` of the thread selected.
+#[test]
+fn a_reply_is_posted_once_it_holds_words() {
+    let (mut h, answers, reply) = editing(0);
+    h.run();
+    let post = label(&h, "panels-comments-post-reply");
+    h.get_by_label(&post).click();
+    h.run();
+    assert!(
+        !answers.borrow().contains(&CommentsAnswer::PostReply(0)),
+        "an empty reply is not posted"
+    );
+    reply.borrow_mut().push_str("확인했습니다");
+    h.run();
+    h.get_by_label(&post).click();
+    h.run();
+    assert_eq!(answers.borrow().last(), Some(&CommentsAnswer::PostReply(0)));
+}
+
+/// A resolved thread selected has 「스레드 다시 열기」 and 「스레드 삭제」, no menu and no 회신
+/// field.
+#[test]
+fn a_resolved_thread_selected_is_reopened_or_deleted_by_its_buttons() {
+    let (mut h, answers, _) = editing(1);
+    h.run();
+    assert_eq!(
+        h.query_all_by_label(&label(&h, "panels-comments-thread-actions"))
+            .count(),
+        0
+    );
+    assert_eq!(
+        h.query_all_by_label(&label(&h, "panels-comments-reply-field"))
+            .count(),
+        0
+    );
+    h.get_by_label(&label(&h, "panels-comments-reopen")).click();
+    h.run();
+    h.get_by_label(&label(&h, "panels-comments-delete-thread"))
+        .click();
+    h.run();
+    assert_eq!(
+        answers.borrow().as_slice(),
+        [
+            CommentsAnswer::ReopenThread(1),
+            CommentsAnswer::DeleteThread(1)
+        ]
     );
 }
 

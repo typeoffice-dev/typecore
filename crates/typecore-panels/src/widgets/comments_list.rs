@@ -2,14 +2,16 @@
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Key, Label as EguiLabel,
-    Layout, Margin, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder,
-    WidgetInfo, vec2,
+    Layout, Margin, Popup, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 use typecore_look::fonts::bold;
-use typecore_look::palette::colors;
+use typecore_look::palette::{colors, colors_of};
 use typecore_look::tokens::LINE_WIDTH;
-use typecore_look::widgets::{Button, PaneClose, TextField};
+use typecore_look::widgets::{
+    Button, MenuItem, MenuKind, PaneClose, TextField, ToolbarButton, menu_frame,
+};
 use typecore_look::{Icon, Look};
 
 /// One thread of the comments pane: its comment's author, date and place, its text and its
@@ -43,8 +45,35 @@ pub enum CommentsAnswer {
     Post,
     /// 「취소」 on the comment being written, or Escape in its field: drop it.
     Cancel,
-    /// 「삭제」 on the thread selected, by its index: delete the thread with its replies.
+    /// 「스레드 삭제」 of the thread selected, by its index: delete the thread with its replies.
     DeleteThread(usize),
+    /// 「스레드 확인」 of the thread selected: resolve it.
+    ResolveThread(usize),
+    /// 「스레드 다시 열기」 of the resolved thread selected: open it again.
+    ReopenThread(usize),
+    /// 「메모 삭제」 of a reply of the thread selected: delete that reply.
+    DeleteReply { thread: usize, reply: usize },
+    /// 「댓글 게시」, or Return in the 회신 field, of the thread selected: post the reply written.
+    PostReply(usize),
+}
+
+/// What the pane draws for editing the thread selected, in an app that edits comments
+/// (mockup 「검토와 원문 · 메모 창」): an open thread's 「추가 스레드 작업」 menu (「스레드 확인」,
+/// 「스레드 삭제」), each reply's 「메모 액션 더 보기」 menu (「메모 삭제」) and the 회신 field with
+/// 「댓글 게시」; a resolved thread's 「스레드 다시 열기」 and 「스레드 삭제」.
+#[derive(Debug)]
+pub struct ThreadEdits<'a> {
+    pub thread_actions: ScreenText,
+    pub resolve: ScreenText,
+    pub delete_thread: ScreenText,
+    pub reply_actions: ScreenText,
+    pub delete_reply: ScreenText,
+    pub reopen: ScreenText,
+    /// The 회신 field's name and its hint while empty.
+    pub reply_field: ScreenText,
+    pub post_reply: ScreenText,
+    /// The reply being written to the thread selected.
+    pub reply: &'a mut String,
 }
 
 /// What the pane draws for writing comments, in an app that writes them: the 「새 메모」 button
@@ -84,8 +113,8 @@ pub struct CommentsList<'a> {
     current: Option<usize>,
     header: bool,
     writing: Option<CommentWriting<'a>>,
-    /// 「삭제」 of the thread selected, in an app that deletes comments.
-    delete: Option<ScreenText>,
+    /// The edit commands of the thread selected, in an app that edits comments.
+    edits: Option<ThreadEdits<'a>>,
 }
 
 /// The pane's padding, its header's padding above and below its row (the close button's
@@ -100,8 +129,10 @@ const BUTTONS_GAP: f32 = 10.0;
 const CARD_PADDING: f32 = 10.0;
 const CARD_GAP: f32 = 8.0;
 const DRAFT_GAP: f32 = 6.0;
-/// The space above a selected thread's buttons (mockup `.pn-acts`).
+/// The space above a selected thread's buttons and its 회신 field (mockup `.pn-acts`,
+/// `.pn-in`), and the side of a 「…」 button (mockup `.pn-more`).
 const ACTIONS_GAP: f32 = 6.0;
+const MORE_SIDE: f32 = 22.0;
 const AVATAR: f32 = 22.0;
 const CARD_RADIUS: u8 = 6;
 const CARD_TEXT: f32 = 12.5;
@@ -129,15 +160,14 @@ impl<'a> CommentsList<'a> {
             current,
             header: true,
             writing: None,
-            delete: None,
+            edits: None,
         }
     }
 
-    /// Draws 「삭제」 (named `delete`) under the thread selected, which answers
-    /// [`CommentsAnswer::DeleteThread`] (mockup 「검토와 원문 · 메모 창 · 스레드 삭제」).
+    /// Draws the edit commands of the thread selected ([`ThreadEdits`]).
     #[must_use]
-    pub fn deletes(mut self, delete: ScreenText) -> Self {
-        self.delete = Some(delete);
+    pub fn edits(mut self, edits: ThreadEdits<'a>) -> Self {
+        self.edits = Some(edits);
         self
     }
 
@@ -157,7 +187,7 @@ impl<'a> CommentsList<'a> {
     }
 
     /// Draws the pane's content; what was pressed.
-    pub fn show(self, ui: &mut Ui) -> Option<CommentsAnswer> {
+    pub fn show(mut self, ui: &mut Ui) -> Option<CommentsAnswer> {
         let p = colors(ui);
         let mut answer = None;
         let [previous, next] = self.steps;
@@ -229,10 +259,10 @@ impl<'a> CommentsList<'a> {
                         }
                         for (i, card) in self.cards.iter().enumerate() {
                             let current = self.current == Some(i);
-                            let delete = self.delete.clone().filter(|_| current);
-                            let pressed = thread_card(self.look, ui, card, current, delete);
-                            if pressed.delete {
-                                answer = Some(CommentsAnswer::DeleteThread(i));
+                            let edits = self.edits.as_mut().filter(|_| current);
+                            let pressed = thread_card(self.look, ui, card, current, edits);
+                            if let Some(edit) = pressed.edit {
+                                answer = Some(edit.answer(i));
                             } else if pressed.card.clicked() {
                                 answer = Some(CommentsAnswer::Thread(i));
                             }
@@ -300,19 +330,57 @@ fn draft_card(look: &Look, ui: &mut Ui, card: DraftCard<'_>) -> Option<CommentsA
     answer
 }
 
-/// What was pressed on a thread's card: the card, and its 「삭제」.
-struct CardPressed {
-    card: Response,
-    delete: bool,
+/// An edit command pressed on the card of the thread selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Edit {
+    Resolve,
+    Reopen,
+    DeleteThread,
+    DeleteReply(usize),
+    PostReply,
 }
 
-/// One thread's card, lit when `current`, with 「삭제」 (`delete`) at its foot.
+impl Edit {
+    /// The pane's answer for the thread at `thread`.
+    fn answer(self, thread: usize) -> CommentsAnswer {
+        match self {
+            Edit::Resolve => CommentsAnswer::ResolveThread(thread),
+            Edit::Reopen => CommentsAnswer::ReopenThread(thread),
+            Edit::DeleteThread => CommentsAnswer::DeleteThread(thread),
+            Edit::DeleteReply(reply) => CommentsAnswer::DeleteReply { thread, reply },
+            Edit::PostReply => CommentsAnswer::PostReply(thread),
+        }
+    }
+}
+
+/// What was pressed on a thread's card: the card, and an edit command on it.
+struct CardPressed {
+    card: Response,
+    edit: Option<Edit>,
+}
+
+/// Where the edit commands of the thread selected stand on its card, laid out with the card
+/// and drawn over its own sense once the card is.
+#[derive(Default)]
+struct EditPlaces {
+    /// The 「추가 스레드 작업」 button, at the end of the author line.
+    thread_actions: Option<Rect>,
+    /// Each reply's 「메모 액션 더 보기」 button, at the end of its author line.
+    reply_actions: Vec<Rect>,
+    /// The 회신 field and 「댓글 게시」 under it.
+    reply: Option<(Rect, Rect)>,
+    /// 「스레드 다시 열기」 and 「스레드 삭제」 of a resolved thread.
+    resolved: Option<(Rect, Rect)>,
+}
+
+/// One thread's card, lit when `current`, with the edit commands `edits` of the thread
+/// selected.
 fn thread_card(
     look: &Look,
     ui: &mut Ui,
     card: &ThreadCard,
     current: bool,
-    delete: Option<ScreenText>,
+    mut edits: Option<&mut ThreadEdits<'_>>,
 ) -> CardPressed {
     let p = colors(ui);
     let ink = |c: Color32| match card.resolved {
@@ -331,7 +399,15 @@ fn thread_card(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
-            who(
+            let right = ui.max_rect().right();
+            let more_at = |row: Rect| {
+                Rect::from_center_size(
+                    pos2(right - MORE_SIDE / 2.0, row.center().y),
+                    vec2(MORE_SIDE, MORE_SIDE),
+                )
+            };
+            let mut places = EditPlaces::default();
+            let row = who(
                 ui,
                 &card.author,
                 card.initials.as_deref(),
@@ -343,7 +419,16 @@ fn thread_card(
                 .color(ink(p.ink_2));
             ui.add(EguiLabel::new(place).selectable(false));
             if card.resolved {
-                return None;
+                if let Some(edits) = edits.as_deref() {
+                    let reopen = Button::secondary(look, edits.reopen.clone());
+                    let delete = Button::secondary(look, edits.delete_thread.clone());
+                    ui.add_space(ACTIONS_GAP);
+                    places.resolved = Some(button_pair(ui, reopen.size(ui), delete.size(ui)));
+                }
+                return places;
+            }
+            if edits.is_some() {
+                places.thread_actions = Some(more_at(row));
             }
             if !card.text.is_empty() {
                 let body = RichText::new(card.text.as_str())
@@ -354,20 +439,27 @@ fn thread_card(
             for (author, when, text) in &card.replies {
                 ui.add_space(4.0);
                 ui.indent("reply", |ui| {
-                    who(ui, author, None, when.as_ref(), ink);
+                    let row = who(ui, author, None, when.as_ref(), ink);
+                    if edits.is_some() {
+                        places.reply_actions.push(more_at(row));
+                    }
                     let body = RichText::new(text.as_str()).size(CARD_TEXT).color(p.ink);
                     ui.add(EguiLabel::new(body).selectable(false).wrap());
                 });
             }
-            delete.map(|text| {
-                let button = Button::secondary(look, text).icon(Icon::Delete);
+            if let Some(edits) = edits.as_deref_mut() {
                 ui.add_space(ACTIONS_GAP);
-                let (row, _) = ui.allocate_exact_size(
-                    vec2(ui.available_width(), button.size(ui).y),
-                    Sense::hover(),
-                );
-                (row, button)
-            })
+                let width = ui.available_width();
+                let field = TextField::new(look, edits.reply, edits.reply_field.clone(), width);
+                let (field_at, _) =
+                    ui.allocate_exact_size(vec2(width, field.height(ui)), Sense::hover());
+                let post = Button::primary(look, edits.post_reply.clone()).size(ui);
+                ui.add_space(ACTIONS_GAP);
+                let (row, _) = ui.allocate_exact_size(vec2(width, post.y), Sense::hover());
+                let post_at = Rect::from_min_size(pos2(row.right() - post.x, row.top()), post);
+                places.reply = Some((field_at, post_at));
+            }
+            places
         });
     let response = ui.interact(
         frame.response.rect,
@@ -389,16 +481,106 @@ fn thread_card(
         card.text
     );
     response.widget_info(move || WidgetInfo::selected(Role::Button, true, current, name.clone()));
-    // The button is put after the card's own sense, so a press on it is the button's.
-    let delete = frame.inner.is_some_and(|(row, button)| {
-        let size = button.size(ui);
-        let at = Rect::from_min_size(row.min, size);
-        ui.put(at, button).clicked()
-    });
+    // The commands are put after the card's own sense, so a press on one is the command's.
+    let edit = edits.and_then(|edits| put_edits(look, ui, frame.inner, edits));
     CardPressed {
         card: response,
-        delete,
+        edit,
     }
+}
+
+/// Two buttons of `first` and `second`'s sizes side by side at the start of a row; their
+/// places.
+fn button_pair(ui: &mut Ui, first: Vec2, second: Vec2) -> (Rect, Rect) {
+    let gap = ui.spacing().item_spacing.x;
+    let (row, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), first.y.max(second.y)),
+        Sense::hover(),
+    );
+    let first_at = Rect::from_min_size(row.min, first);
+    let second_at = Rect::from_min_size(pos2(first_at.right() + gap, row.top()), second);
+    (first_at, second_at)
+}
+
+/// Draws the edit commands of the thread selected at `places`; the one pressed. A 「…」 button
+/// opens its menu under it, as PowerPoint's pane opens them on a press.
+fn put_edits(
+    look: &Look,
+    ui: &mut Ui,
+    places: EditPlaces,
+    edits: &mut ThreadEdits<'_>,
+) -> Option<Edit> {
+    let mut edit = None;
+    let more = |ui: &mut Ui, at: Rect, name: &ScreenText| {
+        ui.put(
+            at,
+            ToolbarButton::icon_only(look, Icon::MoreHorizontal, name.clone()).square(MORE_SIDE),
+        )
+    };
+    let menu = |button: &Response, rows: &[(&ScreenText, Edit)]| {
+        let mut pressed = None;
+        Popup::menu(button)
+            .frame(menu_frame(MenuKind::Light, colors_of(&button.ctx)))
+            .show(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (text, edit) in rows {
+                    let row = MenuItem::new(look, MenuKind::Light, (*text).clone());
+                    if ui.add(row).clicked() {
+                        pressed = Some(*edit);
+                    }
+                }
+            });
+        pressed
+    };
+    if let Some((reopen_at, delete_at)) = places.resolved {
+        if ui
+            .put(reopen_at, Button::secondary(look, edits.reopen.clone()))
+            .clicked()
+        {
+            edit = Some(Edit::Reopen);
+        }
+        if ui
+            .put(
+                delete_at,
+                Button::secondary(look, edits.delete_thread.clone()),
+            )
+            .clicked()
+        {
+            edit = Some(Edit::DeleteThread);
+        }
+    }
+    if let Some(at) = places.thread_actions {
+        let button = more(ui, at, &edits.thread_actions);
+        let rows = [
+            (&edits.resolve, Edit::Resolve),
+            (&edits.delete_thread, Edit::DeleteThread),
+        ];
+        edit = menu(&button, &rows).or(edit);
+    }
+    for (i, at) in places.reply_actions.into_iter().enumerate() {
+        let button = more(ui, at, &edits.reply_actions);
+        let rows = [(&edits.delete_reply, Edit::DeleteReply(i))];
+        edit = menu(&button, &rows).or(edit);
+    }
+    if let Some((field_at, post_at)) = places.reply {
+        let written = !edits.reply.trim().is_empty();
+        let field = TextField::new(
+            look,
+            edits.reply,
+            edits.reply_field.clone(),
+            field_at.width(),
+        )
+        .hint(edits.reply_field.clone());
+        let response = ui.put(field_at, field);
+        if written && response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+            edit = Some(Edit::PostReply);
+        }
+        let post = Button::primary(look, edits.post_reply.clone()).enabled(written);
+        if ui.put(post_at, post).clicked() {
+            edit = Some(Edit::PostReply);
+        }
+    }
+    edit
 }
 
 /// A note's author line: the avatar with the initials, the name, bold, and the date.
@@ -408,7 +590,7 @@ fn who(
     initials: Option<&str>,
     when: Option<&ScreenText>,
     ink: impl Fn(Color32) -> Color32,
-) {
+) -> Rect {
     let p = colors(ui);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(AVATAR, AVATAR), Sense::hover());
@@ -435,5 +617,7 @@ fn who(
                 .color(ink(p.ink_3));
             ui.add(EguiLabel::new(when).selectable(false));
         }
-    });
+    })
+    .response
+    .rect
 }
