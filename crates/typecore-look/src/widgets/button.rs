@@ -12,6 +12,7 @@ use crate::form::Metrics;
 use crate::icons::Icon;
 use crate::palette::colors;
 use crate::tokens::button::{ButtonMetrics, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS};
+use crate::tokens::text::LINE_HEIGHT;
 use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH};
 
 /// A primary button (the accent colour with white text) or a secondary one (white with a
@@ -93,13 +94,19 @@ impl Button<'_> {
             FontFamily::Proportional,
             colors(ui).ink,
         );
-        self.size_of(ui, &m, galley.size().x, galley.size().y)
+        self.size_of(ui, &m, galley.size().x)
     }
 
-    fn size_of(&self, ui: &Ui, m: &ButtonMetrics, text_width: f32, text_height: f32) -> Vec2 {
+    fn size_of(&self, ui: &Ui, m: &ButtonMetrics, text_width: f32) -> Vec2 {
         let icon = self
             .icon
             .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap);
+        // The content is a line of text at the windows' line height, or the icon where it is
+        // the taller (mockup `.pbtn`: an inline flex box whose items stand in the middle).
+        let content_height = self
+            .icon
+            .map_or(0.0, |_| f32::from(m.icon.points()))
+            .max(m.text * LINE_HEIGHT);
         // The border stands outside the padding, as the mockup's `.pbtn` (a content box with a
         // 1px border) draws it.
         let target = Metrics::of(ui).min_target;
@@ -113,7 +120,7 @@ impl Button<'_> {
             ((m.padding.0 + LINE_WIDTH) * 2.0 + icon + text_width)
                 .max(target)
                 .max(across),
-            ((m.padding.1 + LINE_WIDTH) * 2.0 + text_height).max(target),
+            ((m.padding.1 + LINE_WIDTH) * 2.0 + content_height).max(target),
         )
     }
 }
@@ -149,7 +156,7 @@ impl Widget for Button<'_> {
         let icon_side = self
             .icon
             .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap);
-        let size = self.size_of(ui, &m, galley.size().x, galley.size().y);
+        let size = self.size_of(ui, &m, galley.size().x);
         let sense = if self.enabled {
             Sense::click()
         } else {

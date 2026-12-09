@@ -118,6 +118,9 @@ pub mod text {
     pub const POPOVER_DETAIL: f32 = 11.0;
     /// The hint at the foot of a status indicator's popover (mockup `.vw-popf`).
     pub const POPOVER_HINT: f32 = 11.5;
+    /// How high a line of the windows' text stands, as a multiple of its size (mockup
+    /// `--ui-line`): a button's text takes this line whatever height its font gives the letters.
+    pub const LINE_HEIGHT: f32 = 1.2;
 }
 
 /// The tint an image is drawn with to show its own pixels: a page's picture, the logo. It is

@@ -1,0 +1,79 @@
+//! The height of a dialog's, a message bar's and a page's button: its text takes a line of the
+//! windows' line height whatever height the font gives its letters, as the mockup's `.pbtn`.
+#![cfg(not(target_arch = "wasm32"))]
+
+mod common;
+
+use std::sync::Arc;
+
+use egui::{Rect, Theme, vec2};
+use egui_kittest::Harness;
+use typecore_font::AppFonts;
+use typecore_l10n::{Language, Localizer};
+use typecore_look::Look;
+use typecore_look::icons::Icon;
+use typecore_look::widgets::Button;
+
+use common::copy;
+
+struct State {
+    look: Look,
+    l10n: Localizer,
+    app: Arc<AppFonts>,
+    regular: Rect,
+    with_icon: Rect,
+    large: Rect,
+}
+
+#[test]
+fn a_button_takes_the_mockups_height() {
+    let state = State {
+        look: Look::new(),
+        l10n: common::localizer(Language::Korean),
+        app: common::app_fonts(),
+        regular: Rect::NOTHING,
+        with_icon: Rect::NOTHING,
+        large: Rect::NOTHING,
+    };
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(600.0, 200.0))
+        .build_ui_state(
+            |ui, s: &mut State| {
+                if s.look.fonts().is_none() {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                }
+                s.look.apply_once(ui.ctx());
+                s.regular = ui
+                    .add(Button::secondary(&s.look, copy(&s.l10n, "w-cancel")))
+                    .rect;
+                s.with_icon = ui
+                    .add(
+                        Button::secondary(&s.look, copy(&s.l10n, "w-open-other"))
+                            .icon(Icon::Folder),
+                    )
+                    .rect;
+                s.large = ui
+                    .add(
+                        Button::primary(&s.look, copy(&s.l10n, "w-open"))
+                            .icon(Icon::FolderOpen)
+                            .large(),
+                    )
+                    .rect;
+            },
+            state,
+        );
+    h.run();
+    let s = h.state();
+    // `.pbtn`: 12 × 1.2 of text, 5 above and below it and a border of 1.
+    assert!((s.regular.height() - 26.4).abs() < 0.01, "{:?}", s.regular);
+    // Its 14 point icon is lower than the line, so the button keeps the line's height.
+    assert!(
+        (s.with_icon.height() - 26.4).abs() < 0.01,
+        "{:?}",
+        s.with_icon
+    );
+    // `.vw-openrow .pbtn`: its 16 point icon is higher than the 13 × 1.2 line, 6 above and below.
+    assert!((s.large.height() - 30.0).abs() < 0.01, "{:?}", s.large);
+}
