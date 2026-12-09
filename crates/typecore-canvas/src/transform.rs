@@ -69,7 +69,9 @@ impl PageTransform {
     /// The `pages` arranged by `arrangement` placed in `space` at `zoom`: a single page
     /// (the first; none is a page of no size) scaled to fit the space or at the zoom's scale,
     /// centred in it where it is smaller than the space, and scrolled by `pan` screen points
-    /// where it is larger, `pan` kept within how far it overhangs.
+    /// where it is larger, `pan` kept within how far it overhangs. The origin stands on a
+    /// physical pixel of a screen of `pixels_per_point`, so the page's edges fall on pixel
+    /// boundaries rather than half a pixel off.
     #[must_use]
     pub fn place(
         pages: &[PageBox],
@@ -77,6 +79,7 @@ impl PageTransform {
         space: Rect,
         zoom: Zoom,
         pan: Vec2,
+        pixels_per_point: f32,
     ) -> Self {
         let page = match arrangement {
             Arrangement::Single => pages.first().copied().unwrap_or_default(),
@@ -91,8 +94,14 @@ impl PageTransform {
         };
         let left_over = (space.size() - slide * scale).max(Vec2::ZERO);
         let overhang = (slide * scale - space.size()).max(Vec2::ZERO);
+        let origin = space.min + left_over / 2.0 - pan.clamp(Vec2::ZERO, overhang);
+        let ppp = if pixels_per_point > 0.0 {
+            pixels_per_point
+        } else {
+            1.0
+        };
         PageTransform {
-            origin: space.min + left_over / 2.0 - pan.clamp(Vec2::ZERO, overhang),
+            origin: (origin.to_vec2() * ppp).round().to_pos2() / ppp,
             scale,
         }
     }
@@ -121,7 +130,7 @@ impl PageTransform {
         zoom: Zoom,
         pan: Vec2,
     ) -> Vec2 {
-        let t = PageTransform::place(pages, arrangement, space, zoom, Vec2::ZERO);
+        let t = PageTransform::place(pages, arrangement, space, zoom, Vec2::ZERO, 1.0);
         let page = match arrangement {
             Arrangement::Single => pages.first().copied().unwrap_or_default(),
         };
@@ -175,13 +184,35 @@ mod tests {
             space,
             Zoom::Fit,
             Vec2::ZERO,
+            1.0,
         );
         assert!((t.scale - 500.0 / 960.0).abs() < 1e-6);
         let rect = t.page_rect((960.0, 540.0).into());
-        assert!((rect.center().x - space.center().x).abs() < 1e-3);
-        assert!((rect.center().y - space.center().y).abs() < 1e-3);
+        // A snapped origin stands within half a physical pixel of the centred one.
+        assert!((rect.center().x - space.center().x).abs() <= 0.5);
+        assert!((rect.center().y - space.center().y).abs() <= 0.5);
         let (x, y) = t.to_page(t.to_screen(123.5, 456.25));
         assert!((x - 123.5).abs() < 1e-3 && (y - 456.25).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_page_origin_stands_on_a_physical_pixel_at_every_screen_scale() {
+        // A space whose centre falls on a quarter point.
+        let space = Rect::from_min_size(pos2(10.25, 20.25), vec2(501.0, 333.5));
+        for ppp in [1.0_f32, 1.5, 2.0, 3.0] {
+            for zoom in [Zoom::Fit, Zoom::Scale(0.33), Zoom::Scale(1.0)] {
+                let t = PageTransform::place(
+                    &[(960.0, 540.0).into()],
+                    Arrangement::Single,
+                    space,
+                    zoom,
+                    Vec2::ZERO,
+                    ppp,
+                );
+                let px = t.origin.to_vec2() * ppp;
+                assert_eq!(px, px.round(), "{ppp} {zoom:?} {:?}", t.origin);
+            }
+        }
     }
 
     #[test]
@@ -194,6 +225,7 @@ mod tests {
             space,
             Zoom::Fit,
             Vec2::ZERO,
+            1.0,
         );
         let slide = t.page_rect((960.0, 540.0).into());
         // The width holds the page: 28 points left and right, centred down.
@@ -202,7 +234,7 @@ mod tests {
             (slide.right() - (252.0 + 1348.0 - 28.0)).abs() < 1e-3,
             "{slide:?}"
         );
-        assert!((slide.center().y - rect.center().y).abs() < 1e-3);
+        assert!((slide.center().y - rect.center().y).abs() <= 0.5);
         assert_eq!(PageTransform::space(rect, Zoom::Scale(2.0), 28.0), rect);
         // A space narrower than two margins keeps a point of room.
         let narrow = Rect::from_min_size(pos2(0.0, 0.0), vec2(30.0, 400.0));
@@ -219,6 +251,7 @@ mod tests {
             space,
             Zoom::Scale(2.0),
             Vec2::ZERO,
+            1.0,
         );
         assert_eq!(t.origin, pos2(5.0, 5.0));
         assert_eq!(t.to_screen(10.0, 10.0), pos2(25.0, 25.0));
@@ -230,6 +263,7 @@ mod tests {
             space,
             Zoom::Scale(2.0),
             vec2(30.0, 5000.0),
+            1.0,
         );
         assert_eq!(t.origin, pos2(5.0 - 30.0, 5.0 - 980.0));
     }
@@ -279,8 +313,8 @@ mod tests {
         out
     }
 
-    /// The origin, scale and clamped pan of every case of [`grid`], as bits: placing a page
-    /// gives these exact values.
+    /// The origin, scale and clamped pan of every case of [`grid`] on a screen of two pixels
+    /// a point, as bits: placing a page gives these exact values.
     const PINNED: &str = include_str!("transform_pins/grid.txt");
 
     #[test]
@@ -297,7 +331,7 @@ mod tests {
         assert_eq!(pinned.len(), cases.len());
         for ((size, space, zoom, pan), want) in cases.into_iter().zip(pinned) {
             let pages = [PageBox::from(size)];
-            let t = PageTransform::place(&pages, Arrangement::Single, space, zoom, pan);
+            let t = PageTransform::place(&pages, Arrangement::Single, space, zoom, pan, 2.0);
             let c = PageTransform::clamp_pan(&pages, Arrangement::Single, space, zoom, pan);
             let got = [
                 t.origin.x.to_bits(),
