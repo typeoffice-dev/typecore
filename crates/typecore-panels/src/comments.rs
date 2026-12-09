@@ -23,11 +23,15 @@ use typecore_registry::part::{PartChanges, PartKind};
 use crate::PanelEnv;
 use crate::keys::{
     PANELS_COMMENTS_AUTHOR_UNKNOWN, PANELS_COMMENTS_CANCEL, PANELS_COMMENTS_CLOSE,
-    PANELS_COMMENTS_DELETE, PANELS_COMMENTS_FIELD, PANELS_COMMENTS_NEW, PANELS_COMMENTS_NEXT,
-    PANELS_COMMENTS_PANE_NAME, PANELS_COMMENTS_POST, PANELS_COMMENTS_PREVIOUS,
-    PANELS_COMMENTS_RESOLVED,
+    PANELS_COMMENTS_DELETE_REPLY, PANELS_COMMENTS_DELETE_THREAD, PANELS_COMMENTS_FIELD,
+    PANELS_COMMENTS_NEW, PANELS_COMMENTS_NEXT, PANELS_COMMENTS_PANE_NAME, PANELS_COMMENTS_POST,
+    PANELS_COMMENTS_POST_REPLY, PANELS_COMMENTS_PREVIOUS, PANELS_COMMENTS_REOPEN,
+    PANELS_COMMENTS_REPLY_ACTIONS, PANELS_COMMENTS_REPLY_FIELD, PANELS_COMMENTS_RESOLVE,
+    PANELS_COMMENTS_RESOLVED, PANELS_COMMENTS_THREAD_ACTIONS,
 };
-use crate::widgets::{CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard};
+use crate::widgets::{
+    CommentWriting, CommentsAnswer, CommentsList, DraftCard, ThreadCard, ThreadEdits,
+};
 
 /// How long the element a thread points at stays outlined after the thread is pressed, in
 /// seconds of egui's input time.
@@ -97,6 +101,8 @@ pub struct CommentsPane {
     pub flash: Option<(usize, Rect, Option<f64>)>,
     /// The comment being written, in an app that writes comments.
     pub draft: Option<CommentDraft>,
+    /// The reply being written to the thread selected, in an app that edits comments.
+    pub reply: String,
 }
 
 /// A comment being written: the page it goes on, its words so far, and whether its field takes
@@ -225,14 +231,15 @@ pub struct CommentPlaces<'p> {
 
 /// The pane's header (when `header`), its 「이전」 · 「다음」 and the threads' cards, for an app
 /// that writes comments (`writer`) 「새 메모」 and the card of the comment being written, and for
-/// one that deletes them (`deletes`) 「삭제」 under the thread selected; what was pressed.
+/// one that edits them (`edits`) the edit commands of the thread selected ([`ThreadEdits`]);
+/// what was pressed. A viewer, which reads comments only, draws none of them.
 pub fn comments_list(
     ui: &mut Ui,
     pane: &mut CommentsPane,
     env: &PanelEnv<'_>,
     header: bool,
     writer: Option<CommentWriter<'_>>,
-    deletes: bool,
+    edits: bool,
     places: &CommentPlaces<'_>,
 ) -> Option<CommentsAnswer> {
     let l10n = env.l10n;
@@ -293,11 +300,28 @@ pub fn comments_list(
             draft,
         });
     }
-    if deletes {
-        list = list.deletes(l10n.text(PANELS_COMMENTS_DELETE));
+    if edits {
+        list = list.edits(ThreadEdits {
+            thread_actions: l10n.text(PANELS_COMMENTS_THREAD_ACTIONS),
+            resolve: l10n.text(PANELS_COMMENTS_RESOLVE),
+            delete_thread: l10n.text(PANELS_COMMENTS_DELETE_THREAD),
+            reply_actions: l10n.text(PANELS_COMMENTS_REPLY_ACTIONS),
+            delete_reply: l10n.text(PANELS_COMMENTS_DELETE_REPLY),
+            reopen: l10n.text(PANELS_COMMENTS_REOPEN),
+            reply_field: l10n.text(PANELS_COMMENTS_REPLY_FIELD),
+            post_reply: l10n.text(PANELS_COMMENTS_POST_REPLY),
+            reply: &mut pane.reply,
+        });
     }
-    match header {
+    let answer = match header {
         true => list.show(ui),
         false => list.headless().show(ui),
+    };
+    // The reply written belongs to the thread it was written to.
+    if let Some(CommentsAnswer::Thread(i)) = answer
+        && pane.current != Some(i)
+    {
+        pane.reply.clear();
     }
+    answer
 }
