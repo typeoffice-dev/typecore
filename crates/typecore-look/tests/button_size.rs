@@ -6,13 +6,14 @@ mod common;
 
 use std::sync::Arc;
 
-use egui::{Rect, Theme, vec2};
+use egui::{Rect, Theme, pos2, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
 use typecore_l10n::{Language, Localizer};
 use typecore_look::Look;
 use typecore_look::icons::Icon;
-use typecore_look::widgets::{Button, MessageBar, MessageKind};
+use typecore_look::widgets::{Button, FailedPage, MessageBar, MessageKind};
 
 use common::copy;
 
@@ -91,4 +92,36 @@ fn a_button_takes_the_mockups_height() {
     // `.msgbar`: 7 above and below a button and a bottom line of 1, 41.4, on whole points, so
     // a window laid out on whole points stays on them under it.
     assert_eq!(s.bar.height(), 41.0, "{:?}", s.bar);
+}
+
+#[test]
+fn a_failed_pages_button_stands_on_whole_points_on_a_page_half_a_point_down() {
+    let mut look = Look::new();
+    let l10n = common::localizer(Language::Korean);
+    let app = common::app_fonts();
+    let action = copy(&l10n, "w-fetch");
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(800.0, 600.0))
+        .build_ui(move |ui| {
+            if look.fonts().is_none() {
+                look.set_fonts(ui.ctx(), &app, Language::Korean);
+            }
+            look.apply_once(ui.ctx());
+            // A page centred in a space of an odd height: its middle is on a half point.
+            let page = Rect::from_min_size(pos2(80.0, 40.5), vec2(640.0, 360.0));
+            FailedPage::new(
+                &look,
+                copy(&l10n, "w-fetch-fonts"),
+                copy(&l10n, "w-fetch-fonts"),
+                page,
+            )
+            .action(action.clone())
+            .show(ui);
+        });
+    h.run();
+    let button = h
+        .get_by_label(copy(&common::localizer(Language::Korean), "w-fetch").as_str())
+        .rect();
+    assert_eq!(button.top(), button.top().round(), "{button:?}");
 }

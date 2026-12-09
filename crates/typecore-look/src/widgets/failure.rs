@@ -114,7 +114,10 @@ impl<'a> FailedPage<'a> {
             height += preview::FAILED_GAP + size.y;
         }
         let x = rect.center().x;
-        let mut y = rect.center().y - height / 2.0;
+        // The card's content stands on whole points wherever the page lands: a button's line
+        // height (26.4 points) would otherwise put its text on a fraction that rounds to
+        // another pixel on a page half a point lower.
+        let mut y = (rect.center().y - height / 2.0).round();
         self.look.paint_icon(
             ui,
             self.icon,
@@ -266,7 +269,8 @@ impl BuildFailure<'_> {
         let button_block = button_size.map_or(0.0, |size| NOTICE_GAP + size.y);
         let height = title.size().y + NOTICE_GAP + hint.size().y + button_block + list_block;
         let x = area.center().x;
-        let mut y = area.center().y - height / 2.0;
+        // On whole points, as the failed page's card.
+        let mut y = (area.center().y - height / 2.0).round();
         let mut row_rects = Vec::with_capacity(rows.len());
         y += centred(ui, title, p.ink, x, y) + NOTICE_GAP;
         y += centred(ui, hint, p.ink_2, x, y);
