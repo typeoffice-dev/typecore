@@ -7,6 +7,7 @@
 
 use std::mem;
 
+use egui::accesskit::Action;
 use egui::{
     Align, Color32, Context, FontFamily, Layout, Popup, Rect, RectAlign, Response, Role, Sense, Ui,
     UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
@@ -222,6 +223,10 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             ui.make_persistent_id("typecore-look title bar"),
             Sense::click_and_drag(),
         );
+        // The bar moves and zooms the window on a drag or a double click; a press alone does
+        // nothing, so its node offers assistive technology no press.
+        ui.ctx()
+            .accesskit_node_builder(bar.id, |node| node.remove_action(Action::Click));
         let mut answer = TitleBarResponse {
             pressed: None,
             drag_started: bar.drag_started(),
