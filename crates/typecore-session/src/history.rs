@@ -637,7 +637,7 @@ mod tests {
                 bytes: None,
             },
         );
-        assert_eq!(files.paths(), ["b.png"]);
+        assert_eq!(files.paths().collect::<Vec<_>>(), ["b.png"]);
         while history.undo(&mut files).unwrap().is_some() {}
         assert_eq!(files.to_files().unwrap(), original);
         assert_eq!(history.depth(), (0, 2));

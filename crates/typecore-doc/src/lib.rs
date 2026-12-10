@@ -51,7 +51,7 @@ pub use faces::{
     DocumentFaces, Embedded, EmbeddedList, EmbeddedPart, EmbeddedTypeface, FolderFace, UnreadFace,
     UnreadReason, face_parses,
 };
-pub use fonts::is_font_path;
+pub use fonts::{FONT_FOLDER, is_font_path};
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use memo::{FontsSeen, Memo, STUB_MIN_BYTES, Work};
 pub use model::DocumentModel;

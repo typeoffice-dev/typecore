@@ -15,11 +15,14 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io;
+use std::iter::Peekable;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes};
+use typecore_model::assets::{
+    AssetError, AssetId, AssetSource, Assets, DocumentFiles, FileBytes, under,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::OwnFolder;
@@ -214,16 +217,22 @@ impl Sources {
         self.modules.contains_key(path) || self.files.contains_key(path)
     }
 
-    /// The paths of the files, in order.
-    pub fn paths(&self) -> Vec<&str> {
-        let mut paths: Vec<&str> = self
-            .modules
-            .keys()
-            .map(String::as_str)
-            .chain(self.files.paths())
-            .collect();
-        paths.sort_unstable();
-        paths
+    /// The paths of the files, in order: the module paths and the other files' paths, each
+    /// held in order, merged as they are read.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        Merged {
+            a: self.modules.keys().map(String::as_str).peekable(),
+            b: self.files.paths().peekable(),
+        }
+    }
+
+    /// The paths that start with `prefix`, in order: the module paths and the other files'
+    /// paths from where the prefix starts, merged as they are read.
+    pub fn paths_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+        Merged {
+            a: under(&self.modules, prefix).peekable(),
+            b: self.files.paths_under(prefix).peekable(),
+        }
     }
 
     /// How many files there are.
@@ -261,15 +270,36 @@ impl Sources {
     /// Every file, read again where released, as a [`Files`] map.
     pub fn to_files(&self) -> Result<Files, AssetError> {
         self.paths()
-            .into_iter()
             .map(|path| Ok((path.to_string(), self.read(path)?.to_vec())))
             .collect()
     }
 }
 
+/// Two iterators of paths, each in order, read as one in order.
+struct Merged<'a, A: Iterator<Item = &'a str>, B: Iterator<Item = &'a str>> {
+    a: Peekable<A>,
+    b: Peekable<B>,
+}
+
+impl<'a, A: Iterator<Item = &'a str>, B: Iterator<Item = &'a str>> Iterator for Merged<'a, A, B> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        match (self.a.peek(), self.b.peek()) {
+            (Some(a), Some(b)) if b < a => self.b.next(),
+            (Some(_), _) => self.a.next(),
+            (None, _) => self.b.next(),
+        }
+    }
+}
+
 impl DocumentFiles for Sources {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
-        Box::new(Sources::paths(self).into_iter())
+        Box::new(Sources::paths(self))
+    }
+
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        Box::new(Sources::paths_under(self, prefix))
     }
 
     fn contains(&self, path: &str) -> bool {
@@ -324,4 +354,49 @@ impl AssetSource for FolderSource {
 pub fn disk_path(root: &Path, path: &str) -> PathBuf {
     path.split('/')
         .fold(root.to_path_buf(), |p, part| p.join(part))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Files, Sources};
+
+    /// Sources whose modules and other files interleave by path.
+    fn mixed() -> Sources {
+        let files: Files = [
+            "fonts/a.ttf",
+            "fonts/b.otf",
+            "kits/k/kit.json",
+            "kits/k/one.tsx",
+            "main.tsx",
+            "media/p.png",
+            "slides/a.tsx",
+            "slides/b.tsx",
+        ]
+        .into_iter()
+        .map(|p| (p.to_string(), b"x".to_vec()))
+        .collect();
+        Sources::from_files(files)
+    }
+
+    #[test]
+    fn paths_are_the_modules_and_the_other_files_merged_in_order() {
+        let sources = mixed();
+        let paths: Vec<&str> = sources.paths().collect();
+        let mut sorted = paths.clone();
+        sorted.sort_unstable();
+        assert_eq!(paths, sorted);
+        assert_eq!(paths.len(), 8);
+        assert!(sources.modules().contains_key("main.tsx"));
+        assert!(sources.files().contains_key("media/p.png"));
+    }
+
+    #[test]
+    fn paths_under_a_prefix_are_the_paths_that_start_with_it_in_order() {
+        let sources = mixed();
+        for prefix in ["fonts/", "kits/k/", "slides/", "media/", "main", "zzz/", ""] {
+            let under: Vec<&str> = sources.paths_under(prefix).collect();
+            let filtered: Vec<&str> = sources.paths().filter(|p| p.starts_with(prefix)).collect();
+            assert_eq!(under, filtered, "{prefix}");
+        }
+    }
 }

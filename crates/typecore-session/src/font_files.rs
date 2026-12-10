@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use typecore_doc::{Sources, is_font_path};
+use typecore_doc::{FONT_FOLDER, Sources, is_font_path};
 use typecore_model::assets::{AssetError, AssetId, DocumentFiles, FileBytes};
 
 /// The font files of a document's `fonts/` folder, as one build read them: what its text is
@@ -33,8 +33,7 @@ impl FontFiles {
     /// Lists the paths of `files` and reads the bytes of the font files only when one differs.
     pub fn read(files: &Sources, before: &Arc<FontFiles>) -> Arc<FontFiles> {
         let ids: Vec<(String, AssetId)> = files
-            .paths()
-            .into_iter()
+            .paths_under(FONT_FOLDER)
             .filter(|p| is_font_path(p))
             .filter_map(|p| files.id(p).map(|id| (p.to_owned(), id)))
             .collect();
@@ -68,6 +67,10 @@ impl FontFiles {
 impl DocumentFiles for FontFiles {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         DocumentFiles::paths(&self.files)
+    }
+
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        DocumentFiles::paths_under(&self.files, prefix)
     }
 
     fn contains(&self, path: &str) -> bool {
