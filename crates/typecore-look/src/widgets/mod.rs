@@ -11,6 +11,7 @@ mod command_bar;
 mod command_button;
 mod dialog;
 mod dropdown;
+mod entry;
 mod failure;
 mod field;
 mod field_compose;
@@ -62,6 +63,7 @@ pub use command_bar::{
 pub use command_button::{CommandButton, Place};
 pub use dialog::{Dialog, DialogButton, DialogKind, DialogResponse};
 pub use dropdown::Dropdown;
+pub use entry::{Entered, EntryLayouter, TextEntry};
 pub use failure::{BuildFailure, ErrorRow, FailedPage};
 pub use field::TextField;
 pub use focus::{focus_ring, focus_shown};

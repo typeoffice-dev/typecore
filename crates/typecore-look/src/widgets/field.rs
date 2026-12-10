@@ -1,20 +1,20 @@
 //! The text field: 26 points high (a field of several lines one line more for each further
 //! line), a `#C8C8C8` border, and when it has the focus the accent
-//! border with a ring of the light accent (viewer.md 「위젯」 글자 칸). It is the one input
-//! widget of both apps: an input method's composition in it follows the canvas's rules
-//! (`field_compose`), so the owner's value changes only when a composition is committed.
+//! border with a ring of the light accent (viewer.md 「위젯」 글자 칸). Its words are the
+//! look's text entry ([`TextEntry`]), the one input of both apps: an input method's
+//! composition in it follows the canvas's rules, so the owner's value changes only when a
+//! composition is committed.
 
 use std::sync::Arc;
 
 use egui::response::Flags;
 use egui::{
-    Align2, AsIdSalt, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Galley, IdSalt, Margin,
-    Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, Widget,
-    WidgetInfo, pos2, vec2,
+    AsIdSalt, CornerRadius, FontFamily, FontId, Galley, IdSalt, Rect, Response, Role, Sense, Shape,
+    Stroke, StrokeKind, Ui, Widget, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
-use super::field_compose::FieldComposition;
+use super::entry::TextEntry;
 use crate::Look;
 use crate::form::Metrics;
 use crate::icons::{Icon, IconSize};
@@ -281,50 +281,23 @@ impl TextField<'_> {
             pos2(left, rect.top() + inset),
             pos2(right, rect.bottom() - inset),
         );
-        let mut composing = FieldComposition::load(ui, edit_id);
-        composing.before(ui, edit_id, inner, self.text);
+        let entered = TextEntry::new(edit_id, self.text, font)
+            .multiline(self.rows)
+            .masked(self.masked)
+            .enabled(self.enabled)
+            .fill_height(self.box_height.is_some())
+            .show(ui, inner);
         // The hint gives way to a composition as it does to a value.
-        let empty = self.text.is_empty() && !composing.composing();
-        let edit = match multiline {
-            true => TextEdit::multiline(composing.shown()).desired_rows(self.rows),
-            false => TextEdit::singleline(composing.shown()),
-        };
-        let edit = edit
-            .id(edit_id)
-            .password(self.masked)
-            .frame(Frame::NONE)
-            .font(font)
-            .text_color(colors(ui).ink)
-            .desired_width(inner.width())
-            .margin(Margin::ZERO)
-            .align(match multiline {
-                true => Align2::LEFT_TOP,
-                false => Align2::LEFT_CENTER,
-            });
-        // A one-line field in a box its place sets fills the box, so its text stands in the
-        // box's middle (the animation pane's fields, mockup `.vae-field`: `align-items: center`).
-        let edit = match (multiline, self.box_height) {
-            (false, Some(_)) => edit.min_size(vec2(0.0, inner.height())),
-            _ => edit,
-        };
-        let mut child = ui.new_child(UiBuilder::new().max_rect(inner));
-        let output = child.add_enabled_ui(self.enabled, |ui| edit.show(ui)).inner;
-        let mut response = output.response.response.on_hover_cursor(CursorIcon::Text);
+        let empty = self.text.is_empty() && !entered.composing;
+        let mut response = entered.response;
         let focused = response.has_focus();
-        let value = composing.after(ui, edit_id, focused, output.cursor_range);
-        // The input method reads the text around the cursor of the field that has the
-        // keyboard; what a password field holds is shown to nothing.
-        if focused && !self.masked {
-            composing.caret_text(output.cursor_range).publish(ui.ctx());
-        }
         // Changed only when the value the owner holds changes: a composing key changes what
         // the field shows, not its value.
-        let changed = value != *self.text;
+        let changed = entered.value != *self.text;
         response.flags.set(Flags::CHANGED, changed);
         if changed {
-            *self.text = value;
+            *self.text = entered.value;
         }
-        composing.store(ui, edit_id);
         // The hint is drawn here rather than by the text edit, which would shorten it: the
         // toolbar widens the field to its hint instead (viewer.md 「위젯」: widgets never cut
         // the app's words).
