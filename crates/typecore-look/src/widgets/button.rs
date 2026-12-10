@@ -11,7 +11,7 @@ use crate::Look;
 use crate::form::Metrics;
 use crate::icons::Icon;
 use crate::palette::colors;
-use crate::tokens::button::{ButtonMetrics, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS};
+use crate::tokens::button::{BAR, ButtonMetrics, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS};
 use crate::tokens::text::LINE_HEIGHT;
 use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH};
 
@@ -26,6 +26,7 @@ pub struct Button<'a> {
     primary: bool,
     icon: Option<Icon>,
     large: bool,
+    in_bar: bool,
     enabled: bool,
 }
 
@@ -39,6 +40,7 @@ impl<'a> Button<'a> {
             primary: true,
             icon: None,
             large: false,
+            in_bar: false,
             enabled: true,
         }
     }
@@ -66,6 +68,13 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// A message bar's size: 20 points high at the pointer sizes.
+    #[must_use]
+    pub fn in_bar(mut self) -> Self {
+        self.in_bar = true;
+        self
+    }
+
     /// Whether the button can be pressed.
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -76,10 +85,11 @@ impl<'a> Button<'a> {
 
 impl Button<'_> {
     fn metrics(&self, ui: &Ui) -> ButtonMetrics {
-        match (self.large, Metrics::of(ui).touch()) {
-            (true, _) => LARGE,
-            (false, true) => TOUCH,
-            (false, false) => REGULAR,
+        match (self.large, Metrics::of(ui).touch(), self.in_bar) {
+            (true, _, _) => LARGE,
+            (false, true, _) => TOUCH,
+            (false, false, true) => BAR,
+            (false, false, false) => REGULAR,
         }
     }
 
