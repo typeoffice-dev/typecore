@@ -45,6 +45,8 @@ pub mod units;
 pub mod test_support;
 
 pub use error::{ProductError, RenderError};
-pub use fields::{FIELD_SLIDE_NUMBER, FieldContext, Timestamp, format_field};
+pub use fields::{
+    FIELD_SLIDE_NUMBER, FieldContext, NUMBER_MARK, PageNumber, Timestamp, format_field,
+};
 pub use picture_data::{PictureSize, picture_size};
 pub use ui_language::UiLanguage;
