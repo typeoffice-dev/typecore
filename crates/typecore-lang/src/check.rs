@@ -20,6 +20,7 @@ use typecore_doc::terms::read_glossary;
 use typecore_doc::variables_findings;
 use typecore_doc::{Files, is_module};
 use typecore_font::AppFonts;
+use typecore_registry::steps::{Pace, block_on};
 use typecore_registry::variants::{VariantSelection, is_variant_path};
 use typecore_registry::{Diagnostic, Measured, Node};
 
@@ -181,6 +182,24 @@ impl Checker {
         fonts: Option<&Arc<AppFonts>>,
         wants: Wants,
     ) -> Checked {
+        block_on(self.check_stepping(files, selection, outcome, fonts, wants, Pace::Whole))
+    }
+
+    /// [`check`](Self::check) run in steps, `pace` parts read between two yields: the same
+    /// report, whatever the pace. An owner may stop at any yield and let the check go: the
+    /// parts read until then are kept, so the next check, of this build or of a later one,
+    /// reads only the rest.
+    pub async fn check_stepping(
+        &mut self,
+        files: &Files,
+        selection: &VariantSelection,
+        outcome: Outcome<'_>,
+        fonts: Option<&Arc<AppFonts>>,
+        wants: Wants,
+        pace: Pace,
+    ) -> Checked {
+        // What a change drops is dropped before the first yield, so a check let go leaves the
+        // digests and the caches agreeing.
         let changed = self.digests.changed(files);
         let fonts_moved = match &changed {
             Changed::All => true,
@@ -192,16 +211,23 @@ impl Checker {
         self.caches
             .prepare(self.product, &changed, selection, &mut self.selection);
         match outcome {
-            Outcome::Built { tree, built } => checked_built(
-                self.product,
-                files,
-                tree,
-                built,
-                fonts,
-                wants,
-                Reuse::Caches(&mut self.caches),
-                Some(&mut self.faces),
-            ),
+            Outcome::Built { tree, built } => {
+                let of = CheckOf {
+                    files,
+                    tree,
+                    built,
+                    fonts,
+                    wants,
+                    pace,
+                };
+                checked_built(
+                    self.product,
+                    of,
+                    Reuse::Caches(&mut self.caches),
+                    Some(&mut self.faces),
+                )
+                .await
+            }
             Outcome::Failed { tree, error } => Checked {
                 report: failed_report(self.product, files, tree, error),
                 layout: None,
@@ -421,11 +447,19 @@ fn finish_built(
     caches: Reuse<'_>,
     folder: Option<&mut DocumentFaces>,
 ) -> Analysis {
+    let of = CheckOf {
+        files,
+        tree: &tree,
+        built: &built,
+        fonts,
+        wants,
+        pace: Pace::Whole,
+    };
     let Checked {
         report,
         layout,
         context,
-    } = checked_built(product, files, &tree, &built, fonts, wants, caches, folder);
+    } = block_on(checked_built(product, of, caches, folder));
     Analysis {
         run: Run {
             tree: Some(tree),
@@ -437,29 +471,20 @@ fn finish_built(
     }
 }
 
-/// The check of the document `built` from `files` and evaluated to `tree`, with the answers
-/// `wants` asks for, its texts read once.
-#[allow(clippy::too_many_arguments)]
-fn checked_built(
+/// The check of the built document `of`, with the answers it asks for, its texts read once;
+/// yields where the product's steps do.
+async fn checked_built(
     product: &dyn ProductLang,
-    files: &Files,
-    tree: &Node,
-    built: &Built,
-    fonts: Option<&Arc<AppFonts>>,
-    wants: Wants,
+    of: CheckOf<'_>,
     caches: Reuse<'_>,
     folder: Option<&mut DocumentFaces>,
 ) -> Checked {
     // The faces under the fonts folder the build parsed, where the build was memoized.
     let mut own = DocumentFaces::default();
     let folder = folder.unwrap_or(&mut own);
-    let of = CheckOf {
-        files,
-        tree,
-        built,
-        fonts,
-        wants,
-    };
+    let CheckOf {
+        files, tree, built, ..
+    } = of;
     let (source, kept, kept_built): (
         &mut dyn CheckSource,
         Option<&mut KeptFixes>,
@@ -472,7 +497,7 @@ fn checked_built(
         }) => (checks.as_mut(), Some(fixes), Some(built)),
         Reuse::Once(source) => (source, None, None),
     };
-    let mut check = source.begin(of, folder);
+    let mut check = source.begin(of, folder).await;
     let measured = check.measured();
     // The review codes are computed over the built document, after the build's own.
     let mut diagnostics: Vec<Arc<Diagnostic>> = match kept_built {
@@ -489,7 +514,7 @@ fn checked_built(
             None
         }
     };
-    diagnostics.extend(check.terms(glossary.as_ref()));
+    diagnostics.extend(check.terms(glossary.as_ref()).await);
     let glossary_pending = check.terms_pending();
     if let Some(glossary) = &glossary {
         let variants = product.config(files).ok().and_then(|c| c.variants);

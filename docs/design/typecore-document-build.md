@@ -294,6 +294,14 @@ pub enum Event<P> {
 TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `SessionThread::run(id, Job)`으로 보내는 작업이고, 세션은 그 결과를
 `Event::Product`로 보고한다.
 
+빌드한 문서의 검사(`typecore-lang`의 `Checker`)도 나누어 실행할 수 있다. 빌드 단위를 읽는 제품의 검사 단계(`CheckSource::begin`,
+`ProductCheck::terms`)는 future를 돌려주고, 이 future는 빌드 단위를 읽는 사이마다 `Pending`을 돌려주어 다음 단계를 언제 실행할지
+호출자가 정하게 한다(`typecore-registry`의 `steps`). 한 번에 읽는 빌드 단위의 수는 호출자가 `Pace`로 정한다. `Checker::check`는 `Checker::check_stepping`을 `Pace::Whole`로
+끝까지 실행하므로 두 검사의 결과와 일의 양이 같다. 스레드가 없는 호출자(브라우저)는 프레임마다 정한 시간만큼 단계를 실행하고,
+스레드가 있는 호출자는 한 번의 호출로 실행한다. 호출자는 어느 단계에서든 검사를 그만둘 수 있다(`steps::until`). 제품은 그때까지 읽은
+빌드 단위를 보관해 다음 검사가 나머지만 읽게 하고, 파일이 바뀌어 버릴 것(파일 다이제스트, 문서 글꼴, 제품의 측정)은 첫 단계가 끝나기 전에
+모두 버린다.
+
 ## 크레이트 위치
 
 | 항목 | 크레이트 | 이유 |

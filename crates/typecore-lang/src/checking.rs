@@ -6,6 +6,11 @@
 //! the product's glossary review, the translation check, the fixes, and last the product's plan
 //! check, so a finding of the plan carries no fixes. The review and the answers read the
 //! document's texts once.
+//!
+//! The steps that read the document's parts answer a future that yields between them
+//! (`typecore_registry::steps`): [`CheckSource::begin`], which reads the parts and reviews them,
+//! and [`ProductCheck::terms`]. An owner may stop running such a future at any yield and let
+//! it go; a product keeps what it read until then, so the next check reads the rest.
 
 use std::any::Any;
 use std::fmt;
@@ -15,8 +20,10 @@ use serde::Serialize;
 use typecore_doc::Built;
 use typecore_doc::DocumentFaces;
 use typecore_doc::Files;
+use typecore_doc::LocalBoxFuture;
 use typecore_font::AppFonts;
 use typecore_registry::glossary::GlossaryFile;
+use typecore_registry::steps::Pace;
 use typecore_registry::{Diagnostic, Measured, Node};
 
 use crate::CheckReport;
@@ -99,6 +106,8 @@ pub struct CheckOf<'a> {
     pub built: &'a Built,
     pub fonts: Option<&'a Arc<AppFonts>>,
     pub wants: Wants,
+    /// How many parts the check reads between two yields.
+    pub pace: Pace,
 }
 
 /// One check's steps over a built document, run in this order.
@@ -109,8 +118,12 @@ pub trait ProductCheck {
     /// product keeps for the next check.
     fn review(&mut self) -> Vec<Arc<Diagnostic>>;
     /// The glossary findings over the document's texts, against `glossary` where it reads,
-    /// each shared with what the product keeps for the next check.
-    fn terms(&mut self, glossary: Option<&GlossaryFile>) -> Vec<Arc<Diagnostic>>;
+    /// each shared with what the product keeps for the next check; yields between the parts
+    /// it reads.
+    fn terms<'b>(
+        &'b mut self,
+        glossary: Option<&'b GlossaryFile>,
+    ) -> LocalBoxFuture<'b, Vec<Arc<Diagnostic>>>;
     /// Whether a term's findings wait for the word dictionary.
     fn terms_pending(&self) -> bool;
     /// The plan findings, which come after the fixes are given, each shared with what the
@@ -123,12 +136,13 @@ pub trait ProductCheck {
 /// What begins a product's check of a built document: the state an owner keeps between
 /// checks, or one made for a single check.
 pub trait CheckSource {
-    /// The check of `of`, the faces under the document's fonts folder in `folder`.
+    /// The check of `of`, the faces under the document's fonts folder in `folder`; yields
+    /// between the runs of parts `of.pace` gives.
     fn begin<'a>(
         &'a mut self,
         of: CheckOf<'a>,
         folder: &'a mut DocumentFaces,
-    ) -> Box<dyn ProductCheck + 'a>;
+    ) -> LocalBoxFuture<'a, Box<dyn ProductCheck + 'a>>;
 }
 
 /// What a product keeps between the checks of one document, read back by its own type.
