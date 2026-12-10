@@ -1,5 +1,5 @@
 //! Positions in a text as the protocol counts them (lines from 0, columns in UTF-16 code
-//! units), the edits a text took since a build, and file URIs.
+//! units), the edits a text took since a build (the authoring's [`Edit`]), and file URIs.
 
 // Byte ranges of a source, beside the protocol's line and character `Range`.
 use std::ops::Range as ByteRange;
@@ -8,6 +8,7 @@ use std::str::FromStr;
 
 use lsp_types::{Position, Range, Uri};
 use typecore_author::offset;
+pub use typecore_author::{Edit, shift, unshift};
 use typecore_registry::Source;
 
 /// The byte offset where each line of a text starts.
@@ -78,47 +79,6 @@ pub fn source_range(text: &str, source: &Source) -> Option<ByteRange<usize>> {
     Some(start..end.max(start))
 }
 
-/// One edit of a text: the bytes `start..end` of the text before it became `len` bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Edit {
-    pub start: usize,
-    pub end: usize,
-    pub len: usize,
-}
-
-impl Edit {
-    /// Where `offset` of the text before the edit is in the text after it; none for an
-    /// offset inside the bytes the edit replaced.
-    pub fn shift(&self, offset: usize) -> Option<usize> {
-        if offset <= self.start {
-            Some(offset)
-        } else if offset >= self.end {
-            Some(offset - (self.end - self.start) + self.len)
-        } else {
-            None
-        }
-    }
-}
-
-/// Where `offset` of a text is after `edits`, applied in order.
-pub fn shift(edits: &[Edit], offset: usize) -> Option<usize> {
-    edits.iter().try_fold(offset, |at, e| e.shift(at))
-}
-
-/// Where `offset` of the text after `edits` was before them; none for an offset inside
-/// the bytes an edit wrote.
-pub fn unshift(edits: &[Edit], offset: usize) -> Option<usize> {
-    edits.iter().rev().try_fold(offset, |at, e| {
-        if at <= e.start {
-            Some(at)
-        } else if at >= e.start + e.len {
-            Some(at - e.len + (e.end - e.start))
-        } else {
-            None
-        }
-    })
-}
-
 /// The path of a `file:` URI.
 pub fn uri_path(uri: &Uri) -> Option<PathBuf> {
     let rest = uri.as_str().strip_prefix("file://")?;
@@ -167,20 +127,6 @@ mod tests {
         assert_eq!(lines.position(text, y), Position::new(1, 1));
         assert_eq!(lines.offset(text, Position::new(1, 9)), text.len() - 1);
         assert_eq!(lines.offset(text, Position::new(5, 0)), text.len());
-    }
-
-    #[test]
-    fn an_offset_shifts_past_an_edit_and_inside_one_is_lost() {
-        let edits = [Edit {
-            start: 4,
-            end: 6,
-            len: 5,
-        }];
-        assert_eq!(shift(&edits, 2), Some(2));
-        assert_eq!(shift(&edits, 8), Some(11));
-        assert_eq!(shift(&edits, 5), None);
-        assert_eq!(unshift(&edits, 11), Some(8));
-        assert_eq!(unshift(&edits, 6), None);
     }
 
     #[test]
