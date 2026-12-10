@@ -253,6 +253,10 @@ impl DocumentFiles for StandIns<'_> {
         self.base.paths()
     }
 
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        self.base.paths_under(prefix)
+    }
+
     fn contains(&self, path: &str) -> bool {
         self.base.contains(path)
     }

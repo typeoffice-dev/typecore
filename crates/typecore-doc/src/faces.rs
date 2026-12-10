@@ -18,7 +18,7 @@ use std::sync::Arc;
 use typecore_font::{FontFace, ParsedSetFont, SetFont, is_ttc, ttc_face_count};
 use typecore_model::assets::{AssetId, Assets, DocumentFiles};
 
-use crate::fonts::is_font_path;
+use crate::fonts::{FONT_FOLDER, is_font_path};
 
 thread_local! {
     /// The font files read and parsed on this thread, the work a caller sharing one
@@ -133,7 +133,10 @@ impl DocumentFaces {
         let mut faces = Vec::new();
         let mut unread = Vec::new();
         let mut kept = BTreeMap::new();
-        for path in files.paths().filter(|path| is_font_path(path)) {
+        for path in files
+            .paths_under(FONT_FOLDER)
+            .filter(|path| is_font_path(path))
+        {
             let missing = || UnreadFace {
                 typeface: None,
                 source: path.to_string(),

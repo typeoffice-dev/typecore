@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::ops::Deref;
+use std::ops::{Bound, Deref};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
@@ -419,6 +419,11 @@ impl Assets {
         self.paths.keys().map(String::as_str)
     }
 
+    /// The paths that start with `prefix`, in order, read from where they start.
+    pub fn paths_under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+        under(&self.paths, prefix)
+    }
+
     /// Every file whose bytes are held, by path in order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, Arc<[u8]>)> {
         self.paths.iter().filter_map(|(path, blob)| {
@@ -633,6 +638,12 @@ pub trait DocumentFiles {
     /// The paths of the files, in order.
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_>;
 
+    /// The paths that start with `prefix`, in order. Files kept in order by path answer from
+    /// where the prefix starts, without reading the paths before it.
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        Box::new(self.paths().filter(move |p| p.starts_with(prefix)))
+    }
+
     /// Whether there is a file at `path`.
     fn contains(&self, path: &str) -> bool;
 
@@ -662,6 +673,10 @@ impl DocumentFiles for BTreeMap<String, Vec<u8>> {
         Box::new(self.keys().map(String::as_str))
     }
 
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        Box::new(under(self, prefix))
+    }
+
     fn contains(&self, path: &str) -> bool {
         self.contains_key(path)
     }
@@ -676,6 +691,10 @@ impl DocumentFiles for BTreeMap<String, Vec<u8>> {
 impl<T: DocumentFiles + ?Sized> DocumentFiles for &T {
     fn paths(&self) -> Box<dyn Iterator<Item = &str> + '_> {
         (**self).paths()
+    }
+
+    fn paths_under<'a>(&'a self, prefix: &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a> {
+        (**self).paths_under(prefix)
     }
 
     fn contains(&self, path: &str) -> bool {
@@ -697,6 +716,16 @@ impl<T: DocumentFiles + ?Sized> DocumentFiles for &T {
     fn put(&self, path: &str, assets: &mut Assets) -> Result<AssetId, AssetError> {
         (**self).put(path, assets)
     }
+}
+
+/// The keys of `map` that start with `prefix`, in order, from the first key not before it.
+pub fn under<'a, V>(
+    map: &'a BTreeMap<String, V>,
+    prefix: &'a str,
+) -> impl Iterator<Item = &'a str> {
+    map.range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+        .map(|(k, _)| k.as_str())
+        .take_while(move |k| k.starts_with(prefix))
 }
 
 #[cfg(test)]

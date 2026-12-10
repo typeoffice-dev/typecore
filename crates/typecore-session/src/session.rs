@@ -1450,7 +1450,7 @@ impl Session {
         match (&followed.place, &followed.watch) {
             (Place::Folder(_), Some(watch)) => {
                 let mut paths = watch.files_on_disk()?;
-                paths.extend(self.files.paths().into_iter().map(str::to_string));
+                paths.extend(self.files.paths().map(str::to_string));
                 self.sync(&paths)
             }
             (Place::Package(package), Some(_)) => {
@@ -1490,7 +1490,7 @@ impl Session {
     /// as changed the files whose content differs, and builds again. Returns whether any did.
     #[cfg(not(target_arch = "wasm32"))]
     fn take_import(&mut self, files: Sources) -> bool {
-        let mut paths: BTreeSet<&str> = self.files.paths().into_iter().collect();
+        let mut paths: BTreeSet<&str> = self.files.paths().collect();
         paths.extend(files.paths());
         let touched: BTreeSet<String> = paths
             .into_iter()
