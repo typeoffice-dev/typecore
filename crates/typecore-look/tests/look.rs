@@ -50,6 +50,11 @@ fn the_ui_fonts_follow_viewer_md() {
     assert_eq!(bold_chain[0], "Selawik Bold");
     assert_eq!(bold_chain[1], "Noto Sans CJK KR Bold");
     assert_eq!(BOLD_FAMILY, "typecore-bold");
+    // Text drawn at a fixed pitch (a source pane's words) is egui's own Hack, and what Hack
+    // lacks (Hangul, Han) is the UI font's.
+    let monospace = &fonts.definitions.families[&FontFamily::Monospace];
+    assert_eq!(monospace[0], "Hack");
+    assert!(monospace.contains(&"Noto Sans CJK KR Regular".to_owned()));
 }
 
 /// UI text stands on lines 1.2 times its size high, whatever its characters: egui takes the
