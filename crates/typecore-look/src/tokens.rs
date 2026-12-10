@@ -486,6 +486,10 @@ pub mod message {
     pub const PADDING: (f32, f32) = (14.0, 3.5);
     /// The bar's least height at the pointer sizes.
     pub const HEIGHT: f32 = 28.0;
+    /// The radius of the bar's two bottom corners; its top corners are square. PowerPoint
+    /// 16.114 rounds them over 15.5 points along each edge, which a circular arc of 16
+    /// follows within 0.07 of a pixel's coverage at a point per pixel (measured).
+    pub const CORNER_RADIUS: f32 = 16.0;
     /// At the touch sizes: 14 at the left, the touch gap at the right, 4 above and below
     /// (mockup `.vk-win .msgbar`), as (left, right, vertical).
     pub const TOUCH_PADDING: (f32, f32, f32) = (14.0, 8.0, 4.0);
