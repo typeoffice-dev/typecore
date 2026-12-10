@@ -97,6 +97,39 @@ impl EditState {
         out
     }
 
+    /// An accessibility press on a canvas in words mode, which names no point (VoiceOver's press
+    /// on the pane): the words of the page's first writable element that draws a body, or the
+    /// empty body of the first shape of the page that states none, entered with the caret at
+    /// their end, as a press after their last character enters them. Words being edited keep
+    /// their caret.
+    pub fn words_access_press(&mut self, slide: &dyn Answers) -> Vec<Intent> {
+        if self.editing.is_some() {
+            return Vec::new();
+        }
+        self.drag = None;
+        for e in slide.elements() {
+            let Ok(key) = NodeKey::new(e.key.as_str()) else {
+                continue;
+            };
+            if !writable(slide, &key) {
+                continue;
+            }
+            let words = match slide.body(&key, None) {
+                Some(body) => Words::at(key, None, body.body().end()),
+                None if e.kind == ElementKind::Shape && e.own_part => {
+                    let mut words = Words::at(key, None, TextPos::default());
+                    words.bare = true;
+                    words
+                }
+                None => continue,
+            };
+            let out = vec![Intent::Text(Some(words.editing()))];
+            self.editing = Some(words);
+            return self.queued(out);
+        }
+        Vec::new()
+    }
+
     /// One event while a canvas in words mode has the keyboard: inside words it is the words'
     /// ([`EditState::event`]); outside them no key acts, since there is no element to act on.
     pub fn words_event(

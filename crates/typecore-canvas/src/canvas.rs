@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use egui::accesskit::{Action, Rect as NodeBounds};
 use egui::epaint::Vertex;
 use egui::output::IMEOutput;
 use egui::{
@@ -673,6 +674,8 @@ where
     zoom: Option<Zoom>,
     zoom_keys: bool,
     touch_pan: bool,
+    /// Whether the canvas asks for the input method while no widget holds the keyboard.
+    keyboard_when_free: bool,
     ahead: bool,
     fit_margin: f32,
     shadow: Option<Shadow>,
@@ -698,6 +701,7 @@ where
             zoom: None,
             zoom_keys: true,
             touch_pan: false,
+            keyboard_when_free: true,
             ahead: false,
             fit_margin: 0.0,
             shadow: None,
@@ -710,7 +714,9 @@ where
     }
 
     /// Publishes the slide to assistive technology as an image named `label` (the host's
-    /// words for it, such as 「슬라이드 3」), with the rectangle it is shown in.
+    /// words for it, such as 「슬라이드 3」), with the rectangle it is shown in; in words mode
+    /// as a document of that name. An accessibility press on a canvas that edits gives it the
+    /// keyboard, and in words mode enters the words at their end.
     #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
@@ -848,6 +854,16 @@ where
         self
     }
 
+    /// Whether the canvas asks for the input method while no widget holds the keyboard (it
+    /// does by default). A window that shows two canvases to type into makes one of them the
+    /// keyboard's owner and sets this to `false` on the other, so the input method is asked
+    /// for by one canvas a frame.
+    #[must_use]
+    pub fn keyboard_when_free(mut self, owner: bool) -> Self {
+        self.keyboard_when_free = owner;
+        self
+    }
+
     /// Draws the slide in all the space `ui` has left and takes this frame's input.
     pub fn show(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let label = self.label.clone();
@@ -856,7 +872,7 @@ where
         // The slide's node stands where the slide is drawn, not over the space around it.
         if let (Some(_), Some(r)) = (label, out.page) {
             ui.ctx().accesskit_node_builder(out.response.id, |node| {
-                node.set_bounds(egui::accesskit::Rect {
+                node.set_bounds(NodeBounds {
                     x0: f64::from(r.min.x),
                     y0: f64::from(r.min.y),
                     x1: f64::from(r.max.x),
@@ -901,7 +917,11 @@ where
         };
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
         if let Some(label) = &self.label {
-            response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
+            let role = match self.mode {
+                Mode::Words => Role::Document,
+                _ => Role::Image,
+            };
+            response.widget_info(|| WidgetInfo::labeled(role, true, label));
         }
         let mut out = CanvasOutput {
             response,
@@ -1131,6 +1151,22 @@ where
                 false => state.edit.press(&slide, target, (x, y), handle, modifiers),
             });
         }
+        // An accessibility press names no point: it gives the canvas the keyboard and leaves
+        // the selection as it is; in words mode it also enters the words at their end, as a
+        // press after their last letter does.
+        if press.is_none()
+            && ui.input(|i| i.has_accesskit_action_request(out.response.id, Action::Click))
+        {
+            out.response.request_focus();
+            if words_only {
+                let slide = Laid {
+                    drawn: &*drawn,
+                    key: drawn.key(),
+                    layout: self.layout,
+                };
+                out.intents.extend(state.edit.words_access_press(&slide));
+            }
+        }
         // Each event reads the words as the events before it left them.
         let recompose = |state: &mut PageState<C>, out: &mut CanvasOutput| match composed(state) {
             Ok(d) => Some(d),
@@ -1315,13 +1351,13 @@ where
             None => state.edit.typed_into(&slide, |k| drawn.holds_text(k)),
         };
         // With nothing typed into it is asked for as well, while the canvas holds the keyboard
-        // or no other widget does: a press that enters words is answered by the frame after
+        // or no other widget does and the canvas is the keyboard's owner then: a press that enters words is answered by the frame after
         // the press, and a key that reaches the window before that frame would otherwise pass
         // uncomposed (the platform decides at each key whether the input method sees it). A
         // composition that arrives with nothing to write into is ended at once, so it does not
         // carry its letters into the words a later press enters.
         let target = state.edit.editing.is_some() || typed_into.is_some();
-        let free = ui.memory(|m| m.focused().is_none());
+        let free = self.keyboard_when_free && ui.memory(|m| m.focused().is_none());
         let stray = !target
             && ui.input(|i| {
                 i.events.iter().any(|e| {
