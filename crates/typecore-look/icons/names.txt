@@ -131,3 +131,4 @@ table
 group_list
 style_guide
 notepad
+globe
