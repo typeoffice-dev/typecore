@@ -101,7 +101,7 @@ fn a_button_takes_the_mockups_height() {
     // `.msgbar .pbtn`: the same line, 1.8 above and below it and a border of 1, 20 points as
     // PowerPoint 16.114's message bar button.
     assert!((s.in_bar.height() - 20.0).abs() < 0.01, "{:?}", s.in_bar);
-    // `.msgbar`: 3.5 above and below a button and a bottom line of 1, 28 points as PowerPoint
+    // `.msgbar`: 3.5 above and below a button and a top line of 1, 28 points as PowerPoint
     // 16.114's message bar, on whole points, so a window laid out on whole points stays on them
     // under it.
     assert_eq!(s.bar.height(), 28.0, "{:?}", s.bar);

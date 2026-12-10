@@ -235,7 +235,7 @@ impl<'a> MessageBar<'a> {
             true => tallest + padding.2,
             false => 0.0,
         };
-        // The padding holds the content above the bar's bottom line, as `.msgbar` does: a 20
+        // The padding holds the content under the bar's top line, as `.msgbar` does: a 20
         // point button makes the bar 28 points high, the height it keeps with no button. The
         // bar stands on whole points, so what the window lays out under it does too.
         let height = (first + second + padding.2 * 2.0 + LINE_WIDTH)
@@ -246,12 +246,13 @@ impl<'a> MessageBar<'a> {
         ui.painter().rect_filled(bar, 0.0, colors.fill);
         ui.painter().hline(
             bar.x_range(),
-            bar.bottom() - 0.5,
+            bar.top() + 0.5,
             Stroke::new(LINE_WIDTH, colors.border),
         );
+        let content_top = bar.top() + LINE_WIDTH;
         let middle = match narrow {
-            true => bar.top() + padding.2 + first / 2.0,
-            false => bar.top() + (bar.height() - LINE_WIDTH) / 2.0,
+            true => content_top + padding.2 + first / 2.0,
+            false => content_top + (bar.height() - LINE_WIDTH) / 2.0,
         };
         self.look.paint_icon(
             ui,
@@ -284,7 +285,7 @@ impl<'a> MessageBar<'a> {
         let (mut x, row_middle) = match narrow {
             true => (
                 bar.left() + text_left,
-                bar.top() + padding.2 + first + padding.2 + tallest / 2.0,
+                content_top + padding.2 + first + padding.2 + tallest / 2.0,
             ),
             false => (bar.right() - padding.1 - right_width + GAP, middle),
         };
