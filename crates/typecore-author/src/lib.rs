@@ -21,6 +21,11 @@
 //! the element whose children hold it, and the component its tag names through the
 //! module's imports, which the language server answers child positions from.
 //!
+//! [`SourceMarks`] are what the ranges of a module's text are (keyword, tag and attribute
+//! name, string, number, comment), for the colours a source view shows them in ([`KeptMarks`]
+//! for a text as it is typed), and [`Edit`] carries what was read from an earlier text over the
+//! edits made since.
+//!
 //! [`provenance_key`] names a literal of a module by its declaration, element path and value
 //! path instead of its byte position, and [`resolve_key`] finds it in the source as it is now;
 //! [`text_units`] are a module's paragraphs as a translation reads them.
@@ -33,6 +38,7 @@
 
 mod data;
 pub mod edit;
+mod edits;
 mod find;
 mod index;
 mod keys;
@@ -53,12 +59,13 @@ use typecore_registry::{Code, Diagnostic, Source};
 pub use data::{
     Arg, DataCall, DataHandle, DataMethod, DataSites, Receiver, RowCall, RowMethod, data_sites,
 };
+pub use edits::{Edit, shift, unshift, unshift_to};
 pub use find::{
     AttributeRange, ChildPart, ElementRanges, Literal, LiteralRange, Value, element_at, offset,
 };
 pub use index::{
-    FunctionComponent, ImportBinding, IndexedElement, IndexedModule, StructureIndex, Tag,
-    TopDeclaration, index, resolve_import,
+    FunctionComponent, ImportBinding, IndexedElement, IndexedModule, KeptMarks, Mark, MarkKind,
+    SourceMarks, StructureIndex, Tag, TopDeclaration, index, resolve_import,
 };
 pub use keys::{
     KeyError, ProvenanceKey, TEXT, TextUnit, Translated, TranslationError, TranslationPart,

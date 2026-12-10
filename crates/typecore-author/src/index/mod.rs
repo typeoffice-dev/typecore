@@ -31,12 +31,14 @@ use crate::work::parsing;
 
 mod collect;
 mod components;
+mod marks;
 mod module;
 mod patched;
 mod spliced;
 
 use collect::Collect;
 use components::{arrow, arrows, function};
+pub use marks::{KeptMarks, Mark, MarkKind, SourceMarks};
 pub use module::IndexedModule;
 
 /// One module's JSX elements and function components.
