@@ -1199,6 +1199,7 @@ where
             let ime_asked = state.ime_rect.is_some();
             for event in ui.input(|i| i.filtered_events(&filter)) {
                 let Some(now) = recompose(state, &mut out) else {
+                    out.intents.extend(state.edit.settle_around());
                     return out;
                 };
                 let slide = Laid {
@@ -1216,6 +1217,7 @@ where
                     log_text_entry(&event, ime_asked);
                 }
             }
+            out.intents.extend(state.edit.settle_around());
         } else if state.edit.editing.is_some() {
             // Keyboard focus left the words while an input method was composing.
             out.intents.extend(state.edit.interrupt(Trigger::FocusLost));
@@ -1353,6 +1355,13 @@ where
                 .or_else(|| editing_frame.map(|q| Rect::from_points(&q)))
                 .unwrap_or(rect);
             state.ime_rect = Some(cursor_rect);
+            // The input method reads the text around the caret of the words being edited.
+            if owns_ime
+                && let Some(words) = &state.edit.editing
+                && let Some(body) = slide.body(&words.key, words.cell)
+            {
+                words.caret_text(&body).publish(ui.ctx());
+            }
             ui.ctx().output_mut(|o| {
                 o.ime = Some(IMEOutput {
                     purpose: IMEPurpose::Normal,

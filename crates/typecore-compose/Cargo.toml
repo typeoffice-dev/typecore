@@ -13,3 +13,11 @@ workspace = true
 [dependencies]
 typecore-font.workspace = true
 egui.workspace = true
+
+# The hand-off of the text around the caret to a desktop app's window (`InputText`): the
+# desktop apps turn it on; the canvas and the look, which only publish the text, do not.
+[features]
+window = ["dep:winit"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+winit = { workspace = true, optional = true }

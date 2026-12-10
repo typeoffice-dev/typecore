@@ -193,6 +193,10 @@ miniz_oxide = "0.9"
 taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "float_layout", "content_size", "detailed_layout_info", "parse"] }
 egui = "0.38"
 eframe = "0.38"
+# The window library eframe runs on, named where typecore-compose's `window` feature calls the
+# vendored copy's macOS input-method additions (vendor/winit/Cargo.toml); eframe chooses its
+# features.
+winit = { version = "0.30.13", default-features = false }
 egui_kittest = "0.38"
 wasm-bindgen-test = "0.3.79"
 wasm-bindgen = "0.2.129"
@@ -277,6 +281,5 @@ overflow-checks = false
 emf-core = { path = "vendor/emf-core" }
 kurbo = { path = "vendor/kurbo" }
 ttf-parser = { path = "vendor/ttf-parser" }
-# winit 0.30.13 with the macOS fix that has the input method discard its marked text when IME is
-# disallowed.
+# winit 0.30.13 with the macOS input-method changes its manifest lists (vendor/winit/Cargo.toml).
 winit = { path = "vendor/winit" }
