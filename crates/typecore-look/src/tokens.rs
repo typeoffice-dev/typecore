@@ -482,7 +482,7 @@ pub mod warning_line {
 /// PowerPoint 16.114 draws its message bar (measured).
 pub mod message {
     /// Space at the bar's ends and above and below its content: a 20 point button, the padding
-    /// and the bottom line make the bar's 28 points.
+    /// and the top line make the bar's 28 points.
     pub const PADDING: (f32, f32) = (14.0, 3.5);
     /// The bar's least height at the pointer sizes.
     pub const HEIGHT: f32 = 28.0;
