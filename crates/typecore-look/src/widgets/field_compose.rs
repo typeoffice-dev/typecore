@@ -15,11 +15,17 @@
 //! composition the input method takes back gives the selection back, selected. What a field
 //! keeps is dropped when the field is not drawn for a frame (a pane or a dialog closed with a
 //! composition standing writes nothing), and nothing is kept while no composition stands.
+//!
+//! Characters the input method asks to delete around the cursor just before a composition
+//! starts (the letter held down, when an arrow key walks its accents) are what the composition
+//! stands over, as a selection is: they stay the value's until the commit. The text around the
+//! cursor the field shows the platform's input method is the value's
+//! ([`FieldComposition::caret_text`]).
 
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
 use egui::{Event, Id, ImeEvent, Rect, Ui};
-use typecore_compose::{Composer, Composition, Ended, Trigger, trigger_of};
+use typecore_compose::{CaretText, Composer, Composition, Ended, Trigger, trigger_of};
 
 /// What a field keeps of a composition between frames.
 #[derive(Clone, Debug, Default)]
@@ -117,7 +123,11 @@ impl FieldComposition {
         // Whether an event before this one changed the text edit's text or cursor this frame:
         // its stored selection is then no longer what a composition would stand over.
         let mut touched = false;
+        // The characters the event before this one asked to delete around the cursor, with
+        // what was selected.
+        let mut around: Option<String> = None;
         for (n, event) in events.iter().enumerate() {
+            let deleted = around.take();
             if self.composition.is_some()
                 && let Some(trigger) = trigger_of(event)
             {
@@ -128,9 +138,14 @@ impl FieldComposition {
                     text,
                     active_range_chars,
                 }) => {
-                    if self.composition.is_none() && !text.is_empty() && !touched {
-                        // The text edit puts the composition in place of the selection.
-                        self.replaced = selected(ui, edit, &self.shown);
+                    if self.composition.is_none() && !text.is_empty() {
+                        if !touched {
+                            // The text edit puts the composition in place of the selection.
+                            self.replaced = selected(ui, edit, &self.shown);
+                        } else if deleted.is_some() {
+                            // And in place of the characters it was just asked to delete.
+                            self.replaced = deleted;
+                        }
                     }
                     self.composer
                         .preedit(&mut self.composition, text, active_range_chars.as_ref());
@@ -155,6 +170,12 @@ impl FieldComposition {
                 }
                 Event::Paste(_) | Event::Key { pressed: true, .. } => {
                     self.composer.typed();
+                }
+                Event::Ime(ImeEvent::DeleteSurrounding {
+                    before_chars,
+                    after_chars,
+                }) if self.composition.is_none() && !touched => {
+                    around = surrounding(ui, edit, &self.shown, *before_chars, *after_chars);
                 }
                 _ => {}
             }
@@ -258,6 +279,27 @@ impl FieldComposition {
         value
     }
 
+    /// The text around the cursor for the platform's input method, `cursor` being the text
+    /// edit's cursor range: the value's, with the text a composition stands over selected.
+    pub(crate) fn caret_text(&self, cursor: Option<CCursorRange>) -> CaretText {
+        let selected = match (&self.composition, cursor) {
+            (Some(_), _) => {
+                let over = self.replaced.as_ref().map_or(0, |r| r.chars().count());
+                self.at..self.at + over
+            }
+            (None, Some(range)) => {
+                let (a, b): (usize, usize) =
+                    (range.primary.index.into(), range.secondary.index.into());
+                a.min(b)..a.max(b)
+            }
+            (None, None) => {
+                let end = self.value.chars().count();
+                end..end
+            }
+        };
+        CaretText::of_chars(&self.value, selected)
+    }
+
     /// Ends the composition the way `trigger` does while the text edit keeps the keyboard:
     /// a kept text stays where it is shown with the cursor after it, a dropped one is taken out.
     fn end_in_place(&mut self, ui: &Ui, edit: Id, trigger: Trigger) {
@@ -314,6 +356,18 @@ fn selected(ui: &Ui, edit: Id, shown: &str) -> Option<String> {
     let (a, b): (usize, usize) = (range.primary.index.into(), range.secondary.index.into());
     let (start, end) = (a.min(b), a.max(b));
     (start < end).then(|| shown.chars().skip(start).take(end - start).collect())
+}
+
+/// The `before` characters before and the `after` characters after what is selected in the text
+/// edit `edit` over `shown`, with the selection: what an input method's ask to delete around
+/// the cursor takes away, if anything.
+fn surrounding(ui: &Ui, edit: Id, shown: &str, before: usize, after: usize) -> Option<String> {
+    let range = TextEditState::load(ui.ctx(), edit)?.cursor.char_range()?;
+    let (a, b): (usize, usize) = (range.primary.index.into(), range.secondary.index.into());
+    let start = a.min(b).saturating_sub(before);
+    let end = a.max(b).saturating_add(after);
+    let text: String = shown.chars().skip(start).take(end - start).collect();
+    (!text.is_empty()).then_some(text)
 }
 
 /// The byte offset of character `n` of `text`, or its end.

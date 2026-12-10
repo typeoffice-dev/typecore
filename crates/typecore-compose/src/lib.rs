@@ -5,12 +5,22 @@
 //! method commits it or something else ends it ([`Trigger::ending`], the one table that decides
 //! whether such an ending keeps or drops it); a commit hands back the texts the composition
 //! showed on its way ([`Steps`]), and the input method's own commit of a text the composer
-//! already wrote is dropped once.
+//! already wrote is dropped once. The text around the caret that both show the platform's input
+//! method is [`CaretText`], which a desktop app hands its window with `InputText` (the `window`
+//! feature).
+
+mod caret_text;
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+mod input_text;
 
 use std::ops::Range;
 
 use egui::{Event, Key};
 use typecore_font::is_hangul_codepoint;
+
+pub use caret_text::{CHARS_AROUND, CHARS_SELECTED, CaretText};
+#[cfg(all(feature = "window", not(target_arch = "wasm32")))]
+pub use input_text::InputText;
 
 /// What an input method is composing: the text it asks to show in place of the selection, and
 /// the clause being converted (character offsets into `text`). The words themselves are not

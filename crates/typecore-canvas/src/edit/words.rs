@@ -19,8 +19,11 @@ use typecore_text::editing::{
     Arrow, ArrowModifier, Cursor, Heading, Placed, TextPos, TextSpan, Unit,
 };
 
+use self::around::Over;
 use super::{Editing, Intent, linked};
 use typecore_compose::{Composer, Composition, Ended, Steps, Trigger, trigger_of};
+
+mod around;
 
 /// The words being edited.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +43,13 @@ pub struct Words {
     pub bare: bool,
     /// What the words keep of the input method's work besides the composition.
     composer: Composer,
+    /// The characters around the caret the input method asked to delete, until the event after
+    /// the ask says what stands in their place ([`Words::settle_around`]).
+    around: Option<TextSpan>,
+    /// The characters the composition started in place of, which it selected, as they stood
+    /// then (the body is drawn with the composition in their place from the next frame); none
+    /// for a composition that started over none. Its commit of that text writes nothing.
+    composed_over: Option<String>,
 }
 
 impl Words {
@@ -55,6 +65,8 @@ impl Words {
             composition: None,
             bare: false,
             composer: Composer::default(),
+            around: None,
+            composed_over: None,
         }
     }
 
@@ -108,6 +120,13 @@ impl Words {
     /// Words with no body drawn yet (`body` none: a bare shape's in the frame its first letter
     /// is typed) take typed text, a paste and an input method's composition and commit; a key
     /// that moves or deletes waits for the body.
+    ///
+    /// Characters the input method asks to delete around the caret (`DeleteSurrounding`) and
+    /// what it writes next are one edit: text replaces the characters (the accent picked for a
+    /// letter held down, a word a keyboard corrects), and a composition that starts selects
+    /// them, so it stands in their place as it does over a selection and its commit replaces
+    /// them (the accents an arrow key walks through). Asked for alone or before anything else,
+    /// the deletion is an edit of its own ([`Words::settle_around`]).
     pub(crate) fn event(
         &mut self,
         event: &Event,
@@ -115,6 +134,22 @@ impl Words {
         linked: &[TextSpan],
     ) -> Vec<Intent> {
         let mut out = Vec::new();
+        if let Some(around) = self.around.take() {
+            match self.over(around, event, body) {
+                Over::Written(intent) => {
+                    out.extend(intent.map(|intent| *intent));
+                    return out;
+                }
+                Over::Composing => {}
+                Over::Apart => out.push(self.replace(around, "", None)),
+            }
+        } else if self.composed_over.is_some()
+            && self.composition.is_none()
+            && !matches!(event, Event::Ime(ImeEvent::Commit(_)))
+        {
+            // The composition was taken back with no commit: the characters stay, selected.
+            self.composed_over = None;
+        }
         if self.composition.is_some()
             && let Some(trigger) = trigger_of(event)
         {
@@ -152,7 +187,9 @@ impl Words {
     /// composition is interrupted in the next frame's output either way. Nothing without a
     /// composition.
     pub fn end(&mut self, trigger: Trigger) -> Option<Intent> {
-        match self.composer.end(&mut self.composition, trigger)? {
+        let ended = self.composer.end(&mut self.composition, trigger)?;
+        self.composed_over = None;
+        match ended {
             Ended::Cancelled => None,
             Ended::Committed { text, steps } => {
                 Some(self.replace(self.selection(), &text, Some(steps)))
@@ -288,17 +325,26 @@ impl Words {
                 None
             }
             ImeEvent::Commit(text) => {
+                let over = self.composed_over.take();
                 let steps = self.composer.commit(&mut self.composition, text)?;
+                let selected = self.selection();
+                if over.as_ref() == Some(text) {
+                    // Escape hands back the letter whose accents were being walked.
+                    self.place(selected.end, false);
+                    return None;
+                }
                 // Text the input method passed through unchanged is a key's text.
                 let steps = (!steps.typed).then_some(steps);
-                Some(self.replace(self.selection(), text, steps))
+                Some(self.replace(selected, text, steps))
             }
             ImeEvent::DeleteSurrounding {
                 before_chars,
                 after_chars,
             } => {
                 let range = body?.surrounding(self.cursor.pos, *before_chars, *after_chars);
-                (!range.is_empty()).then(|| self.replace(range, "", None))
+                // What stands in place of the characters is said by the event after this one.
+                self.around = (!range.is_empty()).then_some(range);
+                None
             }
             _ => None,
         }

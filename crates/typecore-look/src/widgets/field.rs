@@ -312,6 +312,11 @@ impl TextField<'_> {
         let mut response = output.response.response.on_hover_cursor(CursorIcon::Text);
         let focused = response.has_focus();
         let value = composing.after(ui, edit_id, focused, output.cursor_range);
+        // The input method reads the text around the cursor of the field that has the
+        // keyboard; what a password field holds is shown to nothing.
+        if focused && !self.masked {
+            composing.caret_text(output.cursor_range).publish(ui.ctx());
+        }
         // Changed only when the value the owner holds changes: a composing key changes what
         // the field shows, not its value.
         let changed = value != *self.text;

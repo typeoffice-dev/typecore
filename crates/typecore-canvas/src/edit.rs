@@ -360,6 +360,15 @@ impl EditState {
         self.queued(ended.into_iter().collect()).into_iter().next()
     }
 
+    /// The deletion an input method asked for around the caret that nothing followed in its
+    /// frame, as the edit it then is ([`Words::event`]): the canvas asks once it has read the
+    /// frame's events, and an owner that hands events over itself asks after the last of a
+    /// frame.
+    pub fn settle_around(&mut self) -> Vec<Intent> {
+        let alone = self.editing.as_mut().and_then(Words::settle_around);
+        self.queued(alone.into_iter().collect())
+    }
+
     /// `intents` with each [`Intent::Replace`] taken into the edits waiting to settle, and
     /// handed back in its place only when it is the next to hand out.
     pub(crate) fn queued(&mut self, intents: Vec<Intent>) -> Vec<Intent> {
@@ -753,7 +762,8 @@ impl EditState {
                 ..
             } = event
             {
-                let mut out: Vec<Intent> = words.end(Trigger::Escape).into_iter().collect();
+                let mut out: Vec<Intent> = words.settle_around().into_iter().collect();
+                out.extend(words.end(Trigger::Escape));
                 self.editing = None;
                 out.push(Intent::Text(None));
                 return out;

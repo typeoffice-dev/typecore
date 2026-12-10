@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use egui::{Event, ImeEvent, Key, Modifiers, PointerButton, Pos2, Rect, Theme, vec2};
 use egui_kittest::Harness;
+use typecore_compose::CaretText;
 use typecore_font::AppFonts;
 use typecore_l10n::{Language, Localizer};
 use typecore_look::Look;
@@ -38,6 +39,8 @@ struct State {
     above: String,
     /// The lines of the first field: one for a one-line field.
     rows: usize,
+    /// Whether the first field is a masked one this frame.
+    masked: bool,
 }
 
 fn harness(first: &str) -> Harness<'static, State> {
@@ -60,6 +63,7 @@ fn harness_of(first: &str, rows: usize) -> Harness<'static, State> {
         row_above: false,
         above: String::new(),
         rows,
+        masked: false,
     };
     let mut h = Harness::builder()
         .with_theme(Theme::Light)
@@ -80,8 +84,13 @@ fn harness_of(first: &str, rows: usize) -> Harness<'static, State> {
                     ui.add(TextField::new(&s.look, &mut s.above, other, 240.0));
                 }
                 if s.show_first {
-                    let first = ui
-                        .add(TextField::new(&s.look, &mut s.first, name, 240.0).multiline(s.rows));
+                    let field = TextField::new(&s.look, &mut s.first, name, 240.0);
+                    let field = if s.masked {
+                        field.masked()
+                    } else {
+                        field.multiline(s.rows)
+                    };
+                    let first = ui.add(field);
                     if std::mem::take(&mut s.focus_first) {
                         first.request_focus();
                     }
@@ -346,6 +355,89 @@ fn a_composition_over_a_selection_replaces_it_only_when_committed() {
         "x",
         "the selection was given back selected"
     );
+}
+
+fn deleted(before_chars: usize) -> Event {
+    Event::Ime(ImeEvent::DeleteSurrounding {
+        before_chars,
+        after_chars: 0,
+    })
+}
+
+/// The accent picked for a letter key held down arrives as the deletion of the letter and the
+/// accent's text in one frame (a commit on the desktop, typed text in a browser): the owner
+/// sees one change. The accents walked with an arrow key compose over the letter, which stays
+/// the value until the one shown is committed; Escape commits the letter itself.
+#[test]
+fn an_accent_picked_for_a_held_letter_replaces_the_letter_as_one_change() {
+    for picked in [commit("é"), Event::Text("é".into())] {
+        let mut h = harness("g");
+        frame(&mut h, [Event::Text("e".into())]);
+        assert_eq!((h.state().first.as_str(), h.state().changes), ("ge", 1));
+        frame(&mut h, [deleted(1), picked]);
+        assert_eq!((h.state().first.as_str(), h.state().changes), ("gé", 2));
+        frame(&mut h, [Event::Text("x".into())]);
+        assert_eq!(h.state().first, "géx", "the cursor stood after the accent");
+    }
+    let mut h = harness("gu");
+    frame(&mut h, [deleted(1), preedit("ù")]);
+    frame(&mut h, [preedit("ú")]);
+    assert_eq!(
+        (h.state().first.as_str(), h.state().changes),
+        ("gu", 0),
+        "the letter is the value while its accents are walked"
+    );
+    frame(&mut h, [preedit(""), commit("ú")]);
+    assert_eq!((h.state().first.as_str(), h.state().changes), ("gú", 1));
+
+    let mut h = harness("gi");
+    frame(&mut h, [deleted(1), preedit("ì")]);
+    frame(&mut h, [preedit(""), commit("i")]);
+    assert_eq!((h.state().first.as_str(), h.state().changes), ("gi", 0));
+    frame(&mut h, [Event::Text("x".into())]);
+    assert_eq!(h.state().first, "gix");
+}
+
+/// The field that has the keyboard shows the input method the text around its cursor every
+/// frame: its value, with what a composition stands over selected. A masked field shows
+/// nothing.
+#[test]
+fn the_field_with_the_keyboard_publishes_the_text_around_its_cursor() {
+    let mut h = harness("가나");
+    frame(&mut h, [Event::Text("e".into())]);
+    assert_eq!(
+        CaretText::take(&h.ctx),
+        Some(CaretText::of_chars("가나e", 3..3))
+    );
+    frame(&mut h, [deleted(1), preedit("è")]);
+    assert_eq!(
+        CaretText::take(&h.ctx),
+        Some(CaretText::of_chars("가나e", 2..3)),
+        "the composition stands over the letter"
+    );
+    frame(&mut h, [preedit(""), commit("è")]);
+    assert_eq!(
+        CaretText::take(&h.ctx),
+        Some(CaretText::of_chars("가나è", 3..3))
+    );
+    frame(&mut h, [select_all()]);
+    assert_eq!(
+        CaretText::take(&h.ctx),
+        Some(CaretText::of_chars("가나è", 0..3))
+    );
+    // A masked field keeps its text to itself.
+    h.state_mut().masked = true;
+    h.run();
+    assert_eq!(CaretText::take(&h.ctx), None);
+    h.state_mut().masked = false;
+    h.run();
+    assert!(CaretText::take(&h.ctx).is_some());
+    // Keyboard focus in no field: nothing is published.
+    let rect = h.state().rects[1];
+    press(&mut h, rect.center() + vec2(0.0, 60.0));
+    let _ = CaretText::take(&h.ctx);
+    h.run();
+    assert_eq!(CaretText::take(&h.ctx), None);
 }
 
 /// A field that is not drawn while a composition stands (its pane or dialog closed) keeps
