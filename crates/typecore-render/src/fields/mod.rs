@@ -32,13 +32,36 @@ pub struct Timestamp {
     pub weekday: u8,
 }
 
+/// What `slidenum` prints on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageNumber {
+    /// The unit's number: its 1-based position shifted by the first number the document
+    /// states, so a document starting at 0 prints `0` on its first unit.
+    Of(u32),
+    /// The page is a template of units and stands at no position (a master, a layout): the
+    /// field prints [`NUMBER_MARK`], as PowerPoint 16.114 shows it on a master (measured).
+    Template,
+}
+
+impl PageNumber {
+    /// The text a `slidenum` field prints.
+    #[must_use]
+    pub fn text(self) -> String {
+        match self {
+            PageNumber::Of(number) => number.to_string(),
+            PageNumber::Template => NUMBER_MARK.to_owned(),
+        }
+    }
+}
+
+/// What a `slidenum` field prints on a template page.
+pub const NUMBER_MARK: &str = "\u{2039}#\u{203a}";
+
 /// What a page's fields print from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldContext {
-    /// The number `slidenum` prints: the unit's 1-based position shifted by the first
-    /// number the document states, so a document starting at 0 prints `0` on its first
-    /// unit.
-    pub slide_number: u32,
+    /// What `slidenum` prints.
+    pub slide_number: PageNumber,
     /// The caller's timestamp for datetime fields; `None` prints the stored
     /// text.
     pub timestamp: Option<Timestamp>,
@@ -50,7 +73,7 @@ pub struct FieldContext {
 #[must_use]
 pub fn format_field(field_type: &str, lang: Option<&str>, ctx: &FieldContext) -> Option<String> {
     if field_type == FIELD_SLIDE_NUMBER {
-        return Some(ctx.slide_number.to_string());
+        return Some(ctx.slide_number.text());
     }
     format_datetime(field_type, lang, &ctx.timestamp?)
 }
@@ -74,7 +97,7 @@ mod tests {
 
     fn ctx(slide_number: u32, timestamp: Option<Timestamp>) -> FieldContext {
         FieldContext {
-            slide_number,
+            slide_number: PageNumber::Of(slide_number),
             timestamp,
         }
     }
@@ -84,6 +107,18 @@ mod tests {
         assert_eq!(
             format_field(FIELD_SLIDE_NUMBER, None, &ctx(7, None)).as_deref(),
             Some("7")
+        );
+    }
+
+    #[test]
+    fn a_template_page_prints_the_number_mark() {
+        let template = FieldContext {
+            slide_number: PageNumber::Template,
+            timestamp: None,
+        };
+        assert_eq!(
+            format_field(FIELD_SLIDE_NUMBER, None, &template).as_deref(),
+            Some("\u{2039}#\u{203a}")
         );
     }
 
