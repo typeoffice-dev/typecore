@@ -178,7 +178,8 @@ impl<'a> MessageBar<'a> {
                     Button::primary(self.look, t.clone())
                 } else {
                     Button::secondary(self.look, t.clone())
-                };
+                }
+                .in_bar();
                 match icon {
                     Some(icon) => button.icon(*icon),
                     None => button,
@@ -234,10 +235,9 @@ impl<'a> MessageBar<'a> {
             true => tallest + padding.2,
             false => 0.0,
         };
-        // The padding holds the content above the bar's bottom line, as `.msgbar` does. The bar
-        // stands on whole points, so what the window lays out under it does too: a button's
-        // line height (26.4 points) would otherwise leave everything below on a fraction of a
-        // point.
+        // The padding holds the content above the bar's bottom line, as `.msgbar` does: a 20
+        // point button makes the bar 28 points high, the height it keeps with no button. The
+        // bar stands on whole points, so what the window lays out under it does too.
         let height = (first + second + padding.2 * 2.0 + LINE_WIDTH)
             .max(m.message_min)
             .round();

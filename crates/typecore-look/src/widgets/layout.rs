@@ -364,6 +364,30 @@ impl<'u> WindowLayout<'u> {
             .inner
     }
 
+    /// A band along the top on `surface`, as high as what `add` draws (none when it draws
+    /// nothing) and `inset` points in from the window's left and right edges, with no line under
+    /// it: the editor's message bar, which spans the window between the ribbon and the panes as
+    /// PowerPoint 16.114's does.
+    pub fn message_band<R>(
+        &mut self,
+        surface: Surface,
+        inset: i8,
+        add: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        let id = self.part_id("message band", Edge::Top);
+        let band = self.band(Some(Edge::Top));
+        let frame = surface
+            .frame(colors(self.ui))
+            .inner_margin(band + Margin::symmetric(inset, 0));
+        Panel::top(id)
+            .resizable(false)
+            .min_size(0.0)
+            .show_separator_line(false)
+            .frame(frame)
+            .show(self.ui, add)
+            .inner
+    }
+
     /// A pane `width` points wide at the left or the right on `surface`. A top or bottom edge
     /// makes a pane `width` points high.
     pub fn pane<R>(

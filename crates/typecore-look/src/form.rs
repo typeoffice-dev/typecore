@@ -12,7 +12,7 @@ use egui::{Context, Id, Ui, Vec2};
 
 use crate::icons::IconSize;
 
-use crate::tokens::{form, status, text, toolbar, touch};
+use crate::tokens::{form, message, status, text, toolbar, touch};
 
 /// What the window's main input is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -235,7 +235,7 @@ impl Metrics {
         status_margin: status::MARGIN,
         status_padding: 0.0,
         min_target: 0.0,
-        message_min: 0.0,
+        message_min: message::HEIGHT,
         touch: false,
     };
 

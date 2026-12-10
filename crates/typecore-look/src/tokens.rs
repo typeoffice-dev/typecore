@@ -453,6 +453,13 @@ pub mod button {
         icon: IconSize::S14,
         gap: 5.0,
     };
+    /// A message bar's button: the regular button 20 points high (mockup `.msgbar .pbtn`).
+    pub const BAR: ButtonMetrics = ButtonMetrics {
+        text: super::text::SMALL,
+        padding: (10.0, 1.8),
+        icon: IconSize::S14,
+        gap: 5.0,
+    };
     /// The start page's 「찾아보기…」 (mockup `.vw-openrow .pbtn`).
     pub const LARGE: ButtonMetrics = ButtonMetrics {
         text: super::text::LARGE,
@@ -471,10 +478,14 @@ pub mod warning_line {
     pub const ICON_DROP: f32 = 1.0;
 }
 
-/// The message bar (mockup `.msgbar`).
+/// The message bar (mockup `.msgbar`): 28 points high with its buttons 20 points high, as
+/// PowerPoint 16.114 draws its message bar (measured).
 pub mod message {
-    /// Space at the bar's ends and above and below its content.
-    pub const PADDING: (f32, f32) = (14.0, 7.0);
+    /// Space at the bar's ends and above and below its content: a 20 point button, the padding
+    /// and the bottom line make the bar's 28 points.
+    pub const PADDING: (f32, f32) = (14.0, 3.5);
+    /// The bar's least height at the pointer sizes.
+    pub const HEIGHT: f32 = 28.0;
     /// At the touch sizes: 14 at the left, the touch gap at the right, 4 above and below
     /// (mockup `.vk-win .msgbar`), as (left, right, vertical).
     pub const TOUCH_PADDING: (f32, f32, f32) = (14.0, 8.0, 4.0);
