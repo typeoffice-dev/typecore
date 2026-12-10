@@ -82,6 +82,8 @@
 //! }
 //! ```
 
+use std::error::Error;
+use std::fmt;
 use std::os::raw::c_void;
 
 #[cfg(feature = "serde")]
@@ -170,6 +172,36 @@ pub trait WindowExtMacOS {
 
     /// Getter for the [`WindowExtMacOS::set_borderless_game`].
     fn is_borderless_game(&self) -> bool;
+
+    /// Tells the input method the text around the caret, or with `None` that the application
+    /// shows it none.
+    ///
+    /// While the input source is a keyboard layout, the view answers the input method's
+    /// questions about the selection and the text from it (`selectedRange`, `markedRange`,
+    /// `attributedSubstringForProposedRange:actualRange:`), which is what the accent picker of
+    /// a held letter key asks before it opens. The text is the application's without the
+    /// composition, and its selection is what the composition stands over. While the view
+    /// answers from it, a key press the input method takes without writing anything (a repeat
+    /// of the held letter, the digit that picks an accent, the Escape that closes the picker)
+    /// is not sent as [`WindowEvent::KeyboardInput`].
+    ///
+    /// With none published, and under an input method whatever is published, the view answers
+    /// no selection, the picker does not open and a held letter repeats: an input method that
+    /// composes stops composing for a client that answers its selection (Korean 2-set,
+    /// measured on macOS 26, inserts each syllable over the one before in place of marking
+    /// it).
+    ///
+    /// [`WindowEvent::KeyboardInput`]: crate::event::WindowEvent::KeyboardInput
+    fn set_ime_surrounding_text(&self, surrounding: Option<ImeSurroundingText>);
+
+    /// The text the input method wrote over more than the selection since the last call,
+    /// oldest first: each is also sent as [`Ime::Commit`] or [`Ime::Preedit`], which cannot say
+    /// what the text replaces. Only asked for while text is published
+    /// ([`WindowExtMacOS::set_ime_surrounding_text`]).
+    ///
+    /// [`Ime::Commit`]: crate::event::Ime::Commit
+    /// [`Ime::Preedit`]: crate::event::Ime::Preedit
+    fn take_ime_replacements(&self) -> Vec<ImeReplacement>;
 }
 
 impl WindowExtMacOS for Window {
@@ -246,6 +278,16 @@ impl WindowExtMacOS for Window {
     #[inline]
     fn set_borderless_game(&self, borderless_game: bool) {
         self.window.maybe_wait_on_main(|w| w.set_borderless_game(borderless_game))
+    }
+
+    #[inline]
+    fn set_ime_surrounding_text(&self, surrounding: Option<ImeSurroundingText>) {
+        self.window.maybe_wait_on_main(move |w| w.set_ime_surrounding_text(surrounding))
+    }
+
+    #[inline]
+    fn take_ime_replacements(&self) -> Vec<ImeReplacement> {
+        self.window.maybe_wait_on_main(|w| w.take_ime_replacements())
     }
 
     #[inline]
@@ -508,6 +550,94 @@ impl ActiveEventLoopExtMacOS for ActiveEventLoop {
     fn allows_automatic_window_tabbing(&self) -> bool {
         self.p.allows_automatic_window_tabbing()
     }
+}
+
+/// The text around the caret an application publishes to the input method
+/// ([`WindowExtMacOS::set_ime_surrounding_text`]): the shape of the 0.31 line's
+/// `ImeSurroundingText`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImeSurroundingText {
+    text: String,
+    cursor: usize,
+    anchor: usize,
+}
+
+/// Why a text is not one an application may publish as [`ImeSurroundingText`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ImeSurroundingTextError {
+    /// The text is longer than [`ImeSurroundingText::MAX_TEXT_BYTES`].
+    TextTooLong,
+    /// The cursor is past the text or inside a character.
+    CursorBadPosition,
+    /// The anchor is past the text or inside a character.
+    AnchorBadPosition,
+}
+
+impl fmt::Display for ImeSurroundingTextError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TextTooLong => "the text is longer than the input method is given",
+            Self::CursorBadPosition => "the cursor is not at a character boundary of the text",
+            Self::AnchorBadPosition => "the anchor is not at a character boundary of the text",
+        })
+    }
+}
+
+impl Error for ImeSurroundingTextError {}
+
+impl ImeSurroundingText {
+    /// The longest text published, in bytes: an excerpt around the caret, not a document.
+    pub const MAX_TEXT_BYTES: usize = 4000;
+
+    /// `text` is the text around the caret without the composition, `cursor` the caret and
+    /// `anchor` the other end of the selection, both in bytes from the start of `text` (equal
+    /// for no selection). While a composition stands, the selection is what it stands over.
+    pub fn new(
+        text: impl Into<String>,
+        cursor: usize,
+        anchor: usize,
+    ) -> Result<Self, ImeSurroundingTextError> {
+        let text = text.into();
+        if text.len() > Self::MAX_TEXT_BYTES {
+            return Err(ImeSurroundingTextError::TextTooLong);
+        }
+        if !text.is_char_boundary(cursor) {
+            return Err(ImeSurroundingTextError::CursorBadPosition);
+        }
+        if !text.is_char_boundary(anchor) {
+            return Err(ImeSurroundingTextError::AnchorBadPosition);
+        }
+        Ok(Self { text, cursor, anchor })
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn anchor(&self) -> usize {
+        self.anchor
+    }
+}
+
+/// Text the input method wrote over more than the selection
+/// ([`WindowExtMacOS::take_ime_replacements`]): the accent picked for a held letter replaces
+/// the letter before the caret.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImeReplacement {
+    /// The text of the event it came with.
+    pub text: String,
+    /// Whether that event is [`Ime::Commit`](crate::event::Ime::Commit); otherwise it is
+    /// [`Ime::Preedit`](crate::event::Ime::Preedit), and the composition stands over the
+    /// characters.
+    pub commit: bool,
+    /// The characters before the selection the text replaces besides the selection.
+    pub before_chars: usize,
+    /// The characters after the selection the text replaces besides the selection.
+    pub after_chars: usize,
 }
 
 /// Option as alt behavior.
