@@ -1,10 +1,11 @@
 //! The message bar laid over the top of the page area: information, a warning or an error,
 //! one at a time (viewer.md 「창 구성」 메시지 막대, 「색」).
 
+use egui::emath::GuiRounding;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    CornerRadius, FontFamily, FontId, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    CornerRadius, FontFamily, FontId, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::{Args, Localizer, ScreenText};
 
@@ -50,6 +51,38 @@ impl MessageKind {
             MessageKind::Error => Icon::ErrorCircle,
         }
     }
+}
+
+/// The steps of each rounded corner's arc.
+const CORNER_STEPS: u16 = 16;
+
+/// The outline of a bar standing in `bar`, clockwise: its top corners square and its bottom
+/// corners circular arcs of [`message::CORNER_RADIUS`]. The arcs are drawn as a path because a
+/// rounded rectangle's radius cannot pass half the rectangle's height, and the bar's corners
+/// reach more than half of its 28 points. The arcs' points come from the circle's rational
+/// form, the same on every target.
+fn outline(bar: Rect) -> Vec<Pos2> {
+    let radius = message::CORNER_RADIUS
+        .min(bar.width() / 2.0)
+        .min(bar.height());
+    let right = pos2(bar.right() - radius, bar.bottom() - radius);
+    let left = pos2(bar.left() + radius, bar.bottom() - radius);
+    let mut points = vec![bar.left_top(), bar.right_top()];
+    // From the right edge down to the bottom edge, then from the bottom edge up to the left.
+    points.extend((0..=CORNER_STEPS).map(|step| right + radius * arc(step)));
+    points.extend((0..=CORNER_STEPS).map(|step| {
+        let point = arc(step);
+        left + radius * vec2(-point.y, point.x)
+    }));
+    points
+}
+
+/// The point `step` of [`CORNER_STEPS`] along a quarter of the unit circle, from (1, 0) to
+/// (0, 1).
+fn arc(step: u16) -> Vec2 {
+    let t = f32::from(step) / f32::from(CORNER_STEPS);
+    let d = 1.0 + t * t;
+    vec2((1.0 - t * t) / d, 2.0 * t / d)
 }
 
 /// What a message bar's user did this frame.
@@ -243,7 +276,13 @@ impl<'a> MessageBar<'a> {
             .round();
         let bar = Rect::from_min_size(top, vec2(width, height));
         let response = ui.allocate_rect(bar, Sense::hover());
-        ui.painter().rect_filled(bar, 0.0, colors.fill);
+        // On whole pixels, as a filled rectangle is, so the straight edges stay sharp.
+        let shape = bar.round_to_pixels(ui.ctx().pixels_per_point());
+        ui.painter().add(Shape::convex_polygon(
+            outline(shape),
+            colors.fill,
+            Stroke::NONE,
+        ));
         ui.painter().hline(
             bar.x_range(),
             bar.top() + 0.5,
