@@ -7,7 +7,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::Button;
+use super::{Button, Label};
 use crate::Look;
 use crate::fonts::bold;
 use crate::form::Form;
@@ -81,6 +81,10 @@ pub enum DialogKind {
     Export,
     /// A question before an action, as 「같은 이름의 파일이 있습니다」: [`QUESTION_WIDTH`].
     Question,
+    /// An alert: a message with no heading, its title drawn as the body's text above the body
+    /// and the buttons, as a macOS alert stands (「재구성한 쇼를 같은 이름으로 2개 만들 수
+    /// 없습니다」): [`QUESTION_WIDTH`] unless measured.
+    Alert,
 }
 
 impl DialogKind {
@@ -90,7 +94,7 @@ impl DialogKind {
         match self {
             DialogKind::Standard => DIALOG_WIDTH,
             DialogKind::Export => EXPORT_WIDTH,
-            DialogKind::Question => QUESTION_WIDTH,
+            DialogKind::Question | DialogKind::Alert => QUESTION_WIDTH,
         }
     }
 }
@@ -215,16 +219,27 @@ impl<'a> Dialog<'a> {
                     p.ink_3,
                 );
             }
-            Frame::new().inner_margin(HEADING_MARGIN).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new(self.title.as_str())
-                        .size(text::DIALOG_TITLE)
-                        .family(bold())
-                        .color(p.ink),
-                );
-            });
-            separator(ui);
+            // An alert has no heading: its title is the body's first text.
+            let alert = self.kind == DialogKind::Alert;
+            let title = &self.title;
+            let body = |ui: &mut Ui| {
+                if alert {
+                    ui.add(Label::new(title.clone()).wrap());
+                }
+                body(ui)
+            };
+            if !alert {
+                Frame::new().inner_margin(HEADING_MARGIN).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new(title.as_str())
+                            .size(text::DIALOG_TITLE)
+                            .family(bold())
+                            .color(p.ink),
+                    );
+                });
+                separator(ui);
+            }
             ui.ctx()
                 .data_mut(|d| d.insert_temp(fills_id(), height.is_some()));
             let Some(height) = height else {
