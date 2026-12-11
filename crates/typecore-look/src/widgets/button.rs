@@ -12,7 +12,8 @@ use crate::form::Metrics;
 use crate::icons::Icon;
 use crate::palette::colors;
 use crate::tokens::button::{
-    BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS,
+    ALERT, BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, TOUCH,
+    TOUCH_RADIUS,
 };
 use crate::tokens::text::LINE_HEIGHT;
 use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH};
@@ -28,9 +29,21 @@ pub struct Button<'a> {
     primary: bool,
     icon: Option<Icon>,
     large: bool,
-    in_bar: bool,
-    in_dialog: bool,
+    place: Place,
     enabled: bool,
+}
+
+/// Where a button stands, which sets its size at the pointer sizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// A page or a dialog's body.
+    Page,
+    /// A message bar.
+    Bar,
+    /// A dialog's button row.
+    Dialog,
+    /// An alert's button row.
+    Alert,
 }
 
 impl<'a> Button<'a> {
@@ -43,8 +56,7 @@ impl<'a> Button<'a> {
             primary: true,
             icon: None,
             large: false,
-            in_bar: false,
-            in_dialog: false,
+            place: Place::Page,
             enabled: true,
         }
     }
@@ -75,7 +87,7 @@ impl<'a> Button<'a> {
     /// A message bar's size: 20 points high at the pointer sizes.
     #[must_use]
     pub fn in_bar(mut self) -> Self {
-        self.in_bar = true;
+        self.place = Place::Bar;
         self
     }
 
@@ -83,7 +95,15 @@ impl<'a> Button<'a> {
     /// [`DIALOG_MIN_WIDTH`] wide at the pointer sizes.
     #[must_use]
     pub fn in_dialog(mut self) -> Self {
-        self.in_dialog = true;
+        self.place = Place::Dialog;
+        self
+    }
+
+    /// An alert's button row's size: 28 points high, its text 13, at the pointer sizes; as
+    /// wide as the column it stands in when that is laid out justified.
+    #[must_use]
+    pub fn in_alert(mut self) -> Self {
+        self.place = Place::Alert;
         self
     }
 
@@ -97,17 +117,13 @@ impl<'a> Button<'a> {
 
 impl Button<'_> {
     fn metrics(&self, ui: &Ui) -> ButtonMetrics {
-        match (
-            self.large,
-            Metrics::of(ui).touch(),
-            self.in_bar,
-            self.in_dialog,
-        ) {
+        match (self.large, Metrics::of(ui).touch(), self.place) {
             (true, ..) => LARGE,
-            (false, true, ..) => TOUCH,
-            (false, false, true, _) => BAR,
-            (false, false, false, true) => DIALOG,
-            (false, false, false, false) => REGULAR,
+            (false, true, _) => TOUCH,
+            (false, false, Place::Bar) => BAR,
+            (false, false, Place::Dialog) => DIALOG,
+            (false, false, Place::Alert) => ALERT,
+            (false, false, Place::Page) => REGULAR,
         }
     }
 
@@ -138,7 +154,7 @@ impl Button<'_> {
         // The border stands outside the padding, as the mockup's `.pbtn` (a content box with a
         // 1px border) draws it.
         let target = Metrics::of(ui).min_target;
-        let least_width = match self.in_dialog && !Metrics::of(ui).touch() {
+        let least_width = match self.place == Place::Dialog && !Metrics::of(ui).touch() {
             true => DIALOG_MIN_WIDTH,
             false => 0.0,
         };

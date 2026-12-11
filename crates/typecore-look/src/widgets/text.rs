@@ -89,6 +89,7 @@ pub struct Label {
     /// The text's size and the height of its lines, in points, when not the tone's.
     size: Option<f32>,
     line_height: Option<f32>,
+    bold: bool,
 }
 
 impl Label {
@@ -101,6 +102,7 @@ impl Label {
             wrap: false,
             size: None,
             line_height: None,
+            bold: false,
         }
     }
 
@@ -114,6 +116,7 @@ impl Label {
             wrap: false,
             size: None,
             line_height: None,
+            bold: false,
         }
     }
 
@@ -147,8 +150,22 @@ impl Label {
         self
     }
 
+    /// Draws the text bold, for a sentence that stands as a box's message (an alert's).
+    #[must_use]
+    pub fn bold(mut self) -> Self {
+        self.bold = true;
+        self
+    }
+
     fn points(&self) -> f32 {
         self.size.unwrap_or(self.tone.size())
+    }
+
+    fn family(&self) -> FontFamily {
+        match self.bold {
+            true => bold(),
+            false => FontFamily::Proportional,
+        }
     }
 }
 
@@ -158,7 +175,7 @@ impl Label {
         ui.painter()
             .layout_no_wrap(
                 self.content.as_str().to_owned(),
-                FontId::new(self.points(), FontFamily::Proportional),
+                FontId::new(self.points(), self.family()),
                 self.tone.color(colors(ui)),
             )
             .size()
@@ -171,7 +188,7 @@ impl Widget for Label {
         let rich = RichText::new(self.content.as_str())
             .size(self.points())
             .line_height(self.line_height)
-            .family(FontFamily::Proportional)
+            .family(self.family())
             .color(self.tone.color(colors(ui)));
         if self.wrap {
             // Wrapped as the system wraps (`wrap_job`); read as the whole sentence.

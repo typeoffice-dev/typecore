@@ -34,15 +34,15 @@ use typecore_look::widgets::{
 };
 use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
-    DialogKind, DialogSpec, Drawer, Edge, FindField, Label, ListSection, MenuItem, MenuKind,
-    MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose, PopoverHost, RecentEntry,
-    RecentKind, RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList,
-    SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction,
-    StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
-    ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
-    ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items, focus_ring, focus_shown,
-    light_submenu, list_heading, menu_frame, menu_separator, report_frame, rule, scrolled,
-    status_group,
+    DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListSection, MenuItem,
+    MenuKind, MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose, PopoverHost,
+    RecentEntry, RecentKind, RecentList, Report, ReportRow, ReportSection, SectionName,
+    SectionedList, SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry,
+    StartAction, StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore,
+    Tone, Toolbar, ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar,
+    WarningLine, WindowLayout, ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items,
+    focus_ring, focus_shown, light_submenu, list_heading, menu_frame, menu_separator, report_frame,
+    rule, scrolled, status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, key_card,
@@ -2577,6 +2577,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ),
     ("message_bars", &["MessageBar", "Button"]),
     ("dialog", &["Dialog", "TextField", "Checkbox"]),
+    ("alert", &["Dialog", "Button", "Label"]),
     ("menus", &["menu_frame", "MenuItem", "menu_separator"]),
     ("context_menu", &["context_menu", "MenuItem", "menu_frame"]),
     (
@@ -2976,6 +2977,7 @@ fn every_gallery_frame_fits_in_every_language() {
         ),
         ("message_bars_snapshot", message_bars_snapshot),
         ("dialog_snapshot", dialog_snapshot),
+        ("alert_snapshot", alert_snapshot),
         ("menus_snapshot", menus_snapshot),
         ("context_menu_snapshot", context_menu_snapshot),
         ("context_menu_items_snapshot", context_menu_items_snapshot),
@@ -3120,35 +3122,88 @@ fn a_warning_line_wraps_and_reads_as_its_sentence() {
     assert!(read.is_some_and(|l| l.contains("Pretendard")));
 }
 
-/// An alert has no heading: its title is its body's text, above its buttons, and still names
-/// the dialog.
+/// An alert has no heading: its title is its body's text, bold, at the alert's measured places,
+/// and still names the dialog; with no measured height it is as high as PowerPoint 16.114 draws
+/// an alert of as many lines; one button is as wide as the row (viewer.md 「대화상자 치수」 알림).
 #[test]
-fn an_alert_draws_its_title_as_its_text_and_no_heading() {
-    let draw = |kind: DialogKind| {
-        let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
-            let (look, l10n) = (&s.look, &s.l10n);
-            Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-export"))
-                .kind(kind)
-                .button(DialogButton::primary(copy(l10n, "w-export-button")))
-                .show(ui.ctx(), |_| {});
-        });
-        h.run();
-        let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
-        let text = dialog.get_by_label("PDF로 내보내기").rect();
-        let button = dialog
-            .get_by_role_and_label(Role::Button, "내보내기")
-            .rect();
-        (dialog.rect(), text, button)
-    };
-    let (alert, alert_text, alert_button) = draw(DialogKind::Alert);
-    let (question, question_text, _) = draw(DialogKind::Question);
-    assert!(alert_text.bottom() <= alert_button.top());
+fn an_alert_draws_its_title_as_its_message_at_the_measured_places() {
+    let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-export"))
+            .kind(DialogKind::Alert)
+            .button(DialogButton::primary(copy(l10n, "w-export-button")))
+            .show(ui.ctx(), |_| {});
+    });
+    h.run();
+    let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
+    let alert = dialog.rect();
+    let text = dialog.get_by_label("PDF로 내보내기").rect();
+    let button = dialog
+        .get_by_role_and_label(Role::Button, "내보내기")
+        .rect();
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    assert!(near(alert.width(), 260.0), "{alert:?}");
     assert!(
-        alert.height() < question.height(),
-        "no heading and separator: {alert:?} against {question:?}"
+        near(alert.height(), 100.0 + 16.0 + 16.0 + 28.0 + 16.0),
+        "one line: {alert:?}"
     );
+    assert!(near(text.left() - alert.left(), 22.0), "{text:?}");
+    assert!(near(text.top() - alert.top(), 100.0), "{text:?}");
+    assert!(near(text.height(), 16.0), "{text:?}");
+    assert!(near(button.left() - alert.left(), 16.0), "{button:?}");
+    assert!(near(alert.right() - button.right(), 16.0), "{button:?}");
+    assert!(near(alert.bottom() - button.bottom(), 16.0), "{button:?}");
+    assert!(near(button.height(), 28.0), "{button:?}");
+}
+
+/// Two buttons share an alert's row in halves 8 apart, the primary one (added last) at the
+/// right, at the alert's measured size.
+#[test]
+fn an_alerts_two_buttons_share_its_row_in_halves() {
+    let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-export"))
+            .kind(DialogKind::Alert)
+            .size(DialogSize {
+                width: 260.0,
+                height: Some(208.0),
+            })
+            .button(DialogButton::secondary(copy(l10n, "w-cancel")))
+            .button(DialogButton::primary(copy(l10n, "w-export-button")))
+            .show(ui.ctx(), |_| {});
+    });
+    h.run();
+    h.run();
+    let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
+    let alert = dialog.rect();
+    let cancel = dialog.get_by_role_and_label(Role::Button, "취소").rect();
+    let export = dialog
+        .get_by_role_and_label(Role::Button, "내보내기")
+        .rect();
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+    assert!(near(alert.height(), 208.0), "{alert:?}");
+    assert!(near(cancel.width(), 110.0), "{cancel:?}");
+    assert!(near(export.width(), 110.0), "{export:?}");
     assert!(
-        alert_text.height() < question_text.height(),
-        "body text, not the heading's size"
+        near(export.left() - cancel.right(), 8.0),
+        "{cancel:?} {export:?}"
     );
+    assert!(near(alert.right() - export.right(), 16.0), "{export:?}");
+    assert!(near(alert.bottom() - export.bottom(), 16.0), "{export:?}");
+}
+
+#[test]
+fn alert_snapshot() {
+    let mut h = harness(400.0, 300.0, 1.0, |ui, s| {
+        Frame::new()
+            .fill(colors(ui).workspace)
+            .show(ui, |ui| ui.set_min_size(ui.available_size()));
+        let (look, l10n) = (&s.look, &s.l10n);
+        Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-pdf-note"))
+            .kind(DialogKind::Alert)
+            .button(DialogButton::secondary(copy(l10n, "w-cancel")))
+            .button(DialogButton::primary(copy(l10n, "w-export-button")))
+            .show(ui.ctx(), |_| {});
+    });
+    finish(&mut h, "alert");
 }

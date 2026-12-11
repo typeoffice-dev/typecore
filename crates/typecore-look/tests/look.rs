@@ -15,7 +15,9 @@ use typecore_font::FontStyle;
 use typecore_l10n::Language;
 use typecore_look::fonts::{BOLD_FAMILY, SYMBOLS, base_fonts, bold, ui_fonts};
 use typecore_look::palette::Palette;
+use typecore_look::tokens::button::ALERT;
 use typecore_look::tokens::dialog::{
+    ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_LINE_HEIGHT, ALERT_MESSAGE_MARGIN, ALERT_WIDTH,
     BODY_MARGIN, FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN,
 };
 use typecore_look::tokens::text;
@@ -378,7 +380,9 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
 /// The dialog frame's chrome is viewer.md 「대화상자 치수」's, measured on PowerPoint 16.114's
 /// dialogs: a 31 title bar (the heading and its line) with a 13 bold title 20 in, a body 20 in
 /// on every side, and a button row 16 under its line, 20 above the box's foot and 20 in, its
-/// buttons 12 apart.
+/// buttons 12 apart. An alert is 260 wide with no heading: its message 22 in, its first line
+/// 100 under the box's top, its lines 16 apart and 16 above the button row, whose buttons are 28
+/// high, 16 in from the sides and the foot and 8 apart.
 #[test]
 fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
@@ -403,4 +407,26 @@ fn the_dialog_chrome_is_viewer_mds() {
         (20, 20, 16, 20)
     );
     assert_eq!(FOOTER_BUTTON_GAP, 12.0);
+    assert_eq!(ALERT_WIDTH, 260.0);
+    assert_eq!(
+        (
+            ALERT_MESSAGE_MARGIN.left,
+            ALERT_MESSAGE_MARGIN.right,
+            ALERT_MESSAGE_MARGIN.top,
+            ALERT_MESSAGE_MARGIN.bottom
+        ),
+        (22, 22, 100, 16)
+    );
+    assert_eq!(ALERT_LINE_HEIGHT, 16.0);
+    assert_eq!(
+        (
+            ALERT_FOOTER_MARGIN.left,
+            ALERT_FOOTER_MARGIN.right,
+            ALERT_FOOTER_MARGIN.bottom
+        ),
+        (16, 16, 16)
+    );
+    assert_eq!(ALERT_BUTTON_GAP, 8.0);
+    let button = (ALERT.padding.1 + 1.0) * 2.0 + ALERT.text * text::LINE_HEIGHT;
+    assert!((button - 28.0).abs() < 0.01, "{button}");
 }

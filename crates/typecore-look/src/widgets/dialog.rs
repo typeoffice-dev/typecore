@@ -81,9 +81,10 @@ pub enum DialogKind {
     Export,
     /// A question before an action, as 「같은 이름의 파일이 있습니다」: [`QUESTION_WIDTH`].
     Question,
-    /// An alert: a message with no heading, its title drawn as the body's text above the body
-    /// and the buttons, as a macOS alert stands (「재구성한 쇼를 같은 이름으로 2개 만들 수
-    /// 없습니다」): [`QUESTION_WIDTH`] unless measured.
+    /// An alert: a message with no heading, its title drawn bold at the left as the body's text
+    /// above the body and the buttons, which share the box's width, the primary one (added
+    /// last) at the right (「재구성한 쇼를 같은 이름으로 2개 만들 수 없습니다」; viewer.md
+    /// 「대화상자 치수」 알림): [`ALERT_WIDTH`].
     Alert,
 }
 
@@ -94,7 +95,8 @@ impl DialogKind {
         match self {
             DialogKind::Standard => DIALOG_WIDTH,
             DialogKind::Export => EXPORT_WIDTH,
-            DialogKind::Question | DialogKind::Alert => QUESTION_WIDTH,
+            DialogKind::Question => QUESTION_WIDTH,
+            DialogKind::Alert => ALERT_WIDTH,
         }
     }
 }
@@ -150,7 +152,9 @@ impl<'a> Dialog<'a> {
     /// measured width, else its kind's, or the window's less [`touch::MARGIN`] on each side,
     /// whichever is smaller. A measured height is kept the same way, the buttons standing at the
     /// box's bottom and the body given what the heading and the buttons leave, which a list in
-    /// it fills ([`Ui::available_height`]). In the narrow layout its buttons stand across it one
+    /// it fills ([`Ui::available_height`]). An alert keeps [`ALERT_MESSAGE_MARGIN`] around its
+    /// message and [`ALERT_FOOTER_MARGIN`] around its buttons at the pointer sizes, so with no
+    /// measured height it is as high as PowerPoint draws an alert of as many lines. In the narrow layout its buttons stand across it one
     /// under another, the primary one on top, and the box is as high as what it holds; on a
     /// phone it is a sheet along the window's bottom, as wide as the window, which a question
     /// closes by its buttons alone (viewer.md 「너비 등급과 터치 배치」 대화상자, 「휴대폰 등급」
@@ -219,14 +223,32 @@ impl<'a> Dialog<'a> {
                     p.ink_3,
                 );
             }
-            // An alert has no heading: its title is the body's first text.
+            // An alert has no heading or separators: its title is the body's first text, bold,
+            // and at the pointer sizes its message and its buttons stand at the alert's own
+            // places (viewer.md 「대화상자 치수」 알림).
             let alert = self.kind == DialogKind::Alert;
+            let chrome = match (alert, form.touch()) {
+                (true, false) => Chrome::Alert,
+                (_, true) => Chrome::Touch,
+                (false, false) => Chrome::Pointer,
+            };
             let title = &self.title;
             let body = |ui: &mut Ui| {
                 if alert {
-                    ui.add(Label::new(title.clone()).wrap());
+                    ui.add(
+                        Label::new(title.clone())
+                            .bold()
+                            .size(text::DIALOG_TITLE)
+                            .line_height(ALERT_LINE_HEIGHT)
+                            .wrap(),
+                    );
                 }
                 body(ui)
+            };
+            let line = |ui: &mut Ui| {
+                if !alert {
+                    separator(ui);
+                }
             };
             if !alert {
                 let touch = form.touch();
@@ -261,9 +283,9 @@ impl<'a> Dialog<'a> {
             ui.ctx()
                 .data_mut(|d| d.insert_temp(fills_id(), height.is_some()));
             let Some(height) = height else {
-                let inner = body_frame(ui, body);
-                separator(ui);
-                pressed = footer(ui, look, buttons, stacked);
+                let inner = body_frame(ui, chrome, body);
+                line(ui);
+                pressed = footer(ui, look, buttons, stacked, chrome);
                 return inner;
             };
             // The body takes what the heading and the buttons leave, the buttons' height read
@@ -274,18 +296,23 @@ impl<'a> Dialog<'a> {
                 .ctx()
                 .data(|d| d.get_temp::<f32>(footer_id))
                 .unwrap_or(0.0);
-            let body_height = (height - ui.min_rect().height() - footer_height - 1.0).max(0.0);
+            let separator_height = match alert {
+                true => 0.0,
+                false => 1.0,
+            };
+            let body_height =
+                (height - ui.min_rect().height() - footer_height - separator_height).max(0.0);
             let area = Rect::from_min_size(ui.cursor().min, vec2(width, body_height));
             let inner = ui
                 .scope_builder(UiBuilder::new().max_rect(area), |ui| {
                     ui.set_clip_rect(area.intersect(ui.clip_rect()));
                     ui.set_min_height(body_height);
-                    body_frame(ui, body)
+                    body_frame(ui, chrome, body)
                 })
                 .inner;
-            separator(ui);
+            line(ui);
             let top = ui.cursor().min.y;
-            pressed = footer(ui, look, buttons, stacked);
+            pressed = footer(ui, look, buttons, stacked, chrome);
             let drawn = ui.min_rect().bottom() - top;
             ui.ctx().data_mut(|d| d.insert_temp(footer_id, drawn));
             inner
@@ -333,11 +360,21 @@ pub fn list_height(ui: &Ui, below: f32, least: f32, otherwise: f32) -> f32 {
     }
 }
 
+/// Which spaces a dialog's frame keeps: a dialog's at the pointer sizes, an alert's at the
+/// pointer sizes, or the touch sizes' own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chrome {
+    Pointer,
+    Alert,
+    Touch,
+}
+
 /// The body's frame: its margin, and its parts [`BODY_GAP`] apart.
-fn body_frame<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
-    let margin = match Form::get(ui.ctx()).touch() {
-        true => TOUCH_BODY_MARGIN,
-        false => BODY_MARGIN,
+fn body_frame<R>(ui: &mut Ui, chrome: Chrome, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let margin = match chrome {
+        Chrome::Pointer => BODY_MARGIN,
+        Chrome::Alert => ALERT_MESSAGE_MARGIN,
+        Chrome::Touch => TOUCH_BODY_MARGIN,
     };
     Frame::new()
         .inner_margin(margin)
@@ -349,13 +386,21 @@ fn body_frame<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
-/// The row of `buttons`, from the right in one row, or across the box one under another with
-/// the primary one (added last) on top when `stacked`; answers the index of the one pressed.
-fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> Option<usize> {
+/// The row of `buttons`, from the right in one row, across an alert's width in equal parts in
+/// the order added, or across the box one under another with the primary one (added last) on
+/// top when `stacked`; answers the index of the one pressed.
+fn footer(
+    ui: &mut Ui,
+    look: &Look,
+    buttons: &[DialogButton],
+    stacked: bool,
+    chrome: Chrome,
+) -> Option<usize> {
     let mut pressed = None;
-    let (margin, gap) = match Form::get(ui.ctx()).touch() {
-        true => (TOUCH_FOOTER_MARGIN, TOUCH_FOOTER_BUTTON_GAP),
-        false => (FOOTER_MARGIN, FOOTER_BUTTON_GAP),
+    let (margin, gap) = match chrome {
+        Chrome::Pointer => (FOOTER_MARGIN, FOOTER_BUTTON_GAP),
+        Chrome::Alert => (ALERT_FOOTER_MARGIN, ALERT_BUTTON_GAP),
+        Chrome::Touch => (TOUCH_FOOTER_MARGIN, TOUCH_FOOTER_BUTTON_GAP),
     };
     Frame::new().inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -364,14 +409,37 @@ fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> 
                 Button::primary(look, b.text.clone())
             } else {
                 Button::secondary(look, b.text.clone())
-            }
-            .in_dialog();
+            };
+            let widget = match chrome {
+                Chrome::Alert => widget.in_alert(),
+                Chrome::Pointer | Chrome::Touch => widget.in_dialog(),
+            };
             if widget.enabled(b.enabled).ui(ui).clicked() {
                 pressed = Some(index);
             }
         };
-        match stacked {
-            true => {
+        match (stacked, chrome) {
+            // Each button in a column of its part of the row, laid out justified so the button
+            // is as wide as its part.
+            (false, Chrome::Alert) => {
+                let count = buttons.len().max(1) as f32;
+                let part = (ui.available_width() - gap * (count - 1.0)) / count;
+                let row = vec2(ui.available_width(), 0.0);
+                ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for (index, b) in buttons.iter().enumerate() {
+                        ui.allocate_ui_with_layout(
+                            vec2(part, 0.0),
+                            Layout::top_down_justified(Align::Center),
+                            |ui| {
+                                ui.set_width(part);
+                                add(ui, index, b);
+                            },
+                        );
+                    }
+                });
+            }
+            (true, _) => {
                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.y = BUTTON_GAP;
                     for (index, b) in buttons.iter().enumerate().rev() {
@@ -381,7 +449,7 @@ fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> 
             }
             // One row from the right, as tall as its buttons: a layout given the rest of the
             // box would stretch the row to every height it is offered.
-            false => {
+            (false, _) => {
                 ui.allocate_ui_with_layout(
                     vec2(ui.available_width(), 0.0),
                     Layout::right_to_left(Align::Center).with_main_wrap(true),
