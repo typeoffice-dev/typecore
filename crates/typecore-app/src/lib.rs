@@ -749,7 +749,8 @@ impl App {
             open_requested: None,
             open_answered: false,
             folders: true,
-            look: Look::new(),
+            // The app's alerts draw its icon, the logo its about page shows.
+            look: Look::new().with_app_icon(about::LOGO_SVG),
             title_bar: None,
             hosts: hosts::Hosts::default(),
             font_report: FontReport::default(),

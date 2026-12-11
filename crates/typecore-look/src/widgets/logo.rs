@@ -144,41 +144,48 @@ impl Logo {
     pub fn new(svg: &'static str, name: ScreenText, side: f32) -> Self {
         Logo { svg, name, side }
     }
+}
 
-    /// The texture of the logo at `pixels` pixels a side, made once per size.
-    fn texture(&self, ui: &Ui, pixels: u16) -> Option<TextureHandle> {
-        let id = ui.make_persistent_id(("typecore-look logo", self.svg.len(), pixels));
-        if let Some(texture) = ui.data(|d| d.get_temp::<TextureHandle>(id)) {
-            return Some(texture);
-        }
-        let bytes = rasterize_logo(self.svg, pixels).ok()?;
-        let image = ColorImage::from_rgba_premultiplied([usize::from(pixels); 2], &bytes);
-        let texture = ui.ctx().load_texture(
-            format!("typecore-look logo {pixels}"),
-            image,
-            TextureOptions::LINEAR,
+/// The texture of `svg` at `pixels` pixels a side, made once per size and kept in `ui`'s
+/// memory.
+fn texture(ui: &Ui, svg: &'static str, pixels: u16) -> Option<TextureHandle> {
+    let id = ui.make_persistent_id(("typecore-look logo", svg.len(), pixels));
+    if let Some(texture) = ui.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return Some(texture);
+    }
+    let bytes = rasterize_logo(svg, pixels).ok()?;
+    let image = ColorImage::from_rgba_premultiplied([usize::from(pixels); 2], &bytes);
+    let texture = ui.ctx().load_texture(
+        format!("typecore-look logo {pixels}"),
+        image,
+        TextureOptions::LINEAR,
+    );
+    ui.data_mut(|d| d.insert_temp(id, texture.clone()));
+    Some(texture)
+}
+
+/// Paints `svg` into `rect`, a square, at the pixel size the screen needs.
+pub(crate) fn paint_logo(ui: &Ui, svg: &'static str, rect: Rect) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let scale = ui.ctx().pixels_per_point();
+    // Clamped to the side a texture can have, so the cast is exact.
+    let pixels = (rect.width() * scale).round().clamp(1.0, 4096.0) as u16;
+    if let Some(texture) = texture(ui, svg, pixels) {
+        ui.painter().image(
+            texture.id(),
+            rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            AS_DRAWN,
         );
-        ui.data_mut(|d| d.insert_temp(id, texture.clone()));
-        Some(texture)
     }
 }
 
 impl Widget for Logo {
     fn ui(self, ui: &mut Ui) -> Response {
         let (rect, response) = ui.allocate_exact_size(vec2(self.side, self.side), Sense::hover());
-        if ui.is_rect_visible(rect) {
-            let scale = ui.ctx().pixels_per_point();
-            // Clamped to the side a texture can have, so the cast is exact.
-            let pixels = (self.side * scale).round().clamp(1.0, 4096.0) as u16;
-            if let Some(texture) = self.texture(ui, pixels) {
-                ui.painter().image(
-                    texture.id(),
-                    rect,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                    AS_DRAWN,
-                );
-            }
-        }
+        paint_logo(ui, self.svg, rect);
         name(&response, Role::Image, true, &self.name);
         response
     }

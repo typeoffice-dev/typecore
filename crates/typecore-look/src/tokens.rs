@@ -572,15 +572,22 @@ pub mod dialog {
     /// The gap between the buttons of a row in the body, and between the body's items.
     pub const BUTTON_GAP: f32 = 8.0;
     pub const BODY_GAP: f32 = 10.0;
-    /// An alert's message, bold, at the left: 22 in from the box's sides and its first line 100
-    /// below the box's top, where PowerPoint 16.114's alerts set it under the app's icon (which
-    /// is not drawn), and 16 above the button row (viewer.md 「대화상자 치수」 알림, measured).
+    /// An alert's message, bold, at the left: 22 in from the box's sides and 16 above the button
+    /// row; its first line 100 below the box's top under the app's icon, where PowerPoint
+    /// 16.114's alerts set it, or 24 below it when the app has no icon (viewer.md 「대화상자
+    /// 치수」 알림, measured).
     pub const ALERT_MESSAGE_MARGIN: Margin = Margin {
         left: 22,
         right: 22,
         top: 100,
         bottom: 16,
     };
+    pub const ALERT_MESSAGE_TOP_WITHOUT_ICON: i8 = 24;
+    /// The app's icon in an alert: a square of this side, its top left this far from the box's
+    /// top left (PowerPoint 16.114's alerts, measured: the icon's drawing 26 to 77.5 in both
+    /// directions).
+    pub const ALERT_ICON: f32 = 52.0;
+    pub const ALERT_ICON_AT: f32 = 26.0;
     /// Its lines: [`text::DIALOG_TITLE`](super::text::DIALOG_TITLE) bold, 16 apart.
     pub const ALERT_LINE_HEIGHT: f32 = 16.0;
     /// An alert's button row: 16 from the box's sides and bottom, its buttons sharing the width

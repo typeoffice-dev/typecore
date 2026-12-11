@@ -95,6 +95,8 @@ pub struct Look {
     fonts: Option<(Language, UiFonts)>,
     icons: Mutex<IconCache>,
     made: Mutex<Made>,
+    /// The app's own icon, an SVG the app hands in ([`Look::with_app_icon`]).
+    app_icon: Option<&'static str>,
 }
 
 impl Default for Look {
@@ -124,7 +126,22 @@ impl Look {
                 styles: 2,
                 ..Made::default()
             }),
+            app_icon: None,
         }
+    }
+
+    /// The look with the app's own icon `svg` (filled paths with solid or linear gradient
+    /// paints, as [`widgets::Logo`] draws), which an alert draws above its message.
+    #[must_use]
+    pub fn with_app_icon(mut self, svg: &'static str) -> Self {
+        self.app_icon = Some(svg);
+        self
+    }
+
+    /// The app's own icon, when the app handed one in.
+    #[must_use]
+    pub fn app_icon(&self) -> Option<&'static str> {
+        self.app_icon
     }
 
     /// The style of `theme`.

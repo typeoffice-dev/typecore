@@ -17,9 +17,9 @@ use typecore_look::fonts::{BOLD_FAMILY, SYMBOLS, base_fonts, bold, ui_fonts};
 use typecore_look::palette::Palette;
 use typecore_look::tokens::button::ALERT;
 use typecore_look::tokens::dialog::{
-    ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_LINE_HEIGHT, ALERT_MESSAGE_MARGIN, ALERT_WIDTH,
-    BODY_MARGIN, FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW,
-    RADIO_ROW,
+    ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_ICON, ALERT_ICON_AT, ALERT_LINE_HEIGHT,
+    ALERT_MESSAGE_MARGIN, ALERT_MESSAGE_TOP_WITHOUT_ICON, ALERT_WIDTH, BODY_MARGIN,
+    FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW, RADIO_ROW,
 };
 use typecore_look::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
 use typecore_look::tokens::{checkbox, text};
@@ -381,10 +381,11 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
 /// The dialog frame's chrome is viewer.md 「대화상자 치수」's, measured on PowerPoint 16.114's
 /// dialogs: a 31 title bar (the heading and its line) with a 13 bold title 20 in, a body 20 in
 /// on every side, and a button row 16 under its line, 20 above the box's foot and 20 in, its
-/// buttons 12 apart. An alert is 260 wide with no heading: its message 22 in, its first line
-/// 100 under the box's top, its lines 16 apart and 16 above the button row, whose buttons are 28
-/// high, 16 in from the sides and the foot and 8 apart. A dialog's radio rows stand 18 apart, its
-/// check rows 22 and a list's rows 24.
+/// buttons 12 apart. An alert is 260 wide with no heading: the app's icon 52 a side 26 in from
+/// the top left, its message 22 in, its first line 100 under the box's top (24 with no icon),
+/// its lines 16 apart and 16 above the button row, whose buttons are 28 high, 16 in from the
+/// sides and the foot and 8 apart. A dialog's radio rows stand 18 apart, its check rows 22 and a
+/// list's rows 24.
 #[test]
 fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
@@ -420,6 +421,8 @@ fn the_dialog_chrome_is_viewer_mds() {
         (22, 22, 100, 16)
     );
     assert_eq!(ALERT_LINE_HEIGHT, 16.0);
+    assert_eq!((ALERT_ICON, ALERT_ICON_AT), (52.0, 26.0));
+    assert_eq!(ALERT_MESSAGE_TOP_WITHOUT_ICON, 24);
     assert_eq!(
         (
             ALERT_FOOTER_MARGIN.left,

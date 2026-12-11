@@ -26,6 +26,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable};
 use typecore_apphost::appearance::Appearance;
 use typecore_font::AppFonts;
 use typecore_l10n::{Args, Key, Language, Localizer, ScreenText};
+use typecore_look::about::LOGO_SVG;
 use typecore_look::form::{Form, InputKind};
 use typecore_look::tokens::window::{TITLE_MENU_GAP, WINDOW_BUTTONS_WIDTH};
 use typecore_look::widgets::page::{info_page, info_page_with_side};
@@ -3123,37 +3124,45 @@ fn a_warning_line_wraps_and_reads_as_its_sentence() {
 }
 
 /// An alert has no heading: its title is its body's text, bold, at the alert's measured places,
-/// and still names the dialog; with no measured height it is as high as PowerPoint 16.114 draws
-/// an alert of as many lines; one button is as wide as the row (viewer.md 「대화상자 치수」 알림).
+/// and still names the dialog; one button is as wide as the row (viewer.md 「대화상자 치수」 알림).
+/// Under the app's icon the message stands 100 down and the alert is as high as PowerPoint
+/// 16.114 draws one of as many lines; with no icon the message starts 24 down and no band is
+/// left.
 #[test]
 fn an_alert_draws_its_title_as_its_message_at_the_measured_places() {
-    let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
-        let (look, l10n) = (&s.look, &s.l10n);
-        Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-export"))
-            .kind(DialogKind::Alert)
-            .button(DialogButton::primary(copy(l10n, "w-export-button")))
-            .show(ui.ctx(), |_| {});
-    });
-    h.run();
-    let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
-    let alert = dialog.rect();
-    let text = dialog.get_by_label("PDF로 내보내기").rect();
-    let button = dialog
-        .get_by_role_and_label(Role::Button, "내보내기")
-        .rect();
-    let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
-    assert!(near(alert.width(), 260.0), "{alert:?}");
-    assert!(
-        near(alert.height(), 100.0 + 16.0 + 16.0 + 28.0 + 16.0),
-        "one line: {alert:?}"
-    );
-    assert!(near(text.left() - alert.left(), 22.0), "{text:?}");
-    assert!(near(text.top() - alert.top(), 100.0), "{text:?}");
-    assert!(near(text.height(), 16.0), "{text:?}");
-    assert!(near(button.left() - alert.left(), 16.0), "{button:?}");
-    assert!(near(alert.right() - button.right(), 16.0), "{button:?}");
-    assert!(near(alert.bottom() - button.bottom(), 16.0), "{button:?}");
-    assert!(near(button.height(), 28.0), "{button:?}");
+    for (icon, top) in [(true, 100.0), (false, 24.0)] {
+        let look = match icon {
+            true => Look::new().with_app_icon(LOGO_SVG),
+            false => Look::new(),
+        };
+        let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
+            let l10n = &s.l10n;
+            Dialog::new(&look, egui::Id::unique("alert"), copy(l10n, "w-export"))
+                .kind(DialogKind::Alert)
+                .button(DialogButton::primary(copy(l10n, "w-export-button")))
+                .show(ui.ctx(), |_| {});
+        });
+        h.run();
+        let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
+        let alert = dialog.rect();
+        let text = dialog.get_by_label("PDF로 내보내기").rect();
+        let button = dialog
+            .get_by_role_and_label(Role::Button, "내보내기")
+            .rect();
+        let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
+        assert!(near(alert.width(), 260.0), "{alert:?}");
+        assert!(
+            near(alert.height(), top + 16.0 + 16.0 + 28.0 + 16.0),
+            "one line, icon {icon}: {alert:?}"
+        );
+        assert!(near(text.left() - alert.left(), 22.0), "{text:?}");
+        assert!(near(text.top() - alert.top(), top), "icon {icon}: {text:?}");
+        assert!(near(text.height(), 16.0), "{text:?}");
+        assert!(near(button.left() - alert.left(), 16.0), "{button:?}");
+        assert!(near(alert.right() - button.right(), 16.0), "{button:?}");
+        assert!(near(alert.bottom() - button.bottom(), 16.0), "{button:?}");
+        assert!(near(button.height(), 28.0), "{button:?}");
+    }
 }
 
 /// Two buttons share an alert's row in halves 8 apart, the primary one (added last) at the
@@ -3194,12 +3203,13 @@ fn an_alerts_two_buttons_share_its_row_in_halves() {
 
 #[test]
 fn alert_snapshot() {
-    let mut h = harness(400.0, 300.0, 1.0, |ui, s| {
+    let look = Look::new().with_app_icon(LOGO_SVG);
+    let mut h = harness(400.0, 300.0, 1.0, move |ui, s| {
         Frame::new()
             .fill(colors(ui).workspace)
             .show(ui, |ui| ui.set_min_size(ui.available_size()));
-        let (look, l10n) = (&s.look, &s.l10n);
-        Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-pdf-note"))
+        let l10n = &s.l10n;
+        Dialog::new(&look, egui::Id::unique("alert"), copy(l10n, "w-pdf-note"))
             .kind(DialogKind::Alert)
             .button(DialogButton::secondary(copy(l10n, "w-cancel")))
             .button(DialogButton::primary(copy(l10n, "w-export-button")))
