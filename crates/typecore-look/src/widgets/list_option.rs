@@ -1,10 +1,11 @@
 //! A row of a dialog's list (the languages of 「언어」, the shows of 「재구성한 쇼」, a show's
 //! slides): its name on one line, filled in the accent colour while chosen. A name wider than
-//! the list ends in an ellipsis, as PowerPoint 16.114's lists end it, and the whole name is the
-//! row's tooltip and what a screen reader reads (viewer.md 「대화상자 치수」 행 간격).
+//! the list ends in an ellipsis, as PowerPoint 16.114's lists end it; while the pointer is on
+//! the row its whole name stands over it in place, past the list's edge, as PowerPoint draws
+//! it, and the whole name is what a screen reader reads (viewer.md 「대화상자 치수」 행 간격).
 
 use egui::accesskit::Role;
-use egui::{Align2, Response, Sense, Ui, Widget, WidgetInfo, pos2, vec2};
+use egui::{Align2, Area, FontId, Order, Response, Sense, Ui, Widget, WidgetInfo, pos2, vec2};
 use typecore_l10n::ScreenText;
 
 use super::line_within;
@@ -86,7 +87,8 @@ impl Widget for ListOption {
         };
         let (rect, response) = ui.allocate_exact_size(vec2(self.width, self.height), sense);
         let p = colors(ui);
-        let (fill, ink) = match (self.on, self.enabled, response.hovered()) {
+        let hovered = response.hovered();
+        let (fill, ink) = match (self.on, self.enabled, hovered) {
             (true, ..) => (Some(p.accent), p.on_accent),
             (false, false, _) => (None, p.ink_3),
             (false, true, true) => (Some(p.hover), p.ink),
@@ -108,13 +110,34 @@ impl Widget for ListOption {
                 .min;
             ui.painter().galley(at, galley, ink);
         }
+        // The whole name over the row it is cut in, in the row's colours, as wide as it is.
+        if elided && hovered {
+            let whole = ui.painter().layout_no_wrap(
+                text.to_owned(),
+                FontId::proportional(LIST_ROW_TEXT),
+                ink,
+            );
+            let size = vec2(whole.size().x + 2.0 * LIST_ROW_INSET, self.height);
+            let back = fill.unwrap_or(p.panel);
+            Area::new(response.id.with("whole name"))
+                .order(Order::Tooltip)
+                .fixed_pos(rect.min)
+                // At the row's corner even where it passes the window's edge.
+                .constrain(false)
+                .interactable(false)
+                .show(ui.ctx(), |ui| {
+                    let (whole_rect, _) = ui.allocate_exact_size(size, Sense::hover());
+                    ui.painter().rect_filled(whole_rect, 0.0, back);
+                    let at = pos2(
+                        whole_rect.left() + LIST_ROW_INSET,
+                        whole_rect.center().y - whole.size().y / 2.0,
+                    );
+                    ui.painter().galley(at, whole, ink);
+                });
+        }
         let read = text.to_owned();
         let (on, enabled) = (self.on, self.enabled);
         response.widget_info(move || WidgetInfo::selected(Role::ListBoxOption, enabled, on, &read));
-        // The whole name, when the row cuts it.
-        match elided {
-            true => response.on_hover_text(text),
-            false => response,
-        }
+        response
     }
 }
