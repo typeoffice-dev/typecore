@@ -69,7 +69,9 @@ fn modified(path: &Path, kind: RecentKind, module: &str) -> Option<SystemTime> {
 /// `at` in the system's time zone.
 #[must_use]
 pub fn local_civil(at: SystemTime) -> Option<CivilDateTime> {
-    let zoned = Timestamp::try_from(at).ok()?.to_zoned(TimeZone::system());
+    let zoned = Timestamp::try_from(at)
+        .ok()?
+        .to_zoned_datetime(TimeZone::system());
     Some(zoned.datetime())
 }
 
