@@ -463,6 +463,14 @@ pub mod button {
         gap: 5.0,
     };
     pub const DIALOG_MIN_WIDTH: f32 = 70.0;
+    /// An alert's button: its text 13 points and the button 28 high, as wide as the alert's
+    /// button row gives it (viewer.md 「대화상자 치수」 알림, measured).
+    pub const ALERT: ButtonMetrics = ButtonMetrics {
+        text: super::text::LARGE,
+        padding: (10.0, 5.2),
+        icon: IconSize::S14,
+        gap: 5.0,
+    };
     /// A message bar's button: the regular button 20 points high (mockup `.msgbar .pbtn`).
     pub const BAR: ButtonMetrics = ButtonMetrics {
         text: super::text::SMALL,
@@ -524,6 +532,9 @@ pub mod dialog {
     /// A question before an action, as the overwrite question (viewer.md 「PDF로 내보내기」 같은
     /// 이름: 대화상자(너비 460); mockup 「뷰어 · PDF 덮어쓰기 확인」 `.dlg`).
     pub const QUESTION_WIDTH: f32 = 460.0;
+    /// An alert, as PowerPoint 16.114 draws its alerts (viewer.md 「대화상자 치수」 알림, measured:
+    /// 260 × 192 with two lines of message and one button, 260 × 208 with three and two).
+    pub const ALERT_WIDTH: f32 = 260.0;
     /// The backdrop: black at 18 % (mockup `.scrim`).
     pub const BACKDROP: Color32 = Color32::from_black_alpha(46);
     /// The box's corner radius.
@@ -561,6 +572,26 @@ pub mod dialog {
     /// The gap between the buttons of a row in the body, and between the body's items.
     pub const BUTTON_GAP: f32 = 8.0;
     pub const BODY_GAP: f32 = 10.0;
+    /// An alert's message, bold, at the left: 22 in from the box's sides and its first line 100
+    /// below the box's top, where PowerPoint 16.114's alerts set it under the app's icon (which
+    /// is not drawn), and 16 above the button row (viewer.md 「대화상자 치수」 알림, measured).
+    pub const ALERT_MESSAGE_MARGIN: Margin = Margin {
+        left: 22,
+        right: 22,
+        top: 100,
+        bottom: 16,
+    };
+    /// Its lines: [`text::DIALOG_TITLE`](super::text::DIALOG_TITLE) bold, 16 apart.
+    pub const ALERT_LINE_HEIGHT: f32 = 16.0;
+    /// An alert's button row: 16 from the box's sides and bottom, its buttons sharing the width
+    /// 8 apart, one across all of it, two in halves.
+    pub const ALERT_FOOTER_MARGIN: Margin = Margin {
+        left: 16,
+        right: 16,
+        top: 0,
+        bottom: 16,
+    };
+    pub const ALERT_BUTTON_GAP: f32 = 8.0;
 }
 
 /// The text field (viewer.md 「위젯」 글자 칸; mockup `.vtool .find`, `.vw-find .vw-fi`).
