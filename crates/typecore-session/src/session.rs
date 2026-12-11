@@ -176,6 +176,9 @@ pub struct Session {
     memo: Memo,
     /// The last build that succeeded.
     built: Option<Built>,
+    /// How many builds the session has made, the ones that failed among them
+    /// ([`Session::build_number`]).
+    builds: u64,
     /// Why the current files do not build, when they do not.
     problem: Option<DocError>,
     /// Why the package file the session views could not be imported again when it last changed;
@@ -287,6 +290,7 @@ impl Session {
             product,
             memo,
             built: None,
+            builds: 0,
             problem: None,
             reimport: None,
             reimport_fresh: false,
@@ -766,6 +770,13 @@ impl Session {
             Place::Package(package) => Some((package.file.clone(), package.unlocking.clone())),
             Place::Folder(_) => None,
         }
+    }
+
+    /// The number of the build the session holds: its builds counted from 1, one that failed
+    /// among them, and 0 before the first. A window reads from it whether two things it holds
+    /// (a snapshot, a request, a reading) are of one build.
+    pub fn build_number(&self) -> u64 {
+        self.builds
     }
 
     /// The work the builds have done, counted per step.
@@ -1683,6 +1694,7 @@ impl Session {
                 self.take_bakes(false);
             }
         }
+        self.builds += 1;
         // The index follows the tree in the step that installs it.
         self.update_source_index(match &changed {
             Changed::All => None,

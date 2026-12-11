@@ -20,8 +20,9 @@ pub const FILE_LOG_CAPACITY: usize = 64;
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
 /// Where a reader of a session's files stands: the session, and the number of changes of its
-/// files the reader has read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// files the reader has read. The default is a mark of no session: nothing is known of the
+/// files changed since it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FilesMark {
     session: u64,
     changes: u64,

@@ -9,8 +9,9 @@
 //! the index only when the part count or a key at an index changed, the product's part index); the unread fonts are one
 //! entry per font part or file the document supplies; the variant settings shared; the placed
 //! problems one entry per diagnostic of a build that failed; the changes one entry per part
-//! the builds since the snapshot before changed. Nothing else in a snapshot grows with the
-//! number of parts or with the module sources.
+//! the builds since the snapshot before changed; the build's number, the history's mark, the
+//! files' mark and whether the session views are fixed in size. Nothing else in a snapshot
+//! grows with the number of parts or with the module sources.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -25,15 +26,50 @@ use typecore_registry::sites::Sites;
 use typecore_registry::variants::VariantChoices;
 use typecore_registry::variants::VariantSelection;
 
+use crate::FilesMark;
 use crate::FontFiles;
 use crate::Holder;
 use crate::Session;
 use crate::{BuildState, SourceState};
 
+/// What the history holds as a screen reads it without the session: enough to enable undo and
+/// redo and to tell an open typed run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HistoryMark {
+    /// The steps undo can take.
+    pub undo: usize,
+    /// The steps redo can take.
+    pub redo: usize,
+    /// Whether a typed run is open, which the next letter extends.
+    pub typing: bool,
+}
+
+impl HistoryMark {
+    /// The mark of `session`'s history as it stands.
+    pub fn of(session: &Session) -> Self {
+        let history = session.history();
+        let (undo, redo) = history.depth();
+        HistoryMark {
+            undo,
+            redo,
+            typing: history.typing().is_some(),
+        }
+    }
+}
+
 /// What a window draws of one build: the document of the last build that succeeded and what the
 /// screens read of the session beside it, its problems as the window says them (`P`).
 #[derive(Clone)]
 pub struct Snapshot<P> {
+    /// The number of the build this was taken of ([`Session::build_number`]): two snapshots
+    /// of one build carry one number, and a request or a reading made on a build names it.
+    pub build_number: u64,
+    /// The history when the snapshot was taken.
+    pub history: HistoryMark,
+    /// Whether the session was opened for viewing only ([`Session::is_viewing`]).
+    pub viewing: bool,
+    /// Where the session's files stood when the snapshot was taken ([`Session::files_mark`]).
+    pub files: FilesMark,
     /// Where the elements of the last build that succeeded were written: what
     /// `typeslides_doc::locate` reads beside the document to name an element.
     pub sites: Option<Arc<Sites>>,
@@ -92,6 +128,10 @@ impl<P> Snapshot<P> {
             .unwrap_or_default();
         let part = product.snapshot_part(session);
         Snapshot {
+            build_number: session.build_number(),
+            history: HistoryMark::of(session),
+            viewing: session.is_viewing(),
+            files: session.files_mark(),
             sites: session.built().map(|b| Arc::clone(&b.sites)),
             font_files: Arc::clone(session.font_files()),
             fonts: session.fonts().cloned(),
