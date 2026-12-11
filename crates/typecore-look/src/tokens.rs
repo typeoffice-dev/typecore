@@ -605,6 +605,10 @@ pub mod dialog {
     /// [`checkbox::HEIGHT`](super::checkbox::HEIGHT), 22.
     pub const RADIO_ROW: f32 = 18.0;
     pub const LIST_ROW: f32 = 24.0;
+    /// A list row's text and the space kept at its ends; a name wider than the row ends in an
+    /// ellipsis inside that space (PowerPoint 16.114's 「재구성한 쇼」, measured).
+    pub const LIST_ROW_TEXT: f32 = 13.0;
+    pub const LIST_ROW_INSET: f32 = 8.0;
 }
 
 /// The text field (viewer.md 「위젯」 글자 칸; mockup `.vtool .find`, `.vw-find .vw-fi`).

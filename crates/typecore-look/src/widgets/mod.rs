@@ -23,6 +23,7 @@ mod keys;
 mod layout;
 mod license_table;
 mod list;
+mod list_option;
 mod logo;
 mod menu;
 mod message;
@@ -80,6 +81,7 @@ pub use list::{
     HeaderMenu, HeaderRows, ListDrag, ListPlace, ListResponse, ListRow, ListSection, Renamed,
     SectionName, SectionedList,
 };
+pub use list_option::ListOption;
 pub use logo::{Logo, LogoError, rasterize_logo};
 pub use menu::{
     ContextItem, ContextRow, MenuItem, MenuKind, context_menu, context_menu_items, light_submenu,

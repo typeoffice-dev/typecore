@@ -35,15 +35,15 @@ use typecore_look::widgets::{
 };
 use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
-    DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListSection, MenuItem,
-    MenuKind, MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose, PopoverHost,
-    RecentEntry, RecentKind, RecentList, Report, ReportRow, ReportSection, SectionName,
-    SectionedList, SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry,
-    StartAction, StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore,
-    Tone, Toolbar, ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar,
-    WarningLine, WindowLayout, ZoomNames, ZoomSlider, button_row, context_menu, context_menu_items,
-    focus_ring, focus_shown, light_submenu, list_heading, menu_frame, menu_separator, report_frame,
-    rule, scrolled, status_group,
+    DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListOption, ListSection,
+    MenuItem, MenuKind, MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose,
+    PopoverHost, RecentEntry, RecentKind, RecentList, Report, ReportRow, ReportSection,
+    SectionName, SectionedList, SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer,
+    SideMenuEntry, StartAction, StartPage, StatusSegment, StatusState, Surface, TextField,
+    TitleBar, TitleMore, Tone, Toolbar, ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis,
+    VariantBar, WarningLine, WindowLayout, ZoomNames, ZoomSlider, button_row, context_menu,
+    context_menu_items, focus_ring, focus_shown, light_submenu, list_heading, menu_frame,
+    menu_separator, report_frame, rule, scrolled, status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, key_card,
@@ -2579,6 +2579,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ("message_bars", &["MessageBar", "Button"]),
     ("dialog", &["Dialog", "TextField", "Checkbox"]),
     ("alert", &["Dialog", "Button", "Label"]),
+    ("list_options", &["ListOption"]),
     ("menus", &["menu_frame", "MenuItem", "menu_separator"]),
     ("context_menu", &["context_menu", "MenuItem", "menu_frame"]),
     (
@@ -2979,6 +2980,7 @@ fn every_gallery_frame_fits_in_every_language() {
         ("message_bars_snapshot", message_bars_snapshot),
         ("dialog_snapshot", dialog_snapshot),
         ("alert_snapshot", alert_snapshot),
+        ("list_options_snapshot", list_options_snapshot),
         ("menus_snapshot", menus_snapshot),
         ("context_menu_snapshot", context_menu_snapshot),
         ("context_menu_items_snapshot", context_menu_items_snapshot),
@@ -3199,6 +3201,64 @@ fn an_alerts_two_buttons_share_its_row_in_halves() {
     );
     assert!(near(alert.right() - export.right(), 16.0), "{export:?}");
     assert!(near(alert.bottom() - export.bottom(), 16.0), "{export:?}");
+}
+
+/// A show's name wider than its list, as a user may write one.
+const LONG_ROW: &str = "아주 긴 이름의 재구성한 쇼입니다 이 이름은 목록의 너비보다 훨씬 깁니다";
+
+/// List rows: one chosen, one whose name is wider than the list and ends in an ellipsis, one
+/// that cannot be chosen.
+#[test]
+fn list_options_snapshot() {
+    let mut h = harness(240.0, 100.0, 1.0, |ui, s| {
+        let l10n = &s.l10n;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add(ListOption::new(copy(l10n, "w-export"), 220.0, 24.0).on(true));
+        ui.add(ListOption::written(LONG_ROW, 220.0, 24.0));
+        ui.add(ListOption::new(copy(l10n, "w-cancel"), 220.0, 24.0).enabled(false));
+    });
+    finish_allowing_ellipsis(&mut h, "list_options", &[], &[LONG_ROW]);
+}
+
+/// A list row whose name is wider than the list ends in an ellipsis and keeps its whole name as
+/// what a screen reader reads and as its tooltip; a name that fits has no tooltip.
+#[test]
+fn a_list_row_wider_than_its_list_ends_in_an_ellipsis_and_reads_whole() {
+    let mut h = harness(240.0, 120.0, 1.0, |ui, s| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add(ListOption::written(LONG_ROW, 220.0, 24.0));
+        ui.add(ListOption::new(copy(&s.l10n, "w-export"), 220.0, 24.0));
+    });
+    h.run();
+    let screen = h.ctx.content_rect();
+    let found = pseudo::findings(h.output(), screen);
+    assert!(
+        found
+            .iter()
+            .any(|f| f.text == LONG_ROW && f.cut == pseudo::Cut::Elided),
+        "{found:#?}"
+    );
+    assert!(
+        found.iter().all(|f| f.cut == pseudo::Cut::Elided),
+        "{found:#?}"
+    );
+    let row = h.get_by_role_and_label(Role::ListBoxOption, LONG_ROW);
+    row.hover();
+    h.run();
+    h.run();
+    assert!(
+        h.query_all_by_label(LONG_ROW).count() >= 2,
+        "the tooltip holds the whole name"
+    );
+    let short = h.get_by_role_and_label(Role::ListBoxOption, "PDF로 내보내기");
+    short.hover();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.query_all_by_label("PDF로 내보내기").count(),
+        1,
+        "no tooltip"
+    );
 }
 
 #[test]
