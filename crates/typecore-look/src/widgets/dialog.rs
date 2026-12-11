@@ -229,13 +229,31 @@ impl<'a> Dialog<'a> {
                 body(ui)
             };
             if !alert {
-                Frame::new().inner_margin(HEADING_MARGIN).show(ui, |ui| {
+                let touch = form.touch();
+                let margin = match touch {
+                    true => TOUCH_HEADING_MARGIN,
+                    false => HEADING_MARGIN,
+                };
+                // At the pointer sizes the heading is HEADING_HEIGHT high, its title in the
+                // middle; at the touch sizes it is as high as its title and its margin.
+                let height = match touch {
+                    true => 0.0,
+                    false => HEADING_HEIGHT,
+                };
+                Frame::new().inner_margin(margin).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new(title.as_str())
-                            .size(text::DIALOG_TITLE)
-                            .family(bold())
-                            .color(p.ink),
+                    ui.allocate_ui_with_layout(
+                        vec2(ui.available_width(), height),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            ui.set_min_height(height);
+                            ui.label(
+                                RichText::new(title.as_str())
+                                    .size(text::DIALOG_TITLE)
+                                    .family(bold())
+                                    .color(p.ink),
+                            );
+                        },
                     );
                 });
                 separator(ui);
@@ -317,8 +335,12 @@ pub fn list_height(ui: &Ui, below: f32, least: f32, otherwise: f32) -> f32 {
 
 /// The body's frame: its margin, and its parts [`BODY_GAP`] apart.
 fn body_frame<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    let margin = match Form::get(ui.ctx()).touch() {
+        true => TOUCH_BODY_MARGIN,
+        false => BODY_MARGIN,
+    };
     Frame::new()
-        .inner_margin(BODY_MARGIN)
+        .inner_margin(margin)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = BODY_GAP;
@@ -331,14 +353,19 @@ fn body_frame<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
 /// the primary one (added last) on top when `stacked`; answers the index of the one pressed.
 fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> Option<usize> {
     let mut pressed = None;
-    Frame::new().inner_margin(FOOTER_MARGIN).show(ui, |ui| {
+    let (margin, gap) = match Form::get(ui.ctx()).touch() {
+        true => (TOUCH_FOOTER_MARGIN, TOUCH_FOOTER_BUTTON_GAP),
+        false => (FOOTER_MARGIN, FOOTER_BUTTON_GAP),
+    };
+    Frame::new().inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let mut add = |ui: &mut Ui, index: usize, b: &DialogButton| {
             let widget = if b.primary {
                 Button::primary(look, b.text.clone())
             } else {
                 Button::secondary(look, b.text.clone())
-            };
+            }
+            .in_dialog();
             if widget.enabled(b.enabled).ui(ui).clicked() {
                 pressed = Some(index);
             }
@@ -359,7 +386,7 @@ fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> 
                     vec2(ui.available_width(), 0.0),
                     Layout::right_to_left(Align::Center).with_main_wrap(true),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
+                        ui.spacing_mut().item_spacing.x = gap;
                         for (index, b) in buttons.iter().enumerate().rev() {
                             add(ui, index, b);
                         }

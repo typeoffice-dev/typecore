@@ -379,8 +379,11 @@ fn a_measured_dialog_takes_its_measured_size() {
     let button = h
         .get_by_label(copy(&h.state().l10n, "w-later").as_str())
         .rect();
+    // The button row's button is 24 high and stands 20 above the box's foot (viewer.md
+    // 「대화상자 치수」).
     assert!(
-        dialog.bottom() - button.bottom() < 16.0,
+        (button.height() - 24.0).abs() < 0.01
+            && (dialog.bottom() - button.bottom() - 20.0).abs() < 0.5,
         "the button stands at the bottom: {button:?} in {dialog:?}"
     );
     let left = h.state().left;

@@ -11,7 +11,9 @@ use crate::Look;
 use crate::form::Metrics;
 use crate::icons::Icon;
 use crate::palette::colors;
-use crate::tokens::button::{BAR, ButtonMetrics, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS};
+use crate::tokens::button::{
+    BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, TOUCH, TOUCH_RADIUS,
+};
 use crate::tokens::text::LINE_HEIGHT;
 use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH};
 
@@ -27,6 +29,7 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     large: bool,
     in_bar: bool,
+    in_dialog: bool,
     enabled: bool,
 }
 
@@ -41,6 +44,7 @@ impl<'a> Button<'a> {
             icon: None,
             large: false,
             in_bar: false,
+            in_dialog: false,
             enabled: true,
         }
     }
@@ -75,6 +79,14 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// A dialog's button row's size: 24 points high and at least
+    /// [`DIALOG_MIN_WIDTH`] wide at the pointer sizes.
+    #[must_use]
+    pub fn in_dialog(mut self) -> Self {
+        self.in_dialog = true;
+        self
+    }
+
     /// Whether the button can be pressed.
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -85,11 +97,17 @@ impl<'a> Button<'a> {
 
 impl Button<'_> {
     fn metrics(&self, ui: &Ui) -> ButtonMetrics {
-        match (self.large, Metrics::of(ui).touch(), self.in_bar) {
-            (true, _, _) => LARGE,
-            (false, true, _) => TOUCH,
-            (false, false, true) => BAR,
-            (false, false, false) => REGULAR,
+        match (
+            self.large,
+            Metrics::of(ui).touch(),
+            self.in_bar,
+            self.in_dialog,
+        ) {
+            (true, ..) => LARGE,
+            (false, true, ..) => TOUCH,
+            (false, false, true, _) => BAR,
+            (false, false, false, true) => DIALOG,
+            (false, false, false, false) => REGULAR,
         }
     }
 
@@ -120,6 +138,10 @@ impl Button<'_> {
         // The border stands outside the padding, as the mockup's `.pbtn` (a content box with a
         // 1px border) draws it.
         let target = Metrics::of(ui).min_target;
+        let least_width = match self.in_dialog && !Metrics::of(ui).touch() {
+            true => DIALOG_MIN_WIDTH,
+            false => 0.0,
+        };
         // In a column laid out justified (the stacked buttons of a narrow dialog or page) a
         // button is as wide as the column.
         let across = match ui.layout().horizontal_justify() && ui.layout().is_vertical() {
@@ -129,6 +151,7 @@ impl Button<'_> {
         vec2(
             ((m.padding.0 + LINE_WIDTH) * 2.0 + icon + text_width)
                 .max(target)
+                .max(least_width)
                 .max(across),
             ((m.padding.1 + LINE_WIDTH) * 2.0 + content_height).max(target),
         )
