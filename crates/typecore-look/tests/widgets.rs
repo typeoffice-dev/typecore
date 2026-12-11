@@ -3221,7 +3221,8 @@ fn list_options_snapshot() {
 }
 
 /// A list row whose name is wider than the list ends in an ellipsis and keeps its whole name as
-/// what a screen reader reads and as its tooltip; a name that fits has no tooltip.
+/// what a screen reader reads; while the pointer is on it the whole name stands over it in place
+/// (a layer above the window's, at the row's corner), and a row whose name fits shows none.
 #[test]
 fn a_list_row_wider_than_its_list_ends_in_an_ellipsis_and_reads_whole() {
     let mut h = harness(240.0, 120.0, 1.0, |ui, s| {
@@ -3242,23 +3243,40 @@ fn a_list_row_wider_than_its_list_ends_in_an_ellipsis_and_reads_whole() {
         found.iter().all(|f| f.cut == pseudo::Cut::Elided),
         "{found:#?}"
     );
+    let over = |h: &egui_kittest::Harness<'_, State>| {
+        h.ctx.memory(|m| {
+            m.areas()
+                .visible_layer_ids()
+                .into_iter()
+                .filter(|l| l.order == egui::Order::Tooltip)
+                .count()
+        })
+    };
+    assert_eq!(over(&h), 0, "nothing over the rows before the pointer");
     let row = h.get_by_role_and_label(Role::ListBoxOption, LONG_ROW);
+    let corner = row.rect().min;
     row.hover();
     h.run();
     h.run();
-    assert!(
-        h.query_all_by_label(LONG_ROW).count() >= 2,
-        "the tooltip holds the whole name"
+    assert_eq!(over(&h), 1, "the whole name over the cut row");
+    let placed = h.ctx.memory(|m| {
+        m.areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|l| l.order == egui::Order::Tooltip)
+            .find_map(|l| m.area_rect(l.id))
+    });
+    let placed = placed.expect("the whole name's place");
+    assert_eq!(
+        placed.min, corner,
+        "at the row corner: {placed:?} {corner:?}"
     );
+    assert!(placed.width() > 220.0, "past the list's edge: {placed:?}");
     let short = h.get_by_role_and_label(Role::ListBoxOption, "PDF로 내보내기");
     short.hover();
     h.run();
     h.run();
-    assert_eq!(
-        h.query_all_by_label("PDF로 내보내기").count(),
-        1,
-        "no tooltip"
-    );
+    assert_eq!(over(&h), 0, "a name that fits stands alone");
 }
 
 #[test]
