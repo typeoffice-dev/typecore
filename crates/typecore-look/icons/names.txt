@@ -134,3 +134,5 @@ notepad
 globe
 code_block
 branch_fork
+shape_union
+star_settings
