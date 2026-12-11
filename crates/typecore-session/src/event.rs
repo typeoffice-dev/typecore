@@ -11,9 +11,10 @@ use std::time::Duration;
 use typecore_doc::DocError;
 use typecore_registry::variants::VariantSelection;
 
+use crate::FilesMark;
 use crate::Session;
 use crate::SessionError;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{HistoryMark, Snapshot};
 
 /// How long the document must go without a change before the session builds what changed, and
 /// how often a browser host reads a local folder for changes made from outside.
@@ -27,6 +28,46 @@ pub type RequestId = u64;
 /// reads of the session (the build, the files, the evaluation) is read there, and a job that
 /// gives back a value sends it through a sender it holds (`std::sync::mpsc::Sender`).
 pub type Job = Box<dyn FnOnce(&mut Session) -> Result<(), SessionError> + Send>;
+
+/// What a job left of the session's build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ran {
+    /// The session built while the job ran: the snapshot of its build follows the answer
+    /// ([`Event::Built`]), whether the job succeeded or failed.
+    Built,
+    /// The session holds the build it held before the job.
+    Nothing,
+}
+
+/// What the session holds once a job returned, read by whoever ran the job (the session's
+/// thread, or a host that runs jobs on a session it holds), never said by the job itself: a job
+/// that fails may still have built (a change put back and built again).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct After {
+    /// Whether the session built while the job ran.
+    pub ran: Ran,
+    /// What undo and redo can take after the job. A job that builds nothing may still change
+    /// it (a draft kept, a typed run ended), and no snapshot follows such a job.
+    pub history: HistoryMark,
+    /// The mark of the session's files after the job.
+    pub files: FilesMark,
+}
+
+impl After {
+    /// What `session` holds after a job that started when its build number was `before`
+    /// ([`Session::build_number`]).
+    #[must_use]
+    pub fn of(session: &Session, before: u64) -> Self {
+        After {
+            ran: match session.build_number() == before {
+                true => Ran::Nothing,
+                false => Ran::Built,
+            },
+            history: HistoryMark::of(session),
+            files: session.files_mark(),
+        }
+    }
+}
 
 /// Why a session could not open the document.
 #[derive(Debug)]
@@ -54,11 +95,15 @@ pub enum Event<P> {
     /// What the product's own jobs report, read back by the product.
     Product(Box<dyn Any + Send>),
     /// The job asked with `id` ran (`SessionThread::run`, or a host running a [`Job`] on a
-    /// session it holds): what it returned. A job that succeeded is followed by the snapshot
-    /// of its build ([`Event::Built`]); until then the snapshot before is the one drawn.
+    /// session it holds): what it returned, and what the session holds after it. A job the
+    /// session built in ([`Ran::Built`]) is followed by the snapshot of its build
+    /// ([`Event::Built`]), one snapshot of the last build however many the job made; until
+    /// then the snapshot before is the one drawn. A job that built nothing is followed by
+    /// none.
     Done {
         id: RequestId,
         result: Result<(), SessionError>,
+        after: After,
     },
 }
 

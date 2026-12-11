@@ -31,7 +31,7 @@ pub use browser::{
     BrowserFolder, BrowserLock, BrowserPlace, BrowserPoll, BrowserWrites, WriteFailure,
 };
 pub use error::{SessionError, ValueSourceError};
-pub use event::{Event, ForeignProduct, Job, OpenError, QUIET, RequestId};
+pub use event::{After, Event, ForeignProduct, Job, OpenError, QUIET, Ran, RequestId};
 pub use folder::DocumentFolder;
 pub use font_files::FontFiles;
 

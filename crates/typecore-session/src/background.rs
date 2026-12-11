@@ -41,7 +41,7 @@ use typecore_registry::variants::VariantSelection;
 
 use crate::BuildState;
 use crate::Waker;
-use crate::event::{Event, OpenError, QUIET};
+use crate::event::{After, Event, OpenError, QUIET, Ran};
 use crate::snapshot::Snapshot;
 use crate::{Job, RequestId, Session};
 
@@ -177,8 +177,9 @@ impl<P: Send + 'static> SessionThread<P> {
     }
 
     /// Runs `job` on the session in the order the commands were given: the thread answers
-    /// [`Event::Done`] with `id`, and the snapshot of the build ([`Event::Built`]) when the job
-    /// succeeded. The window keeps drawing the snapshot before until then.
+    /// [`Event::Done`] with `id` and what the session holds after the job, read from the
+    /// session, and then the snapshot of the build ([`Event::Built`]) when the session built
+    /// while the job ran. The window keeps drawing the snapshot before until then.
     pub fn run(&self, id: RequestId, job: Job) {
         self.asked.fetch_add(1, Ordering::AcqRel);
         // A thread that ended takes no job, and its window is told by the events ending.
@@ -367,15 +368,18 @@ impl<P> Worker<P> {
                     }
                 }
                 Ok(Command::Run { id, job }) => {
+                    let before = session.build_number();
                     session.follow_builds(Some(Arc::clone(&self.progress)));
                     let result = job(session);
                     session.follow_builds(None);
                     self.asked.fetch_sub(1, Ordering::AcqRel);
-                    let kept = result.is_ok();
-                    if !self.send(Event::Done { id, result }) {
+                    let after = After::of(session, before);
+                    if !self.send(Event::Done { id, result, after }) {
                         return;
                     }
-                    if kept && !self.send(Event::Built(Snapshot::take(session, self.describe))) {
+                    if after.ran == Ran::Built
+                        && !self.send(Event::Built(Snapshot::take(session, self.describe)))
+                    {
                         return;
                     }
                 }
