@@ -72,7 +72,7 @@ Rust port of the decoder path of jxrlib, under the BSD 2-Clause License:
 ----------------------------------------------------------------------
 
 Fluent UI System Icons
-  Version: 1.1.344
+  Version: 1.1.348
   License: MIT
   Used for: icons
   Source: the npm package @fluentui/svg-icons (https://github.com/microsoft/fluentui-system-icons),
