@@ -605,6 +605,10 @@ pub mod dialog {
     /// [`checkbox::HEIGHT`](super::checkbox::HEIGHT), 22.
     pub const RADIO_ROW: f32 = 18.0;
     pub const LIST_ROW: f32 = 24.0;
+    /// The row of a dialog's table list, 19 high: 「재구성한 쇼」's shows and slides, 「하이퍼링크
+    /// 삽입」's 「이 문서」 places and 「탭」's stops (PowerPoint 16.114, measured: rows 19 apart in
+    /// each of the three).
+    pub const TABLE_ROW: f32 = 19.0;
     /// A list row's text and the space kept at its ends; a name wider than the row ends in an
     /// ellipsis inside that space (PowerPoint 16.114's 「재구성한 쇼」, measured).
     pub const LIST_ROW_TEXT: f32 = 13.0;
