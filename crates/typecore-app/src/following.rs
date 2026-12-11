@@ -261,7 +261,7 @@ pub trait FollowingCore: AppHooks {
             app.pending_waking = true;
         }
         if let Some(reading) = &mut app.reading {
-            reading.progress = pending.thread.opening_state();
+            reading.progress = pending.thread.build_state();
         }
         // The build's step and count are read from its progress, which wakes nobody: the
         // window looks again at this interval while the document is being opened.

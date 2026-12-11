@@ -112,6 +112,7 @@ impl<P: Send + 'static> SessionThread<P> {
             waker: Arc::clone(&waker),
             unwritten: Arc::clone(&unwritten),
             asked: Arc::clone(&asked),
+            progress: Arc::clone(&progress),
             describe,
         };
         let followed = Arc::clone(&progress);
@@ -134,8 +135,9 @@ impl<P: Send + 'static> SessionThread<P> {
         *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(waker);
     }
 
-    /// Where the first build stands while it runs ([`BuildState::of`]).
-    pub fn opening_state(&self) -> Option<BuildState> {
+    /// Where the build the thread is making stands while it runs ([`BuildState::of`]): the
+    /// first build, or a build of the job it runs.
+    pub fn build_state(&self) -> Option<BuildState> {
         BuildState::of(&self.progress)
     }
 
@@ -215,6 +217,9 @@ struct Worker<P> {
     waker: Arc<Mutex<Option<Waker>>>,
     unwritten: Arc<AtomicUsize>,
     asked: Arc<AtomicUsize>,
+    /// The progress the window reads ([`SessionThread::build_state`]): the first build
+    /// reports into it, and the builds of a job while the job runs.
+    progress: Arc<BuildProgress>,
     describe: fn(&DocError) -> P,
 }
 
@@ -362,7 +367,9 @@ impl<P> Worker<P> {
                     }
                 }
                 Ok(Command::Run { id, job }) => {
+                    session.follow_builds(Some(Arc::clone(&self.progress)));
                     let result = job(session);
+                    session.follow_builds(None);
                     self.asked.fetch_sub(1, Ordering::AcqRel);
                     let kept = result.is_ok();
                     if !self.send(Event::Done { id, result }) {

@@ -779,6 +779,15 @@ impl Session {
         self.builds
     }
 
+    /// Reports the step and the parts of the builds from now on into `progress`, or stops
+    /// reporting (`None`). The first build of a session opened with a progress is followed by
+    /// that progress alone; a thread that runs a job follows the job's builds for the length of
+    /// the job. Followed, a build writes one counter for each part it visits and nothing that
+    /// is kept.
+    pub fn follow_builds(&mut self, progress: Option<Arc<BuildProgress>>) {
+        self.memo.set_progress(progress);
+    }
+
     /// The work the builds have done, counted per step.
     pub fn work(&self) -> Work {
         self.memo.work()
