@@ -17,7 +17,7 @@ use egui::{
 };
 use typecore_l10n::{Key, Localizer, Message, ScreenText};
 
-use super::dialog::{Dialog, DialogButton, DialogKind};
+use super::dialog::{Dialog, DialogButton, DialogKind, DialogSize};
 use super::message::{MessageBar, MessageKind};
 use crate::{Icon, Look};
 
@@ -207,10 +207,36 @@ impl<A: Clone> MessageHost<A> {
 pub struct DialogSpec {
     /// Its title.
     pub title: ScreenText,
-    /// Its kind, which sets its width.
+    /// Its kind, which sets its width when it has no measured size.
     pub kind: DialogKind,
     /// Its buttons, the primary one last.
     pub buttons: Vec<DialogButton>,
+}
+
+impl DialogSpec {
+    /// This dialog at its measured `size`.
+    #[must_use]
+    pub fn measured(self, size: DialogSize) -> DialogLayout {
+        DialogLayout {
+            spec: self,
+            size: Some(size),
+        }
+    }
+}
+
+/// A dialog's [`DialogSpec`] with the size it is measured at, if it is.
+#[derive(Clone, Debug)]
+pub struct DialogLayout {
+    /// Its title, kind and buttons.
+    pub spec: DialogSpec,
+    /// Its measured size; `None` takes its kind's width.
+    pub size: Option<DialogSize>,
+}
+
+impl From<DialogSpec> for DialogLayout {
+    fn from(spec: DialogSpec) -> Self {
+        DialogLayout { spec, size: None }
+    }
 }
 
 /// What the user did with the dialog open.
@@ -252,23 +278,27 @@ impl<D> DialogHost<D> {
         self.open.as_ref()
     }
 
-    /// Draws the dialog open over everything in `ctx`: `spec` gives its title, width and
-    /// buttons, `body` draws what it holds and may change it. A press on a button or a
-    /// dismissal closes it and answers which, with the dialog's value as it stood.
-    pub fn show(
+    /// Draws the dialog open over everything in `ctx`: `spec` gives its title, size and
+    /// buttons (a [`DialogSpec`], or a [`DialogLayout`] with its measured size), `body` draws
+    /// what it holds and may change it. A press on a button or a dismissal closes it and
+    /// answers which, with the dialog's value as it stood.
+    pub fn show<S: Into<DialogLayout>>(
         &mut self,
         ctx: &Context,
         look: &Look,
-        spec: impl FnOnce(&D) -> DialogSpec,
+        spec: impl FnOnce(&D) -> S,
         body: impl FnOnce(&mut D, &mut Ui),
     ) -> Option<DialogOutcome<D>> {
         let open = self.open.as_mut()?;
-        let spec = spec(open);
+        let DialogLayout { spec, size } = spec(open).into();
         // A dialog of its own title keeps an area of its own: the area remembers its size, and a
         // question opened in place of a taller dialog would keep the taller one's height.
         let id = Id::unique("typecore-look dialog host").with(spec.title.as_str());
         let mut dialog = Dialog::new(look, id, spec.title);
         dialog = dialog.kind(spec.kind);
+        if let Some(size) = size {
+            dialog = dialog.size(size);
+        }
         for button in spec.buttons {
             dialog = dialog.button(button);
         }
