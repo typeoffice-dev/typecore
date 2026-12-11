@@ -18,10 +18,11 @@ use typecore_look::palette::Palette;
 use typecore_look::tokens::button::ALERT;
 use typecore_look::tokens::dialog::{
     ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_LINE_HEIGHT, ALERT_MESSAGE_MARGIN, ALERT_WIDTH,
-    BODY_MARGIN, FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN,
+    BODY_MARGIN, FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW,
+    RADIO_ROW,
 };
-use typecore_look::tokens::text;
 use typecore_look::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
+use typecore_look::tokens::{checkbox, text};
 use typecore_look::widgets::page::{columns, notice_width, prose_width};
 use typecore_look::widgets::{
     Button, Checkbox, MenuItem, MenuKind, MessageBar, MessageKind, RecentEntry, RecentKind,
@@ -382,7 +383,8 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
 /// on every side, and a button row 16 under its line, 20 above the box's foot and 20 in, its
 /// buttons 12 apart. An alert is 260 wide with no heading: its message 22 in, its first line
 /// 100 under the box's top, its lines 16 apart and 16 above the button row, whose buttons are 28
-/// high, 16 in from the sides and the foot and 8 apart.
+/// high, 16 in from the sides and the foot and 8 apart. A dialog's radio rows stand 18 apart, its
+/// check rows 22 and a list's rows 24.
 #[test]
 fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
@@ -429,4 +431,5 @@ fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(ALERT_BUTTON_GAP, 8.0);
     let button = (ALERT.padding.1 + 1.0) * 2.0 + ALERT.text * text::LINE_HEIGHT;
     assert!((button - 28.0).abs() < 0.01, "{button}");
+    assert_eq!((RADIO_ROW, checkbox::HEIGHT, LIST_ROW), (18.0, 22.0, 24.0));
 }

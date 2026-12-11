@@ -592,6 +592,12 @@ pub mod dialog {
         bottom: 16,
     };
     pub const ALERT_BUTTON_GAP: f32 = 8.0;
+    /// The rows of a dialog's body, as PowerPoint 16.114's dialogs step them (viewer.md
+    /// 「대화상자 치수」 행 간격, measured): a radio row 18 high with no space between rows, its dot
+    /// in the middle of its first line; a list's row 24 high. A check row is
+    /// [`checkbox::HEIGHT`](super::checkbox::HEIGHT), 22.
+    pub const RADIO_ROW: f32 = 18.0;
+    pub const LIST_ROW: f32 = 24.0;
 }
 
 /// The text field (viewer.md 「위젯」 글자 칸; mockup `.vtool .find`, `.vw-find .vw-fi`).
