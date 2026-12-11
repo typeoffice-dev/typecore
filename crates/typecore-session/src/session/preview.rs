@@ -206,6 +206,7 @@ impl Session {
 
     /// Takes `built` as the session's build.
     fn install(&mut self, built: Result<Built, DocError>) {
+        self.builds += 1;
         self.take_bakes(built.is_ok());
         match built {
             Ok(built) => {
