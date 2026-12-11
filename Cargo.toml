@@ -224,7 +224,7 @@ log = "0.4.34"
 # 2026-10-29).
 flexi_logger = { version = "0.31.10", default-features = false }
 dirs = "7.0.0"
-jiff = "0.2.38"
+jiff = "1.1.1"
 ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
 web-time = "1.1.0"
 muda = { version = "0.21.2", default-features = false }
