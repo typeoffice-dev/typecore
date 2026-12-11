@@ -13,8 +13,8 @@ use typecore_font::AppFonts;
 use typecore_l10n::{Key, Language, Localizer};
 use typecore_look::Look;
 use typecore_look::widgets::{
-    Bar, BarOutcome, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome, DialogSpec,
-    Label, MessageHost, MessageKind,
+    Bar, BarOutcome, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome, DialogSize,
+    DialogSpec, Label, MessageHost, MessageKind, list_height,
 };
 
 use common::copy;
@@ -308,4 +308,84 @@ fn a_dialog_stands_on_whole_points() {
             );
         }
     }
+}
+
+/// What a measured dialog draws: one line, and the height a list under it takes, which fills
+/// what the body has left.
+struct Measured {
+    look: Look,
+    app: Arc<AppFonts>,
+    l10n: Localizer,
+    dialogs: DialogHost<()>,
+    left: f32,
+}
+
+/// A dialog measured at 400 × 362 points, as 「재구성한 쇼」 is in PowerPoint 16.114.
+const MEASURED: DialogSize = DialogSize {
+    width: 400.0,
+    height: Some(362.0),
+};
+
+fn draw_measured(ui: &mut Ui, s: &mut Measured) {
+    if s.look.fonts().is_none() {
+        let app = Arc::clone(&s.app);
+        s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+    }
+    s.look.apply_once(ui.ctx());
+    let (look, l10n) = (&s.look, &s.l10n);
+    let mut left = 0.0;
+    s.dialogs.show(
+        ui.ctx(),
+        look,
+        |()| {
+            DialogSpec {
+                title: copy(l10n, "w-export"),
+                kind: DialogKind::Standard,
+                buttons: vec![DialogButton::primary(copy(l10n, "w-later"))],
+            }
+            .measured(MEASURED)
+        },
+        |(), ui| {
+            ui.add(Label::new(copy(l10n, "w-pdf-note")).wrap());
+            left = list_height(ui, 0.0, 0.0, 0.0);
+        },
+    );
+    s.left = left;
+}
+
+/// A measured dialog is its measured size, not its kind's width and not the height of what it
+/// holds: its button stands at its bottom and its body leaves the rest to fill.
+#[test]
+fn a_measured_dialog_takes_its_measured_size() {
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(1000.0, 700.0))
+        .build_ui_state(
+            draw_measured,
+            Measured {
+                look: Look::new(),
+                app: common::app_fonts(),
+                l10n: common::localizer(Language::Korean),
+                dialogs: DialogHost::default(),
+                left: 0.0,
+            },
+        );
+    h.state_mut().dialogs.open(());
+    h.run();
+    let dialog = h
+        .get_by_role_and_label(Role::Dialog, copy(&h.state().l10n, "w-export").as_str())
+        .rect();
+    assert_eq!(dialog.size(), vec2(400.0, 362.0), "{dialog:?}");
+    let button = h
+        .get_by_label(copy(&h.state().l10n, "w-later").as_str())
+        .rect();
+    assert!(
+        dialog.bottom() - button.bottom() < 16.0,
+        "the button stands at the bottom: {button:?} in {dialog:?}"
+    );
+    let left = h.state().left;
+    assert!(
+        left > 150.0 && button.top() - left > dialog.top(),
+        "the body leaves {left} under its line"
+    );
 }

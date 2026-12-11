@@ -131,7 +131,13 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "Dialog",
-        parts: &["DialogButton", "DialogResponse", "DialogKind"],
+        parts: &[
+            "DialogButton",
+            "DialogResponse",
+            "DialogKind",
+            "DialogSize",
+            "list_height",
+        ],
         mockup: ".scrim .dlg with .dh, .db and .df, written inline by each dialog frame",
     },
     CatalogueEntry {
@@ -332,7 +338,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "DialogHost",
-        parts: &["DialogSpec", "DialogOutcome"],
+        parts: &["DialogSpec", "DialogLayout", "DialogOutcome"],
         mockup: "vwWin's o.extra holding one .scrim .dlg",
     },
     CatalogueEntry {

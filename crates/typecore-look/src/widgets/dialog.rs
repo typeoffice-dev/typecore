@@ -3,7 +3,7 @@
 
 use egui::{
     Align, Align2, AreaState, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, Rect,
-    RichText, Sense, Stroke, Ui, Vec2, Widget, accesskit, vec2,
+    RichText, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, accesskit, vec2,
 };
 use typecore_l10n::ScreenText;
 
@@ -59,7 +59,19 @@ pub struct DialogResponse<R> {
     pub dismissed: bool,
 }
 
-/// What a dialog is, which sets its width (viewer.md 「PDF로 내보내기」, mockup `.dlg`).
+/// The size a dialog is measured at in the product it follows, in points: its box's width and,
+/// for a dialog whose list fills what its other parts leave, its height. A dialog takes its
+/// measured size; [`DialogKind`]'s width stands only for a dialog that has none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DialogSize {
+    /// The box's width.
+    pub width: f32,
+    /// The box's height; `None` when the box is as high as what it holds.
+    pub height: Option<f32>,
+}
+
+/// What a dialog is, which sets its width when it has no measured [`DialogSize`] (viewer.md
+/// 「PDF로 내보내기」, mockup `.dlg`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DialogKind {
     /// A dialog of its own: [`DIALOG_WIDTH`].
@@ -83,13 +95,15 @@ impl DialogKind {
     }
 }
 
-/// A modal dialog titled `title`, as wide as its [`DialogKind`] makes it.
+/// A modal dialog titled `title`, as large as its measured [`DialogSize`], else as wide as its
+/// [`DialogKind`] makes it.
 #[derive(Debug)]
 pub struct Dialog<'a> {
     look: &'a Look,
     id: Id,
     title: ScreenText,
     kind: DialogKind,
+    size: Option<DialogSize>,
     buttons: Vec<DialogButton>,
 }
 
@@ -102,14 +116,22 @@ impl<'a> Dialog<'a> {
             id,
             title,
             kind: DialogKind::Standard,
+            size: None,
             buttons: Vec::new(),
         }
     }
 
-    /// Makes the dialog one of `kind`, as wide as that kind is.
+    /// Makes the dialog one of `kind`, as wide as that kind is unless it has a measured size.
     #[must_use]
     pub fn kind(mut self, kind: DialogKind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    /// Gives the dialog its measured `size`.
+    #[must_use]
+    pub fn size(mut self, size: DialogSize) -> Self {
+        self.size = Some(size);
         self
     }
 
@@ -121,11 +143,14 @@ impl<'a> Dialog<'a> {
     }
 
     /// Draws the dialog over everything in `ctx`, its body drawn by `body`. Its width is its
-    /// kind's or the window's less [`touch::MARGIN`] on each side, whichever is smaller; in the
-    /// narrow layout its buttons stand across it one under another, the primary one on top;
-    /// on a phone it is a sheet along the window's bottom, as wide as the window, which a
-    /// question closes by its buttons alone (viewer.md 「너비 등급과 터치 배치」 대화상자,
-    /// 「휴대폰 등급」 대화상자).
+    /// measured width, else its kind's, or the window's less [`touch::MARGIN`] on each side,
+    /// whichever is smaller. A measured height is kept the same way, the buttons standing at the
+    /// box's bottom and the body given what the heading and the buttons leave, which a list in
+    /// it fills ([`Ui::available_height`]). In the narrow layout its buttons stand across it one
+    /// under another, the primary one on top, and the box is as high as what it holds; on a
+    /// phone it is a sheet along the window's bottom, as wide as the window, which a question
+    /// closes by its buttons alone (viewer.md 「너비 등급과 터치 배치」 대화상자, 「휴대폰 등급」
+    /// 대화상자).
     pub fn show<R>(self, ctx: &Context, body: impl FnOnce(&mut Ui) -> R) -> DialogResponse<R> {
         let p = colors_of(ctx);
         let form = Form::get(ctx);
@@ -133,7 +158,18 @@ impl<'a> Dialog<'a> {
         let sheet = form.phone;
         let width = match sheet {
             true => screen.width(),
-            false => self.kind.width().min(screen.width() - 2.0 * touch::MARGIN),
+            false => self
+                .size
+                .map_or(self.kind.width(), |s| s.width)
+                .min(screen.width() - 2.0 * touch::MARGIN),
+        };
+        let stacked = form.narrow();
+        let height = match sheet || stacked {
+            true => None,
+            false => self
+                .size
+                .and_then(|s| s.height)
+                .map(|h| h.min(screen.height() - 2.0 * touch::MARGIN)),
         };
         let radius = match sheet {
             true => CornerRadius {
@@ -165,7 +201,8 @@ impl<'a> Dialog<'a> {
             .backdrop_color(BACKDROP)
             .frame(frame);
         let mut pressed = None;
-        let stacked = form.narrow();
+        let look = self.look;
+        let buttons = &self.buttons;
         let modal = modal.show(ctx, |ui| {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
@@ -188,53 +225,36 @@ impl<'a> Dialog<'a> {
                 );
             });
             separator(ui);
-            let inner = Frame::new()
-                .inner_margin(BODY_MARGIN)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.spacing_mut().item_spacing.y = BODY_GAP;
-                    body(ui)
+            ui.ctx()
+                .data_mut(|d| d.insert_temp(fills_id(), height.is_some()));
+            let Some(height) = height else {
+                let inner = body_frame(ui, body);
+                separator(ui);
+                pressed = footer(ui, look, buttons, stacked);
+                return inner;
+            };
+            // The body takes what the heading and the buttons leave, the buttons' height read
+            // from the frame before (none on the first), so the buttons stand at the box's
+            // bottom whatever the body holds; what it holds past that height is cut off.
+            let footer_id = self.id.with("footer height");
+            let footer_height = ui
+                .ctx()
+                .data(|d| d.get_temp::<f32>(footer_id))
+                .unwrap_or(0.0);
+            let body_height = (height - ui.min_rect().height() - footer_height - 1.0).max(0.0);
+            let area = Rect::from_min_size(ui.cursor().min, vec2(width, body_height));
+            let inner = ui
+                .scope_builder(UiBuilder::new().max_rect(area), |ui| {
+                    ui.set_clip_rect(area.intersect(ui.clip_rect()));
+                    ui.set_min_height(body_height);
+                    body_frame(ui, body)
                 })
                 .inner;
             separator(ui);
-            Frame::new().inner_margin(FOOTER_MARGIN).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let mut add = |ui: &mut Ui, index: usize, b: &DialogButton| {
-                    let widget = if b.primary {
-                        Button::primary(self.look, b.text.clone())
-                    } else {
-                        Button::secondary(self.look, b.text.clone())
-                    };
-                    if widget.enabled(b.enabled).ui(ui).clicked() {
-                        pressed = Some(index);
-                    }
-                };
-                match stacked {
-                    // One under another across the dialog, the primary (added last) on top.
-                    true => {
-                        ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                            ui.spacing_mut().item_spacing.y = BUTTON_GAP;
-                            for (index, b) in self.buttons.iter().enumerate().rev() {
-                                add(ui, index, b);
-                            }
-                        });
-                    }
-                    // One row from the right, as tall as its buttons: a layout given the
-                    // rest of the box would stretch the row to every height it is offered.
-                    false => {
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), 0.0),
-                            Layout::right_to_left(Align::Center).with_main_wrap(true),
-                            |ui| {
-                                ui.spacing_mut().item_spacing.x = BUTTON_GAP;
-                                for (index, b) in self.buttons.iter().enumerate().rev() {
-                                    add(ui, index, b);
-                                }
-                            },
-                        );
-                    }
-                }
-            });
+            let top = ui.cursor().min.y;
+            pressed = footer(ui, look, buttons, stacked);
+            let drawn = ui.min_rect().bottom() - top;
+            ui.ctx().data_mut(|d| d.insert_temp(footer_id, drawn));
             inner
         });
         // The dialog's node is the modal area's (its id is the dialog's); the area gives it no
@@ -259,14 +279,91 @@ impl<'a> Dialog<'a> {
     }
 }
 
+/// Where the dialog drawn this frame keeps whether its body has a measured height to fill.
+fn fills_id() -> Id {
+    Id::unique("typecore-look dialog body fills")
+}
+
+/// The height a list in a dialog's body takes: what the body has left with `below` points kept
+/// under the list, never less than `least`, when the dialog has a measured height; `otherwise`
+/// when the dialog is as high as what it holds (no measured height, the narrow layout, a
+/// phone's sheet).
+#[must_use]
+pub fn list_height(ui: &Ui, below: f32, least: f32, otherwise: f32) -> f32 {
+    let fills = ui
+        .ctx()
+        .data(|d| d.get_temp::<bool>(fills_id()))
+        .unwrap_or(false);
+    match fills {
+        true => (ui.available_height() - below).max(least),
+        false => otherwise,
+    }
+}
+
+/// The body's frame: its margin, and its parts [`BODY_GAP`] apart.
+fn body_frame<R>(ui: &mut Ui, body: impl FnOnce(&mut Ui) -> R) -> R {
+    Frame::new()
+        .inner_margin(BODY_MARGIN)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = BODY_GAP;
+            body(ui)
+        })
+        .inner
+}
+
+/// The row of `buttons`, from the right in one row, or across the box one under another with
+/// the primary one (added last) on top when `stacked`; answers the index of the one pressed.
+fn footer(ui: &mut Ui, look: &Look, buttons: &[DialogButton], stacked: bool) -> Option<usize> {
+    let mut pressed = None;
+    Frame::new().inner_margin(FOOTER_MARGIN).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let mut add = |ui: &mut Ui, index: usize, b: &DialogButton| {
+            let widget = if b.primary {
+                Button::primary(look, b.text.clone())
+            } else {
+                Button::secondary(look, b.text.clone())
+            };
+            if widget.enabled(b.enabled).ui(ui).clicked() {
+                pressed = Some(index);
+            }
+        };
+        match stacked {
+            true => {
+                ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.y = BUTTON_GAP;
+                    for (index, b) in buttons.iter().enumerate().rev() {
+                        add(ui, index, b);
+                    }
+                });
+            }
+            // One row from the right, as tall as its buttons: a layout given the rest of the
+            // box would stretch the row to every height it is offered.
+            false => {
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), 0.0),
+                    Layout::right_to_left(Align::Center).with_main_wrap(true),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
+                        for (index, b) in buttons.iter().enumerate().rev() {
+                            add(ui, index, b);
+                        }
+                    },
+                );
+            }
+        }
+    });
+    pressed
+}
+
+/// A line across the box, one point high, where the layout stands next.
 fn separator(ui: &mut Ui) {
-    let rect = ui.available_rect_before_wrap();
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(
         rect.x_range(),
         rect.top() + 0.5,
         Stroke::new(LINE_WIDTH, colors(ui).line_soft),
     );
-    ui.add_space(1.0);
 }
 
 /// How far a box centred in `screen` moves for its top left corner to stand on whole points,

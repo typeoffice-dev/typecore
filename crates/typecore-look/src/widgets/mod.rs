@@ -61,7 +61,7 @@ pub use command_bar::{
     FindField, FindStep, FindSteps, Toolbar, ToolbarCommand, ToolbarItem, ToolbarResponse,
 };
 pub use command_button::{CommandButton, Place};
-pub use dialog::{Dialog, DialogButton, DialogKind, DialogResponse};
+pub use dialog::{Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, list_height};
 pub use dropdown::Dropdown;
 pub use entry::{Entered, EntryLayouter, TextEntry};
 pub use failure::{BuildFailure, ErrorRow, FailedPage};
@@ -70,7 +70,8 @@ pub use focus::{focus_ring, focus_shown};
 pub use fold::FoldSection;
 pub use hatch::hatch;
 pub use host::{
-    Bar, BarAction, BarOutcome, DialogHost, DialogOutcome, DialogSpec, MessageHost, PopoverHost,
+    Bar, BarAction, BarOutcome, DialogHost, DialogLayout, DialogOutcome, DialogSpec, MessageHost,
+    PopoverHost,
 };
 pub use keys::{KeyCap, KeyRow, key_card, key_columns};
 pub use layout::{Edge, Surface, WindowLayout, button_row, rule, scrolled, scrolled_across};
