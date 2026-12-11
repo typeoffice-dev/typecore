@@ -261,15 +261,27 @@ impl KeptMarks {
     }
 
     /// Carries the marks over `edit`, made to the text: no parse. Letters typed one after
-    /// another are one edit.
+    /// another are one edit, and so are the letters deleted back from where the last edit
+    /// ended, so a run of typing counts once against the edits the marks are carried over.
     pub fn edited(&mut self, edit: Edit) {
         self.stale = true;
-        if let Some(last) = self.edits.last_mut()
-            && edit.start == edit.end
-            && edit.start == last.start + last.len
-        {
-            last.len += edit.len;
-            return;
+        if let Some(last) = self.edits.last_mut() {
+            let written = last.start + last.len;
+            if edit.start == edit.end && edit.start == written {
+                // A letter typed after the last one.
+                last.len += edit.len;
+                return;
+            }
+            if edit.len == 0 && edit.end == written && edit.start >= last.start {
+                // Letters the last edit wrote, deleted back from its end.
+                last.len -= edit.end - edit.start;
+                return;
+            }
+            if edit.len == 0 && last.len == 0 && edit.end == last.start {
+                // Letters deleted back from where the last deletion started.
+                last.start = edit.start;
+                return;
+            }
         }
         if self.edits.len() == MOST_EDITS {
             self.marks = SourceMarks::default();
@@ -289,8 +301,16 @@ impl KeptMarks {
     /// Reads `source`, the text as the edits left it: its own marks where it parses, the
     /// marks kept and their edits where it does not.
     pub fn read(&mut self, path: &str, source: &str) {
+        self.take_read(SourceMarks::of(path, source));
+    }
+
+    /// Takes what [`SourceMarks::of`] answered for the text as the edits left it, read apart
+    /// from the text's owner (a long module, on another thread): [`KeptMarks::read`] with the
+    /// parse made elsewhere. The owner hands it over only while no edit was made since the
+    /// text it was read from.
+    pub fn take_read(&mut self, read: Option<SourceMarks>) {
         self.stale = false;
-        if let Some(marks) = SourceMarks::of(path, source) {
+        if let Some(marks) = read {
             self.marks = marks;
             self.edits.clear();
         }
@@ -568,6 +588,82 @@ mod tests {
             assert!(!shown.is_empty(), "{lines} lines");
             assert!(shown.len() < 400, "{lines} lines: {} marks", shown.len());
         }
+    }
+
+    #[test]
+    fn a_run_of_typing_and_deleting_back_is_one_edit_the_marks_are_carried_over() {
+        // An element typed letter by letter after the comment, never closed, so no text on
+        // the way parses: more keys than the edits marks are carried over.
+        let mut kept = KeptMarks::of("slides/kpi.tsx", DECK);
+        let at = DECK.find("*/}").expect("the comment's end") + 3;
+        let mut text = DECK.to_string();
+        let mut caret = at;
+        let key =
+            |kept: &mut KeptMarks, text: &mut String, caret: &mut usize, letter: Option<char>| {
+                match letter {
+                    Some(c) => {
+                        text.insert(*caret, c);
+                        kept.edited(Edit {
+                            start: *caret,
+                            end: *caret,
+                            len: 1,
+                        });
+                        *caret += 1;
+                    }
+                    None => {
+                        let before = text[..*caret].chars().next_back().expect("a letter");
+                        *caret -= before.len_utf8();
+                        text.remove(*caret);
+                        kept.edited(Edit {
+                            start: *caret,
+                            end: *caret + before.len_utf8(),
+                            len: 0,
+                        });
+                    }
+                }
+                kept.read("slides/kpi.tsx", text);
+            };
+        for letter in "<Box gap=".chars().cycle().take(300) {
+            key(&mut kept, &mut text, &mut caret, Some(letter));
+        }
+        // Back over the letters typed and on over the comment before them.
+        for _ in 0..308 {
+            key(&mut kept, &mut text, &mut caret, None);
+        }
+        assert_eq!(kept.edits.len(), 1);
+        let found = said(&text, &kept.within(0..text.len()));
+        for (word, kind) in [
+            ("import", MarkKind::Keyword),
+            ("\"제목만\"", MarkKind::String),
+            ("Box", MarkKind::Tag),
+        ] {
+            assert!(
+                found.contains(&(word.to_string(), kind)),
+                "{word}: {found:?}"
+            );
+        }
+        // The comment the deletion took is left out; the one before it stands.
+        assert!(!found.iter().any(|(t, _)| t.contains('값')));
+        assert!(found.contains(&("// 분기 지표".to_string(), MarkKind::Comment)));
+    }
+
+    #[test]
+    fn marks_read_elsewhere_are_taken_as_a_read_of_the_text() {
+        let mut kept = KeptMarks::of("slides/kpi.tsx", DECK);
+        let mut text = DECK.to_string();
+        text.insert_str(0, "// first\n");
+        kept.edited(Edit {
+            start: 0,
+            end: 0,
+            len: 9,
+        });
+        assert!(kept.stale());
+        let read = SourceMarks::of("slides/kpi.tsx", &text);
+        let before = crate::parse_work();
+        kept.take_read(read);
+        assert_eq!(crate::parse_work(), before);
+        assert!(!kept.stale());
+        assert_eq!(kept, KeptMarks::of("slides/kpi.tsx", &text));
     }
 
     #[test]
