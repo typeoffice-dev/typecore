@@ -42,6 +42,8 @@ pub struct ToolbarButton<'a> {
     dark: bool,
     /// The side of the square the button is drawn as, for a row that holds it.
     square: Option<f32>,
+    /// The height the button is drawn at, its width its own, for a row of that height.
+    height: Option<f32>,
     /// Drawn as a title bar's button: its size, a 16 point icon in the second ink.
     title: bool,
 }
@@ -59,6 +61,7 @@ impl<'a> ToolbarButton<'a> {
             enabled: true,
             dark: false,
             square: None,
+            height: None,
             title: false,
         }
     }
@@ -108,6 +111,14 @@ impl<'a> ToolbarButton<'a> {
     #[must_use]
     pub fn square(mut self, side: f32) -> Self {
         self.square = Some(side);
+        self
+    }
+
+    /// Draws the button `height` points high, as wide as it is otherwise: a row of square
+    /// buttons of that side holds it beside them.
+    #[must_use]
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
         self
     }
 
@@ -202,9 +213,10 @@ impl Widget for ToolbarButton<'_> {
             .then(|| line(ui, &self.text, size_pt, FontFamily::Proportional, color));
         let text_width = galley.as_ref().map_or(0.0, |g| self.gap() + g.size().x);
         let width = (m.toolbar_padding * 2.0 + icon_side + text_width).max(m.toolbar_button_min);
-        let height = match self.dark {
-            true => BUTTON_HEIGHT,
-            false => m.toolbar_button,
+        let height = match (self.height, self.dark) {
+            (Some(height), _) => height,
+            (None, true) => BUTTON_HEIGHT,
+            (None, false) => m.toolbar_button,
         };
         let size = match (self.square, self.title) {
             (Some(side), _) => vec2(side, side),

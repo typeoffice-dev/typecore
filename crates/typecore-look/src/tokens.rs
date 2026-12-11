@@ -100,8 +100,8 @@ pub mod text {
     /// An empty area's notice title and its hint (mockup `.vw-empty h3`, `.vw-empty`).
     pub const NOTICE_TITLE: f32 = 18.0;
     pub const NOTICE_HINT: f32 = 14.0;
-    /// A dialog's heading (mockup `.dlg .dh`).
-    pub const DIALOG_TITLE: f32 = 13.5;
+    /// A dialog's heading, bold (viewer.md 「대화상자 치수」; mockup `.dlg .dh`).
+    pub const DIALOG_TITLE: f32 = 13.0;
     /// An information page's title (viewer.md 「정보 쪽」 시작 쪽).
     pub const PAGE_TITLE: f32 = 24.0;
     /// A dark view's top tools' names (viewer.md 「치수」 발표자 보기 · 위 도구: 이름 12).
@@ -453,6 +453,16 @@ pub mod button {
         icon: IconSize::S14,
         gap: 5.0,
     };
+    /// A dialog's button row's button: the regular button 24 points high and at least
+    /// [`DIALOG_MIN_WIDTH`] wide, as PowerPoint 16.114's dialogs draw 「취소」 and 「확인」
+    /// (viewer.md 「대화상자 치수」 단추 줄, measured).
+    pub const DIALOG: ButtonMetrics = ButtonMetrics {
+        text: super::text::SMALL,
+        padding: (10.0, 3.8),
+        icon: IconSize::S14,
+        gap: 5.0,
+    };
+    pub const DIALOG_MIN_WIDTH: f32 = 70.0;
     /// A message bar's button: the regular button 20 points high (mockup `.msgbar .pbtn`).
     pub const BAR: ButtonMetrics = ButtonMetrics {
         text: super::text::SMALL,
@@ -525,11 +535,30 @@ pub mod dialog {
         spread: 0,
         color: Color32::from_black_alpha(77),
     };
-    /// The space around the heading, the body and the button row.
-    pub const HEADING_MARGIN: Margin = Margin::symmetric(16, 12);
-    pub const BODY_MARGIN: Margin = Margin::symmetric(16, 14);
-    pub const FOOTER_MARGIN: Margin = Margin::symmetric(16, 10);
-    /// The gap between buttons, and between the body's items.
+    /// The heading's height, its title centred in it; with the line under it the title bar is
+    /// 31 high, as PowerPoint 16.114's dialogs draw theirs (viewer.md 「대화상자 치수」, measured).
+    pub const HEADING_HEIGHT: f32 = 30.0;
+    /// The space at the heading's ends: the title stands 20 in.
+    pub const HEADING_MARGIN: Margin = Margin::symmetric(20, 0);
+    /// The space around the body: 20 at its sides and above and below it.
+    pub const BODY_MARGIN: Margin = Margin::same(20);
+    /// The space around the button row: 20 at its ends, 16 above it and 20 below it.
+    pub const FOOTER_MARGIN: Margin = Margin {
+        left: 20,
+        right: 20,
+        top: 16,
+        bottom: 20,
+    };
+    /// The gap between the button row's buttons.
+    pub const FOOTER_BUTTON_GAP: f32 = 12.0;
+    /// At the touch sizes the frame keeps its own spaces, its buttons the touch target high
+    /// (mockup `.vk-win .dlg`): around the heading, the body and the button row, and between
+    /// the row's buttons.
+    pub const TOUCH_HEADING_MARGIN: Margin = Margin::symmetric(16, 14);
+    pub const TOUCH_BODY_MARGIN: Margin = Margin::symmetric(16, 14);
+    pub const TOUCH_FOOTER_MARGIN: Margin = Margin::symmetric(16, 10);
+    pub const TOUCH_FOOTER_BUTTON_GAP: f32 = 8.0;
+    /// The gap between the buttons of a row in the body, and between the body's items.
     pub const BUTTON_GAP: f32 = 8.0;
     pub const BODY_GAP: f32 = 10.0;
 }

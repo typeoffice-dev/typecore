@@ -15,6 +15,9 @@ use typecore_font::FontStyle;
 use typecore_l10n::Language;
 use typecore_look::fonts::{BOLD_FAMILY, SYMBOLS, base_fonts, bold, ui_fonts};
 use typecore_look::palette::Palette;
+use typecore_look::tokens::dialog::{
+    BODY_MARGIN, FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN,
+};
 use typecore_look::tokens::text;
 use typecore_look::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
 use typecore_look::widgets::page::{columns, notice_width, prose_width};
@@ -370,4 +373,34 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
         }
     }
     assert!(missing.is_empty(), "no base face draws: {missing:?}");
+}
+
+/// The dialog frame's chrome is viewer.md 「대화상자 치수」's, measured on PowerPoint 16.114's
+/// dialogs: a 31 title bar (the heading and its line) with a 13 bold title 20 in, a body 20 in
+/// on every side, and a button row 16 under its line, 20 above the box's foot and 20 in, its
+/// buttons 12 apart.
+#[test]
+fn the_dialog_chrome_is_viewer_mds() {
+    assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
+    assert_eq!(text::DIALOG_TITLE, 13.0);
+    assert_eq!((HEADING_MARGIN.left, HEADING_MARGIN.right), (20, 20));
+    assert_eq!(
+        (
+            BODY_MARGIN.left,
+            BODY_MARGIN.right,
+            BODY_MARGIN.top,
+            BODY_MARGIN.bottom
+        ),
+        (20, 20, 20, 20)
+    );
+    assert_eq!(
+        (
+            FOOTER_MARGIN.left,
+            FOOTER_MARGIN.right,
+            FOOTER_MARGIN.top,
+            FOOTER_MARGIN.bottom
+        ),
+        (20, 20, 16, 20)
+    );
+    assert_eq!(FOOTER_BUTTON_GAP, 12.0);
 }
