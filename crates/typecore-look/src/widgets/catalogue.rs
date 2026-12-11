@@ -267,6 +267,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: ".bs-page with its summary column, as wide as --side-max",
     },
     CatalogueEntry {
+        widget: "ListOption",
+        parts: &[],
+        mockup: "the rows of 「언어」's list (.dlg .rows > div) and of 「재구성한 쇼」's lists",
+    },
+    CatalogueEntry {
         widget: "Label",
         parts: &["Tone"],
         mockup: "the frames' text spans: .vw-fc, .notes, .vw-nl",
