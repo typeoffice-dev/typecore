@@ -136,3 +136,8 @@ code_block
 branch_fork
 shape_union
 star_settings
+arrow_up
+arrow_down
+slide_hide
+timer
+mic
