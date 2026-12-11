@@ -282,7 +282,8 @@ pub enum Event<P> {
     Waiting,
     Failed(SessionError),
     Variant(VariantSelection),
-    Done(RequestId),
+    /// The job asked with `id` ran: what it returned, and what the session holds after it.
+    Done { id: RequestId, result: Result<(), SessionError>, after: After },
     /// What the product's own jobs report (TypeSlides: hidden slides, ink, unsaved ink, a
     /// dropped signature, an unverified package).
     Product(Box<dyn Any + Send>),
@@ -293,6 +294,12 @@ pub enum Event<P> {
 
 TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `SessionThread::run(id, Job)`으로 보내는 작업이고, 세션은 그 결과를
 `Event::Product`로 보고한다.
+
+작업의 응답 `Done`은 작업이 끝난 뒤의 세션 상태 `After`를 담는다. 세션 스레드는 작업 전후의 빌드 번호(`Session::build_number`)를
+비교해 세션이 빌드했는지(`Ran::Built`, `Ran::Nothing`)를 판정하고, 실행 취소 기록(`HistoryMark`)과 파일 변경 위치(`FilesMark`)를
+함께 읽는다. 빌드했으면 작업의 성공 여부와 관계없이 그 빌드의 스냅샷(`Event::Built`)을 한 번 보내고, 빌드하지 않았으면 보내지
+않는다. 작업 중의 빌드 진행은 스레드가 쥔 `BuildProgress`에 기록되므로(`Session::follow_builds`), 첫 빌드와 같은
+`SessionThread::build_state`로 읽는다.
 
 빌드한 문서의 검사(`typecore-lang`의 `Checker`)도 나누어 실행할 수 있다. 빌드 단위를 읽는 제품의 검사 단계(`CheckSource::begin`,
 `ProductCheck::terms`)는 future를 돌려주고, 이 future는 빌드 단위를 읽는 사이마다 `Pending`을 돌려주어 다음 단계를 언제 실행할지

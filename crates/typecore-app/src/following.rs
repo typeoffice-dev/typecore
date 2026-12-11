@@ -28,7 +28,7 @@ use egui::Context;
 use typecore_l10n::{Args, Message};
 use typecore_package::Unlocking;
 use typecore_session::SourceState;
-use typecore_session::{Event, OpenError, Opener, SessionThread};
+use typecore_session::{Event, OpenError, Opener, Ran, SessionThread};
 
 use crate::App;
 use crate::hooks::AppHooks;
@@ -223,8 +223,10 @@ pub trait FollowingCore: AppHooks {
                     }
                 }
                 Event::Product(product) => self.product_event(product),
-                // A job this window asked: the build that follows is its own.
-                Event::Done { result, .. } => self.app_mut().own_build = result.is_ok(),
+                // A job this window asked: the build that follows it, when one does, is its
+                // own. A job that built nothing is followed by none, so the next build is a
+                // change from outside.
+                Event::Done { after, .. } => self.app_mut().own_build = after.ran == Ran::Built,
                 // A variant this window picked is no change from outside either.
                 Event::Variant(_) => self.app_mut().own_build = true,
                 Event::Waiting => self.app_mut().refresh.waiting = true,
