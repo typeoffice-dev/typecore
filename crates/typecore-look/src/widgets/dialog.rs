@@ -7,6 +7,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
+use super::logo::paint_logo;
 use super::{Button, Label};
 use crate::Look;
 use crate::fonts::bold;
@@ -227,11 +228,20 @@ impl<'a> Dialog<'a> {
             // and at the pointer sizes its message and its buttons stand at the alert's own
             // places (viewer.md 「대화상자 치수」 알림).
             let alert = self.kind == DialogKind::Alert;
+            let icon = look.app_icon();
             let chrome = match (alert, form.touch()) {
-                (true, false) => Chrome::Alert,
+                (true, false) => Chrome::Alert {
+                    icon: icon.is_some(),
+                },
                 (_, true) => Chrome::Touch,
                 (false, false) => Chrome::Pointer,
             };
+            // The app's own icon stands above an alert's message, where PowerPoint's alerts
+            // draw theirs; with no icon the message starts at the top and no band is left.
+            if let (Chrome::Alert { icon: true }, Some(svg)) = (chrome, icon) {
+                let at = ui.max_rect().min + Vec2::splat(ALERT_ICON_AT);
+                paint_logo(ui, svg, Rect::from_min_size(at, Vec2::splat(ALERT_ICON)));
+            }
             let title = &self.title;
             let body = |ui: &mut Ui| {
                 if alert {
@@ -361,11 +371,11 @@ pub fn list_height(ui: &Ui, below: f32, least: f32, otherwise: f32) -> f32 {
 }
 
 /// Which spaces a dialog's frame keeps: a dialog's at the pointer sizes, an alert's at the
-/// pointer sizes, or the touch sizes' own.
+/// pointer sizes (with the app's icon above its message, or none), or the touch sizes' own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Chrome {
     Pointer,
-    Alert,
+    Alert { icon: bool },
     Touch,
 }
 
@@ -373,7 +383,11 @@ enum Chrome {
 fn body_frame<R>(ui: &mut Ui, chrome: Chrome, body: impl FnOnce(&mut Ui) -> R) -> R {
     let margin = match chrome {
         Chrome::Pointer => BODY_MARGIN,
-        Chrome::Alert => ALERT_MESSAGE_MARGIN,
+        Chrome::Alert { icon: true } => ALERT_MESSAGE_MARGIN,
+        Chrome::Alert { icon: false } => Margin {
+            top: ALERT_MESSAGE_TOP_WITHOUT_ICON,
+            ..ALERT_MESSAGE_MARGIN
+        },
         Chrome::Touch => TOUCH_BODY_MARGIN,
     };
     Frame::new()
@@ -399,7 +413,7 @@ fn footer(
     let mut pressed = None;
     let (margin, gap) = match chrome {
         Chrome::Pointer => (FOOTER_MARGIN, FOOTER_BUTTON_GAP),
-        Chrome::Alert => (ALERT_FOOTER_MARGIN, ALERT_BUTTON_GAP),
+        Chrome::Alert { .. } => (ALERT_FOOTER_MARGIN, ALERT_BUTTON_GAP),
         Chrome::Touch => (TOUCH_FOOTER_MARGIN, TOUCH_FOOTER_BUTTON_GAP),
     };
     Frame::new().inner_margin(margin).show(ui, |ui| {
@@ -411,7 +425,7 @@ fn footer(
                 Button::secondary(look, b.text.clone())
             };
             let widget = match chrome {
-                Chrome::Alert => widget.in_alert(),
+                Chrome::Alert { .. } => widget.in_alert(),
                 Chrome::Pointer | Chrome::Touch => widget.in_dialog(),
             };
             if widget.enabled(b.enabled).ui(ui).clicked() {
@@ -421,7 +435,7 @@ fn footer(
         match (stacked, chrome) {
             // Each button in a column of its part of the row, laid out justified so the button
             // is as wide as its part.
-            (false, Chrome::Alert) => {
+            (false, Chrome::Alert { .. }) => {
                 let count = buttons.len().max(1) as f32;
                 let part = (ui.available_width() - gap * (count - 1.0)) / count;
                 let row = vec2(ui.available_width(), 0.0);
