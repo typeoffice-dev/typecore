@@ -3119,3 +3119,36 @@ fn a_warning_line_wraps_and_reads_as_its_sentence() {
         .or_else(|| node.accesskit_node().value());
     assert!(read.is_some_and(|l| l.contains("Pretendard")));
 }
+
+/// An alert has no heading: its title is its body's text, above its buttons, and still names
+/// the dialog.
+#[test]
+fn an_alert_draws_its_title_as_its_text_and_no_heading() {
+    let draw = |kind: DialogKind| {
+        let mut h = harness(800.0, 420.0, 1.0, move |ui, s| {
+            let (look, l10n) = (&s.look, &s.l10n);
+            Dialog::new(look, egui::Id::unique("alert"), copy(l10n, "w-export"))
+                .kind(kind)
+                .button(DialogButton::primary(copy(l10n, "w-export-button")))
+                .show(ui.ctx(), |_| {});
+        });
+        h.run();
+        let dialog = h.get_by_role_and_label(Role::Dialog, "PDF로 내보내기");
+        let text = dialog.get_by_label("PDF로 내보내기").rect();
+        let button = dialog
+            .get_by_role_and_label(Role::Button, "내보내기")
+            .rect();
+        (dialog.rect(), text, button)
+    };
+    let (alert, alert_text, alert_button) = draw(DialogKind::Alert);
+    let (question, question_text, _) = draw(DialogKind::Question);
+    assert!(alert_text.bottom() <= alert_button.top());
+    assert!(
+        alert.height() < question.height(),
+        "no heading and separator: {alert:?} against {question:?}"
+    );
+    assert!(
+        alert_text.height() < question_text.height(),
+        "body text, not the heading's size"
+    );
+}
