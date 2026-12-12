@@ -98,6 +98,10 @@ pub struct Work {
     /// Elements the JSX runtime walked to make the calls of the modules an edit ran again in
     /// the tree it kept; an element holding none of them is passed over unwalked.
     pub elements_walked: u64,
+    /// Entries of lists of children the JSX runtime looked at to make the calls of the
+    /// modules an edit ran again in the tree it kept; a long list is looked at only where its
+    /// index places an element that may hold one of those calls.
+    pub entries_scanned: u64,
     /// Units built from an evaluated tree and laid out.
     pub builds: u64,
     /// Font files under `fonts/` and embedded font parts read and parsed, by the builds and by
@@ -945,6 +949,7 @@ impl Memo {
             elements_read: reuse.elements_read,
             elements_made: reuse.elements_made,
             elements_walked: reuse.elements_walked,
+            entries_scanned: reuse.entries_scanned,
             pictures_corrected: bakes.map_or(0, |b| b.computed()),
             pictures_previewed: bakes.map_or(0, |b| b.previewed()),
             ..self.work

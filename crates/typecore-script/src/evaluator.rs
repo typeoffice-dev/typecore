@@ -43,6 +43,9 @@ const EVALUATION_GLOBAL: &str = "__tcEvaluation";
 const CALLS_GLOBAL: &str = "__tcElementsMade";
 /// The global answering the elements the JSX runtime has walked to make calls again in a tree.
 const WALKED_GLOBAL: &str = "__tcElementsWalked";
+/// The global answering the entries of lists of children the JSX runtime has looked at to make
+/// calls again in a tree.
+const SCANNED_GLOBAL: &str = "__tcEntriesScanned";
 
 /// The source bytes of superseded module instances a kept engine may hold whatever the document's
 /// size, so a small document is not started anew every few edits.
@@ -70,6 +73,9 @@ pub(crate) struct Live {
     calls: u64,
     /// Elements the JSX runtime walked to make calls again, by the relinks so far.
     walked: u64,
+    /// Entries of lists of children the JSX runtime looked at to make calls again, by the
+    /// relinks so far.
+    scanned: u64,
     /// The entry specifier the tree the runtime holds in its relinked global stands for: the
     /// entry module's own export is older, its imports bound to modules run again since.
     relinked: Option<String>,
@@ -140,6 +146,7 @@ impl Live {
             read: 0,
             calls: 0,
             walked: 0,
+            scanned: 0,
             relinked: None,
             last: None,
         };
@@ -242,6 +249,7 @@ impl Live {
             read,
             calls,
             walked,
+            scanned,
             last,
             ..
         } = self;
@@ -330,6 +338,12 @@ impl Live {
             if let Some(count) = count {
                 *walked = count.call(()).catch(&ctx).map_err(|e| thrown(&ctx, e))?;
             }
+            let count: Option<Function> = globals
+                .get(SCANNED_GLOBAL)
+                .map_err(|e| ScriptError::Engine(e.to_string()))?;
+            if let Some(count) = count {
+                *scanned = count.call(()).catch(&ctx).map_err(|e| thrown(&ctx, e))?;
+            }
             Ok(Some(evaluated))
         });
         match out {
@@ -400,6 +414,10 @@ pub struct Reuse {
     /// it kept, by the evaluations that relinked it; an element made before every call made
     /// again, or holding none of them, is passed over unwalked.
     pub elements_walked: u64,
+    /// Entries of lists of children the JSX runtime looked at to make the calls of the
+    /// modules run again in the tree it kept, by the evaluations that relinked it; a long list
+    /// is looked at only where its index places an element that may hold one of those calls.
+    pub entries_scanned: u64,
     /// Spare engines taken in place of the kept one ([`Evaluator::take_spare`]).
     pub spares: u64,
 }
@@ -594,7 +612,7 @@ impl Evaluator {
         if let Some(mut live) = live.filter(|_| fits)
             && let Some(given) = given
         {
-            let (read, calls, walked) = (live.read, live.calls, live.walked);
+            let (read, calls, walked, scanned) = (live.read, live.calls, live.walked, live.scanned);
             let relinked = if again.is_empty() {
                 live.relink(given, changed)
             } else {
@@ -611,6 +629,7 @@ impl Evaluator {
                     self.reuse.elements_read += live.read - read;
                     self.reuse.elements_made += live.calls - calls;
                     self.reuse.elements_walked += live.walked - walked;
+                    self.reuse.entries_scanned += live.scanned - scanned;
                     self.reuse.kept += 1;
                     self.reuse.relinked += 1;
                     self.reuse.modules_rerun += rerun as u64;
