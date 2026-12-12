@@ -25,6 +25,15 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
   나뉜다. 프레젠테이션의 코드는 `layout-unknown`, `placeholder-unpaired`, `layout-off-slide`, `plan-slide-missing`,
   `plan-slide-unplanned`, `morph-unpaired`, `deck-types-stale`, `slide-title-missing`, `slide-title-duplicate`, `kit-invalid`다.
   `Registry::code`는 공유 코드와 제품의 코드에서 행을 찾는다. `Code::ALL`의 순서는 설계 표의 순서 그대로다.
+- 수정안: `Fix{kind, args, title, edits, applicability}`. `kind`는 수정안 종류(`FixKind`)이고 kebab-case 식별자 하나로 전달한다.
+  공유 기계 장치가 만드는 종류는 `CORE_FIX_KINDS`이고 문구는 `typecore-registry`의 `strings/<언어>/fixes.ftl`(`fix-<종류>`)에
+  둔다. 프레젠테이션이 더하는 종류(`write-component`, `write-deck-types`)는 `typeslides_doc::fix_kinds::PRESENTATION_FIX_KINDS`이고
+  문구는 `typeslides-doc`의 `strings/`에 둔다. `args`는 문구의 자리에 들어갈 원문 값이고, `title`은 종류의 영어 문구에 `args`를
+  채운 파생 값으로 `Fix::new`가 만든다. 다른 언어로 보이는 쪽은 `Fix::title_in`으로 문구를 만든다. 생산자마다 시험이
+  `kind_problems`로 모든 종류의 문구가 지원 언어마다 있는지 확인한다.
+- 빌더가 직접 만드는 문구는 `typecore_model::language::Catalog`의 자원이다. 문구는 `{ $이름 }` 자리를 둘 수 있고
+  `Catalog::fill`이 채운다. 답이 한 언어의 문장을 담지 않도록, 문구를 돌려주는 훅은 메시지와 그 값(`Said`)을 돌려주고 읽는 쪽이
+  보이는 언어로 만든다(`Said::text`). 같은 파일은 Fluent 자원으로도 읽히므로 앱은 같은 문구를 자기 지역화로 보인다(`Catalog::sources`).
 - 패키지 이름: `@typeslides/components`(`exports`: `.`, `./primitives/*`, `./preserved`, JSX 런타임)와 `@typeslides/library`. 두 이름은
   `typeslides_author`의 `RUNTIME_SOURCE`, `LIBRARY_SOURCE`, 잉크 편집의 `CONTENT_PART_MODULE`, `PRESERVED_MODULE`, `typeslides-script`의
   모듈 적재, `typeslides-registry`의 선언 생성(생성 타입 `TypeSlidesElements`, `TypeSlidesElement`, `TypeSlidesNode`, `TypeSlidesText`),

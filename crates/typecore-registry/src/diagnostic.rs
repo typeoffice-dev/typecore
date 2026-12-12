@@ -3,6 +3,7 @@
 //! layout report. The CLI, the language server and MCP serialize this record as it is.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -10,7 +11,9 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 
 use typecore_model::facets::{FacetViolation, Facets, Kind as FacetKind};
+use typecore_model::language::Language;
 
+use crate::fix_kind::FixKind;
 use crate::node::{ElementPath, Node, Shared, Source};
 
 /// How much a diagnostic stops: an `Error` keeps the deck from being built.
@@ -349,13 +352,61 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// A fix: the source edits that make it and whether it may be applied unasked.
+/// A fix: what it does (its kind and the values the kind's text names), the source edits that
+/// make it and whether it may be applied unasked. `title` is derived: the kind's English text
+/// with the values, made when the fix is, so the record reads alone; a reader that shows the
+/// fix in another language makes its text from `kind` and `args`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Fix {
-    /// What the fix does, in a few words.
-    pub title: String,
+    /// What the fix does.
+    pub kind: FixKind,
+    /// The values the kind's text names, by name: source text shown as written (a prop's name,
+    /// a value, a path).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub args: BTreeMap<String, String>,
+    /// Derived: the kind's English text with `args`.
+    title: String,
     pub edits: Vec<SourceEdit>,
     pub applicability: Applicability,
+}
+
+impl Fix {
+    /// The fix of `kind` with the values `args`, made by `edits`.
+    #[must_use]
+    pub fn new(
+        kind: FixKind,
+        args: &[(&str, &str)],
+        edits: Vec<SourceEdit>,
+        applicability: Applicability,
+    ) -> Self {
+        Fix {
+            kind,
+            args: args
+                .iter()
+                .map(|(n, v)| ((*n).to_string(), (*v).to_string()))
+                .collect(),
+            title: kind.text(Language::English, args),
+            edits,
+            applicability,
+        }
+    }
+
+    /// What the fix does, in English: the record's `title`.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// What the fix does, in `language`.
+    #[must_use]
+    pub fn title_in(&self, language: Language) -> String {
+        let args: Vec<(&str, &str)> = self
+            .args
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        self.kind.text(language, &args)
+    }
 }
 
 /// The JSX element a diagnostic is about.

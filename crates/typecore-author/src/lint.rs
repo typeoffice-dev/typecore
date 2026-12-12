@@ -25,7 +25,7 @@ use oxc::diagnostics::Severity;
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType, Span};
 use typecore_registry::{
-    Applicability, Code, Diagnostic, Fix, ProductComponents, Source, SourceEdit,
+    Applicability, Code, Diagnostic, Fix, FixKind, ProductComponents, Source, SourceEdit,
 };
 
 use crate::position;
@@ -519,11 +519,12 @@ impl Lint<'_> {
                 .actual(specifier)
                 .expected([resolved.to_string()])
                 .at(Some(self.at(span)))
-                .fix(Fix {
-                    title: "import the package by its name".to_string(),
-                    edits: vec![edit],
-                    applicability: Applicability::MachineApplicable,
-                }),
+                .fix(Fix::new(
+                    FixKind::IMPORT_BY_NAME,
+                    &[],
+                    vec![edit],
+                    Applicability::MachineApplicable,
+                )),
             );
         }
         if import_in_scope(self.path, specifier, self.components) {

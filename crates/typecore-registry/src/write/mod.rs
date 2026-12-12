@@ -21,6 +21,7 @@ use crate::authored::AuthoredNumbers;
 use crate::diagnostic::{
     Applicability, Code, Diagnostic, Fix, Site, nearest, value_range, wrap_edits,
 };
+use crate::fix_kind::FixKind;
 use crate::keys::{is_shape_number, kebab, key_is_shape_number};
 use crate::node::{Child, ElementPath, Node, Prop, Source};
 use crate::profile::{Profile, Profiles};

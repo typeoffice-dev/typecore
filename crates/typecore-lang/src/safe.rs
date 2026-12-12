@@ -64,12 +64,11 @@ fn judge(
     d: &Diagnostic,
     fix: &Fix,
 ) -> FixResult {
+    let mut offered = fix.clone();
+    offered.applicability = Applicability::MaybeIncorrect;
     let mut result = FixResult {
         diagnostic: d.clone(),
-        fix: Fix {
-            applicability: Applicability::MaybeIncorrect,
-            ..fix.clone()
-        },
+        fix: offered,
         applied: false,
         differences: Vec::new(),
         brought_in: Vec::new(),

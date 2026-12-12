@@ -30,7 +30,7 @@ use typecore_data::{
 use typecore_model::assets::{AssetError, AssetId, DocumentFiles};
 use typecore_registry::diagnostic::nearest;
 use typecore_registry::product::ProductComponents;
-use typecore_registry::{Applicability, Code, Diagnostic, Fix, Source, SourceEdit};
+use typecore_registry::{Applicability, Code, Diagnostic, Fix, FixKind, Source, SourceEdit};
 use typecore_script::Host;
 
 use crate::is_module;
@@ -407,14 +407,18 @@ fn choices(
     module: &str,
     at: &Arg<String>,
     choices: &[String],
-    title: impl Fn(&str) -> String,
+    kind: FixKind,
+    name: &str,
 ) -> Vec<Fix> {
     choices
         .iter()
-        .map(|c| Fix {
-            title: title(c),
-            edits: vec![texts.edit(module, &at.range, quoted(c))],
-            applicability: Applicability::MaybeIncorrect,
+        .map(|c| {
+            Fix::new(
+                kind,
+                &[(name, c)],
+                vec![texts.edit(module, &at.range, quoted(c))],
+                Applicability::MaybeIncorrect,
+            )
         })
         .collect()
 }
@@ -510,7 +514,7 @@ fn problem_diagnostic(
                 && !matches!(data, Data::Json(_))
             {
                 let fixed: Vec<String> = near.iter().map(|c| rewrite(c)).collect();
-                d.fixes = choices(texts, module, w, &fixed, |c| format!("read {c}"));
+                d.fixes = choices(texts, module, w, &fixed, FixKind::READ_INSTEAD, "choice");
             }
             d
         }
@@ -530,7 +534,7 @@ fn problem_diagnostic(
             ));
             d.actual = Some(name.clone());
             if let Some(l) = literal {
-                d.fixes = choices(texts, module, l, &near, |c| format!("read the column {c}"));
+                d.fixes = choices(texts, module, l, &near, FixKind::READ_COLUMN, "column");
             }
             d
         }
@@ -587,7 +591,14 @@ fn handle_diagnostic(
             .expected(near.clone())
             .at(Some(at));
             d.actual = Some(path.clone());
-            d.fixes = choices(texts, module, &handle.path, &near, |c| format!("read {c}"));
+            d.fixes = choices(
+                texts,
+                module,
+                &handle.path,
+                &near,
+                FixKind::READ_INSTEAD,
+                "choice",
+            );
             Some(d)
         }
         Loaded::Failed(DataError::Encoding { message }) => {
@@ -616,11 +627,12 @@ fn handle_diagnostic(
                             format!(", {{ encoding: {} }}", quoted(e)),
                         ),
                     };
-                    Fix {
-                        title: format!("read {path} as {e}"),
-                        edits: vec![edit],
-                        applicability: Applicability::MaybeIncorrect,
-                    }
+                    Fix::new(
+                        FixKind::READ_AS_ENCODING,
+                        &[("path", path), ("encoding", e)],
+                        vec![edit],
+                        Applicability::MaybeIncorrect,
+                    )
                 })
                 .collect();
             Some(d)

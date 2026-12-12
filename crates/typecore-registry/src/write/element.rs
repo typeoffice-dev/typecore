@@ -553,11 +553,12 @@ impl Writer<'_> {
         if let Some(source) = &n.source {
             for w in &wrappers {
                 if let Some(edits) = wrap_edits(source, w) {
-                    d = d.fix(Fix {
-                        title: format!("wrap it in {w}"),
+                    d = d.fix(Fix::new(
+                        FixKind::WRAP_IN,
+                        &[("wrapper", w)],
                         edits,
-                        applicability: Applicability::MaybeIncorrect,
-                    });
+                        Applicability::MaybeIncorrect,
+                    ));
                 }
             }
         }
