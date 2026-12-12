@@ -12,9 +12,9 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
+use super::disclosure::{Disclosure, tree_item};
 use super::list_option::paint_name;
 use crate::Look;
-use crate::icons::{Icon, IconSize};
 use crate::palette::colors;
 use crate::tokens::LINE_WIDTH;
 use crate::tokens::dialog::{
@@ -296,39 +296,14 @@ impl<'a> Outline<'a> {
                 at,
                 vec2(OUTLINE_DISCLOSURE_WIDTH, OUTLINE_DISCLOSURE_HEIGHT),
             );
-            let toggle = ui.interact(disclosure, response.id.with("disclosure"), Sense::click());
-            let side = f32::from(IconSize::S12.points());
-            let chevron = match open {
-                true => Icon::ChevronDown,
-                false => Icon::ChevronRight,
-            };
-            self.look.paint_icon(
-                ui,
-                chevron,
-                IconSize::S12,
-                disclosure.center() - Vec2::splat(side / 2.0),
-                paint.1,
-                true,
-            );
-            let named = text.to_owned();
-            toggle.widget_info(move || {
-                WidgetInfo::labeled(Role::DisclosureTriangle, true, named.clone())
-            });
-            ui.ctx()
-                .accesskit_node_builder(toggle.id, |node| node.set_expanded(open));
-            if toggle.clicked() {
+            if Disclosure::new(self.look, text, open, disclosure, paint.1)
+                .show(ui, response.id.with("disclosure"))
+            {
                 answer = Some(OutlineAnswer::Opened(top, !open));
             }
         }
-        let read = text.to_owned();
-        response.widget_info(move || WidgetInfo::selected(Role::TreeItem, true, on, &read));
-        let open = self.is_open(top);
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_level(usize::from(level) + 1);
-            if group {
-                node.set_expanded(open);
-            }
-        });
+        let open = group.then(|| self.is_open(top));
+        tree_item(ui, &response, text, on, usize::from(level), open);
         // A press on the row chooses it, a second press too: a double press neither opens a
         // group nor confirms the dialog (PowerPoint 16.114, measured).
         if answer.is_none() && response.clicked() {

@@ -2581,7 +2581,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ("dialog", &["Dialog", "TextField", "Checkbox"]),
     ("alert", &["Dialog", "Button", "Label"]),
     ("list_options", &["ListOption"]),
-    ("outline", &["Outline"]),
+    ("outline", &["Outline", "Disclosure"]),
     ("menus", &["menu_frame", "MenuItem", "menu_separator"]),
     ("context_menu", &["context_menu", "MenuItem", "menu_frame"]),
     (
