@@ -65,6 +65,10 @@ impl SlideText<'_> {
     /// body into the next (two shapes' words are not one sentence however
     /// the page orders them), nor a line break or a paragraph's end, and a
     /// table's cells are searched where the table draws them, row by row.
+    /// A field's words (a slide number, a date) are not searched: an
+    /// occurrence holding one of them is no occurrence (PowerPoint 16.114,
+    /// measured: 「1」 and 「world 1」 are not found where a slide number
+    /// field draws the 1).
     #[must_use]
     pub fn search(&self, query: &str) -> Vec<SearchHit> {
         let wanted: Vec<char> = query.chars().collect();
@@ -80,7 +84,8 @@ impl SlideText<'_> {
                     .iter()
                     .zip(&wanted)
                     .all(|(a, b)| same_letter(*a, *b))
-                    && unbroken(&p.boxes[at..at + wanted.len()]);
+                    && unbroken(&p.boxes[at..at + wanted.len()])
+                    && !p.boxes[at..at + wanted.len()].iter().any(|b| b.field);
                 if !found {
                     at += 1;
                     continue;

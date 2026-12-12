@@ -42,7 +42,7 @@ impl EditState {
                 out.extend(words.end(Trigger::Click));
                 if cell == words.cell {
                     // A click inside linked text puts the caret at its nearer edge.
-                    let spans = linked::spans_of(&self.linked, &words.key, cell);
+                    let spans = linked::spans_of(&self.linked, &words.key, cell, Some(body.body()));
                     words.place(linked::out_of(&spans, pos, None), modifiers.shift);
                 } else {
                     *words = Words::at(words.key.clone(), cell, pos);

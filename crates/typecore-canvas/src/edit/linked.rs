@@ -4,9 +4,14 @@
 //! run of them as one piece, a click inside one puts the caret at its nearer edge, and a
 //! deletion that reaches into one takes the whole run, which the owner then refuses with its
 //! reason. The overlay marks each run ([`crate::Overlay::linked`]).
+//!
+//! A field's words (a slide number, a date: a run `<a:fld>` writes) are one piece the same way:
+//! the caret steps over them, a click or a drag inside them stands at their nearer edge, and a
+//! deletion that reaches into them takes them whole. They carry no mark and no refusal; the
+//! body says where they are ([`EditBody::fields`]).
 
 use typecore_draw::NodeKey;
-use typecore_text::editing::{TextPos, TextSpan};
+use typecore_text::editing::{EditBody, TextPos, TextSpan};
 
 /// What linked text is linked to, which picks its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -31,16 +36,19 @@ pub struct LinkedText {
     pub label: String,
 }
 
-/// The runs of `linked` in the words of the element `key` (its table cell `cell`).
+/// The pieces the caret steps over in the words of the element `key` (its table cell `cell`):
+/// the runs of `linked` there and the fields of `body`, the words as drawn.
 pub(crate) fn spans_of(
     linked: &[LinkedText],
     key: &NodeKey,
     cell: Option<(usize, usize)>,
+    body: Option<&EditBody>,
 ) -> Vec<TextSpan> {
     linked
         .iter()
         .filter(|l| l.key == *key && l.cell == cell)
         .map(|l| l.range)
+        .chain(body.into_iter().flat_map(|b| b.fields().iter().copied()))
         .collect()
 }
 
