@@ -23,6 +23,7 @@ pub(crate) fn hover<P: LspProduct>(
     p: HoverParams,
 ) -> Result<Option<Hover>, (ErrorCode, String)> {
     let pos = p.text_document_position_params;
+    let language = server.language();
     let Some(at) = at(server, &pos.text_document.uri, pos.position) else {
         return Ok(None);
     };
@@ -51,6 +52,7 @@ pub(crate) fn hover<P: LspProduct>(
     else {
         return Ok(None);
     };
+    let lines: Vec<String> = lines.iter().map(|l| l.text(language)).collect();
     Ok(Some(Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
@@ -68,6 +70,7 @@ pub(crate) fn inlay_hints<P: LspProduct>(
     frames: bool,
 ) -> Result<Option<Vec<InlayHint>>, (ErrorCode, String)> {
     let product = Arc::clone(&server.product);
+    let language = server.language();
     let Some((root, path)) = server.locate(&p.text_document.uri) else {
         return Ok(None);
     };
@@ -105,7 +108,7 @@ pub(crate) fn inlay_hints<P: LspProduct>(
             let end = r.children.as_ref().map_or(r.range.end, |c| c.start);
             out.push(InlayHint {
                 position: lines.position(&text, end),
-                label: InlayHintLabel::String(label),
+                label: InlayHintLabel::String(label.text(language)),
                 kind: None,
                 text_edits: None,
                 tooltip: None,
@@ -147,7 +150,12 @@ pub(crate) fn code_lenses<P: LspProduct>(
     p: CodeLensParams,
 ) -> Result<Option<Vec<CodeLens>>, (ErrorCode, String)> {
     let product = Arc::clone(&server.product);
+    let language = server.language();
     let (commands, argument) = product.lenses();
+    let commands: Vec<(String, &str)> = commands
+        .iter()
+        .map(|(title, command)| (title.text(language), *command))
+        .collect();
     let page = product.lang().page_component();
     let Some((root, path)) = server.locate(&p.text_document.uri) else {
         return Ok(None);
@@ -176,11 +184,11 @@ pub(crate) fn code_lenses<P: LspProduct>(
         args.insert("root".into(), root_text.clone().into());
         args.insert(argument.into(), key.into());
         let args = serde_json::Value::Object(args);
-        for &(title, command) in commands {
+        for (title, command) in &commands {
             out.push(CodeLens {
                 range,
                 command: Some(Command::new(
-                    title.to_string(),
+                    title.clone(),
                     command.to_string(),
                     Some(vec![args.clone()]),
                 )),

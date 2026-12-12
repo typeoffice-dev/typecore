@@ -9,6 +9,7 @@ use typecore_doc::Changed;
 use typecore_doc::{Built, DocumentFaces, Files};
 use typecore_font::AppFonts;
 use typecore_lang::{ProductLang, Run};
+use typecore_model::language::Said;
 use typecore_registry::Diagnostic;
 
 use super::complete::{ChildOption, ProductCompletion};
@@ -120,7 +121,8 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     /// `diagnostics`.
     fn history(&self, layout: &Self::Layout, diagnostics: &[Arc<Diagnostic>]) -> Self::History;
     /// The hover of the element named `name` whose tag starts at `file:line:column`, as
-    /// Markdown paragraphs; none where the layout report holds no element there.
+    /// Markdown paragraphs made in the client's language; none where the layout report holds
+    /// no element there.
     fn hover(
         &self,
         layout: &Self::Layout,
@@ -128,10 +130,10 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
         file: &str,
         line: u32,
         column: u32,
-    ) -> Option<Vec<String>>;
+    ) -> Option<Vec<Said>>;
     /// The inlay label after the opening tag of the element whose tag starts at
     /// `file:line:column` (`12 × 3.2 cm · 3 lines`).
-    fn inlay(&self, layout: &Self::Layout, file: &str, line: u32, column: u32) -> Option<String>;
+    fn inlay(&self, layout: &Self::Layout, file: &str, line: u32, column: u32) -> Option<Said>;
     /// The component a tag of the product's package names; none for a tag that names none.
     fn component_named(&self, tag: &str) -> Option<String>;
     /// What `component` takes as its children where its element children are already the
@@ -139,6 +141,8 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     fn child_options(&self, component: &str, siblings: &[String]) -> Option<ChildOptions>;
     /// Where a tier's components sort among the children offered, first lowest.
     fn tier_rank(&self, tier: &str) -> u8;
+    /// The name a completion's detail gives the tier `tier`.
+    fn tier_name(&self, tier: &str) -> Said;
     /// The snippet and import of the component `name` offered at a child position.
     fn tag_snippet(&self, name: &str) -> Option<TagSnippet>;
     /// The fields of the object at `path` (a prop, then keys) of `component`'s props; none
@@ -152,5 +156,5 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     fn server_requests(&self) -> &[ServerRequest<Self>];
     /// The code lenses over each page element of a module: their titles and command ids, and
     /// the name the page's key goes by in their argument.
-    fn lenses(&self) -> (&'static [(&'static str, &'static str)], &'static str);
+    fn lenses(&self) -> (Vec<(Said, &'static str)>, &'static str);
 }
