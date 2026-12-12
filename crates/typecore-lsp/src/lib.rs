@@ -62,6 +62,7 @@ use typecore_doc::DocumentFaces;
 use typecore_doc::Files;
 use typecore_font::AppFonts;
 use typecore_lang::QueryError;
+use typecore_model::language::{Catalog, Language};
 use typecore_registry::Diagnostic;
 
 pub use complete::{ChildOption, ChildrenAt, CompletionContext, ProductCompletion};
@@ -168,6 +169,16 @@ impl From<ProtocolError> for ServeError {
     }
 }
 
+static LSP_WORDS: Catalog = Catalog::new(
+    &[include_str!("../strings/en/lsp.ftl")],
+    &[include_str!("../strings/ko/lsp.ftl")],
+);
+
+/// The server's own words (`strings/<tag>/lsp.ftl`), made in the client's language.
+pub fn lsp_words() -> &'static Catalog {
+    &LSP_WORDS
+}
+
 /// The client settings the server reads (under the product's settings section).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -214,6 +225,11 @@ pub fn serve_product<P: LspProduct>(
         .as_ref()
         .and_then(|v| serde_json::from_value::<Settings>(v.clone()).ok())
         .unwrap_or_default();
+    let language = init
+        .locale
+        .as_deref()
+        .and_then(Language::from_tag)
+        .unwrap_or_default();
     let result = serde_json::json!({
         "capabilities": capabilities(&product),
         "serverInfo": { "name": product.server_name(), "version": product.server_version() },
@@ -226,6 +242,7 @@ pub fn serve_product<P: LspProduct>(
         product: Arc::new(product),
         options,
         settings,
+        language,
         decks: BTreeMap::new(),
         events,
     };
@@ -293,11 +310,19 @@ pub struct Server<'c, P: LspProduct> {
     pub(crate) product: Arc<P>,
     options: Options,
     settings: Settings,
+    /// The language the server's words are made in: the client's (`initialize`'s `locale`),
+    /// English when the builder holds no text in it.
+    language: Language,
     pub(crate) decks: BTreeMap<PathBuf, Deck<P>>,
     events: Sender<Event<P>>,
 }
 
 impl<P: LspProduct> Server<'_, P> {
+    /// The language the server's words are made in.
+    pub fn language(&self) -> Language {
+        self.language
+    }
+
     /// The root folders of the documents the server holds.
     pub fn roots(&self) -> Vec<PathBuf> {
         self.decks.keys().cloned().collect()
@@ -599,5 +624,15 @@ mod earlier_names {
             Some(&serde_json::json!({ "fonts": "b" }))
         );
         assert_eq!(settings_section(&both, "other", &[]), None);
+    }
+}
+
+#[cfg(test)]
+mod words {
+    use super::lsp_words;
+
+    #[test]
+    fn the_servers_words_are_whole_in_every_language() {
+        assert_eq!(lsp_words().problems(), Vec::<String>::new());
     }
 }

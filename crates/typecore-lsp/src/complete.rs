@@ -17,7 +17,8 @@ use typecore_author::{Literal, StructureIndex, Tag, Value, index, resolve_import
 
 use super::{Deck, Server, invalid};
 use super::{LspProduct, TagSnippet};
-use crate::LineIndex;
+use crate::{LineIndex, lsp_words};
+use typecore_model::language::Language;
 
 /// The children a position takes (the product's `allowedChildren` request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -212,6 +213,19 @@ pub struct CompletionContext<'a, P: LspProduct> {
     pub text: &'a str,
     pub lines: &'a LineIndex,
     pub offset: usize,
+    /// The language the items' words are made in.
+    pub language: Language,
+}
+
+/// Where a component is offered: the module, its parse and lines, the range the item replaces
+/// and the language of its words.
+#[derive(Clone, Copy)]
+struct ItemAt<'a> {
+    index: &'a StructureIndex,
+    text: &'a str,
+    lines: &'a LineIndex,
+    replace: Range,
+    language: Language,
 }
 
 /// The completion items a product offers for a prop value its documents decide.
@@ -236,6 +250,7 @@ pub(crate) fn completion<P: LspProduct>(
     let Some((root, path)) = server.locate(&at.text_document.uri) else {
         return Ok(None);
     };
+    let language = server.language();
     let Server { decks, product, .. } = server;
     let Some(deck) = decks.get_mut(&root) else {
         return Ok(None);
@@ -256,6 +271,7 @@ pub(crate) fn completion<P: LspProduct>(
         text: &text,
         lines: &lines,
         offset,
+        language,
     };
     if let Some(items) = (product.completion().complete)(asked) {
         return Ok(Some(CompletionResponse::List(CompletionList {
@@ -271,7 +287,16 @@ pub(crate) fn completion<P: LspProduct>(
     let items = found
         .children
         .iter()
-        .filter_map(|c| tag_item(product.as_ref(), &index, &text, &lines, c, replace))
+        .filter_map(|c| {
+            let at = ItemAt {
+                index: &index,
+                text: &text,
+                lines: &lines,
+                replace,
+                language,
+            };
+            tag_item(product.as_ref(), &at, c)
+        })
         .collect();
     Ok(Some(CompletionResponse::List(CompletionList {
         is_incomplete: found.reason.is_some(),
@@ -283,12 +308,16 @@ pub(crate) fn completion<P: LspProduct>(
 /// import that brings it into scope where the module lacks it.
 fn tag_item<P: LspProduct>(
     product: &P,
-    index: &StructureIndex,
-    text: &str,
-    lines: &LineIndex,
+    at: &ItemAt<'_>,
     child: &ChildOption,
-    replace: Range,
 ) -> Option<CompletionItem> {
+    let ItemAt {
+        index,
+        text,
+        lines,
+        replace,
+        language,
+    } = *at;
     let TagSnippet { snippet, source } = product.tag_snippet(&child.name)?;
     let imported = index.imports.iter().any(|i| {
         i.local == child.name || (i.specifier == source && i.imported.as_deref() == Some("*"))
@@ -297,9 +326,16 @@ fn tag_item<P: LspProduct>(
     Some(CompletionItem {
         label: child.name.clone(),
         kind: Some(CompletionItemKind::CLASS),
-        detail: Some(match child.remaining {
-            Some(r) => format!("{} · {r} more", child.tier),
-            None => child.tier.clone(),
+        detail: Some({
+            let tier = product.tier_name(&child.tier).text(language);
+            match child.remaining {
+                Some(r) => lsp_words().say(
+                    language,
+                    "lsp-completion-more",
+                    &[("tier", &tier), ("count", &r.to_string())],
+                ),
+                None => tier,
+            }
         }),
         sort_text: Some(format!("{}{}", product.tier_rank(&child.tier), child.name)),
         filter_text: Some(child.name.clone()),

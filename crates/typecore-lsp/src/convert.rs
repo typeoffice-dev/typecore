@@ -23,7 +23,8 @@ use typecore_registry::{Applicability, Code, Diagnostic, Severity, Source, Sourc
 use super::LspProduct;
 use super::worker::Snapshot;
 use super::{Deck, Server};
-use crate::{LineIndex, shift, source_range};
+use crate::{LineIndex, lsp_words, shift, source_range};
+use typecore_model::language::Language;
 
 /// The file a diagnostic is shown in: where it was written, or the entry module `entry` for
 /// one no source states.
@@ -77,6 +78,7 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
     deck: &mut Deck<P>,
     path: &str,
     report_type_expressible: bool,
+    language: Language,
 ) -> Vec<LspDiagnostic> {
     let source = deck.source;
     let mut out = Vec::new();
@@ -131,7 +133,7 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
                         deck.uri(&call.file)?,
                         call_lines.range(&call_text, range),
                     ),
-                    message: "called here".to_string(),
+                    message: lsp_words().say(language, "lsp-called-here", &[]),
                 })
             })
             .collect();
@@ -255,7 +257,7 @@ pub(crate) fn code_actions<P: LspProduct>(
         };
         for (fi, fix) in record.fixes.iter().enumerate() {
             out.push(CodeActionOrCommand::CodeAction(CodeAction {
-                title: fix.title.clone(),
+                title: fix.title_in(server.language()),
                 kind: Some(CodeActionKind::QUICKFIX),
                 diagnostics: Some(vec![diagnostic.clone()]),
                 is_preferred: Some(fix.applicability == Applicability::MachineApplicable),

@@ -22,3 +22,4 @@ typecore-author.workspace = true
 typecore-doc.workspace = true
 typecore-lang.workspace = true
 typecore-registry.workspace = true
+typecore-model.workspace = true

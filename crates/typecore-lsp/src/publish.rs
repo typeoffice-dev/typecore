@@ -100,10 +100,11 @@ impl<P: LspProduct> Server<'_, P> {
     /// Publishes the diagnostics of one file: its syntax as it is now, and its build's.
     pub(super) fn publish_file(&mut self, root: &Path, path: &str) -> Result<(), ServeError> {
         let report_typed = self.settings.report_type_expressible;
+        let language = self.language();
         let Some(deck) = self.decks.get_mut(root) else {
             return Ok(());
         };
-        let diagnostics = convert::diagnostics_of(deck, path, report_typed);
+        let diagnostics = convert::diagnostics_of(deck, path, report_typed, language);
         let Some(uri) = deck.uri(path) else {
             return Ok(());
         };
