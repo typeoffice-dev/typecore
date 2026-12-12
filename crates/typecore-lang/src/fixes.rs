@@ -8,7 +8,7 @@ use std::sync::Arc;
 use typecore_author::{ElementRanges, Literal, LiteralRange, Value, element_at};
 use typecore_doc::Files;
 use typecore_registry::Node;
-use typecore_registry::{Applicability, Code, Diagnostic, Fix, SourceEdit};
+use typecore_registry::{Applicability, Code, Diagnostic, Fix, FixKind};
 
 use crate::ast::{source_edit, with_leading_space};
 use crate::authoring_unit;
@@ -101,14 +101,6 @@ pub fn number(n: f64) -> String {
     }
 }
 
-fn fix(title: String, edits: Vec<SourceEdit>, applicability: Applicability) -> Fix {
-    Fix {
-        title,
-        edits,
-        applicability,
-    }
-}
-
 /// The fixes of a diagnostic that names a prop, from the source ranges of its element:
 /// a choice of prop names for `prop-unknown`, a unit for `unit-missing`, the bound for
 /// `value-range`, taking the prop out for `override-redundant`, the theme slot for
@@ -135,8 +127,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
             d.expected
                 .iter()
                 .map(|name| {
-                    fix(
-                        format!("rename {prop} to {name}"),
+                    Fix::new(
+                        FixKind::RENAME_PROP,
+                        &[("prop", prop), ("name", name)],
                         vec![edit(
                             a.range.start..a.range.start + prop.len(),
                             name.clone(),
@@ -169,8 +162,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
                 u => u,
             };
             let text = format!("\"{}{unit}\"", number(bare));
-            vec![fix(
-                format!("write {} as {text}", number(bare)),
+            vec![Fix::new(
+                FixKind::WRITE_WITH_UNIT,
+                &[("value", &number(bare)), ("text", &text)],
                 vec![edit(l.range.clone(), value_text(source, &l.range, &text))],
                 Applicability::MaybeIncorrect,
             )]
@@ -194,8 +188,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
             ) else {
                 return Vec::new();
             };
-            vec![fix(
-                format!("clamp {prop} to {}", number(bound)),
+            vec![Fix::new(
+                FixKind::CLAMP_VALUE,
+                &[("prop", prop), ("bound", &number(bound))],
                 vec![edit(l.range.clone(), number(bound))],
                 Applicability::MaybeIncorrect,
             )]
@@ -204,8 +199,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
             let Some(a) = ranges.attribute(prop) else {
                 return Vec::new();
             };
-            vec![fix(
-                format!("remove {prop}, the value it inherits"),
+            vec![Fix::new(
+                FixKind::REMOVE_INHERITED,
+                &[("prop", prop)],
                 vec![edit(with_leading_space(source, &a.range), String::new())],
                 Applicability::MachineApplicable,
             )]
@@ -231,8 +227,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
             d.expected
                 .iter()
                 .map(|slot| {
-                    fix(
-                        format!("name the theme color {slot}"),
+                    Fix::new(
+                        FixKind::NAME_THEME_COLOR,
+                        &[("slot", slot)],
                         vec![edit(l.range.clone(), value_text(source, &l.range, slot))],
                         applicability,
                     )
@@ -251,8 +248,9 @@ fn prop_fixes(files: &Files, tree: Option<&Node>, d: &Diagnostic) -> Vec<Fix> {
                 return Vec::new();
             };
             let text = format!("{default:?}");
-            vec![fix(
-                format!("use the default design {default}"),
+            vec![Fix::new(
+                FixKind::USE_DEFAULT_DESIGN,
+                &[("design", default)],
                 vec![edit(l.range.clone(), value_text(source, &l.range, &text))],
                 Applicability::MaybeIncorrect,
             )]
@@ -305,8 +303,12 @@ fn text_fixes(files: &Files, d: &Diagnostic) -> Vec<Fix> {
     let [place] = places.as_slice() else {
         return Vec::new();
     };
-    vec![fix(
-        format!("write {wanted:?} in place of {actual:?}"),
+    vec![Fix::new(
+        FixKind::REPLACE_VALUE,
+        &[
+            ("wanted", &format!("{wanted:?}")),
+            ("actual", &format!("{actual:?}")),
+        ],
         vec![source_edit(file, source, place.clone(), wanted.clone())],
         Applicability::MaybeIncorrect,
     )]

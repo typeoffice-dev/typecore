@@ -21,6 +21,7 @@ pub mod catalog;
 pub mod compatibility;
 mod corrected;
 pub mod diagnostic;
+pub mod fix_kind;
 pub mod glossary;
 pub mod keys;
 pub mod layout;
@@ -50,6 +51,7 @@ pub use diagnostic::{
     Applicability, CORE_CODES, Code, CodeSpec, Diagnostic, ElementRef, ExpectedRange, Family, Fix,
     Measured, PRESENTATION_CODES, Problem, Severity, Site, SourceEdit,
 };
+pub use fix_kind::{CORE_FIX_KINDS, FixKind, kind_problems};
 pub use keys::{KeyFacts, KeyRules, glob_matches, wanted_key};
 pub use node::{
     Child, ElementPath, FastBuild, FastHasher, Node, PathMap, PathSet, PathStep, Prop, Shared,
