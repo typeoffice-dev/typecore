@@ -7,7 +7,7 @@
 //! module it imports is loaded again, it is loaded again under `path#generation`, so the
 //! modules it does not reach keep their instance and the ones it reaches run anew.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
@@ -83,7 +83,7 @@ fn resolve_in(files: &ModuleSources, base: &str, name: &str) -> Option<String> {
 
 /// How the importers of a module use what they import from it: the specifiers used only as
 /// element types, and those used only as children written directly in an element.
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Uses {
     types: BTreeSet<String>,
     values: BTreeSet<String>,
@@ -128,7 +128,7 @@ pub(crate) struct Graph {
     superseded: usize,
     /// The imports each loaded module uses only as element types, with the source they were
     /// read from.
-    element_types: HashMap<String, (Arc<str>, Uses)>,
+    element_types: HashMap<String, (Arc<str>, Arc<Uses>)>,
 }
 
 impl Graph {
@@ -353,6 +353,7 @@ impl Graph {
                 }
             }
         }
+        let changing: HashSet<&str> = changed.iter().map(String::as_str).collect();
         let mut values = Vec::with_capacity(changed.len());
         for path in &changed {
             let edges: Vec<(String, String)> = self
@@ -364,7 +365,7 @@ impl Graph {
                 .collect();
             let mut as_value = false;
             for (base, name) in edges {
-                if changed.contains(&base) {
+                if changing.contains(base.as_str()) {
                     return None;
                 }
                 let uses = self.uses(&base);
@@ -383,21 +384,21 @@ impl Graph {
 
     /// The imports of the loaded module at `path` used only as element types, and those used
     /// only as children, kept by its source.
-    fn uses(&mut self, path: &str) -> Uses {
+    fn uses(&mut self, path: &str) -> Arc<Uses> {
         let Some(source) = self.loaded.get(path) else {
-            return Uses::default();
+            return Arc::default();
         };
         if let Some((was, found)) = self.element_types.get(path)
             && was == source
         {
-            return found.clone();
+            return Arc::clone(found);
         }
-        let found = Uses {
+        let found = Arc::new(Uses {
             types: element_type_imports(path, source),
             values: child_value_imports(path, source),
-        };
+        });
         self.element_types
-            .insert(path.to_string(), (source.clone(), found.clone()));
+            .insert(path.to_string(), (source.clone(), Arc::clone(&found)));
         found
     }
 
