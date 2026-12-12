@@ -27,6 +27,7 @@ mod list_option;
 mod logo;
 mod menu;
 mod message;
+mod outline;
 mod overlay;
 pub mod page;
 mod page_title;
@@ -88,6 +89,7 @@ pub use menu::{
     list_heading, menu_frame, menu_heading, menu_separator, why_disabled,
 };
 pub use message::{MessageBar, MessageBarResponse, MessageKind};
+pub use outline::{Outline, OutlineAnswer, OutlineEntry, OutlinePlace, apply_outline};
 pub use overlay::{Drawer, OverlayResponse, Sheet};
 pub use page_title::PageTitle;
 pub use pane_close::PaneClose;
