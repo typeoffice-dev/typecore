@@ -115,7 +115,7 @@ enum Moved {
 
 impl EditState {
     /// While words are being selected by a drag, puts the caret at the place under the slide
-    /// point `at`, the nearer edge of linked text it falls inside.
+    /// point `at`, the nearer edge of linked text or a field it falls inside.
     pub fn drag_words(&mut self, slide: &dyn Answers, at: (f64, f64)) {
         if self.drag != Some(Drag::Words) {
             return;
@@ -123,7 +123,7 @@ impl EditState {
         if let Some(words) = &mut self.editing
             && let Some(body) = slide.body(&words.key, words.cell)
         {
-            let spans = linked::spans_of(&self.linked, &words.key, words.cell);
+            let spans = linked::spans_of(&self.linked, &words.key, words.cell, Some(body.body()));
             words.place(linked::out_of(&spans, body.hit(point(at)), None), true);
         }
     }

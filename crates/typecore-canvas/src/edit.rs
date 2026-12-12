@@ -508,7 +508,8 @@ impl EditState {
                     out.extend(words.end(Trigger::Click));
                     if cell == words.cell {
                         // A click inside linked text puts the caret at its nearer edge.
-                        let spans = linked::spans_of(&self.linked, &words.key, cell);
+                        let spans =
+                            linked::spans_of(&self.linked, &words.key, cell, Some(body.body()));
                         words.place(linked::out_of(&spans, pos, None), modifiers.shift);
                     } else {
                         *words = Words::at(words.key.clone(), cell, pos);
@@ -772,7 +773,12 @@ impl EditState {
             if body.is_none() && !words.bare {
                 return Vec::new();
             }
-            let spans = linked::spans_of(&self.linked, &words.key, words.cell);
+            let spans = linked::spans_of(
+                &self.linked,
+                &words.key,
+                words.cell,
+                body.as_ref().map(|b| b.body()),
+            );
             return words.event(event, body.as_ref(), &spans);
         }
         self.event_outside(event, slide, holds_text)

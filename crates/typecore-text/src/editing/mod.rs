@@ -36,7 +36,8 @@ pub mod words;
 #[cfg(test)]
 mod tests;
 
-use typecore_draw::{Point, Rect};
+use typecore_draw::{Affine, Point, Rect};
+use typecore_font::base_is_rtl;
 use typecore_font::text_model::{TextBody, TextVerticalType};
 
 use crate::drawn::DrawnBody;
@@ -97,6 +98,8 @@ pub struct EditBody {
     writing: Writing,
     paragraphs: Vec<Paragraph>,
     lines: Vec<Line>,
+    /// The places each field's words take (a run `<a:fld>` writes), in order.
+    fields: Vec<TextSpan>,
 }
 
 impl EditBody {
@@ -233,7 +236,7 @@ impl EditBody {
                 }
                 let joined: String = text.iter().collect();
                 Paragraph {
-                    direction: Direction::of_level(u8::from(typecore_font::base_is_rtl(
+                    direction: Direction::of_level(u8::from(base_is_rtl(
                         &joined,
                         p.properties.rtl,
                     ))),
@@ -244,6 +247,7 @@ impl EditBody {
                 }
             })
             .collect();
+        let fields = field_spans(body);
         let mut placed: Vec<Vec<Option<Slot>>> = paragraphs
             .iter()
             .map(|p| vec![None; p.text.len()])
@@ -308,7 +312,15 @@ impl EditBody {
             writing,
             paragraphs,
             lines,
+            fields,
         }
+    }
+
+    /// The places each field's words take, in order: words the document computes (a slide
+    /// number, a date), which the caret steps over as one piece and a selection takes whole.
+    #[must_use]
+    pub fn fields(&self) -> &[TextSpan] {
+        &self.fields
     }
 
     /// How the body's words run in its frame.
@@ -320,7 +332,7 @@ impl EditBody {
     /// The body's answers mapped by `at` from its frame into the space the
     /// frame is placed in (a slide).
     #[must_use]
-    pub fn placed(&self, at: typecore_draw::Affine) -> Placed<'_> {
+    pub fn placed(&self, at: Affine) -> Placed<'_> {
         Placed::new(self, at)
     }
 
@@ -547,4 +559,24 @@ fn fill(
 fn next_line(own: &[usize], line: usize) -> Option<usize> {
     let at = own.iter().position(|l| *l == line)?;
     own.get(at + 1).copied()
+}
+
+/// The places the field runs of `body` take, each counted in characters over its paragraph as
+/// the body states them; a field with no words takes none.
+fn field_spans(body: &TextBody) -> Vec<TextSpan> {
+    let mut out = Vec::new();
+    for (index, p) in body.paragraphs.iter().enumerate() {
+        let mut at = 0;
+        for run in &p.runs {
+            let len = run.text.chars().count();
+            if run.field_type.is_some() && len > 0 {
+                out.push(TextSpan {
+                    start: TextPos::new(index, at),
+                    end: TextPos::new(index, at + len),
+                });
+            }
+            at += len;
+        }
+    }
+    out
 }

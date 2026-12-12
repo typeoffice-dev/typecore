@@ -56,6 +56,10 @@ pub struct CharBox {
     /// its paragraph (the Unicode Bidirectional Algorithm, the paragraph's
     /// `@rtl` its base): where its box's leading edge is.
     pub direction: Direction,
+    /// Whether the character is one of a field's words (`<a:fld>`): words
+    /// the document computes, such as a slide number or a date, which a
+    /// find does not search.
+    pub field: bool,
 }
 
 /// Every character `drawn` shows of `body` (the body it was drawn from),
@@ -120,6 +124,7 @@ pub fn char_boxes(body: &TextBody, drawn: &DrawnBody) -> Vec<CharBox> {
                             direction: Direction::of_level(
                                 levels.get(before + at).copied().unwrap_or(0),
                             ),
+                            field: run.field_type.is_some(),
                         });
                     }
                 }
