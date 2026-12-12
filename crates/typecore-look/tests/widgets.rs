@@ -9,7 +9,7 @@ mod pseudo;
 #[path = "widgets/show_widgets.rs"]
 mod show_widgets;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use typecore_look::palette::colors;
@@ -36,14 +36,15 @@ use typecore_look::widgets::{
 use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
     DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListOption, ListSection,
-    MenuItem, MenuKind, MessageBar, MessageHost, MessageKind, Notice, PageTitle, PaneClose,
-    PopoverHost, RecentEntry, RecentKind, RecentList, Report, ReportRow, ReportSection,
-    SectionName, SectionedList, SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer,
-    SideMenuEntry, StartAction, StartPage, StatusSegment, StatusState, Surface, TextField,
-    TitleBar, TitleMore, Tone, Toolbar, ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis,
-    VariantBar, WarningLine, WindowLayout, ZoomNames, ZoomSlider, button_row, context_menu,
-    context_menu_items, focus_ring, focus_shown, light_submenu, list_heading, menu_frame,
-    menu_separator, report_frame, rule, scrolled, status_group,
+    MenuItem, MenuKind, MessageBar, MessageHost, MessageKind, Notice, Outline, OutlineAnswer,
+    OutlineEntry, OutlinePlace, PageTitle, PaneClose, PopoverHost, RecentEntry, RecentKind,
+    RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList, SettingGroup,
+    SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction, StartPage,
+    StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
+    ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
+    ZoomNames, ZoomSlider, apply_outline, button_row, context_menu, context_menu_items, focus_ring,
+    focus_shown, light_submenu, list_heading, menu_frame, menu_separator, report_frame, rule,
+    scrolled, status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, key_card,
@@ -2580,6 +2581,7 @@ const GALLERY: &[(&str, &[&str])] = &[
     ("dialog", &["Dialog", "TextField", "Checkbox"]),
     ("alert", &["Dialog", "Button", "Label"]),
     ("list_options", &["ListOption"]),
+    ("outline", &["Outline"]),
     ("menus", &["menu_frame", "MenuItem", "menu_separator"]),
     ("context_menu", &["context_menu", "MenuItem", "menu_frame"]),
     (
@@ -2981,6 +2983,7 @@ fn every_gallery_frame_fits_in_every_language() {
         ("dialog_snapshot", dialog_snapshot),
         ("alert_snapshot", alert_snapshot),
         ("list_options_snapshot", list_options_snapshot),
+        ("outline_snapshot", outline_snapshot),
         ("menus_snapshot", menus_snapshot),
         ("context_menu_snapshot", context_menu_snapshot),
         ("context_menu_items_snapshot", context_menu_items_snapshot),
@@ -3277,6 +3280,160 @@ fn a_list_row_wider_than_its_list_ends_in_an_ellipsis_and_reads_whole() {
     h.run();
     h.run();
     assert_eq!(over(&h), 0, "a name that fits stands alone");
+}
+
+/// The slides an outline's tests list: one wider than the outline.
+const OUTLINE_SLIDES: [&str; 3] = [
+    "1. 표지",
+    "2. 아주 긴 제목의 슬라이드입니다 개요보다 훨씬 깁니다",
+    "3. 끝",
+];
+
+/// An outline as 「이 문서」 lists its places: two rows of their own, a group of slides and a
+/// group with no rows, the outline's state kept in `state`; it holds seven rows and its line.
+fn outline_harness(
+    state: Rc<RefCell<(Vec<bool>, Option<OutlinePlace>)>>,
+) -> Harness<'static, State> {
+    harness(320.0, 220.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        let first = copy(l10n, "w-from-start");
+        let current = copy(l10n, "w-from-current");
+        let slides = copy(l10n, "w-normal");
+        let shows = copy(l10n, "w-view-show");
+        let name = copy(l10n, "w-find");
+        let entries = [
+            OutlineEntry {
+                name: &first,
+                rows: None,
+            },
+            OutlineEntry {
+                name: &current,
+                rows: None,
+            },
+            OutlineEntry {
+                name: &slides,
+                rows: Some(&OUTLINE_SLIDES),
+            },
+            OutlineEntry {
+                name: &shows,
+                rows: Some(&[]),
+            },
+        ];
+        let (open, chosen) = state.borrow().clone();
+        let answer = Outline::new(
+            look,
+            egui::Id::unique("outline"),
+            &name,
+            &entries,
+            egui::vec2(260.0, 7.0 * 19.0 + 2.0),
+        )
+        .open(&open)
+        .chosen(chosen)
+        .show(ui);
+        if let Some(answer) = answer {
+            let mut st = state.borrow_mut();
+            let (open, chosen) = &mut *st;
+            apply_outline(answer, open, chosen);
+        }
+    })
+}
+
+/// An outline with its slides' group open, a slide wider than the outline chosen, and a group
+/// with no rows (no disclosure).
+#[test]
+fn outline_snapshot() {
+    let state = Rc::new(RefCell::new((
+        vec![false, false, true, false],
+        Some(OutlinePlace::In(2, 1)),
+    )));
+    let mut h = outline_harness(state);
+    h.run();
+    finish_allowing_ellipsis(&mut h, "outline", &[], &[OUTLINE_SLIDES[1]]);
+}
+
+/// The outline as PowerPoint 16.114's 「이 문서」 answers (measured): a press on a group's
+/// disclosure opens it and shows its rows a level in; a press on a row chooses it and a double
+/// press on a group's row chooses it without opening it; with the keyboard on the outline, down
+/// and up move the choice, right opens a closed group, left on a group's row chooses the group
+/// and left on an open group closes it; a chosen row hidden by its group's closing stays chosen
+/// while no row shows chosen.
+#[test]
+fn an_outline_opens_chooses_and_closes_as_powerpoints_does() {
+    let state = Rc::new(RefCell::new((Vec::new(), None)));
+    let mut h = outline_harness(Rc::clone(&state));
+    h.run();
+    let items = |h: &Harness<'static, State>| h.query_all_by_role(Role::TreeItem).count();
+    assert_eq!(items(&h), 4, "the groups closed");
+    h.get_by_role(Role::DisclosureTriangle).click();
+    h.run();
+    h.run();
+    assert_eq!(items(&h), 7, "the slides shown");
+    assert_eq!(
+        state.borrow().0.get(2).copied(),
+        Some(true),
+        "the group open"
+    );
+    let slide = h.get_by_role_and_label(Role::TreeItem, OUTLINE_SLIDES[0]);
+    assert_eq!(slide.accesskit_node().level(), Some(2), "a level in");
+    slide.click();
+    h.run();
+    assert_eq!(state.borrow().1, Some(OutlinePlace::In(2, 0)));
+    // Keys: down, left to the group, left closes it, right opens it again.
+    h.key_press(egui::Key::ArrowDown);
+    h.run();
+    assert_eq!(state.borrow().1, Some(OutlinePlace::In(2, 1)));
+    h.key_press(egui::Key::ArrowLeft);
+    h.run();
+    assert_eq!(state.borrow().1, Some(OutlinePlace::Top(2)));
+    h.key_press(egui::Key::ArrowLeft);
+    h.run();
+    h.run();
+    assert_eq!(items(&h), 4, "closed by the left key");
+    h.key_press(egui::Key::ArrowRight);
+    h.run();
+    h.run();
+    assert_eq!(items(&h), 7, "opened by the right key");
+    assert_eq!(
+        state.borrow().1,
+        Some(OutlinePlace::Top(2)),
+        "the choice stays"
+    );
+    h.key_press(egui::Key::Space);
+    h.run();
+    assert_eq!(
+        state.borrow().1,
+        Some(OutlinePlace::Top(2)),
+        "space does nothing"
+    );
+    // A chosen slide hidden by closing stays chosen, no row showing chosen.
+    h.get_by_role_and_label(Role::TreeItem, OUTLINE_SLIDES[2])
+        .click();
+    h.run();
+    h.get_by_role(Role::DisclosureTriangle).click();
+    h.run();
+    h.run();
+    assert_eq!(items(&h), 4);
+    assert_eq!(state.borrow().1, Some(OutlinePlace::In(2, 2)));
+    assert!(
+        h.query_all_by_role(Role::TreeItem)
+            .all(|n| n.accesskit_node().is_selected() != Some(true)),
+        "no row shows chosen"
+    );
+    // A double press on a group's row chooses it and leaves it closed.
+    let group = h.get_by_role_and_label(Role::TreeItem, "기본");
+    group.click();
+    group.click();
+    h.run();
+    h.run();
+    assert_eq!(state.borrow().1, Some(OutlinePlace::Top(2)));
+    assert_eq!(items(&h), 4, "a double press does not open");
+    // The outline reads as a tree named by its name; the empty group has no disclosure.
+    h.get_by_role_and_label(Role::Tree, "슬라이드에서 찾기");
+    assert_eq!(h.query_all_by_role(Role::DisclosureTriangle).count(), 1);
+    assert_ne!(
+        OutlineAnswer::Opened(2, true),
+        OutlineAnswer::Chose(OutlinePlace::Top(2))
+    );
 }
 
 #[test]

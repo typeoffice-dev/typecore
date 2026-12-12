@@ -19,8 +19,9 @@ use typecore_look::tokens::button::ALERT;
 use typecore_look::tokens::dialog::{
     ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_ICON, ALERT_ICON_AT, ALERT_LINE_HEIGHT,
     ALERT_MESSAGE_MARGIN, ALERT_MESSAGE_TOP_WITHOUT_ICON, ALERT_WIDTH, BODY_MARGIN,
-    FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW, RADIO_ROW,
-    TABLE_ROW,
+    FOOTER_BUTTON_GAP, FOOTER_MARGIN, HEADING_HEIGHT, HEADING_MARGIN, LIST_ROW,
+    OUTLINE_DISCLOSURE_AT, OUTLINE_DISCLOSURE_HEIGHT, OUTLINE_DISCLOSURE_WIDTH, OUTLINE_INDENT,
+    OUTLINE_TEXT_AT, RADIO_ROW, TABLE_ROW,
 };
 use typecore_look::tokens::{CONTENT_WIDTH, NOTICE_WIDTH, PROSE_WIDTH, SIDE_GAP, SIDE_WIDTH};
 use typecore_look::tokens::{checkbox, text};
@@ -386,7 +387,8 @@ fn the_base_fonts_draw_a_space_in_every_family_the_widgets_use() {
 /// the top left, its message 22 in, its first line 100 under the box's top (24 with no icon),
 /// its lines 16 apart and 16 above the button row, whose buttons are 28 high, 16 in from the
 /// sides and the foot and 8 apart. A dialog's radio rows stand 18 apart, its check rows 22, a
-/// list's rows 24 and a table list's rows 19.
+/// list's rows 24 and a table list's rows 19; an outline's disclosure is 13 by 17, 2 in, its
+/// top rows' names 17 in and each level 16 further in.
 #[test]
 fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(HEADING_HEIGHT + 1.0, 31.0);
@@ -437,4 +439,14 @@ fn the_dialog_chrome_is_viewer_mds() {
     assert!((button - 28.0).abs() < 0.01, "{button}");
     assert_eq!((RADIO_ROW, checkbox::HEIGHT, LIST_ROW), (18.0, 22.0, 24.0));
     assert_eq!(TABLE_ROW, 19.0);
+    assert_eq!(
+        (
+            OUTLINE_DISCLOSURE_AT,
+            OUTLINE_DISCLOSURE_WIDTH,
+            OUTLINE_DISCLOSURE_HEIGHT,
+            OUTLINE_TEXT_AT,
+            OUTLINE_INDENT
+        ),
+        (2.0, 13.0, 17.0, 17.0, 16.0)
+    );
 }

@@ -609,6 +609,14 @@ pub mod dialog {
     /// 삽입」's 「이 문서」 places and 「탭」's stops (PowerPoint 16.114, measured: rows 19 apart in
     /// each of the three).
     pub const TABLE_ROW: f32 = 19.0;
+    /// A dialog's outline, as PowerPoint 16.114 draws 「하이퍼링크 삽입」's 「이 문서」 (measured):
+    /// its rows are [`TABLE_ROW`] high; a group's disclosure, 13 by 17, stands 2 in from the
+    /// row's start; a top row's name starts 17 in and each level below 16 further in.
+    pub const OUTLINE_DISCLOSURE_AT: f32 = 2.0;
+    pub const OUTLINE_DISCLOSURE_WIDTH: f32 = 13.0;
+    pub const OUTLINE_DISCLOSURE_HEIGHT: f32 = 17.0;
+    pub const OUTLINE_TEXT_AT: f32 = 17.0;
+    pub const OUTLINE_INDENT: f32 = 16.0;
     /// A list row's text and the space kept at its ends; a name wider than the row ends in an
     /// ellipsis inside that space (PowerPoint 16.114's 「재구성한 쇼」, measured).
     pub const LIST_ROW_TEXT: f32 = 13.0;
