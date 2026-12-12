@@ -10,6 +10,7 @@ mod color_picker;
 mod command_bar;
 mod command_button;
 mod dialog;
+mod disclosure;
 mod dropdown;
 mod entry;
 mod failure;
@@ -64,6 +65,7 @@ pub use command_bar::{
 };
 pub use command_button::{CommandButton, Place};
 pub use dialog::{Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, list_height};
+pub use disclosure::{Disclosure, tree_item};
 pub use dropdown::Dropdown;
 pub use entry::{Entered, EntryLayouter, TextEntry};
 pub use failure::{BuildFailure, ErrorRow, FailedPage};

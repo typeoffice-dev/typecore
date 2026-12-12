@@ -277,6 +277,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: "「하이퍼링크 삽입」's 「이 문서」 outline (.dlg .outline)",
     },
     CatalogueEntry {
+        widget: "Disclosure",
+        parts: &["tree_item"],
+        mockup: "a group row's chevron (.dlg .outline svg, the selection pane's .hi-row svg)",
+    },
+    CatalogueEntry {
         widget: "ListOption",
         parts: &[],
         mockup: "the rows of 「언어」's list (.dlg .rows > div) and of 「재구성한 쇼」's lists",
