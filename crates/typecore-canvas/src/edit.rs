@@ -818,7 +818,7 @@ impl EditState {
             }
             Key::Tab => {
                 let order: Vec<&NodeKey> = top_level(boxes)
-                    .filter(|b| b.rect.is_some() && !locks(slide, &b.key).no_select)
+                    .filter(|b| selectable(slide, b))
                     .map(|b| &b.key)
                     .collect();
                 let n = order.len();
@@ -839,7 +839,7 @@ impl EditState {
             }
             Key::A if modifiers.command => self.select(
                 top_level(boxes)
-                    .filter(|b| b.rect.is_some() && !locks(slide, &b.key).no_select)
+                    .filter(|b| selectable(slide, b))
                     .map(|b| b.key.clone())
                     .collect(),
             ),
@@ -954,6 +954,15 @@ fn inside_element(slide: &dyn Answers, key: &NodeKey, at: (f64, f64)) -> bool {
         }),
         None => box_of(slide.boxes(), key).is_some_and(|r| holds(r, at)),
     }
+}
+
+/// Whether Tab and ⌘A take the top-level element `b`: it draws something, is the page's own
+/// (a master's or a layout's shape drawn on the page takes no press, PowerPoint 16.114) and is
+/// not locked against selection.
+fn selectable(slide: &dyn Answers, b: &ElementBox) -> bool {
+    b.rect.is_some()
+        && !locks(slide, &b.key).no_select
+        && slide.element(&b.key).is_none_or(|e| e.own_part)
 }
 
 /// The locks of the element `key`; none for an element without edit geometry.
