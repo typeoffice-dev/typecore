@@ -17,7 +17,8 @@
 //! **A place that moves.** A watch may report nothing when the folder or the file it watches
 //! is itself moved or removed, so the thread looks for it each [`QUIET`] while no change is
 //! about to be built: gone, it is marked so at once (nothing is built); back, it is followed again
-//! and read whole at once, held or not, as it was when opened.
+//! and read whole at once, as it was when opened, or, while the window holds the changes, held as
+//! any change is, for the window to take after what it writes first.
 //!
 //! **Held changes.** While the window holds changes ([`SessionThread::hold`]), the thread takes
 //! nothing and reports [`Event::Waiting`] once for each change it holds back; [`SessionThread::apply`]
@@ -278,6 +279,8 @@ impl<P> Worker<P> {
     fn follow(&self, session: &mut Session) {
         let mut held = false;
         let mut told = false;
+        // Whether the window was told the place came back, while it holds the changes.
+        let mut back_told = false;
         // When the last change came, while one waits to be built.
         // A change that reads as held (files written as the document was read) is none.
         let waiting = session.needs_drain() && session.outside_change().unwrap_or(true);
@@ -423,19 +426,34 @@ impl<P> Worker<P> {
                         // went with it.
                         Some(true) => {
                             last = None;
+                            told = false;
                             if !self.take(session) {
                                 return;
                             }
                         }
-                        // Back: followed again and read whole at once, held or not, as it was
-                        // opened (viewer.md 「폴더가 없어짐」, 「package 파일이 없어짐」).
+                        // Back while the window holds the changes: a change held like any
+                        // other, which the window takes in its turn after what it writes before
+                        // the changes from outside.
+                        Some(false) if held => {
+                            last = Some(Instant::now());
+                            if !back_told {
+                                back_told = true;
+                                told = true;
+                                if !self.send(Event::Waiting) {
+                                    return;
+                                }
+                            }
+                        }
+                        // Back: followed again and read whole at once, as it was opened
+                        // (viewer.md 「폴더가 없어짐」, 「package 파일이 없어짐」).
                         Some(false) => {
                             last = None;
                             if !self.take(session) {
                                 return;
                             }
                         }
-                        None => {}
+                        // Where it was: a return told before has been taken.
+                        None => back_told = false,
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => {}
