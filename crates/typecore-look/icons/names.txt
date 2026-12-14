@@ -141,3 +141,5 @@ arrow_down
 slide_hide
 timer
 mic
+rename
+pin
