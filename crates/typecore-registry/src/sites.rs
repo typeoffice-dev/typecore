@@ -35,6 +35,9 @@ pub struct Sites {
     pub units: Vec<Arc<Site>>,
     /// The theme each part states, by the part; a part whose theme no source states has none.
     pub themes: BTreeMap<PartId, Site>,
+    /// The own element of each part outside the units (a template the units are built on), by
+    /// the part: where a command that copies or removes the part reads and writes it.
+    pub roots: BTreeMap<PartId, Site>,
     /// Each library call: the source every node of its expansion stands at, and the
     /// component called.
     pub library_calls: Runs<(Source, String)>,
@@ -123,6 +126,13 @@ pub fn listed_at(site: &Site) -> Option<&Source> {
 }
 
 impl Sites {
+    /// Where the own element of the part outside the units of `kind` keyed `key` was written;
+    /// `None` for a part the build did not make.
+    #[must_use]
+    pub fn root(&self, kind: PartKind, key: &str) -> Option<&Site> {
+        self.roots.get(&(kind, key) as &dyn UnitKey)
+    }
+
     /// Where the theme the part of `kind` keyed `key` states was written; `None` for a part
     /// that states none or that the build did not make.
     #[must_use]
