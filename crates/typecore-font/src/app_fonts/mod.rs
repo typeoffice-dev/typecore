@@ -355,9 +355,10 @@ pub trait AppFontSource: Send + Sync {
     }
 
     /// Whether `file`, which the source answered `WouldBlock` for, may be read now. A build
-    /// that measured text waiting for it measures that text again once it has; the default
-    /// answers yes, so a source that cannot tell has every waiting text measured again at each
-    /// arrival.
+    /// that measured text waiting for it measures that text again once it has, and
+    /// [`AppFonts::pending`] lists only the files this answers no for. The default answers yes,
+    /// which suits a source that never answers `WouldBlock`; a source that does answers no
+    /// until the file can be read, or its files are never listed as pending.
     fn has_arrived(&self, _file: &str) -> bool {
         true
     }
