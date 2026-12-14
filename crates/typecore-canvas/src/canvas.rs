@@ -680,6 +680,8 @@ where
     fit_margin: f32,
     shadow: Option<Shadow>,
     layout: Option<&'a PageLayout>,
+    /// The number of the build the page is drawn from, when the caller names it.
+    build: Option<u64>,
     scene: Option<&'a dyn Scene<P, C>>,
     label: Option<String>,
     reading: bool,
@@ -706,6 +708,7 @@ where
             fit_margin: 0.0,
             shadow: None,
             layout: None,
+            build: None,
             scene: None,
             label: None,
             reading: false,
@@ -778,6 +781,15 @@ where
     #[must_use]
     pub fn layout(mut self, layout: &'a PageLayout) -> Self {
         self.layout = Some(layout);
+        self
+    }
+
+    /// Names the build the page is drawn from: a layout named as laid out from another build
+    /// ([`PageLayout::with_build`]) answers no drop, and a drop released while it is the one
+    /// given waits, the pointer's drag kept, until the caller gives the layout of this build.
+    #[must_use]
+    pub fn build(mut self, build: u64) -> Self {
+        self.build = Some(build);
         self
     }
 
@@ -1088,6 +1100,7 @@ where
                 drawn: &*drawn,
                 key: drawn.key(),
                 layout: self.layout,
+                build: self.build,
             },
             &t,
             size,
@@ -1121,6 +1134,7 @@ where
                 drawn: &*drawn,
                 key: drawn.key(),
                 layout: self.layout,
+                build: self.build,
             };
             out.intents
                 .extend(state.edit.context_press(&slide, target, (x, y)));
@@ -1145,6 +1159,7 @@ where
                 drawn: &*drawn,
                 key: drawn.key(),
                 layout: self.layout,
+                build: self.build,
             };
             out.intents.extend(match words_only {
                 true => state.edit.words_press(&slide, target, (x, y), modifiers),
@@ -1163,6 +1178,7 @@ where
                     drawn: &*drawn,
                     key: drawn.key(),
                     layout: self.layout,
+                    build: self.build,
                 };
                 out.intents.extend(state.edit.words_access_press(&slide));
             }
@@ -1183,6 +1199,7 @@ where
             drawn: &*drawn,
             key: drawn.key(),
             layout: self.layout,
+            build: self.build,
         };
         let slide: &dyn Answers = &laid;
         let at = out.response.interact_pointer_pos().or(pointer);
@@ -1201,6 +1218,9 @@ where
                     .edit
                     .release_with(slide, t.to_page(p), zoomed, modifiers),
             );
+        } else if state.edit.held_release.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+            // A drop held for the layout of the build drawn is taken once that layout is given.
+            out.intents.extend(state.edit.release_held(slide));
         }
         // A menu row asked for the words: answered as the key that does the same.
         if let Some(asked) = state.edit.asked.take() {
@@ -1242,6 +1262,7 @@ where
                     drawn: &*now,
                     key: now.key(),
                     layout: self.layout,
+                    build: self.build,
                 };
                 let entered = state.edit.editing.is_some();
                 let holds_text = |k: &NodeKey| now.holds_text(k);
@@ -1267,6 +1288,7 @@ where
             drawn: &*drawn,
             key: drawn.key(),
             layout: self.layout,
+            build: self.build,
         };
         if let (Some(slot), Some(pixels)) = (composed_slot, picture_size) {
             let side = ui.ctx().input(|i| i.max_texture_side) as f64;

@@ -139,6 +139,20 @@ pub trait Answers {
     fn layout(&self) -> Option<&PageLayout> {
         None
     }
+
+    /// Whether the page's laid-out tree is of another build than the one drawn: a drop that
+    /// would read it waits for the layout of the build drawn.
+    fn layout_waits(&self) -> bool {
+        false
+    }
+
+    /// Whether the element `key` is an item of a layout container as a layout of another build
+    /// than the one drawn places it: a step along its container's flow waits for the layout of
+    /// the build drawn.
+    fn item_waits(&self, key: &NodeKey) -> bool {
+        let _ = key;
+        false
+    }
 }
 
 /// A drawing with the layout of the build it was drawn from.
@@ -148,6 +162,21 @@ pub struct Laid<'a> {
     pub drawn: &'a dyn Answers,
     pub key: &'a str,
     pub layout: Option<&'a PageLayout>,
+    /// The number of the build the page was drawn from, when the caller names it.
+    pub build: Option<u64>,
+}
+
+impl Laid<'_> {
+    /// The layout given for this page, of whichever build.
+    fn of_page(&self) -> Option<&PageLayout> {
+        self.layout.filter(|l| l.page == self.key)
+    }
+
+    /// Whether the layout given for this page is of another build than the one drawn.
+    fn stale(&self) -> bool {
+        self.of_page()
+            .is_some_and(|l| matches!((l.build(), self.build), (Some(a), Some(b)) if a != b))
+    }
 }
 
 impl Answers for Laid<'_> {
@@ -194,6 +223,18 @@ impl Answers for Laid<'_> {
     }
 
     fn layout(&self) -> Option<&PageLayout> {
-        self.layout.filter(|l| l.page == self.key)
+        // A layout of another build may stand other elements at other places.
+        self.of_page().filter(|_| !self.stale())
+    }
+
+    fn layout_waits(&self) -> bool {
+        self.stale()
+    }
+
+    fn item_waits(&self, key: &NodeKey) -> bool {
+        self.stale()
+            && self
+                .of_page()
+                .is_some_and(|l| l.container_of(key).is_some())
     }
 }
