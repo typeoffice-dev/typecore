@@ -67,6 +67,7 @@ static DRAWING: ProductComponents = ProductComponents {
     rel_attributes: &[],
     shape_references: &[],
     package_writer_sets: &[],
+    stated_rel_kinds: &[],
     units: None,
     element_path_example: "Shape[0]",
 };

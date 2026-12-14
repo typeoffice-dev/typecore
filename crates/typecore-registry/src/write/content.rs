@@ -156,7 +156,10 @@ impl<'r> Writer<'r> {
             );
             return None;
         };
+        // A kind the product states before the target comes first.
+        let stated = self.registry.product().stated_rel_kind(kind, value);
         let (kind, value) = match value.strip_prefix(rels::INK_XML_PREFIX) {
+            _ if let Some(stated) = stated => stated,
             Some(path) if kind == RelKind::Ink => (RelKind::InkXml, path),
             // An embedded file that is a package takes the package relationship, as
             // PowerPoint embeds a workbook.

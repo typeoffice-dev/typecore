@@ -57,7 +57,7 @@ pub use node::{
 };
 pub use product::{
     ElementTypeNames, NonVisualPaths, PartWrite, ProductComponents, ProductWriting,
-    RegistrationError, Units,
+    RegistrationError, StatedRelKind, Units,
 };
 pub use profile::{IMPORT_MARKER, Profile, ProfileRules, Profiles};
 pub use progress::{BuildPhase, BuildProgress};
