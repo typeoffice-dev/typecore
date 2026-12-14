@@ -973,6 +973,12 @@ impl Memo {
         &*self.product
     }
 
+    /// The document modules the last evaluation found importing the module at `path`; none
+    /// when the engine that ran it is not kept.
+    pub fn importers(&self, path: &str) -> Option<Vec<String>> {
+        self.evaluator.importers(path)
+    }
+
     /// The transformed modules held.
     pub fn held(&self) -> usize {
         self.transformed.len()

@@ -690,6 +690,15 @@ impl Evaluator {
         })
     }
 
+    /// The document modules whose imports resolved to the module at `path` when the kept
+    /// engine loaded them, read from its record of the loaded modules (not from their
+    /// sources); none when no engine is kept.
+    pub fn importers(&self, path: &str) -> Option<Vec<String>> {
+        self.live
+            .as_ref()
+            .map(|live| locked(&live.graph).importers_of(path))
+    }
+
     /// The entries the kept engine's record of the loaded modules holds (specifiers, sources
     /// and imports); zero when no engine is kept.
     pub fn entries(&self) -> usize {
