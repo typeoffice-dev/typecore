@@ -168,6 +168,14 @@ impl<C: PageStore> PageState<C> {
         self.composed.work()
     }
 
+    /// The page shown drawn with the edits of words not built yet, as the last frame drew it:
+    /// what the owner reads of the words as the person sees them (the letters typed and not
+    /// built among them); none while no such edit waits.
+    #[must_use]
+    pub fn composed(&self) -> Option<&Arc<C::Drawing>> {
+        self.composed.made()
+    }
+
     /// The drawings and pictures kept.
     #[must_use]
     pub fn cache(&self) -> &C {

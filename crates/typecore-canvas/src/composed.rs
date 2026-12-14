@@ -196,6 +196,13 @@ pub(crate) fn composition_range(
     (range, active)
 }
 
+impl<D> ComposedPage<D> {
+    /// The page drawn with its edits, as it was last made; none while no edit waits.
+    pub(crate) fn made(&self) -> Option<&Arc<D>> {
+        self.made.as_ref().map(|made| &made.drawn)
+    }
+}
+
 impl<D: PageDrawing> ComposedPage<D> {
     /// What has been done since the canvas was made.
     pub(crate) fn work(&self) -> ComposeWork {
