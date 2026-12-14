@@ -239,6 +239,11 @@ pub struct Session {
     /// the browser, where the edit past the bound starts the engine itself.
     #[cfg(not(target_arch = "wasm32"))]
     spares: spare::Spares,
+    /// Whether the builds the changes ask for are put off for the owner to make in steps
+    /// ([`Session::put_off_builds`]).
+    builds_put_off: bool,
+    /// Whether a build was put off and waits ([`Session::build_put_off`]).
+    build_waits: bool,
 }
 
 /// What a session is opened for, fixed before its first build.
@@ -317,6 +322,8 @@ impl Session {
             baking: Baking::default(),
             #[cfg(not(target_arch = "wasm32"))]
             spares: spare::Spares::default(),
+            builds_put_off: false,
+            build_waits: false,
         }
     }
 
@@ -1119,11 +1126,12 @@ impl Session {
         let back = entry.apply(&mut self.files)?;
         let touched = entry.files();
         self.mark(touched.clone());
-        self.build();
+        // Judged on its own build: made at once, whether the builds are put off or not.
+        self.build_at_once();
         if let Some(reason) = judge(self) {
             back.apply(&mut self.files)?;
             self.mark(touched);
-            self.build();
+            self.build_at_once();
             return Ok(Some(reason));
         }
         if let Err(e) = self.write(&touched) {
@@ -1132,7 +1140,7 @@ impl Session {
             back.apply(&mut self.files)?;
             self.write_back(&touched);
             self.mark(touched);
-            self.build();
+            self.build_at_once();
             return Err(e);
         }
         self.history.record(back);
@@ -1655,9 +1663,44 @@ impl Session {
         &self.font_files
     }
 
-    /// Builds the files through the fast path, in the variant viewed.
+    /// Builds the files through the fast path, in the variant viewed; while the builds are put
+    /// off ([`Session::put_off_builds`]) the change is marked and the build waits for its owner.
     fn build(&mut self) {
+        if self.builds_put_off {
+            self.build_waits = true;
+            return;
+        }
+        self.build_at_once();
+    }
+
+    /// Builds the files at once, the build put off before included.
+    fn build_at_once(&mut self) {
+        self.build_waits = false;
         block_on(self.build_stepping());
+    }
+
+    /// Puts off the builds the changes ask for from now on, or stops putting them off: a change
+    /// is then applied, written and recorded as ever, and its build waits until the owner makes
+    /// it in steps ([`Session::build_put_off`]), the steps an owner with no thread to spare (the
+    /// browser) runs between its frames. A change that judges its own build (an agent's) builds
+    /// at once whatever this says.
+    pub fn put_off_builds(&mut self, put_off: bool) {
+        self.builds_put_off = put_off;
+    }
+
+    /// Whether a change's build was put off and waits for [`Session::build_put_off`].
+    pub fn build_waits(&self) -> bool {
+        self.build_waits
+    }
+
+    /// Makes the build put off, in steps ([`typeslides_doc::Memo::build_stepping`]); nothing when
+    /// none waits. Run to its end it makes what the change would have built at once.
+    pub async fn build_put_off(&mut self) {
+        if !self.build_waits {
+            return;
+        }
+        self.build_waits = false;
+        self.build_stepping().await;
     }
 
     /// [`Session::build`] run in steps ([`typeslides_doc::Memo::build_stepping`]).
