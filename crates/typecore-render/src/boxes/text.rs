@@ -165,6 +165,15 @@ impl<'r> SlideText<'r> {
         self
     }
 
+    /// The words of the bodies whose element key `keep` keeps, alone: a search of a page that
+    /// leaves some of its elements out (a template's placeholders, whose words are prompts for
+    /// the pages using it).
+    #[must_use]
+    pub fn retain(mut self, keep: impl Fn(&str) -> bool) -> Self {
+        self.placed.retain(|p| keep(p.key));
+        self
+    }
+
     /// The body of the shape `key` (of its table cell `cell`), answering
     /// the editing operations in page px; `None` where the page draws no
     /// such body. What it answers reads that body alone.
