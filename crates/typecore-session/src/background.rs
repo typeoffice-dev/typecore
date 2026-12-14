@@ -21,7 +21,9 @@
 //!
 //! **Held changes.** While the window holds changes ([`SessionThread::hold`]), the thread takes
 //! nothing and reports [`Event::Waiting`] once for each change it holds back; [`SessionThread::apply`]
-//! takes what waits at once.
+//! takes what waits at once. A window may instead take them in a job of its own
+//! ([`SessionThread::run`], with `Session::poll`), after what it must write before them: once a
+//! job leaves the watch drained, nothing waits and the next change is reported again.
 //!
 //! Bound: one session and its build on the thread; one snapshot of each build in the channel to
 //! the window until the window takes it, a clone of the module sources and the other files'
@@ -373,6 +375,12 @@ impl<P> Worker<P> {
                     let result = job(session);
                     session.follow_builds(None);
                     self.asked.fetch_sub(1, Ordering::AcqRel);
+                    // A job that took what the watch held (the window's own take of a change
+                    // it held) leaves nothing waiting: the next change is told again.
+                    if last.is_some() && !session.needs_drain() {
+                        last = None;
+                        told = false;
+                    }
                     let after = After::of(session, before);
                     if !self.send(Event::Done { id, result, after }) {
                         return;
