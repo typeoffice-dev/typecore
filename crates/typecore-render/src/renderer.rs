@@ -380,13 +380,15 @@ impl<'a> Renderer<'a> {
 
     /// Records where the characters of a body drawn in the element `key`
     /// (in table cell `cell`) stand, `at` mapping its frame into the space
-    /// inside the element's group, and what its paragraphs' breaks need.
+    /// inside the element's group, and what its paragraphs' breaks need;
+    /// `own_part` false for the words of a template drawn under the part's.
     pub fn record_text(
         &mut self,
         key: &str,
         cell: Option<(usize, usize)>,
         at: Affine,
         geometry: BodyGeometry,
+        own_part: bool,
     ) {
         self.item_breaks.extend(
             geometry
@@ -405,6 +407,7 @@ impl<'a> Renderer<'a> {
             writing: geometry.edit.writing(),
             boxes: geometry.boxes,
             body: geometry.edit,
+            own_part,
         });
     }
 

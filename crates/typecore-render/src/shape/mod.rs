@@ -299,7 +299,7 @@ pub fn draw<'a>(
     }
     if let Some((at, geometry)) = text_geometry {
         let at = face_turn.map_or(at, |turn| turn.then(at));
-        r.record_text(key, None, at, geometry);
+        r.record_text(key, None, at, geometry, part.is_slide);
     }
     let scene_shadow = match &three_d {
         Some(t) if !undrawn => Some(SceneShadow {

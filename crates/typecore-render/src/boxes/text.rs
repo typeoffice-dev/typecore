@@ -43,6 +43,10 @@ pub struct PlacedText {
     /// a caret, a selection and an input method's composition are answered
     /// from.
     pub body: EditBody,
+    /// Whether the words are the drawn part's own: false for the words of a
+    /// template drawn under the part's (a master's or a layout's shape on a
+    /// slide).
+    pub own_part: bool,
 }
 
 /// A paragraph of one body whose forced breaks are not what the middle-dot
@@ -116,6 +120,7 @@ pub(crate) struct OnSlide<'r> {
     pub at: Affine,
     pub boxes: &'r [CharBox],
     pub body: &'r EditBody,
+    pub own_part: bool,
 }
 
 /// A drawn page's words put on the page once, to answer where many of
@@ -145,10 +150,19 @@ impl<'r> SlideText<'r> {
                     at: group.then(p.at),
                     boxes: &p.boxes,
                     body: &p.body,
+                    own_part: p.own_part,
                 })
             })
             .collect();
         Self { placed }
+    }
+
+    /// The words of the page's own part alone ([`PlacedText::own_part`]): what a search of
+    /// the page reads, leaving out the words of the templates drawn under the page's own.
+    #[must_use]
+    pub fn own(mut self) -> Self {
+        self.placed.retain(|p| p.own_part);
+        self
     }
 
     /// The body of the shape `key` (of its table cell `cell`), answering
