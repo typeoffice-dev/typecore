@@ -1317,11 +1317,17 @@ where
                 Err(e) => out.error = Some(e),
             }
         }
-        let dragged = at.and_then(|p| {
-            state
+        // A drop held for the layout of the build drawn stays where it was released.
+        let dragged = match state.edit.held_release {
+            Some(held) => state
                 .edit
-                .dragged_with(&slide, t.to_page(p), zoomed, modifiers)
-        });
+                .dragged_with(&slide, held.at, held.scale, held.modifiers),
+            None => at.and_then(|p| {
+                state
+                    .edit
+                    .dragged_with(&slide, t.to_page(p), zoomed, modifiers)
+            }),
+        };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
         // Words mode frames no element: the words alone show where typing goes.
