@@ -1,13 +1,12 @@
 //! A build run between the frames of a window that has no thread to spare (a browser page): the
-//! build is a future the session makes in steps, and each frame gives it [`STEP_BUDGET`] of
-//! them ([`IDLE_STEP_BUDGET`] while the window gets no input), the rest of the frame left to
-//! drawing. The steps are the build run at once, so what it makes is the same. Both apps build a
-//! document a link opens in a browser this way.
-//!
-//! A long build that waits for no input takes, with a [`FrameShare`], at least as much of each
-//! frame as the window's own work took ([`share`]): where drawing a frame costs more than
-//! [`IDLE_STEP_BUDGET`], a build given that budget alone would spend most of its time waiting
-//! for the frames.
+//! build is a future the session makes in steps (or any work cut into steps), and a
+//! [`FrameShare`] gives it its share of each frame ([`share`]): [`STEP_BUDGET`] while the window
+//! gets input, otherwise at least as much as the window's own work took, between
+//! [`IDLE_STEP_BUDGET`] and [`MOST_IDLE_STEP_BUDGET`]. Where drawing a frame costs more than
+//! [`IDLE_STEP_BUDGET`], work given that budget alone would spend most of its time waiting for
+//! the frames. The steps are the build run at once, so what it makes is the same. Every job the
+//! apps make in steps between the frames takes its time this one way: the first build of a
+//! document, a change's build, a check, a linked presentation, the keeping of recordings.
 //!
 //! Bound: a [`FrameShare`] keeps the time its last step ended; the caller holds the build.
 
@@ -31,35 +30,6 @@ pub const IDLE_STEP_BUDGET: Duration = Duration::from_millis(32);
 /// The most a frame gives a build with a [`FrameShare`] while the window gets no input: an input
 /// that comes meanwhile waits at most this long beyond the frame's own work.
 pub const MOST_IDLE_STEP_BUDGET: Duration = Duration::from_millis(100);
-
-/// Steps `build` for the time a frame gives a build ([`completion_budget`]); what it ended with,
-/// or `None` while it goes on.
-pub fn step_for_a_frame<T>(
-    build: Pin<&mut (dyn Future<Output = T> + '_)>,
-    ctx: &Context,
-) -> Option<T> {
-    let until = Instant::now() + completion_budget(ctx);
-    let mut build = build;
-    loop {
-        if let Some(ended) = step(build.as_mut()) {
-            return Some(ended);
-        }
-        if Instant::now() >= until {
-            return None;
-        }
-    }
-}
-
-/// The time a frame gives a document's build: [`STEP_BUDGET`], more while the person gives
-/// the window no input.
-#[must_use]
-pub fn completion_budget(ctx: &Context) -> Duration {
-    if idle(ctx) {
-        IDLE_STEP_BUDGET
-    } else {
-        STEP_BUDGET
-    }
-}
 
 /// Whether the window gets no input this frame.
 fn idle(ctx: &Context) -> bool {
@@ -88,27 +58,51 @@ pub struct FrameShare {
 }
 
 impl FrameShare {
-    /// Steps `build` for the frame's [`share`]; what it ended with, or `None` while it goes on.
-    /// A build that ends leaves the share for the next build to start afresh.
+    /// The time this frame gives the steps ([`share`]), from the window's own work since the
+    /// steps last stopped.
+    #[must_use]
+    pub fn budget(&self, ctx: &Context) -> Duration {
+        let window = self.stepped.map(|stepped| stepped.elapsed());
+        share(window, idle(ctx))
+    }
+
+    /// When this frame's steps stop: now and the frame's [`budget`](Self::budget).
+    #[must_use]
+    pub fn until(&self, ctx: &Context) -> Instant {
+        Instant::now() + self.budget(ctx)
+    }
+
+    /// Notes that this frame's steps stopped: with work `left` for the next frame, or with the
+    /// work ended, which leaves the share for the next work to start afresh.
+    pub fn stopped(&mut self, left: bool) {
+        self.stepped = left.then(Instant::now);
+    }
+
+    /// Runs `step` until it ends or the frame's [`budget`](Self::budget) is spent; what it
+    /// ended with, or `None` while it goes on.
+    pub fn run<T>(&mut self, ctx: &Context, mut step: impl FnMut() -> Option<T>) -> Option<T> {
+        let until = self.until(ctx);
+        loop {
+            if let Some(ended) = step() {
+                self.stopped(false);
+                return Some(ended);
+            }
+            if Instant::now() >= until {
+                self.stopped(true);
+                return None;
+            }
+        }
+    }
+
+    /// Steps `build` for the frame's [`budget`](Self::budget); what it ended with, or `None`
+    /// while it goes on.
     pub fn step<T>(
         &mut self,
         build: Pin<&mut (dyn Future<Output = T> + '_)>,
         ctx: &Context,
     ) -> Option<T> {
-        let began = Instant::now();
-        let window = self.stepped.map(|stepped| began.duration_since(stepped));
-        let until = began + share(window, idle(ctx));
         let mut build = build;
-        loop {
-            if let Some(ended) = step(build.as_mut()) {
-                self.stepped = None;
-                return Some(ended);
-            }
-            if Instant::now() >= until {
-                self.stepped = Some(Instant::now());
-                return None;
-            }
-        }
+        self.run(ctx, || step(build.as_mut()))
     }
 }
 
@@ -116,7 +110,19 @@ impl FrameShare {
 mod tests {
     use std::time::Duration;
 
-    use super::{IDLE_STEP_BUDGET, MOST_IDLE_STEP_BUDGET, STEP_BUDGET, share};
+    use egui::{Context, Event, pos2};
+
+    use super::{FrameShare, IDLE_STEP_BUDGET, MOST_IDLE_STEP_BUDGET, STEP_BUDGET, share};
+
+    #[test]
+    fn a_frame_the_person_is_using_gives_eight_milliseconds_and_an_idle_one_more() {
+        let share = FrameShare::default();
+        let using = Context::default();
+        using.input_mut(|input| input.events.push(Event::PointerMoved(pos2(10.0, 10.0))));
+        assert_eq!(share.budget(&using), STEP_BUDGET);
+        assert_eq!(STEP_BUDGET, Duration::from_millis(8));
+        assert_eq!(share.budget(&Context::default()), IDLE_STEP_BUDGET);
+    }
 
     #[test]
     fn a_frame_with_input_gives_the_step_budget_whatever_the_window_took() {
