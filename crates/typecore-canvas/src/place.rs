@@ -75,6 +75,9 @@ pub struct PageLayout {
     elements: BTreeMap<PlanKey, NodeKey>,
     /// The drawn elements whose text the build fits.
     refits: BTreeSet<NodeKey>,
+    /// The number of the build it was laid out from, when the caller names it: a drop is
+    /// placed only against the layout of the build the page was drawn from.
+    build: Option<u64>,
 }
 
 impl PageLayout {
@@ -95,7 +98,21 @@ impl PageLayout {
             plans,
             elements,
             refits,
+            build: None,
         }
+    }
+
+    /// This layout, named as laid out from the build numbered `build`.
+    #[must_use]
+    pub fn with_build(mut self, build: u64) -> Self {
+        self.build = Some(build);
+        self
+    }
+
+    /// The number of the build it was laid out from, when it was named.
+    #[must_use]
+    pub fn build(&self) -> Option<u64> {
+        self.build
     }
 
     /// The layout node the drawn element `key` was laid out as.

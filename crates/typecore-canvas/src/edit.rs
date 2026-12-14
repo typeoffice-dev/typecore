@@ -231,6 +231,19 @@ pub struct EditState {
     pub smart: bool,
     /// The slide's size in slide px, as it was last drawn.
     pub size: (f64, f64),
+    /// A drop released while the page's layout was of another build than the one drawn
+    /// (`Answers::layout_waits`): the drag is kept and the release taken again once the layout
+    /// of the build drawn is given ([`EditState::release_held`]).
+    pub held_release: Option<HeldRelease>,
+}
+
+/// A release of the pointer kept for the layout of the build drawn: where, at what scale and
+/// with which modifiers held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldRelease {
+    pub at: (f64, f64),
+    pub scale: f64,
+    pub modifiers: Modifiers,
 }
 
 /// A picture drawn from other pixels than its build's while the owner edits its corrections:
@@ -893,7 +906,13 @@ impl EditState {
                     _ => (0.0, 1.0),
                 };
                 // A layout item trades places with the sibling before or after it along its
-                // container's flow, rather than moving.
+                // container's flow, rather than moving; while only a layout of another build is
+                // given the step waits for nothing and is not taken as a move.
+                if let [key] = self.selected.as_slice()
+                    && slide.item_waits(key)
+                {
+                    return None;
+                }
                 if let ([key], Some(layout)) = (self.selected.as_slice(), slide.layout())
                     && layout.container_of(key).is_some()
                 {

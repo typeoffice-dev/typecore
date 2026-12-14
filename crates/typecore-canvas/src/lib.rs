@@ -44,9 +44,9 @@ pub use drag_tip::{DragTip, TipLabels};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
     Asked, Attach, Composer, Composition, Drag, Dragged, EditState, Editing, Ended, Ending, Flip,
-    GUIDE_REACH, Grid, Intent, LinkKind, LinkedText, Retouched, SCALE_STEP, SITE_REACH,
-    SMART_OVERHANG, SMART_REACH, Settled, SmartLine, Steps, Trigger, UNSETTLED_LIMIT, Unsettled,
-    UnsettledEdits, Words, trigger_of,
+    GUIDE_REACH, Grid, HeldRelease, Intent, LinkKind, LinkedText, Retouched, SCALE_STEP,
+    SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, Steps, Trigger, UNSETTLED_LIMIT,
+    Unsettled, UnsettledEdits, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;

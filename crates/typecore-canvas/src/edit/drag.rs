@@ -12,8 +12,8 @@ use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart};
 use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
 use super::{
-    Attach, DRAW_CLICK, EditState, End, Intent, SITE_REACH, Side, box_of, inside, linked, locks,
-    point, spanned, top_level,
+    Attach, DRAW_CLICK, EditState, End, HeldRelease, Intent, SITE_REACH, Side, box_of, inside,
+    linked, locks, point, spanned, top_level,
 };
 use crate::drag_tip::DragTip;
 use crate::handle::{adjusted, end_point, reframed, resized, rotated};
@@ -235,6 +235,16 @@ impl EditState {
         }
     }
 
+    /// The drop released while the layout was of another build, taken again now: handed back
+    /// as its edit once `slide` gives the layout of the build drawn, kept while it does not.
+    pub fn release_held(&mut self, slide: &dyn Answers) -> Option<Intent> {
+        let held = self.held_release?;
+        if slide.layout_waits() {
+            return None;
+        }
+        self.release_with(slide, held.at, held.scale, held.modifiers)
+    }
+
     /// The pointer was released at the slide point `at`: a drag that went anywhere is handed
     /// back as its edit, and a rectangle selects what lies wholly inside it.
     pub fn release(
@@ -264,6 +274,17 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Option<Intent> {
         let snap = modifiers.shift;
+        // A drop that reads the layout waits for the layout of the build drawn: a layout of
+        // another build may stand its containers and items at other places.
+        if slide.layout_waits() && matches!(self.drag, Some(Drag::Move { .. } | Drag::Insert)) {
+            self.held_release = Some(HeldRelease {
+                at,
+                scale,
+                modifiers,
+            });
+            return None;
+        }
+        self.held_release = None;
         match self.drag.take()? {
             Drag::Move {
                 keys,
