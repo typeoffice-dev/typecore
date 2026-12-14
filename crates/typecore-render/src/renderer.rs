@@ -230,11 +230,11 @@ impl<'a> Part<'a> {
     }
 
     /// This part with its pictures and links found in `rels`: shapes a frame holds, stated in
-    /// a part of their own.
+    /// a part of their own. They are the frame's part's own as the frame is: a template's frame
+    /// drawn under a page's own draws a template's shapes.
     pub fn with_rels(&self, rels: &'a [Relationship]) -> Self {
         Part {
             rels,
-            is_slide: true,
             ..self.clone()
         }
     }
