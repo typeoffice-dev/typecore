@@ -138,6 +138,45 @@ fn fold_nothing(_: &TypeBinding, _: &Node) -> Option<(String, Prop)> {
     None
 }
 
+/// A relationship kind a reference states before its target (`prefix` and then the file's
+/// path), where the product relates a file by `kind` though the attribute it is written in
+/// relates by `attribute`: the build relates the file by `kind`, and a document read back writes
+/// the prefix again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatedRelKind {
+    pub prefix: &'static str,
+    pub attribute: RelKind,
+    pub kind: RelKind,
+}
+
+impl ProductComponents {
+    /// The kind `value`, written in an attribute that relates by `attribute`, states, and the
+    /// target after its prefix; `None` where it states none.
+    #[must_use]
+    pub fn stated_rel_kind<'v>(
+        &self,
+        attribute: RelKind,
+        value: &'v str,
+    ) -> Option<(RelKind, &'v str)> {
+        self.stated_rel_kinds.iter().find_map(|stated| {
+            (stated.attribute == attribute)
+                .then(|| value.strip_prefix(stated.prefix))
+                .flatten()
+                .map(|path| (stated.kind, path))
+        })
+    }
+
+    /// The prefix a reference of `kind` states before its target; `None` for a kind no prefix
+    /// states.
+    #[must_use]
+    pub fn stated_rel_prefix(&self, kind: RelKind) -> Option<&'static str> {
+        self.stated_rel_kinds
+            .iter()
+            .find(|stated| stated.kind == kind)
+            .map(|stated| stated.prefix)
+    }
+}
+
 /// What a product registers with the component mechanism.
 pub struct ProductComponents {
     /// The package a document imports components from.
@@ -182,6 +221,9 @@ pub struct ProductComponents {
     /// The attributes the package writer sets, each naming the part a list entry stands for: a
     /// document writes the list's members as structure, never these.
     pub package_writer_sets: &'static [(&'static str, &'static str)],
+    /// The relationship kinds a reference may state before its target where the product relates
+    /// a file by another kind than the attribute's ([`StatedRelKind`]).
+    pub stated_rel_kinds: &'static [StatedRelKind],
     /// The product's build unit; `None` for a product whose documents are not built in units.
     pub units: Option<Units>,
     /// An element path of the product's documents, the example a schema gives of one
