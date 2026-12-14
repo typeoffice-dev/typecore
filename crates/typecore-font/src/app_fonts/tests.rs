@@ -191,6 +191,25 @@ fn a_file_not_arrived_yet_is_pending_and_read_once_it_arrives() {
     assert!(set.failures().is_empty(), "{:?}", set.failures());
 }
 
+/// A file asked for while it had not arrived leaves the pending list when it arrives, though
+/// nothing asks for it again: the text that waited for it may no longer need it.
+#[test]
+fn a_file_that_arrived_is_not_pending_though_nothing_asks_for_it_again() {
+    let files = app_font_files().expect("the lock reads");
+    let carlito = files
+        .iter()
+        .find(|f| f.family == "Carlito" && f.style == AppStyle::Regular)
+        .expect("Carlito is pinned");
+    let source = ArrivingSource::new();
+    let set = AppFonts::new(source.clone()).expect("the lock reads");
+    assert!(set.face("Carlito", FontStyle::default()).is_none());
+    assert_eq!(set.pending(), vec![carlito.file.clone()]);
+
+    let bytes = crate::test_fonts::read(&carlito.file).expect("run scripts/fetch-fonts.py");
+    source.insert(carlito.file.clone(), Arc::new(bytes));
+    assert!(set.pending().is_empty(), "{:?}", set.pending());
+}
+
 #[test]
 fn every_font_file_has_a_group_and_the_essential_set_is_the_one_the_apps_ship() {
     let files = app_font_files().expect("the lock reads");

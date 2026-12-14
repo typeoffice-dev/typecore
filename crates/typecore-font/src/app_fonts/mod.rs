@@ -855,13 +855,16 @@ impl AppFonts {
 
     /// The files of the set asked for that have not arrived yet, by file name: what a host
     /// fetches next from where it keeps the set. The hosted files are
-    /// [`Self::pending_hosted`].
+    /// [`Self::pending_hosted`]. A file the source holds now ([`AppFontSource::has_arrived`])
+    /// is not pending, whether or not a lookup asked for it again since: the text that waited
+    /// for it may have been measured in another face once an earlier face arrived.
     #[must_use]
     pub fn pending(&self) -> Vec<String> {
         self.pending
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
+            .filter(|file| !self.source.has_arrived(file))
             .cloned()
             .collect()
     }
