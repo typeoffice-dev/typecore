@@ -1,9 +1,8 @@
 //! The web's first build of a document run between frames (viewer.md 「웹」 읽는 중): the
 //! browser has no thread to spare, so the session's first build runs in steps
-//! ([`Session::view_files_stepping`], [`Session::view_pptx_stepping`]),
-//! [`typecore_panels::stepping::STEP_BUDGET`] of them a frame
-//! ([`typecore_panels::stepping::IDLE_STEP_BUDGET`] while the window gets no input), and the
-//! status line and the page area show its step and its page count meanwhile, as the desktop's
+//! ([`Session::view_files_stepping`], [`Session::view_pptx_stepping`]), each frame's share of
+//! them ([`FrameShare`]: [`typecore_panels::stepping::STEP_BUDGET`] while the window gets input,
+//! otherwise as much as the window's own work takes, within its bounds), and the status line and the page area show its step and its page count meanwhile, as the desktop's
 //! 「빌드하는 중」 does. The steps are the build run at once, so what it makes is the same; an
 //! edit's build is not stepped.
 //!
@@ -27,13 +26,8 @@ use typecore_session::{Completion, Session};
 
 use egui::Context;
 use std::path::Path;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-use typecore_panels::stepping::completion_budget;
-use typecore_registry::steps::step;
+use typecore_panels::stepping::FrameShare;
 use typecore_session::BuildState;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
 
 use crate::App;
 use crate::AppCore;
@@ -68,6 +62,8 @@ pub struct Completing {
     /// The pages built whole while the rest is built: the one shown first and those asked for
     /// since ([`Viewer::want_slide`]).
     pub(crate) wanted: Vec<usize>,
+    /// How much of each frame the rest takes.
+    pub(crate) share: FrameShare,
 }
 
 /// A first build running in steps, and what the document it makes is named.
@@ -83,6 +79,8 @@ pub(crate) struct SteppedOpen {
     /// For a package, where it is read from and what it was opened with, so one that asks for
     /// its password waits for it ([`crate::unlocking`]).
     pub(crate) locked: Option<(LockedFrom, Unlocking)>,
+    /// How much of each frame the build takes.
+    pub(crate) share: FrameShare,
 }
 
 impl App {
@@ -107,6 +105,7 @@ impl App {
             chosen,
             package,
             locked,
+            share: FrameShare::default(),
         });
     }
 }
@@ -137,15 +136,7 @@ pub trait SteppedCore: AppHooks {
         let Some(open) = &mut self.app_mut().stepped else {
             return;
         };
-        let until = Instant::now() + completion_budget(ctx);
-        let ended = loop {
-            if let Some(ended) = step(open.build.as_mut()) {
-                break Some(ended);
-            }
-            if Instant::now() >= until {
-                break None;
-            }
-        };
+        let ended = open.share.step(open.build.as_mut(), ctx);
         let Some(ended) = ended else {
             let app = self.app_mut();
             if let Some(open) = &app.stepped {
@@ -170,6 +161,7 @@ pub trait SteppedCore: AppHooks {
                     self.app_mut().completing = Some(Completing {
                         completion,
                         wanted: vec![open.start],
+                        share: FrameShare::default(),
                     });
                     self.show_page(open.start);
                 }
@@ -230,7 +222,11 @@ pub trait SteppedCore: AppHooks {
         app.completion_waiting_since = None;
         let completed = match jumped {
             Some(completion) => {
-                app.completing = Some(Completing { completion, wanted });
+                app.completing = Some(Completing {
+                    completion,
+                    wanted,
+                    share: FrameShare::default(),
+                });
                 false
             }
             None => true,
@@ -269,15 +265,10 @@ pub trait SteppedCore: AppHooks {
         let Some(completing) = &mut app.completing else {
             return;
         };
-        let until = Instant::now() + completion_budget(ctx);
-        let done = loop {
-            if let Some(done) = completing.completion.step() {
-                break done;
-            }
-            if Instant::now() >= until {
-                ctx.request_repaint();
-                return;
-            }
+        let completion = &mut completing.completion;
+        let Some(done) = completing.share.run(ctx, || completion.step()) else {
+            ctx.request_repaint();
+            return;
         };
         app.completing = None;
         app.completion_waiting_since = None;
@@ -321,12 +312,12 @@ mod tests {
     use std::time::Duration;
     use typecore_panels::stepping::IDLE_STEP_BUDGET;
     use typecore_panels::stepping::STEP_BUDGET;
-    use typecore_panels::stepping::completion_budget;
 
+    /// The time the first frame of a build gives it, with `events` as the frame's input.
     fn budget_of(events: Vec<Event>) -> Duration {
         let ctx = Context::default();
         ctx.input_mut(|input| input.events.extend(events));
-        completion_budget(&ctx)
+        FrameShare::default().budget(&ctx)
     }
 
     /// The first step of the rest after a preview with stand-ins waits for the page shown first
