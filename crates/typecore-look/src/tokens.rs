@@ -478,6 +478,14 @@ pub mod button {
         icon: IconSize::S14,
         gap: 5.0,
     };
+    /// The button of a list's row: its text 11.5 points, 2 above and below it and 8 at its ends
+    /// (mockup `.fx-acts .pbtn`).
+    pub const ROW: ButtonMetrics = ButtonMetrics {
+        text: super::text::POPOVER_HINT,
+        padding: (8.0, 2.0),
+        icon: IconSize::S14,
+        gap: 5.0,
+    };
     /// The start page's 「찾아보기…」 (mockup `.vw-openrow .pbtn`).
     pub const LARGE: ButtonMetrics = ButtonMetrics {
         text: super::text::LARGE,
