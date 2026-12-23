@@ -37,11 +37,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 pub const ASSET_BUDGET: usize = 150 * 1024 * 1024;
 
 /// An asset's identity: the BLAKE3 hash of its bytes. Two contents have one identity only when
-/// they are the same bytes; the identity is kept in memory and never written to a file.
+/// they are the same bytes, in every run and on every machine. A file that keeps identities
+/// names the hash beside them ([`AssetId::HASH`]), so a reader tells identities of another hash
+/// from its own.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AssetId(pub [u8; 32]);
 
 impl AssetId {
+    /// The name of the hash an identity is.
+    pub const HASH: &str = "blake3";
+
     /// The identity of `bytes`.
     pub fn of(bytes: &[u8]) -> Self {
         AssetId(*blake3::hash(bytes).as_bytes())
