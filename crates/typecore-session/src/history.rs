@@ -152,7 +152,7 @@ pub struct ElementPatches {
 /// Why the part of an entry could not be reverted on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PartError {
-    /// No undo entry at this depth, or no part at this index.
+    /// No undo entry at this depth, or no part or change at this index.
     Missing,
     /// A change of another part, or a later step, touched the same text or wrote the file, so
     /// the part's text cannot be told apart from it.
@@ -453,53 +453,18 @@ impl History {
     /// The changes that revert one part of the undo entry `depth` steps back (0 is the
     /// latest), as patches on the files held now, in the order they apply: each part's text
     /// put back as it was before the entry, the other parts and every later step kept.
+    ///
+    /// # Errors
+    ///
+    /// What [`History::revert_change`] refuses of one of the part's changes.
     pub fn revert_part(&self, depth: usize, part: usize) -> Result<Vec<Change>, PartError> {
-        let index = self
-            .undo
-            .len()
-            .checked_sub(depth + 1)
-            .ok_or(PartError::Missing)?;
-        let entry = &self.undo[index];
+        let entry = &self.undo[self.stands_at(depth)?];
         let chosen = entry.parts.get(part).ok_or(PartError::Missing)?;
-        // The edits made after each chosen one: the entry's own, then the later steps'.
-        let later = |from: usize| {
-            entry
-                .edits()
-                .filter(move |(i, _)| *i < from)
-                .map(|(_, c)| c)
-                .chain(
-                    self.undo[index + 1..]
-                        .iter()
-                        .flat_map(|e| e.edits().map(|(_, c)| c)),
-                )
-        };
-        let mut reverts = Vec::new();
-        for &i in &chosen.changes {
-            let back = entry.changes.get(i).ok_or(PartError::Missing)?;
-            let Change::Patch(back) = back else {
-                // A written file is reverted whole, so nothing after it may touch the file.
-                if later(i).any(|c| c.file() == back.file()) {
-                    return Err(PartError::Overlap {
-                        file: back.file().to_string(),
-                    });
-                }
-                reverts.push(back.clone());
-                continue;
-            };
-            // `back.range` is the edit's text in the files right after it; follow it through
-            // every edit made since.
-            let mut range = back.range.clone();
-            for edit in later(i) {
-                range = follow(&back.file, range, edit).ok_or_else(|| PartError::Overlap {
-                    file: back.file.clone(),
-                })?;
-            }
-            reverts.push(Change::Patch(SourcePatch {
-                file: back.file.clone(),
-                range,
-                text: back.text.clone(),
-            }));
-        }
+        let mut reverts = chosen
+            .changes
+            .iter()
+            .map(|&change| self.revert_change(depth, change))
+            .collect::<Result<Vec<_>, _>>()?;
         // From the end of each file backwards, so an applied patch moves no range after it.
         reverts.sort_by(|a, b| match (a, b) {
             (Change::Patch(a), Change::Patch(b)) => {
@@ -508,6 +473,54 @@ impl History {
             _ => a.file().cmp(b.file()),
         });
         Ok(reverts)
+    }
+
+    /// The change that reverts the change at `change` of the undo entry `depth` steps back (0
+    /// is the latest) alone, on the files held now: a patch at the text the edit put there,
+    /// wherever the edits made since moved it, with the text that stood before the edit.
+    ///
+    /// # Errors
+    ///
+    /// [`PartError::Missing`] for no such change, [`PartError::Overlap`] when an edit made
+    /// since touched its text, or the file of one that wrote it whole.
+    pub fn revert_change(&self, depth: usize, change: usize) -> Result<Change, PartError> {
+        let index = self.stands_at(depth)?;
+        let entry = &self.undo[index];
+        let back = entry.changes.get(change).ok_or(PartError::Missing)?;
+        // The edits made after it: the entry's own, then the later steps'.
+        let later = self.undo[index + 1..].iter().flat_map(Entry::edits);
+        let mut later = entry
+            .edits()
+            .filter(|(i, _)| *i < change)
+            .chain(later)
+            .map(|(_, edit)| edit);
+        let touched = || PartError::Overlap {
+            file: back.file().to_string(),
+        };
+        let Change::Patch(patch) = back else {
+            // A written file is reverted whole, so nothing after it may touch the file.
+            return match later.any(|edit| edit.file() == back.file()) {
+                true => Err(touched()),
+                false => Ok(back.clone()),
+            };
+        };
+        // `patch.range` is the edit's text in the files right after it; follow it through
+        // every edit made since.
+        let range = later
+            .try_fold(patch.range.clone(), |range, edit| {
+                follow(&patch.file, range, edit)
+            })
+            .ok_or_else(touched)?;
+        Ok(Change::Patch(SourcePatch {
+            range,
+            ..patch.clone()
+        }))
+    }
+
+    /// Where the undo entry `depth` steps back stands.
+    fn stands_at(&self, depth: usize) -> Result<usize, PartError> {
+        let index = self.undo.len().checked_sub(depth + 1);
+        index.ok_or(PartError::Missing)
     }
 
     /// Undoes the latest step on `files` and returns the files it changed, or `None` when
@@ -746,6 +759,45 @@ mod tests {
             b"01",
             "the two oldest steps were dropped"
         );
+    }
+
+    #[test]
+    fn a_change_of_a_step_is_reverted_where_it_stands_now() {
+        let text = "one two three";
+        let mut files = Sources::from_files(Files::from([("a.tsx".to_string(), text.into())]));
+        let mut history = History::default();
+        let patch = |range: Range<usize>, text: &str| SourcePatch {
+            file: "a.tsx".into(),
+            range,
+            text: text.into(),
+        };
+        // From the end of the file, as an agent's edits are made.
+        let edit = Entry {
+            origin: Origin::Agent { name: "A".into() },
+            changes: [patch(8..13, "3"), patch(4..7, "zwei"), patch(0..0, "0 ")]
+                .map(Change::Patch)
+                .to_vec(),
+            parts: Vec::new(),
+            mark: None,
+        };
+        history.record(edit.apply(&mut files).unwrap());
+        assert_eq!(&*files.read("a.tsx").unwrap(), b"0 one zwei 3");
+        let back = |history: &History, depth, change| history.revert_change(depth, change);
+        // The changes that undo a step stand in the order they apply: the last one made first.
+        let stood = [patch(0..2, ""), patch(6..10, "two"), patch(11..12, "three")];
+        for (change, patch) in stood.into_iter().enumerate() {
+            assert_eq!(back(&history, 0, change), Ok(Change::Patch(patch)));
+        }
+        assert_eq!(back(&history, 0, 3), Err(PartError::Missing));
+        assert_eq!(back(&history, 1, 0), Err(PartError::Missing));
+        // A later step moves what stands after it and hides what it wrote over.
+        step(&mut files, &mut history, Change::Patch(patch(6..11, "II ")));
+        assert_eq!(
+            back(&history, 1, 2),
+            Ok(Change::Patch(patch(9..10, "three")))
+        );
+        let file = "a.tsx".into();
+        assert_eq!(back(&history, 1, 1), Err(PartError::Overlap { file }));
     }
 
     #[test]
