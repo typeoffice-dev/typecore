@@ -109,7 +109,7 @@ impl<'a> JsonText<'a> {
             let indent = indentation(self.text, place.start);
             let written = match self.over_lines(&place) {
                 true => self.written(value, Layout::Lines(indent))?,
-                false => self.fitted(value, indent, self.column(place.value.start))?,
+                false => self.laid(value, place.start, indent, self.column(place.value.start))?,
             };
             return Ok(Patch::new(self.path, place.value, written));
         }
@@ -125,9 +125,12 @@ impl<'a> JsonText<'a> {
             ));
         };
         let key = self.written(key, Layout::Line)?;
-        self.put(&object, members.last().map(|(_, m)| m), |indent, column| {
+        let last = members.last().map(|(_, m)| m);
+        let beside = last.unwrap_or(&object).start;
+        self.put(&object, last, |indent, column| {
             let column = column + key.chars().count() + 2;
-            Ok(format!("{key}: {}", self.fitted(value, indent, column)?))
+            let value = self.laid(value, beside, indent, column)?;
+            Ok(format!("{key}: {value}"))
         })
     }
 
@@ -151,7 +154,7 @@ impl<'a> JsonText<'a> {
         let written = |indent: &str, column: usize| match beside {
             Some(item) if self.over_lines(item) => self.written(value, Layout::Lines(indent)),
             Some(_) => self.written(value, Layout::Line),
-            None => self.fitted(value, indent, column),
+            None => self.laid(value, list.start, indent, column),
         };
         let Some(next) = items.get(index) else {
             return self.put(&list, items.last(), written);
@@ -394,6 +397,21 @@ impl<'a> JsonText<'a> {
         EditError(format!("{}: {error}", self.path))
     }
 
+    /// `value` written at `column` beside what stands from `beside`: on one line with it where it
+    /// shares its line, however long, else [`fitted`](Self::fitted).
+    fn laid<T: Serialize + ?Sized>(
+        &self,
+        value: &T,
+        beside: usize,
+        indent: &str,
+        column: usize,
+    ) -> Result<String, EditError> {
+        match starts_line(self.text, beside) {
+            true => self.fitted(value, indent, column),
+            false => self.written(value, Layout::Line),
+        }
+    }
+
     /// `value` on one line where it ends within [`LINE`] columns when it starts at `column`,
     /// over several lines at `indent` else.
     fn fitted<T: Serialize + ?Sized>(
@@ -560,6 +578,16 @@ mod tests {
             set(DEEP, &[Key("slides"), Item(0)], &json!({ "key": "b" })),
             DEEP.replace("\"a\"", "\"b\"")
         );
+        let long = "a word ".repeat(12);
+        assert_eq!(
+            set(
+                "{ \"a\": { \"b\": 1 }, \"c\": 2 }",
+                &[Key("a")],
+                &json!({ "b": long })
+            ),
+            format!("{{ \"a\": {{ \"b\": \"{long}\" }}, \"c\": 2 }}"),
+            "a value on a line with others stays on it, however long"
+        );
     }
 
     #[test]
@@ -589,6 +617,23 @@ mod tests {
             set("{\n    \"a\": 1\n}", &[Key("b")], &json!({ "c": long })),
             format!("{{\n    \"a\": 1,\n    \"b\": {{\n        \"c\": \"{long}\"\n    }}\n}}"),
             "a value too long for one line stands over several"
+        );
+        let row = format!("[\n  {{ \"key\": \"a\", \"title\": \"{long}\" }}\n]");
+        assert_eq!(
+            set(&row, &[Item(0), Key("move")], &json!({ "to": long })),
+            row.replace(
+                "\" }",
+                &format!("\", \"move\": {{ \"to\": \"{long}\" }} }}")
+            ),
+            "beside members on one line it stays on the line, however long"
+        );
+        assert_eq!(
+            set(
+                "{ \"a\": {} }",
+                &[Key("a"), Key("b")],
+                &json!({ "c": long })
+            ),
+            format!("{{ \"a\": {{ \"b\": {{ \"c\": \"{long}\" }} }} }}")
         );
         let refused = json(PLAN).set(&[Key("audience"), Key("x")], &1);
         assert!(refused.is_err(), "a string takes no member");
@@ -628,6 +673,11 @@ mod tests {
         assert_eq!(
             add("{\n  \"slides\": []\n}", &slides, 0, &new),
             "{\n  \"slides\": [\n    { \"key\": \"c\" }\n  ]\n}"
+        );
+        let long = "a word ".repeat(12);
+        assert_eq!(
+            add("{ \"slides\": [] }", &slides, 0, &json!({ "title": long })),
+            format!("{{ \"slides\": [{{ \"title\": \"{long}\" }}] }}")
         );
         assert!(json(PLAN).add(&slides, 3, &new).is_err());
         assert!(json(PLAN).add(&[Key("audience")], 0, &new).is_err());
