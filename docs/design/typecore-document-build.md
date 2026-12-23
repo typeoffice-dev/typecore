@@ -344,6 +344,10 @@ impl Session {
     /// The same with its first build left to make, in steps or on another thread.
     pub fn preview_row_unbuilt(&self, module_path: &str, text: Vec<u8>,
         selection: VariantSelection) -> PreviewBuild;
+    /// A preview with each of `files` in the place of the one at its path, or with no file
+    /// there where it has no bytes; its first build is left to make.
+    pub fn preview_files(&self, files: BTreeMap<String, Option<Vec<u8>>>,
+        selection: VariantSelection) -> PreviewBuild;
 }
 
 impl PreviewBuild {
@@ -377,6 +381,10 @@ impl PreviewBuild {
 바뀐 파일을 가져와 한 번 빌드한다. 모듈 원문은 `files_mark` 뒤에 그 모듈이 바뀌었을 때만 호출자가 다시 만들어 `set`으로 넘기고, 아니면 `follow`로 나머지
 파일만 가져온다. 파일이 바뀌지 않은 세션의 빌드(계산을 마친 보정 그림, 받은 글꼴 면) 뒤에도 한 번 빌드한다. 파일은 세션과 같은 저장소를
 쓰고 바꾼 파일의 원문만 한 벌 더 보관하며, 미리 보기를 닫으면 모두 해제한다.
+
+문서의 이전 버전을 문서와 나란히 보일 때는 `preview_files`에 두 빌드에서 다른 파일을 모두 넘긴다. 내용이 없는 항목은 그 경로에 파일이 없다는
+뜻이다. 문서 폴더에는 같은 경로에 다른 내용이 있으므로, 넘긴 파일의 내용은 저장소 예산과 관계없이 미리 보기를 닫을 때까지
+보관한다(`Assets::insert_held`).
 
 세션은 파일에 남는 변경마다 기록자(`Recorder`)를 호출한다. 기록자는 세션의 소유자가 `Session::set_recorder`로 하나를 등록하며, 적용한
 변경과 그 변경을 되돌리는 변경, 변경을 만든 단계(`Step`: 편집, 입력한 글자, 실행 취소, 다시 실행, 쓰지 못해 폴더의 내용으로 되돌린

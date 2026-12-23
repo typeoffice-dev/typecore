@@ -22,7 +22,10 @@
 //! that source (a part of the package a deck was read from, inflated on demand). Such a
 //! content is released past the budget like any other, whether or not the store has a source.
 //! A content computed from other files ([`Assets::insert_computed`], a corrected picture) has
-//! a source of its own that computes it again when it is loaded while released.
+//! a source of its own that computes it again when it is loaded while released. A file as
+//! another build of the document has it ([`Assets::insert_held`]) can be read nowhere again,
+//! since the source reads another content at its path: it stands apart from the store's
+//! contents and beside the budget, held while a copy names it.
 //!
 //! [`DocumentFiles`] is a deck's files as a build reads them: by path, each read through the store
 //! that holds it.
@@ -367,6 +370,27 @@ impl Assets {
         name: String,
     ) -> AssetId {
         let blob = self.store.computed(id, len, bytes, Origin { source, name });
+        self.name(path, blob);
+        id
+    }
+
+    /// Puts `bytes` at `path` where the store's source reads another content: the file as
+    /// another build of the document has it, held while a copy names it, whatever the budget.
+    /// Returns their identity.
+    pub fn insert_held(&mut self, path: String, bytes: Vec<u8>) -> AssetId {
+        let id = AssetId::of(&bytes);
+        // Out of the store's contents, where a release would let go of it and an equal content
+        // of the document would be held with it.
+        let blob = Arc::new(Blob {
+            id,
+            len: bytes.len(),
+            origin: None,
+            held: Mutex::new(Held {
+                bytes: Some(Arc::from(bytes)),
+                used: 0,
+            }),
+            reads: AtomicU64::new(0),
+        });
         self.name(path, blob);
         id
     }

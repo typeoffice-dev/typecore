@@ -198,6 +198,18 @@ impl Sources {
         self.put_file(path.to_string(), bytes);
     }
 
+    /// Puts `bytes` at `path` as [`Sources::replace`] does, for files another build of the
+    /// document reads: the bytes stay held, since where a released file is read again the
+    /// document's own stands at the path ([`Assets::insert_held`]).
+    pub fn replace_held(&mut self, path: &str, bytes: Vec<u8>) {
+        self.remove_unread(path);
+        if is_module(path) {
+            self.modules.insert(path.to_owned(), bytes);
+        } else {
+            self.files.insert_held(path.to_owned(), bytes);
+        }
+    }
+
     /// Removes the file at `path` and returns it, as [`Sources::insert`] returns what it
     /// replaced.
     pub fn remove(&mut self, path: &str) -> Result<Option<Vec<u8>>, AssetError> {

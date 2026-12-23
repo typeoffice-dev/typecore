@@ -506,3 +506,36 @@ fn the_names_windows_keeps_for_devices_are_told_in_any_letter_case() {
         assert!(!is_device_name(name), "{name}");
     }
 }
+
+/// A copy may name a file the store's source reads another content for, or none: the file as
+/// another build of the document has it.
+#[test]
+fn a_file_of_another_build_stays_held_past_the_budget() {
+    let files = pictures();
+    let mut assets: Assets = files.clone().into_iter().collect();
+    let folder = Arc::new(Folder {
+        files,
+        reads: Mutex::new(0),
+    });
+    assets.attach_source(folder.clone());
+    let mut other = assets.clone();
+    // Another picture at a path of the document's, and one of the document's at a path it
+    // has no file at.
+    other.insert_held("media/p0.png".into(), vec![42; PICTURE]);
+    other.insert_held("media/before.png".into(), vec![1; PICTURE]);
+    assets.release_to(0);
+    assert_eq!(assets.store_held().1, 0, "the document's are all released");
+    assert_eq!(*folder.reads.lock().unwrap(), 0);
+    for (path, value) in [("media/p0.png", 42), ("media/before.png", 1)] {
+        assert_eq!(
+            other.load(path).map(|b| b.to_vec()),
+            Ok(vec![value; PICTURE])
+        );
+    }
+    assert_eq!(*folder.reads.lock().unwrap(), 0, "neither is read again");
+    // The document that takes the content for its own holds it within the budget.
+    assets.insert("media/p0.png".into(), vec![42; PICTURE]);
+    assert_eq!(assets.release_to(0), PICTURE);
+    assert_eq!(other.get("media/p0.png").map(|b| b.len()), Some(PICTURE));
+    assert_eq!(assets.get("media/p0.png"), None);
+}
