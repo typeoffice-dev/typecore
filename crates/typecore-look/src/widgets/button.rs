@@ -12,7 +12,7 @@ use crate::form::Metrics;
 use crate::icons::Icon;
 use crate::palette::colors;
 use crate::tokens::button::{
-    ALERT, BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, TOUCH,
+    ALERT, BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, ROW, TOUCH,
     TOUCH_RADIUS,
 };
 use crate::tokens::text::LINE_HEIGHT;
@@ -40,6 +40,8 @@ enum Place {
     Page,
     /// A message bar.
     Bar,
+    /// Under the text of a list's row.
+    Row,
     /// A dialog's button row.
     Dialog,
     /// An alert's button row.
@@ -91,6 +93,14 @@ impl<'a> Button<'a> {
         self
     }
 
+    /// The size under the text of a list's row: its text 11.5 points, 20 points high at the
+    /// pointer sizes.
+    #[must_use]
+    pub fn in_row(mut self) -> Self {
+        self.place = Place::Row;
+        self
+    }
+
     /// A dialog's button row's size: 24 points high and at least
     /// [`DIALOG_MIN_WIDTH`] wide at the pointer sizes.
     #[must_use]
@@ -121,6 +131,7 @@ impl Button<'_> {
             (true, ..) => LARGE,
             (false, true, _) => TOUCH,
             (false, false, Place::Bar) => BAR,
+            (false, false, Place::Row) => ROW,
             (false, false, Place::Dialog) => DIALOG,
             (false, false, Place::Alert) => ALERT,
             (false, false, Place::Page) => REGULAR,

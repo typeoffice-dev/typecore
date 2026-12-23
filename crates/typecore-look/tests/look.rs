@@ -15,7 +15,7 @@ use typecore_font::FontStyle;
 use typecore_l10n::Language;
 use typecore_look::fonts::{BOLD_FAMILY, SYMBOLS, base_fonts, bold, ui_fonts};
 use typecore_look::palette::Palette;
-use typecore_look::tokens::button::ALERT;
+use typecore_look::tokens::button::{ALERT, ROW};
 use typecore_look::tokens::dialog::{
     ALERT_BUTTON_GAP, ALERT_FOOTER_MARGIN, ALERT_ICON, ALERT_ICON_AT, ALERT_LINE_HEIGHT,
     ALERT_MESSAGE_MARGIN, ALERT_MESSAGE_TOP_WITHOUT_ICON, ALERT_WIDTH, BODY_MARGIN,
@@ -437,6 +437,9 @@ fn the_dialog_chrome_is_viewer_mds() {
     assert_eq!(ALERT_BUTTON_GAP, 8.0);
     let button = (ALERT.padding.1 + 1.0) * 2.0 + ALERT.text * text::LINE_HEIGHT;
     assert!((button - 28.0).abs() < 0.01, "{button}");
+    // A list row's button, its border outside its padding.
+    let button = (ROW.padding.1 + 1.0) * 2.0 + ROW.text * text::LINE_HEIGHT;
+    assert!((button - 19.8).abs() < 0.01, "{button}");
     assert_eq!((RADIO_ROW, checkbox::HEIGHT, LIST_ROW), (18.0, 22.0, 24.0));
     assert_eq!(TABLE_ROW, 19.0);
     assert_eq!(
