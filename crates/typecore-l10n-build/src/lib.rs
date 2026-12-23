@@ -1,7 +1,7 @@
 //! The apps' Fluent resources checked and turned into code, with no runtime of their own: a
 //! crate that ships screen text keeps it in `strings/<language>/<file>.ftl` and calls
 //! [`generate`] from its build script, which writes the key constants (from the `en` files) and
-//! a table of every file, embedded with `include_str!`, for `typecore-l10n` to load.
+//! a table of every file with its text, for `typecore-l10n` to load.
 //!
 //! [`check`] is the key check: every supported language has the files `en` has, each with the
 //! same messages and attributes and using only the variables `en` uses. [`check_tree`] runs it
@@ -514,13 +514,9 @@ pub fn generate_code(
         "pub static RESOURCES: Resources = Resources::new({crate_name:?}, &[\n"
     ));
     for f in &files {
-        let path = f
-            .path
-            .canonicalize()
-            .map_err(|e| BuildError::Io(f.path.clone(), e))?;
         out.push_str(&format!(
-            "    ResourceFile::new({:?}, {:?}, include_str!({:?})),\n",
-            f.lang, f.name, path
+            "    ResourceFile::new({:?}, {:?}, {:?}),\n",
+            f.lang, f.name, f.text
         ));
     }
     out.push_str("]);\n\n");
@@ -542,8 +538,10 @@ pub fn generate_code(
     Ok(out)
 }
 
-/// The build-script step: requires [`SUPPORTED`] and writes [`generate_code`] for `<manifest dir>/strings` to
-/// `$OUT_DIR/l10n.rs` and asks cargo to run again when a file changes.
+/// The build-script step: requires [`SUPPORTED`] and writes [`generate_code`] for the package's
+/// `strings` folder to `$OUT_DIR/l10n.rs` and asks cargo to run again when a file changes. Cargo
+/// runs a build script in its package's folder, so the folder is named relative to it and neither
+/// the code nor cargo's record of the run holds where the package lies.
 ///
 /// # Errors
 ///
@@ -557,15 +555,14 @@ pub fn generate() -> Result<(), BuildError> {
             )
         })
     };
-    let manifest = var("CARGO_MANIFEST_DIR")?;
     let out_dir = var("OUT_DIR")?;
     let crate_name = std::env::var("CARGO_PKG_NAME").unwrap_or_default();
-    let strings = manifest.join("strings");
+    let strings = Path::new("strings");
     println!("cargo:rerun-if-changed={}", strings.display());
-    for f in read_strings(&strings)? {
+    for f in read_strings(strings)? {
         println!("cargo:rerun-if-changed={}", f.path.display());
     }
-    let code = generate_code(&crate_name, &strings, &SUPPORTED)?;
+    let code = generate_code(&crate_name, strings, &SUPPORTED)?;
     let out = out_dir.join("l10n.rs");
     fs::write(&out, code).map_err(|e| BuildError::Io(out, e))
 }

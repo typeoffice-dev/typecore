@@ -155,7 +155,7 @@ pub fn variant(name: &str) -> String {
 ///
 /// # Errors
 ///
-/// What [`read`] refuses, or a file that cannot be made absolute.
+/// What [`read`] refuses, or a design that does not read.
 pub fn generate_code(dir: &Path) -> Result<String, Vec<IconProblem>> {
     let sets = read(dir)?;
     let mut out = String::new();
@@ -205,13 +205,13 @@ pub fn generate_code(dir: &Path) -> Result<String, Vec<IconProblem>> {
     for set in &sets {
         let mut designs = Vec::new();
         for (design, path) in &set.designs {
-            let path = path.canonicalize().map_err(|e| {
+            let svg = fs::read_to_string(path).map_err(|e| {
                 vec![IconProblem::Unreadable {
                     path: path.clone(),
                     error: e.to_string(),
                 }]
             })?;
-            designs.push(format!("({design}, include_str!({path:?}))"));
+            designs.push(format!("({design}, {svg:?})"));
         }
         out.push_str(&format!(
             "            Icon::{} => &[{}],\n",
