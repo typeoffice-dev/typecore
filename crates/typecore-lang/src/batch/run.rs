@@ -20,6 +20,7 @@ use typecore_registry::variants::{Axis, VariantSelection};
 use typecore_registry::{Code, Diagnostic, Severity};
 
 use super::OutputFormat;
+use super::findings::{Findings, RowRead};
 use super::report::{
     BatchReport, BatchWork, FileOutcome, FileReport, RowDiagnostic, RowReport, RowStatus,
 };
@@ -63,6 +64,23 @@ pub struct BatchOptions {
     pub out: Option<String>,
     /// Keys of the `held` rows that are written all the same.
     pub include_held: Vec<String>,
+    /// The files to make, each by its row's number and the name of its combination: when
+    /// given, only these are checked and written, a `held` one among them too.
+    pub chosen: Option<BTreeSet<(usize, String)>>,
+}
+
+impl BatchOptions {
+    /// Whether the run takes the row of this number in the combination of this name.
+    pub(super) fn chooses(&self, row: usize, combo: &str) -> bool {
+        self.chosen
+            .as_ref()
+            .is_none_or(|chosen| chosen.contains(&(row, combo.to_string())))
+    }
+
+    /// Whether the run writes the row of this key where it is `held`.
+    fn includes_held(&self, key: &str) -> bool {
+        self.chosen.is_some() || self.include_held.iter().any(|k| k == key)
+    }
 }
 
 /// Where the files go.
@@ -83,7 +101,7 @@ pub trait BatchSink {
 }
 
 /// The warnings that hold a row back: the layout's, and a missing translation.
-const HOLDING: &[Code] = &[
+pub const HOLDING: &[Code] = &[
     Code::LayoutOverflow,
     Code::LayoutOverlap,
     Code::TranslationMissing,
@@ -119,12 +137,12 @@ pub struct BatchRun {
     product: &'static dyn ProductLang,
     fonts: Option<Arc<AppFonts>>,
     options: BatchOptions,
-    prepared: Prepared,
+    prepared: Arc<Prepared>,
     analyser: Analyser,
     document: Files,
     analysed: bool,
-    /// The next selected row and combination.
-    next: (usize, usize),
+    findings: Findings,
+    /// How many of the selected rows and combinations are done.
     done: usize,
     written: usize,
     skipped: usize,
@@ -146,11 +164,11 @@ impl BatchRun {
             product,
             fonts: fonts.cloned(),
             options: options.clone(),
-            prepared,
+            prepared: Arc::new(prepared),
             analyser: Analyser::new(product),
             document: files.clone(),
             analysed: false,
-            next: (0, 0),
+            findings: Findings::default(),
             done: 0,
             written: 0,
             skipped: 0,
@@ -158,24 +176,20 @@ impl BatchRun {
         })
     }
 
+    /// The settings as the run checked them, with the rows it read.
+    pub fn prepared(&self) -> &Arc<Prepared> {
+        &self.prepared
+    }
+
     /// How many rows are done and how many the run does, each combination of a row counted.
     pub fn progress(&self) -> (usize, usize) {
-        let total = self.prepared.selected.len() * self.prepared.combos.len();
-        (self.done, total)
+        (self.done, self.prepared.selected.len())
     }
 
     /// Checks the next row and combination, and writes its files unless the run only checks;
     /// its report, or `None` once every row is done.
     pub fn step(&mut self, sink: &mut dyn BatchSink) -> Option<RowReport> {
-        let (at, c) = self.next;
-        let index = *self.prepared.selected.get(at)?;
-        if self.prepared.combos.is_empty() {
-            return None;
-        }
-        self.next = match c + 1 < self.prepared.combos.len() {
-            true => (at, c + 1),
-            false => (at + 1, 0),
-        };
+        let (index, c) = *self.prepared.selected.get(self.done)?;
         self.done += 1;
         Some(self.row(index, c, sink))
     }
@@ -183,8 +197,7 @@ impl BatchRun {
     fn row(&mut self, index: usize, c: usize, sink: &mut dyn BatchSink) -> RowReport {
         let product = self.product;
         let options = &self.options;
-        let prepared = &self.prepared;
-        let page = product.page_component();
+        let prepared = Arc::clone(&self.prepared);
         let row = &prepared.table.rows[index];
         let combo = &prepared.combos[c];
         let key = row.cells[prepared.key].text();
@@ -223,7 +236,10 @@ impl BatchRun {
         }
         if !errors.is_empty() {
             report.status = RowStatus::Error;
-            report.diagnostics = errors.iter().map(|d| RowDiagnostic::of(d, page)).collect();
+            report.diagnostics = errors
+                .iter()
+                .map(|d| Arc::new(RowDiagnostic::of_value(d)))
+                .collect();
             self.not_made += 1;
             return report;
         }
@@ -248,12 +264,16 @@ impl BatchRun {
             &combo.selection(),
         );
         let run = analysis.run;
-        report.diagnostics = run
-            .report
-            .diagnostics
-            .iter()
-            .map(|d| RowDiagnostic::of(d, page))
-            .collect();
+        report.diagnostics = self.findings.of_row(
+            &run.report.diagnostics,
+            &RowRead {
+                product,
+                analyser: &self.analyser,
+                files: &self.document,
+                variables: prepared.variables.as_ref().map(|(path, _)| path.as_str()),
+            },
+            run.tree.as_ref(),
+        );
         report.failure = run.report.failure.clone();
         let has = |severity: Severity| {
             run.report
@@ -273,7 +293,7 @@ impl BatchRun {
         } else {
             RowStatus::Ok
         };
-        let included = prepared.included(&options.include_held, &key);
+        let included = options.includes_held(&key);
         let writable =
             report.status == RowStatus::Ok || (report.status == RowStatus::Held && included);
         if writable
@@ -331,12 +351,5 @@ impl BatchRun {
                 parts_measured: self.analyser.parts_measured(),
             },
         }
-    }
-}
-
-impl Prepared {
-    /// Whether the run writes the `held` row with this key.
-    fn included(&self, include_held: &[String], key: &str) -> bool {
-        include_held.iter().any(|k| k == key)
     }
 }

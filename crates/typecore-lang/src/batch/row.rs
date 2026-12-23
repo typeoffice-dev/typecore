@@ -23,7 +23,14 @@ pub struct RowModule {
 impl Prepared {
     /// The variables module holding `row`'s values; `None` when the settings map no variable.
     pub fn row_module(&self, row: &DataRow) -> Option<RowModule> {
-        let (path, text) = self.variables.as_ref()?;
+        let (_, text) = self.variables.as_ref()?;
+        self.row_module_of(row, text)
+    }
+
+    /// [`row_module`](Self::row_module) made of `text`, the variables module as it is written
+    /// now rather than as the run read it.
+    pub fn row_module_of(&self, row: &DataRow, text: &str) -> Option<RowModule> {
+        let (path, _) = self.variables.as_ref()?;
         let mut patches = Vec::new();
         let mut problems = Vec::new();
         for m in &self.mapped {

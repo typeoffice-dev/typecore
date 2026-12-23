@@ -1,8 +1,15 @@
 //! What a batch run reports: how each row came out, the files made of it, and the run's counts.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use schemars::JsonSchema;
 use serde::Serialize;
+use typecore_doc::DiagnosticPlace;
 use typecore_registry::{Code, Diagnostic, Severity, StepName};
+
+use super::run::HOLDING;
+use crate::units::{AuthoringUnit, Length};
 
 /// How a row came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -10,8 +17,8 @@ use typecore_registry::{Code, Diagnostic, Severity, StepName};
 pub enum RowStatus {
     /// Nothing to hold it back.
     Ok,
-    /// Text overflows, an element overlaps or leaves its page, or a translation is missing:
-    /// not written unless the run includes it.
+    /// Text overflows its box, elements overlap, or a translation is missing: not written
+    /// unless the run includes it.
     Held,
     /// An error: not written.
     Error,
@@ -44,7 +51,18 @@ pub struct RowDiagnostic {
     /// Where the element stands in the evaluated tree.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub element: Option<String>,
+    /// Where it stands as a person reading the row's document finds it: the page by its
+    /// number, the element by its component and its words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<DiagnosticPlace>,
+    /// The document variables it is about: the one a value does not go into, or those the
+    /// words of the element read, of a finding that holds the row back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<String>,
     pub message: String,
+    /// How much taller than its box the text is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overflow: Option<Length>,
     /// The value written or measured (the lines a text takes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actual: Option<String>,
@@ -53,7 +71,10 @@ pub struct RowDiagnostic {
 }
 
 impl RowDiagnostic {
-    pub(super) fn of(d: &Diagnostic, page: &str) -> Self {
+    /// The record of `d`, a finding of a row's document, whose pages are elements of the
+    /// component `page` and whose lengths are written in `unit`; its place and the variables
+    /// it is about are the caller's to add.
+    pub(super) fn of(d: &Diagnostic, page: &str, unit: AuthoringUnit) -> Self {
         let path = d
             .element
             .as_ref()
@@ -71,7 +92,27 @@ impl RowDiagnostic {
             severity: d.severity,
             page: on,
             element: path.map(ToString::to_string),
+            place: None,
+            variables: Vec::new(),
             message: d.message.clone(),
+            overflow: d.overflow.map(|emu| Length::new(emu, unit)),
+            actual: d.actual.clone(),
+            expected: d.expected.clone(),
+        }
+    }
+
+    /// The record of `d`, a problem of the row's own values, found before its document is
+    /// built: its prop is the variable a value does not go into.
+    pub(super) fn of_value(d: &Diagnostic) -> Self {
+        RowDiagnostic {
+            code: d.code,
+            severity: d.severity,
+            page: None,
+            element: None,
+            place: None,
+            variables: d.prop.iter().cloned().collect(),
+            message: d.message.clone(),
+            overflow: None,
             actual: d.actual.clone(),
             expected: d.expected.clone(),
         }
@@ -88,7 +129,7 @@ pub struct RowReport {
     /// The combination's name.
     pub variant: String,
     pub status: RowStatus,
-    pub diagnostics: Vec<RowDiagnostic>,
+    pub diagnostics: Vec<Arc<RowDiagnostic>>,
     /// Why the document of the row could not be checked to the end, where what stopped it
     /// carries no code.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -106,12 +147,29 @@ impl RowReport {
             RowStatus::Held => included,
             RowStatus::Error => false,
         };
-        writable
-            && (check
-                || self
-                    .files
-                    .iter()
-                    .all(|f| !matches!(f.outcome, FileOutcome::Failed { .. })))
+        writable && (check || !self.failed())
+    }
+
+    /// Whether a run that writes files made this row's: each written, or left in place.
+    pub fn is_made(&self) -> bool {
+        !self.files.is_empty() && !self.failed()
+    }
+
+    fn failed(&self) -> bool {
+        self.files
+            .iter()
+            .any(|f| matches!(f.outcome, FileOutcome::Failed { .. }))
+    }
+
+    /// The findings that gave the row its status: the errors of a row in `error`, the
+    /// warnings that hold a `held` one back.
+    pub fn reasons(&self) -> impl Iterator<Item = &Arc<RowDiagnostic>> {
+        let status = self.status;
+        self.diagnostics.iter().filter(move |d| match status {
+            RowStatus::Ok => false,
+            RowStatus::Held => HOLDING.contains(&d.code),
+            RowStatus::Error => d.severity == Severity::Error,
+        })
     }
 }
 
@@ -153,6 +211,29 @@ impl BatchReport {
     /// Whether every row is made (the process exits 0).
     pub fn complete(&self) -> bool {
         self.not_made == 0 && !self.problems.iter().any(|d| d.severity == Severity::Error)
+    }
+
+    /// The report of `checked`, the rows a check found, after this run made the files chosen
+    /// of them: each row as this run did it, or as the check found it where the run did not
+    /// take it.
+    pub fn over(self, checked: &[RowReport]) -> Self {
+        let taken = self.rows.len();
+        let mut made: BTreeMap<(usize, String), RowReport> = self
+            .rows
+            .into_iter()
+            .map(|row| ((row.row, row.variant.clone()), row))
+            .collect();
+        BatchReport {
+            rows: checked
+                .iter()
+                .map(|row| {
+                    made.remove(&(row.row, row.variant.clone()))
+                        .unwrap_or_else(|| row.clone())
+                })
+                .collect(),
+            not_made: self.not_made + checked.len().saturating_sub(taken),
+            ..self
+        }
     }
 
     /// The report of a run that stopped before any row, for these problems.

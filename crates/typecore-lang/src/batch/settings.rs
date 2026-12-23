@@ -40,10 +40,11 @@ pub struct Prepared {
     pub variables: Option<(String, String)>,
     pub mapped: Vec<Mapped>,
     pub combos: Vec<Combo>,
-    /// The rows to check and write: indexes into the table's rows.
-    pub selected: Vec<usize>,
-    /// For each row and combination whose file name another one also makes, those others
-    /// as `(row number, combination)`.
+    /// The rows and combinations to check and write, in the order they are done: indexes into
+    /// the table's rows and into `combos`.
+    pub selected: Vec<(usize, usize)>,
+    /// For each row number and combination whose file name other rows make in that
+    /// combination too, the numbers of those rows.
     pub clashes: BTreeMap<(usize, usize), Vec<usize>>,
     /// The diagnostics that do not stop the run.
     pub warnings: Vec<Diagnostic>,
@@ -148,7 +149,7 @@ fn declared_variants(
 
 /// The combination name: its choices in the order of the axes the design names, then the
 /// others by name, joined by `-`; `default` for a combination that chooses nothing.
-fn combo_name(axes: &BTreeMap<String, String>) -> String {
+pub fn combo_name(axes: &BTreeMap<String, String>) -> String {
     let mut parts = Vec::new();
     for axis in ["size", "language", "audience"] {
         if let Some(id) = axes.get(axis) {
@@ -249,7 +250,7 @@ pub fn prepare(
                     path,
                     &text,
                     &settings.rows.file,
-                    format!("{}: {}", settings.rows.file, e.0),
+                    format!("{}: {}", settings.rows.file, e.message),
                 ));
                 None
             }
@@ -356,6 +357,25 @@ pub fn prepare(
         match placeholders(&settings.name) {
             Err(e) => problems.push(invalid(path, &text, "name", format!("`name`: {e}"))),
             Ok(names) => {
+                // Without the combination's name in it, a row's files of every combination
+                // have one name and each is written over the one before.
+                if settings.variants.len() > 1
+                    && !names.iter().any(|name| name == VARIANT_PLACEHOLDER)
+                {
+                    problems.push(
+                        invalid(
+                            path,
+                            &text,
+                            "name",
+                            format!(
+                                "`name` has no `{{{VARIANT_PLACEHOLDER}}}`: the {} combinations of a row would make one file name",
+                                settings.variants.len()
+                            ),
+                        )
+                        .expected([format!("{{{VARIANT_PLACEHOLDER}}}")])
+                        .actual(settings.name.clone()),
+                    );
+                }
                 for name in names {
                     if name != VARIANT_PLACEHOLDER && find(&name, table).is_none() {
                         problems.push(
@@ -403,10 +423,22 @@ pub fn prepare(
                     Some(_) => {}
                 }
             }
-            combos.push(Combo {
-                name: combo_name(&axes),
-                axes,
-            });
+            let name = combo_name(&axes);
+            if combos
+                .iter()
+                .any(|c: &Combo| c.name.to_lowercase() == name.to_lowercase())
+            {
+                problems.push(
+                    invalid(
+                        path,
+                        &text,
+                        "variants",
+                        format!("`variants` has two combinations named `{name}`"),
+                    )
+                    .actual(name.clone()),
+                );
+            }
+            combos.push(Combo { name, axes });
         }
         let keys: BTreeSet<String> = table
             .rows
@@ -439,10 +471,16 @@ pub fn prepare(
                 .rows
                 .is_none_or(|(from, to)| (from..=to).contains(&row.number));
             if in_only && in_rows {
-                selected.push(index);
+                selected.extend(
+                    combos
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, combo)| options.chooses(row.number, &combo.name))
+                        .map(|(c, _)| (index, c)),
+                );
             }
         }
-        if let Some(number) = table.below {
+        if let Some(number) = table.below.first() {
             warnings.push(
                 Diagnostic::new(
                     Code::BatchRangeBelow,
