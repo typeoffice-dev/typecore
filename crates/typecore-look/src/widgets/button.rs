@@ -11,7 +11,7 @@ use typecore_l10n::ScreenText;
 use super::{line_cut, name};
 use crate::Look;
 use crate::form::Metrics;
-use crate::icons::Icon;
+use crate::icons::{Icon, IconSize};
 use crate::palette::colors;
 use crate::tokens::button::{
     ALERT, BAR, ButtonMetrics, DIALOG, DIALOG_MIN_WIDTH, LARGE, RADIUS, REGULAR, ROW, TOUCH,
@@ -20,20 +20,33 @@ use crate::tokens::button::{
 use crate::tokens::text::LINE_HEIGHT;
 use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH};
 
-/// A primary button (the accent colour with white text) or a secondary one (white with a
-/// border) (viewer.md 「위젯」 주 단추 · 보조 단추), with an optional icon before its text. A
-/// disabled secondary button draws its text faint and its icon at 35 %; a disabled primary
-/// button draws all of it at 35 %.
+/// The size of the arrow of a button that opens a menu.
+const ARROW: IconSize = IconSize::S12;
+
+/// A primary button (the accent colour with white text), a secondary one (white with a border)
+/// (viewer.md 「위젯」 주 단추 · 보조 단추) or one that stops what runs (the error red with white
+/// text), with an optional icon before its text and, when it opens a menu, an arrow after it. A
+/// disabled secondary button draws its text faint and its icon at 35 %; the others, disabled,
+/// draw all of themselves at 35 %.
 #[derive(Debug)]
 pub struct Button<'a> {
     look: &'a Look,
     text: ScreenText,
-    primary: bool,
+    kind: Kind,
     icon: Option<Icon>,
+    opens_menu: bool,
     large: bool,
     place: Place,
     enabled: bool,
     widest: f32,
+}
+
+/// What a button is for, which sets its colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Primary,
+    Secondary,
+    Stop,
 }
 
 /// Where a button stands, which sets its size at the pointer sizes.
@@ -58,8 +71,9 @@ impl<'a> Button<'a> {
         Button {
             look,
             text,
-            primary: true,
+            kind: Kind::Primary,
             icon: None,
+            opens_menu: false,
             large: false,
             place: Place::Page,
             enabled: true,
@@ -71,7 +85,16 @@ impl<'a> Button<'a> {
     #[must_use]
     pub fn secondary(look: &'a Look, text: ScreenText) -> Self {
         Button {
-            primary: false,
+            kind: Kind::Secondary,
+            ..Button::primary(look, text)
+        }
+    }
+
+    /// The button `text` that stops what runs.
+    #[must_use]
+    pub fn stop(look: &'a Look, text: ScreenText) -> Self {
+        Button {
+            kind: Kind::Stop,
             ..Button::primary(look, text)
         }
     }
@@ -80,6 +103,13 @@ impl<'a> Button<'a> {
     #[must_use]
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Draws the arrow of a button that opens a menu after the text.
+    #[must_use]
+    pub fn opens_menu(mut self) -> Self {
+        self.opens_menu = true;
         self
     }
 
@@ -164,16 +194,24 @@ impl Button<'_> {
             .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap)
     }
 
+    /// What the arrow of a button that opens a menu takes after the text.
+    fn arrow_width(&self, m: &ButtonMetrics) -> f32 {
+        match self.opens_menu {
+            true => f32::from(ARROW.points()) + m.gap,
+            false => 0.0,
+        }
+    }
+
     /// The text on one line, cut where the button would be wider than it may be.
     fn text_line(&self, ui: &Ui, m: &ButtonMetrics, color: Color32) -> Arc<Galley> {
-        let around = (m.padding.0 + LINE_WIDTH) * 2.0 + self.icon_width(m);
+        let around = (m.padding.0 + LINE_WIDTH) * 2.0 + self.icon_width(m) + self.arrow_width(m);
         let font = FontId::proportional(m.text);
         let room = (self.widest - around).max(0.0);
         line_cut(ui, self.text.as_str(), font, color, room)
     }
 
     fn size_of(&self, ui: &Ui, m: &ButtonMetrics, text_width: f32) -> Vec2 {
-        let icon = self.icon_width(m);
+        let icon = self.icon_width(m) + self.arrow_width(m);
         // The content is a line of text at the windows' line height, or the icon where it is
         // the taller (mockup `.pbtn`: an inline flex box whose items stand in the middle).
         let content_height = self
@@ -213,23 +251,15 @@ impl Widget for Button<'_> {
                 c.gamma_multiply(DISABLED_OPACITY)
             }
         };
-        let (fill, stroke, ink) = if self.primary {
-            (
-                dim(colors(ui).accent),
-                dim(colors(ui).accent),
-                dim(colors(ui).on_accent),
-            )
-        } else {
-            (
-                colors(ui).panel,
-                colors(ui).field_border,
-                if self.enabled {
-                    colors(ui).ink
-                } else {
-                    colors(ui).ink_3
-                },
-            )
+        let p = colors(ui);
+        let filled = |ground: Color32| (dim(ground), dim(ground), dim(p.on_accent));
+        let (fill, stroke, ink) = match (self.kind, self.enabled) {
+            (Kind::Primary, _) => filled(p.accent),
+            (Kind::Stop, _) => filled(p.error),
+            (Kind::Secondary, true) => (p.panel, p.field_border, p.ink),
+            (Kind::Secondary, false) => (p.panel, p.field_border, p.ink_3),
         };
+        let secondary = self.kind == Kind::Secondary;
         let galley = self.text_line(ui, &m, ink);
         let cut = galley.elided;
         let icon_side = self.icon_width(&m);
@@ -241,9 +271,9 @@ impl Widget for Button<'_> {
         };
         let (rect, response) = ui.allocate_exact_size(size, sense);
         if ui.is_rect_visible(rect) {
-            let fill = match (self.primary, self.enabled) {
-                (false, true) if response.is_pointer_button_down_on() => colors(ui).pressed,
-                (false, true) if response.hovered() => colors(ui).hover,
+            let fill = match (secondary, self.enabled) {
+                (true, true) if response.is_pointer_button_down_on() => p.pressed,
+                (true, true) if response.hovered() => p.hover,
                 _ => fill,
             };
             let radius = CornerRadius::same(match Metrics::of(ui).touch() {
@@ -258,20 +288,27 @@ impl Widget for Button<'_> {
                 StrokeKind::Inside,
             );
             // The content stands in the middle of a button the touch target widened.
-            let content = icon_side + galley.size().x;
+            let content = icon_side + galley.size().x + self.arrow_width(&m);
             let mut x = rect.center().x - content / 2.0;
             if let Some(icon) = self.icon {
                 let side = f32::from(m.icon.points());
                 let at = pos2(x, rect.center().y - side / 2.0);
-                // A disabled primary button's colour is already at 35 %.
-                let icon_enabled = self.enabled || self.primary;
-                let icon_color = if self.primary { ink } else { colors(ui).ink };
+                // A disabled filled button's colour is already at 35 %.
+                let icon_enabled = self.enabled || !secondary;
+                let icon_color = if secondary { p.ink } else { ink };
                 self.look
                     .paint_icon(ui, icon, m.icon, at, icon_color, icon_enabled);
                 x += icon_side;
             }
             let at = pos2(x, rect.center().y - galley.size().y / 2.0);
+            let text_end = x + galley.size().x;
             ui.painter().galley(at, galley, ink);
+            if self.opens_menu {
+                let side = f32::from(ARROW.points());
+                let at = pos2(text_end + m.gap, rect.center().y - side / 2.0);
+                self.look
+                    .paint_icon(ui, Icon::ChevronDown, ARROW, at, ink, true);
+            }
         }
         name(&response, Role::Button, self.enabled, &self.text);
         match cut {

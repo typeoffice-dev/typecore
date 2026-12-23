@@ -23,6 +23,7 @@ struct State {
     app: Arc<AppFonts>,
     regular: Rect,
     with_icon: Rect,
+    with_menu: Rect,
     large: Rect,
     in_bar: Rect,
     bar: Rect,
@@ -36,6 +37,7 @@ fn a_button_takes_the_mockups_height() {
         app: common::app_fonts(),
         regular: Rect::NOTHING,
         with_icon: Rect::NOTHING,
+        with_menu: Rect::NOTHING,
         large: Rect::NOTHING,
         in_bar: Rect::NOTHING,
         bar: Rect::NOTHING,
@@ -58,6 +60,9 @@ fn a_button_takes_the_mockups_height() {
                         Button::secondary(&s.look, copy(&s.l10n, "w-open-other"))
                             .icon(Icon::Folder),
                     )
+                    .rect;
+                s.with_menu = ui
+                    .add(Button::secondary(&s.look, copy(&s.l10n, "w-cancel")).opens_menu())
                     .rect;
                 s.large = ui
                     .add(
@@ -96,6 +101,14 @@ fn a_button_takes_the_mockups_height() {
         "{:?}",
         s.with_icon
     );
+    // The arrow of a button that opens a menu: 12 points after the text, as far off it as an icon
+    // stands before it.
+    assert!(
+        (s.with_menu.width() - s.regular.width() - 17.0).abs() < 0.01,
+        "{:?}",
+        s.with_menu
+    );
+    assert_eq!(s.with_menu.height(), s.regular.height());
     // `.vw-openrow .pbtn`: its 16 point icon is higher than the 13 × 1.2 line, 6 above and below.
     assert!((s.large.height() - 30.0).abs() < 0.01, "{:?}", s.large);
     // `.msgbar .pbtn`: the same line, 1.8 above and below it and a border of 1, 20 points as
