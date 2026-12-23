@@ -3,22 +3,17 @@
 //! at a child position, and the values a document gives a prop (the product's own values, keys,
 //! theme colors and fonts). Prop names, enumerations and units are tsserver's.
 
+use std::ops::Range;
 use std::sync::Arc;
 
-use lsp_server::ErrorCode;
-use lsp_types::{
-    CompletionItem, CompletionItemKind, CompletionList, CompletionParams, CompletionResponse,
-    CompletionTextEdit, InsertTextFormat, TextDocumentPositionParams, TextEdit,
-};
-use lsp_types::{Position, Range};
+use lsp_types::CompletionItemKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use typecore_author::{Literal, StructureIndex, Tag, Value, index, resolve_import};
-
-use super::{Deck, Server, invalid};
-use super::{LspProduct, TagSnippet};
-use crate::{LineIndex, lsp_words};
 use typecore_model::language::Language;
+
+use crate::answer::TextChange;
+use crate::{Documents, LspProduct, TagSnippet, lsp_words};
 
 /// The children a position takes (the product's `allowedChildren` request).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -49,20 +44,20 @@ pub struct ChildOption {
 /// The index a completion reads: the text with the tag being typed blanked out, so a
 /// half-written `<Sh` still parses; the open file's own index otherwise.
 fn index_for<P: LspProduct>(
-    deck: &mut Deck<P>,
+    docs: &mut Documents<P>,
     path: &str,
     offset: usize,
 ) -> Option<(Arc<StructureIndex>, String)> {
-    let text = deck.text(path)?.into_owned();
+    let text = docs.text(path)?.into_owned();
     let start = typed_tag(&text, offset).map(|(s, _)| s);
     if let Some(start) = start {
         let mut blank = text.clone();
         blank.replace_range(start..offset, &" ".repeat(offset - start));
-        if let Ok(i) = index(path, &blank, deck.lang.author()) {
+        if let Ok(i) = index(path, &blank, docs.lang.author()) {
             return Some((Arc::new(i), text));
         }
     }
-    deck.index(path).map(|i| (i, text))
+    docs.index(path).map(|i| (i, text))
 }
 
 /// The `<` and the name typed after it, ending at `offset`: the start of the `<` and of
@@ -83,7 +78,7 @@ fn typed_tag(text: &str, offset: usize) -> Option<(usize, usize)> {
 /// The component a tag names, followed through the document's function components to the
 /// element that holds their `{children}`.
 pub fn component_of<P: LspProduct>(
-    deck: &mut Deck<P>,
+    docs: &mut Documents<P>,
     path: &str,
     index: &StructureIndex,
     element: usize,
@@ -102,7 +97,7 @@ pub fn component_of<P: LspProduct>(
             }
             Tag::Local(name) => (path.clone(), name.clone(), false),
             Tag::Imported { specifier, name } => {
-                let file = resolve_import(&path, specifier, |c| deck.files.contains_key(c))
+                let file = resolve_import(&path, specifier, |c| docs.files.contains_key(c))
                     .ok_or_else(|| format!("{specifier} is not a module of the document"))?;
                 (
                     file,
@@ -121,7 +116,7 @@ pub fn component_of<P: LspProduct>(
         let other = if file == path {
             Arc::clone(&index)
         } else {
-            deck.index(&file)
+            docs.index(&file)
                 .ok_or_else(|| format!("{file} does not parse"))?
         };
         let component = other
@@ -140,7 +135,7 @@ pub fn component_of<P: LspProduct>(
 
 /// What the position at byte `offset` of `path` takes as children.
 fn children_at<P: LspProduct>(
-    deck: &mut Deck<P>,
+    docs: &mut Documents<P>,
     product: &P,
     path: &str,
     index: &StructureIndex,
@@ -155,7 +150,7 @@ fn children_at<P: LspProduct>(
     let Some(parent) = index.parent_at(offset) else {
         return none("no element holds the position as a child".to_string());
     };
-    let component = match component_of(deck, path, index, parent, product) {
+    let component = match component_of(docs, path, index, parent, product) {
         Ok(c) => c,
         Err(reason) => return none(reason),
     };
@@ -180,57 +175,59 @@ fn children_at<P: LspProduct>(
     }
 }
 
-/// the product's `allowedChildren` request.
-pub(crate) fn allowed_children_at<P: LspProduct>(
-    server: &mut Server<'_, P>,
-    p: TextDocumentPositionParams,
-) -> Result<ChildrenAt, (ErrorCode, String)> {
-    let (root, path) = server
-        .locate(&p.text_document.uri)
-        .ok_or_else(|| invalid("the file is not in a document"))?;
-    let Server { decks, product, .. } = server;
-    let deck = decks.get_mut(&root).ok_or_else(|| invalid("no document"))?;
-    let text = deck
-        .text(&path)
-        .ok_or_else(|| invalid("no such file"))?
-        .into_owned();
-    let offset = LineIndex::new(&text).offset(&text, p.position);
-    let (index, _) = index_for(deck, &path, offset).ok_or_else(|| {
-        (
-            ErrorCode::ContentModified,
-            "the file does not parse".to_string(),
-        )
-    })?;
-    Ok(children_at(deck, product.as_ref(), &path, &index, offset))
+/// What the position at byte `offset` of `path` takes as children; none where the module does
+/// not parse.
+pub fn children_at_offset<P: LspProduct>(
+    docs: &mut Documents<P>,
+    product: &P,
+    path: &str,
+    offset: usize,
+) -> Option<ChildrenAt> {
+    let (index, _) = index_for(docs, path, offset)?;
+    Some(children_at(docs, product, path, &index, offset))
 }
 
 /// Where a completion is asked: the document, the file and its parse, and the offset.
 pub struct CompletionContext<'a, P: LspProduct> {
-    pub deck: &'a mut Deck<P>,
+    pub documents: &'a mut Documents<P>,
     pub product: &'a P,
     pub path: &'a str,
     pub index: &'a StructureIndex,
     pub text: &'a str,
-    pub lines: &'a LineIndex,
     pub offset: usize,
     /// The language the items' words are made in.
     pub language: Language,
 }
 
-/// Where a component is offered: the module, its parse and lines, the range the item replaces
-/// and the language of its words.
-#[derive(Clone, Copy)]
-struct ItemAt<'a> {
-    index: &'a StructureIndex,
-    text: &'a str,
-    lines: &'a LineIndex,
-    replace: Range,
-    language: Language,
+/// One completion: what is listed and what choosing it writes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CompletionEntry {
+    pub label: String,
+    pub kind: CompletionItemKind,
+    pub detail: Option<String>,
+    pub sort_text: String,
+    /// What typing matches, where it is not the label.
+    pub filter_text: Option<String>,
+    /// The bytes of the module the text written takes the place of.
+    pub replace: Range<usize>,
+    pub text: String,
+    /// Whether `text` is a snippet with tab stops.
+    pub snippet: bool,
+    /// The changes made beside it (an import).
+    pub also: Vec<TextChange>,
+}
+
+/// The completions at a position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Completions {
+    pub items: Vec<CompletionEntry>,
+    /// Whether further typing may bring more.
+    pub incomplete: bool,
 }
 
 /// The completion items a product offers for a prop value its documents decide.
 pub struct ProductCompletion<P: LspProduct> {
-    pub complete: fn(CompletionContext<'_, P>) -> Option<Vec<CompletionItem>>,
+    pub complete: fn(CompletionContext<'_, P>) -> Option<Vec<CompletionEntry>>,
 }
 
 impl<P: LspProduct> Clone for ProductCompletion<P> {
@@ -241,120 +238,85 @@ impl<P: LspProduct> Clone for ProductCompletion<P> {
 
 impl<P: LspProduct> Copy for ProductCompletion<P> {}
 
-/// Completion at a child position or in a prop value the document decides.
-pub(crate) fn completion<P: LspProduct>(
-    server: &mut Server<'_, P>,
-    p: CompletionParams,
-) -> Result<Option<CompletionResponse>, (ErrorCode, String)> {
-    let at = p.text_document_position;
-    let Some((root, path)) = server.locate(&at.text_document.uri) else {
-        return Ok(None);
-    };
-    let language = server.language();
-    let Server { decks, product, .. } = server;
-    let Some(deck) = decks.get_mut(&root) else {
-        return Ok(None);
-    };
-    let Some(text) = deck.text(&path).map(|t| t.into_owned()) else {
-        return Ok(None);
-    };
-    let lines = LineIndex::new(&text);
-    let offset = lines.offset(&text, at.position);
-    let Some((index, _)) = index_for(deck, &path, offset) else {
-        return Ok(None);
-    };
+/// Completion at byte `offset` of the module at `path`: at a child position, or in a prop value
+/// the document decides.
+pub fn completion_at<P: LspProduct>(
+    docs: &mut Documents<P>,
+    product: &P,
+    path: &str,
+    offset: usize,
+    language: Language,
+) -> Option<Completions> {
+    let (index, text) = index_for(docs, path, offset)?;
     let asked = CompletionContext {
-        deck,
-        product: product.as_ref(),
-        path: &path,
+        documents: docs,
+        product,
+        path,
         index: &index,
         text: &text,
-        lines: &lines,
         offset,
         language,
     };
     if let Some(items) = (product.completion().complete)(asked) {
-        return Ok(Some(CompletionResponse::List(CompletionList {
-            is_incomplete: false,
+        return Some(Completions {
             items,
-        })));
+            incomplete: false,
+        });
     }
-    let Some((lt, name_start)) = typed_tag(&text, offset) else {
-        return Ok(None);
-    };
-    let found = children_at(deck, product.as_ref(), &path, &index, lt + 1);
-    let replace = lines.range(&text, name_start..offset);
+    let (lt, name_start) = typed_tag(&text, offset)?;
+    let found = children_at(docs, product, path, &index, lt + 1);
+    let replace = name_start..offset;
     let items = found
         .children
         .iter()
-        .filter_map(|c| {
-            let at = ItemAt {
-                index: &index,
-                text: &text,
-                lines: &lines,
-                replace,
-                language,
-            };
-            tag_item(product.as_ref(), &at, c)
-        })
+        .filter_map(|c| tag_item(product, &index, &text, &replace, language, c))
         .collect();
-    Ok(Some(CompletionResponse::List(CompletionList {
-        is_incomplete: found.reason.is_some(),
+    Some(Completions {
         items,
-    })))
+        incomplete: found.reason.is_some(),
+    })
 }
 
 /// One component offered at a child position: a snippet with its required props, and the
 /// import that brings it into scope where the module lacks it.
 fn tag_item<P: LspProduct>(
     product: &P,
-    at: &ItemAt<'_>,
+    index: &StructureIndex,
+    text: &str,
+    replace: &Range<usize>,
+    language: Language,
     child: &ChildOption,
-) -> Option<CompletionItem> {
-    let ItemAt {
-        index,
-        text,
-        lines,
-        replace,
-        language,
-    } = *at;
+) -> Option<CompletionEntry> {
     let TagSnippet { snippet, source } = product.tag_snippet(&child.name)?;
     let imported = index.imports.iter().any(|i| {
         i.local == child.name || (i.specifier == source && i.imported.as_deref() == Some("*"))
     });
-    let import = (!imported).then(|| import_edit(index, text, lines, &child.name, &source));
-    Some(CompletionItem {
+    let import = (!imported).then(|| import_edit(index, text, &child.name, &source));
+    let tier = product.tier_name(&child.tier).text(language);
+    let detail = match child.remaining {
+        Some(r) => lsp_words().say(
+            language,
+            "lsp-completion-more",
+            &[("tier", &tier), ("count", &r.to_string())],
+        ),
+        None => tier,
+    };
+    Some(CompletionEntry {
         label: child.name.clone(),
-        kind: Some(CompletionItemKind::CLASS),
-        detail: Some({
-            let tier = product.tier_name(&child.tier).text(language);
-            match child.remaining {
-                Some(r) => lsp_words().say(
-                    language,
-                    "lsp-completion-more",
-                    &[("tier", &tier), ("count", &r.to_string())],
-                ),
-                None => tier,
-            }
-        }),
-        sort_text: Some(format!("{}{}", product.tier_rank(&child.tier), child.name)),
+        kind: CompletionItemKind::CLASS,
+        detail: Some(detail),
+        sort_text: format!("{}{}", product.tier_rank(&child.tier), child.name),
         filter_text: Some(child.name.clone()),
-        insert_text_format: Some(InsertTextFormat::SNIPPET),
-        text_edit: Some(CompletionTextEdit::Edit(TextEdit::new(replace, snippet))),
-        additional_text_edits: import.map(|e| vec![e]),
-        ..CompletionItem::default()
+        replace: replace.clone(),
+        text: snippet,
+        snippet: true,
+        also: import.into_iter().collect(),
     })
 }
 
-/// The edit that imports `name` from `source`: into the module's named import from it, or
+/// The change that imports `name` from `source`: into the module's named import from it, or
 /// as a new import at the top.
-fn import_edit(
-    index: &StructureIndex,
-    text: &str,
-    lines: &LineIndex,
-    name: &str,
-    source: &str,
-) -> TextEdit {
+fn import_edit(index: &StructureIndex, text: &str, name: &str, source: &str) -> TextChange {
     let existing = index
         .imports
         .iter()
@@ -369,14 +331,15 @@ fn import_edit(
         } else {
             ", "
         };
-        let pos = lines.position(text, before.len());
-        return TextEdit::new(Range::new(pos, pos), format!("{sep}{name}"));
+        return TextChange {
+            range: before.len()..before.len(),
+            text: format!("{sep}{name}"),
+        };
     }
-    let start = Position::new(0, 0);
-    TextEdit::new(
-        Range::new(start, start),
-        format!("import {{ {name} }} from \"{source}\";\n"),
-    )
+    TextChange {
+        range: 0..0,
+        text: format!("import {{ {name} }} from \"{source}\";\n"),
+    }
 }
 
 /// The text an element's attribute is written as, where it is a string literal.

@@ -10,9 +10,15 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["server"]
+# The protocol server: its message loop, build threads and request handlers. Without it the
+# crate is the queries alone, which a program calls in its own process.
+server = ["dep:crossbeam-channel", "dep:lsp-server"]
+
 [dependencies]
-crossbeam-channel.workspace = true
-lsp-server.workspace = true
+crossbeam-channel = { workspace = true, optional = true }
+lsp-server = { workspace = true, optional = true }
 lsp-types.workspace = true
 schemars.workspace = true
 serde.workspace = true

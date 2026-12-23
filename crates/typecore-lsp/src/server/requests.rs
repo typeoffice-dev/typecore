@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::worker::{RenderJob, Work};
-use super::{Deck, LspProduct, RenderFormat, Server, invalid};
+use crate::{Deck, LspProduct, RenderFormat, Server, invalid};
 
 /// The document `root` names among `decks`, or the only document when no root is named.
 pub(crate) fn deck_in<'d, P: LspProduct>(

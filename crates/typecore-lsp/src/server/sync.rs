@@ -9,10 +9,10 @@ use std::sync::Arc;
 use lsp_types::DidChangeWatchedFilesParams;
 use lsp_types::{DidChangeTextDocumentParams, FileChangeType, Uri};
 
-use super::LspProduct;
-use super::state::{apply, reparse};
-use super::{Deck, Open, ServeError, Server, worker};
-use crate::{LineIndex, uri_path};
+use super::state::apply;
+use super::worker;
+use crate::documents::{Documents, Open};
+use crate::{Deck, LspProduct, ServeError, Server, uri_path};
 
 impl<P: LspProduct> Server<'_, P> {
     /// The document a file belongs to, read and its build started when it is the first file of
@@ -33,16 +33,10 @@ impl<P: LspProduct> Server<'_, P> {
         )
         .ok()?;
         let mut deck = Deck {
-            lang: self.product.lang(),
+            documents: Documents::new(self.product.lang(), files.clone()),
             source: self.product.diagnostic_source(),
             root: root.clone(),
-            files: files.clone(),
-            open: BTreeMap::new(),
-            indexes: BTreeMap::new(),
             jobs,
-            generation: 0,
-            snapshot: None,
-            good: None,
             history: VecDeque::new(),
             published: BTreeSet::new(),
         };
@@ -68,17 +62,8 @@ impl<P: LspProduct> Server<'_, P> {
             return Ok(());
         };
         let same = deck.files.get(&path).is_some_and(|b| b == text.as_bytes());
-        let mut open = Open {
-            version,
-            lines: LineIndex::new(&text),
-            text: text.clone(),
-            index: None,
-            syntax: Vec::new(),
-            parsed: None,
-            since_parse: Vec::new(),
-            edits: Vec::new(),
-        };
-        reparse(deck.lang, &path, &mut open);
+        let mut open = Open::new(version, text.clone());
+        open.reparse(deck.lang, &path);
         deck.open.insert(path.clone(), open);
         if !same {
             deck.files.insert(path.clone(), text.clone().into_bytes());
@@ -98,6 +83,7 @@ impl<P: LspProduct> Server<'_, P> {
             return Ok(());
         };
         let generation = deck.generation + 1;
+        let lang = deck.lang;
         let Some(open) = deck.open.get_mut(&path) else {
             return Ok(());
         };
@@ -105,7 +91,7 @@ impl<P: LspProduct> Server<'_, P> {
             apply(open, change, generation);
         }
         open.version = p.text_document.version;
-        reparse(deck.lang, &path, open);
+        open.reparse(lang, &path);
         let bytes = open.text.clone().into_bytes();
         deck.files.insert(path.clone(), bytes.clone());
         deck.send(BTreeMap::from([(path.clone(), Some(bytes))]), false);

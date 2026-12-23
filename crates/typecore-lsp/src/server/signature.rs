@@ -11,9 +11,8 @@ use lsp_types::{
 };
 use typecore_author::{Tag, Value};
 
-use super::Server;
-use super::navigate::at;
-use super::{LspProduct, PropField};
+use super::at;
+use crate::{LspProduct, PropField, Server};
 
 /// Whether `offset` is between a value's opening and closing brackets.
 fn within(range: &Range<usize>, offset: usize) -> bool {

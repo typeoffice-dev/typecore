@@ -3,9 +3,7 @@
 //! added to. A position from the last build is moved over the edits made since it; a
 //! diagnostic whose element no longer starts where it moved to is dropped.
 
-use std::ops::Range;
 use std::path::Path;
-use std::sync::Arc;
 
 use lsp_server::ErrorCode;
 use lsp_types::Uri;
@@ -14,63 +12,15 @@ use lsp_types::{
     DiagnosticRelatedInformation, DiagnosticSeverity, Location, NumberOrString, TextEdit,
     WorkspaceEdit,
 };
-// The protocol's diagnostic and line range, beside the record's `Diagnostic` and byte `Range`.
+// The protocol's diagnostic and line range, beside the record's `Diagnostic`.
 use lsp_types::{Diagnostic as LspDiagnostic, Range as LspRange};
 use serde::{Deserialize, Serialize};
-use typecore_author::StructureIndex;
+use typecore_model::language::Language;
 use typecore_registry::{Applicability, Code, Diagnostic, Severity, Source, SourceEdit};
 
-use super::LspProduct;
-use super::worker::Snapshot;
-use super::{Deck, Server};
-use crate::{LineIndex, lsp_words, shift, source_range};
-use typecore_model::language::Language;
-
-/// The file a diagnostic is shown in: where it was written, or the entry module `entry` for
-/// one no source states.
-pub(crate) fn file_of<'d>(d: &'d Diagnostic, entry: &'d str) -> &'d str {
-    d.source.as_ref().map_or(entry, |s| s.file.as_str())
-}
-
-/// Where a source of the last build is in the text of its file now: its byte range, moved
-/// over the edits since the build; none where an edit went through it.
-pub fn current<P: LspProduct>(
-    deck: &Deck<P>,
-    snapshot: &Snapshot<P>,
-    source: &Source,
-) -> Option<Range<usize>> {
-    let edits = deck.edits_since(&source.file, snapshot.generation);
-    let range = match snapshot.text(&source.file) {
-        Some(built) => source_range(built, source)?,
-        // A file that is not a module (the document's declarations) is not built from; its
-        // positions count in it as it is.
-        None => source_range(&deck.text(&source.file)?, source)?,
-    };
-    let start = shift(&edits, range.start)?;
-    let end = shift(&edits, range.end)?;
-    Some(start..end.max(start))
-}
-
-/// The element a source of the last build starts, in its file now: its whole range and its
-/// tag name range, where the same tag still starts there.
-pub(crate) fn element_now<P: LspProduct>(
-    deck: &mut Deck<P>,
-    snapshot: &Snapshot<P>,
-    source: &Source,
-) -> Option<(usize, Arc<StructureIndex>)> {
-    let range = current(deck, snapshot, source)?;
-    let index = deck.index(&source.file)?;
-    let i = index.element_starting_at(range.start)?;
-    // The tag must be the one the build saw: an edit before it may have moved another
-    // element to the same place.
-    let built = snapshot.text(&source.file)?;
-    let built_start = source_range(built, source)?.start;
-    let name = &index.elements[i].ranges.name;
-    built[built_start..]
-        .strip_prefix('<')
-        .is_some_and(|rest| rest.starts_with(name.as_str()))
-        .then_some((i, index))
-}
+use crate::place::{current, file_of, range_of};
+use crate::snapshot::Snapshot;
+use crate::{Deck, LineIndex, LspProduct, Server, lsp_words, source_range};
 
 /// The protocol diagnostics of one file: its syntax as it is now where it is open, and the
 /// last build's records placed in it.
@@ -150,36 +100,6 @@ pub(crate) fn diagnostics_of<P: LspProduct>(
         ));
     }
     out
-}
-
-/// Where a record is shown in its file now: the attribute of its prop or its element's tag
-/// name, where its element still starts where the build put it; its own range for a record
-/// that is not about an element (a syntax error, the declarations file); none where an edit
-/// went through it.
-fn range_of<P: LspProduct>(
-    deck: &mut Deck<P>,
-    snapshot: &Snapshot<P>,
-    d: &Diagnostic,
-) -> Option<Range<usize>> {
-    let Some(source) = &d.source else {
-        return Some(0..0);
-    };
-    if d.element.is_none() || snapshot.text(&source.file).is_none() {
-        return current(deck, snapshot, source);
-    }
-    if let Some((i, index)) = element_now(deck, snapshot, source) {
-        let e = &index.elements[i].ranges;
-        let attribute = d.prop.as_deref().and_then(|p| e.attribute(p));
-        return Some(attribute.map_or(e.name_range.clone(), |a| a.range.clone()));
-    }
-    // A record of an element in a file that does not parse now waits there for the next
-    // build; in a file that parses, its element is gone.
-    let range = current(deck, snapshot, source)?;
-    let broken = deck
-        .open
-        .get(&source.file)
-        .is_some_and(|o| !o.syntax.is_empty());
-    broken.then_some(range)
 }
 
 /// What a published diagnostic carries back in `data`: the build and the record's place in
@@ -285,7 +205,7 @@ pub(crate) fn resolve_action<P: LspProduct>(
         .data
         .clone()
         .and_then(|v| serde_json::from_value(v).ok())
-        .ok_or_else(|| super::invalid("the code action carries no fix"))?;
+        .ok_or_else(|| crate::invalid("the code action carries no fix"))?;
     let stale = || {
         (
             ErrorCode::ContentModified,

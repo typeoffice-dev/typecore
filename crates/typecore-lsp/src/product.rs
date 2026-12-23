@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "server")]
 use serde_json::Value;
 use typecore_doc::Changed;
 use typecore_doc::{Built, DocumentFaces, Files};
@@ -12,8 +13,9 @@ use typecore_lang::{ProductLang, Run};
 use typecore_model::language::Said;
 use typecore_registry::Diagnostic;
 
-use super::complete::{ChildOption, ProductCompletion};
-use super::{Answer, Decks, Server};
+use crate::complete::{ChildOption, ProductCompletion};
+#[cfg(feature = "server")]
+use crate::{Answer, Decks, Server};
 
 /// One analysis of a document's files: the run, and the product's answers beside it where the
 /// document built.
@@ -48,6 +50,7 @@ pub struct ChildOptions {
 }
 
 /// A request the product answers from a document's last good build.
+#[cfg(feature = "server")]
 pub struct ProductRequest<P: LspProduct> {
     /// The method's name on the wire.
     pub method: &'static str,
@@ -55,6 +58,7 @@ pub struct ProductRequest<P: LspProduct> {
 }
 
 /// A request the product answers over the server: positions, indexes and builds.
+#[cfg(feature = "server")]
 pub struct ServerRequest<P: LspProduct> {
     /// The method's name on the wire.
     pub method: &'static str,
@@ -149,11 +153,17 @@ pub trait LspProduct: Send + Sync + Sized + 'static {
     /// where the path names no object.
     fn prop_fields(&self, component: &str, path: &[&str]) -> Option<Vec<PropField>>;
     /// The requests the product answers itself.
-    fn requests(&self) -> &[ProductRequest<Self>];
+    #[cfg(feature = "server")]
+    fn requests(&self) -> &[ProductRequest<Self>] {
+        &[]
+    }
     /// The requests the product answers over the server, among them the standard ones whose
     /// meaning is the product's (definition, rename, symbols); the server claims a standard
     /// capability only where the product answers its method.
-    fn server_requests(&self) -> &[ServerRequest<Self>];
+    #[cfg(feature = "server")]
+    fn server_requests(&self) -> &[ServerRequest<Self>] {
+        &[]
+    }
     /// The code lenses over each page element of a module: their titles and command ids, and
     /// the name the page's key goes by in their argument.
     fn lenses(&self) -> (Vec<(Said, &'static str)>, &'static str);
