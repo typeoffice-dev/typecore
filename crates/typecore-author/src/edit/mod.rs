@@ -12,9 +12,11 @@ mod arrays;
 mod children;
 mod component;
 mod imports;
+mod items;
 mod key;
 mod rename;
 mod variable;
+mod written;
 
 use std::error::Error;
 use std::fmt::{self, Write};
@@ -26,6 +28,8 @@ use oxc::parser::Parser;
 use oxc::semantic::{Semantic, SemanticBuilder};
 use oxc::span::SourceType;
 
+use typecore_registry::Prop;
+
 use crate::syntax;
 use crate::work::parsing;
 
@@ -33,6 +37,7 @@ pub use arrays::{array_add, array_items, array_move, array_remove};
 pub use children::{insert_child, is_child, move_element, move_written, written_children};
 pub use component::{Checked, DesignParam, DesignParts, design_parts, make_component};
 pub use imports::{import_name, relative_specifier};
+pub use items::{ListItem, items_written};
 pub use key::{ElementKey, ensure_element_key};
 pub use rename::{
     Occurrence, OccurrenceKind, exported_at, imported_specifiers, references, references_among,
@@ -42,6 +47,7 @@ pub use variable::{
     NewVariable, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta, format_date,
     set_variable, use_variable, variable_problems, variable_uses, variables,
 };
+pub use written::{WrittenEntry, WrittenItem, WrittenValue, written_value};
 
 /// A change to one file: `range` of its text as it is becomes `text`, or, for a patch that
 /// creates the file, the file does not exist yet and `text` is all of it.
@@ -356,6 +362,62 @@ pub fn code_of(literal: &crate::Literal) -> String {
     }
 }
 
+/// `value` as a TypeScript expression: an object's entries in the order of their keys, a key
+/// quoted where it is no identifier. `named` answers the name a value is written by instead of
+/// itself, a constant the module holds it in.
+pub fn value_code(value: &Prop, named: &dyn Fn(&Prop) -> Option<String>) -> String {
+    let mut out = String::new();
+    write_value(value, named, &mut out);
+    out
+}
+
+fn write_value(value: &Prop, named: &dyn Fn(&Prop) -> Option<String>, out: &mut String) {
+    if let Some(name) = named(value) {
+        out.push_str(&name);
+        return;
+    }
+    match value {
+        Prop::Null => out.push_str("null"),
+        Prop::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Prop::Number(n) => out.push_str(&js_number(*n)),
+        Prop::String(s) => out.push_str(&js_string(s)),
+        Prop::List(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_value(item, named, out);
+            }
+            out.push(']');
+        }
+        Prop::Object(o) if o.is_empty() => out.push_str("{}"),
+        Prop::Object(o) => {
+            out.push_str("{ ");
+            for (i, (key, value)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&key_code(key));
+                out.push_str(": ");
+                write_value(value, named, out);
+            }
+            out.push_str(" }");
+        }
+    }
+}
+
+/// An object key as code: as it is where it is an ASCII identifier, else as a string.
+pub fn key_code(key: &str) -> String {
+    let mut chars = key.chars();
+    let name = matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_' || c == '$')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$');
+    match name {
+        true => key.to_string(),
+        false => js_string(key),
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod support {
     use super::Patch;
@@ -383,6 +445,8 @@ pub(crate) mod support {
 
 #[cfg(test)]
 mod tests {
+    use typecore_registry::node::object;
+
     use super::*;
 
     #[test]
@@ -397,6 +461,26 @@ mod tests {
         let end = source.find("</A>").unwrap() + 4;
         assert_eq!(lifted(source, &(start..end)), "<A>\n  <B />\n</A>");
         assert_eq!(whole_lines(source, &(start..end)), 2..source.len());
+    }
+
+    #[test]
+    fn a_value_is_written_as_the_code_that_gives_it() {
+        let value = object([
+            ("b-c", Prop::List(vec![Prop::Null, Prop::Bool(true)])),
+            ("a", object([])),
+            ("size", Prop::Number(1.5)),
+            ("text", Prop::String("a \"b\"".into())),
+        ]);
+        assert_eq!(
+            value_code(&value, &|_| None),
+            r#"{ a: {}, "b-c": [null, true], size: 1.5, text: "a \"b\"" }"#
+        );
+        // A value a constant of the module holds is the constant's name.
+        let named = |v: &Prop| (*v == Prop::Number(1.5)).then(|| "styles.size".to_string());
+        assert_eq!(
+            value_code(&object([("size", Prop::Number(1.5))]), &named),
+            "{ size: styles.size }"
+        );
     }
 
     #[test]
