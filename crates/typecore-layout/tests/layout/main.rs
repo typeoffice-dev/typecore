@@ -8,9 +8,11 @@ use typecore_layout::{Frame, LayoutError, LayoutNode, LeafSize, MeasureConstrain
 use typecore_text::body::{MeasureConstraint as TextConstraint, MeasureContext, TextRequest};
 use typecore_units::Pt;
 
+mod cells;
 mod edit;
 mod placement;
 mod snap;
+mod spacing;
 
 const EMU_PER_PX: f64 = 9525.0;
 

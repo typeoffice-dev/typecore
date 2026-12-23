@@ -22,11 +22,14 @@ pub mod css;
 mod edit;
 pub mod smartart;
 pub mod snap;
+mod spacing;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Range;
 
-pub use edit::{Arrangement, Axis, Insertion, LaidNode, Shrunk};
+pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Shrunk};
+pub use spacing::{GapBand, Spacing};
 pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
 
@@ -62,6 +65,15 @@ impl<K, C, S> LayoutNode<K, C, S> {
             style,
             kind: NodeKind::Container(children),
             anchor: None,
+        }
+    }
+
+    /// Its children in the order they are written; none for a leaf.
+    #[must_use]
+    pub fn children(&self) -> &[LayoutNode<K, C, S>] {
+        match &self.kind {
+            NodeKind::Container(children) => children,
+            NodeKind::Leaf(_) => &[],
         }
     }
 
@@ -163,11 +175,14 @@ pub struct Frame {
 pub struct GridTracks {
     pub columns: Vec<(i64, i64)>,
     pub rows: Vec<(i64, i64)>,
+    /// The columns and the rows the container states itself (`grid-template-columns`,
+    /// `grid-template-rows`), among all of them: its items made the others.
+    pub stated: (Range<usize>, Range<usize>),
 }
 
 /// A laid-out tree: every node's frame, every grid container's tracks, and every node's place
 /// in the tree, which the answers an editor asks while dragging read ([`Laid::insertion`],
-/// [`Laid::container_at`], [`Laid::shrunk`]).
+/// [`Laid::container_at`], [`Laid::shrunk`], [`Laid::gaps`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Laid<K> {
     pub frames: BTreeMap<K, Frame>,
@@ -330,6 +345,7 @@ where
 
     let round = |v: f64| v.round_ties_even() as i64;
     let mut grids = BTreeMap::new();
+    let mut cells = vec![None; entries.len()];
     for (i, e) in entries.iter().enumerate() {
         if let DetailedLayoutInfo::Grid(info) = tree.detailed_layout_info(e.id) {
             let (ox, oy) = origin[i];
@@ -339,13 +355,35 @@ where
                     .map(|l| (round(o + f64::from(l.start)), round(o + f64::from(l.end))))
                     .collect()
             };
-            grids.insert(
-                e.key.clone(),
-                GridTracks {
-                    columns: tracks(&info.columns.positions, ox),
-                    rows: tracks(&info.rows.positions, oy),
-                },
-            );
+            let stated = |before: u16, count: u16| {
+                let from = usize::from(before);
+                from..from + usize::from(count)
+            };
+            let tracks = GridTracks {
+                columns: tracks(&info.columns.positions, ox),
+                rows: tracks(&info.rows.positions, oy),
+                stated: (
+                    stated(
+                        info.columns.negative_implicit_tracks,
+                        info.columns.explicit_tracks,
+                    ),
+                    stated(
+                        info.rows.negative_implicit_tracks,
+                        info.rows.explicit_tracks,
+                    ),
+                ),
+            };
+            // taffy answers for the children it placed in the cells, in the order they are
+            // written.
+            let placed = entries.iter().enumerate().filter(|(_, child)| {
+                child.parent == Some(i)
+                    && !child.out_of_flow
+                    && child.style.display != taffy::Display::None
+            });
+            for ((child, _), item) in placed.zip(&info.items) {
+                cells[child] = Some(GridCells::of(item, &tracks));
+            }
+            grids.insert(e.key.clone(), tracks);
         }
     }
     let frames = entries
@@ -361,7 +399,14 @@ where
             (e.key.clone(), frame)
         })
         .collect();
-    let nodes = edit::nodes(&entries, &mut measure)?;
+    let mut spacing = Vec::with_capacity(entries.len());
+    for e in &entries {
+        spacing.push(match e.leaf {
+            Some(_) => None,
+            None => Some(Spacing::of(e.style, tree.layout(e.id)?)),
+        });
+    }
+    let nodes = edit::nodes(&entries, &spacing, &cells, &mut measure)?;
     Ok(Laid {
         frames,
         grids,

@@ -432,6 +432,8 @@ mod tests {
             anchor: None,
             authored: (None, None),
             min_content: None,
+            spacing: None,
+            cells: None,
         };
         let root = plan(None, &[]);
         let laid = Laid {

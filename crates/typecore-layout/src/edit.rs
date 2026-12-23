@@ -9,15 +9,19 @@
 
 use std::collections::BTreeMap;
 
-use taffy::{Display, FlexDirection, FlexWrap, GridAutoFlow, GridPlacement, Style};
+use taffy::{
+    DetailedGridItemsInfo, Direction, Display, FlexDirection, FlexWrap, GridAutoFlow,
+    GridPlacement, Style,
+};
 
-use crate::{Entry, Frame, GridTracks, Laid, LayoutError, LeafSize, MeasureConstraint};
+use crate::spacing::lines;
+use crate::{Entry, Frame, GridTracks, Laid, LayoutError, LeafSize, MeasureConstraint, Spacing};
 
 /// How a node arranges its children.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrangement {
-    /// A flex container: its main axis, whether it runs against reading order, and whether
-    /// its items wrap onto more lines.
+    /// A flex container: its main axis, whether it runs against reading order (a reversed
+    /// direction, or a row in right-to-left text), and whether its items wrap onto more lines.
     Flex {
         axis: Axis,
         reverse: bool,
@@ -64,6 +68,44 @@ pub struct LaidNode<K> {
     /// whole EMU raised from what was measured: an item is never laid out narrower than this
     /// by shrinking.
     pub min_content: Option<(i64, i64)>,
+    /// The gaps and the padding a container was laid out with; `None` for a leaf.
+    pub spacing: Option<Spacing>,
+    /// The cells an item of a grid was placed in; `None` for any other node.
+    pub cells: Option<GridCells>,
+}
+
+/// The cells of a grid an item covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridCells {
+    /// Its first column and its first row, counted from zero among all the columns and all the
+    /// rows of its [`GridTracks`].
+    pub column: usize,
+    pub row: usize,
+    /// How many columns and rows it covers.
+    pub columns: usize,
+    pub rows: usize,
+    /// The numbers a style names the start of its first column and of its first row by
+    /// ([`GridTracks::line`]).
+    pub lines: (i64, i64),
+}
+
+impl GridCells {
+    /// The cells taffy placed an item in, of the grid of `tracks`.
+    pub(crate) fn of(item: &DetailedGridItemsInfo, tracks: &GridTracks) -> Self {
+        let track = |line: u16| usize::from(line).saturating_sub(1);
+        let span = |start: u16, end: u16| usize::from(end.saturating_sub(start)).max(1);
+        let (column, row) = (track(item.column_start), track(item.row_start));
+        GridCells {
+            column,
+            row,
+            columns: span(item.column_start, item.column_end),
+            rows: span(item.row_start, item.row_end),
+            lines: (
+                tracks.line(Axis::Row, column),
+                tracks.line(Axis::Column, row),
+            ),
+        }
+    }
 }
 
 /// Where a dragged element would be inserted among a container's children.
@@ -89,12 +131,15 @@ pub struct Shrunk<K> {
     pub laid: i64,
 }
 
-/// Every node's place in the tree, from the flattened entries, with the min-content size of
-/// every leaf that a flex or grid container lays out in its flow, asked of `measure`: one
-/// probe a leaf, which a measure function caching its answers serves from the probe taffy
-/// made when it sized the item.
+/// Every node's place in the tree, from the flattened entries, the spacing each container was
+/// laid out with and the cells each item of a grid was placed in (`spacing` and `cells`, by
+/// entry), with the min-content size of every leaf that a flex or grid container lays out in
+/// its flow, asked of `measure`: one probe a leaf, which a measure function caching its answers
+/// serves from the probe taffy made when it sized the item.
 pub(crate) fn nodes<K, C, E>(
     entries: &[Entry<'_, K, C>],
+    spacing: &[Option<Spacing>],
+    cells: &[Option<GridCells>],
     measure: &mut impl FnMut(&C, MeasureConstraint) -> Result<LeafSize, E>,
 ) -> Result<BTreeMap<K, LaidNode<K>>, LayoutError<K, E>>
 where
@@ -154,6 +199,8 @@ where
                 anchor: e.anchor.cloned(),
                 authored: (length(e.style.size.width), length(e.style.size.height)),
                 min_content,
+                spacing: spacing.get(i).copied().flatten(),
+                cells: cells.get(i).copied().flatten(),
             },
         );
     }
@@ -181,17 +228,20 @@ fn arrangement_of<K, C>(
 ) -> Arrangement {
     let style = e.style;
     match style.display {
-        Display::Flex => Arrangement::Flex {
-            axis: match style.flex_direction {
-                FlexDirection::Row | FlexDirection::RowReverse => Axis::Row,
-                FlexDirection::Column | FlexDirection::ColumnReverse => Axis::Column,
-            },
-            reverse: matches!(
-                style.flex_direction,
-                FlexDirection::RowReverse | FlexDirection::ColumnReverse
-            ),
-            wrap: !matches!(style.flex_wrap, FlexWrap::NoWrap),
-        },
+        Display::Flex => {
+            let (axis, reversed) = match style.flex_direction {
+                FlexDirection::Row => (Axis::Row, false),
+                FlexDirection::RowReverse => (Axis::Row, true),
+                FlexDirection::Column => (Axis::Column, false),
+                FlexDirection::ColumnReverse => (Axis::Column, true),
+            };
+            let leftward = axis == Axis::Row && style.direction == Direction::Rtl;
+            Arrangement::Flex {
+                axis,
+                reverse: reversed != leftward,
+                wrap: !matches!(style.flex_wrap, FlexWrap::NoWrap),
+            }
+        }
         Display::Grid => Arrangement::Grid {
             fills: match style.grid_auto_flow {
                 GridAutoFlow::Row | GridAutoFlow::RowDense => Axis::Row,
@@ -284,25 +334,8 @@ impl<K: Ord + Clone> Laid<K> {
             Axis::Row => ((f.x, f.x + f.cx), (f.y, f.y + f.cy)),
             Axis::Column => ((f.y, f.y + f.cy), (f.x, f.x + f.cx)),
         };
-        // A wrapping container's lines: a new line starts where a child goes back against the
-        // flow.
-        let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
-        let mut start = 0;
-        for i in 1..siblings.len() {
-            let (prev, _) = span(&siblings[i - 1].1);
-            let (next, _) = span(&siblings[i].1);
-            let back = if reverse {
-                next.0 > prev.0
-            } else {
-                next.0 < prev.0
-            };
-            if wraps && back {
-                lines.push(start..i);
-                start = i;
-            }
-        }
-        lines.push(start..siblings.len());
-        let line = lines
+        let frames: Vec<Frame> = siblings.iter().map(|(_, f)| *f).collect();
+        let line = lines(&frames, axis, reverse, wraps)
             .iter()
             .min_by_key(|range| {
                 let (lo, hi) = (*range)
@@ -444,6 +477,22 @@ impl GridTracks {
     #[must_use]
     pub fn cell_at(&self, x: i64, y: i64) -> Option<(usize, usize)> {
         Some((track_at(&self.columns, x)?, track_at(&self.rows, y)?))
+    }
+
+    /// The number a style names the start of its `track`th column (`axis` across) or row (down)
+    /// by, tracks counted from zero: from 1 at the first track the container states, and for
+    /// one its items added before that, where no counted number reaches, the negative number
+    /// counted from the end of the stated tracks.
+    #[must_use]
+    pub fn line(&self, axis: Axis, track: usize) -> i64 {
+        let stated = match axis {
+            Axis::Row => &self.stated.0,
+            Axis::Column => &self.stated.1,
+        };
+        match track.checked_sub(stated.start) {
+            Some(from) => from as i64 + 1,
+            None => track as i64 - stated.end as i64 - 1,
+        }
     }
 
     /// The area the `columns` by `rows` cells from `(column, row)` cover, from the first
