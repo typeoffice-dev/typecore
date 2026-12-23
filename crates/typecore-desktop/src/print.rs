@@ -24,7 +24,7 @@ use std::sync::{Mutex, PoisonError};
 use tempfile::{Builder, TempDir};
 
 #[cfg(not(target_os = "macos"))]
-use crate::export::open_file;
+use typecore_apphost::file_manager;
 
 // The view a print's sheets come from: the methods AppKit asks it for its pages.
 #[cfg(target_os = "macos")]
@@ -65,7 +65,7 @@ static HELD: Held = Held::new();
 #[cfg(not(target_os = "macos"))]
 fn open(document: &PrintDocument) -> io::Result<()> {
     let (folder, file) = write(document, &std::env::temp_dir())?;
-    open_file(&file)?;
+    file_manager::open(&file)?;
     HELD.hold(Some(folder));
     Ok(())
 }
