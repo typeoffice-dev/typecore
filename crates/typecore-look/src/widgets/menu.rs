@@ -6,12 +6,12 @@ use std::mem;
 use egui::containers::menu::{MenuConfig, SubMenu};
 use egui::style::StyleModifier;
 use egui::{
-    Color32, CornerRadius, FontFamily, Frame, Label, Popup, Rect, RectAlign, Response, Role, Sense,
-    Stroke, Tooltip, Ui, Widget, WidgetInfo, pos2, vec2,
+    Color32, CornerRadius, FontFamily, FontId, Frame, Label, Popup, Rect, RectAlign, Response,
+    Role, Sense, Stroke, Tooltip, Ui, Widget, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
-use super::{describe as describe_under, line, name};
+use super::{describe as describe_under, line, line_cut, name};
 use crate::Look;
 use crate::fonts::bold;
 use crate::form;
@@ -39,6 +39,13 @@ struct Metrics {
     hover: Color32,
     separator: Color32,
     separator_margin: f32,
+}
+
+impl Metrics {
+    /// The height of a row whose words are `words` high, in `ui`'s form.
+    fn row_height(&self, ui: &Ui, words: f32) -> f32 {
+        (self.padding.1 * 2.0 + words).max(form::Metrics::of(ui).min_target)
+    }
 }
 
 impl MenuKind {
@@ -80,6 +87,16 @@ impl MenuKind {
     #[must_use]
     pub fn padding(self, ui: &Ui) -> (f32, f32) {
         self.metrics_in(ui).padding
+    }
+
+    /// The height of a row that holds a name alone, in `ui`'s form: a menu that draws only the
+    /// rows in view places the others by it.
+    #[must_use]
+    pub fn row_height(self, ui: &Ui) -> f32 {
+        let m = self.metrics_in(ui);
+        let font = FontId::proportional(m.text);
+        let words = ui.painter().layout_no_wrap(String::new(), font, m.ink);
+        m.row_height(ui, words.size().y)
     }
 
     fn metrics(self, p: &Palette) -> Metrics {
@@ -399,6 +416,7 @@ pub struct MenuItem<'a> {
     reason: Option<ScreenText>,
     submenu: bool,
     icon_place: bool,
+    widest: f32,
 }
 
 impl<'a> MenuItem<'a> {
@@ -418,7 +436,16 @@ impl<'a> MenuItem<'a> {
             reason: None,
             submenu: false,
             icon_place: false,
+            widest: f32::INFINITY,
         }
+    }
+
+    /// Asks for no more than `width` for the row: a name that needs more (a title a document
+    /// writes) ends in an ellipsis, and the whole of it stands under the pointer.
+    #[must_use]
+    pub fn at_most(mut self, width: f32) -> Self {
+        self.widest = width;
+        self
     }
 
     /// Keeps the place of an icon before the name of a row drawn without one, so its name lines
@@ -503,7 +530,6 @@ impl Widget for MenuItem<'_> {
             (Some(true), false) => bold(),
             _ => FontFamily::Proportional,
         };
-        let galley = line(ui, &self.text, m.text, family, ink);
         let detail = self
             .detail
             .as_ref()
@@ -533,6 +559,16 @@ impl Widget for MenuItem<'_> {
             (None, true) => menu::SHORTCUT_GAP + chevron,
             (None, false) => 0.0,
         };
+        let ends = m.padding.0 * 2.0 + icon_width + shortcut_width;
+        let font = FontId::new(m.text, family);
+        let galley = line_cut(
+            ui,
+            self.text.as_str(),
+            font,
+            ink,
+            (self.widest - ends).max(0.0),
+        );
+        let cut = galley.elided;
         let words = match &detail {
             Some(d) => vec2(
                 galley.size().x.max(d.size().x),
@@ -540,14 +576,14 @@ impl Widget for MenuItem<'_> {
             ),
             None => galley.size(),
         };
-        let content = m.padding.0 * 2.0 + icon_width + words.x + shortcut_width;
+        let content = ends + words.x;
         // A row is as wide as the widest row of its menu when the menu lays its rows out
         // justified, as egui's menus do.
         let mut width = content.max(m.min_width);
         if ui.layout().horizontal_justify() {
             width = width.max(ui.available_width());
         }
-        let height = (m.padding.1 * 2.0 + words.y).max(form::Metrics::of(ui).min_target);
+        let height = m.row_height(ui, words.y);
         let sense = if self.enabled {
             Sense::click()
         } else {
@@ -628,6 +664,7 @@ impl Widget for MenuItem<'_> {
                 let menu = ui.max_rect() + menu_frame(self.kind, colors(ui)).total_margin();
                 why_disabled_beside(response, reason, menu)
             }
+            _ if cut => response.on_hover_text(self.text.as_str()),
             _ => response,
         }
     }
