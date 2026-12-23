@@ -23,6 +23,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy --workspace --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 python3 -I scripts/crate-boundaries.py
+python3 -I scripts/test-modules.py
 python3 -I testing/schemas/verify.py
 python3 -m unittest discover -s testing/schemas -p "test_*.py"
 python3 -I tools/model-gen/facets.py testing/schemas/open-xml-sdk testing/schemas/ecma-376 \
@@ -30,6 +31,10 @@ python3 -I tools/model-gen/facets.py testing/schemas/open-xml-sdk testing/schema
 python3 -I tools/model-gen/roots.py testing/schemas/open-xml-sdk \
     --drawing=crates/typecore-model/src/schema=crates/typecore-package/src/drawing_root.rs --check
 ```
+
+The integration tests of a crate are linked as one binary: a new file in `tests/` is a module of
+`tests/all.rs`, which `scripts/test-modules.py --write` adds. A test that has to be a program of its
+own has a `[[test]]` entry. `cargo test -p <crate> --test all <file>::` runs the tests of one file.
 
 The generators write the files they name and leave the tree as committed:
 `scripts/gen-geometry.py` (the preset geometries of typecore-model),

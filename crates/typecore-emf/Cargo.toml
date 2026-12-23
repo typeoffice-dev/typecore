@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -13,3 +14,7 @@ workspace = true
 [dependencies]
 # The vector interpreter; see the crate's module doc for why this one.
 emf-core.workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

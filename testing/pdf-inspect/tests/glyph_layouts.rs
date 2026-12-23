@@ -14,7 +14,7 @@ use std::fmt::Write as _;
 
 use typecore_pdf_inspect::{GlyphError, read_glyphs};
 
-mod common;
+use crate::common;
 
 use common::{Expected, assert_glyphs, file, stream};
 

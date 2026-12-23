@@ -2,7 +2,7 @@
 //! or opened, hands back the app's own value for what the user pressed, and lets go of it then.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

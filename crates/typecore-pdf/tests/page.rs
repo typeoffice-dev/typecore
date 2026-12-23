@@ -2,7 +2,7 @@
 //! pictures: a JPEG's bytes as they were, decoded pixels deflated with an
 //! alpha mask, an SVG picture drawn in place as vectors.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

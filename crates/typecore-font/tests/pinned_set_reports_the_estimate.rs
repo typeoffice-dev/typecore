@@ -10,7 +10,7 @@
 //! comparing two engines meets a difference with no stated cause. The
 //! row is that cause.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

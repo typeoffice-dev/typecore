@@ -1,6 +1,6 @@
 //! Which face draws a math symbol a run's own face lacks.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

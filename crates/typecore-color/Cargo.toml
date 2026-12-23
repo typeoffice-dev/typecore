@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -21,3 +22,7 @@ schemars = { workspace = true, optional = true }
 default = []
 serde = ["dep:serde"]
 schema = ["serde", "dep:schemars"]
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

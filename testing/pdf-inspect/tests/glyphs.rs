@@ -14,7 +14,7 @@
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use typecore_pdf_inspect::{GlyphError, read_glyphs};
 
-mod common;
+use crate::common;
 
 use common::{EPSILON, Expected, assert_glyphs, file, stream};
 

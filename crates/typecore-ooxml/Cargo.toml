@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -16,3 +17,7 @@ quick-xml.workspace = true
 [dev-dependencies]
 typecore-ooxml-derive = { path = "../typecore-ooxml-derive" }
 serde_json = "1"
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

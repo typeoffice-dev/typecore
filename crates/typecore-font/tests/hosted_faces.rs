@@ -2,7 +2,7 @@
 //! own faces and the app set, are reported with their file, and while a hosted file is on its
 //! way the app set is asked for no substitute of its family.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

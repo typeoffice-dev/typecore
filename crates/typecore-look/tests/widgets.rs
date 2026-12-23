@@ -3,10 +3,8 @@
 //! written to `tests/snapshots/` for review; `UPDATE_SNAPSHOTS=1` writes them anew.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
-#[path = "common/pseudo.rs"]
-mod pseudo;
-#[path = "widgets/show_widgets.rs"]
+use crate::common;
+use crate::pseudo;
 mod show_widgets;
 
 use std::cell::{Cell, RefCell};

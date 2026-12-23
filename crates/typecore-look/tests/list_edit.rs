@@ -4,7 +4,7 @@
 //! name field a section is renamed in, and a disabled menu row's reason under the pointer.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

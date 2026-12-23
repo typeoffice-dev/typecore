@@ -2,7 +2,7 @@
 //! with the pixels the record holds (the same record the wasm32 run compares with, in
 //! `tests/wasm.rs`), and a disabled icon is the same texture at 35 %.
 
-mod common;
+use crate::common;
 
 use egui::epaint::{ClippedShape, Shape};
 use egui::{Color32, pos2};

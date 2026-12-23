@@ -13,7 +13,7 @@
 //! The face is the app set's Noto Sans Hebrew, whose default instance is
 //! Thin (weight 100), so the plain run checks the pin as well.
 
-mod common;
+use crate::common;
 
 use ttf_parser::Tag;
 use typecore_font::text_model::RunProperties;

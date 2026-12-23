@@ -5,7 +5,7 @@
 //! sizes a row is a 44 point target.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

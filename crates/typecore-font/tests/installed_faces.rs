@@ -2,7 +2,7 @@
 //! own faces and the app set, and are reported with the file they were read from; a name the
 //! chain adds in place of an absent family is still taken from the app set.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::PathBuf;

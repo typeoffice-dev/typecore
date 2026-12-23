@@ -4,7 +4,7 @@
 //! colour is taken, and 「확인」 or Return commit while 「취소」, Escape and a press outside drop.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::cell::RefCell;
 use std::rc::Rc;

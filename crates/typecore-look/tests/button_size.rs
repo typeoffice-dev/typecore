@@ -2,7 +2,7 @@
 //! windows' line height whatever height the font gives its letters, as the mockup's `.pbtn`.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

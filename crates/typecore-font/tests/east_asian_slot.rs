@@ -6,7 +6,7 @@
 //! marks between ideographs and between Latin letters, lying and standing, with `altLang`
 //! beside `lang`.
 
-mod common;
+use crate::common;
 
 use std::path::PathBuf;
 

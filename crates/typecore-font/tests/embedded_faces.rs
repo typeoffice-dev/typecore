@@ -2,7 +2,7 @@
 //! container plain and XOR'd, a compressed payload that does not decode refused, and a part obfuscated with
 //! the GUID it is named for.
 
-mod common;
+use crate::common;
 
 use typecore_font::FontFace;
 use typecore_font::embedded::{EmbeddedFaceError, embedded_face_bytes};

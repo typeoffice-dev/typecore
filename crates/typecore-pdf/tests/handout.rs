@@ -8,7 +8,7 @@
 //! slide, which is a second statement of the same rectangle written by a
 //! different path.
 
-mod common;
+use crate::common;
 
 use typecore_draw::DisplayList;
 use typecore_pdf::{Handout, HandoutSlots, Paper, PdfOptions, PdfPage, export};
