@@ -3,7 +3,8 @@
 //! ([`app_log`]), the display language and
 //! the recent list they share in it ([`language`], [`recent`]), the theme their settings choose
 //! ([`appearance`]), the names they show and give
-//! files ([`names`]) and the runner of their long jobs ([`jobs`]).
+//! files ([`names`]), the runner of their long jobs ([`jobs`]) and the reading of a file over the
+//! network ([`fetch`]).
 //!
 //! The crate draws nothing and holds no document: it depends on no app, on no UI library and on
 //! no crate that owns a document. An app words what the crate reports (a document read as its
@@ -17,6 +18,8 @@ pub mod app_data;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod app_log;
 pub mod appearance;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fetch;
 pub mod identity;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod jobs;

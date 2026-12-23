@@ -5797,7 +5797,6 @@ dependencies = [
  "typecore-registry",
  "typecore-render",
  "typecore-session",
- "ureq",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5819,6 +5818,7 @@ dependencies = [
  "serde_json",
  "typecore-l10n",
  "unicode-normalization",
+ "ureq",
  "web-sys",
 ]
 
