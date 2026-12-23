@@ -642,7 +642,6 @@ impl Localizer {
     /// this crate ([`RESOURCES`]) among those the localizer was made from.
     #[must_use]
     pub fn relative_date(&self, at: &DateTime, now: &DateTime) -> ScreenText {
-        let (y, m, d) = civil(at);
         let days = |t: &DateTime| {
             let (y, m, d) = civil(t);
             days_from_civil(y, m, d)
@@ -664,16 +663,23 @@ impl Localizer {
         } else if ago == 1 {
             (keys::DATE_YESTERDAY, Args::new())
         } else {
-            let args = Args::new()
-                .number("month", m as f64)
-                .number("day", d as f64);
-            if y == civil(now).0 {
-                (keys::DATE_THIS_YEAR, args)
-            } else {
-                (keys::DATE_EARLIER, args.number("year", y as f64))
-            }
+            return self.day(civil(at), civil(now).0);
         };
         self.text_with(key, &args)
+    }
+
+    /// The day of a year, a month (1 to 12) and a day of the month, without its year when that
+    /// is `this_year` (「10월 18일」, 「2025년 10월 18일」). It needs the resources
+    /// [`Localizer::relative_date`] does.
+    #[must_use]
+    pub fn day(&self, (year, month, day): (i64, i64, i64), this_year: i64) -> ScreenText {
+        let args = Args::new()
+            .number("month", month as f64)
+            .number("day", day as f64);
+        match year == this_year {
+            true => self.text_with(keys::DATE_THIS_YEAR, &args),
+            false => self.text_with(keys::DATE_EARLIER, &args.number("year", year as f64)),
+        }
     }
 
     /// The time of day `hour`:`minute` written in the UI language, as a clock shows it

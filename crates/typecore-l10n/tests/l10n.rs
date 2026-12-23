@@ -423,6 +423,19 @@ mod relative_date {
     }
 
     #[test]
+    fn a_day_alone_has_its_year_when_it_is_another() {
+        let day = |language: Language, date: (i64, i64, i64)| {
+            Localizer::new(language, &[&RESOURCES])
+                .day(date, 2026)
+                .to_string()
+        };
+        assert_eq!(day(Language::Korean, (2026, 10, 20)), "10월 20일");
+        assert_eq!(day(Language::English, (2026, 10, 20)), "Oct 20");
+        assert_eq!(day(Language::Korean, (2025, 12, 31)), "2025년 12월 31일");
+        assert_eq!(day(Language::English, (2025, 12, 31)), "Dec 31, 2025");
+    }
+
+    #[test]
     fn the_day_boundaries_are_calendar_days_not_24_hours() {
         let now = at(2026, 10, 20, 0, 5);
         let (ko, _) = both(&at(2026, 10, 20, 0, 1), &now);
