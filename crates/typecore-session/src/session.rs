@@ -871,6 +871,13 @@ impl Session {
         std::mem::take(&mut self.part_changes)
     }
 
+    /// The parts whose drawing changed since [`Session::take_drawn_changes`] was called last:
+    /// within a job that made a change, the parts to draw again because of it.
+    #[must_use]
+    pub fn drawn_changes(&self) -> &PartChanges {
+        &self.drawn_changes
+    }
+
     /// The parts whose drawing changed since the last call, for a canvas to draw again:
     /// what [`Session::take_changes`] reports, and the parts whose pictures, charts or
     /// diagrams changed ([`drawn_changes_between`]).
