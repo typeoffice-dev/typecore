@@ -7,6 +7,7 @@ mod pseudo;
 mod access;
 mod button_size;
 mod color_picker;
+mod entry_sends;
 mod field_height;
 mod field_ime;
 mod front;

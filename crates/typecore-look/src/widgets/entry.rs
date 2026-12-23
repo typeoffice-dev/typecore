@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use egui::text::{CCursor, CCursorRange};
 use egui::{
-    Align2, Context, CursorIcon, FontId, Frame, Galley, Id, Margin, Pos2, Rect, Response,
-    TextBuffer, TextEdit, Ui, UiBuilder, vec2,
+    Align2, Context, CursorIcon, Event, FontId, Frame, Galley, Id, Key, Margin, Pos2, Rect,
+    Response, TextBuffer, TextEdit, Ui, UiBuilder, vec2,
 };
 
 use super::field_compose::FieldComposition;
@@ -28,6 +28,7 @@ pub struct TextEntry<'a> {
     masked: bool,
     enabled: bool,
     fill_height: bool,
+    sends: bool,
     layouter: Option<EntryLayouter<'a>>,
 }
 
@@ -47,6 +48,8 @@ pub struct Entered {
     /// The text as it is laid out, and where it stands on the screen.
     pub galley: Arc<Galley>,
     pub galley_pos: Pos2,
+    /// Whether Return was pressed in an entry that sends what it holds ([`TextEntry::sends`]).
+    pub returned: bool,
     /// The selection, in characters of the text shown: where it was started and where the
     /// caret is.
     pub cursor: Option<(usize, usize)>,
@@ -64,6 +67,7 @@ impl<'a> TextEntry<'a> {
             masked: false,
             enabled: true,
             fill_height: false,
+            sends: false,
             layouter: None,
         }
     }
@@ -94,6 +98,15 @@ impl<'a> TextEntry<'a> {
     #[must_use]
     pub fn fill_height(mut self, fill: bool) -> Self {
         self.fill_height = fill;
+        self
+    }
+
+    /// The entry of a message: Return is answered ([`Entered::returned`]) and writes nothing,
+    /// and ⇧Return is the new line of one that has several. A composition that stands is
+    /// committed by the Return that sends it, as every Return commits one.
+    #[must_use]
+    pub fn sends(mut self) -> Self {
+        self.sends = true;
         self
     }
 
@@ -153,12 +166,14 @@ impl<'a> TextEntry<'a> {
             masked,
             enabled,
             fill_height,
+            sends,
             layouter,
         } = self;
         let source = layouter.is_some();
         let multiline = rows > 1 || source;
         let mut composing = FieldComposition::load(ui, id);
         composing.before(ui, id, rect, value);
+        let returned = sends && take_return(ui, id);
         let composed = composing.composing();
         let edit = match multiline {
             true => TextEdit::multiline(composing.shown()).desired_rows(rows),
@@ -208,9 +223,34 @@ impl<'a> TextEntry<'a> {
             composes,
             galley: output.galley,
             galley_pos: output.galley_pos,
+            returned,
             cursor: output
                 .cursor_range
                 .map(|r| (r.secondary.index.into(), r.primary.index.into())),
         }
     }
+}
+
+/// Takes Return out of the frame while the entry `id` has the keyboard, and answers whether it
+/// was pressed. ⇧Return stays.
+fn take_return(ui: &Ui, id: Id) -> bool {
+    if !ui.memory(|m| m.has_focus(id)) {
+        return false;
+    }
+    ui.input_mut(|i| {
+        let events = i.events.len();
+        i.events.retain(|event| {
+            let Event::Key {
+                key: Key::Enter,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                return true;
+            };
+            !modifiers.is_none()
+        });
+        i.events.len() < events
+    })
 }
