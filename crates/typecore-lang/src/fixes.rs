@@ -355,6 +355,8 @@ pub fn safe_paths(code: Code, prop: Option<&str>) -> Option<&'static [&'static s
         (Code::OverrideRedundant, Some("frame")) => Some(&["spPr/xfrm"]),
         (Code::OverrideRedundant, Some("size")) => Some(&["txBody"]),
         (Code::HexTheme, _) => Some(&["**/srgbClr", "**/schemeClr"]),
+        // The earlier package name builds as the name it stands for: the model is the same.
+        (Code::ImportRenamed, _) => Some(&[]),
         _ => None,
     }
 }
