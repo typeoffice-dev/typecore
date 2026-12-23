@@ -13,7 +13,7 @@ use typecore_model::assets::DocumentFiles;
 use typecore_registry::variants::{Axis, VariantSelection, holds_variant};
 use typecore_registry::variants::{PageSetting, Selected, VariantSettings};
 use typecore_registry::{Code, Diagnostic, Node, Source};
-use typecore_script::Evaluated;
+use typecore_script::{Evaluated, Renewed};
 
 use super::checks::{kind_of, literal_text, same_kind, variant_findings};
 use super::overlay::{OverlayMap, Overlays};
@@ -95,6 +95,10 @@ impl<S: PageSetting + 'static> Applied<S> {
         };
         let root = std::mem::replace(&mut evaluated.root, Node::new(""));
         evaluated.root = (self.product.select)(root, &selected, holds);
+        // A tree the selection can change is not the one the evaluation told its places of.
+        if holds || !selection.is_default() {
+            evaluated.renewed = Renewed::whole();
+        }
         VariantEvaluated {
             evaluated,
             findings,
