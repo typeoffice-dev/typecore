@@ -12,6 +12,8 @@ use std::collections::BTreeSet;
 use typecore_doc::DocError;
 use typecore_lang::{SourceIndexHeld, SourceIndexWork, ValueSource};
 use typecore_registry::Shared;
+#[cfg(doc)]
+use typecore_script::Renewed;
 
 use super::Session;
 use crate::ValueSourceError;
@@ -82,7 +84,8 @@ impl Session {
     /// Brings the index to the tree the session now shows, after a build that wrote the files
     /// `changed` (`None` for a build of every file). While no tree stands for the files held
     /// (a build that failed before it evaluated), the files are gathered and the index waits
-    /// for the next tree, which a query cannot reach until then.
+    /// for the next tree, which a query cannot reach until then. The index reads again only what
+    /// the evaluation put anew in the tree it was brought to before ([`Renewed::since`]).
     pub(crate) fn update_source_index(&mut self, changed: Option<&BTreeSet<String>>) {
         match (&mut self.index_changed, changed) {
             (Some(gathered), Some(changed)) => gathered.extend(changed.iter().cloned()),
@@ -93,9 +96,13 @@ impl Session {
             Some(_) => None,
         };
         if let Some(tree) = tree {
+            let held = self.index_tree.as_ref();
+            let renewed = held.and_then(|held| tree.renewed.since(held));
+            let changed = self.index_changed.as_ref();
             self.source_index
-                .update(&self.files, &tree.root, self.index_changed.as_ref());
+                .update(&self.files, &tree.root, changed, renewed);
             self.index_changed = Some(BTreeSet::new());
+            self.index_tree = Some(tree.renewed.clone());
         }
     }
 }

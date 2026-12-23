@@ -32,7 +32,7 @@ use typecore_registry::part::PartChanges;
 use typecore_registry::steps::block_on;
 use typecore_registry::variants::VariantChoices;
 use typecore_registry::variants::{Axis, VariantSelection};
-use typecore_script::Evaluated;
+use typecore_script::{Evaluated, Renewed};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::DocumentFolder;
@@ -227,6 +227,9 @@ pub struct Session {
     /// The files written since `source_index` was last brought to a tree: `None` once a build
     /// of every file came between.
     index_changed: Option<BTreeSet<String>>,
+    /// How the tree `source_index` was last brought to was read, which the next evaluation
+    /// tells what it put anew against; none before the first tree.
+    index_tree: Option<Renewed>,
     /// The change a drag shows before it is let go ([`Session::draft`]).
     draft: Option<draft::Draft>,
     /// What the product keeps of the session ([`SessionProduct::new_state`]).
@@ -317,6 +320,7 @@ impl Session {
             #[cfg(target_arch = "wasm32")]
             browser: None,
             index_changed: None,
+            index_tree: None,
             draft: None,
             #[cfg(not(target_arch = "wasm32"))]
             baking: Baking::default(),
