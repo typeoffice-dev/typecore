@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use typecore_author::edit::{VariableMeta, variables};
+use typecore_author::edit::{VariableKind, VariableMeta, variables};
 use typecore_doc::Files;
 use typecore_registry::batch::BatchExisting;
 use typecore_registry::variants::Axis;
@@ -301,6 +301,17 @@ pub fn prepare(
             ));
             continue;
         };
+        if meta.kind == VariableKind::Number && variable.format().is_some() {
+            problems.push(invalid(
+                path,
+                &text,
+                name,
+                format!(
+                    "`{name}` is a number variable, which holds the number itself: its column takes no `format`"
+                ),
+            ));
+            continue;
+        }
         let Some(table) = &table else { continue };
         let Some(column) = find(variable.column(), table) else {
             problems.push(
