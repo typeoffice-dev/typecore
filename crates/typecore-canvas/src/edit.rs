@@ -400,6 +400,55 @@ impl EditState {
         })
     }
 
+    /// Gives each element the state names the key `renamed` answers for it, and leaves the ones it
+    /// answers none for: what the owner does once a build that names a page's elements by other
+    /// keys drew the same elements in the same places, so the selection, the words being edited,
+    /// the edits waiting to settle and a drag go on with them.
+    pub fn rename(&mut self, renamed: impl Fn(&NodeKey) -> Option<NodeKey>) {
+        let rename = |key: &mut NodeKey| {
+            if let Some(to) = renamed(key) {
+                *key = to;
+            }
+        };
+        self.selected.iter_mut().for_each(rename);
+        self.locked.iter_mut().for_each(rename);
+        if let Some(words) = &mut self.editing {
+            rename(&mut words.key);
+        }
+        for edit in &mut self.unsettled.queue {
+            rename(&mut edit.key);
+        }
+        for text in &mut self.linked {
+            rename(&mut text.key);
+        }
+        for text in &mut self.changed {
+            rename(&mut text.key);
+        }
+        if let Some(picture) = &mut self.retouched {
+            rename(&mut picture.key);
+        }
+        match &mut self.drag {
+            Some(Drag::Move { keys, toggled, .. }) => {
+                keys.iter_mut().chain(toggled).for_each(rename);
+            }
+            Some(Drag::Marquee { kept, .. }) => kept.iter_mut().for_each(rename),
+            Some(
+                Drag::Resize { key, .. }
+                | Drag::Rotate { key, .. }
+                | Drag::Adjust { key, .. }
+                | Drag::End { key, .. },
+            ) => rename(key),
+            Some(
+                Drag::Words
+                | Drag::Computed { .. }
+                | Drag::Insert
+                | Drag::Draw { .. }
+                | Drag::Guide { .. },
+            )
+            | None => {}
+        }
+    }
+
     /// Whether every edit of words asked for has settled and nothing is composing: the owner
     /// applies an undo, a redo or an agent's edit only then, after
     /// [`EditState::interrupt`], so it lands after the typed words it follows.

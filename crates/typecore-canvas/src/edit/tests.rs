@@ -909,3 +909,65 @@ fn a_key_held_asks_one_move_one_size_or_one_turn_of_the_same_elements() {
     assert!(intent.runs_on(&wider(1.5)));
     assert_eq!(intent, wider(2.25));
 }
+
+/// A build that names the page's elements by other keys, drawing them where they were: what the
+/// state names goes on under the new keys, and an element the owner has no new key for keeps its
+/// own.
+#[test]
+fn elements_named_by_other_keys_stay_selected_edited_and_dragged() {
+    let run = TextSpan::between(TextPos::new(0, 0), TextPos::new(0, 3));
+    let mut s = EditState {
+        selected: keys(&["slide3/0", "slide3/1", "slide30/0"]),
+        editing: Some(Words::at(key("slide3/0"), None, TextPos::new(0, 2))),
+        linked: vec![LinkedText {
+            key: key("slide3/0"),
+            cell: None,
+            range: run,
+            kind: LinkKind::Computed,
+            label: String::from("7"),
+        }],
+        changed: vec![ChangedText {
+            key: key("slide3/1"),
+            cell: None,
+            range: run,
+            label: String::from("changed"),
+        }],
+        locked: keys(&["slide3/1"]),
+        drag: Some(Drag::Move {
+            keys: keys(&["slide3/0", "slide30/0"]),
+            from: (0.0, 0.0),
+            toggled: Some(key("slide3/1")),
+        }),
+        ..EditState::default()
+    };
+    let typed = |k: &str, text: &str| Intent::Replace {
+        key: key(k),
+        cell: None,
+        range: run,
+        text: text.to_owned(),
+        steps: None,
+    };
+    let first = s.queued(vec![typed("slide3/0", "a"), typed("slide3/0", "b")]);
+    assert_eq!(first, vec![typed("slide3/0", "a")]);
+    s.rename(|k| {
+        let rest = k.as_str().strip_prefix("slide3/")?;
+        NodeKey::new(format!("plan/{rest}")).ok()
+    });
+    assert_eq!(s.selected, keys(&["plan/0", "plan/1", "slide30/0"]));
+    let words = s.editing.as_ref().expect("the words still edited");
+    assert_eq!(words.key, key("plan/0"));
+    assert_eq!(words.cursor.pos, TextPos::new(0, 2));
+    assert_eq!(s.linked[0].key, key("plan/0"));
+    assert_eq!(s.changed[0].key, key("plan/1"));
+    assert_eq!(s.locked, keys(&["plan/1"]));
+    assert_eq!(
+        s.drag,
+        Some(Drag::Move {
+            keys: keys(&["plan/0", "slide30/0"]),
+            from: (0.0, 0.0),
+            toggled: Some(key("plan/1")),
+        })
+    );
+    // The edit waiting behind the one handed out is asked of the element under its new key.
+    assert_eq!(s.settle(Settled::Built), Some(typed("plan/0", "b")));
+}
