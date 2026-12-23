@@ -26,9 +26,14 @@
 //! ([`SessionThread::run`], with `Session::poll`), after what it must write before them: once a
 //! job leaves the watch drained, nothing waits and the next change is reported again.
 //!
+//! **The build let go.** A snapshot and the drawing's source hold a build by its shared parts,
+//! among them lists with an entry for each part of the document: whoever lets go of the last
+//! share frees them. The window hands the build before the one it shows to the thread
+//! ([`SessionThread::let_go`]), so no frame of it waits for that.
+//!
 //! Bound: one session and its build on the thread; one snapshot of each build in the channel to
 //! the window until the window takes it, a clone of the module sources and the other files'
-//! shared store; one command queue.
+//! shared store; one command queue, which holds a build let go until the thread comes to it.
 
 use std::any::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -75,6 +80,8 @@ enum Command {
     Baked,
     /// Run a job on the session.
     Run { id: RequestId, job: Job },
+    /// Drop what the window is done with.
+    LetGo(Box<dyn Any + Send>),
     /// The window dropped its end: end the thread.
     Stop,
 }
@@ -187,6 +194,13 @@ impl<P: Send + 'static> SessionThread<P> {
         self.asked.fetch_add(1, Ordering::AcqRel);
         // A thread that ended takes no job, and its window is told by the events ending.
         let _ = self.commands.send(Command::Run { id, job });
+    }
+
+    /// Drops `held`, which the window is done with, on the thread, after the commands given
+    /// before: what a build held frees grows with the document. A thread that ended has it
+    /// dropped here.
+    pub fn let_go(&self, held: impl Send + 'static) {
+        let _ = self.commands.send(Command::LetGo(Box::new(held)));
     }
 
     /// Builds the document in `selection` from now on ([`Session::set_variant`]); the thread answers
@@ -394,6 +408,7 @@ impl<P> Worker<P> {
                         return;
                     }
                 }
+                Ok(Command::LetGo(held)) => drop(held),
                 Ok(Command::Baked) => {
                     if session.poll_bakes()
                         && !self.send(Event::Built(Snapshot::take(session, self.describe)))

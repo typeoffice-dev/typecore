@@ -466,7 +466,7 @@ pub(crate) fn adopt_snapshot(
     make: NewShown,
 ) {
     match shown {
-        Some(shown) => shown.update(snapshot),
+        Some(shown) => drop(shown.update(snapshot)),
         None => *shown = Some(make(snapshot, render_language(language))),
     }
 }
