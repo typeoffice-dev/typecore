@@ -16,28 +16,29 @@
 //! - **Pieces**: the tree cut at the children and grandchildren of its root, each piece held
 //!   by its node ([`Shared`]) and its place under the root, with its element path and the runs
 //!   of function components its nodes were built through. An element is found by the piece
-//!   its path starts with. While neither the runs nor the copies are filled and the root keeps
-//!   its number of children, an update leaves the pieces unchecked, and a lookup checks the one
-//!   piece it reaches: kept when the root holds its node at its place, made again with the
-//!   other pieces of that place otherwise. A lookup that reaches no piece, or one whose place
-//!   another element took, brings every piece to the tree, as an update does once the runs or
-//!   the copies are filled or the root's children change in number: each piece whose node is
-//!   the node it held and none of whose calls changed is kept, and the others are made; the
-//!   runs of a function are counted over the pieces.
+//!   its path starts with; the runs of a function are counted over the pieces. An update told
+//!   which children of the root were put anew brings the pieces of those children to the tree,
+//!   and the pieces built through a call that changed: each piece whose node is the node it held
+//!   and none of whose calls changed is kept, and the others are made. An update told nothing,
+//!   for a tree read whole, compares every piece the same way; while neither the runs nor the
+//!   copies are filled and the root keeps its number of children it leaves the pieces unchecked
+//!   instead, and a lookup checks the one piece it reaches: kept when the root holds its node at
+//!   its place, made again with the other pieces of that place otherwise. A lookup that reaches
+//!   no piece, or one whose place another element took, brings every piece to the tree.
 //! - **Copies**: the nodes each JSX element made in one run of the function components around
 //!   it (the same source and the same calls, the items of a `map`), counted per piece and
 //!   over the pieces, for the nodes built in a `map` callback only.
 //!
-//! One edit of one page followed by a lookup on it compares one piece and makes the pieces of
-//! that page: work that does not grow with the document. An update that brings every piece to
-//! the tree compares one pointer per piece.
+//! One edit of one page followed by a query on it compares or makes the pieces of that page:
+//! work that does not grow with the document, whether or not a chip was asked for before. An
+//! update that brings every piece to the tree compares one pointer per piece.
 //!
 //! Bound: one entry per module and one per import, one per call site resolved, the call
 //! facts of each module a resolution read, one per
-//! binding asked about, one per child and grandchild of the root with its runs (an unchecked
-//! piece holds the node it was made from until a lookup or an update replaces it), and one
-//! per element written in a `map` callback and run of the calls around it; dropped with the
-//! index, and an update with no change set drops everything.
+//! binding asked about, one per child and grandchild of the root with its runs and the calls
+//! it was built through (an unchecked piece holds the node it was made from until a lookup or an
+//! update replaces it), and one per element written in a `map` callback and run of the calls
+//! around it; dropped with the index, and an update with no change set drops everything.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -71,8 +72,8 @@ pub struct SourceIndexWork {
     /// Pieces of the tree made, by a fill or an update.
     pub pieces_made: u64,
     /// Nodes walked: inside pieces made, inside the piece an element was found in, those of
-    /// the pieces held compared with the tree while neither the runs nor the copies are
-    /// filled, and by a walk over the whole tree where no piece held the element.
+    /// the pieces held compared with the tree, and by a walk over the whole tree where no piece
+    /// held the element.
     pub nodes_walked: u64,
 }
 
@@ -87,6 +88,8 @@ pub struct SourceIndexHeld {
     pub call_modules: usize,
     pub bindings: usize,
     pub pieces: usize,
+    /// The calls the pieces were built through, by piece; none until the runs are filled.
+    pub piece_calls: usize,
     /// The elements written in a `map` callback counted, by the run of the calls around them.
     pub copies: usize,
 }
@@ -117,6 +120,26 @@ struct Modules {
 struct Binding {
     /// The uses in each module that reads the binding, its own module included.
     uses: BTreeMap<String, usize>,
+    /// The uses of every module together.
+    total: usize,
+}
+
+impl Binding {
+    fn new(uses: BTreeMap<String, usize>) -> Self {
+        Binding {
+            total: uses.values().sum(),
+            uses,
+        }
+    }
+
+    /// Puts `count` uses in the module `path`, none taking its entry out.
+    fn set(&mut self, path: String, count: usize) {
+        let before = match count {
+            0 => self.uses.remove(&path),
+            _ => self.uses.insert(path, count),
+        };
+        self.total = self.total + count - before.unwrap_or(0);
+    }
 }
 
 #[derive(Debug)]
@@ -156,10 +179,15 @@ struct Pieces {
     copies: Option<BTreeMap<CopyKey, usize>>,
     /// Whether an update left the pieces unchecked: a lookup checks the piece it reaches.
     unchecked: bool,
+    /// Whether one node stands at two places (an element put twice under one key): one piece
+    /// holds it, so what a place put anew says of that piece is not all there is to know.
+    repeated: bool,
     /// The number of the root's children the pieces were brought to.
     root_children: usize,
     /// The pieces made from each child of the root, by its index among the root's children.
     by_place: BTreeMap<usize, Vec<(usize, bool)>>,
+    /// The pieces whose nodes were built through each call, while the runs are filled.
+    by_call: BTreeMap<CallKey, BTreeSet<(usize, bool)>>,
 }
 
 #[derive(Debug, Default)]
@@ -226,6 +254,10 @@ impl SourceIndex {
             call_modules: self.calls.facts.len(),
             bindings: self.bindings.len(),
             pieces: self.pieces.as_ref().map_or(0, |p| p.by_node.len()),
+            piece_calls: self
+                .pieces
+                .as_ref()
+                .map_or(0, |p| p.by_call.values().map(BTreeSet::len).sum()),
             copies: self
                 .pieces
                 .as_ref()
@@ -237,11 +269,15 @@ impl SourceIndex {
     /// Brings the index to `tree`, the tree the document evaluates to now, over `files`, after an
     /// edit that wrote the files `changed` (modules added and removed among them). `None`
     /// drops every part, for the next query to fill again.
+    ///
+    /// `renewed` are the places among the root's children put anew in the tree of the update
+    /// before, every other child being the node that tree holds; `None` for a tree read whole.
     pub fn update(
         &mut self,
         files: &dyn ModuleText,
         tree: &Node,
         changed: Option<&BTreeSet<String>>,
+        renewed: Option<&[usize]>,
     ) {
         let Some(changed) = changed else {
             let parsed = self.call_modules_parsed();
@@ -296,11 +332,12 @@ impl SourceIndex {
         let Some(pieces) = self.pieces.as_mut() else {
             return;
         };
-        if pieces.counts_nothing() && pieces.root_children == tree.children.len() {
+        let same_children = pieces.root_children == tree.children.len();
+        match renewed.filter(|_| same_children && !pieces.unchecked && !pieces.repeated) {
+            Some(places) => self.bring(files, tree, places, &stale),
             // Nothing counts over every piece: each is checked when a lookup reaches it.
-            pieces.unchecked = true;
-        } else {
-            self.sync(files, tree, &stale);
+            None if same_children && pieces.counts_nothing() => pieces.unchecked = true,
+            None => self.sync(files, tree, &stale),
         }
     }
 
@@ -346,28 +383,28 @@ impl SourceIndex {
         let Some(name) = name else {
             return read_by(&found).values().sum();
         };
-        let importers: BTreeSet<String> = self
+        let imported = self
             .modules(files)
             .importers
             .get(&home)
-            .cloned()
-            .unwrap_or_default();
-        if importers.is_empty() {
+            .is_some_and(|by| !by.is_empty());
+        if !imported {
             return read_by(&found).values().sum();
         }
         let k = (home.clone(), name);
         if let Some(b) = self.bindings.get(&k) {
-            return b.uses.values().sum();
+            return b.total;
         }
         let mut among = probe;
-        among.insert(home.clone());
-        among.extend(importers);
+        let importers = self.modules(files).importers.get(&home);
+        among.extend(importers.into_iter().flatten().cloned());
+        among.insert(home);
         let found = self
             .occurrences(files, &among, file, start)
             .unwrap_or_default();
-        let uses = read_by(&found);
-        let total = uses.values().sum();
-        self.bindings.insert(k, Binding { uses });
+        let binding = Binding::new(read_by(&found));
+        let total = binding.total;
+        self.bindings.insert(k, binding);
         total
     }
 
@@ -399,21 +436,14 @@ impl SourceIndex {
         let keys: Vec<(String, String)> = self.bindings.keys().cloned().collect();
         for k in keys {
             let (home, name) = &k;
-            let importers: BTreeSet<String> = self
-                .modules
-                .as_ref()
-                .and_then(|m| m.importers.get(home))
-                .cloned()
-                .unwrap_or_default();
+            let importers = self.modules.as_ref().and_then(|m| m.importers.get(home));
+            let binding = self.bindings.get(&k);
             let touched: Vec<String> = changed
                 .iter()
                 .filter(|m| {
                     *m == home
-                        || importers.contains(*m)
-                        || self
-                            .bindings
-                            .get(&k)
-                            .is_some_and(|b| b.uses.contains_key(*m))
+                        || importers.is_some_and(|by| by.contains(*m))
+                        || binding.is_some_and(|b| b.uses.contains_key(*m))
                 })
                 .cloned()
                 .collect();
@@ -442,11 +472,7 @@ impl SourceIndex {
                     0
                 };
                 if let Some(b) = self.bindings.get_mut(&k) {
-                    if count == 0 {
-                        b.uses.remove(&m);
-                    } else {
-                        b.uses.insert(m, count);
-                    }
+                    b.set(m, count);
                 }
             }
         }
@@ -500,13 +526,14 @@ impl SourceIndex {
         let Some(runs) = self.pieces.as_ref().and_then(|p| p.runs.as_ref()) else {
             return 0;
         };
-        let mut counted: BTreeSet<&Run> = runs
-            .total
+        let in_pieces = runs.total.get(&target);
+        let in_root_alone = runs
+            .root
             .get(&target)
-            .map(|r| r.keys().collect())
-            .unwrap_or_default();
-        counted.extend(runs.root.get(&target).into_iter().flatten());
-        counted.len()
+            .into_iter()
+            .flatten()
+            .filter(|run| !in_pieces.is_some_and(|r| r.contains_key(*run)));
+        in_root_alone.count() + in_pieces.map_or(0, BTreeMap::len)
     }
 
     /// How many nodes of the tree the JSX element `node` was built from made in the run of the
@@ -654,8 +681,11 @@ impl SourceIndex {
         for (at, node, shallow) in nodes {
             let made = self.runs_of(files, &node, shallow);
             add_runs(&mut runs.total, &made.runs);
-            if let Some(piece) = self.pieces.as_mut().and_then(|p| p.by_node.get_mut(&at)) {
-                piece.runs = Some(made);
+            if let Some(pieces) = self.pieces.as_mut() {
+                pieces.built_through(at, &made.calls);
+                if let Some(piece) = pieces.by_node.get_mut(&at) {
+                    piece.runs = Some(made);
+                }
             }
         }
         runs.root = self.runs_of(files, tree, true).runs;
@@ -670,32 +700,17 @@ impl SourceIndex {
         let Some(mut pieces) = self.pieces.take() else {
             return;
         };
-        let with_runs = pieces.runs.is_some();
-        let counts_nothing = pieces.counts_nothing();
         let mut seen = BTreeSet::new();
         pieces.by_place.clear();
+        pieces.repeated = false;
         for (node, parent, place) in place_nodes(tree, None) {
             let shallow = parent.is_none();
             let at = (node.as_ptr() as usize, shallow);
             if !seen.insert(at) {
+                pieces.repeated = true;
                 continue;
             }
-            let kept = pieces
-                .by_node
-                .get(&at)
-                .is_some_and(|p| p.runs.as_ref().is_none_or(|r| r.calls.is_disjoint(stale)));
-            if kept {
-                self.work.nodes_walked += u64::from(counts_nothing);
-                // A piece stands where it stands now, a grandchild under the child of the root
-                // it stands under now.
-                if let Some(piece) = pieces.by_node.get_mut(&at) {
-                    piece.parent = parent;
-                    piece.place = place;
-                }
-                pieces.by_place.entry(place.0).or_default().push(at);
-                continue;
-            }
-            self.make_piece(&mut pieces, files, node, parent, place);
+            self.keep_or_make(&mut pieces, files, node, parent, place, stale);
         }
         let gone: Vec<(usize, bool)> = pieces
             .by_node
@@ -708,15 +723,116 @@ impl SourceIndex {
                 pieces.drop_piece(&old);
             }
         }
-        if with_runs {
+        self.count_root(&mut pieces, files, tree);
+        pieces.unchecked = false;
+        pieces.root_children = tree.children.len();
+        self.pieces = Some(pieces);
+    }
+
+    /// Brings the pieces to `tree`, the tree they stand for with the root's children at
+    /// `places` put anew: the pieces of those children and of the children built through a call
+    /// that is `stale` are kept or made as [`SourceIndex::sync`] does, and no other is read.
+    fn bring(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+        places: &[usize],
+        stale: &BTreeSet<CallKey>,
+    ) {
+        let Some(mut pieces) = self.pieces.take() else {
+            return;
+        };
+        let mut brought: BTreeSet<usize> = places.iter().copied().collect();
+        let built = stale.iter().filter_map(|call| pieces.by_call.get(call));
+        brought.extend(
+            built
+                .flatten()
+                .filter_map(|at| pieces.by_node.get(at))
+                .map(|piece| piece.place.0),
+        );
+        if self.bring_places(&mut pieces, files, tree, &brought, stale) {
+            self.count_root(&mut pieces, files, tree);
+            self.pieces = Some(pieces);
+        } else {
+            self.pieces = Some(pieces);
+            self.sync(files, tree, stale);
+        }
+    }
+
+    /// Brings the pieces of the root's children at `places` to `tree`, a child that moved among
+    /// those places keeping its pieces. False, with nothing brought, where one node stands at
+    /// two places of the tree: every piece is compared then.
+    fn bring_places(
+        &mut self,
+        pieces: &mut Pieces,
+        files: &dyn ModuleText,
+        tree: &Node,
+        places: &BTreeSet<usize>,
+        stale: &BTreeSet<CallKey>,
+    ) -> bool {
+        let nodes: Vec<_> = places
+            .iter()
+            .flat_map(|index| place_nodes(tree, Some(*index)))
+            .collect();
+        let mut stand = BTreeSet::new();
+        let once = nodes.iter().all(|(node, parent, _)| {
+            let at = (node.as_ptr() as usize, parent.is_none());
+            let elsewhere = |piece: &Piece| !places.contains(&piece.place.0);
+            stand.insert(at) && !pieces.by_node.get(&at).is_some_and(elsewhere)
+        });
+        if !once {
+            return false;
+        }
+        let held: Vec<(usize, bool)> = places
+            .iter()
+            .filter_map(|index| pieces.by_place.remove(index))
+            .flatten()
+            .collect();
+        for (node, parent, place) in nodes {
+            self.keep_or_make(pieces, files, node, parent, place, stale);
+        }
+        for at in held.into_iter().filter(|at| !stand.contains(at)) {
+            if let Some(old) = pieces.by_node.remove(&at) {
+                pieces.drop_piece(&old);
+            }
+        }
+        true
+    }
+
+    /// Keeps the piece that holds `node`, standing under `parent` at `place`, when none of its
+    /// calls is `stale`, and makes it otherwise.
+    fn keep_or_make(
+        &mut self,
+        pieces: &mut Pieces,
+        files: &dyn ModuleText,
+        node: Shared,
+        parent: Option<Shared>,
+        place: Place,
+        stale: &BTreeSet<CallKey>,
+    ) {
+        let at = (node.as_ptr() as usize, parent.is_none());
+        let held = pieces.by_node.get_mut(&at);
+        let kept = held.filter(|p| p.runs.as_ref().is_none_or(|r| r.calls.is_disjoint(stale)));
+        let Some(piece) = kept else {
+            self.make_piece(pieces, files, node, parent, place);
+            return;
+        };
+        self.work.nodes_walked += 1;
+        // A piece stands where it stands now, a grandchild under the child of the root it
+        // stands under now.
+        piece.parent = parent;
+        piece.place = place;
+        pieces.by_place.entry(place.0).or_default().push(at);
+    }
+
+    /// Counts the runs of the root itself again, once the runs are filled.
+    fn count_root(&mut self, pieces: &mut Pieces, files: &dyn ModuleText, tree: &Node) {
+        if pieces.runs.is_some() {
             let root = self.runs_of(files, tree, true).runs;
             if let Some(runs) = pieces.runs.as_mut() {
                 runs.root = root;
             }
         }
-        pieces.unchecked = false;
-        pieces.root_children = tree.children.len();
-        self.pieces = Some(pieces);
     }
 
     /// Makes the piece of `node`, standing under `parent` at `place` (a child of the root when
@@ -743,6 +859,7 @@ impl SourceIndex {
             .then(|| self.runs_of(files, &node, shallow));
         if let (Some(r), Some(total)) = (&runs, pieces.runs.as_mut()) {
             add_runs(&mut total.total, &r.runs);
+            pieces.built_through(at, &r.calls);
         }
         let copies = pieces
             .copies
@@ -820,24 +937,15 @@ impl SourceIndex {
         let Some(mut pieces) = self.pieces.take() else {
             return false;
         };
-        match child.filter(|c| c.path.to_string() == root_path) {
-            Some(_) => {
-                // The element at this place was made again: its pieces are made again.
-                for old in pieces.by_place.remove(&index).unwrap_or_default() {
-                    if let Some(old) = pieces.by_node.remove(&old) {
-                        pieces.drop_piece(&old);
-                    }
-                }
-                for (node, parent, place) in place_nodes(tree, Some(index)) {
-                    self.make_piece(&mut pieces, files, node, parent, place);
-                }
-                self.pieces = Some(pieces);
-            }
-            None => {
-                // Another element stands at this place: every piece is brought to the tree.
-                self.pieces = Some(pieces);
-                self.sync(files, tree, &BTreeSet::new());
-            }
+        // The element at this place was made again: its pieces are, and no other. Where another
+        // element stands there, every piece is brought to the tree.
+        let made_again = child.is_some_and(|c| c.path.to_string() == root_path);
+        let place = BTreeSet::from([index]);
+        let none = BTreeSet::new();
+        let brought = made_again && self.bring_places(&mut pieces, files, tree, &place, &none);
+        self.pieces = Some(pieces);
+        if !brought {
+            self.sync(files, tree, &none);
         }
         false
     }
@@ -910,7 +1018,14 @@ impl Pieces {
         self.runs.is_none() && self.copies.is_none()
     }
 
-    /// Takes a piece's path, runs and copies out of the totals.
+    /// Notes that the nodes of the piece `at` were built through `calls`.
+    fn built_through(&mut self, at: (usize, bool), calls: &BTreeSet<CallKey>) {
+        for call in calls {
+            self.by_call.entry(call.clone()).or_default().insert(at);
+        }
+    }
+
+    /// Takes a piece's path, calls, runs and copies out of the totals.
     fn drop_piece(&mut self, piece: &Piece) {
         if let (Some(copies), Some(total)) = (&piece.copies, self.copies.as_mut()) {
             for (key, n) in copies {
@@ -925,6 +1040,14 @@ impl Pieces {
         let at = (piece.node.as_ptr() as usize, piece.shallow);
         if self.by_path.get(&piece.path) == Some(&at) {
             self.by_path.remove(&piece.path);
+        }
+        for call in piece.runs.iter().flat_map(|r| &r.calls) {
+            if let Some(built) = self.by_call.get_mut(call) {
+                built.remove(&at);
+                if built.is_empty() {
+                    self.by_call.remove(call);
+                }
+            }
         }
         if let (Some(runs), Some(total)) = (&piece.runs, self.runs.as_mut()) {
             for (target, set) in &runs.runs {
