@@ -8,6 +8,7 @@ use std::slice;
 use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
 use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart};
+use typecore_text::editing::TextSpan;
 
 use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
