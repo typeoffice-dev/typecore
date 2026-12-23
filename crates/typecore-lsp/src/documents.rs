@@ -24,6 +24,11 @@ const EDITS_KEPT: usize = 4096;
 
 /// One open file.
 pub(crate) struct Open {
+    /// The protocol's number of the buffer, which only the server reads.
+    #[cfg_attr(
+        not(feature = "server"),
+        expect(dead_code, reason = "only the protocol server reads it")
+    )]
     pub version: i32,
     pub text: String,
     pub lines: LineIndex,
