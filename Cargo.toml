@@ -242,23 +242,30 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [profile.release]
 debug = "line-tables-only"
 
-# The engine's interpreter, optimized in test builds too: a deck's evaluation in a test runs
-# the same bytecode at release speed, and the interrupt budget's tests run in seconds.
+# What the tests run most is optimized in test builds too: the engine's interpreter (a deck's
+# evaluation), the hashes (SHA-256 for the identity of a package's parts and of the app's fonts,
+# CRC-32 for the archive check), picture decoding and corrections, and the raster backend's inner
+# loops. The workspaces of the repositories carry the same list, so that a crate they share is
+# compiled once for all of them.
 [profile.dev.package.rquickjs-sys]
-opt-level = 3
-
-# The hashes every binary part of an opened package is read through (SHA-256 for its identity,
-# CRC-32 for the archive check), optimized in test builds too: opening a package costs its
-# bytes once, which an unoptimized digest makes seconds for a deck of a few tens of MiB.
-# Picture decoding and corrections, optimized in test builds too: a test that corrects a picture
-# at the pixel budget (12.6 million pixels) runs in seconds rather than minutes.
-[profile.dev.package.typecore-image]
 opt-level = 3
 
 [profile.dev.package.sha2]
 opt-level = 3
 
 [profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.typecore-image]
+opt-level = 3
+
+[profile.dev.package.fearless_simd]
+opt-level = 3
+
+[profile.dev.package.vello_common]
+opt-level = 3
+
+[profile.dev.package.vello_cpu]
 opt-level = 3
 
 # emf-core and wmf-core compute coordinates and sizes with plain arithmetic, which a hostile
