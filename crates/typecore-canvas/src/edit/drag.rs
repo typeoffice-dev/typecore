@@ -59,6 +59,9 @@ pub enum Drag {
     },
     /// Selects words from the caret's place at the press to the pointer.
     Words,
+    /// A press on `run`, characters of the words being edited the document computes: the caret
+    /// stays where it was until the pointer leaves the run, which then selects from it.
+    Computed { run: TextSpan },
     /// Carries in something the caller inserts ([`EditState::start_insert`]).
     Insert,
     /// Draws something the caller armed ([`EditState::start_draw`]) from the press.
@@ -117,14 +120,24 @@ impl EditState {
     /// While words are being selected by a drag, puts the caret at the place under the slide
     /// point `at`, the nearer edge of linked text or a field it falls inside.
     pub fn drag_words(&mut self, slide: &dyn Answers, at: (f64, f64)) {
-        if self.drag != Some(Drag::Words) {
-            return;
-        }
+        let computed = match self.drag {
+            Some(Drag::Words) => None,
+            Some(Drag::Computed { run }) => Some(run),
+            _ => return,
+        };
         if let Some(words) = &mut self.editing
             && let Some(body) = slide.body(&words.key, words.cell)
         {
+            let pos = body.hit(point(at));
+            if let Some(run) = computed {
+                let Some(start) = linked::dragged_out(run, pos) else {
+                    return;
+                };
+                words.place(start, false);
+                self.drag = Some(Drag::Words);
+            }
             let spans = linked::spans_of(&self.linked, &words.key, words.cell, Some(body.body()));
-            words.place(linked::out_of(&spans, body.hit(point(at)), None), true);
+            words.place(linked::out_of(&spans, pos, None), true);
         }
     }
 
@@ -231,7 +244,7 @@ impl EditState {
                 *from,
                 drawn_corner(*from, at, modifiers.shift),
             ))),
-            Drag::Words | Drag::Guide { .. } => None,
+            Drag::Words | Drag::Computed { .. } | Drag::Guide { .. } => None,
         }
     }
 
@@ -381,7 +394,7 @@ impl EditState {
                 self.selected = selected;
                 Some(Intent::Select(self.selected.clone()))
             }
-            Drag::Words => None,
+            Drag::Words | Drag::Computed { .. } => None,
             Drag::Guide { index, from } => {
                 let guide = self.guides.get(index)?;
                 let (at, was) = match guide.horizontal {

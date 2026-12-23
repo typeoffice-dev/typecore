@@ -61,6 +61,9 @@ pub struct OverlayStyle {
     pub linked_variable: Color32,
     pub linked_data: Color32,
     pub linked_computed: Color32,
+    /// The outline and the label of a run a build changed with no edit of its words
+    /// (special-features.md 「바뀐 내용 보기」, the colour of 「바뀜」).
+    pub changed: Color32,
     /// The smart guides drawn while a move is dragged.
     pub smart_guide: Color32,
     /// The tip beside the pointer while an element is moved, resized or turned: its fill, its
@@ -96,6 +99,7 @@ impl Default for OverlayStyle {
             linked_variable: Color32::from_rgb(0x6d, 0x28, 0xd9),
             linked_data: Color32::from_rgb(0x15, 0x80, 0x3d),
             linked_computed: Color32::from_rgb(0x6b, 0x6b, 0x6b),
+            changed: Color32::from_rgb(0xb4, 0x53, 0x09),
             // PowerPoint 16.114 drew them this colour over white, dashed 4 on and 3 off
             // (measured).
             smart_guide: Color32::from_rgb(0xc8, 0x91, 0x82),

@@ -65,7 +65,8 @@ pub use grid::Grid;
 
 /// How near a drawing guide, in screen points, a press takes it.
 pub const GUIDE_REACH: f64 = 4.0;
-pub use linked::{LinkKind, LinkedText};
+pub(crate) use linked::is_over;
+pub use linked::{ChangedText, LinkKind, LinkedText};
 pub use nudge::Nudge;
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
 pub use stand_in::StandIn;
@@ -250,6 +251,12 @@ pub struct EditState {
     /// Whether the input method is asked by the next frame to end what it composes: the owner
     /// kept the letters composed so far for later, and what is composed on is not theirs.
     pub end_composition: bool,
+    /// The runs of the slide shown a build changed with no edit of their words, which their owner
+    /// names after that build and takes away once they were outlined long enough.
+    pub changed: Vec<ChangedText>,
+    /// The slide point under the pointer, as the slide was last drawn; none while it is elsewhere
+    /// or drags. The linked text under it shows its label.
+    pub pointer: Option<(f64, f64)>,
     /// Whether a draw is armed: the next press starts drawing what the caller inserts
     /// ([`EditState::start_draw`]) instead of selecting.
     pub armed: bool,
@@ -504,7 +511,8 @@ impl EditState {
     /// under the point.
     ///
     /// A press inside the words being edited places the caret there (⇧ extends the selection)
-    /// and starts selecting; any other press leaves them first. A press on a handle starts
+    /// and starts selecting; on text the document computes it leaves the caret where it is, and
+    /// enters no words. Any other press leaves them first. A press on a handle starts
     /// dragging it. A ⇧ or ⌘ press on an element adds it to the selection or takes it out; on
     /// nothing it starts a rectangle that adds to the selection. A plain press on one of an
     /// element's drawn characters selects it and enters its words with the caret there; on a
@@ -565,6 +573,14 @@ impl EditState {
                     // of the words once it is committed.
                     let pos = body.hit(point(at));
                     out.extend(words.end(Trigger::Click));
+                    if !modifiers.shift
+                        && cell == words.cell
+                        && let Some(run) =
+                            linked::computed_at(&self.linked, slide, &words.key, cell, at)
+                    {
+                        self.drag = Some(Drag::Computed { run });
+                        return out;
+                    }
                     if cell == words.cell {
                         // A click inside linked text puts the caret at its nearer edge.
                         let spans =
@@ -632,8 +648,10 @@ impl EditState {
                 });
             }
             (Some((key, glyph, cell)), false) => {
-                // A cell of a table already selected is entered by a press anywhere in it.
-                let enters = glyph || (cell.is_some() && self.selected == [key.clone()]);
+                // A cell of a table already selected is entered by a press anywhere in it; text
+                // the document computes takes no caret.
+                let enters = (glyph || (cell.is_some() && self.selected == [key.clone()]))
+                    && linked::computed_at(&self.linked, slide, &key, cell, at).is_none();
                 match slide
                     .body(&key, cell)
                     .filter(|_| enters && writable(slide, &key))
