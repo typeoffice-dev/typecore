@@ -19,7 +19,7 @@ TypeCORE의 것이고, 무엇을 컴포넌트로 받는지는 제품이 정한�
 - 자식 묶기(`CHILD_WRAPS`): `p:CT_Shape`와 `a:CT_TableCell`의 `P`는 `a:CT_TextBody`로, `p:CT_GraphicalObjectFrame`의 `Table`은
   `a:CT_GraphicalObject`로, `a:CT_GraphicalObject`의 `Table`은 `a:CT_GraphicalObjectData`로, `a:CT_Table`의 `TableColumn`은
   `a:CT_TableGrid`로 묶는다. `WRAP_PROPS`, `TEXT_SLOTS`, `RESERVED_NAMES`, `ALIASES`가 함께 있다.
-- 진단: `Diagnostic{code, family, severity, source, call_stack, element, prop, message, expected, expected_range, actual, measured, fixes}`.
+- 진단: `Diagnostic{code, family, severity, source, call_stack, element, prop, message, expected, expected_range, actual, measured, overflow, fixes}`.
   `Code`는 kebab-case 문자열 하나를 담은 값이고 그 문자열로 전달한다. `codes!` 매크로가 코드마다 상수(`Code::KeyDuplicate`)와 행
   (`CodeSpec`)을 만들며, 행은 공유 코드 `CORE_CODES`와 프레젠테이션의 코드 `PRESENTATION_CODES`(`PRESENTATION_COMPONENTS.codes`)로
   나뉜다. 프레젠테이션의 코드는 `layout-unknown`, `placeholder-unpaired`, `layout-off-slide`, `plan-slide-missing`,

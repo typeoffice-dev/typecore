@@ -33,6 +33,7 @@ fn a_record_serializes_every_field() {
         "expected_range",
         "actual",
         "measured",
+        "overflow",
         "fixes",
     ] {
         assert!(v.get(field).is_some(), "{field}: {v}");
