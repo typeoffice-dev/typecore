@@ -14,21 +14,28 @@
 //!   resolved over facts each parsed once from one module ([`CallFacts`]) and kept until that
 //!   module changes: a fill or an update parses each module it reads once.
 //! - **Pieces**: the tree cut at the children and grandchildren of its root, each piece held
-//!   by its node ([`Shared`]), with its element path and the runs of function components its
-//!   nodes were built through. An update keeps every piece whose node is the node it held and
-//!   none of whose calls changed, and makes the others; the runs of a function are counted
-//!   over the pieces. An element is found by the piece its path starts with.
+//!   by its node ([`Shared`]) and its place under the root, with its element path and the runs
+//!   of function components its nodes were built through. An element is found by the piece
+//!   its path starts with. While neither the runs nor the copies are filled and the root keeps
+//!   its number of children, an update leaves the pieces unchecked, and a lookup checks the one
+//!   piece it reaches: kept when the root holds its node at its place, made again with the
+//!   other pieces of that place otherwise. Once the runs or the copies are filled, or the root's
+//!   children change in number, an update brings every piece to the tree: it keeps each piece
+//!   whose node is the node it held and none of whose calls changed, and makes the others; the
+//!   runs of a function are counted over the pieces.
 //! - **Copies**: the nodes each JSX element made in one run of the function components around
 //!   it (the same source and the same calls, the items of a `map`), counted per piece and
 //!   over the pieces, for the nodes built in a `map` callback only.
 //!
-//! An update compares one pointer per piece: work that grows with the document only by that,
-//! as the document's list of pages does.
+//! One edit of one page followed by a lookup on it compares one piece and makes the pieces of
+//! that page: work that does not grow with the document. An update that brings every piece to
+//! the tree compares one pointer per piece.
 //!
 //! Bound: one entry per module and one per import, one per call site resolved, the call
 //! facts of each module a resolution read, one per
-//! binding asked about, one per child and grandchild of the root with its runs, and one per
-//! element written in a `map` callback and run of the calls around it; dropped with the
+//! binding asked about, one per child and grandchild of the root with its runs (an unchecked
+//! piece holds the node it was made from until a lookup or an update replaces it), and one
+//! per element written in a `map` callback and run of the calls around it; dropped with the
 //! index, and an update with no change set drops everything.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,8 +69,9 @@ pub struct SourceIndexWork {
     pub calls_resolved: u64,
     /// Pieces of the tree made, by a fill or an update.
     pub pieces_made: u64,
-    /// Nodes walked: inside pieces made, inside the piece an element was found in, and by a
-    /// walk over the whole tree where no piece held the element.
+    /// Nodes walked: inside pieces made, inside the piece an element was found in, those of
+    /// the pieces held compared with the tree while neither the runs nor the copies are
+    /// filled, and by a walk over the whole tree where no piece held the element.
     pub nodes_walked: u64,
 }
 
@@ -145,6 +153,12 @@ struct Pieces {
     runs: Option<Runs>,
     /// Whether the copies are filled: the nodes of every piece by element and calls.
     copies: Option<BTreeMap<CopyKey, usize>>,
+    /// Whether an update left the pieces unchecked: a lookup checks the piece it reaches.
+    unchecked: bool,
+    /// The number of the root's children the pieces were brought to.
+    root_children: usize,
+    /// The pieces made from each child of the root, by its index among the root's children.
+    by_place: BTreeMap<usize, Vec<(usize, bool)>>,
 }
 
 #[derive(Debug, Default)]
@@ -161,6 +175,9 @@ struct Piece {
     parent: Option<Shared>,
     /// A child of the root is its own node alone: its children are pieces of their own.
     shallow: bool,
+    /// The index among the root's children of the child it is or stands under, and for a
+    /// grandchild its index among that child's children.
+    place: Place,
     path: String,
     runs: Option<PieceRuns>,
     copies: Option<BTreeMap<CopyKey, usize>>,
@@ -275,7 +292,13 @@ impl SourceIndex {
             }
         }
         self.recount(files, changed);
-        if self.pieces.is_some() {
+        let Some(pieces) = self.pieces.as_mut() else {
+            return;
+        };
+        if pieces.counts_nothing() && pieces.root_children == tree.children.len() {
+            // Nothing counts over every piece: each is checked when a lookup reaches it.
+            pieces.unchecked = true;
+        } else {
             self.sync(files, tree, &stale);
         }
     }
@@ -537,6 +560,9 @@ impl SourceIndex {
         tree: &Node,
     ) -> Option<&BTreeMap<CopyKey, usize>> {
         self.fill_pieces(files, tree);
+        if self.pieces.as_ref()?.copies.is_none() && self.pieces.as_ref()?.unchecked {
+            self.sync(files, tree, &BTreeSet::new());
+        }
         let pieces = self.pieces.as_mut()?;
         if pieces.copies.is_none() {
             let mut total = BTreeMap::new();
@@ -564,18 +590,13 @@ impl SourceIndex {
             return Some((Shared::from(tree.clone()), calls));
         }
         self.fill_pieces(files, tree);
-        let found = self.pieces.as_ref().and_then(|pieces| {
-            // The longest prefix of the path, cut at a step boundary, that a piece stands at.
-            let cuts = element
-                .match_indices('/')
-                .map(|(i, _)| i)
-                .chain(std::iter::once(element.len()))
-                .collect::<Vec<_>>();
-            cuts.iter().rev().find_map(|cut| {
-                let at = pieces.by_path.get(&element[..*cut])?;
-                pieces.by_node.get(at)
-            })
-        });
+        let mut found = self.piece_at(element);
+        if let Some(at) = found
+            && !self.checked(files, tree, at)
+        {
+            found = self.piece_at(element);
+        }
+        let found = found.and_then(|at| self.pieces.as_ref()?.by_node.get(&at));
         if let Some(piece) = found {
             let (node, parent) = (piece.node.clone(), piece.parent.clone());
             let mut chain: Vec<&Node> = vec![tree];
@@ -615,6 +636,12 @@ impl SourceIndex {
         if pieces.runs.is_some() {
             return;
         }
+        if pieces.unchecked {
+            self.sync(files, tree, &BTreeSet::new());
+        }
+        let Some(pieces) = self.pieces.as_mut() else {
+            return;
+        };
         let nodes: Vec<((usize, bool), Shared, bool)> = pieces
             .by_node
             .iter()
@@ -641,19 +668,11 @@ impl SourceIndex {
             return;
         };
         let with_runs = pieces.runs.is_some();
-        let with_copies = pieces.copies.is_some();
+        let counts_nothing = pieces.counts_nothing();
         let mut seen = BTreeSet::new();
-        let mut wanted: Vec<(Shared, Option<Shared>, bool)> = Vec::new();
-        for child in &tree.children {
-            let Child::Node(c) = child else { continue };
-            wanted.push((c.clone(), None, true));
-            for grandchild in &c.children {
-                if let Child::Node(g) = grandchild {
-                    wanted.push((g.clone(), Some(c.clone()), false));
-                }
-            }
-        }
-        for (node, parent, shallow) in wanted {
+        pieces.by_place.clear();
+        for (node, parent, place) in place_nodes(tree, None) {
+            let shallow = parent.is_none();
             let at = (node.as_ptr() as usize, shallow);
             if !seen.insert(at) {
                 continue;
@@ -663,38 +682,17 @@ impl SourceIndex {
                 .get(&at)
                 .is_some_and(|p| p.runs.as_ref().is_none_or(|r| r.calls.is_disjoint(stale)));
             if kept {
-                // A grandchild stands under the child of the root it stands under now.
+                self.work.nodes_walked += u64::from(counts_nothing);
+                // A piece stands where it stands now, a grandchild under the child of the root
+                // it stands under now.
                 if let Some(piece) = pieces.by_node.get_mut(&at) {
                     piece.parent = parent;
+                    piece.place = place;
                 }
+                pieces.by_place.entry(place.0).or_default().push(at);
                 continue;
             }
-            if let Some(old) = pieces.by_node.remove(&at) {
-                pieces.drop_piece(&old);
-            }
-            let path = node.path.to_string();
-            self.work.pieces_made += 1;
-            self.work.nodes_walked += 1;
-            let runs = with_runs.then(|| self.runs_of(files, &node, shallow));
-            if let (Some(r), Some(total)) = (&runs, pieces.runs.as_mut()) {
-                add_runs(&mut total.total, &r.runs);
-            }
-            let copies = with_copies.then(|| copies_of(&node, shallow, &mut self.work));
-            if let (Some(c), Some(total)) = (&copies, pieces.copies.as_mut()) {
-                add_copies(total, c);
-            }
-            pieces.by_path.insert(path.clone(), at);
-            pieces.by_node.insert(
-                at,
-                Piece {
-                    node,
-                    parent,
-                    shallow,
-                    path,
-                    runs,
-                    copies,
-                },
-            );
+            self.make_piece(&mut pieces, files, node, parent, place);
         }
         let gone: Vec<(usize, bool)> = pieces
             .by_node
@@ -713,7 +711,132 @@ impl SourceIndex {
                 runs.root = root;
             }
         }
+        pieces.unchecked = false;
+        pieces.root_children = tree.children.len();
         self.pieces = Some(pieces);
+    }
+
+    /// Makes the piece of `node`, standing under `parent` at `place` (a child of the root when
+    /// `parent` is none), in place of any piece it held before.
+    fn make_piece(
+        &mut self,
+        pieces: &mut Pieces,
+        files: &dyn ModuleText,
+        node: Shared,
+        parent: Option<Shared>,
+        place: Place,
+    ) {
+        let shallow = parent.is_none();
+        let at = (node.as_ptr() as usize, shallow);
+        if let Some(old) = pieces.by_node.remove(&at) {
+            pieces.drop_piece(&old);
+        }
+        let path = node.path.to_string();
+        self.work.pieces_made += 1;
+        self.work.nodes_walked += 1;
+        let runs = pieces
+            .runs
+            .is_some()
+            .then(|| self.runs_of(files, &node, shallow));
+        if let (Some(r), Some(total)) = (&runs, pieces.runs.as_mut()) {
+            add_runs(&mut total.total, &r.runs);
+        }
+        let copies = pieces
+            .copies
+            .is_some()
+            .then(|| copies_of(&node, shallow, &mut self.work));
+        if let (Some(c), Some(total)) = (&copies, pieces.copies.as_mut()) {
+            add_copies(total, c);
+        }
+        pieces.by_path.insert(path.clone(), at);
+        pieces.by_place.entry(place.0).or_default().push(at);
+        pieces.by_node.insert(
+            at,
+            Piece {
+                node,
+                parent,
+                shallow,
+                place,
+                path,
+                runs,
+                copies,
+            },
+        );
+    }
+
+    /// The piece the longest prefix of `element`, cut at a step boundary, stands at.
+    fn piece_at(&self, element: &str) -> Option<(usize, bool)> {
+        let pieces = self.pieces.as_ref()?;
+        let cuts = element
+            .match_indices('/')
+            .map(|(i, _)| i)
+            .chain(std::iter::once(element.len()));
+        let cuts: Vec<usize> = cuts.collect();
+        cuts.iter()
+            .rev()
+            .find_map(|cut| pieces.by_path.get(&element[..*cut]).copied())
+    }
+
+    /// Whether the piece `at`, left unchecked by an update, still holds the node `tree` holds at
+    /// its place. A piece that does not is made again with the other pieces of its place, or,
+    /// where the child of the root at its place is another element, every piece is brought to
+    /// the tree; either way the caller looks the piece up again.
+    fn checked(&mut self, files: &dyn ModuleText, tree: &Node, at: (usize, bool)) -> bool {
+        let Some(pieces) = self.pieces.as_ref() else {
+            return true;
+        };
+        let Some(piece) = pieces.by_node.get(&at).filter(|_| pieces.unchecked) else {
+            return true;
+        };
+        self.work.nodes_walked += 1;
+        let (index, under) = piece.place;
+        let child = match tree.children.get(index) {
+            Some(Child::Node(child)) => Some(child.clone()),
+            _ => None,
+        };
+        let holds =
+            |held: &Shared, now: Option<&Shared>| now.is_some_and(|n| Shared::ptr_eq(held, n));
+        let same = match (&piece.parent, under) {
+            (None, _) => holds(&piece.node, child.as_ref()),
+            (Some(parent), Some(under)) => {
+                let grandchild = child.as_ref().and_then(|c| match c.children.get(under) {
+                    Some(Child::Node(g)) => Some(g.clone()),
+                    _ => None,
+                });
+                holds(parent, child.as_ref()) && holds(&piece.node, grandchild.as_ref())
+            }
+            (Some(_), None) => false,
+        };
+        if same {
+            return true;
+        }
+        let root_path = match &piece.parent {
+            Some(parent) => parent.path.to_string(),
+            None => piece.path.clone(),
+        };
+        let Some(mut pieces) = self.pieces.take() else {
+            return false;
+        };
+        match child.filter(|c| c.path.to_string() == root_path) {
+            Some(_) => {
+                // The element at this place was made again: its pieces are made again.
+                for old in pieces.by_place.remove(&index).unwrap_or_default() {
+                    if let Some(old) = pieces.by_node.remove(&old) {
+                        pieces.drop_piece(&old);
+                    }
+                }
+                for (node, parent, place) in place_nodes(tree, Some(index)) {
+                    self.make_piece(&mut pieces, files, node, parent, place);
+                }
+                self.pieces = Some(pieces);
+            }
+            None => {
+                // Another element stands at this place: every piece is brought to the tree.
+                self.pieces = Some(pieces);
+                self.sync(files, tree, &BTreeSet::new());
+            }
+        }
+        false
     }
 
     /// The runs the nodes of a piece were built through: `node` alone when `shallow`, else
@@ -743,7 +866,36 @@ impl SourceIndex {
     }
 }
 
+/// A place under the root: the index of a child among the root's children, and a
+/// grandchild's among that child's.
+type Place = (usize, Option<usize>);
+
+/// The children and grandchildren of `tree`'s root, each with the child it stands under (none
+/// for a child) and its place: the index of the child among the root's children, and the
+/// grandchild's among the child's. With `only`, those of the child at that index alone.
+fn place_nodes(tree: &Node, only: Option<usize>) -> Vec<(Shared, Option<Shared>, Place)> {
+    let mut out = Vec::new();
+    for (index, child) in tree.children.iter().enumerate() {
+        let Child::Node(c) = child else { continue };
+        if only.is_some_and(|only| only != index) {
+            continue;
+        }
+        out.push((c.clone(), None, (index, None)));
+        for (under, grandchild) in c.children.iter().enumerate() {
+            if let Child::Node(g) = grandchild {
+                out.push((g.clone(), Some(c.clone()), (index, Some(under))));
+            }
+        }
+    }
+    out
+}
+
 impl Pieces {
+    /// Whether nothing is counted over the pieces: neither their runs nor their copies.
+    fn counts_nothing(&self) -> bool {
+        self.runs.is_none() && self.copies.is_none()
+    }
+
     /// Takes a piece's path, runs and copies out of the totals.
     fn drop_piece(&mut self, piece: &Piece) {
         if let (Some(copies), Some(total)) = (&piece.copies, self.copies.as_mut()) {
