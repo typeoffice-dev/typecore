@@ -7,8 +7,9 @@
 //! bytes each file it touched held before its first change. [`Session::keep_draft`] writes the
 //! touched files and records one step whose change takes each file back to those bytes (the
 //! smallest patch between the two texts); [`Session::drop_draft`] puts the bytes back and
-//! builds again. Any other change of the session keeps an open draft first, so the history
-//! never holds an edit made over a draft it does not know.
+//! builds again. Any other change of the session, an agent's among them, keeps an open draft
+//! first, so the history never holds an edit made over a draft it does not know; writes the
+//! folder refused ([`Session::refuse_writes`]) take it back with them.
 //!
 //! One frame of a drag costs what one edit costs: its patches, one build of the parts they
 //! touch. Releasing costs the writes of the touched files and no build.
@@ -134,13 +135,23 @@ impl Session {
     ///
     /// [`SessionError`] when a file cannot be put back.
     pub fn drop_draft(&mut self) -> Result<bool, SessionError> {
-        let Some(draft) = self.draft.take() else {
+        if self.draft.is_none() {
             return Ok(false);
-        };
-        self.put_back(&draft)?;
-        self.mark(draft.touched());
+        }
+        let touched = self.take_draft_back()?;
+        self.mark(touched);
         self.build();
         Ok(true)
+    }
+
+    /// Puts back what the open draft changed, with no build; the files it touched, none when no
+    /// draft is open.
+    pub(super) fn take_draft_back(&mut self) -> Result<BTreeSet<String>, SessionError> {
+        let Some(draft) = self.draft.take() else {
+            return Ok(BTreeSet::new());
+        };
+        self.put_back(&draft)?;
+        Ok(draft.touched())
     }
 
     /// Puts the bytes each file held before `draft` back into the files held.
