@@ -19,9 +19,10 @@
 //!   its path starts with. While neither the runs nor the copies are filled and the root keeps
 //!   its number of children, an update leaves the pieces unchecked, and a lookup checks the one
 //!   piece it reaches: kept when the root holds its node at its place, made again with the
-//!   other pieces of that place otherwise. Once the runs or the copies are filled, or the root's
-//!   children change in number, an update brings every piece to the tree: it keeps each piece
-//!   whose node is the node it held and none of whose calls changed, and makes the others; the
+//!   other pieces of that place otherwise. A lookup that reaches no piece, or one whose place
+//!   another element took, brings every piece to the tree, as an update does once the runs or
+//!   the copies are filled or the root's children change in number: each piece whose node is
+//!   the node it held and none of whose calls changed is kept, and the others are made; the
 //!   runs of a function are counted over the pieces.
 //! - **Copies**: the nodes each JSX element made in one run of the function components around
 //!   it (the same source and the same calls, the items of a `map`), counted per piece and
@@ -591,9 +592,11 @@ impl SourceIndex {
         }
         self.fill_pieces(files, tree);
         let mut found = self.piece_at(element);
-        if let Some(at) = found
-            && !self.checked(files, tree, at)
-        {
+        let holds = match found {
+            Some(at) => self.checked(files, tree, at),
+            None => self.none_unchecked(files, tree),
+        };
+        if !holds {
             found = self.piece_at(element);
         }
         let found = found.and_then(|at| self.pieces.as_ref()?.by_node.get(&at));
@@ -837,6 +840,17 @@ impl SourceIndex {
             }
         }
         false
+    }
+
+    /// Whether no piece was left unchecked, for an element that stands under none: its child of
+    /// the root can have taken its path since the pieces were last brought to the tree. They
+    /// are brought to it otherwise, and the caller looks the piece up again.
+    fn none_unchecked(&mut self, files: &dyn ModuleText, tree: &Node) -> bool {
+        let checked = self.pieces.as_ref().is_none_or(|p| !p.unchecked);
+        if !checked {
+            self.sync(files, tree, &BTreeSet::new());
+        }
+        checked
     }
 
     /// The runs the nodes of a piece were built through: `node` alone when `shallow`, else
