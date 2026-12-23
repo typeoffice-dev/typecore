@@ -11,3 +11,20 @@ pub enum Changed {
     /// These files, by document path.
     Files(BTreeSet<String>),
 }
+
+impl Changed {
+    /// No file.
+    #[must_use]
+    pub fn none() -> Self {
+        Changed::Files(BTreeSet::new())
+    }
+
+    /// Takes in what `more` says changed too.
+    pub fn extend(&mut self, more: &Changed) {
+        match (&mut *self, more) {
+            (Changed::Files(files), Changed::Files(more)) => files.extend(more.iter().cloned()),
+            (Changed::All, _) => {}
+            (_, Changed::All) => *self = Changed::All,
+        }
+    }
+}

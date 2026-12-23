@@ -336,6 +336,10 @@ pub struct Memo {
     /// The modules' structure indexes every build of the memo shares, without those of the
     /// modules each build is told were written.
     modules: Arc<ModuleIndexes>,
+    /// The files told changed that no build has answered for: a build that ended before it had
+    /// an answer the same files give again (a module that does not transform, a script that
+    /// fails) or was let go between two steps leaves them to the next, which reads them too.
+    unread: Changed,
     work: Work,
 }
 
@@ -362,6 +366,7 @@ impl Memo {
             overlaid: false,
             progress: None,
             stub_min_bytes: None,
+            unread: Changed::none(),
             work: Work::default(),
         }
     }
@@ -553,6 +558,8 @@ impl Memo {
     ) -> Result<Built, DocError> {
         // A build that returns the kept build again, or fails, made no unit anew.
         self.part.begin_build();
+        self.unread.extend(changed);
+        let changed = &self.unread.clone();
         // The modules this build is told were written lose their indexes, also for the kept
         // build it may return again, which shares the holder.
         self.modules.forget(match changed {
@@ -750,6 +757,7 @@ impl Memo {
         {
             // The next evaluation tells what it put anew in this tree, not in the equal one held.
             last.evaluated = evaluated;
+            self.unread = Changed::none();
             return last.built.clone().map_err(Failure::into_error);
         }
         self.work.builds += 1;
@@ -785,6 +793,7 @@ impl Memo {
             // Any other failure is no answer the same inputs give again.
             Err(other) => return Err(other),
         };
+        self.unread = Changed::none();
         if let Ok(built) = &mut built {
             built.data_files = data.files.clone();
             built.data_uses = data.uses.clone();
