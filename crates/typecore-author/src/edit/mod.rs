@@ -1,8 +1,9 @@
 //! Source edits stated by what they do to the document's code rather than by range: put an
 //! element at a place among a parent's children or move it there, add, remove and reorder
-//! the elements of an array literal, rename a binding with its uses, make a function
-//! component of selected JSX, and give the document a document variable; and the same of a
-//! JSON file kept beside the sources ([`JsonText`]).
+//! the elements of an array literal, put in and take out the entries of an object literal,
+//! rename a binding with its uses, make a function component of selected JSX, and give the
+//! document a document variable; and the same of a JSON file kept beside the sources
+//! ([`JsonText`]).
 //!
 //! Every operation answers [`Patch`]es: byte ranges of the files as they are and the text
 //! that replaces each. A patch covers only what the operation changes, so the formatting
@@ -16,6 +17,8 @@ mod imports;
 mod items;
 mod json;
 mod key;
+mod names;
+mod objects;
 mod rename;
 mod variable;
 mod written;
@@ -42,6 +45,8 @@ pub use imports::{import_component, import_name, relative_specifier};
 pub use items::{ListItem, items_written};
 pub use json::{JsonStep, JsonText, json_path};
 pub use key::{ElementKey, ensure_element_key};
+pub use names::{OuterNames, bound_around, outer_names};
+pub use objects::{ObjectEntry, object_entries, object_put, object_remove};
 pub use rename::{
     Occurrence, OccurrenceKind, exported_at, exports, imported_specifiers, references,
     references_among, rename,
@@ -128,7 +133,7 @@ pub fn parsed<R>(
 }
 
 /// The whitespace a line starts with, for the line that holds byte `at`.
-pub(crate) fn indentation(source: &str, at: usize) -> &str {
+pub fn indentation(source: &str, at: usize) -> &str {
     let start = line_start(source, at);
     let line = &source[start..];
     let end = line

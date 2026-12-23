@@ -666,7 +666,11 @@ fn renamed_import(
 /// library package, any other registered component from its entry point, the one a
 /// module in the file's own numbers takes where the module holds the import marker. A name
 /// bound from any entry point of its component is bound.
-fn tag_imports(
+///
+/// # Errors
+///
+/// A module that does not parse.
+pub fn tag_imports(
     product: &dyn ProductLang,
     file: &str,
     source: &str,

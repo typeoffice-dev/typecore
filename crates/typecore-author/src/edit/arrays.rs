@@ -76,19 +76,53 @@ pub fn array_add(
                     "{path}: the array at byte {start} has {n} elements, so there is no place {index}"
                 ));
             }
-            if n == 0 {
-                return Ok(Patch::insert(path, start + 1, value.trim()));
-            }
-            let at = index.min(n - 1);
-            let value = reindent(value.trim(), indentation(source, items[at].start));
-            let sep = separator(source, &items, at);
-            Ok(if index < n {
-                Patch::insert(path, items[index].start, format!("{value}{sep}"))
-            } else {
-                Patch::insert(path, items[n - 1].end, format!("{sep}{value}"))
-            })
+            Ok(put(path, source, &items, index, value)
+                .unwrap_or_else(|| Patch::insert(path, start + 1, value.trim())))
         }
     }
+}
+
+/// Puts `text` at `index` of the parts of a literal that stand at `items`, with the separator
+/// its neighbour has; none where there is no part to stand beside.
+pub(super) fn put(
+    path: &str,
+    source: &str,
+    items: &[Range<usize>],
+    index: usize,
+    text: &str,
+) -> Option<Patch> {
+    let last = items.len().checked_sub(1)?;
+    let at = index.min(last);
+    let text = reindent(text.trim(), indentation(source, items[at].start));
+    let sep = separator(source, items, at);
+    Some(if index <= last {
+        Patch::insert(path, items[index].start, format!("{text}{sep}"))
+    } else {
+        Patch::insert(path, items[last].end, format!("{sep}{text}"))
+    })
+}
+
+/// The bytes the part at `index` of a literal that opens at `start` and closes with `close`
+/// takes with one separator: the one that follows it, or the one before it for the last. The
+/// brackets around an only part close on nothing.
+pub(super) fn cut(
+    source: &str,
+    start: usize,
+    close: char,
+    items: &[Range<usize>],
+    index: usize,
+) -> Option<Range<usize>> {
+    let item = items.get(index)?;
+    Some(if let Some(next) = items.get(index + 1) {
+        item.start..next.start
+    } else if index > 0 {
+        items[index - 1].end..item.end
+    } else {
+        let end = source[item.end..]
+            .find(close)
+            .map_or(item.end, |i| item.end + i);
+        start + 1..end
+    })
 }
 
 /// Takes the element at `index` out of the array literal starting at `start`, with the
@@ -101,22 +135,14 @@ pub fn array_remove(
 ) -> Result<Patch, EditError> {
     let items = array_items(path, source, start)?;
     let n = items.len();
-    let range = if index >= n {
-        return fail(format!(
-            "{path}: the array at byte {start} has {n} elements, so none at {index}"
-        ));
-    } else if index + 1 < n {
-        items[index].start..items[index + 1].start
-    } else if index > 0 {
-        items[index - 1].end..items[index].end
-    } else {
-        // The only element: the brackets close on nothing.
-        let end = source[items[0].end..]
-            .find(']')
-            .map_or(items[0].end, |i| items[0].end + i);
-        start + 1..end
-    };
-    Ok(Patch::new(path, range, ""))
+    cut(source, start, ']', &items, index).map_or_else(
+        || {
+            fail(format!(
+                "{path}: the array at byte {start} has {n} elements, so none at {index}"
+            ))
+        },
+        |range| Ok(Patch::new(path, range, "")),
+    )
 }
 
 /// Moves the element at `from` of the array literal starting at `start` to `to`, its index

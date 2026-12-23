@@ -6,6 +6,7 @@ use oxc::ast::AstKind;
 use oxc::semantic::Semantic;
 use oxc::span::GetSpan;
 
+use super::names::{OuterNames, inside};
 use super::{
     EditError, Patch, deeper, fail, is_identifier, js_string, lifted, line_start, parsed, reindent,
 };
@@ -69,10 +70,6 @@ fn is_expression(kind: &AstKind<'_>) -> bool {
             | AstKind::UnaryExpression(_)
             | AstKind::NullLiteral(_)
     )
-}
-
-fn inside(outer: &Range<usize>, inner: &Range<usize>) -> bool {
-    outer.start <= inner.start && inner.end <= outer.end
 }
 
 /// The ranges of the selected elements, starting at `starts`: siblings in order, each
@@ -207,42 +204,9 @@ fn read(
             }
         }
     }
-    // A binding read from the scope around the selection must be a checked value.
-    let free = nodes.iter().find_map(|n| match n.kind() {
-        AstKind::IdentifierReference(r) => {
-            let at = r.span.start as usize..r.span.end as usize;
-            if !inside(selection, &at) || checked.iter().any(|c| inside(&c.range, &at)) {
-                return None;
-            }
-            let symbol = scoping.get_reference(r.reference_id.get()?).symbol_id()?;
-            let declared = scoping.symbol_span(symbol);
-            let declared = declared.start as usize..declared.end as usize;
-            (scoping.symbol_scope_id(symbol) != root && !inside(selection, &declared))
-                .then(|| r.name.to_string())
-        }
-        _ => None,
+    let outside = OuterNames::read(semantic, selection, |at| {
+        checked.iter().any(|c| inside(&c.range, at))
     });
-    let mut module = Vec::new();
-    for n in nodes.iter() {
-        let AstKind::IdentifierReference(r) = n.kind() else {
-            continue;
-        };
-        let at = r.span.start as usize..r.span.end as usize;
-        if !inside(selection, &at) || checked.iter().any(|c| inside(&c.range, &at)) {
-            continue;
-        }
-        let Some(symbol) = r
-            .reference_id
-            .get()
-            .and_then(|id| scoping.get_reference(id).symbol_id())
-        else {
-            continue;
-        };
-        let name = r.name.to_string();
-        if scoping.symbol_scope_id(symbol) == root && !module.contains(&name) {
-            module.push(name);
-        }
-    }
     let statement = semantic
         .nodes()
         .program()
@@ -253,8 +217,9 @@ fn read(
     let taken = scoping.get_binding(root, name.into()).is_some();
     Ok(Read {
         params,
-        free,
-        module,
+        // A binding read from the scope around the selection must be a checked value.
+        free: outside.around.into_iter().next(),
+        module: outside.module,
         statement,
         taken,
     })
