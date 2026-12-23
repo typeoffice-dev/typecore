@@ -6,11 +6,11 @@ use crate::common;
 
 use std::sync::Arc;
 
-use egui::{Rect, Theme, pos2, vec2};
+use egui::{Event, Rect, Theme, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
-use typecore_l10n::{Language, Localizer};
+use typecore_l10n::{Language, Localizer, ScreenText};
 use typecore_look::Look;
 use typecore_look::icons::Icon;
 use typecore_look::widgets::{Button, FailedPage, MessageBar, MessageKind};
@@ -137,4 +137,60 @@ fn a_failed_pages_button_stands_on_whole_points_on_a_page_half_a_point_down() {
         .get_by_label(copy(&common::localizer(Language::Korean), "w-fetch").as_str())
         .rect();
     assert_eq!(button.top(), button.top().round(), "{button:?}");
+}
+
+/// A button whose text holds a title a document writes.
+#[test]
+fn a_button_held_to_a_width_cuts_its_text_and_says_it_whole_under_the_pointer() {
+    const WIDEST: f32 = 48.0;
+    struct Held {
+        look: Look,
+        app: Arc<AppFonts>,
+        text: ScreenText,
+        rects: [Rect; 2],
+    }
+    let l10n = common::localizer(Language::Korean);
+    let state = Held {
+        look: Look::new(),
+        app: common::app_fonts(),
+        text: copy(&l10n, "w-fetch-fonts"),
+        rects: [Rect::NOTHING; 2],
+    };
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(600.0, 200.0))
+        .build_ui_state(
+            |ui, s: &mut Held| {
+                if s.look.fonts().is_none() {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                }
+                s.look.apply_once(ui.ctx());
+                let whole = Button::secondary(&s.look, s.text.clone()).in_row();
+                let held = Button::secondary(&s.look, s.text.clone())
+                    .in_row()
+                    .at_most(WIDEST);
+                assert!(held.size(ui).x <= WIDEST, "{:?}", held.size(ui));
+                s.rects = [ui.add(whole).rect, ui.add(held).rect];
+            },
+            state,
+        );
+    h.run();
+    let [whole, held] = h.state().rects;
+    assert!(whole.width() > WIDEST, "{whole:?} needs no cut");
+    assert!(held.width() <= WIDEST, "{held:?}");
+    assert_eq!(whole.height(), held.height());
+    let text = h.state().text.as_str().to_owned();
+    // A screen reader reads both whole; the tip appears under the pointer alone.
+    assert_eq!(h.query_all_by_label(&text).count(), 2);
+    let told = |h: &Harness<'static, Held>| {
+        h.query_all_by(|n| n.value().as_deref() == Some(text.as_str()))
+            .count()
+    };
+    assert_eq!(told(&h), 0);
+    h.input_mut()
+        .events
+        .push(Event::PointerMoved(held.center()));
+    h.run_steps(30);
+    assert_eq!(told(&h), 1, "the tip says the text whole");
 }

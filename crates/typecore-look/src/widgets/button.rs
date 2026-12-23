@@ -1,12 +1,14 @@
 //! The primary and secondary buttons of dialogs, message bars and information pages.
 
+use std::sync::Arc;
+
 use egui::{
-    Color32, CornerRadius, FontFamily, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, Widget,
-    pos2, vec2,
+    Color32, CornerRadius, FontId, Galley, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
+    Widget, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
-use super::{line, name};
+use super::{line_cut, name};
 use crate::Look;
 use crate::form::Metrics;
 use crate::icons::Icon;
@@ -31,6 +33,7 @@ pub struct Button<'a> {
     large: bool,
     place: Place,
     enabled: bool,
+    widest: f32,
 }
 
 /// Where a button stands, which sets its size at the pointer sizes.
@@ -60,6 +63,7 @@ impl<'a> Button<'a> {
             large: false,
             place: Place::Page,
             enabled: true,
+            widest: f32::INFINITY,
         }
     }
 
@@ -123,6 +127,14 @@ impl<'a> Button<'a> {
         self.enabled = enabled;
         self
     }
+
+    /// Makes the button no wider than `width`: a text that needs more (one that holds a title a
+    /// document writes) ends in an ellipsis, and the whole of it stands under the pointer.
+    #[must_use]
+    pub fn at_most(mut self, width: f32) -> Self {
+        self.widest = width;
+        self
+    }
 }
 
 impl Button<'_> {
@@ -142,20 +154,26 @@ impl Button<'_> {
     #[must_use]
     pub fn size(&self, ui: &Ui) -> Vec2 {
         let m = self.metrics(ui);
-        let galley = line(
-            ui,
-            &self.text,
-            m.text,
-            FontFamily::Proportional,
-            colors(ui).ink,
-        );
+        let galley = self.text_line(ui, &m, colors(ui).ink);
         self.size_of(ui, &m, galley.size().x)
     }
 
+    /// The icon with the room after it; nothing for a button of text alone.
+    fn icon_width(&self, m: &ButtonMetrics) -> f32 {
+        self.icon
+            .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap)
+    }
+
+    /// The text on one line, cut where the button would be wider than it may be.
+    fn text_line(&self, ui: &Ui, m: &ButtonMetrics, color: Color32) -> Arc<Galley> {
+        let around = (m.padding.0 + LINE_WIDTH) * 2.0 + self.icon_width(m);
+        let font = FontId::proportional(m.text);
+        let room = (self.widest - around).max(0.0);
+        line_cut(ui, self.text.as_str(), font, color, room)
+    }
+
     fn size_of(&self, ui: &Ui, m: &ButtonMetrics, text_width: f32) -> Vec2 {
-        let icon = self
-            .icon
-            .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap);
+        let icon = self.icon_width(m);
         // The content is a line of text at the windows' line height, or the icon where it is
         // the taller (mockup `.pbtn`: an inline flex box whose items stand in the middle).
         let content_height = self
@@ -212,10 +230,9 @@ impl Widget for Button<'_> {
                 },
             )
         };
-        let galley = line(ui, &self.text, m.text, FontFamily::Proportional, ink);
-        let icon_side = self
-            .icon
-            .map_or(0.0, |_| f32::from(m.icon.points()) + m.gap);
+        let galley = self.text_line(ui, &m, ink);
+        let cut = galley.elided;
+        let icon_side = self.icon_width(&m);
         let size = self.size_of(ui, &m, galley.size().x);
         let sense = if self.enabled {
             Sense::click()
@@ -257,6 +274,9 @@ impl Widget for Button<'_> {
             ui.painter().galley(at, galley, ink);
         }
         name(&response, Role::Button, self.enabled, &self.text);
-        response
+        match cut {
+            true => response.on_hover_text(self.text.as_str()),
+            false => response,
+        }
     }
 }
