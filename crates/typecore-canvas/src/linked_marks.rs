@@ -82,12 +82,15 @@ fn letters_before(body: &Placed<'_>, at: TextPos, screen: &dyn Fn(Point) -> Pos2
 }
 
 /// The marks of the linked text `edit` names on the slide read through `slide`, `screen`
-/// placing a slide point.
+/// placing a slide point; none while the marks are left undrawn.
 pub(crate) fn marks(
     edit: &EditState,
     slide: &dyn Answers,
     screen: &dyn Fn(Point) -> Pos2,
 ) -> Vec<LinkedMark> {
+    if edit.unmarked {
+        return Vec::new();
+    }
     let caret = edit
         .editing
         .as_ref()
@@ -121,12 +124,15 @@ pub(crate) fn marks(
 }
 
 /// The marks of the runs `edit` says a build changed on the slide read through `slide`, `screen`
-/// placing a slide point.
+/// placing a slide point; none while the marks are left undrawn.
 pub(crate) fn changed(
     edit: &EditState,
     slide: &dyn Answers,
     screen: &dyn Fn(Point) -> Pos2,
 ) -> Vec<ChangedMark> {
+    if edit.unmarked {
+        return Vec::new();
+    }
     edit.changed
         .iter()
         .filter_map(|c| {

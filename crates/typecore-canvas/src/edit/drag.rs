@@ -279,7 +279,8 @@ impl EditState {
     /// them. A move of layout items or over a layout container is handed back as a drop in
     /// the layout ([`Intent::Place`]) or out of it ([`Intent::Free`]); a move of free elements
     /// with ⌥ or ⌃ held, as a copy ([`Intent::Copy`]); something inserted, as
-    /// [`Intent::Insert`].
+    /// [`Intent::Insert`]; a press on computed text that went nowhere, as that run
+    /// ([`Intent::PressComputed`]).
     pub fn release_with(
         &mut self,
         slide: &dyn Answers,
@@ -299,6 +300,14 @@ impl EditState {
             return None;
         }
         self.held_release = None;
+        let pressed = self.pressed.take();
+        let pressed = move || {
+            pressed.map(|p| Intent::PressComputed {
+                key: p.key,
+                cell: p.cell,
+                range: p.range,
+            })
+        };
         match self.drag.take()? {
             Drag::Move {
                 keys,
@@ -307,7 +316,9 @@ impl EditState {
             } => {
                 let (dx, dy) = (at.0 - from.0, at.1 - from.1);
                 if dx == 0.0 && dy == 0.0 {
-                    let key = toggled?;
+                    let Some(key) = toggled else {
+                        return pressed();
+                    };
                     self.selected.retain(|k| *k != key);
                     return Some(Intent::Select(self.selected.clone()));
                 }
@@ -395,7 +406,8 @@ impl EditState {
                 self.selected = selected;
                 Some(Intent::Select(self.selected.clone()))
             }
-            Drag::Words | Drag::Computed { .. } => None,
+            Drag::Words => None,
+            Drag::Computed { .. } => pressed(),
             Drag::Guide { index, from } => {
                 let guide = self.guides.get(index)?;
                 let (at, was) = match guide.horizontal {

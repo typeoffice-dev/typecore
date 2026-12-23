@@ -6,7 +6,8 @@
 //! reason. The overlay marks each run ([`crate::Overlay::linked`]).
 //!
 //! A value the document computes ([`LinkKind::Computed`]) is locked: a press on it puts no caret
-//! in the words, and a drag that leaves it selects from it.
+//! in the words, a drag that leaves it selects from it, and a press let go where it was is
+//! handed to the owner ([`Intent::PressComputed`](super::Intent::PressComputed)).
 //!
 //! A field's words (a slide number, a date: a run `<a:fld>` writes) are one piece the same way:
 //! the caret steps over them, a click or a drag inside them stands at their nearer edge, and a
@@ -52,6 +53,15 @@ pub struct ChangedText {
     pub range: TextSpan,
     /// The label, in the app's language (「바뀜」).
     pub label: String,
+}
+
+/// The run of text the document computes a press is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PressedText {
+    pub key: NodeKey,
+    /// The table cell (row, grid column) whose words they are; `None` for a shape's body.
+    pub cell: Option<(usize, usize)>,
+    pub range: TextSpan,
 }
 
 /// Whether the four corners `q`, in order around a convex box, hold the slide point `at`.
