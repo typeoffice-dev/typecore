@@ -18,9 +18,10 @@
 //!   ([`VariantCache`]), by content; the module copies a selection evaluates are transformed
 //!   and evaluated like any module, so only a copy that changed is transformed and run again;
 //! - the evaluation engine with the document's modules loaded in it (`Evaluator`), so an
-//!   evaluation runs again only the modules whose source changed and the modules importing
-//!   them, transitively. A document one of whose modules can write state another module's
-//!   evaluation reads runs every module on a new engine;
+//!   evaluation runs again only the modules whose source changed, and the modules importing
+//!   them, transitively, where they use what changed in more than an element. A document one of
+//!   whose modules can write state another module's evaluation reads runs every module on a new
+//!   engine;
 //! - each module's data references, kept with its transform, and each data file they name as
 //!   read, by its content. A change to a data file and no other file that is not a module runs
 //!   again the modules that name it and the modules importing them, and writes again the units
@@ -98,12 +99,12 @@ pub struct Work {
     /// Elements the JSX runtime made, function component calls among them; the others were
     /// taken from the evaluation before.
     pub elements_made: u64,
-    /// Elements the JSX runtime walked to make the calls of the modules an edit ran again in
-    /// the tree it kept; an element holding none of them is passed over unwalked.
+    /// Elements the JSX runtime looked at to make the calls of the modules an edit ran again
+    /// where they stand in the tree it kept: those a call made again changed and those that hold
+    /// one of them.
     pub elements_walked: u64,
-    /// Entries of lists of children the JSX runtime looked at to make the calls of the
-    /// modules an edit ran again in the tree it kept; a long list is looked at only where its
-    /// index places an element that may hold one of those calls.
+    /// Links between elements the JSX runtime followed from those calls to what holds them; a
+    /// list of children is not looked through.
     pub entries_scanned: u64,
     /// Units built from an evaluated tree and laid out.
     pub builds: u64,
@@ -444,10 +445,10 @@ impl Memo {
         block_on(self.build_selection_stepping(files, entry, fonts, changed, selection))
     }
 
-    /// [`build`](Self::build) run in steps (`typecore_registry::steps`): it yields after
-    /// the evaluation and wherever the product's step yields, so an owner with no thread to
-    /// spare runs it between its frames. Run to its end, it makes what [`build`](Self::build)
-    /// makes, and keeps in the memo what that keeps.
+    /// [`build`](Self::build) run in steps (`typecore_registry::steps`): it yields between the
+    /// modules it transforms and runs, and wherever the product's step yields, so an owner with
+    /// no thread to spare runs it between its frames. Run to its end, it makes what
+    /// [`build`](Self::build) makes, and keeps in the memo what that keeps.
     pub async fn build_stepping(
         &mut self,
         files: &dyn DocumentFiles,
@@ -593,7 +594,9 @@ impl Memo {
         }
         // A preview evaluates the unit modules other than the one it shows as their stand-ins.
         let stubs = match preview {
-            Some((wanted, true)) if applied.is_empty() => self.stub_modules(files, entry, wanted),
+            Some((wanted, true)) if applied.is_empty() => {
+                self.stub_modules(files, entry, wanted).await
+            }
             _ => BTreeMap::new(),
         };
         self.work.modules_stubbed += stubs.len() as u64;
@@ -611,18 +614,20 @@ impl Memo {
         // Told which modules changed, of modules the engine kept on holds as the last
         // evaluation read them, the evaluation is handed those alone. A build that ends before
         // it evaluates leaves the engine holding modules older than the next build's changes.
-        let spare_taken = std::mem::take(&mut self.spare_taken);
+        let spare_taken = self.spare_taken;
         let engine_holds = std::mem::take(&mut self.modules_held)
             && !spare_taken
             && self.evaluator.holds_modules();
         let modules = match hint.as_ref().filter(|_| engine_holds) {
             Some(changed) => self
                 .transformed
-                .transform_changed(&*copies, changed)
+                .transform_changed_stepping(&*copies, changed)
+                .await
                 .map_err(DocError::from)
                 .map(|changes| Handed::Changes(self.link_changes(files, entry, changes))),
             None => self
                 .linked(files, &*copies, entry, hint.as_ref())
+                .await
                 .map(Handed::All),
         };
         let records = self.inputs.records(files);
@@ -695,13 +700,15 @@ impl Memo {
             Handed::Changes(changes) => {
                 self.work.modules_handed += changes.len() as u64;
                 self.evaluator
-                    .evaluate_edited(changes, entry, reuse, &again)
+                    .evaluate_edited_stepping(changes, entry, reuse, &again)
+                    .await
             }
             Handed::All(modules) => {
                 self.work.modules_handed += modules.len() as u64;
                 Some(
                     self.evaluator
-                        .evaluate_changed(modules, entry, reuse, &again, hint.as_ref()),
+                        .evaluate_changed_stepping(modules, entry, reuse, &again, hint.as_ref())
+                        .await,
                 )
             }
         };
@@ -711,13 +718,18 @@ impl Memo {
             None => {
                 let modules = self
                     .linked(files, &*copies, entry, hint.as_ref())
+                    .await
                     .map_err(|e| applied.script_error(e))?;
                 self.work.modules_handed += modules.len() as u64;
                 self.evaluator
-                    .evaluate_changed(modules, entry, reuse, &again, hint.as_ref())
+                    .evaluate_changed_stepping(modules, entry, reuse, &again, hint.as_ref())
+                    .await
             }
-        }
-        .map_err(|e| applied.script_error(DocError::Script(e)))?;
+        };
+        // Only an evaluation that ended has compared the spare: a build let go before leaves it
+        // to the next.
+        self.spare_taken = false;
+        let evaluated = evaluated.map_err(|e| applied.script_error(DocError::Script(e)))?;
         // The engine holds the modules this build linked, unless a variant or a stand-in
         // overlaid them.
         self.modules_held = !overlaid;
@@ -818,27 +830,29 @@ impl Memo {
     /// place: every module that has one but the modules of the units at `wanted`, found by
     /// evaluating the document with all of them. No stand-ins when the document cannot be
     /// evaluated so.
-    fn stub_modules(
+    async fn stub_modules(
         &mut self,
         files: &dyn DocumentFiles,
         entry: &str,
         wanted: &BTreeSet<usize>,
     ) -> BTreeMap<String, String> {
         let mut size = 0;
-        let mut stubs: BTreeMap<String, String> = files
-            .paths()
-            .filter(|p| is_module(p) && *p != entry)
-            .filter_map(|p| {
-                let bytes = files.read(p).ok()?;
-                let stub = self.inputs.stand_in(std::str::from_utf8(&bytes).ok()?)?;
+        let mut stubs = BTreeMap::new();
+        for path in files.paths().filter(|p| is_module(p) && *p != entry) {
+            let Ok(bytes) = files.read(path) else {
+                continue;
+            };
+            let text = std::str::from_utf8(&bytes).ok();
+            if let Some(stub) = text.and_then(|text| self.inputs.stand_in(text)) {
                 size += bytes.len();
-                Some((p.to_string(), stub))
-            })
-            .collect();
+                stubs.insert(path.to_string(), stub);
+                yield_now().await;
+            }
+        }
         if stubs.is_empty() || size < self.stub_min_bytes.unwrap_or(STUB_MIN_BYTES) {
             return BTreeMap::new();
         }
-        match self.modules_of_units(files, entry, &stubs, wanted) {
+        match self.modules_of_units(files, entry, &stubs, wanted).await {
             Some(shown) => {
                 for path in shown {
                     stubs.remove(&path);
@@ -851,7 +865,7 @@ impl Memo {
 
     /// Evaluates the document with `stubs` and names the modules that wrote the units at
     /// `units` among them; `None` when the document did not evaluate.
-    fn modules_of_units(
+    async fn modules_of_units(
         &mut self,
         files: &dyn DocumentFiles,
         entry: &str,
@@ -859,7 +873,7 @@ impl Memo {
         units: &BTreeSet<usize>,
     ) -> Option<Vec<String>> {
         let stubbed = StandIns { base: files, stubs };
-        let mut modules = self.transform(&stubbed, None).ok()?;
+        let mut modules = self.transform(&stubbed, None).await.ok()?;
         {
             let transformed = &self.transformed;
             self.inputs.link(files, entry, &mut modules, &|path| {
@@ -874,13 +888,14 @@ impl Memo {
             .set_host(Some(Arc::new(DataHost(Arc::clone(&store)))));
         let evaluated = self
             .evaluator
-            .evaluate_changed(
+            .evaluate_changed_stepping(
                 modules,
                 entry,
                 reuse,
                 &readers(&sites, &BTreeSet::new()),
                 None,
             )
+            .await
             .ok()?;
         let mut all = Vec::new();
         self.inputs.units(&evaluated.root, &mut all);
@@ -914,7 +929,7 @@ impl Memo {
         files: &dyn DocumentFiles,
         entry: &str,
     ) -> Result<SpareRequest, DocError> {
-        let modules = self.linked(files, files, entry, Some(&BTreeSet::new()))?;
+        let modules = block_on(self.linked(files, files, entry, Some(&BTreeSet::new())))?;
         Ok(self.evaluator.spare_request(modules, entry))
     }
 
@@ -926,14 +941,14 @@ impl Memo {
     }
 
     /// Every module of `copies`, the module copies of `files`, transformed and linked.
-    fn linked(
+    async fn linked(
         &mut self,
         files: &dyn DocumentFiles,
         copies: &dyn DocumentFiles,
         entry: &str,
         hint: Option<&BTreeSet<String>>,
     ) -> Result<ModuleSources, DocError> {
-        let mut modules = self.transform(copies, hint)?;
+        let mut modules = self.transform(copies, hint).await?;
         let transformed = &self.transformed;
         self.inputs.link(files, entry, &mut modules, &|path| {
             transformed.get(path).map(|t| &t.tags)
@@ -967,13 +982,14 @@ impl Memo {
         gone
     }
 
-    fn transform(
+    async fn transform(
         &mut self,
         files: &dyn DocumentFiles,
         changed: Option<&BTreeSet<String>>,
     ) -> Result<ModuleSources, DocError> {
         self.transformed
-            .transform(files, changed)
+            .transform_stepping(files, changed)
+            .await
             .map_err(DocError::from)
     }
 

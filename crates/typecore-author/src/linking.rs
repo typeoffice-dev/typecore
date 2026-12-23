@@ -1,8 +1,8 @@
-//! The imports of a transformed module that it uses only as element types: every binding an
-//! import declaration gives is used as nothing but the type a JSX runtime call is made with
-//! (`jsxDEV(Card, …)`). Such a module evaluates to the same tree whatever function its import
-//! is bound to, apart from the calls made with that function, so the evaluator can stand the
-//! calls of a module run again in the tree in place of running the importer again
+//! What a transformed module imports, and which of its imports it uses only in elements: as the
+//! type a JSX runtime call is made with (`jsxDEV(Card, …)`) or as a child written directly in
+//! one. Such a module evaluates to the same tree whatever its import is bound to, apart from the
+//! calls made with that function and the places that element stands at, so the evaluator can
+//! bring those to what a module run again exports in place of running the importer again
 //! (`docs/design/architecture.md`, 「빠른 경로」).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,13 +28,13 @@ pub fn element_type_imports(path: &str, js: &str) -> BTreeSet<String> {
 }
 
 /// The specifiers of the import declarations of `js`, a transformed module at `path`, whose
-/// every binding is used only as a child written directly in a JSX element (`{slide}` among
-/// the children of a tag): the `children` of the props a JSX runtime call is made with is the
-/// binding or an array holding it. Such a module evaluates to the same tree whatever
-/// element its import is bound to, apart from the places the binding stands at, so the
-/// evaluator can put the new element of a module run again in those places in place of running
-/// the importer again. A specifier also named by a re-export, or imported as a namespace, is
-/// left out; so is every specifier of a module that does not parse.
+/// every binding is used only as the element type of a JSX runtime call or as a child written
+/// directly in a JSX element (`{slide}` among the children of a tag): the `children` of the props
+/// a JSX runtime call is made with is the binding or an array holding it. Such a module evaluates
+/// to the same tree whatever element its import is bound to, apart from the places the binding
+/// stands at, so the evaluator can put the new element of a module run again in those places in
+/// place of running the importer again. A specifier also named by a re-export, or imported as a
+/// namespace, is left out; so is every specifier of a module that does not parse.
 pub fn child_value_imports(path: &str, js: &str) -> BTreeSet<String> {
     imports_used_only(path, js, Use::ChildValue)
 }
@@ -46,12 +46,37 @@ enum Use {
     ChildValue,
 }
 
-fn imports_used_only(path: &str, js: &str, only: Use) -> BTreeSet<String> {
-    let source_type = SourceType::from_path(path)
-        .unwrap_or_default()
-        .with_module(true);
+/// The specifiers `js`, a transformed module at `path`, imports or exports again from, each once
+/// and in the order they are written, which is the order an engine evaluates the modules they
+/// name in. None for a module that does not parse.
+pub fn module_imports(path: &str, js: &str) -> Vec<String> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, js, source_type).parse();
+    let parsed = Parser::new(&allocator, js, module_type(path)).parse();
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
+        return Vec::new();
+    }
+    let mut seen = BTreeSet::new();
+    parsed
+        .program
+        .body
+        .iter()
+        .filter_map(|statement| statement.as_module_declaration()?.source())
+        .map(|source| source.value.as_str())
+        .filter(|specifier| seen.insert(*specifier))
+        .map(str::to_string)
+        .collect()
+}
+
+/// How a transformed module at `path` is parsed.
+fn module_type(path: &str) -> SourceType {
+    SourceType::from_path(path)
+        .unwrap_or_default()
+        .with_module(true)
+}
+
+fn imports_used_only(path: &str, js: &str, only: Use) -> BTreeSet<String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, js, module_type(path)).parse();
     if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return BTreeSet::new();
     }
@@ -111,39 +136,34 @@ fn imports_used_only(path: &str, js: &str, only: Use) -> BTreeSet<String> {
     };
     // How many times each binding is used in the way `only` names.
     let mut used: BTreeMap<SymbolId, usize> = BTreeMap::new();
-    match only {
-        Use::ElementType => {
-            for node in semantic.nodes().iter() {
-                let AstKind::CallExpression(call) = node.kind() else {
-                    continue;
-                };
-                if !is_runtime_call(call) {
-                    continue;
-                }
-                let Some(Expression::Identifier(first)) =
-                    call.arguments.first().and_then(|a| a.as_expression())
-                else {
-                    continue;
-                };
-                if let Some(symbol) = scoping.get_reference(first.reference_id()).symbol_id() {
-                    *used.entry(symbol).or_default() += 1;
-                }
-            }
+    let nodes = semantic.nodes();
+    for node in nodes.iter() {
+        let AstKind::CallExpression(call) = node.kind() else {
+            continue;
+        };
+        if !is_runtime_call(call) {
+            continue;
         }
-        Use::ChildValue => {
-            let nodes = semantic.nodes();
-            for symbols in bindings.values() {
-                for symbol in symbols {
-                    let mut count = 0;
-                    for reference in scoping.get_resolved_reference_ids(*symbol) {
-                        let at = scoping.get_reference(*reference).node_id();
-                        if is_direct_child(nodes, at, &is_runtime_call) {
-                            count += 1;
-                        }
-                    }
-                    used.insert(*symbol, count);
-                }
-            }
+        let Some(Expression::Identifier(first)) =
+            call.arguments.first().and_then(|a| a.as_expression())
+        else {
+            continue;
+        };
+        if let Some(symbol) = scoping.get_reference(first.reference_id()).symbol_id() {
+            *used.entry(symbol).or_default() += 1;
+        }
+    }
+    if matches!(only, Use::ChildValue) {
+        for symbol in bindings.values().flatten() {
+            let placed = scoping
+                .get_resolved_reference_ids(*symbol)
+                .iter()
+                .filter(|reference| {
+                    let at = scoping.get_reference(**reference).node_id();
+                    is_direct_child(nodes, at, &is_runtime_call)
+                })
+                .count();
+            *used.entry(*symbol).or_default() += placed;
         }
     }
     bindings

@@ -12,7 +12,10 @@ pub trait ProductModules: Sync {
     /// library, aliases and entries by which an import names a compiled-in module.
     fn components(&self) -> &'static ProductComponents;
 
-    /// The modules the product compiles in, each by the specifier it is imported by.
+    /// The modules the product compiles in, each by the specifier it is imported by. The module
+    /// `<package>/jsx-dev-runtime`, `package` that of [`ProductModules::components`], is the JSX
+    /// runtime: it makes the elements of a document and states what the host asks of them as the
+    /// global `__tcRuntime`.
     fn modules(&self) -> &'static [(&'static str, &'static str)];
 
     /// The product's design modules written in TSX, each by its specifier as transformed, or
