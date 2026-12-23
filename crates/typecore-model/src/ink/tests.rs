@@ -482,3 +482,95 @@ fn many_traces_each_under_the_cap_read_no_more_points_than_the_cap_allows() {
     let points: usize = read.iter().map(|t| t.points.len()).sum();
     assert!(points <= limit && points >= limit - 100, "{points}");
 }
+
+/// `doc(traces)` with a `T` channel of `units` after the others, `per` values a unit.
+fn doc_timed(units: &str, per: &str, traces: &str) -> String {
+    doc(traces)
+        .replacen(
+            "</inkml:traceFormat>",
+            &format!(r#"<inkml:channel name="T" type="integer" max="2.14748E9" units="{units}"/></inkml:traceFormat>"#),
+            1,
+        )
+        .replacen(
+            "</inkml:channelProperties>",
+            &format!(r#"<inkml:channelProperty channel="T" name="resolution" value="{per}" units="1/{units}"/></inkml:channelProperties>"#),
+            1,
+        )
+}
+
+#[test]
+fn the_points_of_a_recorded_stroke_carry_their_times_from_its_first_point() {
+    // The first points of a stroke PowerPoint 16.114 recorded: T is a value a millisecond.
+    let trace = r##"<inkml:trace contextRef="#ctx0" brushRef="#br0">3787 4035 24575 0,'43'10'0'3,"0"1"0"1,-1-1 0 0,1 0 0 0,0 0 0-1</inkml:trace>"##;
+    let xml = doc_timed("dev", "1", trace);
+    let read = read_timed_inkml(xml.as_bytes(), 100);
+    assert_eq!(read.len(), 1);
+    let (start, stroke) = &read[0];
+    assert!(xml[*start..].starts_with("<inkml:trace "), "{start}");
+    assert_eq!(stroke.times, [0, 3, 7, 11, 15, 18]);
+    assert_eq!(stroke.trace, read_inkml(xml.as_bytes(), 100)[0]);
+    // Two thousand values a second, not counted from 0 and once stepping back.
+    let trace = r##"<inkml:trace contextRef="#ctx0" brushRef="#br0">0 0 0 500,1 1 0 502,2 2 0 501,3 3 0 520</inkml:trace>"##;
+    let read = read_timed_inkml(doc_timed("s", "2000", trace).as_bytes(), 100);
+    assert_eq!(read[0].1.times, [0, 1, 1, 10]);
+}
+
+#[test]
+fn times_are_as_many_as_the_points_read_and_none_without_a_time_channel() {
+    let trace = r##"<inkml:trace contextRef="#ctx0" brushRef="#br0">0 0 0 0,1 1 0 4,2 2 0 8</inkml:trace>"##;
+    let xml = doc_timed("dev", "1", &trace.repeat(2));
+    let read = read_timed_inkml(xml.as_bytes(), 5);
+    let counts: Vec<(usize, usize)> = read
+        .iter()
+        .map(|(_, t)| (t.trace.points.len(), t.times.len()))
+        .collect();
+    assert_eq!(counts, [(3, 3), (2, 2)], "cut at the points asked for");
+    assert!(read[0].0 < read[1].0, "each at its own element");
+    let untimed =
+        doc(r##"<inkml:trace contextRef="#ctx0" brushRef="#br0">0 0 0,1 1 0</inkml:trace>"##);
+    assert!(
+        read_timed_inkml(untimed.as_bytes(), 100)[0]
+            .1
+            .times
+            .is_empty()
+    );
+    // A value no number of milliseconds holds ends at the most `u32` does.
+    let far = r##"<inkml:trace contextRef="#ctx0" brushRef="#br0">0 0 0 0,1 1 0 99999999999999999999</inkml:trace>"##;
+    let read = read_timed_inkml(doc_timed("dev", "1", far).as_bytes(), 100);
+    assert_eq!(read[0].1.times, [0, u32::MAX]);
+}
+
+#[test]
+fn written_times_read_back_the_same() {
+    let stroke = |times: &[u32]| TimedTrace {
+        trace: InkTrace {
+            brush: InkBrush::default(),
+            points: vec![
+                point(0.0, 0.0, None),
+                point(360.0, 360.0, None),
+                point(720.0, 0.0, None),
+            ],
+            at: None,
+        },
+        times: times.to_vec(),
+    };
+    let traces = [stroke(&[0, 4, 1200]), stroke(&[])];
+    let xml = write_timed_inkml(&traces);
+    assert!(
+        xml.contains(r#"<inkml:channel name="T" type="integer" max="2.14748E9" units="dev"/></inkml:traceFormat>"#),
+        "{xml}"
+    );
+    assert!(xml.contains(">0 0 0,1 1 4,2 0 1200</inkml:trace>"), "{xml}");
+    let read: Vec<TimedTrace> = read_timed_inkml(xml.as_bytes(), 100)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(read[0], traces[0]);
+    // A stroke with no times of its own is drawn whole at its start.
+    assert_eq!(read[1].times, [0, 0, 0]);
+    // No stroke with times writes what the untimed writer writes.
+    assert_eq!(
+        write_timed_inkml(&traces[1..]),
+        write_inkml(&[traces[1].trace.clone()])
+    );
+}

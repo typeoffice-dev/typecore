@@ -94,6 +94,49 @@ impl Context {
             _ => unit,
         }
     }
+
+    /// Milliseconds per value of a time channel: a channel in `s` counts seconds, any other
+    /// milliseconds (PowerPoint 16.114 writes the `T` of a recorded stroke in `dev`, one value a
+    /// millisecond); a resolution is that many values per unit.
+    fn ms_per_value(&self, index: usize) -> f64 {
+        let Some(channel) = self.channels.get(index) else {
+            return 1.0;
+        };
+        let unit = match channel.units.as_deref() {
+            Some("s") => 1000.0,
+            _ => 1.0,
+        };
+        match self.resolution.get(&channel.name) {
+            Some((per, _)) if *per > 0.0 && per.is_finite() => unit / per,
+            _ => unit,
+        }
+    }
+}
+
+/// The times of a trace's points as they are decoded: the milliseconds from the first point's
+/// time, none before the one before it.
+struct PointClock<'t> {
+    /// The channel the times are read from.
+    channel: usize,
+    /// Milliseconds per value of the channel.
+    scale: f64,
+    first: Option<f64>,
+    times: &'t mut Vec<u32>,
+}
+
+impl PointClock<'_> {
+    /// The time of the point whose channels hold `values`.
+    fn point(&mut self, values: &[f64]) {
+        let Some(at) = values.get(self.channel).map(|v| v * self.scale) else {
+            return;
+        };
+        let first = *self.first.get_or_insert(at);
+        let last = self.times.last().copied().unwrap_or(0);
+        // Whole milliseconds, held within `u32` by the clamp.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let ms = (at - first).round().clamp(0.0, f64::from(u32::MAX)) as u32;
+        self.times.push(ms.max(last));
+    }
 }
 
 /// The value mode of one channel in the trace grammar.
@@ -182,8 +225,14 @@ fn tokens(point: &str, limit: usize) -> Vec<(Option<Mode>, Option<f64>)> {
     out
 }
 
-/// The points of one trace's text under `ctx`, at most `budget` of them.
-pub(super) fn decode_trace(text: &str, ctx: &Context, budget: usize) -> Vec<InkPoint> {
+/// The points of one trace's text under `ctx`, at most `budget` of them, and into `times`, where
+/// it is given and the format has a `T` channel, the time of each.
+pub(super) fn decode_trace(
+    text: &str,
+    ctx: &Context,
+    budget: usize,
+    times: Option<&mut Vec<u32>>,
+) -> Vec<InkPoint> {
     let index = |name: &str| ctx.channels.iter().position(|c| c.name == name);
     let (Some(xi), Some(yi)) = (index("X"), index("Y")) else {
         return Vec::new();
@@ -197,6 +246,15 @@ pub(super) fn decode_trace(text: &str, ctx: &Context, budget: usize) -> Vec<InkP
         let max = c.max?;
         (max > min).then_some((min, max))
     });
+    let mut clock = index("T")
+        .filter(|channel| *channel < count)
+        .zip(times)
+        .map(|(channel, times)| PointClock {
+            channel,
+            scale: ctx.ms_per_value(channel),
+            first: None,
+            times,
+        });
 
     let mut modes = vec![Mode::Explicit; count];
     let mut values = vec![0.0f64; count];
@@ -242,6 +300,9 @@ pub(super) fn decode_trace(text: &str, ctx: &Context, budget: usize) -> Vec<InkP
             _ => None,
         };
         out.push(InkPoint { x, y, pressure });
+        if let Some(clock) = &mut clock {
+            clock.point(&values);
+        }
     }
     out
 }
