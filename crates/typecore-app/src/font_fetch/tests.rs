@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use egui::Context;
 
-use super::{FetchFailure, FontOrigin, FontPlace, FontTransport, GroupState};
+use super::{FetchFailure, FontOrigin, FontPlace, GroupState};
 use crate::font_store::FontStore;
 use typecore_apphost::app_data::Document;
+use typecore_apphost::fetch::{Transport, TransportFailure};
 
 /// The fetching the tests drive: nothing follows a fetch.
 type FontDownloads = super::FontDownloads<()>;
@@ -43,14 +44,18 @@ impl Recorder {
     }
 }
 
-impl FontTransport for Recorder {
-    fn get(&self, url: &str, part: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FetchFailure> {
+impl Transport for Recorder {
+    fn get(
+        &self,
+        url: &str,
+        part: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<bool, TransportFailure> {
         self.asked
             .lock()
             .expect("not poisoned")
             .push(url.to_string());
         let name = url.rsplit('/').next().unwrap_or_default();
-        let bytes = std::fs::read(self.dir.join(name)).map_err(|_| FetchFailure::Missing)?;
+        let bytes = std::fs::read(self.dir.join(name)).map_err(|_| TransportFailure::Missing)?;
         for chunk in bytes.chunks(1 << 20) {
             if let Some(gate) = &self.gate {
                 let deadline = Instant::now() + Duration::from_secs(20);
@@ -215,8 +220,12 @@ struct Overlap {
     peak: AtomicUsize,
 }
 
-impl FontTransport for Overlap {
-    fn get(&self, url: &str, part: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FetchFailure> {
+impl Transport for Overlap {
+    fn get(
+        &self,
+        url: &str,
+        part: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<bool, TransportFailure> {
         let now = self.open.fetch_add(1, Ordering::AcqRel) + 1;
         self.peak.fetch_max(now, Ordering::AcqRel);
         let end = self.inner.get(url, part);
@@ -237,7 +246,7 @@ fn chosen_groups_are_fetched_in_turn_one_at_a_time() {
     let store = FontStore::desktop(None, Some(scratch("in-turn"))).expect("the lock reads");
     let mut d = FontDownloads::default();
     d.set_store(store.clone());
-    d.set_transport(Arc::clone(&transport) as Arc<dyn FontTransport>);
+    d.set_transport(Arc::clone(&transport) as Arc<dyn Transport>);
     let mut origin = FontOrigin {
         mirror: Some("https://fonts.example.test/set/".to_string()),
     };
@@ -315,13 +324,13 @@ fn a_file_the_mirror_lacks_fails_the_group_and_the_retry_asks_again() {
         parts: AtomicUsize::new(0),
         gate: None,
     });
-    d.set_transport(Arc::clone(&empty) as Arc<dyn FontTransport>);
+    d.set_transport(Arc::clone(&empty) as Arc<dyn Transport>);
     let ctx = Context::default();
     d.fetch(["sans-sc"]);
     poll_until(&mut d, &ctx, |d| !d.busy());
     assert_eq!(d.failure(), Some(("sans-sc", FetchFailure::Missing)));
     assert!(!store.holds_group("sans-sc"));
-    d.set_transport(Arc::clone(&transport) as Arc<dyn FontTransport>);
+    d.set_transport(Arc::clone(&transport) as Arc<dyn Transport>);
     d.retry();
     assert_eq!(d.failure(), None);
     let arrived = poll_until(&mut d, &ctx, |d| !d.busy());

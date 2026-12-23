@@ -26,14 +26,14 @@ use crate::App;
 use crate::dispatch::DispatchCore;
 use crate::font_fetch::FetchFailure;
 use crate::font_fetch::FontPlace;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::font_fetch::FontTransport;
 use crate::font_fetch::{FontDownloads, fetch_reason};
 use crate::font_store::FontStore;
 use crate::hooks::AppHooks;
 use crate::hosts::ViewerDialog;
 use crate::keys;
 use crate::texts::AppTexts;
+#[cfg(not(target_arch = "wasm32"))]
+use typecore_apphost::fetch::Transport;
 use typecore_commands::Command as SharedCommand;
 use typecore_commands::CoreCommand;
 use typecore_look::widgets::FailedPage;
@@ -204,7 +204,7 @@ impl App {
 
     /// Fetches the groups the user confirms through `transport` (desktop).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_font_transport(&mut self, transport: Arc<dyn FontTransport>) {
+    pub fn set_font_transport(&mut self, transport: Arc<dyn Transport>) {
         self.font_downloads.set_transport(transport);
     }
 

@@ -7,7 +7,7 @@
 //! desktop in the app data's font folder, on the web in memory and the browser's storage.
 //!
 //! On the desktop a group is fetched on a job of the app's [`JobRunner`], through a
-//! [`FontTransport`] ([`HttpTransport`] over HTTPS), from the address the lock names for each
+//! [`Transport`] ([`typecore_apphost::fetch`]), from the address the lock names for each
 //! file or from the mirror the app data names ([`FontOrigin`]). On the web the page fetches the
 //! files beside it ([`FontDownloads::take_request`]) and reports back
 //! ([`FontDownloads::received`], [`FontDownloads::ended`]).
@@ -41,6 +41,8 @@ use crate::keys::{
     APP_REASON_DOWNLOAD, APP_REASON_DOWNLOAD_CORRUPT, APP_REASON_DOWNLOAD_MISSING, APP_REASON_WRITE,
 };
 use typecore_apphost::app_data::Document;
+#[cfg(not(target_arch = "wasm32"))]
+use typecore_apphost::fetch::{Transport, TransportFailure};
 use typecore_apphost::identity::AppIdentity;
 #[cfg(not(target_arch = "wasm32"))]
 use typecore_apphost::jobs::JobControl;
@@ -63,6 +65,16 @@ pub enum FetchFailure {
     Corrupt,
     /// The fetched file could not be kept.
     Write,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl From<TransportFailure> for FetchFailure {
+    fn from(failure: TransportFailure) -> Self {
+        match failure {
+            TransportFailure::Missing => FetchFailure::Missing,
+            TransportFailure::Network => FetchFailure::Network,
+        }
+    }
 }
 
 /// Where the desktop fetches the groups from: the address `fonts.lock` names for each file, or
@@ -215,70 +227,6 @@ impl FontPlace {
     }
 }
 
-/// Fetches a file's bytes on the desktop.
-#[cfg(not(target_arch = "wasm32"))]
-pub trait FontTransport: Send + Sync {
-    /// Fetches `url`, handing each part of the body to `part` as it comes, which answers
-    /// whether to go on. Answers whether the body was read to its end.
-    ///
-    /// # Errors
-    ///
-    /// [`FetchFailure::Missing`] when the server has no such file, [`FetchFailure::Network`]
-    /// when the request or the read failed.
-    fn get(&self, url: &str, part: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FetchFailure>;
-}
-
-/// The desktop's transport: HTTPS through `ureq`.
-#[cfg(not(target_arch = "wasm32"))]
-pub struct HttpTransport {
-    agent: ureq::Agent,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl HttpTransport {
-    /// A transport whose requests name the app by `user_agent` (`<app>/<version>`).
-    #[must_use]
-    pub fn new(user_agent: &str) -> Self {
-        let config = ureq::Agent::config_builder()
-            .user_agent(user_agent)
-            .timeout_connect(Some(std::time::Duration::from_secs(20)))
-            .build();
-        HttpTransport {
-            agent: config.into(),
-        }
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl FontTransport for HttpTransport {
-    fn get(&self, url: &str, part: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, FetchFailure> {
-        use std::io::Read;
-
-        let response = self.agent.get(url).call().map_err(|e| match e {
-            ureq::Error::StatusCode(404) => FetchFailure::Missing,
-            other => {
-                log::warn!("a font file could not be fetched from {url}: {other}");
-                FetchFailure::Network
-            }
-        })?;
-        let mut body = response.into_body();
-        let mut reader = body.as_reader();
-        let mut buffer = vec![0_u8; 64 * 1024];
-        loop {
-            let read = reader.read(&mut buffer).map_err(|e| {
-                log::warn!("a font file from {url} could not be read: {e}");
-                FetchFailure::Network
-            })?;
-            if read == 0 {
-                return Ok(true);
-            }
-            if !part(&buffer[..read]) {
-                return Ok(false);
-            }
-        }
-    }
-}
-
 /// A group's state as 설정 › 글꼴 lists it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GroupState {
@@ -343,7 +291,7 @@ pub struct FontDownloads<A> {
     store: Option<FontStore>,
     origin: FontOrigin,
     #[cfg(not(target_arch = "wasm32"))]
-    transport: Option<Arc<dyn FontTransport>>,
+    transport: Option<Arc<dyn Transport>>,
     #[cfg(not(target_arch = "wasm32"))]
     jobs: Option<JobRunner<(), FetchFailure>>,
     queue: VecDeque<String>,
@@ -407,7 +355,7 @@ impl<A: Copy> FontDownloads<A> {
 
     /// Fetches through `transport` (desktop).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_transport(&mut self, transport: Arc<dyn FontTransport>) {
+    pub fn set_transport(&mut self, transport: Arc<dyn Transport>) {
         self.transport = Some(transport);
     }
 
@@ -776,7 +724,7 @@ impl<A: Copy> FontDownloads<A> {
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch_group(
     store: FontStore,
-    transport: Arc<dyn FontTransport>,
+    transport: Arc<dyn Transport>,
     files: Vec<AppFontFile>,
     urls: Vec<String>,
 ) -> impl FnOnce(&JobControl) -> Result<(), FetchFailure> + Send + 'static {

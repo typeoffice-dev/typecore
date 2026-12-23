@@ -52,7 +52,7 @@ TypeSlides에 남는 것: PresentationML 스키마와 `Deck`, 레이아웃과 �
 | `typecore-text` | 문단 배치, 줄바꿈, 캐럿, 선택, 자동 맞춤, 테마만 읽는 DrawingML 텍스트 속성 |
 | `typecore-render` | DrawingML 그리기: 채우기, 효과, 3차원, 기하, 도형 · 그림 · 연결선 · 차트 · 텍스트 · SmartArt · 잉크 그리기, 요소 상자 |
 | `typecore-registry`, `typecore-author`, `typecore-script`, `typecore-doc`, `typecore-lang`, `typecore-lsp` | 컴포넌트 기계 장치, 원문 변환과 출처, JS 실행, 평가와 빌드의 기억, 작성 지원 질의, 언어 서버 |
-| `typecore-l10n`, `typecore-l10n-build`, `typecore-about-build`, `typecore-compose`, `typecore-apphost` | 화면 문구, 정보 생성, 입력기 조합, 앱 자료와 긴 작업 |
+| `typecore-l10n`, `typecore-l10n-build`, `typecore-about-build`, `typecore-compose`, `typecore-apphost` | 화면 문구, 정보 생성, 입력기 조합, 앱 자료와 긴 작업과 파일 내려받기 |
 | `typecore-session`, `typecore-canvas`, `typecore-look`, `typecore-panels` | 세션, 캔버스, 공용 위젯과 토큰, 공용 패널 |
 | `typecore-commands` | 명령 표의 행, 명령, 입력, 메뉴 타입 |
 | `typecore-app`, `typecore-embed`, `typecore-desktop`, `typecore-web` | 앱의 호스트와 열기 흐름, 웹 임베드 프로토콜, 데스크톱 셸과 창 호스트(제품은 자기 타입에 `DesktopProduct`를 구현한다, [typecore-document-build.md](typecore-document-build.md) 「앱과 제품」), 웹 셸 |
