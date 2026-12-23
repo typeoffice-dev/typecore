@@ -44,7 +44,10 @@ pub use config::{
     Kept, ProfilePaths, ReviewSettings, profiles, read_config, variables_findings, variables_module,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use confine::{read_deck_file, remove_deck_file, write_by_rename, write_deck_file};
+pub use confine::{
+    FolderStanding, folder_standing, read_deck_file, remove_deck_file, write_by_rename,
+    write_deck_file,
+};
 pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
 pub use faces::{
