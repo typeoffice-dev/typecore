@@ -7,6 +7,7 @@
 //! files therefore wrap the same words at the same places on every
 //! platform.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -20,7 +21,7 @@ use crate::font_resolver::{
     BufferFontResolver, FontVariantResolver, LastResortResolver, standard_resolver_chain,
     standard_resolver_chain_reporting,
 };
-use crate::mapping::{FontMapping, default_font_mapping};
+use crate::mapping::{FontMapping, shared_font_mapping};
 use crate::opentype::{FontError, FontFace};
 use crate::text_measurer::OpentypeTextMeasurer;
 
@@ -105,7 +106,7 @@ pub fn deck_resolver_parsed(
     let deck = DocumentFontResolver::new(keyed_parsed(fonts), Arc::clone(app)).with_report(report);
     let chain = standard_resolver_chain_reporting(
         deck,
-        default_font_mapping(),
+        Cow::Borrowed(shared_font_mapping()),
         CjkPlatform::MacOs,
         Arc::clone(report),
     );
@@ -303,7 +304,7 @@ pub fn font_set_measurer_reporting(
 ) -> Result<OpentypeTextMeasurer, FontError> {
     let chain = standard_resolver_chain_reporting(
         keyed_buffer(fonts)?,
-        FontMapping::new(),
+        Cow::Owned(FontMapping::new()),
         CjkPlatform::Other,
         Arc::clone(report),
     );

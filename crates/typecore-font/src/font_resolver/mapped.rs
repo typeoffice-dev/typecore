@@ -14,7 +14,7 @@ use super::*;
 /// stable resolution contract (KDD-20).
 pub(crate) struct MappedFontResolver<R: FontResolver> {
     inner: R,
-    mapping: FontMapping,
+    mapping: Cow<'static, FontMapping>,
     report: Option<Arc<FontReport>>,
 }
 
@@ -22,7 +22,7 @@ impl<R: FontResolver> MappedFontResolver<R> {
     /// Wraps `inner` with `mapping`. Pass
     /// [`crate::mapping::default_font_mapping`] for the standard PPTX
     /// → OSS replacement table.
-    pub(crate) fn new(inner: R, mapping: FontMapping) -> Self {
+    pub(crate) fn new(inner: R, mapping: Cow<'static, FontMapping>) -> Self {
         Self {
             inner,
             mapping,

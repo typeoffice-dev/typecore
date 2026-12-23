@@ -20,12 +20,6 @@ static NOTO_SERIF_SC: OnceLock<FontMetrics> = OnceLock::new();
 static NOTO_SANS_TC: OnceLock<FontMetrics> = OnceLock::new();
 static NOTO_SERIF_TC: OnceLock<FontMetrics> = OnceLock::new();
 
-static CACHED_MAPPING: OnceLock<FontMapping> = OnceLock::new();
-
-pub(super) fn cached_mapping() -> &'static FontMapping {
-    CACHED_MAPPING.get_or_init(default_font_mapping)
-}
-
 pub(super) fn carlito() -> &'static FontMetrics {
     CARLITO.get_or_init(build_carlito)
 }

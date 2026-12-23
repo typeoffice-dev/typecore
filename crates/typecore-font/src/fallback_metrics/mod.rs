@@ -49,7 +49,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use crate::extracted_metrics::extracted_face;
-use crate::mapping::{FontMapping, default_font_mapping, get_mapped_font};
+use crate::mapping::{get_mapped_font, shared_font_mapping};
 
 mod accessors;
 mod carlito;
@@ -140,7 +140,7 @@ pub fn get_font_metrics(font_family: &str) -> Option<&'static FontMetrics> {
     if let Some(m) = metrics_for_oss_name(font_family) {
         return Some(m);
     }
-    let mapped = get_mapped_font(font_family, cached_mapping())?;
+    let mapped = get_mapped_font(font_family, shared_font_mapping())?;
     metrics_for_oss_name(&mapped)
 }
 

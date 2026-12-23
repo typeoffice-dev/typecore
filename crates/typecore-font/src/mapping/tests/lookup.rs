@@ -1,5 +1,7 @@
 //! Tests of user overrides, case-insensitive lookup, full-width normalization and the default table.
 
+use std::ptr;
+
 use super::*;
 
 // -- create_font_mapping --------------------------------------------------
@@ -114,4 +116,10 @@ fn default_table_runtime_matches_const_size() {
     // Sanity: BTreeMap has the same number of entries as the const
     // (since we just verified no dup keys, runtime size must match).
     assert_eq!(default_font_mapping().len(), DEFAULT_FONT_MAPPING.len());
+}
+
+#[test]
+fn the_shared_table_is_the_default_one_made_once() {
+    assert_eq!(*shared_font_mapping(), default_font_mapping());
+    assert!(ptr::eq(shared_font_mapping(), shared_font_mapping()));
 }

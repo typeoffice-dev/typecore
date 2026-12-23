@@ -69,7 +69,7 @@ fn buffer_resolver_from_entries_empty() {
 fn mapped_resolver_consults_inner_with_original_first() {
     let inner = TrackingResolver::new(&["Carlito"]);
     let mapping = crate::mapping::default_font_mapping();
-    let resolver = MappedFontResolver::new(&inner, mapping);
+    let resolver = MappedFontResolver::new(&inner, Cow::Owned(mapping));
     let _ = resolver.resolve("Calibri");
     let calls = inner.calls();
     // First call uses the original name.
@@ -85,7 +85,7 @@ fn mapped_resolver_skips_mapping_lookup_when_inner_hit() {
     // a single call.
     let inner = TrackingResolver::new(&[]);
     let mapping = FontMapping::new(); // empty mapping
-    let resolver = MappedFontResolver::new(&inner, mapping);
+    let resolver = MappedFontResolver::new(&inner, Cow::Owned(mapping));
     let _ = resolver.resolve("Some Custom Font");
     let calls = inner.calls();
     assert_eq!(calls, vec!["Some Custom Font".to_string()]);
