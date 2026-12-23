@@ -1,7 +1,8 @@
 //! Source edits stated by what they do to the document's code rather than by range: put an
 //! element at a place among a parent's children or move it there, add, remove and reorder
 //! the elements of an array literal, rename a binding with its uses, make a function
-//! component of selected JSX, and give the document a document variable.
+//! component of selected JSX, and give the document a document variable; and the same of a
+//! JSON file kept beside the sources ([`JsonText`]).
 //!
 //! Every operation answers [`Patch`]es: byte ranges of the files as they are and the text
 //! that replaces each. A patch covers only what the operation changes, so the formatting
@@ -13,6 +14,7 @@ mod children;
 mod component;
 mod imports;
 mod items;
+mod json;
 mod key;
 mod rename;
 mod variable;
@@ -38,6 +40,7 @@ pub use children::{insert_child, is_child, move_element, move_written, written_c
 pub use component::{Checked, DesignParam, DesignParts, design_parts, make_component};
 pub use imports::{import_name, relative_specifier};
 pub use items::{ListItem, items_written};
+pub use json::{JsonStep, JsonText, json_path};
 pub use key::{ElementKey, ensure_element_key};
 pub use rename::{
     Occurrence, OccurrenceKind, exported_at, imported_specifiers, references, references_among,
