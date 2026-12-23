@@ -176,7 +176,7 @@ pub trait ProductInputs: Send + Sync + 'static {
 
 /// What a product keeps between builds of its units, behind the memo, with the work only it
 /// counts.
-pub trait PartMemo: Any {
+pub trait PartMemo: Any + Send {
     /// The units it holds, for the memory bound.
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;
@@ -187,6 +187,9 @@ pub trait PartMemo: Any {
     fn begin_build(&mut self);
     /// A file the product's step reads, other than a module, changed.
     fn inputs_changed(&mut self);
+    /// A memo of its own that holds what this one holds of its last build, for the builds of a
+    /// copy of the document.
+    fn fork(&self) -> Box<dyn PartMemo>;
 }
 
 /// The work of the product's step, in units.
@@ -212,6 +215,13 @@ pub struct PartWork {
 단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
 있다.
 
+문서의 파일 하나만 바꾼 사본을 문서와 나란히 빌드할 때(데이터 행의 값을 넣어 보는 미리 보기)는 `Memo::fork`로 만든 기억을 쓴다. 이 기억은
+문서의 마지막 빌드에서 시작한다. 바뀐 파일을 알려 주면 첫 빌드부터 그 파일을 읽는 빌드 단위만 빌드하고, 나머지 빌드 단위와 변환한 모듈,
+글꼴 면, 데이터 파일은 문서의 기억과 공유한다. 평가 엔진은 새로 시작하므로 첫 빌드는 모듈을 모두 한 번 실행한다. 사본을 만드는 비용은 모듈과
+빌드 단위의 수에 비례하고, 사본을 열 때 한 번만 든다. 그 뒤 두 기억의 빌드는 서로 영향을 주지 않는다. 제품은 `PartMemo::fork`로 빌드 단위의
+기억을 이어 준다. 보정 그림은 `Bakes::fork`로 이어받는다. 문서가 계산을 미룬 그림은 사본에서도 임시 그림이고, 문서가 계산을 마치면 사본의 다음
+빌드가 그 결과를 가져온다.
+
 글꼴 해석 체인은 `typecore_doc::text_resolver(source, files, app, faces, report)`가 만든다. 순서는 문서 폴더의 `fonts/` 글꼴, 문서
 패키지에 포함된 글꼴, 앱 글꼴 세트다. 같은 이름의 글꼴이 둘이면 뒤의 것을 쓰므로 포함된 글꼴이 폴더의 글꼴보다 우선한다. 패키지의 어느 파트가
 포함된 글꼴인지와 파트 바이트를 글꼴로 읽는 규칙은 제품이 `EmbeddedSource::embedded(&mut DocumentFaces) -> Embedded`로 답한다(TypeSlides:
@@ -225,10 +235,9 @@ pub struct PartWork {
 일은 `select`가 한다. 타입 매개변수는 변형 모듈과 설정, 제품 안에만 있다. 세션, 패널, 뷰어와 작성 지원 질의는 축마다 옵션의 아이디와 이름만 담은
 `VariantChoices`(`VariantSettings::choices()`)를 받고, 세션은 설정이 바뀔 때만 이것을 새로 만들고, 같으면 이전 `Arc`를 그대로 쓴다. `ProductInputs::overlays`는 제품의 `PartMemo`가 보관한 설정의 `variants`로 공유 `apply`를 호출한다. 표는 정적이고
 `apply`는 `Memo`가 이미 읽은 설정을 빌려 읽으므로 편집 하나에 더하는 일은 없다.
-빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 빌드하는
-스레드에서 `Memo`와 함께 있으므로 `Send`를 요구하지 않는다. TypeSlides의 배치 기억은 배치 계획을 `Rc`로 공유하고, `Memo`의 평가 엔진도
-다른 스레드로 보내지 않는다. `Work`의 빌드 단위 항목은 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은
-제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
+빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 `Send`이므로
+`Memo`는 첫 빌드를 하는 스레드에서 문서를 여는 스레드로, 사본의 빌드는 그 빌드를 맡은 스레드로 옮길 수 있다. `Work`의 빌드 단위 항목은
+`PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은 제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
 `DocError::Product(Arc<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
 `diagnostics`(기본은 빈 목록), 원래 타입으로 다시 읽는 `as_any`, 같은 입력의 빌드가 다시 같은 오류로 실패하는지 판정하는 `kept`(기본은
 거짓)를 더한다. `Memo`는 모델 오류와 `kept`가 참인 제품 오류를 마지막 빌드 결과로 보관하고, 같은 입력의 빌드에 그 오류를 다시
@@ -290,7 +299,7 @@ pub enum Event<P> {
 }
 ```
 
-스냅샷은 빌드 결과(`Built`)를 담지 않는다. `Built`의 `LayoutPlan`은 파트 계획을 `Rc`로 쥐어 `Send`도 `Sync`도 아니므로, 세션 스레드가 화면 스레드로 보내는 스냅샷은 `Arc<Built>`로 빌드를 공유할 수 없다. 빌드마다 복제하면 진단과 데이터까지 복사하므로 편집 한 번에 드는 일이 문서 크기에 비례해 는다. 그래서 스냅샷은 그 빌드의 사이트(`Arc<Sites>`)와 제품이 만든 부분(`product`: TypeSlides는 덱과 슬라이드 키)을 담는다.
+스냅샷은 빌드 결과(`Built`)를 담지 않는다. 빌드마다 복제하면 진단과 데이터까지 복사하므로 편집 한 번에 드는 일이 문서 크기에 비례해 는다. 그래서 스냅샷은 그 빌드의 사이트(`Arc<Sites>`)와 제품이 만든 부분(`product`: TypeSlides는 덱과 슬라이드 키)을 담는다.
 
 TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `SessionThread::run(id, Job)`으로 보내는 작업이고, 세션은 그 결과를
 `Event::Product`로 보고한다.
@@ -300,6 +309,39 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 함께 읽는다. 빌드했으면 작업의 성공 여부와 관계없이 그 빌드의 스냅샷(`Event::Built`)을 한 번 보내고, 빌드하지 않았으면 보내지
 않는다. 작업 중의 빌드 진행은 스레드가 쥔 `BuildProgress`에 기록되므로(`Session::follow_builds`), 첫 빌드와 같은
 `SessionThread::build_state`로 읽는다.
+
+세션은 파일 하나를 바꾼 읽기 전용 빌드를 만든다.
+
+```rust
+impl Session {
+    /// A preview of the session's files with the module at `module_path` holding `text`, built
+    /// in the variant `selection`.
+    pub fn preview_row(&self, module_path: &str, text: Vec<u8>, selection: VariantSelection)
+        -> Result<PreviewBuild, DocError>;
+    /// The same with its first build left to make, in steps or on another thread.
+    pub fn preview_row_unbuilt(&self, module_path: &str, text: Vec<u8>,
+        selection: VariantSelection) -> PreviewBuild;
+}
+
+impl PreviewBuild {
+    /// Shows `text` in the module's place over the files `live` holds now: one build of what
+    /// changed since the last one.
+    pub fn show(&mut self, live: &Session, text: Vec<u8>) -> Result<(), &DocError>;
+    /// The two halves of `show`: what changed taken with nothing built, and the build in steps.
+    pub fn set(&mut self, live: &Session, text: Vec<u8>);
+    pub async fn build(&mut self) -> Result<(), &DocError>;
+    /// The preview with its first build made.
+    pub async fn built(self) -> Result<PreviewBuild, DocError>;
+    /// Whether the files of `live` changed since the preview took them.
+    pub fn is_stale(&self, live: &Session) -> bool;
+    pub fn snapshot<P>(&mut self, describe: fn(&DocError) -> P) -> Snapshot<P>;
+}
+```
+
+`PreviewBuild`는 보기만 하는 세션 하나를 갖는다. 그래서 창은 문서와 같은 `Snapshot`을 받아 문서와 같은 캔버스와 목록으로 그린다. 첫 스냅샷의
+`drawn_changes`는 문서의 빌드와 다른 빌드 단위이고, 다음부터는 앞 미리 보기와 다른 빌드 단위다. 미리 보기는 세션의 파일, 실행 취소 기록, 빌드를
+바꾸지 않는다. 미리 보기가 열린 동안의 편집은 문서만 빌드한다. 미리 보기는 세션의 파일 변경 기록으로 뒤처졌는지 판정하고, 다시 보일 때 그동안 바뀐
+파일을 가져와 한 번 빌드한다. 파일은 세션과 같은 저장소를 쓰고 모듈 원문만 한 벌 더 보관하며, 모두 미리 보기를 닫을 때 놓는다.
 
 빌드한 문서의 검사(`typecore-lang`의 `Checker`)도 나누어 실행할 수 있다. 빌드 단위를 읽는 제품의 검사 단계(`CheckSource::begin`,
 `ProductCheck::terms`)는 future를 돌려주고, 이 future는 빌드 단위를 읽는 사이마다 `Pending`을 돌려주어 다음 단계를 언제 실행할지

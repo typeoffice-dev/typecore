@@ -34,6 +34,11 @@
 //! decoding the original again. The two functions are the ones a build makes its own with, so
 //! the picture taken is the picture the build would make, byte for byte.
 //!
+//! **A copy of the document beside it.** The builds of a copy (a data row's values shown in the
+//! document) take their pictures through a fork ([`Bakes::fork`]), which keeps to what these do:
+//! where these put a computation off, the fork shows the provisional picture made for it and
+//! computes nothing, and takes the picture once these have computed it.
+//!
 //! **An original that cannot be read.** A computation whose original cannot be read counts as
 //! landed like a failed one, and the builds after it report the picture as not made without
 //! reading the original again, until an owner says a file changed
@@ -69,6 +74,7 @@ type Key = (AssetId, Corrections);
 /// What one computation made: the picture's identity and length, its bytes while some store
 /// holds them, the bytes held here while they fit the budget, the last build that named it and
 /// when it was last used.
+#[derive(Clone)]
 struct Entry {
     id: AssetId,
     len: usize,
@@ -138,6 +144,8 @@ struct Cache {
     held: usize,
     /// The most bytes the entries hold beside the one used last.
     budget: usize,
+    /// The bakes these were forked from, asked for each picture these hold nothing of.
+    from: Option<Bakes>,
 }
 
 impl Default for Cache {
@@ -157,11 +165,19 @@ impl Default for Cache {
             clock: 0,
             held: 0,
             budget: BAKE_BUDGET,
+            from: None,
         }
     }
 }
 
 impl Cache {
+    /// Whether the picture of `key` was computed or failed, so no build computes it.
+    fn knows(&self, key: &Key) -> bool {
+        self.entries.contains_key(key)
+            || self.failed.contains_key(key)
+            || self.unreadable.contains_key(key)
+    }
+
     /// The picture of `key` was computed or failed: its provisional picture goes, and a build
     /// that put it off is told it has landed.
     fn land(&mut self, key: &Key) {
@@ -303,6 +319,77 @@ impl Bakes {
         }
     }
 
+    /// Bakes of their own for the builds of a copy of the document beside it: they put off what
+    /// these put off, and take from these each picture they hold nothing of, the computed one or
+    /// the provisional one shown until it is, whose bytes both share. What they put off is no
+    /// one's to compute ([`Bakes::take_pending`] answers nothing): these have it computed.
+    /// Nothing the copy's builds compute, put off or drop reaches these.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        let fork = {
+            let cache = self.lock();
+            Cache {
+                deferred: cache.deferred,
+                landed: cache.landed,
+                budget: cache.budget,
+                from: Some(self.clone()),
+                ..Cache::default()
+            }
+        };
+        Self {
+            cache: Arc::new(Mutex::new(fork)),
+        }
+    }
+
+    /// Takes what the bakes these were forked from hold of `key`'s picture, where these know
+    /// nothing of it: the computed picture or why it failed, else its provisional picture.
+    fn learn(&self, key: &Key) {
+        let from = {
+            let cache = self.lock();
+            match &cache.from {
+                Some(from) if !cache.knows(key) => from.clone(),
+                _ => return,
+            }
+        };
+        // One lock at a time: the builds of the document beside take pictures meanwhile.
+        let (entry, failed, unreadable, provisional) = {
+            let cache = from.lock();
+            (
+                cache.entries.get(key).cloned(),
+                cache.failed.get(key).map(|(why, _)| why.clone()),
+                cache.unreadable.get(key).map(|(why, _)| why.clone()),
+                cache.provisional.get(key).map(|(b, _)| Arc::clone(b)),
+            )
+        };
+        let mut cache = self.lock();
+        let build = cache.build;
+        if let Some(entry) = entry {
+            let bytes = entry.held.clone().or_else(|| entry.bytes.upgrade());
+            let used = cache.tick();
+            cache.entries.insert(
+                *key,
+                Entry {
+                    held: None,
+                    named: build,
+                    used,
+                    ..entry
+                },
+            );
+            if let Some(bytes) = bytes {
+                cache.hold(key, &bytes);
+            }
+            cache.land(key);
+        } else if let Some(why) = failed {
+            cache.failed.insert(*key, (why, build));
+            cache.land(key);
+        } else if let Some(why) = unreadable {
+            cache.unreadable.insert(*key, (why, build));
+            cache.land(key);
+        } else if let Some(bytes) = provisional {
+            cache.provisional.entry(*key).or_insert((bytes, build));
+        }
+    }
+
     /// Makes the builds from now on put a provisional picture in place of each picture they
     /// would compute and record it as a [`PendingBake`] (`true`), or compute it (`false`, the
     /// default).
@@ -380,6 +467,7 @@ impl Bakes {
         read: impl FnOnce() -> Result<B, AssetError>,
     ) -> Result<Baked, BakeError> {
         let key = (original, *corrections);
+        self.learn(&key);
         {
             let mut cache = self.lock();
             let build = cache.build;
@@ -461,11 +549,9 @@ impl Bakes {
     /// Whether a build would compute the picture of `original` and `corrections`: no
     /// computation of it is remembered, done or failed.
     fn unknown(&self, original: AssetId, corrections: &Corrections) -> bool {
-        let cache = self.lock();
         let key = (original, *corrections);
-        !cache.entries.contains_key(&key)
-            && !cache.failed.contains_key(&key)
-            && !cache.unreadable.contains_key(&key)
+        self.learn(&key);
+        !self.lock().knows(&key)
     }
 
     /// The picture a deferred build shows in place of the one it puts off: the original
@@ -510,9 +596,13 @@ impl Bakes {
         Ok(png)
     }
 
-    /// Records `pending` once.
+    /// Records `pending` once; a fork records nothing, as the bakes it was forked from have
+    /// the picture computed.
     fn defer(&self, pending: PendingBake) {
         let mut cache = self.lock();
+        if cache.from.is_some() {
+            return;
+        }
         let key = (pending.id, pending.corrections);
         if !cache.pending.iter().any(|p| (p.id, p.corrections) == key) {
             cache.pending.push(pending);
@@ -805,5 +895,58 @@ mod tests {
         roomy.begin();
         roomy.finish();
         assert_eq!((roomy.held(), roomy.held_bytes()), (0, 0));
+    }
+
+    /// A fork takes a computed picture and the provisional one of a computation put off without
+    /// making either, takes the picture put off once it is computed, and leaves the bakes it came
+    /// from as they were.
+    #[test]
+    fn a_fork_takes_the_pictures_made_and_gives_nothing_back() {
+        let bakes = Bakes::default();
+        let original = AssetId::of(&PIXEL);
+        let bright = |brightness| Corrections {
+            brightness,
+            ..Corrections::NEUTRAL
+        };
+        let (made, put_off, own) = (bright(20_000), bright(40_000), bright(60_000));
+        bakes.begin();
+        let first = bakes.bake(original, &made, read).unwrap();
+        bakes.set_deferred(true);
+        let shown = bakes.provisional(original, &put_off, read).unwrap();
+        bakes.finish();
+        let before = (bakes.computed(), bakes.previewed(), bakes.landed());
+
+        let fork = bakes.fork();
+        fork.begin();
+        assert!(!fork.unknown(original, &made));
+        let taken = fork.bake(original, &made, read).unwrap();
+        assert_eq!((taken.id, taken.len), (first.id, first.len));
+        assert!(fork.unknown(original, &put_off), "put off there and here");
+        let provisional = fork.provisional(original, &put_off, read).unwrap();
+        assert!(Arc::ptr_eq(&provisional, &shown), "the same bytes");
+        assert!(fork.unknown(original, &own));
+        fork.provisional(original, &own, read).unwrap();
+        fork.defer(PendingBake {
+            original: Assets::default(),
+            path: "pixel.png".into(),
+            id: original,
+            corrections: own,
+            bakes: fork.clone(),
+        });
+        assert!(fork.take_pending().is_empty(), "it computes none");
+        fork.finish();
+        assert_eq!((fork.computed(), fork.previewed()), (0, 1), "its own alone");
+        assert_eq!(
+            (bakes.computed(), bakes.previewed(), bakes.landed()),
+            before
+        );
+        assert!(bakes.unknown(original, &own) && bakes.held() == 1);
+
+        // Computed there, taken here by the next build.
+        bakes.bake(original, &put_off, read).unwrap();
+        fork.begin();
+        assert!(!fork.unknown(original, &put_off));
+        fork.finish();
+        assert_eq!(fork.computed(), 0);
     }
 }

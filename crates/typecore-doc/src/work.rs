@@ -21,6 +21,11 @@ pub trait PartMemo: Any + Send {
     /// A file the product's step reads, other than a module, changed: nothing it keeps of a
     /// unit's layout is taken again.
     fn inputs_changed(&mut self);
+    /// A memo of its own that holds what this one holds of its last build, for the builds of a
+    /// copy of the document ([`Memo::fork`](crate::Memo::fork)): the units are shared, and a build
+    /// through either leaves the other as it is. Its corrected pictures are a fork of this
+    /// one's ([`Bakes::fork`]).
+    fn fork(&self) -> Box<dyn PartMemo>;
 }
 
 /// The work of the product's step, in units.

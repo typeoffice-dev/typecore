@@ -124,6 +124,17 @@ pub struct DocumentFaces {
 }
 
 impl DocumentFaces {
+    /// Faces of its own that hold what these hold, each parsed font shared, and have parsed
+    /// nothing yet.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        DocumentFaces {
+            parsed: self.parsed.clone(),
+            embedded: self.embedded.clone(),
+            parses: 0,
+        }
+    }
+
     /// The folder's fonts, in path order, and the files under `fonts/` with a font extension
     /// that hold no font, from what is kept where the content is unchanged.
     pub fn faces(

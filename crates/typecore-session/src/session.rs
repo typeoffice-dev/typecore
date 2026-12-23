@@ -56,6 +56,7 @@ mod draft;
 mod file_log;
 mod kept;
 mod preview;
+mod preview_build;
 mod source_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod spare;
@@ -63,6 +64,7 @@ pub use baking::BAKE_THREADS;
 #[cfg(not(target_arch = "wasm32"))]
 use baking::Baking;
 pub use preview::{Completed, Completion};
+pub use preview_build::PreviewBuild;
 #[cfg(not(target_arch = "wasm32"))]
 mod waiver;
 

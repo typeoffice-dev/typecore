@@ -131,7 +131,7 @@ pub struct EvalWork {
 /// packages, with what the transforms so far did.
 pub struct TransformCache {
     components: &'static ProductComponents,
-    held: BTreeMap<String, Transformed>,
+    held: BTreeMap<String, Arc<Transformed>>,
     /// The data references of the modules held that write any, by path.
     sites: BTreeMap<String, Arc<DataSites>>,
     /// The modules held that can write state another module's evaluation reads.
@@ -148,6 +148,19 @@ impl TransformCache {
             held: BTreeMap::new(),
             sites: BTreeMap::new(),
             stateful: 0,
+            work: EvalWork::default(),
+        }
+    }
+
+    /// A cache of its own that holds the transforms this one holds, shared, and has done nothing
+    /// yet.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        TransformCache {
+            components: self.components,
+            held: self.held.clone(),
+            sites: self.sites.clone(),
+            stateful: self.stateful,
             work: EvalWork::default(),
         }
     }
@@ -256,7 +269,7 @@ impl TransformCache {
         if !made.sites.is_empty() {
             self.sites.insert(path.to_string(), Arc::clone(&made.sites));
         }
-        self.held.insert(path.to_string(), made);
+        self.held.insert(path.to_string(), Arc::new(made));
         Ok(js)
     }
 
@@ -273,7 +286,7 @@ impl TransformCache {
     /// The transform held of the module at `path`.
     #[must_use]
     pub fn get(&self, path: &str) -> Option<&Transformed> {
-        self.held.get(path)
+        self.held.get(path).map(|t| &**t)
     }
 
     /// Whether no module held can write state another module's evaluation reads, so an
@@ -291,7 +304,7 @@ impl TransformCache {
 
     /// Every transform held, by module path.
     pub fn iter(&self) -> impl Iterator<Item = (&String, &Transformed)> {
-        self.held.iter()
+        self.held.iter().map(|(path, t)| (path, &**t))
     }
 
     /// The transforms held.
