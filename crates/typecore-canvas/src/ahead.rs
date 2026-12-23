@@ -215,7 +215,7 @@ pub struct TaskLanded {
 }
 
 /// The pages a source draws, shared with the drawing threads.
-pub type Source<D> = Arc<dyn PageSource<Drawing = D>>;
+pub type Source<D> = Arc<dyn PageSource<Drawing = D> + Send + Sync>;
 
 /// What a drawing thread is handed.
 #[cfg(not(target_arch = "wasm32"))]

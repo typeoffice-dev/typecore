@@ -146,7 +146,11 @@ pub trait CheckSource {
 }
 
 /// What a product keeps between the checks of one document, read back by its own type.
-pub trait ProductChecks: CheckSource + Any + Send {
+///
+/// It moves between threads with the owner of the checks, which asks `Send` of the object
+/// ([`crate::Caches`]) and not of this trait: the compiler proves a supertrait for each entry of
+/// a type's method table, and a product's state reaches every type of its model.
+pub trait ProductChecks: CheckSource + Any {
     fn as_any(&self) -> &dyn Any;
     fn as_any_mut(&mut self) -> &mut dyn Any;
     /// Drops what a change of a file beside the modules, or another variant selection, can

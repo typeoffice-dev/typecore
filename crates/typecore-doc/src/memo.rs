@@ -299,7 +299,7 @@ pub struct Memo {
     product: Arc<dyn Product>,
     inputs: Arc<dyn ProductInputs>,
     /// What the product's step keeps.
-    part: Box<dyn PartMemo>,
+    part: Box<dyn PartMemo + Send>,
     /// Each module's source, transformed code and whether it can write state another
     /// module's evaluation reads, by path.
     transformed: TransformCache,
