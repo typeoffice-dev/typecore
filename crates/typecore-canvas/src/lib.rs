@@ -43,10 +43,10 @@ pub use composed::ComposeWork;
 pub use drag_tip::{DragTip, TipLabels};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
-    Asked, Attach, Composer, Composition, Drag, Dragged, EditState, Editing, Ended, Ending, Flip,
-    GUIDE_REACH, Grid, HeldRelease, Intent, LinkKind, LinkedText, Retouched, SCALE_STEP,
-    SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn, Steps, Trigger,
-    UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Words, trigger_of,
+    Asked, Attach, ChangedText, Composer, Composition, Drag, Dragged, EditState, Editing, Ended,
+    Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent, LinkKind, LinkedText, Retouched,
+    SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn, Steps,
+    Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
@@ -57,7 +57,7 @@ pub use host_pixels::{
     Answer as PixelsAnswer, MAX_PENDING_PIXEL_BYTES, MAX_PIXEL_REQUESTS, MAX_PIXELS_AREA,
     MAX_PIXELS_SIDE, Pixels,
 };
-pub use linked_marks::LinkedMark;
+pub use linked_marks::{ChangedMark, LinkedMark};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 pub use place::{Drop, LEAVE_REACH, Mark, PageLayout, Place};
 pub use reading::Reading;

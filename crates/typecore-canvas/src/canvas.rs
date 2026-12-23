@@ -30,7 +30,7 @@ use crate::handle::Handle;
 use crate::handle::handles;
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
-use crate::linked_marks::{self, LinkedMark};
+use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
 use crate::place::{Mark, PageLayout};
 use crate::pointed::{Pointed, lands};
@@ -283,6 +283,8 @@ pub struct Overlay {
     pub adjusted: Vec<(Vec<Pos2>, bool)>,
     /// The marks of the slide's linked text.
     pub linked: Vec<LinkedMark>,
+    /// The marks of the runs a build changed with no edit of their words.
+    pub changed: Vec<ChangedMark>,
 }
 
 impl Overlay {
@@ -404,6 +406,7 @@ impl Overlay {
             .filter_map(|(key, m)| ghost(box_of(boxes, key)?, *m, bounds, t))
             .collect();
         overlay.linked = linked_marks::marks(edit, slide, &screen);
+        overlay.changed = linked_marks::changed(edit, slide, &screen);
         if let Some(w) = words
             && let Some(body) = slide.body(&w.key, w.cell)
         {
@@ -508,6 +511,7 @@ impl Overlay {
             }
         }
         linked_marks::paint(&self.linked, painter, style);
+        linked_marks::paint_changed(&self.changed, painter, style);
         for q in &self.selection {
             painter.add(Shape::convex_polygon(
                 q.to_vec(),
@@ -915,16 +919,27 @@ where
                 }
             }
         }
-        // The label over a run of linked text (「변수 · 발표일」) is read where it is drawn, under
-        // the slide's node; like the reading nodes it senses no press.
+        // The label over a run of linked text (「변수 · 발표일」) and the one under a changed run
+        // (「바뀜」) are read where they are drawn, under the slide's node; like the reading nodes
+        // they sense no press.
         let parent = out.response.id;
-        for (i, mark) in out.overlay.linked.iter().enumerate() {
-            let Some(label) = mark.label.clone() else {
-                continue;
-            };
-            let at = linked_marks::run_rect(mark);
+        let linked = out
+            .overlay
+            .linked
+            .iter()
+            .enumerate()
+            .filter_map(|(i, mark)| {
+                let label = mark.label.as_ref()?.replace('\n', ", ");
+                Some((parent.with(("linked", i)), &mark.lines, label))
+            });
+        let changed = out.overlay.changed.iter().enumerate().map(|(i, mark)| {
+            let label = mark.label.clone();
+            (parent.with(("changed", i)), &mark.lines, label)
+        });
+        for (id, lines, label) in linked.chain(changed) {
+            let at = linked_marks::run_rect(lines);
             ui.new_child(UiBuilder::new().max_rect(at).accessibility_parent(parent))
-                .interact(at, parent.with(("linked", i)), Sense::hover())
+                .interact(at, id, Sense::hover())
                 .widget_info(move || WidgetInfo::labeled(Role::Label, true, &label));
         }
         out
@@ -1297,6 +1312,10 @@ where
                 Err(e) => out.error = Some(e),
             }
         }
+        // Linked text names itself while the pointer rests on it, not while it drags over it.
+        state.edit.pointer = pointer
+            .filter(|_| state.edit.drag.is_none())
+            .map(|p| t.to_page(p));
         // A drop held for the layout of the build drawn stays where it was released.
         let dragged = match state.edit.held_release {
             Some(held) => state

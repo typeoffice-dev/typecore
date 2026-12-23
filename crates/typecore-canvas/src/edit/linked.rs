@@ -5,13 +5,18 @@
 //! deletion that reaches into one takes the whole run, which the owner then refuses with its
 //! reason. The overlay marks each run ([`crate::Overlay::linked`]).
 //!
+//! A value the document computes ([`LinkKind::Computed`]) is locked: a press on it puts no caret
+//! in the words, and a drag that leaves it selects from it.
+//!
 //! A field's words (a slide number, a date: a run `<a:fld>` writes) are one piece the same way:
 //! the caret steps over them, a click or a drag inside them stands at their nearer edge, and a
 //! deletion that reaches into them takes them whole. They carry no mark and no refusal; the
 //! body says where they are ([`EditBody::fields`]).
 
-use typecore_draw::NodeKey;
+use typecore_draw::{NodeKey, Point};
 use typecore_text::editing::{EditBody, TextPos, TextSpan};
+
+use crate::hit::Answers;
 
 /// What linked text is linked to, which picks its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -32,8 +37,68 @@ pub struct LinkedText {
     pub cell: Option<(usize, usize)>,
     pub range: TextSpan,
     pub kind: LinkKind,
-    /// The label, in the app's language (「변수 · 발표일」).
+    /// The label, in the app's language (「변수 · 발표일」); a line break starts its second line.
     pub label: String,
+}
+
+/// A run of an element's words whose text a build changed with no edit of those words (the page
+/// a reference points at moved, a data file was written), outlined with its label under it while
+/// [`EditState::changed`] holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangedText {
+    pub key: NodeKey,
+    /// The table cell (row, grid column) whose words they are; `None` for a shape's body.
+    pub cell: Option<(usize, usize)>,
+    pub range: TextSpan,
+    /// The label, in the app's language (「바뀜」).
+    pub label: String,
+}
+
+/// Whether the four corners `q`, in order around a convex box, hold the slide point `at`.
+fn holds(q: &[Point; 4], at: (f64, f64)) -> bool {
+    let side = |i: usize| {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        (b.x - a.x) * (at.1 - a.y) - (b.y - a.y) * (at.0 - a.x)
+    };
+    let sides = [side(0), side(1), side(2), side(3)];
+    sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0)
+}
+
+/// Whether the slide point `at` is on the characters of the run `text`.
+pub(crate) fn is_over(slide: &dyn Answers, text: &LinkedText, at: (f64, f64)) -> bool {
+    slide.body(&text.key, text.cell).is_some_and(|body| {
+        body.selection_rects(text.range)
+            .iter()
+            .any(|r| holds(&r.quad.corners, at))
+    })
+}
+
+/// The run of text the document computes under the slide point `at`, in the words of the element
+/// `key` (its table cell `cell`).
+pub(crate) fn computed_at(
+    linked: &[LinkedText],
+    slide: &dyn Answers,
+    key: &NodeKey,
+    cell: Option<(usize, usize)>,
+    at: (f64, f64),
+) -> Option<TextSpan> {
+    linked
+        .iter()
+        .filter(|l| l.kind == LinkKind::Computed && l.key == *key && l.cell == cell)
+        .find(|l| is_over(slide, l, at))
+        .map(|l| l.range)
+}
+
+/// Where a selection dragged out of `run` to `pos` starts: the run's end farther from `pos`, so
+/// the run is selected with it; none while `pos` stands in the run or at one of its ends.
+pub(crate) fn dragged_out(run: TextSpan, pos: TextPos) -> Option<TextPos> {
+    if key(pos) < key(run.start) {
+        Some(run.end)
+    } else if key(run.end) < key(pos) {
+        Some(run.start)
+    } else {
+        None
+    }
 }
 
 /// The pieces the caret steps over in the words of the element `key` (its table cell `cell`):
