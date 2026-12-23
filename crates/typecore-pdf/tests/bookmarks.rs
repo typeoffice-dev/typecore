@@ -8,7 +8,7 @@
 //! reader needs and that a builder can omit without any other test
 //! noticing.
 
-mod common;
+use crate::common;
 
 use std::sync::LazyLock;
 

@@ -3,7 +3,7 @@
 //! to its tables byte for byte, every glyph's outline point for point, and every glyph's
 //! instructions pushing the same values before the same code.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 

@@ -3,7 +3,7 @@
 //! control gives why it is dimmed the same way.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

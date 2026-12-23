@@ -3,7 +3,7 @@
 //! while on, and a screen reader hears the first as a check box and the second as a radio button.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

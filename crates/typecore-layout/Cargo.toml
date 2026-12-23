@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+autotests = false
 
 [lints]
 workspace = true
@@ -20,3 +21,7 @@ taffy.workspace = true
 
 [dev-dependencies]
 typecore-font.workspace = true
+
+[[test]]
+name = "all"
+path = "tests/all.rs"

@@ -1,7 +1,7 @@
 //! The embedded font parts the writer makes: what a subset holds, which licences refuse a
 //! face, and that the reader reads back what was written.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeSet;
 

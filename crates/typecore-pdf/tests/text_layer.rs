@@ -2,7 +2,7 @@
 //! text standing where its outline was drawn, read back out of the file by
 //! interpreting the page's content stream.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

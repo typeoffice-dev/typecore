@@ -3,7 +3,7 @@
 //! advance, from the measurer paired to the drawing, in Korean, Japanese,
 //! Simplified and Traditional Chinese alike (CJK equality).
 
-mod common;
+use crate::common;
 
 use typecore_font::text_model::RunProperties;
 use typecore_font::{

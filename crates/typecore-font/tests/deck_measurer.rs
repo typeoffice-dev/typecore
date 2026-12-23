@@ -1,7 +1,7 @@
 //! A deck is measured in its own faces, then in the app set through the substitution table,
 //! then in the app set's last-resort faces, and in nothing the machine holds.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

@@ -1,7 +1,7 @@
 //! Two exports of one deck are byte-identical, and nothing in the file
 //! comes from the clock or from chance.
 
-mod common;
+use crate::common;
 
 use typecore_draw::{
     Affine, Fill, FillRule, Filter, GradientStop, Group, Input, Item, LinearGradient, Mask,

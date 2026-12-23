@@ -2,7 +2,7 @@
 //! the page carries no font program and no text layer for it, and says the text was left
 //! out of the layer.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

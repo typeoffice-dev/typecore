@@ -7,7 +7,7 @@
 //! `ko-KR` (`testing/powerpoint-probes/vertical-text`, `slots`). CJK equality: the four
 //! East Asian languages are read alike.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

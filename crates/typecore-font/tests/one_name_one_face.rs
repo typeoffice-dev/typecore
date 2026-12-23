@@ -37,7 +37,7 @@ use typecore_font::{
     font_set_measurer, standard_resolver_chain,
 };
 
-mod common;
+use crate::common;
 
 /// Families of the app set backed by several files each.
 const NAMES: &[&str] = &[

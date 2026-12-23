@@ -3,7 +3,7 @@
 //! 흐린 명령의 이유」 and 「리본과 창 · 명령 검색」), so the reason covers none of the menu's rows.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

@@ -2,7 +2,7 @@
 //! `.vae-field`: 28 high) against the usual one-line field.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

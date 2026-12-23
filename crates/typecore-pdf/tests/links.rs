@@ -3,7 +3,7 @@
 //! of that unit or named place; a link that runs code is refused. And what an SVG picture held that was
 //! not drawn is counted.
 
-mod common;
+use crate::common;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;

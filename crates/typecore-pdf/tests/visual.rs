@@ -2,7 +2,7 @@
 //! tiling patterns, masks as soft masks, filters as rasters, and what a
 //! page refuses.
 
-mod common;
+use crate::common;
 
 use std::io::Cursor;
 use std::sync::Arc;

@@ -4,7 +4,7 @@
 //! bounded, and every text the widgets show found in both languages.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

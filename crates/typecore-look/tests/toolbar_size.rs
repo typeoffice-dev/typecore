@@ -2,7 +2,7 @@
 //! row of a given height holds its buttons and nothing of them stands past the row.
 #![cfg(not(target_arch = "wasm32"))]
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

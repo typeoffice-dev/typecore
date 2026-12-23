@@ -1,7 +1,7 @@
 //! Memory: a document interns each face and each picture once however many
 //! pages draw it, and an export keeps nothing once it returns.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

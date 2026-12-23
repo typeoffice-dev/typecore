@@ -5,8 +5,7 @@
 use typecore_pdf_inspect::{ShadedClip, read_glyphs};
 
 // The glyph assertions in `common` are for the cases that read text.
-#[allow(dead_code)]
-mod common;
+use crate::common;
 
 use common::{EPSILON, file, stream};
 
