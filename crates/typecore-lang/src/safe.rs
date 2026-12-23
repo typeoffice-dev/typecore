@@ -87,15 +87,25 @@ fn judge(
     let Some(paths) = safe_paths(d.code, d.prop.as_deref()) else {
         return unjudged(result, "the code declares no model paths for a safe fix");
     };
-    let Some(element) = d
-        .source
-        .as_ref()
-        .and_then(|s| product.element_field_path(before, s))
-    else {
-        return unjudged(
-            result,
-            "no shape-tree element was written at the diagnostic",
-        );
+    // A code that declares no path changes nothing in the model, so there is no element whose
+    // fields could differ: the two models are compared as they are.
+    let declared = if paths.is_empty() {
+        Vec::new()
+    } else {
+        let Some(element) = d
+            .source
+            .as_ref()
+            .and_then(|s| product.element_field_path(before, s))
+        else {
+            return unjudged(
+                result,
+                "no shape-tree element was written at the diagnostic",
+            );
+        };
+        paths
+            .iter()
+            .map(|p| FieldPath::new(format!("{element}/{p}")))
+            .collect()
     };
     let fixed = match edited(files, &fix.edits) {
         Ok((fixed, _)) => fixed,
@@ -106,10 +116,6 @@ fn judge(
     let Some(after_built) = &after.built else {
         return unjudged(result, "the document with the fix does not build");
     };
-    let declared = paths
-        .iter()
-        .map(|p| FieldPath::new(format!("{element}/{p}")))
-        .collect();
     if let Err(differences) = product.same_document(before, after_built, &Tier::Field(declared)) {
         result.differences = differences;
     }
