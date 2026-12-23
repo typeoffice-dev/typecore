@@ -43,6 +43,7 @@ mod find;
 mod index;
 mod keys;
 mod library;
+mod lines;
 mod linking;
 mod lint;
 mod provenance;
@@ -74,7 +75,8 @@ pub use keys::{
     provenance_key, resolve_element, resolve_key, resolve_value, text_units, translate_unit,
 };
 pub use library::{Product, ProductLibrary};
-pub use linking::{child_value_imports, element_type_imports};
+pub use lines::position;
+pub use linking::{child_value_imports, element_type_imports, module_imports};
 pub use lint::{import_in_scope, lint, one_import_renamed};
 pub use provenance::{
     ArraySite, CallFacts, CallResolution, DataOrigin, Extraction, Form, Hop, LiteralSite,
@@ -89,32 +91,6 @@ pub use types::{
     PropType, REGISTRY_TYPE_DESCRIPTION, TypeKind, prop_types, registry_type_described,
 };
 pub use work::{ParseWork, parse_work};
-
-/// The prop every JSX element is given with the end of its source range, `[line,
-/// column]`: the development runtime takes it off the props and into the element's source.
-pub const END_PROP: &str = "__tcEnd";
-
-/// `(line, column)` of a byte offset, both from 1, the column in UTF-16 code units: the
-/// one position function for the source transform's messages and the positions the JSX
-/// runtime receives, matching the start positions the transformer writes.
-pub fn position(source: &str, offset: usize) -> (u32, u32) {
-    let mut at = offset.min(source.len());
-    while !source.is_char_boundary(at) {
-        at -= 1;
-    }
-    let before = &source[..at];
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rsplit('\n')
-        .next()
-        .map_or(0, |l| l.encode_utf16().count())
-        + 1;
-    (to_u32(line), to_u32(column))
-}
-
-fn to_u32(n: usize) -> u32 {
-    u32::try_from(n).unwrap_or(u32::MAX)
-}
 
 /// The error-severity diagnostics as `syntax` diagnostics, each with its range.
 fn syntax(path: &str, source: &str, diagnostics: &[OxcDiagnostic]) -> Vec<Diagnostic> {
@@ -144,18 +120,4 @@ fn syntax(path: &str, source: &str, diagnostics: &[OxcDiagnostic]) -> Vec<Diagno
             Diagnostic::new(Code::Syntax, d.message.to_string()).at(Some(site))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn columns_count_utf16_code_units() {
-        // "𝒳" is one character, four bytes and two UTF-16 code units.
-        let source = "const a = \"𝒳\"; <P/>";
-        let offset = source.find("<P").unwrap();
-        assert_eq!(position(source, offset), (1, 17));
-        assert_eq!(position("ab\ncd", 4), (2, 2));
-    }
 }

@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use typecore_author::{DataSites, data_sites, jsx_tags, module_state, transform};
 use typecore_model::assets::DocumentFiles;
+use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::{Code, Diagnostic, ProductComponents, Source};
 use typecore_script::{ModuleChanges, ModuleSources, ScriptError};
 
@@ -55,6 +56,16 @@ impl Error for EvalError {}
 /// transform.
 pub fn transform_modules(
     files: &dyn DocumentFiles,
+    held: impl FnMut(&str) -> Option<Arc<str>>,
+    transform: impl FnMut(&str, &str, &[u8]) -> Result<Arc<str>, Vec<Diagnostic>>,
+) -> Result<ModuleSources, EvalError> {
+    block_on(transform_modules_stepping(files, held, transform))
+}
+
+/// [`transform_modules`] run in steps (`typecore_registry::steps`): it yields after each module
+/// it hands `transform`.
+async fn transform_modules_stepping(
+    files: &dyn DocumentFiles,
     mut held: impl FnMut(&str) -> Option<Arc<str>>,
     mut transform: impl FnMut(&str, &str, &[u8]) -> Result<Arc<str>, Vec<Diagnostic>>,
 ) -> Result<ModuleSources, EvalError> {
@@ -62,16 +73,19 @@ pub fn transform_modules(
     let mut errors = Vec::new();
     for path in files.paths().filter(|p| is_module(p)) {
         let js = match held(path) {
-            Some(js) => js,
-            None => match module_js(files, path, &mut transform) {
-                Ok(js) => js,
-                Err(e) => {
-                    errors.extend(e);
-                    continue;
-                }
-            },
+            Some(js) => Ok(js),
+            None => {
+                let made = module_js(files, path, &mut transform);
+                yield_now().await;
+                made
+            }
         };
-        modules.insert(path.to_string(), js);
+        match js {
+            Ok(js) => {
+                modules.insert(path.to_string(), js);
+            }
+            Err(e) => errors.extend(e),
+        }
     }
     if errors.is_empty() {
         Ok(modules)
@@ -165,14 +179,15 @@ impl TransformCache {
         }
     }
 
-    /// Every module of `files` transformed, from the cache where its source is unchanged.
-    /// Told which modules `changed`, the others held are taken unread. The transforms of
-    /// modules no longer among `files` are released first.
+    /// Every module of `files` transformed, from the cache where its source is unchanged, in
+    /// steps (`typecore_registry::steps`): it yields after each module it reads. Told which
+    /// modules `changed`, the others held are taken unread. The transforms of modules no longer
+    /// among `files` are released first.
     ///
     /// # Errors
     ///
     /// [`EvalError::Author`], as [`transform_modules`] answers it.
-    pub fn transform(
+    pub async fn transform_stepping(
         &mut self,
         files: &dyn DocumentFiles,
         changed: Option<&BTreeSet<String>>,
@@ -195,24 +210,26 @@ impl TransformCache {
                 .collect(),
             None => BTreeMap::new(),
         };
-        transform_modules(
+        transform_modules_stepping(
             files,
             |path| held.remove(path),
             |path, text, bytes| self.module(path, text, bytes),
         )
+        .await
     }
 
     /// What `changed` names of the modules of `files`, the others taken as the last transform
     /// left them: each module among `files` transformed, from the cache where its source is
     /// unchanged, and each one no longer among them released and answered `None`. What an
     /// edit changed of the modules it hands an evaluation kept on
-    /// (`typecore_script::Evaluator::evaluate_edited`).
+    /// (`typecore_script::Evaluator::evaluate_edited_stepping`), in steps as
+    /// [`transform_stepping`](Self::transform_stepping) takes them.
     ///
     /// # Errors
     ///
     /// [`EvalError::Author`] with every changed module that does not read, is not UTF-8 or
     /// does not transform.
-    pub fn transform_changed(
+    pub async fn transform_changed_stepping(
         &mut self,
         files: &dyn DocumentFiles,
         changed: &BTreeSet<String>,
@@ -225,9 +242,11 @@ impl TransformCache {
                 out.push((path.clone(), None));
                 continue;
             }
-            match module_js(files, path, &mut |path, text, bytes| {
+            let made = module_js(files, path, &mut |path, text, bytes| {
                 self.module(path, text, bytes)
-            }) {
+            });
+            yield_now().await;
+            match made {
                 Ok(js) => out.push((path.clone(), Some(js))),
                 Err(e) => errors.extend(e),
             }
