@@ -76,11 +76,14 @@ impl Shown {
     }
 
     /// Takes `snapshot`, the document's next build: its errors, the product's part made again,
-    /// and the generation one more.
-    pub fn update(&mut self, snapshot: Snapshot<Message>) {
-        self.snapshot = snapshot;
+    /// and the generation one more. Answers the snapshot shown before: dropping it frees the
+    /// lists its build made of the document's parts, which a window whose session has a thread
+    /// of its own leaves to that thread (`SessionThread::let_go`).
+    pub fn update(&mut self, snapshot: Snapshot<Message>) -> Snapshot<Message> {
+        let before = mem::replace(&mut self.snapshot, snapshot);
         self.generation += 1;
         self.adopt();
+        before
     }
 
     /// Reads what the panels need of the snapshot just taken.

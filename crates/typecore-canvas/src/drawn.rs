@@ -395,14 +395,20 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     /// screens show; `None` draws what is asked for in a still frame instead
     /// ([`PageCache::pump_by`]). Set once a build, after the build's drops
     /// ([`PageCache::invalidate`]). Where no thread runs (wasm32) no source is kept, so every
-    /// reader of [`PageCache::source`] takes the still frames' path.
-    pub fn set_source(&mut self, source: Option<Source<D>>) {
+    /// reader of [`PageCache::source`] takes the still frames' path. Answers the source it
+    /// replaces, which may hold the last share of the build before.
+    pub fn set_source(&mut self, source: Option<Source<D>>) -> Option<Source<D>> {
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let before = self.ahead.source.take();
             self.ahead.source = source;
+            before
         }
         #[cfg(target_arch = "wasm32")]
-        drop(source);
+        {
+            drop(source);
+            None
+        }
     }
 
     /// The drawing threads, which also run a product's own tasks (a show's played layers).
