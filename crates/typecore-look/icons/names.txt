@@ -177,3 +177,12 @@ prohibited
 music_note_2
 fast_forward
 rewind
+arrow_exit
+layout_column_two
+layout_row_two
+padding_left
+align_top
+text_wrap
+full_screen_maximize
+auto_fit_width
+align_stretch_vertical
