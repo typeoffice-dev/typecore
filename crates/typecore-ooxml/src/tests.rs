@@ -50,9 +50,7 @@ fn the_root_declares_only_the_namespaces_written() {
     let mut w = Writer::default();
     w.open("p:txBody");
     w.close_start();
-    let mut c = w.child();
-    c.simple("a:t", "x");
-    w.join(c);
+    w.simple("a:t", "x");
     w.end("p:txBody");
     let out = w.finish();
     assert!(out.contains("xmlns:a="));
@@ -62,21 +60,19 @@ fn the_root_declares_only_the_namespaces_written() {
 
 #[test]
 fn a_recorded_order_is_restored_only_when_it_names_the_children_present() {
-    let items = |n: &[&str]| -> Vec<Vec<Writer>> {
-        n.iter()
-            .map(|s| {
-                let mut w = Writer::default();
-                w.out.push_str(s);
-                vec![w]
-            })
-            .collect()
+    let written = |order: &[u16]| {
+        let unknown = Unknown {
+            order: order.to_vec(),
+            ..Unknown::default()
+        };
+        let mut w = Writer::default();
+        assemble(&mut w, &[1, 1], &unknown, |w, field, _| {
+            w.out.push_str(["A", "B"][field]);
+        });
+        w.out
     };
-    let mut w = Writer::default();
-    assemble(&mut w, items(&["A", "B"]), &[1, 0], &[], &[]);
-    assert_eq!(w.out, "BA");
-    let mut w = Writer::default();
-    assemble(&mut w, items(&["A", "B"]), &[1, 1], &[], &[]);
-    assert_eq!(w.out, "AB");
+    assert_eq!(written(&[1, 0]), "BA");
+    assert_eq!(written(&[1, 1]), "AB");
 }
 
 #[test]

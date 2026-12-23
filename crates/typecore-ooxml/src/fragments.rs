@@ -3,45 +3,173 @@
 use super::*;
 
 /// A type that reads itself from an element and writes itself back as one.
-pub trait Element: Sized {
-    fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError>;
-    fn write(&self, w: &mut Writer, name: &str);
+///
+/// It is `Eq`, as every value it holds is: a bound type is compared with `==` (a document with
+/// itself, a build with the one before).
+pub trait Element: Eq + Sized {
+    /// The element with nothing in it: every field empty.
+    fn empty() -> Self;
+    /// The value's fields, and the binding that says what each holds.
+    fn fields(&self) -> (&dyn Fields, TypeBinding);
+    fn fields_mut(&mut self) -> (&mut dyn Fields, TypeBinding);
+
+    fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError> {
+        let mut value = Self::empty();
+        let (fields, binding) = value.fields_mut();
+        fields::read(fields, &binding, r, start)?;
+        Ok(value)
+    }
+    fn write(&self, w: &mut Writer, name: &str) {
+        let (fields, binding) = self.fields();
+        fields::write(fields, &binding, w, name);
+    }
     /// The schema-required attributes and children this value lacks, as XML names,
     /// its descendants' included.
-    fn missing_required(&self, out: &mut Vec<String>);
+    fn missing_required(&self, out: &mut Vec<String>) {
+        let (fields, binding) = self.fields();
+        fields::missing_required(fields, &binding, out);
+    }
     /// Calls `f` with the complex type and the undeclared content of this value and
     /// of every descendant, in document order.
-    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
+    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown)) {
+        let (fields, binding) = self.fields();
+        fields::walk(fields, &binding, f);
+    }
 }
 
 impl<T: Element> Element for Box<T> {
-    fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError> {
-        T::read(r, start).map(Box::new)
+    fn empty() -> Self {
+        Box::new(T::empty())
     }
-    fn write(&self, w: &mut Writer, name: &str) {
-        (**self).write(w, name)
+    fn fields(&self) -> (&dyn Fields, TypeBinding) {
+        (**self).fields()
     }
-    fn missing_required(&self, out: &mut Vec<String>) {
-        (**self).missing_required(out)
-    }
-    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown)) {
-        (**self).walk(f)
+    fn fields_mut(&mut self) -> (&mut dyn Fields, TypeBinding) {
+        (**self).fields_mut()
     }
 }
 
-/// A choice between elements: the variants a `#[ooxml(choice)]` enum declares.
-pub trait Choice: Sized {
-    fn matches(uri: &str, local: &str) -> bool;
+/// A choice between elements: the variants a `#[ooxml(choice)]` enum declares, each at its
+/// place in the binding.
+pub trait Choice: BoundChoice + Eq + Sized {
+    /// The variant at `index` with an empty element in it; `None` for a variant that holds a
+    /// value or a product's element.
+    fn empty(index: usize) -> Option<Self>;
+    /// The fields of the element the variant holds; `None` as for [`Choice::empty`].
+    fn fields_mut(&mut self) -> Option<(&mut dyn Fields, TypeBinding)>;
+    /// The variant at `index` with the value `text` spells in it; `None` for a variant that
+    /// holds an element.
+    fn parse(_index: usize, _text: &str) -> Option<Result<Self, String>> {
+        None
+    }
+    /// The variant at `index` with a product's `element` in it; `None` for a variant that holds
+    /// anything else.
+    fn product(_index: usize, _element: ProductElement) -> Option<Self> {
+        None
+    }
+    /// The place of the variant this is, and what it holds.
+    fn held(&self) -> (usize, Held<'_>);
+
+    fn matches(uri: &str, local: &str) -> bool {
+        Self::binding().declares(uri, local)
+    }
     /// Whether `start` is read as a variant: its name matches, and a simple-content
     /// variant carries no attribute its type would drop (such an element is kept as an
     /// opaque fragment instead, the way an element the schema does not allow there is).
     fn matches_start(start: &Start) -> bool {
-        Self::matches(&start.uri, &start.local)
+        Self::binding().reads(start)
     }
-    fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError>;
-    fn write(&self, w: &mut Writer);
-    fn missing_required(&self, out: &mut Vec<String>);
-    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown));
+    fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError> {
+        let binding = Self::binding();
+        match select_variant(&binding, r, start)? {
+            (index, None) => read_variant(&binding, index, r, start),
+            (index, Some(raw)) => {
+                let mut fragment = r.branch(raw.xml.as_bytes());
+                let start = fragment.root()?;
+                read_variant(&binding, index, &mut fragment, &start)
+            }
+        }
+    }
+    fn write(&self, w: &mut Writer) {
+        let (index, held) = self.held();
+        if let Some(variant) = Self::binding().variants.get(index) {
+            held.write(variant.xml, variant.value_attr, w);
+        }
+    }
+    fn missing_required(&self, out: &mut Vec<String>) {
+        self.held().1.missing_required(out);
+    }
+    fn walk(&self, f: &mut dyn FnMut(&'static str, &Unknown)) {
+        self.held().1.walk(f);
+    }
+}
+
+/// The place of the variant that reads the element `start` opened: the first of its name. Where
+/// several variants name an element alike, the one its content fits ([`capture_by_content`]), with
+/// the element captured to read it from.
+fn select_variant(
+    binding: &ChoiceBinding,
+    r: &mut Reader<'_>,
+    start: &Start,
+) -> Result<(usize, Option<Opaque>), ReadError> {
+    let first = binding
+        .variants
+        .iter()
+        .position(|v| is_named(v.xml, &start.uri, &start.local))
+        .ok_or_else(|| no_variant(binding, start))?;
+    let name = binding.variants[first].xml;
+    let alike: Vec<(usize, TypeBinding)> = binding
+        .variants
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.xml == name)
+        .filter_map(|(index, v)| match v.holds {
+            VariantElement::Element(binding) => Some((index, binding())),
+            _ => None,
+        })
+        .collect();
+    if alike.len() < 2 || alike[0].0 != first {
+        return Ok((first, None));
+    }
+    let bindings: Vec<TypeBinding> = alike.iter().map(|(_, binding)| *binding).collect();
+    let (chosen, raw) = capture_by_content(r, start, &bindings)?;
+    Ok((alike[chosen].0, Some(raw)))
+}
+
+/// Reads the element `start` opened as the variant at `index`.
+fn read_variant<T: Choice>(
+    binding: &ChoiceBinding,
+    index: usize,
+    r: &mut Reader<'_>,
+    start: &Start,
+) -> Result<T, ReadError> {
+    let variant = &binding.variants[index];
+    let value = match variant.holds {
+        VariantElement::Value => {
+            let text = simple_text(r, start, variant.xml, variant.value_attr)?;
+            T::parse(index, &text)
+                .transpose()
+                .map_err(|e| bad_value(variant.xml, &text, &e))?
+        }
+        VariantElement::Element(_) => {
+            let mut value = T::empty(index);
+            if let Some((fields, binding)) = value.as_mut().and_then(T::fields_mut) {
+                fields::read(fields, &binding, r, start)?;
+            }
+            value
+        }
+        VariantElement::Extension { point } => {
+            T::product(index, read_extension(r, start, point, variant.xml)?)
+        }
+    };
+    value.ok_or_else(|| no_variant(binding, start))
+}
+
+fn no_variant(binding: &ChoiceBinding, start: &Start) -> ReadError {
+    err(format!(
+        "<{}> is no variant of {}",
+        start.local, binding.rust
+    ))
 }
 
 /// Captures an element several variants of a choice name alike, and picks the variant
@@ -178,66 +306,54 @@ pub fn unexpected_text(owner: &str, t: &str) -> ReadError {
     err(format!("text {t:?} inside element-only {owner}"))
 }
 
-/// Assembles a parent's children: `items` holds each declared field's written
-/// children in field order; `order` is the read order to restore, used when it
-/// names exactly the children present; `opaque` are the undeclared children with
-/// their positions.
-pub fn assemble(
+/// Writes an element's children into `w`. `counts` says how many each child field holds, in the
+/// fields' order, and `write` writes one of them, given its field's place and its own among the
+/// field's. What `unknown` recorded is restored: the read order, the undeclared children and the
+/// alternate content.
+pub(crate) fn assemble(
     w: &mut Writer,
-    items: Vec<Vec<Writer>>,
-    order: &[u16],
-    opaque: &[(usize, Opaque)],
-    alternates: &[Alternate],
+    counts: &[usize],
+    unknown: &Unknown,
+    mut write: impl FnMut(&mut Writer, usize, usize),
 ) {
-    let counts: Vec<usize> = items.iter().map(Vec::len).collect();
-    let mut queues: Vec<std::collections::VecDeque<Writer>> =
-        items.into_iter().map(Into::into).collect();
     // The recorded order, reconciled with the children there are now: an entry for a
     // child no longer there is dropped, and a child the record lacks goes where the
     // schema puts it. Opaque children and alternate content keep their places among
     // the entries that remain.
-    let (sequence, moved) = reconcile(order, &counts);
+    let (sequence, moved) = reconcile(&unknown.order, counts);
     let place = |at: usize| moved.get(at).copied().unwrap_or(sequence.len());
-    let mut placed: Vec<Alternate> = Vec::new();
-    for a in alternates {
+    let mut alternates: Vec<(usize, &Alternate)> = Vec::new();
+    for a in &unknown.alternates {
         let start = place(a.at);
         let end = place(a.at + a.count);
-        if order.is_empty() || end.saturating_sub(start) != a.count {
-            // The children the alternate content held are not all there: written plain.
-            continue;
+        // Where the children the alternate content held are not all there, they are written plain.
+        if !unknown.order.is_empty() && end.saturating_sub(start) == a.count && a.count > 0 {
+            alternates.push((start, a));
         }
-        let mut a = a.clone();
-        a.at = start;
-        placed.push(a);
     }
-    let alternates = placed.as_slice();
-    let opaque: Vec<(usize, Opaque)> = opaque
+    let mut opaque = unknown
+        .children
         .iter()
-        .map(|(at, o)| (place(*at), o.clone()))
-        .collect();
-    let mut pending = opaque.iter().peekable();
+        .map(|(at, o)| (place(*at), o))
+        .peekable();
+    let mut taken = vec![0; counts.len()];
     for (written, field) in sequence.iter().copied().enumerate() {
-        while let Some((at, o)) = pending.peek() {
-            if *at > written {
-                break;
-            }
+        while let Some((_, o)) = opaque.next_if(|(at, _)| *at <= written) {
             w.opaque(o);
-            pending.next();
         }
-        for a in alternates.iter().filter(|a| a.at == written && a.count > 0) {
+        for (_, a) in alternates.iter().filter(|(at, _)| *at == written) {
             open_alternate(w, a);
         }
-        if let Some(child) = queues[field].pop_front() {
-            w.join(child);
-        }
-        for a in alternates
+        write(w, field, taken[field]);
+        taken[field] += 1;
+        for (_, a) in alternates
             .iter()
-            .filter(|a| a.count > 0 && a.at + a.count == written + 1)
+            .filter(|(at, a)| at + a.count == written + 1)
         {
             close_alternate(w, a);
         }
     }
-    for (_, o) in pending {
+    for (_, o) in opaque {
         w.opaque(o);
     }
 }
@@ -315,9 +431,7 @@ fn open_alternate(w: &mut Writer, a: &Alternate) {
                     "mc:Choice"
                 });
                 for (prefix, uri) in &a.chosen_namespaces {
-                    w.out
-                        .push_str(&format!(" xmlns:{prefix}=\"{}\"", escape_attr(uri)));
-                    w.bind(prefix, uri);
+                    w.declare(prefix, uri);
                 }
                 for at in &a.chosen_attrs {
                     if at.local == "Requires" && at.uri.is_empty() {

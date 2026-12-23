@@ -4,8 +4,10 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 
 /// A value an attribute or a simple-content element holds.
-pub trait Value: Sized {
-    fn parse(s: &str) -> Result<Self, String>;
+pub trait Value {
+    fn parse(s: &str) -> Result<Self, String>
+    where
+        Self: Sized;
     fn format(&self) -> String;
 }
 

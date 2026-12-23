@@ -39,8 +39,16 @@ impl Writer {
         self.scopes.push(Vec::new());
     }
 
+    /// Writes a declaration of `prefix` on the open element.
+    pub(super) fn declare(&mut self, prefix: &str, uri: &str) {
+        self.out.push_str(" xmlns:");
+        self.out.push_str(prefix);
+        push_value(&mut self.out, uri);
+        self.bind(prefix, uri);
+    }
+
     /// Records a declaration the open element writes itself.
-    pub(super) fn bind(&mut self, prefix: &str, uri: &str) {
+    fn bind(&mut self, prefix: &str, uri: &str) {
         if let Some(frame) = self.scopes.last_mut() {
             frame.push((prefix.to_string(), uri.to_string()));
         }
@@ -53,8 +61,7 @@ impl Writer {
             self.bind(p, value);
         }
         self.note(name);
-        self.out
-            .push_str(&format!(" {name}=\"{}\"", escape_attr(value)));
+        push_attr(&mut self.out, name, value);
     }
 
     pub fn unknown_attr(&mut self, a: &Attr) {
@@ -65,9 +72,7 @@ impl Writer {
         }
         if let Some((p, _)) = a.qname.split_once(':') {
             if p != "xml" && uri_of(p) != Some(a.uri.as_str()) {
-                self.out
-                    .push_str(&format!(" xmlns:{p}=\"{}\"", escape_attr(&a.uri)));
-                self.bind(p, &a.uri);
+                self.declare(p, &a.uri);
             } else if p != "xml" {
                 self.note(&a.qname);
             }
@@ -78,8 +83,7 @@ impl Writer {
             self.ignorable
                 .extend(a.value.split_whitespace().map(str::to_string));
         }
-        self.out
-            .push_str(&format!(" {}=\"{}\"", a.qname, escape_attr(&a.value)));
+        push_attr(&mut self.out, &a.qname, &a.value);
     }
 
     /// Notes the prefixes an attribute value names, such as `mc:Choice/@Requires`,
@@ -107,14 +111,7 @@ impl Writer {
     }
 
     pub fn text(&mut self, t: &str) {
-        for c in t.chars() {
-            match c {
-                '&' => self.out.push_str("&amp;"),
-                '<' => self.out.push_str("&lt;"),
-                '>' => self.out.push_str("&gt;"),
-                c => self.out.push(c),
-            }
-        }
+        push_escaped(&mut self.out, t, &['&', '<', '>']);
     }
 
     /// Writes an opaque fragment without the namespace declarations already in scope
@@ -160,32 +157,6 @@ impl Writer {
         self.close_empty();
     }
 
-    /// A writer for one child, whose output and namespaces join this one's.
-    pub fn child(&self) -> Writer {
-        Writer {
-            out: String::new(),
-            used: BTreeSet::new(),
-            root_at: Some(0),
-            ignorable: Vec::new(),
-            scopes: self.scopes.clone(),
-            deferred: Vec::new(),
-        }
-    }
-
-    /// Appends a child writer's output.
-    pub fn join(&mut self, other: Writer) {
-        let base = self.out.len();
-        self.deferred.extend(
-            other
-                .deferred
-                .into_iter()
-                .map(|(s, t, p)| (base + s, base + t, p)),
-        );
-        self.out.push_str(&other.out);
-        self.used.extend(other.used);
-        self.ignorable.extend(other.ignorable);
-    }
-
     /// The written XML with the namespaces it uses declared on its root, and without
     /// the declarations in opaque fragments that repeat one of the root's.
     pub fn finish(mut self) -> String {
@@ -214,11 +185,35 @@ impl Writer {
     }
 }
 
-pub(super) fn escape_attr(v: &str) -> String {
-    v.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('"', "&quot;")
-        .replace('\n', "&#10;")
-        .replace('\t', "&#9;")
-        .replace('\r', "&#13;")
+/// Adds the attribute `name` to the tag `out` ends in.
+pub(super) fn push_attr(out: &mut String, name: &str, value: &str) {
+    out.push(' ');
+    out.push_str(name);
+    push_value(out, value);
+}
+
+/// Adds the value of the attribute whose name `out` ends in.
+fn push_value(out: &mut String, value: &str) {
+    out.push_str("=\"");
+    push_escaped(out, value, &['&', '<', '"', '\n', '\t', '\r']);
+    out.push('"');
+}
+
+/// Adds `text` with a reference in place of each character of `special`.
+fn push_escaped(out: &mut String, text: &str, special: &[char]) {
+    let mut rest = text;
+    while let Some(at) = rest.find(special) {
+        out.push_str(&rest[..at]);
+        let mut after = rest[at..].chars();
+        match after.next() {
+            Some('&') => out.push_str("&amp;"),
+            Some('<') => out.push_str("&lt;"),
+            Some('>') => out.push_str("&gt;"),
+            Some('"') => out.push_str("&quot;"),
+            Some(c) => out.push_str(&format!("&#{};", u32::from(c))),
+            None => {}
+        }
+        rest = after.as_str();
+    }
+    out.push_str(rest);
 }

@@ -1,8 +1,9 @@
 //! The runtime schema-bound OOXML types read and write themselves with.
 //!
 //! A type declares the XSD row each field holds (`#[ooxml(...)]`), and
-//! `typecore-ooxml-derive` turns those declarations into an [`Element`]
-//! implementation and a [`TypeBinding`] table. Content no field declares is kept
+//! `typecore-ooxml-derive` turns those declarations into a [`TypeBinding`] table and the
+//! place of each field ([`Fields`]), from which every [`Element`] is read and written by the
+//! same code. Content no field declares is kept
 //! as an [`Opaque`] fragment at its position, a child order that differs from the
 //! schema's is kept in [`Unknown::order`], and a required value the input lacks is
 //! read as absent and reported by [`Element::missing_required`], so reading and
@@ -17,6 +18,7 @@ use quick_xml::events::{BytesStart, Event};
 mod alternate;
 mod bindings;
 mod extension;
+mod fields;
 mod fragments;
 mod reader;
 mod writer;
@@ -24,6 +26,7 @@ mod writer;
 pub use alternate::*;
 pub use bindings::*;
 pub use extension::*;
+pub use fields::{Choices, Elements, Fields, Held, Slot, SlotMut, Values};
 pub use fragments::*;
 pub use reader::*;
 pub use writer::*;

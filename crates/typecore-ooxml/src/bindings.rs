@@ -1,6 +1,17 @@
 //! The binding tables a derived type declares.
 
-use crate::ExtensionSet;
+use crate::{ExtensionSet, Start, simple_start, uri_of};
+
+/// Whether `name`, a qualified name as a binding spells it (`a:off`, its prefix one of
+/// [`NAMESPACES`](crate::NAMESPACES), or `x` for no namespace), is `local` in the namespace `uri`.
+pub(crate) fn is_named(name: &str, uri: &str, local: &str) -> bool {
+    // The local part tells almost every two names apart, so the namespace is looked up last.
+    name.ends_with(local)
+        && match name.split_once(':') {
+            Some((prefix, rest)) => rest == local && uri_of(prefix) == Some(uri),
+            None => name == local && uri.is_empty(),
+        }
+}
 
 /// What a declared field holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +45,116 @@ pub struct FieldBinding {
     pub value_attr: Option<&'static str>,
 }
 
+impl FieldBinding {
+    /// An attribute's field.
+    #[must_use]
+    pub const fn attribute(
+        field: &'static str,
+        xml: &'static str,
+        required: bool,
+        value: &'static str,
+    ) -> Self {
+        FieldBinding {
+            required,
+            value,
+            ..Self::of(field, FieldKind::Attribute, xml)
+        }
+    }
+
+    /// The field of the element's own text.
+    #[must_use]
+    pub const fn text(field: &'static str) -> Self {
+        FieldBinding {
+            value: "String",
+            ..Self::of(field, FieldKind::Text, "")
+        }
+    }
+
+    /// The field of a child element with a type of its own.
+    #[must_use]
+    pub const fn element(
+        field: &'static str,
+        xml: &'static str,
+        required: bool,
+        many: bool,
+        element: fn() -> TypeBinding,
+    ) -> Self {
+        FieldBinding {
+            required,
+            many,
+            element: Some(element),
+            ..Self::of(field, FieldKind::Child, xml)
+        }
+    }
+
+    /// The field of a simple child element, which holds a value.
+    #[must_use]
+    pub const fn simple(
+        field: &'static str,
+        xml: &'static str,
+        required: bool,
+        many: bool,
+        value: &'static str,
+        value_attr: Option<&'static str>,
+    ) -> Self {
+        FieldBinding {
+            required,
+            many,
+            value,
+            value_attr,
+            ..Self::of(field, FieldKind::Child, xml)
+        }
+    }
+
+    /// The field of a choice between elements.
+    #[must_use]
+    pub const fn choice(
+        field: &'static str,
+        required: bool,
+        many: bool,
+        choice: fn() -> ChoiceBinding,
+    ) -> Self {
+        FieldBinding {
+            required,
+            many,
+            choice: Some(choice),
+            ..Self::of(field, FieldKind::Choice, "")
+        }
+    }
+
+    const fn of(field: &'static str, kind: FieldKind, xml: &'static str) -> Self {
+        FieldBinding {
+            field,
+            kind,
+            xml,
+            required: false,
+            choice: None,
+            element: None,
+            value: "",
+            many: false,
+            value_attr: None,
+        }
+    }
+
+    /// Whether the field holds child elements.
+    pub(crate) fn is_child(&self) -> bool {
+        matches!(self.kind, FieldKind::Child | FieldKind::Choice)
+    }
+
+    /// Whether the field declares the element `start` opened and reads all its tag holds: a
+    /// simple element with an attribute its value does not come from is read by no field.
+    pub(crate) fn reads(&self, start: &Start) -> bool {
+        match self.kind {
+            FieldKind::Child => {
+                is_named(self.xml, &start.uri, &start.local)
+                    && (self.element.is_some() || simple_start(start, self.value_attr))
+            }
+            FieldKind::Choice => self.choice.is_some_and(|choice| choice().reads(start)),
+            FieldKind::Attribute | FieldKind::Text => false,
+        }
+    }
+}
+
 /// A struct's binding to a complex type.
 #[derive(Debug, Clone, Copy)]
 pub struct TypeBinding {
@@ -46,10 +167,7 @@ impl TypeBinding {
     /// Whether the type declares a child element named `uri`/`local`, as a field or as a
     /// variant of one of its choices.
     pub fn declares_child(&self, uri: &str, local: &str) -> bool {
-        self.declares(|xml| match xml.split_once(':') {
-            Some((p, l)) => crate::uri_of(p) == Some(uri) && l == local,
-            None => uri.is_empty() && xml == local,
-        })
+        self.declares(|xml| is_named(xml, uri, local))
     }
 
     /// Whether the type declares a child element by the qualified name its binding gives
@@ -81,6 +199,21 @@ pub struct ChoiceBinding {
     pub variants: &'static [ChoiceVariant],
 }
 
+impl ChoiceBinding {
+    /// Whether a variant reads an element named `uri`/`local`.
+    pub(crate) fn declares(&self, uri: &str, local: &str) -> bool {
+        self.variants.iter().any(|v| is_named(v.xml, uri, local))
+    }
+
+    /// Whether a variant reads the element `start` opened, with all its tag holds.
+    pub(crate) fn reads(&self, start: &Start) -> bool {
+        self.variants.iter().any(|v| {
+            is_named(v.xml, &start.uri, &start.local)
+                && (!v.is_value() || simple_start(start, v.value_attr))
+        })
+    }
+}
+
 /// One variant of a choice enum: the element it reads and what that element holds,
 /// a type's binding or, for a simple element, the value's Rust type.
 #[derive(Debug, Clone, Copy)]
@@ -106,6 +239,55 @@ pub enum VariantElement {
 }
 
 impl ChoiceVariant {
+    /// A variant that holds an element of a type the schema binds.
+    #[must_use]
+    pub const fn of_element(
+        variant: &'static str,
+        xml: &'static str,
+        element: fn() -> TypeBinding,
+    ) -> Self {
+        ChoiceVariant {
+            variant,
+            xml,
+            holds: VariantElement::Element(element),
+            value: "",
+            value_attr: None,
+        }
+    }
+
+    /// A variant that holds a simple element's value.
+    #[must_use]
+    pub const fn of_value(
+        variant: &'static str,
+        xml: &'static str,
+        value: &'static str,
+        value_attr: Option<&'static str>,
+    ) -> Self {
+        ChoiceVariant {
+            variant,
+            xml,
+            holds: VariantElement::Value,
+            value,
+            value_attr,
+        }
+    }
+
+    /// A variant that holds a product's element at the shared position `point`.
+    #[must_use]
+    pub const fn of_extension(
+        variant: &'static str,
+        xml: &'static str,
+        point: &'static str,
+    ) -> Self {
+        ChoiceVariant {
+            variant,
+            xml,
+            holds: VariantElement::Extension { point },
+            value: "",
+            value_attr: None,
+        }
+    }
+
     /// The binding of the type the variant's element holds, a product's type found in
     /// `extensions`; `None` for a simple element and for a product's element no set binds.
     #[must_use]
