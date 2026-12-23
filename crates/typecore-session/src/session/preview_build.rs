@@ -1,0 +1,269 @@
+//! A build of the session's files with one module replaced, for reading only ([`PreviewBuild`]):
+//! a batch row previewed with the row's values in the variables module. It never touches the
+//! session's history, files or build.
+//!
+//! The preview is a viewing session of its own, so a window takes a [`Snapshot`] of it and draws
+//! it as it draws the document. It starts where the session stands: its files are the session's
+//! (the module replaced is held apart, every other file is in the store both share), its fonts the
+//! session's, its build the session's, and its memo a fork of the session's ([`Memo::fork`]), so
+//! its first build runs the document's modules on an engine of its own and builds the parts the
+//! module reaches, and the next text is one incremental build told that module alone.
+//!
+//! **One edit.** An edit of the session does no work for a preview: the session's file log tells
+//! that the preview is stale ([`PreviewBuild::is_stale`]), and the files changed since are taken,
+//! with one build of what they reach, when the preview is shown again ([`PreviewBuild::show`]).
+//! Nothing of a preview makes the session build again. A corrected picture the session puts off
+//! is the provisional one in the preview too, until the session has computed it and the preview
+//! builds again: the preview starts no computation of its own (`Bakes::fork`).
+//!
+//! Bound: one engine (and the spare one a session keeps), one memo, one build and one copy of
+//! the module sources; the parts, faces and files shared with the session are held once. All of
+//! it goes when the preview is dropped.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use typecore_doc::{Changed, DocError, Work};
+use typecore_lang::SourceIndex;
+use typecore_registry::part::PartChanges;
+use typecore_registry::steps::block_on;
+use typecore_registry::variants::VariantSelection;
+
+use super::{FilesMark, Session, file_log, known_selection};
+use crate::{History, Snapshot};
+
+/// The session's files with the module at one path replaced, built for reading.
+pub struct PreviewBuild {
+    /// The preview's own session, which only views.
+    session: Session,
+    /// The document path of the module replaced.
+    path: String,
+    /// Where the files of the session previewed stood when the preview took them.
+    mark: FilesMark,
+}
+
+impl Session {
+    /// A preview of the session's files with the module at `module_path` holding `text`, built
+    /// in the variant `selection`. The caller holds it while it is shown and drops it after.
+    ///
+    /// # Errors
+    ///
+    /// Why the files do not build so.
+    pub fn preview_row(
+        &self,
+        module_path: &str,
+        text: Vec<u8>,
+        selection: VariantSelection,
+    ) -> Result<PreviewBuild, DocError> {
+        block_on(
+            self.preview_row_unbuilt(module_path, text, selection)
+                .built(),
+        )
+    }
+
+    /// [`Session::preview_row`] with its first build left to make, for an owner with no thread
+    /// to spare that makes it in steps between its frames ([`PreviewBuild::built`]).
+    #[must_use]
+    pub fn preview_row_unbuilt(
+        &self,
+        module_path: &str,
+        text: Vec<u8>,
+        selection: VariantSelection,
+    ) -> PreviewBuild {
+        let mut preview = PreviewBuild {
+            session: self.beside(selection),
+            path: module_path.to_string(),
+            mark: self.files_mark(),
+        };
+        preview.put(text);
+        preview
+    }
+
+    /// A viewing session over the session's files that starts from its build, in the variant
+    /// `selection`, with nothing told changed but what the session itself has not built yet.
+    fn beside(&self, selection: VariantSelection) -> Session {
+        let variant = known_selection(&self.variants, selection);
+        let mut beside = Session {
+            files: self.files.clone(),
+            entry: self.entry.clone(),
+            fonts: self.fonts.clone(),
+            source_index: SourceIndex::new(self.product.lang()),
+            state: self.product.new_state(),
+            product: Arc::clone(&self.product),
+            memo: self.memo.fork(),
+            built: None,
+            builds: self.builds,
+            problem: None,
+            reimport: None,
+            reimport_fresh: false,
+            history: History::default(),
+            changed: match variant == self.variant {
+                true => self.changed.clone(),
+                false => Changed::All,
+            },
+            file_log: file_log::FileLog::new(),
+            part_changes: PartChanges::default(),
+            drawn_changes: PartChanges::default(),
+            font_files: Arc::clone(&self.font_files),
+            fonts_stale: self.fonts_stale,
+            viewing: true,
+            variant,
+            variants: Arc::clone(&self.variants),
+            linked: self.linked.clone(),
+            #[cfg(not(target_arch = "wasm32"))]
+            followed: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            stashed: None,
+            #[cfg(target_arch = "wasm32")]
+            browser: None,
+            index_changed: None,
+            index_tree: None,
+            draft: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            baking: super::Baking::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            spares: super::spare::Spares::default(),
+            builds_put_off: false,
+            build_waits: false,
+        };
+        // The session's own build is where the preview's changes are read from: a window that
+        // showed the document draws again the parts its first build changes.
+        if let Some(built) = &self.built {
+            beside.take_built(built.clone(), None);
+            beside.part_changes = PartChanges::default();
+            beside.drawn_changes = PartChanges::default();
+        }
+        beside
+    }
+}
+
+impl PreviewBuild {
+    /// Shows `text` in the module's place over the files `live`, the session previewed, holds
+    /// now: one build of what changed since the last one, none when nothing did. A change of
+    /// that module in the session is the caller's to bring into `text`.
+    ///
+    /// # Errors
+    ///
+    /// Why the files do not build so; the build before stays the one shown.
+    pub fn show(&mut self, live: &Session, text: Vec<u8>) -> Result<(), &DocError> {
+        self.set(live, text);
+        block_on(self.build())
+    }
+
+    /// Takes the files `live` changed since the preview took them, and `text` in the module's
+    /// place, with nothing built: [`PreviewBuild::build`] builds what changed.
+    pub fn set(&mut self, live: &Session, text: Vec<u8>) {
+        self.follow(live);
+        self.put(text);
+    }
+
+    /// Builds what changed since the last build, in steps an owner with no thread to spare runs
+    /// between its frames; nothing when nothing did.
+    ///
+    /// # Errors
+    ///
+    /// Why the files do not build; the build before stays the one shown.
+    pub async fn build(&mut self) -> Result<(), &DocError> {
+        let changed = match &self.session.changed {
+            Changed::All => true,
+            Changed::Files(paths) => !paths.is_empty(),
+        };
+        if changed {
+            self.session.build_stepping().await;
+        }
+        self.session.problem().map_or(Ok(()), Err)
+    }
+
+    /// The preview with its first build made ([`PreviewBuild::build`]).
+    ///
+    /// # Errors
+    ///
+    /// Why the files do not build.
+    pub async fn built(mut self) -> Result<Self, DocError> {
+        let failed = self.build().await.is_err();
+        match self.session.problem.take_if(|_| failed) {
+            Some(problem) => Err(problem),
+            None => Ok(self),
+        }
+    }
+
+    /// Whether the files of `live`, the session previewed, changed since the preview took them.
+    #[must_use]
+    pub fn is_stale(&self, live: &Session) -> bool {
+        live.files_mark() != self.mark
+    }
+
+    /// What a window draws of the preview, with the parts its builds changed since the last
+    /// snapshot: the first one's are the parts it changes of the build it was made beside.
+    pub fn snapshot<P>(&mut self, describe: fn(&DocError) -> P) -> Snapshot<P> {
+        Snapshot::take(&mut self.session, describe)
+    }
+
+    /// The preview's own session, to read.
+    #[must_use]
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The document path of the module replaced.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The work of the preview's builds.
+    #[must_use]
+    pub fn work(&self) -> Work {
+        self.session.work()
+    }
+
+    /// Puts `text` in the module's place, marked changed where it is another text.
+    fn put(&mut self, text: Vec<u8>) {
+        let same = self
+            .session
+            .files
+            .read(&self.path)
+            .is_ok_and(|held| *held == *text);
+        if !same {
+            self.session.files.replace(&self.path, text);
+            self.session.mark(BTreeSet::from([self.path.clone()]));
+        }
+    }
+
+    /// Takes the files `live` changed since the preview last took them, all but the module
+    /// replaced.
+    fn follow(&mut self, live: &Session) {
+        let now = live.files_mark();
+        if now == self.mark {
+            return;
+        }
+        let paths = live.files_changed_since(self.mark);
+        self.mark = now;
+        let mut touched = BTreeSet::new();
+        for path in paths.iter().flatten().filter(|path| **path != self.path) {
+            if !live.files.contains_key(path) {
+                self.session.files.remove_unread(path);
+            } else if let Ok(bytes) = live.files.read(path) {
+                self.session.files.replace(path, bytes.to_vec());
+            } else {
+                return self.follow_whole(live);
+            }
+            touched.insert((*path).to_string());
+        }
+        match paths {
+            Some(_) => self.session.mark(touched),
+            None => self.follow_whole(live),
+        }
+    }
+
+    /// Takes every file of `live` again, the module replaced kept: what changed is not known,
+    /// or a file changed is one its store can no longer read.
+    fn follow_whole(&mut self, live: &Session) {
+        let module = self.session.files.read(&self.path).map(|b| b.to_vec());
+        self.session.files = live.files.clone();
+        if let Ok(module) = module {
+            self.session.files.replace(&self.path, module);
+        }
+        self.session.changed = Changed::All;
+    }
+}

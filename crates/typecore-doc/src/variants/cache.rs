@@ -23,10 +23,10 @@ pub struct ModuleKeys {
 }
 
 /// The structure index and translation units of each module the variant builds read, by
-/// document path, kept while the module's content stays.
-#[derive(Default)]
+/// document path, kept while the module's content stays; a copy shares them.
+#[derive(Clone, Default)]
 pub struct VariantCache {
-    modules: BTreeMap<String, ModuleKeys>,
+    modules: BTreeMap<String, Arc<ModuleKeys>>,
     /// Modules indexed so far.
     pub indexed: u64,
 }
@@ -58,15 +58,15 @@ impl VariantCache {
                 .unwrap_or_default();
             self.modules.insert(
                 module.to_string(),
-                ModuleKeys {
+                Arc::new(ModuleKeys {
                     hash,
                     source: text,
                     index,
                     units,
-                },
+                }),
             );
         }
-        self.modules.get(module)
+        self.modules.get(module).map(|m| &**m)
     }
 
     /// Lets go of the modules that are no longer among `files`.

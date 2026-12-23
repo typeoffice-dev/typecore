@@ -30,6 +30,9 @@
 //! releases pictures and media down to a budget, in the build the memo keeps and the copy it
 //! returns alike.
 //!
+//! A copy of the document built beside it (a data row's values shown in it) builds through a
+//! memo of its own that starts where the document's stands ([`Memo::fork`]).
+//!
 //! Bound: one transformed module per module source of the document, entries of sources that
 //! left it released on the next build; what the product's memo bounds; one parsed font per
 //! distinct content under `fonts/` and per embedded part in the last build; one structure
@@ -151,6 +154,7 @@ impl VariantHolds {
 /// ([`AppFonts::generation`]) and the installed faces it read ([`AppFonts::installed_seen`]): a
 /// set to which a face arrived since measures differently, and a change of the installed faces
 /// measures differently the units that asked for a family it touched.
+#[derive(Clone)]
 pub struct FontsSeen {
     fonts: Option<Arc<AppFonts>>,
     generation: u64,
@@ -227,6 +231,7 @@ impl Failure {
     }
 }
 
+#[derive(Clone)]
 struct Last {
     /// The tree evaluated, the selection applied to it.
     evaluated: Evaluated,
@@ -356,6 +361,47 @@ impl Memo {
             overlaid: false,
             progress: None,
             stub_min_bytes: None,
+            work: Work::default(),
+        }
+    }
+
+    /// A memo of its own that starts where this one stands, for the builds of a copy of the
+    /// document beside this one's: told the files the copy differs in, its first build takes
+    /// from this memo's last one every unit those files do not reach, and each build after it
+    /// from its own last one. Nothing either memo builds from then on reaches the other.
+    ///
+    /// What is kept is shared (the units, the transformed modules, the parsed fonts, the data
+    /// files read, the corrected pictures' bytes); the evaluation engine is the copy's own,
+    /// started by its first build, which runs every module once. Making the fork costs one entry
+    /// for each module and unit held: it is made when a copy is opened, never by an edit.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        let modules = Arc::new(ModuleIndexes::new(self.inputs.author()));
+        let mut last = self.last.clone();
+        if let Some(Last {
+            built: Ok(built), ..
+        }) = &mut last
+        {
+            built.modules = Arc::clone(&modules);
+        }
+        Memo {
+            product: Arc::clone(&self.product),
+            inputs: Arc::clone(&self.inputs),
+            part: self.part.fork(),
+            transformed: self.transformed.fork(),
+            evaluator: Evaluator::new(self.inputs.modules()),
+            modules_held: false,
+            spare_taken: false,
+            last,
+            faces: self.faces.fork(),
+            data: self.data.clone(),
+            assets: self.assets.clone(),
+            variants: self.variants.clone(),
+            holds: VariantHolds::default(),
+            overlaid: self.overlaid,
+            progress: None,
+            stub_min_bytes: self.stub_min_bytes,
+            modules,
             work: Work::default(),
         }
     }

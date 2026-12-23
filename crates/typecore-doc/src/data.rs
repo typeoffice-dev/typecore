@@ -67,8 +67,9 @@ impl DataStore {
     }
 }
 
-/// The files read by the builds before, kept by path, encoding and content.
-#[derive(Default)]
+/// The files read by the builds before, kept by path, encoding and content; a copy shares the
+/// files read.
+#[derive(Clone, Default)]
 pub struct DataCache {
     kept: BTreeMap<DataKey, (Option<AssetId>, Arc<Loaded>)>,
     /// Files read and parsed so far.
