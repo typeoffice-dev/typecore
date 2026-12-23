@@ -273,19 +273,6 @@ impl Graph {
 }
 
 impl Graph {
-    /// The modules whose imports resolved to `path` in the evaluations so far, each once.
-    pub(crate) fn importers_of(&self, path: &str) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .importers
-            .get(path)
-            .into_iter()
-            .flatten()
-            .map(|(base, _)| base.clone())
-            .collect();
-        out.dedup();
-        out
-    }
-
     /// Records that the module at `base` imports `name`, which resolved to `path`.
     fn add_edge(&mut self, base: String, name: String, path: String) {
         self.importers

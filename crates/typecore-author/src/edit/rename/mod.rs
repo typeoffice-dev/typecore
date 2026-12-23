@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    BindingPattern, Declaration, ImportDeclarationSpecifier, JSXElementName, ModuleExportName,
-    Statement,
+    BindingPattern, Declaration, Expression, ImportDeclarationSpecifier, JSXElementName,
+    ModuleExportName, Statement,
 };
 use oxc::semantic::{Semantic, SymbolId};
 use oxc::span::{GetSpan, Span};
@@ -264,16 +264,24 @@ pub fn references_among(
     Ok(gather(modules, exists, file, offset, None)?.0)
 }
 
-/// The specifiers the module at `path` imports from or re-exports, as written: the
-/// statements [`references`] reads in the other modules for the imports of a binding.
+/// The specifiers the module at `path` names other modules by, as written, in no set order: its
+/// imports (type imports among them), its re-exports (`export * from` among them), and its
+/// `import()` expressions and types of a string. The statements [`references`] reads in the
+/// other modules for the imports of a binding are among them.
 pub fn imported_specifiers(path: &str, text: &str) -> Result<Vec<String>, EditError> {
-    parsed(path, text, |program, _| {
-        program
-            .body
+    parsed(path, text, |_, semantic| {
+        semantic
+            .nodes()
             .iter()
-            .filter_map(|statement| match statement {
-                Statement::ImportDeclaration(i) => Some(i.source.value.to_string()),
-                Statement::ExportFromDeclaration(e) => Some(e.source.value.to_string()),
+            .filter_map(|node| match node.kind() {
+                AstKind::ImportDeclaration(i) => Some(i.source.value.to_string()),
+                AstKind::ExportFromDeclaration(e) => Some(e.source.value.to_string()),
+                AstKind::ExportAllDeclaration(e) => Some(e.source.value.to_string()),
+                AstKind::TSImportType(t) => Some(t.source.value.to_string()),
+                AstKind::ImportExpression(e) => match &e.source {
+                    Expression::StringLiteral(s) => Some(s.value.to_string()),
+                    _ => None,
+                },
                 _ => None,
             })
             .collect()

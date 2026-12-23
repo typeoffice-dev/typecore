@@ -1,7 +1,8 @@
 //! The value chip query read through the session (`docs/design/agent-authoring.md`, 「원문 편집
 //! 질의」): the session holds one [`SourceIndex`] and brings it to the tree it evaluated in the
 //! same step that installs that tree, so a query reads the tree the session shows and never an
-//! index left behind by it.
+//! index left behind by it. What the index holds of the modules' imports follows the sources
+//! alone, so [`Session::importers`] answers while no tree stands too.
 //!
 //! Bound: what [`SourceIndex`] holds (one entry per module and import, per call site resolved,
 //! per binding asked about, and per child and grandchild of the root), dropped by an update
@@ -69,6 +70,21 @@ impl Session {
             .map(|(node, _)| node)
     }
 
+    /// The document modules whose sources import the module at `path`
+    /// (`typecore_lang::SourceIndex::importers`): read from the sources the session holds, so
+    /// it answers for every build, whether or not the engine that evaluated it is kept. The
+    /// first question reads the imports of every module; an edit reads those of the modules it
+    /// wrote.
+    pub fn importers(&mut self, path: &str) -> BTreeSet<String> {
+        self.source_index.importers(&self.files, path)
+    }
+
+    /// The document modules the source of the module at `path` imports, read as
+    /// [`Session::importers`] reads them.
+    pub fn imports(&mut self, path: &str) -> BTreeSet<String> {
+        self.source_index.imports(&self.files, path)
+    }
+
     /// What the session's value index did so far ([`Session::value_source`]).
     #[must_use]
     pub fn source_index_work(&self) -> SourceIndexWork {
@@ -83,9 +99,10 @@ impl Session {
 
     /// Brings the index to the tree the session now shows, after a build that wrote the files
     /// `changed` (`None` for a build of every file). While no tree stands for the files held
-    /// (a build that failed before it evaluated), the files are gathered and the index waits
-    /// for the next tree, which a query cannot reach until then. The index reads again only what
-    /// the evaluation put anew in the tree it was brought to before ([`Renewed::since`]).
+    /// (a build that failed before it evaluated), the files are gathered and all of the index
+    /// but the modules' imports waits for the next tree, which a query cannot reach until then.
+    /// The index reads again only what the evaluation put anew in the tree it was brought to
+    /// before ([`Renewed::since`]).
     pub(crate) fn update_source_index(&mut self, changed: Option<&BTreeSet<String>>) {
         match (&mut self.index_changed, changed) {
             (Some(gathered), Some(changed)) => gathered.extend(changed.iter().cloned()),
@@ -103,6 +120,8 @@ impl Session {
                 .update(&self.files, &tree.root, changed, renewed);
             self.index_changed = Some(BTreeSet::new());
             self.index_tree = Some(tree.renewed.clone());
+        } else {
+            self.source_index.update_modules(&self.files, changed);
         }
     }
 }
