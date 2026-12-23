@@ -350,6 +350,18 @@ impl PreviewBuild {
 바꾸지 않는다. 미리 보기가 열린 동안의 편집은 문서만 빌드한다. 미리 보기는 세션의 파일 변경 기록으로 뒤처졌는지 판정하고, 다시 보일 때 그동안 바뀐
 파일을 가져와 한 번 빌드한다. 파일은 세션과 같은 저장소를 쓰고 모듈 원문만 한 벌 더 보관하며, 모두 미리 보기를 닫을 때 놓는다.
 
+세션은 파일에 남는 변경마다 기록자(`Recorder`)를 호출한다. 기록자는 세션의 소유자가 `Session::set_recorder`로 하나를 등록하며, 적용한
+변경과 그 변경을 되돌리는 변경, 변경을 만든 단계(`Step`: 편집, 입력한 글자, 실행 취소, 다시 실행, 쓰지 못해 폴더의 내용으로 되돌린
+파일)를 `Applied`로 빌려 읽는다. 검사에서 거부된 에이전트 편집, 폴더에 쓰지 못한 편집, 끌기를 놓기 전의 값은 파일에 남지 않으므로
+기록자를 호출하지 않는다. `Session::suppose`로 파일에 쓰지 않고 빌드에만 넣은 변경도 호출하지 않으며, 그 위에서 편집하면 두 변경을 한 단계로
+알린다. `Session::recorder_mut`는 기록자와 함께 그런 변경을 뺀 파일(`MadeFiles`)을 준다. 보기 전용 세션은 기록자를 받지 않는다. 편집 한 번에 더하는 일은 그 변경의 크기에 비례하고, 기록자가 없으면
+아무것도 만들지 않는다.
+
+제품이 자기 폴더(`DocumentFolder::document_dir`)에 두는 파일은 문서의 파일이 아니다. 데스크톱에서는 `typecore-doc`의
+`append_deck_file`, `list_deck_files`, `move_deck_entry`로, 브라우저에서는 `BrowserFolder`의 `read_own`, `write_own`, `append_own`,
+`remove_own`, `list_own`, `move_own`으로 다룬다. 문서 폴더 밖을 가리키는 링크는 문서의 파일과 같은 규칙으로 거부한다. 브라우저 폴더의
+감시는 문서 파일의 수정 시각과 크기만 비교하므로, 제품의 파일을 써도 다른 프로그램의 변경으로 처리하지 않는다.
+
 빌드한 문서의 검사(`typecore-lang`의 `Checker`)도 나누어 실행할 수 있다. 빌드 단위를 읽는 제품의 검사 단계(`CheckSource::begin`,
 `ProductCheck::terms`)는 future를 돌려주고, 이 future는 빌드 단위를 읽는 사이마다 `Pending`을 돌려주어 다음 단계를 언제 실행할지
 호출자가 정하게 한다(`typecore-registry`의 `steps`). 한 번에 읽는 빌드 단위의 수는 호출자가 `Pace`로 정한다. `Checker::check`는 `Checker::check_stepping`을 `Pace::Whole`로

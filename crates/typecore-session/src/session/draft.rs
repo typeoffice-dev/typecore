@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_model::assets::AssetError;
 
-use super::Session;
+use super::{Session, Step};
 use crate::PatchError;
 use crate::SessionError;
 use crate::{Change, Entry, Origin};
@@ -99,11 +99,16 @@ impl Session {
         let Some(draft) = self.draft.take() else {
             return Ok(false);
         };
+        let told = self.records();
         let mut back = Vec::new();
+        let mut changes = Vec::new();
         for (file, old) in &draft.before {
             let now = self.read_now(file)?;
             if let Some(change) = Change::between(file, now.as_deref(), old.as_deref()) {
                 back.push(change);
+            }
+            if told {
+                changes.extend(Change::between(file, old.as_deref(), now.as_deref()));
             }
         }
         if back.is_empty() {
@@ -118,7 +123,9 @@ impl Session {
             self.build();
             return Err(e);
         }
-        self.take_supposed_in();
+        // Each file is changed once: the reversal is what takes the changes back, last first.
+        back.reverse();
+        self.keep(Step::Made(&Origin::Edit), &changes, &back);
         self.history.record(Entry {
             origin: Origin::Edit,
             changes: back,

@@ -57,6 +57,7 @@ mod file_log;
 mod kept;
 mod preview;
 mod preview_build;
+mod recorder;
 mod source_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod spare;
@@ -75,6 +76,9 @@ pub use kept::Own;
 pub use kept::Saved;
 #[cfg(not(target_arch = "wasm32"))]
 pub use kept::Stamp;
+use recorder::TakenBack;
+pub use recorder::{Applied, Recorder, Step};
+pub use supposed::MadeFiles;
 #[cfg(not(target_arch = "wasm32"))]
 use waiver::{FileDigest, Imported, Waiver, import_file};
 
@@ -252,6 +256,8 @@ pub struct Session {
     builds_put_off: bool,
     /// Whether a build was put off and waits ([`Session::build_put_off`]).
     build_waits: bool,
+    /// Who is told of each change of the files ([`Session::set_recorder`]).
+    recorder: Option<Box<dyn Recorder>>,
 }
 
 /// What a session is opened for, fixed before its first build.
@@ -334,6 +340,7 @@ impl Session {
             spares: spare::Spares::default(),
             builds_put_off: false,
             build_waits: false,
+            recorder: None,
         }
     }
 
@@ -657,6 +664,13 @@ impl Session {
         })
     }
 
+    /// The browser's folder a session writes its document in, for a product that keeps files of
+    /// its own there ([`BrowserFolder::write_own`]); `None` for a document in memory.
+    #[cfg(target_arch = "wasm32")]
+    pub fn browser_folder(&self) -> Option<&BrowserFolder> {
+        self.browser.as_ref().map(|place| &place.folder)
+    }
+
     /// Applies `entry` to the files held as no step of the history, for a change of the
     /// product's own that a viewing session takes; returns the entry that takes it back.
     /// Nothing is written and nothing is built ([`Session::write_files`], [`Session::rebuild`]).
@@ -836,6 +850,13 @@ impl Session {
         self.history.set_limit(limit);
     }
 
+    /// The parts whose applied values changed since [`Session::take_changes`] was called last:
+    /// within a job that made a change, the parts its build made again.
+    #[must_use]
+    pub fn changes(&self) -> &PartChanges {
+        &self.part_changes
+    }
+
     /// The parts whose applied values changed since the last call, for an
     /// [`AppliedCache`](crate::AppliedCache) to drop.
     pub fn take_changes(&mut self) -> PartChanges {
@@ -935,7 +956,11 @@ impl Session {
             self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
-        self.take_supposed_in();
+        self.keep_typed(
+            node,
+            std::slice::from_ref(patch),
+            std::slice::from_ref(&back),
+        );
         self.history.record_typed(back, patch, node, at);
         self.mark(touched);
         self.build();
@@ -978,7 +1003,7 @@ impl Session {
             self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
-        self.take_supposed_in();
+        self.keep_typed(typing.node, patches, &backs);
         self.history.record_typing(backs, typing);
         self.mark(touched);
         self.build();
@@ -1012,7 +1037,11 @@ impl Session {
             self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
-        self.take_supposed_in();
+        self.keep_typed(
+            words.node,
+            std::slice::from_ref(patch),
+            std::slice::from_ref(&back),
+        );
         self.history
             .record_composed(steps, words.joins, words.node, words.at);
         self.mark(touched);
@@ -1158,7 +1187,7 @@ impl Session {
             self.build_at_once();
             return Err(e);
         }
-        self.take_supposed_in();
+        self.keep(Step::Made(&entry.origin), &entry.changes, &back.changes);
         self.history.record(back);
         Ok(None)
     }
@@ -1190,8 +1219,13 @@ impl Session {
             return Ok(false);
         }
         let forgotten = self.take_supposed_back()?;
-        let touched = self.history.undo(&mut self.files);
-        self.after_step(touched, forgotten)
+        let told = self.records();
+        let taken = self.history.undo_step(&mut self.files, told);
+        let Some((step, back)) = self.taken_over(taken, forgotten)? else {
+            return Ok(false);
+        };
+        self.after_step(Step::Undone(&step.origin), &step, &back)?;
+        Ok(true)
     }
 
     /// Redoes the latest undone step. `Ok(false)` when there is none.
@@ -1203,8 +1237,13 @@ impl Session {
             return Ok(false);
         }
         let forgotten = self.take_supposed_back()?;
-        let touched = self.history.redo(&mut self.files);
-        self.after_step(touched, forgotten)
+        let told = self.records();
+        let taken = self.history.redo_step(&mut self.files, told);
+        let Some((step, back)) = self.taken_over(taken, forgotten)? else {
+            return Ok(false);
+        };
+        self.after_step(Step::Redone(&step.origin), &step, &back)?;
+        Ok(true)
     }
 
     /// Takes changes made to the document folder from outside: reads each of `paths` again and
@@ -1294,13 +1333,19 @@ impl Session {
         // A draft is made over the supposed changes, so it is taken back before them.
         let mut touched = self.take_draft_back()?;
         self.take_supposed_back()?;
+        let mut taken = TakenBack::default();
         for (path, now) in folder {
+            if self.records() {
+                taken.add(&self.files, &path, now.as_deref());
+            }
             match now {
                 Some(bytes) => self.files.replace(&path, bytes),
                 None => self.files.remove_unread(&path),
             }
             touched.insert(path);
         }
+        let (changes, back, lost) = taken.told();
+        self.tell_losing(Step::Refused, &changes, &back, &lost);
         self.history.clear();
         self.mark(touched);
         self.build();
@@ -1316,10 +1361,19 @@ impl Session {
         // They were read against the document as it was made.
         self.take_supposed_back()?;
         let mut touched: BTreeSet<String> = changes.iter().map(|c| c.file().to_string()).collect();
+        let mut gone = BTreeSet::new();
+        let mut taken = Vec::new();
         if !lost.is_empty() {
             // The step cannot be undone, so no step before it can be either.
             self.history.clear();
             for (path, now) in lost {
+                if self.records() {
+                    taken.push(Change::Write {
+                        file: path.clone(),
+                        bytes: now.clone(),
+                    });
+                    gone.insert(path.clone());
+                }
                 match now {
                     Some(bytes) => self.files.replace(&path, bytes),
                     None => self.files.remove_unread(&path),
@@ -1327,13 +1381,17 @@ impl Session {
                 touched.insert(path);
             }
         }
-        let back = Entry {
+        let entry = Entry {
             origin: Origin::External,
             changes,
             parts: Vec::new(),
             mark: None,
+        };
+        let back = entry.apply(&mut self.files)?;
+        if self.records() {
+            taken.extend(entry.changes);
+            self.tell_losing(Step::Made(&entry.origin), &taken, &back.changes, &gone);
         }
-        .apply(&mut self.files)?;
         // A session that only views its document never undoes, so it keeps no history.
         if !self.viewing {
             self.history.record(back);
@@ -1586,34 +1644,41 @@ impl Session {
             }
             return Err(e);
         }
-        self.take_supposed_in();
+        self.keep(Step::Made(&entry.origin), &entry.changes, &back.changes);
         self.history.record(back);
         self.mark(touched);
         self.build();
         Ok(())
     }
 
-    /// Writes the files `touched` by an undo or a redo and builds again; `false` when it took no
-    /// step. `forgotten`: supposed changes were taken back before it, so the document is built
-    /// again whatever the step did.
+    /// The step `taken` by an undo or a redo. Where it took none and supposed changes were taken back
+    /// for it (`forgotten`), the document is built again without them.
+    fn taken_over<T>(
+        &mut self,
+        taken: Result<Option<T>, PatchError>,
+        forgotten: bool,
+    ) -> Result<Option<T>, PatchError> {
+        if forgotten && !matches!(taken, Ok(Some(_))) {
+            self.build();
+        }
+        taken
+    }
+
+    /// Writes the files the undo or redo `taken` changed by applying `entry`, which `back`
+    /// reverses, and builds again. The files held keep the step whether or not its writes reach
+    /// the folder, so the recorder is told of it either way.
     fn after_step(
         &mut self,
-        touched: Result<Option<BTreeSet<String>>, PatchError>,
-        forgotten: bool,
-    ) -> Result<bool, SessionError> {
-        let touched = match touched {
-            Ok(Some(touched)) => touched,
-            none => {
-                if forgotten {
-                    self.build();
-                }
-                return Ok(none?.is_some());
-            }
-        };
+        taken: Step<'_>,
+        entry: &Entry,
+        back: &[Change],
+    ) -> Result<(), SessionError> {
+        let touched = entry.files();
         let written = self.write(&touched);
+        self.tell(taken, &entry.changes, back);
         self.mark(touched);
         self.build();
-        written.map(|()| true)
+        written
     }
 
     /// Writes `paths` from the files held into the document folder, if the document has one, never

@@ -503,16 +503,30 @@ impl History {
     /// Undoes the latest step on `files` and returns the files it changed, or `None` when
     /// there is no step to undo.
     pub fn undo(&mut self, files: &mut Sources) -> Result<Option<BTreeSet<String>>, PatchError> {
+        Ok(self.undo_step(files, false)?.map(|(step, _)| step.files()))
+    }
+
+    /// [`History::undo`], returning the entry applied, whose changes took the step back, and
+    /// when it is `told` to a recorder the changes that reverse them, none otherwise.
+    pub(crate) fn undo_step(
+        &mut self,
+        files: &mut Sources,
+        told: bool,
+    ) -> Result<Option<(Entry, Vec<Change>)>, PatchError> {
         self.run = None;
         let Some(entry) = self.undo.pop() else {
             return Ok(None);
         };
         match entry.apply(files) {
             Ok(back) => {
-                let touched = entry.files();
+                let reverse = if told {
+                    back.changes.clone()
+                } else {
+                    Vec::new()
+                };
                 self.redo.push(back);
                 self.taken = Some(true);
-                Ok(Some(touched))
+                Ok(Some((entry, reverse)))
             }
             Err(e) => {
                 self.undo.push(entry);
@@ -524,17 +538,31 @@ impl History {
     /// Redoes the latest undone step on `files` and returns the files it changed, or `None`
     /// when there is no step to redo.
     pub fn redo(&mut self, files: &mut Sources) -> Result<Option<BTreeSet<String>>, PatchError> {
+        Ok(self.redo_step(files, false)?.map(|(step, _)| step.files()))
+    }
+
+    /// [`History::redo`], returning the entry applied, whose changes made the step again, and
+    /// when it is `told` to a recorder the changes that reverse them, none otherwise.
+    pub(crate) fn redo_step(
+        &mut self,
+        files: &mut Sources,
+        told: bool,
+    ) -> Result<Option<(Entry, Vec<Change>)>, PatchError> {
         self.run = None;
         let Some(entry) = self.redo.pop() else {
             return Ok(None);
         };
         match entry.apply(files) {
             Ok(back) => {
-                let touched = entry.files();
+                let reverse = if told {
+                    back.changes.clone()
+                } else {
+                    Vec::new()
+                };
                 self.undo.push(back);
                 self.taken = Some(false);
                 self.trim();
-                Ok(Some(touched))
+                Ok(Some((entry, reverse)))
             }
             Err(e) => {
                 self.redo.push(entry);

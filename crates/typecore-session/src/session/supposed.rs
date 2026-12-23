@@ -17,12 +17,13 @@
 //! One edit: the one made over them writes their files too; every other edit pays nothing.
 //! Supposing and forgetting cost one build each, of the modules the changes touch.
 //!
-//! Bound: the bytes of the files the changes touch as they were before them, and what takes the
+//! Bound: the changes, the bytes of the files they touch as they were before them, and what takes the
 //! changes back, released when they are taken in or taken back.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use typecore_doc::Files;
+use typecore_doc::{Files, Sources};
 use typecore_model::assets::AssetError;
 
 use super::{Session, inside_deck};
@@ -31,10 +32,41 @@ use crate::{Change, Entry, Origin, PatchError, SessionError};
 /// The changes a session builds with that nobody made yet.
 #[derive(Debug)]
 pub(super) struct Supposed {
+    pub(super) changes: Vec<Change>,
     /// The bytes each file they touch held before them; none for a file they create.
     before: BTreeMap<String, Option<Vec<u8>>>,
     /// What takes them back, in the order it applies, on the files as they are with them.
-    back: Vec<Change>,
+    pub(super) back: Vec<Change>,
+}
+
+/// The files of a session's document as it was made: those held, without the changes supposed.
+#[derive(Clone, Copy)]
+pub struct MadeFiles<'a> {
+    files: &'a Sources,
+    supposed: Option<&'a Supposed>,
+}
+
+impl<'a> MadeFiles<'a> {
+    pub(super) fn of(files: &'a Sources, supposed: Option<&'a Supposed>) -> Self {
+        MadeFiles { files, supposed }
+    }
+
+    /// The files: those held where nothing is supposed, else a copy that shares every file but the
+    /// modules with them.
+    #[must_use]
+    pub fn sources(self) -> Cow<'a, Sources> {
+        let Some(supposed) = self.supposed else {
+            return Cow::Borrowed(self.files);
+        };
+        let mut files = self.files.clone();
+        for (path, before) in &supposed.before {
+            match before {
+                Some(bytes) => files.replace(path, bytes.clone()),
+                None => files.remove_unread(path),
+            }
+        }
+        Cow::Owned(files)
+    }
 }
 
 impl Session {
@@ -100,6 +132,7 @@ impl Session {
         };
         let back = made.apply(&mut self.files)?;
         Ok(Supposed {
+            changes: made.changes,
             before,
             back: back.changes,
         })
@@ -182,10 +215,10 @@ impl Session {
     }
 
     /// The step recorded next was made over the supposed changes and takes them in.
-    pub(super) fn take_supposed_in(&mut self) {
-        if let Some(supposed) = self.supposed.take() {
-            self.history.take_in(supposed.back);
-        }
+    pub(super) fn take_supposed_in(&mut self) -> Option<Supposed> {
+        let supposed = self.supposed.take()?;
+        self.history.take_in(supposed.back.clone());
+        Some(supposed)
     }
 
     /// The files of an edit made over the supposed changes could not all be written, and the edit

@@ -46,7 +46,8 @@ pub use patch::{PatchError, SourcePatch};
 pub use product::{PackageImport, SessionProduct};
 pub use read_limits::{BROWSER_READ_LIMITS, DESKTOP_READ_LIMITS, READ_LIMITS};
 pub use session::{
-    BAKE_THREADS, Completed, Completion, FilesMark, PreviewBuild, Saved, Session, Use,
+    Applied, BAKE_THREADS, Completed, Completion, FilesMark, MadeFiles, PreviewBuild, Recorder,
+    Saved, Session, Step, Use,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use session::{FollowedPlace, Own, Stamp};

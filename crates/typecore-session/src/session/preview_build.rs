@@ -97,6 +97,7 @@ impl Session {
             reimport: None,
             reimport_fresh: false,
             history: History::default(),
+            recorder: None,
             changed: match variant == self.variant {
                 true => self.changed.clone(),
                 false => Changed::All,

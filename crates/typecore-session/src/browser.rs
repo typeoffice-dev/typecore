@@ -28,9 +28,9 @@ use wasm_bindgen::prelude::wasm_bindgen;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
-    File, FileSystemDirectoryHandle, FileSystemFileHandle, FileSystemGetDirectoryOptions,
-    FileSystemGetFileOptions, FileSystemHandle, FileSystemHandleKind, FileSystemRemoveOptions,
-    FileSystemWritableFileStream, window,
+    File, FileSystemCreateWritableOptions, FileSystemDirectoryHandle, FileSystemFileHandle,
+    FileSystemGetDirectoryOptions, FileSystemGetFileOptions, FileSystemHandle,
+    FileSystemHandleKind, FileSystemRemoveOptions, FileSystemWritableFileStream, window,
 };
 
 use crate::error::SessionError;
@@ -108,29 +108,14 @@ impl BrowserFolder {
     /// [`SessionError::Browser`] when the browser refuses the file system or its listing.
     pub async fn private_names(folder: &DocumentFolder) -> Result<Vec<String>, SessionError> {
         let root = private_root(folder).await?;
-        let private_root_name = &folder.storage_prefix();
-        let entries: AsyncIterator = root.entries();
-        let mut names = Vec::new();
-        loop {
-            let next = JsFuture::from(entries.next().map_err(|e| browser(private_root_name, &e))?)
-                .await
-                .map_err(|e| browser(private_root_name, &e))?;
-            if Reflect::get(&next, &"done".into())
-                .ok()
-                .and_then(|d| d.as_bool())
-                .unwrap_or(true)
-            {
-                break;
-            }
-            let pair: Array = Reflect::get(&next, &"value".into())
-                .map_err(|e| browser(private_root_name, &e))?
-                .unchecked_into();
-            let handle: FileSystemHandle = pair.get(1).unchecked_into();
-            let name = pair.get(0).as_string().unwrap_or_default();
-            if handle.kind() == FileSystemHandleKind::Directory && !name.starts_with('.') {
-                names.push(name);
-            }
-        }
+        let mut names: Vec<String> = entries_of(&root, &folder.storage_prefix())
+            .await?
+            .into_iter()
+            .filter(|(name, handle)| {
+                handle.kind() == FileSystemHandleKind::Directory && !name.starts_with('.')
+            })
+            .map(|(name, _)| name)
+            .collect();
         names.sort();
         Ok(names)
     }
@@ -213,27 +198,11 @@ impl BrowserFolder {
         let mut out = Vec::new();
         let mut folders = vec![(String::new(), self.handle.clone())];
         while let Some((prefix, folder)) = folders.pop() {
-            let entries: AsyncIterator = folder.entries();
-            loop {
-                let next = JsFuture::from(entries.next().map_err(|e| browser(&prefix, &e))?)
-                    .await
-                    .map_err(|e| browser(&prefix, &e))?;
-                if Reflect::get(&next, &"done".into())
-                    .ok()
-                    .and_then(|d| d.as_bool())
-                    .unwrap_or(true)
-                {
-                    break;
-                }
-                let pair: Array = Reflect::get(&next, &"value".into())
-                    .map_err(|e| browser(&prefix, &e))?
-                    .unchecked_into();
-                let name = pair.get(0).as_string().unwrap_or_default();
+            for (name, handle) in entries_of(&folder, &prefix).await? {
                 if skipped_in_document_folder(&name) {
                     continue;
                 }
                 let path = format!("{prefix}{name}");
-                let handle: FileSystemHandle = pair.get(1).unchecked_into();
                 match handle.kind() {
                     FileSystemHandleKind::Directory => {
                         folders.push((format!("{path}/"), handle.unchecked_into()));
@@ -267,20 +236,25 @@ impl BrowserFolder {
     /// Writes `bytes` at `path`, or removes the file at `path` for `None`, and records the
     /// modification time the browser gives the file.
     async fn write(&self, path: &str, bytes: Option<&[u8]>) -> Result<(), SessionError> {
-        let (folder, name) = self.parent_of(path, bytes.is_some()).await?;
         let Some(bytes) = bytes else {
-            if let Some(folder) = folder {
-                // A file already gone is the removal asked for.
-                let _ = JsFuture::from(folder.remove_entry(name)).await;
-            }
+            self.remove(path).await?;
             self.modified.borrow_mut().remove(path);
             return Ok(());
         };
+        let (folder, name) = self.parent_of(path, true).await?;
         let folder = folder.ok_or_else(|| browser_message(path, "no folder"))?;
-        let file = put_file(&folder, name, bytes, path).await?;
+        let file = put_file(&folder, name, bytes, Stays::Nothing, path).await?;
         self.modified
             .borrow_mut()
             .insert(path.to_owned(), Mark::of(&file));
+        Ok(())
+    }
+
+    /// Removes the file at `path`; one already gone is the removal asked for.
+    async fn remove(&self, path: &str) -> Result<(), SessionError> {
+        if let (Some(folder), name) = self.parent_of(path, false).await? {
+            let _ = JsFuture::from(folder.remove_entry(name)).await;
+        }
         Ok(())
     }
 
@@ -307,7 +281,9 @@ impl BrowserFolder {
     pub async fn write_aside(&self, path: &str, bytes: &[u8]) -> Result<(), SessionError> {
         let (folder, name) = self.parent_of(path, true).await?;
         let folder = folder.ok_or_else(|| browser_message(path, "no folder"))?;
-        put_file(&folder, name, bytes, path).await.map(|_| ())
+        put_file(&folder, name, bytes, Stays::Nothing, path)
+            .await
+            .map(drop)
     }
 
     /// The names of what stands directly in the folder, files and folders, hidden ones too.
@@ -351,6 +327,121 @@ impl BrowserFolder {
         }
         Ok((Some(folder), name))
     }
+}
+
+/// The files a product keeps in the folder of its own beside the document's
+/// ([`DocumentFolder::document_dir`]), by their path under the document folder. They are no file
+/// of the document: a session holds none of them, and reading or writing one records nothing the
+/// watch of the folder ([`BrowserPoll`]) compares.
+impl BrowserFolder {
+    /// Adds `bytes` at the end of the file at `path`, made when it is missing. The browser
+    /// copies the file to write into it, so an addition costs the file's length.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the write; the file is as it was.
+    pub async fn append_aside(&self, path: &str, bytes: &[u8]) -> Result<(), SessionError> {
+        let (folder, name) = self.parent_of(path, true).await?;
+        let folder = folder.ok_or_else(|| browser_message(path, "no folder"))?;
+        put_file(&folder, name, bytes, Stays::All, path)
+            .await
+            .map(drop)
+    }
+
+    /// Removes the file at `path`; one that is not there is removed.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the folder it stands in.
+    pub async fn remove_aside(&self, path: &str) -> Result<(), SessionError> {
+        self.remove(path).await
+    }
+
+    /// The files that stand in the folder at `folder`, each by its name with its length in
+    /// bytes, in name order; none for a folder that is not there.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the folder or a file of it.
+    pub async fn list_aside(&self, folder: &str) -> Result<Vec<(String, u64)>, SessionError> {
+        let Some(found) = self.folder_at(folder).await? else {
+            return Ok(Vec::new());
+        };
+        let mut files = Vec::new();
+        for (name, handle) in entries_of(&found, folder).await? {
+            if handle.kind() == FileSystemHandleKind::File {
+                let file = file_of(handle.unchecked_ref(), folder).await?;
+                files.push((name, file.size() as u64));
+            }
+        }
+        files.sort();
+        Ok(files)
+    }
+
+    /// Moves the folder at `from` with everything in it to `to`: a browser moves no folder, so
+    /// its files are written there and then removed. `Ok(false)`, with nothing moved, when a
+    /// folder stands at `to` already.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses a file; the files stay where they were
+    /// until every one of them is written.
+    pub async fn move_aside(&self, from: &str, to: &str) -> Result<bool, SessionError> {
+        if self.folder_at(to).await?.is_some() {
+            return Ok(false);
+        }
+        let Some(source) = self.folder_at(from).await? else {
+            return Err(browser_message(from, "no such folder"));
+        };
+        let mut folders = vec![(String::new(), source)];
+        while let Some((prefix, folder)) = folders.pop() {
+            for (name, handle) in entries_of(&folder, from).await? {
+                let inner = format!("{prefix}/{name}");
+                if handle.kind() == FileSystemHandleKind::Directory {
+                    folders.push((inner, handle.unchecked_into()));
+                } else {
+                    let file = file_of(handle.unchecked_ref(), from).await?;
+                    let bytes = bytes_of(&file, from).await?;
+                    self.write_aside(&format!("{to}{inner}"), &bytes).await?;
+                }
+            }
+        }
+        let (Some(parent), name) = self.parent_of(from, false).await? else {
+            return Ok(true);
+        };
+        let options = FileSystemRemoveOptions::new();
+        options.set_recursive(true);
+        JsFuture::from(parent.remove_entry_with_options(name, &options))
+            .await
+            .map(|_| true)
+            .map_err(|e| browser(from, &e))
+    }
+
+    /// The folder at `path`, `None` when there is none.
+    async fn folder_at(
+        &self,
+        path: &str,
+    ) -> Result<Option<FileSystemDirectoryHandle>, SessionError> {
+        let (Some(parent), name) = self.parent_of(path, false).await? else {
+            return Ok(None);
+        };
+        let options = FileSystemGetDirectoryOptions::new();
+        options.set_create(false);
+        match JsFuture::from(parent.get_directory_handle_with_options(name, &options)).await {
+            Ok(folder) => Ok(Some(folder.unchecked_into())),
+            Err(e) if is_not_found(&e) => Ok(None),
+            Err(e) => Err(browser(path, &e)),
+        }
+    }
+}
+
+/// What stays of a file as bytes are written into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stays {
+    /// Nothing: the bytes are the file.
+    Nothing,
+    /// All of it: the bytes are added at its end.
+    All,
 }
 
 /// What tells a file's content changed without reading it: its modification time and size. A
@@ -590,12 +681,15 @@ impl BrowserFolder {
     }
 }
 
-/// Writes `bytes` as the file `name` of `folder`, `path` naming it in an error; the file as the
-/// browser holds it then.
+/// Writes `bytes` into the file `name` of `folder` after what `stays` of it, made when it is
+/// missing, `path` naming it in an error; the file as the browser holds it then. A reader sees the
+/// file before the write or after it, since the browser puts what a stream wrote in the file's
+/// place as the stream closes.
 async fn put_file(
     folder: &FileSystemDirectoryHandle,
     name: &str,
     bytes: &[u8],
+    stays: Stays,
     path: &str,
 ) -> Result<File, SessionError> {
     let options = FileSystemGetFileOptions::new();
@@ -605,10 +699,18 @@ async fn put_file(
             .await
             .map_err(|e| browser(path, &e))?
             .unchecked_into();
-    let stream: FileSystemWritableFileStream = JsFuture::from(handle.create_writable())
-        .await
-        .map_err(|e| browser(path, &e))?
-        .unchecked_into();
+    let options = FileSystemCreateWritableOptions::new();
+    options.set_keep_existing_data(stays == Stays::All);
+    let stream: FileSystemWritableFileStream =
+        JsFuture::from(handle.create_writable_with_options(&options))
+            .await
+            .map_err(|e| browser(path, &e))?
+            .unchecked_into();
+    if stays == Stays::All {
+        let end = file_of(&handle, path).await?.size();
+        let moved = stream.seek_with_f64(end).map_err(|e| browser(path, &e))?;
+        JsFuture::from(moved).await.map_err(|e| browser(path, &e))?;
+    }
     // The bytes are copied out of the module's memory first: a view of it may be read after
     // the call returns, when the memory has moved on (WebKit reads it so, and writes what
     // the memory holds by then).
@@ -668,6 +770,32 @@ async fn private_root(folder: &DocumentFolder) -> Result<FileSystemDirectoryHand
         }
     }
     directory(&root, root_name, true, root_name).await
+}
+
+/// The entries of `folder` by name, as the browser lists them; `path` names the folder in an
+/// error.
+async fn entries_of(
+    folder: &FileSystemDirectoryHandle,
+    path: &str,
+) -> Result<Vec<(String, FileSystemHandle)>, SessionError> {
+    let entries: AsyncIterator = folder.entries();
+    let mut out = Vec::new();
+    loop {
+        let next = JsFuture::from(entries.next().map_err(|e| browser(path, &e))?)
+            .await
+            .map_err(|e| browser(path, &e))?;
+        let done = Reflect::get(&next, &"done".into())
+            .ok()
+            .and_then(|d| d.as_bool());
+        if done.unwrap_or(true) {
+            return Ok(out);
+        }
+        let pair: Array = Reflect::get(&next, &"value".into())
+            .map_err(|e| browser(path, &e))?
+            .unchecked_into();
+        let name = pair.get(0).as_string().unwrap_or_default();
+        out.push((name, pair.get(1).unchecked_into()));
+    }
 }
 
 /// The folder `name` inside `parent`, made when `create`.

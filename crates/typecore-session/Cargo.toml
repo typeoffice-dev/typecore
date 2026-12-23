@@ -36,6 +36,7 @@ web-sys = { workspace = true, features = [
   "Blob",
   "Document",
   "File",
+  "FileSystemCreateWritableOptions",
   "FileSystemDirectoryHandle",
   "FileSystemFileHandle",
   "FileSystemGetDirectoryOptions",
