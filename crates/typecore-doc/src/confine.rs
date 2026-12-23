@@ -150,6 +150,59 @@ pub fn write_deck_file(root: &Path, path: &str, bytes: &[u8]) -> io::Result<()> 
     write_by_rename(&target, bytes)
 }
 
+/// Adds `bytes` at the end of the file at the document path `path` of the document folder `root`,
+/// making the file and its missing folders when they are not there: refused as
+/// [`write_deck_file`] refuses a write. The file grows in place, in one write where the system
+/// takes it at once, so what stood in it before is never written again.
+pub fn append_deck_file(root: &Path, path: &str, bytes: &[u8]) -> io::Result<()> {
+    let deck = DeckRoot::new(root)?;
+    let target = deck.target(path, true, true)?;
+    let folder = target.parent().unwrap_or(&deck.real);
+    deck.resolve(folder, path)?;
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(target)?
+        .write_all(bytes)
+}
+
+/// The files that stand in the folder at the document path `folder` of the document folder
+/// `root`, each by its name with its length in bytes, in name order: the folders in it and the
+/// links are left out. A folder that is not there holds none.
+pub fn list_deck_files(root: &Path, folder: &str) -> io::Result<Vec<(String, u64)>> {
+    let entries = match std::fs::read_dir(DeckRoot::new(root)?.target(folder, false, true)?) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            files.push((name, entry.metadata()?.len()));
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Moves the file or the folder at the document path `from` of the document folder `root` to `to`,
+/// where nothing stands yet: refused when a folder on either way leads outside the document
+/// folder. A link at `from` itself is moved, not followed.
+pub fn move_deck_entry(root: &Path, from: &str, to: &str) -> io::Result<()> {
+    let deck = DeckRoot::new(root)?;
+    let source = deck.target(from, false, false)?;
+    let target = deck.target(to, true, false)?;
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{to} is there already"),
+        ));
+    }
+    std::fs::rename(source, target)
+}
+
 /// Writes `bytes` at `target` through a file beside it renamed into place, so a reader never
 /// sees half a file and a link standing at `target` is replaced rather than written through.
 /// The file beside it takes a random name and is created only where nothing stands, so a link
@@ -304,7 +357,7 @@ fn outside(name: &str, real: &Path, root: &Path) -> io::Error {
 #[cfg(test)]
 mod tests {
     use std::env::temp_dir;
-    use std::fs::{create_dir_all, remove_dir_all};
+    use std::fs::{create_dir, create_dir_all, read, remove_dir_all, write};
     use std::process::id;
 
     use super::*;
@@ -339,5 +392,76 @@ mod tests {
             );
         }
         remove_dir_all(&temp).expect("removes");
+    }
+
+    /// A document folder of the test's own, removed when the test ends.
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Self {
+            let folder = temp_dir().join(format!("typecore-confine-{name}-{}", id()));
+            // Left by a run that was stopped.
+            let _ = remove_dir_all(&folder);
+            create_dir_all(&folder).unwrap();
+            Folder(folder)
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_file_grows_in_place_and_its_folder_lists_it() {
+        let folder = Folder::new("append");
+        append_deck_file(&folder.0, "own/log/one.txt", b"first\n").unwrap();
+        append_deck_file(&folder.0, "own/log/one.txt", b"second\n").unwrap();
+        write_deck_file(&folder.0, "own/log/two.txt", b"x").unwrap();
+        create_dir(folder.0.join("own/log/inner")).unwrap();
+        assert_eq!(
+            read_deck_file(&folder.0, "own/log/one.txt").unwrap(),
+            b"first\nsecond\n"
+        );
+        assert_eq!(
+            list_deck_files(&folder.0, "own/log").unwrap(),
+            [("one.txt".to_string(), 13), ("two.txt".to_string(), 1)]
+        );
+        assert_eq!(list_deck_files(&folder.0, "own/none").unwrap(), []);
+    }
+
+    #[test]
+    fn a_folder_moves_where_nothing_stands() {
+        let folder = Folder::new("move");
+        write_deck_file(&folder.0, "own/log/one.txt", b"1").unwrap();
+        write_deck_file(&folder.0, "own/taken/one.txt", b"2").unwrap();
+        let taken = move_deck_entry(&folder.0, "own/log", "own/taken").unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        move_deck_entry(&folder.0, "own/log", "own/log.old").unwrap();
+        assert_eq!(
+            read_deck_file(&folder.0, "own/log.old/one.txt").unwrap(),
+            b"1"
+        );
+        assert_eq!(list_deck_files(&folder.0, "own/log").unwrap(), []);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_outside_takes_no_bytes_lists_nothing_and_moves_nothing() {
+        use std::os::unix::fs::symlink;
+
+        let folder = Folder::new("inside");
+        let outside = Folder::new("outside");
+        write(outside.0.join("kept.txt"), b"kept").unwrap();
+        symlink(&outside.0, folder.0.join("own")).unwrap();
+        for refused in [
+            append_deck_file(&folder.0, "own/kept.txt", b"more"),
+            list_deck_files(&folder.0, "own").map(|_| ()),
+            move_deck_entry(&folder.0, "own/kept.txt", "taken.txt"),
+        ] {
+            assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
+        assert_eq!(read(outside.0.join("kept.txt")).unwrap(), b"kept");
     }
 }
