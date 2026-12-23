@@ -680,7 +680,7 @@ impl Memo {
         let holds = self.holds.holds(&evaluated.root);
         let (evaluated, variant_findings) = applied.finish(evaluated, selection, holds);
         yield_now().await;
-        if let Some(last) = self.last.as_ref().filter(|_| preview.is_none())
+        if let Some(last) = self.last.as_mut().filter(|_| preview.is_none())
             && last.evaluated == evaluated
             && last.variant_findings == variant_findings
             && last.data == data
@@ -690,6 +690,8 @@ impl Memo {
             && last.records == records
             && last.landed == landed
         {
+            // The next evaluation tells what it put anew in this tree, not in the equal one held.
+            last.evaluated = evaluated;
             return last.built.clone().map_err(Failure::into_error);
         }
         self.work.builds += 1;

@@ -29,7 +29,6 @@ use crate::{
     ModuleChanges, ModuleSources, ProductModules, ScriptError, locked, read_document, read_patched,
     read_tree, thrown,
 };
-use typecore_registry::Node;
 
 /// The globals the JSX runtime answers its component records' generation by, makes the calls
 /// of modules run again in a tree by, and holds that tree in.
@@ -79,8 +78,8 @@ pub(crate) struct Live {
     /// The entry specifier the tree the runtime holds in its relinked global stands for: the
     /// entry module's own export is older, its imports bound to modules run again since.
     relinked: Option<String>,
-    /// The tree the last evaluation read, while it reported nothing.
-    last: Option<Node>,
+    /// What the last evaluation read, while it reported nothing.
+    last: Option<Evaluated>,
 }
 
 impl Live {
@@ -215,7 +214,7 @@ impl Live {
             }
             evaluated
         });
-        self.last = last_tree(&evaluated);
+        self.last = evaluated.as_ref().ok().and_then(shareable);
         evaluated
     }
 
@@ -349,7 +348,7 @@ impl Live {
         match out {
             Ok(Some(evaluated)) => {
                 self.relinked = Some(entry_specifier);
-                self.last = last_tree(&Ok(evaluated.clone()));
+                self.last = shareable(&evaluated);
                 Ok(Relinked::Done(Box::new(evaluated), changed.len()))
             }
             Ok(None) => {
@@ -373,14 +372,10 @@ impl Live {
     }
 }
 
-/// The tree a later relink may share nodes with: one whose reading reported nothing, since a
-/// relink reads again only the elements it made anew.
-fn last_tree(evaluated: &Result<Evaluated, ScriptError>) -> Option<Node> {
-    evaluated
-        .as_ref()
-        .ok()
-        .filter(|e| e.diagnostics.is_empty())
-        .map(|e| e.root.clone())
+/// `evaluated` as a later relink may share nodes with it: when its reading reported nothing,
+/// since a relink reads again only the elements it made anew.
+fn shareable(evaluated: &Evaluated) -> Option<Evaluated> {
+    evaluated.diagnostics.is_empty().then(|| evaluated.clone())
 }
 
 /// What [`Live::relink`] did: evaluated the document, running again the modules it counts, or

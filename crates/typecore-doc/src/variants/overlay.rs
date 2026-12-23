@@ -8,7 +8,7 @@ use std::ops::Range;
 use typecore_model::assets::{AssetError, AssetId, Assets, DocumentFiles, FileBytes};
 use typecore_registry::{Child, Diagnostic, Node, Source};
 
-use typecore_script::Evaluated;
+use typecore_script::{Evaluated, Renewed};
 
 /// One replaced range of a module: where it stands in the source and in the copy, and the
 /// places inside it that the copy carries over from the source (a translated paragraph's runs).
@@ -240,6 +240,7 @@ impl Overlays {
             return evaluated;
         }
         self.node(&mut evaluated.root);
+        evaluated.renewed = Renewed::whole();
         for d in &mut evaluated.diagnostics {
             self.diagnostic(d);
         }

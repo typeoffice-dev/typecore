@@ -12,6 +12,7 @@
 mod evaluator;
 mod modules;
 mod product;
+mod renewed;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -20,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use evaluator::Live;
 pub use evaluator::{Evaluator, Reuse, SUPERSEDED_FLOOR, Spare, SpareRequest};
 pub use product::ProductModules;
+pub use renewed::Renewed;
 
 use rquickjs::{CatchResultExt, CaughtError, Ctx, Function, Object, Value};
 use typecore_registry::diagnostic::nearest;
@@ -58,10 +60,21 @@ pub const INTERRUPT_BUDGET: u64 = 100_000;
 
 /// A document's evaluated tree and the error elements the JSX runtime put in place of what it
 /// could not take, as diagnostics.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// Two evaluations are equal when their trees and diagnostics are, however each was read.
+#[derive(Debug, Clone)]
 pub struct Evaluated {
     pub root: Node,
     pub diagnostics: Vec<Diagnostic>,
+    /// The root's children this evaluation put anew in the tree of the evaluation before.
+    /// Whoever changes `root` sets it to [`Renewed::whole`].
+    pub renewed: Renewed,
+}
+
+impl PartialEq for Evaluated {
+    fn eq(&self, other: &Self) -> bool {
+        self.root == other.root && self.diagnostics == other.diagnostics
+    }
 }
 
 /// Why a document could not be evaluated.
@@ -570,17 +583,24 @@ fn read_tree(
     Ok(Evaluated {
         root,
         diagnostics: reader.diagnostics,
+        renewed: Renewed::whole(),
     })
 }
 
 impl Reader {
     /// The node `object` stands for, a copy the JSX runtime made of the element `previous` was
     /// read from with some of its children made anew (`$$tcChanges`, each child by its place
-    /// among the children read): `previous` with those children read, the others shared.
-    fn patched(&mut self, object: &Object<'_>, previous: &Node) -> Result<Node, ScriptError> {
+    /// among the children read, in order): `previous` with those children read, the others
+    /// shared, and the places of the children read.
+    fn patched(
+        &mut self,
+        object: &Object<'_>,
+        previous: &Node,
+    ) -> Result<(Node, Vec<usize>), ScriptError> {
         let err = |e: rquickjs::Error| ScriptError::Export(e.to_string());
         let changes: Vec<rquickjs::Array> = object.get("$$tcChanges").map_err(err)?;
         let mut node = previous.clone();
+        let mut places = Vec::with_capacity(changes.len());
         for change in changes {
             let at: usize = change.get(0).map_err(err)?;
             let child: Object = change.get(1).map_err(err)?;
@@ -594,7 +614,7 @@ impl Reader {
             self.chain.push(at);
             let changes: Option<Value> = child.get("$$tcChanges").map_err(err)?;
             let new = if changes.is_some_and(|c| !c.is_undefined()) {
-                Shared::from(self.patched(&child, &old)?)
+                Shared::from(self.patched(&child, &old)?.0)
             } else {
                 self.path = node.path.0.clone();
                 let mut fresh = self.node(&child, index)?;
@@ -604,12 +624,13 @@ impl Reader {
             };
             self.chain.pop();
             node.children[at] = Child::Node(new);
+            places.push(at);
         }
         let memo: Option<f64> = object.get("$$tcMemo").map_err(err)?;
         if let Some(id) = memo {
             self.kept_now.insert(id as u64, Shared::from(node.clone()));
         }
-        Ok(node)
+        Ok((node, places))
     }
 }
 
@@ -619,14 +640,14 @@ impl Reader {
 fn read_patched(
     product: &'static dyn ProductModules,
     tree: &Object<'_>,
-    previous: &Node,
+    previous: &Evaluated,
     kept: &mut KeptNodes,
     read: &mut u64,
 ) -> Result<Evaluated, ScriptError> {
     let err = |e: rquickjs::Error| ScriptError::Export(e.to_string());
     let replaced: Vec<f64> = tree.get("$$tcReplaced").map_err(err)?;
     let mut reader = Reader::new(product, std::mem::take(kept));
-    let root = reader.patched(tree, previous)?;
+    let (root, places) = reader.patched(tree, &previous.root)?;
     *read += reader.read;
     let mut now = std::mem::take(&mut reader.kept);
     for id in replaced {
@@ -642,6 +663,7 @@ fn read_patched(
     Ok(Evaluated {
         root,
         diagnostics: reader.diagnostics,
+        renewed: Renewed::within(&previous.renewed, places),
     })
 }
 
