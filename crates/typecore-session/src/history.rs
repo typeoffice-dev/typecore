@@ -115,6 +115,9 @@ pub enum Origin {
     Agent { name: String },
     /// The part of an agent's edit that changed one element, reverted on its own.
     Revert { agent: String, element: String },
+    /// An edit made through the session that the app tells by words of its own in the history:
+    /// what was put back, and from where.
+    Named { name: String },
 }
 
 /// The changes of an entry that belong to one element an agent edit changed.

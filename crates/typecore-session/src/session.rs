@@ -944,6 +944,23 @@ impl Session {
     /// no module (a picture, a font, a preserved part) builds the document again, as any edit to
     /// one does.
     pub fn edit_changes(&mut self, changes: &[Change]) -> Result<(), SessionError> {
+        self.changes_by(changes, Origin::Edit)
+    }
+
+    /// [`Session::edit_changes`] as a step the app tells by the words `name` in the history
+    /// ([`Origin::Named`]).
+    ///
+    /// # Errors
+    ///
+    /// What [`Session::edit_changes`] refuses.
+    pub fn named_changes(&mut self, changes: &[Change], name: &str) -> Result<(), SessionError> {
+        let origin = Origin::Named {
+            name: name.to_string(),
+        };
+        self.changes_by(changes, origin)
+    }
+
+    fn changes_by(&mut self, changes: &[Change], origin: Origin) -> Result<(), SessionError> {
         self.writable()?;
         for change in changes {
             if let Change::Write { file, .. } = change
@@ -955,7 +972,7 @@ impl Session {
         if changes.is_empty() {
             return Ok(());
         }
-        self.change(changes.to_vec(), Origin::Edit, Vec::new())
+        self.change(changes.to_vec(), origin, Vec::new())
     }
 
     /// Applies one typed letter, or one deleted, into the text `node` (its identifier from
