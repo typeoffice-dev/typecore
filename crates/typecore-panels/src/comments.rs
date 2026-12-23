@@ -5,14 +5,18 @@
 //! points at for a moment.
 //!
 //! What one edit does through the pane: the build that carries it reads again only the threads of
-//! the parts it changed ([`CommentsPane::rebuilt`]); the other pages' threads are kept and
-//! renumbered.
+//! the parts it changed, each found by its key, and leaves the others untouched
+//! ([`CommentsPane::rebuilt`]). Only an edit of the list of pages itself (one added, taken out or
+//! moved) goes through every page: the threads of the pages still there are kept and renumbered.
+//! [`CommentsPane::work`] counts both.
 //!
 //! Bound: one thread for each comment of the build shown, read again when a build changes the
 //! parts holding them; the outline is one box, released when its time passes.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::mem;
+use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{Context, Ui};
@@ -73,6 +77,14 @@ pub trait CommentSource {
     /// The kind of the parts the pages are built as.
     fn kind(&self) -> PartKind;
 
+    /// The document's list of pages: the one value shared by every build that keeps each page
+    /// where it stands, and another once a page was added, taken out, moved or keyed anew.
+    /// `None` where a key names more than one page, so that no page can be told by its key.
+    fn pages(&self) -> Option<Arc<dyn Any + Send + Sync>>;
+
+    /// The first page whose part is keyed `key`; `None` for a key no page has.
+    fn page_of(&self, key: &str) -> Option<usize>;
+
     /// The keys of the pages' parts, in page order.
     fn keys(&self) -> Vec<&str>;
 
@@ -86,6 +98,15 @@ pub fn threads(source: &dyn CommentSource) -> Vec<Thread> {
     (0..source.keys().len())
         .flat_map(|page| source.threads_of(page))
         .collect()
+}
+
+/// What following the builds cost a comments pane, counted since it was made.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CommentsWork {
+    /// Pages whose threads were read from the document.
+    pub pages_read: u64,
+    /// Pages gone through to find which threads stay, the list of pages having changed.
+    pub pages_walked: u64,
 }
 
 /// What the comments pane keeps between frames.
@@ -106,6 +127,9 @@ pub struct CommentsPane {
     pub draft: Option<CommentDraft>,
     /// The reply being written to the thread selected, in an app that edits comments.
     pub reply: String,
+    /// The list of pages the threads were read by ([`CommentSource::pages`]).
+    pages: Option<Arc<dyn Any + Send + Sync>>,
+    work: CommentsWork,
 }
 
 /// A comment being written: the page it goes on, its words so far, and whether its field takes
@@ -134,41 +158,96 @@ impl CommentsPane {
             .map(|(_, r, _)| *r)
     }
 
+    /// What following the builds cost so far.
+    #[must_use]
+    pub fn work(&self) -> CommentsWork {
+        self.work
+    }
+
     /// After a build that changed `changes`: the threads of the pages it changed are read again
-    /// from `source`, the others kept, renumbered to where their pages stand now.
+    /// from `source`, the others kept, each at the page it stands on now. The thread last shown
+    /// stays the one at its place on its page; it is none once its page holds no such thread.
     pub fn rebuilt(&mut self, source: Option<&dyn CommentSource>, changes: &PartChanges) {
         let Some(source) = source else {
             *self = CommentsPane {
                 open: self.open,
                 draft: self.draft.take(),
+                work: self.work,
                 ..CommentsPane::default()
             };
             return;
         };
-        if changes.all {
+        let pages = source.pages();
+        let before = mem::replace(&mut self.pages, pages.clone());
+        let stand = match (&before, &pages) {
+            (Some(before), Some(pages)) => Arc::ptr_eq(before, pages),
+            _ => false,
+        };
+        if stand && changes.is_empty() {
+            return;
+        }
+        let shown = self.shown_at();
+        if changes.all || before.is_none() || pages.is_none() {
+            self.work.pages_read += source.keys().len() as u64;
             self.threads = threads(source);
-        } else if !changes.is_empty() {
-            let kind = source.kind();
-            let mut kept: BTreeMap<String, Vec<Thread>> = BTreeMap::new();
-            for t in mem::take(&mut self.threads) {
-                kept.entry(t.key.clone()).or_default().push(t);
-            }
-            for (page, key) in source.keys().into_iter().enumerate() {
-                match changes.contains(kind, key) {
-                    true => self.threads.extend(source.threads_of(page)),
-                    false => self
-                        .threads
-                        .extend(kept.remove(key).into_iter().flatten().map(|mut t| {
-                            t.page = page;
-                            t
-                        })),
+        } else if stand {
+            for key in changes.keys(source.kind()) {
+                if let Some(page) = source.page_of(key) {
+                    self.read_page(source, page);
                 }
             }
         } else {
-            return;
+            self.follow_pages(source, changes);
         }
-        self.current = self.current.filter(|i| *i < self.threads.len());
+        self.current = shown.and_then(|(key, at)| self.place(source.page_of(&key)?, at));
         self.flash = None;
+    }
+
+    /// Reads the threads of the page at `page` again, every other page's left as they stand.
+    fn read_page(&mut self, source: &dyn CommentSource, page: usize) {
+        self.work.pages_read += 1;
+        let from = self.first_on(page);
+        let to = self.first_on(page + 1);
+        self.threads.splice(from..to, source.threads_of(page));
+    }
+
+    /// Follows a change of the list of pages: the threads of a page still there are kept and
+    /// renumbered to where it stands now, and those of a page `changes` names are read.
+    fn follow_pages(&mut self, source: &dyn CommentSource, changes: &PartChanges) {
+        let kind = source.kind();
+        let mut kept: BTreeMap<String, Vec<Thread>> = BTreeMap::new();
+        for thread in mem::take(&mut self.threads) {
+            kept.entry(thread.key.clone()).or_default().push(thread);
+        }
+        for (page, key) in source.keys().into_iter().enumerate() {
+            self.work.pages_walked += 1;
+            if changes.contains(kind, key) {
+                self.work.pages_read += 1;
+                self.threads.extend(source.threads_of(page));
+            } else if let Some(threads) = kept.remove(key) {
+                self.threads
+                    .extend(threads.into_iter().map(|t| Thread { page, ..t }));
+            }
+        }
+    }
+
+    /// The place in [`Self::threads`] of the first thread standing on `page` or after it.
+    fn first_on(&self, page: usize) -> usize {
+        self.threads.partition_point(|t| t.page < page)
+    }
+
+    /// Where the thread last shown stands: the key of its page and its place among the page's
+    /// threads.
+    fn shown_at(&self) -> Option<(String, usize)> {
+        let at = self.current?;
+        let thread = self.threads.get(at)?;
+        Some((thread.key.clone(), at - self.first_on(thread.page)))
+    }
+
+    /// The place in [`Self::threads`] of the thread `at` of those on `page`, when it has one.
+    fn place(&self, page: usize, at: usize) -> Option<usize> {
+        let i = self.first_on(page) + at;
+        (self.threads.get(i)?.page == page).then_some(i)
     }
 
     /// Starts writing a comment on the page at `page`: the pane opens with the new comment's
@@ -330,3 +409,6 @@ pub fn comments_list(
     }
     answer
 }
+
+#[cfg(test)]
+mod tests;
