@@ -213,3 +213,8 @@ text_grammar_settings
 box_multiple
 bookmark_add
 bookmark_off
+bot
+library
+record_stop
+send
+puzzle_piece
