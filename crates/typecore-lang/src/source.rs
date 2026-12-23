@@ -22,7 +22,8 @@ use crate::{ProductLang, QueryError, StructureValue};
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Chip {
     /// Written on the element itself, outside every function component it was built in
-    /// below its page.
+    /// below its page: a literal, or the prop's name alone (`<Box group>`), which has none to
+    /// name.
     Set,
     /// Not written: the component's default or an inherited value.
     Default,
@@ -124,6 +125,32 @@ fn has_value(node: &Node, path: &[String]) -> bool {
     at.is_some()
 }
 
+/// Whether the element `node` was written as gives the prop at `path` by its name alone
+/// (`<Box group>`), which is `true`.
+fn written_bare(
+    product: &dyn ProductLang,
+    files: &dyn ModuleText,
+    node: &Node,
+    path: &[String],
+) -> bool {
+    let ([prop], Some(at)) = (path, &node.source) else {
+        return false;
+    };
+    if node.props.get(prop) != Some(&Prop::Bool(true)) {
+        return false;
+    }
+    let Some(text) = files.text(&at.file) else {
+        return false;
+    };
+    let Ok(index) = index(&at.file, &text, product.author()) else {
+        return false;
+    };
+    offset(&text, at.line, at.column)
+        .and_then(|start| index.element_starting_at(start))
+        .and_then(|element| index.elements[element].ranges.attribute(prop))
+        .is_some_and(|attribute| attribute.value.is_none())
+}
+
 /// Where the value at `path` (the prop's name, then object keys and list indexes, or
 /// `children` and a text child's index) of the node at element path `element` was written,
 /// and the chip that says what editing it there changes.
@@ -202,45 +229,45 @@ impl SourceIndex {
                 message: ds.first().map(ToString::to_string).unwrap_or_default(),
             },
         )?;
-        let Some(site) = site else {
+        if site.is_none() && !written_bare(self.product, files, node, path) {
             return Ok(answer(Chip::Automatic));
-        };
+        }
         // A literal of a library design module is the design's default, no document source.
-        if self
-            .product
-            .author()
-            .library
-            .design_module(&site.file)
-            .is_some()
+        let library = self.product.author().library;
+        if site
+            .as_ref()
+            .is_some_and(|site| library.design_module(&site.file).is_some())
         {
             return Ok(answer(Chip::Default));
         }
+        let frame = site.as_ref().map_or(0, |site| site.frame);
+        let hops: &[Hop] = site.as_ref().map_or(&[], |site| site.hops.as_slice());
         // The calls the node's page was built through (a page module's own component) are
         // outside: a literal inside a function component the node was built in below its page
         // is shared by every run of that component.
         let inside = node.call_stack.len() - page.min(node.call_stack.len());
-        let runs = (site.frame < inside)
-            .then(|| self.function_uses(files, tree, &node.call_stack[site.frame]));
-        let shared_binding = match site.hops.last() {
+        let runs =
+            (frame < inside).then(|| self.function_uses(files, tree, &node.call_stack[frame]));
+        let shared_binding = match hops.last() {
             Some(Hop::Binding { file, range }) => {
                 Some(self.binding_uses(files, file, range.start)).filter(|uses| *uses > 1)
             }
             _ => None,
         };
-        let in_map = site.hops.iter().any(|h| matches!(h, Hop::MapItem { .. }));
+        let in_map = hops.iter().any(|h| matches!(h, Hop::MapItem { .. }));
         // The element (frame 0) or the call (frame `n`, the call `call_stack[n - 1]`) the
         // literal reached the node through is written in a `map` callback, and the value
         // took no item on its way: every item the callback drew shows the one literal.
         let template = !in_map
             && node
                 .map_items
-                .get(site.frame)
+                .get(frame)
                 .is_some_and(|items| !items.is_empty());
         let chip = match (runs, shared_binding) {
             // A literal in a function component's definition is drawn by every run of it, and
             // by every item of a `map` the definition writes it in.
             (Some(_), _) if template => Chip::Shared {
-                uses: self.copies_in_runs(files, tree, node, site.frame),
+                uses: self.copies_in_runs(files, tree, node, frame),
             },
             (Some(uses), _) => Chip::Shared { uses },
             (None, _) if in_map => Chip::ListItem,
@@ -250,9 +277,12 @@ impl SourceIndex {
                 .filter(|uses| *uses > 1)
             {
                 Some(uses) => Chip::Shared { uses },
-                None if site.frame == 0 => Chip::Set,
+                None if frame == 0 => Chip::Set,
                 None => Chip::ThisOnly,
             },
+        };
+        let Some(site) = site else {
+            return Ok(answer(chip));
         };
         let text = read(&site.file).unwrap_or_default();
         let text = &*text;
