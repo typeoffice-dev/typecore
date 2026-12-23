@@ -26,10 +26,11 @@ fn harness(value: &str) -> Harness<'static, State> {
         .build_ui_state(
             |ui, s: &mut State| {
                 let rect = Rect::from_min_size(pos2(10.0, 10.0), vec2(240.0, 60.0));
-                let entered = TextEntry::new(Id::new(ENTRY), &s.value, FontId::proportional(12.0))
-                    .multiline(3)
-                    .sends()
-                    .show(ui, rect);
+                let entered =
+                    TextEntry::new(Id::unique(ENTRY), &s.value, FontId::proportional(12.0))
+                        .multiline(3)
+                        .sends()
+                        .show(ui, rect);
                 s.value = entered.value;
                 if entered.returned {
                     s.sent.push(s.value.clone());
@@ -37,9 +38,9 @@ fn harness(value: &str) -> Harness<'static, State> {
             },
             state,
         );
-    h.ctx.memory_mut(|m| m.request_focus(Id::new(ENTRY)));
+    h.ctx.memory_mut(|m| m.request_focus(Id::unique(ENTRY)));
     let end = value.chars().count();
-    TextEntry::set_cursor(&h.ctx, Id::new(ENTRY), Some((end, end)), false);
+    TextEntry::set_cursor(&h.ctx, Id::unique(ENTRY), Some((end, end)), false);
     h.run();
     h
 }
@@ -89,7 +90,7 @@ fn return_sends_the_syllable_it_ends() {
 #[test]
 fn return_pressed_elsewhere_sends_nothing() {
     let mut h = harness("글");
-    h.ctx.memory_mut(|m| m.surrender_focus(Id::new(ENTRY)));
+    h.ctx.memory_mut(|m| m.surrender_focus(Id::unique(ENTRY)));
     h.run();
     frame(&mut h, [enter(Modifiers::NONE)]);
     assert!(h.state().sent.is_empty());
