@@ -458,6 +458,8 @@ pub struct Diagnostic {
     /// The value written.
     pub actual: Option<String>,
     pub measured: Option<Measured>,
+    /// How much taller than its box the text is, in EMU (`layout-overflow`).
+    pub overflow: Option<i64>,
     pub fixes: Vec<Fix>,
 }
 
@@ -477,6 +479,7 @@ impl Diagnostic {
             expected_range: None,
             actual: None,
             measured: None,
+            overflow: None,
             fixes: Vec::new(),
         }
     }
@@ -522,6 +525,12 @@ impl Diagnostic {
 
     pub fn expected_range(mut self, range: ExpectedRange) -> Self {
         self.expected_range = Some(range);
+        self
+    }
+
+    /// How much taller than its box the text is, in EMU.
+    pub fn overflow(mut self, emu: i64) -> Self {
+        self.overflow = Some(emu);
         self
     }
 

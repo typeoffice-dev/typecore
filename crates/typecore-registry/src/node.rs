@@ -223,6 +223,18 @@ impl Node {
         }
     }
 
+    /// The node standing at `path`, this one or one under it: one child looked for at each
+    /// level, so finding a node costs the depth of the tree.
+    pub fn at(&self, path: &[PathStep]) -> Option<&Node> {
+        if self.path.0 == path {
+            return Some(self);
+        }
+        self.children.iter().find_map(|child| match child {
+            Child::Node(n) if path.starts_with(&n.path.0) => n.at(path),
+            _ => None,
+        })
+    }
+
     /// Gives this node, as the root of an evaluated tree, and every node under it its
     /// element path.
     pub fn assign_paths(&mut self) {
