@@ -31,6 +31,7 @@ use crate::handle::Handle;
 use crate::handle::handles;
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
+use crate::layout_marks::{self, LayoutLabels, LayoutMark};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
@@ -109,6 +110,12 @@ pub struct PageState<C: PageStore> {
     /// The words of the tip a move, a resize or a turn shows beside the pointer, which the
     /// owner names; no tip without them.
     pub tip_labels: Option<TipLabels>,
+    /// The words of the layouts' name tags, which the owner names; the layouts' frames are
+    /// drawn without tags and gaps where it names none.
+    pub layout_labels: Option<LayoutLabels>,
+    /// The layout under the pointer when the last frame was drawn, kept while the pointer is on
+    /// a name tag that frame drew.
+    layout_hover: Option<NodeKey>,
     pub(crate) cache: C,
     /// The slide shown drawn with the edits of words not built yet.
     composed: ComposedPage<C::Drawing>,
@@ -134,6 +141,8 @@ impl<C: PageStore> Default for PageState<C> {
             overlay_style: OverlayStyle::default(),
             view_lines: ViewLines::default(),
             tip_labels: None,
+            layout_labels: None,
+            layout_hover: None,
             cache: C::default(),
             composed: ComposedPage::default(),
             last_press: None,
@@ -302,6 +311,8 @@ pub struct Overlay {
     pub linked: Vec<LinkedMark>,
     /// The marks of the runs a build changed with no edit of their words.
     pub changed: Vec<ChangedMark>,
+    /// The frames of the layouts around what is selected and what is under the pointer.
+    pub layouts: Vec<LayoutMark>,
 }
 
 impl Overlay {
@@ -540,6 +551,7 @@ impl Overlay {
         }
         linked_marks::paint(&self.linked, painter, style);
         linked_marks::paint_changed(&self.changed, painter, style);
+        layout_marks::paint(&self.layouts, painter, style);
         for q in self.selection.iter().chain(&self.chosen) {
             painter.add(Shape::convex_polygon(
                 q.to_vec(),
@@ -1008,6 +1020,7 @@ where
                 .interact(at, id, Sense::hover())
                 .widget_info(move || WidgetInfo::labeled(Role::Label, true, &label));
         }
+        layout_marks::publish(ui, parent, &out.overlay.layouts);
         out
     }
 
@@ -1202,14 +1215,38 @@ where
         // A press reads what it lands near by the scale of the page it lands on.
         state.edit.scale = zoomed;
         state.edit.size = size;
-        let slide = Laid {
-            drawn: &*drawn,
-            key: drawn.key(),
-            layout: self.layout,
-            build: self.build,
+        // Words mode selects no layout.
+        let framed = |state: &PageState<C>, slide: &dyn Answers| match words_only {
+            true => Vec::new(),
+            false => layout_marks::marks(
+                &state.edit,
+                slide,
+                state.layout_hover.as_ref(),
+                state.layout_labels.as_ref(),
+                &t,
+                &painter,
+            ),
         };
-        state.edit.hold_cells(&slide);
-        let before = Overlay::of(&state.edit, &slide, &t, size, None).with_handle_size(handle_size);
+        let before = {
+            let slide = Laid {
+                drawn: &*drawn,
+                key: drawn.key(),
+                layout: self.layout,
+                build: self.build,
+            };
+            state.edit.hold_cells(&slide);
+            let mut before =
+                Overlay::of(&state.edit, &slide, &t, size, None).with_handle_size(handle_size);
+            before.layouts = framed(state, &slide);
+            before
+        };
+        // The layout whose name tag a press at a point takes: a draw armed and a handle of the
+        // element selected come before it.
+        let armed = state.edit.armed;
+        let tagged = |p: Pos2| match armed || before.handle_at(p).is_some() {
+            true => None,
+            false => layout_marks::tag_at(&before.layouts, p).cloned(),
+        };
         // The modifiers held at the press and the place it landed, as the press event reports
         // them: the pointer can have moved on by the time this frame is drawn.
         let press = Pointed::of_frame(ui).into_iter().find_map(|e| match e {
@@ -1239,8 +1276,10 @@ where
                 layout: self.layout,
                 build: self.build,
             };
-            out.intents
-                .extend(state.edit.context_press(&slide, target, (x, y)));
+            out.intents.extend(match tagged(p) {
+                Some(layout) => state.edit.press_layout(layout),
+                None => state.edit.context_press(&slide, target, (x, y)),
+            });
         }
         if let Some((modifiers, p)) = press {
             out.response.request_focus();
@@ -1264,10 +1303,15 @@ where
                 layout: self.layout,
                 build: self.build,
             };
-            out.intents.extend(match words_only {
-                true => state.edit.words_press(&slide, target, (x, y), modifiers),
-                false => state.edit.press(&slide, target, (x, y), handle, modifiers),
+            out.intents.extend(match (words_only, tagged(p)) {
+                (true, _) => state.edit.words_press(&slide, target, (x, y), modifiers),
+                (false, Some(layout)) => state.edit.press_layout(layout),
+                (false, None) => state.edit.press(&slide, target, (x, y), handle, modifiers),
             });
+        }
+        if let Some(layout) = layout_marks::asked(ui, out.response.id, &before.layouts) {
+            out.response.request_focus();
+            out.intents.extend(state.edit.press_layout(layout));
         }
         // An accessibility press names no point: it gives the canvas the keyboard and leaves
         // the selection as it is; in words mode it also enters the words at their end, as a
@@ -1437,9 +1481,23 @@ where
                     .dragged_with(&slide, t.to_page(p), zoomed, modifiers)
             }),
         };
+        // The pointer on a name tag keeps the layout whose tag it is under it: the tag stands
+        // outside the layout's frame.
+        state.layout_hover = match pointer {
+            Some(p) if layout_marks::tag_at(&before.layouts, p).is_some() => {
+                state.layout_hover.take()
+            }
+            Some(p) if state.edit.drag.is_none() => {
+                let at = t.to_page(p);
+                layout_marks::hovered(&slide, drawn.target(at.0, at.1, zoomed).as_ref(), at)
+            }
+            _ => None,
+        };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
-        if let Some(p) = pointer.filter(|p| !words_only && out.overlay.handle_at(*p).is_none())
+        out.overlay.layouts = framed(state, &slide);
+        let free = |p: &Pos2| tagged(*p).is_none() && out.overlay.handle_at(*p).is_none();
+        if let Some(p) = pointer.filter(|p| !words_only && free(p))
             && let Some(shape) = state.edit.pointer_shape(&slide, t.to_page(p), zoomed)
         {
             ui.ctx().set_cursor_icon(shape);

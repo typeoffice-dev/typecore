@@ -21,6 +21,7 @@ pub mod handle;
 pub mod highlight;
 pub mod hit;
 pub mod host_pixels;
+pub mod layout_marks;
 pub mod linked_marks;
 pub mod owner_keys;
 pub mod page;
@@ -58,10 +59,11 @@ pub use host_pixels::{
     Answer as PixelsAnswer, MAX_PENDING_PIXEL_BYTES, MAX_PIXEL_REQUESTS, MAX_PIXELS_AREA,
     MAX_PIXELS_SIDE, Pixels,
 };
+pub use layout_marks::{GapMark, LayoutLabels, LayoutMark, LayoutStanding, LayoutTag};
 pub use linked_marks::{ChangedMark, LinkedMark};
 pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
-pub use place::{Drop, LEAVE_REACH, Mark, PageLayout, Place};
+pub use place::{Drop, Gap, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Place};
 pub use reading::Reading;
 pub use scene::{Prepared, Scene};
 pub use style::{HandleShape, OverlayStyle};

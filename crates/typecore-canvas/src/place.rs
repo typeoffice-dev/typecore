@@ -16,6 +16,10 @@ use typecore_layout::{Arrangement, Axis, Frame, Laid};
 use typecore_registry::layout::PlanKey;
 use typecore_units::{DEFAULT_DPI, EMU_PER_INCH};
 
+mod layouts;
+
+pub use layouts::{Gap, KeyedLayout};
+
 /// EMU in a page px.
 const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;
 
@@ -69,10 +73,12 @@ pub struct PageLayout {
     /// The page's key.
     pub page: String,
     laid: Laid<PlanKey>,
-    /// The layout node each drawn element was laid out as: a leaf, or a `Box` written as a
-    /// group.
+    /// The layout node each drawn element was laid out as (a leaf, or a `Box` written as a
+    /// group), and each layout a person can select.
     plans: BTreeMap<NodeKey, PlanKey>,
     elements: BTreeMap<PlanKey, NodeKey>,
+    /// The layouts a person can select ([`PageLayout::with_layouts`]).
+    layouts: BTreeMap<NodeKey, KeyedLayout>,
     /// The drawn elements whose text the build fits.
     refits: BTreeSet<NodeKey>,
     /// The number of the build it was laid out from, when the caller names it: a drop is
@@ -97,6 +103,7 @@ impl PageLayout {
             laid,
             plans,
             elements,
+            layouts: BTreeMap::new(),
             refits,
             build: None,
         }
@@ -115,7 +122,7 @@ impl PageLayout {
         self.build
     }
 
-    /// The layout node the drawn element `key` was laid out as.
+    /// The layout node the drawn element or the selectable layout `key` was laid out as.
     #[must_use]
     pub fn plan(&self, key: &NodeKey) -> Option<&PlanKey> {
         self.plans.get(key)
@@ -128,7 +135,7 @@ impl PageLayout {
         self.refits.contains(key)
     }
 
-    /// The drawn element the layout node `plan` stands for.
+    /// The drawn element or the selectable layout the layout node `plan` stands for.
     #[must_use]
     pub fn element(&self, plan: &PlanKey) -> Option<&NodeKey> {
         self.elements.get(plan)
@@ -168,9 +175,7 @@ impl PageLayout {
         }
         // A container spanning the page is under every point across it: there it takes a drop
         // only over the items it lays out.
-        let inside =
-            |r: Rect| at.0 >= r.x && at.0 <= r.right() && at.1 >= r.y && at.1 <= r.bottom();
-        if !self.drop_area(container).is_some_and(inside) {
+        if !self.drop_area(container).is_some_and(|r| holds(r, at)) {
             return None;
         }
         self.drop_in(container, at, dragged)
@@ -389,6 +394,11 @@ fn emu(at: (f64, f64)) -> (i64, i64) {
         (at.0 * EMU_PER_PX).round() as i64,
         (at.1 * EMU_PER_PX).round() as i64,
     )
+}
+
+/// Whether `r` holds the page point `at`, edges included.
+pub(crate) fn holds(r: Rect, at: (f64, f64)) -> bool {
+    at.0 >= r.x && at.0 <= r.right() && at.1 >= r.y && at.1 <= r.bottom()
 }
 
 fn point((x, y): (i64, i64)) -> Point {

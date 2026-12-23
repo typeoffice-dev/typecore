@@ -73,6 +73,17 @@ pub struct OverlayStyle {
     pub tip_text: Color32,
     /// How strongly a link's colour tints its text (0 to 1).
     pub linked_fill: f32,
+    /// The frames around layouts, their name tags and the bands of a layout's gaps
+    /// ([`crate::layout_marks`]).
+    pub layout: Color32,
+    /// A gap's value, and the box it stands in where its band has no room for it.
+    pub layout_value: Color32,
+    pub layout_value_fill: Color32,
+    pub layout_value_edge: Color32,
+    /// How strongly the colour of a layout fills the band of a gap (0 to 1).
+    pub layout_fill: f32,
+    /// How strongly a layout around the one that holds the element is drawn (0 to 1).
+    pub layout_outer: f32,
 }
 
 impl Default for OverlayStyle {
@@ -108,6 +119,12 @@ impl Default for OverlayStyle {
             tip_edge: Color32::from_gray(0x4f),
             tip_text: Color32::WHITE,
             linked_fill: 0.14,
+            layout: Color32::from_rgb(0xd4, 0x56, 0x9b),
+            layout_value: Color32::from_rgb(0xb0, 0x30, 0x6f),
+            layout_value_fill: Color32::from_rgb(0xfd, 0xf0, 0xf6),
+            layout_value_edge: Color32::from_rgb(0xe8, 0xa3, 0xc6),
+            layout_fill: 0.18,
+            layout_outer: 0.7,
         }
     }
 }

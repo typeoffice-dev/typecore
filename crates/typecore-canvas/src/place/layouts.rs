@@ -1,0 +1,184 @@
+//! The layouts of a page a person can select, read off the page's laid-out tree: which keys
+//! name one, the layouts around an element, the one at a place where no element is, and the
+//! frame and the gaps one selected is drawn with.
+//!
+//! A layout written as a group is an element of the page's picture. Any other is seen through:
+//! the page draws nothing for it, so it takes a key of its own from the product and a press on
+//! it lands on the element under the pointer.
+
+use std::collections::BTreeMap;
+
+use typecore_draw::{NodeKey, Rect};
+use typecore_layout::{Arrangement, Axis, Spacing};
+use typecore_registry::box_edit::BoxForm;
+use typecore_registry::layout::PlanKey;
+
+use super::{EMU_PER_PX, PageLayout, holds, rect};
+
+/// A layout of the page a person can select.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyedLayout {
+    /// The layout node it is.
+    pub plan: PlanKey,
+    pub form: BoxForm,
+    /// Whether it is written as a group, which the page draws an element for.
+    pub group: bool,
+}
+
+/// The gap between two neighbouring items, lines or tracks of a layout, in page px.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gap {
+    /// The axis the two stand apart along.
+    pub axis: Axis,
+    /// The band between them, or the part both cover where they overlap.
+    pub area: Rect,
+    pub overlaps: bool,
+}
+
+impl PageLayout {
+    /// This layout, with the layouts of the page a person can select, by key.
+    #[must_use]
+    pub fn with_layouts(mut self, layouts: BTreeMap<NodeKey, KeyedLayout>) -> Self {
+        for (key, layout) in &layouts {
+            self.plans.insert(key.clone(), layout.plan.clone());
+            self.elements.insert(layout.plan.clone(), key.clone());
+        }
+        self.layouts = layouts;
+        self
+    }
+
+    /// The layout `key` names; `None` for the key of any other element.
+    #[must_use]
+    pub fn layout(&self, key: &NodeKey) -> Option<&KeyedLayout> {
+        self.layouts.get(key)
+    }
+
+    /// Whether `key` names a layout the page draws no element for.
+    #[must_use]
+    pub fn seen_through(&self, key: &NodeKey) -> bool {
+        self.layout(key).is_some_and(|l| !l.group)
+    }
+
+    /// The element or the layout at `path` of the page's layout tree; `None` where the page
+    /// draws nothing a person can select.
+    #[must_use]
+    pub fn at_path(&self, path: &[usize]) -> Option<&NodeKey> {
+        self.elements
+            .iter()
+            .find(|(plan, _)| plan.path == path)
+            .map(|(_, key)| key)
+    }
+
+    /// Whether the layout `key` holds items that each state their cell.
+    #[must_use]
+    pub fn by_cell(&self, key: &NodeKey) -> bool {
+        self.plan(key)
+            .and_then(|plan| self.laid.nodes.get(plan))
+            .is_some_and(|n| matches!(n.arrangement, Arrangement::Grid { placed: true, .. }))
+    }
+
+    /// The layouts that hold the element or the layout `key`, the innermost first. `top` is
+    /// the group a member of a group is drawn in: a member the layout does not hold itself is
+    /// held by what holds its group. A layout a person cannot select is passed over, and so is
+    /// the page's own layout for what is placed free on the page.
+    #[must_use]
+    pub fn around(&self, key: &NodeKey, top: Option<&NodeKey>) -> Vec<&NodeKey> {
+        let mut out = Vec::new();
+        let mut plan = match (self.plan(key), top.and_then(|t| self.plan(t))) {
+            (Some(plan), _) => plan,
+            (None, Some(plan)) => {
+                out.extend(
+                    self.elements
+                        .get(plan)
+                        .filter(|k| self.layouts.contains_key(*k)),
+                );
+                plan
+            }
+            (None, None) => return out,
+        };
+        while let Some(node) = self.laid.nodes.get(plan)
+            && let Some(parent) = &node.parent
+            && (node.in_flow || *parent != self.laid.root)
+        {
+            out.extend(
+                self.elements
+                    .get(parent)
+                    .filter(|k| self.layouts.contains_key(*k)),
+            );
+            plan = parent;
+        }
+        out
+    }
+
+    /// The innermost layout that holds every one of `keys`, each with the group it is drawn in;
+    /// `None` when no layout does.
+    #[must_use]
+    pub fn around_all<'k>(
+        &self,
+        keys: impl IntoIterator<Item = (&'k NodeKey, Option<&'k NodeKey>)>,
+    ) -> Option<&NodeKey> {
+        let mut keys = keys.into_iter();
+        let (key, top) = keys.next()?;
+        let mut shared = self.around(key, top);
+        for (key, top) in keys {
+            let around = self.around(key, top);
+            shared.retain(|k| around.contains(k));
+        }
+        shared.first().copied()
+    }
+
+    /// The layout a person sees at the page point `at`, where no element is: the topmost, and
+    /// so the innermost, of those whose frame as it is drawn ([`PageLayout::shown_frame`])
+    /// holds the point.
+    #[must_use]
+    pub fn layout_at(&self, at: (f64, f64)) -> Option<&NodeKey> {
+        self.layouts
+            .iter()
+            .filter(|(key, _)| self.shown_frame(key).is_some_and(|r| holds(r, at)))
+            // What is written later is drawn on top, and what a layout holds over the layout.
+            .max_by(|(_, a), (_, b)| a.plan.path.cmp(&b.plan.path))
+            .map(|(key, _)| key)
+    }
+
+    /// The frame the layout `key` is drawn with, in page px: its own, save along an axis it
+    /// spans the whole page on, where it is seen only as its items ([`PageLayout::drop_area`]).
+    #[must_use]
+    pub fn shown_frame(&self, key: &NodeKey) -> Option<Rect> {
+        self.drop_area(self.plan(key)?)
+    }
+
+    /// The gaps and the padding the layout `key` was laid out with, in whole EMU.
+    #[must_use]
+    pub fn spacing(&self, key: &NodeKey) -> Option<Spacing> {
+        self.laid.nodes.get(self.plan(key)?)?.spacing
+    }
+
+    /// The gap between items of the layout `key` along its flow, in page px; `None` for a grid
+    /// and for a layout with no gaps.
+    #[must_use]
+    pub fn flow_gap(&self, key: &NodeKey) -> Option<f64> {
+        let node = self.laid.nodes.get(self.plan(key)?)?;
+        match node.arrangement {
+            Arrangement::Flex { axis, .. } => Some(node.spacing?.along(axis) as f64 / EMU_PER_PX),
+            Arrangement::Grid { .. } | Arrangement::Block | Arrangement::None => None,
+        }
+    }
+
+    /// Every gap of the layout `key`: between its neighbouring items and lines, or between the
+    /// neighbouring columns and rows of a grid.
+    #[must_use]
+    pub fn gaps(&self, key: &NodeKey) -> Vec<Gap> {
+        let Some(plan) = self.plan(key) else {
+            return Vec::new();
+        };
+        self.laid
+            .gaps(plan)
+            .into_iter()
+            .map(|band| Gap {
+                axis: band.axis,
+                area: rect(&band.area),
+                overlaps: band.overlaps,
+            })
+            .collect()
+    }
+}

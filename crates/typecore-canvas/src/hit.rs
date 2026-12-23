@@ -192,6 +192,12 @@ pub trait Answers {
         false
     }
 
+    /// Whether `key` names a layout the page draws no element for
+    /// ([`PageLayout::seen_through`]), by the page's layout of whichever build is given.
+    fn seen_through(&self, key: &NodeKey) -> bool {
+        self.layout().is_some_and(|l| l.seen_through(key))
+    }
+
     /// Whether the element `key` is an item of a layout container as a layout of another build
     /// than the one drawn places it: a step along its container's flow waits for the layout of
     /// the build drawn.
@@ -275,6 +281,10 @@ impl Answers for Laid<'_> {
 
     fn layout_waits(&self) -> bool {
         self.stale()
+    }
+
+    fn seen_through(&self, key: &NodeKey) -> bool {
+        self.of_page().is_some_and(|l| l.seen_through(key))
     }
 
     fn item_waits(&self, key: &NodeKey) -> bool {

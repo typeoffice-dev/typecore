@@ -2,8 +2,8 @@
 //! menu then acts on, as PowerPoint 16.114 does (measured with its shape menu): a press on an
 //! element outside the selection selects that element alone, a press on an element already
 //! selected keeps the selection as it is, a press inside the words being edited keeps them edited
-//! with the caret where it was, and a press on the page where no element is clears the
-//! selection. A press on a member of a selected group keeps the group, which a primary press
+//! with the caret where it was, and a press on the page where no element is selects the layout
+//! whose frame it lands in, or clears the selection outside every layout. A press on a member of a selected group keeps the group, which a primary press
 //! would step into. It starts no drag, places no caret and changes nothing of the document: the
 //! intents it hands back are view state only.
 
@@ -55,7 +55,7 @@ impl EditState {
                 let (key, ..) = self.level(slide.boxes(), t);
                 self.selected = vec![key];
             }
-            None => self.selected.clear(),
+            None => self.selected = self.layout_under(slide, at),
         }
         if self.selected != before {
             out.insert(0, Intent::Select(self.selected.clone()));

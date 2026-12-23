@@ -34,9 +34,10 @@
 //! container is a drop in the layout (`crate::place`): the place among the container's
 //! children or the grid cell the layout answers, the item taken out to a free place past
 //! [`crate::LEAVE_REACH`] outside its container, and ⌘ held to place free over a container.
-//! An arrow key trades a layout item with its neighbour along the flow. Flipping and
-//! inserting are started by the caller's commands ([`EditState::flip`],
-//! [`EditState::start_insert`]).
+//! An arrow key trades a layout item with its neighbour along the flow. A layout is selected
+//! alone, by its name tag, by a press in it where no element is and by Escape from what it
+//! holds ([`EditState::press_layout`]). Flipping and inserting are started by the caller's
+//! commands ([`EditState::flip`], [`EditState::start_insert`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -50,7 +51,7 @@ use typecore_text::editing::TextSpan;
 
 use crate::handle::{End, Handle, Side};
 use crate::hit::{Answers, Target};
-use crate::place::Place;
+use crate::place::{Place, holds};
 
 /// The degrees ⌥← and ⌥→ turn an element by.
 const TURN_STEP: f64 = 15.0;
@@ -80,6 +81,7 @@ mod cells;
 mod context;
 mod drag;
 mod grid;
+mod layouts;
 mod linked;
 mod nudge;
 mod pointer;
@@ -258,7 +260,8 @@ pub enum Attach {
 /// and the edits of words asked for whose build has not come back.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EditState {
-    /// The elements selected, in the order they were selected.
+    /// The elements selected, in the order they were selected, or the one layout selected
+    /// alone ([`EditState::press_layout`]).
     pub selected: Vec<NodeKey>,
     /// The words being edited: always those of one of `selected`.
     pub editing: Option<Words>,
@@ -608,7 +611,8 @@ impl EditState {
     /// selected element it starts moving every selected element; on another element it
     /// selects that one alone and starts moving it; on nothing it clears the selection and
     /// starts a rectangle. The element a press takes is the group a member is drawn in, until
-    /// that group or one of its members is selected.
+    /// that group or one of its members is selected. A plain press on nothing inside a layout's
+    /// frame selects the layout in place of clearing the selection.
     ///
     /// In a table a ⇧ press on another cell than the one the caret is in chooses the cells
     /// between them, and so does a drag that reaches another cell ([`EditState::drag_text`]). A
@@ -746,7 +750,7 @@ impl EditState {
                     });
                 }
                 false => {
-                    self.selected.push(key);
+                    self.selected = self.elements_with(slide, key);
                     self.drag = Some(Drag::Move {
                         keys: movable(slide, &self.selected),
                         from: at,
@@ -793,7 +797,7 @@ impl EditState {
                 }
             }
             (None, false) => {
-                self.selected.clear();
+                self.selected = self.layout_under(slide, at);
                 self.drag = Some(Drag::Marquee {
                     from: at,
                     kept: Vec::new(),
@@ -819,6 +823,7 @@ impl EditState {
         let keys: Vec<NodeKey> = self
             .selected
             .iter()
+            .filter(|k| !slide.seen_through(k))
             .filter(|k| slide.element(k).is_none_or(|e| !e.preserved))
             .cloned()
             .collect();
@@ -879,7 +884,8 @@ impl EditState {
     /// their centres ([`SCALE_STEP`]), ⌥← and ⌥→ turn them 15 degrees each about its own centre,
     /// Tab and ⇧Tab select the next and the previous element drawn on the slide (wrapping), ⌘A selects every element drawn on the slide, Enter enters the words of the
     /// one element selected with the caret at their end, text typed or composed is written at
-    /// that end ([`EditState::entered`]), and Escape clears the selection.
+    /// that end ([`EditState::entered`]), and Escape selects the innermost layout that holds
+    /// everything selected, or clears the selection where none does.
     pub fn event(
         &mut self,
         event: &Event,
@@ -1033,11 +1039,8 @@ impl EditState {
                     self.armed = false;
                     return None;
                 }
-                if self.selected.is_empty() {
-                    return None;
-                }
-                self.selected.clear();
-                Some(Intent::Select(Vec::new()))
+                let above = self.layout_above(slide);
+                self.select(above)
             }
             Key::Tab => {
                 let order: Vec<&NodeKey> = top_level(boxes)
@@ -1203,10 +1206,11 @@ pub(crate) fn locks(slide: &dyn Answers, key: &NodeKey) -> Locks {
     slide.element(key).map(|e| e.locks).unwrap_or_default()
 }
 
-/// The elements of `keys` a drag or a nudge moves: those not locked against moving.
+/// The elements of `keys` a drag or a nudge moves: those not locked against moving, and no
+/// layout.
 fn movable(slide: &dyn Answers, keys: &[NodeKey]) -> Vec<NodeKey> {
     keys.iter()
-        .filter(|k| !locks(slide, k).no_move)
+        .filter(|k| !locks(slide, k).no_move && !slide.seen_through(k))
         .cloned()
         .collect()
 }
@@ -1262,7 +1266,7 @@ pub(crate) fn box_of(boxes: &[ElementBox], key: &NodeKey) -> Option<Rect> {
 }
 
 /// The outermost group the element `key` is drawn in, its own key on the slide's own tree.
-fn top_of<'b>(boxes: &'b [ElementBox], key: &NodeKey) -> Option<&'b NodeKey> {
+pub(crate) fn top_of<'b>(boxes: &'b [ElementBox], key: &NodeKey) -> Option<&'b NodeKey> {
     boxes.iter().find(|b| &b.key == key).map(|b| &b.top)
 }
 
@@ -1284,11 +1288,6 @@ pub(crate) fn spanned(a: (f64, f64), b: (f64, f64)) -> Rect {
 /// Whether `r` lies wholly inside `area`.
 pub(crate) fn inside(r: Rect, area: Rect) -> bool {
     r.x >= area.x && r.y >= area.y && r.right() <= area.right() && r.bottom() <= area.bottom()
-}
-
-/// Whether `r` holds the point `at`, edges included.
-fn holds(r: Rect, at: (f64, f64)) -> bool {
-    at.0 >= r.x && at.0 <= r.right() && at.1 >= r.y && at.1 <= r.bottom()
 }
 
 #[cfg(test)]

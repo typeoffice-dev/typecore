@@ -413,11 +413,11 @@ impl EditState {
                         selected.push(b.key.clone());
                     }
                 }
-                if selected == self.selected {
-                    return None;
+                // A layout kept selected gives way to the elements added to it.
+                if selected.len() > 1 {
+                    selected.retain(|k| !slide.seen_through(k));
                 }
-                self.selected = selected;
-                Some(Intent::Select(self.selected.clone()))
+                self.select(selected)
             }
             Drag::Words | Drag::Cells { .. } | Drag::Spot(_) => None,
             Drag::Computed { .. } => pressed(),
