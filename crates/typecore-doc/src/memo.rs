@@ -374,7 +374,8 @@ impl Memo {
     /// A memo of its own that starts where this one stands, for the builds of a copy of the
     /// document beside this one's: told the files the copy differs in, its first build takes
     /// from this memo's last one every unit those files do not reach, and each build after it
-    /// from its own last one. Nothing either memo builds from then on reaches the other.
+    /// from its own last one. What this one was told and has not read yet is told to the fork's
+    /// first build too. Nothing either memo builds from then on reaches the other.
     ///
     /// What is kept is shared (the units, the transformed modules, the parsed fonts, the data
     /// files read, the corrected pictures' bytes); the evaluation engine is the copy's own,
@@ -408,6 +409,7 @@ impl Memo {
             progress: None,
             stub_min_bytes: self.stub_min_bytes,
             modules,
+            unread: self.unread.clone(),
             work: Work::default(),
         }
     }
