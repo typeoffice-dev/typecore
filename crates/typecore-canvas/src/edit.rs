@@ -66,7 +66,7 @@ pub use grid::Grid;
 /// How near a drawing guide, in screen points, a press takes it.
 pub const GUIDE_REACH: f64 = 4.0;
 pub(crate) use linked::is_over;
-pub use linked::{ChangedText, LinkKind, LinkedText};
+pub use linked::{ChangedText, LinkKind, LinkedText, PressedText};
 pub use nudge::Nudge;
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
 pub use stand_in::StandIn;
@@ -161,6 +161,14 @@ pub enum Intent {
         from: (f64, f64),
         to: Option<(f64, f64)>,
     },
+    /// A plain press on the run `range` of text the document computes, let go where it was, in
+    /// the element's words or in those of its table cell `cell` (row, grid column): what the
+    /// owner opens the run's own values with.
+    PressComputed {
+        key: NodeKey,
+        cell: Option<(usize, usize)>,
+        range: TextSpan,
+    },
 }
 
 impl Intent {
@@ -254,6 +262,12 @@ pub struct EditState {
     /// The runs of the slide shown a build changed with no edit of their words, which their owner
     /// names after that build and takes away once they were outlined long enough.
     pub changed: Vec<ChangedText>,
+    /// Whether the marks of linked and changed text are left undrawn (「연결된 글자 표시」 off),
+    /// which its owner names. The caret, a press and a deletion treat the runs the same.
+    pub unmarked: bool,
+    /// The run of text the document computes the press in progress is on, which its release hands
+    /// back ([`Intent::PressComputed`]).
+    pub pressed: Option<PressedText>,
     /// The slide point under the pointer, as the slide was last drawn; none while it is elsewhere
     /// or drags. The linked text under it shows its label.
     pub pointer: Option<(f64, f64)>,
@@ -424,6 +438,9 @@ impl EditState {
         for text in &mut self.changed {
             rename(&mut text.key);
         }
+        if let Some(text) = &mut self.pressed {
+            rename(&mut text.key);
+        }
         if let Some(picture) = &mut self.retouched {
             rename(&mut picture.key);
         }
@@ -561,7 +578,8 @@ impl EditState {
     ///
     /// A press inside the words being edited places the caret there (⇧ extends the selection)
     /// and starts selecting; on text the document computes it leaves the caret where it is, and
-    /// enters no words. Any other press leaves them first. A press on a handle starts
+    /// enters no words, and its release hands the run back ([`Intent::PressComputed`]). Any
+    /// other press leaves them first. A press on a handle starts
     /// dragging it. A ⇧ or ⌘ press on an element adds it to the selection or takes it out; on
     /// nothing it starts a rectangle that adds to the selection. A plain press on one of an
     /// element's drawn characters selects it and enters its words with the caret there; on a
@@ -577,12 +595,13 @@ impl EditState {
         handle: Option<Handle>,
         modifiers: Modifiers,
     ) -> Vec<Intent> {
-        let out = self.pressed(slide, target, at, handle, modifiers);
+        self.pressed = None;
+        let out = self.press_at(slide, target, at, handle, modifiers);
         self.queued(out)
     }
 
     /// [`EditState::press`], every intent handed back as it is asked for.
-    fn pressed(
+    fn press_at(
         &mut self,
         slide: &dyn Answers,
         target: Option<Target>,
@@ -627,6 +646,11 @@ impl EditState {
                         && let Some(run) =
                             linked::computed_at(&self.linked, slide, &words.key, cell, at)
                     {
+                        self.pressed = (!modifiers.command).then(|| PressedText {
+                            key: words.key.clone(),
+                            cell,
+                            range: run,
+                        });
                         self.drag = Some(Drag::Computed { run });
                         return out;
                     }
@@ -699,8 +723,14 @@ impl EditState {
             (Some((key, glyph, cell)), false) => {
                 // A cell of a table already selected is entered by a press anywhere in it; text
                 // the document computes takes no caret.
+                let computed = linked::computed_at(&self.linked, slide, &key, cell, at);
                 let enters = (glyph || (cell.is_some() && self.selected == [key.clone()]))
-                    && linked::computed_at(&self.linked, slide, &key, cell, at).is_none();
+                    && computed.is_none();
+                self.pressed = computed.map(|range| PressedText {
+                    key: key.clone(),
+                    cell,
+                    range,
+                });
                 match slide
                     .body(&key, cell)
                     .filter(|_| enters && writable(slide, &key))
