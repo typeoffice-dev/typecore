@@ -4,14 +4,18 @@
 //! file; a link that stays inside the folder is followed. Writes are held to the same bound,
 //! and the folders a write makes are made one at a time under folders already checked, so none
 //! is made through a link.
+//!
+//! Files made from a document and kept outside it (one for each row of a data file) go to a
+//! folder of the disk, which [`folder_standing`] places by the same real locations.
 
 use std::collections::BTreeSet;
 use std::collections::hash_map::RandomState;
+use std::env::current_dir;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::sources::disk_path;
@@ -209,6 +213,68 @@ pub fn remove_deck_file(root: &Path, path: &str) -> io::Result<()> {
     std::fs::remove_file(target)
 }
 
+/// Where a folder stands to a document folder, both by their real locations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderStanding {
+    /// The document folder itself or a folder inside it.
+    Inside,
+    /// Outside the document folder, in the folder that holds it.
+    Beside,
+    /// Anywhere else.
+    Beyond,
+}
+
+/// The real location of `folder`, a path of the disk that need not exist yet, and where it
+/// stands to the document folder `root`. The links on the way are followed, so a link into the
+/// document folder is a folder inside it; the part that does not exist is taken as written.
+pub fn folder_standing(root: &Path, folder: &Path) -> (PathBuf, FolderStanding) {
+    let (document, folder) = (real_location(root), real_location(folder));
+    let standing = if folder.starts_with(&document) {
+        FolderStanding::Inside
+    } else if document
+        .parent()
+        .is_some_and(|beside| folder.starts_with(beside))
+    {
+        FolderStanding::Beside
+    } else {
+        FolderStanding::Beyond
+    };
+    (folder, standing)
+}
+
+/// `path` made absolute and cleaned of `.` and `..`, with the links of the part that exists
+/// resolved.
+fn real_location(path: &Path) -> PathBuf {
+    let absolute = match path.is_absolute() {
+        true => path.to_path_buf(),
+        // Without a current folder nothing relative has a place: the path stays relative and
+        // stands beyond every document folder.
+        false => current_dir().unwrap_or_default().join(path),
+    };
+    let mut clean = PathBuf::new();
+    for part in absolute.components() {
+        match part {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            other => clean.push(other.as_os_str()),
+        }
+    }
+    let mut missing = Vec::new();
+    let mut existing = clean.clone();
+    while !existing.exists() {
+        match existing.file_name().map(OsString::from) {
+            Some(name) => missing.push(name),
+            None => return clean,
+        }
+        existing.pop();
+    }
+    let mut real = existing.canonicalize().unwrap_or(existing);
+    real.extend(missing.iter().rev());
+    real
+}
+
 fn check_deck_path(path: &str) -> io::Result<()> {
     let plain = path
         .split('/')
@@ -233,4 +299,45 @@ fn outside(name: &str, real: &Path, root: &Path) -> io::Error {
             root.display()
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env::temp_dir;
+    use std::fs::{create_dir_all, remove_dir_all};
+    use std::process::id;
+
+    use super::*;
+
+    #[test]
+    fn a_folder_stands_by_where_its_links_lead() {
+        let temp = temp_dir().join(format!("typecore-folder-standing-{}", id()));
+        let document = temp.join("holding/document");
+        create_dir_all(&document).expect("creates");
+        let real = temp.canonicalize().expect("resolves");
+        let standing = |folder: &str| folder_standing(&document, &document.join(folder));
+        assert_eq!(
+            standing("../made/files"),
+            (real.join("holding/made/files"), FolderStanding::Beside)
+        );
+        assert_eq!(standing("made").1, FolderStanding::Inside);
+        assert_eq!(standing("made/../made2").1, FolderStanding::Inside);
+        assert_eq!(standing("../document").1, FolderStanding::Inside);
+        assert_eq!(
+            standing("../../made"),
+            (real.join("made"), FolderStanding::Beyond)
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&document, temp.join("holding/into")).expect("links");
+            symlink(&temp, temp.join("holding/out")).expect("links");
+            assert_eq!(standing("../into/made").1, FolderStanding::Inside);
+            assert_eq!(
+                standing("../out/made"),
+                (real.join("made"), FolderStanding::Beyond)
+            );
+        }
+        remove_dir_all(&temp).expect("removes");
+    }
 }
