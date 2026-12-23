@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 
+use typecore_data::written_sheet;
 use zip::ZipArchive;
 
 /// Excel's limits: rows and columns of a sheet.
@@ -61,17 +62,68 @@ pub struct DataRow {
 pub struct Table {
     pub header: Vec<String>,
     pub rows: Vec<DataRow>,
-    /// The number of the row directly under a cell range when it holds a value; none for a
-    /// range that is a whole sheet, a table or a name, or has nothing under it.
-    pub below: Option<usize>,
+    /// The numbers of the rows under a cell range that hold a value in its columns, when the
+    /// row directly under it is one of them; none for a range that is a whole sheet, a table
+    /// or a name.
+    pub below: Vec<usize>,
+}
+
+/// What a range of a data file is chosen from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ranges {
+    /// The sheets, in workbook order; none for a CSV or TSV file, which is one sheet without
+    /// a name.
+    pub sheets: Vec<String>,
+    /// The names a range is given by: the workbook's tables, then its defined names that
+    /// stand for a cell range.
+    pub names: Vec<String>,
+}
+
+/// What is wrong with a data file or the range read from it: what an app names in its own
+/// language, where [`SheetError::message`] is a diagnostic's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SheetProblem {
+    /// Rows are not read from a file of this extension.
+    Kind,
+    /// The text is not in an encoding that is read.
+    Encoding,
+    /// A quoted field is not closed.
+    Quote,
+    /// The file is not a workbook, or a part of it does not read.
+    Workbook,
+    /// The file or the range holds more than is read at once.
+    TooLarge,
+    /// The workbook has no sheet of this name.
+    NoSheet(String),
+    /// The workbook has no table and no name of this name.
+    NoName(String),
+    /// The reference is not a cell range.
+    NotRange(String),
+    /// The range holds no cell with a value.
+    Empty,
+    /// The first row of the range holds no column names.
+    NoHeader,
 }
 
 /// Why a range could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SheetError(pub String);
+pub struct SheetError {
+    pub problem: SheetProblem,
+    /// What is wrong, as a diagnostic says it.
+    pub message: String,
+}
 
-fn fail<T>(message: impl Into<String>) -> Result<T, SheetError> {
-    Err(SheetError(message.into()))
+impl SheetError {
+    fn new(problem: SheetProblem, message: impl Into<String>) -> Self {
+        SheetError {
+            problem,
+            message: message.into(),
+        }
+    }
+}
+
+fn fail<T>(problem: SheetProblem, message: impl Into<String>) -> Result<T, SheetError> {
+    Err(SheetError::new(problem, message))
 }
 
 /// A cell range: rows and columns from 0, the end included.
@@ -130,20 +182,84 @@ fn split_sheet(reference: &str) -> (Option<String>, &str) {
     }
 }
 
-/// The table the range `reference` names in the file `path` (`bytes`).
+/// What kind of data file rows are read from.
+enum Kind {
+    /// Text with its fields set apart by this character.
+    Separated(char),
+    Workbook,
+}
+
+/// The kind of the file at `path`, by its extension; `None` for a file no rows are read from.
+fn kind(path: &str) -> Option<Kind> {
+    let (_, extension) = path.rsplit_once('.')?;
+    match extension.to_lowercase().as_str() {
+        "csv" => Some(Kind::Separated(',')),
+        "tsv" => Some(Kind::Separated('\t')),
+        "xlsx" | "xlsm" => Some(Kind::Workbook),
+        _ => None,
+    }
+}
+
+/// Whether rows are read from a file at `path`: a CSV or TSV file or an Excel workbook.
+pub fn holds_rows(path: &str) -> bool {
+    kind(path).is_some()
+}
+
+fn unreadable<T>(path: &str) -> Result<T, SheetError> {
+    fail(
+        SheetProblem::Kind,
+        format!(
+            "`{path}` is not a CSV, TSV or Excel workbook (.xlsx, .xlsm); save it as one of them"
+        ),
+    )
+}
+
+/// What a range's reference names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RangeKind {
+    /// A sheet whole, by its name.
+    Sheet(String),
+    /// Cells, of the sheet written before them or of the first.
+    Cells,
+    /// A table or a defined name.
+    Name,
+}
+
+/// What `reference` names, by how it is written.
+pub fn range_kind(reference: &str) -> RangeKind {
+    match split_sheet(reference.trim()) {
+        (Some(sheet), rest) if rest.trim().is_empty() => RangeKind::Sheet(sheet),
+        (None, rest) if area_of(rest).is_none() => RangeKind::Name,
+        _ => RangeKind::Cells,
+    }
+}
+
+/// The reference that names `sheet` whole: its name, in quotes where a reference needs them,
+/// and `!`.
+pub fn sheet_range(sheet: &str) -> String {
+    format!("{}!", written_sheet(sheet))
+}
+
+/// The table the range `reference` names in the file `path` (`bytes`): cells, a table or a
+/// defined name, a sheet whole, or the first sheet when none is given.
 pub fn read_table(path: &str, bytes: &[u8], reference: Option<&str>) -> Result<Table, SheetError> {
-    let lower = path.to_lowercase();
-    if lower.ends_with(".csv") || lower.ends_with(".tsv") {
-        let delimiter = if lower.ends_with(".tsv") { '\t' } else { ',' };
-        let text = decode_text(bytes)?;
-        return table_of(csv_cells(&text, delimiter)?, reference, false);
+    match kind(path) {
+        Some(Kind::Separated(delimiter)) => {
+            let text = decode_text(bytes)?;
+            table_of(csv_cells(&text, delimiter)?, reference, false)
+        }
+        Some(Kind::Workbook) => Workbook::open(bytes)?.table(reference),
+        None => unreadable(path),
     }
-    if lower.ends_with(".xlsx") || lower.ends_with(".xlsm") {
-        return Workbook::open(bytes)?.table(reference);
+}
+
+/// What a range of the file `path` (`bytes`) is chosen from.
+pub fn read_ranges(path: &str, bytes: &[u8]) -> Result<Ranges, SheetError> {
+    match kind(path) {
+        Some(Kind::Separated(_)) => Ok(Ranges::default()),
+        Some(Kind::Workbook) => Workbook::open(bytes)?.ranges(),
+        None => unreadable(path),
     }
-    fail(format!(
-        "`{path}` is not a CSV, TSV or Excel workbook (.xlsx, .xlsm); save it as one of them"
-    ))
 }
 
 /// A text file's characters: UTF-8 or UTF-16 by its byte order mark, UTF-8 without one.
@@ -152,7 +268,7 @@ fn decode_text(bytes: &[u8]) -> Result<String, SheetError> {
     let utf16 = |rest: &[u8], big: bool| -> Result<String, SheetError> {
         let (pairs, odd) = rest.as_chunks::<2>();
         if !odd.is_empty() {
-            return fail("the file is not valid UTF-16");
+            return fail(SheetProblem::Encoding, "the file is not valid UTF-16");
         }
         let units: Vec<u16> = pairs
             .iter()
@@ -164,7 +280,8 @@ fn decode_text(bytes: &[u8]) -> Result<String, SheetError> {
                 }
             })
             .collect();
-        String::from_utf16(&units).map_err(|_| SheetError("the file is not valid UTF-16".into()))
+        String::from_utf16(&units)
+            .map_err(|_| SheetError::new(SheetProblem::Encoding, "the file is not valid UTF-16"))
     };
     match bytes {
         [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8(rest.to_vec()),
@@ -172,7 +289,12 @@ fn decode_text(bytes: &[u8]) -> Result<String, SheetError> {
         [0xFE, 0xFF, rest @ ..] => return utf16(rest, true),
         all => String::from_utf8(all.to_vec()),
     }
-    .or_else(|_| fail("the file is not UTF-8 and has no byte order mark; save it as UTF-8"))
+    .or_else(|_| {
+        fail(
+            SheetProblem::Encoding,
+            "the file is not UTF-8 and has no byte order mark; save it as UTF-8",
+        )
+    })
 }
 
 /// The cells of CSV text (RFC 4180: quoted fields, doubled quotes, line breaks inside quotes).
@@ -191,7 +313,10 @@ fn csv_cells(text: &str, delimiter: char) -> Result<BTreeMap<(usize, usize), Cel
      -> Result<(), SheetError> {
         if !field.is_empty() || *was_quoted {
             if cells.len() >= MAX_CELLS {
-                return fail(format!("the file holds more than {MAX_CELLS} cells"));
+                return fail(
+                    SheetProblem::TooLarge,
+                    format!("the file holds more than {MAX_CELLS} cells"),
+                );
             }
             cells.insert((row, col), Cell::Text(std::mem::take(field)));
         }
@@ -228,7 +353,7 @@ fn csv_cells(text: &str, delimiter: char) -> Result<BTreeMap<(usize, usize), Cel
         }
     }
     if quoted {
-        return fail("a quoted field is not closed");
+        return fail(SheetProblem::Quote, "a quoted field is not closed");
     }
     flush(&mut cells, row, col, &mut field, &mut was_quoted)?;
     Ok(cells)
@@ -261,18 +386,26 @@ fn table_of(
         None => (used, false),
         Some(text) => match area_of(&text.replace('$', "")) {
             Some(area) => (Some(area), !named),
-            None => return fail(format!("`{text}` is not a cell range")),
+            None => {
+                return fail(
+                    SheetProblem::NotRange(text.to_string()),
+                    format!("`{text}` is not a cell range"),
+                );
+            }
         },
     };
     let Some(area) = area else {
-        return fail("the range holds no cells");
+        return fail(SheetProblem::Empty, "the range holds no cells");
     };
     let cell_at = |r: usize, c: usize| cells.get(&(r, c)).cloned().unwrap_or(Cell::Empty);
     let header: Vec<String> = (area.left..=area.right)
         .map(|c| cell_at(area.top, c).text().trim().to_string())
         .collect();
     if header.iter().all(String::is_empty) {
-        return fail("the first row of the range holds no column names");
+        return fail(
+            SheetProblem::NoHeader,
+            "the first row of the range holds no column names",
+        );
     }
     // Only the rows that hold a cell are walked: a range may span a million empty rows.
     let width = area.right - area.left + 1;
@@ -289,7 +422,10 @@ fn table_of(
         rows
     };
     if populated.len().saturating_mul(width) > MAX_CELLS {
-        return fail(format!("the range holds more than {MAX_CELLS} cells"));
+        return fail(
+            SheetProblem::TooLarge,
+            format!("the range holds more than {MAX_CELLS} cells"),
+        );
     }
     let rows = populated
         .into_iter()
@@ -299,16 +435,33 @@ fn table_of(
         })
         .filter(|row| !row.cells.iter().all(Cell::is_empty))
         .collect();
-    let below = (explicit
-        && cells
-            .range((area.bottom + 1, area.left)..=(area.bottom + 1, area.right))
-            .any(|(_, cell)| !cell.is_empty()))
-    .then_some(area.bottom + 2);
+    let mut below = Vec::new();
+    if explicit {
+        for (&(row, column), cell) in cells.range((area.bottom + 1, 0)..) {
+            if (area.left..=area.right).contains(&column)
+                && !cell.is_empty()
+                && below.last() != Some(&(row + 1))
+            {
+                below.push(row + 1);
+            }
+        }
+        if below.first() != Some(&(area.bottom + 2)) {
+            below.clear();
+        }
+    }
     Ok(Table {
         header,
         rows,
         below,
     })
+}
+
+/// A table of a workbook: its names and the sheet and cells it covers.
+struct SheetTable {
+    name: Option<String>,
+    /// The name a formula and the workbook's own screens call it by.
+    display: Option<String>,
+    reference: String,
 }
 
 /// An opened workbook: the parts a range needs.
@@ -328,19 +481,21 @@ fn part(zip: &mut ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Result<Option<Stri
     let Ok(file) = zip.by_name(name) else {
         return Ok(None);
     };
+    let too_large = || {
+        fail(
+            SheetProblem::TooLarge,
+            format!("{name} inflates to more than {MAX_PART_BYTES} bytes"),
+        )
+    };
     if file.size() > MAX_PART_BYTES {
-        return fail(format!(
-            "{name} inflates to more than {MAX_PART_BYTES} bytes"
-        ));
+        return too_large();
     }
     let mut text = String::new();
     file.take(MAX_PART_BYTES + 1)
         .read_to_string(&mut text)
-        .map_err(|e| SheetError(format!("{name}: {e}")))?;
+        .map_err(|e| SheetError::new(SheetProblem::Workbook, format!("{name}: {e}")))?;
     if text.len() as u64 > MAX_PART_BYTES {
-        return fail(format!(
-            "{name} inflates to more than {MAX_PART_BYTES} bytes"
-        ));
+        return too_large();
     }
     Ok(Some(text))
 }
@@ -351,7 +506,7 @@ fn xml<'a>(name: &str, text: &'a str) -> Result<roxmltree::Document<'a>, SheetEr
         ..roxmltree::ParsingOptions::default()
     };
     roxmltree::Document::parse_with_options(text, options)
-        .map_err(|e| SheetError(format!("{name}: {e}")))
+        .map_err(|e| SheetError::new(SheetProblem::Workbook, format!("{name}: {e}")))
 }
 
 fn attr<'a>(node: roxmltree::Node<'a, '_>, name: &str) -> Option<&'a str> {
@@ -405,10 +560,17 @@ fn shows_date(id: u32, code: Option<&str>) -> bool {
 
 impl Workbook {
     fn open(bytes: &[u8]) -> Result<Workbook, SheetError> {
-        let mut zip = ZipArchive::new(Cursor::new(bytes.to_vec()))
-            .map_err(|e| SheetError(format!("not an Excel workbook: {e}")))?;
+        let mut zip = ZipArchive::new(Cursor::new(bytes.to_vec())).map_err(|e| {
+            SheetError::new(
+                SheetProblem::Workbook,
+                format!("not an Excel workbook: {e}"),
+            )
+        })?;
         let Some(book_text) = part(&mut zip, "xl/workbook.xml")? else {
-            return fail("not an Excel workbook: xl/workbook.xml is missing");
+            return fail(
+                SheetProblem::Workbook,
+                "not an Excel workbook: xl/workbook.xml is missing",
+            );
         };
         let rels_text = part(&mut zip, "xl/_rels/workbook.xml.rels")?.unwrap_or_default();
         let book = xml("xl/workbook.xml", &book_text)?;
@@ -426,7 +588,10 @@ impl Workbook {
                 continue;
             };
             let Some(target) = targets.get(id) else {
-                return fail(format!("sheet `{name}` has no part"));
+                return fail(
+                    SheetProblem::Workbook,
+                    format!("sheet `{name}` has no part"),
+                );
             };
             let path = match target.strip_prefix('/') {
                 Some(absolute) => absolute.to_string(),
@@ -487,20 +652,25 @@ impl Workbook {
         let reference = reference.map(str::trim).filter(|r| !r.is_empty());
         let mut named = false;
         let mut resolved = reference.map(str::to_string);
-        if let Some(text) = reference {
-            let (sheet, rest) = split_sheet(text);
-            if sheet.is_none() && area_of(&rest.replace('$', "")).is_none() {
-                if let Some(target) = self.names.get(rest) {
-                    resolved = Some(target.clone());
-                    named = true;
-                } else if let Some(target) = self.table_reference(rest)? {
-                    resolved = Some(target);
-                    named = true;
-                } else {
-                    return fail(format!(
-                        "`{rest}` is not a cell range, a defined name or a table of the workbook"
-                    ));
-                }
+        if let Some(text) = reference
+            && range_kind(text) == RangeKind::Name
+        {
+            let table = |t: &SheetTable| {
+                t.name.as_deref() == Some(text) || t.display.as_deref() == Some(text)
+            };
+            if let Some(target) = self.names.get(text) {
+                resolved = Some(target.clone());
+                named = true;
+            } else if let Some(found) = self.tables()?.into_iter().find(table) {
+                resolved = Some(found.reference);
+                named = true;
+            } else {
+                return fail(
+                    SheetProblem::NoName(text.to_string()),
+                    format!(
+                        "`{text}` is not a cell range, a defined name or a table of the workbook"
+                    ),
+                );
             }
         }
         let (sheet, rest) = match &resolved {
@@ -518,22 +688,52 @@ impl Workbook {
                 .map(|(_, p)| p.clone())
                 .ok_or_else(|| {
                     let names: Vec<&str> = self.sheets.iter().map(|(n, _)| n.as_str()).collect();
-                    SheetError(format!(
-                        "the workbook has no sheet `{name}`; its sheets are {}",
-                        names.join(", ")
-                    ))
+                    SheetError::new(
+                        SheetProblem::NoSheet(name.clone()),
+                        format!(
+                            "the workbook has no sheet `{name}`; its sheets are {}",
+                            names.join(", ")
+                        ),
+                    )
                 })?,
             None => match self.sheets.first() {
                 Some((_, p)) => p.clone(),
-                None => return fail("the workbook has no sheet"),
+                None => return fail(SheetProblem::Workbook, "the workbook has no sheet"),
             },
         };
         let cells = self.cells(&path)?;
         table_of(cells, rest.as_deref(), named)
     }
 
-    /// The sheet and range of the table `name`, when the workbook has one.
-    fn table_reference(&mut self, name: &str) -> Result<Option<String>, SheetError> {
+    /// The sheets and the names a range can be given by.
+    fn ranges(mut self) -> Result<Ranges, SheetError> {
+        let mut names: Vec<String> = self
+            .tables()?
+            .into_iter()
+            .filter_map(|t| t.display.or(t.name))
+            .collect();
+        // A name Excel keeps for itself (`_xlnm.Print_Area`) is none a person gave.
+        names.extend(
+            self.names
+                .iter()
+                .filter(|(name, target)| {
+                    !name.starts_with("_xlnm.") && {
+                        let (sheet, rest) = split_sheet(target);
+                        area_of(rest).is_some()
+                            && sheet.is_some_and(|s| self.sheets.iter().any(|(n, _)| *n == s))
+                    }
+                })
+                .map(|(name, _)| name.clone()),
+        );
+        Ok(Ranges {
+            sheets: self.sheets.into_iter().map(|(name, _)| name).collect(),
+            names,
+        })
+    }
+
+    /// The tables of the workbook, sheet by sheet.
+    fn tables(&mut self) -> Result<Vec<SheetTable>, SheetError> {
+        let mut found = Vec::new();
         for (sheet, path) in self.sheets.clone() {
             let rels_path = match path.rsplit_once('/') {
                 Some((dir, file)) => format!("{dir}/_rels/{file}.rels"),
@@ -556,19 +756,21 @@ impl Workbook {
                 };
                 let table = xml(&table_path, &text)?;
                 let root = table.root_element();
-                if (attr(root, "name") == Some(name) || attr(root, "displayName") == Some(name))
-                    && let Some(range) = attr(root, "ref")
-                {
-                    return Ok(Some(format!("'{}'!{range}", sheet.replace('\'', "''"))));
+                if let Some(range) = attr(root, "ref") {
+                    found.push(SheetTable {
+                        name: attr(root, "name").map(str::to_string),
+                        display: attr(root, "displayName").map(str::to_string),
+                        reference: format!("'{}'!{range}", sheet.replace('\'', "''")),
+                    });
                 }
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     fn cells(&mut self, path: &str) -> Result<BTreeMap<(usize, usize), Cell>, SheetError> {
         let Some(text) = part(&mut self.zip, path)? else {
-            return fail(format!("{path} is missing"));
+            return fail(SheetProblem::Workbook, format!("{path} is missing"));
         };
         let doc = xml(path, &text)?;
         let mut cells = BTreeMap::new();
@@ -591,7 +793,10 @@ impl Workbook {
                 let cell = self.cell(c)?;
                 if cell != Cell::Empty {
                     if cells.len() >= MAX_CELLS {
-                        return fail(format!("the sheet holds more than {MAX_CELLS} cells"));
+                        return fail(
+                            SheetProblem::TooLarge,
+                            format!("the sheet holds more than {MAX_CELLS} cells"),
+                        );
                     }
                     cells.insert((r, col), cell);
                 }
@@ -620,15 +825,16 @@ impl Workbook {
             }
             (_, None) => Cell::Empty,
             ("s", Some(v)) => {
+                let broken = |message: String| SheetError::new(SheetProblem::Workbook, message);
                 let index: usize = v
                     .trim()
                     .parse()
-                    .map_err(|_| SheetError(format!("`{v}` is not a shared string index")))?;
+                    .map_err(|_| broken(format!("`{v}` is not a shared string index")))?;
                 Cell::Text(
                     self.shared
                         .get(index)
                         .cloned()
-                        .ok_or_else(|| SheetError(format!("shared string {index} is missing")))?,
+                        .ok_or_else(|| broken(format!("shared string {index} is missing")))?,
                 )
             }
             ("str", Some(v)) => Cell::Text(v.to_string()),
@@ -636,10 +842,9 @@ impl Workbook {
             ("e", Some(v)) => Cell::Error(v.to_string()),
             ("d", Some(v)) => Cell::Date(v.trim().chars().take(10).collect()),
             (_, Some(v)) => {
-                let number: f64 = v
-                    .trim()
-                    .parse()
-                    .map_err(|_| SheetError(format!("`{v}` is not a number")))?;
+                let number: f64 = v.trim().parse().map_err(|_| {
+                    SheetError::new(SheetProblem::Workbook, format!("`{v}` is not a number"))
+                })?;
                 if styled_date {
                     match serial_date(number, self.date1904) {
                         Some(date) => Cell::Date(date),

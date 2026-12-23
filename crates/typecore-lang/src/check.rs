@@ -15,6 +15,7 @@ use typecore_doc::DocError;
 use typecore_doc::DocumentFaces;
 use typecore_doc::Memo;
 use typecore_doc::PartMemo;
+use typecore_doc::PlacedDiagnostic;
 use typecore_doc::Work;
 use typecore_doc::terms::read_glossary;
 use typecore_doc::variables_findings;
@@ -326,6 +327,12 @@ impl Analyser {
             }
             Err(_) => None,
         }
+    }
+
+    /// Each of `diagnostics` with where it stands in `tree`, a tree the document evaluated
+    /// to, in the order given.
+    pub fn place(&self, tree: &Node, diagnostics: &[Arc<Diagnostic>]) -> Vec<PlacedDiagnostic> {
+        self.memo.product().place(tree, diagnostics)
     }
 
     /// Drops the measures `changed` or a selection other than the last run's can move.
