@@ -217,7 +217,7 @@ pub fn standard_resolver_chain<R: FontVariantResolver + Send + Sync + 'static>(
     mapping: FontMapping,
     platform: CjkPlatform,
 ) -> impl FontVariantResolver + Send + Sync + 'static {
-    let mapped = MappedFontResolver::new(inner, mapping);
+    let mapped = MappedFontResolver::new(inner, Cow::Owned(mapping));
     CjkFallbackResolver::new(mapped, platform)
 }
 
@@ -237,9 +237,12 @@ pub fn standard_resolver_chain<R: FontVariantResolver + Send + Sync + 'static>(
 ///
 /// The steps past this chain, the deck's theme entry and the bundled
 /// last resort, belong to [`LastResortResolver`], which wraps this one.
+///
+/// `mapping` is read and never changed: a chain made again for each build of a deck borrows the
+/// one default table ([`crate::mapping::shared_font_mapping`]).
 pub fn standard_resolver_chain_reporting<R: FontVariantResolver + Send + Sync + 'static>(
     inner: R,
-    mapping: FontMapping,
+    mapping: Cow<'static, FontMapping>,
     platform: CjkPlatform,
     report: Arc<FontReport>,
 ) -> impl FontVariantResolver + Send + Sync + 'static {

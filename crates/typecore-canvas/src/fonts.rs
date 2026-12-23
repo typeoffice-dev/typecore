@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use typecore_doc::{ChainError, DocumentFaces, EmbeddedSource, text_resolver};
 use typecore_font::{
-    AppFonts, CjkPlatform, FontMapping, FontReport, FontResolver, default_font_mapping,
+    AppFonts, CjkPlatform, FontMapping, FontReport, FontResolver, shared_font_mapping,
 };
 use typecore_model::assets::DocumentFiles;
 use typecore_model::linked::LinkedSource;
@@ -21,7 +21,7 @@ pub struct FontChain {
     /// `None` without an app font set: the pages are drawn with no words, as the renderer
     /// reports.
     resolver: Option<Arc<dyn FontResolver + Send + Sync>>,
-    mapping: FontMapping,
+    mapping: &'static FontMapping,
     /// The language the renderer's own text (a chart's display-unit name) is drawn in.
     ui_language: UiLanguage,
     /// Where the files the document's pictures link are read from; `None` reaches none.
@@ -116,7 +116,7 @@ impl FontChain {
             .transpose()?;
         Ok(FontChain {
             resolver,
-            mapping: default_font_mapping(),
+            mapping: shared_font_mapping(),
             ui_language: UiLanguage::default(),
             linked: None,
             memo: Arc::new(ChainMemo::new(app)),
@@ -156,7 +156,7 @@ impl FontChain {
         TextOptions {
             text: self.resolver.as_deref().map(|resolver| TextFonts {
                 resolver,
-                mapping: &self.mapping,
+                mapping: self.mapping,
                 platform: CjkPlatform::MacOs,
             }),
             text_memo: None,

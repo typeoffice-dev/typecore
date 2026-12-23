@@ -1,5 +1,7 @@
 //! The measurer backed by parsed OpenType faces: its state and face lookup.
 
+use std::borrow::Cow;
+
 use super::*;
 
 /// Opentype-backed measurer. Holds a [`FontResolver`] and a per-call
@@ -124,7 +126,7 @@ impl OpentypeTextMeasurer {
             buffer.insert(name, face);
         }
         let cjk = CjkFallbackResolver::new(buffer, cjk_platform);
-        let mapped = MappedFontResolver::new(cjk, font_mapping);
+        let mapped = MappedFontResolver::new(cjk, Cow::Owned(font_mapping));
         Self {
             resolver: Arc::new(mapped),
             default_fonts,

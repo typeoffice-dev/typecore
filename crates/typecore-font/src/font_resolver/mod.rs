@@ -84,6 +84,7 @@
 //! composition primitives (`ChainFontResolver`, `OpentypeTextMeasurer`)
 //! impose the bound.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

@@ -130,6 +130,7 @@
 //! Returning `None` means "no entry" - callers go on down the chain.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 mod default_table;
 
@@ -146,6 +147,15 @@ pub fn default_font_mapping() -> FontMapping {
         .iter()
         .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
         .collect()
+}
+
+/// The default mapping table, made once and read by everyone who changes nothing in it: a
+/// document's faces are put together again for each of its builds, and none of them makes a
+/// table of its own.
+#[must_use]
+pub fn shared_font_mapping() -> &'static FontMapping {
+    static TABLE: OnceLock<FontMapping> = OnceLock::new();
+    TABLE.get_or_init(default_font_mapping)
 }
 
 /// Merges user-supplied mappings on top of the default table.
