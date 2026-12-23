@@ -144,3 +144,7 @@ timer
 mic
 rename
 pin
+list_bar_tree
+text_footnote
+slide_link
+text_bullet_list_tree
