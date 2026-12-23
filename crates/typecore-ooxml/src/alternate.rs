@@ -133,7 +133,7 @@ impl Opaque {
                 format!("xmlns:{p}")
             };
             if !raw[..tag_end].contains(&format!("{attr}=")) {
-                decls.push_str(&format!(" {attr}=\"{}\"", escape_attr(u)));
+                push_attr(&mut decls, &attr, u);
             }
         }
         Opaque {

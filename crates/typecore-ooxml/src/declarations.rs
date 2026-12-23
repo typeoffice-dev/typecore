@@ -192,22 +192,19 @@ mod tests {
         &xml[..xml.find('>').unwrap()]
     }
 
-    /// `root` holding a typed `<a:t>` when `sibling` is set and then `fragment`, each
-    /// written through a child writer after `attrs` on the root, the way a derived type
-    /// writes its children.
+    /// `root` with `attrs`, holding a typed `<a:t>` when `sibling` is set and then
+    /// `fragment`.
     fn written(root: &str, attrs: &[Attr], sibling: bool, fragment: &str) -> String {
         let mut w = Writer::default();
         w.open(root);
         for a in attrs {
             w.unknown_attr(a);
         }
-        let mut c = w.child();
-        if sibling {
-            c.simple("a:t", "x");
-        }
-        c.opaque(&opaque(fragment));
         w.close_start();
-        w.join(c);
+        if sibling {
+            w.simple("a:t", "x");
+        }
+        w.opaque(&opaque(fragment));
         w.end(root);
         w.finish()
     }
@@ -331,15 +328,13 @@ mod tests {
         // again even though the root declares it too.
         let mut w = Writer::default();
         w.open("p:sld");
-        let mut c = w.child();
-        c.simple("a:t", "x");
-        c.open("p:x");
-        c.unknown_attr(&attr("a", "urn:other"));
-        c.close_start();
-        c.opaque(&opaque(&format!(r#"<a:e xmlns:a="{A}"/>"#)));
-        c.end("p:x");
         w.close_start();
-        w.join(c);
+        w.simple("a:t", "x");
+        w.open("p:x");
+        w.unknown_attr(&attr("a", "urn:other"));
+        w.close_start();
+        w.opaque(&opaque(&format!(r#"<a:e xmlns:a="{A}"/>"#)));
+        w.end("p:x");
         w.end("p:sld");
         let out = w.finish();
         assert!(out.contains(&format!(r#"<a:e xmlns:a="{A}"/>"#)), "{out}");
