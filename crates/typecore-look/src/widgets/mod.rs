@@ -126,7 +126,12 @@ fn line(ui: &Ui, text: &ScreenText, size: f32, family: FontFamily, color: Color3
 
 /// `text` laid out on one line, cut with an ellipsis to fit `width`.
 fn line_within(ui: &Ui, text: &str, size: f32, color: Color32, width: f32) -> Arc<Galley> {
-    let mut job = LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size), color);
+    line_cut(ui, text, FontId::proportional(size), color, width)
+}
+
+/// [`line_within`] in `font`.
+fn line_cut(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = TextWrapping::truncate_at_width(width);
     ui.painter().layout_job(job)
 }

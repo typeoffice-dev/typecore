@@ -18,6 +18,7 @@ mod lint_paths;
 mod list_edit;
 mod look;
 mod menu_reason;
+mod menu_rows;
 mod menu_size;
 mod menu_toggle;
 mod pace;
