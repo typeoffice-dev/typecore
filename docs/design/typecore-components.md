@@ -257,17 +257,22 @@ impl Deref for Registry {
 
 `ProductComponents`, `ProductWriting`, `PartWrite`, `Units`, `RegistrationError`, `ProductQueries`, `SchemaOnly`, `Accepted`, `Code`,
 `CodeSpec`, `CORE_CODES`, `ElementTypeNames`, `NonVisualPaths`, 중립 핵심 `Registry`는 `typecore-registry`에, 완성 항목의 등록
-(`ProductCompletion`)과 제품이 언어 서버에 주는 것(`LspProduct`)은 `typecore-lsp`에 있다. TypeSlides의 표, 기록 묶음(`Record`,
+(`ProductCompletion`)과 제품이 언어 서버에 주는 것(`LspProduct`)은 `typecore-lsp`에 있다. `typecore-lsp`는 질의와 서버로 나뉜다.
+질의는 연결 없이 문서 집합(`Documents`: 파일, 열린 버퍼, 모듈 색인, 마지막 빌드)을 받아 문서 경로와 바이트 범위로 답하는 함수(완성
+`completion_at`, 설명 `hover_at`, 수정안 `quick_fixes`)이고, 메시지 루프와 빌드 스레드와 요청 처리기는 기본 feature `server`가 감싼다.
+빌드 하나는 `Snapshot`이다. 서버는 빌드 스레드에서, 편집기는 세션의 빌드와 검사 결과에서 만든다. TypeSlides의 표, 기록 묶음(`Record`,
 `PRESENTATION_RECORDS`)과 린트는 `typeslides-registry`에 있다. 프레젠테이션의 언어 서버 `typeslides-lsp`에는 `LspProduct`의
-구현(`Slides`), 덱 값의 완성 항목(`PRESENTATION_COMPLETION`), 정의 이동과 이름 바꾸기와 두 기호 목록의 처리기, `serve`가 있다.
+구현(`Slides`), 덱 값의 완성 항목(`PRESENTATION_COMPLETION`), 정의 이동과 이름 바꾸기의 질의(`definition_at`, `rename_at`)가 있고, 두 기호
+목록의 처리기와 `serve`는 `server` feature에 있다.
 `typeslides-lang`은 LSP 타입에 의존하지 않는다.
 
 ## 택하지 않은 설계
 
 - **완성 항목과 탐색 처리기를 `typeslides-lang`에 두는 설계.** 완성 항목과 처리기는 `lsp-types`의 타입으로 답하고 서버의 문서 상태를
   읽는다. `typeslides-lang`에 두면 편집기, MCP 서버, CLI의 질의처럼 `typeslides-lang`을 쓰는 모든 크레이트가 LSP 크레이트(`lsp-types`,
-  `lsp-server`, `typecore-lsp`)에도 의존하게 된다. 이 공유 계약은 이것들을 프레젠테이션의 언어 서버 크레이트에 두고, 언어 서버를 쓰는
-  CLI만 그 크레이트에 의존하게 한다.
+  `lsp-server`, `typecore-lsp`)에도 의존하게 된다. 이 공유 계약은 이것들을 프레젠테이션의 언어 서버 크레이트에 두고, 그 크레이트에는
+  언어 서버를 실행하는 CLI와 원문 창이 있는 편집기만 의존한다. 편집기는 `server` feature를 끄고 질의만 써서 `lsp-server`에 의존하지
+  않는다.
 
 - **진단 코드를 공유 열거형과 제품 열거형으로 나누는 설계.** `enum Code<P> { Core(CoreCode), Product(P) }`는 컴파일러가 코드를 검사하지만
   `Diagnostic`이 제품 매개변수를 받게 되어, 진단을 다루는 공유 크레이트(`author`, `script`, `doc`, `lang`, `lsp`, `session`, `panels`)로

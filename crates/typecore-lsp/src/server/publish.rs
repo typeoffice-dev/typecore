@@ -9,9 +9,10 @@ use lsp_server::{ErrorCode, Message, Response};
 use lsp_types::PublishDiagnosticsParams;
 use lsp_types::notification::{Notification as _, PublishDiagnostics};
 
-use super::LspProduct;
+use super::convert;
 use super::worker::Event;
-use super::{BuiltParams, EDITS_KEPT, HISTORY, ServeError, Server, convert};
+use crate::place::file_of;
+use crate::{BuiltParams, HISTORY, LspProduct, ServeError, Server};
 
 impl<P: LspProduct> Server<'_, P> {
     pub(super) fn event(&mut self, event: Event<P>) -> Result<(), ServeError> {
@@ -29,28 +30,7 @@ impl<P: LspProduct> Server<'_, P> {
             return Ok(());
         };
         let generation = snapshot.generation;
-        if snapshot.context.is_some() {
-            deck.good = Some(Arc::clone(&snapshot));
-        }
-        // The edits since the oldest build a request still reads are kept to place its
-        // positions; a document broken for longer than EDITS_KEPT edits forgets its last good build.
-        let since_good: usize = deck
-            .good
-            .as_ref()
-            .map(|g| {
-                deck.open
-                    .values()
-                    .map(|o| o.edits.iter().filter(|(e, _)| *e > g.generation).count())
-                    .sum()
-            })
-            .unwrap_or(0);
-        if since_good > EDITS_KEPT {
-            deck.good = None;
-        }
-        let oldest = deck.good.as_ref().map_or(generation, |g| g.generation);
-        for open in deck.open.values_mut() {
-            open.edits.retain(|(g, _)| *g > oldest);
-        }
+        deck.take_built(Arc::clone(&snapshot));
         if let Some(report) = &snapshot.layout {
             deck.history.push_back((
                 generation,
@@ -61,7 +41,6 @@ impl<P: LspProduct> Server<'_, P> {
             }
         }
         let errors = snapshot.report.errors;
-        deck.snapshot = Some(snapshot);
         self.publish(&root)?;
         self.notify(
             &format!("{}built", self.product.method_prefix()),
@@ -88,7 +67,7 @@ impl<P: LspProduct> Server<'_, P> {
                 .map(AsRef::as_ref)
                 .chain(&s.types_stale)
             {
-                paths.insert(convert::file_of(d, deck.lang.entry()).to_string());
+                paths.insert(file_of(d, deck.lang.entry()).to_string());
             }
         }
         for path in paths {

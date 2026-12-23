@@ -7,10 +7,10 @@ use lsp_types::{Location, ReferenceParams};
 use typecore_author::edit::{OccurrenceKind, references as occurrences};
 use typecore_doc::is_module;
 
-use super::at;
 use crate::LineIndex;
 use crate::LspProduct;
 use crate::Server;
+use crate::server::at;
 
 /// The places the binding named at the position is written: its uses, the imports of it and
 /// the closing tags of a component, and its declaration when the request asks for it. A
