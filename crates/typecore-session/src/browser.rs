@@ -4,11 +4,13 @@
 //! type, and the Web Locks lock that keeps one writer per document in the browser.
 //!
 //! The session stays synchronous: it builds and keeps its history as everywhere, and notes the
-//! files each change touched. What reaches the folder is asynchronous, so the host that runs the
-//! session takes those writes (the product session's `take_writes`) and awaits them
-//! ([`BrowserWrites::write`]) before it answers the job, and on a local folder reads what other
-//! programs changed (the product session's `outside_poll`, [`BrowserPoll::read`]) every
-//! [`crate::QUIET`] while it is idle.
+//! files each change touched. What reaches the folder is asynchronous and comes after the answer
+//! to the change: the host that runs the session takes those writes behind the frame that made
+//! them (the product session's `take_writes`), writes them one batch after the other
+//! ([`BrowserWrites::write`]), and has the session take back a batch the folder refused (the
+//! product session's `refuse_writes`). On a local folder it reads what other programs changed
+//! (the product session's `outside_poll`, [`BrowserPoll::read`]) every [`crate::QUIET`] while it
+//! is idle.
 //!
 //! Bound: one modification time and size per file of the folder; the paths a change touched until
 //! the host takes them; the lock and its holder record while the session lives.

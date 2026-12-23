@@ -356,7 +356,7 @@ impl Session {
     }
 
     /// The files the changes since the last call touched, with the bytes the session holds for
-    /// them, for the host to write into the browser folder before it answers the job
+    /// them, for the host to write into the browser folder behind the frame that made them
     /// ([`BrowserWrites::write`]); `None` when nothing waits or the session writes no browser
     /// folder. When the writes fail, [`Session::refuse_writes`] takes back what the folder
     /// holds. A file the session no longer has is written as a removal.
