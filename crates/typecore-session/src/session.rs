@@ -1094,7 +1094,8 @@ impl Session {
     /// A refused change is taken back from the files held and built again, and leaves the document
     /// folder and the history as they were; the reason is returned. A kept change is written
     /// and recorded, and `Ok(None)` returned. The builds are the fast path's: the changes'
-    /// modules, and those importing them, once forward and, when refused, once back.
+    /// modules, and those importing them, once forward and, when refused, once back. An open
+    /// draft is kept first, a step of its own that a refusal leaves ([`Session::draft`]).
     ///
     /// # Errors
     ///
@@ -1281,18 +1282,19 @@ impl Session {
 
     /// Takes back what the document's folder holds at the paths of `folder` after writes that did
     /// not reach it, so the session holds what the folder does: the edit that made them is
-    /// refused. The history is dropped, as its steps no longer follow from the files; the document
-    /// is built again.
+    /// refused. The history is dropped, as its steps no longer follow from the files, and an open
+    /// draft is taken back, which no write of it ever reached; the document is built again.
     pub fn refuse_writes(
         &mut self,
         folder: BTreeMap<String, Option<Vec<u8>>>,
     ) -> Result<(), SessionError> {
+        if let Some(path) = folder.keys().find(|path| !inside_deck(path)) {
+            return Err(SessionError::BadPath(path.clone()));
+        }
+        // A draft is made over the supposed changes, so it is taken back before them.
+        let mut touched = self.take_draft_back()?;
         self.take_supposed_back()?;
-        let mut touched = BTreeSet::new();
         for (path, now) in folder {
-            if !inside_deck(&path) {
-                return Err(SessionError::BadPath(path));
-            }
             match now {
                 Some(bytes) => self.files.replace(&path, bytes),
                 None => self.files.remove_unread(&path),
