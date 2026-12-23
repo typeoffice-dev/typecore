@@ -65,7 +65,8 @@ pub use find::{
 };
 pub use index::{
     FunctionComponent, ImportBinding, IndexedElement, IndexedModule, KeptMarks, Mark, MarkKind,
-    SourceMarks, StructureIndex, Tag, TopDeclaration, index, resolve_import,
+    SourceMarks, StructureIndex, Tag, TopDeclaration, import_path, import_paths_of, index,
+    resolve_import, resolve_import_path,
 };
 pub use keys::{
     KeyError, ProvenanceKey, TEXT, TextUnit, Translated, TranslationError, TranslationPart,

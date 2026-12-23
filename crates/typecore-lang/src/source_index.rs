@@ -1,11 +1,13 @@
 //! What the value chip query reads, held by its caller and brought up to date per edit, so one
 //! query costs the selected value's work, not the document's (`docs/design/agent-authoring.md`,
-//! 「원문 편집 질의」).
+//! 「원문 편집 질의」), and which module imports which ([`SourceIndex::imports`],
+//! [`SourceIndex::importers`]).
 //!
 //! Five parts, each filled on the first query that needs it:
 //!
-//! - **Modules**: the modules each module imports from, read from its text, and from them the
-//!   modules that import each one.
+//! - **Modules**: the path each import of each module writes, read from the module's text, and
+//!   the modules that write each path. Which module a path is depends on the modules the
+//!   document holds, so it is resolved when asked: a module added or removed is one module read.
 //! - **Bindings**: the uses of an exported binding, by the module it is declared in and its
 //!   name, counted per module that reads it. A changed module has its own count made again
 //!   from its text and the binding's module alone; a binding no longer exported is dropped.
@@ -33,7 +35,7 @@
 //! work that does not grow with the document, whether or not a chip was asked for before. An
 //! update that brings every piece to the tree compares one pointer per piece.
 //!
-//! Bound: one entry per module and one per import, one per call site resolved, the call
+//! Bound: one entry per module and two per import, one per call site resolved, the call
 //! facts of each module a resolution read, one per
 //! binding asked about, one per child and grandchild of the root with its runs and the calls
 //! it was built through (an unchecked piece holds the node it was made from until a lookup or an
@@ -45,7 +47,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use typecore_author::edit::{
     Occurrence, OccurrenceKind, exported_at, imported_specifiers, references_among,
 };
-use typecore_author::{CallFacts, ProductLibrary, resolve_import};
+use typecore_author::{
+    CallFacts, ProductLibrary, import_path, import_paths_of, resolve_import, resolve_import_path,
+};
 
 use crate::ProductLang;
 use typecore_doc::ModuleText;
@@ -109,11 +113,10 @@ pub struct SourceIndex {
 
 #[derive(Debug, Default)]
 struct Modules {
-    paths: BTreeSet<String>,
-    /// The modules each module imports from or re-exports.
-    imports: BTreeMap<String, BTreeSet<String>>,
-    /// The modules that import from or re-export each module.
-    importers: BTreeMap<String, BTreeSet<String>>,
+    /// The paths the imports of each module of the document write.
+    written: BTreeMap<String, BTreeSet<String>>,
+    /// The modules that write each path.
+    written_by: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Debug, Default)]
@@ -248,7 +251,7 @@ impl SourceIndex {
     /// and pieces of the tree.
     pub fn held(&self) -> SourceIndexHeld {
         SourceIndexHeld {
-            modules: self.modules.as_ref().map_or(0, |m| m.imports.len()),
+            modules: self.modules.as_ref().map_or(0, |m| m.written.len()),
             calls: self.calls.resolved.len(),
             call_files: self.calls.by_file.values().map(BTreeSet::len).sum(),
             call_modules: self.calls.facts.len(),
@@ -310,24 +313,7 @@ impl SourceIndex {
                 stale.insert(call);
             }
         }
-        if let Some(modules) = &mut self.modules {
-            let added_or_removed = changed
-                .iter()
-                .any(|p| modules.paths.contains(p) != files.text(p).is_some() && is_module(p));
-            if added_or_removed {
-                // A module added or removed can change what any specifier resolves to.
-                self.modules = None;
-                self.bindings.clear();
-            } else {
-                for path in changed.iter().filter(|p| is_module(p)) {
-                    let now = files
-                        .text(path)
-                        .map(|text| modules.imports_of(path, &text, &mut self.work))
-                        .unwrap_or_default();
-                    modules.set_imports(path, now);
-                }
-            }
-        }
+        self.update_modules(files, Some(changed));
         self.recount(files, changed);
         let Some(pieces) = self.pieces.as_mut() else {
             return;
@@ -339,6 +325,46 @@ impl SourceIndex {
             None if same_children && pieces.counts_nothing() => pieces.unchecked = true,
             None => self.sync(files, tree, &stale),
         }
+    }
+
+    /// Brings what the index holds of the modules' imports to `files`, as [`update`](Self::update)
+    /// does, without a tree: for an edit that wrote the files `changed` and left the document
+    /// with none. The other parts wait for the update of the next tree, which is given the
+    /// files changed until then.
+    pub fn update_modules(&mut self, files: &dyn ModuleText, changed: Option<&BTreeSet<String>>) {
+        let Some(changed) = changed else {
+            self.modules = None;
+            self.bindings.clear();
+            return;
+        };
+        let Some(modules) = &mut self.modules else {
+            return;
+        };
+        let mut added_or_removed = false;
+        for path in changed.iter().filter(|p| is_module(p)) {
+            let text = files.text(path);
+            added_or_removed |= modules.written.contains_key(path) != text.is_some();
+            modules.read(path, text.as_deref(), &mut self.work);
+        }
+        if added_or_removed {
+            // A module added or removed can change what any import resolves to.
+            self.bindings.clear();
+        }
+    }
+
+    /// The modules of the document whose sources import the module at `path`: by an import, a
+    /// type import, a re-export or an `import()` of a string. Read from the sources, so it
+    /// answers for any `files` the index was brought to, whatever became of the engine that
+    /// evaluated them; an import the product adds as it links the document stands in no source
+    /// and is not among them.
+    pub fn importers(&mut self, files: &dyn ModuleText, path: &str) -> BTreeSet<String> {
+        self.modules(files).importers(path)
+    }
+
+    /// The modules of the document the source of the module at `path` imports, by the imports
+    /// [`importers`](Self::importers) reads.
+    pub fn imports(&mut self, files: &dyn ModuleText, path: &str) -> BTreeSet<String> {
+        self.modules(files).imports(path)
     }
 
     /// How many places read the binding whose name is written at byte `start` of `file`. The
@@ -383,12 +409,7 @@ impl SourceIndex {
         let Some(name) = name else {
             return read_by(&found).values().sum();
         };
-        let imported = self
-            .modules(files)
-            .importers
-            .get(&home)
-            .is_some_and(|by| !by.is_empty());
-        if !imported {
+        if self.modules(files).importing(&home).next().is_none() {
             return read_by(&found).values().sum();
         }
         let k = (home.clone(), name);
@@ -396,8 +417,7 @@ impl SourceIndex {
             return b.total;
         }
         let mut among = probe;
-        let importers = self.modules(files).importers.get(&home);
-        among.extend(importers.into_iter().flatten().cloned());
+        among.extend(self.modules(files).importers(&home));
         among.insert(home);
         let found = self
             .occurrences(files, &among, file, start)
@@ -436,13 +456,17 @@ impl SourceIndex {
         let keys: Vec<(String, String)> = self.bindings.keys().cloned().collect();
         for k in keys {
             let (home, name) = &k;
-            let importers = self.modules.as_ref().and_then(|m| m.importers.get(home));
+            let modules = self.modules.as_ref();
+            let importing: Vec<&BTreeSet<String>> = modules
+                .into_iter()
+                .flat_map(|m| m.importing(home))
+                .collect();
             let binding = self.bindings.get(&k);
             let touched: Vec<String> = changed
                 .iter()
                 .filter(|m| {
                     *m == home
-                        || importers.is_some_and(|by| by.contains(*m))
+                        || importing.iter().any(|by| by.contains(*m))
                         || binding.is_some_and(|b| b.uses.contains_key(*m))
                 })
                 .cloned()
@@ -481,14 +505,9 @@ impl SourceIndex {
     /// The modules part, filled from every module on first need.
     fn modules(&mut self, files: &dyn ModuleText) -> &Modules {
         if self.modules.is_none() {
-            let all = files.modules();
-            let mut modules = Modules {
-                paths: all.iter().map(|(p, _)| (*p).to_string()).collect(),
-                ..Modules::default()
-            };
-            for (path, text) in &all {
-                let imports = modules.imports_of(path, text, &mut self.work);
-                modules.set_imports(path, imports);
+            let mut modules = Modules::default();
+            for (path, text) in files.modules() {
+                modules.read(path, Some(text), &mut self.work);
             }
             self.modules = Some(modules);
         }
@@ -1070,30 +1089,59 @@ impl Pieces {
 }
 
 impl Modules {
-    /// The modules the module at `path` imports from or re-exports, resolved over the document's
-    /// modules.
-    fn imports_of(&self, path: &str, text: &str, work: &mut SourceIndexWork) -> BTreeSet<String> {
-        work.modules_read += 1;
-        imported_specifiers(path, text)
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|s| resolve_import(path, s, |c| self.paths.contains(c)))
-            .collect()
-    }
-
-    fn set_imports(&mut self, path: &str, now: BTreeSet<String>) {
-        for old in self.imports.remove(path).unwrap_or_default() {
-            if let Some(set) = self.importers.get_mut(&old) {
-                set.remove(path);
+    /// Reads the imports of the module at `path` from its `text`, in place of what was read of
+    /// it before; a module the document no longer holds has none.
+    fn read(&mut self, path: &str, text: Option<&str>, work: &mut SourceIndexWork) {
+        for old in self.written.remove(path).unwrap_or_default() {
+            if let Some(by) = self.written_by.get_mut(&old) {
+                by.remove(path);
+                if by.is_empty() {
+                    self.written_by.remove(&old);
+                }
             }
         }
-        for target in &now {
-            self.importers
-                .entry(target.clone())
+        let Some(text) = text else {
+            return;
+        };
+        work.modules_read += 1;
+        let written: BTreeSet<String> = imported_specifiers(path, text)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|specifier| import_path(path, specifier))
+            .collect();
+        for import in &written {
+            self.written_by
+                .entry(import.clone())
                 .or_default()
                 .insert(path.to_string());
         }
-        self.imports.insert(path.to_string(), now);
+        self.written.insert(path.to_string(), written);
+    }
+
+    /// The modules the imports of the module at `path` resolve to.
+    fn imports(&self, path: &str) -> BTreeSet<String> {
+        self.written
+            .get(path)
+            .into_iter()
+            .flatten()
+            .filter_map(|written| resolve_import_path(written, |p| self.written.contains_key(p)))
+            .collect()
+    }
+
+    /// The modules that import the module at `path`, a set for each way they write it (`./a`,
+    /// `./a.ts`); none of the sets is empty.
+    fn importing<'a>(&'a self, path: &'a str) -> impl Iterator<Item = &'a BTreeSet<String>> {
+        import_paths_of(path)
+            .filter(move |written| {
+                resolve_import_path(written, |p| self.written.contains_key(p)).as_deref()
+                    == Some(path)
+            })
+            .filter_map(|written| self.written_by.get(written))
+    }
+
+    /// The modules an import of which resolves to the module at `path`.
+    fn importers(&self, path: &str) -> BTreeSet<String> {
+        self.importing(path).flatten().cloned().collect()
     }
 }
 

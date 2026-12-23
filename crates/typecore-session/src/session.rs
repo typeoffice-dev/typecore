@@ -810,12 +810,6 @@ impl Session {
         self.memo.part_memo()
     }
 
-    /// The document modules the build shown found importing the module at `path`, from the
-    /// module graph its evaluation keeps; none when that engine is not kept.
-    pub fn importers(&self, path: &str) -> Option<Vec<String>> {
-        self.memo.importers(path)
-    }
-
     /// The transformed modules the fast path holds.
     pub fn held_modules(&self) -> usize {
         self.memo.held()

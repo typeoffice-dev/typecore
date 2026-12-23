@@ -385,6 +385,10 @@ fn top_declarations(statement: &Statement<'_>) -> Vec<TopDeclaration> {
     }
 }
 
+/// What an import path leaves out of the path of the module it resolves to, tried in this order
+/// after the path as written: a module extension, or the name of an index module.
+const LEFT_OUT: &[&str] = &[".tsx", ".ts", ".jsx", ".js", "/index.tsx", "/index.ts"];
+
 /// The document path a relative import of the module at `from` names, as the script host
 /// resolves it: the path itself, then with each module extension, then its index module,
 /// the first that `exists`. A specifier that is not relative, or that leaves the document,
@@ -394,6 +398,14 @@ pub fn resolve_import(
     specifier: &str,
     exists: impl Fn(&str) -> bool,
 ) -> Option<String> {
+    resolve_import_path(&import_path(from, specifier)?, exists)
+}
+
+/// The path from the document folder that a relative import of the module at `from` writes, no
+/// extension tried: which module it is depends on the modules the document holds
+/// ([`resolve_import_path`]). A specifier that is not relative, or that leaves the document,
+/// writes none.
+pub fn import_path(from: &str, specifier: &str) -> Option<String> {
     if !specifier.starts_with("./") && !specifier.starts_with("../") {
         return None;
     }
@@ -409,18 +421,26 @@ pub fn resolve_import(
             s => parts.push(s),
         }
     }
-    let joined = parts.join("/");
-    [
-        joined.clone(),
-        format!("{joined}.tsx"),
-        format!("{joined}.ts"),
-        format!("{joined}.jsx"),
-        format!("{joined}.js"),
-        format!("{joined}/index.tsx"),
-        format!("{joined}/index.ts"),
-    ]
-    .into_iter()
-    .find(|c| exists(c))
+    Some(parts.join("/"))
+}
+
+/// The module the import path `written` ([`import_path`]) resolves to among those that
+/// `exists`.
+pub fn resolve_import_path(written: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
+    std::iter::once("")
+        .chain(LEFT_OUT.iter().copied())
+        .map(|left_out| format!("{written}{left_out}"))
+        .find(|path| exists(path))
+}
+
+/// The import paths that can resolve to the module at `path` ([`resolve_import_path`]): the
+/// path itself, and the path without what an import may leave out of it.
+pub fn import_paths_of(path: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(path).chain(
+        LEFT_OUT
+            .iter()
+            .filter_map(move |left_out| path.strip_suffix(left_out)),
+    )
 }
 
 #[cfg(test)]
