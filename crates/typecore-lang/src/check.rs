@@ -58,7 +58,7 @@ pub enum Reuse<'c> {
 /// What the checks of one document keep between runs.
 pub struct Caches {
     /// What the product's checks keep.
-    product: Box<dyn ProductChecks>,
+    product: Box<dyn ProductChecks + Send>,
     /// The fixes of the last run's diagnostics, by the bytes of the file each is at.
     fixes: KeptFixes,
     /// The build's own diagnostics as the last run shared them.

@@ -128,7 +128,11 @@ pub trait PageDrawer {
 /// What the drawing threads draw a product's pages from: one build's pages, shared with the
 /// screen that shows the build, so handing it to a thread copies nothing. Each job draws with
 /// what the source holds, recording what the source's own drawings record.
-pub trait PageSource: Send + Sync {
+///
+/// The threads share it as a [`Source`](crate::ahead::Source), which asks `Send` and `Sync` of
+/// the object and not of this trait: the compiler proves a supertrait for each entry of a type's
+/// method table, and a source reaches every type of its product's model.
+pub trait PageSource {
     /// The drawing a product makes of its pages.
     type Drawing: PageDrawing;
     /// Draws `page` now.

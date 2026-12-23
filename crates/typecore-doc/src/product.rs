@@ -52,7 +52,7 @@ pub struct BuildRequest<'a> {
 /// What a product does inside the memoized build, after evaluation and before drawing.
 pub trait Product: Send + Sync + 'static {
     /// An empty memo of the product's units.
-    fn new_memo(&self) -> Box<dyn PartMemo>;
+    fn new_memo(&self) -> Box<dyn PartMemo + Send>;
 
     /// Builds the units of `request.evaluated`, taking from `memo` every unit whose nodes and
     /// inherited inputs did not change, and writes the work it did into `work`. It yields

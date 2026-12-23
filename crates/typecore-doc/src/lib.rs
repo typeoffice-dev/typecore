@@ -57,7 +57,7 @@ pub use faces::{
 pub use fonts::{FONT_FOLDER, is_font_path};
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES};
 pub use memo::{FontsSeen, Memo, STUB_MIN_BYTES, Work};
-pub use model::DocumentModel;
+pub use model::{DocumentModel, SharedModel};
 pub use modules::{ModuleIndexError, ModuleIndexes};
 pub use own_folder::OwnFolder;
 pub use picture::pixel_size;

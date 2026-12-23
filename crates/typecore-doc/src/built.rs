@@ -9,16 +9,16 @@ use typecore_registry::part::PartIndex;
 use typecore_registry::sites::Sites;
 
 use crate::data::{DataFile, DataUse};
-use crate::model::DocumentModel;
+use crate::model::SharedModel;
 use crate::modules::ModuleIndexes;
 
 /// A document built from its sources: the product's model, read through
-/// [`DocumentModel`], beside what the build found, where it wrote each element, the layout
+/// [`DocumentModel`](crate::DocumentModel), beside what the build found, where it wrote each element, the layout
 /// trees it laid out by, the data it read, its units and the modules' structure indexes.
 #[derive(Debug, Clone)]
 pub struct Built {
     /// The document as its product built it.
-    pub model: Arc<dyn DocumentModel>,
+    pub model: SharedModel,
     /// The build's units in document order, with the hash of what the build made of each.
     pub parts: PartIndex,
     /// What the build found that does not keep the document from being built.

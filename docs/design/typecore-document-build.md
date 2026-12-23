@@ -88,16 +88,19 @@ pub struct HashRuns(Arc<[Arc<[PartHash]>]>);
 
 /// The model a product built. The shared crates read it only through this trait; the product
 /// reads its own type back through `as_any`.
-pub trait DocumentModel: Any + Debug + Send + Sync {
+pub trait DocumentModel: Any + Debug {
     fn as_any(&self) -> &dyn Any;
     /// Model equality, for the differential test.
     fn same(&self, other: &dyn DocumentModel) -> bool;
 }
 
+/// A model as a build and its readers share it.
+pub type SharedModel = Arc<dyn DocumentModel + Send + Sync>;
+
 /// A document built from its files.
 #[derive(Debug, Clone)]
 pub struct Built {
-    pub model: Arc<dyn DocumentModel>,
+    pub model: SharedModel,
     pub parts: PartIndex,
     pub diagnostics: Vec<Diagnostic>,
     pub sites: Arc<Sites>,
@@ -120,7 +123,7 @@ pub struct PartChanges {
 pub trait Product: Send + Sync + 'static {
     /// An empty memo of the product's units (TypeSlides: the slide and master memo and the
     /// layout memo).
-    fn new_memo(&self) -> Box<dyn PartMemo>;
+    fn new_memo(&self) -> Box<dyn PartMemo + Send>;
     /// Builds the units of `request.evaluated`, taking from `memo` every unit whose nodes and
     /// inherited inputs did not change, and writes the work it did into `work`. It yields
     /// between units.
@@ -176,7 +179,7 @@ pub trait ProductInputs: Send + Sync + 'static {
 
 /// What a product keeps between builds of its units, behind the memo, with the work only it
 /// counts.
-pub trait PartMemo: Any + Send {
+pub trait PartMemo: Any {
     /// The units it holds, for the memory bound.
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;
@@ -189,7 +192,7 @@ pub trait PartMemo: Any + Send {
     fn inputs_changed(&mut self);
     /// A memo of its own that holds what this one holds of its last build, for the builds of a
     /// copy of the document.
-    fn fork(&self) -> Box<dyn PartMemo>;
+    fn fork(&self) -> Box<dyn PartMemo + Send>;
 }
 
 /// The work of the product's step, in units.
@@ -204,7 +207,7 @@ pub struct PartWork {
 }
 ```
 
-`Memo`는 `Arc<dyn Product>`, `Arc<dyn ProductInputs>`, `Box<dyn PartMemo>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면
+`Memo`는 `Arc<dyn Product>`, `Arc<dyn ProductInputs>`, `Box<dyn PartMemo + Send>`를 갖추고, 모듈 변환, 평가 엔진, 데이터 파일, 글꼴 면
 (`DocumentFaces`), 문서 변형(`VariantCache`)의 기억을 보관한다. 설정과 린트 프로필 읽기, 변형 사본, 컴포넌트 기록과 모듈 연결, 미리 보기의
 대역 모듈처럼 평가 전에 제품의 개념을 읽는 단계는 `ProductInputs`에 묻는다. 이 단계들이 평가보다 먼저 실행되므로 빌드 단위를 빌드하는
 `Product`와 따로 둔다. 바뀐 파일이 제품의 입력에서 무엇인지는 `ProductInputs::kind`(`InputKind`)로 판정하고, 모듈, 글꼴 파일, 변형 파일은
@@ -235,8 +238,8 @@ pub struct PartWork {
 일은 `select`가 한다. 타입 매개변수는 변형 모듈과 설정, 제품 안에만 있다. 세션, 패널, 뷰어와 작성 지원 질의는 축마다 옵션의 아이디와 이름만 담은
 `VariantChoices`(`VariantSettings::choices()`)를 받고, 세션은 설정이 바뀔 때만 이것을 새로 만들고, 같으면 이전 `Arc`를 그대로 쓴다. `ProductInputs::overlays`는 제품의 `PartMemo`가 보관한 설정의 `variants`로 공유 `apply`를 호출한다. 표는 정적이고
 `apply`는 `Memo`가 이미 읽은 설정을 빌려 읽으므로 편집 하나에 더하는 일은 없다.
-빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `PartMemo`는 `Send`이므로
-`Memo`는 첫 빌드를 하는 스레드에서 문서를 여는 스레드로, 사본의 빌드는 그 빌드를 맡은 스레드로 옮길 수 있다. `Work`의 빌드 단위 항목은
+빌드 단위의 기억은 `PartMemo`가 보관하고, 제품은 `Memo::part_memo::<T>()`로 자기 타입을 다시 읽는다(`as_any`). `Memo`는 이 기억을 `Send`인
+트레이트 객체로 보관하므로 첫 빌드를 하는 스레드에서 문서를 여는 스레드로, 사본의 빌드는 그 빌드를 맡은 스레드로 옮길 수 있다. `Work`의 빌드 단위 항목은
 `PartWork`이고, `masters_built`처럼 제품에만 뜻이 있는 항목은 제품의 `PartMemo`가 센다. 제품의 오류(TypeSlides의 배치, PPTX 조립, 쓰기, 읽기, 분해, 병합, 클립보드 오류)는
 `DocError::Product(Arc<dyn ProductError>)`로 전달한다. `ProductError`는 `Error + Send + Sync + 'static`에 오류를 진단으로 답하는
 `diagnostics`(기본은 빈 목록), 원래 타입으로 다시 읽는 `as_any`, 같은 입력의 빌드가 다시 같은 오류로 실패하는지 판정하는 `kept`(기본은
@@ -245,6 +248,10 @@ pub struct PartWork {
 TypeSlides는 PPTX 조립이 거부한 이유를 진단 코드로 나타내고(`KeyDuplicate`, `LayoutUnknown` 등), 빌드 오류를 진단으로 읽는 곳은 이
 코드를 받는다. `Box<dyn Error + Send + Sync>`만으로는 이 답을 물을 수 없다. 제품은 `DocError::product::<E>()`로 자기 오류를 다시 읽고,
 TypeSlides의 오류 타입은 `typeslides_doc::DeckError`다.
+
+제품의 모델 전체를 담는 타입이 구현하는 트레이트(`DocumentModel`, `PartMemo`, `ProductChecks`, `PageSource`)에는 `Send`와 `Sync`를 상위
+트레이트로 적지 않고, 스레드 사이에 옮기는 트레이트 객체의 타입에 적는다(`Box<dyn PartMemo + Send>`). 상위 트레이트로 적으면 컴파일러가
+구현 타입의 메서드 표를 만들 때 항목마다 이 조건을 다시 증명하고, 증명할 때마다 모델에 든 스키마 타입을 모두 검사한다.
 
 `Sites`는 빌드 단위의 `PartId`와 빌드 안의 위치를 서로 바꾼다. 요소 상자의 `own_part: bool`은 「이 그림을 낸 빌드 단위가 이 요소의 원문 빌드 단위인가」를
 뜻한다. TypeSlides에서 레이아웃과 마스터의 도형이 슬라이드에 그려질 때, TypePages에서 머리글이 쪽마다 그려질 때 거짓이다.

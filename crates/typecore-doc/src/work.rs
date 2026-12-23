@@ -7,8 +7,10 @@ use typecore_registry::Bakes;
 
 /// What a product keeps between builds of its units, behind the memo, with the work only it
 /// counts. The product reads its own type back through `as_any` and `as_any_mut`. It moves
-/// with the memo to the thread a document is handed to once opened and first built.
-pub trait PartMemo: Any + Send {
+/// with the memo to the thread a document is handed to once opened and first built, so the memo
+/// holds a `dyn PartMemo + Send`; the trait asks for no `Send` of its own, for the reason
+/// [`DocumentModel`](crate::DocumentModel) gives.
+pub trait PartMemo: Any {
     /// The units it holds, for the memory bound.
     fn held(&self) -> usize;
     fn as_any(&self) -> &dyn Any;
@@ -25,7 +27,7 @@ pub trait PartMemo: Any + Send {
     /// copy of the document ([`Memo::fork`](crate::Memo::fork)): the units are shared, and a build
     /// through either leaves the other as it is. Its corrected pictures are a fork of this
     /// one's ([`Bakes::fork`]).
-    fn fork(&self) -> Box<dyn PartMemo>;
+    fn fork(&self) -> Box<dyn PartMemo + Send>;
 }
 
 /// The work of the product's step, in units.

@@ -86,7 +86,7 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     /// An empty memoized build of the product's documents.
     fn memo(&self) -> Memo;
     /// An empty state of what the product's checks keep between runs.
-    fn checks(&self) -> Box<dyn ProductChecks>;
+    fn checks(&self) -> Box<dyn ProductChecks + Send>;
     /// The tree `files` evaluate to in `selection`, the entry module `entry`.
     ///
     /// # Errors

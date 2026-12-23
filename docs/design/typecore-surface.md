@@ -126,7 +126,7 @@ pub trait PageDrawer {
 
 /// What the drawing threads draw a build's pages from, shared with the screen that shows the
 /// build; each job draws with what the source holds.
-pub trait PageSource: Send + Sync {
+pub trait PageSource {
     type Drawing: PageDrawing;
     fn draw(&self, page: usize) -> Result<Self::Drawing, CanvasError>;
 }
@@ -225,7 +225,7 @@ TypePages에서는 다를 수 있다. 미리 그리기는 `Need::Ahead`로 요�
 않고 답하는 질의(`size_ahead_by`, `picture_ahead_by`, `holds_by`, `want_pixels_by`, `fonts_by`, `waiting_by`)는 쪽 키와 쪽 크기만
 쓰므로 제품의 `Surface`에 묻는다. 그래서 `PageDrawer`에는 쪽 크기 질의가 없다. 그리지 않는 질의에 그리기 옵션을 만들 필요가 없고, 쪽 크기의
 출처는 `Surface::page_box` 하나다. 무효화는 `PartChanges`에서 `PageDrawing::KIND` 종류의 키만 읽는다. 그리기 스레드는 빌드마다 받은
-`PageSource`(`Arc<dyn PageSource>`)로 그린다. 작업마다 원본을 함께 넘기므로, 원본이 바뀌어도 스레드는 그리던 그림을 마친다. 스레드는
+`PageSource`(`ahead::Source`, `Arc<dyn PageSource + Send + Sync>`)로 그린다. 작업마다 원본을 함께 넘기므로, 원본이 바뀌어도 스레드는 그리던 그림을 마친다. 스레드는
 제품 자신의 작업(TypeSlides: 쇼의 겹 래스터)도 함께 돌린다. 캐시는 그 작업의 내용을 모르고, 끝난 답을 제품에 돌려준다.
 TypeSlides의 `SlideCache`는 이 캐시를 감싸 덱과 그리기 옵션으로 묻는 메서드와 슬라이드 레이아웃 그림(`LayoutPictures`)을 더하고,
 `Deref`로 캐시와 같은 메서드를 제공한다.

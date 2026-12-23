@@ -413,7 +413,8 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     /// The source the drawing threads draw from.
     #[must_use]
     pub fn source(&self) -> Option<&dyn PageSource<Drawing = D>> {
-        self.ahead.source.as_deref()
+        let source: &dyn PageSource<Drawing = D> = self.ahead.source.as_deref()?;
+        Some(source)
     }
 
     /// The size in page px of page `index` of `pages` as kept, else as `pages` states it;
