@@ -4,21 +4,19 @@
 #[path = "build/icons.rs"]
 mod icons;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn main() {
     if let Err(e) = typecore_l10n_build::generate() {
         panic!("typecore-look strings: {e}");
     }
-    let (Some(manifest), Some(out)) = (
-        std::env::var_os("CARGO_MANIFEST_DIR"),
-        std::env::var_os("OUT_DIR"),
-    ) else {
-        panic!("typecore-look icons: cargo set no CARGO_MANIFEST_DIR or OUT_DIR");
+    let Some(out) = std::env::var_os("OUT_DIR") else {
+        panic!("typecore-look icons: cargo set no OUT_DIR");
     };
-    let dir = PathBuf::from(manifest).join("icons");
+    // Cargo runs the script in the package's folder.
+    let dir = Path::new("icons");
     println!("cargo:rerun-if-changed={}", dir.display());
-    let code = match icons::generate_code(&dir) {
+    let code = match icons::generate_code(dir) {
         Ok(code) => code,
         Err(problems) => {
             let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
