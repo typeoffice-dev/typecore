@@ -160,6 +160,45 @@ pub enum Intent {
     },
 }
 
+impl Intent {
+    /// Takes `next`, asked after it by a key held down, into itself when it does more of the
+    /// same to the same elements: one edit moves, sizes or turns them the whole way. Whether it
+    /// did.
+    pub(crate) fn runs_on(&mut self, next: &Intent) -> bool {
+        match (self, next) {
+            (
+                Intent::Move { keys, dx, dy },
+                Intent::Move {
+                    keys: on,
+                    dx: x,
+                    dy: y,
+                },
+            ) if keys == on => {
+                *dx += x;
+                *dy += y;
+                true
+            }
+            (
+                Intent::Scale { keys, x, y },
+                Intent::Scale {
+                    keys: on,
+                    x: wide,
+                    y: high,
+                },
+            ) if keys == on => {
+                *x *= wide;
+                *y *= high;
+                true
+            }
+            (Intent::Turn { keys, by }, Intent::Turn { keys: on, by: more }) if keys == on => {
+                *by += more;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 /// How far, in screen points, a press of a draw armed may move and still be a click, which
 /// draws in the default size.
 pub const DRAW_CLICK: f64 = 3.0;
@@ -206,6 +245,9 @@ pub struct EditState {
     /// The linked text of the slide shown, which its owner names after each build: the caret
     /// steps over each run as one piece and the overlay marks it.
     pub linked: Vec<LinkedText>,
+    /// Whether the input method is asked by the next frame to end what it composes: the owner
+    /// kept the letters composed so far for later, and what is composed on is not theirs.
+    pub end_composition: bool,
     /// Whether a draw is armed: the next press starts drawing what the caller inserts
     /// ([`EditState::start_draw`]) instead of selecting.
     pub armed: bool,
@@ -927,9 +969,10 @@ impl EditState {
                 // the leading edge goes that far and on to the next line.
                 let step = self.nudge.step();
                 let (dx, dy) = match (self.grid, grid::bounds_of(slide, &keys)) {
-                    (Some(g), Some(bounds)) => g.nudged(bounds, sx, sy, step),
+                    (Some(g), Some(bounds)) => g.nudged(self.nudge.placed(bounds), sx, sy, step),
                     _ => (sx * step, sy * step),
                 };
+                self.nudge.moved((dx, dy));
                 Some(Intent::Move { keys, dx, dy })
             }
             _ => None,

@@ -322,6 +322,56 @@ impl PageLayout {
         })
     }
 
+    /// `place`, given by the layout of an earlier build of this page, in this one: its container
+    /// and the item beside it are the nodes written with the JSX keys theirs had, or, when every
+    /// change since kept each node in its place (`kept`), those at their paths. Its index is the
+    /// one given. `None` when either is found no more.
+    #[must_use]
+    pub fn found(&self, place: &Place, kept: bool) -> Option<Place> {
+        let node = |plan: &PlanKey| self.plan_found(plan, kept);
+        let beside = |plan: &Option<PlanKey>| match plan {
+            Some(plan) => node(plan).map(Some),
+            None => Some(None),
+        };
+        Some(match place {
+            Place::Among {
+                container,
+                index,
+                before,
+            } => Place::Among {
+                container: node(container)?,
+                index: *index,
+                before: beside(before)?,
+            },
+            Place::Cell {
+                container,
+                column,
+                row,
+                occupant,
+            } => Place::Cell {
+                container: node(container)?,
+                column: *column,
+                row: *row,
+                occupant: beside(occupant)?,
+            },
+        })
+    }
+
+    /// The node of this layout that `plan`, of an earlier build of the page, is now
+    /// ([`Self::found`]).
+    fn plan_found(&self, plan: &PlanKey, kept: bool) -> Option<PlanKey> {
+        let mut nodes = self.laid.nodes.keys();
+        if kept {
+            return nodes.find(|now| now.path == plan.path).cloned();
+        }
+        plan.key.as_ref()?;
+        let mut same = nodes.filter(|now| now.key == plan.key);
+        let (now, None) = (same.next()?, same.next()) else {
+            return None;
+        };
+        Some(now.clone())
+    }
+
     /// Whether `container` lays out an in-flow child other than the dragged nodes.
     fn arranges_children(&self, container: &PlanKey, dragged: &[&PlanKey]) -> bool {
         self.laid.nodes.get(container).is_some_and(|n| {
@@ -352,4 +402,101 @@ fn rect(f: &Frame) -> Rect {
         f.cx as f64 / EMU_PER_PX,
         f.cy as f64 / EMU_PER_PX,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use typecore_layout::{Arrangement, Laid, LaidNode};
+    use typecore_registry::layout::PlanKey;
+
+    use super::{PageLayout, Place};
+
+    fn plan(key: Option<&str>, path: &[usize]) -> PlanKey {
+        PlanKey {
+            source: None,
+            key: key.map(str::to_owned),
+            path: path.to_vec(),
+        }
+    }
+
+    /// A page laid out as a root over `nodes`.
+    fn page(nodes: &[PlanKey]) -> PageLayout {
+        let node = || LaidNode {
+            parent: None,
+            children: Vec::new(),
+            arrangement: Arrangement::Block,
+            in_flow: true,
+            positioned_ancestor: None,
+            anchor: None,
+            authored: (None, None),
+            min_content: None,
+        };
+        let root = plan(None, &[]);
+        let laid = Laid {
+            frames: BTreeMap::new(),
+            grids: BTreeMap::new(),
+            nodes: [root.clone()]
+                .iter()
+                .chain(nodes)
+                .map(|plan| (plan.clone(), node()))
+                .collect(),
+            root,
+        };
+        PageLayout::new("s".into(), laid, BTreeMap::new(), BTreeSet::new())
+    }
+
+    fn before(container: &PlanKey, item: &PlanKey) -> Place {
+        Place::Among {
+            container: container.clone(),
+            index: 1,
+            before: Some(item.clone()),
+        }
+    }
+
+    #[test]
+    fn a_place_is_found_by_the_keys_of_its_container_and_the_item_beside_it() {
+        let (row, a, unkeyed) = (
+            plan(Some("row"), &[0]),
+            plan(Some("a"), &[0, 0]),
+            plan(None, &[0, 1]),
+        );
+        // The row went behind another element, and `a` behind the item without a key.
+        let (moved, now, other) = (
+            plan(Some("row"), &[1]),
+            plan(Some("a"), &[1, 1]),
+            plan(None, &[1, 0]),
+        );
+        let layout = page(&[moved.clone(), now.clone(), other]);
+        let found = layout.found(&before(&row, &a), false);
+        assert_eq!(found, Some(before(&moved, &now)));
+        assert_eq!(layout.found(&before(&row, &unkeyed), false), None);
+        let at_end = |container: &PlanKey| Place::Among {
+            container: container.clone(),
+            index: 2,
+            before: None,
+        };
+        assert_eq!(layout.found(&at_end(&row), false), Some(at_end(&moved)));
+        // A key two nodes have names neither.
+        let twice = page(&[row.clone(), a.clone(), plan(Some("a"), &[0, 1])]);
+        assert_eq!(twice.found(&before(&row, &a), false), None);
+    }
+
+    #[test]
+    fn a_place_no_change_moved_is_found_at_its_path() {
+        let (row, unkeyed) = (plan(None, &[0]), plan(None, &[0, 1]));
+        let layout = page(&[row.clone(), plan(None, &[0, 0]), unkeyed.clone()]);
+        let cell = |occupant: Option<&PlanKey>| Place::Cell {
+            container: row.clone(),
+            column: 1,
+            row: 0,
+            occupant: occupant.cloned(),
+        };
+        let taken = cell(Some(&unkeyed));
+        assert_eq!(layout.found(&taken, true), Some(taken.clone()));
+        let gone = cell(Some(&plan(None, &[0, 2])));
+        assert_eq!(layout.found(&gone, true), None);
+        assert_eq!(layout.found(&cell(None), true), Some(cell(None)));
+    }
 }

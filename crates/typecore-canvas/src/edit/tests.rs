@@ -678,7 +678,11 @@ fn on_the_grid_an_arrow_takes_the_leading_edge_to_the_next_line() {
     };
     press(&mut s, &boxes, (5.0, 5.0), Modifiers::NONE);
     release(&mut s, &boxes, (5.0, 5.0));
-    let step = |s: &mut EditState, k: Key| {
+    // Each press comes in a frame of its own, over the element drawn where it stood.
+    let mut now = 0.0;
+    let mut step = |s: &mut EditState, k: Key| {
+        now += 1.0;
+        s.nudge.at(1.0, now);
         s.event(&pressed(k, Modifiers::NONE), &boxes, no_text)
             .into_iter()
             .find_map(|i| match i {
@@ -852,4 +856,56 @@ fn in_words_mode_a_press_outside_the_words_leaves_them_and_selects_nothing() {
     assert_eq!(out, vec![Intent::Text(None)]);
     assert!(s.selected.is_empty());
     assert_eq!(s.editing, None);
+}
+
+/// The presses of one frame on the grid go on from where those before them put the elements,
+/// which the slide drawn does not show yet.
+#[test]
+fn on_the_grid_each_press_of_a_frame_goes_to_the_line_after_the_one_before() {
+    // Its right edge stands 7 px short of a line.
+    let slide = Boxes(vec![element("t", "t", Rect::new(3.0, 0.0, 100.0, 40.0))]);
+    let right = pressed(Key::ArrowRight, Modifiers::NONE);
+    let mut s = EditState {
+        grid: Some(ten()),
+        selected: keys(&["t"]),
+        ..Default::default()
+    };
+    let moved = |s: &mut EditState| match s.event(&right, &slide, no_text).as_slice() {
+        [Intent::Move { dx, .. }] => *dx,
+        other => panic!("{other:?}"),
+    };
+    s.nudge.at(1.0, 0.0);
+    assert_eq!([moved(&mut s), moved(&mut s)], [7.0, 10.0]);
+    // A frame of its own starts from where the slide draws them.
+    s.nudge.at(1.0, 1.0);
+    assert_eq!(moved(&mut s), 7.0);
+}
+
+#[test]
+fn a_key_held_asks_one_move_one_size_or_one_turn_of_the_same_elements() {
+    let shift = |names: &[&str], dx, dy| Intent::Move {
+        keys: keys(names),
+        dx,
+        dy,
+    };
+    let mut intent = shift(&["t"], 1.0, 0.0);
+    assert!(intent.runs_on(&shift(&["t"], 2.0, -1.0)));
+    assert_eq!(intent, shift(&["t"], 3.0, -1.0));
+    assert!(!intent.runs_on(&shift(&["p"], 1.0, 0.0)), "another element");
+    let turn = |by| Intent::Turn {
+        keys: keys(&["t"]),
+        by,
+    };
+    assert!(!intent.runs_on(&turn(15.0)), "another key");
+    let mut intent = turn(15.0);
+    assert!(intent.runs_on(&turn(15.0)));
+    assert_eq!(intent, turn(30.0));
+    let wider = |x| Intent::Scale {
+        keys: keys(&["t"]),
+        x,
+        y: 1.0,
+    };
+    let mut intent = wider(1.5);
+    assert!(intent.runs_on(&wider(1.5)));
+    assert_eq!(intent, wider(2.25));
 }

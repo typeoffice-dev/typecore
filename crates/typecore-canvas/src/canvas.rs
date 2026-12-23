@@ -6,6 +6,7 @@
 //! (`crate::hit`).
 
 use std::collections::VecDeque;
+use std::mem;
 use std::sync::Arc;
 
 use egui::accesskit::{Action, Rect as NodeBounds};
@@ -1079,16 +1080,7 @@ where
         }
         let words_only = self.mode == Mode::Words;
         let base = drawn;
-        let composed = |state: &mut PageState<C>| {
-            let wanted = wanted(&state.edit);
-            state.composed.drawn(
-                &drawer,
-                self.index,
-                &base,
-                asked,
-                (wanted, self.layout, state.edit.retouched.as_ref()),
-            )
-        };
+        let composed = |state: &mut PageState<C>| self.composed(state, &base, asked);
         let mut drawn = match composed(state) {
             Ok(d) => d,
             Err(e) => {
@@ -1258,31 +1250,11 @@ where
             state.edit.nudge.at(zoomed, ui.input(|i| i.time));
             state.edit.scale = zoomed;
             state.edit.size = size;
-            // The input method is asked for at the end of a frame, so the frame before this
-            // one's ask governs how this frame's keys arrived.
-            let ime_asked = state.ime_rect.is_some();
-            for event in ui.input(|i| i.filtered_events(&filter)) {
-                let Some(now) = recompose(state, &mut out) else {
-                    out.intents.extend(state.edit.settle_around());
-                    return out;
-                };
-                let slide = Laid {
-                    drawn: &*now,
-                    key: now.key(),
-                    layout: self.layout,
-                    build: self.build,
-                };
-                let entered = state.edit.editing.is_some();
-                let holds_text = |k: &NodeKey| now.holds_text(k);
-                out.intents.extend(match words_only {
-                    true => state.edit.words_event(&event, &slide, holds_text),
-                    false => state.edit.event(&event, &slide, holds_text),
-                });
-                if entered || state.edit.editing.is_some() {
-                    log_text_entry(&event, ime_asked);
-                }
+            let events = ui.input(|i| i.filtered_events(&filter));
+            if let Err(e) = self.read_keys(state, (&base, asked), events, &mut out.intents) {
+                out.error = Some(e);
+                return out;
             }
-            out.intents.extend(state.edit.settle_around());
         } else if state.edit.editing.is_some() {
             // Keyboard focus left the words while an input method was composing.
             out.intents.extend(state.edit.interrupt(Trigger::FocusLost));
@@ -1400,7 +1372,8 @@ where
                     matches!(e, Event::Ime(ImeEvent::Preedit { text, .. } | ImeEvent::Commit(text)) if !text.is_empty())
                 })
             });
-        let interrupt = interrupt || stray;
+        let kept_for_later = mem::take(&mut state.edit.end_composition);
+        let interrupt = interrupt || stray || kept_for_later;
         let was_asked = state.ime_rect.is_some();
         let asks = (target && owns_ime) || (!target && (owns_ime || free));
         // The app's log records each frame the input method is asked for again or no longer,
@@ -1446,6 +1419,112 @@ where
             state.ime_rect = None;
         }
         out
+    }
+
+    /// What `events`, keys pressed for this page, ask of it, read as [`Canvas::show`] reads those
+    /// of a frame while the canvas has the keyboard: for keys whose turn comes once the window
+    /// shows the page no more. The page is drawn into no window; an arrow moves by the scale the
+    /// edit state holds, and `now` is the input clock, in seconds. A mode that edits
+    /// nothing asks nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`CanvasError`] when the page, or the words typed on it, cannot be drawn.
+    pub fn keys(
+        &self,
+        state: &mut PageState<C>,
+        events: Vec<Event>,
+        now: f64,
+    ) -> Result<Vec<Intent>, CanvasError> {
+        let mut intents = Vec::new();
+        if !self.mode.edits() {
+            return Ok(intents);
+        }
+        let asked = DrawnFor {
+            edit: true,
+            ..DrawnFor::default()
+        };
+        let base = state.cache.drawn_by(&self.pages, self.index, asked)?;
+        let scale = state.edit.scale;
+        state.edit.nudge.at(scale, now);
+        state.edit.size = base.size();
+        self.read_keys(state, (&base, asked), events, &mut intents)?;
+        intents.extend(state.edit.next_edit());
+        Ok(intents)
+    }
+
+    /// The page drawn as `base`, recording what `asked` asks, with the words typed on it and not
+    /// built yet.
+    fn composed(
+        &self,
+        state: &mut PageState<C>,
+        base: &Arc<P::Drawing>,
+        asked: DrawnFor,
+    ) -> Result<Arc<P::Drawing>, CanvasError> {
+        let wanted = wanted(&state.edit);
+        state.composed.drawn(
+            &self.pages,
+            self.index,
+            base,
+            asked,
+            (wanted, self.layout, state.edit.retouched.as_ref()),
+        )
+    }
+
+    /// Reads `events`, the keys of a frame, on the page drawn as `base` recording what `asked`
+    /// asks, each in the words as the events before it left them, and puts what they ask after
+    /// `intents`. What the repeats of a key held down ask of the same elements is one intent with
+    /// what its press asked.
+    fn read_keys(
+        &self,
+        state: &mut PageState<C>,
+        (base, asked): (&Arc<P::Drawing>, DrawnFor),
+        events: Vec<Event>,
+        intents: &mut Vec<Intent>,
+    ) -> Result<(), CanvasError> {
+        // The input method is asked for at the end of a frame, so the frame before this one's
+        // ask governs how this frame's keys arrived.
+        let ime_asked = state.ime_rect.is_some();
+        let from = intents.len();
+        let mut read = Ok(());
+        for event in events {
+            let drawn = match self.composed(state, base, asked) {
+                Ok(drawn) => drawn,
+                Err(e) => {
+                    read = Err(e);
+                    break;
+                }
+            };
+            let slide = Laid {
+                drawn: &*drawn,
+                key: drawn.key(),
+                layout: self.layout,
+                build: self.build,
+            };
+            let entered = state.edit.editing.is_some();
+            let holds_text = |k: &NodeKey| drawn.holds_text(k);
+            let answered = match self.mode {
+                Mode::Words => state.edit.words_event(&event, &slide, holds_text),
+                Mode::View | Mode::Read | Mode::Edit => {
+                    state.edit.event(&event, &slide, holds_text)
+                }
+            };
+            if entered || state.edit.editing.is_some() {
+                log_text_entry(&event, ime_asked);
+            }
+            let repeated = matches!(event, Event::Key { repeat: true, .. });
+            for intent in answered {
+                let runs_on = repeated
+                    && intents[from..]
+                        .last_mut()
+                        .is_some_and(|last| last.runs_on(&intent));
+                if !runs_on {
+                    intents.push(intent);
+                }
+            }
+        }
+        intents.extend(state.edit.settle_around());
+        read
     }
 
     /// Draws ahead, for a canvas of `rect` that will show it, what this canvas would show,
@@ -1729,7 +1808,7 @@ where
         let Some(t) = out.transform else {
             return;
         };
-        let mut counts = std::mem::take(&mut state.click_counts);
+        let mut counts = mem::take(&mut state.click_counts);
         // The frame's pointer events in order: a double click, or a whole drag, can land
         // within one frame, and each press is where its own event put it.
         let events: Vec<Pointed> = Pointed::of_frame(ui)
