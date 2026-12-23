@@ -1,6 +1,8 @@
 //! Batch generation: the rows a batch reads, the values it sets from them, and the run that
 //! checks and writes one document file per row ([`batch`]).
 
+mod report;
+mod row;
 mod run;
 mod settings;
 mod sheet;
@@ -10,10 +12,11 @@ use std::collections::BTreeMap;
 
 use typecore_registry::batch::{BatchExisting, BatchRows, BatchVariable};
 
-pub use run::{
-    BatchOptions, BatchReport, BatchSink, BatchWork, Combo, FileOutcome, FileReport, RowDiagnostic,
-    RowReport, RowStatus, batch,
+pub use report::{
+    BatchReport, BatchWork, FileOutcome, FileReport, RowDiagnostic, RowReport, RowStatus,
 };
+pub use row::RowModule;
+pub use run::{BatchOptions, BatchRun, BatchSink, Combo, batch};
 pub use settings::{Prepared, out_escapes, out_inside_folder, out_inside_folder_problem, prepare};
 pub use sheet::{Cell, DataRow, SheetError, Table, read_table};
 pub use values::{convert, file_name, format_number, placeholders};
