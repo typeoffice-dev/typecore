@@ -14,7 +14,6 @@ use std::fmt;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use typecore_layout::LayoutNode;
 use typecore_layout::css::{CssError, parse};
 use typecore_layout::taffy::{
     AlignContent, AlignItems, BoxSizing, Clear, Contain, Dimension, Direction, Display,
@@ -22,7 +21,9 @@ use typecore_layout::taffy::{
     GridTemplateAreas, GridTemplateComponent, GridTemplateTracks, LengthPercentage,
     LengthPercentageAuto, Line, ParseError, Position, Rect, Size, Style,
 };
+use typecore_layout::{LayoutNode, NodeKind};
 
+use crate::diagnostic::Site;
 use crate::node::{Prop, Source};
 use crate::part::{PartId, PartKind, PartOrder};
 
@@ -175,14 +176,17 @@ impl PlanStyle {
 /// A node of a part's layout tree as the plan keeps it.
 pub type PlanNode = LayoutNode<PlanKey, Element, PlanStyle>;
 
-/// One part's layout tree, where each `Box` written as a group (`group`) is in the part's
-/// shape tree, the area of the product each `Box` with an `area` takes its frame from, the
-/// shapes that ask the build to fit their text and the sketched shapes whose size the build
-/// sets. A part with no `Box` and no such shape has none.
+/// One part's layout tree, where each `Box` was written, where each `Box` written as a group
+/// (`group`) is in the part's shape tree, the area of the product each `Box` with an `area` takes
+/// its frame from, the shapes that ask the build to fit their text and the sketched shapes whose
+/// size the build sets. A part with no `Box` and no such shape has none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartPlan {
     pub part: PartId,
     pub root: PlanNode,
+    /// Where each `Box` was written, as [`ShapeSite`](crate::sites::ShapeSite) says it of a
+    /// shape-tree element: an edit of a `Box`'s props is placed by it.
+    pub boxes: BTreeMap<PlanKey, Site>,
     pub groups: BTreeMap<PlanKey, Vec<usize>>,
     pub areas: BTreeMap<PlanKey, PlanArea>,
     /// The shapes at the top of the part's shape tree, by location, that ask the build to
@@ -202,6 +206,41 @@ impl PartPlan {
     #[must_use]
     pub fn tree(&self) -> LayoutNode<PlanKey, Element> {
         self.root.map_style(&mut PlanStyle::style)
+    }
+
+    /// The `Box` or the root at `path` in the layout tree; `None` for a path that names a leaf
+    /// or nothing.
+    #[must_use]
+    pub fn container_at(&self, path: &[usize]) -> Option<&PlanNode> {
+        let mut node = &self.root;
+        for index in path {
+            node = node.children().get(*index)?;
+        }
+        matches!(node.kind, NodeKind::Container(_)).then_some(node)
+    }
+
+    /// Where the node `node` of the layout tree is drawn in the part's shape tree: an element,
+    /// or a `Box` written as a group. `None` for a `Box` nothing is drawn for.
+    #[must_use]
+    pub fn drawn_at<'p>(&'p self, node: &'p PlanNode) -> Option<&'p [usize]> {
+        match &node.kind {
+            NodeKind::Leaf(element) => Some(&element.location),
+            NodeKind::Container(_) => self.groups.get(&node.key).map(Vec::as_slice),
+        }
+    }
+
+    /// The node of the layout tree drawn at `location` of the part's shape tree; `None` for an
+    /// element no layout places.
+    #[must_use]
+    pub fn at_location(&self, location: &[usize]) -> Option<&PlanNode> {
+        let mut stack = vec![&self.root];
+        while let Some(node) = stack.pop() {
+            if self.drawn_at(node) == Some(location) {
+                return Some(node);
+            }
+            stack.extend(node.children());
+        }
+        None
     }
 
     /// Whether the plan is the one of the part of `kind` keyed `key`.

@@ -54,6 +54,8 @@ pub struct BoxRules<'r, A> {
 pub struct Expansion<A> {
     pub shapes: Vec<Child>,
     pub root: Option<Plan>,
+    /// Where each `Box` was written.
+    pub boxes: BTreeMap<PlanKey, Site>,
     /// Where each `Box` written as a group is in the shape tree.
     pub groups: BTreeMap<PlanKey, Vec<usize>>,
     /// The area each `Box` with an `area` takes.
@@ -79,6 +81,7 @@ pub fn expand<A>(
         authored_numbers,
         findings: Vec::new(),
         keys: Vec::new(),
+        boxes: BTreeMap::new(),
         groups: BTreeMap::new(),
         areas: BTreeMap::new(),
     };
@@ -102,6 +105,7 @@ pub fn expand<A>(
     Expansion {
         shapes: out,
         root,
+        boxes: walk.boxes,
         groups: walk.groups,
         areas: walk.areas,
         findings: walk.findings,
@@ -115,6 +119,7 @@ struct Walk<'r, A> {
     findings: Vec<Diagnostic>,
     /// Every laid-out node's JSX key, for anchors.
     keys: Vec<(String, PlanKey)>,
+    boxes: BTreeMap<PlanKey, Site>,
     groups: BTreeMap<PlanKey, Vec<usize>>,
     areas: BTreeMap<PlanKey, A>,
 }
@@ -265,6 +270,7 @@ impl<A> Walk<'_, A> {
                     );
                 }
                 let key = self.plan_key(&node, at.clone());
+                self.boxes.insert(key.clone(), Site::from(&node));
                 if let Some(area) = area {
                     self.areas.insert(key.clone(), area);
                 }
@@ -272,8 +278,15 @@ impl<A> Walk<'_, A> {
                     let mut here = location.to_vec();
                     here.push(*next);
                     *next += 1;
-                    let mut g = Node::new(self.rules.group);
-                    g.source = node.source.clone();
+                    // The group is the `Box` drawn: it stands where the `Box` was written.
+                    let mut g = Node {
+                        key: node.key.clone(),
+                        source: node.source.clone(),
+                        call_stack: node.call_stack.clone(),
+                        path: node.path.clone(),
+                        map_items: node.map_items.clone(),
+                        ..Node::new(self.rules.group)
+                    };
                     let mut inner = 0;
                     let kids = self.children(
                         node.children.into_vec(),

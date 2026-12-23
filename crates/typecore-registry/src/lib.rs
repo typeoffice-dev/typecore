@@ -16,6 +16,7 @@ use typecore_ooxml::TypeBinding;
 pub mod alternate;
 pub mod authored;
 pub mod batch;
+pub mod box_edit;
 pub mod boxes;
 pub mod catalog;
 pub mod compatibility;
