@@ -241,7 +241,7 @@ impl BrowserFolder {
             }
         }
         for kept in self.folder.kept {
-            if let Some(handle) = self.kept_file(kept).await? {
+            if let Some(handle) = self.handle_at(kept).await? {
                 out.push(((*kept).to_owned(), handle));
             }
         }
@@ -249,9 +249,9 @@ impl BrowserFolder {
         Ok(out)
     }
 
-    /// The handle of the kept hidden file at the document path `path`, `None` when the folder holds
-    /// no such file.
-    async fn kept_file(&self, path: &str) -> Result<Option<FileSystemFileHandle>, SessionError> {
+    /// The handle of the file at the document path `path`, one its listing leaves out among them;
+    /// `None` when the folder holds no such file.
+    async fn handle_at(&self, path: &str) -> Result<Option<FileSystemFileHandle>, SessionError> {
         let (Some(folder), name) = self.parent_of(path, false).await? else {
             return Ok(None);
         };
@@ -275,34 +275,59 @@ impl BrowserFolder {
             return Ok(());
         };
         let folder = folder.ok_or_else(|| browser_message(path, "no folder"))?;
-        let options = FileSystemGetFileOptions::new();
-        options.set_create(true);
-        let handle: FileSystemFileHandle =
-            JsFuture::from(folder.get_file_handle_with_options(name, &options))
-                .await
-                .map_err(|e| browser(path, &e))?
-                .unchecked_into();
-        let stream: FileSystemWritableFileStream = JsFuture::from(handle.create_writable())
-            .await
-            .map_err(|e| browser(path, &e))?
-            .unchecked_into();
-        // The bytes are copied out of the module's memory first: a view of it may be read after
-        // the call returns, when the memory has moved on (WebKit reads it so, and writes what
-        // the memory holds by then).
-        let written = stream
-            .write_with_js_u8_array(&Uint8Array::from(bytes))
-            .map_err(|e| browser(path, &e))?;
-        JsFuture::from(written)
-            .await
-            .map_err(|e| browser(path, &e))?;
-        JsFuture::from(stream.close())
-            .await
-            .map_err(|e| browser(path, &e))?;
-        let file = file_of(&handle, path).await?;
+        let file = put_file(&folder, name, bytes, path).await?;
         self.modified
             .borrow_mut()
             .insert(path.to_owned(), Mark::of(&file));
         Ok(())
+    }
+
+    /// The bytes of the file at `path` that is no file of the document (a feature's settings,
+    /// a file made in the folder); none where the folder holds none.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the file.
+    pub async fn read_aside(&self, path: &str) -> Result<Option<Vec<u8>>, SessionError> {
+        let Some(handle) = self.handle_at(path).await? else {
+            return Ok(None);
+        };
+        let file = file_of(&handle, path).await?;
+        bytes_of(&file, path).await.map(Some)
+    }
+
+    /// Writes `bytes` at `path`, a file that is none of the document's: a session of the folder
+    /// is told nothing of it, neither here nor by its next look at the folder.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the file.
+    pub async fn write_aside(&self, path: &str, bytes: &[u8]) -> Result<(), SessionError> {
+        let (folder, name) = self.parent_of(path, true).await?;
+        let folder = folder.ok_or_else(|| browser_message(path, "no folder"))?;
+        put_file(&folder, name, bytes, path).await.map(|_| ())
+    }
+
+    /// The names of what stands directly in the folder, files and folders, hidden ones too.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Browser`] when the browser refuses the listing.
+    pub async fn names(&self) -> Result<BTreeSet<String>, SessionError> {
+        let failed = |e: &JsValue| browser(&self.name, e);
+        let entries: AsyncIterator = self.handle.keys();
+        let mut names = BTreeSet::new();
+        loop {
+            let next = JsFuture::from(entries.next().map_err(|e| failed(&e))?)
+                .await
+                .map_err(|e| failed(&e))?;
+            let done = Reflect::get(&next, &"done".into()).map_err(|e| failed(&e))?;
+            if done.as_bool().unwrap_or(true) {
+                return Ok(names);
+            }
+            let name = Reflect::get(&next, &"value".into()).map_err(|e| failed(&e))?;
+            names.extend(name.as_string());
+        }
     }
 
     /// The folder holding `path` and the file's name: made when `create`, `None` when it is
@@ -561,6 +586,40 @@ impl BrowserFolder {
             files,
         }
     }
+}
+
+/// Writes `bytes` as the file `name` of `folder`, `path` naming it in an error; the file as the
+/// browser holds it then.
+async fn put_file(
+    folder: &FileSystemDirectoryHandle,
+    name: &str,
+    bytes: &[u8],
+    path: &str,
+) -> Result<File, SessionError> {
+    let options = FileSystemGetFileOptions::new();
+    options.set_create(true);
+    let handle: FileSystemFileHandle =
+        JsFuture::from(folder.get_file_handle_with_options(name, &options))
+            .await
+            .map_err(|e| browser(path, &e))?
+            .unchecked_into();
+    let stream: FileSystemWritableFileStream = JsFuture::from(handle.create_writable())
+        .await
+        .map_err(|e| browser(path, &e))?
+        .unchecked_into();
+    // The bytes are copied out of the module's memory first: a view of it may be read after
+    // the call returns, when the memory has moved on (WebKit reads it so, and writes what
+    // the memory holds by then).
+    let written = stream
+        .write_with_js_u8_array(&Uint8Array::from(bytes))
+        .map_err(|e| browser(path, &e))?;
+    JsFuture::from(written)
+        .await
+        .map_err(|e| browser(path, &e))?;
+    JsFuture::from(stream.close())
+        .await
+        .map_err(|e| browser(path, &e))?;
+    file_of(&handle, path).await
 }
 
 /// The holder a refused tab reads: the title and the time the holding tab left.
