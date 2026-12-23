@@ -12,7 +12,7 @@ use super::time::{MAX_TIME_MS, parse_time_string};
 use super::trace::{Channel, Context, decode_trace, emu_per_unit, powerpoint_reads};
 use super::{
     InkBrush, InkEffect, InkRasterOp, InkTip, InkTrace, MAX_BRUSH_EMU, MAX_CHANNELS,
-    MAX_DEFINITIONS, MAX_INKML_BYTES, MAX_INKML_DEPTH, MAX_TRACES,
+    MAX_DEFINITIONS, MAX_INKML_BYTES, MAX_INKML_DEPTH, MAX_TRACES, TimedTrace,
 };
 
 /// The longest prefix of `bytes`, at most [`MAX_INKML_BYTES`] long, that is
@@ -35,9 +35,10 @@ fn insert_capped<V>(table: &mut BTreeMap<String, V>, key: String, value: V) {
     }
 }
 
-/// A `<inkml:trace>` the walk is inside: the context and brush it names, its `timeOffset`
-/// and the text read so far.
+/// A `<inkml:trace>` the walk is inside: the byte it starts at, the context and brush it names,
+/// its `timeOffset` and the text read so far.
 struct OpenTrace {
+    start: usize,
     context: Option<String>,
     brush: Option<String>,
     offset: Option<f64>,
@@ -53,7 +54,8 @@ struct State {
     brushes: BTreeMap<String, InkBrush>,
     /// The times of `<inkml:timestamp>` elements that name an id, in milliseconds.
     timestamps: BTreeMap<String, f64>,
-    traces: Vec<InkTrace>,
+    /// The traces read, each with the byte its element starts at.
+    traces: Vec<(usize, TimedTrace)>,
     points: usize,
 }
 
@@ -101,6 +103,22 @@ pub fn unread_units(bytes: &[u8]) -> Option<String> {
 /// it. Ink PowerPoint does not read ([`unread_units`]) yields none, as PowerPoint shows none of
 /// it.
 pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
+    walk(bytes, max_points, false)
+        .into_iter()
+        .map(|(_, read)| read.trace)
+        .collect()
+}
+
+/// [`read_inkml`] with the time each point was drawn at, where the trace format has a `T`
+/// channel. Each trace comes with the byte of `bytes` its element starts at, by which a reader
+/// of a format that wraps the traces in elements of its own tells which of them holds it.
+pub fn read_timed_inkml(bytes: &[u8], max_points: usize) -> Vec<(usize, TimedTrace)> {
+    walk(bytes, max_points, true)
+}
+
+/// The traces of `bytes` as [`read_inkml`] states them, the times of their points read when
+/// `timed`.
+fn walk(bytes: &[u8], max_points: usize, timed: bool) -> Vec<(usize, TimedTrace)> {
     if unread_units(bytes).is_some() {
         return Vec::new();
     }
@@ -119,7 +137,11 @@ pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
     let mut trace: Option<OpenTrace> = None;
     // The context the body's traces use when they name none.
     let mut current = Context::default_format();
-    while let Ok(event) = reader.read_event() {
+    loop {
+        let before = usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX);
+        let Ok(event) = reader.read_event() else {
+            break;
+        };
         let (start, empty) = match &event {
             Event::Start(e) => (Some(e.clone()), false),
             Event::Empty(e) => (Some(e.clone()), true),
@@ -222,6 +244,7 @@ pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
                 }
                 "trace" => {
                     trace = (!empty).then(|| OpenTrace {
+                        start: before,
                         context: attr(&e, "contextRef"),
                         brush: attr(&e, "brushRef"),
                         offset: number(attr(&e, "timeOffset").as_deref()),
@@ -282,6 +305,7 @@ pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
                     }
                     "trace" => {
                         if let Some(OpenTrace {
+                            start,
                             context: ctx_ref,
                             brush: brush_ref,
                             offset,
@@ -302,7 +326,9 @@ pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
                                 .and_then(|r| state.brushes.get(&r).cloned())
                                 .unwrap_or_default();
                             let budget = max_points.saturating_sub(state.points);
-                            let points = decode_trace(&text, &ctx, budget);
+                            let mut times = Vec::new();
+                            let points =
+                                decode_trace(&text, &ctx, budget, timed.then_some(&mut times));
                             state.points += points.len();
                             // A trace states its time as an offset from its context's timestamp.
                             let at = ctx
@@ -310,7 +336,8 @@ pub fn read_inkml(bytes: &[u8], max_points: usize) -> Vec<InkTrace> {
                                 .map(|start| start + offset.unwrap_or(0.0))
                                 .filter(|at| (0.0..=MAX_TIME_MS).contains(at));
                             if !points.is_empty() {
-                                state.traces.push(InkTrace { brush, points, at });
+                                let trace = InkTrace { brush, points, at };
+                                state.traces.push((start, TimedTrace { trace, times }));
                             }
                             if state.traces.len() >= MAX_TRACES || state.points >= max_points {
                                 break;

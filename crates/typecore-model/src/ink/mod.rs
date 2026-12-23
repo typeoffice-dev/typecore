@@ -9,9 +9,12 @@
 //! difference `'`, second difference `"`). The `X` and `Y` channels become
 //! EMU through their resolution and units; the `F` channel becomes a
 //! fraction of its range (SlideGlance 1's `inkml.rs` and model `ink.rs`).
+//! [`read_timed_inkml`] reads the `T` channel too, the time each point was
+//! drawn at, for what draws a stroke along it.
 //!
 //! [`write_inkml`] writes strokes back as an InkML file in the form PowerPoint keeps a slide
-//! show's ink in, with the time each was drawn at when it has one ([`InkTrace::at`]).
+//! show's ink in, with the time each was drawn at when it has one ([`InkTrace::at`]);
+//! [`write_timed_inkml`] adds the time of each point.
 //!
 //! An InkML file is untrusted input: the text read from one file, the
 //! traces, the channels a format holds, the definitions kept by id, the
@@ -24,9 +27,9 @@ mod time;
 mod trace;
 mod write;
 
-pub use read::{read_inkml, unread_units};
+pub use read::{read_inkml, read_timed_inkml, unread_units};
 pub use time::{format_time_string, parse_time_string};
-pub use write::{EMU_PER_INK_UNIT, write_inkml};
+pub use write::{EMU_PER_INK_UNIT, write_inkml, write_timed_inkml};
 
 /// The most InkML text one file contributes; the rest is not read. A page
 /// of handwriting is under a megabyte of text.
@@ -83,6 +86,16 @@ pub struct InkPoint {
     /// The `F` (force) channel as a fraction of its declared range, `0.0` to
     /// `1.0`; `None` where the trace format carries no `F` with a range.
     pub pressure: Option<f64>,
+}
+
+/// A trace and the time each of its points was drawn at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimedTrace {
+    pub trace: InkTrace,
+    /// The milliseconds from the trace's first point each point was drawn at (the `T` channel),
+    /// as many as the points and none before the one before it. Empty where the trace states no
+    /// time for its points.
+    pub times: Vec<u32>,
 }
 
 /// `<inkml:brush>`: how a trace is drawn.
