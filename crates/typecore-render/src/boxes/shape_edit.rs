@@ -14,8 +14,9 @@ use std::collections::BTreeMap;
 use typecore_draw::{Affine, Point, Rect};
 use typecore_model::geometry::{Contour, Definition, EditPath};
 
-use super::edit::{ElementFrame, ElementGeometry, PlacedHandle};
+use super::edit::{ElementFrame, ElementGeometry, OutlinePart, PlacedHandle, outline};
 use crate::fill::picture::stretched_picture_box;
+use crate::geometry::Geometry;
 use crate::spec::fill::RelRect;
 use crate::units::EMU_PER_PX;
 
@@ -215,6 +216,19 @@ impl ElementGeometry {
         let local = self.warp_to_slide(warp).inverse()?.apply(p);
         warp.definition
             .adjust_to(index, w, h, &adjust, (local.x, local.y))
+    }
+
+    /// The paths the element's text warp bends its words onto with the adjust values `adjust` in
+    /// place of its own, flattened in page px: what a drag of the warp's handle previews. Empty
+    /// for a body with no warp.
+    #[must_use]
+    pub fn warp_outline_with(&self, adjust: &BTreeMap<String, f64>) -> Vec<OutlinePart> {
+        let Some(warp) = &self.warp else {
+            return Vec::new();
+        };
+        let geometry = Geometry::defined(warp.definition.clone(), adjust.clone());
+        let at = self.box_to_page().then(warp.to_box);
+        outline(Some(&geometry), warp.width, warp.height, at)
     }
 
     /// The corners of the whole picture on the page, the parts its crop leaves out included,

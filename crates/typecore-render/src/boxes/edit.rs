@@ -52,7 +52,7 @@ pub(crate) use locks::{Walk, preserved};
 pub use spots::{SpotReach, TableLine, TableSpot};
 
 /// How far a flattened outline may stray from the curve it stands for, in page px.
-const FLATTENING: f64 = 0.05;
+pub(super) const FLATTENING: f64 = 0.05;
 
 /// An element's frame as its `a:xfrm` states it, in px on its parent's space.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -715,7 +715,7 @@ pub fn preset_outline(
 }
 
 /// The geometry's paths at `w` by `h`, mapped by `at` and flattened; the box for no geometry.
-fn outline(geometry: Option<&Geometry>, w: f64, h: f64, at: Affine) -> Vec<OutlinePart> {
+pub(super) fn outline(geometry: Option<&Geometry>, w: f64, h: f64, at: Affine) -> Vec<OutlinePart> {
     let parts = match geometry.map(|g| g.parts(w, h)) {
         Some(Ok(parts)) => parts
             .into_iter()

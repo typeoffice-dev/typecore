@@ -21,6 +21,7 @@
 
 pub mod edit;
 pub mod links;
+pub mod path_edit;
 pub mod search;
 pub mod shape_edit;
 pub mod text;
