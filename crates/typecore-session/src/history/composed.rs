@@ -44,6 +44,9 @@ pub struct Mark {
     /// (간 and ㅏ leave 가 and start 나): the first step of the composition that follows is
     /// the same key's and is recorded into this entry.
     pub open: bool,
+    /// Whether the step holds the first text of a composition beside the last of the one before
+    /// it.
+    pub joined: bool,
 }
 
 /// The step an undo or a redo just took, when it is a step of a composition.
@@ -154,6 +157,7 @@ impl ComposedWords<'_> {
                         before: before.1,
                         after: text.chars,
                         open: false,
+                        joined: false,
                     },
                     jamo,
                     typed,
@@ -185,6 +189,15 @@ impl History {
         let run = self.run.take();
         self.taken = None;
         if steps.is_empty() {
+            // The composition left the words as they were: what it was made over is a step.
+            if !self.under.is_empty() {
+                self.record(Entry {
+                    origin: Origin::Edit,
+                    changes: Vec::new(),
+                    parts: Vec::new(),
+                    mark: None,
+                });
+            }
             return;
         }
         self.redo.clear();
@@ -195,6 +208,7 @@ impl History {
         let mut steps = steps;
         // The composition the same key committed, in the same words: whether its end is open,
         // where it ends, and the characters of its last syllable.
+        let joins = joins && self.under.is_empty();
         let before = self.undo.last().filter(|_| joins).and_then(|top| {
             let first = &steps[0].mark;
             let mark = top.mark.as_ref()?;
@@ -203,11 +217,7 @@ impl History {
                 && mark.paragraph == first.paragraph
                 && mark.offset <= first.offset;
             // An entry joined of two compositions holds more than its last syllable.
-            let syllable = if top.changes.len() == 1 {
-                mark.after
-            } else {
-                1
-            };
+            let syllable = if mark.joined { 1 } else { mark.after };
             same.then_some((mark.open, mark.offset + mark.after, syllable))
         });
         let split = before.is_some_and(|(open, ..)| open);
@@ -244,14 +254,17 @@ impl History {
             } else if let Some(mark) = &mut top.mark {
                 mark.after = first.mark.offset + first.mark.after - mark.offset;
                 mark.open = first.mark.open;
+                mark.joined = true;
             }
         }
-        self.undo.extend(steps.map(|step| Entry {
-            origin: Origin::Edit,
-            changes: vec![Change::Patch(step.back)],
-            parts: Vec::new(),
-            mark: Some(step.mark),
-        }));
+        for step in steps {
+            self.push(Entry {
+                origin: Origin::Edit,
+                changes: vec![Change::Patch(step.back)],
+                parts: Vec::new(),
+                mark: Some(step.mark),
+            });
+        }
         if let Some((file, caret)) = opens {
             self.run = Some(Run {
                 node: node.to_owned(),

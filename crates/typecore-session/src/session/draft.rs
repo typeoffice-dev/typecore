@@ -108,14 +108,16 @@ impl Session {
         if back.is_empty() {
             return Ok(false);
         }
-        let touched = draft.touched();
+        let touched = self.with_supposed(draft.touched());
         if let Err(e) = self.write(&touched) {
             self.put_back(&draft)?;
+            self.take_supposed_back()?;
             self.write_back(&touched);
             self.mark(touched);
             self.build();
             return Err(e);
         }
+        self.take_supposed_in();
         self.history.record(Entry {
             origin: Origin::Edit,
             changes: back,
@@ -154,7 +156,7 @@ impl Session {
     }
 
     /// The bytes `file` holds now; none for a file the session does not hold.
-    fn read_now(&self, file: &str) -> Result<Option<Vec<u8>>, SessionError> {
+    pub(super) fn read_now(&self, file: &str) -> Result<Option<Vec<u8>>, SessionError> {
         match self.files.read(file) {
             Ok(bytes) => Ok(Some(bytes.to_vec())),
             Err(AssetError::Unknown(_)) => Ok(None),

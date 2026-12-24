@@ -269,6 +269,8 @@ pub struct History {
     /// Whether the last change of the stacks was an undo (true) or a redo (false); none after
     /// anything else.
     taken: Option<bool>,
+    /// What takes back the changes the next step is made over ([`History::take_in`]).
+    under: Vec<Change>,
     /// The bytes the stacks may hold together.
     limit: usize,
 }
@@ -286,6 +288,7 @@ impl History {
             redo: Vec::new(),
             run: None,
             taken: None,
+            under: Vec::new(),
             limit,
         }
     }
@@ -295,12 +298,25 @@ impl History {
     pub fn record(&mut self, entry: Entry) {
         self.run = None;
         self.taken = None;
-        if entry.changes.is_empty() {
+        if entry.changes.is_empty() && self.under.is_empty() {
             return;
         }
         self.redo.clear();
-        self.undo.push(entry);
+        self.push(entry);
         self.trim();
+    }
+
+    /// The next step recorded is made over changes that are no step of their own: `back` takes
+    /// them back, in the order it applies, after the step's own inverse, so one undo takes back
+    /// the step and what it was made over.
+    pub fn take_in(&mut self, back: Vec<Change>) {
+        self.under = back;
+    }
+
+    /// Puts `entry` on the undo stack, with what takes back the changes it was made over.
+    fn push(&mut self, mut entry: Entry) {
+        entry.changes.append(&mut self.under);
+        self.undo.push(entry);
     }
 
     /// Records the change that undoes one typed letter (or a deleted one): `typed` is the
@@ -532,6 +548,7 @@ impl History {
     pub fn clear(&mut self) {
         self.run = None;
         self.taken = None;
+        self.under.clear();
         self.undo.clear();
         self.redo.clear();
     }

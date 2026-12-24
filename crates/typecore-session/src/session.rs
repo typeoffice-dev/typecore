@@ -60,6 +60,7 @@ mod preview_build;
 mod source_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod spare;
+mod supposed;
 pub use baking::BAKE_THREADS;
 #[cfg(not(target_arch = "wasm32"))]
 use baking::Baking;
@@ -234,6 +235,8 @@ pub struct Session {
     index_tree: Option<Renewed>,
     /// The change a drag shows before it is let go ([`Session::draft`]).
     draft: Option<draft::Draft>,
+    /// The changes the document is built with and nobody made yet ([`Session::suppose`]).
+    supposed: Option<supposed::Supposed>,
     /// What the product keeps of the session ([`SessionProduct::new_state`]).
     state: Box<dyn Any + Send>,
     /// The corrected pictures the builds put off, computed apart ([`Session::poll_bakes`]);
@@ -324,6 +327,7 @@ impl Session {
             index_changed: None,
             index_tree: None,
             draft: None,
+            supposed: None,
             #[cfg(not(target_arch = "wasm32"))]
             baking: Baking::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -372,11 +376,7 @@ impl Session {
         };
         let mut files = Vec::new();
         for path in place.unwritten.borrow().iter() {
-            let bytes = match self.files.read(path) {
-                Ok(bytes) => Some(bytes.to_vec()),
-                Err(AssetError::Unknown(_)) => None,
-                Err(e) => return Err(SessionError::Asset(e)),
-            };
+            let bytes = self.made(path).map_err(SessionError::Asset)?;
             files.push((path.clone(), bytes));
         }
         place.unwritten.borrow_mut().clear();
@@ -929,11 +929,13 @@ impl Session {
         self.writable()?;
         self.settle_draft()?;
         let back = patch.apply(&mut self.files)?;
-        let touched = BTreeSet::from([patch.file.clone()]);
+        let touched = self.with_supposed(BTreeSet::from([patch.file.clone()]));
         if let Err(e) = self.write(&touched) {
             back.apply(&mut self.files)?;
+            self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
+        self.take_supposed_in();
         self.history.record_typed(back, patch, node, at);
         self.mark(touched);
         self.build();
@@ -968,13 +970,15 @@ impl Session {
                 }
             }
         }
-        let touched: BTreeSet<String> = patches.iter().map(|p| p.file.clone()).collect();
+        let touched = self.with_supposed(patches.iter().map(|p| p.file.clone()).collect());
         if let Err(e) = self.write(&touched) {
             for back in backs.iter().rev() {
                 back.apply(&mut self.files)?;
             }
+            self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
+        self.take_supposed_in();
         self.history.record_typing(backs, typing);
         self.mark(touched);
         self.build();
@@ -1002,11 +1006,13 @@ impl Session {
             words.steps(base)
         };
         let back = patch.apply(&mut self.files)?;
-        let touched = BTreeSet::from([patch.file.clone()]);
+        let touched = self.with_supposed(BTreeSet::from([patch.file.clone()]));
         if let Err(e) = self.write(&touched) {
             back.apply(&mut self.files)?;
+            self.refuse_over_supposed(&touched)?;
             return Err(e);
         }
+        self.take_supposed_in();
         self.history
             .record_composed(steps, words.joins, words.node, words.at);
         self.mark(touched);
@@ -1129,8 +1135,9 @@ impl Session {
             parts,
             mark: None,
         };
+        self.settle_draft()?;
         let back = entry.apply(&mut self.files)?;
-        let touched = entry.files();
+        let touched = self.with_supposed(entry.files());
         self.mark(touched.clone());
         // Judged on its own build: made at once, whether the builds are put off or not.
         self.build_at_once();
@@ -1144,11 +1151,13 @@ impl Session {
             // Put the files held back, then the folder, then the build: a refused write
             // leaves none of them changed.
             back.apply(&mut self.files)?;
+            self.take_supposed_back()?;
             self.write_back(&touched);
             self.mark(touched);
             self.build_at_once();
             return Err(e);
         }
+        self.take_supposed_in();
         self.history.record(back);
         Ok(None)
     }
@@ -1175,22 +1184,26 @@ impl Session {
     pub fn undo(&mut self) -> Result<bool, SessionError> {
         self.writable()?;
         self.settle_draft()?;
-        let Some(touched) = self.history.undo(&mut self.files)? else {
+        let (undone, _) = self.history.depth();
+        if undone == 0 {
             return Ok(false);
-        };
-        self.after_change(touched)?;
-        Ok(true)
+        }
+        let forgotten = self.take_supposed_back()?;
+        let touched = self.history.undo(&mut self.files);
+        self.after_step(touched, forgotten)
     }
 
     /// Redoes the latest undone step. `Ok(false)` when there is none.
     pub fn redo(&mut self) -> Result<bool, SessionError> {
         self.writable()?;
         self.settle_draft()?;
-        let Some(touched) = self.history.redo(&mut self.files)? else {
+        let (_, redone) = self.history.depth();
+        if redone == 0 {
             return Ok(false);
-        };
-        self.after_change(touched)?;
-        Ok(true)
+        }
+        let forgotten = self.take_supposed_back()?;
+        let touched = self.history.redo(&mut self.files);
+        self.after_step(touched, forgotten)
     }
 
     /// Takes changes made to the document folder from outside: reads each of `paths` again and
@@ -1221,13 +1234,9 @@ impl Session {
                 Err(_) if file.is_dir() => continue,
                 Err(error) => return Err(SessionError::Io { path: file, error }),
             };
-            let held = match self.files.read(path) {
-                Ok(held) => Some(held.to_vec()),
-                Err(AssetError::Unknown(_)) => None,
-                Err(_) => {
-                    lost.push((path.clone(), now));
-                    continue;
-                }
+            let Ok(held) = self.made(path) else {
+                lost.push((path.clone(), now));
+                continue;
             };
             changes.extend(Change::between(path, held.as_deref(), now.as_deref()));
         }
@@ -1258,13 +1267,9 @@ impl Session {
             if !inside_deck(&path) {
                 return Err(SessionError::BadPath(path));
             }
-            let held = match self.files.read(&path) {
-                Ok(held) => Some(held.to_vec()),
-                Err(AssetError::Unknown(_)) => None,
-                Err(_) => {
-                    lost.push((path, now));
-                    continue;
-                }
+            let Ok(held) = self.made(&path) else {
+                lost.push((path, now));
+                continue;
             };
             changes.extend(Change::between(&path, held.as_deref(), now.as_deref()));
         }
@@ -1282,6 +1287,7 @@ impl Session {
         &mut self,
         folder: BTreeMap<String, Option<Vec<u8>>>,
     ) -> Result<(), SessionError> {
+        self.take_supposed_back()?;
         let mut touched = BTreeSet::new();
         for (path, now) in folder {
             if !inside_deck(&path) {
@@ -1305,6 +1311,8 @@ impl Session {
         changes: Vec<Change>,
         lost: Vec<(String, Option<Vec<u8>>)>,
     ) -> Result<bool, SessionError> {
+        // They were read against the document as it was made.
+        self.take_supposed_back()?;
         let mut touched: BTreeSet<String> = changes.iter().map(|c| c.file().to_string()).collect();
         if !lost.is_empty() {
             // The step cannot be undone, so no step before it can be either.
@@ -1535,6 +1543,7 @@ impl Session {
             return false;
         }
         self.files = files;
+        self.supposed = None;
         self.mark(touched);
         self.build();
         true
@@ -1564,25 +1573,45 @@ impl Session {
             mark: None,
         };
         let back = entry.apply(&mut self.files)?;
-        let touched = entry.files();
+        let touched = self.with_supposed(entry.files());
         if let Err(e) = self.write(&touched) {
             // Put the files held back, then the folder: a refused change leaves neither.
             back.apply(&mut self.files)?;
+            let forgotten = self.take_supposed_back()?;
             self.write_back(&touched);
+            if forgotten {
+                self.build();
+            }
             return Err(e);
         }
+        self.take_supposed_in();
         self.history.record(back);
         self.mark(touched);
         self.build();
         Ok(())
     }
 
-    /// Writes the files an undo or redo changed and builds again.
-    fn after_change(&mut self, touched: BTreeSet<String>) -> Result<(), SessionError> {
+    /// Writes the files `touched` by an undo or a redo and builds again; `false` when it took no
+    /// step. `forgotten`: supposed changes were taken back before it, so the document is built
+    /// again whatever the step did.
+    fn after_step(
+        &mut self,
+        touched: Result<Option<BTreeSet<String>>, PatchError>,
+        forgotten: bool,
+    ) -> Result<bool, SessionError> {
+        let touched = match touched {
+            Ok(Some(touched)) => touched,
+            none => {
+                if forgotten {
+                    self.build();
+                }
+                return Ok(none?.is_some());
+            }
+        };
         let written = self.write(&touched);
         self.mark(touched);
         self.build();
-        written
+        written.map(|()| true)
     }
 
     /// Writes `paths` from the files held into the document folder, if the document has one, never
