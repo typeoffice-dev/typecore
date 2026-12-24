@@ -1,13 +1,14 @@
 //! Where a dimmed menu row tells why it is dimmed: beside its menu at the row's height, right of
 //! the menu, or left of it where the window ends too close on the right (mockup 「리본과 창 ·
-//! 흐린 명령의 이유」 and 「리본과 창 · 명령 검색」), so the reason covers none of the menu's rows.
+//! 흐린 명령의 이유」 and 「리본과 창 · 명령 검색」), so the reason covers none of the menu's rows. And
+//! the button that may stand behind the reason of a dimmed control, reached by the pointer.
 #![cfg(not(target_arch = "wasm32"))]
 
 use crate::common;
 
 use std::sync::Arc;
 
-use egui::{Event, Rect, Theme, UiBuilder, pos2, vec2};
+use egui::{Event, Rect, Sense, Theme, UiBuilder, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use typecore_font::AppFonts;
@@ -15,7 +16,7 @@ use typecore_l10n::{Language, Localizer};
 use typecore_look::Look;
 use typecore_look::palette::colors;
 use typecore_look::tokens::menu;
-use typecore_look::widgets::{MenuItem, MenuKind, menu_frame};
+use typecore_look::widgets::{MenuItem, MenuKind, menu_frame, why_disabled_with};
 
 use common::copy;
 
@@ -106,4 +107,64 @@ fn the_reason_stands_left_of_a_menu_at_the_window_end() {
         words.top() >= row.top() && words.top() < row.bottom(),
         "{row:?} {words:?}"
     );
+}
+
+/// What the test of a remedy keeps: the look, the words and how often the button was pressed.
+struct Remedied {
+    look: Look,
+    l10n: Localizer,
+    app: Arc<AppFonts>,
+    pressed: usize,
+}
+
+#[test]
+fn the_button_behind_a_reason_is_reached_and_pressed() {
+    let state = Remedied {
+        look: Look::new(),
+        l10n: common::localizer(Language::Korean),
+        app: common::app_fonts(),
+        pressed: 0,
+    };
+    let control = Rect::from_min_size(pos2(40.0, 40.0), vec2(80.0, 24.0));
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(vec2(WINDOW[0], WINDOW[1]))
+        .build_ui_state(
+            |ui, s: &mut Remedied| {
+                if s.look.fonts().is_none() {
+                    let app = Arc::clone(&s.app);
+                    s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+                }
+                s.look.apply_once(ui.ctx());
+                let dimmed = ui.allocate_rect(control, Sense::hover());
+                let reason = copy(&s.l10n, "w-section-first");
+                let remedy = copy(&s.l10n, "w-section-up");
+                if why_disabled_with(&dimmed, &s.look, &reason, remedy) {
+                    s.pressed += 1;
+                }
+            },
+            state,
+        );
+    h.run();
+    let remedy = copy(&h.state().l10n, "w-section-up").as_str().to_owned();
+    assert!(h.query_by_label(&remedy).is_none());
+    h.input_mut()
+        .events
+        .push(Event::PointerMoved(control.center()));
+    h.run_steps(30);
+    // On its way from the control to the button the pointer leaves the control.
+    let button = h.get_by_label(&remedy).rect().center();
+    for step in 1..=10 {
+        let at = control.center().lerp(button, step as f32 / 10.0);
+        h.input_mut().events.push(Event::PointerMoved(at));
+        h.step();
+    }
+    h.get_by_label(&remedy).click();
+    h.run_steps(2);
+    assert_eq!(h.state().pressed, 1);
+    // The tip closes once the pointer has gone.
+    let away = pos2(700.0, 280.0);
+    h.input_mut().events.push(Event::PointerMoved(away));
+    h.run_steps(30);
+    assert!(h.query_by_label(&remedy).is_none());
 }
