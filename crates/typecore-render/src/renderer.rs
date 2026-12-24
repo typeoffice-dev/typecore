@@ -430,6 +430,14 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Marks the record of the element `key` as painting its inside: the page draws a picture
+    /// there that is no element of its own.
+    pub fn record_painted(&mut self, key: &str) {
+        if let Some(e) = self.elements.iter_mut().rev().find(|e| e.key == key) {
+            e.fills = true;
+        }
+    }
+
     /// Attaches the frame of the text warp drawn in the element `key` to its record.
     pub(crate) fn record_warp(&mut self, key: &str, warp: Option<WarpFrame>) {
         if let Some(warp) = warp
