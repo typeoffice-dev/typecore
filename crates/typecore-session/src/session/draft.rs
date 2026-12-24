@@ -87,6 +87,14 @@ impl Session {
         self.draft.is_some()
     }
 
+    /// What `file` held before the open draft first changed it; none when no draft is open, the
+    /// draft leaves the file alone, or it made the file. A drag that states its whole change
+    /// each frame writes it over these bytes, not over the frame before.
+    #[must_use]
+    pub fn before_draft(&self, file: &str) -> Option<&[u8]> {
+        self.draft.as_ref()?.before.get(file)?.as_deref()
+    }
+
     /// Makes the open draft one step of the history: writes the files it touched and records
     /// the change back to what they held before it. Builds nothing: the build shown is the
     /// draft's. `Ok(false)` when no draft is open or it changed nothing in the end.
