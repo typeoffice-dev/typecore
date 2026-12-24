@@ -1,7 +1,8 @@
 //! Two drawings drawn as one: the items of one list moved into another, each face and image
 //! they name added to the other list's tables and renamed, at every depth (groups, masks,
 //! patterns, a filter's image primitives). A slide show draws two slides as one this way, and
-//! an element drawn alone is put into its slide's drawing ([`put_element`]).
+//! an element drawn alone is put into its slide's drawing ([`put_element`]), and what stands in
+//! for elements of a page is drawn in their place ([`put_instead`]).
 //!
 //! A list names its faces and images by its own table indices, so items cannot move between
 //! lists as they are. A face is added by its [`FaceRef`](typecore_draw::FaceRef); where the
@@ -14,8 +15,8 @@ use std::mem;
 use std::sync::Arc;
 
 use typecore_draw::{
-    DisplayList, DrawError, FaceId, Fill, Filter, GlyphRun, ImageId, Item, NodeKey, Paint, Pattern,
-    Picture, Primitive, Stroke,
+    Affine, DisplayList, DrawError, FaceId, Fill, Filter, GlyphRun, Group, ImageId, Item, NodeKey,
+    Paint, Pattern, Picture, Primitive, Stroke,
 };
 use typecore_font::FontFace;
 
@@ -105,6 +106,86 @@ pub fn put_element(into: &mut Rendered, drawn: &Rendered, key: &str) -> Result<b
     swap_records(&mut into.approximated, &drawn.approximated, |a| own(&a.key));
     swap_records(&mut into.undrawn, &drawn.undrawn, |u| own(&u.key));
     Ok(true)
+}
+
+/// The prefix of the keys of what [`put_instead`] draws: the drawing it takes them from is of
+/// another page, whose keys may read as this page's.
+const INSTEAD: &str = "instead/";
+
+/// Whether `item`, an item of a page's own list, is one of its elements, each drawn in a group
+/// keyed as it: the items under them are the ground the page is drawn on.
+#[must_use]
+pub fn is_element(item: &Item) -> bool {
+    matches!(item, Item::Group(group) if group.key.is_some())
+}
+
+/// `into`, a page drawn, with the elements `keys` drawn as `drawn` draws its own instead: the
+/// elements of `drawn` ([`is_element`]), in the page's coordinates, put where the first of
+/// `keys` stands, at any depth, and the others taken out. What `into` records of the elements
+/// stays as it was, so everything read of the page still answers for them. Answers whether the
+/// page holds one of them; `into` is unchanged when it holds none.
+///
+/// The work is a walk over the page's items, never more than the one page.
+///
+/// # Errors
+///
+/// [`MergeError`] when `drawn`'s items cannot move into `into`.
+pub fn put_instead(
+    into: &mut Rendered,
+    drawn: &Rendered,
+    keys: &[&str],
+) -> Result<bool, MergeError> {
+    if !keys.iter().any(|key| holds_group(&into.list.items, key)) {
+        return Ok(false);
+    }
+    let mut faces = mem::take(into.faces.faces_mut());
+    let items = absorb(
+        &mut into.list,
+        &mut faces,
+        &drawn.list,
+        drawn.faces.as_slice(),
+        Some(INSTEAD),
+    );
+    *into.faces.faces_mut() = faces;
+    let mut put = Some(items?.into_iter().filter(is_element).collect());
+    let page = mem::take(&mut into.list.items);
+    into.list.items = instead(page, keys, &mut put, Affine::IDENTITY);
+    into.list.validate()?;
+    Ok(true)
+}
+
+/// `items` with every group keyed as one of `keys` taken out, at any depth, and `put` in the
+/// place of the first; `at` maps the items' space to the page's, which `put` is drawn in.
+fn instead(items: Vec<Item>, keys: &[&str], put: &mut Option<Vec<Item>>, at: Affine) -> Vec<Item> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Item::Group(mut group) = item else {
+            out.push(item);
+            continue;
+        };
+        let taken = |key: &NodeKey| keys.contains(&key.as_str());
+        if !group.key.as_ref().is_some_and(taken) {
+            group.items = instead(group.items, keys, put, at.then(group.transform));
+            out.push(Item::Group(group));
+            continue;
+        }
+        // A group that flattens what it holds draws nothing: what stands in waits for the next
+        // of the elements.
+        let Some(back) = at.inverse() else {
+            continue;
+        };
+        let Some(items) = put.take() else {
+            continue;
+        };
+        if at == Affine::IDENTITY {
+            out.extend(items);
+        } else {
+            let mut own = Group::new(items);
+            own.transform = back;
+            out.push(Item::Group(own));
+        }
+    }
+    out
 }
 
 /// Whether `items` hold a group keyed `key`, at any depth.
@@ -341,4 +422,99 @@ pub fn prefixed(items: &[Item], prefix: &str) -> Result<Vec<Item>, DrawError> {
             other => Ok(other.clone()),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_color::{ResolvedColor, Rgb};
+    use typecore_draw::{FillRule, Path, PathItem, Rect};
+
+    use super::*;
+    use crate::text::Faces;
+
+    /// A box of `side` px at `x`, the group keyed `key`.
+    fn element(key: &str, x: f64, side: f64) -> Item {
+        let mut group = Group::new(vec![Item::Path(PathItem::filled(
+            Path::rect(Rect::new(x, 0.0, side, side)).unwrap(),
+            Fill {
+                paint: Paint::Solid(ResolvedColor::opaque(Rgb::new(0, 0, 255))),
+                rule: FillRule::NonZero,
+            },
+        ))]);
+        group.key = Some(NodeKey::new(key).unwrap());
+        Item::Group(group)
+    }
+
+    fn page(items: Vec<Item>) -> Rendered {
+        let mut list = DisplayList::new(200.0, 100.0).unwrap();
+        list.items = items;
+        Rendered {
+            list,
+            faces: Faces::default(),
+            not_drawn: Vec::new(),
+            approximated: Vec::new(),
+            undrawn: Vec::new(),
+            text: Vec::new(),
+            item_breaks: Vec::new(),
+            elements: Vec::new(),
+            text_ranges: Vec::new(),
+            graphic_parts: Vec::new(),
+        }
+    }
+
+    /// The keys of `items`, those of a group's own in brackets after it.
+    fn keys(items: &[Item]) -> String {
+        let of = |item: &Item| match item {
+            Item::Group(g) => {
+                let key = g.key.as_ref().map_or("-", NodeKey::as_str);
+                match g.items.iter().any(|i| matches!(i, Item::Group(_))) {
+                    true => format!("{key}[{}]", keys(&g.items)),
+                    false => key.to_owned(),
+                }
+            }
+            _ => "item".to_owned(),
+        };
+        items.iter().map(of).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn what_stands_in_is_drawn_where_the_first_element_stood_and_the_others_are_gone() {
+        let mut into = page(vec![
+            element("s/0", 0.0, 10.0),
+            element("s/1", 20.0, 10.0),
+            element("s/2", 40.0, 10.0),
+            element("s/3", 60.0, 10.0),
+        ]);
+        // The drawing that stands in names its elements as this page does, and its ground, the
+        // item under them, stands in for nothing.
+        let Item::Group(ground) = element("ground", 0.0, 100.0) else {
+            unreachable!("an element is a group");
+        };
+        let mut items = ground.items;
+        items.extend([element("s/0", 20.0, 30.0), element("s/1", 60.0, 5.0)]);
+        let drawn = page(items);
+        assert!(put_instead(&mut into, &drawn, &["s/1", "s/3"]).unwrap());
+        assert_eq!(keys(&into.list.items), "s/0 instead/s/0 instead/s/1 s/2");
+        let before = into.list.items.clone();
+        assert!(!put_instead(&mut into, &drawn, &["s/9"]).unwrap());
+        assert_eq!(into.list.items, before, "the page holds no such element");
+    }
+
+    #[test]
+    fn what_stands_in_inside_a_scaled_group_is_drawn_in_the_pages_own_space() {
+        let mut holding = Group::new(vec![element("s/0.0", 10.0, 10.0)]);
+        holding.key = Some(NodeKey::new("s/0").unwrap());
+        holding.transform = Affine::scale(2.0, 2.0);
+        let mut into = page(vec![Item::Group(holding)]);
+        let drawn = page(vec![element("s/0", 20.0, 20.0)]);
+        assert!(put_instead(&mut into, &drawn, &["s/0.0"]).unwrap());
+        let Item::Group(outer) = &into.list.items[0] else {
+            panic!("the group stays");
+        };
+        let Item::Group(back) = &outer.items[0] else {
+            panic!("what stands in is in a group of its own");
+        };
+        assert_eq!(outer.transform.then(back.transform), Affine::IDENTITY);
+        assert_eq!(keys(&back.items), "instead/s/0");
+    }
 }

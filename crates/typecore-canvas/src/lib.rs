@@ -45,8 +45,8 @@ pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageSt
 pub use edit::{
     Asked, Attach, Composer, Composition, Drag, Dragged, EditState, Editing, Ended, Ending, Flip,
     GUIDE_REACH, Grid, HeldRelease, Intent, LinkKind, LinkedText, Retouched, SCALE_STEP,
-    SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, Steps, Trigger, UNSETTLED_LIMIT,
-    Unsettled, UnsettledEdits, Words, trigger_of,
+    SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn, Steps, Trigger,
+    UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
