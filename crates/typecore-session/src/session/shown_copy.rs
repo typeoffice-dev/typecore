@@ -97,6 +97,24 @@ impl Session {
         self.follow_behind().map(|_| ())
     }
 
+    /// Has the copy shown hold `files`, or no file where one has no bytes, as one step from
+    /// outside of its history: what its owner lays over the document changed. Whether anything
+    /// of it did.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::Viewing`] while no copy is shown, else what [`Session::take_outside`]
+    /// refuses.
+    pub fn lay_over(
+        &mut self,
+        files: BTreeMap<String, Option<Vec<u8>>>,
+    ) -> Result<bool, SessionError> {
+        match self.behind.is_some() {
+            true => self.take_in(files),
+            false => Err(SessionError::Viewing),
+        }
+    }
+
     /// Takes on what the document behind the copy changed since the copy followed it last, as
     /// the copy's recorder says ([`Recorder::follow`]); whether it changed the copy.
     ///
