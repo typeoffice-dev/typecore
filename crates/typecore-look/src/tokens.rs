@@ -873,6 +873,12 @@ pub mod swatch {
     pub const BORDER: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 46);
     pub const BORDER_WIDTH: f32 = 1.0;
     pub const RING_GAP: f32 = 2.0;
+    /// The check over a marked swatch: how wide its corners stand and how thick its line is.
+    pub const MARK: f32 = 7.0;
+    pub const MARK_WIDTH: f32 = 1.5;
+    /// Its ink on a light colour, and on a dark one.
+    pub const MARK_ON_LIGHT: Color32 = Color32::BLACK;
+    pub const MARK_ON_DARK: Color32 = Color32::WHITE;
     pub const RING_WIDTH: f32 = 2.0;
     /// The white ring between a chosen swatch and its selection ring.
     pub const RING: Color32 = Color32::WHITE;

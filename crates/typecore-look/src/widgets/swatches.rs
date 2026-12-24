@@ -1,11 +1,14 @@
 //! A row of colour swatches to choose one from (mockup `vwSwatches`, `.vw-sw`): the pen's ink
 //! colours and the laser pointer's in the settings and the pen menu.
 
-use egui::{Color32, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
+use egui::{Color32, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, vec2};
 use typecore_l10n::ScreenText;
 
 use crate::palette::colors;
-use crate::tokens::swatch::{BORDER, BORDER_WIDTH, GAP, RING, RING_GAP, RING_WIDTH, SIDE};
+use crate::tokens::swatch::{
+    BORDER, BORDER_WIDTH, GAP, MARK, MARK_ON_DARK, MARK_ON_LIGHT, MARK_WIDTH, RING, RING_GAP,
+    RING_WIDTH, SIDE,
+};
 
 /// The colours `swatches`, each named for a screen reader, `chosen` ringed in the selection
 /// colour; a press chooses one.
@@ -13,12 +16,25 @@ use crate::tokens::swatch::{BORDER, BORDER_WIDTH, GAP, RING, RING_GAP, RING_WIDT
 pub struct Swatches<'a> {
     swatches: &'a [(Color32, ScreenText)],
     chosen: Option<usize>,
+    marked: &'a [usize],
 }
 
 impl<'a> Swatches<'a> {
     #[must_use]
     pub fn new(swatches: &'a [(Color32, ScreenText)], chosen: Option<usize>) -> Self {
-        Swatches { swatches, chosen }
+        Swatches {
+            swatches,
+            chosen,
+            marked: &[],
+        }
+    }
+
+    /// The swatches at the places `marked` drawn with a check over them: what sets them apart is
+    /// the caller's to say, in a line beside the row and in their names.
+    #[must_use]
+    pub fn marked(mut self, marked: &'a [usize]) -> Self {
+        self.marked = marked;
+        self
     }
 
     /// Draws the row; the swatch pressed this frame.
@@ -27,13 +43,33 @@ impl<'a> Swatches<'a> {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             for (i, (color, name)) in self.swatches.iter().enumerate() {
-                if swatch(ui, *color, name, self.chosen == Some(i)).clicked() {
+                let response = swatch(ui, *color, name, self.chosen == Some(i));
+                if self.marked.contains(&i) {
+                    paint_mark(ui, response.rect.center(), *color);
+                }
+                if response.clicked() {
                     picked = Some(i);
                 }
             }
         });
         picked
     }
+}
+
+/// A check over the swatch of `color` around `center`, black or white, whichever stands out on it.
+fn paint_mark(ui: &Ui, center: Pos2, color: Color32) {
+    let ink = match color.intensity() > 0.5 {
+        true => MARK_ON_LIGHT,
+        false => MARK_ON_DARK,
+    };
+    let side = MARK / 2.0;
+    let points = [
+        center + vec2(-side, 0.0),
+        center + vec2(-side / 3.0, side * 2.0 / 3.0),
+        center + vec2(side, -side * 2.0 / 3.0),
+    ];
+    ui.painter()
+        .line(points.to_vec(), Stroke::new(MARK_WIDTH, ink));
 }
 
 /// One swatch: a disc `SIDE` across with a faint border; chosen, a white ring and a ring of the

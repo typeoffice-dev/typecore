@@ -1232,7 +1232,9 @@ fn swatches_snapshot() {
                     .iter()
                     .map(|c| (*c, copy(l10n, "w-notes-pane")))
                     .collect();
-                Swatches::new(&swatches, Some(0)).show(ui);
+                Swatches::new(&swatches, Some(0))
+                    .marked(&[1, 3, 5])
+                    .show(ui);
                 // A row the scroll area holds whole in every language: the area itself is what
                 // is drawn, not a row cut at its edge.
                 ui.allocate_ui(egui::vec2(660.0, 40.0), |ui| {
