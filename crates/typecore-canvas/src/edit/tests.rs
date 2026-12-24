@@ -1,5 +1,5 @@
 use egui::{Event, ImeEvent, Key, Modifiers, Pos2};
-use typecore_draw::{Affine, DisplayList, NodeKey, Rect};
+use typecore_draw::{Affine, DisplayList, NodeKey, Point, Rect};
 use typecore_render::boxes::edit::{ElementGeometry, PlacedSite};
 use typecore_render::boxes::text::SlideText;
 use typecore_render::boxes::{ElementBox, element_at};
@@ -43,7 +43,13 @@ impl Answers for Boxes {
             cell: None,
         })
     }
-    fn sites_at(&self, _: f64, _: f64, _: f64, _: &NodeKey) -> Option<(NodeKey, Vec<PlacedSite>)> {
+    fn sites_at(
+        &self,
+        _: f64,
+        _: f64,
+        _: f64,
+        _: Option<&NodeKey>,
+    ) -> Option<(NodeKey, Vec<PlacedSite>)> {
         None
     }
 }
@@ -490,6 +496,100 @@ fn a_draw_armed_takes_the_next_press_and_hands_back_the_box_dragged() {
         s.drag.as_ref().map(|d| matches!(d, Drag::Draw { .. })),
         Some(false)
     );
+}
+
+/// A box with a connection site at its middle, over the slide of [`boxes`].
+struct Sited(Boxes);
+
+impl Answers for Sited {
+    fn boxes(&self) -> &[ElementBox] {
+        self.0.boxes()
+    }
+    fn elements(&self) -> &[ElementGeometry] {
+        self.0.elements()
+    }
+    fn body(&self, key: &NodeKey, cell: Option<(usize, usize)>) -> Option<Placed<'_>> {
+        self.0.body(key, cell)
+    }
+    fn on_glyph(&self, key: &NodeKey, cell: Option<(usize, usize)>, x: f64, y: f64) -> bool {
+        self.0.on_glyph(key, cell, x, y)
+    }
+    fn holds_text(&self, key: &NodeKey) -> bool {
+        self.0.holds_text(key)
+    }
+    fn text(&self) -> SlideText<'_> {
+        self.0.text()
+    }
+    fn target(&self, x: f64, y: f64, scale: f64) -> Option<Target> {
+        self.0.target(x, y, scale)
+    }
+    fn sites_at(
+        &self,
+        x: f64,
+        y: f64,
+        _: f64,
+        but: Option<&NodeKey>,
+    ) -> Option<(NodeKey, Vec<PlacedSite>)> {
+        let owner = element_at(&self.0.0, x, y)?.clone();
+        let r = self.0.0.iter().find(|b| b.key == owner)?.rect?;
+        let at = Point::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
+        let site = PlacedSite {
+            index: 2,
+            at,
+            angle: 0.0,
+        };
+        (Some(&owner) != but).then(|| (owner, vec![site]))
+    }
+}
+
+#[test]
+fn a_line_armed_shows_the_sites_under_the_pointer_and_ends_on_those_near_it() {
+    let slide = Sited(boxes());
+    let r = slide.0.0[0].rect.unwrap();
+    let owner = slide.0.0[0].key.clone();
+    let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    let site = Point::new(cx, cy);
+    let mut s = EditState::default();
+    s.start_line("line");
+    // Before the press: the sites of the element under the pointer, no line yet.
+    assert_eq!(
+        s.dragged(&slide, (cx, cy), 1.0, false),
+        Some(Dragged::Line {
+            path: Vec::new(),
+            sites: vec![site],
+        })
+    );
+    let target = slide.target(cx + 2.0, cy, 1.0);
+    let at = (cx + 2.0, cy);
+    assert!(
+        s.press(&slide, target, at, None, Modifiers::NONE)
+            .is_empty()
+    );
+    let far = Point::new(cx + 400.0, cy + 90.0);
+    assert_eq!(
+        s.dragged(&slide, (far.x, far.y), 1.0, false),
+        Some(Dragged::Line {
+            path: vec![site, far],
+            sites: Vec::new(),
+        })
+    );
+    // ⇧ holds it level within 22.5 degrees.
+    assert_eq!(
+        s.release(&slide, (far.x, far.y), 1.0, true),
+        Some(Intent::DrawLine {
+            from: Attach::Site {
+                key: owner,
+                index: 2,
+            },
+            to: Some(Attach::Point { x: far.x, y: cy }),
+        })
+    );
+    assert!(!s.armed);
+    // A box armed afterwards is no line.
+    s.start_line("line");
+    s.start_draw();
+    s.press(&slide, None, (900.0, 900.0), None, Modifiers::NONE);
+    assert!(matches!(s.drag, Some(Drag::Draw { .. })));
 }
 
 #[test]

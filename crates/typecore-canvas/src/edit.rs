@@ -93,6 +93,7 @@ mod pointer;
 mod read;
 mod smart;
 mod stand_in;
+mod wire;
 mod words;
 mod words_only;
 
@@ -196,6 +197,10 @@ pub enum Intent {
         cell: Option<(usize, usize)>,
         range: TextSpan,
     },
+    /// Draw the line the caller armed ([`EditState::start_line`]) from one place to another, or
+    /// from the slide point pressed in its own default size where `to` is none: a press released
+    /// where it was.
+    DrawLine { from: Attach, to: Option<Attach> },
     /// The place of the picture the caller asked for ([`EditState::start_pick`]): fractions of
     /// the whole picture's width and height from its top left.
     Pick { key: NodeKey, at: (f64, f64) },
@@ -316,6 +321,9 @@ pub struct EditState {
     /// Whether a draw is armed: the next press starts drawing what the caller inserts
     /// ([`EditState::start_draw`]) instead of selecting.
     pub armed: bool,
+    /// The preset of the connector the draw armed draws ([`EditState::start_line`]), its ends on
+    /// the connection sites near them; none for a draw of a box.
+    pub line: Option<String>,
     /// The picture a place is asked of ([`EditState::start_pick`]): the next press answers it
     /// instead of selecting, while that picture alone is selected.
     pub picking: Option<NodeKey>,
@@ -325,7 +333,7 @@ pub struct EditState {
     /// Whether the canvas takes the keyboard at its next draw: a mode Escape ends (a draw
     /// armed, a place asked for, crop mode) was started by a press outside the canvas, which
     /// took the keyboard from it.
-    pub(crate) takes_keys: bool,
+    pub takes_keys: bool,
     /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
     /// answered at the next draw.
     pub asked: Option<Asked>,
@@ -499,6 +507,12 @@ impl EditState {
         if let Some(picture) = &mut self.retouched {
             rename(&mut picture.key);
         }
+        if let Some(key) = &mut self.picking {
+            rename(key);
+        }
+        for picture in &mut self.cropping {
+            rename(&mut picture.key);
+        }
         match &mut self.drag {
             Some(Drag::Move { keys, toggled, .. }) => {
                 keys.iter_mut().chain(toggled).for_each(rename);
@@ -508,7 +522,8 @@ impl EditState {
                 Drag::Resize { key, .. }
                 | Drag::Rotate { key, .. }
                 | Drag::Adjust { key, .. }
-                | Drag::End { key, .. },
+                | Drag::End { key, .. }
+                | Drag::Crop { key, .. },
             ) => rename(key),
             Some(
                 Drag::Words
@@ -517,6 +532,7 @@ impl EditState {
                 | Drag::Spot(_)
                 | Drag::Insert
                 | Drag::Draw { .. }
+                | Drag::Line { .. }
                 | Drag::Guide { .. },
             )
             | None => {}
@@ -714,7 +730,10 @@ impl EditState {
         // the selection kept until the drawn element replaces it.
         if self.armed {
             out.extend(self.leave_words());
-            self.drag = Some(Drag::Draw { from: at });
+            self.drag = Some(match self.line {
+                Some(_) => Drag::Line { from: at },
+                None => Drag::Draw { from: at },
+            });
             return out;
         }
         if modifiers.shift
@@ -939,13 +958,23 @@ impl EditState {
         self.picking = None;
         self.stop_crop();
         self.armed = true;
+        self.line = None;
         self.takes_keys = true;
+    }
+
+    /// Arms a draw of a connector of the preset `preset`, as [`EditState::start_draw`] arms one of a
+    /// box: a press starts it
+    /// and its release hands back [`Intent::DrawLine`], each end on the connection site near it.
+    /// The sites of the element under the pointer are drawn.
+    pub fn start_line(&mut self, preset: &str) {
+        self.start_draw();
+        self.line = Some(preset.to_string());
     }
 
     /// Disarms a draw armed and drops one in progress.
     pub fn stop_draw(&mut self) {
         self.armed = false;
-        if matches!(self.drag, Some(Drag::Draw { .. })) {
+        if matches!(self.drag, Some(Drag::Draw { .. } | Drag::Line { .. })) {
             self.drag = None;
         }
     }

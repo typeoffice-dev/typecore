@@ -7,15 +7,17 @@ use std::slice;
 
 use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
+use typecore_model::geometry::routed_family;
 use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart, TableSpot};
 use typecore_text::editing::{TextPos, TextSpan};
 
 use super::crop::{CropPart, Cropped};
 use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
+use super::wire::{self, attach, line_end, standing};
 use super::{
-    Attach, DRAW_CLICK, EditState, End, HeldRelease, Intent, SITE_REACH, Side, box_of, inside,
-    join, linked, locks, point, spanned, top_level, turnable,
+    DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, box_of, inside, join, linked, locks,
+    point, spanned, top_level, turnable,
 };
 use crate::drag_tip::DragTip;
 use crate::handle::{
@@ -81,6 +83,8 @@ pub enum Drag {
     Insert,
     /// Draws something the caller armed ([`EditState::start_draw`]) from the press.
     Draw { from: (f64, f64) },
+    /// Draws a line the caller armed ([`EditState::start_line`]) from the press.
+    Line { from: (f64, f64) },
     /// Moves the drawing guide `index` of [`EditState::guides`].
     Guide { index: usize, from: (f64, f64) },
     /// Crops the picture by `part` of it, which stood as `start` at the press.
@@ -113,12 +117,20 @@ pub enum Dragged {
         key: NodeKey,
         fixed: Point,
         to: Point,
+        /// Whether the dragged end stands on a connection site.
+        glued: bool,
+        /// The path the connector would take.
+        path: Vec<Point>,
         sites: Vec<Point>,
     },
     /// The rectangle being drawn.
     Marquee(Rect),
     /// The box an armed draw would draw over.
     Draw(Rect),
+    /// A line armed ([`EditState::start_line`]): the path of the one being drawn, each end on a
+    /// connection site when one is near, empty before the press; and the connection sites of the
+    /// element under the pointer.
+    Line { path: Vec<Point>, sites: Vec<Point> },
     /// A drop in a layout container: the elements carried, each with the map from where it is
     /// drawn to under the pointer (none for something being inserted), and where the drop
     /// would put them.
@@ -191,7 +203,14 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Option<Dragged> {
         let snap = modifiers.shift;
-        match self.drag.as_ref()? {
+        let Some(drag) = &self.drag else {
+            let line = self.armed && self.line.is_some();
+            return line.then(|| Dragged::Line {
+                path: Vec::new(),
+                sites: attach(slide, None, at, scale).sites,
+            });
+        };
+        match drag {
             Drag::Move { keys, from, .. } => {
                 let into = moved(slide, keys, at, scale, modifiers.command);
                 let (dx, dy) = (at.0 - from.0, at.1 - from.1);
@@ -254,19 +273,35 @@ impl EditState {
             }
             Drag::End { key, end, .. } => {
                 let e = slide.element(key)?;
-                let fixed = end_point(
-                    e,
-                    match end {
-                        End::Start => End::End,
-                        End::End => End::Start,
-                    },
-                );
-                let (to, _, sites) = attach(slide, key, at, scale);
+                let to = attach(slide, Some(key), at, scale);
+                let preset = e.definition.as_ref().map_or("", |d| d.name.as_str());
+                let (fixed, path) = match end {
+                    End::Start => {
+                        let fixed = end_point(e, End::End);
+                        let stays = standing(slide, e, 1, fixed);
+                        (fixed, wire::path(preset, &to, &stays))
+                    }
+                    End::End => {
+                        let fixed = end_point(e, End::Start);
+                        let stays = standing(slide, e, 0, fixed);
+                        (fixed, wire::path(preset, &stays, &to))
+                    }
+                };
                 Some(Dragged::End {
                     key: key.clone(),
                     fixed,
-                    to,
-                    sites,
+                    to: to.at,
+                    glued: to.glued.is_some(),
+                    path,
+                    sites: to.sites,
+                })
+            }
+            Drag::Line { from } => {
+                let start = attach(slide, None, *from, scale);
+                let end = line_end(slide, start.at, at, scale, modifiers.shift);
+                Some(Dragged::Line {
+                    path: wire::path(self.line.as_deref().unwrap_or(""), &start, &end),
+                    sites: end.sites,
                 })
             }
             Drag::Marquee { from, .. } => Some(Dragged::Marquee(spanned(*from, at))),
@@ -429,10 +464,7 @@ impl EditState {
                 if at == from {
                     return None;
                 }
-                let to = match attach(slide, &key, at, scale) {
-                    (_, Some((owner, index)), _) => Attach::Site { key: owner, index },
-                    (p, None, _) => Attach::Point { x: p.x, y: p.y },
-                };
+                let to = attach(slide, Some(&key), at, scale).attach();
                 Some(Intent::Connect { key, end, to })
             }
             Drag::Marquee { from, kept } => {
@@ -470,6 +502,16 @@ impl EditState {
                     false => (at.0, from.0),
                 };
                 (at != was).then_some(Intent::MoveGuide { index, at })
+            }
+            Drag::Line { from } => {
+                self.armed = false;
+                let far = libm::hypot(at.0 - from.0, at.1 - from.1) * scale;
+                let start = attach(slide, None, from, scale);
+                let end = line_end(slide, start.at, at, scale, modifiers.shift);
+                Some(Intent::DrawLine {
+                    from: start.attach(),
+                    to: (far >= DRAW_CLICK).then(|| end.attach()),
+                })
             }
             Drag::Draw { from } => {
                 self.armed = false;
@@ -553,12 +595,15 @@ impl EditState {
 
     /// The tip the drag in progress shows with the pointer at the slide point `at`: the pressed
     /// element's place for a move (the first moved when the press was on none), the frame's
-    /// size for a resize, the angle for a turn; none for any other drag.
+    /// size for a resize, the angle for a turn, the length of a straight line being drawn and the
+    /// width and height between the ends of any other connector, the slide shown at `scale`
+    /// screen points a slide px; none for any other drag.
     #[must_use]
     pub fn drag_tip(
         &self,
         slide: &dyn Answers,
         at: (f64, f64),
+        scale: f64,
         modifiers: Modifiers,
     ) -> Option<DragTip> {
         match self.drag.as_ref()? {
@@ -599,6 +644,28 @@ impl EditState {
                     point(at),
                     modifiers.shift,
                 )?))
+            }
+            Drag::Line { from } => {
+                let start = attach(slide, None, *from, scale).at;
+                let end = line_end(slide, start, at, scale, modifiers.shift).at;
+                let bent = self
+                    .line
+                    .as_deref()
+                    .is_some_and(|preset| routed_family(preset).is_some());
+                Some(match bent {
+                    true => between(start, end),
+                    false => DragTip::Length(libm::hypot(end.x - start.x, end.y - start.y)),
+                })
+            }
+            Drag::End { key, end, .. } => {
+                let fixed = end_point(
+                    slide.element(key)?,
+                    match end {
+                        End::Start => End::End,
+                        End::End => End::Start,
+                    },
+                );
+                Some(between(fixed, attach(slide, Some(key), at, scale).at))
             }
             _ => None,
         }
@@ -736,6 +803,14 @@ fn copies(modifiers: Modifiers) -> bool {
     modifiers.alt || (modifiers.ctrl && !modifiers.command)
 }
 
+/// The tip of a connector between `a` and `b`.
+fn between(a: Point, b: Point) -> DragTip {
+    DragTip::Size {
+        width: (b.x - a.x).abs(),
+        height: (b.y - a.y).abs(),
+    }
+}
+
 /// The corner opposite `from` a draw dragged to `at` gives: `at` itself, or with `square` (⇧)
 /// the corner of the square on the longer side, towards `at`.
 fn drawn_corner(from: (f64, f64), at: (f64, f64), square: bool) -> (f64, f64) {
@@ -788,31 +863,5 @@ fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free
     {
         Some(drop) => Moved::Into(Box::new(drop)),
         None => Moved::Out,
-    }
-}
-
-/// Where a connector's end dragged to the slide point `at` would stand: on the nearest
-/// connection site within [`SITE_REACH`] of the element under the point, or at the point;
-/// the site it attaches to, and every site of that element.
-fn attach(
-    slide: &dyn Answers,
-    key: &NodeKey,
-    at: (f64, f64),
-    scale: f64,
-) -> (Point, Option<(NodeKey, usize)>, Vec<Point>) {
-    let p = point(at);
-    let Some((owner, sites)) = slide.sites_at(at.0, at.1, scale, key) else {
-        return (p, None, Vec::new());
-    };
-    let reach = if scale > 0.0 { SITE_REACH / scale } else { 0.0 };
-    let near = sites
-        .iter()
-        .map(|s| (s, libm::hypot(s.at.x - p.x, s.at.y - p.y)))
-        .filter(|(_, d)| *d <= reach)
-        .min_by(|a, b| a.1.total_cmp(&b.1));
-    let points = sites.iter().map(|s| s.at).collect();
-    match near {
-        Some((s, _)) => (s.at, Some((owner, s.index)), points),
-        None => (p, None, points),
     }
 }

@@ -660,6 +660,22 @@ pub(crate) fn record(
     })
 }
 
+/// The outline the preset `name` draws with the adjust values `adjust` in the frame `frame` of the
+/// page, flattened in page px: what a connector being drawn previews. Nothing for a name that is
+/// no preset.
+#[must_use]
+pub fn preset_outline(
+    name: &str,
+    adjust: &BTreeMap<String, f64>,
+    frame: &ElementFrame,
+) -> Vec<OutlinePart> {
+    let Some(definition) = preset(name) else {
+        return Vec::new();
+    };
+    let geometry = Geometry::defined(definition, adjust.clone());
+    outline(Some(&geometry), frame.width, frame.height, frame.affine())
+}
+
 /// The geometry's paths at `w` by `h`, mapped by `at` and flattened; the box for no geometry.
 fn outline(geometry: Option<&Geometry>, w: f64, h: f64, at: Affine) -> Vec<OutlinePart> {
     let parts = match geometry.map(|g| g.parts(w, h)) {

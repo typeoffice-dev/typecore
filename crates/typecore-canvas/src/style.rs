@@ -26,16 +26,21 @@ pub struct OverlayStyle {
     pub painted: bool,
     /// The selection's boxes, the words' frame, handle outlines, a drag's marks.
     pub accent: Color32,
-    /// The outline of elements wholly off the page, connection sites, adjust handles' outlines.
+    /// The outline of elements wholly off the page, adjust handles' outlines.
     pub muted: Color32,
     /// The caret and an input method's composition underline.
     pub ink: Color32,
     /// The cells a drop would take where another item stands.
     pub taken: Color32,
-    /// The fill of resize, rotation, connector-end handles and connection sites.
+    /// The fill of resize, rotation and connector-end handles.
     pub handle_fill: Color32,
     /// The fill of adjust handles.
     pub adjust_fill: Color32,
+    /// The fill and the edge of a connector's end glued to a connection site, and of the sites a
+    /// connector's end can take, drawn see-through by `site_alpha` (0 clear to 255 opaque).
+    pub site_fill: Color32,
+    pub site_edge: Color32,
+    pub site_alpha: u8,
     /// How see-through the moved pictures of a drag are drawn (0 clear to 255 opaque).
     pub ghost_alpha: u8,
     /// How strongly the accent fills the selected words, a marquee and free cells (0 to 1).
@@ -106,6 +111,10 @@ impl Default for OverlayStyle {
             taken: Color32::from_rgb(0xf5, 0x7c, 0x00),
             handle_fill: Color32::WHITE,
             adjust_fill: Color32::from_rgb(0xff, 0xd5, 0x00),
+            // PowerPoint 16.114's connection sites and glued ends (measured).
+            site_fill: Color32::from_rgb(0xcd, 0xed, 0x98),
+            site_edge: Color32::from_rgb(0x57, 0x68, 0x4b),
+            site_alpha: 0x99,
             ghost_alpha: 0xb0,
             selection_fill: 0.3,
             marquee_fill: 0.12,
@@ -116,7 +125,7 @@ impl Default for OverlayStyle {
             dash: (4.0, 3.0),
             handle_size: 7.0,
             handle_shape: HandleShape::Mixed,
-            site_radius: 3.0,
+            site_radius: 4.0,
             linked_variable: Color32::from_rgb(0x6d, 0x28, 0xd9),
             linked_data: Color32::from_rgb(0x15, 0x80, 0x3d),
             linked_computed: Color32::from_rgb(0x6b, 0x6b, 0x6b),

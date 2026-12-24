@@ -29,7 +29,7 @@ use crate::drawn::{Ahead, picture_scale, pixels};
 use crate::edit::{Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, top_level};
 use crate::error::CanvasError;
 use crate::group_frame::{FrameHold, GroupFrame};
-use crate::handle::{Handle, frame_corners, handles, picture_handles};
+use crate::handle::{End, Handle, frame_corners, handles, picture_handles};
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::layout_marks::{self, LayoutLabels, LayoutMark};
@@ -313,8 +313,10 @@ pub struct Overlay {
     /// The caret of the words being edited, drawn or not (a selection hides it): where an
     /// input method places its candidates.
     pub ime_caret: Option<[Pos2; 2]>,
-    /// A dragged connector: from its end left alone to where the dragged end would stand.
-    pub connector: Option<[Pos2; 2]>,
+    /// The path of a connector being drawn, or of one whose end is dragged; empty without one.
+    pub connector: Vec<Pos2>,
+    /// Which ends of the selected connector are glued to a connection site, the start first.
+    pub glued: [bool; 2],
     /// The connection sites of the element under a dragged connector end.
     pub sites: Vec<Pos2>,
     /// The frame of the layout container a drop would go into.
@@ -339,6 +341,19 @@ pub struct Overlay {
     pub preview: Option<PreviewMarks>,
     /// The edge and the crop handles of the picture being cropped.
     pub crop: Option<CropMarks>,
+}
+
+/// The place of `end` in a pair, the start first.
+fn end_place(end: End) -> usize {
+    match end {
+        End::Start => 0,
+        End::End => 1,
+    }
+}
+
+/// `color` drawn with the opacity `alpha`.
+fn see_through(color: Color32, alpha: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha)
 }
 
 impl Overlay {
@@ -373,10 +388,13 @@ impl Overlay {
                 overlay.drawn = Some(t.rect_to_screen(*r));
                 &[]
             }
-            Some(Dragged::End {
-                fixed, to, sites, ..
-            }) => {
-                overlay.connector = Some([screen(*fixed), screen(*to)]);
+            Some(Dragged::End { path, sites, .. }) => {
+                overlay.connector = path.iter().map(|p| screen(*p)).collect();
+                overlay.sites = sites.iter().map(|p| screen(*p)).collect();
+                &[]
+            }
+            Some(Dragged::Line { path, sites }) => {
+                overlay.connector = path.iter().map(|p| screen(*p)).collect();
                 overlay.sites = sites.iter().map(|p| screen(*p)).collect();
                 &[]
             }
@@ -462,6 +480,12 @@ impl Overlay {
         {
             let m = map_of(key);
             let scale = f64::from(t.scale);
+            overlay.glued = e.glue.map(|glue| glue.is_some());
+            if let (Some(Drag::End { end, .. }), Some(Dragged::End { glued, .. })) =
+                (&edit.drag, dragged)
+            {
+                overlay.glued[end_place(*end)] = *glued;
+            }
             overlay.handles = handles(e, scale)
                 .into_iter()
                 .map(|(h, p)| {
@@ -697,15 +721,15 @@ impl Overlay {
                 false => Shape::line(points.clone(), line),
             });
         }
-        if let Some([a, b]) = self.connector {
-            painter.line_segment([a, b], line);
+        if !self.connector.is_empty() {
+            painter.add(Shape::line(self.connector.clone(), line));
         }
         for p in &self.sites {
             painter.circle(
                 *p,
                 style.site_radius,
-                style.handle_fill,
-                Stroke::new(style.stroke, grey),
+                see_through(style.site_fill, style.site_alpha),
+                Stroke::new(style.stroke, see_through(style.site_edge, style.site_alpha)),
             );
         }
         let group = self.group.iter().flat_map(|g| &g.handles);
@@ -718,6 +742,9 @@ impl Overlay {
             let (fill, outline) = match h {
                 Handle::Adjust(_) => (style.adjust_fill, grey),
                 Handle::Picture(_) => (style.handle_fill, grey),
+                Handle::End(end) if self.glued[end_place(*end)] => {
+                    (style.site_fill, style.site_edge)
+                }
                 _ => (style.handle_fill, accent),
             };
             let stroke = Stroke::new(style.stroke, outline);
@@ -1709,7 +1736,9 @@ where
                     let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
                     view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
                     let tip = state.tip_labels.as_ref().and_then(|labels| {
-                        let tip = state.edit.drag_tip(&slide, t.to_page(p), modifiers)?;
+                        let tip = state
+                            .edit
+                            .drag_tip(&slide, t.to_page(p), zoomed, modifiers)?;
                         Some((tip, labels))
                     });
                     if let Some((tip, labels)) = tip {

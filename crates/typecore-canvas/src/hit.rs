@@ -165,17 +165,17 @@ pub trait Answers {
     }
 
     /// The topmost element other than `except` the page point `(x, y)` lands on, with its
-    /// connection sites: where a connector's dragged end can attach.
+    /// connection sites: where a connector's end can attach.
     fn sites_at(
         &self,
         x: f64,
         y: f64,
         scale: f64,
-        except: &NodeKey,
+        except: Option<&NodeKey>,
     ) -> Option<(NodeKey, Vec<PlacedSite>)> {
         let hit = hits(self.elements(), x, y, &hit_rule(scale))
             .into_iter()
-            .find(|h| h.element.key != except.as_str())?;
+            .find(|h| except.is_none_or(|key| h.element.key != key.as_str()))?;
         let key = NodeKey::new(hit.element.key.as_str()).ok()?;
         Some((key, hit.element.connection_sites()))
     }
@@ -269,7 +269,7 @@ impl Answers for Laid<'_> {
         x: f64,
         y: f64,
         scale: f64,
-        except: &NodeKey,
+        except: Option<&NodeKey>,
     ) -> Option<(NodeKey, Vec<PlacedSite>)> {
         self.drawn.sites_at(x, y, scale, except)
     }

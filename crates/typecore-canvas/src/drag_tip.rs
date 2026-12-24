@@ -1,5 +1,6 @@
-//! The tip edit mode draws beside the pointer while an element is moved, resized or turned:
-//! where it stands (「왼쪽」 · 「위쪽」), how large it is (「너비」 · 「높이」), or its angle. PowerPoint
+//! The tip edit mode draws beside the pointer while an element is moved, resized, turned or
+//! drawn: where it stands (「왼쪽」 · 「위쪽」), how large it is (「너비」 · 「높이」), its angle, or the length of a
+//! straight line being drawn (「길이」). PowerPoint
 //! 16.114 draws it so (measured): a dark box with a lighter edge, values with two decimals in
 //! the ruler's unit, the angle with one, the box 14.5 screen points right of the pointer and
 //! 15 below it (the angle's 15 above). A drop in a layout, whose place the layout decides, says
@@ -26,6 +27,8 @@ pub enum DragTip {
     Size { width: f64, height: f64 },
     /// A turn: the angle, clockwise.
     Angle(f64),
+    /// A straight line being drawn: how long it is.
+    Length(f64),
 }
 
 /// The tip's words and unit, which the owner names in the app's language: `per_px` units a
@@ -36,6 +39,7 @@ pub struct TipLabels {
     pub top: String,
     pub width: String,
     pub height: String,
+    pub length: String,
     pub symbol: String,
     pub per_px: f64,
 }
@@ -78,6 +82,7 @@ impl DragTip {
                 format!("{}: {}", labels.width, length(width)),
                 format!("{}: {}", labels.height, length(height)),
             ],
+            DragTip::Length(v) => vec![format!("{}: {}", labels.length, length(v))],
             DragTip::Angle(degrees) => vec![format!("{:.1}°", degrees.rem_euclid(360.0))],
         }
     }
@@ -147,6 +152,7 @@ mod tests {
             top: "위쪽".into(),
             width: "너비".into(),
             height: "높이".into(),
+            length: "길이".into(),
             symbol: "cm".into(),
             per_px: 2.54 / 96.0,
         }
@@ -169,6 +175,7 @@ mod tests {
 
     #[test]
     fn an_angle_has_one_decimal_within_a_turn() {
+        assert_eq!(DragTip::Length(96.0).lines(&labels()), ["길이: 2.54 cm"]);
         assert_eq!(DragTip::Angle(66.3964).lines(&labels()), ["66.4°"]);
         assert_eq!(DragTip::Angle(-15.0).lines(&labels()), ["345.0°"]);
     }
