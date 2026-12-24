@@ -315,10 +315,17 @@ impl AstEdit {
     }
 }
 
-/// The node at `path` (its text form) in `tree`.
+/// The node at `path` (its text form) in `tree`. A node's path starts with its parent's, so an
+/// element `path` does not lead through is passed over with all it holds: a lookup reads the
+/// siblings along the way, whatever else the document holds.
 pub fn node_at<'n>(tree: &'n Node, path: &str) -> Option<&'n Node> {
-    if tree.path.to_string() == path {
+    let own = tree.path.to_string();
+    if own == path {
         return Some(tree);
+    }
+    let leads_here = |rest: &str| rest.starts_with('/');
+    if !own.is_empty() && !path.strip_prefix(own.as_str()).is_some_and(leads_here) {
+        return None;
     }
     tree.children.iter().find_map(|c| match c {
         Child::Node(n) => node_at(n, path),
@@ -687,4 +694,54 @@ fn tag_imports(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ptr;
+
+    use super::*;
+
+    /// `tree` and every node under it, in document order.
+    fn all<'n>(tree: &'n Node, out: &mut Vec<&'n Node>) {
+        out.push(tree);
+        for child in tree.children.iter() {
+            if let Child::Node(n) = child {
+                all(n, out);
+            }
+        }
+    }
+
+    #[test]
+    fn every_element_is_found_by_its_path() {
+        let page = |key: &str, boxes: usize| {
+            (0..boxes).fold(Node::new("Page").keyed(key), |page, _| {
+                page.child(Node::new("Box").child(Node::new("Text")))
+            })
+        };
+        // Keys that hold what a path is written with, and indexes that start alike.
+        let mut tree = ["a", "a/Box[0]", "a\"]/Box[0]", "ab"]
+            .iter()
+            .fold(Node::new("Deck"), |deck, key| deck.child(page(key, 2)))
+            .child(page("many", 12));
+        tree.assign_paths_reusing();
+        let mut nodes = Vec::new();
+        all(&tree, &mut nodes);
+        assert_eq!(nodes.len(), 1 + 5 + 2 * (4 * 2 + 12));
+        for node in &nodes {
+            let found = node_at(&tree, &node.path.to_string());
+            assert!(found.is_some_and(|n| ptr::eq(n, *node)), "{}", node.path);
+        }
+        assert!(node_at(&tree, "Deck[0]/Page[\"c\"]").is_none());
+        assert!(node_at(&tree, "Deck[0]/Page[\"many\"]/Box[12]").is_none());
+        // What a call draws stands at the call's own path, around what the call was handed.
+        let call = node_at(&tree, "Deck[0]/Page[\"ab\"]/Box[1]").expect("the box");
+        let mut drawn = Node::new("Group").child(call.clone());
+        drawn.path = call.path.clone();
+        let text = format!("{}/Text[0]", call.path);
+        assert_eq!(
+            node_at(&drawn, &text).map(|n| n.component.as_str()),
+            Some("Text")
+        );
+    }
 }
