@@ -4,8 +4,8 @@
 use egui::emath::GuiRounding;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    CornerRadius, FontFamily, FontId, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
+    CornerRadius, FontFamily, FontId, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::{Args, Localizer, ScreenText};
 
@@ -276,6 +276,10 @@ impl<'a> MessageBar<'a> {
             .round();
         let bar = Rect::from_min_size(top, vec2(width, height));
         let response = ui.allocate_rect(bar, Sense::hover());
+        // The buttons take their ids from the bar's own, not from the widgets counted before it:
+        // a press whose release comes after those widgets changed still lands.
+        let scope = ui.scope_id().with(("message bar", self.text.as_str()));
+        let mut inner = ui.new_child(UiBuilder::new().scope_id(scope).max_rect(bar));
         // On whole pixels, as a filled rectangle is, so the straight edges stay sharp.
         let shape = bar.round_to_pixels(ui.ctx().pixels_per_point());
         ui.painter().add(Shape::convex_polygon(
@@ -331,7 +335,7 @@ impl<'a> MessageBar<'a> {
         let mut action = None;
         for (index, (button, size)) in buttons.into_iter().zip(sizes).enumerate() {
             let rect = Rect::from_min_size(pos2(x, row_middle - size.y / 2.0), size);
-            if ui.put(rect, button).clicked() {
+            if inner.put(rect, button).clicked() {
                 action = Some(index);
             }
             x += size.x + GAP;
@@ -347,8 +351,8 @@ impl<'a> MessageBar<'a> {
                 vec2(close_side, close_side),
             );
             let close_name = self.l10n.text(keys::LOOK_MESSAGE_CLOSE);
-            let close = ui
-                .interact(rect, response.id.with("close"), Sense::click())
+            let close = inner
+                .interact(rect, scope.with("close"), Sense::click())
                 .on_hover_text(close_name.as_str());
             self.look.paint_icon(
                 ui,
