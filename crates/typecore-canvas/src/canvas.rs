@@ -40,6 +40,7 @@ use crate::more_marks;
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
 use crate::place::{Held, Mark, PageLayout};
+use crate::point_marks::{self, PointMarks};
 use crate::pointed::{Pointed, lands};
 use crate::pointer_icon::{self, Under};
 use crate::presses::Presses;
@@ -379,7 +380,8 @@ pub struct Overlay {
     pub cells_held: Option<CellsHeld>,
     /// The cells among them other items hold, which an item drawn over them cannot cover.
     pub cells_met: Vec<Rect>,
-    /// The outline an adjust drag would leave, path by path, and whether each path closes.
+    /// The outline an adjust drag would leave, or that of a path being drawn, path by path, and
+    /// whether each path closes.
     pub adjusted: Vec<(Vec<Pos2>, bool)>,
     /// The marks of the slide's linked text.
     pub linked: Vec<LinkedMark>,
@@ -391,6 +393,9 @@ pub struct Overlay {
     pub preview: Option<PreviewMarks>,
     /// The edge and the crop handles of the picture being cropped.
     pub crop: Option<CropMarks>,
+    /// The path whose points are edited, its vertices and handles; the element's box, its own
+    /// handles and the frame of its group are not drawn then.
+    pub points: Option<PointMarks>,
     /// What the mark under the pointer says more of, of a layout short of room or of the tracks
     /// of a grid: the box it is drawn in and its lines.
     pub mark_note: Option<(Rect, Vec<String>)>,
@@ -472,6 +477,7 @@ impl Overlay {
                 }
                 maps
             }
+            Some(Dragged::Points { .. }) => &[],
             Some(Dragged::Adjust { outline, .. }) => {
                 overlay.adjusted = outline
                     .iter()
@@ -503,13 +509,19 @@ impl Overlay {
                 .find(|(k, _)| k == key)
                 .map_or(Affine::IDENTITY, |(_, m)| *m)
         };
-        // Crop mode draws the picture's edge and its handles in place of the selected box's.
+        // Crop mode draws the picture's edge and its handles in place of the selected box's, and
+        // point editing the path, its vertices and their handles.
         let cropped = edit.crop_element(slide);
         overlay.crop = cropped.as_ref().map(|e| CropMarks::of(e, t));
+        overlay.points = edit
+            .points
+            .as_ref()
+            .and_then(|p| point_marks::marks(p, dragged, HANDLE_SIZE, &screen));
+        let alone = cropped.is_some() || edit.points.is_some();
+        let framed: &[NodeKey] = if alone { &[] } else { &edit.selected };
         // A box being sized is drawn as it would be alone: its contents are laid out anew then.
-        if overlay.sized.is_none() && cropped.is_none() {
-            overlay.outlines = edit
-                .selected
+        if overlay.sized.is_none() {
+            overlay.outlines = framed
                 .iter()
                 .filter_map(|key| {
                     let m = map_of(key);
@@ -517,11 +529,11 @@ impl Overlay {
                 })
                 .collect();
         }
-        // Beside a picture being cropped the frame of its group takes no press: one outside the
-        // picture ends crop mode.
-        overlay.group = match cropped {
-            Some(_) => None,
-            None => GroupFrame::of(edit, slide, t),
+        // Beside a picture being cropped or a path whose points are edited the frame of the group
+        // takes no press: one outside them ends the mode.
+        overlay.group = match alone {
+            true => None,
+            false => GroupFrame::of(edit, slide, t),
         };
         let words = edit.editing.as_ref();
         // A cell's words are framed by the cell, a shape's by the shape.
@@ -562,7 +574,7 @@ impl Overlay {
                 .into_iter()
                 .map(|(h, p)| (h, square(p)))
                 .collect();
-        } else if let ([key], None) = (edit.selected.as_slice(), overlay.sized)
+        } else if let ([key], None) = (framed, overlay.sized)
             && let Some(e) = slide
                 .element(key)
                 .filter(|e| words.is_none() || !e.cells.is_empty())
@@ -580,11 +592,7 @@ impl Overlay {
                 .into_iter()
                 .map(|(h, p)| {
                     let p = match (h, dragged) {
-                        (Handle::Adjust(i), Some(Dragged::Adjust { index, at, .. }))
-                            if i == *index =>
-                        {
-                            *at
-                        }
+                        (h, Some(Dragged::Adjust { handle, at, .. })) if h == *handle => *at,
                         (Handle::End(end), Some(Dragged::End { to, .. }))
                             if matches!(&edit.drag, Some(Drag::End { end: e, .. }) if *e == end) =>
                         {
@@ -606,7 +614,7 @@ impl Overlay {
                     let m = map_of(key);
                     handles(e, scale)
                         .into_iter()
-                        .filter(|(h, _)| !matches!(h, Handle::Adjust(_)))
+                        .filter(|(h, _)| !matches!(h, Handle::Adjust(_) | Handle::Warp(_)))
                         .map(move |(h, p)| (key.clone(), h, m.apply(p)))
                 })
                 .map(|(key, h, p)| (key, h, square(p)))
@@ -731,8 +739,9 @@ impl Overlay {
         let several = self.several.iter_mut().map(|(_, _, r)| r);
         let single = self.handles.iter_mut().chain(group).map(|(_, r)| r);
         for r in single.chain(several) {
-            *r = Rect::from_center_size(r.center(), egui::vec2(size, size));
+            *r = Rect::from_center_size(r.center(), Vec2::splat(size));
         }
+        self.points = self.points.map(|p| p.with_size(size));
         self
     }
 
@@ -886,7 +895,7 @@ impl Overlay {
             .chain(several)
         {
             let (fill, outline) = match h {
-                Handle::Adjust(_) => (style.adjust_fill, grey),
+                Handle::Adjust(_) | Handle::Warp(_) => (style.adjust_fill, grey),
                 Handle::Picture(_) => (style.handle_fill, grey),
                 Handle::End(end) if self.glued[end_place(*end)] => {
                     (style.site_fill, style.site_edge)
@@ -913,6 +922,9 @@ impl Overlay {
         }
         if let Some(crop) = &self.crop {
             crop.paint(painter, style);
+        }
+        if let Some(points) = &self.points {
+            points.paint(painter, style);
         }
         for ([a, b], active) in &self.composition {
             let width = if *active {
@@ -1532,10 +1544,11 @@ where
         });
 
         let handle_size = state.overlay_style.handle_size;
-        // A press reads what it lands near by the scale of the page it lands on.
+        // A press measures its reach at the scale and the size the slide is drawn at now.
         state.edit.scale = zoomed;
         state.edit.size = size;
         state.edit.hold_cells(&self.laid(&drawn));
+        state.edit.follow_points(&self.laid(&drawn));
         // What stands selected and the layouts' marks, as the first press finds them.
         let before = self.shown(state, &self.laid(&drawn), (&t, &painter));
         // A draw armed comes before every mark of a layout.
@@ -1624,25 +1637,12 @@ where
             out.intents
                 .extend(on.filter(|on| *on == held).and_then(Headed::asked));
         }
-        // The owner asked for the words, answered as the key that does the same, or in words
-        // mode, where no element stands selected, as an accessibility press; or it asked for the
-        // rows, the columns or the whole of a table.
+        // What a menu row or a command asked of the words, of the points or of the table worked in.
+        // In words mode no element stands selected, so entering the words is an accessibility press.
         if let Some(asked) = state.edit.asked.take() {
-            let mut press = |key: Key| {
-                let event = Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: Modifiers::NONE,
-                };
-                state.edit.event(&event, slide, |k| drawn.holds_text(k))
-            };
             let done = match asked {
                 Asked::EnterWords if words_only => state.edit.words_access_press(slide),
-                Asked::EnterWords => press(Key::Enter),
-                Asked::LeaveWords => press(Key::Escape),
-                Asked::Choose(whole) => state.edit.choose_whole(slide, whole),
+                asked => state.edit.answer(asked, slide, |k| drawn.holds_text(k)),
             };
             out.intents.extend(done);
             out.response.request_focus();
@@ -1766,6 +1766,17 @@ where
         };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
+        if let Some(drawing) = &state.edit.drawing {
+            let line = |(points, closed): (Vec<Point>, bool)| {
+                let points = points.iter().map(|p| t.to_screen(p.x, p.y)).collect();
+                (points, closed)
+            };
+            out.overlay.adjusted = drawing
+                .outline(at.map(|p| t.to_page(p)))
+                .into_iter()
+                .map(line)
+                .collect();
+        }
         out.overlay.layouts = self.layouts_marked(state, &slide, dragged.as_ref(), (&t, &painter));
         let resting = pointer.filter(|_| state.edit.drag.is_none());
         track_marks::rest(&mut out.overlay.layouts, resting, state.track_open.as_ref());
@@ -1792,11 +1803,13 @@ where
                 .or_else(|| more_marks::note(layouts, p, &painter, style))
                 .or_else(|| track_marks::note(layouts, p, &painter, style))
         });
-        // Over a table what a press there takes, where no handle and no mark of a layout is.
-        let spot = pointer
+        // Over a table what a press there takes, where no handle and no mark of a layout is; the
+        // path whose points are edited takes a press before all of them.
+        let beside = pointer.filter(|p| !state.edit.on_path(t.to_page(*p)));
+        let spot = beside
             .filter(|p| out.overlay.pressed_at(*p).is_none())
             .and_then(|p| state.edit.pointer_shape(&slide, t.to_page(p), zoomed));
-        let icon = pointer_icon::of(&state.edit, &slide, &out.overlay, pointer).or(spot);
+        let icon = pointer_icon::of(&state.edit, &slide, &out.overlay, beside).or(spot);
         if let Some(icon) = icon.filter(|_| !words_only && !armed) {
             ui.ctx().set_cursor_icon(icon);
         }

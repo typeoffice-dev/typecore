@@ -110,6 +110,7 @@ impl EditState {
     /// is a picture that may be cropped is the owner's to know.
     pub fn start_crop(&mut self) {
         self.stop_draw();
+        self.end_points();
         self.picking = None;
         let [key] = self.selected.as_slice() else {
             return;

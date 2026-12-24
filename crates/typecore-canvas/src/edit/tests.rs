@@ -11,7 +11,7 @@ use crate::view_lines::Guide;
 
 /// A slide of boxes alone: no edit geometry and no words, what a unit test can build. The
 /// press lands on the smallest box around the point.
-struct Boxes(Vec<ElementBox>);
+pub(super) struct Boxes(pub(super) Vec<ElementBox>);
 
 impl Answers for Boxes {
     fn boxes(&self) -> &[ElementBox] {
@@ -683,6 +683,50 @@ fn escape_and_another_selection_end_the_place_asked_for() {
     assert_eq!((s.picks(), s.armed), (false, true));
     s.start_pick();
     assert_eq!((s.picks(), s.armed), (true, false));
+}
+
+/// A mode that takes the presses on the slide: its name, what starts it and whether it is on.
+type Mode = (&'static str, fn(&mut EditState), fn(&EditState) -> bool);
+
+const MODES: [Mode; 6] = [
+    ("a shape drawn", EditState::start_draw, |s| {
+        s.armed && s.line.is_none() && s.drawing.is_none()
+    }),
+    (
+        "a line drawn",
+        |s| s.start_line("line"),
+        |s| s.armed && s.line.is_some(),
+    ),
+    (
+        "a path drawn",
+        |s| s.start_path(PathTool::Curve),
+        |s| s.drawing.is_some(),
+    ),
+    ("a place asked for", EditState::start_pick, EditState::picks),
+    ("a crop", EditState::start_crop, EditState::crops),
+    (
+        "points edited",
+        |s| assert!(s.start_points()),
+        |s| s.points.is_some(),
+    ),
+];
+
+#[test]
+fn a_mode_started_ends_the_one_that_was_on() {
+    for (first, start_first, _) in MODES {
+        for (second, start_second, _) in MODES {
+            let mut s = EditState {
+                selected: keys(&["p"]),
+                ..Default::default()
+            };
+            start_first(&mut s);
+            start_second(&mut s);
+            let on = MODES.iter().filter(|(_, _, is_on)| is_on(&s));
+            let on: Vec<_> = on.map(|(name, _, _)| *name).collect();
+            assert_eq!(on, [second], "{second} after {first}");
+            assert_eq!(s.selected, keys(&["p"]), "{second} after {first}");
+        }
+    }
 }
 
 /// A secondary press at `at` on `slide`, landing where the slide says.

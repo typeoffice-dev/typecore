@@ -8,7 +8,7 @@ use egui::{Modifiers, Painter, PointerButton, Pos2, Rect, Ui};
 
 use super::{Canvas, CanvasOutput, Mode, Overlay, PageState};
 use crate::drawn::PageStore;
-use crate::edit::{Drag, Dragged, EditState, Intent};
+use crate::edit::{Drag, Dragged, EditState, Intent, Screen};
 use crate::error::CanvasError;
 use crate::hit::{Answers, Laid, Target};
 use crate::layout_marks::{self, LayoutMark, LayoutsShown, Marked};
@@ -19,13 +19,10 @@ use crate::surface::Surface;
 use crate::track_marks::Headed;
 use crate::transform::PageTransform;
 
-/// The mark of a layout a press at `p` takes, of what is `shown` with a draw `armed` or not: a draw
-/// armed comes before every one.
-fn marked(shown: &Overlay, armed: bool, p: Pos2) -> Option<Marked> {
-    match shown.pressed_at(p).filter(|_| !armed) {
-        Some(Under::Mark(mark)) => Some(mark),
-        _ => None,
-    }
+/// What of `shown` a press at the screen point `p`, the page point `at`, takes: the path whose
+/// points are edited comes before all of it.
+fn taken(edit: &EditState, shown: &Overlay, (p, at): (Pos2, (f64, f64))) -> Option<Under> {
+    shown.pressed_at(p).filter(|_| !edit.on_path(at))
 }
 
 impl<P, C> Canvas<'_, P, C>
@@ -91,6 +88,10 @@ where
     ) -> Result<bool, CanvasError> {
         let words_only = self.mode == Mode::Words;
         let zoomed = f64::from(t.scale);
+        state.edit.path_on(Screen {
+            scale: zoomed,
+            density: f64::from(ui.ctx().pixels_per_point()),
+        });
         let mut counted = state.presses.of_frame(ui);
         let mut pressed = false;
         for event in Pointed::of_frame(ui) {
@@ -120,23 +121,27 @@ where
                     let (x, y) = t.to_page(at);
                     let target = slide.target(x, y, zoomed);
                     let shown = self.shown(state, &slide, (t, painter));
-                    out.intents
-                        .extend(match marked(&shown, state.edit.armed, at) {
-                            Some(
-                                Marked::Tag(layout)
-                                | Marked::Padding(layout, _)
-                                | Marked::Gap(layout, _),
-                            ) => state.edit.press_layout(layout),
-                            Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
-                            Some(Marked::More(_)) => Vec::new(),
-                            Some(Marked::Headed(headed)) => {
-                                if let Headed::Head(pressed) = headed {
-                                    out.track = Some(pressed);
-                                }
-                                Vec::new()
+                    // The mark of a layout the press takes; a draw armed comes before every one.
+                    let mark = match taken(&state.edit, &shown, (at, (x, y))) {
+                        Some(Under::Mark(mark)) if !state.edit.armed => Some(mark),
+                        _ => None,
+                    };
+                    out.intents.extend(match mark {
+                        Some(
+                            Marked::Tag(layout)
+                            | Marked::Padding(layout, _)
+                            | Marked::Gap(layout, _),
+                        ) => state.edit.press_layout(layout),
+                        Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
+                        Some(Marked::More(_)) => Vec::new(),
+                        Some(Marked::Headed(headed)) => {
+                            if let Headed::Head(pressed) = headed {
+                                out.track = Some(pressed);
                             }
-                            None => state.edit.context_press(&slide, target, (x, y)),
-                        });
+                            Vec::new()
+                        }
+                        None => state.edit.context_press(&slide, target, (x, y)),
+                    });
                 }
                 Pointed::Press { button, .. } => counted.pass(button),
                 Pointed::Move(at) => {
@@ -145,6 +150,7 @@ where
                         .extend(self.drag_on(state, &slide, t, at, modifiers));
                 }
                 Pointed::Release(at) => {
+                    out.intents.extend(state.edit.path_release(t.to_page(at)));
                     // What the caller drags in is dropped on the page alone; a drag that began on
                     // it ends wherever the pointer is let go.
                     let ends = match state.edit.drag {
@@ -167,7 +173,7 @@ where
     }
 
     /// Carries a drag on to the screen point `at` with `modifiers` held: the words or the cells it
-    /// selects, or what it crops.
+    /// selects, what it crops, or the path it draws.
     pub(super) fn drag_on(
         &self,
         state: &mut PageState<C>,
@@ -185,6 +191,7 @@ where
             Mode::View | Mode::Read | Mode::Edit => state.edit.drag_text(slide, at),
         };
         state.edit.drag_crop(slide, at, modifiers);
+        state.edit.path_drag(at);
         out
     }
 
@@ -197,6 +204,9 @@ where
         (at, modifiers, count): (Pos2, Modifiers, u32),
     ) -> Vec<Intent> {
         let (x, y) = t.to_page(at);
+        if state.edit.drawing.is_some() {
+            return state.edit.path_press((x, y), count > 1);
+        }
         let target = slide.target(x, y, f64::from(t.scale));
         let armed = state.edit.armed;
         let mut out = Vec::new();
@@ -204,7 +214,7 @@ where
             out.extend(state.edit.words_press(slide, target, (x, y), modifiers));
         } else {
             let shown = self.shown(state, slide, (t, painter));
-            let under = shown.pressed_at(at);
+            let under = taken(&state.edit, &shown, (at, (x, y)));
             // A press while elements are selected that found no handle: where it landed, how
             // many elements were selected and how many handles were drawn, for the app's log.
             if matches!(under, None | Some(Under::Mark(_))) && !shown.outlines.is_empty() {

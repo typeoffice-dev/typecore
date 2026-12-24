@@ -1,20 +1,21 @@
 //! The handles of the one element selected and what a drag of one leaves: the sides and
-//! corners of its turned box, the rotation handle above it, its yellow adjust handles and a
-//! connector's two ends.
+//! corners of its turned box, the rotation handle above it, its yellow adjust handles, those of
+//! the warp its words are bent by and a connector's two ends.
 //!
 //! Where each handle stands is read off the element's edit geometry
 //! (`typecore_render::boxes::edit::ElementGeometry`): its corners, its rotation handle, its
 //! adjust handles and its box's map to the page. A drag adds the pointer's movement to those
 //! answers: a side moves in the box's own axes, so a turned box keeps its opposite side where
 //! it is; a turn is the angle the pointer swept about the box's centre, in the space the frame
-//! is stated in; an adjust handle's values are `ElementGeometry::adjust_to`'s.
+//! is stated in; an adjust handle's values are `ElementGeometry::adjust_to`'s, a warp's
+//! `ElementGeometry::warp_adjust_to`'s.
 //!
 //! An element offers no handle for an operation its locks forbid or its kept content does not
 //! take: `noResize` takes its sides and a
 //! connector's ends, `noChangeAspect` its middle sides (a corner then keeps the box's
-//! proportions), `noRot` its rotation handle and `noAdjustHandles` its adjust handles; an
-//! element holding content kept as written (`ElementGeometry::preserved`) is only moved and
-//! resized, so it has neither a rotation handle nor adjust handles.
+//! proportions), `noRot` its rotation handle and `noAdjustHandles` its adjust handles and its
+//! text warp's; an element holding content kept as written (`ElementGeometry::preserved`) is
+//! only moved and resized, so it has neither a rotation handle nor adjust handles.
 
 use std::collections::BTreeMap;
 
@@ -168,6 +169,9 @@ pub enum Handle {
     Rotate,
     /// Its geometry's adjust handle at this index: a drag sets its adjust values.
     Adjust(usize),
+    /// The adjust handle at this index of the warp its words are bent by: a drag sets the
+    /// warp's adjust values.
+    Warp(usize),
     /// An end of a connector: a drag moves it, onto a connection site or anywhere.
     End(End),
     /// In crop mode, a crop handle on a side or a corner of the picture's frame: a drag moves
@@ -221,6 +225,11 @@ pub fn handles(e: &ElementGeometry, scale: f64) -> Vec<(Handle, Point)> {
             e.adjust_handles()
                 .into_iter()
                 .map(|h| (Handle::Adjust(h.index), h.at)),
+        );
+        out.extend(
+            e.warp_handles()
+                .into_iter()
+                .map(|h| (Handle::Warp(h.index), h.at)),
         );
     }
     out
@@ -558,6 +567,26 @@ pub fn adjusted(
     moved.adjust = values.clone();
     let at = moved
         .adjust_handles()
+        .into_iter()
+        .find(|h| h.index == index)?
+        .at;
+    Some((at, values))
+}
+
+/// Where the handle `index` of `e`'s text warp stands when dragged to the page point `to`, and
+/// the adjust values it sets there (`ElementGeometry::warp_adjust_to`, which holds each value in
+/// its range).
+#[must_use]
+pub fn warped(
+    e: &ElementGeometry,
+    index: usize,
+    to: Point,
+) -> Option<(Point, BTreeMap<String, f64>)> {
+    let values = e.warp_adjust_to(index, to)?;
+    let mut moved = e.clone();
+    moved.warp.as_mut()?.adjust = values.clone();
+    let at = moved
+        .warp_handles()
         .into_iter()
         .find(|h| h.index == index)?
         .at;

@@ -30,6 +30,7 @@ pub mod more_marks;
 pub mod owner_keys;
 pub mod page;
 pub mod place;
+pub mod point_marks;
 pub mod pointed;
 mod pointer_icon;
 mod presses;
@@ -56,11 +57,12 @@ pub use drag_tip::{DragTip, DragWords, Dragging, TipLabels, TipWords};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
     Asked, Attach, Cells, ChangedText, Composer, Composition, CropPart, Cropped, Cropping, Drag,
-    Dragged, Edge, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
-    Joining, Leaving, LinkKind, LinkedText, Measure, NewGap, NewPadding, NewSize, NewSpan,
-    NewTracks, PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH,
-    Settled, SmartLine, StandIn, Steps, Still, Stop, TrackChange, Trigger, UNSETTLED_LIMIT,
-    Unsettled, UnsettledEdits, Whole, Words, trigger_of,
+    Dragged, Drawing, Edge, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid,
+    HeldRelease, Intent, Joining, Leaving, LinkKind, LinkedText, Measure, NewGap, NewPadding,
+    NewSize, NewSpan, NewTracks, PATH_CLOSES, PathTool, PointEdit, PointPart, Points, PressedText,
+    Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn,
+    Steps, Still, Stop, TrackChange, Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Whole,
+    Words, takes_points, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
@@ -82,6 +84,7 @@ pub use place::{
     Carried, CellMark, Drop, Gap, Held, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place,
     Rest, Shortened, Track,
 };
+pub use point_marks::PointMarks;
 pub use reading::Reading;
 pub use room_marks::{Lack, RoomMark, RoomPressed};
 pub use scene::{Prepared, Scene};

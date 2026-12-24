@@ -8,7 +8,7 @@ use std::slice;
 use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
 use typecore_layout::Axis;
-use typecore_model::geometry::routed_family;
+use typecore_model::geometry::{EditPath, NodeRef, routed_family};
 use typecore_render::boxes::edit::{
     ElementFrame, ElementGeometry, OutlinePart, TableLine, TableSpot,
 };
@@ -24,12 +24,13 @@ use super::spans::NewSpan;
 use super::tracks::NewTracks;
 use super::wire::{self, attach, line_end, standing};
 use super::{
-    DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, inside, join, linked, locks, point,
-    spanned, top_level, turnable,
+    DRAW_CLICK, EditState, End, HeldRelease, Intent, PointPart, Side, inside, join, linked, locks,
+    point, spanned, top_level, turnable,
 };
 use crate::drag_tip::DragTip;
 use crate::handle::{
-    Sizing, adjusted, end_point, factors, keeps_aspect, pulled, reframed, resized, rotated, sized,
+    Handle, Sizing, adjusted, end_point, factors, keeps_aspect, pulled, reframed, resized, rotated,
+    sized, warped,
 };
 use crate::hit::{Answers, Target};
 use crate::place::{Carried, Drop, LEAVE_REACH};
@@ -62,6 +63,14 @@ pub enum Drag {
         index: usize,
         from: (f64, f64),
     },
+    /// Drags the handle `index` of the warp the element's words are bent by.
+    Warp {
+        key: NodeKey,
+        index: usize,
+        from: (f64, f64),
+    },
+    /// Drags a part of the path whose points are edited ([`EditState::points`]).
+    Points { part: PointPart, from: (f64, f64) },
     /// Drags the connector's end `end`.
     End {
         key: NodeKey,
@@ -149,15 +158,19 @@ pub enum Dragged {
     /// Each element a move, a resize or a turn would change, with the map from where it is
     /// drawn on the slide to where it would be drawn.
     Maps(Vec<(NodeKey, Affine)>),
-    /// Where the element's adjust handle `index` would stand, its value held in its range,
-    /// and the outline its geometry draws with the values it would set
-    /// (`ElementGeometry::outline_with`).
+    /// Where the element's adjust handle `handle`, its geometry's or its text warp's, would
+    /// stand, its value held in its range, and what the values it would set draw: the outline
+    /// of the geometry (`ElementGeometry::outline_with`), or the paths the words are bent onto
+    /// (`ElementGeometry::warp_outline_with`).
     Adjust {
         key: NodeKey,
-        index: usize,
+        handle: Handle,
         at: Point,
         outline: Vec<OutlinePart>,
     },
+    /// The path whose points are edited as it would be left, stated as the one shown is
+    /// (`Points::path`), and the vertex the drag would leave selected.
+    Points { path: EditPath, node: NodeRef },
     /// The connector's end left alone, where the dragged end would stand (on a connection
     /// site when one is near), and the connection sites of the element under the pointer.
     End {
@@ -356,10 +369,25 @@ impl EditState {
                 let (at, values) = adjusted(e, *index, point(at))?;
                 Some(Dragged::Adjust {
                     key: key.clone(),
-                    index: *index,
+                    handle: Handle::Adjust(*index),
                     at,
                     outline: e.outline_with(&values),
                 })
+            }
+            Drag::Warp { key, index, .. } => {
+                let e = slide.element(key)?;
+                let (at, values) = warped(e, *index, point(at))?;
+                Some(Dragged::Adjust {
+                    key: key.clone(),
+                    handle: Handle::Warp(*index),
+                    at,
+                    outline: e.warp_outline_with(&values),
+                })
+            }
+            Drag::Points { part, from } => {
+                let points = self.points.as_ref()?;
+                let (path, node) = points.dragged(*part, point(*from), point(at))?;
+                Some(Dragged::Points { path, node })
             }
             Drag::End { key, end, .. } => {
                 let e = slide.element(key)?;
@@ -589,6 +617,14 @@ impl EditState {
                 let (_, values) = adjusted(slide.element(&key)?, index, point(at))?;
                 Some(Intent::Adjust { key, values })
             }
+            Drag::Warp { key, index, from } => {
+                if at == from {
+                    return None;
+                }
+                let (_, values) = warped(slide.element(&key)?, index, point(at))?;
+                Some(Intent::Warp { key, values })
+            }
+            Drag::Points { part, from } => self.points_released(part, from, at),
             Drag::End { key, end, from } => {
                 if at == from {
                     return None;

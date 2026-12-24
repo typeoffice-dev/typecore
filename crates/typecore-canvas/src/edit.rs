@@ -38,9 +38,11 @@
 //! alone, by its name tag, by a press in it where no element is and by Escape from what it
 //! holds ([`EditState::press_layout`]); a drag inside its frame then moves it whole, its handles
 //! size it, and the bands of its gaps and the handles of its padding change those
-//! ([`Intent::Gap`], [`Intent::Padding`]). Flipping, inserting and cropping a picture are started
-//! by the caller's commands ([`EditState::flip`], [`EditState::start_insert`],
-//! [`EditState::start_crop`]).
+//! ([`Intent::Gap`], [`Intent::Padding`]). Flipping, inserting, cropping a picture and editing an
+//! element's points are started by the caller's commands ([`EditState::flip`],
+//! [`EditState::start_insert`], [`EditState::start_crop`], [`EditState::start_points`]). A draw
+//! armed, a place asked for, crop mode and point editing are one at a time: each starts by ending
+//! the others.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -48,6 +50,7 @@ use egui::{Event, ImeEvent, Key, Modifiers};
 use typecore_draw::{ImageData, NodeKey, Point, Rect};
 use typecore_layout::Axis;
 use typecore_model::element::{ElementKind, Locks};
+use typecore_model::geometry::EditPath;
 use typecore_render::boxes::ElementBox;
 use typecore_render::boxes::edit::{CellRange, ElementFrame, TableLine, TableSpot};
 use typecore_render::boxes::shape_edit::CropRect;
@@ -72,6 +75,7 @@ pub use context::Asked;
 pub use crop::{CropPart, Cropped, Cropping};
 pub use crossing::{Joining, Leaving};
 pub use drag::{Drag, Dragged, Still};
+pub use drawing::{Drawing, PATH_CLOSES, PathTool, Screen};
 pub use grid::Grid;
 pub use measure::Measure;
 
@@ -80,6 +84,7 @@ pub const GUIDE_REACH: f64 = 4.0;
 pub(crate) use linked::is_over;
 pub use linked::{ChangedText, LinkKind, LinkedText, PressedText};
 pub use nudge::Nudge;
+pub use points::{PointEdit, PointPart, Points, takes_points};
 pub(crate) use sizing::handled_box;
 pub use sizing::{NewSize, Stop};
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
@@ -97,12 +102,14 @@ mod context;
 mod crop;
 mod crossing;
 mod drag;
+mod drawing;
 mod grid;
 mod layouts;
 mod linked;
 mod measure;
 mod nudge;
 mod pointer;
+mod points;
 mod read;
 mod sizing;
 mod smart;
@@ -194,6 +201,19 @@ pub enum Intent {
         key: NodeKey,
         values: BTreeMap<String, f64>,
     },
+    /// Give the warp the element's words are bent by these adjust values.
+    Warp {
+        key: NodeKey,
+        values: BTreeMap<String, f64>,
+    },
+    /// Give the element the custom geometry `path`, its points as they were left, and the frame
+    /// `frame` that bounds it, stated in its parent's space as its `a:xfrm` is; the path is
+    /// stated in EMU in that frame's box.
+    Points {
+        key: NodeKey,
+        frame: ElementFrame,
+        path: EditPath,
+    },
     /// Move the connector's end `end` to `to`.
     Connect { key: NodeKey, end: End, to: Attach },
     /// Replace the characters `range` of the element's words, or of its table cell `cell`
@@ -262,6 +282,9 @@ pub enum Intent {
     /// from the slide point pressed in its own default size where `to` is none: a press released
     /// where it was.
     DrawLine { from: Attach, to: Option<Attach> },
+    /// Insert the path drawn with the tool armed ([`EditState::start_path`]): stated in EMU in the
+    /// box of `frame`.
+    DrawPath { frame: ElementFrame, path: EditPath },
     /// The place of the picture the caller asked for ([`EditState::start_pick`]): fractions of
     /// the whole picture's width and height from its top left.
     Pick { key: NodeKey, at: (f64, f64) },
@@ -363,6 +386,8 @@ pub struct EditState {
     /// The cells chosen of the one table selected, read by [`EditState::cells_chosen`]: they are
     /// chosen no more once words are edited or anything else is selected.
     pub cells: Option<Cells>,
+    /// The points being edited of the one element selected ([`EditState::start_points`]).
+    pub points: Option<Points>,
     pub drag: Option<Drag>,
     /// The edits of words asked for and not settled.
     pub unsettled: UnsettledEdits,
@@ -395,6 +420,8 @@ pub struct EditState {
     /// The preset of the connector the draw armed draws ([`EditState::start_line`]), its ends on
     /// the connection sites near them; none for a draw of a box.
     pub line: Option<String>,
+    /// The path being drawn, while a tool drawing one is armed ([`EditState::start_path`]).
+    pub drawing: Option<Drawing>,
     /// The picture a place is asked of ([`EditState::start_pick`]): the next press answers it
     /// instead of selecting, while that picture alone is selected.
     pub picking: Option<NodeKey>,
@@ -402,11 +429,11 @@ pub struct EditState {
     /// each is kept past the mode's end until the build holds what it left.
     pub cropping: Vec<Cropping>,
     /// Whether the canvas takes the keyboard at its next draw: a mode Escape ends (a draw
-    /// armed, a place asked for, crop mode) was started by a press outside the canvas, which
-    /// took the keyboard from it.
+    /// armed, a place asked for, crop mode, point editing) was started by a press outside the
+    /// canvas, which took the keyboard from it.
     pub takes_keys: bool,
-    /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
-    /// answered at the next draw.
+    /// What the owner asked for outside a pointer or a key ([`EditState::ask`]), answered at
+    /// the next draw.
     pub asked: Option<Asked>,
     /// A picture drawn from other pixels than its build's ([`EditState::retouch`]).
     pub retouched: Option<Retouched>,
@@ -587,6 +614,9 @@ impl EditState {
         for picture in &mut self.cropping {
             rename(&mut picture.key);
         }
+        if let Some(points) = &mut self.points {
+            rename(&mut points.key);
+        }
         match &mut self.drag {
             Some(Drag::Move { keys, still, .. }) => {
                 keys.iter_mut().for_each(rename);
@@ -605,6 +635,7 @@ impl EditState {
                 | Drag::Span { key, .. }
                 | Drag::Rotate { key, .. }
                 | Drag::Adjust { key, .. }
+                | Drag::Warp { key, .. }
                 | Drag::End { key, .. }
                 | Drag::Crop { key, .. }
                 | Drag::Gap { layout: key, .. }
@@ -615,6 +646,7 @@ impl EditState {
             Some(
                 Drag::Words
                 | Drag::Computed { .. }
+                | Drag::Points { .. }
                 | Drag::Cells { .. }
                 | Drag::Spot(_)
                 | Drag::Insert
@@ -831,6 +863,11 @@ impl EditState {
                 return out;
             }
             self.stop_crop();
+        }
+        // While points are edited a press on the path is theirs, whatever else is under it; one
+        // beside it ends the mode and goes on as any other press.
+        if self.points_press(at) {
+            return out;
         }
         // ⇧ and ⌘ change nothing of a press on a table's line; any other spot takes a plain
         // press alone.
@@ -1111,8 +1148,10 @@ impl EditState {
     pub fn start_draw(&mut self) {
         self.picking = None;
         self.stop_crop();
+        self.end_points();
         self.armed = true;
         self.line = None;
+        self.drawing = None;
         self.takes_keys = true;
     }
 
@@ -1128,6 +1167,7 @@ impl EditState {
     /// Disarms a draw armed and drops one in progress.
     pub fn stop_draw(&mut self) {
         self.armed = false;
+        self.drawing = None;
         if matches!(self.drag, Some(Drag::Draw { .. } | Drag::Line { .. })) {
             self.drag = None;
         }
@@ -1139,6 +1179,7 @@ impl EditState {
     pub fn start_pick(&mut self) {
         self.stop_draw();
         self.stop_crop();
+        self.end_points();
         self.picking = match self.selected.as_slice() {
             [key] => Some(key.clone()),
             _ => None,
@@ -1194,6 +1235,9 @@ impl EditState {
         slide: &dyn Answers,
         holds_text: impl Fn(&NodeKey) -> bool,
     ) -> Vec<Intent> {
+        if self.drawing.is_some() {
+            return self.path_event(event).into_iter().collect();
+        }
         let out = self.took(event, slide, holds_text);
         self.queued(out)
     }
@@ -1238,9 +1282,9 @@ impl EditState {
     }
 
     /// The words text typed or composed outside words is written into: those [`EditState::entered`]
-    /// answers, unless the element stands locked ([`EditState::locked`]). The caret stands at
-    /// their end with nothing selected; over cells chosen they stay selected, so the text stands
-    /// in place of the words of the first of them.
+    /// answers, unless the element stands locked ([`EditState::locked`]) or its points are edited.
+    /// The caret stands at their end with nothing selected; over cells chosen they stay selected,
+    /// so the text stands in place of the words of the first of them.
     pub fn typed_into(
         &self,
         slide: &dyn Answers,
@@ -1248,7 +1292,7 @@ impl EditState {
     ) -> Option<Words> {
         let mut words = self
             .entered(slide, holds_text)
-            .filter(|w| !self.locked.contains(&w.key))?;
+            .filter(|w| self.points.is_none() && !self.locked.contains(&w.key))?;
         if self.cells_chosen().is_none() {
             words.anchor = words.cursor.pos;
         }
@@ -1262,6 +1306,9 @@ impl EditState {
         slide: &dyn Answers,
         holds_text: impl Fn(&NodeKey) -> bool,
     ) -> Vec<Intent> {
+        if self.points.is_some() && !self.points_event(event) {
+            return Vec::new();
+        }
         // Text typed, or composed, with one element selected and no words entered goes after
         // that element's words, as PowerPoint 16.114 writes a letter typed over a selected
         // shape, with or without words, a group's member or a placeholder after its last
@@ -1584,6 +1631,11 @@ fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Option<Drag> {
         Handle::Span => Drag::Span { key, from: at },
         Handle::Rotate => Drag::Rotate { key, from: at },
         Handle::Adjust(index) => Drag::Adjust {
+            key,
+            index,
+            from: at,
+        },
+        Handle::Warp(index) => Drag::Warp {
             key,
             index,
             from: at,

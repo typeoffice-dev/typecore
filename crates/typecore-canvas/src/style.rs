@@ -71,6 +71,11 @@ pub struct OverlayStyle {
     pub changed: Color32,
     /// The sides of the cells of the table selected on which no line is drawn.
     pub cell_side: Color32,
+    /// The path of the element whose points are edited, the fill of its vertices and the outline of
+    /// their handles, and the line from a vertex to each of its handles.
+    pub point_path: Color32,
+    pub point_fill: Color32,
+    pub point_handle: Color32,
     /// The smart guides drawn while a move is dragged.
     pub smart_guide: Color32,
     /// The tip beside the pointer while an element is moved, resized or turned: its fill, its
@@ -147,6 +152,9 @@ impl Default for OverlayStyle {
             // PowerPoint 16.114's gridlines of a table (measured over white and over the fill of
             // cells chosen).
             cell_side: Color32::from_rgb(0xf3, 0xf6, 0xfc),
+            point_path: Color32::from_rgb(0xff, 0x00, 0x00),
+            point_fill: Color32::BLACK,
+            point_handle: Color32::from_rgb(0x00, 0x00, 0xff),
             // PowerPoint 16.114 drew them this colour over white, dashed 4 on and 3 off
             // (measured).
             smart_guide: Color32::from_rgb(0xc8, 0x91, 0x82),
