@@ -183,6 +183,23 @@ pub struct Pixels {
 }
 
 impl Pixels {
+    /// The pixel at (`x`, `y`) at eight bits a channel, as [`Pixels::to_rgba8`]
+    /// rounds it; `None` outside the picture.
+    #[must_use]
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width {
+            return None;
+        }
+        let at = (y as usize * self.width as usize + x as usize) * 4;
+        match &self.samples {
+            Samples::Eight(v) => v.get(at..at + 4)?.try_into().ok(),
+            Samples::Sixteen(v) => {
+                let wide: [u16; 4] = v.get(at..at + 4)?.try_into().ok()?;
+                Some(wide.map(sixteen_to_eight))
+            }
+        }
+    }
+
     /// The samples at eight bits a channel, a 16-bit sample rounded to the
     /// nearest level.
     #[must_use]

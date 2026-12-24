@@ -534,6 +534,57 @@ fn escape_disarms_a_draw_and_keeps_the_selection() {
     assert_eq!(s.selected, vec![key("p")]);
 }
 
+#[test]
+fn a_place_asked_for_takes_the_next_press_and_keeps_the_selection() {
+    let slide = boxes();
+    let mut s = EditState {
+        selected: vec![key("p")],
+        ..Default::default()
+    };
+    s.start_pick();
+    assert!(s.picks());
+    // The press lands on another element: the question ends, nothing is selected or dragged.
+    assert!(press(&mut s, &slide, (10.0, 10.0), Modifiers::NONE).is_empty());
+    assert_eq!((s.picks(), s.drag.clone()), (false, None));
+    assert_eq!(s.selected, vec![key("p")]);
+    // The press after it selects again.
+    assert_eq!(
+        press(&mut s, &slide, (10.0, 10.0), Modifiers::NONE),
+        [Intent::Select(keys(&["t"]))]
+    );
+}
+
+#[test]
+fn escape_and_another_selection_end_the_place_asked_for() {
+    let slide = boxes();
+    let mut s = EditState {
+        selected: vec![key("p")],
+        ..Default::default()
+    };
+    s.start_pick();
+    let escape = pressed(Key::Escape, Modifiers::NONE);
+    assert!(s.event(&escape, &slide, |_| false).is_empty());
+    assert_eq!((s.picks(), s.selected.clone()), (false, vec![key("p")]));
+    // Asked of `p`, the question is no longer one once `t` is selected.
+    s.start_pick();
+    s.selected = vec![key("t")];
+    assert!(!s.picks());
+    assert_eq!(
+        press(&mut s, &slide, (210.0, 10.0), Modifiers::NONE),
+        [Intent::Select(keys(&["p"]))]
+    );
+    // Of several elements no place is asked, and a draw armed ends the question.
+    s.selected = keys(&["p", "t"]);
+    s.start_pick();
+    assert!(!s.picks());
+    s.selected = keys(&["p"]);
+    s.start_pick();
+    s.start_draw();
+    assert_eq!((s.picks(), s.armed), (false, true));
+    s.start_pick();
+    assert_eq!((s.picks(), s.armed), (true, false));
+}
+
 /// A secondary press at `at` on `slide`, landing where the slide says.
 fn context(s: &mut EditState, slide: &Boxes, at: (f64, f64)) -> Vec<Intent> {
     let target = slide.target(at.0, at.1, 1.0);

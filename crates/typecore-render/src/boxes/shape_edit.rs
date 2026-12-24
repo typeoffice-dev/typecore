@@ -194,6 +194,29 @@ impl ElementGeometry {
         Some([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(px, py)| at.apply(Point::new(px, py))))
     }
 
+    /// The place of the page point `p` in the whole picture, as fractions of its width and its
+    /// height from its top left: the crop, the turn and the mirrors are counted, so it names the
+    /// pixel drawn there. `None` outside the element's box, where a crop reaching past the
+    /// picture's edges shows none of it, and for an element drawn with no crop recorded.
+    #[must_use]
+    pub fn picture_place(&self, p: Point) -> Option<(f64, f64)> {
+        let crop = self.crop.as_ref()?;
+        let at = self.to_box(p)?;
+        let (x, y, w, h) = stretched_picture_box(Some(&crop.src.rel()), Some(&crop.fill.rel()));
+        // The place along one side: `at` and `extent` in px of the box, `from` and `whole` the
+        // picture's start and length as fractions of it.
+        let along = |at: f64, extent: f64, from: f64, whole: f64| {
+            let share = at / extent;
+            let place = (share - from) / whole;
+            let inside = |v: f64| (0.0..=1.0).contains(&v);
+            (inside(share) && inside(place)).then_some(place)
+        };
+        Some((
+            along(at.x, self.frame.width, x, w)?,
+            along(at.y, self.frame.height, y, h)?,
+        ))
+    }
+
     /// The `a:srcRect` that draws the whole picture with its corners at `picture` (page px,
     /// top left first, as [`ElementGeometry::picture_corners`] answers) inside the element
     /// framed at `frame` (its parent's space, px), its fill rectangle kept: dragging a crop

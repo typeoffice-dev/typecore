@@ -192,6 +192,9 @@ pub enum Intent {
         cell: Option<(usize, usize)>,
         range: TextSpan,
     },
+    /// The place of the picture the caller asked for ([`EditState::start_pick`]): fractions of
+    /// the whole picture's width and height from its top left.
+    Pick { key: NodeKey, at: (f64, f64) },
 }
 
 impl Intent {
@@ -301,6 +304,9 @@ pub struct EditState {
     /// Whether a draw is armed: the next press starts drawing what the caller inserts
     /// ([`EditState::start_draw`]) instead of selecting.
     pub armed: bool,
+    /// The picture a place is asked of ([`EditState::start_pick`]): the next press answers it
+    /// instead of selecting, while that picture alone is selected.
+    pub picking: Option<NodeKey>,
     /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
     /// answered at the next draw.
     pub asked: Option<Asked>,
@@ -654,6 +660,15 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Vec<Intent> {
         let mut out = Vec::new();
+        // A place asked for is answered by the next press wherever it lands, and the selection
+        // stays: on the picture with the place, elsewhere with none (PowerPoint 16.114's
+        // 「투명한 색 설정」, measured).
+        let asked = self.picks();
+        if let Some(key) = self.picking.take().filter(|_| asked) {
+            let place = slide.element(&key).and_then(|e| e.picture_place(point(at)));
+            out.extend(place.map(|at| Intent::Pick { key, at }));
+            return out;
+        }
         let plain = handle.is_none() && !self.armed && !modifiers.shift && !modifiers.command;
         if plain && let Some((table, spot)) = slide.table_spot(at.0, at.1, self.scale) {
             return self.press_spot(slide, &table, spot);
@@ -893,6 +908,7 @@ impl EditState {
     /// box: the next press on the slide starts it, a drag sizes it and its release hands back
     /// [`Intent::Draw`]. Escape, or [`EditState::stop_draw`], disarms it.
     pub fn start_draw(&mut self) {
+        self.picking = None;
         self.armed = true;
     }
 
@@ -902,6 +918,23 @@ impl EditState {
         if matches!(self.drag, Some(Drag::Draw { .. })) {
             self.drag = None;
         }
+    }
+
+    /// Asks for a place of the picture selected: the next press on it hands back
+    /// [`Intent::Pick`] and selects nothing. A press elsewhere, Escape or another selection
+    /// ends the question. Asks nothing unless one element is selected.
+    pub fn start_pick(&mut self) {
+        self.stop_draw();
+        self.picking = match self.selected.as_slice() {
+            [key] => Some(key.clone()),
+            _ => None,
+        };
+    }
+
+    /// Whether the next press answers the place asked for ([`EditState::start_pick`]).
+    #[must_use]
+    pub fn picks(&self) -> bool {
+        self.picking.is_some() && self.selected.iter().eq(&self.picking)
     }
 
     /// The element a press on `t` takes, whether the press is on its drawn characters and the
@@ -1093,9 +1126,12 @@ impl EditState {
         match key {
             Key::Escape => {
                 let dragging = self.drag.take().is_some();
-                // Escape disarms a draw, and drops a drag, before it leaves the selection.
-                if self.armed {
-                    self.armed = false;
+                // Escape ends what the next press was asked for, and drops a drag, before it
+                // leaves the selection.
+                let asked = self.armed || self.picks();
+                self.armed = false;
+                self.picking = None;
+                if asked {
                     return None;
                 }
                 if dragging {

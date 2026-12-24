@@ -51,6 +51,25 @@ fn eight(pixels: &Pixels) -> &[u8] {
 }
 
 #[test]
+fn a_pixel_is_read_at_eight_bits_a_channel() {
+    let eight = Pixels {
+        width: 2,
+        height: 2,
+        samples: Samples::Eight((0..16).collect()),
+    };
+    assert_eq!(eight.pixel(1, 0), Some([4, 5, 6, 7]));
+    assert_eq!(eight.pixel(0, 1), Some([8, 9, 10, 11]));
+    // Past the right edge is outside, not the next row.
+    assert_eq!((eight.pixel(2, 0), eight.pixel(0, 2)), (None, None));
+    let sixteen = Pixels {
+        width: 1,
+        height: 1,
+        samples: Samples::Sixteen(vec![0, 0x8080, 0xFFFF, 0xFFFF]),
+    };
+    assert_eq!(sixteen.pixel(0, 0), Some([0, 0x80, 255, 255]));
+}
+
+#[test]
 fn a_png_of_every_colour_type_widens_to_rgba() {
     let rgb = png_file(
         2,
