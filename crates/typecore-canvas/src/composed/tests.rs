@@ -407,6 +407,107 @@ fn the_composed_box_is_the_commits_box_byte_for_byte() {
     }
 }
 
+/// A page of one column: its element's edits draw the page whole, 30 px taller for each.
+struct Column {
+    composed: Cell<usize>,
+}
+
+impl PageDrawer for Column {
+    type Drawing = TestPage;
+    fn page_key(&self, page: usize) -> Option<&str> {
+        (page == 0).then_some("page")
+    }
+    fn draw(&self, _: usize, _: DrawnFor) -> Result<TestPage, CanvasError> {
+        Ok(TestPage {
+            list: list(PageRect::new(20.0, 20.0, 40.0, 30.0)),
+            fonts: DrawingFonts::default(),
+            put: Vec::new(),
+        })
+    }
+    fn compose(
+        &self,
+        _: usize,
+        _: &Composing<'_>,
+        _: DrawnFor,
+    ) -> Result<Option<Rendered>, CanvasError> {
+        panic!("a column is drawn whole")
+    }
+    fn compose_page(
+        &self,
+        _: usize,
+        composing: &[Composing<'_>],
+        _: DrawnFor,
+    ) -> Result<Option<TestPage>, CanvasError> {
+        self.composed.set(self.composed.get() + 1);
+        let lines: usize = composing.iter().map(|c| c.edits.len()).sum();
+        let mut list = DisplayList::new(200.0, 100.0 + 30.0 * lines as f64).unwrap();
+        list.items.push(keyed(
+            "box",
+            vec![filled(
+                PageRect::new(20.0, 20.0, 40.0, 30.0 + 30.0 * lines as f64),
+                Rgb::new(0, 0, 255),
+            )],
+        ));
+        Ok(Some(TestPage {
+            list,
+            fonts: DrawingFonts::default(),
+            put: composing.iter().map(|c| c.key.to_owned()).collect(),
+        }))
+    }
+}
+
+/// The edits of a page of one column draw it whole, as tall as they make it: the drawing stands
+/// in place of the page's own and its box is all of it. Another build's drawing under it, or no
+/// edit, gives the page back its own size.
+#[test]
+fn a_page_of_one_column_is_drawn_whole_with_its_edits_and_as_tall_as_them() {
+    let drawer = Column {
+        composed: Cell::new(0),
+    };
+    let asked = DrawnFor::default();
+    let base = Arc::new(drawer.draw(0, asked).unwrap());
+    let mut composed = ComposedPage::default();
+    let edit = composing("box", 0, 0, "가");
+    let drawn = composed
+        .drawn(&drawer, 0, &base, asked, (wanted(&edit), None, None))
+        .unwrap();
+    assert_eq!(drawn.put, vec!["box".to_owned()]);
+    assert_eq!((drawer.composed.get(), composed.work().composed), (1, 1));
+    assert!(composed.whole());
+    assert_eq!(
+        composed.made.as_ref().and_then(|m| m.reach),
+        Some(PageRect::new(0.0, 0.0, 200.0, 130.0))
+    );
+    assert!(
+        composed
+            .made_over(&base)
+            .is_some_and(|p| Arc::ptr_eq(p, &drawn))
+    );
+    let built = Arc::new(drawer.draw(0, asked).unwrap());
+    assert!(
+        composed.made_over(&built).is_none(),
+        "another build's drawing"
+    );
+
+    // The picture laid is the drawing's own size, past the foot of the page's own picture.
+    let ctx = egui::Context::default();
+    let shown = PageRect::new(0.0, 0.0, 200.0, 200.0);
+    let (texture, place) = composed
+        .picture(&ctx, (1.0, [200, 130]), shown, &ImageCache::new(1 << 20))
+        .unwrap()
+        .unwrap();
+    assert_eq!(texture.resolution(), [200, 130]);
+    assert_eq!(
+        place,
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0))
+    );
+
+    composed
+        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, None))
+        .unwrap();
+    assert!(!composed.whole() && composed.made_over(&base).is_none());
+}
+
 /// A retouch of the element's picture.
 fn retouch(level: u8) -> Retouched {
     Retouched {

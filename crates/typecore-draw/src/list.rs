@@ -52,6 +52,13 @@ impl DisplayList {
         Rect::new(0.0, 0.0, self.width, self.height)
     }
 
+    /// Makes the page as wide and as tall as `box_`, a box at the page's corner, where it is
+    /// smaller: words that run on past the page's foot have their room there.
+    pub fn cover(&mut self, box_: Rect) {
+        self.width = self.width.max(box_.right());
+        self.height = self.height.max(box_.bottom());
+    }
+
     /// The id of `face`, adding it to the face table when it is not there
     /// yet; `None` past `u32::MAX` faces.
     pub fn add_face(&mut self, face: FaceRef) -> Option<FaceId> {
@@ -244,6 +251,15 @@ mod tests {
         .expect("valid");
         run.fill = Some(black());
         Item::Glyphs(run)
+    }
+
+    #[test]
+    fn a_page_grows_to_cover_what_runs_on_past_its_foot_and_never_shrinks() {
+        let mut page = list();
+        page.cover(Rect::new(0.0, 0.0, 960.0, 700.0));
+        assert_eq!(page.bounds(), Rect::new(0.0, 0.0, 960.0, 700.0));
+        page.cover(Rect::new(0.0, 0.0, 100.0, 100.0));
+        assert_eq!(page.bounds(), Rect::new(0.0, 0.0, 960.0, 700.0));
     }
 
     #[test]
