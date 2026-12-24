@@ -44,6 +44,16 @@ impl Unit {
         }
     }
 
+    /// How many EMU one of it is.
+    #[must_use]
+    pub fn emu(self) -> f64 {
+        match self {
+            Unit::Centimeter => 360_000.0,
+            Unit::Inch => 914_400.0,
+            Unit::Point => 12_700.0,
+        }
+    }
+
     /// The default unit for the region `region` (an ISO 3166 code): the inch where CLDR
     /// measures in US units, the centimeter elsewhere and when no region is known.
     #[must_use]

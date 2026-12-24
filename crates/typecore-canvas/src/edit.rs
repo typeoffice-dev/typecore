@@ -83,7 +83,7 @@ pub(crate) use sizing::handled_box;
 pub use sizing::{NewSize, Stop};
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
 pub use spacing::{Edge, NewGap, NewPadding};
-pub(crate) use spacing::{gap_to, padding_to};
+pub(crate) use spacing::{gap_limit, gap_to, padding_to};
 pub use spans::NewSpan;
 pub use stand_in::StandIn;
 pub use tracks::{NewTracks, TrackChange};

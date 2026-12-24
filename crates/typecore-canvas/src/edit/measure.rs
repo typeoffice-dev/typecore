@@ -27,6 +27,18 @@ impl Measure {
             px
         }
     }
+
+    /// The shortest length a drag stops at that is longer than `limit` page px.
+    #[must_use]
+    pub fn above(&self, limit: f64) -> f64 {
+        if self.per_px > 0.0 && self.fine > 0.0 {
+            // A limit that is a stop itself is not one above it, however its division rounds.
+            let stops = (limit + SAME) * self.per_px / self.fine;
+            stops.ceil() * self.fine / self.per_px
+        } else {
+            limit + 1.0 / EMU_PER_PX
+        }
+    }
 }
 
 /// How far apart two lengths, in page px, are still one: half an EMU, the finest length a page
@@ -59,6 +71,19 @@ mod tests {
         ] {
             let to = cm.rounded(length / cm.per_px, steps) * cm.per_px;
             assert!((to - stops).abs() < 1e-9, "{length} {steps}: {to}");
+        }
+    }
+
+    #[test]
+    fn a_length_above_a_limit_is_the_next_hundredth() {
+        let cm = Measure {
+            per_px: 2.54 / 96.0,
+            fine: 0.01,
+            step: 0.5,
+        };
+        for (limit, above) in [(-5.25, -5.24), (-5.246, -5.24), (-4.0, -3.99), (0.0, 0.01)] {
+            let to = cm.above(limit / cm.per_px) * cm.per_px;
+            assert!((to - above).abs() < 1e-9, "{limit}: {to}");
         }
     }
 

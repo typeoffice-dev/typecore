@@ -147,6 +147,34 @@ fn a_wrapping_row_has_the_gaps_of_each_line_and_those_between_its_lines() {
     assert_eq!(laid.abreast(&"box"), 2);
 }
 
+#[test]
+fn a_gap_is_longer_than_the_shortest_item_taken_from_nothing() {
+    let row = |across: f32| {
+        let style = Style {
+            gap: gap(across, 0.0),
+            ..sized(24.0 * CM, 2.0 * CM)
+        };
+        holding(style, &[(4.0, 2.0), (3.0, 2.0), (5.0, 1.0)])
+    };
+    let laid = row(-1.0);
+    assert_eq!(laid.gap_limit(&"box", Axis::Row), Some(cm(-3.0)));
+    assert_eq!(laid.gap_limit(&"box", Axis::Column), None);
+    assert!(laid.gaps_below_limit(&"box").is_empty());
+    assert_eq!(laid.gap_limit(&"a", Axis::Row), None);
+    for across in [-3.0, -4.0] {
+        let below = row(across).gaps_below_limit(&"box");
+        assert_eq!(below, [(Axis::Row, cm(-3.0))]);
+    }
+    // Two lines: across the flow the narrower one counts.
+    let wrapped = Style {
+        flex_wrap: FlexWrap::Wrap,
+        align_content: AlignContent::START,
+        ..sized(8.0 * CM, 9.0 * CM)
+    };
+    let laid = holding(wrapped, &[(4.0, 2.0), (4.0, 2.0), (4.0, 1.0)]);
+    assert_eq!(laid.gap_limit(&"box", Axis::Column), Some(cm(-1.0)));
+}
+
 /// Items closer than nothing cover each other: the band is the part both cover.
 #[test]
 fn a_gap_below_nothing_is_the_part_both_items_cover() {

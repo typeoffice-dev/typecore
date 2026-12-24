@@ -65,6 +65,8 @@ pub struct LayoutLabels {
     /// before the length the items reach past a layout (「넘침」).
     pub shrunk: String,
     pub overflow: String,
+    /// What follows the value of a gap below nothing (「겹침」).
+    pub overlap: String,
     /// The unit a length is written in: `per_px` of it a page px, `symbol` after the value.
     pub symbol: String,
     pub per_px: f64,
@@ -122,6 +124,16 @@ impl LayoutLabels {
         match text {
             "-0" => "0".to_string(),
             text => text.to_string(),
+        }
+    }
+
+    /// The value of a gap `px` page px long: the number alone, or, where the items overlap, the
+    /// length and that they do (「-0.3 cm · 겹침」).
+    #[must_use]
+    pub fn gap_text(&self, px: f64) -> String {
+        match self.value(px).starts_with('-') {
+            true => format!("{} · {}", self.length(px), self.overlap),
+            false => self.value(px),
         }
     }
 
@@ -627,6 +639,14 @@ mod tests {
         ] {
             assert_eq!(labels.value(px), text, "{px}");
         }
+        let labels = LayoutLabels {
+            symbol: "cm".into(),
+            overlap: "overlap".into(),
+            ..labels
+        };
+        assert_eq!(labels.gap_text(-0.6), "-0.3 cm · overlap");
+        assert_eq!(labels.gap_text(-0.001), "0");
+        assert_eq!(labels.gap_text(2.0), "1");
     }
 
     /// The tag stands over the frame's top left, a selected grid's under its bottom left, and

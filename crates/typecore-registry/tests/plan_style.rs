@@ -55,7 +55,7 @@ fn sample(name: &str) -> Prop {
         "flexLineCount" => Prop::Number(2.0),
         "alignItems" | "justifyItems" | "alignSelf" | "justifySelf" => text("center"),
         "alignContent" | "justifyContent" => text("space-between"),
-        "gap" => text("2mm 3mm"),
+        "gap" => text("-2mm 3mm"),
         "padding" | "margin" | "inset" => text("1cm 2cm"),
         "gridTemplateColumns" | "gridTemplateRows" => text("[a] 1fr 2fr"),
         "gridTemplateAreas" => text("\"a b\" \"c d\""),

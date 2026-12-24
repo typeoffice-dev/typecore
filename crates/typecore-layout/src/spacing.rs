@@ -231,6 +231,58 @@ impl<K: Ord + Clone> Laid<K> {
     }
 }
 
+impl<K: Ord + Clone> Laid<K> {
+    /// The length a gap of `container` between items that stand apart along `axis` has to be
+    /// longer than, so that each item begins after the one before it: the shortest item along a
+    /// flow, the narrowest line across it and the shortest column or row of a grid, taken away
+    /// from nothing. None where no two stand apart that way, and for a container with no gaps.
+    #[must_use]
+    pub fn gap_limit(&self, container: &K, axis: Axis) -> Option<i64> {
+        let lengths: Vec<i64> = match self.flow(container) {
+            Some(flow) if flow.axis == axis => {
+                if flow.lines.iter().all(|line| line.len() < 2) {
+                    return None;
+                }
+                flow.items.iter().map(|f| long(f.span(axis))).collect()
+            }
+            Some(flow) => {
+                let spans = |line: &Range<usize>| {
+                    covering(flow.items[line.clone()].iter().map(|f| f.span(axis)))
+                };
+                flow.lines.iter().filter_map(spans).map(long).collect()
+            }
+            None => {
+                let tracks = self.grids.get(container)?.along(axis);
+                tracks.iter().copied().map(long).collect()
+            }
+        };
+        let shortest = lengths.iter().min().filter(|_| lengths.len() > 1);
+        shortest.map(|shortest| -shortest)
+    }
+
+    /// The axes along which the gap of `container` is no longer than [`Laid::gap_limit`], each
+    /// with that limit: an item there begins where the one before it does, or before it.
+    #[must_use]
+    pub fn gaps_below_limit(&self, container: &K) -> Vec<(Axis, i64)> {
+        let spacing = self.nodes.get(container).and_then(|node| node.spacing);
+        let below = |axis| {
+            let limit = self.gap_limit(container, axis)?;
+            // A gap of nothing between items of no length is no overlap.
+            let gap = spacing?.along(axis);
+            (gap < 0 && gap <= limit).then_some((axis, limit))
+        };
+        [Axis::Row, Axis::Column]
+            .into_iter()
+            .filter_map(below)
+            .collect()
+    }
+}
+
+/// How long an extent is.
+fn long((from, to): (i64, i64)) -> i64 {
+    to - from
+}
+
 impl GridTracks {
     /// The bands between its neighbouring columns, then between its neighbouring rows.
     #[must_use]

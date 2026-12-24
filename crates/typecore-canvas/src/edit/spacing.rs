@@ -5,10 +5,10 @@
 use typecore_draw::NodeKey;
 use typecore_layout::Axis;
 
-use super::measure::same;
+use super::measure::{Measure, same};
 use super::{Drag, EditState, Intent};
 use crate::hit::Answers;
-use crate::place::PageLayout;
+use crate::place::{EMU_PER_PX, PageLayout};
 
 /// An edge of a layout's frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -73,6 +73,8 @@ pub struct NewGap {
     pub axis: Option<Axis>,
     /// The length of each, page px.
     pub gap: f64,
+    /// The length they have to be longer than, page px, where the drag asks for that or less.
+    pub stopped: Option<f64>,
     /// Whether it is another length than they have.
     pub changes: bool,
 }
@@ -154,7 +156,7 @@ impl EditState {
             true => was,
             false => self.measured(was + by, steps),
         };
-        gap_to(layout, key, axis, to)
+        gap_to(layout, (key, axis), to, self.measure)
     }
 
     /// The padding a drag of the handle inside `edge` of the layout `key` from `from` to `at`
@@ -189,16 +191,43 @@ impl EditState {
 }
 
 /// The gaps along `axis` of the layout `key` made `gap` page px long, both ways where it keeps
-/// one gap; never shorter than nothing.
-pub(crate) fn gap_to(layout: &PageLayout, key: &NodeKey, axis: Axis, gap: f64) -> Option<NewGap> {
+/// one gap. Below nothing the items overlap, each beginning after the one before it: a gap of
+/// [`PageLayout::gap_limit`] or less is the shortest `measure` stops at above that instead.
+pub(crate) fn gap_to(
+    layout: &PageLayout,
+    (key, axis): (&NodeKey, Axis),
+    gap: f64,
+    measure: Option<Measure>,
+) -> Option<NewGap> {
     let was = layout.gap_along(key, axis)?;
-    let gap = gap.max(0.0);
+    let limit = gap_limit(layout, key, axis);
+    let stopped = (gap <= limit || same(gap, limit)).then_some(limit);
+    let gap = match (stopped, measure) {
+        (None, _) => gap,
+        (Some(limit), Some(measure)) => measure.above(limit),
+        (Some(limit), None) => limit + 1.0 / EMU_PER_PX,
+    };
     Some(NewGap {
         layout: key.clone(),
         axis: (!layout.has_one_gap(key)).then_some(axis),
         gap,
+        stopped,
         changes: !same(gap, was),
     })
+}
+
+/// The length the gap along `axis` of the layout `key` has to be longer than, page px: where it
+/// keeps one gap both ways the longer of the two limits. Nothing where no two items stand apart.
+pub(crate) fn gap_limit(layout: &PageLayout, key: &NodeKey, axis: Axis) -> f64 {
+    let along = layout.gap_limit(key, axis);
+    let across = layout
+        .gap_limit(key, axis.other())
+        .filter(|_| layout.has_one_gap(key));
+    along
+        .into_iter()
+        .chain(across)
+        .reduce(f64::max)
+        .unwrap_or_default()
 }
 
 /// The padding inside `edge` of the layout `key`, or inside `all` four, made `padding` page px

@@ -173,6 +173,14 @@ impl PageLayout {
         }
     }
 
+    /// The length the gap of the layout `key` between items that stand apart along `axis` has to
+    /// be longer than, in page px, for each item to begin after the one before it; `None` where
+    /// no two stand apart that way.
+    #[must_use]
+    pub fn gap_limit(&self, key: &NodeKey, axis: Axis) -> Option<f64> {
+        self.laid.gap_limit(self.plan(key)?, axis).map(px)
+    }
+
     /// Whether the layout `key` keeps one gap both ways, as `gap` states it: a row or a column
     /// whose two gaps are the same length. The columns and the rows of a grid are spaced apart
     /// from each other.

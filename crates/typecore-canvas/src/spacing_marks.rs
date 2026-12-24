@@ -14,7 +14,9 @@ use egui::{
 use typecore_draw::NodeKey;
 use typecore_layout::Axis;
 
-use crate::edit::{Dragged, Edge, Intent, Measure, NewGap, NewPadding, gap_to, padding_to};
+use crate::edit::{
+    Dragged, Edge, Intent, Measure, NewGap, NewPadding, gap_limit, gap_to, padding_to,
+};
 use crate::layout_marks::{LayoutLabels, LayoutMark, measured};
 use crate::place::{Gap, PageLayout};
 use crate::style::OverlayStyle;
@@ -52,6 +54,8 @@ pub struct GapMark {
     /// band can be longer, by the room its items leave and their margins.
     pub name: String,
     pub gap: f64,
+    /// The length it has to be longer than, page px.
+    pub limit: f64,
 }
 
 /// The padding inside one edge of the layout selected.
@@ -147,9 +151,10 @@ pub(crate) fn gaps(
                 band: *band,
                 overlaps: gap.overlaps,
                 at,
-                text: labels.value(gap.length()),
+                text: labels.gap_text(gap.length()),
                 name: name(*axis),
                 gap: layout.gap_along(key, *axis).unwrap_or_default(),
+                limit: gap_limit(layout, key, *axis),
             }
         })
         .collect()
@@ -247,8 +252,9 @@ struct Slider<'a> {
     /// Where it is dragged.
     at: Rect,
     name: &'a str,
-    /// How long it is, page px.
+    /// How long it is, and the length it is never shorter than, page px.
     px: f64,
+    least: f64,
 }
 
 /// Which length of a layout a [`Slider`] is.
@@ -265,9 +271,9 @@ impl Slider<'_> {
     }
 
     /// What making it `px` page px long asks for.
-    fn asked(&self, layout: &PageLayout, px: f64) -> Option<Intent> {
+    fn asked(&self, layout: &PageLayout, px: f64, measure: Measure) -> Option<Intent> {
         match self.length {
-            Length::Gap(axis) => gap_to(layout, self.key, axis, px)?.asked(),
+            Length::Gap(axis) => gap_to(layout, (self.key, axis), px, Some(measure))?.asked(),
             Length::Padding(edge) => padding_to(layout, self.key, (edge, false), px)?.asked(),
         }
     }
@@ -291,6 +297,7 @@ fn sliders(layouts: &[LayoutMark]) -> impl Iterator<Item = Slider<'_>> {
                 at: gap.reach(),
                 name: &gap.name,
                 px: gap.gap,
+                least: gap.limit,
             });
         let paddings = l.paddings.iter().map(|padding| Slider {
             key: &l.key,
@@ -298,6 +305,7 @@ fn sliders(layouts: &[LayoutMark]) -> impl Iterator<Item = Slider<'_>> {
             at: padding.handle,
             name: &padding.name,
             px: padding.padding,
+            least: 0.0,
         });
         gaps.chain(paddings)
     })
@@ -316,16 +324,20 @@ pub(crate) fn publish(
     for slider in sliders(layouts) {
         let (at, name) = (slider.at, slider.name.to_string());
         let value = slider.px * labels.per_px;
+        let least = match slider.length {
+            Length::Gap(_) => measure.above(slider.least) * labels.per_px,
+            Length::Padding(_) => slider.least * labels.per_px,
+        };
         let response = ui
             .new_child(UiBuilder::new().max_rect(at).accessibility_parent(parent))
             .interact(at, slider.node(parent), Sense::hover());
         response.widget_info(move || WidgetInfo::slider(true, value, &name));
         ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_min_numeric_value(0.0);
+            node.set_min_numeric_value(least);
             node.set_numeric_value_step(measure.step);
             node.add_action(Action::SetValue);
             node.add_action(Action::Increment);
-            if value > 0.0 {
+            if value > least {
                 node.add_action(Action::Decrement);
             }
         });
@@ -361,7 +373,7 @@ pub(crate) fn asked(
             }
             None => return None,
         };
-        slider.asked(layout, px)
+        slider.asked(layout, px, measure)
     })
 }
 
@@ -472,6 +484,7 @@ mod tests {
             text: String::new(),
             name: String::new(),
             gap: 0.0,
+            limit: 0.0,
         }
     }
 
