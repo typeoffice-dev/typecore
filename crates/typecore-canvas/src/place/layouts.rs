@@ -6,7 +6,7 @@
 //! the page draws nothing for it, so it takes a key of its own from the product and a press on
 //! it lands on the element under the pointer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_draw::{NodeKey, Rect};
 use typecore_layout::{Arrangement, Axis, Shrunk, Spacing};
@@ -191,6 +191,38 @@ impl PageLayout {
             .iter()
             .find(|(plan, _)| plan.path == path)
             .map(|(_, key)| key)
+    }
+
+    /// The path the node at `path` has once the nodes `gone` stand elsewhere: what is written after
+    /// them moves up, and a layout left holding nothing goes with them, apart from this one.
+    #[must_use]
+    pub fn path_without(&self, gone: &[&PlanKey], path: &[usize]) -> Vec<usize> {
+        let holder = |key: &PlanKey| self.laid.nodes.get(key).and_then(|n| n.parent.as_ref());
+        let mut gone: BTreeSet<&PlanKey> = gone.iter().copied().collect();
+        let mut left: Vec<&PlanKey> = gone.iter().filter_map(|key| holder(key)).collect();
+        while let Some(key) = left.pop() {
+            let empty = self
+                .laid
+                .nodes
+                .get(key)
+                .is_some_and(|n| n.children.iter().all(|child| gone.contains(child)));
+            // The page's own layout is written on the page and stays.
+            if let Some(above) = holder(key).filter(|_| empty && key.path != path)
+                && gone.insert(key)
+            {
+                left.push(above);
+            }
+        }
+        let before = |depth: usize| {
+            let (above, index) = (&path[..depth], path[depth]);
+            gone.iter()
+                .filter(|g| {
+                    let own = g.path.split_last();
+                    own.is_some_and(|(at, holds)| holds == above && *at < index)
+                })
+                .count()
+        };
+        (0..path.len()).map(|d| path[d] - before(d)).collect()
     }
 
     /// The element or the layout that is the item `index` of the layout at `path` of the page's

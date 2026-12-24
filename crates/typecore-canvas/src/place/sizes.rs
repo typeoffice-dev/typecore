@@ -4,6 +4,7 @@
 use typecore_draw::NodeKey;
 use typecore_layout::{Arrangement, Axis, Fit, TOLD};
 use typecore_registry::box_edit::BoxForm;
+use typecore_registry::layout::PlanKey;
 
 use super::{EMU_PER_PX, PageLayout, whole};
 
@@ -82,6 +83,24 @@ impl PageLayout {
             }
             _ => None,
         }
+    }
+
+    /// What becomes of the items of the layout `container` when elements of the sizes `joined`, in
+    /// page px, are put among them and keep those; `None` where it is as long as what it holds or
+    /// its items do not stand in one line.
+    #[must_use]
+    pub fn rest_joined(&self, container: &PlanKey, joined: &[(f64, f64)]) -> Option<Rest> {
+        let joined: Vec<(i64, i64)> = joined
+            .iter()
+            .map(|(width, height)| (whole(*width), whole(*height)))
+            .collect();
+        self.laid.joined_fit(container, &joined).map(Rest::of)
+    }
+
+    /// How many items the layout `container` places.
+    #[must_use]
+    pub fn items(&self, container: &PlanKey) -> usize {
+        self.flow_of(container).len()
     }
 
     /// The gap between items of the layout `key` that stand apart along `axis`, in page px;

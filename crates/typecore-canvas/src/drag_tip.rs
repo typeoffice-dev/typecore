@@ -17,7 +17,7 @@ use egui::{
 };
 use typecore_draw::NodeKey;
 
-use crate::edit::{NewGap, NewPadding, NewSize};
+use crate::edit::{Joining, Leaving, NewGap, NewPadding, NewSize};
 use crate::place::Drop;
 use crate::style::OverlayStyle;
 
@@ -51,8 +51,15 @@ pub struct TipLabels {
 /// to put in words.
 #[derive(Clone, Copy, Debug)]
 pub enum Dragging<'a> {
-    /// A drop in a layout of the elements `keys`; none for something being inserted.
-    Drop { keys: &'a [NodeKey], drop: &'a Drop },
+    /// A drop in a layout of the elements `keys`; none for something being inserted. `joins` is
+    /// what it brings in from elsewhere, none where they are all items of that layout.
+    Drop {
+        keys: &'a [NodeKey],
+        drop: &'a Drop,
+        joins: Option<&'a Joining>,
+    },
+    /// A move that stays free over a layout that would take what is moved (⌘).
+    Over,
     /// A new size of a layout or of an item of one.
     Size(&'a NewSize),
     /// New gaps of a layout.
@@ -77,6 +84,10 @@ pub struct TipWords {
 pub trait DragWords {
     /// What the tip beside the pointer says of `dragging`; none for no tip.
     fn tip(&self, dragging: Dragging<'_>) -> Option<TipWords>;
+
+    /// What is said under the place items leave: what becomes of the layout they stand in; none
+    /// for no words.
+    fn leaving(&self, leaving: &Leaving) -> Option<TipWords>;
 }
 
 /// Where the tip's box stands from the pointer, in screen points (measured).
@@ -133,6 +144,11 @@ pub(crate) fn paint_words(
     words: &TipWords,
     style: &OverlayStyle,
 ) {
+    paint_words_at(painter, pointer + BELOW, words, style);
+}
+
+/// Draws the words `words` of a drag in a box whose top left corner is at `at`.
+pub(crate) fn paint_words_at(painter: &Painter, at: Pos2, words: &TipWords, style: &OverlayStyle) {
     let lines: Vec<String> = [Some(&words.text), words.note.as_ref()]
         .into_iter()
         .flatten()
@@ -142,7 +158,7 @@ pub(crate) fn paint_words(
         true => style.tip_warn,
         false => style.tip_fill,
     };
-    paint_lines(painter, pointer + BELOW, &lines, fill, style);
+    paint_lines(painter, at, &lines, fill, style);
 }
 
 /// Draws `lines` in a tip's box filled with `fill`, its top left at `at`.

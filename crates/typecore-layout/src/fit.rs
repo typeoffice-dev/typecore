@@ -31,7 +31,24 @@ impl<K: Ord + Clone> Laid<K> {
             return None;
         }
         let (from, to) = self.content(container)?.span(axis);
-        self.fit(container, axis, to - from, Some((item, length)))
+        self.fit(container, axis, to - from, Some((item, length)), &[])
+    }
+
+    /// What becomes of the items of `container` when more of the sizes `joined` (across and down)
+    /// are put among them, which keep their lengths; `None` for a container of no flow of one
+    /// line and for one as long along it as what it holds.
+    #[must_use]
+    pub fn joined_fit(&self, container: &K, joined: &[(i64, i64)]) -> Option<Fit> {
+        let node = self.nodes.get(container)?;
+        let Arrangement::Flex { axis, .. } = node.arrangement else {
+            return None;
+        };
+        if axis.of(node.fitted) {
+            return None;
+        }
+        let (from, to) = self.content(container)?.span(axis);
+        let lengths: Vec<i64> = joined.iter().map(|size| axis.of(*size)).collect();
+        self.fit(container, axis, to - from, None, &lengths)
     }
 
     /// What becomes of the items of `container` when it gets `length` along its flow; `None` for
@@ -43,7 +60,7 @@ impl<K: Ord + Clone> Laid<K> {
             return None;
         };
         let room = (length - node.spacing?.padded(axis)).max(0);
-        self.fit(container, axis, room, None)
+        self.fit(container, axis, room, None, &[])
     }
 
     /// The least length along `axis` the items of a flow leave the node `key` when they need its
@@ -120,8 +137,15 @@ impl<K: Ord + Clone> Laid<K> {
     }
 
     /// What becomes of the items of `container` along `axis` in `room`, the item of `given` as
-    /// long as it says.
-    fn fit(&self, container: &K, axis: Axis, room: i64, given: Option<(&K, i64)>) -> Option<Fit> {
+    /// long as it says and items of the lengths `joined` among them.
+    fn fit(
+        &self,
+        container: &K,
+        axis: Axis,
+        room: i64,
+        given: Option<(&K, i64)>,
+        joined: &[i64],
+    ) -> Option<Fit> {
         let node = self.nodes.get(container)?;
         let Arrangement::Flex {
             axis: flow,
@@ -141,8 +165,8 @@ impl<K: Ord + Clone> Laid<K> {
             });
         }
         let items = self.placed_in(node);
-        let gaps = items.clone().count().saturating_sub(1) as i64;
-        let mut free = room - node.spacing?.along(axis) * gaps;
+        let gaps = (items.clone().count() + joined.len()).saturating_sub(1) as i64;
+        let mut free = room - node.spacing?.along(axis) * gaps - joined.iter().sum::<i64>();
         let (mut gives, mut lacks, mut shares) = (0, 0, false);
         for key in items {
             let item = self.nodes.get(key)?;

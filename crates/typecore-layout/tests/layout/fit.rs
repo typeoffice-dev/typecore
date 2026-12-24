@@ -187,6 +187,67 @@ fn what_the_items_do_with_another_length_of_their_layout_is_told_as_the_flow_doe
     }
 }
 
+/// More items among them take their lengths and a gap each from the items that shrink, or the
+/// room left over, and reach past the row where neither is enough.
+#[test]
+fn what_the_items_do_with_more_among_them_is_told_as_the_flow_does_it() {
+    let more = |room: f32, items: &[Style; 3], joined: &[f32]| {
+        let keys = ["a", "b", "c", "d", "e"];
+        let styles = items
+            .iter()
+            .cloned()
+            .chain(joined.iter().map(|w| fixed(*w)));
+        let leaves = keys
+            .into_iter()
+            .zip(styles)
+            .map(|(key, style)| LayoutNode::leaf(key, style, words("Operating margin up", 18.0)));
+        let style = Style {
+            display: Display::Flex,
+            gap: gap(),
+            ..sized(room * CM, 4.0 * CM)
+        };
+        let root = LayoutNode::container("row", style, leaves.collect());
+        let mut ctx = ctx();
+        layout(&root, (None, None), measure_text(&mut ctx)).unwrap()
+    };
+    for (case, room, items, joined) in [
+        ("shrunk", 20.0, [wide(5.0), wide(5.0), wide(5.0)], vec![5.0]),
+        ("shared", 24.0, [share(), share(), share()], vec![4.0, 3.0]),
+        (
+            "room left",
+            26.0,
+            [fixed(5.0), fixed(5.0), fixed(5.0)],
+            vec![4.0],
+        ),
+        (
+            "no room",
+            17.0,
+            [fixed(5.0), fixed(5.0), fixed(5.0)],
+            vec![4.0],
+        ),
+    ] {
+        let before = row(room, &items, None);
+        let sizes: Vec<(i64, i64)> = joined.iter().map(|w| (cm(*w), cm(2.0))).collect();
+        let told = before.joined_fit(&"row", &sizes).unwrap();
+        let after = more(room, &items, &joined);
+        let last = ["a", "b", "c", "d", "e"][2 + joined.len()];
+        let end = |key: &str| after.frames[key].x + after.frames[key].cx;
+        let long = |laid: &Laid<&'static str>| -> i64 {
+            ["a", "b", "c"].iter().map(|k| laid.frames[k].cx).sum()
+        };
+        let past = after.overflow(&"row");
+        let made = Fit {
+            others: long(&after) - long(&before),
+            left: (end("row") - end(last)).max(0),
+            past: past
+                .iter()
+                .find(|o| o.axis == Axis::Row)
+                .map_or(0, |o| o.length),
+        };
+        same(told, made, case);
+    }
+}
+
 /// Across the flow nothing makes room: an item reaches past the row or it does not.
 #[test]
 fn an_item_longer_across_the_flow_reaches_past_the_row() {
@@ -249,6 +310,10 @@ fn only_a_flow_with_room_of_its_own_is_asked() {
     ] {
         let laid = holding(style, item);
         assert_eq!(laid.item_fit(&"a", Axis::Row, cm(6.0)), None);
+        // One placed by its inset leaves the flow its room.
+        let flows = laid.nodes[&"a"].in_flow;
+        let joined = laid.joined_fit(&"box", &[(cm(5.0), cm(1.0))]);
+        assert_eq!(joined.is_none(), flows);
     }
 }
 

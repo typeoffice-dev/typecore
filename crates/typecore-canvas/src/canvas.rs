@@ -14,7 +14,7 @@ use egui::output::IMEOutput;
 use egui::{
     Color32, Context, Event, EventFilter, IMEPurpose, Id, ImeEvent, Key, KeyboardShortcut, Mesh,
     Modifiers, PointerButton, Popup, Pos2, Rect, Response, Role, Sense, Shadow, Shape, Stroke,
-    StrokeKind, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
+    StrokeKind, TextureId, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use typecore_draw::{Affine, NodeKey, Point, Rect as PageRect};
 use typecore_raster::ImageCache;
@@ -91,6 +91,10 @@ pub(crate) const HANDLE_SIZE: Vec2 = Vec2::new(7.0, 7.0);
 /// The log target of the lines that record a key, a text or an input method event reaching
 /// the words being typed into, and each turn of the canvas's ask for the input method.
 pub const TEXT_ENTRY_LOG: &str = "text-entry";
+
+/// How far under the items a drag takes out of a layout what is said of it stands, in screen
+/// points.
+const LEAVING_BELOW: f32 = 6.0;
 
 /// ⌘+ (and ⌘=, the same key without ⇧), ⌘− and ⌘0: the next zoom step larger, smaller, and
 /// the slide fitted to the space.
@@ -1853,20 +1857,39 @@ where
                     Some(Drag::Move { keys, .. }) => keys,
                     _ => &[],
                 };
+                let crossing =
+                    state
+                        .edit
+                        .crossing(&slide, t.to_page(p), dragged.as_ref(), modifiers.command);
+                if let Some(leaves) = &crossing.leaves
+                    && let Some(words) = self.drag_words.and_then(|words| words.leaving(leaves))
+                {
+                    let from = t.rect_to_screen(leaves.from);
+                    let at = from.left_bottom() + vec2(0.0, LEAVING_BELOW);
+                    drag_tip::paint_words_at(&painter, at, &words, &state.overlay_style);
+                }
                 let dragging = dragged.as_ref().and_then(|dragged| match dragged {
-                    Dragged::Place { drop, .. } => Some(Dragging::Drop { keys, drop }),
+                    Dragged::Place { drop, .. } => Some(Dragging::Drop {
+                        keys,
+                        drop,
+                        joins: crossing.joins.as_ref(),
+                    }),
+                    Dragged::Maps(_) if crossing.over => Some(Dragging::Over),
                     Dragged::Size(size) => Some(Dragging::Size(size)),
                     Dragged::Gap(gap) => Some(Dragging::Gap(gap)),
                     Dragged::Padding(padding) => Some(Dragging::Padding(padding)),
                     _ => None,
                 });
+                // What stands free lands on the smart guides, over a layout too.
+                if matches!(dragging, None | Some(Dragging::Over)) {
+                    let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
+                    view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
+                }
                 if let Some(dragging) = dragging {
                     if let Some(words) = self.drag_words.and_then(|words| words.tip(dragging)) {
                         drag_tip::paint_words(&painter, p, &words, &state.overlay_style);
                     }
                 } else {
-                    let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
-                    view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
                     let tip = state.tip_labels.as_ref().and_then(|labels| {
                         let tip = state
                             .edit

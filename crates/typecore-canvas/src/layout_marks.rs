@@ -137,17 +137,23 @@ impl LayoutLabels {
         self.named(form, more.as_deref())
     }
 
-    /// The name of a layout of `form`, followed by `more`.
-    pub(crate) fn named(&self, form: BoxForm, more: Option<&str>) -> String {
-        let name = match form {
+    /// What a layout of `form` is called.
+    #[must_use]
+    pub fn name(&self, form: BoxForm) -> &str {
+        match form {
             BoxForm::Row => &self.row,
             BoxForm::Column => &self.column,
             BoxForm::Grid => &self.grid,
             BoxForm::Source => &self.source,
-        };
+        }
+    }
+
+    /// The name of a layout of `form`, followed by `more`.
+    pub(crate) fn named(&self, form: BoxForm, more: Option<&str>) -> String {
+        let name = self.name(form);
         match more {
             Some(more) => format!("{name} · {more}"),
-            None => name.clone(),
+            None => name.to_string(),
         }
     }
 

@@ -51,6 +51,16 @@ pub enum Place {
     },
 }
 
+impl Place {
+    /// The layout the place is in.
+    #[must_use]
+    pub fn container(&self) -> &PlanKey {
+        match self {
+            Place::Among { container, .. } | Place::Cell { container, .. } => container,
+        }
+    }
+}
+
 /// What a drop at a point would do, with what edit mode draws for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
