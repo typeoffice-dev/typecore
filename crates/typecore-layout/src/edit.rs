@@ -770,7 +770,7 @@ impl GridTracks {
 }
 
 /// The track holding `v`, the nearer neighbour in a gap; `None` past the first or last.
-fn track_at(tracks: &[(i64, i64)], v: i64) -> Option<usize> {
+pub(crate) fn track_at(tracks: &[(i64, i64)], v: i64) -> Option<usize> {
     let (first, last) = (tracks.first()?, tracks.last()?);
     if v < first.0 || v > last.1 {
         return None;

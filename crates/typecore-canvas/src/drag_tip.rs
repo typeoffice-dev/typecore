@@ -17,7 +17,7 @@ use egui::{
 };
 use typecore_draw::NodeKey;
 
-use crate::edit::{Joining, Leaving, NewGap, NewPadding, NewSize};
+use crate::edit::{Joining, Leaving, NewGap, NewPadding, NewSize, NewSpan};
 use crate::place::Drop;
 use crate::style::OverlayStyle;
 
@@ -62,6 +62,8 @@ pub enum Dragging<'a> {
     Over,
     /// A new size of a layout or of an item of one.
     Size(&'a NewSize),
+    /// Other cells for an item of a grid to cover.
+    Span(&'a NewSpan),
     /// New gaps of a layout.
     Gap(&'a NewGap),
     /// A new padding of a layout.

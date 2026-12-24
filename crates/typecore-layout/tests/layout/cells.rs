@@ -250,3 +250,35 @@ fn an_item_steps_to_the_cell_beside() {
     }
     assert_eq!(step("out", (1, 0)), None);
 }
+
+/// An item covers more or fewer cells from its first one on, within the grid; the items in the
+/// cells it comes to are named.
+#[test]
+fn an_item_covers_cells_from_its_first_one_on() {
+    let laid = stated();
+    let over = |key: &'static str, columns, rows| {
+        let to = laid.spanned(&"grid", &key, columns, rows).unwrap();
+        (to.cells, to.meets)
+    };
+    let of = |column, row, columns, rows| CellBlock {
+        column,
+        row,
+        columns,
+        rows,
+    };
+    assert_eq!(over("wide", 2, 2), (of(1, 0, 2, 2), vec![]));
+    assert_eq!(over("wide", 1, 1), (of(1, 0, 1, 1), vec![]));
+    assert_eq!(over("a", 1, 2), (of(0, 0, 1, 2), vec!["c"]));
+    assert_eq!(over("a", 2, 2), (of(0, 0, 2, 2), vec!["wide", "c"]));
+    // No less than one cell, and no more than the grid has from its first one.
+    assert_eq!(over("c", 9, 9), (of(0, 1, 3, 1), vec![]));
+    assert_eq!(over("c", 0, 0), (of(0, 1, 1, 1), vec![]));
+    assert_eq!(laid.spanned(&"grid", &"out", 1, 1), None);
+    assert_eq!(laid.spanned(&"a", &"c", 1, 1), None);
+    let to = |key: &'static str, at| laid.spanned_to(&"grid", &key, at).unwrap().cells;
+    let track = TRACK as i64;
+    assert_eq!(to("c", (track * 3 / 2, track * 3 / 2)), of(0, 1, 2, 1));
+    // Past the edges of the grid as at them, and before its first cell as in it.
+    assert_eq!(to("c", (track * 9, track * 9)), of(0, 1, 3, 1));
+    assert_eq!(to("c", (-track, -track)), of(0, 1, 1, 1));
+}

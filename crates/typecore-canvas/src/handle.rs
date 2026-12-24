@@ -162,6 +162,8 @@ pub enum End {
 pub enum Handle {
     /// A side or corner of its box: a drag resizes it.
     Resize(Side),
+    /// The bottom right corner of an item of a grid: a drag draws it over the cells beside it.
+    Span,
     /// The handle above its box: a drag turns it.
     Rotate,
     /// Its geometry's adjust handle at this index: a drag sets its adjust values.
@@ -265,6 +267,15 @@ pub fn picture_handles(e: &ElementGeometry) -> Vec<(Handle, Point)> {
 #[must_use]
 pub fn box_map(e: &ElementGeometry) -> Affine {
     HandledBox::of(e).map(&e.frame)
+}
+
+/// `handle` as it stands on an item of a grid (`spans`), whose bottom right corner covers cells in
+/// place of sizing it.
+pub(crate) fn on_item(handle: Handle, spans: bool) -> Handle {
+    match handle {
+        Handle::Resize(Side::BottomRight) if spans => Handle::Span,
+        handle => handle,
+    }
 }
 
 /// A box with a handle on each side and each corner: an element's, or a layout's the page draws

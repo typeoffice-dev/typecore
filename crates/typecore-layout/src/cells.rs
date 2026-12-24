@@ -4,7 +4,7 @@
 
 use std::iter::repeat_n;
 
-use crate::edit::GridCells;
+use crate::edit::{GridCells, track_at};
 use crate::{GridTracks, Laid};
 
 /// Cells of a grid that stand together.
@@ -49,6 +49,20 @@ impl CellBlock {
             && (self.row..self.row + self.rows).contains(&row)
     }
 
+    /// The cells that are in both; none where they share none.
+    #[must_use]
+    pub fn shared(&self, other: &CellBlock) -> Option<CellBlock> {
+        let (column, row) = (self.column.max(other.column), self.row.max(other.row));
+        let right = (self.column + self.columns).min(other.column + other.columns);
+        let bottom = (self.row + self.rows).min(other.row + other.rows);
+        self.meets(other).then(|| CellBlock {
+            column,
+            row,
+            columns: right - column,
+            rows: bottom - row,
+        })
+    }
+
     fn meets(&self, other: &CellBlock) -> bool {
         self.column < other.column + other.columns
             && other.column < self.column + self.columns
@@ -78,7 +92,57 @@ pub struct ToCells<K> {
     pub taken: bool,
 }
 
+/// The cells an item of a grid would cover with another number of columns and rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spanned<K> {
+    pub cells: CellBlock,
+    /// The other items that stand in the cells it does not cover yet, in the order the grid holds
+    /// them.
+    pub meets: Vec<K>,
+}
+
 impl<K: Ord + Clone> Laid<K> {
+    /// The item `key` of `grid` from its first cell on over `columns` columns and `rows` rows: one
+    /// at the least, and no more than the grid has from there. `None` for what the grid does not
+    /// place.
+    #[must_use]
+    pub fn spanned(&self, grid: &K, key: &K, columns: usize, rows: usize) -> Option<Spanned<K>> {
+        let block = self.cells_in(grid, key)?;
+        let (across, down) = self.grids.get(grid).map(size_of)?;
+        let held = |to: usize, room: usize| to.min(room).max(1);
+        let cells = CellBlock {
+            columns: held(columns, across.saturating_sub(block.column)),
+            rows: held(rows, down.saturating_sub(block.row)),
+            ..block
+        };
+        let children = &self.nodes.get(grid)?.children;
+        let meets = children
+            .iter()
+            .filter(|k| *k != key)
+            .filter(|k| {
+                let held = self.cells_in(grid, k);
+                held.is_some_and(|b| b.meets(&cells) && !b.meets(&block))
+            })
+            .cloned()
+            .collect();
+        Some(Spanned { cells, meets })
+    }
+
+    /// The item `key` of `grid` drawn out from its first cell to the point `(x, y)` (EMU), to the
+    /// edges of the tracks it lies in ([`Laid::spanned`]).
+    #[must_use]
+    pub fn spanned_to(&self, grid: &K, key: &K, (x, y): (i64, i64)) -> Option<Spanned<K>> {
+        let tracks = self.grids.get(grid)?;
+        let block = self.cells_in(grid, key)?;
+        let to = |tracks: &[(i64, i64)], v: i64| {
+            let (first, last) = (tracks.first()?.0, tracks.last()?.1);
+            track_at(tracks, v.clamp(first, last.max(first)))
+        };
+        let (column, row) = (to(&tracks.columns, x)?, to(&tracks.rows, y)?);
+        let over = |from: usize, to: usize| (to + 1).saturating_sub(from);
+        self.spanned(grid, key, over(block.column, column), over(block.row, row))
+    }
+
     /// Where `items`, and `new` more things the tree does not hold, come to stand once the first
     /// of them is put at the cell `at` (column and row, from zero) of `grid`; `grip` is how many columns and rows into that one the cell it
     /// is held at lies. An item of the grid keeps the cells it spans, and what comes from

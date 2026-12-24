@@ -30,7 +30,7 @@ use crate::edit::{
 };
 use crate::error::CanvasError;
 use crate::group_frame::{FrameHold, GroupFrame};
-use crate::handle::{End, Handle, Side, frame_corners, handles, picture_handles};
+use crate::handle::{End, Handle, Side, frame_corners, handles, on_item, picture_handles};
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::layout_marks::{self, LayoutLabels, LayoutMark, LayoutsShown, Marked};
@@ -354,6 +354,8 @@ pub struct Overlay {
     /// Whether another item stands there, which the drop trades cells with or which keeps
     /// anything from being dropped.
     pub cells_held: Option<CellsHeld>,
+    /// The cells among them other items hold, which an item drawn over them cannot cover.
+    pub cells_met: Vec<Rect>,
     /// The outline an adjust drag would leave, path by path, and whether each path closes.
     pub adjusted: Vec<(Vec<Pos2>, bool)>,
     /// The marks of the slide's linked text.
@@ -459,6 +461,13 @@ impl Overlay {
                 overlay.sized = Some((size.outline.map(screen), size.stop.is_some()));
                 &[]
             }
+            Some(Dragged::Span(span)) => {
+                overlay.cells = vec![t.rect_to_screen(span.area)];
+                if span.by_cell {
+                    overlay.cells_met = span.meets.iter().map(|r| t.rect_to_screen(*r)).collect();
+                }
+                &[]
+            }
             // The marks of the layout draw its spacing as the drag would leave it.
             Some(Dragged::Gap(_) | Dragged::Padding(_)) | None => &[],
         };
@@ -514,7 +523,11 @@ impl Overlay {
             && let Some(b) = handled_box(slide, key)
         {
             overlay.layout_handles = true;
-            overlay.handles = b.handles(Side::ALL).map(|(h, p)| (h, square(p))).collect();
+            let spans = slide.layout().is_some_and(|l| l.spans(key));
+            overlay.handles = b
+                .handles(Side::ALL)
+                .map(|(h, p)| (on_item(h, spans), square(p)))
+                .collect();
         }
         // A shape whose words are edited shows none; a table keeps its own around the cell.
         if let Some(e) = &cropped {
@@ -535,6 +548,7 @@ impl Overlay {
             {
                 overlay.glued[end_place(*end)] = *glued;
             }
+            let spans = slide.layout().is_some_and(|l| l.spans(key));
             overlay.handles = handles(e, scale)
                 .into_iter()
                 .map(|(h, p)| {
@@ -551,7 +565,7 @@ impl Overlay {
                         }
                         _ => m.apply(p),
                     };
-                    (h, square(p))
+                    (on_item(h, spans), square(p))
                 })
                 .collect();
         }
@@ -799,6 +813,11 @@ impl Overlay {
                 StrokeKind::Inside,
             );
         }
+        for r in &self.cells_met {
+            painter.rect_filled(*r, 0.0, style.room_past.gamma_multiply(style.cells_fill));
+            let edge = Stroke::new(style.frame_stroke, style.room_past);
+            painter.rect_stroke(*r, 0.0, edge, StrokeKind::Inside);
+        }
         if let Some(r) = self.container {
             painter.rect_stroke(
                 r,
@@ -840,6 +859,8 @@ impl Overlay {
                 Handle::End(end) if self.glued[end_place(*end)] => {
                     (style.site_fill, style.site_edge)
                 }
+                // Filled, so that it reads apart from the corners that size the item.
+                Handle::Span => (accent, accent),
                 _ if self.layout_handles => (style.handle_fill, style.layout),
                 _ => (style.handle_fill, accent),
             };
@@ -847,7 +868,9 @@ impl Overlay {
             let square = match style.handle_shape {
                 HandleShape::Square => true,
                 HandleShape::Round => false,
-                HandleShape::Mixed => matches!(h, Handle::Resize(_) | Handle::Picture(_)),
+                HandleShape::Mixed => {
+                    matches!(h, Handle::Resize(_) | Handle::Span | Handle::Picture(_))
+                }
             };
             if square {
                 painter.rect_filled(*r, 0.0, fill);
@@ -1899,6 +1922,7 @@ where
                     }),
                     Dragged::Maps(_) if crossing.over => Some(Dragging::Over),
                     Dragged::Size(size) => Some(Dragging::Size(size)),
+                    Dragged::Span(span) => Some(Dragging::Span(span)),
                     Dragged::Gap(gap) => Some(Dragging::Gap(gap)),
                     Dragged::Padding(padding) => Some(Dragging::Padding(padding)),
                     _ => None,

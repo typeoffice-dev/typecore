@@ -27,6 +27,7 @@ pub(crate) fn of(
     let sized = |key, side| handled_box(slide, key).map(|b| across(&b, side));
     match &edit.drag {
         Some(Drag::Resize { key, side, .. }) => return sized(key, *side),
+        Some(Drag::Span { key, .. }) => return sized(key, Side::BottomRight),
         Some(Drag::Gap { axis, .. }) => return Some(along(*axis)),
         Some(Drag::Padding { edge, .. }) => return Some(along(edge.axis())),
         Some(_) => return None,
@@ -36,6 +37,7 @@ pub(crate) fn of(
         Under::Handle(Handle::Resize(side)) => sized(edit.selected.first()?, side),
         Under::One(key, Handle::Resize(side))
         | Under::Frame(key, FrameHold::Handle(Handle::Resize(side))) => sized(&key, side),
+        Under::Handle(Handle::Span) => sized(edit.selected.first()?, Side::BottomRight),
         Under::Mark(Marked::Gap(_, axis)) => Some(along(axis)),
         Under::Mark(Marked::Padding(_, edge)) => Some(along(edge.axis())),
         Under::Handle(_)

@@ -84,6 +84,7 @@ pub use sizing::{NewSize, Stop};
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
 pub use spacing::{Edge, NewGap, NewPadding};
 pub(crate) use spacing::{gap_to, padding_to};
+pub use spans::NewSpan;
 pub use stand_in::StandIn;
 pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger, trigger_of};
 pub use words::Words;
@@ -104,6 +105,7 @@ mod read;
 mod sizing;
 mod smart;
 mod spacing;
+mod spans;
 mod stand_in;
 mod wire;
 mod words;
@@ -143,6 +145,12 @@ pub enum Intent {
     /// Let the item of a layout, or the layout, be as long again along the axes its handle `side`
     /// changes as its layout and its contents make it: a double press on the handle.
     Refit { key: NodeKey, side: Side },
+    /// Let the item of a grid cover `columns` columns and `rows` rows from its first cell on.
+    Span {
+        key: NodeKey,
+        columns: usize,
+        rows: usize,
+    },
     /// Keep `gap` page px between the items of the layout along `axis`, or both ways where it
     /// names none.
     Gap {
@@ -561,6 +569,7 @@ impl EditState {
             Some(Drag::Marquee { kept, .. }) => kept.iter_mut().for_each(rename),
             Some(
                 Drag::Resize { key, .. }
+                | Drag::Span { key, .. }
                 | Drag::Rotate { key, .. }
                 | Drag::Adjust { key, .. }
                 | Drag::End { key, .. }
@@ -1311,6 +1320,20 @@ impl EditState {
                 if keys.is_empty() {
                     return None;
                 }
+                // An item of a grid covers one more or one fewer of its cells.
+                if let [item] = keys.as_slice() {
+                    if slide.item_waits(item) {
+                        return None;
+                    }
+                    if slide.layout().is_some_and(|l| l.spans(item)) {
+                        let axis = match key {
+                            Key::ArrowLeft | Key::ArrowRight => Axis::Row,
+                            _ => Axis::Column,
+                        };
+                        let more = matches!(key, Key::ArrowRight | Key::ArrowDown);
+                        return Self::span_step(slide, item, axis, more);
+                    }
+                }
                 let (x, y) = match key {
                     Key::ArrowRight => (SCALE_STEP, 1.0),
                     Key::ArrowLeft => (1.0 / SCALE_STEP, 1.0),
@@ -1478,6 +1501,7 @@ fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Option<Drag> {
             side,
             from: at,
         },
+        Handle::Span => Drag::Span { key, from: at },
         Handle::Rotate => Drag::Rotate { key, from: at },
         Handle::Adjust(index) => Drag::Adjust {
             key,

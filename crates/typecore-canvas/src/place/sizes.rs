@@ -2,11 +2,12 @@
 //! becomes of the rest at it, in page px.
 
 use typecore_draw::NodeKey;
-use typecore_layout::{Arrangement, Axis, Fit, TOLD};
+use typecore_layout::{Arrangement, Axis, CellBlock, Fit, Spanned, TOLD};
 use typecore_registry::box_edit::BoxForm;
 use typecore_registry::layout::PlanKey;
 
-use super::{EMU_PER_PX, PageLayout, whole};
+use super::{EMU_PER_PX, PageLayout, emu, rect, whole};
+use crate::edit::NewSpan;
 
 /// What becomes of the items of a flow when a length in it changes, in page px. What is too little
 /// to see ([`TOLD`]) is told as 0.
@@ -52,6 +53,61 @@ impl PageLayout {
         let node = self.plan(key).and_then(|plan| self.laid.nodes.get(plan));
         let limits = node.map(|n| axis.of(n.limits)).unwrap_or_default();
         (limits.least.map(px), limits.most.map(px))
+    }
+
+    /// Whether `key` is an item of a grid the editor writes, which covers cells of it.
+    #[must_use]
+    pub fn spans(&self, key: &NodeKey) -> bool {
+        self.in_grid(key).is_some()
+    }
+
+    /// The layout node of the item `key` of a grid, with the grid.
+    fn in_grid(&self, key: &NodeKey) -> Option<(&PlanKey, &PlanKey)> {
+        let (plan, grid) = (self.plan(key)?, self.container_of(key)?);
+        self.laid.cells_in(grid, plan).map(|_| (plan, grid))
+    }
+
+    /// The item `key` of a grid with its corner drawn to the page point `at`.
+    pub(crate) fn spanned_to(&self, key: &NodeKey, at: (f64, f64)) -> Option<NewSpan> {
+        let (plan, grid) = self.in_grid(key)?;
+        self.new_span(key, self.laid.spanned_to(grid, plan, emu(at))?)
+    }
+
+    /// The item `key` of a grid over one column (`axis` across) or one row more, or fewer.
+    pub(crate) fn span_stepped(&self, key: &NodeKey, axis: Axis, more: bool) -> Option<NewSpan> {
+        let (plan, grid) = self.in_grid(key)?;
+        let block = self.laid.cells_in(grid, plan)?;
+        let to = |axis_of: Axis, tracks: usize| match (axis_of == axis, more) {
+            (false, _) => tracks,
+            (true, true) => tracks + 1,
+            (true, false) => tracks.saturating_sub(1),
+        };
+        let (columns, rows) = (to(Axis::Row, block.columns), to(Axis::Column, block.rows));
+        self.new_span(key, self.laid.spanned(grid, plan, columns, rows)?)
+    }
+
+    fn new_span(&self, key: &NodeKey, to: Spanned<PlanKey>) -> Option<NewSpan> {
+        let (plan, grid) = self.in_grid(key)?;
+        let tracks = self.laid.grids.get(grid)?;
+        let area = |b: &CellBlock| {
+            let frame = tracks.area(b.column, b.row, b.columns, b.rows)?;
+            Some(rect(&frame))
+        };
+        let met = |item: &PlanKey| {
+            let block = self.laid.cells_in(grid, item)?;
+            area(&block.shared(&to.cells)?)
+        };
+        let node = self.laid.nodes.get(grid)?;
+        Some(NewSpan {
+            key: key.clone(),
+            columns: to.cells.columns,
+            rows: to.cells.rows,
+            area: area(&to.cells)?,
+            meets: to.meets.iter().filter_map(met).collect(),
+            first_met: to.meets.iter().find_map(|k| self.element(k)).cloned(),
+            by_cell: matches!(node.arrangement, Arrangement::Grid { placed: true, .. }),
+            changes: self.laid.cells_in(grid, plan) != Some(to.cells),
+        })
     }
 
     /// The width the contents of the item `key` need, its padding included: for one with words,

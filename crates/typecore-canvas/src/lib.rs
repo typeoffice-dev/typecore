@@ -55,10 +55,10 @@ pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageSt
 pub use edit::{
     Asked, Attach, Cells, ChangedText, Composer, Composition, CropPart, Cropped, Cropping, Drag,
     Dragged, Edge, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
-    Joining, Leaving, LinkKind, LinkedText, Measure, NewGap, NewPadding, NewSize, PressedText,
-    Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn,
-    Steps, Still, Stop, Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Whole, Words,
-    trigger_of,
+    Joining, Leaving, LinkKind, LinkedText, Measure, NewGap, NewPadding, NewSize, NewSpan,
+    PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled,
+    SmartLine, StandIn, Steps, Still, Stop, Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits,
+    Whole, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;

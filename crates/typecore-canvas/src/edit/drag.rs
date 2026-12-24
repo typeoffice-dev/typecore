@@ -18,6 +18,7 @@ use super::layouts::is_press;
 use super::sizing::NewSize;
 use super::smart::{SmartLine, aligned};
 use super::spacing::{Edge, NewGap, NewPadding};
+use super::spans::NewSpan;
 use super::wire::{self, attach, line_end, standing};
 use super::{
     DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, inside, join, linked, locks, point,
@@ -47,6 +48,8 @@ pub enum Drag {
         side: Side,
         from: (f64, f64),
     },
+    /// Draws the item of a grid over more or fewer of its cells by its corner.
+    Span { key: NodeKey, from: (f64, f64) },
     /// Turns the element by its rotation handle, and the elements selected with it by the same
     /// angle.
     Rotate { key: NodeKey, from: (f64, f64) },
@@ -161,6 +164,8 @@ pub enum Dragged {
     Line { path: Vec<Point>, sites: Vec<Point> },
     /// The size a layout or an item of one would have.
     Size(Box<NewSize>),
+    /// The cells an item of a grid would cover.
+    Span(NewSpan),
     /// The gaps a layout would keep.
     Gap(NewGap),
     /// The padding a layout would keep.
@@ -289,6 +294,13 @@ impl EditState {
                 let frames = self.resized_together(slide, key, *side, pull)?;
                 Some(Dragged::Maps(maps_to(slide, &frames)))
             }
+            Drag::Span { key, from } => {
+                // Where it was pressed it covers what it covers.
+                (!is_press(*from, at, scale))
+                    .then(|| self.new_span(slide, key, at))
+                    .flatten()
+                    .map(Dragged::Span)
+            }
             Drag::Gap { layout, axis, from } => self
                 .new_gap(slide, (layout, *axis), *from, at, snap)
                 .map(Dragged::Gap),
@@ -408,9 +420,13 @@ impl EditState {
         // A release that reads the layout waits for the layout of the build drawn: a layout of
         // another build may stand its containers and items at other places.
         let reads = match &self.drag {
-            Some(Drag::Move { .. } | Drag::Insert | Drag::Gap { .. } | Drag::Padding { .. }) => {
-                true
-            }
+            Some(
+                Drag::Move { .. }
+                | Drag::Insert
+                | Drag::Span { .. }
+                | Drag::Gap { .. }
+                | Drag::Padding { .. },
+            ) => true,
             Some(Drag::Resize { key, .. }) => slide.item_waits(key) || slide.seen_through(key),
             _ => false,
         };
@@ -493,6 +509,10 @@ impl EditState {
                     _ => Some(Intent::ResizeAll { frames }),
                 }
             }
+            Drag::Span { key, from } => (!is_press(from, at, scale))
+                .then(|| self.new_span(slide, &key, at))
+                .flatten()?
+                .asked(),
             Drag::Gap { layout, axis, from } => self
                 .new_gap(slide, (&layout, axis), from, at, snap)?
                 .asked(),
