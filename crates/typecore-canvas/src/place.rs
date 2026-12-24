@@ -4,7 +4,7 @@
 //! a layout item with.
 //!
 //! Every answer is the layout's ([`Laid::container_at`], [`Laid::insertion`],
-//! [`GridTracks::cell_at`], [`GridTracks::area`]); the canvas only turns page px into EMU and
+//! [`Laid::to_cell`], [`Laid::cell_beside`]); the canvas only turns page px into EMU and
 //! back. A [`PageLayout`] belongs to one build of one page: the caller makes it again from
 //! the build that redrew the page, as the canvas draws the page again
 //! (`CanvasState::invalidate`).
@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_draw::{NodeKey, Point, Rect};
-use typecore_layout::{Arrangement, Axis, Frame, Laid};
+use typecore_layout::{Arrangement, Axis, CellBlock, Frame, Laid, ToCells};
 use typecore_registry::layout::PlanKey;
 use typecore_units::{DEFAULT_DPI, EMU_PER_INCH};
 
@@ -40,9 +40,9 @@ pub enum Place {
         index: usize,
         before: Option<PlanKey>,
     },
-    /// In the cell `(column, row)` of a grid whose items state their cells, counted from
-    /// zero; `occupant` is the item already there, which the dropped element trades cells
-    /// with.
+    /// In a grid whose items state their cells, the first of what is dropped starting at the
+    /// cell `(column, row)`, counted from zero; `occupant` is the item already there, which it
+    /// trades cells with.
     Cell {
         container: PlanKey,
         column: usize,
@@ -61,6 +61,18 @@ impl Place {
     }
 }
 
+/// What a drag carries, as a layout it is dropped in reads it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Carried<'a> {
+    /// The layout nodes it moves.
+    pub items: &'a [&'a PlanKey],
+    /// How many more things it brings that no layout places: elements that stand free, or one
+    /// being inserted.
+    pub new: usize,
+    /// The page point it began at: an item over several cells of a grid is held at the one there.
+    pub pressed: Option<(f64, f64)>,
+}
+
 /// What a drop at a point would do, with what edit mode draws for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
@@ -72,13 +84,41 @@ pub struct Drop {
     pub stays: bool,
 }
 
+impl Drop {
+    /// Whether other items hold the cells it would take, so that nothing is dropped.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        matches!(&self.mark, Mark::Cells(cells) if cells.held == Held::Taken)
+    }
+}
+
 /// The mark drawn where a drop would go, in page px.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     /// The insertion line between two children.
     Line([Point; 2]),
-    /// The cells the element would cover; `taken` when another item is there.
-    Cells { area: Rect, taken: bool },
+    /// The cells what is dropped would cover.
+    Cells(CellMark),
+}
+
+/// The cells a drop takes, in page px.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellMark {
+    /// The cells of each thing dropped.
+    pub areas: Vec<Rect>,
+    pub held: Held,
+}
+
+/// What stands in the cells of a drop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Held {
+    /// Nothing: they are open.
+    Open,
+    /// Another item, which gets the cells `back` in their place, from the cell `cell` (its column
+    /// and its row, counted from zero).
+    Trades { back: Rect, cell: (usize, usize) },
+    /// Other items, so that nothing can be dropped there.
+    Taken,
 }
 
 /// The laid-out tree of one page, with its nodes matched to the elements the page draws.
@@ -189,12 +229,12 @@ impl PageLayout {
         self.laid.frames.get(plan).map(rect)
     }
 
-    /// What a drop at the page point `at` would do, the dragged layout nodes `dragged` left
-    /// out: in the innermost container under the point that arranges children, the page
+    /// What a drop of `carried` at the page point `at` would do, its layout nodes left out: in the innermost container under the point that arranges children, the page
     /// root only when it lays out children of its own. `None` where the point is over no
     /// such container.
     #[must_use]
-    pub fn drop_at(&self, at: (f64, f64), dragged: &[&PlanKey]) -> Option<Drop> {
+    pub fn drop_at(&self, at: (f64, f64), carried: &Carried<'_>) -> Option<Drop> {
+        let dragged = carried.items;
         let (x, y) = emu(at);
         let container = self.laid.container_at(x, y, dragged.first().copied());
         let root = container == &self.laid.root;
@@ -206,7 +246,7 @@ impl PageLayout {
         if !self.drop_area(container).is_some_and(|r| holds(r, at)) {
             return None;
         }
-        self.drop_in(container, at, dragged)
+        self.drop_in(container, at, carried)
     }
 
     /// The area, in page px, a drop goes into `container` within: its frame, save along an
@@ -220,63 +260,40 @@ impl PageLayout {
         self.laid.seen(container).as_ref().map(rect)
     }
 
-    /// What a drop at the page point `at` into `container` would do, the dragged layout nodes
-    /// `dragged` left out.
+    /// What a drop of `carried` at the page point `at` into `container` would do, its layout nodes
+    /// left out.
     #[must_use]
     pub fn drop_in(
         &self,
         container: &PlanKey,
         at: (f64, f64),
-        dragged: &[&PlanKey],
+        carried: &Carried<'_>,
     ) -> Option<Drop> {
+        let dragged = carried.items;
         let node = self.laid.nodes.get(container)?;
         let frame = self.drop_area(container)?;
         let (x, y) = emu(at);
         match node.arrangement {
             Arrangement::Grid { placed: true, .. } => {
                 let tracks = self.laid.grids.get(container)?;
-                let (column, row) = tracks.cell_at(x, y)?;
-                // The dropped element keeps the cells it spans.
-                let (columns, rows) = dragged
+                let held = carried
+                    .pressed
+                    .map(emu)
+                    .and_then(|(x, y)| tracks.cell_at(x, y));
+                // How far into the first item the pointer holds it, in cells.
+                let grip = dragged
                     .first()
-                    .and_then(|d| self.laid.frames.get(*d))
-                    .and_then(|f| {
-                        let (c0, r0) = tracks.cell_at(f.x, f.y)?;
-                        let (c1, r1) = tracks.cell_at(f.x + f.cx - 1, f.y + f.cy - 1)?;
-                        Some((c1.saturating_sub(c0) + 1, r1.saturating_sub(r0) + 1))
-                    })
-                    .unwrap_or((1, 1));
-                let area = tracks
-                    .area(column, row, columns, rows)
-                    .or_else(|| tracks.area(column, row, 1, 1))?;
-                let occupant = node
-                    .children
-                    .iter()
-                    .filter(|c| !dragged.contains(c))
-                    .filter(|c| self.laid.nodes.get(*c).is_some_and(|n| n.in_flow))
-                    .find(|c| {
-                        self.laid.frames.get(*c).is_some_and(|f| {
-                            tracks.cell_at(f.x + f.cx / 2, f.y + f.cy / 2) == Some((column, row))
-                        })
-                    })
-                    .cloned();
-                let stands = dragged.first().filter(|d| node.children.contains(**d));
-                Some(Drop {
-                    stays: stands
-                        .and_then(|d| self.laid.frames.get(*d))
-                        .is_some_and(|f| tracks.cell_at(f.x, f.y) == Some((column, row))),
-                    mark: Mark::Cells {
-                        area: rect(&area),
-                        taken: occupant.is_some(),
-                    },
-                    place: Place::Cell {
-                        container: container.clone(),
-                        column,
-                        row,
-                        occupant,
-                    },
-                    container: frame,
-                })
+                    .and_then(|d| self.laid.cells_in(container, d))
+                    .zip(held)
+                    .filter(|(block, held)| block.holds(*held))
+                    .map_or((0, 0), |(block, (column, row))| {
+                        (column - block.column, row - block.row)
+                    });
+                let at = tracks.cell_at(x, y)?;
+                let to = self
+                    .laid
+                    .to_cell(container, dragged, carried.new, at, grip)?;
+                self.cell_drop(container, carried, to)
             }
             _ => {
                 let insertion =
@@ -299,10 +316,50 @@ impl PageLayout {
         }
     }
 
+    /// The drop of `carried` in the cells `to` of the grid `container`.
+    fn cell_drop(
+        &self,
+        container: &PlanKey,
+        carried: &Carried<'_>,
+        to: ToCells<PlanKey>,
+    ) -> Option<Drop> {
+        let tracks = self.laid.grids.get(container)?;
+        let area = |b: &CellBlock| {
+            let frame = tracks.area(b.column, b.row, b.columns, b.rows)?;
+            Some(rect(&frame))
+        };
+        let first = to.cells.first()?;
+        let mut stand = carried.items.iter().zip(&to.cells);
+        Some(Drop {
+            stays: !to.taken
+                && carried.new == 0
+                && stand.all(|(item, b)| self.laid.cells_in(container, item) == Some(*b)),
+            container: self.drop_area(container)?,
+            place: Place::Cell {
+                container: container.clone(),
+                column: first.column,
+                row: first.row,
+                occupant: to.trades.as_ref().map(|(item, _)| item.clone()),
+            },
+            mark: Mark::Cells(CellMark {
+                areas: to.cells.iter().filter_map(area).collect(),
+                held: match &to.trades {
+                    _ if to.taken => Held::Taken,
+                    Some((_, back)) => Held::Trades {
+                        back: area(back)?,
+                        cell: (back.column, back.row),
+                    },
+                    None => Held::Open,
+                },
+            }),
+        })
+    }
+
     /// The place an arrow key moves the layout item `key` to: one step along its container's
     /// flow, `forward` with the flow or back against it, given as the place among its
-    /// siblings with itself left out. `None` for an element no flow places, a container that
-    /// places by cell, an arrow across the flow, and a step past either end.
+    /// siblings with itself left out; in a grid whose items state their cells the cell beside,
+    /// which an item there trades. `None` for an element no flow places, an arrow across the
+    /// flow, a step past either end, and one into cells the item cannot have.
     #[must_use]
     pub fn step(&self, key: &NodeKey, axis: Axis, forward: bool) -> Option<Place> {
         let plan = self.plan(key)?;
@@ -315,7 +372,20 @@ impl PageLayout {
                 placed: false,
             } => (fills, false),
             Arrangement::Block => (Axis::Column, false),
-            Arrangement::Grid { placed: true, .. } | Arrangement::None => return None,
+            Arrangement::Grid { placed: true, .. } => {
+                let one = if forward { 1 } else { -1 };
+                let by = match axis {
+                    Axis::Row => (one, 0),
+                    Axis::Column => (0, one),
+                };
+                let to = self.laid.cell_beside(container, plan, by)?;
+                let carried = Carried {
+                    items: &[plan],
+                    ..Carried::default()
+                };
+                return Some(self.cell_drop(container, &carried, to)?.place);
+            }
+            Arrangement::None => return None,
         };
         if along != axis {
             return None;

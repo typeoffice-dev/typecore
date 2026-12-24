@@ -38,7 +38,7 @@ use crate::layout_preview::{self, LayoutPreview, PreviewMarks};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
-use crate::place::{Mark, PageLayout};
+use crate::place::{Held, Mark, PageLayout};
 use crate::pointed::{Pointed, lands};
 use crate::pointer_icon::{self, Under};
 use crate::presses::Presses;
@@ -282,6 +282,15 @@ pub struct Ghost {
     pub uv: Rect,
 }
 
+/// What stands in the cells a drop would take, in screen points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CellsHeld {
+    /// Another item, which the drop gives these cells in their place.
+    Trades(Rect),
+    /// Other items, so that nothing can be dropped there.
+    Taken,
+}
+
 /// The shapes edit mode draws over the slide, in screen points. A box is drawn as its four
 /// corners, from its top left clockwise as it stands unturned, so a turned element's box turns
 /// with it.
@@ -340,8 +349,11 @@ pub struct Overlay {
     /// Where the items of a layout stand that a drag moves: their boxes, which the layout
     /// keeps until the drop.
     pub origins: Vec<[Pos2; 4]>,
-    /// The grid cells a drop would take, and whether another item is there.
-    pub cells: Option<(Rect, bool)>,
+    /// The grid cells a drop would take.
+    pub cells: Vec<Rect>,
+    /// Whether another item stands there, which the drop trades cells with or which keeps
+    /// anything from being dropped.
+    pub cells_held: Option<CellsHeld>,
     /// The outline an adjust drag would leave, path by path, and whether each path closes.
     pub adjusted: Vec<(Vec<Pos2>, bool)>,
     /// The marks of the slide's linked text.
@@ -416,11 +428,17 @@ impl Overlay {
             }
             Some(Dragged::Place { maps, drop }) => {
                 overlay.container = Some(t.rect_to_screen(drop.container));
-                match drop.mark {
+                match &drop.mark {
                     Mark::Line(_) if drop.stays => {}
-                    Mark::Line([a, b]) => overlay.insertion = Some([screen(a), screen(b)]),
-                    Mark::Cells { area, taken } => {
-                        overlay.cells = Some((t.rect_to_screen(area), taken));
+                    Mark::Line([a, b]) => overlay.insertion = Some([screen(*a), screen(*b)]),
+                    Mark::Cells(mark) => {
+                        let on_screen = |r: &PageRect| t.rect_to_screen(*r);
+                        overlay.cells = mark.areas.iter().map(on_screen).collect();
+                        overlay.cells_held = match &mark.held {
+                            Held::Open => None,
+                            Held::Trades { back, .. } => Some(CellsHeld::Trades(on_screen(back))),
+                            Held::Taken => Some(CellsHeld::Taken),
+                        };
                     }
                 }
                 maps
@@ -763,14 +781,19 @@ impl Overlay {
                 Stroke::new(style.frame_stroke, accent),
             ));
         }
-        if let Some((r, taken)) = self.cells {
-            let fill = match taken {
-                true => style.taken,
-                false => accent,
-            };
-            painter.rect_filled(r, 0.0, fill.gamma_multiply(style.cells_fill));
+        if let Some(CellsHeld::Trades(back)) = self.cells_held {
+            let edge = Stroke::new(style.frame_stroke, accent);
+            painter.extend(dashed(&r_corners(back), edge));
+        }
+        let fill = match self.cells_held {
+            Some(CellsHeld::Trades(_)) => style.taken,
+            Some(CellsHeld::Taken) => style.room_past,
+            None => accent,
+        };
+        for r in &self.cells {
+            painter.rect_filled(*r, 0.0, fill.gamma_multiply(style.cells_fill));
             painter.rect_stroke(
-                r,
+                *r,
                 0.0,
                 Stroke::new(style.frame_stroke, fill),
                 StrokeKind::Inside,

@@ -18,6 +18,7 @@
 //! zero, is turned off.
 
 mod anchor;
+mod cells;
 pub mod css;
 mod edit;
 mod fit;
@@ -30,6 +31,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
 
+pub use cells::{CellBlock, ToCells};
 pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Limits, Overflow, Shrunk, TOLD};
 pub use fit::Fit;
 pub use sizing::{Flow, SaidBy, Sizing, as_long_as_content, stretches};

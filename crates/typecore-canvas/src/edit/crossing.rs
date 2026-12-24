@@ -9,7 +9,7 @@ use typecore_registry::layout::PlanKey;
 
 use super::{Drag, Dragged, EditState};
 use crate::hit::Answers;
-use crate::place::{Drop, Rest};
+use crate::place::{Carried, Drop, Rest};
 
 /// What a drop brings into a layout that stands elsewhere before it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -148,6 +148,11 @@ fn over_layout(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64)) -> bool {
     let Some(layout) = slide.layout() else {
         return false;
     };
-    let dragged: Vec<&PlanKey> = keys.iter().filter_map(|key| layout.plan(key)).collect();
-    layout.drop_at(at, &dragged).is_some()
+    let items: Vec<&PlanKey> = keys.iter().filter_map(|key| layout.plan(key)).collect();
+    let carried = Carried {
+        items: &items,
+        new: keys.len() - items.len(),
+        pressed: None,
+    };
+    layout.drop_at(at, &carried).is_some()
 }

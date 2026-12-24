@@ -28,7 +28,7 @@ use crate::handle::{
     Sizing, adjusted, end_point, factors, keeps_aspect, pulled, reframed, resized, rotated, sized,
 };
 use crate::hit::{Answers, Target};
-use crate::place::{Drop, LEAVE_REACH};
+use crate::place::{Carried, Drop, LEAVE_REACH};
 
 /// What a drag in progress does. Every place is a slide point, where the press was.
 #[derive(Clone, Debug, PartialEq)]
@@ -253,7 +253,7 @@ impl EditState {
                 ..
             } if is_press(*from, at, scale) => None,
             Drag::Move { keys, from, .. } => {
-                let into = moved(slide, keys, at, scale, modifiers.command);
+                let into = moved(slide, keys, *from, at, scale, modifiers.command);
                 let (dx, dy) = (at.0 - from.0, at.1 - from.1);
                 let (dx, dy) = match into {
                     Moved::Into(_) | Moved::Nowhere => (dx, dy),
@@ -274,7 +274,7 @@ impl EditState {
             }
             Drag::Insert => {
                 let drop = (!modifiers.command)
-                    .then(|| slide.layout()?.drop_at(at, &[]))
+                    .then(|| slide.layout()?.drop_at(at, &INSERTED))
                     .flatten()?;
                 Some(Dragged::Place {
                     maps: Vec::new(),
@@ -448,7 +448,7 @@ impl EditState {
                     return None;
                 }
                 let copy = copies(modifiers);
-                let into = moved(slide, &keys, at, scale, modifiers.command);
+                let into = moved(slide, &keys, from, at, scale, modifiers.command);
                 let (dx, dy) = match into {
                     Moved::Into(_) | Moved::Nowhere => (dx, dy),
                     Moved::Plain | Moved::Out => {
@@ -460,6 +460,7 @@ impl EditState {
                 }
                 Some(match into {
                     Moved::Nowhere => return None,
+                    Moved::Into(drop) if drop.is_held() => return None,
                     Moved::Plain if copy => Intent::Copy { keys, dx, dy },
                     Moved::Plain => Intent::Move { keys, dx, dy },
                     Moved::Into(drop) => Intent::Place {
@@ -471,8 +472,9 @@ impl EditState {
             }
             Drag::Insert => {
                 let to = (!modifiers.command)
-                    .then(|| slide.layout()?.drop_at(at, &[]))
+                    .then(|| slide.layout()?.drop_at(at, &INSERTED))
                     .flatten()
+                    .filter(|drop| !drop.is_held())
                     .map(|d| d.place);
                 Some(Intent::Insert { at, to })
             }
@@ -904,34 +906,53 @@ fn placed_layout(slide: &dyn Answers, keys: &[NodeKey]) -> bool {
     }
 }
 
-/// Where moving the layout `key`, which the page draws no element for, to the slide point `at`
+/// Where a drag from `pressed` of the layout `key`, which the page draws no element for, to `at`
 /// would leave it: among the other items of the layout that places it, or free where it stands
 /// free.
-fn layout_moved(slide: &dyn Answers, key: &NodeKey, at: (f64, f64)) -> Moved {
+fn layout_moved(slide: &dyn Answers, key: &NodeKey, pressed: (f64, f64), at: (f64, f64)) -> Moved {
     let Some(layout) = slide.layout() else {
         return Moved::Nowhere;
     };
     let Some(container) = layout.container_of(key) else {
         return Moved::Plain;
     };
-    let dragged: Vec<&_> = layout.plan(key).into_iter().collect();
-    match layout.drop_in(container, at, &dragged) {
+    let items: Vec<&_> = layout.plan(key).into_iter().collect();
+    let carried = Carried {
+        items: &items,
+        new: 0,
+        pressed: Some(pressed),
+    };
+    match layout.drop_in(container, at, &carried) {
         Some(drop) => Moved::Into(Box::new(drop)),
         None => Moved::Nowhere,
     }
 }
 
-/// Where moving the elements `keys` to the slide point `at` would leave them, the slide shown
+/// What a drag that inserts something brings.
+const INSERTED: Carried<'_> = Carried {
+    items: &[],
+    new: 1,
+    pressed: None,
+};
+
+/// Where a drag of the elements `keys` from `pressed` to `at` would leave them, the slide shown
 /// at `scale` screen points a slide px; `free` (⌘) keeps them off any layout container. A
 /// layout container under the point takes them; failing that, a layout item goes back into
 /// its own container within [`LEAVE_REACH`] of the area a drop goes into it within
 /// ([`crate::PageLayout::drop_area`]: the items of a container over the whole slide) and is taken
 /// out past it, and a free element stays free.
-fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free: bool) -> Moved {
+fn moved(
+    slide: &dyn Answers,
+    keys: &[NodeKey],
+    pressed: (f64, f64),
+    at: (f64, f64),
+    scale: f64,
+    free: bool,
+) -> Moved {
     if let [key] = keys
         && slide.seen_through(key)
     {
-        return layout_moved(slide, key, at);
+        return layout_moved(slide, key, pressed, at);
     }
     let Some(layout) = slide.layout() else {
         return Moved::Plain;
@@ -943,8 +964,13 @@ fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free
             None => Moved::Plain,
         };
     }
-    let dragged: Vec<&_> = keys.iter().filter_map(|k| layout.plan(k)).collect();
-    if let Some(drop) = layout.drop_at(at, &dragged) {
+    let items: Vec<&_> = keys.iter().filter_map(|k| layout.plan(k)).collect();
+    let carried = Carried {
+        items: &items,
+        new: keys.len() - items.len(),
+        pressed: Some(pressed),
+    };
+    if let Some(drop) = layout.drop_at(at, &carried) {
         return Moved::Into(Box::new(drop));
     }
     let Some((_, container)) = item else {
@@ -962,7 +988,7 @@ fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free
             && at.1 <= r.bottom() + reach
     });
     match near
-        .then(|| layout.drop_in(container, at, &dragged))
+        .then(|| layout.drop_in(container, at, &carried))
         .flatten()
     {
         Some(drop) => Moved::Into(Box::new(drop)),

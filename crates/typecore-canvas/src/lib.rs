@@ -45,7 +45,7 @@ pub mod view_lines;
 
 pub use ahead::{DRAWERS, IMAGE_BUDGET};
 pub use canvas::{
-    AheadLimits, Canvas, CanvasOutput, Ghost, HANDLE_REACH, Mode, Overlay, PageState,
+    AheadLimits, Canvas, CanvasOutput, CellsHeld, Ghost, HANDLE_REACH, Mode, Overlay, PageState,
     TEXT_ENTRY_LOG,
 };
 pub use composed::ComposeWork;
@@ -76,7 +76,8 @@ pub use linked_marks::{ChangedMark, LinkedMark};
 pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 pub use place::{
-    Drop, Gap, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place, Rest, Shortened,
+    Carried, CellMark, Drop, Gap, Held, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place,
+    Rest, Shortened,
 };
 pub use reading::Reading;
 pub use room_marks::{Lack, RoomMark, RoomPressed};
