@@ -34,7 +34,7 @@ pub use checking::{
 pub use children::{AllowedChildren, allowed_children};
 pub use data::{
     DataGrid, DataSource, DataSourceUse, DataSources, DataValue, data_read, data_sources,
-    data_value,
+    data_value, prop_json,
 };
 pub use edit::{EditOutcome, Edits, Keep, LiveDocument, apply_edit};
 pub use edited::{edited, identity, opened, refusing};

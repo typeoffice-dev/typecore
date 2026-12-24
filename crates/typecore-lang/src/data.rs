@@ -124,10 +124,17 @@ pub struct DataValue {
     pub data: Option<DataUse>,
 }
 
-fn prop_json(p: &Prop) -> serde_json::Value {
+/// The largest whole number below which every whole number is one an `f64` holds.
+const WHOLE: f64 = 9_007_199_254_740_992.0;
+
+/// A prop value as JSON: a whole number without a fraction (`40`, not `40.0`), and `null` for
+/// a number JSON has none for.
+#[must_use]
+pub fn prop_json(p: &Prop) -> serde_json::Value {
     match p {
         Prop::Null => serde_json::Value::Null,
         Prop::Bool(b) => (*b).into(),
+        Prop::Number(n) if n.fract() == 0.0 && n.abs() < WHOLE => (*n as i64).into(),
         Prop::Number(n) => serde_json::Number::from_f64(*n)
             .map_or(serde_json::Value::Null, serde_json::Value::Number),
         Prop::String(s) => s.clone().into(),
