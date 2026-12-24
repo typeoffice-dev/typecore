@@ -15,6 +15,7 @@ use typecore_look::palette::colors;
 use std::iter;
 use std::path::Path;
 
+use egui::accesskit::Toggled;
 use egui::{
     Align, Color32, FontFamily, Frame, FullOutput, Id, Layout, Pos2, Rect, Role, Shape, Theme, Ui,
     vec2,
@@ -620,6 +621,60 @@ fn context_menu_items_snapshot() {
     h.run();
     h.run();
     finish(&mut h, "context_menu_items");
+}
+
+/// A menu of two rows that turn something on or off, the first of them on, and a plain row; the
+/// row pressed (its id) is written to the state's text.
+fn context_checks_area(ui: &mut Ui, s: &mut State) {
+    let (_, response) = ui.allocate_exact_size(vec2(400.0, 300.0), egui::Sense::click());
+    let row = |id: &'static str| ContextRow {
+        text: copy(&s.l10n, id),
+        shortcut: None,
+        enabled: true,
+        reason: None,
+    };
+    let check = |id, name, on| ContextItem::Check {
+        id,
+        row: row(name),
+        on,
+    };
+    let items = [
+        check(1, "w-about", true),
+        check(2, "w-export", false),
+        ContextItem::Separator,
+        ContextItem::row(3, row("w-open")),
+    ];
+    if let Some(id) = context_menu_items(&s.look, &response, &items) {
+        s.text = id.to_string();
+    }
+}
+
+/// A row of a shortcut menu that turns something on or off tells whether it is on, answers when
+/// pressed, and stands with its name under those of the rows without a mark.
+#[test]
+fn a_context_menus_check_row_tells_whether_it_is_on() {
+    let mut h = harness(420.0, 320.0, 1.0, context_checks_area);
+    secondary_click(&mut h, egui::pos2(40.0, 40.0));
+    let name = |h: &Harness<'static, State>, id: &'static str| {
+        copy(&h.state().l10n, id).as_str().to_owned()
+    };
+    let (on, off, plain) = (
+        name(&h, "w-about"),
+        name(&h, "w-export"),
+        name(&h, "w-open"),
+    );
+    for (label, toggled) in [(&on, Toggled::True), (&off, Toggled::False)] {
+        let node = h.get_by_role_and_label(Role::MenuItemCheckBox, label);
+        assert_eq!(node.accesskit_node().toggled(), Some(toggled), "{label}");
+    }
+    assert!(h.query_by_role_and_label(Role::Button, &plain).is_some());
+    h.get_by_label(&off).click();
+    h.run();
+    assert_eq!(h.state().text, "2");
+    assert!(
+        h.query_by_label(&off).is_none(),
+        "a pressed row closes the menu"
+    );
 }
 
 /// A light menu drawn row by row, as an app's ribbon menu is, its submenu row opening
@@ -1523,7 +1578,7 @@ fn a_dropdown_with_none_chosen_names_what_it_shows() {
     h.get_by_role(egui::Role::ComboBox).click();
     h.run();
     let checked = h
-        .query_all_by(|n| n.toggled() == Some(egui::accesskit::Toggled::True))
+        .query_all_by(|n| n.toggled() == Some(Toggled::True))
         .count();
     assert_eq!(checked, 0, "no name is marked");
 }
