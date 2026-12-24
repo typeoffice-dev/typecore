@@ -19,6 +19,7 @@ extern crate self as typecore_l10n;
 
 mod format;
 mod josa;
+mod packages;
 mod units;
 
 use std::collections::BTreeSet;
@@ -37,6 +38,7 @@ use unic_langid::LanguageIdentifier;
 
 pub use format::{DateTime, parse_date_time};
 pub use josa::{particle_for_number, particle_for_text};
+pub use packages::PackageTexts;
 pub use typecore_l10n_build::SUPPORTED;
 pub use units::Unit;
 
@@ -521,6 +523,44 @@ impl Localizer {
         self.marked(key, None)
     }
 
+    /// The text the message `id` of a content package has in the UI language, or its attribute
+    /// `attribute`: looked up as a key is, then in the package's own language. `None` where no
+    /// language of the package has it, for the caller to show the name its record gives.
+    #[must_use]
+    pub fn package_text(
+        &self,
+        texts: &PackageTexts,
+        id: &str,
+        attribute: Option<&str>,
+    ) -> Option<ScreenText> {
+        texts
+            .text(self.language.resource_tag(), id, attribute)
+            .map(|text| self.of_package(text))
+    }
+
+    /// [`package_text`](Self::package_text) of a document's own package, whose names are for
+    /// the languages they are given in alone ([`PackageTexts::own_text`]).
+    #[must_use]
+    pub fn own_package_text(
+        &self,
+        texts: &PackageTexts,
+        id: &str,
+        attribute: Option<&str>,
+    ) -> Option<ScreenText> {
+        texts
+            .own_text(self.language.resource_tag(), id, attribute)
+            .map(|text| self.of_package(text))
+    }
+
+    /// A text of a package as the UI language shows it: the pseudo language wraps and
+    /// stretches it as it does the app's own.
+    fn of_package(&self, text: String) -> ScreenText {
+        ScreenText(match self.language {
+            Language::Pseudo => format!("\u{27e6}{}\u{27e7}", format::pseudo(&text)),
+            _ => text,
+        })
+    }
+
     fn format(&self, key: Key, args: Option<&Args>) -> ScreenText {
         self.marked(key, args).plain()
     }
@@ -653,25 +693,26 @@ impl Localizer {
     }
 }
 
-fn load(language: Language, resources: &[&'static Resources]) -> Result<Bundle, LoadError> {
-    let tag = language.resource_tag();
-    let id: LanguageIdentifier = language
-        .tag()
+/// A bundle of the language `tag` with no message, with the functions and the number
+/// formatter every text is written with.
+fn empty_bundle(tag: &str) -> Result<Bundle, FluentError> {
+    let id: LanguageIdentifier = tag
         .parse()
         .unwrap_or_else(|_| LanguageIdentifier::default());
     let mut bundle = Bundle::new_concurrent(vec![id]);
     bundle.set_use_isolating(false);
-    bundle.add_builtins().map_err(|e| LoadError::Duplicate {
+    bundle.add_builtins()?;
+    bundle.add_function("JOSA", josa::function)?;
+    bundle.set_formatter(Some(format::fluent_number));
+    Ok(bundle)
+}
+
+fn load(language: Language, resources: &[&'static Resources]) -> Result<Bundle, LoadError> {
+    let tag = language.resource_tag();
+    let mut bundle = empty_bundle(language.tag()).map_err(|e| LoadError::Duplicate {
         lang: tag,
         errors: format!("{e:?}"),
     })?;
-    bundle
-        .add_function("JOSA", josa::function)
-        .map_err(|e| LoadError::Duplicate {
-            lang: tag,
-            errors: format!("{e:?}"),
-        })?;
-    bundle.set_formatter(Some(format::fluent_number));
     if language == Language::Pseudo {
         bundle.set_transform(Some(format::pseudo));
     }
