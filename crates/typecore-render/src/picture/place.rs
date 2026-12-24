@@ -40,12 +40,14 @@ pub(super) fn stretched(
         return Ok(None);
     };
     let (iw, ih) = (f64::from(data.width), f64::from(data.height));
-    let source = Rect::new(
-        ((x0 - px) / pw * iw).clamp(0.0, iw),
-        ((y0 - py) / ph * ih).clamp(0.0, ih),
-        ((x1 - x0) / pw * iw).min(iw),
-        ((y1 - y0) / ph * ih).min(ih),
-    );
+    // The kept pixels along one axis; rounding takes none past the image's last.
+    let pixels = |from: f64, to: f64, start: f64, span: f64, count: f64| {
+        let first = ((from - start) / span * count).clamp(0.0, count);
+        (first, ((to - from) / span * count).min(count - first))
+    };
+    let (sx, sw) = pixels(x0, x1, px, pw, iw);
+    let (sy, sh) = pixels(y0, y1, py, ph, ih);
+    let source = Rect::new(sx, sy, sw, sh);
     let whole = Rect::new(0.0, 0.0, iw, ih);
     let dest = Rect::new(x0 * w, y0 * h, (x1 - x0) * w, (y1 - y0) * h);
     if !dest.has_area() || !source.has_area() {
@@ -126,6 +128,18 @@ mod tests {
         let p = laid(Some(rel(-0.25, 0.0, 0.0, 0.0)), None).expect("a picture");
         assert_eq!(p.dest(), Rect::new(40.0, 0.0, 160.0, 100.0));
         assert_eq!(p.source(), None);
+    }
+
+    #[test]
+    fn a_crop_of_any_size_keeps_pixels_the_image_has() {
+        let (_, data) = image();
+        let whole = Rect::new(0.0, 0.0, f64::from(data.width), f64::from(data.height));
+        for cut in (1..1000).map(|n| f64::from(n) / 1000.0) {
+            for crop in [rel(cut, cut, 0.0, 0.0), rel(cut, cut, -cut, -cut)] {
+                let p = laid(Some(crop), None).expect("a picture");
+                assert!(whole.contains_rect(p.source_in(&data)), "{cut}: {p:?}");
+            }
+        }
     }
 
     #[test]
