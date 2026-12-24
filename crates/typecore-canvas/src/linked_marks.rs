@@ -5,7 +5,7 @@
 //! line before would be covered. A run a build changed with no edit of its words is outlined, its
 //! label under it (special-features.md 「바뀐 내용 보기」). Sizes are screen pixels at every zoom.
 //! The marks are drawn by the editor's overlay outside the page's picture, so they change neither
-//! the letters nor the lines.
+//! the letters nor the lines. Words the document states in another part carry none.
 
 use egui::{
     Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2, pos2, vec2,
@@ -98,6 +98,7 @@ pub(crate) fn marks(
     let order = |p: TextPos| (p.paragraph, p.offset);
     edit.linked
         .iter()
+        .filter(|l| l.kind != LinkKind::Elsewhere)
         .filter_map(|l| {
             let body = slide.body(&l.key, l.cell)?;
             let lines = lines_of(&body, l.range, screen);
@@ -153,12 +154,13 @@ pub(crate) fn run_rect(lines: &[[Pos2; 4]]) -> Rect {
         .fold(Rect::NOTHING, |all, line| all.union(line))
 }
 
-/// The colour of a link.
-fn colour(style: &OverlayStyle, kind: LinkKind) -> Color32 {
+/// The colour of a link; none for one that carries no mark.
+fn colour(style: &OverlayStyle, kind: LinkKind) -> Option<Color32> {
     match kind {
-        LinkKind::Variable => style.linked_variable,
-        LinkKind::Data => style.linked_data,
-        LinkKind::Computed => style.linked_computed,
+        LinkKind::Variable => Some(style.linked_variable),
+        LinkKind::Data => Some(style.linked_data),
+        LinkKind::Computed => Some(style.linked_computed),
+        LinkKind::Elsewhere => None,
     }
 }
 
@@ -194,7 +196,9 @@ fn label_place(first: Rect, last: Rect, before: Option<Rect>, size: Vec2) -> (Re
 /// Draws `marks` in `style`.
 pub(crate) fn paint(marks: &[LinkedMark], painter: &Painter, style: &OverlayStyle) {
     for mark in marks {
-        let c = colour(style, mark.kind);
+        let Some(c) = colour(style, mark.kind) else {
+            continue;
+        };
         for q in &mark.lines {
             let r = bounds(q).expand2(vec2(REACH, 0.0));
             painter.rect_filled(r, 0.0, c.gamma_multiply(style.linked_fill));

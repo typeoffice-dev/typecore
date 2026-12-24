@@ -5,9 +5,10 @@
 //! deletion that reaches into one takes the whole run, which the owner then refuses with its
 //! reason. The overlay marks each run ([`crate::Overlay::linked`]).
 //!
-//! A value the document computes ([`LinkKind::Computed`]) is locked: a press on it puts no caret
-//! in the words, a drag that leaves it selects from it, and a press let go where it was is
-//! handed to the owner ([`Intent::PressComputed`](super::Intent::PressComputed)).
+//! A value the document computes ([`LinkKind::Computed`]), or words it states in another part
+//! ([`LinkKind::Elsewhere`]), are locked: a press on them puts no caret in the words, a drag that
+//! leaves them selects from them, and a press let go where it was is handed to the owner
+//! ([`Intent::PressComputed`](super::Intent::PressComputed)).
 //!
 //! A field's words (a slide number, a date: a run `<a:fld>` writes) are one piece the same way:
 //! the caret steps over them, a click or a drag inside them stands at their nearer edge, and a
@@ -28,6 +29,16 @@ pub enum LinkKind {
     Data,
     /// A value the deck computes (its structure, an expression).
     Computed,
+    /// Words another part of the document states, which are changed there. They are locked as
+    /// computed text is, and carry no mark and no label.
+    Elsewhere,
+}
+
+impl LinkKind {
+    /// Whether text of this kind takes no caret.
+    fn locked(self) -> bool {
+        matches!(self, LinkKind::Computed | LinkKind::Elsewhere)
+    }
 }
 
 /// A run of linked text in an element's words, with the label drawn over it.
@@ -83,8 +94,8 @@ pub(crate) fn is_over(slide: &dyn Answers, text: &LinkedText, at: (f64, f64)) ->
     })
 }
 
-/// The run of text the document computes under the slide point `at`, in the words of the element
-/// `key` (its table cell `cell`).
+/// The run of locked text under the slide point `at`, in the words of the element `key` (its
+/// table cell `cell`).
 pub(crate) fn computed_at(
     linked: &[LinkedText],
     slide: &dyn Answers,
@@ -94,7 +105,7 @@ pub(crate) fn computed_at(
 ) -> Option<TextSpan> {
     linked
         .iter()
-        .filter(|l| l.kind == LinkKind::Computed && l.key == *key && l.cell == cell)
+        .filter(|l| l.kind.locked() && l.key == *key && l.cell == cell)
         .find(|l| is_over(slide, l, at))
         .map(|l| l.range)
 }
