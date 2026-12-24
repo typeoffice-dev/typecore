@@ -190,3 +190,10 @@ table_link
 document_one_page_multiple
 open
 flash
+brightness_high
+transparency_square
+image_arrow_counterclockwise
+crop
+ratio_one_to_one
+scale_fill
+scale_fit
