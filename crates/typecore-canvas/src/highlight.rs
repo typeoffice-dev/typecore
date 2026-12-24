@@ -1,6 +1,8 @@
 //! The marks a caller puts on a page ([`Highlight`]): an axis-aligned box or a turned
 //! quadrilateral in page px, with rounded corners, filled and outlined in the caller's colours.
 
+use std::mem;
+
 use egui::layers::ShapeIdx;
 use egui::{Color32, CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
 use typecore_draw::{Point, Rect as PageRect};
@@ -36,8 +38,8 @@ pub struct Highlight {
 }
 
 /// A place in the canvas's paint list, above the page and its highlights and under the
-/// selection and its handles, where the caller paints marks of its own over an element: what
-/// it paints there never covers a handle.
+/// selection and its handles, where the caller paints marks of its own over the page: what it
+/// paints there never covers a handle.
 #[derive(Clone)]
 pub struct MarkSlot {
     painter: Painter,
@@ -51,9 +53,35 @@ impl MarkSlot {
         MarkSlot { painter, at }
     }
 
-    /// Paints `shapes`, in screen points, in the place, clipped to the canvas.
+    /// Paints `shapes`, in screen points, in the place, over what was painted there before,
+    /// clipped to the canvas.
     pub fn paint(&self, shapes: Vec<Shape>) {
+        let before = self.taken();
         self.painter.set(self.at, Shape::Vec(shapes));
+        if before != Shape::Noop {
+            let painted = self.taken();
+            self.put(Shape::Vec(vec![before, painted]));
+        }
+    }
+
+    /// What stands in the place, taken out of it.
+    fn taken(&self) -> Shape {
+        let mut taken = Shape::Noop;
+        self.painter.ctx().graphics_mut(|layers| {
+            layers
+                .entry(self.painter.layer_id())
+                .mutate_shape(self.at, |place| mem::swap(&mut place.shape, &mut taken));
+        });
+        taken
+    }
+
+    /// Puts `shape`, as the painter painted it, in the place.
+    fn put(&self, shape: Shape) {
+        self.painter.ctx().graphics_mut(|layers| {
+            layers
+                .entry(self.painter.layer_id())
+                .mutate_shape(self.at, |place| place.shape = shape);
+        });
     }
 }
 
@@ -185,7 +213,43 @@ fn rounded(q: [Pos2; 4], radius: f32, out: f32) -> Vec<Pos2> {
 
 #[cfg(test)]
 mod tests {
+    use egui::{Context, LayerId, RawInput, pos2};
+
     use super::*;
+
+    /// The rectangles of `shape`, in the order they are painted.
+    fn rects(shape: &Shape, out: &mut Vec<Rect>) {
+        match shape {
+            Shape::Vec(shapes) => shapes.iter().for_each(|s| rects(s, out)),
+            Shape::Rect(r) => out.push(r.rect),
+            _ => {}
+        }
+    }
+
+    /// Two callers' marks share the place: both are painted, the later over the earlier, and
+    /// both under what the canvas painted after it reserved the place.
+    #[test]
+    fn marks_painted_one_after_another_all_stand_in_the_place() {
+        let at = |x: f32| Rect::from_min_size(pos2(x, 0.0), vec2(5.0, 5.0));
+        let filled = |x: f32| Shape::rect_filled(at(x), 0.0, Color32::RED);
+        let mut out = Context::default().run_ui(RawInput::default(), |ui| {
+            let painter = Painter::new(
+                ui.ctx().clone(),
+                LayerId::background(),
+                Rect::from_min_size(Pos2::ZERO, vec2(100.0, 100.0)),
+            );
+            let slot = MarkSlot::new(painter.clone(), painter.add(Shape::Noop));
+            painter.add(filled(30.0));
+            slot.paint(vec![filled(0.0)]);
+            slot.paint(vec![filled(10.0), filled(20.0)]);
+        });
+        out.textures_delta.clear();
+        let mut painted = Vec::new();
+        for clipped in &out.shapes {
+            rects(&clipped.shape, &mut painted);
+        }
+        assert_eq!(painted, [at(0.0), at(10.0), at(20.0), at(30.0)]);
+    }
 
     #[test]
     fn sharp_quad_keeps_its_corners() {
