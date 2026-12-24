@@ -278,6 +278,8 @@ pub struct Overlay {
     pub caret: Option<[Pos2; 2]>,
     /// The boxes the selected words cover, one a line and a run of one direction.
     pub selection: Vec<[Pos2; 4]>,
+    /// The boxes of the cells chosen of the one table selected.
+    pub chosen: Vec<[Pos2; 4]>,
     /// The underline of an input method's composition, one segment a line and a run; true for
     /// the clause being converted.
     pub composition: Vec<([Pos2; 2], bool)>,
@@ -391,8 +393,19 @@ impl Overlay {
             }
             None => Some(quad(slide, &w.key)?.map(screen)),
         });
-        if let ([key], None) = (edit.selected.as_slice(), words)
-            && let Some(e) = slide.element(key)
+        if let Some(chosen) = edit.cells_chosen()
+            && let Some(e) = slide.element(&chosen.table)
+        {
+            overlay.chosen = e
+                .cells_in(&chosen.range)
+                .map(|cell| e.cell_corners(cell).map(screen))
+                .collect();
+        }
+        // A shape whose words are edited shows none; a table keeps its own around the cell.
+        if let [key] = edit.selected.as_slice()
+            && let Some(e) = slide
+                .element(key)
+                .filter(|e| words.is_none() || !e.cells.is_empty())
         {
             let m = map_of(key);
             let scale = f64::from(t.scale);
@@ -527,7 +540,7 @@ impl Overlay {
         }
         linked_marks::paint(&self.linked, painter, style);
         linked_marks::paint_changed(&self.changed, painter, style);
-        for q in &self.selection {
+        for q in self.selection.iter().chain(&self.chosen) {
             painter.add(Shape::convex_polygon(
                 q.to_vec(),
                 accent.gamma_multiply(style.selection_fill),
@@ -1186,19 +1199,17 @@ where
         });
 
         let handle_size = state.overlay_style.handle_size;
-        let before = Overlay::of(
-            &state.edit,
-            &Laid {
-                drawn: &*drawn,
-                key: drawn.key(),
-                layout: self.layout,
-                build: self.build,
-            },
-            &t,
-            size,
-            None,
-        )
-        .with_handle_size(handle_size);
+        // A press reads what it lands near by the scale of the page it lands on.
+        state.edit.scale = zoomed;
+        state.edit.size = size;
+        let slide = Laid {
+            drawn: &*drawn,
+            key: drawn.key(),
+            layout: self.layout,
+            build: self.build,
+        };
+        state.edit.hold_cells(&slide);
+        let before = Overlay::of(&state.edit, &slide, &t, size, None).with_handle_size(handle_size);
         // The modifiers held at the press and the place it landed, as the press event reports
         // them: the pointer can have moved on by the time this frame is drawn.
         let press = Pointed::of_frame(ui).into_iter().find_map(|e| match e {
@@ -1299,7 +1310,12 @@ where
         if ui.input(|i| i.pointer.primary_down())
             && let Some(p) = at
         {
-            state.edit.drag_words(slide, t.to_page(p));
+            match words_only {
+                true => state.edit.drag_words(slide, t.to_page(p)),
+                false => out
+                    .intents
+                    .extend(state.edit.drag_text(slide, t.to_page(p))),
+            }
         }
         if ui.input(|i| i.pointer.primary_released())
             && state.edit.drag.is_some()
@@ -1314,24 +1330,27 @@ where
             // A drop held for the layout of the build drawn is taken once that layout is given.
             out.intents.extend(state.edit.release_held(slide));
         }
-        // The owner asked for the words: answered as the key that does the same, or in words
-        // mode, where no element stands selected, as an accessibility press.
+        // The owner asked for the words, answered as the key that does the same, or in words
+        // mode, where no element stands selected, as an accessibility press; or it asked for the
+        // rows, the columns or the whole of a table.
         if let Some(asked) = state.edit.asked.take() {
-            let key = match asked {
-                Asked::EnterWords => Key::Enter,
-                Asked::LeaveWords => Key::Escape,
+            let mut press = |key: Key| {
+                let event = Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                };
+                state.edit.event(&event, slide, |k| drawn.holds_text(k))
             };
-            let event = Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: Modifiers::NONE,
+            let done = match asked {
+                Asked::EnterWords if words_only => state.edit.words_access_press(slide),
+                Asked::EnterWords => press(Key::Enter),
+                Asked::LeaveWords => press(Key::Escape),
+                Asked::Choose(whole) => state.edit.choose_whole(slide, whole),
             };
-            out.intents.extend(match (words_only, asked) {
-                (true, Asked::EnterWords) => state.edit.words_access_press(slide),
-                _ => state.edit.event(&event, slide, |k| drawn.holds_text(k)),
-            });
+            out.intents.extend(done);
             out.response.request_focus();
         }
         if out.response.has_focus() {
@@ -1343,8 +1362,6 @@ where
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(out.response.id, filter));
             state.edit.nudge.at(zoomed, ui.input(|i| i.time));
-            state.edit.scale = zoomed;
-            state.edit.size = size;
             let events = ui.input(|i| i.filtered_events(&filter));
             match self.read_keys(state, (&base, asked), events, &mut out.intents) {
                 Ok(owners) => out.owner_key = owners,
@@ -1422,6 +1439,11 @@ where
         };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
+        if let Some(p) = pointer.filter(|p| !words_only && out.overlay.handle_at(*p).is_none())
+            && let Some(shape) = state.edit.pointer_shape(&slide, t.to_page(p), zoomed)
+        {
+            ui.ctx().set_cursor_icon(shape);
+        }
         // Words mode frames no element: the words alone show where typing goes.
         let editing_frame = match words_only {
             true => out.overlay.editing.take(),

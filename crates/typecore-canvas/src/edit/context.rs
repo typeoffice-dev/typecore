@@ -7,19 +7,21 @@
 //! would step into. It starts no drag, places no caret and changes nothing of the document: the
 //! intents it hands back are view state only.
 
-use super::{EditState, Intent, Trigger, inside_element};
+use super::{EditState, Intent, Whole, inside_element};
 use crate::hit::{Answers, Target};
 
 /// What the owner of the deck asks of edit mode outside a pointer or a key of its own, from a
 /// menu row or when the keyboard is stepped onto the canvas: entering the words of the one
 /// element selected with the caret at their end (「텍스트 편집」, as Enter does), those of the
-/// page on a canvas in words mode, or leaving the words being edited with the element kept
-/// selected (「텍스트 편집 끝내기」, as Escape does). The canvas answers at its next draw, where
-/// the slide's answers are at hand, through the same path as the key.
+/// page on a canvas in words mode, leaving the words being edited with the element kept
+/// selected (「텍스트 편집 끝내기」, as Escape does), or choosing what [`Whole`] names of the
+/// table worked in (「선택」). The canvas answers at its next draw, where the slide's answers are
+/// at hand, a key's step through the same path as the key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asked {
     EnterWords,
     LeaveWords,
+    Choose(Whole),
 }
 
 impl EditState {
@@ -38,13 +40,11 @@ impl EditState {
     ) -> Vec<Intent> {
         let mut out = Vec::new();
         self.drag = None;
-        if let Some(words) = &mut self.editing {
+        if let Some(words) = &self.editing {
             if inside_element(slide, &words.key, at) {
                 return out;
             }
-            out.extend(words.end(Trigger::LeaveWords));
-            self.editing = None;
-            out.push(Intent::Text(None));
+            out.extend(self.leave_words());
         }
         let before = self.selected.clone();
         match target {

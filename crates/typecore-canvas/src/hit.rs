@@ -12,14 +12,17 @@
 //! - an element locked against selection (`noSelect`), or drawn in a group locked against it,
 //!   takes no press, which goes to what is drawn under it.
 //!
-//! A press on a table frame names the cell it lands in (`ElementGeometry::cell_at`).
+//! A press on a table frame names the cell it lands in (`ElementGeometry::cell_at`), and one
+//! beside the words of its cells what it takes there ([`Answers::table_spot`]).
 //!
 //! The press is tested against each element's outline as the slide draws it
 //! (`typecore_render::boxes::edit::hits`), the topmost first; which of a group's members
 //! or the group itself is selected is edit mode's choice (`EditState::press`).
 
 use typecore_draw::{NodeKey, Point};
-use typecore_render::boxes::edit::{ElementGeometry, HitRule, PlacedSite, hits};
+use typecore_render::boxes::edit::{
+    ElementGeometry, HitRule, PlacedSite, SpotReach, TableSpot, hits,
+};
 use typecore_render::boxes::text::SlideText;
 use typecore_render::boxes::{ElementBox, element_at};
 use typecore_text::editing::Placed;
@@ -29,6 +32,14 @@ use crate::place::PageLayout;
 /// How far beyond a line's half width a press still lands on it, in screen points.
 pub const LINE_REACH: f64 = 7.0;
 
+/// How far out from a table a press still takes its row or its column, in screen points
+/// (PowerPoint 16.114: 11 points out took them, 13.5 did not).
+pub const LINES_REACH: f64 = 12.0;
+
+/// How far in from the left edge of a cell a press takes all of its words, in screen points
+/// (PowerPoint 16.114, measured).
+pub const CELL_REACH: f64 = 8.5;
+
 /// The hit rule at `scale` screen points a slide px.
 #[must_use]
 pub fn hit_rule(scale: f64) -> HitRule {
@@ -37,6 +48,14 @@ pub fn hit_rule(scale: f64) -> HitRule {
         unfilled_inside: false,
         templates: false,
     }
+}
+
+/// How far the spots of a table reach at `scale` screen points a slide px; none at no scale.
+fn spot_reach(scale: f64) -> Option<SpotReach> {
+    (scale > 0.0).then(|| SpotReach {
+        outside: LINES_REACH / scale,
+        start: CELL_REACH / scale,
+    })
 }
 
 /// The element a press landed on.
@@ -116,6 +135,33 @@ pub trait Answers {
             glyph,
             cell,
         })
+    }
+
+    /// The table whose spot the page point `(x, y)` stands on, and the spot, at `scale` screen
+    /// points a page px: what a press beside the words of its cells takes. The table whose cell
+    /// the point is in comes before one it is only beside. None where an element drawn over the
+    /// table takes the press, and for a table drawn in a group or locked against selection.
+    fn table_spot(&self, x: f64, y: f64, scale: f64) -> Option<(NodeKey, TableSpot)> {
+        let (at, reach) = (Point::new(x, y), spot_reach(scale)?);
+        let elements = self.elements();
+        let tables = || {
+            elements.iter().enumerate().rev().filter(|(_, e)| {
+                !e.cells.is_empty() && e.own_part && e.top == e.key && !e.locks.no_select
+            })
+        };
+        let (place, table) = tables()
+            .find(|(_, e)| e.cell_at(at).is_some())
+            .or_else(|| tables().find(|(_, e)| e.spot_at(at, reach).is_some()))?;
+        let spot = table.spot_at(at, reach)?;
+        let rule = hit_rule(scale);
+        let covered = elements
+            .iter()
+            .skip(place + 1)
+            .any(|e| e.own_part && e.hit(at, &rule).is_some());
+        if covered {
+            return None;
+        }
+        Some((NodeKey::new(table.key.as_str()).ok()?, spot))
     }
 
     /// The topmost element other than `except` the page point `(x, y)` lands on, with its

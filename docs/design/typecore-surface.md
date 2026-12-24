@@ -203,7 +203,7 @@ pub struct TextPosition {
 pub enum Selection {
     Elements(Vec<NodeKey>),
     Text { anchor: TextPosition, focus: TextPosition },
-    Cells { table: NodeKey, rows: Range<usize>, columns: Range<usize> },
+    Cells { table: NodeKey, range: CellRange },
 }
 ```
 
@@ -218,7 +218,9 @@ TypeSlides는 `Arrangement::Single`과 `Zoom::{Fit, Scale}`만 쓰고, 여러 �
 
 TypeSlides는 `Surface`를 슬라이드 한 장(`pages()`가 하나, `Arrangement::Single`)으로 구현하고, `PageId`는 슬라이드 키다. `Answers`와
 `Intent`의 좌표는 쪽 px이며 TypeSlides에서 쪽 px는 슬라이드 px다. `Selection::Text`의 두 위치는 TypeSlides에서 늘 같은 `body`이고,
-TypePages에서는 다를 수 있다. 미리 그리기는 `Need::Ahead`로 요청하고, 공용 패널의 그리기 예약은 쪽의 `PageId`로 그림을 놓는다.
+TypePages에서는 다를 수 있다. `Selection::Cells`의 `range`(`typecore_render::boxes::edit::CellRange`)는 이웃한 행과 열의 범위이고,
+병합한 셀의 일부만 담지 않도록 그 셀 전체로 넓힌 값이다. 편집 모드에서 고른 셀은 `EditState::cells_chosen`으로 읽는다. 미리 그리기는
+`Need::Ahead`로 요청하고, 공용 패널의 그리기 예약은 쪽의 `PageId`로 그림을 놓는다.
 
 쪽의 그림은 `PageDrawer::Drawing`의 형식 그대로 보관한다. 그림 하나에는 그리기 목록과 글리프 런이 가리키는 글꼴 면 표가 함께 있고,
 편집 중인 요소를 그림에 합치는 일(`typecore_render::merge::put_element`)이 이 둘을 함께 고친다. 그래서 목록을 응답과 따로 두지 않는다.

@@ -221,6 +221,22 @@ impl Words {
         self.composer.take_interrupt()
     }
 
+    /// Whether an arrow key held with `modifiers` takes the caret to another place of `body`; one
+    /// that goes from line to line, to another line.
+    pub(super) fn moves(&self, key: Key, modifiers: Modifiers, body: &Placed<'_>) -> bool {
+        let Some((unit, heading)) = arrowed(key, modifiers, body) else {
+            return false;
+        };
+        let place = |cursor: Cursor| {
+            let at = match unit {
+                Unit::Line => body.move_caret(cursor, Unit::LineStart, Heading::Backward),
+                _ => cursor,
+            };
+            (at.pos.paragraph, at.pos.offset)
+        };
+        place(body.move_caret(self.cursor, unit, heading)) != place(self.cursor)
+    }
+
     fn key(
         &mut self,
         key: Key,
@@ -228,22 +244,7 @@ impl Words {
         body: &Placed<'_>,
         linked: &[TextSpan],
     ) -> Option<Intent> {
-        let arrow = match key {
-            Key::ArrowLeft => Some(Arrow::Left),
-            Key::ArrowRight => Some(Arrow::Right),
-            Key::ArrowUp => Some(Arrow::Up),
-            Key::ArrowDown => Some(Arrow::Down),
-            _ => None,
-        };
-        if let Some(arrow) = arrow {
-            let modifier = if modifiers.command {
-                ArrowModifier::Edge
-            } else if modifiers.alt {
-                ArrowModifier::Word
-            } else {
-                ArrowModifier::None
-            };
-            let (unit, heading) = body.writing().arrow(arrow, modifier);
+        if let Some((unit, heading)) = arrowed(key, modifiers, body) {
             self.step(unit, heading, modifiers.shift, body, linked);
             return None;
         }
@@ -374,6 +375,26 @@ impl Words {
             steps,
         }
     }
+}
+
+/// How far and which way an arrow key held with `modifiers` takes a caret in `body`; none for any
+/// other key.
+fn arrowed(key: Key, modifiers: Modifiers, body: &Placed<'_>) -> Option<(Unit, Heading)> {
+    let arrow = match key {
+        Key::ArrowLeft => Arrow::Left,
+        Key::ArrowRight => Arrow::Right,
+        Key::ArrowUp => Arrow::Up,
+        Key::ArrowDown => Arrow::Down,
+        _ => return None,
+    };
+    let modifier = if modifiers.command {
+        ArrowModifier::Edge
+    } else if modifiers.alt {
+        ArrowModifier::Word
+    } else {
+        ArrowModifier::None
+    };
+    Some(body.writing().arrow(arrow, modifier))
 }
 
 /// The place after `text` written at `start`: each `\n` starts a paragraph.

@@ -21,7 +21,8 @@
 //! selects, and Escape leaves them with the element selected. A table's words are its cells':
 //! a press on a cell's characters, or anywhere in a cell of a table already selected, enters
 //! that cell, a press in another cell of the table being edited moves the caret there and
-//! reports the cell entered, and Enter on a selected table enters its first cell.
+//! reports the cell entered, and Enter on a selected table enters its first cell. A drag from
+//! one cell into another chooses the cells between them in place of words ([`Cells`]).
 //!
 //! Locks are kept (typeslides-editor interactions.md, 「원칙」): an element locked against
 //! selection is passed over by Tab, ⌘A and a drag rectangle (and by a press, `crate::hit`), one
@@ -44,7 +45,7 @@ use typecore_draw::{ImageData, NodeKey, Point, Rect};
 use typecore_layout::Axis;
 use typecore_model::element::{ElementKind, Locks};
 use typecore_render::boxes::ElementBox;
-use typecore_render::boxes::edit::ElementFrame;
+use typecore_render::boxes::edit::{CellRange, ElementFrame};
 use typecore_text::editing::TextSpan;
 
 use crate::handle::{End, Handle, Side};
@@ -59,6 +60,7 @@ const TURN_STEP: f64 = 15.0;
 /// speeding up while the key is held.
 pub const SCALE_STEP: f64 = 1.1;
 use crate::view_lines::Guide;
+pub use cells::{Cells, Whole};
 pub use context::Asked;
 pub use drag::{Drag, Dragged};
 pub use grid::Grid;
@@ -74,11 +76,13 @@ pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger,
 pub use words::Words;
 use words::uncarried;
 
+mod cells;
 mod context;
 mod drag;
 mod grid;
 mod linked;
 mod nudge;
+mod pointer;
 mod read;
 mod smart;
 mod stand_in;
@@ -98,6 +102,10 @@ pub enum Intent {
     MoveGuide { index: usize, at: f64 },
     /// The words now being edited, or none.
     Text(Option<Editing>),
+    /// The places now chosen in the grid of the one table selected, or none once the table
+    /// alone is selected again. Cells whose words are entered, or whose table is no longer the
+    /// one element selected, are chosen no more without it.
+    Cells(Option<CellRange>),
     /// Move the elements by `(dx, dy)` slide px, all in one edit.
     Move {
         keys: Vec<NodeKey>,
@@ -138,6 +146,12 @@ pub enum Intent {
         range: TextSpan,
         text: String,
         steps: Option<Steps>,
+    },
+    /// Put a row under the cell `below` (row, grid column) of the table and the caret into its
+    /// first cell: Tab in the table's last cell.
+    AddRow {
+        table: NodeKey,
+        below: (usize, usize),
     },
     /// Mirror the elements, each across its own centre.
     Flip { keys: Vec<NodeKey>, flip: Flip },
@@ -248,6 +262,9 @@ pub struct EditState {
     pub selected: Vec<NodeKey>,
     /// The words being edited: always those of one of `selected`.
     pub editing: Option<Words>,
+    /// The cells chosen of the one table selected, read by [`EditState::cells_chosen`]: they are
+    /// chosen no more once words are edited or anything else is selected.
+    pub cells: Option<Cells>,
     pub drag: Option<Drag>,
     /// The edits of words asked for and not settled.
     pub unsettled: UnsettledEdits,
@@ -429,6 +446,9 @@ impl EditState {
         if let Some(words) = &mut self.editing {
             rename(&mut words.key);
         }
+        if let Some(cells) = &mut self.cells {
+            rename(&mut cells.table);
+        }
         for edit in &mut self.unsettled.queue {
             rename(&mut edit.key);
         }
@@ -458,6 +478,8 @@ impl EditState {
             Some(
                 Drag::Words
                 | Drag::Computed { .. }
+                | Drag::Cells { .. }
+                | Drag::Spot(_)
                 | Drag::Insert
                 | Drag::Draw { .. }
                 | Drag::Guide { .. },
@@ -587,6 +609,12 @@ impl EditState {
     /// selects that one alone and starts moving it; on nothing it clears the selection and
     /// starts a rectangle. The element a press takes is the group a member is drawn in, until
     /// that group or one of its members is selected.
+    ///
+    /// In a table a ⇧ press on another cell than the one the caret is in chooses the cells
+    /// between them, and so does a drag that reaches another cell ([`EditState::drag_text`]). A
+    /// plain press beside a table, selected or not, chooses the row or the column there, and one
+    /// at the start of a cell selects all of its words ([`Answers::table_spot`], read at the
+    /// scale the page is drawn at, [`EditState::scale`]).
     pub fn press(
         &mut self,
         slide: &dyn Answers,
@@ -595,8 +623,13 @@ impl EditState {
         handle: Option<Handle>,
         modifiers: Modifiers,
     ) -> Vec<Intent> {
+        let chosen = self.cells_chosen().is_some();
         self.pressed = None;
-        let out = self.press_at(slide, target, at, handle, modifiers);
+        let mut out = self.press_at(slide, target, at, handle, modifiers);
+        let told = |i: &Intent| matches!(i, Intent::Select(_) | Intent::Text(Some(_)));
+        if chosen && self.cells.is_none() && !out.iter().any(told) {
+            out.push(Intent::Cells(None));
+        }
         self.queued(out)
     }
 
@@ -610,6 +643,10 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Vec<Intent> {
         let mut out = Vec::new();
+        let plain = handle.is_none() && !self.armed && !modifiers.shift && !modifiers.command;
+        if plain && let Some((table, spot)) = slide.table_spot(at.0, at.1, self.scale) {
+            return self.press_spot(slide, &table, spot);
+        }
         // A press on a drawing guide, where no element and no handle is, drags the guide.
         if target.is_none()
             && handle.is_none()
@@ -622,55 +659,58 @@ impl EditState {
         // A draw armed takes the press wherever it lands: the words being edited are left and
         // the selection kept until the drawn element replaces it.
         if self.armed {
-            if let Some(mut words) = self.editing.take() {
-                out.extend(words.end(Trigger::LeaveWords));
-                out.push(Intent::Text(None));
-            }
+            out.extend(self.leave_words());
             self.drag = Some(Drag::Draw { from: at });
             return out;
         }
-        if let Some(words) = &mut self.editing {
-            if inside_element(slide, &words.key, at) {
-                // Another cell of the table being edited takes the caret.
-                let cell = match &target {
-                    Some(t) if t.key == words.key && t.cell.is_some() => t.cell,
-                    _ => words.cell,
-                };
-                if let Some(body) = slide.body(&words.key, cell) {
-                    // The words are drawn with their composition, so the place hit is a place
-                    // of the words once it is committed.
-                    let pos = body.hit(point(at));
-                    out.extend(words.end(Trigger::Click));
-                    if !modifiers.shift
-                        && cell == words.cell
-                        && let Some(run) =
-                            linked::computed_at(&self.linked, slide, &words.key, cell, at)
-                    {
-                        self.pressed = (!modifiers.command).then(|| PressedText {
-                            key: words.key.clone(),
-                            cell,
-                            range: run,
-                        });
-                        self.drag = Some(Drag::Computed { run });
-                        return out;
-                    }
-                    if cell == words.cell {
-                        // A click inside linked text puts the caret at its nearer edge.
-                        let spans =
-                            linked::spans_of(&self.linked, &words.key, cell, Some(body.body()));
-                        words.place(linked::out_of(&spans, pos, None), modifiers.shift);
-                    } else {
-                        *words = Words::at(words.key.clone(), cell, pos);
-                        out.push(Intent::Text(Some(words.editing())));
-                    }
-                    self.drag = Some(Drag::Words);
-                }
-                return out;
-            }
-            out.extend(words.end(Trigger::LeaveWords));
-            self.editing = None;
-            out.push(Intent::Text(None));
+        if modifiers.shift
+            && handle.is_none()
+            && let Some(extended) = target.as_ref().and_then(|t| self.press_extends(slide, t))
+        {
+            return extended;
         }
+        self.cells = None;
+        // A table being edited keeps its handles, which take the press before its words.
+        if handle.is_none()
+            && let Some(words) = &mut self.editing
+            && inside_element(slide, &words.key, at)
+        {
+            // Another cell of the table being edited takes the caret.
+            let cell = match &target {
+                Some(t) if t.key == words.key && t.cell.is_some() => t.cell,
+                _ => words.cell,
+            };
+            if let Some(body) = slide.body(&words.key, cell) {
+                // The words are drawn with their composition, so the place hit is a place
+                // of the words once it is committed.
+                let pos = body.hit(point(at));
+                out.extend(words.end(Trigger::Click));
+                if !modifiers.shift
+                    && cell == words.cell
+                    && let Some(run) =
+                        linked::computed_at(&self.linked, slide, &words.key, cell, at)
+                {
+                    self.pressed = (!modifiers.command).then(|| PressedText {
+                        key: words.key.clone(),
+                        cell,
+                        range: run,
+                    });
+                    self.drag = Some(Drag::Computed { run });
+                    return out;
+                }
+                if cell == words.cell {
+                    // A click inside linked text puts the caret at its nearer edge.
+                    let spans = linked::spans_of(&self.linked, &words.key, cell, Some(body.body()));
+                    words.place(linked::out_of(&spans, pos, None), modifiers.shift);
+                } else {
+                    *words = Words::at(words.key.clone(), cell, pos);
+                    out.push(Intent::Text(Some(words.editing())));
+                }
+                self.drag = Some(Drag::Words);
+            }
+            return out;
+        }
+        out.extend(self.leave_words());
         if let ([key], Some(handle)) = (self.selected.as_slice(), handle) {
             let key = key.clone();
             self.drag = Some(match handle {
@@ -829,7 +869,9 @@ impl EditState {
     /// draws words.
     ///
     /// Inside words, Escape leaves them and keeps the element selected; every other event is
-    /// the words' ([`Words`]). Outside words: an arrow key nudges the selected elements by one
+    /// the words' ([`Words`]). In a table's cell Tab and an arrow key past the end of its words
+    /// go to another cell, and while cells are chosen the keys take them further or enter one
+    /// (`cells`). Outside words: an arrow key nudges the selected elements by one
     /// screen point at the scale the slide is drawn at, further while it is held ([`Nudge`]),
     /// and with the grid on on to the next line from there ([`Grid`]; a
     /// layout item selected alone trades places with its neighbour along the flow instead,
@@ -850,7 +892,9 @@ impl EditState {
 
     /// The words Enter enters, and text typed outside words is written into: those of the one
     /// element selected when it draws words, or is a shape that states none, and they may be
-    /// edited, with the caret at their end. A table's words are its cells': its first cell's.
+    /// edited, with the caret at their end. A table's words are its cells': its first cell's, and
+    /// while cells of it are chosen those of the first of them, all selected, so what is typed
+    /// stands in their place.
     pub fn entered(
         &self,
         slide: &dyn Answers,
@@ -868,15 +912,21 @@ impl EditState {
         if !(holds_text(key) || bare) || !writable(slide, key) {
             return None;
         }
-        let cell = slide
-            .element(key)
-            .and_then(|e| e.cells.first())
-            .map(|c| (c.row, c.column));
-        let end = slide
+        let chosen = self
+            .cells_chosen()
+            .map(|c| (c.range.rows.start, c.range.columns.start));
+        let cell = chosen.or_else(|| {
+            let cells = &slide.element(key)?.cells;
+            cells.first().map(|c| (c.row, c.column))
+        });
+        let (start, end) = slide
             .body(key, cell)
-            .map(|b| b.body().end())
+            .map(|b| (b.body().start(), b.body().end()))
             .unwrap_or_default();
         let mut words = Words::at(key.clone(), cell, end);
+        if chosen.is_some() {
+            words.anchor = start;
+        }
         words.bare = bare;
         Some(words)
     }
@@ -902,15 +952,23 @@ impl EditState {
         // Text typed, or composed, with one element selected and no words entered goes after
         // that element's words, as PowerPoint 16.114 writes a letter typed over a selected
         // shape, with or without words, a group's member or a placeholder after its last
-        // character, and over a table after its first cell's (measured; over a group, a
-        // picture, a connector, several elements or a locked shape it writes nothing). The
-        // words are entered by the edit itself: the owner is handed the one replace, and a
-        // composition asks for nothing until it is committed.
+        // character, and over a table after its first cell's; over cells chosen it stands in
+        // place of the words of the first of them (measured; over a group, a picture, a
+        // connector, several elements or a locked shape it writes nothing). The words are
+        // entered by the edit itself: the owner is handed the one replace, and a composition
+        // asks for nothing until it is committed.
         if self.editing.is_none()
             && starts_words(event)
             && let Some(words) = self.typed_into(slide, &holds_text)
         {
             self.editing = Some(words);
+            self.cells = None;
+        }
+        if let Some(out) = self
+            .cells_key(event, slide)
+            .or_else(|| self.cell_key(event, slide))
+        {
+            return out;
         }
         if let Some(words) = &mut self.editing {
             if let Event::Key {
@@ -925,21 +983,30 @@ impl EditState {
                 out.push(Intent::Text(None));
                 return out;
             }
-            let body = slide.body(&words.key, words.cell);
-            if body.is_none() && !words.bare {
-                return Vec::new();
-            }
-            let spans = linked::spans_of(
-                &self.linked,
-                &words.key,
-                words.cell,
-                body.as_ref().map(|b| b.body()),
-            );
-            return words.event(event, body.as_ref(), &spans);
+            return self.in_words(event, slide);
         }
         self.event_outside(event, slide, holds_text)
             .into_iter()
             .collect()
+    }
+
+    /// What `event` does in the words edited, as they are now drawn; nothing where they are drawn
+    /// no more.
+    fn in_words(&mut self, event: &Event, slide: &dyn Answers) -> Vec<Intent> {
+        let Some(words) = &mut self.editing else {
+            return Vec::new();
+        };
+        let body = slide.body(&words.key, words.cell);
+        if body.is_none() && !words.bare {
+            return Vec::new();
+        }
+        let spans = linked::spans_of(
+            &self.linked,
+            &words.key,
+            words.cell,
+            body.as_ref().map(|b| b.body()),
+        );
+        words.event(event, body.as_ref(), &spans)
     }
 
     fn event_outside(
@@ -1109,9 +1176,12 @@ impl EditState {
 }
 
 /// Whether the slide point `at` lies in the element `key`: inside its box as it is turned on
-/// the slide, or inside the box it is drawn in where it has no edit geometry.
+/// the slide, inside one of a table's cells as they are drawn (a row is as high as its words
+/// need, whatever height the table states), or inside the box it is drawn in where it has no
+/// edit geometry.
 fn inside_element(slide: &dyn Answers, key: &NodeKey, at: (f64, f64)) -> bool {
     match slide.element(key) {
+        Some(e) if !e.cells.is_empty() => e.cell_at(point(at)).is_some(),
         Some(e) => e.to_box(point(at)).is_some_and(|p| {
             p.x >= 0.0 && p.x <= e.frame.width && p.y >= 0.0 && p.y <= e.frame.height
         }),

@@ -7,8 +7,8 @@ use std::slice;
 
 use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
-use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart};
-use typecore_text::editing::TextSpan;
+use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart, TableSpot};
+use typecore_text::editing::{TextPos, TextSpan};
 
 use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
@@ -63,6 +63,15 @@ pub enum Drag {
     /// A press on `run`, characters of the words being edited the document computes: the caret
     /// stays where it was until the pointer leaves the run, which then selects from it.
     Computed { run: TextSpan },
+    /// Chooses cells of a table from the one the press was in to the one under the pointer
+    /// ([`EditState::drag_text`]). `caret` is where the press put the caret in the words of its
+    /// cell, which the drag selects from again once it is back in it; none for a press that
+    /// chose the cells itself.
+    Cells { caret: Option<TextPos> },
+    /// Goes on from the spot of a table the press was on ([`EditState::drag_text`]): over its
+    /// rows or its columns up to the pointer, or from the cell whose words the press selected to
+    /// the one under the pointer.
+    Spot(TableSpot),
     /// Carries in something the caller inserts ([`EditState::start_insert`]).
     Insert,
     /// Draws something the caller armed ([`EditState::start_draw`]) from the press.
@@ -245,7 +254,11 @@ impl EditState {
                 *from,
                 drawn_corner(*from, at, modifiers.shift),
             ))),
-            Drag::Words | Drag::Computed { .. } | Drag::Guide { .. } => None,
+            Drag::Words
+            | Drag::Computed { .. }
+            | Drag::Cells { .. }
+            | Drag::Spot(_)
+            | Drag::Guide { .. } => None,
         }
     }
 
@@ -406,7 +419,7 @@ impl EditState {
                 self.selected = selected;
                 Some(Intent::Select(self.selected.clone()))
             }
-            Drag::Words => None,
+            Drag::Words | Drag::Cells { .. } | Drag::Spot(_) => None,
             Drag::Computed { .. } => pressed(),
             Drag::Guide { index, from } => {
                 let guide = self.guides.get(index)?;

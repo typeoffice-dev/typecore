@@ -18,7 +18,8 @@
 //! Each record also carries what edit mode must not offer: the locks the element's
 //! non-visual properties state ([`Locks`]) and whether it holds content kept as written
 //! ([`ElementGeometry::preserved`]); a table frame carries its cells as they are drawn
-//! ([`CellFrame`]), so a press can pick a cell and its words be edited. An adjust drag draws
+//! ([`CellFrame`]), so a press can pick a cell and its words be edited, or what stands beside
+//! those words ([`TableSpot`]). An adjust drag draws
 //! the outline its new values give ([`ElementGeometry::outline_with`]).
 //!
 //! Which element a press selects among overlapping ones (the topmost, a no-fill shape's
@@ -39,9 +40,13 @@ use crate::geometry::Geometry;
 use crate::transform::Frame;
 use crate::units::EMU_PER_PX;
 
+mod cells;
 mod locks;
+mod spots;
 
+pub use cells::{CellFrame, CellRange};
 pub(crate) use locks::{Walk, preserved};
+pub use spots::{SpotReach, TableSpot};
 
 /// How far a flattened outline may stray from the curve it stands for, in page px.
 const FLATTENING: f64 = 0.05;
@@ -102,20 +107,6 @@ pub struct OutlinePart {
     pub fills: bool,
     /// The path draws the line (`@stroke`).
     pub strokes: bool,
-}
-
-/// One cell of a table as it is drawn: the cell that starts a merge covers the rows and
-/// columns it spans, and a cell a merge hides has no frame of its own.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CellFrame {
-    /// The row and the grid column it starts in, as `SlideText::body` names a cell's words.
-    pub row: usize,
-    pub column: usize,
-    /// How many rows and grid columns it covers.
-    pub rows: usize,
-    pub columns: usize,
-    /// Its box in the table frame's own box, px.
-    pub rect: Rect,
 }
 
 /// One connection site of an element, on the part.
@@ -334,33 +325,6 @@ impl ElementGeometry {
         }
     }
 
-    /// The cell the page point `p` is in; `None` outside every cell or for an element with
-    /// none.
-    #[must_use]
-    pub fn cell_at(&self, p: Point) -> Option<&CellFrame> {
-        let local = self.to_box(p)?;
-        self.cells.iter().find(|c| {
-            local.x >= c.rect.x
-                && local.x <= c.rect.right()
-                && local.y >= c.rect.y
-                && local.y <= c.rect.bottom()
-        })
-    }
-
-    /// The corners of `cell` on the page, from its top left clockwise as the table stands.
-    #[must_use]
-    pub fn cell_corners(&self, cell: &CellFrame) -> [Point; 4] {
-        let at = self.box_to_page();
-        let r = cell.rect;
-        [
-            (r.x, r.y),
-            (r.right(), r.y),
-            (r.right(), r.bottom()),
-            (r.x, r.bottom()),
-        ]
-        .map(|(x, y)| at.apply(Point::new(x, y)))
-    }
-
     /// Which part of the element the page point `p` is on under `rule`, the line first;
     /// `None` where it is on none.
     #[must_use]
@@ -530,9 +494,10 @@ pub struct Record<'g> {
 /// The record of an element of a part's own shape tree, keyed `<part>/<index>` and a `.` and
 /// an index a group deeper; `None` for one drawn inside a frame (`<part>/<index>/<index>`).
 /// `preserved` says whether it holds content kept as written, and `cells` are its table's
-/// cells.
+/// cells: a table is as wide as its columns and as high as its rows need, whatever size its
+/// frame states.
 pub(crate) fn record(
-    r: Record<'_>,
+    mut r: Record<'_>,
     preserved: bool,
     cells: Vec<CellFrame>,
 ) -> Option<ElementGeometry> {
@@ -544,6 +509,11 @@ pub(crate) fn record(
         Some((first, _)) => format!("{}/{first}", r.part_key),
         None => r.key.to_owned(),
     };
+    // A turned or mirrored frame is placed by the size it states.
+    let upright = r.frame.rotation == 0.0 && !r.frame.flip_h && !r.frame.flip_v;
+    if let Some((w, h)) = cells::extent(&cells).filter(|_| upright) {
+        (r.frame.w, r.frame.h) = (w, h);
+    }
     let (w, h) = (r.frame.w, r.frame.h);
     let at = r.to_page.then(r.frame.affine());
     let outline = match r.kind {
