@@ -1,8 +1,8 @@
 //! Edited paths written back: as a custom geometry (`a:custGeom`) as PowerPoint writes a shape
 //! it made from a path, and in the authored form of a deck's `geometry` prop.
 
-use typecore_ooxml::Unknown;
 use typecore_ooxml::value as units;
+use typecore_ooxml::{Unknown, Value};
 
 use super::PathFill;
 use super::points::{EditPart, EditPath, Point, Segment, whole};
@@ -135,6 +135,15 @@ pub struct AuthoredPath {
     pub stroke: bool,
 }
 
+impl PathFill {
+    /// The token a path's `@fill` states it by, as the authored form writes it too; none for
+    /// `norm`, which is the default.
+    #[must_use]
+    pub fn token(self) -> Option<String> {
+        fill_mode(self).map(|mode| mode.format())
+    }
+}
+
 /// A path's `@fill` as written: none for `norm`, which is the default.
 pub(crate) fn fill_mode(fill: PathFill) -> Option<a::PathFillMode> {
     match fill {
@@ -147,9 +156,19 @@ pub(crate) fn fill_mode(fill: PathFill) -> Option<a::PathFillMode> {
     }
 }
 
+/// The guides that place the connection site of the `i`-th point a geometry's commands end on, `at`
+/// in a path of `size`, as PowerPoint 16.114 writes them: the names `csX<i>` and `csY<i>` and the
+/// formulas that make each coordinate a share of the shape's width or height (`*/ x w W`).
+#[must_use]
+pub fn site_guide(i: usize, at: (i64, i64), size: (i64, i64)) -> [(String, String); 2] {
+    [
+        (format!("csX{i}"), format!("*/ {} w {}", at.0, size.0)),
+        (format!("csY{i}"), format!("*/ {} h {}", at.1, size.1)),
+    ]
+}
+
 /// The guides and connection sites PowerPoint writes for the points a geometry's commands end
-/// on: a pair `csX<i>` and `csY<i>` for every point, each its coordinate as a share of the
-/// geometry's `w` by `h` (`*/ x w W`), and a connection site at it leaving at angle 0.
+/// on: a pair for every point ([`site_guide`]) and a connection site at it leaving at angle 0.
 pub(crate) fn site_guides(
     ends: &[(i64, i64)],
     w: i64,
@@ -159,26 +178,21 @@ pub(crate) fn site_guides(
     let mut gd = Vec::with_capacity(ends.len() * 2);
     let mut cxn = Vec::with_capacity(ends.len());
     for (i, p) in ends.iter().enumerate() {
-        let (x, y) = (format!("csX{i}"), format!("csY{i}"));
-        gd.push(a::GeomGuide {
-            name: Some(x.clone()),
-            fmla: Some(format!("*/ {} w {w}", p.0)),
-            unknown: Unknown::default(),
-        });
-        gd.push(a::GeomGuide {
-            name: Some(y.clone()),
-            fmla: Some(format!("*/ {} h {h}", p.1)),
-            unknown: Unknown::default(),
-        });
+        let guides = site_guide(i, *p, (w, h));
         cxn.push(a::ConnectionSite {
             ang: Some("0".to_owned()),
             pos: Some(Box::new(a::AdjPoint2D {
-                x: guide(&x),
-                y: guide(&y),
+                x: guide(&guides[0].0),
+                y: guide(&guides[1].0),
                 unknown: Unknown::default(),
             })),
             unknown: Unknown::default(),
         });
+        gd.extend(guides.map(|(name, fmla)| a::GeomGuide {
+            name: Some(name),
+            fmla: Some(fmla),
+            unknown: Unknown::default(),
+        }));
     }
     (gd, cxn)
 }

@@ -60,6 +60,22 @@ impl Segment {
         }
     }
 
+    /// The segment with every point mapped by `f`.
+    pub(super) fn mapped(&self, f: &impl Fn(Point) -> Point) -> Segment {
+        match *self {
+            Segment::Line { end } => Segment::Line { end: f(end) },
+            Segment::Curve {
+                control1,
+                control2,
+                end,
+            } => Segment::Curve {
+                control1: f(control1),
+                control2: f(control2),
+                end: f(end),
+            },
+        }
+    }
+
     /// The point `t` of the way along the segment from `from`.
     #[must_use]
     pub fn point_at(&self, from: Point, t: f64) -> Point {
@@ -185,8 +201,8 @@ pub enum HandleSide {
     After,
 }
 
-/// A vertex as the editor draws it: where it stands, its kind and its handles; a handle is
-/// `None` where the segment on that side is straight or there is no segment.
+/// A vertex as the editor draws it: where it stands, its kind and its handles
+/// ([`Contour::drawn_handle`]); a handle is `None` where there is no segment on that side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NodeView {
     pub at: NodeRef,
@@ -209,6 +225,16 @@ pub enum EditError {
 }
 
 impl Contour {
+    /// The contour with every point mapped by `f`, its kinds kept.
+    pub(super) fn mapped(&self, f: &impl Fn(Point) -> Point) -> Contour {
+        Contour {
+            start: f(self.start),
+            segments: self.segments.iter().map(|s| s.mapped(f)).collect(),
+            kinds: self.kinds.clone(),
+            closed: self.closed,
+        }
+    }
+
     /// How many vertices the contour has.
     #[must_use]
     pub fn node_count(&self) -> usize {
@@ -248,6 +274,18 @@ impl Contour {
         (i < self.segments.len()).then_some(i)
     }
 
+    /// The vertex on `side` of vertex `i`: around a closed contour, and at an end of an open one
+    /// the end itself.
+    pub(super) fn beside(&self, i: usize, side: HandleSide) -> usize {
+        let count = self.node_count();
+        match (side, self.closed) {
+            (HandleSide::Before, true) => (i + count - 1) % count,
+            (HandleSide::Before, false) => i.saturating_sub(1),
+            (HandleSide::After, true) => (i + 1) % count,
+            (HandleSide::After, false) => (i + 1).min(count.saturating_sub(1)),
+        }
+    }
+
     /// The handle on `side` of vertex `i`, where that segment is curved.
     #[must_use]
     pub fn handle(&self, i: usize, side: HandleSide) -> Option<Point> {
@@ -261,6 +299,25 @@ impl Contour {
                 Segment::Line { .. } => None,
             },
         }
+    }
+
+    /// The handle point editing draws on `side` of vertex `i`: the curve's own, and on a straight
+    /// segment a third of the way along it from the vertex (PowerPoint 16.114 draws both for a
+    /// rectangle's corner); `None` where no segment is.
+    #[must_use]
+    pub fn drawn_handle(&self, i: usize, side: HandleSide) -> Option<Point> {
+        let index = match side {
+            HandleSide::Before => self.arriving(i)?,
+            HandleSide::After => self.leaving(i)?,
+        };
+        let Segment::Line { end } = *self.segments.get(index)? else {
+            return self.handle(i, side);
+        };
+        let from = self.segment_start(index)?;
+        Some(match side {
+            HandleSide::Before => lerp(end, from, 1.0 / 3.0),
+            HandleSide::After => lerp(from, end, 1.0 / 3.0),
+        })
     }
 
     pub(super) fn handle_mut(&mut self, i: usize, side: HandleSide) -> Option<&mut Point> {

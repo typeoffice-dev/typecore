@@ -138,7 +138,7 @@ pub(super) fn framed(
     let contours = contours
         .iter()
         .map(|c| {
-            let mut c = moved(c, &shift);
+            let mut c = c.mapped(&shift);
             c.infer_kinds();
             c
         })
@@ -181,7 +181,7 @@ impl EditPath {
             .parts
             .iter()
             .map(|part| EditPart {
-                contours: part.contours.iter().map(|c| moved(c, &shift)).collect(),
+                contours: part.contours.iter().map(|c| c.mapped(&shift)).collect(),
                 ..part.clone()
             })
             .collect();
@@ -193,30 +193,5 @@ impl EditPath {
                 parts,
             },
         ))
-    }
-}
-
-/// `c` with every point mapped by `f`, its kinds kept.
-fn moved(c: &Contour, f: &impl Fn(Point) -> Point) -> Contour {
-    Contour {
-        start: f(c.start),
-        segments: c
-            .segments
-            .iter()
-            .map(|seg| match *seg {
-                Segment::Line { end } => Segment::Line { end: f(end) },
-                Segment::Curve {
-                    control1,
-                    control2,
-                    end,
-                } => Segment::Curve {
-                    control1: f(control1),
-                    control2: f(control2),
-                    end: f(end),
-                },
-            })
-            .collect(),
-        kinds: c.kinds.clone(),
-        closed: c.closed,
     }
 }

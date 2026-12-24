@@ -1,7 +1,9 @@
 //! A freeform drawn with the pointer (PowerPoint's 「자유형: 도형」 and 「자유형: 자유 곡선」): the
 //! pointer's samples turned into a custom geometry and the frame bounding it.
 //!
-//! A polygon is the clicked points joined by straight segments. A scribble is simplified on the
+//! A polygon is the clicked points joined by straight segments, and a curve (「곡선」) passes them
+//! along the line between the points beside each. A freeform mixes points clicked and scribbles
+//! dragged ([`Stroke`]). A scribble is simplified on the
 //! screen, as PowerPoint draws it, by a [`ScribbleRule`] in device pixels: each sample is taken
 //! on the whole pixel nearest it, a sample nearer than the rule's spacing to the last one kept is
 //! dropped, and the samples are cut at every turn sharper than the rule's corner angle. Each run
@@ -26,6 +28,7 @@
 
 use super::PathFill;
 use super::outline::framed;
+use super::point_edits::fit_segment;
 use super::points::{Contour, EditPath, Point, Segment};
 
 /// How a scribble is simplified, in device pixels: PowerPoint draws a scribble on the screen, so
@@ -104,10 +107,96 @@ pub fn polygon(points: &[Point], closed: bool) -> Option<(Point, EditPath)> {
     framed(vec![c], fill(closed), true)
 }
 
+/// The curve through `points`, closed when `closed`: the frame's corner and the path against it.
+/// Every segment bends as [`EditPath::set_segment`] curves one. `None` for fewer than two distinct
+/// points.
+#[must_use]
+pub fn curve(points: &[Point], closed: bool) -> Option<(Point, EditPath)> {
+    let pts = distinct(points);
+    let (&start, rest) = pts.split_first()?;
+    if rest.is_empty() {
+        return None;
+    }
+    let mut c = Contour {
+        start,
+        segments: rest.iter().map(|&end| Segment::Line { end }).collect(),
+        kinds: Vec::new(),
+        closed,
+    };
+    if closed {
+        c.segments.push(Segment::Line { end: start });
+    }
+    for index in 0..c.segments.len() {
+        fit_segment(&mut c, index);
+    }
+    framed(vec![c], fill(closed), true)
+}
+
+/// One run of a freeform drawn with clicks and drags, from where the run before it ended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stroke {
+    /// Straight to a point clicked.
+    To(Point),
+    /// Along the pointer's samples of a drag.
+    Along(Vec<Point>),
+}
+
+/// The freeform from `start` along `strokes`, its drags simplified by `rule` as a scribble is,
+/// closed when `closed`: the frame's corner and the path against it. `None` where nothing is
+/// drawn.
+#[must_use]
+pub fn freeform(
+    start: Point,
+    strokes: &[Stroke],
+    rule: &ScribbleRule,
+    closed: bool,
+) -> Option<(Point, EditPath)> {
+    let mut c = Contour {
+        start,
+        segments: Vec::new(),
+        kinds: Vec::new(),
+        closed,
+    };
+    for stroke in strokes {
+        let at = c.segments.last().map_or(start, Segment::end);
+        match stroke {
+            Stroke::To(end) if *end == at => {}
+            Stroke::To(end) => c.segments.push(Segment::Line { end: *end }),
+            Stroke::Along(samples) => {
+                let along: Vec<Point> = [at].into_iter().chain(samples.iter().copied()).collect();
+                if let Some((_, segments)) = simplified(&along, rule) {
+                    c.segments.extend(segments);
+                }
+            }
+        }
+    }
+    if c.segments.last()?.end() != start && closed {
+        c.segments.push(Segment::Line { end: start });
+    }
+    framed(vec![c], fill(closed), true)
+}
+
 /// The scribble through `samples` simplified by `rule`, closed when `closed`: the frame's
 /// corner and the path against it. `None` for fewer than two distinct samples.
 #[must_use]
 pub fn scribble(samples: &[Point], rule: &ScribbleRule, closed: bool) -> Option<(Point, EditPath)> {
+    let (start, segments) = simplified(samples, rule)?;
+    let mut c = Contour {
+        start,
+        segments,
+        kinds: Vec::new(),
+        closed: false,
+    };
+    if closed {
+        c.segments.push(Segment::Line { end: start });
+        c.closed = true;
+    }
+    framed(vec![c], fill(closed), true)
+}
+
+/// Where the scribble through `samples` starts and its segments, simplified by `rule`; `None` for
+/// fewer than two distinct samples.
+fn simplified(samples: &[Point], rule: &ScribbleRule) -> Option<(Point, Vec<Segment>)> {
     if !(rule.pixel.is_finite() && rule.pixel > 0.0) {
         return None;
     }
@@ -143,18 +232,7 @@ pub fn scribble(samples: &[Point], rule: &ScribbleRule, closed: bool) -> Option<
             },
         })
         .collect();
-    let pts: Vec<Point> = pts.into_iter().map(back).collect();
-    let mut c = Contour {
-        start: pts[0],
-        segments,
-        kinds: Vec::new(),
-        closed: false,
-    };
-    if closed {
-        c.segments.push(Segment::Line { end: pts[0] });
-        c.closed = true;
-    }
-    framed(vec![c], fill(closed), true)
+    Some((back(pts[0]), segments))
 }
 
 /// An open freeform states no fill, as PowerPoint draws one: a line.

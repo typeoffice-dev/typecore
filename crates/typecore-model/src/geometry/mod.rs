@@ -42,8 +42,8 @@ pub use connector::{
 pub use eval::{ConnectionSite, GeometryPath, PathCommand, TextRect};
 pub use formula::ArcSegment;
 pub use freeform::{
-    SCRIBBLE_CORNER, SCRIBBLE_SPACING, SCRIBBLE_STRAIGHT, SCRIBBLE_TOLERANCE, ScribbleRule,
-    polygon, scribble,
+    SCRIBBLE_CORNER, SCRIBBLE_SPACING, SCRIBBLE_STRAIGHT, SCRIBBLE_TOLERANCE, ScribbleRule, Stroke,
+    curve, freeform, polygon, scribble,
 };
 pub use handles::{AdjustHandle, HandleRange};
 pub use merge::{MergeError, MergeOp, Merged, merge};
@@ -57,7 +57,7 @@ pub use sketch::{
     Sketched, SketchedPath, sketch, sketch_stores_nothing, sketched_geometry,
     sketched_own_geometry, states_fill, store_geometry,
 };
-pub use written::AuthoredPath;
+pub use written::{AuthoredPath, site_guide};
 
 /// `@fill` of a path: how it is filled, if at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
