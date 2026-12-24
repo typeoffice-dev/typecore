@@ -253,6 +253,9 @@ pub enum ContextItem<R> {
         row: ContextRow,
         icon: Option<Icon>,
     },
+    /// A row that turns something on or off; pressing it answers `id`. A check mark stands in
+    /// the icon's place while it is `on`, and every row of its menu keeps that place.
+    Check { id: R, row: ContextRow, on: bool },
     /// The line between two groups of rows.
     Separator,
     /// A row that opens `items`; its own `shortcut` is not drawn (the chevron stands there).
@@ -294,11 +297,14 @@ pub fn context_menu_items<R: Copy>(
 /// Draws `items` as the rows of the menu `ui` stands in; the `id` of the row pressed.
 fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> Option<R> {
     ui.spacing_mut().item_spacing.y = 0.0;
-    // A menu with an icon on any row keeps the icon's place on every row (mockup `mi("", ..)`).
+    // A menu with an icon or a check on any row keeps its place on every row (mockup
+    // `mi("", ..)`).
     let icons = items.iter().any(|i| {
         matches!(
             i,
-            ContextItem::Row { icon: Some(_), .. } | ContextItem::Submenu { icon: Some(_), .. }
+            ContextItem::Row { icon: Some(_), .. }
+                | ContextItem::Submenu { icon: Some(_), .. }
+                | ContextItem::Check { .. }
         )
     });
     let mut pressed = None;
@@ -315,17 +321,18 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
         drawn = true;
         match item {
             ContextItem::Separator => {}
-            ContextItem::Row { id, row, icon } => {
+            ContextItem::Row { id, row, .. } | ContextItem::Check { id, row, .. } => {
                 let mut entry = MenuItem::new(look, MenuKind::Light, row.text.clone())
                     .enabled(row.enabled)
                     .reason(row.reason.clone());
                 if let Some(s) = &row.shortcut {
                     entry = entry.shortcut(s.clone());
                 }
-                entry = match icon {
-                    Some(i) => entry.icon(*i),
-                    None if icons => entry.icon_place(),
-                    None => entry,
+                entry = match item {
+                    ContextItem::Check { on, .. } => entry.toggled(*on),
+                    ContextItem::Row { icon: Some(i), .. } => entry.icon(*i),
+                    _ if icons => entry.icon_place(),
+                    _ => entry,
                 };
                 if ui.add(entry).clicked() {
                     pressed = Some(*id);
