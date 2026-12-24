@@ -5,14 +5,15 @@ use std::ops::Range;
 
 use oxc::ast::AstKind;
 use oxc::ast::ast::{
-    BindingPattern, Declaration, Expression, ImportDeclarationSpecifier, JSXElementName,
-    ModuleExportName, Statement,
+    BindingPattern, Declaration, ImportDeclarationSpecifier, JSXElementName, ModuleExportName,
+    Statement,
 };
 use oxc::semantic::{Semantic, SymbolId};
 use oxc::span::{GetSpan, Span};
 
 use super::{EditError, Patch, fail, is_identifier, parsed};
 use crate::index::resolve_import;
+use crate::strings::module_strings;
 
 /// One place a binding's name is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,23 +270,8 @@ pub fn references_among(
 /// `import()` expressions and types of a string. The statements [`references`] reads in the
 /// other modules for the imports of a binding are among them.
 pub fn imported_specifiers(path: &str, text: &str) -> Result<Vec<String>, EditError> {
-    parsed(path, text, |_, semantic| {
-        semantic
-            .nodes()
-            .iter()
-            .filter_map(|node| match node.kind() {
-                AstKind::ImportDeclaration(i) => Some(i.source.value.to_string()),
-                AstKind::ExportFromDeclaration(e) => Some(e.source.value.to_string()),
-                AstKind::ExportAllDeclaration(e) => Some(e.source.value.to_string()),
-                AstKind::TSImportType(t) => Some(t.source.value.to_string()),
-                AstKind::ImportExpression(e) => match &e.source {
-                    Expression::StringLiteral(s) => Some(s.value.to_string()),
-                    _ => None,
-                },
-                _ => None,
-            })
-            .collect()
-    })
+    let strings = module_strings(path, text)?;
+    Ok(strings.specifiers.into_iter().map(|s| s.value).collect())
 }
 
 fn source_of<'m>(modules: &[(&'m str, &'m str)], file: &str) -> Result<&'m str, EditError> {
@@ -395,6 +381,26 @@ pub fn exported_at(home: &str, source: &str, name: &str) -> Result<usize, EditEr
         },
         Ok,
     )
+}
+
+/// Whether `home` exports `name`: a binding of its own, or one it exports again by its name from
+/// another module (`export { Card } from "./Card"`). What `export *` gives is not read.
+///
+/// # Errors
+///
+/// A module that does not parse.
+pub fn exports(home: &str, source: &str, name: &str) -> Result<bool, EditError> {
+    let again = parsed(home, source, |program, _| {
+        program.body.iter().any(|statement| {
+            let specifiers = match statement {
+                Statement::ExportNamedDeclaration(e) => &e.specifiers,
+                Statement::ExportFromDeclaration(e) => &e.specifiers,
+                _ => return false,
+            };
+            specifiers.iter().any(|s| s.exported.name() == name)
+        })
+    })?;
+    Ok(again || exported_at(home, source, name).is_ok())
 }
 
 /// The occurrences of `name` exported by `home` in the module at `path`: the imported name of

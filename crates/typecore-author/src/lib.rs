@@ -30,6 +30,9 @@
 //! path instead of its byte position, and [`resolve_key`] finds it in the source as it is now;
 //! [`text_units`] are a module's paragraphs as a translation reads them.
 //!
+//! [`module_strings`] answers the strings a module writes: the specifiers it names other modules
+//! by and its string values, which a module written at another place names anew.
+//!
 //! [`edit`] answers the source patches of edits stated by what they do: an element put at
 //! a place or moved there, array elements added, removed and reordered, a binding renamed
 //! with its uses, a component made of selected JSX and document variables; [`extract_prop`],
@@ -49,6 +52,7 @@ mod lint;
 mod provenance;
 mod sources;
 mod state;
+mod strings;
 mod tags;
 mod transform;
 mod types;
@@ -85,6 +89,7 @@ pub use provenance::{
 };
 pub use sources::is_component_source;
 pub use state::{StateWrite, module_state};
+pub use strings::{ModuleStrings, StringAt, module_strings};
 pub use tags::jsx_tags;
 pub use transform::transform;
 pub use types::{

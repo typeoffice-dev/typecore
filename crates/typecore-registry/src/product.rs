@@ -16,7 +16,7 @@ use typecore_ooxml::{ExtensionSet, TypeBinding};
 
 use crate::diagnostic::{CORE_CODES, Code, CodeSpec, Problem};
 use crate::node::{Node, Prop};
-use crate::{REL_ATTRIBUTES, Registry, SHAPE_REFERENCES, TextSlotSpec};
+use crate::{REL_ATTRIBUTES, Registry, SHAPE_REFERENCES, TextSlotSpec, rels};
 
 /// A component's props by name.
 type Props = BTreeMap<String, Prop>;
@@ -174,6 +174,29 @@ impl ProductComponents {
             .iter()
             .find(|stated| stated.kind == kind)
             .map(|stated| stated.prefix)
+    }
+
+    /// The file of the document `value`, written in the module at `module`, names where a
+    /// reference takes it, and what `value` states before the file's path (a relationship
+    /// kind): the path resolved as the build resolves it. `None` for a value that names no file:
+    /// an address, a place in the part, a build unit, a part the build makes.
+    ///
+    /// Any text reads as a path; whether the document holds a file there is the caller's
+    /// question.
+    #[must_use]
+    pub fn named_file<'v>(&self, value: &'v str, module: &str) -> Option<(&'v str, String)> {
+        let path = self
+            .stated_rel_kinds
+            .iter()
+            .map(|stated| stated.prefix)
+            .chain([rels::INK_XML_PREFIX])
+            .find_map(|prefix| value.strip_prefix(prefix))
+            .or_else(|| rels::stated_media_kind(value).map(|(_, path)| path))
+            .unwrap_or(value);
+        match rels::target(path, Some(module), self.units.map(|units| units.prefix)) {
+            Ok(RelTarget::Asset(file)) => Some((&value[..value.len() - path.len()], file)),
+            _ => None,
+        }
     }
 }
 
