@@ -9,8 +9,8 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::line;
-use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading};
+use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading, menu_separator};
+use super::{line, line_within};
 use crate::Look;
 use crate::form::Metrics;
 use crate::icons::{Icon, IconSize};
@@ -18,6 +18,18 @@ use crate::palette::{colors, colors_of};
 use crate::tokens::dropdown::*;
 use crate::tokens::field::RING;
 use crate::tokens::{LINE_WIDTH, text};
+
+/// An option of a [`Dropdown`]'s list that turns something on or off in place of being one of the
+/// values to choose from (「다음 소리까지 반복」 under a list of sounds).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToggleOption {
+    /// Its index among the options.
+    pub at: usize,
+    /// Whether what it turns on is on: a check mark stands before its name, in its usual weight.
+    pub on: bool,
+    /// Whether it can be pressed now.
+    pub enabled: bool,
+}
 
 /// A dropdown of `options`, each a value of `T` with its name; `chosen` is the index of the
 /// one shown. The box is [`HEIGHT`] high and `width` wide; pressed, it opens the list of names
@@ -43,6 +55,11 @@ pub struct Dropdown<'a, T> {
     text_size: f32,
     /// The names of groups of options, each standing over the option at its index.
     headings: Vec<(usize, ScreenText)>,
+    /// The options a line stands over, by their index.
+    lines: Vec<usize>,
+    toggles: Vec<ToggleOption>,
+    /// Whether the box keeps its width and cuts a longer value.
+    cut: bool,
 }
 
 impl<'a, T: Clone> Dropdown<'a, T> {
@@ -69,6 +86,9 @@ impl<'a, T: Clone> Dropdown<'a, T> {
             radius: RADIUS,
             text_size: text::BODY,
             headings: Vec::new(),
+            lines: Vec::new(),
+            toggles: Vec::new(),
+            cut: false,
         }
     }
 
@@ -113,6 +133,31 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         self
     }
 
+    /// Draws the line between two groups of the options over each option whose index is in
+    /// `lines`.
+    #[must_use]
+    pub fn lines(mut self, lines: Vec<usize>) -> Self {
+        self.lines = lines;
+        self
+    }
+
+    /// Makes the options `toggles` names turn something on or off: the value of one pressed is
+    /// answered as any other's is, and screen readers read it as a check box.
+    #[must_use]
+    pub fn toggles(mut self, toggles: Vec<ToggleOption>) -> Self {
+        self.toggles = toggles;
+        self
+    }
+
+    /// Keeps the box as wide as it was asked for and ends a longer value with an ellipsis: for
+    /// values that are the document's own words (the names of its files), which no width is sure
+    /// to hold. The list and screen readers have the whole value.
+    #[must_use]
+    pub fn cut(mut self) -> Self {
+        self.cut = true;
+        self
+    }
+
     /// Whether a value can be chosen.
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -136,13 +181,15 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         } else {
             colors(ui).ink_3
         };
-        let galley = shown
-            .as_ref()
-            .map(|name| line(ui, name, self.text_size, FontFamily::Proportional, ink));
+        let arrow = f32::from(IconSize::S12.points());
+        let around = PADDING * 2.0 + GAP + arrow;
         // The box is as wide as it was asked for, or as wide as its value needs: a widget does
         // not cut the app's text.
-        let arrow = f32::from(IconSize::S12.points());
-        let needed = galley.as_ref().map_or(0.0, |g| g.size().x) + PADDING * 2.0 + GAP + arrow;
+        let galley = shown.as_ref().map(|name| match self.cut {
+            true => line_within(ui, name.as_str(), self.text_size, ink, self.width - around),
+            false => line(ui, name, self.text_size, FontFamily::Proportional, ink),
+        });
+        let needed = galley.as_ref().map_or(0.0, |g| g.size().x) + around;
         let width = self.width.max(needed);
         let height = self.height.max(Metrics::of(ui).min_target);
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
@@ -249,11 +296,17 @@ fn pick<T: Clone>(dropdown: &Dropdown<'_, T>, response: &Response, width: f32) -
             // As wide as the box, less the list's border.
             ui.set_min_width(width - 2.0 * LINE_WIDTH);
             for (index, (value, name)) in dropdown.options.iter().enumerate() {
+                if dropdown.lines.contains(&index) {
+                    menu_separator(ui, MenuKind::Light);
+                }
                 for (_, heading) in dropdown.headings.iter().filter(|(at, _)| *at == index) {
                     menu_heading(ui, MenuKind::Light, heading);
                 }
-                let row = MenuItem::new(dropdown.look, MenuKind::Light, name.clone())
-                    .checked(!dropdown.none && index == dropdown.chosen);
+                let row = MenuItem::new(dropdown.look, MenuKind::Light, name.clone());
+                let row = match dropdown.toggles.iter().find(|t| t.at == index) {
+                    Some(toggle) => row.toggled(toggle.on).enabled(toggle.enabled),
+                    None => row.checked(!dropdown.none && index == dropdown.chosen),
+                };
                 if ui.add(row).clicked() {
                     picked = Some(value.clone());
                     // A pick closes the list however it was made: a screen reader's press is

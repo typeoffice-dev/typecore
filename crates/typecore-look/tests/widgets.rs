@@ -46,8 +46,8 @@ use typecore_look::widgets::{
     scrolled, status_group,
 };
 use typecore_look::widgets::{
-    ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, key_card,
-    key_columns, rasterize_logo, scrolled_across,
+    ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, ToggleOption,
+    key_card, key_columns, rasterize_logo, scrolled_across,
 };
 use typecore_look::{Icon, Look, keys, tokens};
 
@@ -1535,6 +1535,80 @@ fn a_dropdown_heading_names_its_group_and_chooses_nothing() {
     h.get_by_label("한국어").click();
     h.run();
     assert_eq!(answers.take(), Some(1));
+}
+
+/// An option that turns something on stands under a line of its own as a check box, answers its
+/// value and cannot be pressed while it is disabled; the option chosen keeps its mark.
+#[test]
+fn a_dropdowns_toggle_option_is_a_check_box_under_a_line() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::NodeT;
+    for (on, enabled) in [(true, true), (false, true), (false, false)] {
+        let answers = Rc::new(Cell::new(None));
+        let seen = Rc::clone(&answers);
+        let mut h = harness(420.0, 260.0, 1.0, move |ui, s| {
+            let (look, l10n) = (&s.look, &s.l10n);
+            let options = vec![
+                (0, l10n.language_name(Language::English)),
+                (1, l10n.language_name(Language::Korean)),
+                (2, copy(l10n, "w-section-up")),
+            ];
+            if let Some(picked) =
+                Dropdown::new(look, copy(l10n, "w-language-row"), options, 1, 280.0)
+                    .lines(vec![2])
+                    .toggles(vec![ToggleOption { at: 2, on, enabled }])
+                    .show(ui)
+            {
+                seen.set(Some(picked));
+            }
+        });
+        let closed = h.get_by_role(egui::Role::ComboBox).rect();
+        h.get_by_role(egui::Role::ComboBox).click();
+        h.run();
+        let name = copy(&h.state().l10n, "w-section-up");
+        let (toggle, chosen) = (h.get_by_label(name.as_str()), h.get_by_label("한국어"));
+        assert_eq!(toggle.accesskit_node().role(), Role::MenuItemCheckBox);
+        assert_eq!(
+            toggle.accesskit_node().toggled(),
+            Some(match on {
+                true => Toggled::True,
+                false => Toggled::False,
+            })
+        );
+        assert_eq!(toggle.accesskit_node().is_disabled(), !enabled);
+        assert_eq!(chosen.accesskit_node().role(), Role::MenuItemRadio);
+        assert_eq!(chosen.accesskit_node().toggled(), Some(Toggled::True));
+        assert!(closed.bottom() <= chosen.rect().top());
+        assert!(
+            toggle.rect().top() > chosen.rect().bottom(),
+            "the line stands between the two rows"
+        );
+        toggle.click();
+        h.run();
+        assert_eq!(answers.take(), enabled.then_some(2));
+    }
+}
+
+/// A box that cuts its value stays as wide as it was asked for, whatever its value, which a
+/// screen reader hears whole; any other box grows with the app's text.
+#[test]
+fn a_dropdown_that_cuts_its_value_keeps_its_width() {
+    for cut in [true, false] {
+        let mut h = harness(700.0, 120.0, 1.0, move |ui, s| {
+            let (look, l10n) = (&s.look, &s.l10n);
+            let name = copy(l10n, "w-language-row");
+            let options = vec![(0, copy(l10n, "w-long-status"))];
+            let list = Dropdown::new(look, name, options, 0, 90.0);
+            let list = if cut { list.cut() } else { list };
+            let _ = list.show(ui);
+        });
+        h.run();
+        let name = copy(&h.state().l10n, "w-long-status");
+        let list = h.get_by_role(egui::Role::ComboBox);
+        assert_eq!(list.rect().width() == 90.0, cut, "{}", list.rect().width());
+        let heard = list.accesskit_node().label().unwrap_or_default();
+        assert!(heard.ends_with(name.as_str()), "{heard}");
+    }
 }
 
 /// A dropdown that cannot be used says so to a screen reader, as it draws itself dimmed.
