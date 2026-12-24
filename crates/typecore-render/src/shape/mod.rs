@@ -257,6 +257,8 @@ pub fn draw<'a>(
             part_key: part.key,
             own_part: part.is_slide,
             kind: ElementKind::Shape,
+            id: view.non_visual.id,
+            glue: [None, None],
             frame,
             frame_inherited: xfrm.source != Source::Own,
             to_page: place.to_page,

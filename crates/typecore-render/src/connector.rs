@@ -12,7 +12,7 @@ use typecore_draw::{Group, Item, NodeKey};
 use typecore_model::element::{ElementKind, ElementView};
 use typecore_model::resolve::Source;
 
-use crate::boxes::edit::{Record, Walk};
+use crate::boxes::edit::{Glue, Record, Walk};
 use crate::effects;
 use crate::error::RenderError;
 use crate::fill::Notes;
@@ -53,6 +53,8 @@ pub fn draw<'a>(
             part_key: part.key,
             own_part: part.is_slide,
             kind: ElementKind::Connector,
+            id: connector.non_visual.id,
+            glue: Glue::of(connector.connection.as_ref()),
             frame,
             frame_inherited: xfrm.source != Source::Own,
             to_page: place.to_page,

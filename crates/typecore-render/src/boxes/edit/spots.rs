@@ -83,6 +83,8 @@ mod tests {
             part_key: "s",
             own_part: true,
             kind: ElementKind::Frame,
+            id: None,
+            glue: [None, None],
             frame: Frame {
                 x: 100.0,
                 y: 50.0,

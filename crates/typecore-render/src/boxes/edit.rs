@@ -15,6 +15,9 @@
 //! frame and are not recorded. A transform effect, a 3D face turn and a filter are not part of
 //! the frame an edit changes and are left out of it.
 //!
+//! A connector's record names what its two ends are glued to ([`Glue`]), by the drawing ids the
+//! records of the shapes carry.
+//!
 //! Each record also carries what edit mode must not offer: the locks the element's
 //! non-visual properties state ([`Locks`]) and whether it holds content kept as written
 //! ([`ElementGeometry::preserved`]); a table frame carries its cells as they are drawn
@@ -32,8 +35,8 @@
 use std::collections::BTreeMap;
 
 use typecore_draw::{Affine, Point, Rect};
-use typecore_model::element::{ElementKind, Locks};
-use typecore_model::geometry::{AdjustHandle, Definition, PathFill};
+use typecore_model::element::{Connection, ElementKind, Locks};
+use typecore_model::geometry::{AdjustHandle, ConnectionSite, Definition, PathFill, preset};
 
 use super::shape_edit::{CropRect, PictureCrop, WarpFrame};
 use crate::geometry::Geometry;
@@ -141,6 +144,33 @@ impl ElementFrame {
     }
 }
 
+/// What one end of a connector is glued to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Glue {
+    /// The drawing id of the shape.
+    pub shape: i64,
+    /// The index of the connection site in the shape's geometry.
+    pub site: usize,
+}
+
+impl Glue {
+    /// What the two ends of a connector stating `connection` are glued to, the start first; none
+    /// for an end that is free or names no site.
+    #[must_use]
+    pub fn of(connection: Option<&Connection<'_>>) -> [Option<Glue>; 2] {
+        let Some(c) = connection else {
+            return [None, None];
+        };
+        [c.start, c.end].map(|end| {
+            let end = end?;
+            Some(Glue {
+                shape: end.id?,
+                site: usize::try_from(end.idx?).ok()?,
+            })
+        })
+    }
+}
+
 /// One path of an element's outline, flattened, in page px.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OutlinePart {
@@ -184,6 +214,12 @@ pub struct ElementGeometry {
     /// does not edit.
     pub own_part: bool,
     pub kind: ElementKind,
+    /// Its drawing id, which a connector names the shapes it is glued to by; `None` for an
+    /// element that states none.
+    pub id: Option<i64>,
+    /// What the ends of a connector are glued to, the start first; `None` twice for any other
+    /// element.
+    pub glue: [Option<Glue>; 2],
     pub frame: ElementFrame,
     /// True when the element states no `a:xfrm` of its own and takes its frame from the
     /// page layout's or the master's placeholder: a move or a resize then writes a frame the
@@ -279,12 +315,8 @@ impl ElementGeometry {
     /// Every connection site of the element's geometry on the page, in the geometry's order.
     #[must_use]
     pub fn connection_sites(&self) -> Vec<PlacedSite> {
-        let Some(def) = &self.definition else {
-            return Vec::new();
-        };
-        let f = self.frame.frame();
         let at = self.box_to_page();
-        def.connection_sites(f.w * EMU_PER_PX, f.h * EMU_PER_PX, &self.adjust)
+        self.sites(&self.frame)
             .into_iter()
             .enumerate()
             .map(|(index, site)| {
@@ -297,6 +329,29 @@ impl ElementGeometry {
                 }
             })
             .collect()
+    }
+
+    /// Where connection site `index` stands in the element's parent's space with the element in
+    /// the frame `frame`, px; `None` for no such site.
+    #[must_use]
+    pub fn site_in(&self, index: usize, frame: &ElementFrame) -> Option<Point> {
+        let site = *self.sites(frame).get(index)?;
+        let at = Point::new(site.x / EMU_PER_PX, site.y / EMU_PER_PX);
+        Some(frame.affine().apply(at))
+    }
+
+    /// The connection sites of the element at the size of `frame`, in its own box in EMU: its
+    /// geometry's, and the rectangle's for a shape or a picture that states none, a table, a
+    /// chart and a diagram. A group and a connector have none.
+    fn sites(&self, frame: &ElementFrame) -> Vec<ConnectionSite> {
+        let (w, h) = (frame.width * EMU_PER_PX, frame.height * EMU_PER_PX);
+        match (self.kind, &self.definition) {
+            (ElementKind::Group | ElementKind::Connector, _) => Vec::new(),
+            (_, Some(def)) => def.connection_sites(w, h, &self.adjust),
+            (_, None) => {
+                preset("rect").map_or_else(Vec::new, |def| def.connection_sites(w, h, &self.adjust))
+            }
+        }
     }
 
     /// Every adjust handle of the element's geometry on the page, in the geometry's order.
@@ -525,6 +580,10 @@ pub struct Record<'g> {
     pub part_key: &'g str,
     pub own_part: bool,
     pub kind: ElementKind,
+    /// The element's drawing id.
+    pub id: Option<i64>,
+    /// What the ends of a connector are glued to ([`Glue::of`]).
+    pub glue: [Option<Glue>; 2],
     pub frame: Frame,
     pub frame_inherited: bool,
     pub to_page: Affine,
@@ -582,6 +641,8 @@ pub(crate) fn record(
         top,
         own_part: r.own_part,
         kind: r.kind,
+        id: r.id,
+        glue: r.glue,
         frame: r.frame.into(),
         frame_inherited: r.frame_inherited,
         to_page: r.to_page,
