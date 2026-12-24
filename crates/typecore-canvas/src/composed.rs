@@ -11,6 +11,10 @@
 //! background and every element drawn there, so the words before the edits do not show
 //! through.
 //!
+//! A page of one column with no ground of its own (a notes pane, the rows of an outline) is drawn
+//! whole instead ([`PageDrawer::compose_page`]): a line more moves what stands under it and makes
+//! the page taller. Its picture is laid in place of the page's own, as large as its own drawing.
+//!
 //! One composition event: one body laid out, one element drawn and outlined, the page's
 //! drawing list copied with the element put in it (a walk over the page's items, none of them
 //! drawn or outlined again), and the pixels the key changed rastered again. Drawn with the
@@ -157,7 +161,10 @@ struct Made<D> {
     retouch: Option<Retouched>,
     stand_in: Option<StandIn>,
     drawn: Arc<D>,
-    /// The box, in slide px, the redrawn elements reach before and after their edits.
+    /// Whether `drawn` is the page drawn whole, shown in place of the page's own drawing.
+    whole: bool,
+    /// The box, in slide px, the redrawn elements reach before and after their edits; of a page
+    /// drawn whole all of it.
     reach: Option<PageRect>,
     picture: Option<Laid<D>>,
 }
@@ -224,10 +231,35 @@ pub(crate) fn composition_range(
     (range, active)
 }
 
+/// The edits of `wanted` as a renderer reads them.
+fn composed_edits(wanted: &Wanted) -> Vec<Composed<'_>> {
+    wanted
+        .edits
+        .iter()
+        .map(|(range, text)| Composed {
+            range: *range,
+            text: text.as_str(),
+        })
+        .collect()
+}
+
 impl<D> ComposedPage<D> {
     /// The page drawn with its edits, as it was last made; none while no edit waits.
     pub(crate) fn made(&self) -> Option<&Arc<D>> {
         self.made.as_ref().map(|made| &made.drawn)
+    }
+
+    /// The page drawn with its edits over `base`, as it was last made; none while no edit waits,
+    /// or when it was made over another drawing.
+    pub(crate) fn made_over(&self, base: &Arc<D>) -> Option<&Arc<D>> {
+        let made = self.made.as_ref()?;
+        Arc::ptr_eq(&made.base, base).then_some(&made.drawn)
+    }
+
+    /// Whether the page was last drawn whole with its edits, to be shown in place of its own
+    /// drawing.
+    pub(crate) fn whole(&self) -> bool {
+        self.made.as_ref().is_some_and(|made| made.whole)
     }
 }
 
@@ -272,28 +304,38 @@ impl<D: PageDrawing> ComposedPage<D> {
         {
             return Ok(Arc::clone(&made.drawn));
         }
-        let mut redrawn = Vec::with_capacity(wanted.len());
-        for w in &wanted {
-            let edits: Vec<Composed<'_>> = w
-                .edits
-                .iter()
-                .map(|(range, text)| Composed {
-                    range: *range,
-                    text: text.as_str(),
-                })
-                .collect();
-            let composing = Composing {
+        let edits: Vec<Vec<Composed<'_>>> = wanted.iter().map(composed_edits).collect();
+        let composing: Vec<Composing<'_>> = wanted
+            .iter()
+            .zip(&edits)
+            .map(|(w, edits)| Composing {
                 key: w.key.as_str(),
                 cell: w.cell,
-                edits: &edits,
+                edits,
                 refit: layout.is_some_and(|l| l.refits(&w.key)),
-            };
-            self.work.composed += 1;
-            if let Some(drawn) = drawer.compose(index, &composing, asked)? {
-                redrawn.push((w.key.as_str().to_owned(), drawn));
+            })
+            .collect();
+        let page = match composing.is_empty() {
+            true => None,
+            false => drawer.compose_page(index, &composing, asked)?,
+        };
+        let whole = page.is_some();
+        let mut redrawn = Vec::new();
+        let mut drawn = match page {
+            Some(page) => {
+                self.work.composed += 1;
+                page
             }
-        }
-        let mut drawn = base.with_elements(&redrawn)?;
+            None => {
+                for element in &composing {
+                    self.work.composed += 1;
+                    if let Some(drawn) = drawer.compose(index, element, asked)? {
+                        redrawn.push((element.key.to_owned(), drawn));
+                    }
+                }
+                base.with_elements(&redrawn)?
+            }
+        };
         if let Some(r) = retouch {
             drawn = drawn.with_image(r.key.as_str(), &r.image)?;
         }
@@ -320,7 +362,10 @@ impl<D: PageDrawing> ComposedPage<D> {
                 .filter_map(|key| reach_of_key(&base.list().items, key))
                 .chain(after.filter_map(|item| item_reach(item, Affine::IDENTITY)))
         });
-        let reach = edited.chain(stood_in).reduce(PageRect::union);
+        let reach = match whole {
+            true => Some(drawn.list().bounds()),
+            false => edited.chain(stood_in).reduce(PageRect::union),
+        };
         // The box's texture stays over the same drawing of the slide, to be drawn again where
         // this drawing differs from it. Over another (a build landed) it is rastered whole: the
         // drawings name their faces by family, which a build can read from other files.
@@ -335,6 +380,7 @@ impl<D: PageDrawing> ComposedPage<D> {
             retouch: retouch.cloned(),
             stand_in: stand_in.cloned(),
             drawn: Arc::clone(&drawn),
+            whole,
             reach,
             picture,
         });

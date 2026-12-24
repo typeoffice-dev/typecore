@@ -122,6 +122,10 @@ pub trait PageDrawer {
     /// An element drawn alone with the edits of its words not built yet (edit mode's typing).
     fn compose(&self, page: usize, composing: &Composing<'_>, asked: DrawnFor)
         -> Result<Option<Rendered>, CanvasError>;
+    /// A page of one column drawn whole with the edits of its words not built yet, shown in
+    /// place of its own drawing; `None` for a page whose elements keep their places.
+    fn compose_page(&self, page: usize, composing: &[Composing<'_>], asked: DrawnFor)
+        -> Result<Option<Self::Drawing>, CanvasError> { Ok(None) }
 }
 
 /// What the drawing threads draw a build's pages from, shared with the screen that shows the
@@ -234,7 +238,9 @@ TypeSlides의 `SlideCache`는 이 캐시를 감싸 덱과 그리기 옵션으로
 `SlideDrawer`), `C`는 그 그림을 보관하는 `PageStore`다(TypeSlides: `SlideCache`). 캔버스의 상태는 `PageState<C>`다. `Scene`은 캔버스와
 그 상태를 받으므로 그 둘의 형식 인자 `P`와 `C`를 함께 받는다. 그림의 형식 `D`만 받으면 장면이 제품의 그리기 옵션과 제품의 캐시 메서드를
 쓸 수 없다. 편집 모드가 아직 빌드하지 않은 글자를 그림에 합치는 일과 다시 보정 중인 그림을 그리는 일은 `PageDrawing::with_elements`와
-`with_image`로 그림의 형식에 묻는다. TypeSlides의 제품 크레이트는 `Canvas<'a> = Canvas<'a, SlideDrawer<'a>, SlideCache>`와
+`with_image`로 그림의 형식에 묻는다. 요소가 위에서 아래로 한 단에 놓이고 자기 바탕이 없는 쪽(TypeSlides: 노트 창)은 글자가 한 줄 늘면 아래
+요소가 움직이고 쪽이 길어지므로, `PageDrawer::compose_page`가 편집을 반영한 쪽 전체를 그린다. 캔버스는 빌드가 도착할 때까지 쪽의 그림 대신
+그 그림을 표시하고, 쪽의 크기도 그 그림에서 읽는다. TypeSlides의 제품 크레이트는 `Canvas<'a> = Canvas<'a, SlideDrawer<'a>, SlideCache>`와
 `PageState = PageState<SlideCache>`라는 이름을 둔다.
 
 쇼는 TypeSlides의 화면이다. `typeslides-canvas`는 쇼를 `Scene`으로 구현하고, 캔버스는 재생 중인 장면을 그 `Scene`에 그리게 한다.

@@ -135,6 +135,25 @@ pub trait PageDrawer {
         composing: &Composing<'_>,
         asked: DrawnFor,
     ) -> Result<Option<Rendered>, CanvasError>;
+
+    /// `page` drawn whole with the edits of its words not built yet, `composing` one entry an
+    /// element: what a page of one column answers, whose elements stand one under the other on no
+    /// ground of their own, so that a line more in one of them moves those under it and makes the
+    /// page taller. The canvas shows this drawing in place of the page's own while a build is on
+    /// its way. `None`, the answer of a page whose elements keep their places, has the canvas put
+    /// each element's own drawing ([`PageDrawer::compose`]) into the page's.
+    ///
+    /// # Errors
+    ///
+    /// [`CanvasError`] when the page cannot be drawn.
+    fn compose_page(
+        &self,
+        _page: usize,
+        _composing: &[Composing<'_>],
+        _asked: DrawnFor,
+    ) -> Result<Option<Self::Drawing>, CanvasError> {
+        Ok(None)
+    }
 }
 
 /// What the drawing threads draw a product's pages from: one build's pages, shared with the

@@ -23,7 +23,7 @@ use typecore_raster::ImageCache;
 use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
 use crate::drag_tip::{self, TipLabels};
 use crate::drawn::PageStore;
-use crate::drawn::{Ahead, picture_scale};
+use crate::drawn::{Ahead, picture_scale, pixels};
 use crate::edit::{Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, top_level};
 use crate::error::CanvasError;
 use crate::handle::Handle;
@@ -175,6 +175,14 @@ impl<C: PageStore> PageState<C> {
     #[must_use]
     pub fn composed(&self) -> Option<&Arc<C::Drawing>> {
         self.composed.made()
+    }
+
+    /// [`PageState::composed`] over `drawn`, the page's own drawing; `None` when it was drawn over
+    /// another. A host that gives a page of one column the room it takes
+    /// ([`PageDrawer::compose_page`]) reads the page's size from it while edits wait.
+    #[must_use]
+    pub fn composed_over(&self, drawn: &Arc<C::Drawing>) -> Option<&Arc<C::Drawing>> {
+        self.composed.made_over(drawn)
     }
 
     /// The drawings and pictures kept.
@@ -1002,7 +1010,11 @@ where
                 return out;
             }
         };
-        let size = drawn.size();
+        // A page drawn whole with its edits is as tall as they make it, and it is placed so.
+        let size = match self.mode.edits() {
+            true => state.composed.made_over(&drawn).unwrap_or(&drawn).size(),
+            false => drawn.size(),
+        };
         if self.zoom.is_none() {
             self.zoom_input(ui, &out.response, state, size, rect);
         }
@@ -1046,24 +1058,23 @@ where
         }
         // A played position is drawn already; the element under the pointer is read off the
         // slide at rest either way.
-        let mut picture_size = None;
+        let mut picture_shape = None;
         let picture = match played {
             true => None,
             false => match state
                 .cache
                 .picture_by(ui.ctx(), &drawer, self.index, asked, scale)
             {
-                Ok((texture, pixels)) => {
+                Ok((texture, _)) => {
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-                    let page = t.page_rect(size.into());
-                    painter.image(texture, page, uv, Color32::WHITE);
+                    let page = t.page_rect(drawn.size().into());
+                    picture_shape = Some(painter.image(texture, page, uv, Color32::WHITE));
                     unshown::paint(
                         &painter,
                         page,
                         state.cache.unshown_by(texture),
                         self.unshown.as_ref(),
                     );
-                    picture_size = Some(pixels);
                     Some(texture)
                 }
                 Err(e) => {
@@ -1283,9 +1294,19 @@ where
             layout: self.layout,
             build: self.build,
         };
-        if let (Some(slot), Some(pixels)) = (composed_slot, picture_size) {
+        // The words took or gave up lines: the host gives the page its new room next frame.
+        if drawn.size() != size {
+            ui.ctx().request_repaint();
+        }
+        let size = drawn.size();
+        if let (Some(slot), Some(picture_shape)) = (composed_slot, picture_shape) {
             let side = ui.ctx().input(|i| i.max_texture_side) as f64;
-            let drawn_at = (picture_scale(size, scale, side), pixels);
+            let drawn_scale = picture_scale(size, scale, side);
+            let drawn_pixels = [pixels(size.0 * drawn_scale), pixels(size.1 * drawn_scale)];
+            let drawn_at = (drawn_scale, drawn_pixels);
+            if state.composed.whole() {
+                painter.set(picture_shape, Shape::Noop);
+            }
             let (x0, y0) = t.to_page(rect.min);
             let (x1, y1) = t.to_page(rect.max);
             let shown = PageRect::new(x0, y0, x1 - x0, y1 - y0);
