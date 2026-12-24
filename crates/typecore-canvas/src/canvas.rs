@@ -1066,6 +1066,7 @@ where
                 .picture_by(ui.ctx(), &drawer, self.index, asked, scale)
             {
                 Ok((texture, _)) => {
+                    state.cache.shows(texture);
                     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                     let page = t.page_rect(drawn.size().into());
                     picture_shape = Some(painter.image(texture, page, uv, Color32::WHITE));
@@ -1600,11 +1601,12 @@ where
         self.prepare_scene(ctx, rect, state, ahead)
     }
 
-    /// Whether a show's change between two slides ([`Scene::is_change`]) can play in a
-    /// canvas of `rect` without a frame rasterising: every layer of it drawn. Where drawing
-    /// threads run (`PageCache::set_source`) the layers it lacks are drawn there, and the
-    /// window is woken as they land; without them, and for any other position, it is ready,
-    /// drawn in the frame that shows it.
+    /// Whether what a show draws can come on in a canvas of `rect` as it is, no smaller
+    /// picture standing in for it and no frame rasterising: a slide at rest by its picture at
+    /// this size, a change between two slides ([`Scene::is_change`]) by every layer of it.
+    /// Where drawing threads run (`PageCache::set_source`) what is lacking is drawn there, as
+    /// soon as what is on the screen is, and the window is woken as it lands; without them,
+    /// and for a position drawn in the frame that shows it, it is ready.
     ///
     /// # Errors
     ///
@@ -1615,8 +1617,18 @@ where
         rect: Rect,
         state: &mut PageState<C>,
     ) -> Result<bool, CanvasError> {
-        if state.cache.source().is_none() || !self.scene.is_some_and(|s| s.is_change()) {
+        let Some(scene) = self.scene.filter(|_| state.cache.source().is_some()) else {
             return Ok(true);
+        };
+        if !scene.is_change() {
+            if !self.ahead || !self.rest_drawn_ahead(state) {
+                return Ok(true);
+            }
+            return match self.rest_picture(ctx, rect, state, Need::Shown) {
+                Ahead::Drawn(_) => Ok(true),
+                Ahead::Standing(_) | Ahead::Waiting => Ok(false),
+                Ahead::Failed(e) => Err(e),
+            };
         }
         let all = AheadLimits {
             layers: usize::MAX,
@@ -1647,6 +1659,31 @@ where
         }
     }
 
+    /// The picture at rest of this canvas's slide at the size a canvas of `rect` shows it, as
+    /// far as it is drawn; asked for as `need` when it is not.
+    fn rest_picture(
+        &self,
+        ctx: &Context,
+        rect: Rect,
+        state: &mut PageState<C>,
+        need: Need,
+    ) -> Ahead {
+        let size = self.size_ahead(state);
+        let zoom = self.zoom.unwrap_or(state.zoom);
+        let t = PageTransform::place(
+            &[size.into()],
+            Arrangement::Single,
+            PageTransform::space(rect, zoom, self.fit_margin),
+            zoom,
+            Vec2::ZERO,
+            ctx.pixels_per_point(),
+        );
+        let scale = f64::from(t.scale * ctx.pixels_per_point());
+        state
+            .cache
+            .picture_ahead_by(ctx, &self.pages, self.index, scale, need, true)
+    }
+
     /// Draws ahead the frame this canvas shows ([`Canvas::prepare_scene`]).
     ///
     /// # Errors
@@ -1669,27 +1706,7 @@ where
         // A show's slide at rest is drawn ahead by the cache's threads at the scale it will
         // be shown at, off this frame; its picture lands for the frame that shows it.
         if self.ahead && self.scene.is_some() && self.rest_drawn_ahead(state) {
-            let size = self.size_ahead(state);
-            let space =
-                PageTransform::space(rect, self.zoom.unwrap_or(state.zoom), self.fit_margin);
-            let t = PageTransform::place(
-                &[size.into()],
-                Arrangement::Single,
-                space,
-                self.zoom.unwrap_or(state.zoom),
-                Vec2::ZERO,
-                ctx.pixels_per_point(),
-            );
-            let scale = f64::from(t.scale * ctx.pixels_per_point());
-            // Asked for, it is done here: the thread that draws it wakes the window.
-            return match state.cache.picture_ahead_by(
-                ctx,
-                &self.pages,
-                self.index,
-                scale,
-                Need::Ahead,
-                true,
-            ) {
+            return match self.rest_picture(ctx, rect, state, Need::Ahead) {
                 Ahead::Failed(e) => Err(e),
                 Ahead::Drawn(_) => Ok(Prepared::Ready),
                 // Asked for, it is done here: the thread that draws it wakes the window.
