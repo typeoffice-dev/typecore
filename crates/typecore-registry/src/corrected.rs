@@ -300,9 +300,20 @@ impl Bakes {
 
     /// How many pictures deferred builds put off have been computed, or have failed, since the
     /// first build: what an owner's build of unchanged inputs compares to tell that it has a
-    /// picture to take.
+    /// picture to take. A fork has it computed by the bakes it came from, so it first takes from
+    /// them each picture it shows provisionally that has landed there.
     #[must_use]
     pub fn landed(&self) -> u64 {
+        let shown: Vec<Key> = {
+            let cache = self.lock();
+            match &cache.from {
+                Some(_) => cache.provisional.keys().copied().collect(),
+                None => return cache.landed,
+            }
+        };
+        for key in &shown {
+            self.learn(key);
+        }
         self.lock().landed
     }
 
@@ -942,8 +953,12 @@ mod tests {
         );
         assert!(bakes.unknown(original, &own) && bakes.held() == 1);
 
-        // Computed there, taken here by the next build.
+        // Computed there: told here before the next build, which takes it.
+        let told = fork.landed();
+        assert_eq!(fork.landed(), told, "nothing landed");
         bakes.bake(original, &put_off, read).unwrap();
+        assert_eq!(fork.landed(), told + 1);
+        assert_eq!(fork.landed(), told + 1, "told once");
         fork.begin();
         assert!(!fork.unknown(original, &put_off));
         fork.finish();
