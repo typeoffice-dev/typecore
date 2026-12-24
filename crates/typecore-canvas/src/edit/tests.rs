@@ -161,6 +161,89 @@ fn a_drag_moves_the_element_by_how_far_the_pointer_went() {
 }
 
 #[test]
+fn what_is_dragged_composed_in_or_typed_and_not_settled_is_in_hand_and_a_selection_is_not() {
+    let boxes = boxes();
+    let mut s = EditState::default();
+    assert!(s.in_hand().is_empty());
+    press(&mut s, &boxes, (210.0, 10.0), Modifiers::NONE);
+    assert_eq!(s.in_hand(), keys(&["p"]), "from the press on");
+    release(&mut s, &boxes, (215.0, 30.0));
+    assert_eq!(s.selected, keys(&["p"]));
+    assert!(s.in_hand().is_empty(), "let go, it is only selected");
+
+    let start = TextPos::default();
+    s.editing = Some(Words::at(key("p"), None, start));
+    assert!(s.in_hand().is_empty(), "the caret alone holds nothing");
+    let typed = Intent::Replace {
+        key: key("p"),
+        cell: None,
+        range: TextSpan::between(start, start),
+        text: "a".to_owned(),
+        steps: None,
+    };
+    s.queued(vec![typed]);
+    s.drag = Some(Drag::Adjust {
+        key: key("q"),
+        index: 0,
+        from: (0.0, 0.0),
+    });
+    assert_eq!(s.in_hand(), keys(&["q", "p"]));
+    s.settle(Settled::Built);
+    assert_eq!(s.in_hand(), keys(&["q"]));
+}
+
+#[test]
+fn a_drag_of_a_part_holds_the_element_the_part_is_of_and_a_draw_holds_none() {
+    let mut s = EditState::default();
+    let q = key("q");
+    let from = (0.0, 0.0);
+    let start = Cropped {
+        frame: ElementFrame::default(),
+        src: CropRect::default(),
+    };
+    for drag in [
+        Drag::Span {
+            key: q.clone(),
+            from,
+        },
+        Drag::Crop {
+            key: q.clone(),
+            part: CropPart::Place,
+            from,
+            start,
+        },
+        Drag::Gap {
+            layout: q.clone(),
+            axis: Axis::Row,
+            from,
+        },
+        Drag::Padding {
+            layout: q.clone(),
+            edge: Edge::Top,
+            from,
+        },
+        Drag::Border {
+            layout: q.clone(),
+            axis: Axis::Column,
+            border: 0,
+            from,
+        },
+        Drag::GridLine {
+            table: q.clone(),
+            line: TableLine::Row { line: 1 },
+            from,
+        },
+    ] {
+        s.drag = Some(drag);
+        assert_eq!(s.in_hand(), keys(&["q"]), "{:?}", s.drag);
+    }
+    for drag in [Drag::Draw { from }, Drag::Line { from }, Drag::Insert] {
+        s.drag = Some(drag);
+        assert!(s.in_hand().is_empty(), "{:?}", s.drag);
+    }
+}
+
+#[test]
 fn shift_and_command_presses_add_a_release_in_place_takes_out_and_a_drag_moves_them_all() {
     let boxes = boxes();
     let mut s = EditState::default();

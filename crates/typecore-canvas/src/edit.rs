@@ -45,6 +45,7 @@
 //! the others.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::slice;
 
 use egui::{Event, ImeEvent, Key, Modifiers};
 use typecore_draw::{ImageData, NodeKey, Point, Rect};
@@ -674,6 +675,62 @@ impl EditState {
     /// the slide's drawing until they settle.
     pub fn unsettled(&self) -> impl Iterator<Item = &Unsettled> {
         self.unsettled.queue.iter()
+    }
+
+    /// The elements the person holds at this moment, each once: those a drag moves, sizes,
+    /// turns, adjusts or crops, or moves a point, a gap or a line of, the one an input method
+    /// composes in, and those whose edits of words are not settled. An element that is only
+    /// selected is not held.
+    #[must_use]
+    pub fn in_hand(&self) -> Vec<NodeKey> {
+        let dragged: &[NodeKey] = match &self.drag {
+            Some(Drag::Move { keys, .. }) => keys,
+            Some(
+                Drag::Resize { key, .. }
+                | Drag::Span { key, .. }
+                | Drag::Rotate { key, .. }
+                | Drag::Adjust { key, .. }
+                | Drag::Warp { key, .. }
+                | Drag::End { key, .. }
+                | Drag::Crop { key, .. }
+                | Drag::Gap { layout: key, .. }
+                | Drag::Padding { layout: key, .. }
+                | Drag::Border { layout: key, .. }
+                | Drag::GridLine { table: key, .. },
+            ) => slice::from_ref(key),
+            Some(Drag::Points { .. }) => {
+                let points = self.points.as_ref();
+                points.map_or(&[], |points| slice::from_ref(&points.key))
+            }
+            Some(
+                Drag::Marquee { .. }
+                | Drag::Words
+                | Drag::Computed { .. }
+                | Drag::Cells { .. }
+                | Drag::Spot(_)
+                | Drag::Insert
+                | Drag::Draw { .. }
+                | Drag::Line { .. }
+                | Drag::Guide { .. },
+            )
+            | None => &[],
+        };
+        let composed = self
+            .editing
+            .as_ref()
+            .filter(|words| words.composition.is_some())
+            .map(|words| &words.key);
+        let mut held: Vec<NodeKey> = Vec::new();
+        for key in dragged
+            .iter()
+            .chain(composed)
+            .chain(self.unsettled().map(|edit| &edit.key))
+        {
+            if !held.contains(key) {
+                held.push(key.clone());
+            }
+        }
+        held
     }
 
     /// Ends a composition the owner ends from outside the input method (an undo, a redo, an

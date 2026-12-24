@@ -127,6 +127,30 @@ fn a_build_that_names_the_element_anew_goes_on_with_its_points_and_its_warp_drag
 }
 
 #[test]
+fn the_element_whose_point_or_warp_handle_is_dragged_is_in_hand() {
+    let mut state = editing(rectangle(frame(0.0)));
+    let key = NodeKey::new("e").unwrap();
+    assert!(
+        state.in_hand().is_empty(),
+        "an element whose points are shown is only selected"
+    );
+    let from = (40.0, 60.0);
+    let point = Drag::Points {
+        part: PointPart::Node(node(0)),
+        from,
+    };
+    let warp = Drag::Warp {
+        key: key.clone(),
+        index: 0,
+        from,
+    };
+    for drag in [point, warp] {
+        state.drag = Some(drag);
+        assert_eq!(state.in_hand().as_slice(), slice::from_ref(&key));
+    }
+}
+
+#[test]
 fn a_press_takes_the_nearest_vertex_then_the_segment_under_it() {
     let mut state = editing(rectangle(frame(0.0)));
     let part = |s: &EditState, x: f64, y: f64| points(s).part_at(Point::new(x, y), 2.0);
