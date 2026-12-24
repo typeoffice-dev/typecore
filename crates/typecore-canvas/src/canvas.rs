@@ -224,7 +224,7 @@ pub struct CanvasOutput {
     pub standing: bool,
     /// Whether the whole slide lies within its space, none of it scrolled out of sight.
     pub fits: bool,
-    /// In edit mode, the place for the caller's marks over an element: above the slide and
+    /// The place for the caller's marks over the slide, when it was drawn: above the slide and
     /// its highlights, under the selection and its handles.
     pub marks: Option<MarkSlot>,
 }
@@ -1078,9 +1078,7 @@ where
         for h in &state.highlights {
             h.paint(&painter, |x, y| t.to_screen(x, y), t.scale);
         }
-        if self.mode.edits() {
-            out.marks = Some(MarkSlot::new(painter.clone(), painter.add(Shape::Noop)));
-        }
+        out.marks = Some(MarkSlot::new(painter.clone(), painter.add(Shape::Noop)));
         let pointer = out.response.hover_pos();
         let zoomed = f64::from(t.scale);
         if !self.mode.edits() {
