@@ -178,8 +178,8 @@ pub type PlanNode = LayoutNode<PlanKey, Element, PlanStyle>;
 
 /// One part's layout tree, where each `Box` was written, where each `Box` written as a group
 /// (`group`) is in the part's shape tree, the area of the product each `Box` with an `area` takes
-/// its frame from, the shapes that ask the build to fit their text and the sketched shapes whose
-/// size the build sets. A part with no `Box` and no such shape has none.
+/// its frame from, the shapes that ask the build to fit their text, the connectors it routes and
+/// the sketched shapes whose size it sets. A part with no `Box` and no such element has none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartPlan {
     pub part: PartId,
@@ -193,6 +193,10 @@ pub struct PartPlan {
     /// fit their text (`autofit`): the build fits these after a text change, and keeps every
     /// autofit value the source states elsewhere.
     pub fits: BTreeSet<Vec<usize>>,
+    /// The connectors, by location in the part's shape tree, that name a shape at both ends
+    /// and state no frame: the build routes each between its two shapes once every frame of
+    /// the part is written, and keeps the frame any other connector states.
+    pub routes: BTreeSet<Vec<usize>>,
     /// The shapes, by location in the part's shape tree, whose line asks for a sketch
     /// (`line.sketch`) and whose size the build sets or that state none: leaves of `root`,
     /// shapes in `fits`, and shapes taking their frame from the part they inherit from. The

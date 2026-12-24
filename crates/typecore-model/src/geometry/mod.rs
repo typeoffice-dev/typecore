@@ -10,6 +10,7 @@
 //! EMU for a shape.
 
 mod adjust_lists;
+mod connector;
 mod eval;
 mod formula;
 mod freeform;
@@ -32,6 +33,10 @@ use typecore_ooxml::Value;
 use crate::schema::a;
 
 pub use adjust_lists::{RefusedAdjusts, StatedPreset, refused_adjust_lists, stated_presets};
+pub use connector::{
+    ConnectorArea, ConnectorFrame, ConnectorRoute, GluedEnd, connector_leaving, connector_route,
+    connector_span, nearest_sites, routed_family,
+};
 pub use eval::{ConnectionSite, GeometryPath, PathCommand, TextRect};
 pub use formula::ArcSegment;
 pub use freeform::{
