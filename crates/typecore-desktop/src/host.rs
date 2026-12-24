@@ -54,6 +54,7 @@ use typecore_l10n::Key;
 use typecore_l10n::Language;
 #[cfg(target_os = "macos")]
 use typecore_l10n::Message;
+use typecore_look::front;
 
 use crate::colour;
 use crate::dialogs::{Answered, FileDialogs, Rfd, take_ask};
@@ -468,6 +469,8 @@ impl<P: DesktopProduct> Host<P> {
             self.close(&ctx, at);
             return;
         }
+        // The window in front and the ones behind it draw their chrome apart.
+        front::follow(&ctx);
         if info.focused == Some(true) {
             self.front = id;
             // The window in front receives the presses: it takes their system click counts.

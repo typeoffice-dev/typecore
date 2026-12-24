@@ -610,7 +610,7 @@ fn a_dialog_as_high_as_what_it_holds_grows_and_shrinks_with_it() {
     assert_eq!(with(2), short);
 }
 
-/// A dialog one page below another, with a button apart from its answers.
+/// A dialog one page below another, with a button apart from its answers, in a window of `form`.
 struct Below {
     form: Form,
     look: Look,

@@ -19,8 +19,10 @@ use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading};
 use super::toolbar::ToolbarButton;
 use super::{describe, line, line_within};
 use crate::Look;
+use crate::front;
 use crate::icons::{Icon, IconSize};
 use crate::palette::{Palette, colors};
+use crate::tokens::behind;
 use crate::tokens::dark::{self, TITLE_HEIGHT};
 use crate::tokens::text;
 use crate::tokens::window::{TITLE_BAR_HEIGHT, TITLE_BUTTONS_LEFT, TITLE_GAP, TITLE_MENU_GAP};
@@ -248,6 +250,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         row.spacing_mut().item_spacing.x = 0.0;
+        front::fade(&mut row);
         for b in mem::take(&mut self.buttons) {
             let button = match b.icon {
                 Some(icon) => ToolbarButton::icon_only(self.look, icon, b.text).title_bar(),
@@ -343,25 +346,28 @@ impl<'a, A: Clone> TitleBar<'a, A> {
     /// what stands beside them (the editor's command search at a phone's width).
     fn title(&self, ui: &Ui, area: Rect, left: f32) -> Option<Response> {
         let icon_side = f32::from(IconSize::S16.points());
-        let state = self.state.as_ref().map(|s| {
-            line(
-                ui,
-                s,
-                text::LARGE,
-                FontFamily::Proportional,
-                colors(ui).ink_2,
-            )
-        });
+        // The words of a window behind another are drawn faded, less than its buttons.
+        let (ink, ink_2) = match front::in_front(ui.ctx()) {
+            true => (colors(ui).ink, colors(ui).ink_2),
+            false => (
+                colors(ui).ink.gamma_multiply(behind::TITLE_OPACITY),
+                colors(ui).ink_2.gamma_multiply(behind::TITLE_OPACITY),
+            ),
+        };
+        let state = self
+            .state
+            .as_ref()
+            .map(|s| line(ui, s, text::LARGE, FontFamily::Proportional, ink_2));
         let state_width = state.as_ref().map_or(0.0, |g| TITLE_GAP + g.size().x);
         let right = (area.right() - self.right).max(left);
-        let ellipsis = line_within(ui, "…", text::LARGE, colors(ui).ink, f32::INFINITY)
+        let ellipsis = line_within(ui, "…", text::LARGE, ink, f32::INFINITY)
             .size()
             .x;
         if right - left < icon_side + TITLE_GAP + ellipsis + state_width {
             return None;
         }
         let room = (right - left - icon_side - TITLE_GAP - state_width).max(0.0);
-        let name_galley = line_within(ui, &self.name, text::LARGE, colors(ui).ink, room);
+        let name_galley = line_within(ui, &self.name, text::LARGE, ink, room);
         let width = icon_side + TITLE_GAP + name_galley.size().x + state_width;
         let x = (area.center().x - width / 2.0).min(right - width).max(left);
         let rect = Rect::from_min_size(
@@ -375,24 +381,16 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             self.icon,
             IconSize::S16,
             pos2(x, mid - icon_side / 2.0),
-            colors(ui).ink_2,
+            ink_2,
             true,
         );
         let mut at = x + icon_side + TITLE_GAP;
         let cut = name_galley.elided;
         let name_width = name_galley.size().x;
-        painter.galley(
-            pos2(at, mid - name_galley.size().y / 2.0),
-            name_galley,
-            colors(ui).ink,
-        );
+        painter.galley(pos2(at, mid - name_galley.size().y / 2.0), name_galley, ink);
         at += name_width + TITLE_GAP;
         if let Some(state) = state {
-            painter.galley(
-                pos2(at, mid - state.size().y / 2.0),
-                state,
-                colors(ui).ink_2,
-            );
+            painter.galley(pos2(at, mid - state.size().y / 2.0), state, ink_2);
         }
         let mut response = ui.interact(
             rect,

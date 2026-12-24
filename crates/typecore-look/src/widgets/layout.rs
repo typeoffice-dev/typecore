@@ -25,6 +25,7 @@ use super::title_bar::{TitleBar, TitleBarResponse};
 use super::toolbar::toolbar_frame_in;
 use super::variant_bar::VariantBar;
 use crate::form::{Form, Metrics};
+use crate::front::{self, chrome_colors};
 use crate::palette::{Palette, colors};
 use crate::tokens::dialog::BUTTON_GAP as BUTTON_ROW_GAP;
 use crate::tokens::{LINE_WIDTH, RESIZE_REACH, dark, touch, variants};
@@ -182,7 +183,7 @@ impl<'u> WindowLayout<'u> {
             .show_separator_line(bar.lined())
             .frame(
                 Frame::new()
-                    .fill(bar.fill(colors(self.ui)))
+                    .fill(bar.fill(chrome_colors(self.ui)))
                     .inner_margin(band),
             )
             .show(self.ui, |ui| bar.show(ui))
@@ -201,6 +202,7 @@ impl<'u> WindowLayout<'u> {
             .exact_size(Metrics::of(self.ui).toolbar_height + f32::from(band.top))
             .frame(frame)
             .show(self.ui, |ui| {
+                front::fade(ui);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = Metrics::of(ui).toolbar_gap;
                     toolbar.show(ui)
@@ -368,12 +370,13 @@ impl<'u> WindowLayout<'u> {
             Edge::Left => Panel::left(id),
             Edge::Right => Panel::right(id),
         };
-        let mut frame = toolbar_frame_in(self.ui).fill(surface.fill(colors(self.ui)));
+        let mut frame = toolbar_frame_in(self.ui).fill(surface.fill(chrome_colors(self.ui)));
         frame.inner_margin = frame.inner_margin + band;
         panel
             .resizable(false)
             .frame(frame)
             .show(self.ui, |ui| {
+                stand_on(ui, surface);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = Metrics::of(ui).toolbar_gap;
                     add(ui)
@@ -396,7 +399,7 @@ impl<'u> WindowLayout<'u> {
         let id = self.part_id("message band", Edge::Top);
         let band = self.band(Some(Edge::Top));
         let frame = surface
-            .frame(colors(self.ui))
+            .frame(chrome_colors(self.ui))
             .inner_margin(band + Margin::symmetric(inset, 0));
         Panel::top(id)
             .resizable(false)
@@ -455,8 +458,11 @@ impl<'u> WindowLayout<'u> {
             .resizable(false)
             .exact_size(size + along(band, edge))
             .show_separator_line(line)
-            .frame(surface.frame(colors(self.ui)).inner_margin(band))
-            .show(self.ui, |ui| kept(ui, add))
+            .frame(surface.frame(chrome_colors(self.ui)).inner_margin(band))
+            .show(self.ui, |ui| {
+                stand_on(ui, surface);
+                kept(ui, add)
+            })
             .inner
     }
 
@@ -484,7 +490,7 @@ impl<'u> WindowLayout<'u> {
         let shown = panel
             .resizable(false)
             .exact_size(*size + along(band, edge))
-            .frame(surface.frame(colors(self.ui)).inner_margin(band))
+            .frame(surface.frame(chrome_colors(self.ui)).inner_margin(band))
             .show(self.ui, |ui| kept(ui, add));
         let rect = shown.response.rect;
         let reach = RESIZE_REACH / 2.0;
@@ -558,9 +564,16 @@ impl<'u> WindowLayout<'u> {
     pub fn body<R>(self, surface: Surface, add: impl FnOnce(&mut Ui) -> R) -> R {
         let band = self.band(None);
         CentralPanel::default()
-            .frame(surface.frame(colors(self.ui)).inner_margin(band))
+            .frame(surface.frame(chrome_colors(self.ui)).inner_margin(band))
             .show(self.ui, add)
             .inner
+    }
+}
+
+/// Fades what `ui` draws on `surface` where that is the chrome of a window behind another.
+fn stand_on(ui: &mut Ui, surface: Surface) {
+    if surface == Surface::Chrome {
+        front::fade(ui);
     }
 }
 

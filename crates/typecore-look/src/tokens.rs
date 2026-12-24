@@ -830,6 +830,16 @@ pub mod errors {
 /// An empty area's notice (mockup `.vw-empty`): the space between its title and its hint.
 pub const NOTICE_GAP: f32 = 12.0;
 
+/// What stands on the chrome of a window behind another (PowerPoint 16.114, measured; mockup
+/// `.win.behind`).
+pub mod behind {
+    /// The share the tab names, the ribbon's and the toolbar's names and icons and the title
+    /// bar's buttons are drawn at.
+    pub const OPACITY: f32 = 0.6;
+    /// The share the document's name and state in the title bar are drawn at.
+    pub const TITLE_OPACITY: f32 = 0.83;
+}
+
 /// A notice's progress bar under its hint (viewer.md 「치수」 창 진행 막대; mockup `.vw-prog`):
 /// its size, its corner radius, the space above it, its track and its fill.
 pub mod progress {

@@ -30,7 +30,7 @@ pub struct MessageColors {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     /// The title bar, the toolbar and every window background that is not an information page
-    /// (viewer.md 「색」 크롬).
+    /// (viewer.md 「색」 크롬; of a window behind another 「뒤에 있는 창의 크롬」).
     pub chrome: Color32,
     /// The page area, the page sorter and the window with no document open (viewer.md
     /// 「색」 작업 영역).
@@ -161,7 +161,7 @@ const fn rgb(hex: u32) -> Color32 {
 /// The light theme: the colours measured from PowerPoint for Mac in the light appearance and
 /// the mockup's.
 pub const LIGHT: Palette = Palette {
-    chrome: rgb(0xE5E5E5),
+    chrome: rgb(0xF3F3F3),
     workspace: rgb(0xF5F5F5),
     status: rgb(0xF3F3F3),
     accent: rgb(0xB04024),
@@ -310,6 +310,16 @@ pub const DARK: Palette = Palette {
     unshown_ink: rgb(0x000000),
 };
 
+/// The light palette of a window behind another: its chrome alone is another colour (viewer.md 「색」
+/// 「뒤에 있는 창의 크롬」).
+pub const LIGHT_BEHIND: Palette = Palette {
+    chrome: rgb(0xE5E5E5),
+    ..LIGHT
+};
+
+/// The dark palette of a window behind another. The dark chrome keeps its colour.
+pub const DARK_BEHIND: Palette = DARK;
+
 impl Palette {
     /// The palette of `theme`.
     #[must_use]
@@ -317,6 +327,15 @@ impl Palette {
         match theme {
             Theme::Light => &LIGHT,
             Theme::Dark => &DARK,
+        }
+    }
+
+    /// The palette of `theme` in a window behind another.
+    #[must_use]
+    pub const fn behind(theme: Theme) -> &'static Palette {
+        match theme {
+            Theme::Light => &LIGHT_BEHIND,
+            Theme::Dark => &DARK_BEHIND,
         }
     }
 }

@@ -17,6 +17,7 @@ use typecore_l10n::ScreenText;
 use super::entry::TextEntry;
 use crate::Look;
 use crate::form::Metrics;
+use crate::front::ground;
 use crate::icons::{Icon, IconSize};
 use crate::palette::colors;
 use crate::tokens::field::*;
@@ -366,8 +367,7 @@ impl TextField<'_> {
         };
         // A bare field draws its border only while it has the keyboard.
         if !self.bare {
-            ui.painter()
-                .set(frame, Shape::rect_filled(rect, radius, colors(ui).panel));
+            ground(ui).set(frame, Shape::rect_filled(rect, radius, colors(ui).panel));
         }
         if !self.bare || focused {
             ui.painter().set(

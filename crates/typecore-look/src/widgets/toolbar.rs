@@ -8,6 +8,7 @@ use typecore_l10n::ScreenText;
 use super::{line, name};
 use crate::Look;
 use crate::form::Metrics;
+use crate::front::{chrome_colors, ground};
 use crate::icons::{Icon, IconSize};
 use crate::palette::{Palette, colors};
 use crate::tokens::toolbar::*;
@@ -22,7 +23,7 @@ pub fn toolbar_frame(p: &Palette) -> Frame {
 
 /// [`toolbar_frame`] at the sizes of the form `ui` draws in.
 pub fn toolbar_frame_in(ui: &Ui) -> Frame {
-    toolbar_frame(colors(ui)).inner_margin(Metrics::of(ui).toolbar_margin())
+    toolbar_frame(chrome_colors(ui)).inner_margin(Metrics::of(ui).toolbar_margin())
 }
 
 /// A toolbar button: a 20 point icon and its name to the right, 28 points high (viewer.md
@@ -240,8 +241,7 @@ impl Widget for ToolbarButton<'_> {
                 None
             };
             if let Some(fill) = fill {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(RADIUS), fill);
+                ground(ui).rect_filled(rect, CornerRadius::same(RADIUS), fill);
             }
             // The content stands in the middle of a button wider than it (the touch target).
             let content = icon_side + text_width;
@@ -280,7 +280,6 @@ pub fn toolbar_separator(ui: &mut Ui) -> Response {
         Sense::hover(),
     );
     let x = rect.center().x;
-    ui.painter()
-        .vline(x, rect.y_range(), Stroke::new(LINE_WIDTH, colors(ui).line));
+    ground(ui).vline(x, rect.y_range(), Stroke::new(LINE_WIDTH, colors(ui).line));
     response
 }

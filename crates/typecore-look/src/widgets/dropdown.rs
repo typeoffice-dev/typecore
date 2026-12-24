@@ -13,6 +13,7 @@ use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading, menu_separator, 
 use super::{line, line_within};
 use crate::Look;
 use crate::form::Metrics;
+use crate::front::ground;
 use crate::icons::{Icon, IconSize};
 use crate::palette::{colors, colors_of};
 use crate::tokens::dropdown::*;
@@ -219,12 +220,12 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         let open = Popup::is_id_open(ui.ctx(), list);
         if ui.is_rect_visible(rect) {
             let radius = CornerRadius::same(self.radius);
-            ui.painter().rect_filled(rect, radius, colors(ui).panel);
             let border = if open {
                 colors(ui).accent
             } else {
                 colors(ui).field_border
             };
+            ground(ui).rect_filled(rect, radius, colors(ui).panel);
             ui.painter().rect_stroke(
                 rect,
                 radius,
@@ -252,14 +253,11 @@ impl<'a, T: Clone> Dropdown<'a, T> {
                 self.enabled,
             );
             if let Some(galley) = galley {
-                ui.painter().galley(
-                    pos2(
-                        rect.left() + PADDING,
-                        rect.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    ink,
+                let at = pos2(
+                    rect.left() + PADDING,
+                    rect.center().y - galley.size().y / 2.0,
                 );
+                ground(ui).galley(at, galley, ink);
             }
         }
         // A screen reader hears the name and the chosen name, whatever the box shows; with none

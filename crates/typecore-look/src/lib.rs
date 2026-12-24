@@ -37,6 +37,7 @@ pub mod about;
 pub mod fit;
 pub mod fonts;
 pub mod form;
+pub mod front;
 pub mod gesture;
 pub mod icons;
 mod key_order;

@@ -9,6 +9,7 @@ mod button_size;
 mod color_picker;
 mod field_height;
 mod field_ime;
+mod front;
 mod gesture;
 mod hosts;
 mod icon_build;
