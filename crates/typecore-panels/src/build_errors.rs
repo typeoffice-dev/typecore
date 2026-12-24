@@ -10,7 +10,7 @@
 
 use typecore_doc::{DiagnosticPlace, PlacedDiagnostic};
 use typecore_l10n::Message;
-use typecore_registry::diagnostic::{Code, Severity};
+use typecore_registry::diagnostic::{Diagnostic, Severity};
 
 /// One error of a document that did not build, as its page area lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,8 +25,9 @@ pub struct BuildError {
 
 /// What a product tells of its diagnostics in the list of a build's errors.
 pub trait DiagnosticPlaces {
-    /// The sentence of a diagnostic with `code`.
-    fn sentence(&self, code: Code) -> Message;
+    /// The sentence of `diagnostic`: the one its code picks, which may count what the
+    /// diagnostic names.
+    fn sentence(&self, diagnostic: &Diagnostic) -> Message;
 
     /// Where a diagnostic at `place` stands, by the page and the element; `None` for one on no
     /// page.
@@ -43,7 +44,7 @@ pub fn build_errors(placed: &[PlacedDiagnostic], places: &dyn DiagnosticPlaces) 
         .iter()
         .filter(|p| !any_error || p.diagnostic.severity == Severity::Error)
         .map(|p| BuildError {
-            sentence: places.sentence(p.diagnostic.code),
+            sentence: places.sentence(&p.diagnostic),
             place: places.place(&p.place),
             page: p.place.page,
         })
