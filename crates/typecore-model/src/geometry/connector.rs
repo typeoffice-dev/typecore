@@ -1,5 +1,5 @@
-//! The route of an elbow or a curved connector between the two connection sites it is glued
-//! to: how many runs it has (the number its preset's name ends in, `bentConnector2` to
+//! The route of an elbow or a curved connector between its two ends, connection sites it is
+//! glued to or points: how many runs it has (the number its preset's name ends in, `bentConnector2` to
 //! `bentConnector5`), where it turns and the box it is written in.
 //!
 //! PowerPoint 16.114 routes such a connector anew whenever a shape at either end moves and
@@ -15,6 +15,10 @@
 //!   shape, to the nearest quarter turn;
 //! - the boxes gone round are the shapes' own, before their turn: a turned shape is gone round
 //!   as if it stood upright.
+//!
+//! An end glued to nothing is a point that faces the other end along the longer side of the box
+//! between the two, as PowerPoint 16.114 draws a connector to an empty place, or one whose end
+//! is dragged there: a box taller than wide is entered upright, a wider one level.
 
 use super::eval::ConnectionSite;
 
@@ -39,14 +43,41 @@ pub struct ConnectorArea {
     pub bottom: f64,
 }
 
-/// An end of a connector glued to a connection site of a shape.
+/// An end of a connector: glued to a connection site of a shape, or free ([`GluedEnd::free`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GluedEnd {
-    /// The site on the page, and the way it faces there: in 60,000ths of a degree clockwise
-    /// from the right, the shape's flips and turn counted.
+    /// Where it stands on the page, and the way it faces there: in 60,000ths of a degree
+    /// clockwise from the right, the shape's flips and turn counted.
     pub site: ConnectionSite,
     /// The shape's box before its own turn.
     pub area: ConnectorArea,
+}
+
+impl GluedEnd {
+    /// The end at the point `at` of a connector whose other end is at `other`, glued to nothing.
+    #[must_use]
+    pub fn free(at: (f64, f64), other: (f64, f64)) -> Self {
+        let (dx, dy) = (other.0 - at.0, other.1 - at.1);
+        let quarters = match (dy.abs() > dx.abs(), dx < 0.0, dy < 0.0) {
+            (false, false, _) => 0.0,
+            (true, _, false) => 1.0,
+            (false, true, _) => 2.0,
+            (true, _, true) => 3.0,
+        };
+        GluedEnd {
+            site: ConnectionSite {
+                x: at.0,
+                y: at.1,
+                angle: quarters * QUARTER,
+            },
+            area: ConnectorArea {
+                left: at.0,
+                top: at.1,
+                right: at.0,
+                bottom: at.1,
+            },
+        }
+    }
 }
 
 /// The box a connector is written in: its path runs from the box's own top left corner to its
@@ -63,7 +94,7 @@ pub struct ConnectorFrame {
     pub flip_v: bool,
 }
 
-/// How a connector glued at both ends is written.
+/// How a connector routed from one end to the other is written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectorRoute {
     /// The straight runs of an elbow from end to end, 2 to 5: the number its preset's name ends
@@ -76,26 +107,43 @@ pub struct ConnectorRoute {
 }
 
 /// The family of presets a connector drawn with `preset` is routed within, its name without the
-/// count of its runs: `bentConnector` or `curvedConnector`. `None` for a preset that is drawn from
-/// end to end.
+/// count of its runs (`bentConnector` or `curvedConnector`), and that count, 2 to 5. `None` for a
+/// preset that is drawn from end to end.
 #[must_use]
-pub fn routed_family(preset: &str) -> Option<&str> {
+pub fn routed_family(preset: &str) -> Option<(&str, usize)> {
     let family = preset.strip_suffix(['2', '3', '4', '5'])?;
-    matches!(family, "bentConnector" | "curvedConnector").then_some(family)
+    let runs = preset[family.len()..].parse().ok()?;
+    matches!(family, "bentConnector" | "curvedConnector").then_some((family, runs))
 }
 
-/// The box of a connector that leaves `start` for `end` with no turn of its own: a straight
-/// line, or an elbow an end of which is glued to nothing (PowerPoint 16.114 writes both so).
+/// The box of a straight connector from `start` to `end`.
 #[must_use]
 pub fn connector_span(start: (f64, f64), end: (f64, f64)) -> ConnectorFrame {
     framed(start, end, 0)
 }
 
-/// The box of a connector whose first run leaves `start` the way the site faces, its turns
-/// left as its author states them.
+/// The box of a connector of `runs` runs from `start` to `end`: its first run leaves `start` the
+/// way that end faces, and the turns stand where its adjust values say.
 #[must_use]
-pub fn connector_leaving(start: &ConnectionSite, end: (f64, f64)) -> ConnectorFrame {
-    framed((start.x, start.y), end, facing(start.angle))
+pub fn connector_leaving(
+    start: &ConnectionSite,
+    end: &ConnectionSite,
+    runs: usize,
+) -> ConnectorFrame {
+    let way = facing(start.angle);
+    let mut frame = framed(whole(*start), whole(*end), way);
+    let turns = runs.saturating_sub(2);
+    // A turn is stated as a part of the box's side: a box without that side takes a point.
+    if turns > 0 && frame.width == 0.0 {
+        frame.width = LEAST_SIDE;
+    }
+    // Two level sites that face each other are joined by a straight line. PowerPoint gives its
+    // box a point as well, which draws a step in the middle of the line; it is left out here.
+    let straight = turns == 1 && (facing(end.angle) + 4 - way) % 4 == 2;
+    if turns > 0 && frame.height == 0.0 && !straight {
+        frame.height = LEAST_SIDE;
+    }
+    frame
 }
 
 /// The route from `start` to `end`.
@@ -113,20 +161,13 @@ pub fn connector_route(start: &GluedEnd, end: &GluedEnd) -> ConnectorRoute {
         turned_area(end.area, back),
         arrives,
     );
-    let mut frame = framed(whole(start.site), whole(end.site), way);
-    // A turn is stated as a part of the box's side: a box without that side takes a point.
-    let (mut across, mut down) = (to.0 - from.0, to.1 - from.1);
-    if !turns.is_empty() && across == 0.0 {
-        across = LEAST_SIDE;
-        frame.width = LEAST_SIDE;
-    }
-    // Two level sites that face each other are joined by a straight line. PowerPoint gives its
-    // box a point as well, which draws a step in the middle of the line; it is left out here.
-    let straight = arrives == 2 && turns.len() == 1;
-    if !turns.is_empty() && down == 0.0 && !straight {
-        down = LEAST_SIDE;
-        frame.height = LEAST_SIDE;
-    }
+    let runs = turns.len() + 2;
+    let frame = connector_leaving(&start.site, &end.site, runs);
+    // The sides the turns are parts of, each the way the connector goes: a side that the box
+    // takes in place of none goes on from the start.
+    let side = |apart: f64, own: f64| if apart == 0.0 { own } else { apart };
+    let across = side(to.0 - from.0, frame.width);
+    let down = side(to.1 - from.1, frame.height);
     let adjust = turns
         .iter()
         .enumerate()
@@ -139,7 +180,7 @@ pub fn connector_route(start: &GluedEnd, end: &GluedEnd) -> ConnectorRoute {
         })
         .collect();
     ConnectorRoute {
-        runs: turns.len() + 2,
+        runs,
         adjust,
         frame,
     }
@@ -508,6 +549,33 @@ mod tests {
         }
     }
 
+    /// A point faces the other end along the longer side of the box between the two, and has no
+    /// box of its own to go round (PowerPoint 16.114, elbows drawn to and from an empty place).
+    #[test]
+    fn a_free_end_faces_the_other_along_the_longer_side() {
+        let faces = |to: (f64, f64)| facing(GluedEnd::free((0.0, 0.0), to).site.angle);
+        assert_eq!([(3.0, 2.0), (3.0, -3.0), (0.0, 0.0)].map(faces), [0, 0, 0]);
+        assert_eq!([(2.0, 3.0), (-2.0, 3.0)].map(faces), [1, 1]);
+        assert_eq!([(-3.0, 2.0), (-3.0, -2.0)].map(faces), [2, 2]);
+        assert_eq!([(2.0, -3.0), (0.0, -3.0)].map(faces), [3, 3]);
+
+        let inch = 914_400.0;
+        let boxed = area(1.5 * inch, 2.0 * inch, (2.0 * inch, 1.5 * inch));
+        let site = |site: usize| glued(boxed, site);
+        let to = |end: GluedEnd, (x, y): (f64, f64)| {
+            let at = (x * inch, y * inch);
+            let free = GluedEnd::free(at, (end.site.x, end.site.y));
+            let route = connector_route(&end, &free);
+            assert_eq!(ends(&route.frame), ((end.site.x, end.site.y), at));
+            (route.runs, route.frame.rotation / QUARTER)
+        };
+        // From the right side: down into a place far below, straight on into one beside it.
+        assert_eq!(to(site(3), (5.0, 6.5)), (2, 0.0));
+        assert_eq!(to(site(3), (5.6, 3.4)), (3, 0.0));
+        // From the bottom: a step on the way down.
+        assert_eq!(to(site(2), (5.0, 6.5)), (3, 3.0));
+    }
+
     #[test]
     fn level_sites_that_face_each_other_are_joined_by_a_straight_line() {
         let route = connector_route(
@@ -524,8 +592,11 @@ mod tests {
 
     #[test]
     fn elbows_and_curves_are_routed_within_their_family() {
-        assert_eq!(routed_family("bentConnector3"), Some("bentConnector"));
-        assert_eq!(routed_family("curvedConnector5"), Some("curvedConnector"));
+        assert_eq!(routed_family("bentConnector3"), Some(("bentConnector", 3)));
+        assert_eq!(
+            routed_family("curvedConnector5"),
+            Some(("curvedConnector", 5))
+        );
         for drawn_from_end_to_end in ["straightConnector1", "line", "curvedUpArrow", "star5"] {
             assert_eq!(routed_family(drawn_from_end_to_end), None);
         }
@@ -559,18 +630,38 @@ mod tests {
             assert_eq!(ends(&span), (start, end), "{dx} {dy}");
             assert_eq!(span.rotation, 0.0);
             for way in 0..4 {
-                let site = ConnectionSite {
-                    x: start.0,
-                    y: start.1,
+                let site = |(x, y): (f64, f64)| ConnectionSite {
+                    x,
+                    y,
                     angle: f64::from(way) * QUARTER,
                 };
-                let leaving = connector_leaving(&site, end);
+                let leaving = connector_leaving(&site(start), &site(end), 2);
                 assert_eq!(ends(&leaving), (start, end), "{dx} {dy} {way}");
                 // The box lies on its side where its path leaves up or down.
                 let across = leaving.rotation.rem_euclid(FULL / 2.0) == 0.0;
                 assert_eq!(across, way % 2 == 0, "{dx} {dy} {way}");
             }
         }
+    }
+
+    #[test]
+    fn a_box_that_a_turn_is_a_part_of_has_its_sides() {
+        let site = |x: f64, y: f64, way: u8| ConnectionSite {
+            x,
+            y,
+            angle: f64::from(way) * QUARTER,
+        };
+        // One above the other, both facing right: the turn stands past both.
+        let around = connector_leaving(&site(0.0, 0.0, 0), &site(0.0, 900_000.0, 0), 3);
+        assert_eq!((around.width, around.height), (12_700.0, 900_000.0));
+        // Level: the box has no height but where a turn is stated as a part of it.
+        let level = |way: u8, runs: usize| {
+            connector_leaving(&site(0.0, 0.0, 0), &site(900_000.0, 0.0, way), runs).height
+        };
+        assert_eq!(level(2, 3), 0.0);
+        assert_eq!(level(0, 3), 12_700.0);
+        assert_eq!(level(2, 5), 12_700.0);
+        assert_eq!(level(2, 2), 0.0);
     }
 
     #[test]
