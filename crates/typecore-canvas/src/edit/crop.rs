@@ -30,7 +30,7 @@ use super::drag::Drag;
 use super::grid::snaps_frame;
 use super::smart::SmartLine;
 use super::{EditState, Intent, Settled, point};
-use crate::handle::{Handle, Side, box_map, kept_aspect, reboxed, scaled_about, whole_picture};
+use crate::handle::{Handle, Side, box_map, kept_aspect, scaled_about};
 use crate::hit::Answers;
 
 /// The least width and height a drag leaves the frame and the whole picture, in page px.
@@ -372,7 +372,7 @@ impl EditState {
             let r = g.resized(side, Rect::new(f.x + to.x, f.y + to.y, to.width, to.height));
             to = Rect::new(r.x - f.x, r.y - f.y, r.width, r.height);
         }
-        let frame = reboxed(&f, unturned(side, to));
+        let frame = f.reboxed(unturned(side, to));
         Some(Cropped {
             frame,
             src: e.crop_for(&frame, e.picture_corners()?)?,
@@ -386,7 +386,7 @@ impl EditState {
 fn picture_dragged(e: &ElementGeometry, side: Side, from: Point, at: Point) -> Option<Cropped> {
     let map = box_map(e);
     let back = map.inverse()?;
-    let whole = whole_picture(e).filter(|r| r.has_area())?;
+    let whole = e.picture_box().filter(|r| r.has_area())?;
     let (a, b) = (back.apply(from), back.apply(at));
     let mut to = side.drag(whole, b.x - a.x, b.y - a.y);
     if side.is_corner() {
@@ -412,7 +412,7 @@ fn on_picture(e: &ElementGeometry, p: Point) -> bool {
         return false;
     };
     let holds = |r: Rect| p.x >= r.x && p.x <= r.right() && p.y >= r.y && p.y <= r.bottom();
-    holds(Rect::new(0.0, 0.0, e.frame.width, e.frame.height)) || whole_picture(e).is_some_and(holds)
+    holds(Rect::new(0.0, 0.0, e.frame.width, e.frame.height)) || e.picture_box().is_some_and(holds)
 }
 
 /// `r` with the sides the handle `side` moves carried by `(dx, dy)`, past the opposite ones

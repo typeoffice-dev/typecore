@@ -234,7 +234,7 @@ pub(crate) fn frame_corners(e: &ElementGeometry, scale: f64) -> [Point; 4] {
 /// what crop mode scales it by. None for an element that is no drawn picture.
 #[must_use]
 pub fn picture_handles(e: &ElementGeometry) -> Vec<(Handle, Point)> {
-    let Some(whole) = whole_picture(e) else {
+    let Some(whole) = e.picture_box() else {
         return Vec::new();
     };
     let map = box_map(e);
@@ -245,13 +245,6 @@ pub fn picture_handles(e: &ElementGeometry) -> Vec<(Handle, Point)> {
             (Handle::Picture(side), map.apply(Point::new(x, y)))
         })
         .collect()
-}
-
-/// The whole picture of `e` in its unflipped box, px: the parts its crop leaves out included.
-/// `None` for an element that is no drawn picture.
-pub(crate) fn whole_picture(e: &ElementGeometry) -> Option<Rect> {
-    let back = box_map(e).inverse()?;
-    Rect::covering(e.picture_corners()?.map(|p| back.apply(p)))
 }
 
 /// The map from `e`'s box, unflipped, to the page: what its corners and its sides stand on,
@@ -322,14 +315,15 @@ pub fn keeps_aspect(e: &ElementGeometry, side: Side, sizing: Sizing) -> bool {
     side.is_corner() && measured && (sizing.keeps_aspect || e.locks.no_change_aspect)
 }
 
-/// The frame `e` takes when its side `side` is dragged to the page point `to`; `None` for a box mapped to nothing. A corner that keeps the box's proportions scales it by
-/// the larger of its two changes, as PowerPoint does.
+/// The frame `e` takes when its side `side` is dragged to the page point `to`; `None` for a box
+/// mapped to nothing. A corner that keeps the box's proportions scales it by the larger of its
+/// two changes, as PowerPoint does.
 #[must_use]
 pub fn resized(e: &ElementGeometry, side: Side, to: Point, sizing: Sizing) -> Option<ElementFrame> {
     let local = pulled_box(e, side, to, sizing)?;
     Some(match keeps_aspect(e, side, sizing) {
         true => sized(e, side, factors_of(e, local.width, local.height), sizing),
-        false => reboxed(&e.frame, local),
+        false => e.frame.reboxed(local),
     })
 }
 
@@ -348,7 +342,7 @@ pub fn sized(e: &ElementGeometry, side: Side, (x, y): (f64, f64), sizing: Sizing
         true => centred(whole, whole.width * x, whole.height * y),
         false => side.stretch(whole, x, y),
     };
-    reboxed(&e.frame, local)
+    e.frame.reboxed(local)
 }
 
 /// The factors by which `frame` is wider and higher than `e`'s own; 1 where `e` has no measure.
@@ -360,25 +354,6 @@ pub fn factors(e: &ElementGeometry, frame: &ElementFrame) -> (f64, f64) {
 fn factors_of(e: &ElementGeometry, width: f64, height: f64) -> (f64, f64) {
     let ratio = |a: f64, b: f64| if a > 0.0 { b / a } else { 1.0 };
     (ratio(e.frame.width, width), ratio(e.frame.height, height))
-}
-
-/// The frame of the box `local`, stated in the unflipped box of the frame `f`: `f` with that
-/// place and size. A frame turns about its own centre, so what `local` leaves of `f`'s sides
-/// stays where it was on the page.
-pub(crate) fn reboxed(f: &ElementFrame, local: Rect) -> ElementFrame {
-    let centre = Affine::rotate(f.rotation, f.x + f.width / 2.0, f.y + f.height / 2.0)
-        .then(Affine::translate(f.x, f.y))
-        .apply(Point::new(
-            local.x + local.width / 2.0,
-            local.y + local.height / 2.0,
-        ));
-    ElementFrame {
-        x: centre.x - local.width / 2.0,
-        y: centre.y - local.height / 2.0,
-        width: local.width,
-        height: local.height,
-        ..*f
-    }
 }
 
 /// `dragged`, the box `whole` with its corner `side` dragged, scaled back to `whole`'s

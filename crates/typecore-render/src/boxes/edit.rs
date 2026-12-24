@@ -64,6 +64,29 @@ pub struct ElementFrame {
     pub flip_v: bool,
 }
 
+impl ElementFrame {
+    /// This frame with the place and the size of `local`, a rectangle of its own box before its
+    /// mirrors, px. A frame turns about its own centre, so what `local` keeps of the box's
+    /// sides stays where it was on the page.
+    #[must_use]
+    pub fn reboxed(&self, local: Rect) -> ElementFrame {
+        let (cx, cy) = (self.x + self.width / 2.0, self.y + self.height / 2.0);
+        let centre = Affine::rotate(self.rotation, cx, cy)
+            .then(Affine::translate(self.x, self.y))
+            .apply(Point::new(
+                local.x + local.width / 2.0,
+                local.y + local.height / 2.0,
+            ));
+        ElementFrame {
+            x: centre.x - local.width / 2.0,
+            y: centre.y - local.height / 2.0,
+            width: local.width,
+            height: local.height,
+            ..*self
+        }
+    }
+}
+
 impl From<Frame> for ElementFrame {
     fn from(f: Frame) -> Self {
         ElementFrame {

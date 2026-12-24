@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use typecore_draw::{Affine, Point};
+use typecore_draw::{Affine, Point, Rect};
 use typecore_model::geometry::{Contour, Definition, EditPath};
 
 use super::edit::{ElementFrame, ElementGeometry, PlacedHandle};
@@ -192,6 +192,51 @@ impl ElementGeometry {
         let at = self.box_to_page();
         let (x0, y0, x1, y1) = (x * bw, y * bh, (x + w) * bw, (y + h) * bh);
         Some([(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(px, py)| at.apply(Point::new(px, py))))
+    }
+
+    /// The whole picture in the element's box before its mirrors, px, the parts its crop leaves
+    /// out included. `None` for an element drawn with no crop recorded.
+    #[must_use]
+    pub fn picture_box(&self) -> Option<Rect> {
+        let crop = self.crop?;
+        let (x, y, w, h) = stretched_picture_box(Some(&crop.src.rel()), Some(&crop.fill.rel()));
+        let mirrored = |flip: bool, at: f64, extent: f64| if flip { 1.0 - at - extent } else { at };
+        let (x, y) = (
+            mirrored(self.frame.flip_h, x, w),
+            mirrored(self.frame.flip_v, y, h),
+        );
+        let (bw, bh) = (self.frame.width, self.frame.height);
+        Some(Rect::new(x * bw, y * bh, w * bw, h * bh))
+    }
+
+    /// The frame that shows the whole picture where it stands once it has no crop: what
+    /// 「자르기」's 「원래대로」 gives it. `None` for an element drawn with no crop recorded and for
+    /// a picture with no size.
+    #[must_use]
+    pub fn uncropped_frame(&self) -> Option<ElementFrame> {
+        let fill = self.crop?.fill;
+        let whole = self.picture_box()?;
+        let (left, right) = match self.frame.flip_h {
+            true => (fill.right, fill.left),
+            false => (fill.left, fill.right),
+        };
+        let (top, bottom) = match self.frame.flip_v {
+            true => (fill.bottom, fill.top),
+            false => (fill.top, fill.bottom),
+        };
+        let (width, height) = (
+            whole.width / (1.0 - left - right),
+            whole.height / (1.0 - top - bottom),
+        );
+        let sized = |v: f64| v.is_finite() && v > 0.0;
+        (sized(width) && sized(height)).then(|| {
+            self.frame.reboxed(Rect::new(
+                whole.x - left * width,
+                whole.y - top * height,
+                width,
+                height,
+            ))
+        })
     }
 
     /// The place of the page point `p` in the whole picture, as fractions of its width and its
