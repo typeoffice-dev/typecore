@@ -143,7 +143,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     CatalogueEntry {
         widget: "MenuItem",
         // A dimmed row tells its reason through why_disabled, as every dimmed control does.
-        parts: &["MenuKind", "why_disabled"],
+        parts: &["MenuKind", "why_disabled", "why_disabled_with"],
         mockup: ".popmenu div and .vw-ddm div; VW_MORE rows (.vw-menu div) for the dark menu",
     },
     CatalogueEntry {

@@ -11,6 +11,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
+use super::button::Button;
 use super::{describe as describe_under, line, line_cut, name};
 use crate::Look;
 use crate::fonts::bold;
@@ -683,6 +684,25 @@ impl Widget for MenuItem<'_> {
 /// through this.
 pub fn why_disabled(response: Response, reason: ScreenText) -> Response {
     response.on_hover_text(reason.as_str())
+}
+
+/// [`why_disabled`] followed by a button named `remedy`, which does what makes the control
+/// usable (「섹션이 없습니다」, 「섹션 추가」). The tip stays while the pointer is on its way to the
+/// button or over it. Whether the button was pressed.
+pub fn why_disabled_with(
+    response: &Response,
+    look: &Look,
+    reason: &ScreenText,
+    remedy: ScreenText,
+) -> bool {
+    describe(response, reason.as_str());
+    Tooltip::for_enabled(response)
+        .show(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.add(Label::new(reason.as_str()));
+            ui.add(Button::secondary(look, remedy).in_row()).clicked()
+        })
+        .is_some_and(|tip| tip.inner)
 }
 
 /// [`why_disabled`] for a row of a menu standing in `menu`: the reason stands beside the menu
