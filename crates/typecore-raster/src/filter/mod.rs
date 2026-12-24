@@ -40,7 +40,7 @@ mod fuse;
 mod lighting;
 mod noise;
 mod ops;
-mod parallel;
+pub(crate) mod parallel;
 mod plane;
 mod pool;
 mod roi;
