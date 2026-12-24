@@ -170,3 +170,5 @@ document_edit
 arrow_previous
 arrow_next
 arrow_circle_up
+filter
+timeline
