@@ -35,7 +35,7 @@ use typecore_draw::{Affine, Point, Rect};
 use typecore_model::element::{ElementKind, Locks};
 use typecore_model::geometry::{AdjustHandle, Definition, PathFill};
 
-use super::shape_edit::{PictureCrop, WarpFrame};
+use super::shape_edit::{CropRect, PictureCrop, WarpFrame};
 use crate::geometry::Geometry;
 use crate::transform::Frame;
 use crate::units::EMU_PER_PX;
@@ -322,17 +322,29 @@ impl ElementGeometry {
 
     /// The outline the element's geometry draws with the adjust values `adjust` in place of
     /// its own, flattened in page px: what an adjust drag previews. An element with no
-    /// definition keeps its outline.
+    /// definition is outlined by its box, and a group by nothing.
     #[must_use]
     pub fn outline_with(&self, adjust: &BTreeMap<String, f64>) -> Vec<OutlinePart> {
-        match (&self.definition, self.kind) {
-            (Some(def), kind) if kind != ElementKind::Group => {
-                let geometry = Geometry::defined(def.clone(), adjust.clone());
-                let f = self.frame.frame();
-                outline(Some(&geometry), f.w, f.h, self.box_to_page())
-            }
-            _ => self.outline.clone(),
+        if self.kind == ElementKind::Group {
+            return Vec::new();
         }
+        let geometry = self
+            .definition
+            .as_ref()
+            .map(|def| Geometry::defined(def.clone(), adjust.clone()));
+        let f = self.frame.frame();
+        outline(geometry.as_ref(), f.w, f.h, self.box_to_page())
+    }
+
+    /// The picture as the page would record it in the frame `frame` and with the crop `src`:
+    /// what a drag of its crop previews. `None` for an element drawn with no crop recorded.
+    #[must_use]
+    pub fn with_crop(&self, frame: ElementFrame, src: CropRect) -> Option<Self> {
+        let crop = PictureCrop { src, ..self.crop? };
+        let mut e = self.clone();
+        (e.frame, e.crop) = (frame, Some(crop));
+        e.outline = e.outline_with(&e.adjust);
+        Some(e)
     }
 
     /// Which part of the element the page point `p` is on under `rule`, the line first;

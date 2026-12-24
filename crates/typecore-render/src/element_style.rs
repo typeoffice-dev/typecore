@@ -1,6 +1,6 @@
 //! How one element is drawn other than as its document states it: in recoloured fills, lines
-//! and text, in another text format, or with its words as edits not built yet leave them. Each
-//! is one element's overrides, keyed by its element key.
+//! and text, in another text format, or with its words or its crop as edits not built yet leave
+//! them. Each is one element's overrides, keyed by its element key.
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_font::text_model::{Paragraph, RunProperties, TextBody, UnderlineType};
@@ -8,6 +8,8 @@ use typecore_model::resolve::AppliedLine;
 use typecore_text::applied::ParagraphPaint;
 use typecore_units::Pt;
 
+use crate::boxes::edit::ElementFrame;
+use crate::boxes::shape_edit::CropRect;
 use crate::spec::line::LineFill;
 use crate::spec::{FillSpec, OutlineSpec, Paints};
 use crate::text::Composed;
@@ -250,12 +252,24 @@ fn opaque(r: u8, g: u8, b: u8) -> ResolvedColor {
     }
 }
 
-/// An element's words drawn with replacements not built yet: an input method's composition
-/// and the edits whose build has not come back. `edits` are made in order, the last being the composition; each range is a
-/// place of the words as the edits before it left them.
+/// A picture's frame and crop not built yet: what crop mode shows while a crop handle is
+/// dragged and until the build of the crop comes back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropShown {
+    /// The picture's frame, in its parent's space, px.
+    pub frame: ElementFrame,
+    pub src: CropRect,
+    /// Whether the parts of the picture its outline cuts off are drawn too, in grey.
+    pub hidden: bool,
+}
+
+/// An element drawn with edits not built yet: its words with an input method's composition and
+/// the edits whose build has not come back, or a picture with the crop being dragged. `edits`
+/// are made in order, the last being the composition; each range is a place of the words as the
+/// edits before it left them.
 #[derive(Clone, Copy, Debug)]
 pub struct Composing<'a> {
-    /// The element whose words they are.
+    /// The element drawn so.
     pub key: &'a str,
     /// The table cell (row, grid column) whose words they are; `None` for a shape's body.
     pub cell: Option<(usize, usize)>,
@@ -264,4 +278,7 @@ pub struct Composing<'a> {
     /// settings of a body that shrinks to fit and the frame of a shape that resizes to its
     /// text. Without it they are drawn as written, as the build leaves them.
     pub refit: bool,
+    /// The frame and the crop a picture is drawn with in place of the document's; `None` for
+    /// an element drawn in its own.
+    pub crop: Option<CropShown>,
 }

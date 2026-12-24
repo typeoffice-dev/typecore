@@ -12,6 +12,7 @@
 pub mod ahead;
 pub mod canvas;
 pub mod composed;
+pub mod crop_marks;
 pub mod drag_tip;
 pub mod drawn;
 pub mod edit;
@@ -44,13 +45,15 @@ pub use canvas::{
     TEXT_ENTRY_LOG,
 };
 pub use composed::ComposeWork;
+pub use crop_marks::{CropMarks, Grip};
 pub use drag_tip::{DragTip, DropWords, Dropping, TipLabels};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
-    Asked, Attach, Cells, ChangedText, Composer, Composition, Drag, Dragged, EditState, Editing,
-    Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent, LinkKind, LinkedText, PressedText,
-    Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn,
-    Steps, Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Whole, Words, trigger_of,
+    Asked, Attach, Cells, ChangedText, Composer, Composition, CropPart, Cropped, Cropping, Drag,
+    Dragged, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
+    LinkKind, LinkedText, PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG,
+    SMART_REACH, Settled, SmartLine, StandIn, Steps, Trigger, UNSETTLED_LIMIT, Unsettled,
+    UnsettledEdits, Whole, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;

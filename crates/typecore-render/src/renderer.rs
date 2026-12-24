@@ -17,7 +17,7 @@ use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
 use crate::copies::keyed_once;
 use crate::effects::group::Gathered;
-use crate::element_style::{Composing, ElementStyle};
+use crate::element_style::{Composing, CropShown, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
 use crate::inheritance::Inheritance;
@@ -344,7 +344,7 @@ pub struct Renderer<'a> {
     /// The one element drawn alone and the style it is drawn in: the shape tree is walked only
     /// down to it, and nothing else of the part is drawn.
     pub style: Option<(&'a str, &'a ElementStyle<'a>)>,
-    /// The words drawn with edits not built yet.
+    /// The element drawn with edits not built yet.
     pub composing: Option<&'a Composing<'a>>,
     /// Whether chart parts ([`chart_point_key`]) and what a shape draws under its words
     /// ([`background_key`]) are drawn in keyed groups. `false` from [`Renderer::new`]: a chart
@@ -389,6 +389,12 @@ impl<'a> Renderer<'a> {
         self.composing
             .filter(|c| c.refit && c.key == key && c.cell.is_none())
             .map(|c| c.edits)
+    }
+
+    /// The frame and the crop not built yet the picture keyed `key` is drawn with
+    /// ([`Composing::crop`]); `None` for one drawn as the document states it.
+    pub(crate) fn crop_shown(&self, key: &str) -> Option<CropShown> {
+        self.composing.filter(|c| c.key == key)?.crop
     }
 
     /// Whether the element keyed `key` is drawn: every element, or with an element drawn alone

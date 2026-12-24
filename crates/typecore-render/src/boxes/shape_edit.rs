@@ -47,7 +47,7 @@ impl CropRect {
         [self.left, self.top, self.right, self.bottom].map(|v| (v * 100_000.0).round() as i64)
     }
 
-    fn rel(&self) -> RelRect {
+    pub(crate) fn rel(&self) -> RelRect {
         RelRect {
             left: self.left,
             top: self.top,

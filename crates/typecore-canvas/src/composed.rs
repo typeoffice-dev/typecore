@@ -39,6 +39,10 @@
 //! offers, drawn while it is pointed at) are drawn the same way ([`PageDrawing::with_stand_in`]).
 //! One stand-in: one copy of the shown page's drawing, one raster of the box the elements and
 //! what stands in for them reach, one texture upload.
+//! A picture being cropped ([`EditState::start_crop`]) is drawn again alone as its words' element
+//! is, in the frame and with the crop a drag shows and with the parts cut off in grey
+//! ([`Composing::crop`]). One step of a drag: that picture drawn, the box it reaches rastered
+//! again.
 //!
 //! Bound: one drawing and one picture of a box (its texture, no pixels kept besides), for the
 //! page shown, and while a picture is retouched the images its box drew, at most
@@ -54,7 +58,7 @@ use std::thread::Builder;
 use egui::{Context, Rect, TextureHandle, TextureOptions, pos2};
 use typecore_draw::{Affine, DisplayList, NodeKey, Rect as PageRect};
 use typecore_raster::ImageCache;
-use typecore_render::element_style::Composing;
+use typecore_render::element_style::{Composing, CropShown};
 use typecore_render::merge::is_element;
 use typecore_render::text::Composed;
 use typecore_text::editing::{TextPos, TextSpan};
@@ -83,6 +87,8 @@ pub(crate) struct Unbuilt<'a> {
     /// The page's layout from the build drawn, which says whose text the build fits
     /// ([`PageLayout::refits`]): edited, it is fitted again as the build fits it.
     pub layout: Option<&'a PageLayout>,
+    /// The picture being cropped, as a drag shows it.
+    pub crop: Option<(NodeKey, CropShown)>,
     /// A picture drawn from other pixels.
     pub retouch: Option<&'a Retouched>,
     /// Elements another drawing stands in for.
@@ -92,7 +98,10 @@ pub(crate) struct Unbuilt<'a> {
 impl Unbuilt<'_> {
     /// Whether the page is drawn as its build is.
     fn is_empty(&self) -> bool {
-        self.wanted.is_empty() && self.retouch.is_none() && self.stand_in.is_none()
+        self.wanted.is_empty()
+            && self.crop.is_none()
+            && self.retouch.is_none()
+            && self.stand_in.is_none()
     }
 }
 
@@ -158,6 +167,7 @@ fn same_retouch(a: Option<&Retouched>, b: Option<&Retouched>) -> bool {
 struct Made<D> {
     base: Arc<D>,
     wanted: Vec<Wanted>,
+    crop: Option<(NodeKey, CropShown)>,
     retouch: Option<Retouched>,
     stand_in: Option<StandIn>,
     drawn: Arc<D>,
@@ -284,6 +294,7 @@ impl<D: PageDrawing> ComposedPage<D> {
         let Unbuilt {
             wanted,
             layout,
+            crop,
             retouch,
             stand_in,
         } = unbuilt;
@@ -299,13 +310,14 @@ impl<D: PageDrawing> ComposedPage<D> {
         if let Some(made) = &self.made
             && Arc::ptr_eq(&made.base, base)
             && made.wanted == wanted
+            && made.crop == crop
             && same_retouch(made.retouch.as_ref(), retouch)
             && made.stand_in.as_ref() == stand_in
         {
             return Ok(Arc::clone(&made.drawn));
         }
         let edits: Vec<Vec<Composed<'_>>> = wanted.iter().map(composed_edits).collect();
-        let composing: Vec<Composing<'_>> = wanted
+        let mut composing: Vec<Composing<'_>> = wanted
             .iter()
             .zip(&edits)
             .map(|(w, edits)| Composing {
@@ -313,8 +325,18 @@ impl<D: PageDrawing> ComposedPage<D> {
                 cell: w.cell,
                 edits,
                 refit: layout.is_some_and(|l| l.refits(&w.key)),
+                crop: None,
             })
             .collect();
+        if let Some((key, shown)) = &crop {
+            composing.push(Composing {
+                key: key.as_str(),
+                cell: None,
+                edits: &[],
+                refit: false,
+                crop: Some(*shown),
+            });
+        }
         let page = match composing.is_empty() {
             true => None,
             false => drawer.compose_page(index, &composing, asked)?,
@@ -377,6 +399,7 @@ impl<D: PageDrawing> ComposedPage<D> {
         self.made = Some(Made {
             base: Arc::clone(base),
             wanted,
+            crop,
             retouch: retouch.cloned(),
             stand_in: stand_in.cloned(),
             drawn: Arc::clone(&drawn),

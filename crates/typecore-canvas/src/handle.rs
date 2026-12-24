@@ -80,21 +80,26 @@ impl Side {
         }
     }
 
+    /// The sides of the box this handle moves: the left, the top, the right and the bottom.
+    pub(crate) fn moves(self) -> [bool; 4] {
+        match self {
+            Side::TopLeft => [true, true, false, false],
+            Side::Top => [false, true, false, false],
+            Side::TopRight => [false, true, true, false],
+            Side::Right => [false, false, true, false],
+            Side::BottomRight => [false, false, true, true],
+            Side::Bottom => [false, false, false, true],
+            Side::BottomLeft => [true, false, false, true],
+            Side::Left => [true, false, false, false],
+        }
+    }
+
     /// `r` with this handle dragged by `(dx, dy)`; a side that would cross the opposite one
     /// stops on it.
     #[must_use]
     pub fn drag(self, r: Rect, dx: f64, dy: f64) -> Rect {
         let (mut left, mut top, mut right, mut bottom) = (r.x, r.y, r.right(), r.bottom());
-        let (moves_left, moves_top, moves_right, moves_bottom) = match self {
-            Side::TopLeft => (true, true, false, false),
-            Side::Top => (false, true, false, false),
-            Side::TopRight => (false, true, true, false),
-            Side::Right => (false, false, true, false),
-            Side::BottomRight => (false, false, true, true),
-            Side::Bottom => (false, false, false, true),
-            Side::BottomLeft => (true, false, false, true),
-            Side::Left => (true, false, false, false),
-        };
+        let [moves_left, moves_top, moves_right, moves_bottom] = self.moves();
         if moves_left {
             left = (left + dx).min(right);
         }
@@ -146,6 +151,12 @@ pub enum Handle {
     Adjust(usize),
     /// An end of a connector: a drag moves it, onto a connection site or anywhere.
     End(End),
+    /// In crop mode, a crop handle on a side or a corner of the picture's frame: a drag moves
+    /// the frame's edge over the picture.
+    Crop(Side),
+    /// In crop mode, a side or a corner of the whole picture, the parts cut off included: a
+    /// drag scales the picture under its frame.
+    Picture(Side),
 }
 
 /// Every handle of `e` on the page, at `scale` screen points a page px. A connector has its
@@ -217,6 +228,30 @@ fn framed(e: &ElementGeometry, scale: f64) -> Rect {
 pub(crate) fn frame_corners(e: &ElementGeometry, scale: f64) -> [Point; 4] {
     let map = box_map(e);
     framed(e, scale).corners().map(|p| map.apply(p))
+}
+
+/// The handles of the whole picture of `e` on the page, the parts its crop leaves out included:
+/// what crop mode scales it by. None for an element that is no drawn picture.
+#[must_use]
+pub fn picture_handles(e: &ElementGeometry) -> Vec<(Handle, Point)> {
+    let Some(whole) = whole_picture(e) else {
+        return Vec::new();
+    };
+    let map = box_map(e);
+    Side::ALL
+        .into_iter()
+        .map(|side| {
+            let (x, y) = side.point(whole);
+            (Handle::Picture(side), map.apply(Point::new(x, y)))
+        })
+        .collect()
+}
+
+/// The whole picture of `e` in its unflipped box, px: the parts its crop leaves out included.
+/// `None` for an element that is no drawn picture.
+pub(crate) fn whole_picture(e: &ElementGeometry) -> Option<Rect> {
+    let back = box_map(e).inverse()?;
+    Rect::covering(e.picture_corners()?.map(|p| back.apply(p)))
 }
 
 /// The map from `e`'s box, unflipped, to the page: what its corners and its sides stand on,
@@ -294,7 +329,7 @@ pub fn resized(e: &ElementGeometry, side: Side, to: Point, sizing: Sizing) -> Op
     let local = pulled_box(e, side, to, sizing)?;
     Some(match keeps_aspect(e, side, sizing) {
         true => sized(e, side, factors_of(e, local.width, local.height), sizing),
-        false => boxed(e, local),
+        false => reboxed(&e.frame, local),
     })
 }
 
@@ -313,7 +348,7 @@ pub fn sized(e: &ElementGeometry, side: Side, (x, y): (f64, f64), sizing: Sizing
         true => centred(whole, whole.width * x, whole.height * y),
         false => side.stretch(whole, x, y),
     };
-    boxed(e, local)
+    reboxed(&e.frame, local)
 }
 
 /// The factors by which `frame` is wider and higher than `e`'s own; 1 where `e` has no measure.
@@ -327,11 +362,10 @@ fn factors_of(e: &ElementGeometry, width: f64, height: f64) -> (f64, f64) {
     (ratio(e.frame.width, width), ratio(e.frame.height, height))
 }
 
-/// The frame of `e` whose box is `local`, stated in `e`'s own box.
-fn boxed(e: &ElementGeometry, local: Rect) -> ElementFrame {
-    let f = e.frame;
-    // The new box's centre, from the old box's space into the parent's: the frame turns about
-    // its own centre, so the side left alone stays where it was on the page.
+/// The frame of the box `local`, stated in the unflipped box of the frame `f`: `f` with that
+/// place and size. A frame turns about its own centre, so what `local` leaves of `f`'s sides
+/// stays where it was on the page.
+pub(crate) fn reboxed(f: &ElementFrame, local: Rect) -> ElementFrame {
     let centre = Affine::rotate(f.rotation, f.x + f.width / 2.0, f.y + f.height / 2.0)
         .then(Affine::translate(f.x, f.y))
         .apply(Point::new(
@@ -343,8 +377,33 @@ fn boxed(e: &ElementGeometry, local: Rect) -> ElementFrame {
         y: centre.y - local.height / 2.0,
         width: local.width,
         height: local.height,
-        ..f
+        ..*f
     }
+}
+
+/// `dragged`, the box `whole` with its corner `side` dragged, scaled back to `whole`'s
+/// proportions by the larger of its two changes, the opposite corner left where it is.
+pub(crate) fn kept_aspect(side: Side, whole: Rect, dragged: Rect) -> Rect {
+    let k = (dragged.width / whole.width).max(dragged.height / whole.height);
+    scaled_about(side, whole, k)
+}
+
+/// The box `whole` scaled by `k`, the corner opposite `side` left where it is; below zero it is
+/// turned over about that corner.
+pub(crate) fn scaled_about(side: Side, whole: Rect, k: f64) -> Rect {
+    let (w, h) = (whole.width * k, whole.height * k);
+    let [moves_left, moves_top, ..] = side.moves();
+    let x = if moves_left {
+        whole.right() - w
+    } else {
+        whole.x
+    };
+    let y = if moves_top {
+        whole.bottom() - h
+    } else {
+        whole.y
+    };
+    Rect::new(x, y, w, h)
 }
 
 /// The rotation `e` takes when its rotation handle is dragged from the page point `from` to

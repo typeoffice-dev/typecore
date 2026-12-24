@@ -89,6 +89,11 @@ pub struct OverlayStyle {
     pub layout_fill: f32,
     /// How strongly a layout around the one that holds the element is drawn (0 to 1).
     pub layout_outer: f32,
+    /// Crop mode's marks ([`crate::crop_marks`]): the fill of a crop handle, the line of the
+    /// picture's edge, and the line outside both that parts them from the picture.
+    pub crop_handle: Color32,
+    pub crop_edge: Color32,
+    pub crop_halo: Color32,
 }
 
 impl Default for OverlayStyle {
@@ -132,6 +137,10 @@ impl Default for OverlayStyle {
             layout_value_edge: Color32::from_rgb(0xe8, 0xa3, 0xc6),
             layout_fill: 0.18,
             layout_outer: 0.7,
+            // PowerPoint 16.114's crop mode (measured).
+            crop_handle: Color32::BLACK,
+            crop_edge: Color32::from_gray(0x60),
+            crop_halo: Color32::WHITE,
         }
     }
 }

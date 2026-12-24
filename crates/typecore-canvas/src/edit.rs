@@ -36,8 +36,9 @@
 //! [`crate::LEAVE_REACH`] outside its container, and ⌘ held to place free over a container.
 //! An arrow key trades a layout item with its neighbour along the flow. A layout is selected
 //! alone, by its name tag, by a press in it where no element is and by Escape from what it
-//! holds ([`EditState::press_layout`]). Flipping and inserting are started by the caller's
-//! commands ([`EditState::flip`], [`EditState::start_insert`]).
+//! holds ([`EditState::press_layout`]). Flipping, inserting and cropping a picture are started
+//! by the caller's commands ([`EditState::flip`], [`EditState::start_insert`],
+//! [`EditState::start_crop`]).
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -47,6 +48,7 @@ use typecore_layout::Axis;
 use typecore_model::element::{ElementKind, Locks};
 use typecore_render::boxes::ElementBox;
 use typecore_render::boxes::edit::{CellRange, ElementFrame};
+use typecore_render::boxes::shape_edit::CropRect;
 use typecore_text::editing::TextSpan;
 
 use crate::group_frame::FrameHold;
@@ -64,6 +66,7 @@ pub const SCALE_STEP: f64 = 1.1;
 use crate::view_lines::Guide;
 pub use cells::{Cells, Whole};
 pub use context::Asked;
+pub use crop::{CropPart, Cropped, Cropping};
 pub use drag::{Drag, Dragged};
 pub use grid::Grid;
 
@@ -80,6 +83,7 @@ use words::uncarried;
 
 mod cells;
 mod context;
+mod crop;
 mod drag;
 mod grid;
 mod layouts;
@@ -195,6 +199,14 @@ pub enum Intent {
     /// The place of the picture the caller asked for ([`EditState::start_pick`]): fractions of
     /// the whole picture's width and height from its top left.
     Pick { key: NodeKey, at: (f64, f64) },
+    /// Give the picture the frame `frame`, stated in its parent's space as its `a:xfrm` is, and
+    /// the crop `src`: what a drag of crop mode left ([`EditState::start_crop`]). The owner
+    /// answers each with [`EditState::settle_crop`].
+    Crop {
+        key: NodeKey,
+        frame: ElementFrame,
+        src: CropRect,
+    },
 }
 
 impl Intent {
@@ -307,6 +319,9 @@ pub struct EditState {
     /// The picture a place is asked of ([`EditState::start_pick`]): the next press answers it
     /// instead of selecting, while that picture alone is selected.
     pub picking: Option<NodeKey>,
+    /// The picture crop mode was started on ([`EditState::start_crop`]), kept past the mode's
+    /// end until the build holds what it left.
+    pub cropping: Option<Cropping>,
     /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
     /// answered at the next draw.
     pub asked: Option<Asked>,
@@ -380,8 +395,8 @@ pub struct Unsettled {
     pub steps: Option<Steps>,
 }
 
-/// How the owner of the deck answered the oldest [`Intent::Replace`] it was handed
-/// ([`EditState::settle`]).
+/// How the owner of the deck answered an edit it was handed: the oldest [`Intent::Replace`]
+/// ([`EditState::settle`]) or an [`Intent::Crop`] ([`EditState::settle_crop`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Settled {
     /// The edit is made and the build holding it is the one the canvas is now given.
@@ -669,6 +684,15 @@ impl EditState {
             out.extend(place.map(|at| Intent::Pick { key, at }));
             return out;
         }
+        // In crop mode a press on the picture or on one of its handles drags the crop; any other
+        // ends the mode and is taken as outside it (PowerPoint 16.114, measured).
+        if self.crops() {
+            if let Some(drag) = self.crop_press(slide, at, handle) {
+                self.drag = Some(drag);
+                return out;
+            }
+            self.stop_crop();
+        }
         let plain = handle.is_none() && !self.armed && !modifiers.shift && !modifiers.command;
         if plain && let Some((table, spot)) = slide.table_spot(at.0, at.1, self.scale) {
             return self.press_spot(slide, &table, spot);
@@ -739,7 +763,7 @@ impl EditState {
         out.extend(self.leave_words());
         if let ([key], Some(handle)) = (self.selected.as_slice(), handle) {
             let key = key.clone();
-            self.drag = Some(gripped(key, handle, at));
+            self.drag = gripped(key, handle, at);
             return out;
         }
         let toggle = modifiers.shift || modifiers.command;
@@ -835,7 +859,7 @@ impl EditState {
         self.pressed = None;
         self.cells = None;
         let out = self.leave_words();
-        self.drag = Some(gripped(key, handle, at));
+        self.drag = gripped(key, handle, at);
         self.queued(out)
     }
 
@@ -868,14 +892,14 @@ impl EditState {
         self.cells = None;
         let mut out = self.leave_words();
         out.extend(self.select(vec![group.clone()]));
-        self.drag = Some(match hold {
+        self.drag = match hold {
             FrameHold::Handle(handle) => gripped(group, handle, at),
-            FrameHold::Line => Drag::Move {
+            FrameHold::Line => Some(Drag::Move {
                 keys: movable(slide, &self.selected),
                 from: at,
                 toggled: None,
-            },
-        });
+            }),
+        };
         self.queued(out)
     }
 
@@ -909,6 +933,7 @@ impl EditState {
     /// [`Intent::Draw`]. Escape, or [`EditState::stop_draw`], disarms it.
     pub fn start_draw(&mut self) {
         self.picking = None;
+        self.stop_crop();
         self.armed = true;
     }
 
@@ -925,6 +950,7 @@ impl EditState {
     /// ends the question. Asks nothing unless one element is selected.
     pub fn start_pick(&mut self) {
         self.stop_draw();
+        self.stop_crop();
         self.picking = match self.selected.as_slice() {
             [key] => Some(key.clone()),
             _ => None,
@@ -1125,6 +1151,7 @@ impl EditState {
         let boxes = slide.boxes();
         match key {
             Key::Escape => {
+                self.stop_crop();
                 let dragging = self.drag.take().is_some();
                 // Escape ends what the next press was asked for, and drops a drag, before it
                 // leaves the selection.
@@ -1342,9 +1369,10 @@ fn join(boxes: &[ElementBox], selected: &mut Vec<NodeKey>, key: NodeKey) {
     *selected = joined;
 }
 
-/// The drag a press at `at` on the handle `handle` of the element `key` starts.
-fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Drag {
-    match handle {
+/// The drag a press at `at` on the handle `handle` of the element `key` starts; none on a handle
+/// drawn in crop mode alone, which takes its presses itself ([`EditState::start_crop`]).
+fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Option<Drag> {
+    Some(match handle {
         Handle::Resize(side) => Drag::Resize {
             key,
             side,
@@ -1357,7 +1385,8 @@ fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Drag {
             from: at,
         },
         Handle::End(end) => Drag::End { key, end, from: at },
-    }
+        Handle::Crop(_) | Handle::Picture(_) => return None,
+    })
 }
 
 /// The locks of the element `key`; none for an element without edit geometry.

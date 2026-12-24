@@ -10,6 +10,7 @@ use typecore_draw::{Affine, NodeKey, Point, Rect};
 use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart, TableSpot};
 use typecore_text::editing::{TextPos, TextSpan};
 
+use super::crop::{CropPart, Cropped};
 use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
 use super::{
@@ -82,6 +83,13 @@ pub enum Drag {
     Draw { from: (f64, f64) },
     /// Moves the drawing guide `index` of [`EditState::guides`].
     Guide { index: usize, from: (f64, f64) },
+    /// Crops the picture by `part` of it, which stood as `start` at the press.
+    Crop {
+        key: NodeKey,
+        part: CropPart,
+        from: (f64, f64),
+        start: Cropped,
+    },
 }
 
 /// What a drag in progress would leave at the slide point the pointer is at.
@@ -266,11 +274,13 @@ impl EditState {
                 *from,
                 drawn_corner(*from, at, modifiers.shift),
             ))),
+            // What a drag in crop mode leaves is drawn as the picture itself.
             Drag::Words
             | Drag::Computed { .. }
             | Drag::Cells { .. }
             | Drag::Spot(_)
-            | Drag::Guide { .. } => None,
+            | Drag::Guide { .. }
+            | Drag::Crop { .. } => None,
         }
     }
 
@@ -333,6 +343,9 @@ impl EditState {
                 range: p.range,
             })
         };
+        if matches!(self.drag, Some(Drag::Crop { .. })) {
+            return self.release_crop(slide, at, modifiers);
+        }
         match self.drag.take()? {
             Drag::Move {
                 keys,
@@ -448,7 +461,7 @@ impl EditState {
                 }
                 self.select(selected)
             }
-            Drag::Words | Drag::Cells { .. } | Drag::Spot(_) => None,
+            Drag::Words | Drag::Cells { .. } | Drag::Spot(_) | Drag::Crop { .. } => None,
             Drag::Computed { .. } => pressed(),
             Drag::Guide { index, from } => {
                 let guide = self.guides.get(index)?;
@@ -509,10 +522,23 @@ impl EditState {
         keys: &[NodeKey],
         by: (f64, f64),
     ) -> ((Option<f64>, Option<f64>), Vec<SmartLine>) {
-        let moving = bounds_of(slide, keys).filter(|_| self.smart);
-        let Some(b) = moving else {
+        match bounds_of(slide, keys) {
+            Some(b) => self.pulled_box(slide, keys, b, by),
+            None => ((None, None), Vec::new()),
+        }
+    }
+
+    /// [`EditState::pulled`] of the box `b` that moves with `keys`.
+    pub(super) fn pulled_box(
+        &self,
+        slide: &dyn Answers,
+        keys: &[NodeKey],
+        b: Rect,
+        by: (f64, f64),
+    ) -> ((Option<f64>, Option<f64>), Vec<SmartLine>) {
+        if !self.smart {
             return ((None, None), Vec::new());
-        };
+        }
         let others: Vec<Rect> = top_level(slide.boxes())
             .filter(|o| !keys.contains(&o.key))
             .filter_map(|o| bounds_of(slide, slice::from_ref(&o.key)))
@@ -578,8 +604,9 @@ impl EditState {
         }
     }
 
-    /// The smart guides drawn while the move in progress is dragged to the slide point `at`;
-    /// none for any other drag, a copy, or while smart guides are off.
+    /// The smart guides drawn while the move in progress is dragged to the slide point `at`, or
+    /// a picture is moved under its frame; none for any other drag, a copy, or while smart
+    /// guides are off.
     #[must_use]
     pub fn smart_lines(
         &self,
@@ -591,18 +618,15 @@ impl EditState {
             Some(Drag::Move { keys, from, .. }) => {
                 let by = (at.0 - from.0, at.1 - from.1);
                 let by = self.on_grid(slide, keys, *from, by, modifiers);
-                let Some(b) = bounds_of(slide, keys).filter(|_| self.smart) else {
-                    return Vec::new();
-                };
-                let others: Vec<Rect> = top_level(slide.boxes())
-                    .filter(|o| !keys.contains(&o.key))
-                    .filter_map(|o| bounds_of(slide, slice::from_ref(&o.key)))
-                    .collect();
-                let landed = Rect::new(b.x + by.0, b.y + by.1, b.width, b.height);
                 // The box landed on its nearest stops already, so nothing pulls it further.
-                let (_, lines) = aligned(landed, &others, self.size, self.scale);
-                lines
+                bounds_of(slide, keys)
+                    .map_or_else(Vec::new, |b| self.pulled_box(slide, keys, b, by).1)
             }
+            Some(Drag::Crop {
+                key,
+                part: CropPart::Place,
+                ..
+            }) => self.crop_lines(slide, key),
             _ => Vec::new(),
         }
     }

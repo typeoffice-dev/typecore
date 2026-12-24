@@ -22,14 +22,14 @@ use typecore_raster::ImageCache;
 
 use crate::ahead::Source;
 use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
+use crate::crop_marks::CropMarks;
 use crate::drag_tip::{self, DropWords, Dropping, TipLabels};
 use crate::drawn::PageStore;
 use crate::drawn::{Ahead, picture_scale, pixels};
 use crate::edit::{Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, top_level};
 use crate::error::CanvasError;
 use crate::group_frame::{FrameHold, GroupFrame};
-use crate::handle::Handle;
-use crate::handle::{frame_corners, handles};
+use crate::handle::{Handle, frame_corners, handles, picture_handles};
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::layout_marks::{self, LayoutLabels, LayoutMark};
@@ -337,6 +337,8 @@ pub struct Overlay {
     pub layouts: Vec<LayoutMark>,
     /// What a command would make of the page, while the owner shows it.
     pub preview: Option<PreviewMarks>,
+    /// The edge and the crop handles of the picture being cropped.
+    pub crop: Option<CropMarks>,
 }
 
 impl Overlay {
@@ -408,15 +410,24 @@ impl Overlay {
                 .find(|(k, _)| k == key)
                 .map_or(Affine::IDENTITY, |(_, m)| *m)
         };
+        // Crop mode draws the picture's edge and its handles in place of the selected box's.
+        let cropped = edit.crop_element(slide);
+        overlay.crop = cropped.as_ref().map(|e| CropMarks::of(e, t));
         overlay.outlines = edit
             .selected
             .iter()
+            .filter(|_| cropped.is_none())
             .filter_map(|key| {
                 let m = map_of(key);
                 Some(quad(slide, key, f64::from(t.scale))?.map(|p| screen(m.apply(p))))
             })
             .collect();
-        overlay.group = GroupFrame::of(edit, slide, t);
+        // Beside a picture being cropped the frame of its group takes no press: one outside the
+        // picture ends crop mode.
+        overlay.group = match cropped {
+            Some(_) => None,
+            None => GroupFrame::of(edit, slide, t),
+        };
         let words = edit.editing.as_ref();
         // A cell's words are framed by the cell, a shape's by the shape.
         overlay.editing = words.and_then(|w| match w.cell {
@@ -439,7 +450,12 @@ impl Overlay {
                 .collect();
         }
         // A shape whose words are edited shows none; a table keeps its own around the cell.
-        if let [key] = edit.selected.as_slice()
+        if let Some(e) = &cropped {
+            overlay.handles = picture_handles(e)
+                .into_iter()
+                .map(|(h, p)| (h, Rect::from_center_size(screen(p), egui::vec2(7.0, 7.0))))
+                .collect();
+        } else if let [key] = edit.selected.as_slice()
             && let Some(e) = slide
                 .element(key)
                 .filter(|e| words.is_none() || !e.cells.is_empty())
@@ -539,9 +555,14 @@ impl Overlay {
         overlay
     }
 
-    /// The handle under the screen point `p`.
+    /// The handle under the screen point `p`; a crop handle before the whole picture's under
+    /// it.
     #[must_use]
     pub fn handle_at(&self, p: Pos2) -> Option<Handle> {
+        let grip = self.crop.as_ref().and_then(|c| c.grip_at(p));
+        if let Some(side) = grip {
+            return Some(Handle::Crop(side));
+        }
         self.handles
             .iter()
             .find(|(_, r)| r.expand(HANDLE_REACH - r.width() / 2.0).contains(p))
@@ -696,13 +717,14 @@ impl Overlay {
         {
             let (fill, outline) = match h {
                 Handle::Adjust(_) => (style.adjust_fill, grey),
+                Handle::Picture(_) => (style.handle_fill, grey),
                 _ => (style.handle_fill, accent),
             };
             let stroke = Stroke::new(style.stroke, outline);
             let square = match style.handle_shape {
                 HandleShape::Square => true,
                 HandleShape::Round => false,
-                HandleShape::Mixed => matches!(h, Handle::Resize(_)),
+                HandleShape::Mixed => matches!(h, Handle::Resize(_) | Handle::Picture(_)),
             };
             if square {
                 painter.rect_filled(*r, 0.0, fill);
@@ -710,6 +732,9 @@ impl Overlay {
             } else {
                 painter.circle(r.center(), r.width() / 2.0, fill, stroke);
             }
+        }
+        if let Some(crop) = &self.crop {
+            crop.paint(painter, style);
         }
         for ([a, b], active) in &self.composition {
             let width = if *active {
@@ -1304,6 +1329,7 @@ where
         }
         let words_only = self.mode == Mode::Words;
         let base = drawn;
+        state.edit.keep_to_selection();
         let composed = |state: &mut PageState<C>| self.composed(state, &base, asked);
         let mut drawn = match composed(state) {
             Ok(d) => d,
@@ -1479,6 +1505,7 @@ where
                     .intents
                     .extend(state.edit.drag_text(slide, t.to_page(p))),
             }
+            state.edit.drag_crop(slide, t.to_page(p), modifiers);
         }
         if ui.input(|i| i.pointer.primary_released())
             && state.edit.drag.is_some()
@@ -1544,6 +1571,7 @@ where
         }
         // An edit settled between frames hands out the one waiting after it.
         out.intents.extend(state.edit.next_edit());
+        out.intents.extend(state.edit.next_crop());
         let Some(drawn) = recompose(state, &mut out) else {
             return out;
         };
@@ -1813,6 +1841,7 @@ where
         let unbuilt = Unbuilt {
             wanted: wanted(&state.edit),
             layout: self.layout,
+            crop: state.edit.crop_drawn(&**base),
             retouch: state.edit.retouched.as_ref(),
             stand_in: state.edit.stand_in.as_ref(),
         };

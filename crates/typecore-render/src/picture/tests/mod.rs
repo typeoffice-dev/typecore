@@ -1,7 +1,13 @@
 //! Pictures drawn from pages written as XML (SlideGlance 1's `image.rs`
 //! tests, asserting items where SlideGlance 1 asserted SVG text).
 
+use std::sync::Arc;
+
+use typecore_draw::{ImageData, PathEl as DrawnEl, Point};
+
 use super::*;
+use crate::fill::tests::ROUND_JOINS;
+use crate::picture_data::PictureData;
 
 #[test]
 fn a_grown_outline_closing_a_rounding_error_from_its_start_keeps_its_offset() {
@@ -65,4 +71,116 @@ fn a_grown_outline_closing_a_rounding_error_from_its_start_keeps_its_offset() {
             assert!((r - (20.0 + 2.0 / 3.0)).abs() < 0.01, "{p:?} at {r}");
         }
     }
+}
+
+/// A picture of 100 by 50 pixels cropped by `src`, stretched into its frame.
+fn cropped(src: RelRect) -> PictureSpec {
+    PictureSpec {
+        data: PictureData {
+            image: ImageData {
+                format: ImageFormat::Png,
+                bytes: Arc::from(&b"p"[..]),
+                width: 100,
+                height: 50,
+            },
+            dpi: None,
+        },
+        tile: None,
+        src_rect: Some(src),
+        stretch: Some(RelRect::default()),
+        alpha: 1.0,
+        rotate_with_shape: true,
+        effects: None,
+    }
+}
+
+/// The parts [`cut_off`] draws of `pic` in a frame of 200 by 100 px.
+fn cut_parts(pic: PictureSpec) -> Option<Group> {
+    let spec = FillSpec::Picture(Box::new(pic.clone()));
+    let input = Body {
+        frame: Frame {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 100.0,
+            rotation: 0.0,
+            flip_h: false,
+            flip_v: false,
+        },
+        spec: &spec,
+        geometry: None,
+        outline: None,
+        to_page: Affine::IDENTITY,
+        stroke_scale: 1.0,
+        drawing_defaults: ROUND_JOINS,
+    };
+    let mut list = DisplayList::new(400.0, 400.0).expect("a list");
+    match cut_off(&pic, &input, &mut list).expect("drawn")? {
+        Item::Group(group) => Some(group),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_parts_a_crop_cuts_off_are_the_whole_picture_less_the_frame() {
+    // A quarter cut from the left and the right: the whole picture is 400 px wide about the
+    // frame.
+    let group = cut_parts(cropped(RelRect {
+        left: 0.25,
+        top: 0.0,
+        right: 0.25,
+        bottom: 0.0,
+    }))
+    .expect("parts");
+    let whole = Rect::new(-100.0, 0.0, 400.0, 100.0);
+    match group.items.as_slice() {
+        [Item::Picture(p)] => {
+            assert_eq!(p.dest(), whole);
+            assert_eq!(p.source(), None);
+        }
+        other => panic!("{other:?}"),
+    }
+    let clip = group.clip.expect("a clip");
+    assert_eq!(clip.rule, FillRule::EvenOdd);
+    let moves: Vec<Point> = clip
+        .path
+        .elements()
+        .iter()
+        .filter_map(|el| match el {
+            DrawnEl::MoveTo(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moves, [Point::new(-100.0, 0.0), Point::new(0.0, 0.0)]);
+}
+
+#[test]
+fn an_unread_picture_shows_no_part_cut_off() {
+    let mut pic = cropped(RelRect::default());
+    pic.data.image.format = ImageFormat::Unread;
+    assert!(cut_parts(pic).is_none());
+}
+
+#[test]
+fn the_parts_cut_off_stand_between_two_greys() {
+    let filter = greyed(Rect::new(0.0, 0.0, 10.0, 10.0)).expect("a filter");
+    let [
+        Primitive::ColorMatrix {
+            matrix: ColorMatrix::Matrix(m),
+            ..
+        },
+    ] = filter.primitives()
+    else {
+        panic!("{filter:?}");
+    };
+    let drawn = |rgba: [f64; 4]| -> [f64; 4] {
+        [0, 1, 2, 3].map(|row: usize| {
+            let at = row * 5;
+            let sum: f64 = (0..4).map(|c| m[at + c] * rgba[c]).sum();
+            ((sum + m[at + 4]) * 255.0).round()
+        })
+    };
+    assert_eq!(drawn([0.0, 0.0, 0.0, 1.0]), [70.0, 70.0, 70.0, 255.0]);
+    assert_eq!(drawn([1.0, 1.0, 1.0, 1.0]), [117.0, 117.0, 117.0, 255.0]);
+    assert_eq!(drawn([1.0, 0.0, 0.0, 0.5]), [80.0, 80.0, 80.0, 128.0]);
 }

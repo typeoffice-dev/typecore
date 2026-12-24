@@ -15,14 +15,19 @@
 //! owner read ([`crate::renderer::Renderer::linked`]); a link reaching no file
 //! draws the embedded copy, or PowerPoint's frame saying the picture cannot
 //! be displayed ([`broken`]).
+//!
+//! A picture being cropped is drawn with the frame and the crop shown rather than the
+//! document's, and with the parts its outline cuts off in grey behind it
+//! ([`crate::element_style::CropShown`]).
 
 mod broken;
 mod place;
 
 use typecore_draw::kurbo::{self, BezPath, PathEl, Shape as _};
 use typecore_draw::{
-    Affine, Clip, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, ImageFormat, Item,
-    NodeKey, Path, PathItem, Rect,
+    Affine, Clip, ColorMatrix, DisplayList, DrawError, EdgeMode, Fill, FillRule, Filter,
+    FilterSpace, Group, ImageFormat, Input, Item, NodeKey, Path, PathItem, Picture, Primitive,
+    Rect,
 };
 use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::DrawingDefaults;
@@ -43,7 +48,9 @@ use crate::transform::{Frame, upright_picture};
 use place::stretched;
 
 /// The picture `pic` of `part`, drawn; `None` for a picture with no box or
-/// no picture, which draw nothing.
+/// no picture, which draw nothing. With the elements recorded for editing
+/// ([`Renderer::records_elements`]) a picture whose crop leaves nothing to draw
+/// is an empty group.
 pub fn draw<'a>(
     r: &mut Renderer<'a>,
     part: &Part<'a>,
@@ -83,10 +90,20 @@ pub fn draw_in<'a>(
     if let Some(broken) = fill.blip.as_deref().and_then(|b| paints.broken_link(b)) {
         return broken::draw(r, part, place, frame, (linked, key), broken);
     }
-    let spec = paints.picture(fill)?;
+    let mut spec = paints.picture(fill)?;
     let crop = match &spec {
         FillSpec::Picture(pic) if r.records_elements => Some((key.to_owned(), crop_of(pic))),
         _ => None,
+    };
+    // The record keeps the document's crop and frame: what is shown before the build is its
+    // owner's to hold.
+    let shown = r.crop_shown(key);
+    let frame = match (shown, &mut spec) {
+        (Some(shown), FillSpec::Picture(pic)) => {
+            pic.src_rect = Some(shown.src.rel());
+            shown.frame.frame()
+        }
+        _ => frame,
     };
     let applied = inheritance.shape(pic)?;
     // A picture that states no outline and inherits none from a placeholder draws
@@ -129,7 +146,8 @@ pub fn draw_in<'a>(
     effects.gathered = r.gathers();
     let transform = frame.affine().then(effects::transform_of(effects.mover()));
     let to_page = place.to_page.then(transform);
-    if crop.is_some() {
+    let recorded = crop.is_some();
+    if recorded {
         r.drawn_crop = crop;
     }
     let mut notes = Notes::new();
@@ -142,20 +160,29 @@ pub fn draw_in<'a>(
         stroke_scale: place.stroke_scale,
         drawing_defaults: r.drawing_defaults,
     };
-    let items = body(&input, &mut r.list, &mut notes)?;
-    if items.is_empty() {
-        r.notes(key, notes)?;
+    let mut items = body(&input, &mut r.list, &mut notes)?;
+    if !items.is_empty() {
+        // A picture's line lies outside it whole.
+        let outside = outline
+            .as_ref()
+            .map_or(0.0, |line| 2.0 * line.outside(place.stroke_scale));
+        let extent = effects.extent(&frame, geometry.as_ref(), outside)?;
+        let drawn = effects::Body::faced(items);
+        r.gather(&effects, &drawn, &extent, to_page)?;
+        items = effects.apply(drawn, &extent, Some(to_page), &mut r.list, &mut notes, None)?;
+    }
+    if let (Some(shown), FillSpec::Picture(pic)) = (shown, &spec)
+        && shown.hidden
+        && let Some(cut) = cut_off(pic, &input, &mut r.list)?
+    {
+        items.insert(0, cut);
+    }
+    r.notes(key, notes)?;
+    // A picture its crop leaves nothing of keeps its place among the elements an editor
+    // answers for, so it can be selected and cropped again.
+    if items.is_empty() && !recorded {
         return Ok(None);
     }
-    // A picture's line lies outside it whole.
-    let outside = outline
-        .as_ref()
-        .map_or(0.0, |line| 2.0 * line.outside(place.stroke_scale));
-    let extent = effects.extent(&frame, geometry.as_ref(), outside)?;
-    let drawn = effects::Body::faced(items);
-    r.gather(&effects, &drawn, &extent, to_page)?;
-    let items = effects.apply(drawn, &extent, Some(to_page), &mut r.list, &mut notes, None)?;
-    r.notes(key, notes)?;
     let mut group = Group::new(items);
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
@@ -387,6 +414,20 @@ fn picture_items(
     let Some(drawn) = stretched(image, &pic.data.image, placed, pic.stretch.as_ref(), w, h)? else {
         return Ok(Vec::new());
     };
+    laid(pic, drawn, input, list, notes)
+}
+
+/// `drawn`, the stretched picture `pic` in the frame's own box, as it shows there: with the
+/// blip's colour effects and its alpha, and upright in a turned frame where it stays upright.
+fn laid(
+    pic: &PictureSpec,
+    drawn: Picture,
+    input: &Body<'_>,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Vec<Item>, RenderError> {
+    let (w, h) = (input.frame.w, input.frame.h);
+    let rotation = input.frame.rotation;
     // The blip's colour effects and its alpha ride a group round the
     // picture alone, apart from the frame's effects.
     let pixel = source_pixel(&drawn, &pic.data.image);
@@ -409,6 +450,73 @@ fn picture_items(
     let mut upright = Group::new(drawn);
     upright.transform = upright_picture(rotation, w, h);
     Ok(vec![Item::Group(upright)])
+}
+
+/// The parts of the stretched picture `pic` that its outline cuts off, in grey, as crop mode
+/// shows them; `None` for a picture with no such part to show: tiled, unread or of no size.
+fn cut_off(
+    pic: &PictureSpec,
+    input: &Body<'_>,
+    list: &mut DisplayList,
+) -> Result<Option<Item>, RenderError> {
+    if pic.tile.is_some() || pic.data.image.format == ImageFormat::Unread {
+        return Ok(None);
+    }
+    let (w, h) = (input.frame.w, input.frame.h);
+    let (x, y, across, down) = stretched_picture_box(pic.src_rect.as_ref(), pic.stretch.as_ref());
+    let whole = Rect::new(x * w, y * h, across * w, down * h);
+    if !whole.has_area() {
+        return Ok(None);
+    }
+    let Some(image) = list.add_image(pic.data.image.clone()) else {
+        return Ok(None);
+    };
+    // What the picture cannot draw is noted once, by its visible part.
+    let mut noted = Notes::new();
+    let whole = Picture::new(image, whole, None)?;
+    let items = laid(pic, whole, input, list, &mut noted)?;
+    let Some(covered) = items_bbox(&items) else {
+        return Ok(None);
+    };
+    let outline = match input.geometry {
+        Some(geometry) if !geometry.plain_rect => geometry.clip(w, h)?,
+        _ => rect_path(w, h)?,
+    };
+    // The box the picture covers less the outline: an outline reaching past the picture adds a
+    // part of the box's outside, where the picture draws nothing.
+    let mut past = Path::rect(covered)?.elements().to_vec();
+    past.extend_from_slice(outline.elements());
+    let mut cut = Group::new(items);
+    cut.filter = Some(Box::new(greyed(covered)?));
+    cut.clip = Some(Clip {
+        path: Path::new(past)?,
+        rule: FillRule::EvenOdd,
+        edges: EdgeMode::Smooth,
+    });
+    Ok(Some(Item::Group(cut)))
+}
+
+/// The filter that draws the cut-off parts of a picture in crop mode, over `region`: the grey
+/// of each colour's luminance at 0.184 of its strength over 70 of 255, so black stands at 70
+/// and white at 117, its alpha kept (measured in PowerPoint 16.114).
+fn greyed(region: Rect) -> Result<Filter, DrawError> {
+    const STRENGTH: f64 = 0.184;
+    const BLACK: f64 = 70.0 / 255.0;
+    let [r, g, b] = [0.2126, 0.7152, 0.0722].map(|share| share * STRENGTH);
+    let row = [r, g, b, 0.0, BLACK];
+    let mut matrix = [0.0; 20];
+    for (at, value) in matrix.iter_mut().take(15).enumerate() {
+        *value = row[at % 5];
+    }
+    matrix[18] = 1.0;
+    Ok(Filter::new(
+        region,
+        vec![Primitive::ColorMatrix {
+            input: Input::SourceGraphic,
+            matrix: ColorMatrix::Matrix(Box::new(matrix)),
+        }],
+    )?
+    .with_space(FilterSpace::Srgb))
 }
 
 #[cfg(test)]
