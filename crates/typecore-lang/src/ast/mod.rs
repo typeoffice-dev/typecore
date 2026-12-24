@@ -12,9 +12,9 @@ use std::ops::Range;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use typecore_author::edit::{VariableKind, import_name, jsx_attribute};
+use typecore_author::edit::{VariableKind, import_name, jsx_attribute, relative_specifier};
 pub(crate) use typecore_author::edit::{literal_text, value_text};
-use typecore_author::{ElementRanges, element_at, position};
+use typecore_author::{ElementRanges, element_at, position, resolve_import};
 use typecore_doc::Files;
 use typecore_registry::diagnostic::wrap_edits;
 use typecore_registry::profile::is_marked;
@@ -564,21 +564,7 @@ pub fn lower(
                     }
                     out.push(source_edit(file, source, start..end, to.clone()));
                 }
-                // The components package exports the library's tags too, so an import of
-                // either serves; a tag the module lacks comes from the package that declares it.
-                let components = product.author().components;
-                let (runtime, library) = (components.package, components.library);
-                let specifier = match library {
-                    Some(library) if product.library_tag(to) => library,
-                    _ => runtime,
-                };
-                let import = import_name(file, source, to, specifier, &|s| {
-                    Some(s) == library || s == runtime
-                })
-                .map_err(|e| QueryError::edit(e.to_string()))?;
-                if let Some(p) = import {
-                    out.push(source_edit(&p.file, source, p.range, p.text));
-                }
+                out.extend(renamed_import(product, files, file, source, to)?);
             }
             AstEdit::Append { tsx, .. } => {
                 let tsx = &product.designed(tsx);
@@ -635,6 +621,44 @@ pub fn lower(
         fresh
     });
     Ok(out)
+}
+
+/// The import the module `file` needs for the tag `tag`, which one of its elements takes; none
+/// for a tag the module imports already. A tag of the document's own component comes from the
+/// document's module that exports it. The components package exports the library's tags too, so
+/// an import of either package serves; a tag the module lacks comes from the one that declares
+/// it.
+fn renamed_import(
+    product: &dyn ProductLang,
+    files: &Files,
+    file: &str,
+    source: &str,
+    tag: &str,
+) -> Result<Option<SourceEdit>, QueryError> {
+    let import = if let Some(module) = product.document_tag(files, tag) {
+        let exports = |s: &str| {
+            resolve_import(file, s, |c| files.contains_key(c)).as_deref() == Some(module.as_str())
+        };
+        import_name(
+            file,
+            source,
+            tag,
+            &relative_specifier(file, &module),
+            &exports,
+        )
+    } else {
+        let components = product.author().components;
+        let (runtime, library) = (components.package, components.library);
+        let specifier = match library {
+            Some(library) if product.library_tag(tag) => library,
+            _ => runtime,
+        };
+        import_name(file, source, tag, specifier, &|s| {
+            Some(s) == library || s == runtime
+        })
+    };
+    let import = import.map_err(|e| QueryError::edit(e.to_string()))?;
+    Ok(import.map(|p| source_edit(&p.file, source, p.range, p.text)))
 }
 
 /// The imports the module `file` needs for the components the JSX `tsx` (of an `Append`, an
