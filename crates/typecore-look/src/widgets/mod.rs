@@ -64,7 +64,9 @@ pub use command_bar::{
     FindField, FindStep, FindSteps, Toolbar, ToolbarCommand, ToolbarItem, ToolbarResponse,
 };
 pub use command_button::{CommandButton, Place};
-pub use dialog::{Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, list_height};
+pub use dialog::{
+    Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, body_room, list_height,
+};
 pub use disclosure::{Disclosure, tree_item};
 pub use dropdown::Dropdown;
 pub use entry::{Entered, EntryLayouter, TextEntry};
@@ -78,7 +80,9 @@ pub use host::{
     PopoverHost,
 };
 pub use keys::{KeyCap, KeyRow, key_card, key_columns};
-pub use layout::{Edge, Surface, WindowLayout, button_row, rule, scrolled, scrolled_across};
+pub use layout::{
+    Edge, Surface, WindowLayout, button_row, rule, scrolled, scrolled_across, scrolled_past,
+};
 pub use license_table::{LicenseRow, LicenseTable};
 pub use list::{
     HeaderMenu, HeaderRows, ListDrag, ListPlace, ListResponse, ListRow, ListSection, Renamed,

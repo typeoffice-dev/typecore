@@ -598,6 +598,30 @@ pub fn scrolled<R>(ui: &mut Ui, id_salt: impl AsIdSalt, add: impl FnOnce(&mut Ui
         .inner
 }
 
+/// A part as high as what `add` draws up to `height`, past which it scrolls up and down (a
+/// dialog's body in [`body_room`]); `id_salt` keeps its scroll position apart.
+///
+/// [`body_room`]: super::body_room
+pub fn scrolled_past<R>(
+    ui: &mut Ui,
+    id_salt: impl AsIdSalt,
+    height: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    // The part is laid out in a room of its own. A window as high as what it holds is offered
+    // the height it had in the frame before, which would keep the part from growing.
+    let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height));
+    ui.scope_builder(UiBuilder::new().max_rect(room), |ui| {
+        ScrollArea::vertical()
+            .id_salt(id_salt)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, add)
+            .inner
+    })
+    .inner
+}
+
 /// A row that scrolls left and right when what `add` draws is wider than it (a dark view's
 /// page strip); `id_salt` keeps its scroll position apart.
 pub fn scrolled_across<R>(
