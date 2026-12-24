@@ -106,6 +106,7 @@ slide_layout
 arrow_reset
 paint_brush
 slide_multiple
+slide_transition
 position_to_back
 align_left
 group

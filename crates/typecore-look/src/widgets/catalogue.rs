@@ -230,7 +230,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "Dropdown",
-        parts: &[],
+        parts: &["ToggleOption"],
         mockup: "inp with dd (template.html .inp.dd) opening the .vw-ddm list",
     },
     CatalogueEntry {

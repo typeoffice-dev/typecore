@@ -68,7 +68,7 @@ pub use dialog::{
     Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, body_room, list_height,
 };
 pub use disclosure::{Disclosure, tree_item};
-pub use dropdown::Dropdown;
+pub use dropdown::{Dropdown, ToggleOption};
 pub use entry::{Entered, EntryLayouter, TextEntry};
 pub use failure::{BuildFailure, ErrorRow, FailedPage};
 pub use field::TextField;
