@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use typecore_draw::{NodeKey, Rect};
-use typecore_layout::{Arrangement, Axis, Spacing};
+use typecore_layout::{Arrangement, Axis, Shrunk, Spacing};
 use typecore_registry::box_edit::BoxForm;
 use typecore_registry::layout::PlanKey;
 
@@ -45,6 +45,42 @@ impl PageLayout {
         }
         self.layouts = layouts;
         self
+    }
+
+    /// The layouts of the page a person can select, by key.
+    pub fn layouts(&self) -> impl ExactSizeIterator<Item = (&NodeKey, &KeyedLayout)> {
+        self.layouts.iter()
+    }
+
+    /// The layout whose `Box` starts at `at`, a line and a column, of the module `file`; `None`
+    /// where none a person can select is written.
+    #[must_use]
+    pub fn layout_written_at(&self, file: &str, at: (u32, u32)) -> Option<&NodeKey> {
+        self.layouts
+            .iter()
+            .find(|(_, layout)| {
+                let source = layout.plan.source.as_ref();
+                source.is_some_and(|s| s.file == file && (s.line, s.column) == at)
+            })
+            .map(|(key, _)| key)
+    }
+
+    /// The items of the layout `container` its flow laid out shorter, along the flow, than they
+    /// are written. An item that states no length (an equal share, one as long as its content)
+    /// is never listed.
+    #[must_use]
+    pub fn shrunk_in(&self, container: &PlanKey) -> Vec<Shrunk<PlanKey>> {
+        let arrangement = self.laid.nodes.get(container).map(|n| &n.arrangement);
+        let Some(Arrangement::Flex { axis, .. }) = arrangement else {
+            return Vec::new();
+        };
+        let mut shrunk = self.laid.shrunk();
+        shrunk.retain(|item| {
+            let node = self.laid.nodes.get(&item.key);
+            item.axis == *axis
+                && node.is_some_and(|n| n.in_flow && n.parent.as_ref() == Some(container))
+        });
+        shrunk
     }
 
     /// The layout `key` names; `None` for the key of any other element.

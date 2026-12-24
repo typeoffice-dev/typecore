@@ -91,17 +91,25 @@ fn a_drag_goes_to_the_nearest_place_it_may() {
         .map(|i| (i.index, i.before, i.line.0.0))
     };
     // Nothing goes between b and c: a goes before b or after c, whichever is nearer.
-    let whole = |before: Option<&str>, after: Option<&str>| (before, after) != (Some("b"), Some("c"));
+    let whole =
+        |before: Option<&str>, after: Option<&str>| (before, after) != (Some("b"), Some("c"));
     assert_eq!(place(9.4, &[&"a"], &whole), Some((0, Some("b"), cm(5.0))));
     assert_eq!(place(10.1, &[&"a"], &whole), Some((2, Some("d"), cm(14.5))));
     // b goes beside c alone, wherever the pointer is.
-    let beside = |before: Option<&str>, after: Option<&str>| before == Some("c") || after == Some("c");
+    let beside =
+        |before: Option<&str>, after: Option<&str>| before == Some("c") || after == Some("c");
     assert_eq!(place(0.5, &[&"b"], &beside), Some((1, Some("c"), cm(7.0))));
-    assert_eq!(place(23.0, &[&"b"], &beside), Some((2, Some("d"), cm(14.5))));
+    assert_eq!(
+        place(23.0, &[&"b"], &beside),
+        Some((2, Some("d"), cm(14.5)))
+    );
     assert_eq!(place(9.4, &[&"a"], &|_, _| false), None);
     // a and c dragged together stand among b and d.
     let any = |_: Option<&str>, _: Option<&str>| true;
-    assert_eq!(place(9.4, &[&"a", &"c"], &any), Some((1, Some("d"), cm(12.0))));
+    assert_eq!(
+        place(9.4, &[&"a", &"c"], &any),
+        Some((1, Some("d"), cm(12.0)))
+    );
 }
 
 #[test]
@@ -373,6 +381,41 @@ fn a_box_laid_out_smaller_than_its_authored_width_is_listed() {
     let laid = layout(&equal, (None, None), no_leaves).unwrap();
     assert!(laid.shrunk().is_empty());
     assert_eq!(laid.frames["a"].cx, (4.0 * CM) as i64);
+}
+
+/// A box is as large as it is written when what makes it smaller than its width is written on
+/// itself: the most it may be, or the basis its row starts from. With no room left it is
+/// smaller than that.
+#[test]
+fn what_a_box_states_against_its_own_width_does_not_shrink_it() {
+    let with = |change: fn(&mut Style), row_width: f32| {
+        let mut row = row(Style::default(), 2, 5.0 * CM, row_width * CM);
+        if let NodeKind::Container(children) = &mut row.kind {
+            change(&mut children[0].style);
+        }
+        layout(&row, (None, None), no_leaves).unwrap()
+    };
+    let most: fn(&mut Style) = |s| s.max_size.width = length(3.0 * CM);
+    let basis: fn(&mut Style) = |s| s.flex_basis = length(3.0 * CM);
+    for change in [most, basis] {
+        let laid = with(change, 24.0);
+        assert_eq!(laid.frames["a"].cx, (3.0 * CM) as i64);
+        assert_eq!(laid.nodes["a"].authored.0, Some((3.0 * CM) as i64));
+        assert!(laid.shrunk().is_empty());
+        // 3 and 5 cm with a gap of 1 cm in 6 cm.
+        let laid = with(change, 6.0);
+        let shrunk = laid.shrunk();
+        assert_eq!(shrunk.len(), 2, "{shrunk:?}");
+        assert_eq!(shrunk[0].authored, (3.0 * CM) as i64);
+    }
+    // The width inside its padding, which is written beside it.
+    let padded: fn(&mut Style) = |s| {
+        s.box_sizing = BoxSizing::ContentBox;
+        s.padding.left = length(CM);
+    };
+    let laid = with(padded, 24.0);
+    assert_eq!(laid.nodes["a"].authored.0, Some((6.0 * CM) as i64));
+    assert!(laid.shrunk().is_empty());
 }
 
 /// A row of text boxes with too little room: each stops at the width its words take with no

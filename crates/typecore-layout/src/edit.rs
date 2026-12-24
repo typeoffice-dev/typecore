@@ -10,9 +10,10 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use taffy::style::ExpandedLengthPercentageAuto;
 use taffy::{
-    DetailedGridItemsInfo, Direction, Display, FlexDirection, FlexWrap, GridAutoFlow,
-    GridPlacement, Style,
+    BoxSizing, DetailedGridItemsInfo, Dimension, Direction, Display, FlexDirection, FlexWrap,
+    GridAutoFlow, GridPlacement, LengthPercentageAuto, Style,
 };
 
 use crate::spacing::lines;
@@ -61,8 +62,9 @@ pub struct LaidNode<K> {
     pub positioned_ancestor: Option<K>,
     /// The element an out-of-flow node is placed against in place of its containing block.
     pub anchor: Option<K>,
-    /// The width and height its style states as lengths, in whole EMU; `None` for `auto`, a
-    /// percent or a sizing keyword.
+    /// The width and height its style states as lengths, in whole EMU, held to the least and the
+    /// most it states; along the flow of a flex container its basis goes before its own length.
+    /// `None` for `auto`, a percent or a sizing keyword.
     pub authored: (Option<i64>, Option<i64>),
     /// For a leaf in a flex or grid container's flow, the size its contents take with no room
     /// to fill (the min-content probe taffy sizes a shrinking item by), padding included, in
@@ -181,7 +183,11 @@ where
             }
             _ => None,
         };
-        let length = |d: taffy::Dimension| d.into_option().map(|v| f64::from(v).round() as i64);
+        let flow = e.parent.filter(|_| !e.out_of_flow);
+        let flow = flow.and_then(|p| match arrangement[p] {
+            Arrangement::Flex { axis, .. } => Some(axis),
+            _ => None,
+        });
         out.insert(
             e.key.clone(),
             LaidNode {
@@ -198,7 +204,7 @@ where
                 in_flow: !e.out_of_flow,
                 positioned_ancestor: e.positioned.map(|p| entries[p].key.clone()),
                 anchor: e.anchor.cloned(),
-                authored: (length(e.style.size.width), length(e.style.size.height)),
+                authored: authored(e.style, flow),
                 min_content,
                 spacing: spacing.get(i).copied().flatten(),
                 cells: cells.get(i).copied().flatten(),
@@ -206,6 +212,38 @@ where
         );
     }
     Ok(out)
+}
+
+/// The size `style` gives its box before a container makes room for the others
+/// ([`LaidNode::authored`]); `flow` is the axis of the flex container it is an item of.
+fn authored(style: &Style, flow: Option<Axis>) -> (Option<i64>, Option<i64>) {
+    let limit = |v: LengthPercentageAuto| match v.expand() {
+        ExpandedLengthPercentageAuto::Length(l) => Some(f64::from(l)),
+        _ => None,
+    };
+    let around = match style.box_sizing {
+        BoxSizing::BorderBox => (0.0, 0.0),
+        BoxSizing::ContentBox => edges(style),
+    };
+    let on = |axis: Axis, own: Dimension, least, most, around: f64| {
+        let basis = Some(style.flex_basis).filter(|basis| flow == Some(axis) && !basis.is_auto());
+        let own = f64::from(basis.unwrap_or(own).into_option()?);
+        // The least goes before the most, as in CSS.
+        let own = limit(most).map_or(own, |most| own.min(most));
+        let own = limit(least).map_or(own, |least| own.max(least));
+        Some((own + around).round() as i64)
+    };
+    let (size, least, most) = (style.size, style.min_size, style.max_size);
+    (
+        on(Axis::Row, size.width, least.width, most.width, around.0),
+        on(
+            Axis::Column,
+            size.height,
+            least.height,
+            most.height,
+            around.1,
+        ),
+    )
 }
 
 /// A style's padding and border lengths across and down; a percent counts as nothing, since
