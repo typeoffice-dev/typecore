@@ -31,7 +31,9 @@
 //! [`text_units`] are a module's paragraphs as a translation reads them.
 //!
 //! [`module_strings`] answers the strings a module writes: the specifiers it names other modules
-//! by and its string values, which a module written at another place names anew.
+//! by and its string values, which a module written at another place names anew;
+//! [`module_names`] the names a part of a module reads and what binds each, which a copy of the
+//! part needs where it is written.
 //!
 //! [`edit`] answers the source patches of edits stated by what they do: an element put at
 //! a place or moved there, array elements added, removed and reordered, a binding renamed
@@ -49,6 +51,7 @@ mod library;
 mod lines;
 mod linking;
 mod lint;
+mod names;
 mod provenance;
 mod sources;
 mod state;
@@ -82,6 +85,7 @@ pub use library::{Product, ProductLibrary};
 pub use lines::position;
 pub use linking::{child_value_imports, element_type_imports, module_imports};
 pub use lint::{import_in_scope, lint, one_import_renamed};
+pub use names::{BoundBy, Declared, ModuleNames, ReadName, module_names};
 pub use provenance::{
     ArraySite, CallFacts, CallResolution, DataOrigin, Extraction, Form, Hop, LiteralSite,
     array_in_prop, array_of, called_function, data_of, extract_prop, extract_props,
