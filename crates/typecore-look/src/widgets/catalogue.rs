@@ -137,6 +137,8 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
             "DialogKind",
             "DialogSize",
             "list_height",
+            "body_room",
+            "scrolled_past",
         ],
         mockup: ".scrim .dlg with .dh, .db and .df, written inline by each dialog frame",
     },

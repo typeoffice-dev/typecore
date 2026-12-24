@@ -293,9 +293,16 @@ impl<'a> Dialog<'a> {
             ui.ctx()
                 .data_mut(|d| d.insert_temp(fills_id(), height.is_some()));
             let Some(height) = height else {
+                let above = ui.min_rect().height();
                 let inner = body_frame(ui, chrome, body);
+                let held = ui.min_rect().height() - above - chrome.body_margin().sum().y;
                 line(ui);
                 pressed = footer(ui, look, buttons, stacked, chrome);
+                // What the box holds beside the body's own height, which [`body_room`] reads in
+                // the frame after.
+                let beside = ui.min_rect().height() - held;
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(beside_body_id(), beside));
                 return inner;
             };
             // The body takes what the heading and the buttons leave, the buttons' height read
@@ -370,6 +377,25 @@ pub fn list_height(ui: &Ui, below: f32, least: f32, otherwise: f32) -> f32 {
     }
 }
 
+/// Where the dialog drawn this frame keeps what its box holds beside its body's own height.
+fn beside_body_id() -> Id {
+    Id::unique("typecore-look dialog beside its body")
+}
+
+/// The most height the body of a dialog that is as high as what it holds can take in the window:
+/// what the heading, the buttons and the body's margin leave of it, [`touch::MARGIN`] kept over
+/// and under the box. A body that can be taller scrolls in it ([`scrolled_past`]).
+///
+/// [`scrolled_past`]: super::scrolled_past
+#[must_use]
+pub fn body_room(ui: &Ui) -> f32 {
+    let beside = ui
+        .ctx()
+        .data(|d| d.get_temp::<f32>(beside_body_id()))
+        .unwrap_or(0.0);
+    (ui.ctx().content_rect().height() - 2.0 * touch::MARGIN - beside).max(0.0)
+}
+
 /// Which spaces a dialog's frame keeps: a dialog's at the pointer sizes, an alert's at the
 /// pointer sizes (with the app's icon above its message, or none), or the touch sizes' own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,19 +405,25 @@ enum Chrome {
     Touch,
 }
 
+impl Chrome {
+    /// The space around the body.
+    fn body_margin(self) -> Margin {
+        match self {
+            Chrome::Pointer => BODY_MARGIN,
+            Chrome::Alert { icon: true } => ALERT_MESSAGE_MARGIN,
+            Chrome::Alert { icon: false } => Margin {
+                top: ALERT_MESSAGE_TOP_WITHOUT_ICON,
+                ..ALERT_MESSAGE_MARGIN
+            },
+            Chrome::Touch => TOUCH_BODY_MARGIN,
+        }
+    }
+}
+
 /// The body's frame: its margin, and its parts [`BODY_GAP`] apart.
 fn body_frame<R>(ui: &mut Ui, chrome: Chrome, body: impl FnOnce(&mut Ui) -> R) -> R {
-    let margin = match chrome {
-        Chrome::Pointer => BODY_MARGIN,
-        Chrome::Alert { icon: true } => ALERT_MESSAGE_MARGIN,
-        Chrome::Alert { icon: false } => Margin {
-            top: ALERT_MESSAGE_TOP_WITHOUT_ICON,
-            ..ALERT_MESSAGE_MARGIN
-        },
-        Chrome::Touch => TOUCH_BODY_MARGIN,
-    };
     Frame::new()
-        .inner_margin(margin)
+        .inner_margin(chrome.body_margin())
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = BODY_GAP;

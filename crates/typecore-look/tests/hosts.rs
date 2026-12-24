@@ -6,15 +6,18 @@ use crate::common;
 
 use std::sync::Arc;
 
-use egui::{Event, Key as EguiKey, Modifiers, PointerButton, Role, Sense, Theme, Ui, vec2};
+use egui::{
+    Event, Key as EguiKey, Modifiers, PointerButton, Rect, Role, Sense, Theme, Ui, Vec2, vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
 use typecore_l10n::{Key, Language, Localizer};
 use typecore_look::Look;
+use typecore_look::tokens::touch;
 use typecore_look::widgets::{
     Bar, BarOutcome, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome, DialogSize,
-    DialogSpec, Label, MessageHost, MessageKind, list_height,
+    DialogSpec, Label, MessageHost, MessageKind, body_room, list_height, scrolled_past,
 };
 
 use common::copy;
@@ -342,13 +345,15 @@ fn a_dialog_stands_on_whole_points() {
     }
 }
 
-/// What a measured dialog draws: one line, and the height a list under it takes, which fills
-/// what the body has left.
+/// What a dialog draws whose size the tests read: a measured one, one line and the height a list
+/// under it takes, which fills what the body has left; one as high as what it holds, so many
+/// lines and the room its body has.
 struct Measured {
     look: Look,
     app: Arc<AppFonts>,
     l10n: Localizer,
     dialogs: DialogHost<()>,
+    lines: usize,
     left: f32,
 }
 
@@ -385,28 +390,33 @@ fn draw_measured(ui: &mut Ui, s: &mut Measured) {
     s.left = left;
 }
 
-/// A measured dialog is its measured size, not its kind's width and not the height of what it
-/// holds: its button stands at its bottom and its body leaves the rest to fill.
-#[test]
-fn a_measured_dialog_takes_its_measured_size() {
+/// A window of `size` whose one dialog `draw` draws, open.
+fn opened(size: Vec2, draw: fn(&mut Ui, &mut Measured)) -> Harness<'static, Measured> {
     let mut h = Harness::builder()
         .with_theme(Theme::Light)
-        .with_size(vec2(1000.0, 700.0))
+        .with_size(size)
         .build_ui_state(
-            draw_measured,
+            draw,
             Measured {
                 look: Look::new(),
                 app: common::app_fonts(),
                 l10n: common::localizer(Language::Korean),
                 dialogs: DialogHost::default(),
+                lines: LINES,
                 left: 0.0,
             },
         );
     h.state_mut().dialogs.open(());
     h.run();
-    let dialog = h
-        .get_by_role_and_label(Role::Dialog, copy(&h.state().l10n, "w-export").as_str())
-        .rect();
+    h
+}
+
+/// A measured dialog is its measured size, not its kind's width and not the height of what it
+/// holds: its button stands at its bottom and its body leaves the rest to fill.
+#[test]
+fn a_measured_dialog_takes_its_measured_size() {
+    let h = opened(vec2(1000.0, 700.0), draw_measured);
+    let dialog = boxed(&h);
     assert_eq!(dialog.size(), vec2(400.0, 362.0), "{dialog:?}");
     let button = h
         .get_by_label(copy(&h.state().l10n, "w-later").as_str())
@@ -423,4 +433,88 @@ fn a_measured_dialog_takes_its_measured_size() {
         left > 150.0 && button.top() - left > dialog.top(),
         "the body leaves {left} under its line"
     );
+}
+
+/// How many lines the dialog of [`draw_long`] holds as it opens.
+const LINES: usize = 12;
+
+/// A dialog as high as what it holds, which is a number of lines in the room the window leaves
+/// its body.
+fn draw_long(ui: &mut Ui, s: &mut Measured) {
+    if s.look.fonts().is_none() {
+        let app = Arc::clone(&s.app);
+        s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+    }
+    s.look.apply_once(ui.ctx());
+    let (look, l10n, lines) = (&s.look, &s.l10n, s.lines);
+    let mut left = 0.0;
+    s.dialogs.show(
+        ui.ctx(),
+        look,
+        |()| DialogSpec {
+            title: copy(l10n, "w-export"),
+            kind: DialogKind::Standard,
+            buttons: vec![DialogButton::primary(copy(l10n, "w-later"))],
+        },
+        |(), ui| {
+            left = body_room(ui);
+            scrolled_past(ui, "lines", left, |ui| {
+                for _ in 0..lines {
+                    ui.add(Label::new(copy(l10n, "w-pdf-note")).wrap());
+                }
+            });
+        },
+    );
+    s.left = left;
+}
+
+/// Where the dialog of `h` stands.
+fn boxed(h: &Harness<'static, Measured>) -> Rect {
+    let title = copy(&h.state().l10n, "w-export");
+    h.get_by_role_and_label(Role::Dialog, title.as_str()).rect()
+}
+
+/// A dialog without a measured height is as high as what it holds where the window has the room,
+/// and in a lower window as high as the window less its margins, its body scrolled and its
+/// button in the box.
+#[test]
+fn a_dialog_as_high_as_what_it_holds_scrolls_in_a_lower_window() {
+    let sizes = [700.0, 260.0].map(|height| {
+        let h = opened(vec2(1000.0, height), draw_long);
+        let dialog = boxed(&h);
+        let button = h
+            .get_by_label(copy(&h.state().l10n, "w-later").as_str())
+            .rect();
+        assert!(
+            (dialog.bottom() - button.bottom() - 20.0).abs() < 0.5,
+            "the button stands at the box's foot in a window {height} high: {button:?} in {dialog:?}"
+        );
+        (dialog.height(), h.state().left)
+    });
+    let [(whole, room), (low, scrolled)] = sizes;
+    assert!(
+        whole < 700.0 - 2.0 * touch::MARGIN - 1.0,
+        "the box is as high as its lines, {whole} high with {room} for its body"
+    );
+    assert!(
+        (low - (260.0 - 2.0 * touch::MARGIN)).abs() < 0.5 && scrolled < room,
+        "the box keeps the window's margins, {low} high with {scrolled} for its body"
+    );
+}
+
+/// A dialog that comes to hold more while it stands open is as high as what it holds from that
+/// frame on, and as low again when it holds less.
+#[test]
+fn a_dialog_as_high_as_what_it_holds_grows_and_shrinks_with_it() {
+    let mut h = opened(vec2(1000.0, 700.0), draw_long);
+    let whole = boxed(&h).height();
+    let mut with = |lines: usize| {
+        h.state_mut().lines = lines;
+        h.step();
+        boxed(&h).height()
+    };
+    let short = with(2);
+    assert!(short < whole / 2.0, "two lines take {short} of {whole}");
+    assert_eq!(with(LINES), whole);
+    assert_eq!(with(2), short);
 }
