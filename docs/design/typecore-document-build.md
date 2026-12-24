@@ -155,6 +155,9 @@ pub struct BuildRequest<'a> {
     pub preview: Option<&'a BTreeSet<usize>>,
     /// The build the units' hashes are taken from.
     pub before: Option<&'a Built>,
+    /// The children of the root that differ from the tree `before` was built from, by index,
+    /// when they are all that differs.
+    pub renewed: Option<&'a [usize]>,
     pub assets: Option<&'a (Arc<dyn AssetSource>, usize)>,
     pub progress: Option<&'a Arc<BuildProgress>>,
 }
@@ -213,7 +216,9 @@ pub struct PartWork {
 `Product`와 따로 둔다. 바뀐 파일이 제품의 입력에서 무엇인지는 `ProductInputs::kind`(`InputKind`)로 판정하고, 모듈, 글꼴 파일, 변형 파일은
 `Memo`가 직접 가린다. `Product::build`는 평가 결과와 함께 빌드에 쓰는 입력 전부를 `BuildRequest`로 받고, 빌드 단위 사이에서 양보하는
 `LocalBoxFuture`를 반환한다. 그래서 데스크톱과 웹의 단계 실행이 그대로 유지된다. 편집 하나마다 이 요청과 상자에 담긴 future를 하나씩
-할당하고, 이 할당은 문서 크기와 무관하다. `PartMemo`의 `bakes`, `begin_build`, `inputs_changed`는 `Memo`가 평가 전에 부르는 단계다.
+할당하고, 이 할당은 문서 크기와 무관하다. 앞선 빌드와 다른 것이 루트의 자식 몇 개뿐이면 `Memo`는 그 자식의 위치를 `renewed`로 넘긴다.
+제품은 이 위치로 고친 빌드 단위만 다시 빌드하고 나머지는 하나씩 비교하지 않는다. 그 밖의 입력이 바뀌었으면 `renewed`는 없다.
+`PartMemo`의 `bakes`, `begin_build`, `inputs_changed`는 `Memo`가 평가 전에 호출하는 단계다.
 보정 그림의 도착 수(`Bakes::landed`)는 같은 입력의 빌드인지 판정하는 데 쓰고, `begin_build`는 빌드를 시작할 때 지난 빌드가 새로 만든 빌드
 단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
 있다.

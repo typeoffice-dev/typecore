@@ -49,8 +49,10 @@ use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentF
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
-use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Node, Profiles, Shared};
-use typecore_script::{Evaluated, Evaluator, ModuleChanges, ModuleSources, Spare, SpareRequest};
+use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Profiles, Shared};
+use typecore_script::{
+    Evaluated, Evaluator, ModuleChanges, ModuleSources, Renewed, Spare, SpareRequest,
+};
 
 use crate::data::{DataCache, DataHost, DataReport, readers, report, wanted};
 use crate::product::{BuildRequest, InputKind, Product, ProductInputs};
@@ -124,30 +126,94 @@ pub struct Work {
     pub pictures_previewed: u64,
 }
 
-/// Whether a `Variant` stands under each child of the last tree's root, by the node: a child
-/// the tree shares with the one before holds what it held.
+/// Whether a `Variant` stands under each child of the last tree's root: a child the tree
+/// shares with the one before holds what it held.
 ///
 /// Bound: one entry per child of the last tree's root.
 #[derive(Default)]
-struct VariantHolds(HashMap<usize, (Shared, bool)>);
+struct VariantHolds {
+    /// Which of the root's children the last tree read put anew.
+    read: Option<Renewed>,
+    /// By the root's children, in order: the element and whether a `Variant` stands at or
+    /// under it; none for a text.
+    children: Vec<Option<(Shared, bool)>>,
+    /// The children one stands at or under.
+    holding: usize,
+}
 
 impl VariantHolds {
-    /// Whether a `Variant` stands anywhere under `root`.
-    fn holds(&mut self, root: &Node) -> bool {
-        let mut now = HashMap::with_capacity(root.children.len());
-        let mut any = false;
-        for child in root.children.iter() {
-            let Child::Node(n) = child else { continue };
-            let at = n.as_ptr() as usize;
-            let holds = match self.0.get(&at) {
-                Some((kept, holds)) if Shared::ptr_eq(kept, n) => *holds,
-                _ => n.component == VARIANT || holds_variant(n),
-            };
-            any |= holds;
-            now.insert(at, (n.clone(), holds));
+    /// Whether a `Variant` stands anywhere under the root of `evaluated`. An evaluation that
+    /// tells what it put anew in the tree read last is asked for those children alone.
+    fn holds(&mut self, evaluated: &Evaluated) -> bool {
+        let root = &evaluated.root;
+        let places = self
+            .read
+            .as_ref()
+            .and_then(|read| evaluated.renewed.since(read))
+            .filter(|_| self.children.len() == root.children.len());
+        match places {
+            Some(places) => {
+                for &at in places {
+                    let Some((now, was)) = root.children.get(at).zip(self.children.get_mut(at))
+                    else {
+                        continue;
+                    };
+                    self.holding -= usize::from(was.as_ref().is_some_and(|(_, holds)| *holds));
+                    *was = Self::child(now);
+                    self.holding += usize::from(was.as_ref().is_some_and(|(_, holds)| *holds));
+                }
+            }
+            None => {
+                let before: HashMap<usize, (Shared, bool)> = std::mem::take(&mut self.children)
+                    .into_iter()
+                    .flatten()
+                    .map(|(n, holds)| (n.as_ptr() as usize, (n, holds)))
+                    .collect();
+                self.children = root
+                    .children
+                    .iter()
+                    .map(|child| match child {
+                        Child::Node(n) => match before.get(&(n.as_ptr() as usize)) {
+                            Some((kept, holds)) if Shared::ptr_eq(kept, n) => {
+                                Some((n.clone(), *holds))
+                            }
+                            _ => Self::child(child),
+                        },
+                        Child::Text(_) => None,
+                    })
+                    .collect();
+                self.holding = self
+                    .children
+                    .iter()
+                    .flatten()
+                    .filter(|(_, holds)| *holds)
+                    .count();
+            }
         }
-        self.0 = now;
-        any
+        self.read = Some(evaluated.renewed.clone());
+        self.holding > 0
+    }
+
+    /// `child` with whether a `Variant` stands at or under it; none for a text.
+    fn child(child: &Child) -> Option<(Shared, bool)> {
+        match child {
+            Child::Node(n) => Some((n.clone(), n.component == VARIANT || holds_variant(n))),
+            Child::Text(_) => None,
+        }
+    }
+}
+
+/// Whether `now` evaluated to what `last` did: an evaluation that tells which of the root's
+/// children it put anew in that very tree is compared at those alone.
+fn same_tree(last: &Evaluated, now: &Evaluated) -> bool {
+    match now.renewed.since(&last.renewed) {
+        Some(places) => {
+            last.diagnostics == now.diagnostics
+                && places
+                    .iter()
+                    .all(|&at| last.root.children.get(at) == now.root.children.get(at))
+        }
+        None => last == now,
     }
 }
 
@@ -744,18 +810,22 @@ impl Memo {
         self.modules_held = !overlaid;
         let data = applied.data_report(report(&sites, &store, &*copies));
         drop(copies);
-        let holds = self.holds.holds(&evaluated.root);
+        let holds = self.holds.holds(&evaluated);
         let (evaluated, variant_findings) = applied.finish(evaluated, selection, holds);
         yield_now().await;
-        if let Some(last) = self.last.as_mut().filter(|_| preview.is_none())
-            && last.evaluated == evaluated
-            && last.variant_findings == variant_findings
-            && last.data == data
-            && last.fonts.is(fonts)
-            && !folder_told
-            && last.profiles == profiles
-            && last.records == records
-            && last.landed == landed
+        // Whether the evaluated tree is all the last build read that may be another now.
+        let tree_alone = self.last.as_ref().is_some_and(|last| {
+            preview.is_none()
+                && last.variant_findings == variant_findings
+                && last.data == data
+                && last.fonts.is(fonts)
+                && !folder_told
+                && last.profiles == profiles
+                && last.records == records
+                && last.landed == landed
+        });
+        if let Some(last) = self.last.as_mut().filter(|_| tree_alone)
+            && same_tree(&last.evaluated, &evaluated)
         {
             // The next evaluation tells what it put anew in this tree, not in the equal one held.
             last.evaluated = evaluated;
@@ -771,6 +841,13 @@ impl Memo {
             _ => None,
         };
         let before = held.as_ref().or(kept);
+        // Told which modules changed, and that nothing but modules did, the build differs from
+        // the last one in the children of the root the evaluation put anew alone.
+        let renewed = self
+            .last
+            .as_ref()
+            .filter(|last| tree_alone && last.built.is_ok() && hint.is_some())
+            .and_then(|last| evaluated.renewed.since(&last.evaluated.renewed));
         let request = BuildRequest {
             evaluated: &evaluated,
             files,
@@ -781,6 +858,7 @@ impl Memo {
             unchanged: hint.as_ref(),
             preview: preview.map(|(wanted, _)| wanted),
             before,
+            renewed,
             assets: self.assets.as_ref(),
             progress: self.progress.as_ref(),
         };

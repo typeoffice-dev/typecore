@@ -225,11 +225,21 @@ mod tests {
             &rules,
         );
         assert!(Arc::ptr_eq(&held.imported, &edited.imported));
-        let moved = held.updated([("a.tsx", Some("export default 2;")), ("b.tsx", Some(marked))], &rules);
+        let moved = held.updated(
+            [
+                ("a.tsx", Some("export default 2;")),
+                ("b.tsx", Some(marked)),
+            ],
+            &rules,
+        );
         assert_eq!(moved.of("a.tsx"), Profile::Authored);
         assert_eq!(moved.of("b.tsx"), Profile::Imported);
         assert_ne!(moved, held);
-        assert_eq!(held.of("a.tsx"), Profile::Imported, "the profiles held stay as they are");
+        assert_eq!(
+            held.of("a.tsx"),
+            Profile::Imported,
+            "the profiles held stay as they are"
+        );
         assert_eq!(
             moved.updated([("b.tsx", None)], &rules),
             Profiles::default(),

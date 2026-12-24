@@ -59,10 +59,19 @@ impl<T> Runs<T> {
         }
     }
 
-    /// Where the next item added stands, a run boundary.
-    pub fn mark(&mut self) -> usize {
-        self.close();
-        self.len()
+    /// Puts `new` in place of `old`, the very run this list was given
+    /// ([`Runs::extend_shared`]). Answers false, with nothing changed, where the list does not
+    /// hold it, or where one of the two alone is empty: an empty run stands at no place.
+    pub fn replace_run(&mut self, old: &Arc<[T]>, new: &Arc<[T]>) -> bool {
+        if old.is_empty() || new.is_empty() {
+            return old.is_empty() && new.is_empty();
+        }
+        let Some(run) = self.runs.iter_mut().find(|run| Arc::ptr_eq(run, old)) else {
+            return false;
+        };
+        self.closed = self.closed - old.len() + new.len();
+        *run = Arc::clone(new);
+        true
     }
 
     /// Adds `run` as it is, shared.
@@ -73,31 +82,6 @@ impl<T> Runs<T> {
         self.close();
         self.closed += run.len();
         self.runs.push(Arc::clone(run));
-    }
-}
-
-impl<T: Clone> Runs<T> {
-    /// Keeps the items `keep` answers true for, in order.
-    pub fn retain(&mut self, mut keep: impl FnMut(&T) -> bool) {
-        let kept: Vec<T> = self.iter().filter(|s| keep(s)).cloned().collect();
-        *self = Runs::from(kept);
-    }
-
-    /// The items added since the boundary `at` ([`Runs::mark`]), as one run: the runs after
-    /// it are read from the end, so the cost is theirs, not the list's.
-    pub fn since(&mut self, at: usize) -> Arc<[T]> {
-        self.close();
-        let mut start = self.closed;
-        let mut first = self.runs.len();
-        while first > 0 && start - self.runs[first - 1].len() >= at {
-            first -= 1;
-            start -= self.runs[first].len();
-        }
-        match &self.runs[first..] {
-            [] => Arc::from(Vec::new()),
-            [one] => Arc::clone(one),
-            many => many.iter().flat_map(|r| r.iter().cloned()).collect(),
-        }
     }
 }
 
@@ -134,5 +118,35 @@ impl<'a, T> IntoIterator for &'a Runs<T> {
 
     fn into_iter(self) -> Self::IntoIter {
         Box::new(self.iter())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_is_replaced_where_it_stands_and_shares_the_others() {
+        let runs: Vec<Arc<[u8]>> = [&[1, 2][..], &[3], &[3]].map(Arc::from).to_vec();
+        let mut list = Runs::default();
+        for run in &runs {
+            list.extend_shared(run);
+        }
+        list.push(9);
+        let new: Arc<[u8]> = Arc::from(&[7, 8, 8][..]);
+        assert!(list.replace_run(&runs[2], &new));
+        assert_eq!(
+            list.iter().copied().collect::<Vec<_>>(),
+            [1, 2, 3, 7, 8, 8, 9]
+        );
+        assert_eq!(list.len(), 7);
+        assert!(Arc::ptr_eq(&list.shared()[1], &runs[1]));
+        // The run replaced stands in the list no more, though an equal one does.
+        let before = list.clone();
+        assert!(!list.replace_run(&runs[2], &new));
+        let empty: Arc<[u8]> = Arc::from(&[][..]);
+        assert!(!list.replace_run(&runs[1], &empty) && !list.replace_run(&empty, &new));
+        assert!(list.replace_run(&empty, &empty));
+        assert_eq!(list, before);
     }
 }

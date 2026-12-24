@@ -224,13 +224,22 @@ impl LayoutPlan {
     /// unit's position, without a walk of the plans.
     #[must_use]
     pub fn part(&self, order: &PartOrder, kind: PartKind, key: &str) -> Option<&Arc<PartPlan>> {
+        self.parts.get(self.place(order, kind, key)?)
+    }
+
+    /// The place among [`LayoutPlan::parts`] of the plan [`LayoutPlan::part`] answers.
+    #[must_use]
+    pub fn place(&self, order: &PartOrder, kind: PartKind, key: &str) -> Option<usize> {
         let at = order.position(kind, key)?;
         let first = self.parts.partition_point(|p| {
             order
                 .position(p.part.kind, &p.part.key)
                 .is_none_or(|q| q < at)
         });
-        self.parts.get(first).filter(|p| p.of(kind, key))
+        self.parts
+            .get(first)
+            .is_some_and(|p| p.of(kind, key))
+            .then_some(first)
     }
 }
 

@@ -4,17 +4,16 @@
 //! The units of the build ([`crate::part::PartIndex`]) hold their sites in document order,
 //! one run each, and are found by position or through the order's positions by kind and key.
 //! A part the product builds outside the units, with the parts it holds, holds its run
-//! under each part it was written for. A run is the one the build adds to [`Sites::shapes`] for
-//! its part, shared, so a part taken from the build before brings its run with it and the
-//! lookups cost one pointer per part.
+//! under each part it was written for. A run is shared, so a part taken from the build before
+//! brings its run with it and the lookups cost one pointer per part.
 //!
 //! The unit table ([`UnitTable`]) is taken from the build before while every unit keeps its
 //! position, its key and the element that lists it; an edit of the unit list (a unit inserted,
 //! removed, moved, keyed again or listed by another element) makes it again from every unit,
 //! keeping the order itself when the units stand as they stood.
 //!
-//! Bound: one run per unit and per part outside the units, shared with [`Sites::shapes`], and
-//! one entry per unit in each map of the unit table; released with the build.
+//! Bound: one run per unit and per part outside the units, shared with the builds that took the
+//! part, and one entry per unit in each map of the unit table; released with the build.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -29,8 +28,6 @@ use crate::part::{PartId, PartKind, PartOrder, UnitKey};
 /// diagnostics with.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sites {
-    /// Every element of every part's shape tree.
-    pub shapes: ShapeSites,
     /// Each unit's own element, by the unit's position, shared with the builds that kept it.
     pub units: Vec<Arc<Site>>,
     /// The theme each part states, by the part; a part whose theme no source states has none.
@@ -44,9 +41,6 @@ pub struct Sites {
     /// Each part's shape sites and the units by key, for lookups that read one part.
     pub parts: PartSites,
 }
-
-/// The shape sites of a build, in order, held as runs shared with the builds that made them.
-pub type ShapeSites = Runs<ShapeSite>;
 
 /// Where a shape-tree element was written: its part, its location (indices into the shape
 /// tree's children, then into a group's) and the node it was built from.
@@ -114,6 +108,25 @@ impl UnitTable {
             order,
             listed_by,
             listed,
+        }
+    }
+
+    /// Puts `listed_by`, the source of the element that lists the unit at `at` now
+    /// ([`listed_at`]), in place of the one that listed it.
+    pub fn relist(&mut self, at: usize, listed_by: Option<Source>) {
+        let Some(held) = self.listed_by.get_mut(at) else {
+            return;
+        };
+        if let Some(now) = &listed_by {
+            *self.listed.entry(now.clone()).or_insert(0) += 1;
+        }
+        if let Some(was) = std::mem::replace(held, listed_by)
+            && let Some(count) = self.listed.get_mut(&was)
+        {
+            *count -= 1;
+            if *count == 0 {
+                self.listed.remove(&was);
+            }
         }
     }
 }
@@ -214,6 +227,14 @@ impl Sites {
             source,
             Some(call_stack),
         )
+    }
+
+    /// Every element's site, each once: the units' in order, then those of the parts outside
+    /// them. It meets every part of the document, so nothing an edit runs asks it.
+    pub fn shapes(&self) -> impl Iterator<Item = &ShapeSite> {
+        let units = self.parts.units.iter().flat_map(|run| run.iter());
+        let outside = self.parts.outside.iter();
+        units.chain(outside.flat_map(|(id, run)| run.iter().filter(move |s| s.part == *id)))
     }
 
     /// The source of the element that lists the unit at position `at` in the unit list

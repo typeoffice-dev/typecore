@@ -10,6 +10,7 @@
 
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use typecore_ooxml::{FieldBinding, FieldKind, TypeBinding};
 
@@ -197,8 +198,8 @@ pub struct Writer<'r> {
     /// Set while an alternate content branch is written: the branch holds some of its
     /// element's fields, so the required ones it lacks are not filled in.
     branch: bool,
-    /// The deck's preserved files (`preserved/…`), by deck path.
-    pub preserved: BTreeMap<String, String>,
+    /// The deck's preserved files (`preserved/…`), by deck path, shared with whoever read them.
+    pub preserved: Arc<BTreeMap<String, String>>,
     /// The elements the current part wrote from preserved files, by namespace and local
     /// name: the model reads them as XML it keeps, which is what they are.
     pub wrote_preserved: BTreeSet<(String, String)>,
@@ -240,7 +241,7 @@ impl<'r> Writer<'r> {
             key_owners: BTreeMap::new(),
             parts: (registry.product().writing.new_parts)(),
             branch: false,
-            preserved: BTreeMap::new(),
+            preserved: Arc::default(),
             wrote_preserved: BTreeSet::new(),
             wrote_alternates: BTreeSet::new(),
             profiles: None,

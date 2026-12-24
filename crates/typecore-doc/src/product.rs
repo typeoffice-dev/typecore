@@ -43,6 +43,11 @@ pub struct BuildRequest<'a> {
     pub preview: Option<&'a BTreeSet<usize>>,
     /// The build the units' hashes are taken from where a unit is the one it held.
     pub before: Option<&'a Built>,
+    /// The children of the root, by index and in order, that differ from the tree `before` was
+    /// built from, when they are all that differs: every other child is the very node that tree
+    /// holds, the root's own props, key and position are that tree's, and nothing else this
+    /// step reads has changed since. `None` where anything else may have.
+    pub renewed: Option<&'a [usize]>,
     /// Where the build's asset store reads a released asset again, and the bytes it may hold.
     pub assets: Option<&'a (Arc<dyn AssetSource>, usize)>,
     /// Where the build reports its phase and the units it built.

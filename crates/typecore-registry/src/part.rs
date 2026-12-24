@@ -297,6 +297,27 @@ impl PartIndex {
         }
     }
 
+    /// The same units in the same order, those of `changed` with the hash given with their
+    /// position: the runs that hold one of them are copied, every other one is shared.
+    ///
+    /// # Panics
+    ///
+    /// When a position is past the last unit's.
+    #[must_use]
+    pub fn rehashed_at(&self, changed: &[(usize, PartHash)]) -> Self {
+        let mut runs: Vec<Arc<[PartHash]>> = self.hashes.0.to_vec();
+        for &(at, hash) in changed {
+            assert!(at < self.order.len(), "one hash per unit");
+            if runs[at / RUN][at % RUN] != hash {
+                Arc::make_mut(&mut runs[at / RUN])[at % RUN] = hash;
+            }
+        }
+        PartIndex {
+            order: self.order.clone(),
+            hashes: HashRuns(runs.into()),
+        }
+    }
+
     /// The units in document order and their positions.
     #[must_use]
     pub fn order(&self) -> &PartOrder {
@@ -370,6 +391,9 @@ mod tests {
         assert_eq!(second.position(UNIT, "u130"), Some(130));
         assert_eq!(second.hash_at(130), Some(PartHash([255; 32])));
         assert_eq!(second.hash_at(129), first.hash_at(129));
+        let told = first.rehashed_at(&[(7, first.hash_at(7).unwrap()), (130, edited[130])]);
+        assert_eq!(told, second);
+        assert_eq!(shared(&first, &told), 3, "a hash that stays copies no run");
         assert_eq!(second.get(7), Some(&PartId::new(UNIT, "u7")));
         assert_eq!(second.len(), n);
     }
