@@ -166,6 +166,17 @@ impl TextRequest {
             flow: TextFlow::of(bp.vert),
         }
     }
+
+    /// Sets each run, a line break aside, at the size `size` gives for the one it has, in points:
+    /// the request of the body whose runs state those sizes.
+    pub fn resize_runs(&mut self, size: &dyn Fn(f64) -> f64) {
+        let runs = self.paragraphs.iter_mut().flat_map(|p| &mut p.runs);
+        for run in runs.filter(|run| run.text != "\n") {
+            let own = run.properties.font_size.unwrap_or(self.default_font_size);
+            run.properties.font_size = Some(Pt::new(size(own.0)));
+        }
+        self.default_font_size = Pt::new(default_font_size_of(&self.paragraphs));
+    }
 }
 
 /// A block of words placed in its box.

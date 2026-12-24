@@ -99,6 +99,15 @@ pub struct OverlayStyle {
     pub crop_handle: Color32,
     pub crop_edge: Color32,
     pub crop_halo: Color32,
+    /// The label under an item its layout has no room for at its written length
+    /// ([`crate::room_marks`]): its fill, its edge and its words.
+    pub room_shrunk_fill: Color32,
+    pub room_shrunk_edge: Color32,
+    pub room_shrunk_text: Color32,
+    /// What the items of a layout cover past its end, and how strongly the area is filled
+    /// (0 to 1).
+    pub room_past: Color32,
+    pub room_past_fill: f32,
 }
 
 impl Default for OverlayStyle {
@@ -150,6 +159,11 @@ impl Default for OverlayStyle {
             crop_handle: Color32::BLACK,
             crop_edge: Color32::from_gray(0x60),
             crop_halo: Color32::WHITE,
+            room_shrunk_fill: Color32::from_rgb(0xff, 0xe3, 0x8a),
+            room_shrunk_edge: Color32::from_rgb(0xd9, 0xa4, 0x00),
+            room_shrunk_text: Color32::from_rgb(0x5a, 0x43, 0x00),
+            room_past: Color32::from_rgb(0xc4, 0x2b, 0x1c),
+            room_past_fill: 0.08,
         }
     }
 }

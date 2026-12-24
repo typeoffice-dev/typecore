@@ -42,8 +42,8 @@ use typecore_look::widgets::{
     StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
     ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
     ZoomNames, ZoomSlider, apply_outline, button_row, context_menu, context_menu_answer,
-    context_menu_items, focus_ring, focus_shown, light_submenu, list_heading, menu_frame,
-    menu_separator, report_frame, rule, scrolled, status_group,
+    context_menu_at, context_menu_items, focus_ring, focus_shown, light_submenu, list_heading,
+    menu_frame, menu_separator, report_frame, rule, scrolled, status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, ToggleOption,
@@ -555,12 +555,16 @@ fn context_area(ui: &mut Ui, s: &mut State) {
 }
 
 fn secondary_click(h: &mut Harness<'static, State>, at: egui::Pos2) {
+    click_at(h, at, egui::PointerButton::Secondary);
+}
+
+fn click_at(h: &mut Harness<'static, State>, at: egui::Pos2, button: egui::PointerButton) {
     h.hover_at(at);
     h.run();
     for pressed in [true, false] {
         h.event(egui::Event::PointerButton {
             pos: at,
-            button: egui::PointerButton::Secondary,
+            button,
             pressed,
             modifiers: egui::Modifiers::NONE,
         });
@@ -754,6 +758,67 @@ fn a_submenu_tells_which_row_is_pointed_at_and_which_is_chosen() {
     h.get_by_label(&label(&h, "w-about")).click();
     h.run();
     assert_eq!(h.state().text, "pressed 3");
+}
+
+/// Where [`marked_area`] paints its mark.
+const MARK: egui::Rect = egui::Rect::from_min_max(egui::pos2(60.0, 40.0), egui::pos2(120.0, 58.0));
+
+/// An area that paints a mark of its own, which opens a menu of two rows where it is pressed.
+/// Whether the menu is open and what it answers are written to the state's text, the row pressed
+/// to stay.
+fn marked_area(ui: &mut Ui, s: &mut State) {
+    let (_, response) = ui.allocate_exact_size(vec2(400.0, 300.0), egui::Sense::click());
+    ui.painter().rect_filled(MARK, 0.0, colors(ui).accent);
+    let at = response
+        .interact_pointer_pos()
+        .filter(|_| response.clicked());
+    let row = |id: &'static str| ContextRow {
+        text: copy(&s.l10n, id),
+        shortcut: None,
+        enabled: true,
+        reason: None,
+    };
+    let items = [
+        ContextItem::row(1, row("w-about")),
+        ContextItem::row(2, row("w-open-other")),
+    ];
+    let opens = at.is_some_and(|p| MARK.contains(p));
+    let answer = context_menu_at(&s.look, ui, ui.scope_id().with("mark"), MARK, opens, &items);
+    if s.text.starts_with("pressed") {
+        return;
+    }
+    s.text = match answer {
+        None => "closed".to_string(),
+        Some(answer) => match (answer.pressed, answer.pointed) {
+            (Some(id), _) => format!("pressed {id}"),
+            (None, Some(id)) => format!("pointed {id}"),
+            (None, None) => "open".to_string(),
+        },
+    };
+}
+
+/// A menu opened from a mark that is no widget stands under it, is closed by a press beside it
+/// and by a row pressed, and answers its rows as a shortcut menu does.
+#[test]
+fn a_menu_stands_at_the_mark_that_opened_it() {
+    let mut h = harness(420.0, 320.0, 1.0, marked_area);
+    let about = copy(&h.state().l10n, "w-about").as_str().to_owned();
+    let press = |h: &mut Harness<'static, State>, at| {
+        click_at(h, at, egui::PointerButton::Primary);
+        h.state().text.clone()
+    };
+    assert_eq!(press(&mut h, egui::pos2(200.0, 200.0)), "closed");
+    assert_eq!(press(&mut h, MARK.center()), "open");
+    let row = h.get_by_label(&about).rect();
+    assert!(row.top() >= MARK.bottom(), "{row:?}");
+    assert!((row.left() - MARK.left()).abs() < 10.0, "{row:?}");
+    assert_eq!(press(&mut h, egui::pos2(380.0, 280.0)), "closed");
+    assert_eq!(press(&mut h, MARK.center()), "open");
+    h.hover_at(row.center());
+    h.run();
+    assert_eq!(h.state().text, "pointed 1");
+    assert_eq!(press(&mut h, row.center()), "pressed 1");
+    assert!(h.query_by_label(&about).is_none());
 }
 
 #[test]

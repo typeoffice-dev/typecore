@@ -95,8 +95,8 @@ pub use list_option::ListOption;
 pub use logo::{Logo, LogoError, rasterize_logo};
 pub use menu::{
     ContextItem, ContextRow, MenuAnswer, MenuItem, MenuKind, RowCheck, context_menu,
-    context_menu_answer, context_menu_items, light_submenu, list_heading, menu_frame, menu_heading,
-    menu_separator, why_disabled, why_disabled_with,
+    context_menu_answer, context_menu_at, context_menu_items, light_submenu, list_heading,
+    menu_frame, menu_heading, menu_separator, why_disabled, why_disabled_with,
 };
 pub use message::{MessageBar, MessageBarResponse, MessageKind};
 pub use outline::{Outline, OutlineAnswer, OutlineEntry, OutlinePlace, apply_outline};

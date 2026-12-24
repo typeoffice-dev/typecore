@@ -1,9 +1,10 @@
 //! The frames edit mode draws around layouts: a solid frame around the layout selected, with
 //! the band and the value of each of its gaps, a dashed one around the layout that holds the
 //! element selected or under the pointer, and a thinner one around each layout outside that. A
-//! frame's name tag says what the layout is, and a press on it selects the layout. An owner that
-//! shows every layout of the page has the others drawn as those outside it are, and the tag of each
-//! says what the tag of one selected does.
+//! frame's name tag says what the layout is, and a press on it selects the layout. The first two
+//! are marked with what they have no room for ([`crate::room_marks`]). An owner that shows every
+//! layout of the page has the others drawn as those outside it are, and the tag of each says what
+//! the tag of one selected does.
 //!
 //! Sizes are screen points at every zoom. The marks are drawn over the page's picture and read
 //! the layout the build placed: a frame costs a walk of the layouts around one element, or of the
@@ -21,6 +22,7 @@ use typecore_registry::box_edit::BoxForm;
 use crate::edit::{EditState, top_of};
 use crate::hit::{Answers, Target};
 use crate::place::PageLayout;
+use crate::room_marks::{self, RoomMark, RoomPressed};
 use crate::style::OverlayStyle;
 use crate::transform::PageTransform;
 
@@ -54,6 +56,10 @@ pub struct LayoutLabels {
     /// (「순서대로」).
     pub by_cell: String,
     pub in_order: String,
+    /// The label under an item laid out shorter than it is written (「줄어듦」), and what stands
+    /// before the length the items reach past a layout (「넘침」).
+    pub shrunk: String,
+    pub overflow: String,
     /// The unit a length is written in: `per_px` of it a page px, `symbol` after the value.
     pub symbol: String,
     pub per_px: f64,
@@ -81,6 +87,9 @@ pub struct LayoutMark {
     pub tag: Option<LayoutTag>,
     /// The gaps of the layout selected.
     pub gaps: Vec<GapMark>,
+    /// What the layout has no room for; nothing for the layouts around the one that holds the
+    /// element selected, and while a drag runs.
+    pub room: Vec<RoomMark>,
 }
 
 /// A layout's name tag: the box it is drawn in and its words.
@@ -154,10 +163,19 @@ impl LayoutLabels {
     /// layout selected says, and every tag where all layouts are shown.
     fn tag(&self, layout: &PageLayout, key: &NodeKey, details: bool) -> Option<String> {
         let kept = layout.layout(key)?;
-        Some(match (kept.group, details) {
-            (true, _) => self.named(kept.form, Some(&self.group)),
-            (false, false) => self.named(kept.form, None),
-            (false, true) => self.detailed(kept.form, layout.flow_gap(key), layout.by_cell(key)),
+        match kept.group || details {
+            true => self.tag_as(layout, key, kept.form),
+            false => Some(self.named(kept.form, None)),
+        }
+    }
+
+    /// The words the tag of the layout `key` of `layout` has while it is selected, were it of
+    /// `form`.
+    #[must_use]
+    pub fn tag_as(&self, layout: &PageLayout, key: &NodeKey, form: BoxForm) -> Option<String> {
+        Some(match layout.layout(key)?.group {
+            true => self.named(form, Some(&self.group)),
+            false => self.detailed(form, layout.flow_gap(key), layout.by_cell(key)),
         })
     }
 }
@@ -272,12 +290,18 @@ pub(crate) fn marks(
             Some(labels) if selected => gaps(layout, &key, labels, t),
             _ => Vec::new(),
         };
+        let near = standing > LayoutStanding::Outer && edit.drag.is_none();
+        let room = match labels {
+            Some(labels) if near => room_marks::of(layout, &key, labels, t, painter),
+            _ => Vec::new(),
+        };
         marks.push(LayoutMark {
             key,
             standing,
             frame,
             tag,
             gaps,
+            room,
         });
     }
     marks
@@ -365,7 +389,7 @@ fn gaps(
 }
 
 /// The size of `text` set in one line of `size` points.
-fn measured(painter: &Painter, text: &str, size: f32) -> Vec2 {
+pub(crate) fn measured(painter: &Painter, text: &str, size: f32) -> Vec2 {
     painter
         .layout_no_wrap(
             text.to_string(),
@@ -383,6 +407,29 @@ pub(crate) fn tag_at(marks: &[LayoutMark], p: Pos2) -> Option<&NodeKey> {
         .rev()
         .find(|m| m.tag.as_ref().is_some_and(|t| t.rect.contains(p)))
         .map(|m| &m.key)
+}
+
+/// What a press at a point finds of the marks of the layouts.
+pub(crate) enum Marked {
+    /// The name tag of a layout.
+    Tag(NodeKey),
+    /// The mark of what a layout has no room for.
+    Room(RoomPressed),
+}
+
+impl Marked {
+    /// What of `marks` the screen point `p` is on: a name tag before the rest.
+    pub(crate) fn at(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
+        tag_at(marks, p)
+            .map(|key| Marked::Tag(key.clone()))
+            .or_else(|| room_marks::at(marks, p).map(Marked::Room))
+    }
+
+    /// Whether the screen point `p` is on one of `marks` that stands outside its layout, or on
+    /// the way to it.
+    pub(crate) fn holds(marks: &[LayoutMark], p: Pos2) -> bool {
+        tag_at(marks, p).is_some() || room_marks::near(marks, p)
+    }
 }
 
 /// Draws `marks` in `style`, the outermost first.
@@ -415,6 +462,9 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
         if let Some(tag) = &mark.tag {
             paint_tag(tag, r, painter, style);
         }
+    }
+    for mark in marks.iter().rev() {
+        room_marks::paint(&mark.room, painter, style);
     }
 }
 
@@ -568,6 +618,8 @@ mod tests {
             gap: String::new(),
             by_cell: String::new(),
             in_order: String::new(),
+            shrunk: String::new(),
+            overflow: String::new(),
             symbol: String::new(),
             per_px: 0.5,
         };

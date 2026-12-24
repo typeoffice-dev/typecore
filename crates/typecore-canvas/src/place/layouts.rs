@@ -1,6 +1,6 @@
 //! The layouts of a page a person can select, read off the page's laid-out tree: which keys
-//! name one, the layouts around an element, the one at a place where no element is, and the
-//! frame and the gaps one selected is drawn with.
+//! name one, the layouts around an element, the one at a place where no element is, the frame
+//! and the gaps one selected is drawn with, and what one has no room for.
 //!
 //! A layout written as a group is an element of the page's picture. Any other is seen through:
 //! the page draws nothing for it, so it takes a key of its own from the product and a press on
@@ -33,6 +33,27 @@ pub struct Gap {
     /// The band between them, or the part both cover where they overlap.
     pub area: Rect,
     pub overlaps: bool,
+}
+
+/// How far the items of a layout reach past its room along an axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Past {
+    pub axis: Axis,
+    /// How far past both of its ends together, page px.
+    pub length: f64,
+    /// What they cover past the end they reach farther past, page px.
+    pub area: Rect,
+}
+
+/// An item its layout laid out shorter along its flow than it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shortened {
+    pub key: NodeKey,
+    /// The length it is written at and the one it was laid out at, page px.
+    pub written: f64,
+    pub laid: f64,
+    /// Its frame on the page, page px.
+    pub frame: Rect,
 }
 
 impl PageLayout {
@@ -70,17 +91,53 @@ impl PageLayout {
     /// is never listed.
     #[must_use]
     pub fn shrunk_in(&self, container: &PlanKey) -> Vec<Shrunk<PlanKey>> {
-        let arrangement = self.laid.nodes.get(container).map(|n| &n.arrangement);
-        let Some(Arrangement::Flex { axis, .. }) = arrangement else {
+        self.laid.shrunk_in(container)
+    }
+
+    /// The items of the layout `key` a person can select that it laid out shorter along its flow
+    /// than they are written ([`PageLayout::shrunk_in`]), in their order.
+    #[must_use]
+    pub fn shortened(&self, key: &NodeKey) -> Vec<Shortened> {
+        let shrunk = self.plan(key).map(|plan| self.shrunk_in(plan));
+        let shrunk = shrunk.unwrap_or_default().into_iter();
+        shrunk
+            .filter_map(|item| {
+                Some(Shortened {
+                    key: self.element(&item.key)?.clone(),
+                    written: item.authored as f64 / EMU_PER_PX,
+                    laid: item.laid as f64 / EMU_PER_PX,
+                    frame: self.frame(&item.key)?,
+                })
+            })
+            .collect()
+    }
+
+    /// How far the items of the layout `key` reach past the room inside its padding, across
+    /// first; nothing for an axis along which they stay within it. What they cover is no wider
+    /// the other way than the layout is drawn ([`PageLayout::shown_frame`]).
+    #[must_use]
+    pub fn past(&self, key: &NodeKey) -> Vec<Past> {
+        let (Some(plan), Some(shown)) = (self.plan(key), self.shown_frame(key)) else {
             return Vec::new();
         };
-        let mut shrunk = self.laid.shrunk();
-        shrunk.retain(|item| {
-            let node = self.laid.nodes.get(&item.key);
-            item.axis == *axis
-                && node.is_some_and(|n| n.in_flow && n.parent.as_ref() == Some(container))
+        let within = |at: &mut f64, length: &mut f64, from: f64, size: f64| {
+            let end = (*at + *length).min(from + size);
+            *at = at.max(from);
+            *length = (end - *at).max(0.0);
+        };
+        let past = self.laid.overflow(plan).into_iter().map(|over| {
+            let mut area = rect(&over.area);
+            match over.axis {
+                Axis::Row => within(&mut area.y, &mut area.height, shown.y, shown.height),
+                Axis::Column => within(&mut area.x, &mut area.width, shown.x, shown.width),
+            }
+            Past {
+                axis: over.axis,
+                length: over.length as f64 / EMU_PER_PX,
+                area,
+            }
         });
-        shrunk
+        past.collect()
     }
 
     /// The layout `key` names; `None` for the key of any other element.

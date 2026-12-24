@@ -228,6 +228,18 @@ impl PartPlan {
         matches!(node.kind, NodeKind::Container(_)).then_some(node)
     }
 
+    /// Where a module writes the `Box` keyed `key`; `None` for the root and for a `Box` a library
+    /// component makes, whose elements stand where the component is called.
+    #[must_use]
+    pub fn written_box(&self, key: &PlanKey) -> Option<&Site> {
+        self.boxes.get(key).filter(|site| {
+            let steps = site.element.as_ref().map(|e| &e.path.0);
+            steps
+                .and_then(|steps| steps.last())
+                .is_some_and(|step| step.component == BOX)
+        })
+    }
+
     /// Where the node `node` of the layout tree is drawn in the part's shape tree: an element,
     /// or a `Box` written as a group. `None` for a `Box` nothing is drawn for.
     #[must_use]

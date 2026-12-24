@@ -44,12 +44,18 @@ pub enum PreviewedLayout {
     Made { frame: PageRect, tag: String },
     /// One the command takes apart.
     TakenApart(NodeKey),
+    /// One the command keeps: its frame as it would be, page px, and the words of its name tag.
+    Kept {
+        key: NodeKey,
+        frame: PageRect,
+        tag: String,
+    },
 }
 
 /// What is drawn of a preview, on the screen.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PreviewMarks {
-    /// The frame of the layout it makes and its name tag.
+    /// The frame of the layout it makes or keeps and its name tag.
     pub made: Option<(Rect, LayoutTag)>,
     /// The boxes of the elements that move, where they stand now.
     pub from: Vec<[Pos2; 4]>,
@@ -82,6 +88,32 @@ fn words_at(about: Rect, tag: Option<Rect>, size: egui::Vec2, clip: Rect) -> Pos
     pos2(x, y)
 }
 
+/// The box the words `lines` stand in for what covers `about` ([`words_at`]).
+pub(crate) fn words_rect(
+    painter: &Painter,
+    about: Rect,
+    tag: Option<Rect>,
+    lines: &[String],
+    style: &OverlayStyle,
+) -> Rect {
+    let clip = painter.clip_rect();
+    let galley = laid_out(
+        painter,
+        lines,
+        clip.width() - drag_tip::PADDING.x * 2.0,
+        style,
+    );
+    let size = galley.size() + drag_tip::PADDING * 2.0;
+    Rect::from_min_size(words_at(about, tag, size, clip), size)
+}
+
+/// Draws the words `lines` in their box `rect` ([`words_rect`]).
+pub(crate) fn paint_words(painter: &Painter, rect: Rect, lines: &[String], style: &OverlayStyle) {
+    let width = painter.clip_rect().width() - drag_tip::PADDING.x * 2.0;
+    let galley = laid_out(painter, lines, width, style);
+    drag_tip::paint_box(painter, rect, galley, style);
+}
+
 /// The words `lines` laid out, the first in the size of a tip and the others smaller and
 /// quieter, no wider than `width`.
 fn laid_out(painter: &Painter, lines: &[String], width: f32, style: &OverlayStyle) -> Arc<Galley> {
@@ -107,16 +139,18 @@ fn laid_out(painter: &Painter, lines: &[String], width: f32, style: &OverlayStyl
 pub(crate) fn marks(
     preview: &LayoutPreview,
     slide: &dyn Answers,
-    layouts: &mut [LayoutMark],
+    layouts: &mut Vec<LayoutMark>,
     t: &PageTransform,
     painter: &Painter,
     style: &OverlayStyle,
 ) -> PreviewMarks {
     let screen = |p: Point| t.to_screen(p.x, p.y);
-    let clip = painter.clip_rect();
     let mut about = Rect::NOTHING;
+    if let PreviewedLayout::Kept { key, .. } = &preview.layout {
+        layouts.retain(|mark| mark.key != *key);
+    }
     let made = match &preview.layout {
-        PreviewedLayout::Made { frame, tag } => {
+        PreviewedLayout::Made { frame, tag } | PreviewedLayout::Kept { frame, tag, .. } => {
             let frame = t.rect_to_screen(*frame);
             about = frame;
             Some((
@@ -128,6 +162,7 @@ pub(crate) fn marks(
     };
     for mark in layouts {
         mark.gaps.clear();
+        mark.room.clear();
         let own = matches!(&preview.layout, PreviewedLayout::TakenApart(key) if mark.key == *key);
         if own {
             about = mark.frame;
@@ -151,11 +186,8 @@ pub(crate) fn marks(
         .collect();
     let about = about.union(around(to.iter()));
     let words = (!preview.words.is_empty() && about.is_positive()).then(|| {
-        let width = clip.width() - drag_tip::PADDING.x * 2.0;
-        let galley = laid_out(painter, &preview.words, width, style);
-        let size = galley.size() + drag_tip::PADDING * 2.0;
         let tag = made.as_ref().map(|(_, tag)| tag.rect);
-        let rect = Rect::from_min_size(words_at(about, tag, size, clip), size);
+        let rect = words_rect(painter, about, tag, &preview.words, style);
         (rect, preview.words.clone())
     });
     PreviewMarks {
@@ -185,9 +217,7 @@ pub(crate) fn paint(marks: &PreviewMarks, painter: &Painter, style: &OverlayStyl
         ));
     }
     if let Some((rect, lines)) = &marks.words {
-        let width = painter.clip_rect().width() - drag_tip::PADDING.x * 2.0;
-        let galley = laid_out(painter, lines, width, style);
-        drag_tip::paint_box(painter, *rect, galley, style);
+        paint_words(painter, *rect, lines, style);
     }
 }
 

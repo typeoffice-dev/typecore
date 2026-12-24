@@ -18,7 +18,7 @@ use typecore_units::{DEFAULT_DPI, EMU_PER_INCH};
 
 mod layouts;
 
-pub use layouts::{Gap, KeyedLayout};
+pub use layouts::{Gap, KeyedLayout, Past, Shortened};
 
 /// EMU in a page px.
 const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;
@@ -205,30 +205,7 @@ impl PageLayout {
     /// is taken out of the layout.
     #[must_use]
     pub fn drop_area(&self, container: &PlanKey) -> Option<Rect> {
-        let frame = rect(self.laid.frames.get(container)?);
-        let slide = rect(self.laid.frames.get(&self.laid.root)?);
-        let node = self.laid.nodes.get(container)?;
-        let Some(items) = node
-            .children
-            .iter()
-            .filter(|c| self.laid.nodes.get(*c).is_some_and(|n| n.in_flow))
-            .filter_map(|c| self.laid.frames.get(c))
-            .map(rect)
-            .reduce(Rect::union)
-        else {
-            return Some(frame);
-        };
-        let wide = frame.x == slide.x && frame.width == slide.width;
-        let tall = frame.y == slide.y && frame.height == slide.height;
-        let (x, width) = match wide {
-            true => (items.x, items.width),
-            false => (frame.x, frame.width),
-        };
-        let (y, height) = match tall {
-            true => (items.y, items.height),
-            false => (frame.y, frame.height),
-        };
-        Some(Rect::new(x, y, width, height))
+        self.laid.seen(container).as_ref().map(rect)
     }
 
     /// What a drop at the page point `at` into `container` would do, the dragged layout nodes

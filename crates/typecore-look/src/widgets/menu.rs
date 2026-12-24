@@ -3,11 +3,12 @@
 
 use std::mem;
 
-use egui::containers::menu::{MenuConfig, SubMenu};
+use egui::containers::menu::{MenuConfig, SubMenu, menu_style};
 use egui::style::StyleModifier;
 use egui::{
-    Color32, CornerRadius, FontFamily, FontId, Frame, Label, Popup, Rect, RectAlign, Response,
-    Role, Sense, Stroke, Tooltip, Ui, Widget, WidgetInfo, pos2, vec2,
+    Align, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Label, Layout, Popup, PopupKind,
+    Rect, RectAlign, Response, Role, Sense, SetOpenCommand, Stroke, Tooltip, Ui, Widget,
+    WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
@@ -348,6 +349,28 @@ pub fn context_menu_answer<R: Copy>(
         .frame(frame)
         .show(|ui| menu_entries(look, ui, items));
     shown.map(|shown| shown.inner).unwrap_or_default()
+}
+
+/// [`context_menu_answer`] for something the app draws itself on the layer of `ui`, which is no
+/// widget: the menu `id` stands under the box `at` on the screen, or over it where there is no
+/// room under it. It opens in a frame told so by `opens` and closes as every menu does; none
+/// while it is closed.
+pub fn context_menu_at<R: Copy>(
+    look: &Look,
+    ui: &Ui,
+    id: Id,
+    at: Rect,
+    opens: bool,
+    items: &[ContextItem<R>],
+) -> Option<MenuAnswer<R>> {
+    let shown = Popup::new(id, ui.ctx().clone(), at, ui.layer_id())
+        .kind(PopupKind::Menu)
+        .layout(Layout::top_down_justified(Align::Min))
+        .style(menu_style)
+        .frame(menu_frame(MenuKind::Light, colors(ui)))
+        .open_memory(opens.then_some(SetOpenCommand::Bool(true)))
+        .show(|ui| menu_entries(look, ui, items))?;
+    Some(shown.inner)
 }
 
 /// Draws `items` as the rows of the menu `ui` stands in, and answers what is done with them.

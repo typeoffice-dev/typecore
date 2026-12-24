@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
 
-pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Shrunk};
+pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Overflow, Shrunk, TOLD};
 pub use spacing::{GapBand, Spacing};
 pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};

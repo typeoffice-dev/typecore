@@ -104,6 +104,7 @@ pub trait BatchSink {
 pub const HOLDING: &[Code] = &[
     Code::LayoutOverflow,
     Code::LayoutOverlap,
+    Code::LayoutItemsOverflow,
     Code::TranslationMissing,
 ];
 

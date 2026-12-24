@@ -166,6 +166,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
             "MenuAnswer",
             "RowCheck",
             "context_menu_answer",
+            "context_menu_at",
         ],
         mockup: ".dropmenu of 「리본과 창 · 도형 바로 가기 메뉴」: mi rows, hr lines and the › rows that open a submenu",
     },

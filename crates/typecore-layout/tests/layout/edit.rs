@@ -1,8 +1,9 @@
 //! What an editor asks of a laid-out tree while dragging: the container under the pointer,
 //! the place among its children, the node an inset is measured from, the grid cell, the
-//! smallest size an item's words allow, and the items laid out smaller than authored.
+//! smallest size an item's words allow, the items laid out smaller than authored and how far
+//! they reach past their layout.
 
-use typecore_layout::{Arrangement, Axis, Insertion, NodeKind, Shrunk};
+use typecore_layout::{Arrangement, Axis, Insertion, NodeKind, Overflow, Shrunk, TOLD};
 
 use super::*;
 
@@ -416,6 +417,152 @@ fn what_a_box_states_against_its_own_width_does_not_shrink_it() {
     let laid = with(padded, 24.0);
     assert_eq!(laid.nodes["a"].authored.0, Some((6.0 * CM) as i64));
     assert!(laid.shrunk().is_empty());
+}
+
+/// Boxes that do not shrink reach past the row they stand in: how far, and what they cover
+/// past the end they reach farther past, inside the row's padding and on both axes.
+#[test]
+fn what_reaches_past_the_room_of_its_layout_is_told() {
+    let rigid = |style: Style, n: usize, room: f32| {
+        let mut row = row(style, n, 5.0 * CM, room);
+        if let NodeKind::Container(children) = &mut row.kind {
+            children.iter_mut().for_each(|c| c.style.flex_shrink = 0.0);
+        }
+        row
+    };
+    let over = |row: &Node| {
+        let laid = layout(row, (None, None), no_leaves).unwrap();
+        let told = |o: Overflow| {
+            let cm = |v: i64| v as f32 / CM;
+            let area = [o.area.x, o.area.y, o.area.cx, o.area.cy].map(cm);
+            (o.axis, cm(o.length), area)
+        };
+        laid.overflow(&"row")
+            .into_iter()
+            .map(told)
+            .collect::<Vec<_>>()
+    };
+    // Three 5 cm boxes with 1 cm gaps are 17 cm long.
+    assert!(over(&rigid(Style::default(), 3, 17.0 * CM)).is_empty());
+    assert_eq!(
+        over(&rigid(Style::default(), 3, 12.0 * CM)),
+        [(Axis::Row, 5.0, [12.0, 0.0, 5.0, 2.0])]
+    );
+    let from_the_end = Style {
+        justify_content: JustifyContent::FLEX_END,
+        ..Style::default()
+    };
+    assert_eq!(
+        over(&rigid(from_the_end, 3, 12.0 * CM)),
+        [(Axis::Row, 5.0, [-5.0, 0.0, 5.0, 2.0])]
+    );
+    let from_the_middle = Style {
+        justify_content: JustifyContent::CENTER,
+        ..Style::default()
+    };
+    assert_eq!(
+        over(&rigid(from_the_middle, 3, 12.0 * CM)),
+        [(Axis::Row, 5.0, [12.0, 0.0, 2.5, 2.0])]
+    );
+    let padded = Style {
+        padding: Rect {
+            left: length(CM),
+            right: length(CM),
+            top: length(0.75 * CM),
+            bottom: length(0.75 * CM),
+        },
+        ..Style::default()
+    };
+    // The room is 10 cm by 0.5 cm, and the boxes are 1 cm tall.
+    assert_eq!(
+        over(&rigid(padded, 3, 12.0 * CM)),
+        [
+            (Axis::Row, 7.0, [11.0, 0.75, 7.0, 0.5]),
+            (Axis::Column, 0.5, [1.0, 1.25, 10.0, 0.5]),
+        ]
+    );
+    // A box is told by a length a person reads, and one its flow does not place never is.
+    let mut nearly = rigid(Style::default(), 3, 17.0 * CM - TOLD as f32 + 1.0);
+    assert!(over(&nearly).is_empty());
+    nearly.style.size.width = length(17.0 * CM - TOLD as f32);
+    assert_eq!(over(&nearly).len(), 1);
+    if let NodeKind::Container(children) = &mut nearly.kind {
+        children[2].style.position = Position::Absolute;
+    }
+    assert!(over(&nearly).is_empty());
+}
+
+/// Of one layout, only what its own flow made shorter is listed: not what a layout inside it
+/// holds, and not what is written longer the other way.
+#[test]
+fn a_layout_over_all_of_the_page_is_seen_as_its_items() {
+    // A row in a column that is the page is as wide as the page, and as tall as its boxes.
+    let page = |style: Style, n: usize| {
+        LayoutNode::container(
+            "page",
+            Style {
+                display: Display::Flex,
+                flex_direction: FlexDirection::Column,
+                ..sized(20.0 * CM, 10.0 * CM)
+            },
+            vec![LayoutNode::container(
+                "row",
+                Style {
+                    display: Display::Flex,
+                    ..style
+                },
+                ["a", "b"][..n]
+                    .iter()
+                    .map(|k| boxed(k, sized(5.0 * CM, CM)))
+                    .collect(),
+            )],
+        )
+    };
+    let seen = |style: Style, n: usize| {
+        let laid = layout(&page(style, n), (None, None), no_leaves).unwrap();
+        let seen = laid.seen(&"row").unwrap();
+        [seen.x, seen.y, seen.cx, seen.cy].map(|v| v as f32 / CM)
+    };
+    let in_the_middle = Style {
+        justify_content: JustifyContent::CENTER,
+        ..Style::default()
+    };
+    assert_eq!(seen(in_the_middle, 2), [5.0, 0.0, 10.0, 1.0]);
+    // One that states its size, or holds nothing, is seen as large as it is.
+    assert_eq!(seen(sized(12.0 * CM, 3.0 * CM), 2), [0.0, 0.0, 12.0, 3.0]);
+    assert_eq!(seen(Style::default(), 0), [0.0, 0.0, 20.0, 0.0]);
+}
+
+#[test]
+fn a_layout_lists_the_items_its_own_flow_shrank() {
+    // It gives room below the width of what it holds.
+    let narrows = Style {
+        min_size: Size {
+            width: length(0.0),
+            height: auto(),
+        },
+        ..Style::default()
+    };
+    let mut inner = row(narrows, 2, 5.0 * CM, 8.0 * CM);
+    inner.key = "inner";
+    if let NodeKind::Container(children) = &mut inner.kind {
+        children[0].key = "x";
+        children[1].key = "y";
+    }
+    let mut outer = row(Style::default(), 3, 5.0 * CM, 24.0 * CM);
+    if let NodeKind::Container(children) = &mut outer.kind {
+        children.push(inner);
+    }
+    let laid = layout(&outer, (None, None), no_leaves).unwrap();
+    let keys = |container: &'static str| -> Vec<&str> {
+        let shrunk = laid.shrunk_in(&container);
+        shrunk.iter().map(|s| s.key).collect()
+    };
+    // 5, 5, 5 and 8 cm with 1 cm gaps are 26 cm in 24 cm.
+    assert_eq!(keys("row"), ["a", "b", "c", "inner"]);
+    assert_eq!(keys("inner"), ["x", "y"]);
+    assert!(keys("a").is_empty());
+    assert_eq!(laid.shrunk().len(), 6);
 }
 
 /// A row of text boxes with too little room: each stops at the width its words take with no

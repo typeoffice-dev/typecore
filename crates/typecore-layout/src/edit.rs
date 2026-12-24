@@ -19,6 +19,11 @@ use taffy::{
 use crate::spacing::lines;
 use crate::{Entry, Frame, GridTracks, Laid, LayoutError, LeafSize, MeasureConstraint, Spacing};
 
+/// The least length by which an item is told to be smaller than it is written or to reach past
+/// its layout, in EMU: half a hundredth of an inch, which reads as a hundredth in either unit a
+/// length is written in. What rounding leaves between two frames is far shorter.
+pub const TOLD: i64 = 4_572;
+
 /// How a node arranges its children.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arrangement {
@@ -132,6 +137,16 @@ pub struct Shrunk<K> {
     pub authored: i64,
     /// The length it was laid out at.
     pub laid: i64,
+}
+
+/// How far the items of a layout reach past its room along one axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Overflow {
+    pub axis: Axis,
+    /// How far they reach past its two ends together, in whole EMU.
+    pub length: i64,
+    /// What lies past the end they reach farther past, as long the other way as the room.
+    pub area: Frame,
 }
 
 /// Every node's place in the tree, from the flattened entries, the spacing each container was
@@ -522,32 +537,127 @@ impl<K: Ord + Clone> Laid<K> {
 
     /// Every node laid out smaller than the width or height its style states, in key order,
     /// width first. A node whose size is not a length (`auto`, an equal share, a percent)
-    /// states none and is never listed.
+    /// states none and is never listed, and neither is one smaller by less than [`TOLD`].
     #[must_use]
     pub fn shrunk(&self) -> Vec<Shrunk<K>> {
-        let mut out = Vec::new();
-        for (key, node) in &self.nodes {
-            let Some(frame) = self.frames.get(key) else {
-                continue;
-            };
-            for (axis, authored, laid) in [
-                (Axis::Row, node.authored.0, frame.cx),
-                (Axis::Column, node.authored.1, frame.cy),
-            ] {
-                // A length taffy holds in `f32` is exact to one EMU at the lengths a slide uses.
-                if let Some(authored) = authored
-                    && laid < authored - 1
-                {
-                    out.push(Shrunk {
-                        key: key.clone(),
-                        axis,
-                        authored,
-                        laid,
-                    });
-                }
+        let keys = self.nodes.keys();
+        keys.flat_map(|key| {
+            [Axis::Row, Axis::Column]
+                .into_iter()
+                .filter_map(|axis| self.shrunk_along(key, axis))
+        })
+        .collect()
+    }
+
+    /// The items of the flex container `container` its flow laid out shorter along itself than
+    /// their styles state, in the order they are written; none for any other container.
+    #[must_use]
+    pub fn shrunk_in(&self, container: &K) -> Vec<Shrunk<K>> {
+        let Some((node, axis)) = self.nodes.get(container).and_then(|n| match n.arrangement {
+            Arrangement::Flex { axis, .. } => Some((n, axis)),
+            _ => None,
+        }) else {
+            return Vec::new();
+        };
+        self.placed_in(node)
+            .filter_map(|key| self.shrunk_along(key, axis))
+            .collect()
+    }
+
+    /// How much shorter along `axis` the node `key` was laid out than its style states.
+    fn shrunk_along(&self, key: &K, axis: Axis) -> Option<Shrunk<K>> {
+        let (node, frame) = (self.nodes.get(key)?, self.frames.get(key)?);
+        let authored = match axis {
+            Axis::Row => node.authored.0,
+            Axis::Column => node.authored.1,
+        }?;
+        let (from, to) = frame.span(axis);
+        let laid = to - from;
+        (authored - laid >= TOLD).then(|| Shrunk {
+            key: key.clone(),
+            axis,
+            authored,
+            laid,
+        })
+    }
+
+    /// The children of `node` its flow places.
+    fn placed_in<'a>(&'a self, node: &'a LaidNode<K>) -> impl Iterator<Item = &'a K> {
+        let in_flow = |key: &&K| self.nodes.get(*key).is_some_and(|n| n.in_flow);
+        node.children.iter().filter(in_flow)
+    }
+
+    /// The frame `container` is seen in: its own, save along an axis it spans the whole root on,
+    /// where it is seen only as the items it places and is as long as they reach (as its own
+    /// frame while it places none).
+    #[must_use]
+    pub fn seen(&self, container: &K) -> Option<Frame> {
+        let frame = self.frames.get(container)?;
+        let root = self.frames.get(&self.root)?;
+        let items = self.placed_in(self.nodes.get(container)?);
+        let items: Vec<&Frame> = items.filter_map(|key| self.frames.get(key)).collect();
+        let along = |axis: Axis| {
+            let own = frame.span(axis);
+            let spans = || items.iter().map(|item| item.span(axis));
+            let from = spans().map(|(from, _)| from).min();
+            let to = spans().map(|(_, to)| to).max();
+            match from.zip(to) {
+                Some(reach) if own == root.span(axis) => reach,
+                _ => own,
             }
-        }
-        out
+        };
+        let ((left, right), (top, bottom)) = (along(Axis::Row), along(Axis::Column));
+        Some(Frame {
+            x: left,
+            y: top,
+            cx: right - left,
+            cy: bottom - top,
+        })
+    }
+
+    /// How far the items `container` places reach past the room inside its padding, across
+    /// first; nothing for an axis along which they stay within it, or pass it by less than
+    /// [`TOLD`].
+    #[must_use]
+    pub fn overflow(&self, container: &K) -> Vec<Overflow> {
+        let (Some(node), Some(room)) = (self.nodes.get(container), self.content(container)) else {
+            return Vec::new();
+        };
+        let items: Vec<&Frame> = self
+            .placed_in(node)
+            .filter_map(|key| self.frames.get(key))
+            .collect();
+        let past = |axis: Axis| {
+            let (from, to) = room.span(axis);
+            let spans = || items.iter().map(|frame| frame.span(axis));
+            let start = spans().map(|(start, _)| start).min()?;
+            let end = spans().map(|(_, end)| end).max()?;
+            let (before, after) = ((from - start).max(0), (end - to).max(0));
+            let (at, reach) = match before > after {
+                true => (start, before),
+                false => (to, after),
+            };
+            (before + after >= TOLD).then(|| Overflow {
+                axis,
+                length: before + after,
+                area: match axis {
+                    Axis::Row => Frame {
+                        x: at,
+                        cx: reach,
+                        ..room
+                    },
+                    Axis::Column => Frame {
+                        y: at,
+                        cy: reach,
+                        ..room
+                    },
+                },
+            })
+        };
+        [Axis::Row, Axis::Column]
+            .into_iter()
+            .filter_map(past)
+            .collect()
     }
 }
 

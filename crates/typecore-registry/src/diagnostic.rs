@@ -212,6 +212,8 @@ codes! {
     LayoutOverflow = "layout-overflow", Warning, Layout, false, core;
     LayoutOffSlide = "layout-off-slide", Error, Layout, false, slides;
     LayoutOverlap = "layout-overlap", Warning, Layout, false, core;
+    LayoutItemsOverflow = "layout-items-overflow", Warning, Layout, false, core;
+    LayoutItemsShrunk = "layout-items-shrunk", Info, Layout, false, core;
     FontSubstituted = "font-substituted", Warning, Layout, false, core;
     Density = "density", Warning, Composition, false, core;
     StyleDivergent = "style-divergent", Warning, Style, false, core;
