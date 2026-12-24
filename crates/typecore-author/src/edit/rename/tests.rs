@@ -86,3 +86,16 @@ fn a_rename_that_would_capture_or_be_captured_is_refused() {
     let shape = SLIDE.find("<Shape").unwrap() + 1;
     assert!(rename(&m, "slides/a.tsx", shape, "Box").is_err());
 }
+
+#[test]
+fn a_module_exports_its_own_bindings_and_what_it_exports_again() {
+    let module = "import { Mark } from \"./Mark\";\nexport { Card } from \"./Card\";\nexport { Mark as Sign };\nexport const Tile = 1;\nexport function Row() {}\nconst Own = 2;\n";
+    let holds = |name: &str| exports("components/index.ts", module, name).unwrap();
+    for name in ["Card", "Sign", "Tile", "Row"] {
+        assert!(holds(name), "{name}");
+    }
+    for name in ["Mark", "Own", "Absent"] {
+        assert!(!holds(name), "{name}");
+    }
+    assert!(exports("a.ts", "export {", "Card").is_err());
+}

@@ -38,13 +38,13 @@ use crate::work::parsing;
 pub use arrays::{array_add, array_items, array_move, array_remove};
 pub use children::{insert_child, is_child, move_element, move_written, written_children};
 pub use component::{Checked, DesignParam, DesignParts, design_parts, make_component};
-pub use imports::{import_name, relative_specifier};
+pub use imports::{import_component, import_name, relative_specifier};
 pub use items::{ListItem, items_written};
 pub use json::{JsonStep, JsonText, json_path};
 pub use key::{ElementKey, ensure_element_key};
 pub use rename::{
-    Occurrence, OccurrenceKind, exported_at, imported_specifiers, references, references_among,
-    rename,
+    Occurrence, OccurrenceKind, exported_at, exports, imported_specifiers, references,
+    references_among, rename,
 };
 pub use variable::{
     NewVariable, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta, format_date,

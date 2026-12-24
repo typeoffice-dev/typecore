@@ -2,8 +2,10 @@
 //! import line after the module's last.
 
 use oxc::ast::ast::{ImportDeclarationSpecifier, Statement};
+use typecore_registry::ProductComponents;
 
 use super::{EditError, Patch, fail, parsed};
+use crate::sources::is_component_source;
 
 /// The specifier the module at document path `from` imports the module at `to` by: relative,
 /// with no extension (`./theme`, `../variables`).
@@ -50,6 +52,36 @@ pub fn import_name(
     specifier: &str,
     names_source: &dyn Fn(&str) -> bool,
 ) -> Result<Option<Patch>, EditError> {
+    import_from(path, source, name, specifier, names_source, names_source)
+}
+
+/// The patch that makes the module at `path` import the component `name` from the package of
+/// `components`, or none when it takes the component already: from the package, or from another
+/// of its entry points, each of which exports the same component under the types of its own
+/// form (an imported document takes its shapes from the entry whose types take the file's own
+/// numbers). A module that binds `name` to anything else answers an error.
+pub fn import_component(
+    path: &str,
+    source: &str,
+    name: &str,
+    components: &ProductComponents,
+) -> Result<Option<Patch>, EditError> {
+    let package = components.package;
+    import_from(path, source, name, package, &|s| s == package, &|s| {
+        is_component_source(components, s)
+    })
+}
+
+/// [`import_name`], where an import of `name` from any source `gives_it` accepts serves as it
+/// stands, and only an import of a source `names_source` accepts takes the name among its own.
+fn import_from(
+    path: &str,
+    source: &str,
+    name: &str,
+    specifier: &str,
+    names_source: &dyn Fn(&str) -> bool,
+    gives_it: &dyn Fn(&str) -> bool,
+) -> Result<Option<Patch>, EditError> {
     let (found, last_import, bound) = parsed(path, source, |program, semantic| {
         let mut found = None;
         let mut last = None;
@@ -58,7 +90,8 @@ pub fn import_name(
                 continue;
             };
             last = Some(i.span.end as usize);
-            if !names_source(&i.source.value) || i.import_kind.is_type() {
+            let joins = names_source(&i.source.value);
+            if i.import_kind.is_type() || !(joins || gives_it(&i.source.value)) {
                 continue;
             }
             let Some(specifiers) = &i.specifiers else {
@@ -73,7 +106,7 @@ pub fn import_name(
                     named_end = Some(s.span.end as usize);
                 }
             }
-            if let Some(end) = named_end {
+            if let Some(end) = named_end.filter(|_| joins) {
                 found = Some(Some(end));
             }
         }
@@ -166,5 +199,27 @@ mod tests {
         );
         assert!(line.starts_with("import { Slide } from \"@typeslides/components\";\nimport { brand } from \"./variables\";\n"), "{line}");
         assert!(import_name("a.tsx", other, "accent", "./variables", &same).is_err());
+    }
+
+    #[test]
+    fn a_name_another_source_gives_is_left_where_it_is() {
+        const PACKAGE: &str = "@test/components";
+        let module = "import { Page } from \"@test/components\";\nimport { Picture, Shape } from \"@test/components/primitives/shape\";\n\nexport default <Page />;\n";
+        let import = |source: &str, name: &str| {
+            import_from("a.tsx", source, name, PACKAGE, &|s| s == PACKAGE, &|s| {
+                s.starts_with(PACKAGE)
+            })
+        };
+        assert_eq!(import(module, "Shape").unwrap(), None);
+        // The other source need not give another name: the package's own import takes it.
+        let joined = apply(module, &[import(module, "Chart").unwrap().unwrap()]);
+        assert!(
+            joined.starts_with("import { Page, Chart } from \"@test/components\";\n"),
+            "{joined}"
+        );
+        // A type under the name is no component.
+        let typed = "import type { Shape } from \"@test/components/primitives/shape\";\nexport default 1;\n";
+        assert!(import(typed, "Shape").is_err());
+        assert!(import("const Shape = 1;\nexport default Shape;\n", "Shape").is_err());
     }
 }
