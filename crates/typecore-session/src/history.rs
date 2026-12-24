@@ -273,11 +273,21 @@ struct Run {
     deletes: bool,
 }
 
+/// Names a step of one history for as long as the history holds it: undone and made again, it
+/// keeps its name, and no later step is given it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StepId(u64);
+
 /// The undo and redo stacks.
 #[derive(Debug, Clone)]
 pub struct History {
     undo: Vec<Entry>,
     redo: Vec<Entry>,
+    /// The names of the undo and of the redo entries, each at its entry's place.
+    undo_ids: Vec<StepId>,
+    redo_ids: Vec<StepId>,
+    /// The name the next step gets.
+    next: u64,
     /// The typed run the top undo entry is open for.
     run: Option<Run>,
     /// Whether the last change of the stacks was an undo (true) or a redo (false); none after
@@ -300,6 +310,9 @@ impl History {
         History {
             undo: Vec::new(),
             redo: Vec::new(),
+            undo_ids: Vec::new(),
+            redo_ids: Vec::new(),
+            next: 0,
             run: None,
             taken: None,
             under: Vec::new(),
@@ -316,6 +329,7 @@ impl History {
             return;
         }
         self.redo.clear();
+        self.redo_ids.clear();
         self.push(entry);
         self.trim();
     }
@@ -327,10 +341,13 @@ impl History {
         self.under = back;
     }
 
-    /// Puts `entry` on the undo stack, with what takes back the changes it was made over.
+    /// Puts `entry` on the undo stack under a name of its own, with what takes back the changes it
+    /// was made over.
     fn push(&mut self, mut entry: Entry) {
         entry.changes.append(&mut self.under);
         self.undo.push(entry);
+        self.undo_ids.push(StepId(self.next));
+        self.next += 1;
     }
 
     /// Records the change that undoes one typed letter (or a deleted one): `typed` is the
@@ -623,6 +640,7 @@ impl History {
                     Vec::new()
                 };
                 self.redo.push(back);
+                self.redo_ids.extend(self.undo_ids.pop());
                 self.taken = Some(true);
                 Ok(Some((entry, reverse)))
             }
@@ -658,6 +676,7 @@ impl History {
                     Vec::new()
                 };
                 self.undo.push(back);
+                self.undo_ids.extend(self.redo_ids.pop());
                 self.taken = Some(false);
                 self.trim();
                 Ok(Some((entry, reverse)))
@@ -677,6 +696,8 @@ impl History {
         self.under.clear();
         self.undo.clear();
         self.redo.clear();
+        self.undo_ids.clear();
+        self.redo_ids.clear();
     }
 
     /// Sets the bytes the stacks may hold, dropping the oldest undo steps past it.
@@ -693,6 +714,12 @@ impl History {
     /// The undo entries, the latest last.
     pub fn entries(&self) -> &[Entry] {
         &self.undo
+    }
+
+    /// The names of the undo entries, the latest last: each at the place of its entry in
+    /// [`History::entries`].
+    pub fn steps(&self) -> &[StepId] {
+        &self.undo_ids
     }
 
     /// The steps undo and redo can take.
@@ -713,6 +740,7 @@ impl History {
             drop += 1;
         }
         self.undo.drain(..drop);
+        self.undo_ids.drain(..drop);
         if self.undo.is_empty() {
             self.run = None;
         }
@@ -925,6 +953,38 @@ mod tests {
         );
         let file = "a.tsx".into();
         assert_eq!(back(&history, 1, 1), Err(PartError::Overlap { file }));
+    }
+
+    #[test]
+    fn a_step_keeps_its_name_while_the_history_holds_it() {
+        let mut files = Sources::from_files(Files::from([("a.tsx".to_string(), "abc".into())]));
+        let mut history = History::default();
+        let letter = |at: usize, text: &str| {
+            Change::Patch(SourcePatch {
+                file: "a.tsx".into(),
+                range: at..at + 1,
+                text: text.into(),
+            })
+        };
+        step(&mut files, &mut history, letter(0, "A"));
+        step(&mut files, &mut history, letter(1, "B"));
+        let names = history.steps().to_vec();
+        assert_eq!(names.len(), 2);
+        assert_ne!(names[0], names[1]);
+        history.undo(&mut files).unwrap();
+        assert_eq!(history.steps(), &names[..1]);
+        history.redo(&mut files).unwrap();
+        assert_eq!(history.steps(), names);
+        // A step taken in the place of an undone one is another step.
+        history.undo(&mut files).unwrap();
+        step(&mut files, &mut history, letter(2, "C"));
+        assert_eq!(history.steps()[0], names[0]);
+        assert!(!names.contains(&history.steps()[1]));
+        // The oldest step goes with its name.
+        let latest = history.steps()[1];
+        history.set_limit(history.size() - 1);
+        assert_eq!(history.steps(), [latest]);
+        assert_eq!(history.entries().len(), 1);
     }
 
     #[test]

@@ -201,6 +201,7 @@ impl History {
             return;
         }
         self.redo.clear();
+        self.redo_ids.clear();
         let opens = steps
             .last()
             .filter(|step| step.typed)
