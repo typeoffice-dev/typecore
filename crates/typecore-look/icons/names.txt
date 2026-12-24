@@ -152,3 +152,4 @@ slide_link
 text_bullet_list_tree
 grid
 text_bullet_list_square
+color
