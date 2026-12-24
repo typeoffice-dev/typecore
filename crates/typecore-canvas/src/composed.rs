@@ -87,8 +87,8 @@ pub(crate) struct Unbuilt<'a> {
     /// The page's layout from the build drawn, which says whose text the build fits
     /// ([`PageLayout::refits`]): edited, it is fitted again as the build fits it.
     pub layout: Option<&'a PageLayout>,
-    /// The picture being cropped, as a drag shows it.
-    pub crop: Option<(NodeKey, CropShown)>,
+    /// The pictures cropped and not answered, as the drags left them.
+    pub crops: Vec<(NodeKey, CropShown)>,
     /// A picture drawn from other pixels.
     pub retouch: Option<&'a Retouched>,
     /// Elements another drawing stands in for.
@@ -99,7 +99,7 @@ impl Unbuilt<'_> {
     /// Whether the page is drawn as its build is.
     fn is_empty(&self) -> bool {
         self.wanted.is_empty()
-            && self.crop.is_none()
+            && self.crops.is_empty()
             && self.retouch.is_none()
             && self.stand_in.is_none()
     }
@@ -167,7 +167,7 @@ fn same_retouch(a: Option<&Retouched>, b: Option<&Retouched>) -> bool {
 struct Made<D> {
     base: Arc<D>,
     wanted: Vec<Wanted>,
-    crop: Option<(NodeKey, CropShown)>,
+    crops: Vec<(NodeKey, CropShown)>,
     retouch: Option<Retouched>,
     stand_in: Option<StandIn>,
     drawn: Arc<D>,
@@ -294,7 +294,7 @@ impl<D: PageDrawing> ComposedPage<D> {
         let Unbuilt {
             wanted,
             layout,
-            crop,
+            crops,
             retouch,
             stand_in,
         } = unbuilt;
@@ -310,7 +310,7 @@ impl<D: PageDrawing> ComposedPage<D> {
         if let Some(made) = &self.made
             && Arc::ptr_eq(&made.base, base)
             && made.wanted == wanted
-            && made.crop == crop
+            && made.crops == crops
             && same_retouch(made.retouch.as_ref(), retouch)
             && made.stand_in.as_ref() == stand_in
         {
@@ -328,7 +328,7 @@ impl<D: PageDrawing> ComposedPage<D> {
                 crop: None,
             })
             .collect();
-        if let Some((key, shown)) = &crop {
+        for (key, shown) in &crops {
             composing.push(Composing {
                 key: key.as_str(),
                 cell: None,
@@ -399,7 +399,7 @@ impl<D: PageDrawing> ComposedPage<D> {
         self.made = Some(Made {
             base: Arc::clone(base),
             wanted,
-            crop,
+            crops,
             retouch: retouch.cloned(),
             stand_in: stand_in.cloned(),
             drawn: Arc::clone(&drawn),

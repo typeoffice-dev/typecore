@@ -1841,7 +1841,7 @@ where
         let unbuilt = Unbuilt {
             wanted: wanted(&state.edit),
             layout: self.layout,
-            crop: state.edit.crop_drawn(&**base),
+            crops: state.edit.crop_drawn(&**base),
             retouch: state.edit.retouched.as_ref(),
             stand_in: state.edit.stand_in.as_ref(),
         };

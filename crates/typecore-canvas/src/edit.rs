@@ -319,9 +319,9 @@ pub struct EditState {
     /// The picture a place is asked of ([`EditState::start_pick`]): the next press answers it
     /// instead of selecting, while that picture alone is selected.
     pub picking: Option<NodeKey>,
-    /// The picture crop mode was started on ([`EditState::start_crop`]), kept past the mode's
-    /// end until the build holds what it left.
-    pub cropping: Option<Cropping>,
+    /// The pictures crop mode was started on ([`EditState::start_crop`]), the one it is on last:
+    /// each is kept past the mode's end until the build holds what it left.
+    pub cropping: Vec<Cropping>,
     /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
     /// answered at the next draw.
     pub asked: Option<Asked>,

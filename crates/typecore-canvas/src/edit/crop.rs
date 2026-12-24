@@ -11,9 +11,9 @@
 //!
 //! What a drag would leave is drawn in place of the build's frame and crop
 //! ([`EditState::crop_drawn`]), from its first step until the build of the edit is shown
-//! ([`EditState::settle_crop`]). One edit is out at a time, since its owner writes a frame
-//! against the one it holds: what later drags leave meanwhile is asked for, as one edit, once
-//! the first is answered.
+//! ([`EditState::settle_crop`]). A picture has one edit out at a time, since its owner writes a
+//! frame against the one it holds: what later drags leave meanwhile is asked for, as one edit,
+//! once the first is answered, with crop mode on another picture by then too.
 //!
 //! One step of a drag is a few sums and the picture drawn again alone; the document, its build
 //! and the other elements are not touched.
@@ -85,6 +85,17 @@ pub struct Cropping {
 }
 
 impl Cropping {
+    /// Crop mode just started on the picture `key`.
+    fn of(key: NodeKey) -> Self {
+        Cropping {
+            key,
+            dragged: None,
+            left: None,
+            asked: None,
+            ended: false,
+        }
+    }
+
     /// What is drawn in place of the build's frame and crop.
     fn shown(&self) -> Option<Cropped> {
         self.dragged.or(self.left)
@@ -103,36 +114,62 @@ impl EditState {
         let [key] = self.selected.as_slice() else {
             return;
         };
-        match &mut self.cropping {
-            Some(c) if c.key == *key => c.ended = false,
-            other => {
-                *other = Some(Cropping {
-                    key: key.clone(),
-                    dragged: None,
-                    left: None,
-                    asked: None,
-                    ended: false,
-                });
-            }
+        if self.crops() {
+            return;
         }
+        let key = key.clone();
+        self.stop_crop();
+        // A picture left with a crop not answered yet is taken up from it.
+        let kept = self.cropping.iter().position(|c| c.key == key);
+        let taken = kept.map(|at| self.cropping.remove(at));
+        self.cropping.push(Cropping {
+            ended: false,
+            ..taken.unwrap_or_else(|| Cropping::of(key))
+        });
     }
 
     /// Ends crop mode, dropping a drag in progress. What the drags released left is still asked
     /// for, and drawn until the build holds it.
     pub fn stop_crop(&mut self) {
         self.drop_crop_drag();
-        if let Some(c) = &mut self.cropping {
+        if let Some(c) = self.cropping.last_mut() {
             c.ended = true;
         }
-        self.forget_crop();
+        self.forget_crops();
     }
 
     /// Whether crop mode is on: started on the one element selected and not ended.
     #[must_use]
     pub fn crops(&self) -> bool {
-        self.cropping.as_ref().is_some_and(|c| {
-            !c.ended && matches!(self.selected.as_slice(), [only] if *only == c.key)
-        })
+        self.cropped_now().is_some()
+    }
+
+    /// The picture crop mode is on.
+    fn cropped_now(&self) -> Option<&Cropping> {
+        self.cropping
+            .last()
+            .filter(|c| !c.ended && matches!(self.selected.as_slice(), [only] if *only == c.key))
+    }
+
+    /// Leaves the picture being cropped with the frame and the crop `by` gives it as it is
+    /// drawn, as a drag released there does; a drag in progress is dropped. Whether it changed
+    /// the picture: [`EditState::next_crop`] then asks for the edit. Out of crop mode, and where
+    /// `by` gives nothing, nothing changes.
+    pub fn crop_to(
+        &mut self,
+        slide: &dyn Answers,
+        by: impl FnOnce(&ElementGeometry) -> Option<Cropped>,
+    ) -> bool {
+        self.drop_crop_drag();
+        let leaves = self.crop_element(slide).and_then(|e| {
+            let leaves = by(&e)?;
+            (Cropped::built(&e)? != leaves).then_some(leaves)
+        });
+        let (Some(leaves), Some(c)) = (leaves, self.cropping.last_mut()) else {
+            return false;
+        };
+        c.left = Some(leaves);
+        true
     }
 
     /// Settles the crop of the picture `key` handed out, as its owner answered it: called once
@@ -141,7 +178,7 @@ impl EditState {
     /// it), or with [`Settled::Refused`] when it refused the edit, which puts the picture back
     /// as it is built.
     pub fn settle_crop(&mut self, key: &NodeKey, settled: Settled) {
-        let Some(c) = self.cropping.as_mut().filter(|c| c.key == *key) else {
+        let Some(c) = self.cropping.iter_mut().find(|c| c.key == *key) else {
             return;
         };
         let asked = c.asked.take();
@@ -151,19 +188,23 @@ impl EditState {
                     c.left = None;
                 }
             }
+            // A drag in progress goes on from the crop refused: it is dropped with it.
             Settled::Refused => {
                 c.left = None;
-                self.drop_crop_drag();
+                if self.cropped_now().is_some_and(|c| c.key == *key) {
+                    self.drop_crop_drag();
+                }
             }
         }
-        self.forget_crop();
+        self.forget_crops();
     }
 
-    /// The edit that asks for what the drags released left, once no edit handed out waits for
-    /// its answer. The canvas hands it out in its output too, so an owner that settles between
-    /// frames needs no call of this.
+    /// The edit that asks for what the drags of a picture released left, once no edit of it
+    /// handed out waits for its answer. The canvas hands it out in its output too, so an owner
+    /// that settles between frames needs no call of this.
     pub fn next_crop(&mut self) -> Option<Intent> {
-        let c = self.cropping.as_mut().filter(|c| c.asked.is_none())?;
+        let waits = |c: &&mut Cropping| c.asked.is_none() && c.left.is_some();
+        let c = self.cropping.iter_mut().find(waits)?;
         let left = c.left?;
         c.asked = Some(left);
         Some(Intent::Crop {
@@ -173,29 +214,23 @@ impl EditState {
         })
     }
 
-    /// The picture to draw in a frame and with a crop the build `slide` answers for does not
-    /// hold, or with the parts cut off shown; `None` for none.
-    pub(crate) fn crop_drawn(&self, slide: &dyn Answers) -> Option<(NodeKey, CropShown)> {
-        let c = self.cropping.as_ref()?;
-        let hidden = self.crops();
-        if !hidden && c.shown().is_none() {
-            return None;
-        }
-        let built = Cropped::built(slide.element(&c.key)?)?;
-        let shown = c.shown().unwrap_or(built);
-        Some((
-            c.key.clone(),
-            CropShown {
-                frame: shown.frame,
-                src: shown.src,
-                hidden,
-            },
-        ))
+    /// The pictures to draw in a frame and with a crop the build `slide` answers for does not
+    /// hold, and the one crop mode is on, which shows the parts cut off.
+    pub(crate) fn crop_drawn(&self, slide: &dyn Answers) -> Vec<(NodeKey, CropShown)> {
+        let now = self.cropped_now().map(|c| &c.key);
+        let shown = |c: &Cropping| {
+            let hidden = now == Some(&c.key);
+            let built = Cropped::built(slide.element(&c.key)?)?;
+            let Cropped { frame, src } = c.shown().or_else(|| hidden.then_some(built))?;
+            let shown = CropShown { frame, src, hidden };
+            Some((c.key.clone(), shown))
+        };
+        self.cropping.iter().filter_map(shown).collect()
     }
 
     /// The edit geometry of the picture being cropped as it is drawn; `None` out of crop mode.
     pub(crate) fn crop_element(&self, slide: &dyn Answers) -> Option<ElementGeometry> {
-        let c = self.cropping.as_ref().filter(|_| self.crops())?;
+        let c = self.cropped_now()?;
         let e = slide.element(&c.key)?;
         c.shown().or_else(|| Cropped::built(e))?.drawn(e)
     }
@@ -206,7 +241,7 @@ impl EditState {
         if !self.picks() {
             self.picking = None;
         }
-        if self.cropping.as_ref().is_some_and(|c| !c.ended) && !self.crops() {
+        if self.cropping.last().is_some_and(|c| !c.ended) && !self.crops() {
             self.stop_crop();
         }
     }
@@ -227,7 +262,7 @@ impl EditState {
             _ => return None,
         };
         Some(Drag::Crop {
-            key: self.cropping.as_ref()?.key.clone(),
+            key: self.cropped_now()?.key.clone(),
             part,
             from: at,
             start: Cropped::built(&e)?,
@@ -253,7 +288,7 @@ impl EditState {
                 .and_then(|e| start.drawn(e))
                 .and_then(|e| self.cropped(slide, key, &e, *part, (*from, at), modifiers)),
         };
-        if let (Some(leaves), Some(c)) = (leaves, &mut self.cropping) {
+        if let (Some(leaves), Some(c)) = (leaves, self.cropping.last_mut()) {
             c.dragged = Some(leaves);
         }
     }
@@ -271,7 +306,7 @@ impl EditState {
         let Some(Drag::Crop { start, .. }) = self.drag.take() else {
             return None;
         };
-        let c = self.cropping.as_mut()?;
+        let c = self.cropping.last_mut()?;
         let leaves = c.dragged.take()?;
         if leaves != start {
             c.left = Some(leaves);
@@ -296,17 +331,15 @@ impl EditState {
         if matches!(self.drag, Some(Drag::Crop { .. })) {
             self.drag = None;
         }
-        if let Some(c) = &mut self.cropping {
+        if let Some(c) = self.cropping.last_mut() {
             c.dragged = None;
         }
     }
 
-    /// Forgets the picture cropped once the mode has ended and the build holds what it left.
-    fn forget_crop(&mut self) {
-        let settled = |c: &Cropping| c.ended && c.left.is_none() && c.asked.is_none();
-        if self.cropping.as_ref().is_some_and(settled) {
-            self.cropping = None;
-        }
+    /// Forgets each picture whose crop mode has ended once the build holds what it left.
+    fn forget_crops(&mut self) {
+        self.cropping
+            .retain(|c| !c.ended || c.left.is_some() || c.asked.is_some());
     }
 
     /// What a drag of `part` from the first of the page points `way` to the second leaves of
