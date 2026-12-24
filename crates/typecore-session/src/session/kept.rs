@@ -21,8 +21,6 @@ use crate::Report;
 use crate::SessionError;
 #[cfg(not(target_arch = "wasm32"))]
 use typecore_doc::read_deck_file;
-#[cfg(not(target_arch = "wasm32"))]
-use typecore_model::assets::AssetError;
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::Place;
@@ -137,15 +135,7 @@ impl Session {
                 let mut outside = BTreeSet::new();
                 for path in std::mem::take(&mut report.paths) {
                     let on_disk = read_deck_file(&folder.root, &path).ok();
-                    let held = match self.files.read(&path) {
-                        Ok(bytes) => Some(bytes.to_vec()),
-                        Err(AssetError::Unknown(_)) => None,
-                        Err(_) => {
-                            outside.insert(path);
-                            continue;
-                        }
-                    };
-                    if on_disk != held {
+                    if self.made(&path).ok() != Some(on_disk) {
                         outside.insert(path);
                     }
                 }

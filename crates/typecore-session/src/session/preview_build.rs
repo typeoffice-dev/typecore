@@ -119,6 +119,8 @@ impl Session {
             index_changed: None,
             index_tree: None,
             draft: None,
+            // What the session supposes stands in the files it shares, which a preview only reads.
+            supposed: None,
             #[cfg(not(target_arch = "wasm32"))]
             baking: super::Baking::default(),
             #[cfg(not(target_arch = "wasm32"))]
