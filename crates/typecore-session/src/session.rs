@@ -1129,6 +1129,23 @@ impl Session {
     /// history; the other elements and every later step are kept. `depth` counts undo steps
     /// back from the latest (0), `part` the entry's parts.
     pub fn revert_part(&mut self, depth: usize, part: usize) -> Result<(), SessionError> {
+        let changes = self.history.revert_part(depth, part);
+        self.reverts_part(depth, part, changes)
+    }
+
+    /// Reverts a part of an agent's edit as [`Session::revert_part`] does, and with it what later
+    /// steps made of its text ([`History::revert_part_over`]).
+    pub fn revert_part_over(&mut self, depth: usize, part: usize) -> Result<(), SessionError> {
+        let changes = self.history.revert_part_over(depth, part);
+        self.reverts_part(depth, part, changes.map(|over| over.changes))
+    }
+
+    fn reverts_part(
+        &mut self,
+        depth: usize,
+        part: usize,
+        changes: Result<Vec<Change>, PartError>,
+    ) -> Result<(), SessionError> {
         self.writable()?;
         let entry = self
             .history
@@ -1152,11 +1169,7 @@ impl Session {
                 .element
                 .clone(),
         };
-        let changes = self
-            .history
-            .revert_part(depth, part)
-            .map_err(SessionError::Part)?;
-        self.change(changes, origin, Vec::new())
+        self.change(changes.map_err(SessionError::Part)?, origin, Vec::new())
     }
 
     /// Applies an agent's changes of every kind (a file created or removed, a text range
