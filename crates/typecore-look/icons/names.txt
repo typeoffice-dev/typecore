@@ -198,3 +198,5 @@ ratio_one_to_one
 scale_fill
 scale_fit
 wand
+table_resize_column
+table_resize_row

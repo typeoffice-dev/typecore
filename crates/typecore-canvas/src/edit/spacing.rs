@@ -183,7 +183,7 @@ impl EditState {
     }
 
     /// The length a drag to `px` page px stops at ([`super::Measure::rounded`]).
-    fn measured(&self, px: f64, steps: bool) -> f64 {
+    pub(super) fn measured(&self, px: f64, steps: bool) -> f64 {
         self.measure.map_or(px, |m| m.rounded(px, steps))
     }
 }

@@ -74,7 +74,8 @@ impl PageLayout {
     }
 
     /// The item `key` of a grid over one column (`axis` across) or one row more, or fewer.
-    pub(crate) fn span_stepped(&self, key: &NodeKey, axis: Axis, more: bool) -> Option<NewSpan> {
+    #[must_use]
+    pub fn span_stepped(&self, key: &NodeKey, axis: Axis, more: bool) -> Option<NewSpan> {
         let (plan, grid) = self.in_grid(key)?;
         let block = self.laid.cells_in(grid, plan)?;
         let to = |axis_of: Axis, tracks: usize| match (axis_of == axis, more) {

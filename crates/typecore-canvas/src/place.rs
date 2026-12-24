@@ -18,9 +18,11 @@ use typecore_units::{DEFAULT_DPI, EMU_PER_INCH};
 
 mod layouts;
 mod sizes;
+mod tracks;
 
 pub use layouts::{Gap, KeyedLayout, Past, Shortened};
 pub use sizes::Rest;
+pub use tracks::Track;
 
 /// EMU in a page px.
 pub(crate) const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;

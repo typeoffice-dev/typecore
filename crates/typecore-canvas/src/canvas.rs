@@ -47,6 +47,7 @@ use crate::scene::{Prepared, Scene};
 use crate::spacing_marks;
 use crate::style::{HandleShape, OverlayStyle};
 use crate::surface::Surface;
+use crate::track_marks::{self, Headed, TrackMarks, TrackPressed};
 use crate::transform::{Arrangement, PageTransform, Zoom};
 use crate::unshown::{self, UnshownMark};
 use crate::view_lines::{self, ViewLines};
@@ -128,11 +129,15 @@ pub struct PageState<C: PageStore> {
     /// Whether edit mode draws the frame and the name tag of every layout of the page, whatever
     /// is selected or under the pointer.
     pub every_layout: bool,
+    /// The head of a grid's column or row whose offers the owner shows, which stands out.
+    pub track_open: Option<TrackPressed>,
     /// The layout under the pointer when the last frame was drawn, kept while the pointer is on
     /// a name tag or on the mark of a layout short of room that frame drew.
     layout_hover: Option<NodeKey>,
     /// The mark of a layout short of room the primary button is held on.
     room_held: Option<RoomPressed>,
+    /// The button that adds a track to a grid, held down.
+    add_held: Option<Headed>,
     pub(crate) cache: C,
     /// The slide shown drawn with the edits of words not built yet.
     composed: ComposedPage<C::Drawing>,
@@ -156,6 +161,8 @@ impl<C: PageStore> Default for PageState<C> {
             tip_labels: None,
             layout_labels: None,
             every_layout: false,
+            track_open: None,
+            add_held: None,
             layout_hover: None,
             room_held: None,
             cache: C::default(),
@@ -247,6 +254,9 @@ pub struct CanvasOutput {
     /// The mark of a layout short of room pressed this frame ([`crate::room_marks`]), whose ways
     /// to make room the owner offers.
     pub room: Option<RoomPressed>,
+    /// The head of a grid's column or row pressed this frame ([`crate::track_marks`]), whose
+    /// offers the owner shows.
+    pub track: Option<TrackPressed>,
     /// The element under the pointer: in view mode the one whose box is smallest around it,
     /// in edit mode the one the hit rule picks.
     pub hovered: Option<NodeKey>,
@@ -368,9 +378,9 @@ pub struct Overlay {
     pub preview: Option<PreviewMarks>,
     /// The edge and the crop handles of the picture being cropped.
     pub crop: Option<CropMarks>,
-    /// What the mark of a layout short of room says more of while the pointer rests on it: the
-    /// box it is drawn in and its lines.
-    pub room_note: Option<(Rect, Vec<String>)>,
+    /// What the mark under the pointer says more of, of a layout short of room or of the tracks
+    /// of a grid: the box it is drawn in and its lines.
+    pub mark_note: Option<(Rect, Vec<String>)>,
 }
 
 /// The place of `end` in a pair, the start first.
@@ -469,7 +479,7 @@ impl Overlay {
                 &[]
             }
             // The marks of the layout draw its spacing as the drag would leave it.
-            Some(Dragged::Gap(_) | Dragged::Padding(_)) | None => &[],
+            Some(Dragged::Gap(_) | Dragged::Padding(_) | Dragged::Tracks(_)) | None => &[],
         };
         let map_of = |key: &NodeKey| {
             maps.iter()
@@ -759,7 +769,7 @@ impl Overlay {
         if let Some(marks) = &self.preview {
             layout_preview::paint(marks, painter, style);
         }
-        if let Some((rect, lines)) = &self.room_note {
+        if let Some((rect, lines)) = &self.mark_note {
             layout_preview::paint_words(painter, *rect, lines, style);
         }
         for q in self.selection.iter().chain(&self.chosen) {
@@ -1298,6 +1308,7 @@ where
         room_marks::publish(ui, parent, &out.overlay.layouts);
         if let (Some(labels), Some(measure)) = (&state.layout_labels, state.edit.measure) {
             spacing_marks::publish(ui, parent, &out.overlay.layouts, labels, measure);
+            track_marks::publish(ui, parent, &out.overlay.layouts, (labels, measure));
         }
         if let Some(marks) = &out.overlay.preview {
             layout_preview::publish(ui, parent, marks);
@@ -1345,6 +1356,7 @@ where
             intents: Vec::new(),
             stepped: false,
             room: None,
+            track: None,
             hovered: None,
             transform: None,
             page: None,
@@ -1508,6 +1520,7 @@ where
                 hovered: state.layout_hover.as_ref(),
                 every: state.every_layout,
                 labels: state.layout_labels.as_ref(),
+                words: self.drag_words,
             };
             layout_marks::marks(&state.edit, slide, &shown, dragged, &t, &painter)
         };
@@ -1572,6 +1585,12 @@ where
                     state.edit.press_layout(layout)
                 }
                 Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
+                Some(Marked::Headed(headed)) => {
+                    if let Headed::Head(pressed) = headed {
+                        out.track = Some(pressed);
+                    }
+                    Vec::new()
+                }
                 None => state.edit.context_press(&slide, target, (x, y)),
             });
         }
@@ -1606,9 +1625,19 @@ where
             let refit = handle
                 .filter(|_| count == 2 && !armed)
                 .and_then(|handle| state.edit.refit(&slide, handle));
+            let evened = match &under {
+                Some(Under::Mark(Marked::Headed(Headed::Border {
+                    layout,
+                    axis,
+                    border,
+                    moves: true,
+                }))) if count == 2 && !armed => EditState::evened(&slide, layout, *axis, *border),
+                _ => None,
+            };
             out.intents.extend(match under.filter(|_| !armed) {
                 _ if words_only => state.edit.words_press(&slide, target, (x, y), modifiers),
                 _ if refit.is_some() => refit.into_iter().collect(),
+                _ if evened.is_some() => evened.into_iter().collect(),
                 Some(Under::Mark(Marked::Tag(layout))) => {
                     state.edit.press_tag(&slide, layout, (x, y))
                 }
@@ -1622,6 +1651,19 @@ where
                 }
                 Some(Under::Mark(Marked::Gap(layout, axis))) => {
                     state.edit.press_gap(layout, axis, (x, y));
+                    Vec::new()
+                }
+                Some(Under::Mark(Marked::Headed(headed))) => {
+                    match headed {
+                        Headed::Border {
+                            layout,
+                            axis,
+                            border,
+                            moves: true,
+                        } => state.edit.press_border(layout, axis, border, (x, y)),
+                        Headed::Add { .. } => state.add_held = Some(headed),
+                        Headed::Head(_) | Headed::Border { .. } => {}
+                    }
                     Vec::new()
                 }
                 Some(Under::One(key, handle)) => state.edit.press_one(key, handle, (x, y)),
@@ -1638,6 +1680,9 @@ where
             out.intents.extend(state.edit.press_layout(layout));
         }
         out.room = room_marks::asked(ui, out.response.id, &before.layouts);
+        if let Some(head) = track_marks::asked(ui, out.response.id, &before.layouts) {
+            out.track = Some(head);
+        }
         if let (Some(layout), Some(labels), Some(measure)) =
             (self.layout, &state.layout_labels, state.edit.measure)
         {
@@ -1645,6 +1690,8 @@ where
             let id = out.response.id;
             out.intents
                 .extend(spacing_marks::asked(ui, id, &before.layouts, layout, read));
+            out.intents
+                .extend(track_marks::changed(ui, id, &before.layouts, layout, read));
         }
         // An accessibility press names no point: it gives the canvas the keyboard and leaves
         // the selection as it is; in words mode it also enters the words at their end, as a
@@ -1711,6 +1758,13 @@ where
         {
             let on = at.and_then(|p| room_marks::at(&before.layouts, p));
             out.room = on.filter(|mark| mark.same(&held));
+        }
+        if !ui.input(|i| i.pointer.primary_down())
+            && let Some(held) = state.add_held.take()
+        {
+            let on = at.and_then(|p| track_marks::at(&before.layouts, p));
+            out.intents
+                .extend(on.filter(|on| *on == held).and_then(Headed::asked));
         }
         // The owner asked for the words, answered as the key that does the same, or in words
         // mode, where no element stands selected, as an accessibility press; or it asked for the
@@ -1856,6 +1910,8 @@ where
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
         out.overlay.layouts = framed(state, &slide, dragged.as_ref());
+        let resting = pointer.filter(|_| state.edit.drag.is_none());
+        track_marks::rest(&mut out.overlay.layouts, resting, state.track_open.as_ref());
         if let Some(preview) = self.preview.filter(|_| self.mode == Mode::Edit)
             && dragged.is_none()
         {
@@ -1864,14 +1920,17 @@ where
             overlay.handles.clear();
             for mark in &mut overlay.layouts {
                 mark.paddings.clear();
+                mark.tracks = TrackMarks::default();
             }
             let (layouts, style) = (&mut overlay.layouts, &state.overlay_style);
             overlay.preview = Some(layout_preview::marks(
                 preview, &slide, layouts, &t, &painter, style,
             ));
         }
-        out.overlay.room_note = pointer.and_then(|p| {
-            room_marks::note(&out.overlay.layouts, p, &painter, &state.overlay_style)
+        out.overlay.mark_note = resting.and_then(|p| {
+            let (layouts, style) = (&out.overlay.layouts, &state.overlay_style);
+            room_marks::note(layouts, p, &painter, style)
+                .or_else(|| track_marks::note(layouts, p, &painter, style))
         });
         // Over a table what a press there takes, where no handle and no mark of a layout is.
         let spot = pointer
@@ -1925,6 +1984,7 @@ where
                     Dragged::Span(span) => Some(Dragging::Span(span)),
                     Dragged::Gap(gap) => Some(Dragging::Gap(gap)),
                     Dragged::Padding(padding) => Some(Dragging::Padding(padding)),
+                    Dragged::Tracks(tracks) => Some(Dragging::Tracks(tracks)),
                     _ => None,
                 });
                 // What stands free lands on the smart guides, over a layout too.

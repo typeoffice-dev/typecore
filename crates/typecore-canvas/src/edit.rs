@@ -86,6 +86,7 @@ pub use spacing::{Edge, NewGap, NewPadding};
 pub(crate) use spacing::{gap_to, padding_to};
 pub use spans::NewSpan;
 pub use stand_in::StandIn;
+pub use tracks::{NewTracks, TrackChange};
 pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger, trigger_of};
 pub use words::Words;
 use words::uncarried;
@@ -107,6 +108,7 @@ mod smart;
 mod spacing;
 mod spans;
 mod stand_in;
+mod tracks;
 mod wire;
 mod words;
 mod words_only;
@@ -164,6 +166,12 @@ pub enum Intent {
         layout: NodeKey,
         edge: Option<Edge>,
         padding: f64,
+    },
+    /// Change the columns (`axis` across) or the rows (down) of the grid.
+    Tracks {
+        layout: NodeKey,
+        axis: Axis,
+        change: TrackChange,
     },
     /// Turn the element to `rotation` degrees clockwise.
     Rotate { key: NodeKey, rotation: f64 },
@@ -575,7 +583,8 @@ impl EditState {
                 | Drag::End { key, .. }
                 | Drag::Crop { key, .. }
                 | Drag::Gap { layout: key, .. }
-                | Drag::Padding { layout: key, .. },
+                | Drag::Padding { layout: key, .. }
+                | Drag::Border { layout: key, .. },
             ) => rename(key),
             Some(
                 Drag::Words

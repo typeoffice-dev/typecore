@@ -19,6 +19,7 @@ use super::sizing::NewSize;
 use super::smart::{SmartLine, aligned};
 use super::spacing::{Edge, NewGap, NewPadding};
 use super::spans::NewSpan;
+use super::tracks::NewTracks;
 use super::wire::{self, attach, line_end, standing};
 use super::{
     DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, inside, join, linked, locks, point,
@@ -112,6 +113,13 @@ pub enum Drag {
         edge: Edge,
         from: (f64, f64),
     },
+    /// Moves the border after the `border`th column or row of the grid.
+    Border {
+        layout: NodeKey,
+        axis: Axis,
+        border: usize,
+        from: (f64, f64),
+    },
 }
 
 /// What a release does where the press of a move was.
@@ -170,6 +178,8 @@ pub enum Dragged {
     Gap(NewGap),
     /// The padding a layout would keep.
     Padding(NewPadding),
+    /// The two columns or rows a grid would have beside a border.
+    Tracks(NewTracks),
     /// A drop in a layout container: the elements carried, each with the map from where it is
     /// drawn to under the pointer (none for something being inserted), and where the drop
     /// would put them.
@@ -307,6 +317,18 @@ impl EditState {
             Drag::Padding { layout, edge, from } => self
                 .new_padding(slide, (layout, *edge), *from, at, (modifiers.alt, snap))
                 .map(Dragged::Padding),
+            Drag::Border {
+                layout,
+                axis,
+                border,
+                from,
+            } => (!is_press(*from, at, scale))
+                .then(|| {
+                    let border = (layout, *axis, *border);
+                    self.new_tracks(slide, border, *from, at, (scale, snap))
+                })
+                .flatten()
+                .map(Dragged::Tracks),
             Drag::Rotate { key, from } => {
                 let e = slide.element(key)?;
                 let by = rotated(e, point(*from), point(at), snap)? - e.frame.rotation;
@@ -425,7 +447,8 @@ impl EditState {
                 | Drag::Insert
                 | Drag::Span { .. }
                 | Drag::Gap { .. }
-                | Drag::Padding { .. },
+                | Drag::Padding { .. }
+                | Drag::Border { .. },
             ) => true,
             Some(Drag::Resize { key, .. }) => slide.item_waits(key) || slide.seen_through(key),
             _ => false,
@@ -521,6 +544,18 @@ impl EditState {
                 self.new_padding(slide, (&layout, edge), from, at, held)?
                     .asked()
             }
+            Drag::Border {
+                layout,
+                axis,
+                border,
+                from,
+            } => (!is_press(from, at, scale))
+                .then(|| {
+                    let border = (&layout, axis, border);
+                    self.new_tracks(slide, border, from, at, (scale, snap))
+                })
+                .flatten()?
+                .asked(),
             Drag::Rotate { key, from } => {
                 let e = slide.element(&key)?;
                 let rotation = rotated(e, point(from), point(at), snap)?;

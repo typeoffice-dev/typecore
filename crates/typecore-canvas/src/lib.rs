@@ -39,6 +39,7 @@ pub mod scene;
 pub mod spacing_marks;
 pub mod style;
 pub mod surface;
+pub mod track_marks;
 pub mod transform;
 pub mod unshown;
 pub mod view_lines;
@@ -56,9 +57,9 @@ pub use edit::{
     Asked, Attach, Cells, ChangedText, Composer, Composition, CropPart, Cropped, Cropping, Drag,
     Dragged, Edge, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
     Joining, Leaving, LinkKind, LinkedText, Measure, NewGap, NewPadding, NewSize, NewSpan,
-    PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled,
-    SmartLine, StandIn, Steps, Still, Stop, Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits,
-    Whole, Words, trigger_of,
+    NewTracks, PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG, SMART_REACH,
+    Settled, SmartLine, StandIn, Steps, Still, Stop, TrackChange, Trigger, UNSETTLED_LIMIT,
+    Unsettled, UnsettledEdits, Whole, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
@@ -77,7 +78,7 @@ pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 pub use place::{
     Carried, CellMark, Drop, Gap, Held, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place,
-    Rest, Shortened,
+    Rest, Shortened, Track,
 };
 pub use reading::Reading;
 pub use room_marks::{Lack, RoomMark, RoomPressed};
@@ -85,6 +86,8 @@ pub use scene::{Prepared, Scene};
 pub use spacing_marks::{GapMark, PaddingMark};
 pub use style::{HandleShape, OverlayStyle};
 pub use surface::{PageId, SHOWN_OTHERWISE, Surface, build_key};
+pub use track_marks::{BorderMark, HeadMark, TrackMarks, TrackPressed, TrackSaid};
 pub use transform::{Arrangement, PageBox, PageTransform, ZOOM_STEPS, Zoom};
+pub use typecore_layout::GridTracks;
 pub use unshown::{UnshownMark, UnshownStyle};
 pub use view_lines::{Guide, MIN_GAP, ViewLines, gridline_step};

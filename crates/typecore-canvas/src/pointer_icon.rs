@@ -11,6 +11,7 @@ use crate::group_frame::FrameHold;
 use crate::handle::{Handle, HandledBox, Side};
 use crate::hit::Answers;
 use crate::layout_marks::Marked;
+use crate::track_marks::Headed;
 
 /// The tangent of half the angle between two of the four directions a double arrow has.
 const BETWEEN: f64 = 0.414_213_562;
@@ -30,6 +31,7 @@ pub(crate) fn of(
         Some(Drag::Span { key, .. }) => return sized(key, Side::BottomRight),
         Some(Drag::Gap { axis, .. }) => return Some(along(*axis)),
         Some(Drag::Padding { edge, .. }) => return Some(along(edge.axis())),
+        Some(Drag::Border { axis, .. }) => return Some(along(*axis)),
         Some(_) => return None,
         None => {}
     }
@@ -40,10 +42,14 @@ pub(crate) fn of(
         Under::Handle(Handle::Span) => sized(edit.selected.first()?, Side::BottomRight),
         Under::Mark(Marked::Gap(_, axis)) => Some(along(axis)),
         Under::Mark(Marked::Padding(_, edge)) => Some(along(edge.axis())),
+        Under::Mark(Marked::Headed(Headed::Border {
+            axis, moves: true, ..
+        })) => Some(along(axis)),
+        Under::Mark(Marked::Headed(Headed::Add { .. })) => Some(CursorIcon::PointingHand),
         Under::Handle(_)
         | Under::One(..)
         | Under::Frame(..)
-        | Under::Mark(Marked::Tag(_) | Marked::Room(_)) => None,
+        | Under::Mark(Marked::Tag(_) | Marked::Room(_) | Marked::Headed(_)) => None,
     }
 }
 

@@ -17,9 +17,10 @@ use egui::{
 };
 use typecore_draw::NodeKey;
 
-use crate::edit::{Joining, Leaving, NewGap, NewPadding, NewSize, NewSpan};
+use crate::edit::{Joining, Leaving, NewGap, NewPadding, NewSize, NewSpan, NewTracks};
 use crate::place::Drop;
 use crate::style::OverlayStyle;
+use crate::track_marks::TrackSaid;
 
 /// What the tip shows, in page px and degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +69,8 @@ pub enum Dragging<'a> {
     Gap(&'a NewGap),
     /// A new padding of a layout.
     Padding(&'a NewPadding),
+    /// A border of a grid moved, which the heads of its tracks tell.
+    Tracks(&'a NewTracks),
 }
 
 /// What the tip beside the pointer says of a drag.
@@ -90,6 +93,9 @@ pub trait DragWords {
     /// What is said under the place items leave: what becomes of the layout they stand in; none
     /// for no words.
     fn leaving(&self, leaving: &Leaving) -> Option<TipWords>;
+
+    /// What a part of the heads of a grid is called.
+    fn track(&self, said: TrackSaid<'_>) -> String;
 }
 
 /// Where the tip's box stands from the pointer, in screen points (measured).

@@ -26,6 +26,7 @@ mod sizing;
 pub mod smartart;
 pub mod snap;
 mod spacing;
+mod tracks;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -38,6 +39,8 @@ pub use sizing::{Flow, SaidBy, Sizing, as_long_as_content, stretches};
 pub use spacing::{GapBand, Spacing};
 pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
+use tracks::Written;
+pub use tracks::{TrackSize, TracksChanged};
 
 /// One node of the tree to lay out.
 ///
@@ -184,6 +187,11 @@ pub struct GridTracks {
     /// The columns and the rows the container states itself (`grid-template-columns`,
     /// `grid-template-rows`), among all of them: its items made the others.
     pub stated: (Range<usize>, Range<usize>),
+    /// How long each column and each row is written to be.
+    pub sizes: (Vec<TrackSize>, Vec<TrackSize>),
+    /// Whether the list of the columns and the one of the rows can be written again from
+    /// `sizes` ([`GridTracks::listed`]).
+    pub listed: (bool, bool),
 }
 
 /// A laid-out tree: every node's frame, every grid container's tracks, and every node's place
@@ -365,19 +373,26 @@ where
                 let from = usize::from(before);
                 from..from + usize::from(count)
             };
-            let tracks = GridTracks {
-                columns: tracks(&info.columns.positions, ox),
-                rows: tracks(&info.rows.positions, oy),
-                stated: (
-                    stated(
-                        info.columns.negative_implicit_tracks,
-                        info.columns.explicit_tracks,
-                    ),
-                    stated(
-                        info.rows.negative_implicit_tracks,
-                        info.rows.explicit_tracks,
-                    ),
+            let columns: Vec<(i64, i64)> = tracks(&info.columns.positions, ox);
+            let rows: Vec<(i64, i64)> = tracks(&info.rows.positions, oy);
+            let stated = (
+                stated(
+                    info.columns.negative_implicit_tracks,
+                    info.columns.explicit_tracks,
                 ),
+                stated(
+                    info.rows.negative_implicit_tracks,
+                    info.rows.explicit_tracks,
+                ),
+            );
+            let across = Written::of(e.style, Axis::Row, &stated.0, columns.len());
+            let down = Written::of(e.style, Axis::Column, &stated.1, rows.len());
+            let tracks = GridTracks {
+                columns,
+                rows,
+                stated,
+                sizes: (across.sizes, down.sizes),
+                listed: (across.listed, down.listed),
             };
             // taffy answers for the children it placed in the cells, in the order they are
             // written.

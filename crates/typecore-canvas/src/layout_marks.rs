@@ -2,9 +2,10 @@
 //! its gaps and its paddings ([`crate::spacing_marks`]), a dashed one around the layout that holds
 //! the element selected or under the pointer, and a thinner one around each layout outside that. A
 //! frame's name tag says what the layout is, and a press on it selects the layout. The first two
-//! are marked with what they have no room for ([`crate::room_marks`]). An owner that shows every
-//! layout of the page has the others drawn as those outside it are, and the tag of each says what
-//! the tag of one selected does.
+//! are marked with what they have no room for ([`crate::room_marks`]), and a grid selected with the
+//! heads of its columns and its rows ([`crate::track_marks`]). An owner that shows every layout of
+//! the page has the others drawn as those outside it are, and the tag of each says what the tag of
+//! one selected does.
 //!
 //! Sizes are screen points at every zoom. The marks are drawn over the page's picture and read
 //! the layout the build placed: a frame costs a walk of the layouts around one element, or of the
@@ -16,15 +17,17 @@ use egui::{
     Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use typecore_draw::NodeKey;
-use typecore_layout::Axis;
+use typecore_layout::{Axis, TrackSize};
 use typecore_registry::box_edit::BoxForm;
 
+use crate::drag_tip::DragWords;
 use crate::edit::{Drag, Dragged, Edge, EditState, top_of};
 use crate::hit::{Answers, Target};
 use crate::place::PageLayout;
 use crate::room_marks::{self, RoomMark, RoomPressed};
 use crate::spacing_marks::{self, GapMark, PaddingMark};
 use crate::style::OverlayStyle;
+use crate::track_marks::{self, Headed, TrackMarks};
 use crate::transform::PageTransform;
 
 /// The tag's text size, padding and corner radius.
@@ -54,6 +57,10 @@ pub struct LayoutLabels {
     /// (「순서대로」).
     pub by_cell: String,
     pub in_order: String,
+    /// What stands before the share of the room a column or a row of a grid takes (「비율」), and
+    /// what one as long as what it holds is called (「내용」).
+    pub share: String,
+    pub content: String,
     /// The label under an item laid out shorter than it is written (「줄어듦」), and what stands
     /// before the length the items reach past a layout (「넘침」).
     pub shrunk: String,
@@ -91,6 +98,8 @@ pub struct LayoutMark {
     pub spaced: bool,
     /// Whether a drag moves or sizes it: its frame then shows where it was.
     pub carried: bool,
+    /// The heads of the columns and the rows of the grid selected.
+    pub tracks: TrackMarks,
     /// What the layout has no room for; nothing for the layouts around the one that holds the
     /// element selected, and while a drag runs.
     pub room: Vec<RoomMark>,
@@ -120,6 +129,24 @@ impl LayoutLabels {
     #[must_use]
     pub fn length(&self, px: f64) -> String {
         format!("{} {}", self.value(px), self.symbol)
+    }
+
+    /// How long a column or a row of a grid is written to be, `px` page px long on the page: its
+    /// share, its length, its part of the grid, or that it is as long as what it holds.
+    #[must_use]
+    pub fn track(&self, size: TrackSize, px: f64) -> String {
+        let number = |v: f64| {
+            let text = format!("{v:.2}");
+            text.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        match size {
+            TrackSize::Share { parts, .. } => {
+                format!("{} {}", self.share, number(parts as f64 / 10_000.0))
+            }
+            TrackSize::Percent(share) => format!("{}%", number(share as f64 / 10_000.0)),
+            TrackSize::Content | TrackSize::Narrowest | TrackSize::Widest => self.content.clone(),
+            TrackSize::Length(_) | TrackSize::Bounded => self.length(px),
+        }
     }
 
     /// The words of the name tag of a row or a column that keeps `gap` page px between its
@@ -269,11 +296,13 @@ pub(crate) struct LayoutsShown<'a> {
     pub(crate) every: bool,
     /// The words of the tags and the gaps; none draws the frames alone.
     pub(crate) labels: Option<&'a LayoutLabels>,
+    /// The words of the heads of a grid's tracks.
+    pub(crate) words: Option<&'a dyn DragWords>,
 }
 
 /// The marks of the layouts around the selection of `edit` and of those `shown` beside them on
-/// the page read through `slide`, placed by `t`
-/// and measured and kept in sight by `painter`; `dragged` is what a drag in progress would leave.
+/// the page read through `slide`, placed by `t` and measured and kept in sight by `painter`;
+/// `dragged` is what a drag in progress would leave.
 pub(crate) fn marks(
     edit: &EditState,
     slide: &dyn Answers,
@@ -289,6 +318,7 @@ pub(crate) fn marks(
         hovered,
         every: all,
         labels,
+        words,
     } = *shown;
     let mut marks: Vec<LayoutMark> = Vec::new();
     for (key, standing, named) in standing(edit, slide, layout, hovered, all) {
@@ -319,7 +349,10 @@ pub(crate) fn marks(
                 _ => false,
             };
         let spaced = !carried && spaced(edit, slide, layout, &key);
+        // A border between two tracks takes the bands of the gaps with it.
+        let bordered = matches!(dragged, Some(Dragged::Tracks(new)) if new.layout == key);
         let gaps = match labels {
+            Some(_) if bordered => Vec::new(),
             Some(labels) if spaced || (selected && !carried) => {
                 spacing_marks::gaps(layout, &key, labels, dragged, t)
             }
@@ -328,6 +361,12 @@ pub(crate) fn marks(
         let paddings = match spaced {
             true => spacing_marks::paddings(layout, &key, labels, dragged, t),
             false => Vec::new(),
+        };
+        let tracks = match labels {
+            Some(labels) if spaced && (dragged.is_none() || bordered) => {
+                track_marks::of((layout, &key, frame), (labels, words), dragged, t, painter)
+            }
+            _ => TrackMarks::default(),
         };
         let near = standing > LayoutStanding::Outer && edit.drag.is_none();
         let room = match labels {
@@ -343,6 +382,7 @@ pub(crate) fn marks(
             paddings,
             spaced,
             carried,
+            tracks,
             room,
         });
     }
@@ -405,6 +445,8 @@ pub(crate) enum Marked {
     Tag(NodeKey),
     /// The mark of what a layout has no room for.
     Room(RoomPressed),
+    /// The heads of the columns and the rows of a grid.
+    Headed(Headed),
     /// The handle of a padding of a layout.
     Padding(NodeKey, Edge),
     /// The band of a gap of a layout, by the axis it lies along.
@@ -413,11 +455,12 @@ pub(crate) enum Marked {
 
 impl Marked {
     /// What of `marks` the screen point `p` is on that stands over a handle of what is selected: a
-    /// name tag, or the mark of what a layout has no room for.
+    /// name tag, the mark of what a layout has no room for, or the heads of a grid.
     pub(crate) fn over(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
         tag_at(marks, p)
             .map(|key| Marked::Tag(key.clone()))
             .or_else(|| room_marks::at(marks, p).map(Marked::Room))
+            .or_else(|| track_marks::at(marks, p).map(Marked::Headed))
     }
 
     /// What of the spacing of `marks` the screen point `p` is on: a handle of a padding before the
@@ -433,7 +476,9 @@ impl Marked {
     /// Whether the screen point `p` is on one of `marks` that stands outside its layout, or on
     /// the way to it.
     pub(crate) fn holds(marks: &[LayoutMark], p: Pos2) -> bool {
-        tag_at(marks, p).is_some() || room_marks::near(marks, p)
+        tag_at(marks, p).is_some()
+            || room_marks::near(marks, p)
+            || track_marks::at(marks, p).is_some()
     }
 }
 
@@ -471,6 +516,7 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
             ),
         }
         spacing_marks::paint_handles(mark, painter, style);
+        track_marks::paint(&mark.tracks, painter, style);
         if let Some(tag) = &mark.tag {
             paint_tag(tag, r, painter, style);
         }

@@ -14,6 +14,7 @@ mod fit;
 mod placement;
 mod snap;
 mod spacing;
+mod tracks;
 
 const EMU_PER_PX: f64 = 9525.0;
 

@@ -138,6 +138,7 @@ fn a_tracks_number_counts_from_the_first_the_container_states() {
         columns: vec![(0, 1); 6],
         rows: vec![(0, 1); 2],
         stated: (2..5, 0..0),
+        ..GridTracks::default()
     };
     // Three stated columns after two the items made, and one after them.
     let numbers: Vec<i64> = (0..6).map(|n| tracks.line(Axis::Row, n)).collect();
