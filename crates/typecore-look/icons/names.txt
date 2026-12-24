@@ -148,3 +148,5 @@ list_bar_tree
 text_footnote
 slide_link
 text_bullet_list_tree
+grid
+text_bullet_list_square
