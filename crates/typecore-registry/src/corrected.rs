@@ -146,6 +146,8 @@ struct Cache {
     budget: usize,
     /// The bakes these were forked from, asked for each picture these hold nothing of.
     from: Option<Bakes>,
+    /// Whether what the builds put off is recorded for an owner of these to compute.
+    records: bool,
 }
 
 impl Default for Cache {
@@ -166,6 +168,7 @@ impl Default for Cache {
             held: 0,
             budget: BAKE_BUDGET,
             from: None,
+            records: true,
         }
     }
 }
@@ -333,7 +336,8 @@ impl Bakes {
     /// Bakes of their own for the builds of a copy of the document beside it: they put off what
     /// these put off, and take from these each picture they hold nothing of, the computed one or
     /// the provisional one shown until it is, whose bytes both share. What they put off is no
-    /// one's to compute ([`Bakes::take_pending`] answers nothing): these have it computed.
+    /// one's to compute ([`Bakes::take_pending`] answers nothing): these have it computed, unless
+    /// the copy's owner computes its own ([`Bakes::record_pending`]).
     /// Nothing the copy's builds compute, put off or drop reaches these.
     #[must_use]
     pub fn fork(&self) -> Self {
@@ -344,6 +348,7 @@ impl Bakes {
                 landed: cache.landed,
                 budget: cache.budget,
                 from: Some(self.clone()),
+                records: false,
                 ..Cache::default()
             }
         };
@@ -406,6 +411,12 @@ impl Bakes {
     /// default).
     pub fn set_deferred(&self, deferred: bool) {
         self.lock().deferred = deferred;
+    }
+
+    /// Records from now on what the deferred builds of a fork put off: its copy of the document
+    /// is edited, so it puts off pictures the bakes it was forked from know nothing of.
+    pub fn record_pending(&self) {
+        self.lock().records = true;
     }
 
     /// The pictures deferred builds put off since the last call, each once: run each off the
@@ -607,11 +618,11 @@ impl Bakes {
         Ok(png)
     }
 
-    /// Records `pending` once; a fork records nothing, as the bakes it was forked from have
-    /// the picture computed.
+    /// Records `pending` once; a fork whose owner computes none records nothing, as the bakes it
+    /// was forked from have the picture computed.
     fn defer(&self, pending: PendingBake) {
         let mut cache = self.lock();
-        if cache.from.is_some() {
+        if !cache.records {
             return;
         }
         let key = (pending.id, pending.corrections);
@@ -937,14 +948,18 @@ mod tests {
         assert!(Arc::ptr_eq(&provisional, &shown), "the same bytes");
         assert!(fork.unknown(original, &own));
         fork.provisional(original, &own, read).unwrap();
-        fork.defer(PendingBake {
+        let put_off_here = || PendingBake {
             original: Assets::default(),
             path: "pixel.png".into(),
             id: original,
             corrections: own,
             bakes: fork.clone(),
-        });
+        };
+        fork.defer(put_off_here());
         assert!(fork.take_pending().is_empty(), "it computes none");
+        fork.record_pending();
+        fork.defer(put_off_here());
+        assert_eq!(fork.take_pending().len(), 1, "an edited copy's own");
         fork.finish();
         assert_eq!((fork.computed(), fork.previewed()), (0, 1), "its own alone");
         assert_eq!(

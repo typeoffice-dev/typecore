@@ -110,6 +110,27 @@ impl Session {
         preview
     }
 
+    /// A copy of the document that is edited apart from it, with each of `files` in the place of
+    /// the one at its path, or with no file there where it has no bytes. It is a session in
+    /// memory: what is edited in it is written nowhere, and it has a history of its own that
+    /// begins empty. What changes in the document since is its owner's to bring into it
+    /// ([`Session::take_outside`]). Its first build is left to make ([`Session::build_put_off`]).
+    ///
+    /// It starts from the session's build and shares its files, faces and parts, as a preview
+    /// does, so its first build is of what `files` reach. A corrected picture it puts off it
+    /// computes itself.
+    #[must_use]
+    pub fn copy_apart(&self, files: BTreeMap<String, Option<Vec<u8>>>) -> Session {
+        let mut copy = self.preview_files(files, self.variant.clone()).session;
+        copy.viewing = false;
+        if let Some(bakes) = copy.memo.bakes() {
+            bakes.set_deferred(true);
+            bakes.record_pending();
+        }
+        copy.build_waits = true;
+        copy
+    }
+
     /// A viewing session over the session's files that starts from its build, in the variant
     /// `selection`, with nothing told changed but what the session itself has not built yet.
     fn beside(&self, selection: VariantSelection) -> Session {
