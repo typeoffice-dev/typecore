@@ -3,18 +3,21 @@
 //! straight line being drawn (「길이」). PowerPoint
 //! 16.114 draws it so (measured): a dark box with a lighter edge, values with two decimals in
 //! the ruler's unit, the angle with one, the box 14.5 screen points right of the pointer and
-//! 15 below it (the angle's 15 above). A drop in a layout, whose place the layout decides, says
-//! in the same box what the drop does. The words are the owner's ([`TipLabels`],
-//! [`DropWords`]); the tip costs one box a frame, however large the document.
+//! 15 below it (the angle's 15 above). A drag a layout decides the outcome of (a drop in one, a
+//! new size of one or of its items, its gaps and its padding) says in the same box what it does.
+//! The words are the owner's ([`TipLabels`], [`DragWords`]); the tip costs one box a frame,
+//! however large the document.
 
 use std::sync::Arc;
 
+use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Shadow, Stroke, StrokeKind, Vec2,
     pos2, vec2,
 };
 use typecore_draw::NodeKey;
 
+use crate::edit::{NewGap, NewPadding, NewSize};
 use crate::place::Drop;
 use crate::style::OverlayStyle;
 
@@ -44,18 +47,36 @@ pub struct TipLabels {
     pub per_px: f64,
 }
 
-/// What a drag held over a layout would do on release, for its owner to put in words.
+/// What a drag a layout decides the outcome of would do on release, for the owner of the canvas
+/// to put in words.
 #[derive(Clone, Copy, Debug)]
-pub struct Dropping<'a> {
-    /// The elements carried; none for something being inserted.
-    pub keys: &'a [NodeKey],
-    pub drop: &'a Drop,
+pub enum Dragging<'a> {
+    /// A drop in a layout of the elements `keys`; none for something being inserted.
+    Drop { keys: &'a [NodeKey], drop: &'a Drop },
+    /// A new size of a layout or of an item of one.
+    Size(&'a NewSize),
+    /// New gaps of a layout.
+    Gap(&'a NewGap),
+    /// A new padding of a layout.
+    Padding(&'a NewPadding),
 }
 
-/// The words of a drop in a layout, which the owner of the canvas gives in the app's language.
-pub trait DropWords {
-    /// What the tip beside the pointer says of `dropping`; none for no tip.
-    fn tip(&self, dropping: Dropping<'_>) -> Option<String>;
+/// What the tip beside the pointer says of a drag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TipWords {
+    pub text: String,
+    /// More of it, in a quieter line under the first.
+    pub note: Option<String>,
+    /// Whether something holds the drag back, or its release leaves a layout short of room: the
+    /// tip is drawn in the colour of a warning.
+    pub warns: bool,
+}
+
+/// The words of a drag a layout decides the outcome of, which the owner of the canvas gives in
+/// the app's language.
+pub trait DragWords {
+    /// What the tip beside the pointer says of `dragging`; none for no tip.
+    fn tip(&self, dragging: Dragging<'_>) -> Option<TipWords>;
 }
 
 /// Where the tip's box stands from the pointer, in screen points (measured).
@@ -65,8 +86,9 @@ const ABOVE: Vec2 = vec2(14.5, -15.0);
 /// The space between the box's edge and its words, in screen points (measured).
 pub(crate) const PADDING: Vec2 = vec2(4.0, 3.5);
 
-/// The size of the tip's words, in screen points.
-pub(crate) const FONT: f32 = 12.0;
+/// The size of the tip's words, in screen points, and of the lines that say more under them.
+const FONT: f32 = 12.0;
+const MORE_FONT: f32 = 11.0;
 
 impl DragTip {
     /// The tip's lines, as `labels` write them.
@@ -100,28 +122,68 @@ pub fn paint(
         DragTip::Angle(_) => ABOVE,
         _ => BELOW,
     };
-    paint_text(
-        painter,
-        pointer + offset,
-        tip.lines(labels).join("\n"),
-        style,
-    );
+    let text = tip.lines(labels).join("\n");
+    paint_lines(painter, pointer + offset, &[text], style.tip_fill, style);
 }
 
-/// Draws the words `text` of a drop beside the pointer at `pointer`.
-pub(crate) fn paint_words(painter: &Painter, pointer: Pos2, text: String, style: &OverlayStyle) {
-    paint_text(painter, pointer + BELOW, text, style);
+/// Draws the words `words` of a drag beside the pointer at `pointer`.
+pub(crate) fn paint_words(
+    painter: &Painter,
+    pointer: Pos2,
+    words: &TipWords,
+    style: &OverlayStyle,
+) {
+    let lines: Vec<String> = [Some(&words.text), words.note.as_ref()]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    let fill = match words.warns {
+        true => style.tip_warn,
+        false => style.tip_fill,
+    };
+    paint_lines(painter, pointer + BELOW, &lines, fill, style);
 }
 
-/// Draws `text` in a tip's box, its top left at `at`.
-fn paint_text(painter: &Painter, at: Pos2, text: String, style: &OverlayStyle) {
-    let galley = painter.layout_no_wrap(text, FontId::proportional(FONT), style.tip_text);
+/// Draws `lines` in a tip's box filled with `fill`, its top left at `at`.
+fn paint_lines(painter: &Painter, at: Pos2, lines: &[String], fill: Color32, style: &OverlayStyle) {
+    let galley = laid_out(painter, lines, f32::INFINITY, style);
     let rect = Rect::from_min_size(at, galley.size() + PADDING * 2.0);
-    paint_box(painter, rect, galley, style);
+    paint_box(painter, rect, galley, fill, style);
 }
 
-/// Draws the tip's box `rect` and the words `galley` in it.
-pub(crate) fn paint_box(painter: &Painter, rect: Rect, galley: Arc<Galley>, style: &OverlayStyle) {
+/// The words `lines` laid out, the first in the size of a tip and the others smaller and
+/// quieter, no wider than `width`.
+pub(crate) fn laid_out(
+    painter: &Painter,
+    lines: &[String],
+    width: f32,
+    style: &OverlayStyle,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = width;
+    for (i, line) in lines.iter().enumerate() {
+        let (size, color) = match i {
+            0 => (FONT, style.tip_text),
+            _ => (MORE_FONT, style.tip_note),
+        };
+        let format = TextFormat::simple(FontId::proportional(size), color);
+        if i > 0 {
+            job.append("\n", 0.0, format.clone());
+        }
+        job.append(line, 0.0, format);
+    }
+    painter.layout_job(job)
+}
+
+/// Draws the tip's box `rect`, filled with `fill`, and the words `galley` in it.
+pub(crate) fn paint_box(
+    painter: &Painter,
+    rect: Rect,
+    galley: Arc<Galley>,
+    fill: Color32,
+    style: &OverlayStyle,
+) {
     painter.add(
         Shadow {
             offset: [0, 2],
@@ -134,7 +196,7 @@ pub(crate) fn paint_box(painter: &Painter, rect: Rect, galley: Arc<Galley>, styl
     painter.rect(
         rect,
         CornerRadius::same(2),
-        style.tip_fill,
+        fill,
         Stroke::new(style.stroke, style.tip_edge),
         StrokeKind::Inside,
     );

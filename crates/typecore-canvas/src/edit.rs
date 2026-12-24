@@ -36,7 +36,9 @@
 //! [`crate::LEAVE_REACH`] outside its container, and ⌘ held to place free over a container.
 //! An arrow key trades a layout item with its neighbour along the flow. A layout is selected
 //! alone, by its name tag, by a press in it where no element is and by Escape from what it
-//! holds ([`EditState::press_layout`]). Flipping, inserting and cropping a picture are started
+//! holds ([`EditState::press_layout`]); a drag inside its frame then moves it whole, its handles
+//! size it, and the bands of its gaps and the handles of its padding change those
+//! ([`Intent::Gap`], [`Intent::Padding`]). Flipping, inserting and cropping a picture are started
 //! by the caller's commands ([`EditState::flip`], [`EditState::start_insert`],
 //! [`EditState::start_crop`]).
 
@@ -67,15 +69,20 @@ use crate::view_lines::Guide;
 pub use cells::{Cells, Whole};
 pub use context::Asked;
 pub use crop::{CropPart, Cropped, Cropping};
-pub use drag::{Drag, Dragged};
+pub use drag::{Drag, Dragged, Still};
 pub use grid::Grid;
+pub use measure::Measure;
 
 /// How near a drawing guide, in screen points, a press takes it.
 pub const GUIDE_REACH: f64 = 4.0;
 pub(crate) use linked::is_over;
 pub use linked::{ChangedText, LinkKind, LinkedText, PressedText};
 pub use nudge::Nudge;
+pub(crate) use sizing::handled_box;
+pub use sizing::{NewSize, Stop};
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
+pub use spacing::{Edge, NewGap, NewPadding};
+pub(crate) use spacing::{gap_to, padding_to};
 pub use stand_in::StandIn;
 pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger, trigger_of};
 pub use words::Words;
@@ -88,10 +95,13 @@ mod drag;
 mod grid;
 mod layouts;
 mod linked;
+mod measure;
 mod nudge;
 mod pointer;
 mod read;
+mod sizing;
 mod smart;
+mod spacing;
 mod stand_in;
 mod wire;
 mod words;
@@ -120,12 +130,30 @@ pub enum Intent {
         dx: f64,
         dy: f64,
     },
-    /// Give the element the frame `frame`, stated in its parent's space as its `a:xfrm` is.
+    /// Give the element the frame `frame`, stated in its parent's space as its `a:xfrm` is, or
+    /// the layout, which the page draws no element for, the frame `frame` on the page.
     Resize { key: NodeKey, frame: ElementFrame },
     /// Give each element its frame, stated as [`Intent::Resize`] states one, all in one edit: a
     /// handle of one of several elements selected, dragged.
     ResizeAll {
         frames: Vec<(NodeKey, ElementFrame)>,
+    },
+    /// Let the item of a layout, or the layout, be as long again along the axes its handle `side`
+    /// changes as its layout and its contents make it: a double press on the handle.
+    Refit { key: NodeKey, side: Side },
+    /// Keep `gap` page px between the items of the layout along `axis`, or both ways where it
+    /// names none.
+    Gap {
+        layout: NodeKey,
+        axis: Option<Axis>,
+        gap: f64,
+    },
+    /// Keep `padding` page px inside `edge` of the layout, or inside all four where it names
+    /// none.
+    Padding {
+        layout: NodeKey,
+        edge: Option<Edge>,
+        padding: f64,
     },
     /// Turn the element to `rotation` degrees clockwise.
     Rotate { key: NodeKey, rotation: f64 },
@@ -348,6 +376,9 @@ pub struct EditState {
     /// The grid moves, resizes and arrow presses snap to while the deck's view properties turn
     /// snapping on, which its owner names ([`Grid`]); none while snapping is off.
     pub grid: Option<Grid>,
+    /// The unit the lengths of layouts, their items, gaps and paddings are dragged in, which its
+    /// owner names; none leaves them where the pointer is.
+    pub measure: Option<Measure>,
     /// The drawing guides drawn over the slide, which its owner names: a press on one where no
     /// element is drags it.
     pub guides: Vec<Guide>,
@@ -514,8 +545,16 @@ impl EditState {
             rename(&mut picture.key);
         }
         match &mut self.drag {
-            Some(Drag::Move { keys, toggled, .. }) => {
-                keys.iter_mut().chain(toggled).for_each(rename);
+            Some(Drag::Move { keys, still, .. }) => {
+                keys.iter_mut().for_each(rename);
+                match still {
+                    Still::Nothing | Still::Presses(None) => {}
+                    Still::TakesOut(key) => rename(key),
+                    Still::Presses(Some(target)) => {
+                        rename(&mut target.key);
+                        rename(&mut target.top);
+                    }
+                }
             }
             Some(Drag::Marquee { kept, .. }) => kept.iter_mut().for_each(rename),
             Some(
@@ -523,7 +562,9 @@ impl EditState {
                 | Drag::Rotate { key, .. }
                 | Drag::Adjust { key, .. }
                 | Drag::End { key, .. }
-                | Drag::Crop { key, .. },
+                | Drag::Crop { key, .. }
+                | Drag::Gap { layout: key, .. }
+                | Drag::Padding { layout: key, .. },
             ) => rename(key),
             Some(
                 Drag::Words
@@ -660,7 +701,9 @@ impl EditState {
     /// selects that one alone and starts moving it; on nothing it clears the selection and
     /// starts a rectangle. The element a press takes is the group a member is drawn in, until
     /// that group or one of its members is selected. A plain press on nothing inside a layout's
-    /// frame selects the layout in place of clearing the selection.
+    /// frame selects the layout in place of clearing the selection. A plain press inside the
+    /// frame of the layout selected starts moving it, and does what it does elsewhere only once
+    /// it is released where it was ([`EditState::released`]).
     ///
     /// In a table a ⇧ press on another cell than the one the caret is in chooses the cells
     /// between them, and so does a drag that reaches another cell ([`EditState::drag_text`]). A
@@ -789,6 +832,26 @@ impl EditState {
             self.drag = gripped(key, handle, at);
             return out;
         }
+        if !(modifiers.shift || modifiers.command)
+            && let Some(drag) = self.layout_dragged(slide, target.as_ref(), at)
+        {
+            self.drag = Some(drag);
+            return out;
+        }
+        out.extend(self.pressed_on(slide, target, at, modifiers));
+        out
+    }
+
+    /// What a press takes where no handle, no words being edited and no layout to move are: the
+    /// element `target`, or a rectangle.
+    fn pressed_on(
+        &mut self,
+        slide: &dyn Answers,
+        target: Option<Target>,
+        at: (f64, f64),
+        modifiers: Modifiers,
+    ) -> Vec<Intent> {
+        let mut out = Vec::new();
         let toggle = modifiers.shift || modifiers.command;
         let before = self.selected.clone();
         let hit = target.map(|t| self.level(slide.boxes(), t));
@@ -802,7 +865,7 @@ impl EditState {
                     self.drag = Some(Drag::Move {
                         keys: movable(slide, &self.selected),
                         from: at,
-                        toggled: Some(key),
+                        still: Still::TakesOut(key),
                     });
                 }
                 false => {
@@ -811,7 +874,7 @@ impl EditState {
                     self.drag = Some(Drag::Move {
                         keys: movable(slide, &self.selected),
                         from: at,
-                        toggled: None,
+                        still: Still::Nothing,
                     });
                 }
             },
@@ -848,7 +911,7 @@ impl EditState {
                         self.drag = Some(Drag::Move {
                             keys: movable(slide, &self.selected),
                             from: at,
-                            toggled: None,
+                            still: Still::Nothing,
                         });
                     }
                 }
@@ -920,7 +983,7 @@ impl EditState {
             FrameHold::Line => Some(Drag::Move {
                 keys: movable(slide, &self.selected),
                 from: at,
-                toggled: None,
+                still: Still::Nothing,
             }),
         };
         self.queued(out)
@@ -1429,11 +1492,14 @@ pub(crate) fn locks(slide: &dyn Answers, key: &NodeKey) -> Locks {
     slide.element(key).map(|e| e.locks).unwrap_or_default()
 }
 
-/// The elements of `keys` a drag or a nudge moves: those not locked against moving, and no
-/// layout.
+/// What of `keys` a drag or a nudge moves: the elements not locked against moving, and a layout
+/// whose frame is a person's to change.
 fn movable(slide: &dyn Answers, keys: &[NodeKey]) -> Vec<NodeKey> {
     keys.iter()
-        .filter(|k| !locks(slide, k).no_move && !slide.seen_through(k))
+        .filter(|k| match slide.seen_through(k) {
+            true => slide.frame_is_free(k),
+            false => !locks(slide, k).no_move,
+        })
         .cloned()
         .collect()
 }
@@ -1452,11 +1518,14 @@ fn turnable(slide: &dyn Answers, keys: &[NodeKey]) -> Vec<NodeKey> {
         .collect()
 }
 
-/// The elements of `keys` a step of size takes: those with edit geometry not locked against
-/// resizing.
+/// What of `keys` a step of size takes: the elements with edit geometry not locked against
+/// resizing, and a layout whose frame is a person's to change.
 fn resizable(slide: &dyn Answers, keys: &[NodeKey]) -> Vec<NodeKey> {
     keys.iter()
-        .filter(|k| slide.element(k).is_some_and(|e| !e.locks.no_resize))
+        .filter(|k| match slide.seen_through(k) {
+            true => slide.frame_is_free(k),
+            false => slide.element(k).is_some_and(|e| !e.locks.no_resize),
+        })
         .cloned()
         .collect()
 }

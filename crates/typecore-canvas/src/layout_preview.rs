@@ -7,12 +7,7 @@
 //! the two. A frame costs a veil and a box an element that moves; the page's picture is not
 //! drawn again.
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{
-    FontId, Galley, Id, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo,
-    pos2,
-};
-use std::sync::Arc;
+use egui::{Id, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, UiBuilder, WidgetInfo, pos2};
 use typecore_draw::{NodeKey, Point, Rect as PageRect};
 use typecore_render::boxes::edit::ElementFrame;
 
@@ -22,8 +17,6 @@ use crate::layout_marks::{self, LayoutMark, LayoutStanding, LayoutTag};
 use crate::style::OverlayStyle;
 use crate::transform::PageTransform;
 
-/// The size of the lines after the first, in screen points.
-const MORE_SIZE: f32 = 11.0;
 /// The space between the words and what they stand under.
 const WORDS_BELOW: f32 = 8.0;
 
@@ -97,7 +90,7 @@ pub(crate) fn words_rect(
     style: &OverlayStyle,
 ) -> Rect {
     let clip = painter.clip_rect();
-    let galley = laid_out(
+    let galley = drag_tip::laid_out(
         painter,
         lines,
         clip.width() - drag_tip::PADDING.x * 2.0,
@@ -110,27 +103,8 @@ pub(crate) fn words_rect(
 /// Draws the words `lines` in their box `rect` ([`words_rect`]).
 pub(crate) fn paint_words(painter: &Painter, rect: Rect, lines: &[String], style: &OverlayStyle) {
     let width = painter.clip_rect().width() - drag_tip::PADDING.x * 2.0;
-    let galley = laid_out(painter, lines, width, style);
-    drag_tip::paint_box(painter, rect, galley, style);
-}
-
-/// The words `lines` laid out, the first in the size of a tip and the others smaller and
-/// quieter, no wider than `width`.
-fn laid_out(painter: &Painter, lines: &[String], width: f32, style: &OverlayStyle) -> Arc<Galley> {
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = width;
-    for (i, line) in lines.iter().enumerate() {
-        let (size, color) = match i {
-            0 => (drag_tip::FONT, style.tip_text),
-            _ => (MORE_SIZE, style.tip_note),
-        };
-        let format = TextFormat::simple(FontId::proportional(size), color);
-        if i > 0 {
-            job.append("\n", 0.0, format.clone());
-        }
-        job.append(line, 0.0, format);
-    }
-    painter.layout_job(job)
+    let galley = drag_tip::laid_out(painter, lines, width, style);
+    drag_tip::paint_box(painter, rect, galley, style.tip_fill, style);
 }
 
 /// The marks of `preview` on the page read through `slide`, placed by `t` and kept in sight by

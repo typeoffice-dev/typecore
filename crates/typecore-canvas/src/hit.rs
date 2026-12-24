@@ -198,6 +198,12 @@ pub trait Answers {
         self.layout().is_some_and(|l| l.seen_through(key))
     }
 
+    /// Whether `key` names a layout whose frame is a person's to move and to size
+    /// ([`PageLayout::frame_is_free`]), by the page's layout of whichever build is given.
+    fn frame_is_free(&self, key: &NodeKey) -> bool {
+        self.layout().is_some_and(|l| l.frame_is_free(key))
+    }
+
     /// Whether the element `key` is an item of a layout container as a layout of another build
     /// than the one drawn places it: a step along its container's flow waits for the layout of
     /// the build drawn.
@@ -285,6 +291,10 @@ impl Answers for Laid<'_> {
 
     fn seen_through(&self, key: &NodeKey) -> bool {
         self.of_page().is_some_and(|l| l.seen_through(key))
+    }
+
+    fn frame_is_free(&self, key: &NodeKey) -> bool {
+        self.of_page().is_some_and(|l| l.frame_is_free(key))
     }
 
     fn item_waits(&self, key: &NodeKey) -> bool {

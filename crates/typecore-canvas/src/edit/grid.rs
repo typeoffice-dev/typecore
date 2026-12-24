@@ -112,13 +112,14 @@ impl Grid {
     }
 }
 
-/// The box on the slide that holds every element of `keys`: each by its turned box, or by the
-/// box it is drawn in where it has no edit geometry.
+/// The box on the slide that holds everything of `keys`: each element by its turned box, or by the
+/// box it is drawn in where it has no edit geometry, and a layout the page draws no element for
+/// by the frame it is seen with.
 pub(super) fn bounds_of(slide: &dyn Answers, keys: &[NodeKey]) -> Option<Rect> {
     keys.iter()
         .filter_map(|k| match slide.element(k) {
             Some(e) => Rect::covering(e.corners()),
-            None => box_of(slide.boxes(), k),
+            None => box_of(slide.boxes(), k).or_else(|| slide.layout()?.shown_frame(k)),
         })
         .reduce(|a, b| {
             let (x, y) = (a.x.min(b.x), a.y.min(b.y));

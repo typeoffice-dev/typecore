@@ -1,0 +1,115 @@
+//! The lengths a person drags of a layout and of its items: what holds a new one back, and what
+//! becomes of the rest at it, in page px.
+
+use typecore_draw::NodeKey;
+use typecore_layout::{Arrangement, Axis, Fit, TOLD};
+use typecore_registry::box_edit::BoxForm;
+
+use super::{EMU_PER_PX, PageLayout, whole};
+
+/// What becomes of the items of a flow when a length in it changes, in page px. What is too little
+/// to see ([`TOLD`]) is told as 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rest {
+    /// How much longer the items whose length is not given get together; below 0 for shorter.
+    pub others: f64,
+    /// The room no item takes.
+    pub left: f64,
+    /// How far the items reach past the room.
+    pub past: f64,
+}
+
+impl Rest {
+    fn of(fit: Fit) -> Self {
+        let told = |v: i64| if v.abs() < TOLD { 0.0 } else { px(v) };
+        Rest {
+            others: told(fit.others),
+            left: told(fit.left),
+            past: told(fit.past),
+        }
+    }
+}
+
+/// `emu` in page px.
+fn px(emu: i64) -> f64 {
+    emu as f64 / EMU_PER_PX
+}
+
+impl PageLayout {
+    /// Whether the frame of the layout `key` is a person's to move and to size: the editor writes
+    /// its form, and neither the page nor the place of a placeholder gives it its frame.
+    #[must_use]
+    pub fn frame_is_free(&self, key: &NodeKey) -> bool {
+        self.layout(key)
+            .is_some_and(|l| !l.given && l.form != BoxForm::Source)
+    }
+
+    /// The least length along `axis` the item or the layout `key` states, and the most; none for
+    /// a limit it does not state as a length.
+    #[must_use]
+    pub fn limits(&self, key: &NodeKey, axis: Axis) -> (Option<f64>, Option<f64>) {
+        let node = self.plan(key).and_then(|plan| self.laid.nodes.get(plan));
+        let limits = node.map(|n| axis.of(n.limits)).unwrap_or_default();
+        (limits.least.map(px), limits.most.map(px))
+    }
+
+    /// The width the contents of the item `key` need, its padding included: for one with words,
+    /// that of its longest word. `None` for a layout and for an element no flow places.
+    #[must_use]
+    pub fn least_width(&self, key: &NodeKey) -> Option<f64> {
+        let node = self.laid.nodes.get(self.plan(key)?)?;
+        node.min_content.map(|(width, _)| px(width))
+    }
+
+    /// What becomes of the items beside the item `key` when it gets `length` page px along
+    /// `axis`; `None` where its layout is as long as what it holds or places it by other rules
+    /// than a flow of one line.
+    #[must_use]
+    pub fn rest_beside(&self, key: &NodeKey, axis: Axis, length: f64) -> Option<Rest> {
+        self.laid
+            .item_fit(self.plan(key)?, axis, whole(length))
+            .map(Rest::of)
+    }
+
+    /// What becomes of the items of the layout `key` when it gets `length` page px along `axis`;
+    /// `None` for a layout whose items do not stand in one line along it.
+    #[must_use]
+    pub fn rest_within(&self, key: &NodeKey, axis: Axis, length: f64) -> Option<Rest> {
+        let plan = self.plan(key)?;
+        match self.laid.nodes.get(plan)?.arrangement {
+            Arrangement::Flex { axis: flow, .. } if flow == axis => {
+                self.laid.container_fit(plan, whole(length)).map(Rest::of)
+            }
+            _ => None,
+        }
+    }
+
+    /// The gap between items of the layout `key` that stand apart along `axis`, in page px;
+    /// `None` for a layout that keeps no gaps.
+    #[must_use]
+    pub fn gap_along(&self, key: &NodeKey, axis: Axis) -> Option<f64> {
+        let node = self.laid.nodes.get(self.plan(key)?)?;
+        match node.arrangement {
+            Arrangement::Flex { .. } | Arrangement::Grid { .. } => {
+                Some(px(node.spacing?.along(axis)))
+            }
+            Arrangement::Block | Arrangement::None => None,
+        }
+    }
+
+    /// Whether the layout `key` keeps one gap both ways, as `gap` states it: a row or a column
+    /// whose two gaps are the same length. The columns and the rows of a grid are spaced apart
+    /// from each other.
+    #[must_use]
+    pub fn has_one_gap(&self, key: &NodeKey) -> bool {
+        let gaps = [Axis::Row, Axis::Column].map(|axis| self.gap_along(key, axis));
+        self.layout(key).is_some_and(|l| l.form != BoxForm::Grid)
+            && matches!(gaps, [Some(across), Some(down)] if whole(across) == whole(down))
+    }
+
+    /// The padding of the layout `key` in page px: top, right, bottom, left.
+    #[must_use]
+    pub fn padding(&self, key: &NodeKey) -> Option<[f64; 4]> {
+        Some(self.spacing(key)?.padding.map(px))
+    }
+}

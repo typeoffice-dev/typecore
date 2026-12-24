@@ -17,11 +17,13 @@ use typecore_registry::layout::PlanKey;
 use typecore_units::{DEFAULT_DPI, EMU_PER_INCH};
 
 mod layouts;
+mod sizes;
 
 pub use layouts::{Gap, KeyedLayout, Past, Shortened};
+pub use sizes::Rest;
 
 /// EMU in a page px.
-const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;
+pub(crate) const EMU_PER_PX: f64 = EMU_PER_INCH as f64 / DEFAULT_DPI as f64;
 
 /// How far outside its container, in screen points, a dragged layout item still goes back
 /// into it; past this it is taken out of the layout and placed free (layout-ui.md 「배치에서
@@ -439,12 +441,14 @@ impl PageLayout {
     }
 }
 
+/// `px` page px in whole EMU.
+fn whole(px: f64) -> i64 {
+    (px * EMU_PER_PX).round() as i64
+}
+
 /// The page point `at` in whole EMU.
 fn emu(at: (f64, f64)) -> (i64, i64) {
-    (
-        (at.0 * EMU_PER_PX).round() as i64,
-        (at.1 * EMU_PER_PX).round() as i64,
-    )
+    (whole(at.0), whole(at.1))
 }
 
 /// Whether `r` holds the page point `at`, edges included.
@@ -469,7 +473,7 @@ fn rect(f: &Frame) -> Rect {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use typecore_layout::{Arrangement, Laid, LaidNode};
+    use typecore_layout::{Arrangement, Laid, LaidNode, Limits};
     use typecore_registry::layout::PlanKey;
 
     use super::{PageLayout, Place};
@@ -493,6 +497,11 @@ mod tests {
             anchor: None,
             authored: (None, None),
             min_content: None,
+            limits: (Limits::default(), Limits::default()),
+            fitted: (false, false),
+            grows: false,
+            shrinks: false,
+            margins: (0, 0),
             spacing: None,
             cells: None,
         };

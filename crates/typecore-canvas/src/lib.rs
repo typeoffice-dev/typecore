@@ -30,10 +30,13 @@ pub mod owner_keys;
 pub mod page;
 pub mod place;
 pub mod pointed;
+mod pointer_icon;
+mod presses;
 pub mod reach;
 pub mod reading;
 pub mod room_marks;
 pub mod scene;
+pub mod spacing_marks;
 pub mod style;
 pub mod surface;
 pub mod transform;
@@ -47,14 +50,14 @@ pub use canvas::{
 };
 pub use composed::ComposeWork;
 pub use crop_marks::{CropMarks, Grip};
-pub use drag_tip::{DragTip, DropWords, Dropping, TipLabels};
+pub use drag_tip::{DragTip, DragWords, Dragging, TipLabels, TipWords};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
     Asked, Attach, Cells, ChangedText, Composer, Composition, CropPart, Cropped, Cropping, Drag,
-    Dragged, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
-    LinkKind, LinkedText, PressedText, Retouched, SCALE_STEP, SITE_REACH, SMART_OVERHANG,
-    SMART_REACH, Settled, SmartLine, StandIn, Steps, Trigger, UNSETTLED_LIMIT, Unsettled,
-    UnsettledEdits, Whole, Words, trigger_of,
+    Dragged, Edge, EditState, Editing, Ended, Ending, Flip, GUIDE_REACH, Grid, HeldRelease, Intent,
+    LinkKind, LinkedText, Measure, NewGap, NewPadding, NewSize, PressedText, Retouched, SCALE_STEP,
+    SITE_REACH, SMART_OVERHANG, SMART_REACH, Settled, SmartLine, StandIn, Steps, Still, Stop,
+    Trigger, UNSETTLED_LIMIT, Unsettled, UnsettledEdits, Whole, Words, trigger_of,
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
@@ -66,15 +69,18 @@ pub use host_pixels::{
     Answer as PixelsAnswer, MAX_PENDING_PIXEL_BYTES, MAX_PIXEL_REQUESTS, MAX_PIXELS_AREA,
     MAX_PIXELS_SIDE, Pixels,
 };
-pub use layout_marks::{GapMark, LayoutLabels, LayoutMark, LayoutStanding, LayoutTag};
+pub use layout_marks::{LayoutLabels, LayoutMark, LayoutStanding, LayoutTag};
 pub use layout_preview::{LayoutPreview, PreviewMarks, PreviewedLayout};
 pub use linked_marks::{ChangedMark, LinkedMark};
 pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
-pub use place::{Drop, Gap, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place, Shortened};
+pub use place::{
+    Drop, Gap, KeyedLayout, LEAVE_REACH, Mark, PageLayout, Past, Place, Rest, Shortened,
+};
 pub use reading::Reading;
 pub use room_marks::{Lack, RoomMark, RoomPressed};
 pub use scene::{Prepared, Scene};
+pub use spacing_marks::{GapMark, PaddingMark};
 pub use style::{HandleShape, OverlayStyle};
 pub use surface::{PageId, SHOWN_OTHERWISE, Surface, build_key};
 pub use transform::{Arrangement, PageBox, PageTransform, ZOOM_STEPS, Zoom};

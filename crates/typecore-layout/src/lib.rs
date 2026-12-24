@@ -20,6 +20,8 @@
 mod anchor;
 pub mod css;
 mod edit;
+mod fit;
+mod sizing;
 pub mod smartart;
 pub mod snap;
 mod spacing;
@@ -28,7 +30,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
 
-pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Overflow, Shrunk, TOLD};
+pub use edit::{Arrangement, Axis, GridCells, Insertion, LaidNode, Limits, Overflow, Shrunk, TOLD};
+pub use fit::Fit;
+pub use sizing::{Flow, SaidBy, Sizing, as_long_as_content, stretches};
 pub use spacing::{GapBand, Spacing};
 pub use taffy;
 use taffy::{AvailableSpace, DetailedLayoutInfo, NodeId, Size, Style, TaffyError, TaffyTree};
@@ -400,13 +404,20 @@ where
         })
         .collect();
     let mut spacing = Vec::with_capacity(entries.len());
+    let mut margins = Vec::with_capacity(entries.len());
     for e in &entries {
+        let laid = tree.layout(e.id)?;
         spacing.push(match e.leaf {
             Some(_) => None,
-            None => Some(Spacing::of(e.style, tree.layout(e.id)?)),
+            None => Some(Spacing::of(e.style, laid)),
         });
+        let m = laid.margin;
+        margins.push((
+            round(f64::from(m.left + m.right)),
+            round(f64::from(m.top + m.bottom)),
+        ));
     }
-    let nodes = edit::nodes(&entries, &spacing, &cells, &mut measure)?;
+    let nodes = edit::nodes(&entries, &spacing, &margins, &cells, &mut measure)?;
     Ok(Laid {
         frames,
         grids,

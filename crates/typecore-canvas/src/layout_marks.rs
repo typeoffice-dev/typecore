@@ -1,6 +1,6 @@
 //! The frames edit mode draws around layouts: a solid frame around the layout selected, with
-//! the band and the value of each of its gaps, a dashed one around the layout that holds the
-//! element selected or under the pointer, and a thinner one around each layout outside that. A
+//! its gaps and its paddings ([`crate::spacing_marks`]), a dashed one around the layout that holds
+//! the element selected or under the pointer, and a thinner one around each layout outside that. A
 //! frame's name tag says what the layout is, and a press on it selects the layout. The first two
 //! are marked with what they have no room for ([`crate::room_marks`]). An owner that shows every
 //! layout of the page has the others drawn as those outside it are, and the tag of each says what
@@ -19,10 +19,11 @@ use typecore_draw::NodeKey;
 use typecore_layout::Axis;
 use typecore_registry::box_edit::BoxForm;
 
-use crate::edit::{EditState, top_of};
+use crate::edit::{Drag, Dragged, Edge, EditState, top_of};
 use crate::hit::{Answers, Target};
 use crate::place::PageLayout;
 use crate::room_marks::{self, RoomMark, RoomPressed};
+use crate::spacing_marks::{self, GapMark, PaddingMark};
 use crate::style::OverlayStyle;
 use crate::transform::PageTransform;
 
@@ -32,16 +33,9 @@ const TAG_PADDING: Vec2 = vec2(8.0, 2.0);
 const TAG_RADIUS: u8 = 4;
 /// The space between two tags that would stand on each other.
 const TAG_APART: f32 = 2.0;
-/// A gap's value: its text size, and the padding and corner radius of the box it stands in
-/// where the band has no room for it.
-const GAP_SIZE: f32 = 11.0;
-const GAP_PADDING: Vec2 = vec2(3.0, 0.0);
-const GAP_RADIUS: f32 = 3.0;
-/// How far apart the strokes of the hatching over overlapping items are.
-const HATCH: f32 = 8.0;
 
-/// The words of a layout's name tag, which the owner names in the app's language.
-#[derive(Clone, Debug, PartialEq)]
+/// The words of a layout's name tag and marks, which the owner names in the app's language.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LayoutLabels {
     /// What each form is called: 「가로 배치」, 「세로 배치」, 「격자 배치」, 「원문에서 정한 배치」.
     pub row: String,
@@ -52,6 +46,10 @@ pub struct LayoutLabels {
     pub group: String,
     /// What stands before the gap's value in the tag of a layout selected (「간격」).
     pub gap: String,
+    /// What the gaps across and down are called where they are not one length (「가로 간격」,
+    /// 「세로 간격」), and the paddings at the top, right, bottom and left (「위쪽 안쪽 여백」).
+    pub gaps: [String; 2],
+    pub paddings: [String; 4],
     /// How a grid selected fills its cells: as its items state (「칸 지정」), or in order
     /// (「순서대로」).
     pub by_cell: String,
@@ -85,8 +83,14 @@ pub struct LayoutMark {
     /// The name tag; none for a layout the owner named no words for, and for the layouts around
     /// the one that holds the element selected.
     pub tag: Option<LayoutTag>,
-    /// The gaps of the layout selected.
+    /// The gaps of the layout selected, or of the one group selected that is a layout.
     pub gaps: Vec<GapMark>,
+    /// Its paddings, each with the handle a drag changes it by.
+    pub paddings: Vec<PaddingMark>,
+    /// Whether a drag changes its gaps and its paddings.
+    pub spaced: bool,
+    /// Whether a drag moves or sizes it: its frame then shows where it was.
+    pub carried: bool,
     /// What the layout has no room for; nothing for the layouts around the one that holds the
     /// element selected, and while a drag runs.
     pub room: Vec<RoomMark>,
@@ -96,18 +100,6 @@ pub struct LayoutMark {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutTag {
     pub rect: Rect,
-    pub text: String,
-}
-
-/// A gap of the layout selected: its band and its value.
-#[derive(Clone, Debug, PartialEq)]
-pub struct GapMark {
-    /// The axis the two items stand apart along.
-    pub axis: Axis,
-    pub band: Rect,
-    pub overlaps: bool,
-    /// Where the value is centred.
-    pub at: Pos2,
     pub text: String,
 }
 
@@ -146,7 +138,7 @@ impl LayoutLabels {
     }
 
     /// The name of a layout of `form`, followed by `more`.
-    fn named(&self, form: BoxForm, more: Option<&str>) -> String {
+    pub(crate) fn named(&self, form: BoxForm, more: Option<&str>) -> String {
         let name = match form {
             BoxForm::Row => &self.row,
             BoxForm::Column => &self.column,
@@ -249,21 +241,49 @@ fn standing(
     out
 }
 
-/// The marks of the layouts around the selection of `edit` and of the layout `hovered` on the
-/// page read through `slide`, and of its every other layout where `all` are shown, placed by `t`
-/// and measured and kept in sight by `painter`.
+/// Whether the gaps and the paddings of the layout `key` are drawn and dragged: it is the one
+/// thing selected and the editor writes its form, and a group is neither turned nor mirrored, so
+/// its items stand on the page as the layout placed them.
+fn spaced(edit: &EditState, slide: &dyn Answers, layout: &PageLayout, key: &NodeKey) -> bool {
+    let upright = slide.element(key).is_none_or(|e| {
+        let f = &e.frame;
+        f.rotation == 0.0 && !f.flip_h && !f.flip_v
+    });
+    let written = layout
+        .layout(key)
+        .is_some_and(|l| l.form != BoxForm::Source);
+    edit.selected == [key.clone()] && written && upright
+}
+
+/// The layouts of a page that are marked beside those around the selection.
+pub(crate) struct LayoutsShown<'a> {
+    /// The layout under the pointer.
+    pub(crate) hovered: Option<&'a NodeKey>,
+    /// Whether every layout of the page is.
+    pub(crate) every: bool,
+    /// The words of the tags and the gaps; none draws the frames alone.
+    pub(crate) labels: Option<&'a LayoutLabels>,
+}
+
+/// The marks of the layouts around the selection of `edit` and of those `shown` beside them on
+/// the page read through `slide`, placed by `t`
+/// and measured and kept in sight by `painter`; `dragged` is what a drag in progress would leave.
 pub(crate) fn marks(
     edit: &EditState,
     slide: &dyn Answers,
-    hovered: Option<&NodeKey>,
-    all: bool,
-    labels: Option<&LayoutLabels>,
+    shown: &LayoutsShown<'_>,
+    dragged: Option<&Dragged>,
     t: &PageTransform,
     painter: &Painter,
 ) -> Vec<LayoutMark> {
     let Some(layout) = slide.layout() else {
         return Vec::new();
     };
+    let LayoutsShown {
+        hovered,
+        every: all,
+        labels,
+    } = *shown;
     let mut marks: Vec<LayoutMark> = Vec::new();
     for (key, standing, named) in standing(edit, slide, layout, hovered, all) {
         let Some(frame) = layout.shown_frame(&key).map(|r| t.rect_to_screen(r)) else {
@@ -286,9 +306,22 @@ pub(crate) fn marks(
             }
             Some(tag)
         });
+        let carried = dragged.is_some()
+            && match &edit.drag {
+                Some(Drag::Move { keys, .. }) => keys.contains(&key),
+                Some(Drag::Resize { key: sized, .. }) => *sized == key,
+                _ => false,
+            };
+        let spaced = !carried && spaced(edit, slide, layout, &key);
         let gaps = match labels {
-            Some(labels) if selected => gaps(layout, &key, labels, t),
+            Some(labels) if spaced || (selected && !carried) => {
+                spacing_marks::gaps(layout, &key, labels, dragged, t)
+            }
             _ => Vec::new(),
+        };
+        let paddings = match spaced {
+            true => spacing_marks::paddings(layout, &key, labels, dragged, t),
+            false => Vec::new(),
         };
         let near = standing > LayoutStanding::Outer && edit.drag.is_none();
         let room = match labels {
@@ -301,6 +334,9 @@ pub(crate) fn marks(
             frame,
             tag,
             gaps,
+            paddings,
+            spaced,
+            carried,
             room,
         });
     }
@@ -335,59 +371,6 @@ fn tag_rect(frame: Rect, size: Vec2, below: bool, clip: Rect) -> Rect {
     Rect::from_min_size(pos2(x, y), size)
 }
 
-/// The gaps of the layout `key` that take up room, each with its value where no band across it
-/// is.
-fn gaps(
-    layout: &PageLayout,
-    key: &NodeKey,
-    labels: &LayoutLabels,
-    t: &PageTransform,
-) -> Vec<GapMark> {
-    let gaps = layout.gaps(key);
-    let bands: Vec<(Axis, Rect)> = gaps
-        .iter()
-        .map(|g| (g.axis, t.rect_to_screen(g.area)))
-        .collect();
-    gaps.iter()
-        .zip(&bands)
-        .filter_map(|(gap, (axis, band))| {
-            let length = match axis {
-                Axis::Row => gap.area.width,
-                Axis::Column => gap.area.height,
-            };
-            if length <= 0.0 {
-                return None;
-            }
-            let crossed = |from: f32, to: f32, starts: fn(&Rect) -> f32| {
-                bands
-                    .iter()
-                    .filter(|(other, r)| other != axis && r.intersects(*band))
-                    .map(|(_, r)| starts(r))
-                    .filter(|at| *at > from)
-                    .fold(to, f32::min)
-            };
-            let at = match axis {
-                Axis::Row => {
-                    let end = crossed(band.top(), band.bottom(), Rect::top);
-                    pos2(band.center().x, (band.top() + end) / 2.0)
-                }
-                Axis::Column => {
-                    let end = crossed(band.left(), band.right(), Rect::left);
-                    pos2((band.left() + end) / 2.0, band.center().y)
-                }
-            };
-            let signed = if gap.overlaps { -length } else { length };
-            Some(GapMark {
-                axis: *axis,
-                band: *band,
-                overlaps: gap.overlaps,
-                at,
-                text: labels.value(signed),
-            })
-        })
-        .collect()
-}
-
 /// The size of `text` set in one line of `size` points.
 pub(crate) fn measured(painter: &Painter, text: &str, size: f32) -> Vec2 {
     painter
@@ -400,12 +383,13 @@ pub(crate) fn measured(painter: &Painter, text: &str, size: f32) -> Vec2 {
 }
 
 /// The layout whose tag the screen point `p` is on: of two tags on each other, the one drawn
-/// last.
+/// last. The edge a tag shares with the frame is the frame's, where a handle of the layout stands.
 pub(crate) fn tag_at(marks: &[LayoutMark], p: Pos2) -> Option<&NodeKey> {
+    let on = |r: Rect| r.contains(p) && r.top() < p.y && p.y < r.bottom();
     marks
         .iter()
         .rev()
-        .find(|m| m.tag.as_ref().is_some_and(|t| t.rect.contains(p)))
+        .find(|m| m.tag.as_ref().is_some_and(|t| on(t.rect)))
         .map(|m| &m.key)
 }
 
@@ -415,14 +399,29 @@ pub(crate) enum Marked {
     Tag(NodeKey),
     /// The mark of what a layout has no room for.
     Room(RoomPressed),
+    /// The handle of a padding of a layout.
+    Padding(NodeKey, Edge),
+    /// The band of a gap of a layout, by the axis it lies along.
+    Gap(NodeKey, Axis),
 }
 
 impl Marked {
-    /// What of `marks` the screen point `p` is on: a name tag before the rest.
-    pub(crate) fn at(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
+    /// What of `marks` the screen point `p` is on that stands over a handle of what is selected: a
+    /// name tag, or the mark of what a layout has no room for.
+    pub(crate) fn over(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
         tag_at(marks, p)
             .map(|key| Marked::Tag(key.clone()))
             .or_else(|| room_marks::at(marks, p).map(Marked::Room))
+    }
+
+    /// What of the spacing of `marks` the screen point `p` is on: a handle of a padding before the
+    /// band of a gap.
+    pub(crate) fn spacing(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
+        spacing_marks::padding_at(marks, p)
+            .map(|(key, edge)| Marked::Padding(key.clone(), edge))
+            .or_else(|| {
+                spacing_marks::gap_at(marks, p).map(|(key, axis)| Marked::Gap(key.clone(), axis))
+            })
     }
 
     /// Whether the screen point `p` is on one of `marks` that stands outside its layout, or on
@@ -437,11 +436,17 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
     let mut order: Vec<&LayoutMark> = marks.iter().collect();
     order.sort_by_key(|m| m.standing);
     for mark in order {
-        for gap in &mark.gaps {
-            paint_gap(gap, painter, style);
-        }
+        spacing_marks::paint_areas(mark, painter, style);
         let r = mark.frame;
         match mark.standing {
+            LayoutStanding::Selected if mark.carried => {
+                painter.rect_stroke(
+                    r,
+                    0.0,
+                    Stroke::new(style.stroke, style.layout),
+                    StrokeKind::Middle,
+                );
+            }
             LayoutStanding::Selected => {
                 painter.rect_stroke(
                     r,
@@ -459,6 +464,7 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
                 style,
             ),
         }
+        spacing_marks::paint_handles(mark, painter, style);
         if let Some(tag) = &mark.tag {
             paint_tag(tag, r, painter, style);
         }
@@ -512,61 +518,6 @@ pub(crate) fn dashed(
     ));
 }
 
-/// One gap: its band tinted between dashed edges, hatched where the items overlap, and its
-/// value, in a box of its own where the band has no room for it.
-fn paint_gap(gap: &GapMark, painter: &Painter, style: &OverlayStyle) {
-    let r = gap.band;
-    painter.rect_filled(r, 0.0, style.layout.gamma_multiply(style.layout_fill));
-    if gap.overlaps {
-        let inside = painter.with_clip_rect(r.intersect(painter.clip_rect()));
-        let stroke = Stroke::new(
-            style.stroke,
-            style.layout.gamma_multiply(style.layout_outer),
-        );
-        let mut x = r.left() - r.height();
-        while x < r.right() {
-            inside.line_segment([pos2(x, r.bottom()), pos2(x + r.height(), r.top())], stroke);
-            x += HATCH;
-        }
-    }
-    let edges = match gap.axis {
-        Axis::Row => [
-            [r.left_top(), r.left_bottom()],
-            [r.right_top(), r.right_bottom()],
-        ],
-        Axis::Column => [
-            [r.left_top(), r.right_top()],
-            [r.left_bottom(), r.right_bottom()],
-        ],
-    };
-    for edge in edges {
-        painter.extend(Shape::dashed_line(
-            &edge,
-            Stroke::new(style.stroke, style.layout),
-            style.dash.0,
-            style.dash.1,
-        ));
-    }
-    let size = measured(painter, &gap.text, GAP_SIZE) + GAP_PADDING * 2.0;
-    if size.x > r.width() || size.y > r.height() {
-        let chip = Rect::from_center_size(gap.at, size);
-        painter.rect(
-            chip,
-            GAP_RADIUS,
-            style.layout_value_fill,
-            Stroke::new(style.stroke, style.layout_value_edge),
-            StrokeKind::Inside,
-        );
-    }
-    painter.text(
-        gap.at,
-        egui::Align2::CENTER_CENTER,
-        &gap.text,
-        FontId::proportional(GAP_SIZE),
-        style.layout_value,
-    );
-}
-
 /// The id of the node the tag of the layout `key` is read by under the canvas `parent`.
 fn node(parent: Id, key: &NodeKey) -> Id {
     parent.with(("layout", key.as_str()))
@@ -610,18 +561,8 @@ mod tests {
     #[test]
     fn a_length_is_written_with_two_decimals_and_none_that_says_nothing() {
         let labels = LayoutLabels {
-            row: String::new(),
-            column: String::new(),
-            grid: String::new(),
-            source: String::new(),
-            group: String::new(),
-            gap: String::new(),
-            by_cell: String::new(),
-            in_order: String::new(),
-            shrunk: String::new(),
-            overflow: String::new(),
-            symbol: String::new(),
             per_px: 0.5,
+            ..LayoutLabels::default()
         };
         for (px, text) in [
             (0.0, "0"),

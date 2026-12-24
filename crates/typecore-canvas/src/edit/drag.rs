@@ -7,38 +7,41 @@ use std::slice;
 
 use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
+use typecore_layout::Axis;
 use typecore_model::geometry::routed_family;
 use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart, TableSpot};
 use typecore_text::editing::{TextPos, TextSpan};
 
 use super::crop::{CropPart, Cropped};
 use super::grid::{bounds_of, snaps_frame};
+use super::layouts::is_press;
+use super::sizing::NewSize;
 use super::smart::{SmartLine, aligned};
+use super::spacing::{Edge, NewGap, NewPadding};
 use super::wire::{self, attach, line_end, standing};
 use super::{
-    DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, box_of, inside, join, linked, locks,
-    point, spanned, top_level, turnable,
+    DRAW_CLICK, EditState, End, HeldRelease, Intent, Side, inside, join, linked, locks, point,
+    spanned, top_level, turnable,
 };
 use crate::drag_tip::DragTip;
 use crate::handle::{
     Sizing, adjusted, end_point, factors, keeps_aspect, pulled, reframed, resized, rotated, sized,
 };
-use crate::hit::Answers;
+use crate::hit::{Answers, Target};
 use crate::place::{Drop, LEAVE_REACH};
 
 /// What a drag in progress does. Every place is a slide point, where the press was.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drag {
-    /// Moves the elements. `toggled` is the element a ⌘ or ⇧ press found already selected:
-    /// the drag moves it with the others, and a release where the press was takes it out of
-    /// the selection.
+    /// Moves the elements, or the one layout. `still` is what a release where the press was
+    /// does.
     Move {
         keys: Vec<NodeKey>,
         from: (f64, f64),
-        toggled: Option<NodeKey>,
+        still: Still,
     },
-    /// Resizes the element by a side or a corner of its box, and the elements selected with it
-    /// by the same factors.
+    /// Resizes the element or the layout by a side or a corner of its box, and the elements
+    /// selected with it by the same factors.
     Resize {
         key: NodeKey,
         side: Side,
@@ -94,6 +97,31 @@ pub enum Drag {
         from: (f64, f64),
         start: Cropped,
     },
+    /// Changes the gaps along `axis` of the layout, by the band of one.
+    Gap {
+        layout: NodeKey,
+        axis: Axis,
+        from: (f64, f64),
+    },
+    /// Changes the padding inside `edge` of the layout, or inside all four edges with ⌥ held.
+    Padding {
+        layout: NodeKey,
+        edge: Edge,
+        from: (f64, f64),
+    },
+}
+
+/// What a release does where the press of a move was.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Still {
+    /// Nothing more: the press selected what the drag would have moved.
+    Nothing,
+    /// Takes this element out of the selection: a ⌘ or ⇧ press found it selected already, and
+    /// the drag would have moved it with the others.
+    TakesOut(NodeKey),
+    /// Makes the press on what is under it: the press was inside the layout selected, which a
+    /// drag moves whole.
+    Presses(Option<Target>),
 }
 
 /// What a drag in progress would leave at the slide point the pointer is at.
@@ -131,6 +159,12 @@ pub enum Dragged {
     /// connection site when one is near, empty before the press; and the connection sites of the
     /// element under the pointer.
     Line { path: Vec<Point>, sites: Vec<Point> },
+    /// The size a layout or an item of one would have.
+    Size(Box<NewSize>),
+    /// The gaps a layout would keep.
+    Gap(NewGap),
+    /// The padding a layout would keep.
+    Padding(NewPadding),
     /// A drop in a layout container: the elements carried, each with the map from where it is
     /// drawn to under the pointer (none for something being inserted), and where the drop
     /// would put them.
@@ -148,6 +182,8 @@ enum Moved {
     Into(Box<Drop>),
     /// Out of their layout, free on the slide.
     Out,
+    /// Where they are: the layout places them, and takes no drop where the pointer is.
+    Nowhere,
 }
 
 impl EditState {
@@ -211,11 +247,16 @@ impl EditState {
             });
         };
         match drag {
+            Drag::Move {
+                from,
+                still: Still::Presses(_),
+                ..
+            } if is_press(*from, at, scale) => None,
             Drag::Move { keys, from, .. } => {
                 let into = moved(slide, keys, at, scale, modifiers.command);
                 let (dx, dy) = (at.0 - from.0, at.1 - from.1);
                 let (dx, dy) = match into {
-                    Moved::Into(_) => (dx, dy),
+                    Moved::Into(_) | Moved::Nowhere => (dx, dy),
                     Moved::Plain | Moved::Out => {
                         self.on_grid(slide, keys, *from, (dx, dy), modifiers)
                     }
@@ -223,12 +264,12 @@ impl EditState {
                 let by = Affine::translate(dx, dy);
                 let maps = keys
                     .iter()
-                    .filter(|k| slide.element(k).is_some() || box_of(slide.boxes(), k).is_some())
+                    .filter(|k| bounds_of(slide, slice::from_ref(k)).is_some())
                     .map(|k| (k.clone(), by))
                     .collect();
                 Some(match into {
                     Moved::Into(drop) => Dragged::Place { maps, drop },
-                    Moved::Plain | Moved::Out => Dragged::Maps(maps),
+                    Moved::Plain | Moved::Out | Moved::Nowhere => Dragged::Maps(maps),
                 })
             }
             Drag::Insert => {
@@ -241,14 +282,19 @@ impl EditState {
                 })
             }
             Drag::Resize { key, side, from } => {
-                let frames = self.resized_together(
-                    slide,
-                    key,
-                    *side,
-                    Pull::new(*from, at, scale, modifiers),
-                )?;
+                let pull = Pull::new(*from, at, scale, modifiers);
+                if let Some(size) = self.new_size(slide, key, *side, pull, snap) {
+                    return Some(Dragged::Size(Box::new(size)));
+                }
+                let frames = self.resized_together(slide, key, *side, pull)?;
                 Some(Dragged::Maps(maps_to(slide, &frames)))
             }
+            Drag::Gap { layout, axis, from } => self
+                .new_gap(slide, (layout, *axis), *from, at, snap)
+                .map(Dragged::Gap),
+            Drag::Padding { layout, edge, from } => self
+                .new_padding(slide, (layout, *edge), *from, at, (modifiers.alt, snap))
+                .map(Dragged::Padding),
             Drag::Rotate { key, from } => {
                 let e = slide.element(key)?;
                 let by = rotated(e, point(*from), point(at), snap)? - e.frame.rotation;
@@ -359,9 +405,16 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Option<Intent> {
         let snap = modifiers.shift;
-        // A drop that reads the layout waits for the layout of the build drawn: a layout of
+        // A release that reads the layout waits for the layout of the build drawn: a layout of
         // another build may stand its containers and items at other places.
-        if slide.layout_waits() && matches!(self.drag, Some(Drag::Move { .. } | Drag::Insert)) {
+        let reads = match &self.drag {
+            Some(Drag::Move { .. } | Drag::Insert | Drag::Gap { .. } | Drag::Padding { .. }) => {
+                true
+            }
+            Some(Drag::Resize { key, .. }) => slide.item_waits(key) || slide.seen_through(key),
+            _ => false,
+        };
+        if slide.layout_waits() && reads {
             self.held_release = Some(HeldRelease {
                 at,
                 scale,
@@ -382,14 +435,10 @@ impl EditState {
             return self.release_crop(slide, at, modifiers);
         }
         match self.drag.take()? {
-            Drag::Move {
-                keys,
-                from,
-                toggled,
-            } => {
+            Drag::Move { keys, from, still } => {
                 let (dx, dy) = (at.0 - from.0, at.1 - from.1);
                 if dx == 0.0 && dy == 0.0 {
-                    let Some(key) = toggled else {
+                    let Still::TakesOut(key) = still else {
                         return pressed();
                     };
                     self.selected.retain(|k| *k != key);
@@ -401,7 +450,7 @@ impl EditState {
                 let copy = copies(modifiers);
                 let into = moved(slide, &keys, at, scale, modifiers.command);
                 let (dx, dy) = match into {
-                    Moved::Into(_) => (dx, dy),
+                    Moved::Into(_) | Moved::Nowhere => (dx, dy),
                     Moved::Plain | Moved::Out => {
                         self.on_grid(slide, &keys, from, (dx, dy), modifiers)
                     }
@@ -410,6 +459,7 @@ impl EditState {
                     return None;
                 }
                 Some(match into {
+                    Moved::Nowhere => return None,
                     Moved::Plain if copy => Intent::Copy { keys, dx, dy },
                     Moved::Plain => Intent::Move { keys, dx, dy },
                     Moved::Into(drop) => Intent::Place {
@@ -427,12 +477,11 @@ impl EditState {
                 Some(Intent::Insert { at, to })
             }
             Drag::Resize { key, side, from } => {
-                let mut frames = self.resized_together(
-                    slide,
-                    &key,
-                    side,
-                    Pull::new(from, at, scale, modifiers),
-                )?;
+                let pull = Pull::new(from, at, scale, modifiers);
+                if let Some(size) = self.new_size(slide, &key, side, pull, snap) {
+                    return size.asked();
+                }
+                let mut frames = self.resized_together(slide, &key, side, pull)?;
                 frames.retain(|(k, f)| slide.element(k).is_some_and(|e| e.frame != *f));
                 match frames.len() {
                     0 => None,
@@ -441,6 +490,14 @@ impl EditState {
                         .map(|(key, frame)| Intent::Resize { key, frame }),
                     _ => Some(Intent::ResizeAll { frames }),
                 }
+            }
+            Drag::Gap { layout, axis, from } => self
+                .new_gap(slide, (&layout, axis), from, at, snap)?
+                .asked(),
+            Drag::Padding { layout, edge, from } => {
+                let held = (modifiers.alt, snap);
+                self.new_padding(slide, (&layout, edge), from, at, held)?
+                    .asked()
             }
             Drag::Rotate { key, from } => {
                 let e = slide.element(&key)?;
@@ -581,12 +638,8 @@ impl EditState {
         if !self.smart {
             return ((None, None), Vec::new());
         }
-        let others: Vec<Rect> = top_level(slide.boxes())
-            .filter(|o| !keys.contains(&o.key))
-            .filter_map(|o| bounds_of(slide, slice::from_ref(&o.key)))
-            .collect();
         let at = Rect::new(b.x + by.0, b.y + by.1, b.width, b.height);
-        let ((dx, dy), lines) = aligned(at, &others, self.size, self.scale);
+        let ((dx, dy), lines) = aligned(at, &others(slide, keys), self.size, self.scale);
         // An axis a line is drawn on is held by the guide, the grid left to the other.
         let x = lines.iter().any(|l| !l.horizontal).then_some(by.0 + dx);
         let y = lines.iter().any(|l| l.horizontal).then_some(by.1 + dy);
@@ -607,6 +660,7 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Option<DragTip> {
         match self.drag.as_ref()? {
+            Drag::Move { keys, .. } if placed_layout(slide, keys) => None,
             Drag::Move { keys, from, .. } => {
                 let by = (at.0 - from.0, at.1 - from.1);
                 let by = self.on_grid(slide, keys, *from, by, modifiers);
@@ -618,13 +672,15 @@ impl EditState {
                             && from.1 <= b.bottom()
                     })
                 });
-                let frame = pressed
+                let stands = pressed
                     .and_then(|k| slide.element(k))
-                    .or_else(|| keys.iter().find_map(|k| slide.element(k)))?
-                    .frame;
+                    .or_else(|| keys.iter().find_map(|k| slide.element(k)))
+                    .map(|e| (e.frame.x, e.frame.y));
+                // A layout stands on the page where its frame is seen.
+                let (left, top) = stands.or_else(|| bounds_of(slide, keys).map(|b| (b.x, b.y)))?;
                 Some(DragTip::Position {
-                    left: frame.x + by.0,
-                    top: frame.y + by.1,
+                    left: left + by.0,
+                    top: top + by.1,
                 })
             }
             Drag::Resize { key, side, from } => {
@@ -682,6 +738,7 @@ impl EditState {
         modifiers: Modifiers,
     ) -> Vec<SmartLine> {
         match self.drag.as_ref() {
+            Some(Drag::Move { keys, .. }) if placed_layout(slide, keys) => Vec::new(),
             Some(Drag::Move { keys, from, .. }) => {
                 let by = (at.0 - from.0, at.1 - from.1);
                 let by = self.on_grid(slide, keys, *from, by, modifiers);
@@ -699,7 +756,7 @@ impl EditState {
     }
 
     /// The elements a drag of a handle of `key` changes: every element selected with it.
-    fn held_with<'a>(&'a self, key: &'a NodeKey) -> &'a [NodeKey] {
+    pub(super) fn held_with<'a>(&'a self, key: &'a NodeKey) -> &'a [NodeKey] {
         match self.selected.contains(key) {
             true => &self.selected,
             false => slice::from_ref(key),
@@ -764,13 +821,13 @@ impl EditState {
 
 /// A drag of a side or a corner of a box.
 #[derive(Clone, Copy)]
-struct Pull {
+pub(super) struct Pull {
     /// The page point the dragged edge goes to: where the pointer is.
-    to: Point,
+    pub(super) to: Point,
     /// The pointer moved no farther than a click may, which leaves the box as it is: without it
     /// a press that only shakes would take the edge from where it stands to the pointer
     /// (PowerPoint 16.114).
-    rests: bool,
+    pub(super) rests: bool,
     sizing: Sizing,
 }
 
@@ -794,6 +851,20 @@ impl Pull {
 fn maps_to(slide: &dyn Answers, frames: &[(NodeKey, ElementFrame)]) -> Vec<(NodeKey, Affine)> {
     let map = |(k, f): &(NodeKey, ElementFrame)| Some((k.clone(), reframed(slide.element(k)?, f)?));
     frames.iter().filter_map(map).collect()
+}
+
+/// The boxes of the elements a move of `keys` is lined up with: those of the page's own that it
+/// does not carry, neither itself nor inside a layout it moves.
+fn others(slide: &dyn Answers, keys: &[NodeKey]) -> Vec<Rect> {
+    let layout = slide.layout();
+    let carried = |key: &NodeKey| {
+        keys.contains(key)
+            || layout.is_some_and(|l| l.around(key, None).iter().any(|a| keys.contains(*a)))
+    };
+    top_level(slide.boxes())
+        .filter(|o| !carried(&o.key))
+        .filter_map(|o| bounds_of(slide, slice::from_ref(&o.key)))
+        .collect()
 }
 
 /// Whether a drag with `modifiers` held copies what it moves: ⌥, or ⌃ where it is not the
@@ -822,6 +893,34 @@ fn drawn_corner(from: (f64, f64), at: (f64, f64), square: bool) -> (f64, f64) {
     (from.0 + side.copysign(dx), from.1 + side.copysign(dy))
 }
 
+/// Whether `keys` is one layout that another places: a drag moves it among the items of that one
+/// alone.
+fn placed_layout(slide: &dyn Answers, keys: &[NodeKey]) -> bool {
+    match keys {
+        [key] => {
+            slide.seen_through(key) && slide.layout().is_none_or(|l| l.container_of(key).is_some())
+        }
+        _ => false,
+    }
+}
+
+/// Where moving the layout `key`, which the page draws no element for, to the slide point `at`
+/// would leave it: among the other items of the layout that places it, or free where it stands
+/// free.
+fn layout_moved(slide: &dyn Answers, key: &NodeKey, at: (f64, f64)) -> Moved {
+    let Some(layout) = slide.layout() else {
+        return Moved::Nowhere;
+    };
+    let Some(container) = layout.container_of(key) else {
+        return Moved::Plain;
+    };
+    let dragged: Vec<&_> = layout.plan(key).into_iter().collect();
+    match layout.drop_in(container, at, &dragged) {
+        Some(drop) => Moved::Into(Box::new(drop)),
+        None => Moved::Nowhere,
+    }
+}
+
 /// Where moving the elements `keys` to the slide point `at` would leave them, the slide shown
 /// at `scale` screen points a slide px; `free` (⌘) keeps them off any layout container. A
 /// layout container under the point takes them; failing that, a layout item goes back into
@@ -829,6 +928,11 @@ fn drawn_corner(from: (f64, f64), at: (f64, f64), square: bool) -> (f64, f64) {
 /// ([`crate::PageLayout::drop_area`]: the items of a container over the whole slide) and is taken
 /// out past it, and a free element stays free.
 fn moved(slide: &dyn Answers, keys: &[NodeKey], at: (f64, f64), scale: f64, free: bool) -> Moved {
+    if let [key] = keys
+        && slide.seen_through(key)
+    {
+        return layout_moved(slide, key, at);
+    }
     let Some(layout) = slide.layout() else {
         return Moved::Plain;
     };

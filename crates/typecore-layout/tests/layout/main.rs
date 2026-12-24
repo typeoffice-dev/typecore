@@ -10,6 +10,7 @@ use typecore_units::Pt;
 
 mod cells;
 mod edit;
+mod fit;
 mod placement;
 mod snap;
 mod spacing;

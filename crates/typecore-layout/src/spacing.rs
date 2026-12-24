@@ -55,10 +55,14 @@ impl Spacing {
     /// The gap between items that stand apart along `axis`.
     #[must_use]
     pub fn along(&self, axis: Axis) -> i64 {
-        match axis {
-            Axis::Row => self.gap.0,
-            Axis::Column => self.gap.1,
-        }
+        axis.of(self.gap)
+    }
+
+    /// The padding at both ends of `axis` together.
+    #[must_use]
+    pub fn padded(&self, axis: Axis) -> i64 {
+        let [top, right, bottom, left] = self.padding;
+        axis.of((left + right, top + bottom))
     }
 }
 
@@ -71,12 +75,7 @@ pub(crate) fn lines(items: &[Frame], axis: Axis, reverse: bool, wraps: bool) -> 
         ((from, to), true) => (-to, -from),
         (span, false) => span,
     };
-    let across = |f: &Frame| {
-        f.span(match axis {
-            Axis::Row => Axis::Column,
-            Axis::Column => Axis::Row,
-        })
-    };
+    let across = |f: &Frame| f.span(axis.other());
     let goes_on = |a: &Frame, b: &Frame| {
         let ((from, to), (next, _)) = (along(a), along(b));
         // After a child of no length the next one begins at the same place.
@@ -210,10 +209,7 @@ impl<K: Ord + Clone> Laid<K> {
         let Some(content) = self.content(container) else {
             return Vec::new();
         };
-        let other = match axis {
-            Axis::Row => Axis::Column,
-            Axis::Column => Axis::Row,
-        };
+        let other = axis.other();
         let along: Vec<(i64, i64)> = items.iter().map(|f| f.span(axis)).collect();
         let across: Vec<(i64, i64)> = match lines.len() {
             1 => vec![content.span(other)],

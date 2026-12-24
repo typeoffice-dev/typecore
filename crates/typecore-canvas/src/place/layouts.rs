@@ -23,6 +23,9 @@ pub struct KeyedLayout {
     pub form: BoxForm,
     /// Whether it is written as a group, which the page draws an element for.
     pub group: bool,
+    /// Whether its frame is given to it: the page's own layout, and one that stands in the place
+    /// of a placeholder.
+    pub given: bool,
 }
 
 /// The gap between two neighbouring items, lines or tracks of a layout, in page px.
@@ -54,6 +57,34 @@ pub struct Shortened {
     pub laid: f64,
     /// Its frame on the page, page px.
     pub frame: Rect,
+}
+
+impl Gap {
+    /// How long it is along its axis, below 0 where the two overlap.
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        let length = self.axis.of((self.area.width, self.area.height));
+        if self.overlaps { -length } else { length }
+    }
+
+    /// The gap made `by` page px longer, the end of the first of the two left where it is.
+    #[must_use]
+    pub fn longer(&self, by: f64) -> Self {
+        let r = self.area;
+        let start = self.axis.of((r.x, r.y));
+        // Where the two overlap the first ends at the end of what both cover.
+        let from = start - self.length().min(0.0);
+        let length = self.length() + by;
+        let (start, long) = (from + length.min(0.0), length.abs());
+        Gap {
+            axis: self.axis,
+            area: match self.axis {
+                Axis::Row => Rect::new(start, r.y, long, r.height),
+                Axis::Column => Rect::new(r.x, start, r.width, long),
+            },
+            overlaps: length < 0.0,
+        }
+    }
 }
 
 impl PageLayout {

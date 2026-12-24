@@ -5,7 +5,6 @@
 //! with its edit geometry and takes presses by each element's outline under the hit rule
 //! (`crate::hit`).
 
-use std::collections::VecDeque;
 use std::mem;
 use std::sync::Arc;
 
@@ -23,24 +22,29 @@ use typecore_raster::ImageCache;
 use crate::ahead::Source;
 use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
 use crate::crop_marks::CropMarks;
-use crate::drag_tip::{self, DropWords, Dropping, TipLabels};
+use crate::drag_tip::{self, DragWords, Dragging, TipLabels};
 use crate::drawn::PageStore;
 use crate::drawn::{Ahead, picture_scale, pixels};
-use crate::edit::{Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, top_level};
+use crate::edit::{
+    Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, handled_box, top_level,
+};
 use crate::error::CanvasError;
 use crate::group_frame::{FrameHold, GroupFrame};
-use crate::handle::{End, Handle, frame_corners, handles, picture_handles};
+use crate::handle::{End, Handle, Side, frame_corners, handles, picture_handles};
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
-use crate::layout_marks::{self, LayoutLabels, LayoutMark, Marked};
+use crate::layout_marks::{self, LayoutLabels, LayoutMark, LayoutsShown, Marked};
 use crate::layout_preview::{self, LayoutPreview, PreviewMarks};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
 use crate::place::{Mark, PageLayout};
 use crate::pointed::{Pointed, lands};
+use crate::pointer_icon::{self, Under};
+use crate::presses::Presses;
 use crate::room_marks::{self, RoomPressed};
 use crate::scene::{Prepared, Scene};
+use crate::spacing_marks;
 use crate::style::{HandleShape, OverlayStyle};
 use crate::surface::Surface;
 use crate::transform::{Arrangement, PageTransform, Zoom};
@@ -76,9 +80,6 @@ impl Mode {
         matches!(self, Mode::Edit | Mode::Words)
     }
 }
-
-/// How far apart, in screen points, the two presses of a double click may be.
-const DOUBLE_REACH: f32 = 6.0;
 
 /// How far from a handle, in screen points, a press still takes it.
 pub const HANDLE_REACH: f32 = 6.0;
@@ -131,12 +132,8 @@ pub struct PageState<C: PageStore> {
     pub(crate) cache: C,
     /// The slide shown drawn with the edits of words not built yet.
     composed: ComposedPage<C::Drawing>,
-    /// When and where read mode's last primary press was, to tell a double click where the
-    /// host gives no click counts.
-    last_press: Option<(f64, Pos2)>,
-    /// The click count the system gave each primary press since the last frame, in order
-    /// ([`PageState::press_counts`]).
-    click_counts: VecDeque<u32>,
+    /// What tells a double press in edit mode and in read mode ([`PageState::press_counts`]).
+    presses: Presses,
     /// Where the input method's candidates were last placed while words are edited.
     ime_rect: Option<Rect>,
     /// The page a modal window took the keyboard from: a list draws several pages with one state.
@@ -159,8 +156,7 @@ impl<C: PageStore> Default for PageState<C> {
             room_held: None,
             cache: C::default(),
             composed: ComposedPage::default(),
-            last_press: None,
-            click_counts: VecDeque::new(),
+            presses: Presses::default(),
             ime_rect: None,
             keyboard_covered: None,
         }
@@ -187,7 +183,7 @@ impl<C: PageStore> PageState<C> {
     /// replace those of an earlier frame the canvas did not read (a press on another screen),
     /// so a count is only ever paired with a press of its own frame.
     pub fn press_counts(&mut self, counts: impl IntoIterator<Item = u32>) {
-        self.click_counts = counts.into_iter().collect();
+        self.presses.given(counts);
     }
 
     /// What drawing the edits of words not built yet has cost since the canvas was made: the
@@ -291,13 +287,19 @@ pub struct Overlay {
     pub outlines: Vec<[Pos2; 4]>,
     /// The box of the element whose words are being edited.
     pub editing: Option<[Pos2; 4]>,
-    /// The handles of the one element selected, each with the square it is drawn in.
+    /// The handles of the one element selected, or of the one layout, each with the square it is
+    /// drawn in.
     pub handles: Vec<(Handle, Rect)>,
+    /// Whether they are a layout's the page draws no element for.
+    pub layout_handles: bool,
     /// The handles of each of several elements selected: a drag of one changes all of them
     /// (PowerPoint 16.114). A shape's adjust handles show while it is selected alone.
     pub several: Vec<(NodeKey, Handle, Rect)>,
     /// The frame of the one group selected, or of the group whose members alone are.
     pub group: Option<GroupFrame>,
+    /// The box a drag would leave a layout or an item of one with, and whether something holds
+    /// it back from going as far as the pointer.
+    pub sized: Option<([Pos2; 4], bool)>,
     /// The moved, stretched or turned pictures of the elements a drag would change: each
     /// element's pixels of the slide's picture as last drawn, cut by the box it is drawn in.
     pub ghosts: Vec<Ghost>,
@@ -431,7 +433,12 @@ impl Overlay {
                     .collect();
                 &[]
             }
-            None => &[],
+            Some(Dragged::Size(size)) => {
+                overlay.sized = Some((size.outline.map(screen), size.stop.is_some()));
+                &[]
+            }
+            // The marks of the layout draw its spacing as the drag would leave it.
+            Some(Dragged::Gap(_) | Dragged::Padding(_)) | None => &[],
         };
         let map_of = |key: &NodeKey| {
             maps.iter()
@@ -441,15 +448,17 @@ impl Overlay {
         // Crop mode draws the picture's edge and its handles in place of the selected box's.
         let cropped = edit.crop_element(slide);
         overlay.crop = cropped.as_ref().map(|e| CropMarks::of(e, t));
-        overlay.outlines = edit
-            .selected
-            .iter()
-            .filter(|_| cropped.is_none())
-            .filter_map(|key| {
-                let m = map_of(key);
-                Some(quad(slide, key, f64::from(t.scale))?.map(|p| screen(m.apply(p))))
-            })
-            .collect();
+        // A box being sized is drawn as it would be alone: its contents are laid out anew then.
+        if overlay.sized.is_none() && cropped.is_none() {
+            overlay.outlines = edit
+                .selected
+                .iter()
+                .filter_map(|key| {
+                    let m = map_of(key);
+                    Some(quad(slide, key, f64::from(t.scale))?.map(|p| screen(m.apply(p))))
+                })
+                .collect();
+        }
         // Beside a picture being cropped the frame of its group takes no press: one outside the
         // picture ends crop mode.
         overlay.group = match cropped {
@@ -477,13 +486,21 @@ impl Overlay {
                 .map(|cell| e.cell_corners(cell).map(screen))
                 .collect();
         }
+        let square = |p: Point| Rect::from_center_size(screen(p), HANDLE_SIZE);
+        if let ([key], None, None) = (edit.selected.as_slice(), words, dragged)
+            && slide.seen_through(key)
+            && let Some(b) = handled_box(slide, key)
+        {
+            overlay.layout_handles = true;
+            overlay.handles = b.handles(Side::ALL).map(|(h, p)| (h, square(p))).collect();
+        }
         // A shape whose words are edited shows none; a table keeps its own around the cell.
         if let Some(e) = &cropped {
             overlay.handles = picture_handles(e)
                 .into_iter()
-                .map(|(h, p)| (h, Rect::from_center_size(screen(p), egui::vec2(7.0, 7.0))))
+                .map(|(h, p)| (h, square(p)))
                 .collect();
-        } else if let [key] = edit.selected.as_slice()
+        } else if let ([key], None) = (edit.selected.as_slice(), overlay.sized)
             && let Some(e) = slide
                 .element(key)
                 .filter(|e| words.is_none() || !e.cells.is_empty())
@@ -512,7 +529,7 @@ impl Overlay {
                         }
                         _ => m.apply(p),
                     };
-                    (h, Rect::from_center_size(screen(p), HANDLE_SIZE))
+                    (h, square(p))
                 })
                 .collect();
         }
@@ -529,12 +546,16 @@ impl Overlay {
                         .filter(|(h, _)| !matches!(h, Handle::Adjust(_)))
                         .map(move |(h, p)| (key.clone(), h, m.apply(p)))
                 })
-                .map(|(key, h, p)| (key, h, Rect::from_center_size(screen(p), HANDLE_SIZE)))
+                .map(|(key, h, p)| (key, h, square(p)))
                 .collect();
         }
         overlay.ghosts = maps
             .iter()
-            .filter_map(|(key, m)| ghost(box_of(boxes, key)?, *m, bounds, t))
+            .filter_map(|(key, m)| {
+                // The picture of a layout is all the slide's picture shows in its frame.
+                let drawn = box_of(boxes, key).or_else(|| slide.layout()?.shown_frame(key))?;
+                ghost(drawn, *m, bounds, t)
+            })
             .collect();
         if let (Some(Drag::Move { .. }), Some(layout)) = (&edit.drag, slide.layout()) {
             overlay.origins = maps
@@ -611,6 +632,33 @@ impl Overlay {
             .iter()
             .find(|(_, _, r)| r.expand(HANDLE_REACH - r.width() / 2.0).contains(p))
             .map(|(key, h, _)| (key.clone(), *h))
+    }
+
+    /// What a press at the screen point `p` takes of what is drawn, before anything of the page
+    /// under it: a handle of what is selected, an element's own before those of its group's
+    /// frame; then the tag of a layout and the mark of what it has no room for, the spacing of
+    /// the layout selected and the line of the group's frame. The handles of a layout the page
+    /// draws no element for come after the tags.
+    pub(crate) fn pressed_at(&self, p: Pos2) -> Option<Under> {
+        let handle = self.handle_at(p).map(Under::Handle).or_else(|| {
+            let (key, handle) = self.handle_of_several(p)?;
+            Some(Under::One(key, handle))
+        });
+        let frame = self
+            .group
+            .as_ref()
+            .and_then(|g| Some((g.key.clone(), g.hold_at(p)?)))
+            .map(|(key, hold)| Under::Frame(key, hold));
+        let (grip, line) = match frame {
+            Some(Under::Frame(_, FrameHold::Line)) => (None, frame),
+            grip => (grip, None),
+        };
+        let over = || Marked::over(&self.layouts, p).map(Under::Mark);
+        let spacing = || Marked::spacing(&self.layouts, p).map(Under::Mark);
+        match self.layout_handles {
+            true => over().or(handle).or_else(spacing),
+            false => handle.or(grip).or_else(over).or_else(spacing).or(line),
+        }
     }
 
     /// The overlay with every handle `size` screen points across, about the same centre.
@@ -691,6 +739,13 @@ impl Overlay {
         for q in &self.outlines {
             painter.add(Shape::closed_line(q.to_vec(), line));
         }
+        if let Some((q, stopped)) = &self.sized {
+            let color = match stopped {
+                true => style.room_past,
+                false => accent,
+            };
+            painter.extend(dashed(q, Stroke::new(style.frame_stroke, color)));
+        }
         if let Some(q) = self.editing {
             painter.extend(dashed(&q, Stroke::new(style.frame_stroke, accent)));
         }
@@ -758,6 +813,7 @@ impl Overlay {
                 Handle::End(end) if self.glued[end_place(*end)] => {
                     (style.site_fill, style.site_edge)
                 }
+                _ if self.layout_handles => (style.handle_fill, style.layout),
                 _ => (style.handle_fill, accent),
             };
             let stroke = Stroke::new(style.stroke, outline);
@@ -886,7 +942,7 @@ where
     fit_margin: f32,
     shadow: Option<Shadow>,
     layout: Option<&'a PageLayout>,
-    drop_words: Option<&'a dyn DropWords>,
+    drag_words: Option<&'a dyn DragWords>,
     preview: Option<&'a LayoutPreview>,
     /// The number of the build the page is drawn from, when the caller names it.
     build: Option<u64>,
@@ -919,7 +975,7 @@ where
             fit_margin: 0.0,
             shadow: None,
             layout: None,
-            drop_words: None,
+            drag_words: None,
             preview: None,
             build: None,
             scene: None,
@@ -998,10 +1054,11 @@ where
         self
     }
 
-    /// The words of the tip a drop in a layout shows beside the pointer; no tip without them.
+    /// The words of the tip a drag a layout decides the outcome of shows beside the pointer; no
+    /// tip without them.
     #[must_use]
-    pub fn drop_words(mut self, words: &'a dyn DropWords) -> Self {
-        self.drop_words = Some(words);
+    pub fn drag_words(mut self, words: &'a dyn DragWords) -> Self {
+        self.drag_words = Some(words);
         self
     }
 
@@ -1189,6 +1246,9 @@ where
         }
         layout_marks::publish(ui, parent, &out.overlay.layouts);
         room_marks::publish(ui, parent, &out.overlay.layouts);
+        if let (Some(labels), Some(measure)) = (&state.layout_labels, state.edit.measure) {
+            spacing_marks::publish(ui, parent, &out.overlay.layouts, labels, measure);
+        }
         if let Some(marks) = &out.overlay.preview {
             layout_preview::publish(ui, parent, marks);
         }
@@ -1390,17 +1450,16 @@ where
         state.edit.scale = zoomed;
         state.edit.size = size;
         // Words mode selects no layout.
-        let framed = |state: &PageState<C>, slide: &dyn Answers| match words_only {
-            true => Vec::new(),
-            false => layout_marks::marks(
-                &state.edit,
-                slide,
-                state.layout_hover.as_ref(),
-                state.every_layout,
-                state.layout_labels.as_ref(),
-                &t,
-                &painter,
-            ),
+        let framed = |state: &PageState<C>, slide: &dyn Answers, dragged: Option<&Dragged>| {
+            if words_only {
+                return Vec::new();
+            }
+            let shown = LayoutsShown {
+                hovered: state.layout_hover.as_ref(),
+                every: state.every_layout,
+                labels: state.layout_labels.as_ref(),
+            };
+            layout_marks::marks(&state.edit, slide, &shown, dragged, &t, &painter)
         };
         let before = {
             let slide = Laid {
@@ -1412,32 +1471,33 @@ where
             state.edit.hold_cells(&slide);
             let mut before =
                 Overlay::of(&state.edit, &slide, &t, size, None).with_handle_size(handle_size);
-            before.layouts = framed(state, &slide);
+            before.layouts = framed(state, &slide, None);
             before
         };
-        // The mark of a layout a press at a point takes: a draw armed and a handle, of an element
-        // selected or of the frame of its group, come before it.
+        // The mark of a layout a press at a point takes; a draw armed comes before every one.
         let armed = state.edit.armed;
-        let gripped = |p: Pos2| {
-            let hold = before.group.as_ref().and_then(|g| g.hold_at(p));
-            before.handle_at(p).is_some()
-                || before.handle_of_several(p).is_some()
-                || matches!(hold, Some(FrameHold::Handle(_)))
+        let marked = |p: Pos2| match before.pressed_at(p).filter(|_| !armed) {
+            Some(Under::Mark(mark)) => Some(mark),
+            _ => None,
         };
-        let marked = |p: Pos2| match armed || gripped(p) {
-            true => None,
-            false => Marked::at(&before.layouts, p),
-        };
+        let mut counted = state.presses.of_frame(ui);
         // The modifiers held at the press and the place it landed, as the press event reports
         // them: the pointer can have moved on by the time this frame is drawn.
-        let press = Pointed::of_frame(ui).into_iter().find_map(|e| match e {
-            Pointed::Press {
+        let mut press = None;
+        for e in Pointed::of_frame(ui) {
+            if let Pointed::Press {
                 button: PointerButton::Primary,
                 modifiers,
                 at,
-            } if lands(ui, &out.response, rect, at) => Some((modifiers, at)),
-            _ => None,
-        });
+            } = e
+                && lands(ui, &out.response, rect, at)
+            {
+                let count = state.presses.count(&mut counted, at);
+                // Of two presses in one frame the first is read, and told as the pair they are.
+                let (first, _) = press.unwrap_or(((modifiers, at), count));
+                press = Some((first, count));
+            }
+        }
         // A secondary press selects what the shortcut menu the host opens then acts on.
         let context = Pointed::of_frame(ui).into_iter().find_map(|e| match e {
             Pointed::Press {
@@ -1458,21 +1518,23 @@ where
                 build: self.build,
             };
             out.intents.extend(match marked(p) {
-                Some(Marked::Tag(layout)) => state.edit.press_layout(layout),
+                Some(Marked::Tag(layout) | Marked::Padding(layout, _) | Marked::Gap(layout, _)) => {
+                    state.edit.press_layout(layout)
+                }
                 Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
                 None => state.edit.context_press(&slide, target, (x, y)),
             });
         }
-        if let Some((modifiers, p)) = press {
+        if let Some(((modifiers, p), count)) = press {
             out.response.request_focus();
-            let handle = before.handle_at(p);
-            let free = handle.is_none() && !words_only && !state.edit.armed;
-            let one = before.handle_of_several(p).filter(|_| free);
-            let frame = before.group.as_ref().filter(|_| free && one.is_none());
-            let held = frame.and_then(|g| Some((g.key.clone(), g.hold_at(p)?)));
+            let under = before.pressed_at(p);
+            let handle = match &under {
+                Some(Under::Handle(handle)) => Some(*handle),
+                _ => None,
+            };
             // A press while elements are selected that found no handle: where it landed, how
             // many elements were selected and how many handles were drawn, for the app's log.
-            if handle.is_none() && one.is_none() && held.is_none() && !before.outlines.is_empty() {
+            if matches!(under, None | Some(Under::Mark(_))) && !before.outlines.is_empty() {
                 log::info!(
                     "press found no handle: at ({:.1}, {:.1}), {} selected, {} handles drawn",
                     p.x,
@@ -1489,16 +1551,36 @@ where
                 layout: self.layout,
                 build: self.build,
             };
-            out.intents.extend(match (marked(p), one, held) {
+            // The second press on a handle of a layout or of an item of one asks for the size its
+            // contents and its layout make, in place of starting another drag.
+            let refit = handle
+                .filter(|_| count == 2 && !armed)
+                .and_then(|handle| state.edit.refit(&slide, handle));
+            out.intents.extend(match under.filter(|_| !armed) {
                 _ if words_only => state.edit.words_press(&slide, target, (x, y), modifiers),
-                (Some(Marked::Tag(layout)), ..) => state.edit.press_layout(layout),
-                (Some(Marked::Room(mark)), ..) => {
+                _ if refit.is_some() => refit.into_iter().collect(),
+                Some(Under::Mark(Marked::Tag(layout))) => {
+                    state.edit.press_tag(&slide, layout, (x, y))
+                }
+                Some(Under::Mark(Marked::Room(mark))) => {
                     state.room_held = Some(mark);
                     Vec::new()
                 }
-                (_, Some((key, handle)), _) => state.edit.press_one(key, handle, (x, y)),
-                (.., Some((group, hold))) => state.edit.press_frame(&slide, group, hold, (x, y)),
-                _ => state.edit.press(&slide, target, (x, y), handle, modifiers),
+                Some(Under::Mark(Marked::Padding(layout, edge))) => {
+                    state.edit.press_padding(layout, edge, (x, y));
+                    Vec::new()
+                }
+                Some(Under::Mark(Marked::Gap(layout, axis))) => {
+                    state.edit.press_gap(layout, axis, (x, y));
+                    Vec::new()
+                }
+                Some(Under::One(key, handle)) => state.edit.press_one(key, handle, (x, y)),
+                Some(Under::Frame(group, hold)) => {
+                    state.edit.press_frame(&slide, group, hold, (x, y))
+                }
+                Some(Under::Handle(_)) | None => {
+                    state.edit.press(&slide, target, (x, y), handle, modifiers)
+                }
             });
         }
         if let Some(layout) = layout_marks::asked(ui, out.response.id, &before.layouts) {
@@ -1506,6 +1588,14 @@ where
             out.intents.extend(state.edit.press_layout(layout));
         }
         out.room = room_marks::asked(ui, out.response.id, &before.layouts);
+        if let (Some(layout), Some(labels), Some(measure)) =
+            (self.layout, &state.layout_labels, state.edit.measure)
+        {
+            let read = (labels, measure);
+            let id = out.response.id;
+            out.intents
+                .extend(spacing_marks::asked(ui, id, &before.layouts, layout, read));
+        }
         // An accessibility press names no point: it gives the canvas the keyboard and leaves
         // the selection as it is; in words mode it also enters the words at their end, as a
         // press after their last letter does.
@@ -1559,11 +1649,8 @@ where
             && state.edit.drag.is_some()
             && let Some(p) = at
         {
-            out.intents.extend(
-                state
-                    .edit
-                    .release_with(slide, t.to_page(p), zoomed, modifiers),
-            );
+            out.intents
+                .extend(state.edit.released(slide, t.to_page(p), zoomed, modifiers));
         } else if state.edit.held_release.is_some() && !ui.input(|i| i.pointer.primary_down()) {
             // A drop held for the layout of the build drawn is taken once that layout is given.
             out.intents.extend(state.edit.release_held(slide));
@@ -1718,25 +1805,16 @@ where
         };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
-        out.overlay.layouts = framed(state, &slide);
-        let grips = |p: &Pos2| {
-            let framed = |g: &GroupFrame| g.hold_at(*p).is_some();
-            out.overlay.handle_at(*p).is_some()
-                || out.overlay.handle_of_several(*p).is_some()
-                || out.overlay.group.as_ref().is_some_and(framed)
-        };
-        let free = |p: &Pos2| marked(*p).is_none() && !grips(p);
-        if let Some(p) = pointer.filter(|p| !words_only && free(p))
-            && let Some(shape) = state.edit.pointer_shape(&slide, t.to_page(p), zoomed)
-        {
-            ui.ctx().set_cursor_icon(shape);
-        }
+        out.overlay.layouts = framed(state, &slide, dragged.as_ref());
         if let Some(preview) = self.preview.filter(|_| self.mode == Mode::Edit)
             && dragged.is_none()
         {
             let overlay = &mut out.overlay;
             overlay.outlines.clear();
             overlay.handles.clear();
+            for mark in &mut overlay.layouts {
+                mark.paddings.clear();
+            }
             let (layouts, style) = (&mut overlay.layouts, &state.overlay_style);
             overlay.preview = Some(layout_preview::marks(
                 preview, &slide, layouts, &t, &painter, style,
@@ -1745,6 +1823,14 @@ where
         out.overlay.room_note = pointer.and_then(|p| {
             room_marks::note(&out.overlay.layouts, p, &painter, &state.overlay_style)
         });
+        // Over a table what a press there takes, where no handle and no mark of a layout is.
+        let spot = pointer
+            .filter(|p| out.overlay.pressed_at(*p).is_none())
+            .and_then(|p| state.edit.pointer_shape(&slide, t.to_page(p), zoomed));
+        let icon = pointer_icon::of(&state.edit, &slide, &out.overlay, pointer).or(spot);
+        if let Some(icon) = icon.filter(|_| !words_only && !armed) {
+            ui.ctx().set_cursor_icon(icon);
+        }
         // Words mode frames no element: the words alone show where typing goes.
         let editing_frame = match words_only {
             true => out.overlay.editing.take(),
@@ -1760,18 +1846,23 @@ where
                 &state.overlay_style,
             );
             if let Some(p) = at {
-                // A layout decides where what is dropped in it stands: no smart guide pulls it,
-                // and its left and top say nothing.
-                if let Some(Dragged::Place { drop, .. }) = &dragged {
-                    let keys: &[NodeKey] = match &state.edit.drag {
-                        Some(Drag::Move { keys, .. }) => keys,
-                        _ => &[],
-                    };
-                    let words = self
-                        .drop_words
-                        .and_then(|words| words.tip(Dropping { keys, drop }));
-                    if let Some(words) = words {
-                        drag_tip::paint_words(&painter, p, words, &state.overlay_style);
+                // A layout decides where what is dropped in it stands and what becomes of its
+                // items when a length changes: no smart guide pulls such a drag, and its left and
+                // top say nothing.
+                let keys: &[NodeKey] = match &state.edit.drag {
+                    Some(Drag::Move { keys, .. }) => keys,
+                    _ => &[],
+                };
+                let dragging = dragged.as_ref().and_then(|dragged| match dragged {
+                    Dragged::Place { drop, .. } => Some(Dragging::Drop { keys, drop }),
+                    Dragged::Size(size) => Some(Dragging::Size(size)),
+                    Dragged::Gap(gap) => Some(Dragging::Gap(gap)),
+                    Dragged::Padding(padding) => Some(Dragging::Padding(padding)),
+                    _ => None,
+                });
+                if let Some(dragging) = dragging {
+                    if let Some(words) = self.drag_words.and_then(|words| words.tip(dragging)) {
+                        drag_tip::paint_words(&painter, p, &words, &state.overlay_style);
                     }
                 } else {
                     let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
@@ -2311,7 +2402,7 @@ where
         let Some(t) = out.transform else {
             return;
         };
-        let mut counts = mem::take(&mut state.click_counts);
+        let mut counted = state.presses.of_frame(ui);
         // The frame's pointer events in order: a double click, or a whole drag, can land
         // within one frame, and each press is where its own event put it.
         let events: Vec<Pointed> = Pointed::of_frame(ui)
@@ -2341,11 +2432,6 @@ where
         };
         let slide: &dyn Answers = &*drawn;
         let zoomed = f64::from(t.scale);
-        let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
-        // egui's events carry no time of their own: a press is timed by its frame, which the
-        // host's click count (`PageState::press_counts`) replaces where the system gives one.
-        let now = ui.input(|i| i.time);
-        let mut presses = 0;
         for event in events {
             let (button, modifiers, p) = match event {
                 Pointed::Move(at) => {
@@ -2366,27 +2452,16 @@ where
             if !matches!(button, PointerButton::Primary | PointerButton::Secondary) {
                 continue;
             }
-            let index = presses;
-            presses += 1;
             let (x, y) = t.to_page(p);
             let target = drawn.target(x, y, zoomed);
             let secondary = button == PointerButton::Secondary;
             // A second primary press near the first within the double-click delay selects
             // the word under it, in place of placing the anchor; two presses in one frame are
             // such a pair.
-            let count = if secondary {
-                1
-            } else {
-                counts.pop_front().unwrap_or_else(|| {
-                    let double = state.last_press.is_some_and(|(at, q)| {
-                        (index > 0 || now - at <= delay) && q.distance(p) <= DOUBLE_REACH
-                    });
-                    if double { 2 } else { 1 }
-                })
+            let count = match secondary {
+                true => 1,
+                false => state.presses.count(&mut counted, p),
             };
-            if !secondary {
-                state.last_press = (count == 1).then_some((now, p));
-            }
             if count > 1 && state.edit.editing.is_some() {
                 state.edit.read_word(slide, (x, y), count);
                 continue;

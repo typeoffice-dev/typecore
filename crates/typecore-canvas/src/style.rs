@@ -76,8 +76,11 @@ pub struct OverlayStyle {
     pub tip_fill: Color32,
     pub tip_edge: Color32,
     pub tip_text: Color32,
-    /// The smaller words under the first line of what a command would change.
+    /// The smaller words under the first line of a tip and of what a command would change.
     pub tip_note: Color32,
+    /// The fill of the tip of a drag something holds back, or whose release leaves a layout short
+    /// of room.
+    pub tip_warn: Color32,
     /// What lies over an element where it stands now while a command that would move it is
     /// shown.
     pub veil: Color32,
@@ -147,6 +150,7 @@ impl Default for OverlayStyle {
             tip_edge: Color32::from_gray(0x4f),
             tip_text: Color32::WHITE,
             tip_note: Color32::from_rgb(0xcb, 0xd5, 0xe1),
+            tip_warn: Color32::from_rgb(0x8a, 0x5a, 0x00),
             veil: Color32::from_white_alpha(0xa6),
             linked_fill: 0.14,
             layout: Color32::from_rgb(0xd4, 0x56, 0x9b),

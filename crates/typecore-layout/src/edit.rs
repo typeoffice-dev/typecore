@@ -12,10 +12,11 @@ use std::ops::Range;
 
 use taffy::style::ExpandedLengthPercentageAuto;
 use taffy::{
-    BoxSizing, DetailedGridItemsInfo, Dimension, Direction, Display, FlexDirection, FlexWrap,
-    GridAutoFlow, GridPlacement, LengthPercentageAuto, Style,
+    BoxSizing, DetailedGridItemsInfo, Direction, Display, FlexDirection, FlexWrap, GridAutoFlow,
+    GridPlacement, LengthPercentageAuto, Style,
 };
 
+use crate::sizing::as_long_as_content;
 use crate::spacing::lines;
 use crate::{Entry, Frame, GridTracks, Laid, LayoutError, LeafSize, MeasureConstraint, Spacing};
 
@@ -52,6 +53,26 @@ pub enum Axis {
     Column,
 }
 
+impl Axis {
+    /// The axis that crosses this one.
+    #[must_use]
+    pub fn other(self) -> Self {
+        match self {
+            Axis::Row => Axis::Column,
+            Axis::Column => Axis::Row,
+        }
+    }
+
+    /// What of `pair`, one value across and one down, is of this axis.
+    #[must_use]
+    pub fn of<T>(self, pair: (T, T)) -> T {
+        match self {
+            Axis::Row => pair.0,
+            Axis::Column => pair.1,
+        }
+    }
+}
+
 /// A node's place in the laid-out tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaidNode<K> {
@@ -71,6 +92,17 @@ pub struct LaidNode<K> {
     /// most it states; along the flow of a flex container its basis goes before its own length.
     /// `None` for `auto`, a percent or a sizing keyword.
     pub authored: (Option<i64>, Option<i64>),
+    /// The least and the most its style states it to be, across and down.
+    pub limits: (Limits, Limits),
+    /// Whether it is as long as what it holds, across and down: by its style and, in a flow, by
+    /// the container it stands in.
+    pub fitted: (bool, bool),
+    /// Whether, in the flow of a flex container, it takes a share of the room the others leave.
+    pub grows: bool,
+    /// Whether, in the flow of a flex container, it gives room where the others need more.
+    pub shrinks: bool,
+    /// The margins at both its ends together, across and down, in whole EMU.
+    pub margins: (i64, i64),
     /// For a leaf in a flex or grid container's flow, the size its contents take with no room
     /// to fill (the min-content probe taffy sizes a shrinking item by), padding included, in
     /// whole EMU raised from what was measured: an item is never laid out narrower than this
@@ -80,6 +112,14 @@ pub struct LaidNode<K> {
     pub spacing: Option<Spacing>,
     /// The cells an item of a grid was placed in; `None` for any other node.
     pub cells: Option<GridCells>,
+}
+
+/// The least and the most a style states a box to be along an axis, in whole EMU; none for a
+/// limit it does not state as a length.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Limits {
+    pub least: Option<i64>,
+    pub most: Option<i64>,
 }
 
 /// The cells of a grid an item covers.
@@ -150,13 +190,14 @@ pub struct Overflow {
 }
 
 /// Every node's place in the tree, from the flattened entries, the spacing each container was
-/// laid out with and the cells each item of a grid was placed in (`spacing` and `cells`, by
-/// entry), with the min-content size of every leaf that a flex or grid container lays out in
-/// its flow, asked of `measure`: one probe a leaf, which a measure function caching its answers
-/// serves from the probe taffy made when it sized the item.
+/// laid out with, the margins of every node and the cells each item of a grid was placed in
+/// (`spacing`, `margins` and `cells`, by entry), with the min-content size of every leaf that a
+/// flex or grid container lays out in its flow, asked of `measure`: one probe a leaf, which a
+/// measure function caching its answers serves from the probe taffy made when it sized the item.
 pub(crate) fn nodes<K, C, E>(
     entries: &[Entry<'_, K, C>],
     spacing: &[Option<Spacing>],
+    margins: &[(i64, i64)],
     cells: &[Option<GridCells>],
     measure: &mut impl FnMut(&C, MeasureConstraint) -> Result<LeafSize, E>,
 ) -> Result<BTreeMap<K, LaidNode<K>>, LayoutError<K, E>>
@@ -203,6 +244,10 @@ where
             Arrangement::Flex { axis, .. } => Some(axis),
             _ => None,
         });
+        let holder = e.parent.filter(|_| !e.out_of_flow);
+        let holder = holder.map(|p| entries[p].style);
+        let across = stated(e.style, Axis::Row, flow);
+        let down = stated(e.style, Axis::Column, flow);
         out.insert(
             e.key.clone(),
             LaidNode {
@@ -219,7 +264,15 @@ where
                 in_flow: !e.out_of_flow,
                 positioned_ancestor: e.positioned.map(|p| entries[p].key.clone()),
                 anchor: e.anchor.cloned(),
-                authored: authored(e.style, flow),
+                authored: (across.0, down.0),
+                limits: (across.1, down.1),
+                fitted: (
+                    as_long_as_content(e.style, holder, Axis::Row),
+                    as_long_as_content(e.style, holder, Axis::Column),
+                ),
+                grows: flow.is_some() && e.style.flex_grow > 0.0,
+                shrinks: flow.is_some() && e.style.flex_shrink > 0.0,
+                margins: margins.get(i).copied().unwrap_or_default(),
                 min_content,
                 spacing: spacing.get(i).copied().flatten(),
                 cells: cells.get(i).copied().flatten(),
@@ -229,9 +282,10 @@ where
     Ok(out)
 }
 
-/// The size `style` gives its box before a container makes room for the others
-/// ([`LaidNode::authored`]); `flow` is the axis of the flex container it is an item of.
-fn authored(style: &Style, flow: Option<Axis>) -> (Option<i64>, Option<i64>) {
+/// The length `style` gives its box along `axis` before a container makes room for the others
+/// ([`LaidNode::authored`]), and its limits there; `flow` is the axis of the flex container it is
+/// an item of.
+fn stated(style: &Style, axis: Axis, flow: Option<Axis>) -> (Option<i64>, Limits) {
     let limit = |v: LengthPercentageAuto| match v.expand() {
         ExpandedLengthPercentageAuto::Length(l) => Some(f64::from(l)),
         _ => None,
@@ -240,25 +294,33 @@ fn authored(style: &Style, flow: Option<Axis>) -> (Option<i64>, Option<i64>) {
         BoxSizing::BorderBox => (0.0, 0.0),
         BoxSizing::ContentBox => edges(style),
     };
-    let on = |axis: Axis, own: Dimension, least, most, around: f64| {
-        let basis = Some(style.flex_basis).filter(|basis| flow == Some(axis) && !basis.is_auto());
-        let own = f64::from(basis.unwrap_or(own).into_option()?);
-        // The least goes before the most, as in CSS.
-        let own = limit(most).map_or(own, |most| own.min(most));
-        let own = limit(least).map_or(own, |least| own.max(least));
-        Some((own + around).round() as i64)
-    };
-    let (size, least, most) = (style.size, style.min_size, style.max_size);
-    (
-        on(Axis::Row, size.width, least.width, most.width, around.0),
-        on(
-            Axis::Column,
-            size.height,
-            least.height,
-            most.height,
+    let (own, least, most, around) = match axis {
+        Axis::Row => (
+            style.size.width,
+            style.min_size.width,
+            style.max_size.width,
+            around.0,
+        ),
+        Axis::Column => (
+            style.size.height,
+            style.min_size.height,
+            style.max_size.height,
             around.1,
         ),
-    )
+    };
+    let (least, most) = (limit(least), limit(most));
+    let whole = |length: f64| (length + around).round() as i64;
+    let basis = Some(style.flex_basis).filter(|basis| flow == Some(axis) && !basis.is_auto());
+    let own = basis.unwrap_or(own).into_option().map(|own| {
+        // The least goes before the most, as in CSS.
+        let own = most.map_or(f64::from(own), |most| f64::from(own).min(most));
+        least.map_or(own, |least| own.max(least))
+    });
+    let limits = Limits {
+        least: least.map(whole),
+        most: most.map(whole),
+    };
+    (own.map(whole), limits)
 }
 
 /// A style's padding and border lengths across and down; a percent counts as nothing, since
@@ -567,10 +629,7 @@ impl<K: Ord + Clone> Laid<K> {
     /// How much shorter along `axis` the node `key` was laid out than its style states.
     fn shrunk_along(&self, key: &K, axis: Axis) -> Option<Shrunk<K>> {
         let (node, frame) = (self.nodes.get(key)?, self.frames.get(key)?);
-        let authored = match axis {
-            Axis::Row => node.authored.0,
-            Axis::Column => node.authored.1,
-        }?;
+        let authored = axis.of(node.authored)?;
         let (from, to) = frame.span(axis);
         let laid = to - from;
         (authored - laid >= TOLD).then(|| Shrunk {
@@ -582,7 +641,10 @@ impl<K: Ord + Clone> Laid<K> {
     }
 
     /// The children of `node` its flow places.
-    fn placed_in<'a>(&'a self, node: &'a LaidNode<K>) -> impl Iterator<Item = &'a K> {
+    pub(crate) fn placed_in<'a>(
+        &'a self,
+        node: &'a LaidNode<K>,
+    ) -> impl Iterator<Item = &'a K> + Clone {
         let in_flow = |key: &&K| self.nodes.get(*key).is_some_and(|n| n.in_flow);
         node.children.iter().filter(in_flow)
     }

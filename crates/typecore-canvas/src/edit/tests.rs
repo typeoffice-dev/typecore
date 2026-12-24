@@ -1093,7 +1093,7 @@ fn elements_named_by_other_keys_stay_selected_edited_and_dragged() {
         drag: Some(Drag::Move {
             keys: keys(&["slide3/0", "slide30/0"]),
             from: (0.0, 0.0),
-            toggled: Some(key("slide3/1")),
+            still: Still::TakesOut(key("slide3/1")),
         }),
         ..EditState::default()
     };
@@ -1122,7 +1122,7 @@ fn elements_named_by_other_keys_stay_selected_edited_and_dragged() {
         Some(Drag::Move {
             keys: keys(&["plan/0", "slide30/0"]),
             from: (0.0, 0.0),
-            toggled: Some(key("plan/1")),
+            still: Still::TakesOut(key("plan/1")),
         })
     );
     // The edit waiting behind the one handed out is asked of the element under its new key.
