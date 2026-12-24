@@ -56,6 +56,9 @@ pub trait ProductLang: fmt::Debug + Send + Sync + 'static {
     fn config(&self, files: &dyn DocumentFiles) -> Result<LangConfig, Box<Diagnostic>>;
     /// Whether `tag` is a tag of the product's library, imported from its library package.
     fn library_tag(&self, tag: &str) -> bool;
+    /// The module of the document `files` that exports the tag of its own component `tag`;
+    /// `None` for a tag the document declares no component for.
+    fn document_tag(&self, files: &Files, tag: &str) -> Option<String>;
     /// The entry point a module imports the component `tag` from, the one of a module that
     /// holds the import marker where `units`; none for a tag the product does not register.
     fn entry_point(&self, tag: &str, units: bool) -> Option<String>;
