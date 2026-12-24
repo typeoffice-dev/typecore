@@ -5,7 +5,11 @@
 //!
 //! Bound: the drawings of at most [`DRAWN_LIMIT`] pages, the ones used last, and pictures up
 //! to [`PICTURE_BUDGET`] bytes of pixels, the ones used last; a picture is released at once
-//! past the budget, a drawing past the limit. A drawing made for edit mode also holds each
+//! past the budget, a drawing past the limit. The pictures the screen shows are never released
+//! for others, whatever they take together, and a picture asked for ahead that does not fit in
+//! the budget beside the ones shown and the ones asked for ahead before it is not drawn
+//! ([`PageCache::settle_asked`]): two pictures that do not fit together would else release each
+//! other frame after frame. A drawing made for edit mode also holds each
 //! element's geometry and flattened outline, released with the drawing. A page a build changed
 //! loses both at once ([`PageCache::invalidate`]). The size of every page drawn is kept beside
 //! them (one pair of numbers a page), so a picture kept is found without drawing its page
@@ -66,6 +70,16 @@ const UPLOAD_PER_FRAME: usize = 40 << 20;
 /// The drop marks the canvas keeps for pages it holds nothing of before it lets them go.
 const DROP_MARKS_KEPT: usize = 256;
 
+/// What a picture is kept under: its page's key and index, and its size in pixels as asked.
+type PictureKey = (String, usize, [usize; 2]);
+
+/// A picture a frame asked for by [`PageCache::picture_ahead_by`], drawn or not.
+struct Asked {
+    key: PictureKey,
+    bytes: usize,
+    need: Need,
+}
+
 /// A picture of a page uploaded to the screen.
 struct Picture {
     texture: TextureHandle,
@@ -110,7 +124,16 @@ pub struct PageCache<D> {
     fonts: BTreeMap<PageId, (usize, DrawingFonts)>,
     /// Counts the changes to `fonts`, so a reader folds them again only when it moved.
     fonts_changes: u64,
-    pictures: BTreeMap<(String, usize, [usize; 2]), Picture>,
+    pictures: BTreeMap<PictureKey, Picture>,
+    /// What this frame asked of the pictures so far, in the order it was asked, and the
+    /// textures it shows ([`PageCache::settle_asked`]).
+    asked: Vec<Asked>,
+    showing: BTreeSet<TextureId>,
+    /// The textures the last whole frame showed.
+    shown: BTreeSet<TextureId>,
+    /// Whether the cache's host pumps it ([`PageCache::pump_by`]). One that is not pumped draws
+    /// nothing ahead and ends no frame here, so it notes nothing of a frame.
+    pumped: bool,
     clock: u64,
     work: CacheWork,
     /// The drawing threads and what they draw.
@@ -135,6 +158,10 @@ impl<D> Default for PageCache<D> {
             fonts: BTreeMap::new(),
             fonts_changes: 0,
             pictures: BTreeMap::new(),
+            asked: Vec::new(),
+            showing: BTreeSet::new(),
+            shown: BTreeSet::new(),
+            pumped: false,
             clock: 0,
             work: CacheWork::default(),
             ahead: Drawers::default(),
@@ -457,11 +484,20 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         let size = [pixels(w * scale), pixels(h * scale)];
         self.clock += 1;
         let key = (page.to_owned(), index, size);
+        self.asked.push(Asked {
+            key: key.clone(),
+            bytes: size[0] * size[1] * 4,
+            need,
+        });
         if let Some(p) = self.pictures.get_mut(&key)
             && !p.stale
         {
             p.used = self.clock;
-            return Ahead::Drawn(p.texture.id());
+            let texture = p.texture.id();
+            if need == Need::Shown {
+                self.shows(texture);
+            }
+            return Ahead::Drawn(texture);
         }
         let drop = self.drop_of(page);
         if let Some((at, e)) = self.failed.get(&(page.to_owned(), index))
@@ -488,15 +524,82 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                 p.used = self.clock;
                 p.texture.id()
             });
+        if let (Need::Shown, Some(texture)) = (need, standing) {
+            self.shows(texture);
+        }
         standing.map_or(Ahead::Waiting, Ahead::Standing)
+    }
+
+    /// Notes that this frame draws the picture `texture` on the screen, so it is not released
+    /// for another ([`PageCache::picture_by`]'s; [`PageCache::picture_ahead_by`] notes the ones
+    /// asked for as [`Need::Shown`] itself).
+    pub(crate) fn shows(&mut self, texture: TextureId) {
+        if self.pumped {
+            self.showing.insert(texture);
+        }
+    }
+
+    /// Ends a frame's asking: what it showed is kept until the next frame ends, and the
+    /// pictures it asked for ahead are taken in the order it asked for them as far as they fit
+    /// in [`PICTURE_BUDGET`] beside the ones shown. The requests of the others are dropped, and
+    /// the pictures are marked used in that order, the ones shown last, so what is released
+    /// first is what this frame needs least.
+    fn settle_asked(&mut self) {
+        self.shown = std::mem::take(&mut self.showing);
+        let mut asked = std::mem::take(&mut self.asked);
+        asked.sort_by_key(|a| a.need);
+        let shown = &self.shown;
+        let mut held: usize = self
+            .pictures
+            .values()
+            .filter(|p| shown.contains(&p.texture.id()))
+            .map(|p| p.bytes)
+            .sum();
+        let mut taken = BTreeSet::new();
+        let mut order = Vec::new();
+        let mut refused = BTreeSet::new();
+        for a in &asked {
+            let on_screen = self
+                .pictures
+                .get(&a.key)
+                .is_some_and(|p| shown.contains(&p.texture.id()));
+            if on_screen || !taken.insert(&a.key) {
+                continue;
+            }
+            if a.need == Need::Ahead && held + a.bytes > PICTURE_BUDGET {
+                refused.insert(&a.key);
+                continue;
+            }
+            held += a.bytes;
+            order.push(&a.key);
+        }
+        self.ahead.wanted.retain(|r| {
+            r.need == Need::Shown
+                || !refused
+                    .iter()
+                    .any(|(key, index, size)| (key, *index, *size) == (&r.key, r.index, r.size))
+        });
+        for key in order.into_iter().rev() {
+            if let Some(p) = self.pictures.get_mut(key) {
+                self.clock += 1;
+                p.used = self.clock;
+            }
+        }
+        self.clock += 1;
+        for p in self.pictures.values_mut() {
+            if self.shown.contains(&p.texture.id()) {
+                p.used = self.clock;
+            }
+        }
     }
 
     /// Hands what this frame asked for ([`PageCache::picture_ahead_by`]) to the drawing
     /// threads, as many as are free, most needed first, and uploads what they drew. Without a
     /// source ([`PageCache::set_source`]), or where no thread can run, draws the most needed one
     /// here with `drawer`, recording what `asked` asks, when `still` (nothing on the screen
-    /// moves), so a frame that scrolls never draws. Asks `ctx` for another frame while
-    /// requests wait.
+    /// moves), so a frame that scrolls never draws. What was asked for ahead and does not fit
+    /// in the budget beside what is on the screen is not drawn. Asks `ctx` for another frame
+    /// while requests wait.
     pub fn pump_by<P: PageDrawer<Drawing = D>>(
         &mut self,
         ctx: &Context,
@@ -504,6 +607,8 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         asked: DrawnFor,
         still: bool,
     ) {
+        self.pumped = true;
+        self.settle_asked();
         #[cfg(not(target_arch = "wasm32"))]
         for landed in self.ahead.landed(UPLOAD_PER_FRAME) {
             self.land(ctx, landed);
@@ -922,12 +1027,17 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     }
 
     /// Releases the pictures and the pixels kept for a host used longest ago until the rest fit
-    /// the budget. The one used last is kept whatever its size, since a screen is drawing it.
+    /// the budget. The ones on the screen and the one used last are kept whatever their size.
     fn release_pictures(&mut self) {
         let mut held: usize =
             self.pictures.values().map(|p| p.bytes).sum::<usize>() + self.host.bytes();
-        while held > PICTURE_BUDGET && self.pictures.len() + self.host.kept() > 1 {
-            let picture = oldest(self.pictures.iter().map(|(k, v)| (k, v.used)));
+        let last = self.pictures.values().map(|p| p.used).max().unwrap_or(0);
+        while held > PICTURE_BUDGET {
+            let free = self.pictures.iter().filter(|(_, p)| {
+                let texture = p.texture.id();
+                p.used < last && !self.shown.contains(&texture) && !self.showing.contains(&texture)
+            });
+            let picture = oldest(free.map(|(k, v)| (k, v.used)));
             let pixels = self.host.oldest();
             let older_pixels = match (&picture, &pixels) {
                 (Some(key), Some((_, used))) => {
