@@ -6,7 +6,7 @@ use crate::common;
 
 use std::sync::Arc;
 
-use egui::{Key as EguiKey, Role, Theme, Ui, vec2};
+use egui::{Event, Key as EguiKey, Modifiers, PointerButton, Role, Sense, Theme, Ui, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
@@ -38,6 +38,8 @@ struct State {
     app: Arc<AppFonts>,
     l10n: Localizer,
     bars: MessageHost<Action>,
+    /// A widget drawn before the bar, which moves the ids counted after it.
+    above: bool,
     dialogs: DialogHost<Export>,
     bar_outcomes: Vec<BarOutcome<Action>>,
     dialog_outcomes: Vec<DialogOutcome<Export>>,
@@ -56,6 +58,9 @@ fn draw(ui: &mut Ui, s: &mut State) {
         s.look.set_fonts(ui.ctx(), &app, Language::Korean);
     }
     s.look.apply_once(ui.ctx());
+    if s.above {
+        ui.allocate_exact_size(vec2(1.0, 1.0), Sense::hover());
+    }
     if let Some(outcome) = s.bars.show(ui, &s.look, &s.l10n) {
         s.bar_outcomes.push(outcome);
     }
@@ -91,6 +96,7 @@ fn harness() -> Harness<'static, State> {
         app: common::app_fonts(),
         l10n: common::localizer(Language::Korean),
         bars: MessageHost::default(),
+        above: false,
         dialogs: DialogHost::default(),
         bar_outcomes: Vec::new(),
         dialog_outcomes: Vec::new(),
@@ -142,6 +148,31 @@ fn a_bar_answers_the_action_pressed_and_goes() {
         h.state().bar_outcomes,
         [BarOutcome::Action(Action::Fetch), BarOutcome::Closed]
     );
+}
+
+/// A press on the close button lands although the widgets drawn before the bar change between
+/// the press and the release.
+#[test]
+fn a_press_on_a_bar_lands_when_what_stands_before_it_changes() {
+    let mut h = harness();
+    h.state_mut().bars.post(fetch_bar());
+    h.run();
+    let at = h.get_by_label("닫기").rect().center();
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.hover_at(at);
+    h.step();
+    h.event(press(true));
+    h.step();
+    h.state_mut().above = true;
+    h.step();
+    h.event(press(false));
+    h.run();
+    assert_eq!(h.state().bar_outcomes, [BarOutcome::Closed]);
 }
 
 /// The bar's text follows the UI language from the next frame: the host keeps its key.
@@ -287,6 +318,7 @@ fn a_dialog_stands_on_whole_points() {
                         app: common::app_fonts(),
                         l10n: common::localizer(Language::Korean),
                         bars: MessageHost::default(),
+                        above: false,
                         dialogs: DialogHost::default(),
                         bar_outcomes: Vec::new(),
                         dialog_outcomes: Vec::new(),
