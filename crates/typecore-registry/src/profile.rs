@@ -3,6 +3,7 @@
 //! config. The profile is a module's, never an element's.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// The first line the printer writes into every module it prints, which marks the module
 /// as imported (`docs/design/import-restructuring.md`, the imported module's mark).
@@ -80,11 +81,30 @@ pub struct ProfileRules {
     pub authored: Vec<String>,
 }
 
-/// The profile of every module of a deck.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Profiles {
-    imported: BTreeSet<String>,
+impl ProfileRules {
+    /// Whether the module at `path` with the text `source` is checked as imported: a rule that
+    /// names the path decides, and else its first line.
+    fn imports(&self, path: &str, source: &str) -> bool {
+        let named = |list: &[String]| list.iter().any(|r| glob_matches(r, path));
+        !named(&self.authored) && (named(&self.imported) || is_marked(source))
+    }
 }
+
+/// The profile of every module of a deck. A clone shares the modules' names with the profiles
+/// it was made from, and a build whose edit moved no module to another profile shares them with
+/// the build before it.
+#[derive(Debug, Clone, Default)]
+pub struct Profiles {
+    imported: Arc<BTreeSet<String>>,
+}
+
+impl PartialEq for Profiles {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.imported, &other.imported) || self.imported == other.imported
+    }
+}
+
+impl Eq for Profiles {}
 
 impl Profiles {
     /// The profiles of `modules` (deck-relative path and source text): a module a path rule
@@ -94,33 +114,34 @@ impl Profiles {
     where
         I: IntoIterator<Item = (&'f str, &'f str)>,
     {
-        let named = |list: &[String], path: &str| list.iter().any(|r| glob_matches(r, path));
         let imported = modules
             .into_iter()
-            .filter(|(path, source)| {
-                if named(&rules.authored, path) {
-                    false
-                } else {
-                    named(&rules.imported, path) || is_marked(source)
-                }
-            })
+            .filter(|(path, source)| rules.imports(path, source))
             .map(|(path, _)| path.to_string())
             .collect();
-        Profiles { imported }
+        Profiles {
+            imported: Arc::new(imported),
+        }
     }
 
     /// These profiles with each of `modules` (deck-relative path, and its source text or
-    /// `None` for one the deck no longer has) taken anew as [`Profiles::new`] takes it.
+    /// `None` for one the deck no longer has) taken anew as [`Profiles::new`] takes it; shared
+    /// with these profiles when no module of them changed its profile.
     pub fn updated<'f, I>(&self, modules: I, rules: &ProfileRules) -> Self
     where
         I: IntoIterator<Item = (&'f str, Option<&'f str>)>,
     {
         let mut out = self.clone();
         for (path, source) in modules {
-            out.imported.remove(path);
-            if let Some(source) = source {
-                out.imported
-                    .extend(Profiles::new([(path, source)], rules).imported);
+            let imported = source.is_some_and(|source| rules.imports(path, source));
+            if imported == out.imported.contains(path) {
+                continue;
+            }
+            let names = Arc::make_mut(&mut out.imported);
+            if imported {
+                names.insert(path.to_string());
+            } else {
+                names.remove(path);
             }
         }
         out
@@ -188,5 +209,31 @@ mod tests {
         // The rule outranks the marker.
         assert_eq!(profiles.of("slides/c.tsx"), Profile::Authored);
         assert_eq!(profiles.at(None), None);
+    }
+
+    #[test]
+    fn an_edit_that_keeps_every_profile_shares_the_names() {
+        let marked = "// typecore: imported\nexport default 1;";
+        let rules = ProfileRules::default();
+        let held = Profiles::new([("a.tsx", marked), ("b.tsx", "export default 1;")], &rules);
+        let edited = held.updated(
+            [
+                ("a.tsx", Some("// typecore: imported\nexport default 2;")),
+                ("b.tsx", Some("export default 2;")),
+                ("c.tsx", None),
+            ],
+            &rules,
+        );
+        assert!(Arc::ptr_eq(&held.imported, &edited.imported));
+        let moved = held.updated([("a.tsx", Some("export default 2;")), ("b.tsx", Some(marked))], &rules);
+        assert_eq!(moved.of("a.tsx"), Profile::Authored);
+        assert_eq!(moved.of("b.tsx"), Profile::Imported);
+        assert_ne!(moved, held);
+        assert_eq!(held.of("a.tsx"), Profile::Imported, "the profiles held stay as they are");
+        assert_eq!(
+            moved.updated([("b.tsx", None)], &rules),
+            Profiles::default(),
+            "a module the deck no longer has is imported no more"
+        );
     }
 }

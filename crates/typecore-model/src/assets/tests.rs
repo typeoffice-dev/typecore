@@ -165,6 +165,25 @@ fn copies_share_one_store_and_one_clock() {
 }
 
 #[test]
+fn a_clone_shares_the_names_until_one_copy_changes_them() {
+    let kept: Assets = pictures().into_iter().collect();
+    let mut shown = kept.clone();
+    assert!(Arc::ptr_eq(&kept.paths, &shown.paths));
+    assert_eq!(shown.remove("assets/none.png"), None);
+    assert!(
+        Arc::ptr_eq(&kept.paths, &shown.paths),
+        "removing a file no copy names changes nothing"
+    );
+    shown.insert("assets/new.png".to_owned(), vec![1, 2, 3]);
+    assert!(!kept.contains_key("assets/new.png"));
+    assert!(shown.contains_key("assets/new.png"));
+    assert_eq!(shown.len(), kept.len() + 1);
+    assert_ne!(shown, kept);
+    shown.remove("assets/new.png");
+    assert_eq!(shown, kept, "the same contents at the same paths again");
+}
+
+#[test]
 fn a_content_no_copy_names_is_dropped_with_the_last_copy() {
     let mut first: Assets = pictures().into_iter().collect();
     let second = first.clone();

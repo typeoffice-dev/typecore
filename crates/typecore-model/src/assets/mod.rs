@@ -6,7 +6,8 @@
 //! share. A clone of a deck's assets (the build a memo keeps and the copy an owner shows) names
 //! the same contents in the same store, so their bytes are held once, a release in one copy
 //! releases them in every copy, and one clock orders what each copy loads. A content no copy
-//! names any more is dropped with the last copy that named it.
+//! names any more is dropped with the last copy that named it. The names are shared too until one
+//! copy changes them, so a clone costs the same whatever number of files a deck has.
 //!
 //! A store holds every content's bytes until its owner attaches an [`AssetSource`] that can
 //! read them again. From then on [`Assets::release_to`] releases the least recently loaded
@@ -281,7 +282,7 @@ impl Store {
 /// The deck's files by deck path, each content held once in a store the copies share.
 #[derive(Clone, Default)]
 pub struct Assets {
-    paths: BTreeMap<String, Arc<Blob>>,
+    paths: Arc<BTreeMap<String, Arc<Blob>>>,
     store: Arc<Store>,
 }
 
@@ -319,16 +320,21 @@ impl Assets {
     /// held once with `other`'s, released by the same clock and read again from the same source.
     pub fn sharing(other: &Assets) -> Self {
         Assets {
-            paths: BTreeMap::new(),
+            paths: Arc::default(),
             store: Arc::clone(&other.store),
         }
+    }
+
+    /// Names `blob` at `path`, in this copy alone.
+    fn name(&mut self, path: String, blob: Arc<Blob>) {
+        Arc::make_mut(&mut self.paths).insert(path, blob);
     }
 
     /// Puts `bytes` at `path`, replacing what was there; returns their identity.
     pub fn insert(&mut self, path: String, bytes: Vec<u8>) -> AssetId {
         let id = AssetId::of(&bytes);
         let blob = self.store.blob(id, || Arc::from(bytes));
-        self.paths.insert(path, blob);
+        self.name(path, blob);
         id
     }
 
@@ -344,7 +350,7 @@ impl Assets {
         name: String,
     ) -> AssetId {
         let blob = self.store.released(id, len, Origin { source, name });
-        self.paths.insert(path, blob);
+        self.name(path, blob);
         id
     }
 
@@ -361,7 +367,7 @@ impl Assets {
         name: String,
     ) -> AssetId {
         let blob = self.store.computed(id, len, bytes, Origin { source, name });
-        self.paths.insert(path, blob);
+        self.name(path, blob);
         id
     }
 
@@ -382,13 +388,16 @@ impl Assets {
                 (None, None) => return None,
             }
         };
-        self.paths.insert(path, blob);
+        self.name(path, blob);
         Some(id)
     }
 
     /// Removes the file at `path`.
     pub fn remove(&mut self, path: &str) -> Option<AssetId> {
-        self.paths.remove(path).map(|b| b.id)
+        if !self.paths.contains_key(path) {
+            return None;
+        }
+        Arc::make_mut(&mut self.paths).remove(path).map(|b| b.id)
     }
 
     /// The bytes at `path` while they are held.
@@ -598,12 +607,13 @@ impl PartialEq for Assets {
     /// Two sets of files are equal when they name the same contents at the same paths; what is
     /// held and the source do not count.
     fn eq(&self, other: &Self) -> bool {
-        self.paths.len() == other.paths.len()
-            && self
-                .paths
-                .iter()
-                .zip(&other.paths)
-                .all(|((p, a), (q, b))| p == q && a.id == b.id)
+        Arc::ptr_eq(&self.paths, &other.paths)
+            || self.paths.len() == other.paths.len()
+                && self
+                    .paths
+                    .iter()
+                    .zip(other.paths.iter())
+                    .all(|((p, a), (q, b))| p == q && a.id == b.id)
     }
 }
 
