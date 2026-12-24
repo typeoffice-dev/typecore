@@ -597,6 +597,7 @@ fn drawer<D: PageDrawing>(
 mod tests {
     use std::time::{Duration, Instant};
 
+    use crate::edit::StandIn;
     use crate::hit::Answers;
     use crate::page::DrawnFor;
     use typecore_draw::{DisplayList, ImageData, NodeKey};
@@ -715,6 +716,9 @@ mod tests {
             match *self {}
         }
         fn with_image(&self, _: &str, _: &ImageData) -> Result<Self, CanvasError> {
+            match *self {}
+        }
+        fn with_stand_in(&self, _: &StandIn) -> Result<Self, CanvasError> {
             match *self {}
         }
     }

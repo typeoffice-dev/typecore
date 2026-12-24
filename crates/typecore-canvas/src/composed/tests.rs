@@ -18,13 +18,16 @@ use typecore_render::boxes::ElementBox;
 use typecore_render::boxes::edit::ElementGeometry;
 use typecore_render::boxes::text::SlideText;
 use typecore_render::element_style::Composing;
+use typecore_render::merge::put_instead;
 use typecore_render::renderer::Rendered;
 use typecore_render::text::Faces;
 use typecore_text::editing::{Placed, TextPos};
 
 use super::band::{Change, changed};
-use super::{ComposedPage, device_box, device_rows, intersect, raster_box, raster_rows, wanted};
-use crate::edit::{Composition, EditState, Retouched, Words};
+use super::{
+    ComposedPage, Unbuilt, device_box, device_rows, intersect, raster_box, raster_rows, wanted,
+};
+use crate::edit::{Composition, EditState, Retouched, StandIn, Words};
 use crate::error::CanvasError;
 use crate::hit::Answers;
 use crate::page::{DrawnFor, PageDrawer, PageDrawing};
@@ -57,6 +60,22 @@ fn list(at: PageRect) -> DisplayList {
     list.items
         .push(keyed("box", vec![filled(at, Rgb::new(0, 0, 255))]));
     list
+}
+
+/// `list` as a renderer hands a page over, with nothing recorded of it.
+fn rendered(list: DisplayList) -> Rendered {
+    Rendered {
+        list,
+        faces: Faces::default(),
+        not_drawn: Vec::new(),
+        approximated: Vec::new(),
+        undrawn: Vec::new(),
+        text: Vec::new(),
+        item_breaks: Vec::new(),
+        elements: Vec::new(),
+        text_ranges: Vec::new(),
+        graphic_parts: Vec::new(),
+    }
 }
 
 /// A drawing of the test page, with the elements composed into it.
@@ -130,6 +149,15 @@ impl PageDrawing for TestPage {
             .ok_or(CanvasError::ImageTable)?;
         Ok(page)
     }
+    fn with_stand_in(&self, stand_in: &StandIn) -> Result<Self, CanvasError> {
+        let mut page = rendered(self.list.clone());
+        let keys: Vec<&str> = stand_in.keys.iter().map(NodeKey::as_str).collect();
+        put_instead(&mut page, &stand_in.drawn, &keys).map_err(CanvasError::Merge)?;
+        Ok(TestPage {
+            list: page.list,
+            ..self.clone()
+        })
+    }
 }
 
 /// Draws the test page; composing moves its element 40 px right and counts the drawings.
@@ -164,18 +192,7 @@ impl PageDrawer for TestDrawer {
                 Rgb::new(0, 0, 255),
             )],
         ));
-        Ok(Some(Rendered {
-            list: drawn,
-            faces: Faces::default(),
-            not_drawn: Vec::new(),
-            approximated: Vec::new(),
-            undrawn: Vec::new(),
-            text: Vec::new(),
-            item_breaks: Vec::new(),
-            elements: Vec::new(),
-            text_ranges: Vec::new(),
-            graphic_parts: Vec::new(),
-        }))
+        Ok(Some(rendered(drawn)))
     }
 }
 
@@ -191,6 +208,30 @@ fn composing(key: &str, from: usize, to: usize, text: &str) -> EditState {
     });
     edit.editing = Some(words);
     edit
+}
+
+/// The edits of the words of `edit` alone.
+fn words(edit: &EditState) -> Unbuilt<'static> {
+    Unbuilt {
+        wanted: wanted(edit),
+        ..Unbuilt::default()
+    }
+}
+
+/// A picture's other pixels alone.
+fn pixels(retouch: &Retouched) -> Unbuilt<'_> {
+    Unbuilt {
+        retouch: Some(retouch),
+        ..Unbuilt::default()
+    }
+}
+
+/// Another drawing of elements alone.
+fn instead(stand_in: &StandIn) -> Unbuilt<'_> {
+    Unbuilt {
+        stand_in: Some(stand_in),
+        ..Unbuilt::default()
+    }
 }
 
 #[test]
@@ -303,12 +344,12 @@ fn a_composed_page_is_drawn_once_for_its_edits_and_the_page_itself_without_any()
     let mut composed = ComposedPage::default();
     let asked = DrawnFor::default();
     let none = composed
-        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, None))
+        .drawn(&drawer, 0, &base, asked, Unbuilt::default())
         .unwrap();
     assert!(Arc::ptr_eq(&none, &base), "no edit draws the page itself");
     let edit = composing("box", 0, 0, "가");
     let first = composed
-        .drawn(&drawer, 0, &base, asked, (wanted(&edit), None, None))
+        .drawn(&drawer, 0, &base, asked, words(&edit))
         .unwrap();
     assert_eq!(
         first.put,
@@ -316,7 +357,7 @@ fn a_composed_page_is_drawn_once_for_its_edits_and_the_page_itself_without_any()
         "the element drawn alone is put in"
     );
     let again = composed
-        .drawn(&drawer, 0, &base, asked, (wanted(&edit), None, None))
+        .drawn(&drawer, 0, &base, asked, words(&edit))
         .unwrap();
     assert!(
         Arc::ptr_eq(&first, &again),
@@ -343,13 +384,7 @@ fn the_composed_box_is_the_commits_box_byte_for_byte() {
     let mut composed = ComposedPage::default();
     let edit = composing("box", 0, 0, "가");
     let drawn = composed
-        .drawn(
-            &drawer,
-            0,
-            &base,
-            DrawnFor::default(),
-            (wanted(&edit), None, None),
-        )
+        .drawn(&drawer, 0, &base, DrawnFor::default(), words(&edit))
         .unwrap();
     let reach = composed.made.as_ref().and_then(|m| m.reach).unwrap();
     let images = ImageCache::new(1 << 20);
@@ -390,18 +425,18 @@ fn a_retouch_is_drawn_once_and_ending_it_draws_the_page_itself() {
     let asked = DrawnFor::default();
     let r = retouch(40);
     let made = composed
-        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, Some(&r)))
+        .drawn(&drawer, 0, &base, asked, pixels(&r))
         .unwrap();
     assert!(!Arc::ptr_eq(&made, &base), "the retouch is drawn");
     let again = composed
-        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, Some(&r)))
+        .drawn(&drawer, 0, &base, asked, pixels(&r))
         .unwrap();
     assert!(
         Arc::ptr_eq(&again, &made),
         "the same retouch is the drawing made before"
     );
     let ended = composed
-        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, None))
+        .drawn(&drawer, 0, &base, asked, Unbuilt::default())
         .unwrap();
     assert!(
         Arc::ptr_eq(&ended, &base),
@@ -422,13 +457,7 @@ fn each_retouch_step_rasters_the_box_again() {
     let mut step = |level: u8| {
         let r = retouch(level);
         composed
-            .drawn(
-                &drawer,
-                0,
-                &base,
-                DrawnFor::default(),
-                (Vec::new(), None, Some(&r)),
-            )
+            .drawn(&drawer, 0, &base, DrawnFor::default(), pixels(&r))
             .unwrap();
         let laid = composed
             .picture(&ctx, (1.0, [200, 100]), shown, &cache)
@@ -439,4 +468,75 @@ fn each_retouch_step_rasters_the_box_again() {
     assert_eq!(step(40), 1);
     assert_eq!(step(200), 2, "other pixels raster the box again");
     assert_eq!(step(90), 3);
+}
+
+/// The element of the page as another drawing draws it, at `at` on a ground of its own.
+fn stand_in(at: PageRect) -> StandIn {
+    StandIn {
+        keys: vec![NodeKey::new("box").unwrap()],
+        drawn: Arc::new(rendered(list(at))),
+    }
+}
+
+#[test]
+fn a_stand_in_is_drawn_where_the_element_stood_and_only_the_box_both_reach_is_rastered() {
+    let drawer = TestDrawer {
+        composed: Cell::new(0),
+    };
+    let base = Arc::new(drawer.draw(0, DrawnFor::default()).unwrap());
+    let mut composed = ComposedPage::default();
+    let ctx = egui::Context::default();
+    let images = ImageCache::new(1 << 20);
+    let page = PageRect::new(0.0, 0.0, 200.0, 100.0);
+    let asked = DrawnFor::default();
+    let at = PageRect::new(100.0, 10.0, 40.0, 60.0);
+    let first = stand_in(at);
+    let drawn = composed
+        .drawn(&drawer, 0, &base, asked, instead(&first))
+        .unwrap();
+    // The element stood at (20, 20) to (60, 50), and what stands in for it at (100, 10) to
+    // (140, 70); the ground its drawing stands on takes no part.
+    let reach = composed.made.as_ref().and_then(|m| m.reach);
+    assert_eq!(reach, Some(PageRect::new(20.0, 10.0, 120.0, 60.0)));
+    let target = device_box(reach.unwrap(), 1.0, [200, 100]).unwrap();
+    // Those pixels are the page's with the element there.
+    let there = TestPage {
+        list: list(at),
+        ..(*base).clone()
+    };
+    assert_eq!(
+        raster_box(&drawn.list, &*drawn, 1.0, target, &images)
+            .unwrap()
+            .pixels(),
+        raster_box(&there.list, &there, 1.0, target, &images)
+            .unwrap()
+            .pixels(),
+    );
+    let laid = |composed: &mut ComposedPage<TestPage>| {
+        composed
+            .picture(&ctx, (1.0, [200, 100]), page, &images)
+            .unwrap();
+        composed.work().rastered
+    };
+    assert_eq!(laid(&mut composed), 1);
+    let again = composed
+        .drawn(&drawer, 0, &base, asked, instead(&first.clone()))
+        .unwrap();
+    assert!(Arc::ptr_eq(&again, &drawn), "the same stand-in is kept");
+    assert_eq!(laid(&mut composed), 1, "and rasters nothing again");
+    // Another design pointed at is another drawing.
+    let second = stand_in(PageRect::new(20.0, 20.0, 60.0, 30.0));
+    let other = composed
+        .drawn(&drawer, 0, &base, asked, instead(&second))
+        .unwrap();
+    assert!(!Arc::ptr_eq(&other, &drawn));
+    assert_eq!(laid(&mut composed), 2);
+    let ended = composed
+        .drawn(&drawer, 0, &base, asked, Unbuilt::default())
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(&ended, &base),
+        "ending it draws the page itself"
+    );
+    assert_eq!(drawer.composed.get(), 0, "no element is drawn alone");
 }

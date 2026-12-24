@@ -68,6 +68,7 @@ pub const GUIDE_REACH: f64 = 4.0;
 pub use linked::{LinkKind, LinkedText};
 pub use nudge::Nudge;
 pub use smart::{OVERHANG as SMART_OVERHANG, REACH as SMART_REACH, SmartLine};
+pub use stand_in::StandIn;
 pub use typecore_compose::{Composer, Composition, Ended, Ending, Steps, Trigger, trigger_of};
 pub use words::Words;
 use words::uncarried;
@@ -79,6 +80,7 @@ mod linked;
 mod nudge;
 mod read;
 mod smart;
+mod stand_in;
 mod words;
 mod words_only;
 
@@ -256,6 +258,8 @@ pub struct EditState {
     pub asked: Option<Asked>,
     /// A picture drawn from other pixels than its build's ([`EditState::retouch`]).
     pub retouched: Option<Retouched>,
+    /// Elements another drawing stands in for ([`EditState::draw_instead`]).
+    pub stand_in: Option<StandIn>,
     /// The elements of the slide shown that stand locked, which its owner names after each
     /// build: text typed over one of them selected writes nothing, as PowerPoint 16.114 writes
     /// nothing typed over a shape it locked (measured).

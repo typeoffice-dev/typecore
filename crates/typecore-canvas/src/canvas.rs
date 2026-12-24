@@ -20,7 +20,7 @@ use egui::{
 use typecore_draw::{Affine, NodeKey, Point, Rect as PageRect};
 use typecore_raster::ImageCache;
 
-use crate::composed::{ComposeWork, ComposedPage, composition_range, wanted};
+use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
 use crate::drag_tip::{self, TipLabels};
 use crate::drawn::PageStore;
 use crate::drawn::{Ahead, picture_scale};
@@ -1454,21 +1454,22 @@ where
     }
 
     /// The page drawn as `base`, recording what `asked` asks, with the words typed on it and not
-    /// built yet.
+    /// built yet, and with the picture that stands in for elements of it.
     fn composed(
         &self,
         state: &mut PageState<C>,
         base: &Arc<P::Drawing>,
         asked: DrawnFor,
     ) -> Result<Arc<P::Drawing>, CanvasError> {
-        let wanted = wanted(&state.edit);
-        state.composed.drawn(
-            &self.pages,
-            self.index,
-            base,
-            asked,
-            (wanted, self.layout, state.edit.retouched.as_ref()),
-        )
+        let unbuilt = Unbuilt {
+            wanted: wanted(&state.edit),
+            layout: self.layout,
+            retouch: state.edit.retouched.as_ref(),
+            stand_in: state.edit.stand_in.as_ref(),
+        };
+        state
+            .composed
+            .drawn(&self.pages, self.index, base, asked, unbuilt)
     }
 
     /// Reads `events`, the keys of a frame, on the page drawn as `base` recording what `asked`

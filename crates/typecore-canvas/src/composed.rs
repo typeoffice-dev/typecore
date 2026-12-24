@@ -31,6 +31,11 @@
 //! touched. The box is rastered with an image cache of its own ([`RETOUCH_IMAGE_BYTES`]), so
 //! the pixels of the drag's steps, each new, take nothing from the cache of the document's pictures.
 //!
+//! Elements another drawing stands in for ([`EditState::draw_instead`]: a change its owner
+//! offers, drawn while it is pointed at) are drawn the same way ([`PageDrawing::with_stand_in`]).
+//! One stand-in: one copy of the shown page's drawing, one raster of the box the elements and
+//! what stands in for them reach, one texture upload.
+//!
 //! Bound: one drawing and one picture of a box (its texture, no pixels kept besides), for the
 //! page shown, and while a picture is retouched the images its box drew, at most
 //! [`RETOUCH_IMAGE_BYTES`]; all are dropped when no edit is left. The texture is rastered whole again when
@@ -46,15 +51,16 @@ use egui::{Context, Rect, TextureHandle, TextureOptions, pos2};
 use typecore_draw::{Affine, DisplayList, NodeKey, Rect as PageRect};
 use typecore_raster::ImageCache;
 use typecore_render::element_style::Composing;
+use typecore_render::merge::is_element;
 use typecore_render::text::Composed;
 use typecore_text::editing::{TextPos, TextSpan};
 
 use self::band::{Change, changed, items_within};
-use crate::edit::{EditState, Retouched};
+use crate::edit::{EditState, Retouched, StandIn};
 use crate::error::CanvasError;
 use crate::page::{DrawnFor, PageDrawer, PageDrawing};
 use crate::place::PageLayout;
-use crate::reach::{PixelBox, box_bytes, items_reaching, reach_of_key};
+use crate::reach::{PixelBox, box_bytes, item_reach, items_reaching, reach_of_key};
 
 /// The edits of one element's words drawn before they are built: the element, its table
 /// cell, and each edit's range and text in order.
@@ -63,6 +69,27 @@ pub(crate) struct Wanted {
     pub key: NodeKey,
     pub cell: Option<(usize, usize)>,
     pub edits: Vec<(TextSpan, String)>,
+}
+
+/// What edit mode draws of a page that no build holds.
+#[derive(Default)]
+pub(crate) struct Unbuilt<'a> {
+    /// The edits of words not built yet ([`wanted`]).
+    pub wanted: Vec<Wanted>,
+    /// The page's layout from the build drawn, which says whose text the build fits
+    /// ([`PageLayout::refits`]): edited, it is fitted again as the build fits it.
+    pub layout: Option<&'a PageLayout>,
+    /// A picture drawn from other pixels.
+    pub retouch: Option<&'a Retouched>,
+    /// Elements another drawing stands in for.
+    pub stand_in: Option<&'a StandIn>,
+}
+
+impl Unbuilt<'_> {
+    /// Whether the page is drawn as its build is.
+    fn is_empty(&self) -> bool {
+        self.wanted.is_empty() && self.retouch.is_none() && self.stand_in.is_none()
+    }
 }
 
 /// What [`ComposedPage`] has done since it was made, counted: the elements it drew again
@@ -128,6 +155,7 @@ struct Made<D> {
     base: Arc<D>,
     wanted: Vec<Wanted>,
     retouch: Option<Retouched>,
+    stand_in: Option<StandIn>,
     drawn: Arc<D>,
     /// The box, in slide px, the redrawn elements reach before and after their edits.
     reach: Option<PageRect>,
@@ -210,25 +238,29 @@ impl<D: PageDrawing> ComposedPage<D> {
     }
 
     /// The slide `base` (the page at `index` that `drawer` draws recording what `asked` asks)
-    /// with the edits
-    /// `wanted`: the one kept when it was made from the same drawing and edits, else drawn
-    /// now; `base` itself for no edits. An element whose text the build fits (`layout`, the
-    /// slide's layout from the same build, [`PageLayout::refits`]) has its text fitted again
-    /// as the build fits it.
+    /// with what `unbuilt` holds drawn into it: the one kept when it was made from the same
+    /// drawing and the same edits, else drawn now; `base` itself for nothing unbuilt.
     pub(crate) fn drawn<P: PageDrawer<Drawing = D>>(
         &mut self,
         drawer: &P,
         index: usize,
         base: &Arc<D>,
         asked: DrawnFor,
-        (wanted, layout, retouch): (Vec<Wanted>, Option<&PageLayout>, Option<&Retouched>),
+        unbuilt: Unbuilt<'_>,
     ) -> Result<Arc<D>, CanvasError> {
+        let nothing = unbuilt.is_empty();
+        let Unbuilt {
+            wanted,
+            layout,
+            retouch,
+            stand_in,
+        } = unbuilt;
         if retouch.is_none()
             && let Some(images) = self.retouch_images.take()
         {
             release(images);
         }
-        if wanted.is_empty() && retouch.is_none() {
+        if nothing {
             self.made = None;
             return Ok(Arc::clone(base));
         }
@@ -236,6 +268,7 @@ impl<D: PageDrawing> ComposedPage<D> {
             && Arc::ptr_eq(&made.base, base)
             && made.wanted == wanted
             && same_retouch(made.retouch.as_ref(), retouch)
+            && made.stand_in.as_ref() == stand_in
         {
             return Ok(Arc::clone(&made.drawn));
         }
@@ -264,20 +297,30 @@ impl<D: PageDrawing> ComposedPage<D> {
         if let Some(r) = retouch {
             drawn = drawn.with_image(r.key.as_str(), &r.image)?;
         }
+        if let Some(s) = stand_in {
+            drawn = drawn.with_stand_in(s)?;
+        }
         let drawn = Arc::new(drawn);
-        let retouched = retouch.map(|r| r.key.as_str().to_owned());
-        let reach = redrawn
+        let retouched = retouch.map(|r| r.key.as_str());
+        let edited = redrawn
             .iter()
             .map(|(key, _)| key.as_str())
-            .chain(retouched.as_deref())
+            .chain(retouched)
             .flat_map(|key| {
                 [
                     reach_of_key(&base.list().items, key),
                     reach_of_key(&drawn.list().items, key),
                 ]
             })
-            .flatten()
-            .reduce(PageRect::union);
+            .flatten();
+        let stood_in = stand_in.into_iter().flat_map(|s| {
+            let before = s.keys.iter().map(NodeKey::as_str);
+            let after = s.drawn.list.items.iter().filter(|item| is_element(item));
+            before
+                .filter_map(|key| reach_of_key(&base.list().items, key))
+                .chain(after.filter_map(|item| item_reach(item, Affine::IDENTITY)))
+        });
+        let reach = edited.chain(stood_in).reduce(PageRect::union);
         // The box's texture stays over the same drawing of the slide, to be drawn again where
         // this drawing differs from it. Over another (a build landed) it is rastered whole: the
         // drawings name their faces by family, which a build can read from other files.
@@ -290,6 +333,7 @@ impl<D: PageDrawing> ComposedPage<D> {
             base: Arc::clone(base),
             wanted,
             retouch: retouch.cloned(),
+            stand_in: stand_in.cloned(),
             drawn: Arc::clone(&drawn),
             reach,
             picture,

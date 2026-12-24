@@ -15,6 +15,7 @@ use typecore_registry::part::PartKind;
 use typecore_render::element_style::Composing;
 use typecore_render::renderer::Rendered;
 
+use crate::edit::StandIn;
 use crate::error::CanvasError;
 use crate::hit::Answers;
 
@@ -92,6 +93,17 @@ pub trait PageDrawing: Answers + Send + Sync {
     ///
     /// [`CanvasError`] when the picture cannot be drawn from `image`.
     fn with_image(&self, key: &str, image: &ImageData) -> Result<Self, CanvasError>
+    where
+        Self: Sized;
+
+    /// This drawing with the elements `stand_in` names drawn as its drawing draws its own
+    /// (`typecore_render::merge::put_instead`), everything else and every answer kept. What edit
+    /// mode shows of a change pointed at and not made.
+    ///
+    /// # Errors
+    ///
+    /// [`CanvasError`] when the drawing cannot be put in.
+    fn with_stand_in(&self, stand_in: &StandIn) -> Result<Self, CanvasError>
     where
         Self: Sized;
 }
