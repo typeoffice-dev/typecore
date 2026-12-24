@@ -78,6 +78,17 @@ impl PageLayout {
         self.elements.get(*self.flow_of(container).get(index)?)
     }
 
+    /// What the layout `key` holds, in its order: an element or a layout each. What the page
+    /// draws nothing for and nobody can select is left out.
+    #[must_use]
+    pub fn children(&self, key: &NodeKey) -> Vec<&NodeKey> {
+        let node = self.plan(key).and_then(|plan| self.laid.nodes.get(plan));
+        node.into_iter()
+            .flat_map(|node| &node.children)
+            .filter_map(|child| self.elements.get(child))
+            .collect()
+    }
+
     /// Whether the layout `key` holds items that each state their cell.
     #[must_use]
     pub fn by_cell(&self, key: &NodeKey) -> bool {

@@ -37,9 +37,9 @@ use typecore_look::widgets::{
     DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListOption, ListSection,
     MenuItem, MenuKind, MessageBar, MessageHost, MessageKind, Notice, Outline, OutlineAnswer,
     OutlineEntry, OutlinePlace, PageTitle, PaneClose, PopoverHost, RecentEntry, RecentKind,
-    RecentList, Report, ReportRow, ReportSection, SectionName, SectionedList, SettingGroup,
-    SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction, StartPage,
-    StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
+    RecentList, Report, ReportRow, ReportSection, RowCheck, SectionName, SectionedList,
+    SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction,
+    StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
     ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
     ZoomNames, ZoomSlider, apply_outline, button_row, context_menu, context_menu_answer,
     context_menu_items, focus_ring, focus_shown, light_submenu, list_heading, menu_frame,
@@ -628,6 +628,8 @@ fn context_items_area(ui: &mut Ui, s: &mut State) {
                 ..row(l10n, "w-about", true)
             },
             icon: Some(Icon::Copy),
+            mark: None,
+            checked: None,
         },
         ContextItem::row(2, row(l10n, "w-export", false)),
         ContextItem::Separator,
@@ -642,6 +644,85 @@ fn context_items_area(ui: &mut Ui, s: &mut State) {
     if let Some(id) = context_menu_items(&s.look, &response, &items) {
         s.text = id.to_string();
     }
+}
+
+/// A slide-sized area whose secondary click opens a menu of a row that cannot be used and a
+/// submenu of two rows of one choice, the first marked and the second the one chosen. The row
+/// pointed at and the row pressed (their ids) are written to the state's text.
+fn choice_area(ui: &mut Ui, s: &mut State) {
+    let (_, response) = ui.allocate_exact_size(vec2(400.0, 300.0), egui::Sense::click());
+    let row = |l10n: &Localizer, id: &'static str, enabled: bool| ContextRow {
+        text: copy(l10n, id),
+        shortcut: None,
+        enabled,
+        reason: None,
+    };
+    let l10n = &s.l10n;
+    let items = [
+        ContextItem::row(1, row(l10n, "w-export", false)),
+        ContextItem::Submenu {
+            row: row(l10n, "w-open", true),
+            icon: None,
+            items: vec![
+                ContextItem::Row {
+                    id: 2,
+                    row: row(l10n, "w-open-other", true),
+                    icon: None,
+                    mark: Some(copy(l10n, "w-bar-lead")),
+                    checked: Some(RowCheck::Choice(false)),
+                },
+                ContextItem::Row {
+                    id: 3,
+                    row: row(l10n, "w-about", true),
+                    icon: None,
+                    mark: None,
+                    checked: Some(RowCheck::Choice(true)),
+                },
+            ],
+        },
+    ];
+    let answer = context_menu_answer(&s.look, &response, &items);
+    s.text = match answer.pressed {
+        Some(id) => format!("pressed {id}"),
+        None if s.text.starts_with("pressed") => return,
+        None => answer
+            .pointed
+            .map(|id| format!("pointed {id}"))
+            .unwrap_or_default(),
+    };
+}
+
+/// The row pointed at is answered in a submenu as in its menu, and none for the row that opens
+/// it; the word that marks a row is read as its description, and the row chosen of a choice as
+/// chosen.
+#[test]
+fn a_submenu_tells_which_row_is_pointed_at_and_which_is_chosen() {
+    let mut h = harness(620.0, 320.0, 1.0, choice_area);
+    let label = |h: &Harness<'static, State>, id| copy(&h.state().l10n, id).as_str().to_owned();
+    let pointed = |h: &mut Harness<'static, State>, id| {
+        let at = h.get_by_label(&label(h, id)).rect().center();
+        h.hover_at(at);
+        h.run();
+        h.run();
+        h.state().text.clone()
+    };
+    secondary_click(&mut h, egui::pos2(40.0, 40.0));
+    assert_eq!(pointed(&mut h, "w-export"), "pointed 1");
+    assert_eq!(pointed(&mut h, "w-open"), "");
+    assert_eq!(pointed(&mut h, "w-open-other"), "pointed 2");
+    let (marked, word) = (label(&h, "w-open-other"), label(&h, "w-bar-lead"));
+    let marked = h.get_by_label(&marked).accesskit_node().description();
+    assert_eq!(marked, Some(word));
+    assert_eq!(pointed(&mut h, "w-about"), "pointed 3");
+    let chosen = |h: &Harness<'static, State>, id| {
+        let row = label(h, id);
+        h.get_by_label(&row).accesskit_node().toggled()
+    };
+    assert_eq!(chosen(&h, "w-open-other"), Some(Toggled::False));
+    assert_eq!(chosen(&h, "w-about"), Some(Toggled::True));
+    h.get_by_label(&label(&h, "w-about")).click();
+    h.run();
+    assert_eq!(h.state().text, "pressed 3");
 }
 
 #[test]
@@ -666,10 +747,12 @@ fn context_checks_area(ui: &mut Ui, s: &mut State) {
         enabled: true,
         reason: None,
     };
-    let check = |id, name, on| ContextItem::Check {
+    let check = |id, name, on| ContextItem::Row {
         id,
         row: row(name),
-        on,
+        icon: None,
+        mark: None,
+        checked: Some(RowCheck::Toggle(on)),
     };
     let items = [
         check(1, "w-about", true),
@@ -2325,11 +2408,11 @@ fn the_title_bars_more_menu_answers_the_row_pressed() {
     );
     assert_eq!(
         h.get_by_label(shown.as_str()).accesskit_node().toggled(),
-        Some(egui::accesskit::Toggled::True)
+        Some(Toggled::True)
     );
     assert_eq!(
         h.get_by_label(hidden.as_str()).accesskit_node().toggled(),
-        Some(egui::accesskit::Toggled::False)
+        Some(Toggled::False)
     );
     h.get_by_label(hidden.as_str()).click();
     h.run_steps(2);

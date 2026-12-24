@@ -32,6 +32,7 @@ use crate::handle::handles;
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::layout_marks::{self, LayoutLabels, LayoutMark};
+use crate::layout_preview::{self, LayoutPreview, PreviewMarks};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
@@ -320,6 +321,8 @@ pub struct Overlay {
     pub changed: Vec<ChangedMark>,
     /// The frames of the layouts around what is selected and what is under the pointer.
     pub layouts: Vec<LayoutMark>,
+    /// What a command would make of the page, while the owner shows it.
+    pub preview: Option<PreviewMarks>,
 }
 
 impl Overlay {
@@ -570,6 +573,9 @@ impl Overlay {
         linked_marks::paint(&self.linked, painter, style);
         linked_marks::paint_changed(&self.changed, painter, style);
         layout_marks::paint(&self.layouts, painter, style);
+        if let Some(marks) = &self.preview {
+            layout_preview::paint(marks, painter, style);
+        }
         for q in self.selection.iter().chain(&self.chosen) {
             painter.add(Shape::convex_polygon(
                 q.to_vec(),
@@ -762,6 +768,7 @@ where
     shadow: Option<Shadow>,
     layout: Option<&'a PageLayout>,
     drop_words: Option<&'a dyn DropWords>,
+    preview: Option<&'a LayoutPreview>,
     /// The number of the build the page is drawn from, when the caller names it.
     build: Option<u64>,
     scene: Option<&'a dyn Scene<P, C>>,
@@ -794,6 +801,7 @@ where
             shadow: None,
             layout: None,
             drop_words: None,
+            preview: None,
             build: None,
             scene: None,
             label: None,
@@ -875,6 +883,14 @@ where
     #[must_use]
     pub fn drop_words(mut self, words: &'a dyn DropWords) -> Self {
         self.drop_words = Some(words);
+        self
+    }
+
+    /// Shows over the slide what a command would make of it, in place of the frames and handles
+    /// of what is selected; edit mode alone draws it, and none while something is dragged.
+    #[must_use]
+    pub fn preview(mut self, preview: &'a LayoutPreview) -> Self {
+        self.preview = Some(preview);
         self
     }
 
@@ -1053,6 +1069,9 @@ where
                 .widget_info(move || WidgetInfo::labeled(Role::Label, true, &label));
         }
         layout_marks::publish(ui, parent, &out.overlay.layouts);
+        if let Some(marks) = &out.overlay.preview {
+            layout_preview::publish(ui, parent, marks);
+        }
         out
     }
 
@@ -1539,6 +1558,17 @@ where
             && let Some(shape) = state.edit.pointer_shape(&slide, t.to_page(p), zoomed)
         {
             ui.ctx().set_cursor_icon(shape);
+        }
+        if let Some(preview) = self.preview.filter(|_| self.mode == Mode::Edit)
+            && dragged.is_none()
+        {
+            let overlay = &mut out.overlay;
+            overlay.outlines.clear();
+            overlay.handles.clear();
+            let (layouts, style) = (&mut overlay.layouts, &state.overlay_style);
+            overlay.preview = Some(layout_preview::marks(
+                preview, &slide, layouts, &t, &painter, style,
+            ));
         }
         // Words mode frames no element: the words alone show where typing goes.
         let editing_frame = match words_only {

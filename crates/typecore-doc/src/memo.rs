@@ -1142,6 +1142,12 @@ impl Memo {
         &mut self.faces
     }
 
+    /// A copy of [`Memo::document_faces`], for a reading that leaves what the next build takes
+    /// as it is.
+    pub fn copied_faces(&self) -> DocumentFaces {
+        self.faces.clone()
+    }
+
     /// The font files and embedded parts held parsed for the next build.
     pub fn held_faces(&self) -> usize {
         self.faces.held()

@@ -10,6 +10,7 @@ use std::time::Duration;
 use typecore_doc::Built;
 use typecore_doc::Changed;
 use typecore_doc::DocError;
+use typecore_doc::DocumentFaces;
 use typecore_doc::Memo;
 use typecore_doc::PartMemo;
 use typecore_doc::Sources;
@@ -824,6 +825,12 @@ impl Session {
     /// (`Memo::part_memo`).
     pub fn part_memo<T: PartMemo>(&self) -> Option<&T> {
         self.memo.part_memo()
+    }
+
+    /// The faces of the document's own fonts the last build parsed, for a reading of that build
+    /// to measure text in rather than parse the files again.
+    pub fn document_faces(&self) -> DocumentFaces {
+        self.memo.copied_faces()
     }
 
     /// The transformed modules the fast path holds.

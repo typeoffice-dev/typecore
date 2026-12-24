@@ -101,8 +101,10 @@ pub struct GapMark {
 }
 
 impl LayoutLabels {
-    /// A length of `px` page px: at most two decimals, none that says nothing.
-    fn value(&self, px: f64) -> String {
+    /// A length of `px` page px in the unit, without its sign: at most two decimals, none that
+    /// says nothing.
+    #[must_use]
+    pub fn value(&self, px: f64) -> String {
         let text = format!("{:.2}", px * self.per_px);
         let text = text.trim_end_matches('0').trim_end_matches('.');
         match text {
@@ -111,29 +113,49 @@ impl LayoutLabels {
         }
     }
 
-    /// The words of the tag of the layout `key` of `layout`; `details` adds what the tag of a
-    /// layout selected says.
-    fn tag(&self, layout: &PageLayout, key: &NodeKey, details: bool) -> Option<String> {
-        let kept = layout.layout(key)?;
-        let name = match kept.form {
+    /// A length of `px` page px with the unit's sign (「0.74 cm」).
+    #[must_use]
+    pub fn length(&self, px: f64) -> String {
+        format!("{} {}", self.value(px), self.symbol)
+    }
+
+    /// The words of the name tag of a row or a column that keeps `gap` page px between its
+    /// items, and of a grid whose items take their cells `by_cell` or in order.
+    #[must_use]
+    pub fn detailed(&self, form: BoxForm, gap: Option<f64>, by_cell: bool) -> String {
+        let more = match (form, gap) {
+            (BoxForm::Row | BoxForm::Column, Some(gap)) => {
+                Some(format!("{} {}", self.gap, self.length(gap)))
+            }
+            (BoxForm::Grid, _) if by_cell => Some(self.by_cell.clone()),
+            (BoxForm::Grid, _) => Some(self.in_order.clone()),
+            (BoxForm::Row | BoxForm::Column | BoxForm::Source, _) => None,
+        };
+        self.named(form, more.as_deref())
+    }
+
+    /// The name of a layout of `form`, followed by `more`.
+    fn named(&self, form: BoxForm, more: Option<&str>) -> String {
+        let name = match form {
             BoxForm::Row => &self.row,
             BoxForm::Column => &self.column,
             BoxForm::Grid => &self.grid,
             BoxForm::Source => &self.source,
         };
-        let more = match (kept.form, layout.flow_gap(key)) {
-            _ if kept.group => Some(self.group.clone()),
-            _ if !details => None,
-            (BoxForm::Row | BoxForm::Column, Some(gap)) => {
-                Some(format!("{} {} {}", self.gap, self.value(gap), self.symbol))
-            }
-            (BoxForm::Grid, _) if layout.by_cell(key) => Some(self.by_cell.clone()),
-            (BoxForm::Grid, _) => Some(self.in_order.clone()),
-            _ => None,
-        };
-        Some(match more {
+        match more {
             Some(more) => format!("{name} · {more}"),
             None => name.clone(),
+        }
+    }
+
+    /// The words of the tag of the layout `key` of `layout`; `details` adds what the tag of a
+    /// layout selected says.
+    fn tag(&self, layout: &PageLayout, key: &NodeKey, details: bool) -> Option<String> {
+        let kept = layout.layout(key)?;
+        Some(match (kept.group, details) {
+            (true, _) => self.named(kept.form, Some(&self.group)),
+            (false, false) => self.named(kept.form, None),
+            (false, true) => self.detailed(kept.form, layout.flow_gap(key), layout.by_cell(key)),
         })
     }
 }
@@ -221,16 +243,16 @@ pub(crate) fn marks(
         let selected = standing == LayoutStanding::Selected;
         let tag = labels.filter(|_| named).and_then(|labels| {
             let text = labels.tag(layout, &key, selected)?;
-            let size = measured(painter, &text, TAG_SIZE) + TAG_PADDING * 2.0;
             // A grid's own tag leaves the edge its columns are headed on.
             let below = selected && layout.layout(&key).is_some_and(|l| l.form == BoxForm::Grid);
-            let mut rect = tag_rect(frame, size, below, painter.clip_rect());
+            let mut tag = name_tag(painter, frame, text, below);
             for other in marks.iter().filter_map(|m| m.tag.as_ref()) {
-                if other.rect.intersects(rect) {
-                    rect = rect.translate(vec2(other.rect.right() + TAG_APART - rect.left(), 0.0));
+                if other.rect.intersects(tag.rect) {
+                    let apart = other.rect.right() + TAG_APART - tag.rect.left();
+                    tag.rect = tag.rect.translate(vec2(apart, 0.0));
                 }
             }
-            Some(LayoutTag { rect, text })
+            Some(tag)
         });
         let gaps = match labels {
             Some(labels) if selected => gaps(layout, &key, labels, t),
@@ -245,6 +267,16 @@ pub(crate) fn marks(
         });
     }
     marks
+}
+
+/// The name tag of the words `text` for a layout drawn in `frame`, `below` it rather than over
+/// it, in sight in `painter`.
+pub(crate) fn name_tag(painter: &Painter, frame: Rect, text: String, below: bool) -> LayoutTag {
+    let size = measured(painter, &text, TAG_SIZE) + TAG_PADDING * 2.0;
+    LayoutTag {
+        rect: tag_rect(frame, size, below, painter.clip_rect()),
+        text,
+    }
 }
 
 /// Where the tag of `size` stands for `frame`: over its top left, or under its bottom left
@@ -367,34 +399,40 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
             ),
         }
         if let Some(tag) = &mark.tag {
-            let radius = CornerRadius {
-                nw: TAG_RADIUS,
-                ne: TAG_RADIUS,
-                sw: 0,
-                se: 0,
-            };
-            let radius = match tag.rect.top() >= r.bottom() {
-                true => CornerRadius {
-                    nw: radius.sw,
-                    ne: radius.se,
-                    sw: radius.nw,
-                    se: radius.ne,
-                },
-                false => radius,
-            };
-            painter.rect_filled(tag.rect, radius, style.layout);
-            painter.text(
-                tag.rect.min + TAG_PADDING,
-                egui::Align2::LEFT_TOP,
-                &tag.text,
-                FontId::proportional(TAG_SIZE),
-                Color32::WHITE,
-            );
+            paint_tag(tag, r, painter, style);
         }
     }
 }
 
-fn dashed(painter: &Painter, r: Rect, width: f32, colour: Color32, style: &OverlayStyle) {
+/// Draws the name tag `tag` of a layout drawn in `frame`, its corners round away from it.
+pub(crate) fn paint_tag(tag: &LayoutTag, frame: Rect, painter: &Painter, style: &OverlayStyle) {
+    let (over, under) = match tag.rect.top() >= frame.bottom() {
+        true => (0, TAG_RADIUS),
+        false => (TAG_RADIUS, 0),
+    };
+    let radius = CornerRadius {
+        nw: over,
+        ne: over,
+        sw: under,
+        se: under,
+    };
+    painter.rect_filled(tag.rect, radius, style.layout);
+    painter.text(
+        tag.rect.min + TAG_PADDING,
+        egui::Align2::LEFT_TOP,
+        &tag.text,
+        FontId::proportional(TAG_SIZE),
+        Color32::WHITE,
+    );
+}
+
+pub(crate) fn dashed(
+    painter: &Painter,
+    r: Rect,
+    width: f32,
+    colour: Color32,
+    style: &OverlayStyle,
+) {
     let corners = [
         r.left_top(),
         r.right_top(),

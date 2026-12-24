@@ -6,11 +6,12 @@
 //! in the same box what the drop does. The words are the owner's ([`TipLabels`],
 //! [`DropWords`]); the tip costs one box a frame, however large the document.
 
-use egui::{
-    Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shadow, Stroke, StrokeKind, Vec2, pos2,
-    vec2,
-};
+use std::sync::Arc;
 
+use egui::{
+    Color32, CornerRadius, FontId, Galley, Painter, Pos2, Rect, Shadow, Stroke, StrokeKind, Vec2,
+    pos2, vec2,
+};
 use typecore_draw::NodeKey;
 
 use crate::place::Drop;
@@ -58,10 +59,10 @@ const BELOW: Vec2 = vec2(14.5, 15.0);
 const ABOVE: Vec2 = vec2(14.5, -15.0);
 
 /// The space between the box's edge and its words, in screen points (measured).
-const PADDING: Vec2 = vec2(4.0, 3.5);
+pub(crate) const PADDING: Vec2 = vec2(4.0, 3.5);
 
 /// The size of the tip's words, in screen points.
-const FONT: f32 = 12.0;
+pub(crate) const FONT: f32 = 12.0;
 
 impl DragTip {
     /// The tip's lines, as `labels` write them.
@@ -94,7 +95,7 @@ pub fn paint(
         DragTip::Angle(_) => ABOVE,
         _ => BELOW,
     };
-    paint_box(
+    paint_text(
         painter,
         pointer + offset,
         tip.lines(labels).join("\n"),
@@ -104,14 +105,18 @@ pub fn paint(
 
 /// Draws the words `text` of a drop beside the pointer at `pointer`.
 pub(crate) fn paint_words(painter: &Painter, pointer: Pos2, text: String, style: &OverlayStyle) {
-    paint_box(painter, pointer + BELOW, text, style);
+    paint_text(painter, pointer + BELOW, text, style);
 }
 
-/// The tip's box, its top left at `at`, and its words.
-fn paint_box(painter: &Painter, at: Pos2, text: String, style: &OverlayStyle) {
+/// Draws `text` in a tip's box, its top left at `at`.
+fn paint_text(painter: &Painter, at: Pos2, text: String, style: &OverlayStyle) {
     let galley = painter.layout_no_wrap(text, FontId::proportional(FONT), style.tip_text);
-    let size = galley.size() + PADDING * 2.0;
-    let rect = Rect::from_min_size(at, size);
+    let rect = Rect::from_min_size(at, galley.size() + PADDING * 2.0);
+    paint_box(painter, rect, galley, style);
+}
+
+/// Draws the tip's box `rect` and the words `galley` in it.
+pub(crate) fn paint_box(painter: &Painter, rect: Rect, galley: Arc<Galley>, style: &OverlayStyle) {
     painter.add(
         Shadow {
             offset: [0, 2],

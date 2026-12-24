@@ -22,6 +22,7 @@ pub mod highlight;
 pub mod hit;
 pub mod host_pixels;
 pub mod layout_marks;
+pub mod layout_preview;
 pub mod linked_marks;
 pub mod owner_keys;
 pub mod page;
@@ -60,6 +61,7 @@ pub use host_pixels::{
     MAX_PIXELS_SIDE, Pixels,
 };
 pub use layout_marks::{GapMark, LayoutLabels, LayoutMark, LayoutStanding, LayoutTag};
+pub use layout_preview::{LayoutPreview, PreviewMarks, PreviewedLayout};
 pub use linked_marks::{ChangedMark, LinkedMark};
 pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};

@@ -147,8 +147,8 @@ pub struct Embedded {
 type Key = (String, AssetId);
 
 /// The faces of a document's own fonts, kept by content: the files under `fonts/` and the
-/// parts its product lists as embedded.
-#[derive(Default)]
+/// parts its product lists as embedded. A copy shares the parsed faces.
+#[derive(Clone, Default)]
 pub struct DocumentFaces {
     /// Each content's faces, or none where it holds no font.
     parsed: BTreeMap<AssetId, Option<Arc<ParsedSetFont>>>,

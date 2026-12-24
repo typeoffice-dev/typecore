@@ -85,6 +85,26 @@ impl ElementFrame {
         self.frame().affine()
     }
 
+    /// The corners of its box in its parent's space, from the top left clockwise as the box
+    /// stands unflipped: a flip mirrors the element inside its box and leaves the box where it
+    /// is.
+    #[must_use]
+    pub fn corners(&self) -> [Point; 4] {
+        let turned = Frame {
+            flip_h: false,
+            flip_v: false,
+            ..self.frame()
+        }
+        .affine();
+        [
+            (0.0, 0.0),
+            (self.width, 0.0),
+            (self.width, self.height),
+            (0.0, self.height),
+        ]
+        .map(|(x, y)| turned.apply(Point::new(x, y)))
+    }
+
     pub(crate) fn frame(&self) -> Frame {
         Frame {
             x: self.x,
@@ -184,17 +204,7 @@ impl ElementGeometry {
     /// it is.
     #[must_use]
     pub fn corners(&self) -> [Point; 4] {
-        let f = self.frame.frame();
-        let turned = self.to_page.then(
-            Frame {
-                flip_h: false,
-                flip_v: false,
-                ..f
-            }
-            .affine(),
-        );
-        [(0.0, 0.0), (f.w, 0.0), (f.w, f.h), (0.0, f.h)]
-            .map(|(x, y)| turned.apply(Point::new(x, y)))
+        self.frame.corners().map(|p| self.to_page.apply(p))
     }
 
     /// The centre of the element's box on the page, which it turns about.

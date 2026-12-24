@@ -253,10 +253,12 @@ pub enum ContextItem<R> {
         id: R,
         row: ContextRow,
         icon: Option<Icon>,
+        /// A word at the row's right end ([`MenuItem::mark`]).
+        mark: Option<ScreenText>,
+        /// The row's check mark, for one of a choice or one that turns something on or off. It
+        /// stands in the icon's place, and every row of its menu keeps that place.
+        checked: Option<RowCheck>,
     },
-    /// A row that turns something on or off; pressing it answers `id`. A check mark stands in
-    /// the icon's place while it is `on`, and every row of its menu keeps that place.
-    Check { id: R, row: ContextRow, on: bool },
     /// The line between two groups of rows.
     Separator,
     /// A row that opens `items`; its own `shortcut` is not drawn (the chevron stands there).
@@ -275,6 +277,8 @@ impl<R> ContextItem<R> {
             id,
             row,
             icon: None,
+            mark: None,
+            checked: None,
         }
     }
 }
@@ -293,6 +297,26 @@ impl<R> Default for MenuAnswer<R> {
             pressed: None,
             pointed: None,
         }
+    }
+}
+
+impl<R: Copy> MenuAnswer<R> {
+    /// Takes what is done this frame with the row `id`, drawn as `row`; whether it was pressed.
+    pub fn note(&mut self, id: R, row: &Response) -> bool {
+        if row.contains_pointer() || row.has_focus() {
+            self.pointed = Some(id);
+        }
+        let pressed = row.clicked();
+        if pressed {
+            self.pressed = Some(id);
+        }
+        pressed
+    }
+
+    /// Takes the answer of a submenu, each of its rows named by `id`.
+    pub fn take<S>(&mut self, submenu: MenuAnswer<S>, id: impl Fn(S) -> R) {
+        self.pointed = submenu.pointed.map(&id).or(self.pointed);
+        self.pressed = submenu.pressed.map(&id).or(self.pressed);
     }
 }
 
@@ -330,8 +354,11 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
         matches!(
             i,
             ContextItem::Row { icon: Some(_), .. }
+                | ContextItem::Row {
+                    checked: Some(_),
+                    ..
+                }
                 | ContextItem::Submenu { icon: Some(_), .. }
-                | ContextItem::Check { .. }
         )
     });
     let mut answer = MenuAnswer::default();
@@ -348,25 +375,32 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
         drawn = true;
         match item {
             ContextItem::Separator => {}
-            ContextItem::Row { id, row, .. } | ContextItem::Check { id, row, .. } => {
+            ContextItem::Row {
+                id,
+                row,
+                icon,
+                mark,
+                checked,
+            } => {
                 let mut entry = MenuItem::new(look, MenuKind::Light, row.text.clone())
                     .enabled(row.enabled)
                     .reason(row.reason.clone());
                 if let Some(s) = &row.shortcut {
                     entry = entry.shortcut(s.clone());
                 }
-                entry = match item {
-                    ContextItem::Check { on, .. } => entry.toggled(*on),
-                    ContextItem::Row { icon: Some(i), .. } => entry.icon(*i),
-                    _ if icons => entry.icon_place(),
-                    _ => entry,
+                if let Some(check) = checked {
+                    entry = entry.check(*check);
+                }
+                if let Some(word) = mark {
+                    entry = entry.mark(word.clone());
+                }
+                entry = match icon {
+                    Some(i) => entry.icon(*i),
+                    None if icons => entry.icon_place(),
+                    None => entry,
                 };
                 let response = ui.add(entry);
-                if response.contains_pointer() || response.has_focus() {
-                    answer.pointed = Some(*id);
-                }
-                if response.clicked() {
-                    answer.pressed = Some(*id);
+                if answer.note(*id, &response) {
                     // A row pressed by a screen reader is no pointer click: close the menu here.
                     ui.close();
                 }
@@ -383,14 +417,14 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
                 };
                 let opener = ui.add(entry);
                 if row.enabled {
-                    light_submenu(ui, &opener, |ui| {
-                        let within = menu_entries(look, ui, items);
-                        answer.pointed = within.pointed.or(answer.pointed);
-                        if within.pressed.is_some() {
-                            answer.pressed = within.pressed;
+                    let inner = light_submenu(ui, &opener, |ui| {
+                        let inner = menu_entries(look, ui, items);
+                        if inner.pressed.is_some() {
                             ui.close();
                         }
+                        inner
                     });
+                    answer.take(inner.unwrap_or_default(), |id| id);
                 }
             }
         }
@@ -438,6 +472,15 @@ pub struct ContextRow {
     pub reason: Option<ScreenText>,
 }
 
+/// The check mark of a menu row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowCheck {
+    /// One of a choice ([`MenuItem::checked`]).
+    Choice(bool),
+    /// A row that turns something on or off ([`MenuItem::toggled`]).
+    Toggle(bool),
+}
+
 /// A menu row: an optional icon, its name with an optional line under it, and its shortcut at
 /// the right end.
 #[derive(Debug)]
@@ -448,6 +491,7 @@ pub struct MenuItem<'a> {
     detail: Option<ScreenText>,
     icon: Option<Icon>,
     shortcut: Option<ScreenText>,
+    mark: Option<ScreenText>,
     checked: Option<bool>,
     /// Whether a checked row stands for a choice of one (its name bold) or for something shown
     /// or hidden (its name in its usual weight).
@@ -470,6 +514,7 @@ impl<'a> MenuItem<'a> {
             detail: None,
             icon: None,
             shortcut: None,
+            mark: None,
             checked: None,
             toggle: false,
             enabled: true,
@@ -501,6 +546,7 @@ impl<'a> MenuItem<'a> {
     pub fn submenu(mut self) -> Self {
         self.submenu = true;
         self.shortcut = None;
+        self.mark = None;
         self
     }
 
@@ -528,6 +574,14 @@ impl<'a> MenuItem<'a> {
         self
     }
 
+    /// Shows `mark` at the right end in place of a shortcut: a word for what the row is among
+    /// the others (「추천」). A screen reader reads it as the row's description.
+    #[must_use]
+    pub fn mark(mut self, mark: ScreenText) -> Self {
+        self.mark = Some(mark);
+        self
+    }
+
     /// Makes the row one of a choice: the chosen row (`true`) shows a check mark before its name
     /// in bold, the others keep the space blank so the names line up (mockup `.vw-ddm div.on`).
     #[must_use]
@@ -544,6 +598,15 @@ impl<'a> MenuItem<'a> {
         self.checked = Some(on);
         self.toggle = true;
         self
+    }
+
+    /// Gives the row the check mark `check`.
+    #[must_use]
+    pub fn check(self, check: RowCheck) -> Self {
+        match check {
+            RowCheck::Choice(chosen) => self.checked(chosen),
+            RowCheck::Toggle(on) => self.toggled(on),
+        }
     }
 
     /// Whether the row can be pressed; a disabled row draws faint.
@@ -575,8 +638,9 @@ impl Widget for MenuItem<'_> {
             .as_ref()
             .map(|d| line(ui, d, m.shortcut, FontFamily::Proportional, m.faint));
         let shortcut = self
-            .shortcut
+            .mark
             .as_ref()
+            .or(self.shortcut.as_ref())
             .map(|s| line(ui, s, m.shortcut, FontFamily::Proportional, m.faint));
         // At the touch sizes the checked row is filled in place of its checkmark, and no row
         // keeps the checkmark's place (mockup `.vk-full .vk-menu.popmenu`).
@@ -693,7 +757,7 @@ impl Widget for MenuItem<'_> {
             None => name(&response, Role::Button, self.enabled, &self.text),
         }
         // A dimmed row's reason is its description where it has one.
-        if let Some(detail) = &self.detail
+        if let Some(detail) = self.detail.as_ref().or(self.mark.as_ref())
             && (self.enabled || self.reason.is_none())
         {
             describe_under(&response, detail);
