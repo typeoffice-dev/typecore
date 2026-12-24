@@ -132,6 +132,15 @@ pub struct Palette {
     pub page_label: Color32,
     /// The plate under a hidden page's eye mark (viewer.md 「색」 숨긴 슬라이드 표시).
     pub hidden_plate: Color32,
+    /// A gallery's tile that is chosen or under the pointer: its ground and its border, and the
+    /// border of its picture (viewer.md 「색」 갤러리 칸).
+    pub gallery_tile: Color32,
+    pub gallery_tile_border: Color32,
+    pub gallery_picture_border: Color32,
+    /// The band a gallery's group is named on, and the line under it (viewer.md 「색」 갤러리
+    /// 머리글).
+    pub gallery_band: Color32,
+    pub gallery_band_line: Color32,
     /// A zoomed page's scroll bars (viewer.md 「색」 스크롤 막대).
     pub scroll_thumb: Color32,
     /// A pane's scroll thumb, drawn at rest while its rows run past it (viewer.md 「색」 창 스크롤
@@ -227,6 +236,11 @@ pub const LIGHT: Palette = Palette {
     page_pending_stripe: rgb(0xE9E9E9),
     page_label: rgb(0x212121),
     hidden_plate: rgb(0xFFFFFF),
+    gallery_tile: rgb(0xF7DCD5),
+    gallery_tile_border: rgb(0xDB6A4E),
+    gallery_picture_border: rgb(0x5A636C),
+    gallery_band: rgb(0xF4F4F4),
+    gallery_band_line: rgb(0xE3E3E3),
     scroll_thumb: rgb(0xC9C9C9),
     pane_scroll_thumb: rgb(0xC9C9C9),
     unshown_border: rgb(0x6D6D6D),
@@ -303,6 +317,11 @@ pub const DARK: Palette = Palette {
     page_pending_stripe: rgb(0x333333),
     page_label: rgb(0xFFFFFF),
     hidden_plate: rgb(0x2B2B2B),
+    gallery_tile: rgb(0x4F4F4F),
+    gallery_tile_border: rgb(0xE3E3E3),
+    gallery_picture_border: rgb(0x666D76),
+    gallery_band: rgb(0x252525),
+    gallery_band_line: rgb(0x1F1F1F),
     scroll_thumb: rgb(0x5A5A5A),
     pane_scroll_thumb: rgb(0x9E9E9E),
     unshown_border: rgb(0x6D6D6D),
