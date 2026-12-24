@@ -176,6 +176,10 @@ impl PlanStyle {
 /// A node of a part's layout tree as the plan keeps it.
 pub type PlanNode = LayoutNode<PlanKey, Element, PlanStyle>;
 
+/// Where the ends of a routed connector that name no shape stand, start first: points in EMU, in
+/// the space of the group that holds the connector.
+pub type FreeEnds = [Option<(i64, i64)>; 2];
+
 /// One part's layout tree, where each `Box` was written, where each `Box` written as a group
 /// (`group`) is in the part's shape tree, the area of the product each `Box` with an `area` takes
 /// its frame from, the shapes that ask the build to fit their text, the connectors it routes and
@@ -193,10 +197,11 @@ pub struct PartPlan {
     /// fit their text (`autofit`): the build fits these after a text change, and keeps every
     /// autofit value the source states elsewhere.
     pub fits: BTreeSet<Vec<usize>>,
-    /// The connectors, by location in the part's shape tree, that name a shape at both ends
-    /// and state no frame: the build routes each between its two shapes once every frame of
-    /// the part is written, and keeps the frame any other connector states.
-    pub routes: BTreeSet<Vec<usize>>,
+    /// The connectors, by location in the part's shape tree, that say where both ends stand (at
+    /// a connection site of a shape or at a point) and state no frame: the build routes each
+    /// once every frame of the part is written, and keeps the frame any other connector states.
+    /// The element holds the shapes its ends name, and the points stand here.
+    pub routes: BTreeMap<Vec<usize>, FreeEnds>,
     /// The shapes, by location in the part's shape tree, whose line asks for a sketch
     /// (`line.sketch`) and whose size the build sets or that state none: leaves of `root`,
     /// shapes in `fits`, and shapes taking their frame from the part they inherit from. The
