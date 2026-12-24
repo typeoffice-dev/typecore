@@ -172,3 +172,5 @@ arrow_next
 arrow_circle_up
 filter
 timeline
+grid_dots
+prohibited
