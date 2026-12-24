@@ -340,6 +340,8 @@ pub mod window {
     /// the system's buttons, each 28 wide with no space between them, its icon 16 in its middle.
     pub const TITLE_BUTTONS_LEFT: f32 = 100.0;
     pub const TITLE_BUTTON_WIDTH: f32 = 28.0;
+    /// The side of the chevron beside a title bar button, which opens a list.
+    pub const TITLE_LIST: f32 = 16.0;
     pub const TITLE_BUTTON_HEIGHT: f32 = 24.0;
     /// The space between the 「…」 at the end of the title bar's buttons and the menu it opens
     /// under it from its left end (viewer.md 「치수」 창 · 제목 표시줄 단추; PowerPoint 16.114,

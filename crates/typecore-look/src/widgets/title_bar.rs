@@ -25,7 +25,9 @@ use crate::palette::{Palette, colors};
 use crate::tokens::behind;
 use crate::tokens::dark::{self, TITLE_HEIGHT};
 use crate::tokens::text;
-use crate::tokens::window::{TITLE_BAR_HEIGHT, TITLE_BUTTONS_LEFT, TITLE_GAP, TITLE_MENU_GAP};
+use crate::tokens::window::{
+    TITLE_BAR_HEIGHT, TITLE_BUTTONS_LEFT, TITLE_GAP, TITLE_LIST, TITLE_MENU_GAP,
+};
 
 /// What the title bar's user did this frame.
 #[derive(Debug)]
@@ -39,6 +41,9 @@ pub struct TitleBarResponse<A> {
     /// The row of the 「…」 menu pressed ([`TitleBar::more`]): the command at that place is to
     /// be shown if it is hidden and hidden if it is shown.
     pub toggled: Option<usize>,
+    /// The chevron beside a button ([`TitleBar::list_beside`]), for the list the app opens
+    /// under it.
+    pub list: Option<Response>,
 }
 
 impl<A> TitleBarResponse<A> {
@@ -94,6 +99,8 @@ pub struct TitleBar<'a, A> {
     right: f32,
     /// The 「…」 after the buttons, when the app lets the bar's commands be chosen.
     more: Option<TitleMore>,
+    /// The place of the button a list stands beside, and the name of its chevron.
+    list: Option<(usize, ScreenText)>,
 }
 
 impl<'a, A: Clone> TitleBar<'a, A> {
@@ -119,6 +126,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             joined: false,
             right: 0.0,
             more: None,
+            list: None,
         }
     }
 
@@ -194,6 +202,15 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         }
     }
 
+    /// Puts a narrow chevron called `name` after the button added last, which opens a list of the
+    /// app's own ([`TitleBarResponse::list`]): PowerPoint's 「실행 취소」 has one. It is pressed
+    /// where the button can be.
+    #[must_use]
+    pub fn list_beside(mut self, name: ScreenText) -> Self {
+        self.list = self.buttons.len().checked_sub(1).map(|at| (at, name));
+        self
+    }
+
     /// Ends the buttons with 「…」, which opens the menu `more` (PowerPoint 16.114's 「빠른 실행
     /// 도구 모음 사용자 지정」, observed).
     #[must_use]
@@ -234,6 +251,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             drag_started: bar.drag_started(),
             double_clicked: bar.double_clicked(),
             toggled: None,
+            list: None,
         };
         // The buttons start where PowerPoint's quick access starts in a window with the
         // system's buttons, and at the bar's left end in one without.
@@ -251,7 +269,8 @@ impl<'a, A: Clone> TitleBar<'a, A> {
         );
         row.spacing_mut().item_spacing.x = 0.0;
         front::fade(&mut row);
-        for b in mem::take(&mut self.buttons) {
+        for (at, b) in mem::take(&mut self.buttons).into_iter().enumerate() {
+            let enabled = b.enabled;
             let button = match b.icon {
                 Some(icon) => ToolbarButton::icon_only(self.look, icon, b.text).title_bar(),
                 None => ToolbarButton::text(self.look, b.text),
@@ -259,6 +278,13 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             .enabled(b.enabled);
             if row.add(button).clicked() {
                 answer.pressed = Some(b.action);
+            }
+            if let Some((_, name)) = self.list.take_if(|(beside, _)| *beside == at) {
+                let chevron = ToolbarButton::icon_only(self.look, Icon::ChevronDown, name)
+                    .title_bar()
+                    .square(TITLE_LIST)
+                    .enabled(enabled);
+                answer.list = Some(row.add(chevron));
             }
         }
         if let Some(more) = self.more.take() {
