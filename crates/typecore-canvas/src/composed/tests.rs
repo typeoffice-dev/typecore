@@ -469,7 +469,7 @@ fn a_page_of_one_column_is_drawn_whole_with_its_edits_and_as_tall_as_them() {
     let mut composed = ComposedPage::default();
     let edit = composing("box", 0, 0, "가");
     let drawn = composed
-        .drawn(&drawer, 0, &base, asked, (wanted(&edit), None, None))
+        .drawn(&drawer, 0, &base, asked, words(&edit))
         .unwrap();
     assert_eq!(drawn.put, vec!["box".to_owned()]);
     assert_eq!((drawer.composed.get(), composed.work().composed), (1, 1));
@@ -503,7 +503,7 @@ fn a_page_of_one_column_is_drawn_whole_with_its_edits_and_as_tall_as_them() {
     );
 
     composed
-        .drawn(&drawer, 0, &base, asked, (Vec::new(), None, None))
+        .drawn(&drawer, 0, &base, asked, Unbuilt::default())
         .unwrap();
     assert!(!composed.whole() && composed.made_over(&base).is_none());
 }
