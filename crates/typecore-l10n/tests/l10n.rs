@@ -7,8 +7,8 @@ use std::path::Path;
 use icu_calendar::{Date, Iso};
 use icu_datetime::input::Time;
 use typecore_l10n::{
-    Args, DateTime, KEEP_TOGETHER, Key, Language, Localizer, Message, RESOURCES, ResourceFile,
-    Resources, SUPPORTED, Unit, choose,
+    Args, DateTime, KEEP_TOGETHER, Key, Language, Localizer, Message, PackageTexts, RESOURCES,
+    ResourceFile, Resources, SUPPORTED, Unit, choose,
 };
 use typecore_l10n_build::{check_tree, strings_folders};
 
@@ -453,4 +453,87 @@ mod relative_date {
         let now = at(2026, 1, 2, 8, 0);
         assert_eq!(both(&at(2025, 12, 30, 8, 0), &now).0, "2025년 12월 30일");
     }
+}
+
+/// A package written in German, with a Korean and an English source, the Korean one broken in
+/// its middle.
+fn package() -> PackageTexts {
+    PackageTexts::new(
+        "de",
+        [
+            (
+                "ko",
+                "component = 막대형 차트\n    .sample = { $item }분기\n\n!broken\n\nrole-items = 항목\n    .sample = 항목\n",
+            ),
+            ("en", "component = Bar chart\nversion-1 = First version.\n"),
+            ("de", "component = Balkendiagramm\nmapping = Zuordnung\n"),
+        ],
+    )
+}
+
+#[test]
+fn a_packages_text_is_looked_up_in_the_language_above_it_in_english_and_in_its_own() {
+    let texts = package();
+    let text = |language: &str, id: &str| texts.text(language, id, None);
+    assert_eq!(text("ko", "component").as_deref(), Some("막대형 차트"));
+    assert_eq!(text("ko-KR", "component").as_deref(), Some("막대형 차트"));
+    assert_eq!(text("fr", "component").as_deref(), Some("Bar chart"));
+    assert_eq!(text("ko", "version-1").as_deref(), Some("First version."));
+    assert_eq!(text("ko", "mapping").as_deref(), Some("Zuordnung"));
+    assert_eq!(text("ko", "no-such"), None);
+    // What follows the broken line is still read.
+    assert_eq!(text("ko", "role-items").as_deref(), Some("항목"));
+}
+
+#[test]
+fn a_packages_text_written_by_item_gives_each_items_and_any_other_none() {
+    let texts = package();
+    let item = |id: &str, n: usize| texts.item_text("ko", id, Some("sample"), n);
+    assert_eq!(item("component", 1).as_deref(), Some("1분기"));
+    assert_eq!(item("component", 4).as_deref(), Some("4분기"));
+    assert_eq!(item("role-items", 1), None);
+    assert_eq!(
+        texts.text("ko", "role-items", Some("sample")).as_deref(),
+        Some("항목")
+    );
+}
+
+#[test]
+fn a_packages_text_on_a_screen_is_the_ui_languages() {
+    let texts = package();
+    let shown = |language: Language, id: &str| {
+        l(language)
+            .package_text(&texts, id, None)
+            .map(|t| t.as_str().to_owned())
+    };
+    assert_eq!(
+        shown(Language::Korean, "component").as_deref(),
+        Some("막대형 차트")
+    );
+    assert_eq!(
+        shown(Language::English, "component").as_deref(),
+        Some("Bar chart")
+    );
+    let pseudo = shown(Language::Pseudo, "component").expect("a text");
+    assert!(
+        pseudo.starts_with('\u{27e6}') && pseudo.ends_with('\u{27e7}') && pseudo.len() > 12,
+        "{pseudo}"
+    );
+    assert_eq!(shown(Language::Korean, "no-such"), None);
+}
+
+#[test]
+fn a_name_a_document_gives_in_some_languages_stands_for_no_other() {
+    let texts = package();
+    let own = |language: &str, id: &str| texts.own_text(language, id, None);
+    assert_eq!(own("ko-KR", "component").as_deref(), Some("막대형 차트"));
+    // Neither English nor the package's own language stands for one it has no name in.
+    assert_eq!(own("ko", "version-1"), None);
+    assert_eq!(own("fr", "component"), None);
+    let shown = |language: Language| {
+        l(language)
+            .own_package_text(&texts, "mapping", None)
+            .map(|t| t.as_str().to_owned())
+    };
+    assert_eq!(shown(Language::Korean), None);
 }
