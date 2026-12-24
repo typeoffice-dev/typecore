@@ -174,3 +174,4 @@ filter
 timeline
 grid_dots
 prohibited
+music_note_2
