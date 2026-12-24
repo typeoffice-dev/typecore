@@ -49,6 +49,8 @@ eraser
 lasso
 shapes
 apps_add_in
+design_ideas
+add_square
 arrow_undo
 arrow_redo
 re_order_dots_vertical
