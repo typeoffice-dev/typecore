@@ -443,6 +443,13 @@ impl History {
         self.run.as_ref().map(|r| r.node.as_str())
     }
 
+    /// Where the next letter of the typed run open at `now` goes: its file and the byte in it.
+    /// None once no letter was typed for [`TYPING_PAUSE`].
+    pub fn typing_at(&self, now: Duration) -> Option<(&str, usize)> {
+        let run = self.run.as_ref()?;
+        (now.saturating_sub(run.at) < TYPING_PAUSE).then_some((run.file.as_str(), run.caret))
+    }
+
     /// The changes that revert one part of the undo entry `depth` steps back (0 is the
     /// latest), as patches on the files held now, in the order they apply: each part's text
     /// put back as it was before the entry, the other parts and every later step kept.
@@ -662,6 +669,27 @@ mod tests {
             parts: Vec::new(),
             mark: None,
         });
+    }
+
+    #[test]
+    fn a_typed_run_tells_its_place_until_the_pause_that_ends_it() {
+        let mut files = Sources::from_files([("a.tsx".to_string(), b"<P>ab</P>".to_vec())].into());
+        let mut history = History::default();
+        assert_eq!(history.typing_at(Duration::ZERO), None);
+        let typed = SourcePatch {
+            file: "a.tsx".into(),
+            range: 5..5,
+            text: "c".into(),
+        };
+        let back = typed.apply(&mut files).unwrap();
+        let at = Duration::from_secs(10);
+        history.record_typed(back, &typed, "words", at);
+        assert_eq!(history.typing_at(at), Some(("a.tsx", 6)));
+        let last = at + TYPING_PAUSE - Duration::from_millis(1);
+        assert_eq!(history.typing_at(last), Some(("a.tsx", 6)));
+        assert_eq!(history.typing_at(at + TYPING_PAUSE), None);
+        history.break_run();
+        assert_eq!(history.typing_at(at), None);
     }
 
     #[test]

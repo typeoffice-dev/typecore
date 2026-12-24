@@ -18,7 +18,9 @@ use typecore_doc::Work;
 use typecore_doc::is_font_path;
 use typecore_doc::{DiagnosticPlace, PlacedDiagnostic};
 #[cfg(not(target_arch = "wasm32"))]
-use typecore_doc::{LinkedReader, disk_path, read_deck_file, remove_deck_file, write_deck_file};
+use typecore_doc::{
+    LinkedReader, disk_path, read_deck_file, remove_deck_file, stands_in_deck, write_deck_file,
+};
 use typecore_font::AppFonts;
 use typecore_lang::SourceIndex;
 #[cfg(not(target_arch = "wasm32"))]
@@ -1201,6 +1203,9 @@ impl Session {
         if changes.is_empty() {
             return Ok(None);
         }
+        if changes.iter().any(|change| self.drafts_file(change.file())) {
+            self.settle_draft()?;
+        }
         let entry = Entry {
             origin: Origin::Agent {
                 name: name.to_string(),
@@ -1559,6 +1564,31 @@ impl Session {
             _ => report,
         };
         self.take_report(report)
+    }
+
+    /// Whether something stands at the document path `path` in the document's folder on the
+    /// disk, whether the session holds it or not: an entry the document does not read, one that
+    /// came since the folder was read, one of a name the file system takes for `path`. False for
+    /// a document without a folder on a disk, the browser's among them.
+    ///
+    /// # Errors
+    ///
+    /// [`SessionError::BadPath`] when `path` names or leads to a place outside the document,
+    /// of which nothing is told.
+    pub fn stands_in_folder(&self, path: &str) -> Result<bool, SessionError> {
+        if !inside_deck(path) {
+            return Err(SessionError::BadPath(path.to_owned()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.root().map_or(Ok(false), |root| {
+                stands_in_deck(root, path).map_err(|_| SessionError::BadPath(path.to_owned()))
+            })
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Ok(false)
+        }
     }
 
     /// The document folder's root, for a document opened from one.

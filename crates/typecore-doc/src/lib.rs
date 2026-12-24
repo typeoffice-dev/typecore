@@ -51,7 +51,7 @@ pub use config::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use confine::{
     FolderStanding, append_deck_file, folder_standing, list_deck_files, move_deck_entry,
-    read_deck_file, remove_deck_file, write_by_rename, write_deck_file,
+    read_deck_file, remove_deck_file, stands_in_deck, write_by_rename, write_deck_file,
 };
 pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};

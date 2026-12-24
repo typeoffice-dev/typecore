@@ -7,9 +7,11 @@
 //! bytes each file it touched held before its first change. [`Session::keep_draft`] writes the
 //! touched files and records one step whose change takes each file back to those bytes (the
 //! smallest patch between the two texts); [`Session::drop_draft`] puts the bytes back and
-//! builds again. Any other change of the session, an agent's among them, keeps an open draft
-//! first, so the history never holds an edit made over a draft it does not know; writes the
-//! folder refused ([`Session::refuse_writes`]) take it back with them.
+//! builds again. Any other change of the session keeps an open draft first, so the history
+//! never holds an edit made over a draft it does not know; writes the folder refused
+//! ([`Session::refuse_writes`]) take it back with them. An agent's edit
+//! ([`Session::agent_changes`]) keeps only a draft of a file it writes: a value the person drags in
+//! another file stays theirs to let go of.
 //!
 //! One frame of a drag costs what one edit costs: its patches, one build of the parts they
 //! touch. Releasing costs the writes of the touched files and no build.
@@ -93,6 +95,14 @@ impl Session {
     #[must_use]
     pub fn before_draft(&self, file: &str) -> Option<&[u8]> {
         self.draft.as_ref()?.before.get(file)?.as_deref()
+    }
+
+    /// Whether the open draft changed `file`.
+    #[must_use]
+    pub fn drafts_file(&self, file: &str) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|draft| draft.before.contains_key(file))
     }
 
     /// Makes the open draft one step of the history: writes the files it touched and records

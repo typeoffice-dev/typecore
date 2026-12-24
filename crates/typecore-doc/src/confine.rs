@@ -171,6 +171,18 @@ pub fn read_deck_file(root: &Path, path: &str) -> io::Result<Vec<u8>> {
     DeckRoot::new(root)?.read(path)
 }
 
+/// Whether something stands at the document path `path` of the document folder `root`, a link that
+/// leads nowhere among it. Refused, with nothing told of the place, when `path` is not a plain
+/// document path or when a folder on its way is a link that leads outside the document folder.
+pub fn stands_in_deck(root: &Path, path: &str) -> io::Result<bool> {
+    let place = DeckRoot::new(root)?.target(path, false, false)?;
+    match place.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Writes `bytes` at the document path `path` of the document folder `root`, making its missing folders
 /// one at a time: refused, with nothing written, when `path` is not a plain document path, when a
 /// folder on its way or the file itself is a link that leads outside the document folder, and when
@@ -395,6 +407,47 @@ mod tests {
     use std::process::id;
 
     use super::*;
+
+    #[test]
+    fn what_stands_outside_the_folder_is_not_told() {
+        let temp = temp_dir().join(format!("typecore-stands-in-deck-{}", id()));
+        let document = temp.join("document");
+        create_dir_all(document.join("slides")).expect("creates");
+        std::fs::write(document.join("slides/one.tsx"), "one").expect("writes");
+        std::fs::write(temp.join("beside.txt"), "beside").expect("writes");
+        let stands = |path: &str| stands_in_deck(&document, path).ok();
+        assert_eq!(stands("slides"), Some(true));
+        assert_eq!(stands("slides/one.tsx"), Some(true));
+        assert_eq!(stands("slides/two.tsx"), Some(false));
+        assert_eq!(stands("made/two.tsx"), Some(false));
+        assert!(!document.join("made").exists(), "nothing is made");
+        for outside in [
+            "../beside.txt",
+            "../none.txt",
+            "slides/../../beside.txt",
+            "",
+            "/etc",
+        ] {
+            assert_eq!(stands(outside), None, "{outside}");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&temp, document.join("out")).expect("links");
+            symlink("slides", document.join("in")).expect("links");
+            symlink("nowhere", document.join("dead")).expect("links");
+            assert_eq!(stands("out/beside.txt"), None);
+            assert_eq!(stands("out/none.txt"), None);
+            assert_eq!(stands("in/one.tsx"), Some(true));
+            assert_eq!(stands("dead"), Some(true), "a link that leads nowhere");
+            assert_eq!(
+                stands("out"),
+                Some(true),
+                "the link itself is in the folder"
+            );
+        }
+        remove_dir_all(&temp).expect("removes");
+    }
 
     #[test]
     fn a_folder_stands_by_where_its_links_lead() {
