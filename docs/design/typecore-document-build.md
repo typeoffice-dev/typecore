@@ -234,8 +234,8 @@ pub struct PartWork {
 문서의 파일 하나만 바꾼 사본을 문서와 나란히 빌드할 때(데이터 행의 값을 넣어 보는 미리 보기)는 `Memo::fork`로 만든 기억을 쓴다. 이 기억은
 문서의 마지막 빌드에서 시작한다. 바뀐 파일을 알려 주면 첫 빌드부터 그 파일을 읽는 빌드 단위만 빌드하고, 나머지 빌드 단위와 변환한 모듈,
 글꼴 면, 데이터 파일은 문서의 기억과 공유한다. 평가 엔진은 새로 시작하므로 첫 빌드는 모듈을 모두 한 번 실행한다. 사본을 만드는 비용은 모듈과
-빌드 단위의 수에 비례하고, 사본을 열 때 한 번만 든다. 그 뒤 두 기억의 빌드는 서로 영향을 주지 않는다. 제품은 `PartMemo::fork`로 빌드 단위의
-기억을 이어 준다. 보정 그림은 `Bakes::fork`로 이어받는다. 문서가 계산을 미룬 그림은 사본에서도 임시 그림이고, 문서가 계산을 마치면 사본의 다음
+빌드 단위의 수에 비례하고, 사본을 열 때 한 번만 든다. 그 뒤 두 기억의 빌드는 서로 영향을 주지 않는다. 빌드 단위의 기억은 제품이
+`PartMemo::fork`로 복사하고, 보정 그림은 `Bakes::fork`로 복사한다. 문서가 계산을 미룬 그림은 사본에서도 임시 그림이고, 문서가 계산을 마치면 사본의 다음
 빌드가 그 결과를 가져온다.
 
 글꼴 해석 체인은 `typecore_doc::text_resolver(source, files, app, faces, report)`가 만든다. 순서는 문서 폴더의 `fonts/` 글꼴, 문서
@@ -353,18 +353,27 @@ impl PreviewBuild {
     /// The two halves of `show`: what changed taken with nothing built, and the build in steps.
     pub fn set(&mut self, live: &Session, text: Vec<u8>);
     pub async fn build(&mut self) -> Result<(), &DocError>;
+    /// `set` for an owner whose text of the module stands: the other files `live` changed.
+    pub fn follow(&mut self, live: &Session);
+    /// Where the files of `live` stood when the preview last took them.
+    pub fn files_mark(&self) -> FilesMark;
     /// The preview with its first build made.
     pub async fn built(self) -> Result<PreviewBuild, DocError>;
-    /// Whether the files of `live` changed since the preview took them.
+    /// Whether `live` changed since the preview followed it: its files, or its build.
     pub fn is_stale(&self, live: &Session) -> bool;
     pub fn snapshot<P>(&mut self, describe: fn(&DocError) -> P) -> Snapshot<P>;
+    /// The preview's own session: to read, and to plan an edit on what is shown.
+    pub fn session(&self) -> &Session;
+    pub fn session_mut(&mut self) -> &mut Session;
 }
 ```
 
-`PreviewBuild`는 보기만 하는 세션 하나를 갖는다. 그래서 창은 문서와 같은 `Snapshot`을 받아 문서와 같은 캔버스와 목록으로 그린다. 첫 스냅샷의
+`PreviewBuild` 안에는 보기 전용 세션이 하나 있다. 그래서 창은 문서와 같은 `Snapshot`을 받아 문서와 같은 캔버스와 목록으로 그린다. 첫 스냅샷의
 `drawn_changes`는 문서의 빌드와 다른 빌드 단위이고, 다음부터는 앞 미리 보기와 다른 빌드 단위다. 미리 보기는 세션의 파일, 실행 취소 기록, 빌드를
-바꾸지 않는다. 미리 보기가 열린 동안의 편집은 문서만 빌드한다. 미리 보기는 세션의 파일 변경 기록으로 뒤처졌는지 판정하고, 다시 보일 때 그동안 바뀐
-파일을 가져와 한 번 빌드한다. 파일은 세션과 같은 저장소를 쓰고 모듈 원문만 한 벌 더 보관하며, 모두 미리 보기를 닫을 때 놓는다.
+바꾸지 않는다. 미리 보기가 열린 동안의 편집은 문서만 빌드한다. 미리 보기는 세션의 파일 변경 기록과 빌드 번호로 뒤처졌는지 판정하고, 다시 보일 때 그동안
+바뀐 파일을 가져와 한 번 빌드한다. 모듈 원문은 `files_mark` 뒤에 그 모듈이 바뀌었을 때만 호출자가 다시 만들어 `set`으로 넘기고, 아니면 `follow`로 나머지
+파일만 가져온다. 파일이 바뀌지 않은 세션의 빌드(계산을 마친 보정 그림, 받은 글꼴 면) 뒤에도 한 번 빌드한다. 파일은 세션과 같은 저장소를
+쓰고 모듈 원문만 한 벌 더 보관하며, 미리 보기를 닫으면 모두 해제한다.
 
 세션은 파일에 남는 변경마다 기록자(`Recorder`)를 호출한다. 기록자는 세션의 소유자가 `Session::set_recorder`로 하나를 등록하며, 적용한
 변경과 그 변경을 되돌리는 변경, 변경을 만든 단계(`Step`: 편집, 입력한 글자, 실행 취소, 다시 실행, 쓰지 못해 폴더의 내용으로 되돌린

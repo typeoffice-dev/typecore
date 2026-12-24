@@ -27,7 +27,13 @@ pub type RequestId = u64;
 /// A change a window asks a session to make, run on the session where it lives: what the job
 /// reads of the session (the build, the files, the evaluation) is read there, and a job that
 /// gives back a value sends it through a sender it holds (`std::sync::mpsc::Sender`).
+#[cfg(not(target_arch = "wasm32"))]
 pub type Job = Box<dyn FnOnce(&mut Session) -> Result<(), SessionError> + Send>;
+/// A change a window asks a session to make, run on the session where it lives. A browser's
+/// session lives on the page's own thread, so a job may hold what does not leave it: a preview
+/// build of the document ([`crate::PreviewBuild`]) holds a session of its own.
+#[cfg(target_arch = "wasm32")]
+pub type Job = Box<dyn FnOnce(&mut Session) -> Result<(), SessionError>>;
 
 /// What a job left of the session's build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
