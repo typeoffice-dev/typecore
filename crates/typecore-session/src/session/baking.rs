@@ -196,6 +196,12 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner) = Some(waker);
     }
 
+    /// Has the computations of this session's pictures call what those of `other` call.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn take_bake_waker_of(&mut self, other: &Session) {
+        self.baking.host.waker = Arc::clone(&other.baking.host.waker);
+    }
+
     /// Reads the computations of corrected pictures that ended: when one did, builds once with
     /// no file changed, which takes each computed picture (or reports why it failed) and names
     /// the parts that show it among the drawn changes, and starts the next. `true` when it

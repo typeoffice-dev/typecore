@@ -205,6 +205,15 @@ impl Session {
         Ok(true)
     }
 
+    /// What the files the supposed changes touch hold in the document as it was made; none for a
+    /// file they create.
+    pub(super) fn before_supposed(&self) -> BTreeMap<String, Option<Vec<u8>>> {
+        self.supposed
+            .as_ref()
+            .map(|supposed| supposed.before.clone())
+            .unwrap_or_default()
+    }
+
     /// The files an edit that touched `touched` writes: its own and those of the supposed changes
     /// it was made over, which no folder holds yet.
     pub(super) fn with_supposed(&self, mut touched: BTreeSet<String>) -> BTreeSet<String> {

@@ -62,6 +62,7 @@ mod preview;
 mod preview_build;
 mod recorder;
 mod replaced;
+mod shown_copy;
 mod source_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod spare;
@@ -262,6 +263,10 @@ pub struct Session {
     build_waits: bool,
     /// Who is told of each change of the files ([`Session::set_recorder`]).
     recorder: Option<Box<dyn Recorder>>,
+    /// The changes a copy shown in the document's place has not followed yet; none while none is.
+    trail: Option<Vec<Change>>,
+    /// The document, while a copy is shown in its place ([`Session::show_copy`]).
+    behind: Option<Box<shown_copy::Behind>>,
 }
 
 /// What a session is opened for, fixed before its first build.
@@ -345,6 +350,8 @@ impl Session {
             builds_put_off: false,
             build_waits: false,
             recorder: None,
+            trail: None,
+            behind: None,
         }
     }
 
@@ -382,6 +389,9 @@ impl Session {
     /// to be taken again.
     #[cfg(target_arch = "wasm32")]
     pub fn take_writes(&mut self) -> Result<Option<BrowserWrites>, SessionError> {
+        if let Some(document) = self.behind_mut() {
+            return document.take_writes();
+        }
         let Some(place) = self.browser.as_ref() else {
             return Ok(None);
         };
@@ -400,7 +410,8 @@ impl Session {
     /// system, which only this tab writes, and for a session that writes no browser folder.
     #[cfg(target_arch = "wasm32")]
     pub fn outside_poll(&self) -> Option<BrowserPoll> {
-        self.browser.as_ref()?.folder.poll()
+        let document = self.behind().unwrap_or(self);
+        document.browser.as_ref()?.folder.poll()
     }
 
     /// A session that writes the document folder `folder` in the browser for `product`: takes
@@ -594,8 +605,8 @@ impl Session {
         };
         State {
             build,
-            writer: self.writer(),
-            source: self.source(),
+            writer: self.behind().unwrap_or(self).writer(),
+            source: self.behind().unwrap_or(self).source(),
         }
     }
 
@@ -662,7 +673,8 @@ impl Session {
     /// there (a viewing session's hidden parts and ink); `None` for a document in memory.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn followed_place(&self) -> Option<FollowedPlace<'_>> {
-        Some(match &self.followed.as_ref()?.place {
+        let document = self.behind().unwrap_or(self);
+        Some(match &document.followed.as_ref()?.place {
             Place::Folder(folder) => FollowedPlace::Folder { root: &folder.root },
             Place::Package(package) => FollowedPlace::Package {
                 file: &package.file,
@@ -676,7 +688,8 @@ impl Session {
     /// its own there ([`BrowserFolder::write_own`]); `None` for a document in memory.
     #[cfg(target_arch = "wasm32")]
     pub fn browser_folder(&self) -> Option<&BrowserFolder> {
-        self.browser.as_ref().map(|place| &place.folder)
+        let document = self.behind().unwrap_or(self);
+        document.browser.as_ref().map(|place| &place.folder)
     }
 
     /// Applies `entry` to the files held as no step of the history, for a change of the
@@ -1366,6 +1379,15 @@ impl Session {
         &mut self,
         files: BTreeMap<String, Option<Vec<u8>>>,
     ) -> Result<bool, SessionError> {
+        if let Some(document) = self.behind_mut() {
+            document.take_in(files)?;
+            return self.follow_behind();
+        }
+        self.take_in(files)
+    }
+
+    /// [`Session::take_outside`] of the files this session holds, a copy shown or not.
+    fn take_in(&mut self, files: BTreeMap<String, Option<Vec<u8>>>) -> Result<bool, SessionError> {
         self.settle_draft()?;
         let mut changes = Vec::new();
         let mut lost = Vec::new();
@@ -1393,6 +1415,10 @@ impl Session {
         &mut self,
         folder: BTreeMap<String, Option<Vec<u8>>>,
     ) -> Result<(), SessionError> {
+        if let Some(document) = self.behind_mut() {
+            document.refuse_writes(folder)?;
+            return self.follow_behind().map(|_| ());
+        }
         if let Some(path) = folder.keys().find(|path| !inside_deck(path)) {
             return Err(SessionError::BadPath(path.clone()));
         }
@@ -1492,6 +1518,9 @@ impl Session {
     /// for none while nothing changes.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn set_waker(&mut self, waker: Waker) {
+        if let Some(document) = self.behind_mut() {
+            return document.set_waker(waker);
+        }
         if let Some(followed) = &mut self.followed {
             if let Some(watch) = &followed.watch {
                 watch.set_waker(Some(Arc::clone(&waker)));
@@ -1505,6 +1534,9 @@ impl Session {
     /// was and for a document nothing follows. One look at the file system.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn place_moved(&self) -> Option<bool> {
+        if let Some(document) = self.behind() {
+            return document.place_moved();
+        }
         let followed = self.followed.as_ref()?;
         let here = followed.here();
         match (followed.watch.is_some(), here) {
@@ -1518,6 +1550,9 @@ impl Session {
     /// a drain looks for it again; `false` for a document nothing follows.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn needs_drain(&self) -> bool {
+        if let Some(document) = self.behind() {
+            return document.needs_drain();
+        }
         self.followed
             .as_ref()
             .is_some_and(|f| f.watch.as_ref().is_none_or(FolderWatch::holds))
@@ -1528,6 +1563,9 @@ impl Session {
     /// nothing follows.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn watch_pending(&self) -> Option<usize> {
+        if let Some(document) = self.behind() {
+            return document.watch_pending();
+        }
         let followed = self.followed.as_ref()?;
         Some(followed.watch.as_ref().map_or(0, FolderWatch::pending))
     }
@@ -1536,6 +1574,9 @@ impl Session {
     /// reports; follows the document gone and back.
     #[cfg(not(target_arch = "wasm32"))]
     fn follow(&mut self, wait: Option<Duration>) -> Result<bool, SessionError> {
+        if let Some(followed) = self.follow_through(wait) {
+            return followed;
+        }
         // The file is imported as the ink written later makes it.
         let product = Arc::clone(&self.product);
         product.before_reimport(self);

@@ -89,7 +89,7 @@ impl Session {
     /// Where a change of this session is kept.
     pub fn saved_to(&self) -> Saved {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.followed.is_some() {
+        if self.behind().unwrap_or(self).followed.is_some() {
             return Saved::File;
         }
         Saved::Memory
@@ -103,6 +103,9 @@ impl Session {
     /// finds out.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn outside_change(&mut self) -> Result<bool, SessionError> {
+        if let Some(document) = self.behind_mut() {
+            return document.outside_change();
+        }
         let Some(followed) = &self.followed else {
             return Ok(true);
         };

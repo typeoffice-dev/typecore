@@ -13,7 +13,7 @@
 //! costs the size of the change; without a recorder nothing is made for it.
 
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use typecore_doc::Sources;
 use typecore_model::assets::AssetError;
@@ -73,6 +73,18 @@ pub enum Step<'a> {
 pub trait Recorder: Any + Send {
     /// Takes note of one change; `files` hold it already.
     fn record(&mut self, applied: &Applied<'_>, files: &Sources);
+
+    /// For the recorder of a copy shown in the document's place ([`Session::show_copy`]): the
+    /// document's files are `document` after `changes`, in the order they were applied. Answers
+    /// the files the copy holds then, those it does not change left out.
+    fn follow(
+        &mut self,
+        document: &Sources,
+        changes: &[Change],
+    ) -> BTreeMap<String, Option<Vec<u8>>> {
+        let _ = (document, changes);
+        BTreeMap::new()
+    }
 }
 
 impl Session {
@@ -105,7 +117,7 @@ impl Session {
 
     /// Whether a change made now is told to a recorder.
     pub(super) fn records(&self) -> bool {
-        self.recorder.is_some()
+        self.recorder.is_some() || self.trail.is_some()
     }
 
     /// Tells the recorder, when there is one, of a change that stays.
@@ -160,6 +172,9 @@ impl Session {
         back: &[Change],
         lost: &BTreeSet<String>,
     ) {
+        if let Some(trail) = &mut self.trail {
+            trail.extend_from_slice(changes);
+        }
         if let Some(recorder) = &mut self.recorder {
             recorder.record(
                 &Applied {

@@ -110,8 +110,8 @@ impl Session {
         preview
     }
 
-    /// A copy of the document that is edited apart from it, with each of `files` in the place of
-    /// the one at its path, or with no file there where it has no bytes. It is a session in
+    /// A copy of the document as it was made that is edited apart from it, with each of `files` in
+    /// the place of the one at its path, or with no file there where it has no bytes. It is a session in
     /// memory: what is edited in it is written nowhere, and it has a history of its own that
     /// begins empty. What changes in the document since is its owner's to bring into it
     /// ([`Session::take_outside`]). Its first build is left to make ([`Session::build_put_off`]).
@@ -121,7 +121,9 @@ impl Session {
     /// computes itself.
     #[must_use]
     pub fn copy_apart(&self, files: BTreeMap<String, Option<Vec<u8>>>) -> Session {
-        let mut copy = self.preview_files(files, self.variant.clone()).session;
+        let mut given = self.before_supposed();
+        given.extend(files);
+        let mut copy = self.preview_files(given, self.variant.clone()).session;
         copy.viewing = false;
         if let Some(bakes) = copy.memo.bakes() {
             bakes.set_deferred(true);
@@ -150,6 +152,8 @@ impl Session {
             reimport_fresh: false,
             history: History::default(),
             recorder: None,
+            trail: None,
+            behind: None,
             changed: match variant == self.variant {
                 true => self.changed.clone(),
                 false => Changed::All,
