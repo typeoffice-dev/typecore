@@ -37,7 +37,7 @@ pub use font_files::FontFiles;
 
 pub use history::{
     Change, ComposedStep, ComposedText, ComposedWords, ElementPatches, Entry, HISTORY_LIMIT,
-    History, Mark, Origin, Part, PartError, TYPING_PAUSE, Taken, Typing,
+    History, Mark, Origin, OverLater, Part, PartError, TYPING_PAUSE, Taken, Typing,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use lock::WriteLock;

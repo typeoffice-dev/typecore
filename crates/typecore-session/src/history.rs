@@ -20,6 +20,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::mem;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -171,6 +172,16 @@ impl fmt::Display for PartError {
 }
 
 impl std::error::Error for PartError {}
+
+/// What reverts a part of a step whose text later steps touched.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OverLater {
+    /// The patches on the files held now, in the order they apply.
+    pub changes: Vec<Change>,
+    /// The later steps that touched the part's text, which lose what they made of it: how many
+    /// steps back each is, the earliest first.
+    pub lost: Vec<usize>,
+}
 
 impl Entry {
     /// The files the entry changes.
@@ -517,6 +528,70 @@ impl History {
         }))
     }
 
+    /// The changes that revert one part of the undo entry `depth` steps back as
+    /// [`History::revert_part`] does, and what the later steps made of its text with it: the
+    /// text those touched is as it was before the entry too.
+    ///
+    /// # Errors
+    ///
+    /// [`PartError::Missing`] for no such part, [`PartError::Overlap`] when another part of the
+    /// entry touches its text, or a change that wrote a whole file touches the part's.
+    pub fn revert_part_over(&self, depth: usize, part: usize) -> Result<OverLater, PartError> {
+        let index = self.stands_at(depth)?;
+        let entry = &self.undo[index];
+        let chosen = entry.parts.get(part).ok_or(PartError::Missing)?;
+        let mut spans = Vec::new();
+        let mut whole = Vec::new();
+        for &change in &chosen.changes {
+            // The entry's edits made after this one, which move it as any edit does.
+            let mut after = entry.edits().filter(|(i, _)| *i < change);
+            match entry.changes.get(change).ok_or(PartError::Missing)? {
+                Change::Patch(patch) => {
+                    let range = after.try_fold(patch.range.clone(), |range, (_, edit)| {
+                        follow(&patch.file, range, edit)
+                    });
+                    let range = range.ok_or_else(|| PartError::Overlap {
+                        file: patch.file.clone(),
+                    })?;
+                    spans.push(SourcePatch {
+                        range,
+                        ..patch.clone()
+                    });
+                }
+                write => {
+                    let later = self.undo[index + 1..].iter().flat_map(Entry::edits);
+                    if after
+                        .chain(later)
+                        .any(|(_, edit)| edit.file() == write.file())
+                    {
+                        return Err(PartError::Overlap {
+                            file: write.file().to_string(),
+                        });
+                    }
+                    whole.push(write.clone());
+                }
+            }
+        }
+        let mut lost = Vec::new();
+        for (depth, later) in self.undo[index + 1..].iter().rev().enumerate().rev() {
+            for (_, edit) in later.edits() {
+                if widen(&mut spans, edit)? && lost.last() != Some(&depth) {
+                    lost.push(depth);
+                }
+            }
+        }
+        // From the end of each file backwards, so an applied patch moves no range after it.
+        spans.sort_by(|a, b| {
+            let files = a.file.cmp(&b.file);
+            files.then(b.range.start.cmp(&a.range.start))
+        });
+        let changes = spans.into_iter().map(Change::Patch).chain(whole);
+        Ok(OverLater {
+            changes: changes.collect(),
+            lost,
+        })
+    }
+
     /// Where the undo entry `depth` steps back stands.
     fn stands_at(&self, depth: usize) -> Result<usize, PartError> {
         let index = self.undo.len().checked_sub(depth + 1);
@@ -668,6 +743,58 @@ fn follow(file: &str, range: Range<usize>, edit: &Change) -> Option<Range<usize>
     None
 }
 
+/// Follows `spans`, texts of the files before `edit` and what is to stand there, to where they are
+/// after it. Those the edit touched become one span over them and the edit, whose text is theirs
+/// and, between them, what stood there before the edit. Answers whether it touched any. `edit` is
+/// the change that undoes an edit, as for [`follow`].
+fn widen(spans: &mut Vec<SourcePatch>, edit: &Change) -> Result<bool, PartError> {
+    let Change::Patch(back) = edit else {
+        return match spans.iter().any(|span| span.file == edit.file()) {
+            true => Err(PartError::Overlap {
+                file: edit.file().to_string(),
+            }),
+            false => Ok(false),
+        };
+    };
+    let mut touched = Vec::new();
+    for span in mem::take(spans) {
+        match follow(&span.file, span.range.clone(), edit) {
+            Some(range) => spans.push(SourcePatch { range, ..span }),
+            None => touched.push(span),
+        }
+    }
+    if touched.is_empty() {
+        return Ok(false);
+    }
+    touched.sort_by_key(|span| span.range.start);
+    // The edit in the files before it: `start..end` held `back.text`.
+    let (start, end) = (back.range.start, back.range.start + back.text.len());
+    let from = touched[0].range.start.min(start);
+    let mut text = String::new();
+    let mut at = from;
+    let between = |range: Range<usize>| {
+        let there = range.start.saturating_sub(start)..range.end.saturating_sub(start);
+        back.text.get(there).unwrap_or_default()
+    };
+    for span in &touched {
+        if at < span.range.start {
+            text.push_str(between(at..span.range.start));
+        }
+        text.push_str(&span.text);
+        at = at.max(span.range.end);
+    }
+    if at < end {
+        text.push_str(between(at..end));
+        at = end;
+    }
+    spans.push(SourcePatch {
+        file: back.file.clone(),
+        range: from..at + back.range.len() - back.text.len(),
+        text,
+    });
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use typecore_doc::Files;
@@ -798,6 +925,61 @@ mod tests {
         );
         let file = "a.tsx".into();
         assert_eq!(back(&history, 1, 1), Err(PartError::Overlap { file }));
+    }
+
+    #[test]
+    fn a_part_is_reverted_over_what_later_steps_made_of_it() {
+        let text = "one two three four";
+        let mut files = Sources::from_files(Files::from([("a.tsx".to_string(), text.into())]));
+        let mut history = History::default();
+        let patch = |range: Range<usize>, text: &str| {
+            Change::Patch(SourcePatch {
+                file: "a.tsx".into(),
+                range,
+                text: text.into(),
+            })
+        };
+        let part = |element: &str, changes: &[usize]| Part {
+            element: element.into(),
+            changes: changes.to_vec(),
+        };
+        let edit = Entry {
+            origin: Origin::Agent { name: "A".into() },
+            changes: vec![
+                patch(14..18, "4"),
+                patch(8..13, "drei"),
+                patch(0..3, "eins"),
+            ],
+            parts: vec![part("a", &[0, 1]), part("b", &[2])],
+            mark: None,
+        };
+        history.record(edit.apply(&mut files).unwrap());
+        assert_eq!(&*files.read("a.tsx").unwrap(), b"eins two drei 4");
+        // One step inside the first of the part's texts, one over the end of it and the second
+        // of them, and one elsewhere.
+        step(&mut files, &mut history, patch(10..11, "R"));
+        step(&mut files, &mut history, patch(12..15, "x y"));
+        step(&mut files, &mut history, patch(0..4, "I"));
+        assert_eq!(&*files.read("a.tsx").unwrap(), b"I two dRex y");
+        let part_of = |entry: &Entry| {
+            let named = |name| entry.parts.iter().position(|part| part.element == name);
+            (named("a").unwrap(), named("b").unwrap())
+        };
+        let (a, b) = part_of(&history.entries()[0]);
+        assert!(history.revert_part(3, a).is_err());
+        let over = history.revert_part_over(3, a).unwrap();
+        assert_eq!(over.lost, [2, 1]);
+        let mut reverted = files.clone();
+        for change in &over.changes {
+            change.apply(&mut reverted).unwrap();
+        }
+        assert_eq!(&*reverted.read("a.tsx").unwrap(), b"I two three four");
+        let over = history.revert_part_over(3, b).unwrap();
+        assert_eq!(over.lost, [0]);
+        for change in &over.changes {
+            change.apply(&mut files).unwrap();
+        }
+        assert_eq!(&*files.read("a.tsx").unwrap(), b"one two dRex y");
     }
 
     #[test]
