@@ -1543,6 +1543,12 @@ where
             out.intents.extend(done);
             out.response.request_focus();
         }
+        if mem::take(&mut state.edit.takes_keys) {
+            out.response.request_focus();
+            // The keys egui reads itself, Escape among them, are the canvas's from the second
+            // frame it has the keyboard in.
+            ui.ctx().request_repaint();
+        }
         if out.response.has_focus() {
             let filter = EventFilter {
                 tab: true,

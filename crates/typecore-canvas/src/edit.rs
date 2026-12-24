@@ -322,6 +322,10 @@ pub struct EditState {
     /// The pictures crop mode was started on ([`EditState::start_crop`]), the one it is on last:
     /// each is kept past the mode's end until the build holds what it left.
     pub cropping: Vec<Cropping>,
+    /// Whether the canvas takes the keyboard at its next draw: a mode Escape ends (a draw
+    /// armed, a place asked for, crop mode) was started by a press outside the canvas, which
+    /// took the keyboard from it.
+    pub(crate) takes_keys: bool,
     /// What the owner asked of the words outside a pointer or a key ([`EditState::ask`]),
     /// answered at the next draw.
     pub asked: Option<Asked>,
@@ -935,6 +939,7 @@ impl EditState {
         self.picking = None;
         self.stop_crop();
         self.armed = true;
+        self.takes_keys = true;
     }
 
     /// Disarms a draw armed and drops one in progress.
@@ -955,6 +960,7 @@ impl EditState {
             [key] => Some(key.clone()),
             _ => None,
         };
+        self.takes_keys |= self.picking.is_some();
     }
 
     /// Whether the next press answers the place asked for ([`EditState::start_pick`]).

@@ -114,10 +114,11 @@ impl EditState {
         let [key] = self.selected.as_slice() else {
             return;
         };
+        let key = key.clone();
+        self.takes_keys = true;
         if self.crops() {
             return;
         }
-        let key = key.clone();
         self.stop_crop();
         // A picture left with a crop not answered yet is taken up from it.
         let kept = self.cropping.iter().position(|c| c.key == key);
@@ -144,6 +145,14 @@ impl EditState {
         self.cropped_now().is_some()
     }
 
+    /// The frame and the crop the picture `e` is drawn with: what the drags of crop mode left
+    /// where the build does not hold it yet, else the build's; `None` for no drawn picture.
+    #[must_use]
+    pub fn crop_of(&self, e: &ElementGeometry) -> Option<Cropped> {
+        let kept = self.cropping.iter().find(|c| c.key.as_str() == e.key);
+        kept.and_then(Cropping::shown).or_else(|| Cropped::built(e))
+    }
+
     /// The picture crop mode is on.
     fn cropped_now(&self) -> Option<&Cropping> {
         self.cropping
@@ -151,19 +160,21 @@ impl EditState {
             .filter(|c| !c.ended && matches!(self.selected.as_slice(), [only] if *only == c.key))
     }
 
-    /// Leaves the picture being cropped with the frame and the crop `by` gives it as it is
-    /// drawn, as a drag released there does; a drag in progress is dropped. Whether it changed
-    /// the picture: [`EditState::next_crop`] then asks for the edit. Out of crop mode, and where
-    /// `by` gives nothing, nothing changes.
+    /// Leaves the picture being cropped, `e` in the build, with the frame and the crop `by`
+    /// gives it as it is drawn, as a drag released there does; a drag in progress is dropped.
+    /// Whether it changed the picture: [`EditState::next_crop`] then asks for the edit. Out of
+    /// crop mode, for another element, and where `by` gives nothing, nothing changes.
     pub fn crop_to(
         &mut self,
-        slide: &dyn Answers,
+        e: &ElementGeometry,
         by: impl FnOnce(&ElementGeometry) -> Option<Cropped>,
     ) -> bool {
         self.drop_crop_drag();
-        let leaves = self.crop_element(slide).and_then(|e| {
-            let leaves = by(&e)?;
-            (Cropped::built(&e)? != leaves).then_some(leaves)
+        let now = self.cropped_now().filter(|c| c.key.as_str() == e.key);
+        let leaves = now.and_then(|_| {
+            let shown = self.crop_of(e)?;
+            let leaves = by(&shown.drawn(e)?)?;
+            (shown != leaves).then_some(leaves)
         });
         let (Some(leaves), Some(c)) = (leaves, self.cropping.last_mut()) else {
             return false;
@@ -230,9 +241,8 @@ impl EditState {
 
     /// The edit geometry of the picture being cropped as it is drawn; `None` out of crop mode.
     pub(crate) fn crop_element(&self, slide: &dyn Answers) -> Option<ElementGeometry> {
-        let c = self.cropped_now()?;
-        let e = slide.element(&c.key)?;
-        c.shown().or_else(|| Cropped::built(e))?.drawn(e)
+        let e = slide.element(&self.cropped_now()?.key)?;
+        self.crop_of(e)?.drawn(e)
     }
 
     /// Ends what was asked of the one element selected once another selection stands: a place
