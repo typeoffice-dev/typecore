@@ -4,15 +4,14 @@
 //! element, one a module marked imported wrote and one written with no profile are written with
 //! what they state.
 
+use crate::common;
+
 use std::collections::BTreeMap;
 
-use typecore_model::facets::{DRAWING_TABLE, FacetTables};
-use typecore_model::schema::a;
-use typecore_ooxml::ExtensionSet;
 use typecore_registry::write::Writer;
 use typecore_registry::{
-    Child, ElementTypeNames, Node, NonVisualPaths, ProductComponents, ProductWriting, ProfileRules,
-    Profiles, Prop, Registry, SchemaOnly, Source, object,
+    Child, Node, ProductComponents, ProductWriting, ProfileRules, Profiles, Prop, Registry,
+    SchemaOnly, Source, object,
 };
 
 const SHAPE: &str = "a:CT_GvmlShape";
@@ -36,40 +35,13 @@ fn rectangle(ct: &str, props: &mut BTreeMap<String, Prop>) {
     }
 }
 
-static EXTENSIONS: ExtensionSet = ExtensionSet { codecs: &[] };
-static FACETS: FacetTables = FacetTables::new(&[DRAWING_TABLE]);
-
 /// DrawingML alone, with a rule for an authored shape that gives no geometry.
 static DRAWING: ProductComponents = ProductComponents {
-    package: "@typecore/drawing",
-    library: None,
-    aliases: &[],
-    bindings: a::bindings,
-    extensions: &EXTENSIONS,
-    facets: &FACETS,
-    child_wraps: &[],
-    wrap_props: &[],
-    text_slots: &[],
-    reserved_names: &[],
-    type_aliases: &[],
-    element_types: ElementTypeNames {
-        element: "DrawingElement",
-        elements: "DrawingElements",
-        node: "DrawingNode",
-        text: "DrawingText",
-    },
-    codes: &[],
-    non_visual: NonVisualPaths { containers: &[] },
     writing: ProductWriting {
         authored_defaults: rectangle,
         ..ProductWriting::NONE
     },
-    rel_attributes: &[],
-    shape_references: &[],
-    package_writer_sets: &[],
-    stated_rel_kinds: &[],
-    units: None,
-    element_path_example: "Shape[0]",
+    ..common::DRAWING
 };
 
 fn profiles() -> Profiles {

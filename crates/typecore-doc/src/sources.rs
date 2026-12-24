@@ -7,9 +7,10 @@
 //! picture is held once for the sources, the build a memo keeps and the copy an owner shows,
 //! and one clock decides which bytes those copies let go of together.
 //!
-//! Bound: the module sources whole; of the other files, their paths and identities, and their
-//! bytes up to the budget once [`Sources::release`] runs, when a source to read them again is
-//! attached. Without a source every file is held, as a [`Files`] map holds it.
+//! Bound: the module sources whole; each path's name ([`FileNames`]); of the other files, their
+//! paths and identities, and their bytes up to the budget once [`Sources::release`] runs, when a
+//! source to read them again is attached. Without a source every file is held, as a [`Files`]
+//! map holds it.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -26,7 +27,7 @@ use typecore_model::assets::{
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::OwnFolder;
-use crate::{Files, is_module};
+use crate::{FileNames, Files, is_module};
 
 /// The texts of a document's files as a query reads them, by borrow: a query over an owner's
 /// files reads what it needs where the owner holds it and copies none of the document.
@@ -83,6 +84,8 @@ pub struct Sources {
     modules: BTreeMap<String, Vec<u8>>,
     /// Every other file, by path.
     files: Assets,
+    /// The names the files take, as file systems compare them.
+    names: FileNames,
     /// The bytes of other files [`Sources::release`] keeps held.
     budget: Option<usize>,
 }
@@ -101,8 +104,13 @@ impl Sources {
     /// them: a module among `others` is held whole, any other file joins the store. A file
     /// `files` names whose bytes are released is read again where its store reads it.
     pub fn from_assets(files: Assets, others: Files) -> Self {
+        let mut names = FileNames::default();
+        for path in files.paths() {
+            names.take(path);
+        }
         let mut out = Sources {
             files,
+            names,
             ..Sources::default()
         };
         for (path, bytes) in others {
@@ -149,6 +157,9 @@ impl Sources {
 
     /// Puts `bytes` at `path`, not reading what was there.
     fn put_file(&mut self, path: String, bytes: Vec<u8>) {
+        if !self.contains_key(&path) {
+            self.names.take(&path);
+        }
         if is_module(&path) {
             self.modules.insert(path, bytes);
         } else {
@@ -197,6 +208,9 @@ impl Sources {
 
     /// Removes the file at `path` without reading it.
     pub fn remove_unread(&mut self, path: &str) {
+        if self.contains_key(path) {
+            self.names.give_back(path);
+        }
         self.modules.remove(path);
         self.files.remove(path);
     }
@@ -204,6 +218,7 @@ impl Sources {
     /// The bytes at `path` before a change, read again where they were released.
     fn take_old(&mut self, path: &str) -> Result<Option<Vec<u8>>, AssetError> {
         if let Some(bytes) = self.modules.remove(path) {
+            self.names.give_back(path);
             return Ok(Some(bytes));
         }
         if !self.files.contains_key(path) {
@@ -215,6 +230,11 @@ impl Sources {
     /// Whether there is a file at `path`.
     pub fn contains_key(&self, path: &str) -> bool {
         self.modules.contains_key(path) || self.files.contains_key(path)
+    }
+
+    /// The names the files take: whether a new file's path would stand on one of them.
+    pub fn names(&self) -> &FileNames {
+        &self.names
     }
 
     /// The paths of the files, in order: the module paths and the other files' paths, each
@@ -358,7 +378,7 @@ pub fn disk_path(root: &Path, path: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::{Files, Sources};
+    use super::{FileNames, Files, Sources};
 
     /// Sources whose modules and other files interleave by path.
     fn mixed() -> Sources {
@@ -388,6 +408,28 @@ mod tests {
         assert_eq!(paths.len(), 8);
         assert!(sources.modules().contains_key("main.tsx"));
         assert!(sources.files().contains_key("media/p.png"));
+    }
+
+    /// A file written over keeps its name, and one taken out gives it back, whichever way it
+    /// went.
+    #[test]
+    fn the_names_taken_are_those_of_the_files_held() {
+        let mut sources = mixed();
+        for path in ["main.tsx", "media/p.png"] {
+            sources.replace(path, b"y".to_vec());
+            sources.insert(path, b"z".to_vec()).expect("held");
+            assert!(sources.names().holds(&path.to_uppercase()), "{path}");
+            sources.remove(path).expect("held");
+            assert!(!sources.names().holds(path), "{path}");
+        }
+        sources.remove_unread("slides/a.tsx");
+        sources.remove_unread("slides/none.tsx");
+        let held: Vec<String> = sources.paths().map(str::to_string).collect();
+        let mut names = FileNames::default();
+        held.iter().for_each(|path| names.take(path));
+        assert_eq!(*sources.names(), names);
+        let shared = Sources::from_assets(sources.files().clone(), Files::new());
+        assert!(shared.names().holds("Fonts/A.ttf"));
     }
 
     #[test]

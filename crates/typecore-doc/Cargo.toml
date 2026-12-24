@@ -24,6 +24,7 @@ typecore-package.workspace = true
 typecore-registry.workspace = true
 typecore-script.workspace = true
 typecore-text.workspace = true
+unicode-normalization.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 nix.workspace = true
