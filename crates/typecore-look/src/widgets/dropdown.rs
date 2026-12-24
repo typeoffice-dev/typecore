@@ -4,12 +4,12 @@
 
 use egui::accesskit::Action;
 use egui::{
-    CornerRadius, FontFamily, Popup, PopupCloseBehavior, Response, Role, Sense, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    CornerRadius, FontFamily, FontId, Popup, PopupCloseBehavior, Response, Role, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
 
-use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading, menu_separator};
+use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading, menu_separator, separator_height};
 use super::{line, line_within};
 use crate::Look;
 use crate::form::Metrics;
@@ -34,7 +34,8 @@ pub struct ToggleOption {
 /// A dropdown of `options`, each a value of `T` with its name; `chosen` is the index of the
 /// one shown. The box is [`HEIGHT`] high and `width` wide; pressed, it opens the list of names
 /// under it (the light menu, the chosen name in bold with a check mark), and the name pressed
-/// is answered. Screen readers read the box as a button named `name` whose value is the name
+/// is answered. A list longer than the window has room for beside the box scrolls, and opens on
+/// the chosen name. Screen readers read the box as a button named `name` whose value is the name
 /// shown.
 #[derive(Debug)]
 pub struct Dropdown<'a, T> {
@@ -51,6 +52,8 @@ pub struct Dropdown<'a, T> {
     none: bool,
     height: f32,
     radius: u8,
+    /// Whether a shown name wider than the box is cut in place of widening it.
+    cut: bool,
     /// The size of the shown name (the format pane's lists, mockup `.inp`).
     text_size: f32,
     /// The names of groups of options, each standing over the option at its index.
@@ -58,8 +61,6 @@ pub struct Dropdown<'a, T> {
     /// The options a line stands over, by their index.
     lines: Vec<usize>,
     toggles: Vec<ToggleOption>,
-    /// Whether the box keeps its width and cuts a longer value.
-    cut: bool,
 }
 
 impl<'a, T: Clone> Dropdown<'a, T> {
@@ -84,11 +85,11 @@ impl<'a, T: Clone> Dropdown<'a, T> {
             none: false,
             height: HEIGHT,
             radius: RADIUS,
+            cut: false,
             text_size: text::BODY,
             headings: Vec::new(),
             lines: Vec::new(),
             toggles: Vec::new(),
-            cut: false,
         }
     }
 
@@ -124,6 +125,15 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         self
     }
 
+    /// Keeps the box at its width whatever it shows, for the names a person wrote (a file's, a
+    /// column's): one that is wider is cut with an ellipsis and told whole over the box while the
+    /// pointer is on it. Screen readers read it whole.
+    #[must_use]
+    pub fn cut(mut self) -> Self {
+        self.cut = true;
+        self
+    }
+
     /// Names groups of the options in the list: each heading stands over the option at its
     /// index, is not chosen nor reached by the keyboard, and screen readers read it as a
     /// heading.
@@ -146,15 +156,6 @@ impl<'a, T: Clone> Dropdown<'a, T> {
     #[must_use]
     pub fn toggles(mut self, toggles: Vec<ToggleOption>) -> Self {
         self.toggles = toggles;
-        self
-    }
-
-    /// Keeps the box as wide as it was asked for and ends a longer value with an ellipsis: for
-    /// values that are the document's own words (the names of its files), which no width is sure
-    /// to hold. The list and screen readers have the whole value.
-    #[must_use]
-    pub fn cut(mut self) -> Self {
-        self.cut = true;
         self
     }
 
@@ -181,15 +182,16 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         } else {
             colors(ui).ink_3
         };
-        let arrow = f32::from(IconSize::S12.points());
-        let around = PADDING * 2.0 + GAP + arrow;
         // The box is as wide as it was asked for, or as wide as its value needs: a widget does
-        // not cut the app's text.
+        // not cut the app's text, only a person's where the box is told to.
+        let arrow = f32::from(IconSize::S12.points());
+        let within = (self.width - PADDING * 2.0 - GAP - arrow).max(0.0);
         let galley = shown.as_ref().map(|name| match self.cut {
-            true => line_within(ui, name.as_str(), self.text_size, ink, self.width - around),
+            true => line_within(ui, name.as_str(), self.text_size, ink, within),
             false => line(ui, name, self.text_size, FontFamily::Proportional, ink),
         });
-        let needed = galley.as_ref().map_or(0.0, |g| g.size().x) + around;
+        let elided = galley.as_ref().is_some_and(|g| g.elided);
+        let needed = galley.as_ref().map_or(0.0, |g| g.size().x) + PADDING * 2.0 + GAP + arrow;
         let width = self.width.max(needed);
         let height = self.height.max(Metrics::of(ui).min_target);
         let (rect, response) = ui.allocate_exact_size(vec2(width, height), sense);
@@ -265,6 +267,10 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         let label = format!("{}: {value}", self.name.as_str());
         let enabled = self.enabled;
         response.widget_info(move || WidgetInfo::labeled(Role::ComboBox, enabled, label.clone()));
+        let response = match &shown {
+            Some(name) if elided && !open => response.on_hover_text(name.as_str()),
+            _ => response,
+        };
         let chosen = (!self.none).then_some(self.chosen);
         let picked = ValueList::new(self.look, &self.options, chosen, width)
             .divided(&self.headings, &self.lines)
@@ -334,8 +340,10 @@ impl<'a, T: Clone> ValueList<'a, T> {
     }
 
     /// Draws the list under `response` while it is open, and answers the value pressed in it. A
-    /// press on `response` opens and closes it.
+    /// press on `response` opens and closes it. A list the window has no room for beside
+    /// `response` scrolls, and opens on the chosen value.
     pub fn show(self, response: &Response) -> Option<T> {
+        let opens = !Popup::is_id_open(&response.ctx, Popup::default_response_id(response));
         let mut picked = None;
         // A press in the list closes it only on an option (each pick closes it): a heading
         // pressed leaves it open.
@@ -349,26 +357,74 @@ impl<'a, T: Clone> ValueList<'a, T> {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // As wide as asked for, less the list's border.
                 ui.set_min_width(self.width - 2.0 * LINE_WIDTH);
-                for (index, (value, name)) in self.options.iter().enumerate() {
-                    if self.lines.contains(&index) {
-                        menu_separator(ui, MenuKind::Light);
-                    }
-                    for (_, heading) in self.headings.iter().filter(|(at, _)| *at == index) {
-                        menu_heading(ui, MenuKind::Light, heading);
-                    }
-                    let row = MenuItem::new(self.look, MenuKind::Light, name.clone());
-                    let row = match self.toggles.iter().find(|t| t.at == index) {
-                        Some(toggle) => row.toggled(toggle.on).enabled(toggle.enabled),
-                        None => row.checked(self.chosen == Some(index)),
-                    };
-                    if ui.add(row).clicked() {
-                        picked = Some(value.clone());
-                        // A pick closes the list however it was made: a screen reader's press is
-                        // not a pointer click the list closes on by itself.
-                        ui.close();
-                    }
+                let room = list_room(ui, response);
+                if self.height_over(ui, self.options.len()) <= room {
+                    picked = self.rows(ui);
+                    return;
                 }
+                let mut list = ScrollArea::vertical().max_height(room);
+                if let Some(chosen) = self.chosen.filter(|_| opens) {
+                    // The chosen name in the middle of the list.
+                    let above = self.height_over(ui, chosen);
+                    list = list
+                        .vertical_scroll_offset((above - (room - row_height(ui)) / 2.0).max(0.0));
+                }
+                picked = list.show(ui, |ui| self.rows(ui)).inner;
             });
         picked
     }
+
+    /// The height of the values before the one at `index`, with every heading and line up to it.
+    fn height_over(&self, ui: &Ui, index: usize) -> f32 {
+        let headings = self.headings.iter().filter(|(at, _)| *at <= index).count();
+        let lines = self.lines.iter().filter(|at| **at <= index).count();
+        (index + headings) as f32 * row_height(ui)
+            + lines as f32 * separator_height(ui, MenuKind::Light)
+    }
+
+    /// The rows of the list, and the value pressed in one.
+    fn rows(&self, ui: &mut Ui) -> Option<T> {
+        let mut picked = None;
+        for (index, (value, name)) in self.options.iter().enumerate() {
+            if self.lines.contains(&index) {
+                menu_separator(ui, MenuKind::Light);
+            }
+            for (_, heading) in self.headings.iter().filter(|(at, _)| *at == index) {
+                menu_heading(ui, MenuKind::Light, heading);
+            }
+            let row = MenuItem::new(self.look, MenuKind::Light, name.clone());
+            let row = match self.toggles.iter().find(|t| t.at == index) {
+                Some(toggle) => row.toggled(toggle.on).enabled(toggle.enabled),
+                None => row.checked(self.chosen == Some(index)),
+            };
+            if ui.add(row).clicked() {
+                picked = Some(value.clone());
+                // A pick closes the list however it was made: a screen reader's press is
+                // not a pointer click the list closes on by itself.
+                ui.close();
+            }
+        }
+        picked
+    }
+}
+
+/// The height of a row of the list.
+fn row_height(ui: &Ui) -> f32 {
+    let font = FontId::new(MenuKind::Light.text_size(ui), FontFamily::Proportional);
+    let text = ui.ctx().fonts_mut(|f| f.row_height(&font));
+    (text + MenuKind::Light.padding(ui).1 * 2.0).max(Metrics::of(ui).min_target)
+}
+
+/// The height the rows can take beside the box: on the side of it with more room, where the
+/// popup opens a list too high for the other.
+fn list_room(ui: &Ui, response: &Response) -> f32 {
+    let window = ui.ctx().content_rect();
+    let below = window.bottom() - response.rect.bottom();
+    let above = response.rect.top() - window.top();
+    let frame = menu_frame(MenuKind::Light, colors(ui))
+        .total_margin()
+        .sum()
+        .y;
+    // The list's edge stays off the window's.
+    (below.max(above) - LIST_GAP - frame - LINE_WIDTH).max(row_height(ui))
 }

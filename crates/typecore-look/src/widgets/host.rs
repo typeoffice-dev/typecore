@@ -47,6 +47,9 @@ pub struct Bar<A> {
     pub icon: Option<Icon>,
     /// How far what it tells of is, 0 to 1, drawn as a progress bar after its text.
     pub progress: Option<f32>,
+    /// What a press on the bar itself means, outside its buttons; none for a bar that takes no
+    /// press.
+    pub press: Option<A>,
 }
 
 impl<A> Bar<A> {
@@ -60,6 +63,7 @@ impl<A> Bar<A> {
             closable: false,
             icon: None,
             progress: None,
+            press: None,
         }
     }
 
@@ -105,12 +109,20 @@ impl<A> Bar<A> {
         self.closable = true;
         self
     }
+
+    /// Makes the bar itself a button meaning `action`, as the bar of a long job that opens the
+    /// job's page.
+    #[must_use]
+    pub fn on_press(mut self, action: A) -> Self {
+        self.press = Some(action);
+        self
+    }
 }
 
 /// What the user did with the bar shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BarOutcome<A> {
-    /// Pressed the button meaning this.
+    /// Pressed the button, or the bar itself, meaning this.
     Action(A),
     /// Closed it.
     Closed,
@@ -146,8 +158,8 @@ impl<A: Clone> MessageHost<A> {
     }
 
     /// Draws the bar shown over the top of `ui`'s area, as wide as it, after what `ui` drew
-    /// already, so it lies over it, as it lies over the page area. A press on a button or on
-    /// the close button takes the bar away and answers what it meant.
+    /// already, so it lies over it, as it lies over the page area. A press on a button, on the
+    /// close button or on a bar that takes one takes the bar away and answers what it meant.
     pub fn show(&mut self, ui: &mut Ui, look: &Look, l10n: &Localizer) -> Option<BarOutcome<A>> {
         let area = ui.max_rect();
         let mut child = ui.new_child(UiBuilder::new().max_rect(area).id_salt("message host"));
@@ -185,6 +197,9 @@ impl<A: Clone> MessageHost<A> {
         if let Some(done) = bar.progress {
             widget = widget.progress(done);
         }
+        if bar.press.is_some() {
+            widget = widget.pressable();
+        }
         let answer = widget.show(ui);
         let outcome = match (answer.action, answer.closed) {
             (Some(i), _) => bar
@@ -192,7 +207,11 @@ impl<A: Clone> MessageHost<A> {
                 .get(i)
                 .map(|a| BarOutcome::Action(a.action.clone())),
             (None, true) => Some(BarOutcome::Closed),
-            (None, false) => None,
+            (None, false) => bar
+                .press
+                .clone()
+                .filter(|_| answer.pressed)
+                .map(BarOutcome::Action),
         };
         if outcome.is_some() {
             self.shown = None;

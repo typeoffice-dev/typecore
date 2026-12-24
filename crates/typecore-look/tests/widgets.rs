@@ -1649,6 +1649,82 @@ fn a_dropdown_answers_the_value_pressed() {
     assert_eq!(answers.take(), Some(Some(Language::English)));
 }
 
+/// A list longer than the window has room for stays in the window, scrolls, and opens on the
+/// chosen name; its rows answer as those of a short one do.
+#[test]
+fn a_long_dropdown_list_stays_in_the_window_and_opens_on_the_chosen_name() {
+    let answers = Rc::new(Cell::new(None));
+    let seen = Rc::clone(&answers);
+    let name = |l10n: &Localizer, at: usize| {
+        l10n.text_with(
+            Key::message("w-numbered"),
+            &Args::new().number("number", at as f64),
+        )
+    };
+    let names: Vec<String> = {
+        let l10n = common::localizer(language());
+        (0..80)
+            .map(|at| name(&l10n, at).as_str().to_owned())
+            .collect()
+    };
+    let mut h = harness(420.0, 320.0, 1.0, move |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        let options = (0..80).map(|at| (at, name(l10n, at))).collect();
+        if let Some(picked) =
+            Dropdown::new(look, copy(l10n, "w-language-row"), options, 60, 280.0).show(ui)
+        {
+            seen.set(Some(picked));
+        }
+    });
+    h.get_by_role(Role::ComboBox).click();
+    h.run();
+    let window = h.ctx.content_rect();
+    let chosen = h.get_by_label(&names[60]).rect();
+    assert!(
+        window.contains_rect(chosen),
+        "the chosen name is in view: {chosen:?} in {window:?}"
+    );
+    h.get_by_label(&names[61]).click();
+    h.run();
+    assert_eq!(answers.take(), Some(61));
+}
+
+/// A box told to cut its value keeps its width whatever the value is, and a screen reader hears
+/// the value whole.
+#[test]
+fn a_dropdown_told_to_cut_keeps_its_width() {
+    use egui_kittest::kittest::NodeT;
+    const LONG: f64 = 1_234_567_890.0;
+    let value = |l10n: &Localizer| {
+        l10n.text_with(
+            Key::message("w-numbered"),
+            &Args::new().number("number", LONG),
+        )
+    };
+    let whole = value(&common::localizer(language())).as_str().to_owned();
+    for (cut, width) in [(true, Some(60.0)), (false, None)] {
+        let h = harness(420.0, 200.0, 1.0, move |ui, s| {
+            let (look, l10n) = (&s.look, &s.l10n);
+            let options = vec![(0, value(l10n))];
+            let mut boxed = Dropdown::new(look, copy(l10n, "w-language-row"), options, 0, 60.0);
+            if cut {
+                boxed = boxed.cut();
+            }
+            let _ = boxed.show(ui);
+        });
+        let node = h.get_by_role(Role::ComboBox);
+        match width {
+            Some(width) => assert!(
+                (node.rect().width() - width).abs() < 0.5,
+                "it keeps its width"
+            ),
+            None => assert!(node.rect().width() > 60.0, "the app's own text widens it"),
+        }
+        let label = node.accesskit_node().label().unwrap_or_default();
+        assert!(label.ends_with(&whole), "{label}");
+    }
+}
+
 /// A dropdown's group headings stand in its list as headings for a screen reader and choose
 /// nothing; the options under them answer as before.
 #[test]

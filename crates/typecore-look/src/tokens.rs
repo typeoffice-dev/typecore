@@ -561,6 +561,9 @@ pub mod dialog {
     pub const HEADING_HEIGHT: f32 = 30.0;
     /// The space at the heading's ends: the title stands 20 in.
     pub const HEADING_MARGIN: Margin = Margin::symmetric(20, 0);
+    /// The space either side of the arrow between a heading's link and the title (viewer.md
+    /// 「대화상자 치수」 제목줄의 링크).
+    pub const HEADING_LINK_GAP: f32 = 4.0;
     /// The space around the body: 20 at its sides and above and below it.
     pub const BODY_MARGIN: Margin = Margin::same(20);
     /// The space around the button row: 20 at its ends, 16 above it and 20 below it.

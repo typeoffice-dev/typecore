@@ -160,13 +160,18 @@ pub fn menu_separator(ui: &mut Ui, kind: MenuKind) -> Response {
         ui.min_rect().width().max(m.min_width)
     };
     let (rect, response) =
-        ui.allocate_exact_size(vec2(width, 1.0 + m.separator_margin * 2.0), Sense::hover());
+        ui.allocate_exact_size(vec2(width, separator_height(ui, kind)), Sense::hover());
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
         Stroke::new(LINE_WIDTH, m.separator),
     );
     response
+}
+
+/// The height [`menu_separator`] takes.
+pub(super) fn separator_height(ui: &Ui, kind: MenuKind) -> f32 {
+    1.0 + kind.metrics_in(ui).separator_margin * 2.0
 }
 
 /// The name of a group of menu rows, standing over the group's first row (a 재질 list's

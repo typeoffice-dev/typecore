@@ -66,7 +66,8 @@ pub use command_bar::{
 };
 pub use command_button::{CommandButton, Place};
 pub use dialog::{
-    Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, body_room, list_height,
+    ButtonPlace, Dialog, DialogButton, DialogKind, DialogResponse, DialogSize, body_room,
+    list_height,
 };
 pub use disclosure::{Disclosure, tree_item};
 pub use dropdown::{Dropdown, ToggleOption, ValueList};

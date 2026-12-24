@@ -7,17 +7,18 @@ use crate::common;
 use std::sync::Arc;
 
 use egui::{
-    Event, Key as EguiKey, Modifiers, PointerButton, Rect, Role, Sense, Theme, Ui, Vec2, vec2,
+    Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Theme, Ui, Vec2, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use typecore_font::AppFonts;
 use typecore_l10n::{Key, Language, Localizer};
 use typecore_look::Look;
+use typecore_look::form::{Form, InputKind};
 use typecore_look::tokens::touch;
 use typecore_look::widgets::{
-    Bar, BarOutcome, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome, DialogSize,
-    DialogSpec, Label, MessageHost, MessageKind, body_room, list_height, scrolled_past,
+    Bar, BarOutcome, ButtonPlace, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome,
+    DialogSize, DialogSpec, Label, MessageHost, MessageKind, body_room, list_height, scrolled_past,
 };
 
 use common::copy;
@@ -176,6 +177,63 @@ fn a_press_on_a_bar_lands_when_what_stands_before_it_changes() {
     h.event(press(false));
     h.run();
     assert_eq!(h.state().bar_outcomes, [BarOutcome::Closed]);
+}
+
+/// Presses the pointer at `at` and lets it go there.
+fn press_at(h: &mut Harness<'static, State>, at: Pos2) {
+    h.input_mut().events.push(Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.run();
+    }
+}
+
+/// A bar that takes a press is a button named by its sentence, pressed anywhere outside its
+/// buttons; a button on it still answers its own action, and a bar that takes none answers
+/// nothing.
+#[test]
+fn a_bar_that_takes_a_press_answers_it_outside_its_buttons() {
+    let sentence = |h: &Harness<'static, State>| copy(&h.state().l10n, "w-fetch-fonts");
+    let working = || {
+        Bar::new(MessageKind::Info, Key::message("w-fetch-fonts"))
+            .progress(0.4)
+            .action(Key::message("w-cancel"), Action::Later)
+    };
+    let mut h = harness();
+    h.state_mut().bars.post(working().on_press(Action::Fetch));
+    h.run();
+    let bar = h
+        .get_by_role_and_label(Role::Button, sentence(&h).as_str())
+        .rect();
+    press_at(&mut h, bar.left_center() + vec2(300.0, 0.0));
+    assert_eq!(h.state().bar_outcomes, [BarOutcome::Action(Action::Fetch)]);
+    assert!(h.state().bars.shown().is_none());
+
+    h.state_mut().bars.post(working().on_press(Action::Fetch));
+    h.run();
+    h.get_by_label("취소").click();
+    h.run();
+    assert_eq!(
+        h.state().bar_outcomes,
+        [
+            BarOutcome::Action(Action::Fetch),
+            BarOutcome::Action(Action::Later)
+        ]
+    );
+
+    h.state_mut().bars.post(working());
+    h.run();
+    let bar = h
+        .get_by_role_and_label(Role::Label, sentence(&h).as_str())
+        .rect();
+    press_at(&mut h, bar.left_center() + vec2(300.0, 0.0));
+    assert_eq!(h.state().bar_outcomes.len(), 2, "nothing was pressed");
+    assert!(h.state().bars.shown().is_some());
 }
 
 /// The bar's text follows the UI language from the next frame: the host keeps its key.
@@ -517,4 +575,119 @@ fn a_dialog_as_high_as_what_it_holds_grows_and_shrinks_with_it() {
     assert!(short < whole / 2.0, "two lines take {short} of {whole}");
     assert_eq!(with(LINES), whole);
     assert_eq!(with(2), short);
+}
+
+/// A dialog one page below another, with a button apart from its answers.
+struct Below {
+    form: Form,
+    look: Look,
+    app: Arc<AppFonts>,
+    l10n: Localizer,
+    dialogs: DialogHost<()>,
+    outcomes: Vec<DialogOutcome<()>>,
+}
+
+fn draw_below(ui: &mut Ui, s: &mut Below) {
+    s.form.store(ui.ctx());
+    if s.look.fonts().is_none() {
+        let app = Arc::clone(&s.app);
+        s.look.set_fonts(ui.ctx(), &app, Language::Korean);
+    }
+    s.look.apply_once(ui.ctx());
+    let (look, l10n) = (&s.look, &s.l10n);
+    let outcome = s.dialogs.show(
+        ui.ctx(),
+        look,
+        |()| DialogSpec {
+            title: copy(l10n, "w-export"),
+            kind: DialogKind::Standard,
+            buttons: vec![
+                DialogButton::secondary(copy(l10n, "w-back")).at(ButtonPlace::Heading),
+                DialogButton::secondary(copy(l10n, "w-later")).at(ButtonPlace::Start),
+                DialogButton::secondary(copy(l10n, "w-cancel")),
+                DialogButton::primary(copy(l10n, "w-export-button")),
+            ],
+        },
+        |(), ui| {
+            ui.add(Label::new(copy(l10n, "w-pdf-note")).wrap());
+        },
+    );
+    s.outcomes.extend(outcome);
+}
+
+fn below(input: InputKind, width: f32) -> Harness<'static, Below> {
+    let size = vec2(width, 600.0);
+    let mut h = Harness::builder()
+        .with_theme(Theme::Light)
+        .with_size(size)
+        .build_ui_state(
+            draw_below,
+            Below {
+                form: Form::of(input, width, size),
+                look: Look::new(),
+                app: common::app_fonts(),
+                l10n: common::localizer(Language::Korean),
+                dialogs: DialogHost::default(),
+                outcomes: Vec::new(),
+            },
+        );
+    h.state_mut().dialogs.open(());
+    h.run();
+    h
+}
+
+/// The heading's link stands before the title on its line, the start's button at the button
+/// row's left end and the answers at its right end, all on one line; each answers its index
+/// among all the buttons. In the narrow touch layout the row's buttons stand one under another,
+/// the link still in the heading.
+#[test]
+fn a_dialogs_buttons_stand_where_they_are_placed() {
+    let mut h = below(InputKind::Pointer, 1000.0);
+    let dialog = h
+        .get_by_role_and_label(Role::Dialog, "PDF로 내보내기")
+        .rect();
+    let link = h.get_by_role_and_label(Role::Link, "돌아가기").rect();
+    let title = h
+        .get_by_role_and_label(Role::Label, "PDF로 내보내기")
+        .rect();
+    let button = |h: &Harness<'static, Below>, text: &str| {
+        h.get_by_role_and_label(Role::Button, text).rect()
+    };
+    assert!(
+        link.right() < title.left() && (link.center().y - title.center().y).abs() < 1.0,
+        "the link {link:?} stands before the title {title:?}"
+    );
+    let [start, cancel, export] = ["나중에", "취소", "내보내기"].map(|text| button(&h, text));
+    assert!(
+        (start.left() - dialog.left() - 20.0).abs() < 0.5
+            && (dialog.right() - export.right() - 20.0).abs() < 0.5
+            && (export.left() - cancel.right() - 12.0).abs() < 0.5
+            && (start.top() - export.top()).abs() < 0.01,
+        "{start:?} {cancel:?} {export:?} in {dialog:?}"
+    );
+    for (role, text, index) in [
+        (Role::Link, "돌아가기", 0),
+        (Role::Button, "나중에", 1),
+        (Role::Button, "취소", 2),
+        (Role::Button, "내보내기", 3),
+    ] {
+        h.state_mut().dialogs.open(());
+        h.run();
+        h.get_by_role_and_label(role, text).click();
+        h.run();
+        assert_eq!(
+            h.state().outcomes.last(),
+            Some(&DialogOutcome::Pressed((), index)),
+            "{text}"
+        );
+    }
+
+    let h = below(InputKind::Touch, 590.0);
+    let [start, cancel, export] = ["나중에", "취소", "내보내기"].map(|text| button(&h, text));
+    assert!(
+        export.bottom() <= cancel.top() && cancel.bottom() <= start.top(),
+        "stacked: {export:?} {cancel:?} {start:?}"
+    );
+    let link = h.get_by_role_and_label(Role::Link, "돌아가기").rect();
+    assert!(link.bottom() < export.top(), "{link:?}");
 }

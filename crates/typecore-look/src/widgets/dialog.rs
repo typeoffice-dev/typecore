@@ -1,22 +1,38 @@
 //! The dialog frame: a white box over a dark backdrop, with a heading, a body and a row of
 //! buttons at the bottom right, the primary one at the right end (viewer.md 「위젯」 대화상자 틀).
 
+use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Align2, AreaState, Context, CornerRadius, Frame, Id, Layout, Margin, Modal, Rect,
-    RichText, Sense, Stroke, Ui, UiBuilder, Vec2, Widget, accesskit, vec2,
+    Align, Align2, AreaState, Context, CornerRadius, CursorIcon, FontFamily, FontId, Frame, Id,
+    Layout, Margin, Modal, Rect, RichText, Role, Sense, Stroke, Ui, UiBuilder, Vec2, Widget,
+    accesskit, vec2,
 };
 use typecore_l10n::ScreenText;
 
 use super::logo::paint_logo;
-use super::{Button, Label};
+use super::{Button, Label, name};
 use crate::Look;
 use crate::fonts::bold;
-use crate::form::Form;
+use crate::form::{Form, Metrics};
+use crate::icons::{Icon, IconSize};
 use crate::palette::{colors, colors_of};
 use crate::tokens::dialog::*;
 use crate::tokens::{LINE_WIDTH, text, touch};
 
-/// One button of a dialog's button row.
+/// Where one of a dialog's buttons stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonPlace {
+    /// In the button row, from its right end.
+    #[default]
+    End,
+    /// At the button row's left end, apart from the ones that answer the dialog.
+    Start,
+    /// In the heading before the title, as a link to the page the dialog's page is one level
+    /// below, an arrow between the two. An alert has no heading and draws none.
+    Heading,
+}
+
+/// One button of a dialog.
 #[derive(Clone, Debug)]
 pub struct DialogButton {
     /// Its text.
@@ -25,6 +41,10 @@ pub struct DialogButton {
     pub primary: bool,
     /// Whether it can be pressed.
     pub enabled: bool,
+    /// The icon before its text, in the button row.
+    pub icon: Option<Icon>,
+    /// Where it stands.
+    pub place: ButtonPlace,
 }
 
 impl DialogButton {
@@ -35,6 +55,8 @@ impl DialogButton {
             text,
             primary: true,
             enabled: true,
+            icon: None,
+            place: ButtonPlace::End,
         }
     }
 
@@ -42,10 +64,30 @@ impl DialogButton {
     #[must_use]
     pub fn secondary(text: ScreenText) -> Self {
         DialogButton {
-            text,
             primary: false,
-            enabled: true,
+            ..DialogButton::primary(text)
         }
+    }
+
+    /// Whether the button can be pressed.
+    #[must_use]
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Draws `icon` before the text.
+    #[must_use]
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    /// Stands the button at `place`.
+    #[must_use]
+    pub fn at(mut self, place: ButtonPlace) -> Self {
+        self.place = place;
+        self
     }
 }
 
@@ -279,6 +321,11 @@ impl<'a> Dialog<'a> {
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.set_min_height(height);
+                            for (index, b) in placed(buttons, ButtonPlace::Heading) {
+                                if heading_link(ui, look, b) {
+                                    pressed = Some(index);
+                                }
+                            }
                             ui.label(
                                 RichText::new(title.as_str())
                                     .size(text::DIALOG_TITLE)
@@ -297,7 +344,7 @@ impl<'a> Dialog<'a> {
                 let inner = body_frame(ui, chrome, body);
                 let held = ui.min_rect().height() - above - chrome.body_margin().sum().y;
                 line(ui);
-                pressed = footer(ui, look, buttons, stacked, chrome);
+                pressed = footer(ui, look, buttons, stacked, chrome).or(pressed);
                 // What the box holds beside the body's own height, which [`body_room`] reads in
                 // the frame after.
                 let beside = ui.min_rect().height() - held;
@@ -329,7 +376,7 @@ impl<'a> Dialog<'a> {
                 .inner;
             line(ui);
             let top = ui.cursor().min.y;
-            pressed = footer(ui, look, buttons, stacked, chrome);
+            pressed = footer(ui, look, buttons, stacked, chrome).or(pressed);
             let drawn = ui.min_rect().bottom() - top;
             ui.ctx().data_mut(|d| d.insert_temp(footer_id, drawn));
             inner
@@ -432,9 +479,62 @@ fn body_frame<R>(ui: &mut Ui, chrome: Chrome, body: impl FnOnce(&mut Ui) -> R) -
         .inner
 }
 
-/// The row of `buttons`, from the right in one row, across an alert's width in equal parts in
-/// the order added, or across the box one under another with the primary one (added last) on
-/// top when `stacked`; answers the index of the one pressed.
+/// The buttons standing at `place`, each with its index among all of them.
+fn placed(
+    buttons: &[DialogButton],
+    place: ButtonPlace,
+) -> impl Iterator<Item = (usize, &DialogButton)> {
+    buttons
+        .iter()
+        .enumerate()
+        .filter(move |(_, b)| b.place == place)
+}
+
+/// The link `b` before the title and the arrow after it ([`ButtonPlace::Heading`]); whether it
+/// was pressed. At the touch sizes the link takes a press over the touch target's height.
+fn heading_link(ui: &mut Ui, look: &Look, b: &DialogButton) -> bool {
+    let p = colors(ui);
+    ui.spacing_mut().item_spacing.x = HEADING_LINK_GAP;
+    let ink = match b.enabled {
+        true => p.link,
+        false => p.ink_3,
+    };
+    let font = FontId::new(text::DIALOG_TITLE, FontFamily::Proportional);
+    let mut job = LayoutJob::default();
+    job.append(
+        b.text.as_str(),
+        0.0,
+        TextFormat {
+            underline: Stroke::new(LINE_WIDTH, ink),
+            ..TextFormat::simple(font, ink)
+        },
+    );
+    let galley = ui.painter().layout_job(job);
+    let (rect, drawn) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    let taller = (Metrics::of(ui).min_target - rect.height()).max(0.0) / 2.0;
+    let sense = match b.enabled {
+        true => Sense::click(),
+        false => Sense::hover(),
+    };
+    let response = ui
+        .interact(
+            rect.expand2(vec2(0.0, taller)),
+            drawn.id.with("heading link"),
+            sense,
+        )
+        .on_hover_cursor(CursorIcon::PointingHand);
+    ui.painter().galley(rect.min, galley, ink);
+    let arrow = f32::from(IconSize::S12.points());
+    let (at, _) = ui.allocate_exact_size(vec2(arrow, arrow), Sense::hover());
+    look.paint_icon(ui, Icon::ChevronRight, IconSize::S12, at.min, p.ink_3, true);
+    name(&response, Role::Link, b.enabled, &b.text);
+    response.clicked()
+}
+
+/// The row of `buttons`, from the right in one row with the ones of [`ButtonPlace::Start`] at
+/// its left end, across an alert's width in equal parts in the order added, or across the box
+/// one under another with the primary one (added last) on top when `stacked`; answers the index
+/// of the one pressed. A heading's link is no part of the row.
 fn footer(
     ui: &mut Ui,
     look: &Look,
@@ -460,20 +560,30 @@ fn footer(
                 Chrome::Alert { .. } => widget.in_alert(),
                 Chrome::Pointer | Chrome::Touch => widget.in_dialog(),
             };
+            let widget = match b.icon {
+                Some(icon) => widget.icon(icon),
+                None => widget,
+            };
             if widget.enabled(b.enabled).ui(ui).clicked() {
                 pressed = Some(index);
             }
         };
+        let row: Vec<(usize, &DialogButton)> = buttons
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b.place != ButtonPlace::Heading)
+            .collect();
+        let starts = row.iter().any(|(_, b)| b.place == ButtonPlace::Start);
         match (stacked, chrome) {
             // Each button in a column of its part of the row, laid out justified so the button
             // is as wide as its part.
             (false, Chrome::Alert { .. }) => {
-                let count = buttons.len().max(1) as f32;
+                let count = row.len().max(1) as f32;
                 let part = (ui.available_width() - gap * (count - 1.0)) / count;
-                let row = vec2(ui.available_width(), 0.0);
-                ui.allocate_ui_with_layout(row, Layout::left_to_right(Align::Min), |ui| {
+                let across = vec2(ui.available_width(), 0.0);
+                ui.allocate_ui_with_layout(across, Layout::left_to_right(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.x = gap;
-                    for (index, b) in buttons.iter().enumerate() {
+                    for &(index, b) in &row {
                         ui.allocate_ui_with_layout(
                             vec2(part, 0.0),
                             Layout::top_down_justified(Align::Center),
@@ -488,9 +598,30 @@ fn footer(
             (true, _) => {
                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.y = BUTTON_GAP;
-                    for (index, b) in buttons.iter().enumerate().rev() {
+                    for &(index, b) in row.iter().rev() {
                         add(ui, index, b);
                     }
+                });
+            }
+            // The start's buttons from the left and the rest of the row from the right, on one
+            // line as tall as its buttons.
+            (false, _) if starts => {
+                let across = vec2(ui.available_width(), 0.0);
+                ui.allocate_ui_with_layout(across, Layout::left_to_right(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for &(index, b) in &row {
+                        if b.place == ButtonPlace::Start {
+                            add(ui, index, b);
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for &(index, b) in row.iter().rev() {
+                            if b.place == ButtonPlace::End {
+                                add(ui, index, b);
+                            }
+                        }
+                    });
                 });
             }
             // One row from the right, as tall as its buttons: a layout given the rest of the
@@ -501,7 +632,7 @@ fn footer(
                     Layout::right_to_left(Align::Center).with_main_wrap(true),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        for (index, b) in buttons.iter().enumerate().rev() {
+                        for &(index, b) in row.iter().rev() {
                             add(ui, index, b);
                         }
                     },

@@ -133,6 +133,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         widget: "Dialog",
         parts: &[
             "DialogButton",
+            "ButtonPlace",
             "DialogResponse",
             "DialogKind",
             "DialogSize",

@@ -176,3 +176,5 @@ w-recent-none = No presentations opened recently.
 # license use.
 w-dark-mode-off-description = When on, the app's screens are drawn light even while the system is in Dark Mode. Slides and slide shows keep their own colours.
 w-licenses-use-script = Evaluating presentations
+# A list longer than the window.
+w-numbered = Item { $number }

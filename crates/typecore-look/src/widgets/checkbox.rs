@@ -8,7 +8,7 @@ use egui::{
 };
 use typecore_l10n::ScreenText;
 
-use super::{describe, wrapped};
+use super::{describe, line_within, wrapped};
 use crate::Look;
 use crate::form::Metrics;
 use crate::icons::{Icon, IconSize};
@@ -29,6 +29,7 @@ pub struct Checkbox<'a> {
     description: Option<ScreenText>,
     enabled: bool,
     mixed: bool,
+    box_only: bool,
 }
 
 impl<'a> Checkbox<'a> {
@@ -42,7 +43,16 @@ impl<'a> Checkbox<'a> {
             description: None,
             enabled: true,
             mixed: false,
+            box_only: false,
         }
+    }
+
+    /// Draws the box alone, its label only read by screen readers: a box in a table's column,
+    /// whose row says what it is about.
+    #[must_use]
+    pub fn box_only(mut self) -> Self {
+        self.box_only = true;
+        self
     }
 
     /// Shows the mixed state in place of `checked`: a press then checks it.
@@ -76,7 +86,10 @@ impl Widget for Checkbox<'_> {
         };
         let wrap_at = (ui.available_width() - BOX - GAP).clamp(0.0, PROSE_WIDTH);
         // A name longer than the room wraps under itself, the box beside its first line.
-        let label = wrapped(ui, &self.text, text::SMALL, ink, wrap_at);
+        let label = match self.box_only {
+            true => line_within(ui, "", text::SMALL, ink, wrap_at),
+            false => wrapped(ui, &self.text, text::SMALL, ink, wrap_at),
+        };
         let description = self.description.as_ref().map(|d| {
             wrapped(
                 ui,
@@ -97,8 +110,12 @@ impl Widget for Checkbox<'_> {
             + description
                 .as_ref()
                 .map_or(0.0, |d| DESCRIPTION_GAP + d.size().y);
+        let width = match self.box_only {
+            true => BOX,
+            false => BOX + GAP + text_width,
+        };
         let size = vec2(
-            BOX + GAP + text_width,
+            width,
             HEIGHT.max(text_height).max(Metrics::of(ui).min_target),
         );
         let sense = if self.enabled {

@@ -176,3 +176,5 @@ w-recent-none = 최근에 연 프레젠테이션이 없습니다.
 # license use.
 w-dark-mode-off-description = 켜면 시스템이 어둡게 모드여도 앱 화면을 밝게 그립니다. 슬라이드와 슬라이드 쇼의 색은 바뀌지 않습니다.
 w-licenses-use-script = 프레젠테이션 평가
+# A list longer than the window.
+w-numbered = 항목 { $number }

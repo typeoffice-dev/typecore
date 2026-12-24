@@ -4,8 +4,8 @@
 use egui::emath::GuiRounding;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    CornerRadius, FontFamily, FontId, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    CornerRadius, CursorIcon, FontFamily, FontId, Pos2, Rect, Response, Role, Sense, Shape, Stroke,
+    Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::{Args, Localizer, ScreenText};
 
@@ -94,6 +94,8 @@ pub struct MessageBarResponse {
     pub action: Option<usize>,
     /// Whether the close button was pressed.
     pub closed: bool,
+    /// Whether the bar itself was pressed, outside its buttons ([`MessageBar::pressable`]).
+    pub pressed: bool,
 }
 
 /// A message bar as wide as the place it is drawn in: a 16 point icon, its text in 12.5
@@ -110,6 +112,7 @@ pub struct MessageBar<'a> {
     closable: bool,
     icon: Option<Icon>,
     progress: Option<f32>,
+    pressable: bool,
 }
 
 impl<'a> MessageBar<'a> {
@@ -126,6 +129,7 @@ impl<'a> MessageBar<'a> {
             closable: false,
             icon: None,
             progress: None,
+            pressable: false,
         }
     }
 
@@ -181,6 +185,15 @@ impl<'a> MessageBar<'a> {
     #[must_use]
     pub fn closable(mut self) -> Self {
         self.closable = true;
+        self
+    }
+
+    /// Makes the bar itself a button, named by its sentence: a press on it outside its buttons
+    /// is answered as [`MessageBarResponse::pressed`], and the hand pointer stands over it. The
+    /// bar of a long job opens the job's page this way.
+    #[must_use]
+    pub fn pressable(mut self) -> Self {
+        self.pressable = true;
         self
     }
 
@@ -275,7 +288,14 @@ impl<'a> MessageBar<'a> {
             .max(m.message_min)
             .round();
         let bar = Rect::from_min_size(top, vec2(width, height));
-        let response = ui.allocate_rect(bar, Sense::hover());
+        let sense = match self.pressable {
+            true => Sense::click(),
+            false => Sense::hover(),
+        };
+        let mut response = ui.allocate_rect(bar, sense);
+        if self.pressable {
+            response = response.on_hover_cursor(CursorIcon::PointingHand);
+        }
         // The buttons take their ids from the bar's own, not from the widgets counted before it:
         // a press whose release comes after those widgets changed still lands.
         let scope = ui.scope_id().with(("message bar", self.text.as_str()));
@@ -365,14 +385,19 @@ impl<'a> MessageBar<'a> {
             name(&close, Role::Button, true, &close_name);
             closed = close.clicked();
         }
+        let role = match self.pressable {
+            true => Role::Button,
+            false => Role::Label,
+        };
         match &lead {
             Some(lead) => {
                 let label = format!("{} {}", lead.as_str(), self.text.as_str());
-                response.widget_info(move || WidgetInfo::labeled(Role::Label, true, label.clone()));
+                response.widget_info(move || WidgetInfo::labeled(role, true, label.clone()));
             }
-            None => name(&response, Role::Label, true, &self.text),
+            None => name(&response, role, true, &self.text),
         }
         MessageBarResponse {
+            pressed: self.pressable && response.clicked(),
             response,
             action,
             closed,
