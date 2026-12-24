@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::node::{FastBuild, Source};
@@ -207,9 +208,15 @@ impl AuthoredNumbers {
 
     /// The questions asked since the first `from`, each once, with their answers.
     pub fn answers_since(&self, from: usize) -> Vec<(Source, f64, bool)> {
+        self.answers_in(from..self.asked())
+    }
+
+    /// The questions asked from the one at `range`'s start to its end, each once, with their
+    /// answers.
+    pub fn answers_in(&self, range: Range<usize>) -> Vec<(Source, f64, bool)> {
         let asked = self.asked.borrow();
         let mut out: Vec<(Source, f64, bool)> = Vec::new();
-        for (source, n) in asked.get(from..).unwrap_or_default() {
+        for (source, n) in asked.get(range).unwrap_or_default() {
             if !out
                 .iter()
                 .any(|(s, m, _)| s == source && m.to_bits() == n.to_bits())
