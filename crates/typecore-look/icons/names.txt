@@ -48,6 +48,7 @@ highlight
 eraser
 lasso
 shapes
+apps_add_in
 arrow_undo
 arrow_redo
 re_order_dots_vertical
