@@ -71,6 +71,39 @@ fn a_drag_in_a_row_goes_before_the_first_child_whose_centre_is_past_the_pointer(
     );
 }
 
+/// A place the caller does not take is passed over for the nearest one it does, and several
+/// dragged elements are all left out.
+#[test]
+fn a_drag_goes_to_the_nearest_place_it_may() {
+    // Four 4 cm boxes at 0, 5, 10 and 15 cm.
+    let laid = layout(
+        &row(Style::default(), 4, 4.0 * CM, 24.0 * CM),
+        (None, None),
+        no_leaves,
+    )
+    .unwrap();
+    let cm = |v: f32| (v * CM) as i64;
+    type Open<'a> = &'a dyn Fn(Option<&str>, Option<&str>) -> bool;
+    let place = |x: f32, dragged: &[&&'static str], open: Open<'_>| {
+        laid.insertion_where(&"row", cm(x), cm(0.5), dragged, |before, after| {
+            open(before.copied(), after.copied())
+        })
+        .map(|i| (i.index, i.before, i.line.0.0))
+    };
+    // Nothing goes between b and c: a goes before b or after c, whichever is nearer.
+    let whole = |before: Option<&str>, after: Option<&str>| (before, after) != (Some("b"), Some("c"));
+    assert_eq!(place(9.4, &[&"a"], &whole), Some((0, Some("b"), cm(5.0))));
+    assert_eq!(place(10.1, &[&"a"], &whole), Some((2, Some("d"), cm(14.5))));
+    // b goes beside c alone, wherever the pointer is.
+    let beside = |before: Option<&str>, after: Option<&str>| before == Some("c") || after == Some("c");
+    assert_eq!(place(0.5, &[&"b"], &beside), Some((1, Some("c"), cm(7.0))));
+    assert_eq!(place(23.0, &[&"b"], &beside), Some((2, Some("d"), cm(14.5))));
+    assert_eq!(place(9.4, &[&"a"], &|_, _| false), None);
+    // a and c dragged together stand among b and d.
+    let any = |_: Option<&str>, _: Option<&str>| true;
+    assert_eq!(place(9.4, &[&"a", &"c"], &any), Some((1, Some("d"), cm(12.0))));
+}
+
 #[test]
 fn a_reversed_row_counts_its_places_from_the_right() {
     let style = Style {

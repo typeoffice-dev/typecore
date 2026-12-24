@@ -89,7 +89,7 @@ pub use names::{BoundBy, Declared, ModuleNames, ReadName, module_names};
 pub use provenance::{
     ArraySite, CallFacts, CallResolution, DataOrigin, Extraction, Form, Hop, LiteralSite,
     array_in_prop, array_of, called_function, data_of, extract_prop, extract_props,
-    inline_reference, literal_of,
+    inline_reference, literal_of, written_array_of,
 };
 pub use sources::is_component_source;
 pub use state::{StateWrite, module_state};

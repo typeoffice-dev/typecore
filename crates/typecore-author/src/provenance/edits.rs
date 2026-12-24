@@ -15,6 +15,10 @@ pub struct ArraySite {
     pub items: Vec<Range<usize>>,
     /// For the array a `map` ran over, the index of the item the node was built from.
     pub index: Option<usize>,
+    /// The call site the array is written at, as [`LiteralSite::frame`] counts them.
+    pub frame: usize,
+    /// What the array went through on its way to where it is read, in that order.
+    pub hops: Vec<Hop>,
 }
 
 pub(super) fn resolver<'n, 's>(
@@ -54,6 +58,8 @@ fn with_items(
         range: site.range,
         items,
         index,
+        frame: site.frame,
+        hops: site.hops,
     })
 }
 
@@ -67,6 +73,20 @@ pub fn array_of<S: AsRef<str>>(
     source: impl Fn(&str) -> Option<S>,
     library: &dyn ProductLibrary,
 ) -> Result<ArraySite, EditError> {
+    written_array_of(node, site, source, library)?.map_or_else(
+        || fail("the array the `map` ran over is no array literal"),
+        Ok,
+    )
+}
+
+/// [`array_of`], with none for an array no literal of the document writes: one an expression
+/// computes or a data file gives.
+pub fn written_array_of<S: AsRef<str>>(
+    node: &Node,
+    site: Option<usize>,
+    source: impl Fn(&str) -> Option<S>,
+    library: &dyn ProductLibrary,
+) -> Result<Option<ArraySite>, EditError> {
     let site = match site {
         Some(s) => s,
         None => match node.map_items.iter().position(|m| !m.is_empty()) {
@@ -104,9 +124,10 @@ pub fn array_of<S: AsRef<str>>(
             m.expr(&callee.object, &[], site)
         })
         .flatten();
-    match found {
-        Some(found) => with_items(found, Some(index), &read),
-        None => errors_or(&r, "the array the `map` ran over is no array literal"),
+    match (found, r.errors.borrow().first()) {
+        (Some(found), _) => with_items(found, Some(index), &read).map(Some),
+        (None, Some(error)) => fail(error.to_string()),
+        (None, None) => Ok(None),
     }
 }
 

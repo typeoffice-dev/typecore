@@ -35,7 +35,7 @@ use typecore_registry::Prop;
 use crate::syntax;
 use crate::work::parsing;
 
-pub use arrays::{array_add, array_items, array_move, array_remove};
+pub use arrays::{array_add, array_items, array_move, array_remove, array_reorder};
 pub use children::{insert_child, is_child, move_element, move_written, written_children};
 pub use component::{Checked, DesignParam, DesignParts, design_parts, make_component};
 pub use imports::{import_component, import_name, relative_specifier};

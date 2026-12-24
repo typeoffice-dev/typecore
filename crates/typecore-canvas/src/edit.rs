@@ -884,8 +884,9 @@ impl EditState {
     /// their centres ([`SCALE_STEP`]), ⌥← and ⌥→ turn them 15 degrees each about its own centre,
     /// Tab and ⇧Tab select the next and the previous element drawn on the slide (wrapping), ⌘A selects every element drawn on the slide, Enter enters the words of the
     /// one element selected with the caret at their end, text typed or composed is written at
-    /// that end ([`EditState::entered`]), and Escape selects the innermost layout that holds
-    /// everything selected, or clears the selection where none does.
+    /// that end ([`EditState::entered`]), and Escape drops the drag in progress, or with none
+    /// selects the innermost layout that holds everything selected, or clears the selection
+    /// where none does.
     pub fn event(
         &mut self,
         event: &Event,
@@ -1033,10 +1034,13 @@ impl EditState {
         let boxes = slide.boxes();
         match key {
             Key::Escape => {
-                self.drag = None;
-                // Escape disarms a draw before it clears the selection.
+                let dragging = self.drag.take().is_some();
+                // Escape disarms a draw, and drops a drag, before it leaves the selection.
                 if self.armed {
                     self.armed = false;
+                    return None;
+                }
+                if dragging {
                     return None;
                 }
                 let above = self.layout_above(slide);
@@ -1108,33 +1112,36 @@ impl EditState {
                 Some(Intent::Scale { keys, x, y })
             }
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {
-                let keys = movable(slide, &self.selected);
-                if keys.is_empty() {
-                    return None;
-                }
                 let (sx, sy) = match key {
                     Key::ArrowLeft => (-1.0, 0.0),
                     Key::ArrowRight => (1.0, 0.0),
                     Key::ArrowUp => (0.0, -1.0),
                     _ => (0.0, 1.0),
                 };
-                // A layout item trades places with the sibling before or after it along its
-                // container's flow, rather than moving; while only a layout of another build is
-                // given the step waits for nothing and is not taken as a move.
+                // A layout item, an element or a layout in another, trades places with the
+                // sibling before or after it along its container's flow, rather than moving;
+                // while only a layout of another build is given the step waits for nothing and
+                // is not taken as a move.
                 if let [key] = self.selected.as_slice()
-                    && slide.item_waits(key)
+                    && !locks(slide, key).no_move
                 {
-                    return None;
+                    if slide.item_waits(key) {
+                        return None;
+                    }
+                    if let Some(layout) = slide.layout()
+                        && layout.container_of(key).is_some()
+                    {
+                        let axis = if sx != 0.0 { Axis::Row } else { Axis::Column };
+                        let to = layout.step(key, axis, sx + sy > 0.0)?;
+                        return Some(Intent::Place {
+                            keys: vec![key.clone()],
+                            to,
+                        });
+                    }
                 }
-                if let ([key], Some(layout)) = (self.selected.as_slice(), slide.layout())
-                    && layout.container_of(key).is_some()
-                {
-                    let axis = if sx != 0.0 { Axis::Row } else { Axis::Column };
-                    let to = layout.step(key, axis, sx + sy > 0.0)?;
-                    return Some(Intent::Place {
-                        keys: vec![key.clone()],
-                        to,
-                    });
+                let keys = movable(slide, &self.selected);
+                if keys.is_empty() {
+                    return None;
                 }
                 // Off the grid a press moves one screen point and further while held; on it,
                 // the leading edge goes that far and on to the next line.

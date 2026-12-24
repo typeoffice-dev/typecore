@@ -40,7 +40,9 @@ mod modules;
 mod values;
 
 pub use calls::{CallFacts, CallResolution};
-pub use edits::{ArraySite, array_in_prop, array_of, called_function, inline_reference};
+pub use edits::{
+    ArraySite, array_in_prop, array_of, called_function, inline_reference, written_array_of,
+};
 pub(crate) use element::{clean_text, decoded};
 pub use extract::{Extraction, extract_prop, extract_props};
 

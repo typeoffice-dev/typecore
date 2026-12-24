@@ -8,6 +8,7 @@
 //! nodes at most, never of the deck.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use taffy::{
     DetailedGridItemsInfo, Direction, Display, FlexDirection, FlexWrap, GridAutoFlow,
@@ -303,6 +304,22 @@ impl<K: Ord + Clone> Laid<K> {
         y: i64,
         dragged: Option<&K>,
     ) -> Option<Insertion<K>> {
+        self.insertion_where(container, x, y, dragged.as_slice(), |_, _| true)
+    }
+
+    /// [`Laid::insertion`] with all of `dragged` left out and only at a place `open` takes,
+    /// asked with the child before the place and the one after it (`None` at an end of the
+    /// flow): where it does not take the place the point names, the nearest one to the point
+    /// that it does; `None` when it takes none.
+    #[must_use]
+    pub fn insertion_where(
+        &self,
+        container: &K,
+        x: i64,
+        y: i64,
+        dragged: &[&K],
+        open: impl Fn(Option<&K>, Option<&K>) -> bool,
+    ) -> Option<Insertion<K>> {
         let node = self.nodes.get(container)?;
         let (axis, reverse, wraps) = match node.arrangement {
             Arrangement::Flex {
@@ -321,7 +338,7 @@ impl<K: Ord + Clone> Laid<K> {
         let siblings: Vec<(&K, Frame)> = node
             .children
             .iter()
-            .filter(|c| Some(*c) != dragged)
+            .filter(|c| !dragged.contains(c))
             .filter(|c| self.nodes.get(*c).is_some_and(|n| n.in_flow))
             .filter_map(|c| self.frames.get(c).map(|f| (c, *f)))
             .collect();
@@ -335,7 +352,8 @@ impl<K: Ord + Clone> Laid<K> {
             Axis::Column => ((f.y, f.y + f.cy), (f.x, f.x + f.cx)),
         };
         let frames: Vec<Frame> = siblings.iter().map(|(_, f)| *f).collect();
-        let line = lines(&frames, axis, reverse, wraps)
+        let flow = lines(&frames, axis, reverse, wraps);
+        let line = flow
             .iter()
             .min_by_key(|range| {
                 let (lo, hi) = (*range)
@@ -369,54 +387,79 @@ impl<K: Ord + Clone> Laid<K> {
             .clone()
             .find(|&i| past(&siblings[i].1))
             .unwrap_or(line.end);
-        let before = siblings.get(index).map(|(k, _)| (*k).clone());
-        // The line sits between the facing edges of the two neighbours in the line, or at the
-        // edge of the one there is, across the line's extent.
-        let (prev, next) = (
-            (index > line.start).then(|| span(&siblings[index - 1].1)),
-            (index < line.end).then(|| span(&siblings[index].1)),
-        );
-        let facing = |a: (i64, i64), b: (i64, i64)| {
-            if (a.0 + a.1) <= (b.0 + b.1) {
-                (a.1 + b.0) / 2
-            } else {
-                (b.1 + a.0) / 2
-            }
-        };
         let (container_main, container_cross) = span(&box_of);
-        let at = match (prev, next) {
-            (Some(p), Some(n)) => facing(p.0, n.0),
-            (Some(p), None) => {
-                if reverse {
-                    p.0.0
+        // The mark of the place `index` in `line`, along the flow and across it: between the
+        // facing edges of the two neighbours in the line, or at the edge of the one there is,
+        // across the line's extent.
+        let mark = |line: &Range<usize>, index: usize| {
+            let (prev, next) = (
+                (index > line.start).then(|| span(&siblings[index - 1].1)),
+                (index < line.end).then(|| span(&siblings[index].1)),
+            );
+            let facing = |a: (i64, i64), b: (i64, i64)| {
+                if (a.0 + a.1) <= (b.0 + b.1) {
+                    (a.1 + b.0) / 2
                 } else {
-                    p.0.1
+                    (b.1 + a.0) / 2
                 }
-            }
-            (None, Some(n)) => {
-                if reverse {
-                    n.0.1
-                } else {
-                    n.0.0
+            };
+            let at = match (prev, next) {
+                (Some(p), Some(n)) => facing(p.0, n.0),
+                (Some(p), None) => {
+                    if reverse {
+                        p.0.0
+                    } else {
+                        p.0.1
+                    }
                 }
-            }
-            (None, None) => {
-                if reverse {
-                    container_main.1
-                } else {
-                    container_main.0
+                (None, Some(n)) => {
+                    if reverse {
+                        n.0.1
+                    } else {
+                        n.0.0
+                    }
                 }
-            }
+                (None, None) => {
+                    if reverse {
+                        container_main.1
+                    } else {
+                        container_main.0
+                    }
+                }
+            };
+            let across = if line.is_empty() {
+                container_cross
+            } else {
+                line.clone()
+                    .map(|i| span(&siblings[i].1).1)
+                    .fold((i64::MAX, i64::MIN), |(lo, hi), (a, b)| {
+                        (lo.min(a), hi.max(b))
+                    })
+            };
+            (at, across)
         };
-        let across = if line.is_empty() {
-            container_cross
-        } else {
-            line.clone()
-                .map(|i| span(&siblings[i].1).1)
-                .fold((i64::MAX, i64::MIN), |(lo, hi), (a, b)| {
-                    (lo.min(a), hi.max(b))
+        let takes = |index: usize| {
+            let before = index.checked_sub(1).and_then(|i| siblings.get(i));
+            open(
+                before.map(|(k, _)| *k),
+                siblings.get(index).map(|(k, _)| *k),
+            )
+        };
+        let (line, index) = match takes(index) {
+            true => (line, index),
+            false => flow
+                .iter()
+                .flat_map(|line| (line.start..=line.end).map(move |index| (line, index)))
+                .filter(|(_, index)| takes(*index))
+                .min_by_key(|(line, index)| {
+                    let (at, across) = mark(line, *index);
+                    let off = (across.0 - cross).max(cross - across.1).max(0);
+                    (at - main).abs() + off
                 })
+                .map(|(line, index)| (line.clone(), index))?,
         };
+        let before = siblings.get(index).map(|(k, _)| (*k).clone());
+        let (at, across) = mark(&line, index);
         let segment = match axis {
             Axis::Row => ((at, across.0), (at, across.1)),
             Axis::Column => ((across.0, at), (across.1, at)),

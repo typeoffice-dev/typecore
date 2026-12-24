@@ -120,8 +120,7 @@ pub fn array_remove(
 }
 
 /// Moves the element at `from` of the array literal starting at `start` to `to`, its index
-/// once moved. Each element whose place changes is written into the place, so separators,
-/// line breaks and comments between elements stay where they were.
+/// once moved, as [`array_reorder`] writes the new order.
 pub fn array_move(
     path: &str,
     source: &str,
@@ -139,7 +138,33 @@ pub fn array_move(
     let mut order: Vec<usize> = (0..n).collect();
     let moved = order.remove(from);
     order.insert(to, moved);
-    Ok(order
+    Ok(reordered(path, source, &items, &order))
+}
+
+/// Writes the elements of the array literal starting at `start` in `order`, the element now at
+/// `order[i]` at place `i`. Each element whose place changes is written into the place, so
+/// separators, line breaks and comments between elements stay where they were.
+pub fn array_reorder(
+    path: &str,
+    source: &str,
+    start: usize,
+    order: &[usize],
+) -> Result<Vec<Patch>, EditError> {
+    let items = array_items(path, source, start)?;
+    let mut sorted = order.to_vec();
+    sorted.sort_unstable();
+    if !sorted.iter().copied().eq(0..items.len()) {
+        return fail(format!(
+            "{path}: {order:?} is no order of the {} elements of the array at byte {start}",
+            items.len()
+        ));
+    }
+    Ok(reordered(path, source, &items, order))
+}
+
+/// The patches that write each of `items` whose place `order` changes into its new place.
+fn reordered(path: &str, source: &str, items: &[Range<usize>], order: &[usize]) -> Vec<Patch> {
+    order
         .iter()
         .enumerate()
         .filter(|(place, item)| place != *item)
@@ -150,7 +175,7 @@ pub fn array_move(
             );
             Patch::new(path, items[place].clone(), text)
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -233,5 +258,25 @@ mod tests {
         );
         assert!(array_move("a.ts", INLINE, at(INLINE), 0, 3).is_err());
         assert!(array_items("a.ts", "x = [1, , 2];", 4).is_err());
+    }
+
+    #[test]
+    fn elements_take_the_order_given() {
+        let put = |s: &str, order: &[usize]| array_reorder("a.ts", s, at(s), order);
+        assert_eq!(
+            apply(INLINE, &put(INLINE, &[2, 0, 1]).unwrap()),
+            "const xs = [3, 1, 2];"
+        );
+        assert_eq!(
+            apply(LINES, &put(LINES, &[1, 0, 2]).unwrap()),
+            "const items = [\n  { label: \"b\" },\n  { label: \"a\" },\n  { label: \"c\" },\n];\n"
+        );
+        // An element that keeps its place is not written.
+        assert_eq!(put(LINES, &[1, 0, 2]).unwrap().len(), 2);
+        assert!(put(INLINE, &[0, 1, 2]).unwrap().is_empty());
+        // Every element once.
+        for order in [&[0, 1][..], &[0, 1, 1], &[0, 1, 3], &[0, 1, 2, 3]] {
+            assert!(put(INLINE, order).is_err(), "{order:?}");
+        }
     }
 }

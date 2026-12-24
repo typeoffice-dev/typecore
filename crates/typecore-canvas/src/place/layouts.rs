@@ -69,6 +69,15 @@ impl PageLayout {
             .map(|(_, key)| key)
     }
 
+    /// The element or the layout that is the item `index` of the layout at `path` of the page's
+    /// layout tree, counted over the children its flow places; `None` where the page draws
+    /// nothing a person can select.
+    #[must_use]
+    pub fn item_at(&self, path: &[usize], index: usize) -> Option<&NodeKey> {
+        let container = self.laid.nodes.keys().find(|plan| plan.path == path)?;
+        self.elements.get(*self.flow_of(container).get(index)?)
+    }
+
     /// Whether the layout `key` holds items that each state their cell.
     #[must_use]
     pub fn by_cell(&self, key: &NodeKey) -> bool {

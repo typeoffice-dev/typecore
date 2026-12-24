@@ -242,45 +242,24 @@ impl SourceIndex {
         }
         let frame = site.as_ref().map_or(0, |site| site.frame);
         let hops: &[Hop] = site.as_ref().map_or(&[], |site| site.hops.as_slice());
-        // The calls the node's page was built through (a page module's own component) are
-        // outside: a literal inside a function component the node was built in below its page
-        // is shared by every run of that component.
-        let inside = node.call_stack.len() - page.min(node.call_stack.len());
-        let runs =
-            (frame < inside).then(|| self.function_uses(files, tree, &node.call_stack[frame]));
-        let shared_binding = match hops.last() {
-            Some(Hop::Binding { file, range }) => {
-                Some(self.binding_uses(files, file, range.start)).filter(|uses| *uses > 1)
-            }
-            _ => None,
+        let reads = match hops.last() {
+            Some(Hop::Binding { file, range }) => self.binding_uses(files, file, range.start),
+            _ => 1,
         };
-        let in_map = hops.iter().any(|h| matches!(h, Hop::MapItem { .. }));
-        // The element (frame 0) or the call (frame `n`, the call `call_stack[n - 1]`) the
-        // literal reached the node through is written in a `map` callback, and the value
-        // took no item on its way: every item the callback drew shows the one literal.
-        let template = !in_map
-            && node
+        let written = WrittenAt {
+            frame,
+            hops,
+            home: 0,
+            // The element (frame 0) or the call (frame `n`, the call `call_stack[n - 1]`) the
+            // literal reached the node through is written in a `map` callback.
+            in_callback: node
                 .map_items
                 .get(frame)
-                .is_some_and(|items| !items.is_empty());
-        let chip = match (runs, shared_binding) {
-            // A literal in a function component's definition is drawn by every run of it, and
-            // by every item of a `map` the definition writes it in.
-            (Some(_), _) if template => Chip::Shared {
-                uses: self.copies_in_runs(files, tree, node, frame),
-            },
-            (Some(uses), _) => Chip::Shared { uses },
-            (None, _) if in_map => Chip::ListItem,
-            (None, Some(uses)) => Chip::Shared { uses },
-            (None, None) => match template
-                .then(|| self.copies(files, tree, node))
-                .filter(|uses| *uses > 1)
-            {
-                Some(uses) => Chip::Shared { uses },
-                None if frame == 0 => Chip::Set,
-                None => Chip::ThisOnly,
-            },
+                .is_some_and(|items| !items.is_empty()),
+            reads,
+            makes: 1,
         };
+        let chip = self.chip_of(files, tree, node, page, &written);
         let Some(site) = site else {
             return Ok(answer(chip));
         };
@@ -311,6 +290,64 @@ impl SourceIndex {
             variant,
         })
     }
+
+    /// What editing a literal `node` took changes, for where it is written: `page` is how
+    /// many calls the page that holds the node was built through.
+    pub(crate) fn chip_of(
+        &mut self,
+        files: &dyn ModuleText,
+        tree: &Node,
+        node: &Node,
+        page: usize,
+        at: &WrittenAt<'_>,
+    ) -> Chip {
+        // The calls the node's page was built through (a page module's own component) are
+        // outside: a literal inside a function component the node was built in below its page
+        // is shared by every run of that component.
+        let inside = node.call_stack.len() - page.min(node.call_stack.len());
+        let runs = (at.frame < inside)
+            .then(|| self.function_uses(files, tree, &node.call_stack[at.frame]));
+        let in_map = at.hops.iter().any(|h| matches!(h, Hop::MapItem { .. }));
+        // The literal took no item on its way: every item the callback drew shows it.
+        let template = !in_map && at.in_callback;
+        let makes = at.makes.max(1);
+        match (runs, at.reads) {
+            // A literal in a function component's definition is drawn by every run of it, and
+            // by every item of a `map` the definition writes it in.
+            (Some(_), _) if template => Chip::Shared {
+                uses: self
+                    .copies_in_runs(files, tree, node, at.frame)
+                    .div_ceil(makes),
+            },
+            (Some(uses), _) => Chip::Shared { uses },
+            (None, _) if in_map => Chip::ListItem,
+            (None, uses) if uses > 1 => Chip::Shared { uses },
+            (None, _) => match template
+                .then(|| self.copies(files, tree, node).div_ceil(makes))
+                .filter(|uses| *uses > 1)
+            {
+                Some(uses) => Chip::Shared { uses },
+                None if at.frame == at.home => Chip::Set,
+                None => Chip::ThisOnly,
+            },
+        }
+    }
+}
+
+/// Where a literal a node took is written, for the chip that says what editing it changes.
+pub(crate) struct WrittenAt<'a> {
+    /// The call site it is written at, as `LiteralSite::frame` counts them.
+    pub frame: usize,
+    /// What it went through on its way to the node.
+    pub hops: &'a [Hop],
+    /// The call site that counts as the node's own: written there, it is set at the node.
+    pub home: usize,
+    /// Whether it is written in a `map` callback other than one that runs over it.
+    pub in_callback: bool,
+    /// How many places read the binding it was read from last; 1 when read from none.
+    pub reads: usize,
+    /// How many nodes one reading of it makes.
+    pub makes: usize,
 }
 
 /// The value at `path` of `node` where a variant file's entry wrote it on the element itself:

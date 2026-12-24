@@ -42,7 +42,7 @@ pub use canvas::{
     TEXT_ENTRY_LOG,
 };
 pub use composed::ComposeWork;
-pub use drag_tip::{DragTip, TipLabels};
+pub use drag_tip::{DragTip, DropWords, Dropping, TipLabels};
 pub use drawn::{Ahead, CacheWork, DRAWN_LIMIT, PICTURE_BUDGET, PageCache, PageStore};
 pub use edit::{
     Asked, Attach, Cells, ChangedText, Composer, Composition, Drag, Dragged, EditState, Editing,

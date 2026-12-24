@@ -53,9 +53,11 @@ pub enum Place {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
     pub place: Place,
-    /// The container's frame, in page px.
+    /// The container's frame as it is seen ([`PageLayout::drop_area`]), in page px.
     pub container: Rect,
     pub mark: Mark,
+    /// Whether what is dragged stands there already, so that the drop changes nothing.
+    pub stays: bool,
 }
 
 /// The mark drawn where a drop would go, in page px.
@@ -79,6 +81,9 @@ pub struct PageLayout {
     elements: BTreeMap<PlanKey, NodeKey>,
     /// The layouts a person can select ([`PageLayout::with_layouts`]).
     layouts: BTreeMap<NodeKey, KeyedLayout>,
+    /// The nodes made one for each item of a list, by a number their list has of its own
+    /// ([`PageLayout::with_lists`]).
+    lists: BTreeMap<PlanKey, usize>,
     /// The drawn elements whose text the build fits.
     refits: BTreeSet<NodeKey>,
     /// The number of the build it was laid out from, when the caller names it: a drop is
@@ -104,9 +109,20 @@ impl PageLayout {
             plans,
             elements,
             layouts: BTreeMap::new(),
+            lists: BTreeMap::new(),
             refits,
             build: None,
         }
+    }
+
+    /// This layout, with the nodes one piece of source makes several of in the same container
+    /// (one for each item of a list), by a number their list has of its own. Nothing is written
+    /// between two items of a list, so a drop and an arrow key pass over the places between
+    /// them, and an item stays among those of its list.
+    #[must_use]
+    pub fn with_lists(mut self, lists: BTreeMap<PlanKey, usize>) -> Self {
+        self.lists = lists;
+        self
     }
 
     /// This layout, named as laid out from the build numbered `build`.
@@ -225,7 +241,7 @@ impl PageLayout {
         dragged: &[&PlanKey],
     ) -> Option<Drop> {
         let node = self.laid.nodes.get(container)?;
-        let frame = self.frame(container)?;
+        let frame = self.drop_area(container)?;
         let (x, y) = emu(at);
         match node.arrangement {
             Arrangement::Grid { placed: true, .. } => {
@@ -255,7 +271,11 @@ impl PageLayout {
                         })
                     })
                     .cloned();
+                let stands = dragged.first().filter(|d| node.children.contains(**d));
                 Some(Drop {
+                    stays: stands
+                        .and_then(|d| self.laid.frames.get(*d))
+                        .is_some_and(|f| tracks.cell_at(f.x, f.y) == Some((column, row))),
                     mark: Mark::Cells {
                         area: rect(&area),
                         taken: occupant.is_some(),
@@ -270,11 +290,14 @@ impl PageLayout {
                 })
             }
             _ => {
-                let insertion = self
-                    .laid
-                    .insertion(container, x, y, dragged.first().copied())?;
+                let insertion =
+                    self.laid
+                        .insertion_where(container, x, y, dragged, |before, after| {
+                            self.opens(container, dragged, before, after)
+                        })?;
                 let (a, b) = insertion.line;
                 Some(Drop {
+                    stays: self.stand_at(container, dragged, insertion.index),
                     place: Place::Among {
                         container: insertion.container,
                         index: insertion.index,
@@ -308,18 +331,17 @@ impl PageLayout {
         if along != axis {
             return None;
         }
-        let siblings: Vec<&PlanKey> = node
-            .children
-            .iter()
-            .filter(|c| self.laid.nodes.get(*c).is_some_and(|n| n.in_flow))
-            .collect();
+        let siblings = self.flow_of(container);
         let at = siblings.iter().position(|c| *c == plan)?;
         let others: Vec<&PlanKey> = siblings.into_iter().filter(|c| *c != plan).collect();
-        let index = match forward != reverse {
-            true if at < others.len() => at + 1,
-            false if at > 0 => at - 1,
-            _ => return None,
+        let open = |index: &usize| {
+            let before = index.checked_sub(1).and_then(|i| others.get(i)).copied();
+            self.opens(container, &[plan], before, others.get(*index).copied())
         };
+        let index = match forward != reverse {
+            true => (at + 1..=others.len()).find(open),
+            false => (0..at).rev().find(open),
+        }?;
         Some(Place::Among {
             container: container.clone(),
             index,
@@ -375,6 +397,58 @@ impl PageLayout {
             return None;
         };
         Some(now.clone())
+    }
+
+    /// The children of `container` its flow places, in the order they are written.
+    fn flow_of(&self, container: &PlanKey) -> Vec<&PlanKey> {
+        self.laid.nodes.get(container).map_or(Vec::new(), |n| {
+            n.children
+                .iter()
+                .filter(|c| self.laid.nodes.get(*c).is_some_and(|n| n.in_flow))
+                .collect()
+        })
+    }
+
+    /// Whether the nodes `dragged` can be written in `container` between its children `before`
+    /// and `after` (`None` at an end): an item of a list beside another item of the list, and
+    /// anything else where the two are not items of one list.
+    fn opens(
+        &self,
+        container: &PlanKey,
+        dragged: &[&PlanKey],
+        before: Option<&PlanKey>,
+        after: Option<&PlanKey>,
+    ) -> bool {
+        let list = |k: Option<&PlanKey>| k.and_then(|k| self.lists.get(k));
+        let (before, after) = (list(before), list(after));
+        let inside = before.filter(|_| before == after);
+        dragged
+            .iter()
+            .map(|d| {
+                // An item is held by its list where other items of the list stand.
+                self.lists.get(*d).filter(|own| {
+                    self.flow_of(container)
+                        .iter()
+                        .any(|c| !dragged.contains(c) && self.lists.get(*c) == Some(*own))
+                })
+            })
+            .chain(dragged.is_empty().then_some(None))
+            .all(|own| match own {
+                Some(own) => before == Some(own) || after == Some(own),
+                None => inside.is_none(),
+            })
+    }
+
+    /// Whether putting the nodes `dragged` at `index` among the other children of `container`
+    /// leaves every child where it stands.
+    fn stand_at(&self, container: &PlanKey, dragged: &[&PlanKey], index: usize) -> bool {
+        let flow = self.flow_of(container);
+        let first = flow.iter().position(|c| dragged.contains(c));
+        first == Some(index)
+            && flow[index..]
+                .iter()
+                .take(dragged.len())
+                .all(|c| dragged.contains(c))
     }
 
     /// Whether `container` lays out an in-flow child other than the dragged nodes.

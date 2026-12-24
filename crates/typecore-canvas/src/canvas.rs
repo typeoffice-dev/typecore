@@ -22,7 +22,7 @@ use typecore_raster::ImageCache;
 
 use crate::ahead::Source;
 use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
-use crate::drag_tip::{self, TipLabels};
+use crate::drag_tip::{self, DropWords, Dropping, TipLabels};
 use crate::drawn::PageStore;
 use crate::drawn::{Ahead, picture_scale, pixels};
 use crate::edit::{Asked, Drag, Dragged, EditState, Intent, Trigger, Words, box_of, top_level};
@@ -227,6 +227,9 @@ pub struct CanvasOutput {
     pub response: Response,
     /// What edit mode asks the owner of the deck to do, in the order it was asked.
     pub intents: Vec<Intent>,
+    /// Whether an arrow key asked for one of them: a layout item another place in its layout's
+    /// order, where the key moves any other element.
+    pub stepped: bool,
     /// The element under the pointer: in view mode the one whose box is smallest around it,
     /// in edit mode the one the hit rule picks.
     pub hovered: Option<NodeKey>,
@@ -301,8 +304,12 @@ pub struct Overlay {
     pub sites: Vec<Pos2>,
     /// The frame of the layout container a drop would go into.
     pub container: Option<Rect>,
-    /// The insertion line where a drop among the container's children would go.
+    /// The insertion line where a drop among the container's children would go; none where
+    /// they stand as they are after it.
     pub insertion: Option<[Pos2; 2]>,
+    /// Where the items of a layout stand that a drag moves: their boxes, which the layout
+    /// keeps until the drop.
+    pub origins: Vec<[Pos2; 4]>,
     /// The grid cells a drop would take, and whether another item is there.
     pub cells: Option<(Rect, bool)>,
     /// The outline an adjust drag would leave, path by path, and whether each path closes.
@@ -357,6 +364,7 @@ impl Overlay {
             Some(Dragged::Place { maps, drop }) => {
                 overlay.container = Some(t.rect_to_screen(drop.container));
                 match drop.mark {
+                    Mark::Line(_) if drop.stays => {}
                     Mark::Line([a, b]) => overlay.insertion = Some([screen(a), screen(b)]),
                     Mark::Cells { area, taken } => {
                         overlay.cells = Some((t.rect_to_screen(area), taken));
@@ -444,6 +452,13 @@ impl Overlay {
             .iter()
             .filter_map(|(key, m)| ghost(box_of(boxes, key)?, *m, bounds, t))
             .collect();
+        if let (Some(Drag::Move { .. }), Some(layout)) = (&edit.drag, slide.layout()) {
+            overlay.origins = maps
+                .iter()
+                .filter(|(key, _)| layout.container_of(key).is_some())
+                .filter_map(|(key, _)| Some(quad(slide, key)?.map(screen)))
+                .collect();
+        }
         overlay.linked = linked_marks::marks(edit, slide, &screen);
         overlay.changed = linked_marks::changed(edit, slide, &screen);
         if let Some(w) = words
@@ -525,6 +540,9 @@ impl Overlay {
         for r in &self.off_slide {
             painter.extend(dashed(&r_corners(*r), Stroke::new(style.stroke, grey)));
         }
+        for q in &self.origins {
+            painter.extend(dashed(q, Stroke::new(style.frame_stroke, grey)));
+        }
         if let Some(texture) = picture {
             // The slide's picture as last drawn, a little see-through, so the element left
             // behind shows under it.
@@ -589,7 +607,12 @@ impl Overlay {
             );
         }
         if let Some(r) = self.container {
-            painter.rect_stroke(r, 0.0, line, StrokeKind::Inside);
+            painter.rect_stroke(
+                r,
+                0.0,
+                Stroke::new(style.frame_stroke, style.layout),
+                StrokeKind::Middle,
+            );
         }
         if let Some([a, b]) = self.insertion {
             painter.line_segment([a, b], Stroke::new(style.strong_stroke, accent));
@@ -738,6 +761,7 @@ where
     fit_margin: f32,
     shadow: Option<Shadow>,
     layout: Option<&'a PageLayout>,
+    drop_words: Option<&'a dyn DropWords>,
     /// The number of the build the page is drawn from, when the caller names it.
     build: Option<u64>,
     scene: Option<&'a dyn Scene<P, C>>,
@@ -769,6 +793,7 @@ where
             fit_margin: 0.0,
             shadow: None,
             layout: None,
+            drop_words: None,
             build: None,
             scene: None,
             label: None,
@@ -843,6 +868,13 @@ where
     #[must_use]
     pub fn layout(mut self, layout: &'a PageLayout) -> Self {
         self.layout = Some(layout);
+        self
+    }
+
+    /// The words of the tip a drop in a layout shows beside the pointer; no tip without them.
+    #[must_use]
+    pub fn drop_words(mut self, words: &'a dyn DropWords) -> Self {
+        self.drop_words = Some(words);
         self
     }
 
@@ -1062,6 +1094,7 @@ where
         let mut out = CanvasOutput {
             response,
             intents: Vec::new(),
+            stepped: false,
             hovered: None,
             transform: None,
             page: None,
@@ -1407,7 +1440,12 @@ where
             ui.memory_mut(|m| m.set_focus_lock_filter(out.response.id, filter));
             state.edit.nudge.at(zoomed, ui.input(|i| i.time));
             let events = ui.input(|i| i.filtered_events(&filter));
-            match self.read_keys(state, (&base, asked), events, &mut out.intents) {
+            let from = out.intents.len();
+            let read = self.read_keys(state, (&base, asked), events, &mut out.intents);
+            out.stepped = out.intents[from..]
+                .iter()
+                .any(|intent| matches!(intent, Intent::Place { .. }));
+            match read {
                 Ok(owners) => out.owner_key = owners,
                 Err(e) => {
                     out.error = Some(e);
@@ -1517,14 +1555,29 @@ where
                 &state.overlay_style,
             );
             if let Some(p) = at {
-                let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
-                view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
-                let tip = state.tip_labels.as_ref().and_then(|labels| {
-                    let tip = state.edit.drag_tip(&slide, t.to_page(p), modifiers)?;
-                    Some((tip, labels))
-                });
-                if let Some((tip, labels)) = tip {
-                    drag_tip::paint(&painter, p, &tip, labels, &state.overlay_style);
+                // A layout decides where what is dropped in it stands: no smart guide pulls it,
+                // and its left and top say nothing.
+                if let Some(Dragged::Place { drop, .. }) = &dragged {
+                    let keys: &[NodeKey] = match &state.edit.drag {
+                        Some(Drag::Move { keys, .. }) => keys,
+                        _ => &[],
+                    };
+                    let words = self
+                        .drop_words
+                        .and_then(|words| words.tip(Dropping { keys, drop }));
+                    if let Some(words) = words {
+                        drag_tip::paint_words(&painter, p, words, &state.overlay_style);
+                    }
+                } else {
+                    let lines = state.edit.smart_lines(&slide, t.to_page(p), modifiers);
+                    view_lines::paint_smart(&painter, &t, &lines, &state.overlay_style);
+                    let tip = state.tip_labels.as_ref().and_then(|labels| {
+                        let tip = state.edit.drag_tip(&slide, t.to_page(p), modifiers)?;
+                        Some((tip, labels))
+                    });
+                    if let Some((tip, labels)) = tip {
+                        drag_tip::paint(&painter, p, &tip, labels, &state.overlay_style);
+                    }
                 }
             }
         }

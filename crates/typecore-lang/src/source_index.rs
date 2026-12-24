@@ -43,6 +43,7 @@
 //! around it; dropped with the index, and an update with no change set drops everything.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use typecore_author::edit::{
     Occurrence, OccurrenceKind, exported_at, imported_specifiers, references_among,
@@ -121,28 +122,81 @@ struct Modules {
 
 #[derive(Debug, Default)]
 struct Binding {
-    /// The uses in each module that reads the binding, its own module included.
-    uses: BTreeMap<String, usize>,
-    /// The uses of every module together.
-    total: usize,
+    /// The reads in each module that reads the binding, its own module included.
+    reads: BTreeMap<String, Reads>,
+    /// The reads of every module together.
+    total: Reads,
 }
 
 impl Binding {
-    fn new(uses: BTreeMap<String, usize>) -> Self {
+    fn new(reads: BTreeMap<String, Reads>) -> Self {
         Binding {
-            total: uses.values().sum(),
-            uses,
+            total: Reads::sum(reads.values()),
+            reads,
         }
     }
 
-    /// Puts `count` uses in the module `path`, none taking its entry out.
-    fn set(&mut self, path: String, count: usize) {
-        let before = match count {
-            0 => self.uses.remove(&path),
-            _ => self.uses.insert(path, count),
+    /// Puts `read` in the module `path`, none taking its entry out.
+    fn set(&mut self, path: String, read: Reads) {
+        let before = match read.all {
+            0 => self.reads.remove(&path),
+            _ => self.reads.insert(path, read),
+        }
+        .unwrap_or_default();
+        self.total = Reads {
+            all: self.total.all + read.all - before.all,
+            lengths: self.total.lengths + read.lengths - before.lengths,
         };
-        self.total = self.total + count - before.unwrap_or(0);
     }
+}
+
+/// How many places read a binding.
+#[derive(Debug, Clone, Copy, Default)]
+struct Reads {
+    all: usize,
+    /// Of them, those that read how many items an array holds and nothing else of it
+    /// (`items.length`).
+    lengths: usize,
+}
+
+impl Reads {
+    fn sum<'a>(reads: impl Iterator<Item = &'a Reads>) -> Reads {
+        reads.fold(Reads::default(), |sum, r| Reads {
+            all: sum.all + r.all,
+            lengths: sum.lengths + r.lengths,
+        })
+    }
+
+    /// The reads among `found`, by the module they stand in.
+    fn by_module(files: &dyn ModuleText, found: &[Occurrence]) -> BTreeMap<String, Reads> {
+        let mut by_module: BTreeMap<String, Vec<&Occurrence>> = BTreeMap::new();
+        for o in found.iter().filter(|o| o.kind == OccurrenceKind::Reference) {
+            by_module.entry(o.file.clone()).or_default().push(o);
+        }
+        by_module
+            .into_iter()
+            .map(|(file, read)| {
+                let text = files.text(&file).unwrap_or_default();
+                let lengths = read.iter().filter(|o| reads_length(&text, &o.range));
+                let reads = Reads {
+                    all: read.len(),
+                    lengths: lengths.count(),
+                };
+                (file, reads)
+            })
+            .collect()
+    }
+}
+
+/// Whether the name written at `range` of `text` is read for the number of its items alone:
+/// `items.length`.
+fn reads_length(text: &str, range: &Range<usize>) -> bool {
+    let named = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.get(range.end..)
+        .map(str::trim_start)
+        .and_then(|after| after.strip_prefix("?.").or_else(|| after.strip_prefix('.')))
+        .and_then(|member| member.trim_start().strip_prefix("length"))
+        .is_some_and(|rest| !rest.starts_with(named))
 }
 
 #[derive(Debug)]
@@ -371,6 +425,17 @@ impl SourceIndex {
     /// binding is found from `file` and the modules it imports from; the uses of an exported
     /// binding are counted once over the modules that import its module and kept.
     pub fn binding_uses(&mut self, files: &dyn ModuleText, file: &str, start: usize) -> usize {
+        self.binding_reads(files, file, start).all
+    }
+
+    /// [`binding_uses`](Self::binding_uses) of a binding that holds an array, for its items: a
+    /// place that reads how many there are and nothing else (`items.length`) is no use.
+    pub fn array_uses(&mut self, files: &dyn ModuleText, file: &str, start: usize) -> usize {
+        let reads = self.binding_reads(files, file, start);
+        reads.all - reads.lengths
+    }
+
+    fn binding_reads(&mut self, files: &dyn ModuleText, file: &str, start: usize) -> Reads {
         // The module and the modules it imports from, read from its own text.
         let exists = |p: &str| is_module(p) && files.text(p).is_some();
         let mut probe: BTreeSet<String> = BTreeSet::from([file.to_string()]);
@@ -384,21 +449,15 @@ impl SourceIndex {
             );
         }
         let Some(found) = self.occurrences(files, &probe, file, start) else {
-            return 0;
+            return Reads::default();
         };
         let declared = found
             .iter()
             .find(|o| o.kind == OccurrenceKind::Declaration)
             .map(|o| (o.file.clone(), o.range.clone()));
-        let read_by = |found: &[Occurrence]| -> BTreeMap<String, usize> {
-            let mut uses = BTreeMap::new();
-            for o in found.iter().filter(|o| o.kind == OccurrenceKind::Reference) {
-                *uses.entry(o.file.clone()).or_insert(0) += 1;
-            }
-            uses
-        };
+        let all = |found: &[Occurrence]| Reads::sum(Reads::by_module(files, found).values());
         let Some((home, at)) = declared else {
-            return read_by(&found).values().sum();
+            return all(&found);
         };
         // A binding its module does not export under its own name is read in that module
         // alone, which the probe read.
@@ -407,10 +466,10 @@ impl SourceIndex {
             (exported_at(&home, &text, &name).ok() == Some(at.start)).then_some(name)
         });
         let Some(name) = name else {
-            return read_by(&found).values().sum();
+            return all(&found);
         };
         if self.modules(files).importing(&home).next().is_none() {
-            return read_by(&found).values().sum();
+            return all(&found);
         }
         let k = (home.clone(), name);
         if let Some(b) = self.bindings.get(&k) {
@@ -422,7 +481,7 @@ impl SourceIndex {
         let found = self
             .occurrences(files, &among, file, start)
             .unwrap_or_default();
-        let binding = Binding::new(read_by(&found));
+        let binding = Binding::new(Reads::by_module(files, &found));
         let total = binding.total;
         self.bindings.insert(k, binding);
         total
@@ -467,7 +526,7 @@ impl SourceIndex {
                 .filter(|m| {
                     *m == home
                         || importing.iter().any(|by| by.contains(*m))
-                        || binding.is_some_and(|b| b.uses.contains_key(*m))
+                        || binding.is_some_and(|b| b.reads.contains_key(*m))
                 })
                 .cloned()
                 .collect();
@@ -483,20 +542,15 @@ impl SourceIndex {
             };
             for m in touched {
                 let among = BTreeSet::from([home.clone(), m.clone()]);
-                let count = if files.text(&m).is_some() {
+                let read = if files.text(&m).is_some() {
                     self.occurrences(files, &among, home, at)
-                        .map(|found| {
-                            found
-                                .iter()
-                                .filter(|o| o.kind == OccurrenceKind::Reference && o.file == m)
-                                .count()
-                        })
-                        .unwrap_or(0)
+                        .and_then(|found| Reads::by_module(files, &found).remove(&m))
+                        .unwrap_or_default()
                 } else {
-                    0
+                    Reads::default()
                 };
                 if let Some(b) = self.bindings.get_mut(&k) {
-                    b.set(m, count);
+                    b.set(m, read);
                 }
             }
         }

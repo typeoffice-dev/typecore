@@ -2,14 +2,18 @@
 //! where it stands (「왼쪽」 · 「위쪽」), how large it is (「너비」 · 「높이」), or its angle. PowerPoint
 //! 16.114 draws it so (measured): a dark box with a lighter edge, values with two decimals in
 //! the ruler's unit, the angle with one, the box 14.5 screen points right of the pointer and
-//! 15 below it (the angle's 15 above). Its words are the owner's ([`TipLabels`]); it costs one
-//! box a frame, however large the document.
+//! 15 below it (the angle's 15 above). A drop in a layout, whose place the layout decides, says
+//! in the same box what the drop does. The words are the owner's ([`TipLabels`],
+//! [`DropWords`]); the tip costs one box a frame, however large the document.
 
 use egui::{
     Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shadow, Stroke, StrokeKind, Vec2, pos2,
     vec2,
 };
 
+use typecore_draw::NodeKey;
+
+use crate::place::Drop;
 use crate::style::OverlayStyle;
 
 /// What the tip shows, in page px and degrees.
@@ -33,6 +37,20 @@ pub struct TipLabels {
     pub height: String,
     pub symbol: String,
     pub per_px: f64,
+}
+
+/// What a drag held over a layout would do on release, for its owner to put in words.
+#[derive(Clone, Copy, Debug)]
+pub struct Dropping<'a> {
+    /// The elements carried; none for something being inserted.
+    pub keys: &'a [NodeKey],
+    pub drop: &'a Drop,
+}
+
+/// The words of a drop in a layout, which the owner of the canvas gives in the app's language.
+pub trait DropWords {
+    /// What the tip beside the pointer says of `dropping`; none for no tip.
+    fn tip(&self, dropping: Dropping<'_>) -> Option<String>;
 }
 
 /// Where the tip's box stands from the pointer, in screen points (measured).
@@ -72,14 +90,28 @@ pub fn paint(
     labels: &TipLabels,
     style: &OverlayStyle,
 ) {
-    let text = tip.lines(labels).join("\n");
-    let galley = painter.layout_no_wrap(text, FontId::proportional(FONT), style.tip_text);
-    let size = galley.size() + PADDING * 2.0;
     let offset = match tip {
         DragTip::Angle(_) => ABOVE,
         _ => BELOW,
     };
-    let rect = Rect::from_min_size(pointer + offset, size);
+    paint_box(
+        painter,
+        pointer + offset,
+        tip.lines(labels).join("\n"),
+        style,
+    );
+}
+
+/// Draws the words `text` of a drop beside the pointer at `pointer`.
+pub(crate) fn paint_words(painter: &Painter, pointer: Pos2, text: String, style: &OverlayStyle) {
+    paint_box(painter, pointer + BELOW, text, style);
+}
+
+/// The tip's box, its top left at `at`, and its words.
+fn paint_box(painter: &Painter, at: Pos2, text: String, style: &OverlayStyle) {
+    let galley = painter.layout_no_wrap(text, FontId::proportional(FONT), style.tip_text);
+    let size = galley.size() + PADDING * 2.0;
+    let rect = Rect::from_min_size(at, size);
     painter.add(
         Shadow {
             offset: [0, 2],

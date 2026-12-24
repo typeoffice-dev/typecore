@@ -10,14 +10,21 @@
 
 use std::collections::BTreeSet;
 
-use typecore_doc::DocError;
-use typecore_lang::{SourceIndexHeld, SourceIndexWork, ValueSource};
-use typecore_registry::Shared;
+use typecore_doc::{DocError, Sources};
+use typecore_lang::{ListSource, SourceIndex, SourceIndexHeld, SourceIndexWork, ValueSource};
+use typecore_registry::{Node, Shared};
 #[cfg(doc)]
 use typecore_script::Renewed;
 
 use super::Session;
 use crate::ValueSourceError;
+
+/// What a query reads: the value index, the files held and the tree they evaluate to.
+struct Indexed<'a> {
+    index: &'a mut SourceIndex,
+    files: &'a Sources,
+    tree: &'a Node,
+}
 
 impl Session {
     /// Where the value at `path` (the prop's name, then object keys and list indexes, or
@@ -39,16 +46,30 @@ impl Session {
         element: &str,
         path: &[String],
     ) -> Result<ValueSource, ValueSourceError> {
-        if !self.variant.is_default() {
-            return Err(ValueSourceError::Variant);
-        }
-        let tree = match &self.problem {
-            None | Some(DocError::Model(_)) => self.memo.evaluated(),
-            Some(_) => None,
-        }
-        .ok_or(ValueSourceError::Unevaluated)?;
-        self.source_index
-            .value_source(&self.files, &tree.root, element, path)
+        let Indexed { index, files, tree } = self.indexed()?;
+        index
+            .value_source(files, tree, element, path)
+            .map_err(ValueSourceError::Query)
+    }
+
+    /// The list the innermost `map` callback at site `site` of the element at element path
+    /// `element` ran over (site 0 is the element, `n` the `n`th component call around it,
+    /// innermost first), and the chip that says what editing the list changes:
+    /// `SourceIndex::list_source` of the tree and the index [`Session::value_source`] reads.
+    /// None for a list no array of the document writes.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Session::value_source`], and [`ValueSourceError::Query`] where no `map`
+    /// callback runs around the site.
+    pub fn list_source(
+        &mut self,
+        element: &str,
+        site: usize,
+    ) -> Result<Option<ListSource>, ValueSourceError> {
+        let Indexed { index, files, tree } = self.indexed()?;
+        index
+            .list_source(files, tree, element, site)
             .map_err(ValueSourceError::Query)
     }
 
@@ -58,16 +79,25 @@ impl Session {
     /// piece and not the document. None where no tree stands for the files held, in a document
     /// variant other than the default, and for a path that names no node.
     pub fn evaluated_node(&mut self, element: &str) -> Option<Shared> {
+        let Indexed { index, files, tree } = self.indexed().ok()?;
+        index.locate(files, tree, element).map(|(node, _)| node)
+    }
+
+    /// The value index with the tree it answers for.
+    fn indexed(&mut self) -> Result<Indexed<'_>, ValueSourceError> {
         if !self.variant.is_default() {
-            return None;
+            return Err(ValueSourceError::Variant);
         }
         let tree = match &self.problem {
             None | Some(DocError::Model(_)) => self.memo.evaluated(),
             Some(_) => None,
-        }?;
-        self.source_index
-            .locate(&self.files, &tree.root, element)
-            .map(|(node, _)| node)
+        }
+        .ok_or(ValueSourceError::Unevaluated)?;
+        Ok(Indexed {
+            index: &mut self.source_index,
+            files: &self.files,
+            tree: &tree.root,
+        })
     }
 
     /// The document modules whose sources import the module at `path`
