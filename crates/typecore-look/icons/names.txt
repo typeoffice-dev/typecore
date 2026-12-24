@@ -204,3 +204,4 @@ braces
 braces_variable
 calendar
 number_symbol
+text_grammar_settings
