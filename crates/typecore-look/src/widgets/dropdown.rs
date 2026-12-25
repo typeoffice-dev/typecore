@@ -265,7 +265,11 @@ impl<'a, T: Clone> Dropdown<'a, T> {
         let label = format!("{}: {value}", self.name.as_str());
         let enabled = self.enabled;
         response.widget_info(move || WidgetInfo::labeled(Role::ComboBox, enabled, label.clone()));
-        let picked = pick(&self, &response, width);
+        let chosen = (!self.none).then_some(self.chosen);
+        let picked = ValueList::new(self.look, &self.options, chosen, width)
+            .divided(&self.headings, &self.lines)
+            .toggles(&self.toggles)
+            .show(&response);
         // Whether the list is open as this frame leaves it: a press this frame opened or
         // closed it.
         let open = Popup::is_id_open(ui.ctx(), list);
@@ -280,40 +284,91 @@ impl<'a, T: Clone> Dropdown<'a, T> {
     }
 }
 
-/// The list under `response` while it is open, and the value pressed in it.
-fn pick<T: Clone>(dropdown: &Dropdown<'_, T>, response: &Response, width: f32) -> Option<T> {
-    let mut picked = None;
-    // A press in the list closes it only on an option (each pick closes it): a heading pressed
-    // leaves it open.
-    Popup::menu(response)
-        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
-        .frame(menu_frame(MenuKind::Light, colors_of(&response.ctx)))
-        .gap(LIST_GAP)
-        .width(width)
-        .show(|ui| {
-            // Rows stand one under the next with no gap, as the mockup's `.vw-ddm` draws them.
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // As wide as the box, less the list's border.
-            ui.set_min_width(width - 2.0 * LINE_WIDTH);
-            for (index, (value, name)) in dropdown.options.iter().enumerate() {
-                if dropdown.lines.contains(&index) {
-                    menu_separator(ui, MenuKind::Light);
+/// The list of values a pressed control opens under itself: the light menu, one row a value, the
+/// chosen one in bold with a check mark. A [`Dropdown`] opens one; so does a value drawn another
+/// way, as a chip that says what it is.
+#[derive(Debug)]
+pub struct ValueList<'a, T> {
+    look: &'a Look,
+    options: &'a [(T, ScreenText)],
+    /// The index of the value chosen; none when it is none of the values.
+    chosen: Option<usize>,
+    headings: &'a [(usize, ScreenText)],
+    lines: &'a [usize],
+    toggles: &'a [ToggleOption],
+    /// How wide the list is at least.
+    width: f32,
+}
+
+impl<'a, T: Clone> ValueList<'a, T> {
+    /// The list of `options`, the one at `chosen` checked, at least `width` wide.
+    #[must_use]
+    pub fn new(
+        look: &'a Look,
+        options: &'a [(T, ScreenText)],
+        chosen: Option<usize>,
+        width: f32,
+    ) -> Self {
+        ValueList {
+            look,
+            options,
+            chosen,
+            headings: &[],
+            lines: &[],
+            toggles: &[],
+            width,
+        }
+    }
+
+    /// Writes `headings` over the values at their indices and draws a line over those at `lines`.
+    fn divided(mut self, headings: &'a [(usize, ScreenText)], lines: &'a [usize]) -> Self {
+        self.headings = headings;
+        self.lines = lines;
+        self
+    }
+
+    /// Makes the values `toggles` names turn something on or off.
+    fn toggles(mut self, toggles: &'a [ToggleOption]) -> Self {
+        self.toggles = toggles;
+        self
+    }
+
+    /// Draws the list under `response` while it is open, and answers the value pressed in it. A
+    /// press on `response` opens and closes it.
+    pub fn show(self, response: &Response) -> Option<T> {
+        let mut picked = None;
+        // A press in the list closes it only on an option (each pick closes it): a heading
+        // pressed leaves it open.
+        Popup::menu(response)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .frame(menu_frame(MenuKind::Light, colors_of(&response.ctx)))
+            .gap(LIST_GAP)
+            .width(self.width)
+            .show(|ui| {
+                // Rows stand one under the next with no gap, as the mockup's `.vw-ddm` draws them.
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // As wide as asked for, less the list's border.
+                ui.set_min_width(self.width - 2.0 * LINE_WIDTH);
+                for (index, (value, name)) in self.options.iter().enumerate() {
+                    if self.lines.contains(&index) {
+                        menu_separator(ui, MenuKind::Light);
+                    }
+                    for (_, heading) in self.headings.iter().filter(|(at, _)| *at == index) {
+                        menu_heading(ui, MenuKind::Light, heading);
+                    }
+                    let row = MenuItem::new(self.look, MenuKind::Light, name.clone());
+                    let row = match self.toggles.iter().find(|t| t.at == index) {
+                        Some(toggle) => row.toggled(toggle.on).enabled(toggle.enabled),
+                        None => row.checked(self.chosen == Some(index)),
+                    };
+                    if ui.add(row).clicked() {
+                        picked = Some(value.clone());
+                        // A pick closes the list however it was made: a screen reader's press is
+                        // not a pointer click the list closes on by itself.
+                        ui.close();
+                    }
                 }
-                for (_, heading) in dropdown.headings.iter().filter(|(at, _)| *at == index) {
-                    menu_heading(ui, MenuKind::Light, heading);
-                }
-                let row = MenuItem::new(dropdown.look, MenuKind::Light, name.clone());
-                let row = match dropdown.toggles.iter().find(|t| t.at == index) {
-                    Some(toggle) => row.toggled(toggle.on).enabled(toggle.enabled),
-                    None => row.checked(!dropdown.none && index == dropdown.chosen),
-                };
-                if ui.add(row).clicked() {
-                    picked = Some(value.clone());
-                    // A pick closes the list however it was made: a screen reader's press is
-                    // not a pointer click the list closes on by itself.
-                    ui.close();
-                }
-            }
-        });
-    picked
+            });
+        picked
+    }
 }
