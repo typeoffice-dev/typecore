@@ -71,7 +71,7 @@ pub use placed::{DiagnosticPlace, ElementDescription, PlacedDiagnostic};
 pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
 pub use same::{Difference, FieldPath, Tier, ValueOrigin};
 #[cfg(any(unix, windows))]
-pub use shared_folder::{SharedEntries, SharedFolder};
+pub use shared_folder::{SharedEntries, SharedFolder, SharedWrite};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};

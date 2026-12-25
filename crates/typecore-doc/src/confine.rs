@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 use std::collections::hash_map::RandomState;
 use std::env::current_dir;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher as _, Hasher as _};
 use std::io::{self, Write as _};
@@ -274,10 +274,7 @@ fn create_beside(target: &Path) -> io::Result<(PathBuf, File)> {
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a file needs a name"))?;
     for _ in 0..16 {
-        let mut temporary = OsString::from(".");
-        temporary.push(name);
-        temporary.push(format!(".{:016x}.tmp", random()));
-        let temporary = target.with_file_name(temporary);
+        let temporary = target.with_file_name(temporary_name(name));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -292,6 +289,14 @@ fn create_beside(target: &Path) -> io::Result<(PathBuf, File)> {
         io::ErrorKind::AlreadyExists,
         format!("no free temporary name beside {}", target.display()),
     ))
+}
+
+/// A name no file has yet, for one that is written before it takes the name `name`.
+pub(crate) fn temporary_name(name: &OsStr) -> OsString {
+    let mut temporary = OsString::from(".");
+    temporary.push(name);
+    temporary.push(format!(".{:016x}.tmp", random()));
+    temporary
 }
 
 /// 64 random bits from the standard library's per-process random hash keys and the clock.
