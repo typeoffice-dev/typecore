@@ -65,7 +65,7 @@ pub use place::{Drop, LEAVE_REACH, Mark, PageLayout, Place};
 pub use reading::Reading;
 pub use scene::{Prepared, Scene};
 pub use style::{HandleShape, OverlayStyle};
-pub use surface::{PageId, Surface};
+pub use surface::{PageId, SHOWN_OTHERWISE, Surface, build_key};
 pub use transform::{Arrangement, PageBox, PageTransform, ZOOM_STEPS, Zoom};
 pub use unshown::{UnshownMark, UnshownStyle};
 pub use view_lines::{Guide, MIN_GAP, ViewLines, gridline_step};

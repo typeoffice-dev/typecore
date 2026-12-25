@@ -26,6 +26,21 @@ impl From<&str> for PageId {
     }
 }
 
+/// Where the mark of a page shown otherwise than the build has it begins in its key. Such a page (a
+/// slide without the ink that is replayed over it) goes under the key of the build's page, this
+/// character and a mark of its own: what is drawn of it is not taken for the build's page, stands
+/// in for it while that is drawn and the other way round, and goes when the build changes it. A
+/// canvas that shows it on the drawing threads names what they draw it from
+/// ([`Canvas::ahead_from`](crate::Canvas::ahead_from)).
+pub const SHOWN_OTHERWISE: char = '\0';
+
+/// The key of the build's page `key` names, its own or the one it shows otherwise.
+#[must_use]
+pub fn build_key(key: &str) -> &str {
+    key.split_once(SHOWN_OTHERWISE)
+        .map_or(key, |(page, _)| page)
+}
+
 /// What a product lays out for the canvas.
 pub trait Surface {
     /// How many pages there are.

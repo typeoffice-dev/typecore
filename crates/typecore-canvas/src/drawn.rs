@@ -49,7 +49,7 @@ use crate::ahead::{Drawers, Job, Landed, Request, Source, draw_job};
 use crate::error::CanvasError;
 use crate::host_pixels::{Answer, HostPixels, Pixels, Wanted, pixel_size};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
-use crate::surface::{PageId, Surface};
+use crate::surface::{PageId, Surface, build_key};
 use crate::unshown;
 use typecore_registry::part::PartChanges;
 
@@ -353,7 +353,9 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         &self.ahead.images
     }
 
-    /// Drops what the canvas keeps of the pages `changes` names, or of every page.
+    /// Drops what the canvas keeps of the pages `changes` names, or of every page, the ones shown
+    /// otherwise than the build has them ([`SHOWN_OTHERWISE`](crate::surface::SHOWN_OTHERWISE))
+    /// with the build's.
     /// The pictures of those pages stay, out of date, to stand in for their new ones
     /// ([`PageCache::picture_ahead_by`]); none of them is shown as drawn again.
     pub fn invalidate(&mut self, changes: &PartChanges) {
@@ -373,24 +375,21 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                 p.stale = true;
             }
         } else {
-            self.drawn
-                .retain(|key, _| !changes.contains(D::KIND, &key.0));
-            self.sizes
-                .retain(|key, _| !changes.contains(D::KIND, &key.0));
+            let changed = |key: &str| changes.contains(D::KIND, build_key(key));
+            self.drawn.retain(|key, _| !changed(&key.0));
+            self.sizes.retain(|key, _| !changed(&key.0));
             let before = self.fonts.len();
-            self.fonts
-                .retain(|key, _| !changes.contains(D::KIND, &key.0));
+            self.fonts.retain(|key, _| !changed(&key.0));
             if self.fonts.len() != before {
                 self.fonts_changes += 1;
             }
-            self.failed
-                .retain(|(key, _), _| !changes.contains(D::KIND, key));
+            self.failed.retain(|(key, _), _| !changed(key));
             for key in changes.keys(D::KIND) {
                 self.dropped.insert(key.to_owned(), self.drops);
             }
             self.prune_dropped();
             for ((key, _, _), p) in &mut self.pictures {
-                if changes.contains(D::KIND, key) {
+                if changed(key) {
                     p.stale = true;
                 }
             }
@@ -420,6 +419,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             .chain(self.failed.keys().map(|(key, _)| key.as_str()))
             .chain(self.ahead.in_flight.iter().map(|job| job.key.as_str()))
             .chain(self.ahead.wanted.iter().map(|request| request.key.as_str()))
+            .map(build_key)
             .collect();
         self.dropped.retain(|key, _| held.contains(key.as_str()));
     }
@@ -522,12 +522,20 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             keep,
             need,
         });
-        // The largest picture of the page kept stands in, an up-to-date one before any.
+        // The largest picture of the page kept stands in, an up-to-date one before any; where the
+        // page has none, the one used last of the pictures as large of the same page of the build
+        // shown otherwise: what was on the screen before the page was shown so.
+        let build_page = build_key(page);
         let standing = self
             .pictures
             .iter_mut()
-            .filter(|((k, i, _), _)| *k == page && *i == index)
-            .max_by_key(|(_, p)| (!p.stale, p.bytes))
+            .filter(|((k, i, s), _)| {
+                *i == index && (*k == page || (*s == size && build_key(k) == build_page))
+            })
+            .max_by_key(|((k, _, _), p)| match *k == page {
+                true => (true, !p.stale, p.bytes, 0),
+                false => (false, !p.stale, 0, p.used),
+            })
             .map(|(_, p)| {
                 p.used = self.clock;
                 p.texture.id()
@@ -536,6 +544,13 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             self.shows(texture);
         }
         standing.map_or(Ahead::Waiting, Ahead::Standing)
+    }
+
+    /// Has the pictures this frame asks for of the page `key` drawn from `source` in place of the
+    /// build's ([`PageCache::set_source`]) and of the drawer of [`PageCache::pump_by`]: a page shown
+    /// otherwise than the build has it, under a key of its own.
+    pub(crate) fn draw_page_from(&mut self, key: &str, source: Source<D>) {
+        self.ahead.own_sources.insert(key.to_owned(), source);
     }
 
     /// Whether the picture [`PageCache::picture_ahead_by`] would answer as drawn is here, asking
@@ -666,6 +681,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                 .map(|k| Arc::clone(&k.drawn))
         };
         let mut jobs = self.ahead.take_jobs(kept).into_iter();
+        let own_sources = std::mem::take(&mut self.ahead.own_sources);
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut refused = None;
         #[cfg(not(target_arch = "wasm32"))]
@@ -677,7 +693,8 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                     waiting += 1;
                     continue;
                 }
-                if let Err(job) = self.ahead.send(ctx, Arc::clone(&source), job) {
+                let from = own_sources.get(&job.key).unwrap_or(&source);
+                if let Err(job) = self.ahead.send(ctx, Arc::clone(from), job) {
                     // No thread runs here: what is asked for is drawn in still frames.
                     self.ahead.source = None;
                     refused = Some(job);
@@ -703,7 +720,12 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         };
         self.ahead.asked = jobs.len() + 1;
         if still {
-            let landed = draw_job(|index| drawer.draw(index, asked), &self.ahead.images, job);
+            let own = own_sources.get(&job.key);
+            let draw = |index| match own {
+                Some(source) => source.draw(index),
+                None => drawer.draw(index, asked),
+            };
+            let landed = draw_job(draw, &self.ahead.images, job);
             self.land(ctx, landed);
             self.ahead.asked -= 1;
         }
@@ -887,7 +909,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     /// The drop a picture of the page `key` asked for now is drawn after.
     fn drop_of(&self, key: &str) -> u64 {
         self.dropped
-            .get(key)
+            .get(build_key(key))
             .copied()
             .unwrap_or(0)
             .max(self.dropped_all)
