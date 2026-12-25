@@ -260,6 +260,9 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
         if let (Some(axis), Some(title_box)) = (left_axis, layout.left_title) {
             out.extend(axis_title(chart, axis, frame, title_box, -90.0)?);
         }
+        if let (Some(axis), Some(title_box)) = (chart.series_axis.as_ref(), layout.receding_title) {
+            out.extend(axis_title(chart, axis, frame, title_box, 0.0)?);
+        }
         for (label, line) in &layout.unit_labels {
             out.extend(chart.unit_label_items(label, *line)?);
         }

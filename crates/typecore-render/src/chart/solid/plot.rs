@@ -5,19 +5,20 @@
 use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartGrouping, ChartType};
 
+use super::axes;
+use super::lean::Lean;
+use super::sides::Walls;
 use super::space::{Space, View};
-use super::walls::{self, Walls};
+use super::walls;
 use crate::chart::cartesian::category_count;
-use crate::chart::cartesian::grid::{PlotScale, plot_scale};
+use crate::chart::cartesian::grid::{CategorySlots, PlotScale, plot_scale};
+use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::context::Chart;
+use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
-/// The depth the box adds to its rows under right-angle axes, as a share of its width: fitted to `view` slides 1, 11
-/// and 12 and `bars` slides 1, 6, 7, 9 and 10, whose depths came out
-/// `depthPercent / 100 x bar width x (1 + gapDepth / 100)` plus this share of the width within
-/// 0.002 of it. The share is the measurement. A turned box adds none: its tick marks came out
-/// 0.14 pt off without and 1.2 pt off with it (`view`, `light`).
-const DEPTH_EXTRA: f64 = 0.0079;
+#[cfg(test)]
+mod tests;
 
 /// `c:gapWidth` and `c:gapDepth` where the chart states none, percent.
 const GAP_WIDTH: f64 = 150.0;
@@ -31,50 +32,79 @@ pub(super) struct Plot3d {
     pub along_values: f64,
     pub cat_count: usize,
     pub scale: PlotScale,
+    /// Where the points of a line, an area or a surface stand across the box: in the middles of
+    /// their categories' slots or, under `c:crossBetween` `midCat`, on the ticks, the first on the
+    /// box's left and the last on its right (`rooms` slides 52, 55 and 57, a box of the depth it
+    /// has under `between`).
+    pub points: CategorySlots,
+    /// The points stand on the ticks, and their names with them.
+    pub points_on_ticks: bool,
     pub layout: Layout,
     pub walls: Walls,
     pub space: Space,
+    /// A surface chart stated as a flat one (`c:surfaceChart`): contours seen from above.
+    contour: bool,
+}
+
+/// Whether the series of `chart` stand in rows into the depth: columns and bars grouped
+/// `standard`, lines and areas unless they are stacked, and surfaces.
+fn in_rows(chart: &Chart<'_, '_>) -> bool {
+    match chart.chart_type {
+        ChartType::Bar => chart.grouping == Some(ChartGrouping::Standard),
+        ChartType::Surface => true,
+        _ => !matches!(
+            chart.grouping,
+            Some(ChartGrouping::Stacked | ChartGrouping::PercentStacked)
+        ),
+    }
 }
 
 impl Plot3d {
-    /// The box of `chart` in `plot`, its series in rows into the depth where `rows`; `None`
-    /// where it draws nothing.
+    /// The box of `chart` in `plot`; `None` where it draws nothing.
     pub(super) fn of(
         chart: &Chart<'_, '_>,
         plot: (f64, f64, f64, f64),
-        rows: bool,
     ) -> Result<Option<Self>, RenderError> {
         let cat_count = category_count(chart);
+        let rows = in_rows(chart);
         if chart.series.is_empty() || cat_count == 0 || plot.2 <= 0.0 || plot.3 <= 0.0 {
             return Ok(None);
         }
         let view = View::of(chart);
-        let (w, h) = box_size(&view, plot);
+        let (w, h) = box_size(&view, plot, rows.then_some((chart.series.len(), cat_count)));
         let horizontal = chart.bar_direction == Some(BarDirection::Bar);
         let (along_values, along_categories) = if horizontal { (w, h) } else { (h, w) };
         let Some(scale) = plot_scale(chart, cat_count, along_values, horizontal)? else {
             return Ok(None);
         };
-        let layout = Layout::of(chart, &view, along_categories, w, cat_count, rows);
+        let layout = Layout::of(chart, &view, along_categories, cat_count, rows);
         let walls = Walls::of(chart, &view, h);
-        // A surface's series run as far into the box as its categories run across it, times
-        // `c:depthPercent` (`kinds` slides 11 to 13: the top view drew a square).
-        let depth = if chart.chart_type == ChartType::Surface {
-            w * view.depth_percent / 100.0
-        } else {
-            layout.depth
-        };
-        let size = (w, h, depth);
+        let size = (w, h, layout.depth);
         let space = Space::fit(&view, plot, size, walls.bounds(size));
         Ok(Some(Self {
             horizontal,
             along_values,
             cat_count,
             scale,
+            points: CategorySlots::of(chart, w, cat_count),
+            points_on_ticks: chart.chart_type != ChartType::Bar
+                && !points_between_categories(chart),
             layout,
             walls,
             space,
+            contour: chart.chart_type == ChartType::Surface && !chart.three_d,
         }))
+    }
+
+    /// The axis up the box. That of contours, looked at along its length, keeps its marks and its
+    /// names on the left as one standing on the page does, and the plot reaches down to the axis
+    /// along the foot (`kinds` slides 11 to 13).
+    pub(super) fn upright(&self) -> Lean {
+        if self.contour {
+            Lean::of(&self.space, self.walls.upright(&self.space))
+        } else {
+            Lean::up(&self.space, &self.walls)
+        }
     }
 
     /// The share of the value axis `value` stands at, held to the axis.
@@ -86,14 +116,14 @@ impl Plot3d {
     /// axis lines.
     pub(super) fn behind(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
         let mut out = walls::walls(chart, &self.space, &self.walls)?;
-        out.extend(walls::gridlines(
+        out.extend(axes::gridlines(
             chart,
             &self.space,
             &self.walls,
             &self.scale.scale,
             self.horizontal,
         )?);
-        out.extend(walls::axis_lines(
+        out.extend(axes::axis_lines(
             chart,
             &self.space,
             &self.walls,
@@ -105,42 +135,69 @@ impl Plot3d {
     /// What stands over the series: the axes' marks and labels, and the series axis of a box
     /// of rows.
     pub(super) fn over(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
-        let mut out = walls::axes(
-            chart,
-            &self.space,
-            &self.walls,
-            &self.scale.scale,
-            self.cat_count,
-            self.horizontal,
-        )?;
+        let mut out = axes::axes(chart, self)?;
         if self.layout.rows {
             let names: Vec<String> = chart
                 .series
                 .iter()
                 .map(|s| s.name.clone().unwrap_or_default())
                 .collect();
-            let at_points = chart.chart_type == ChartType::Surface;
-            out.extend(walls::series_axis(
-                chart,
-                &self.space,
-                &self.walls,
-                &names,
-                at_points,
-            )?);
+            out.extend(axes::series_axis(chart, self, &names)?);
         }
         Ok(out)
     }
 }
 
-/// The box's width and height before the fit: the plot's, its height `c:hPercent` of its
-/// width where a turned view states one (`view` slide 14: hPercent 200 drew a box twice as
-/// tall as wide). Right-angle axes keep the plot's proportions (`view` slide 13 drew
-/// hPercent 50 as the default).
-fn box_size(view: &View, (_, _, w, h): (f64, f64, f64, f64)) -> (f64, f64) {
-    match view.height_percent {
-        Some(percent) if !view.right_angle => (w, w * percent / 100.0),
-        _ => (w, h),
-    }
+/// How the axes of a 3D chart's box lean on the page.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Leans {
+    /// The axis up the box, the one along its floor's open side and the one into its depth, along
+    /// which only series in rows are named.
+    pub upright: Lean,
+    pub level: Lean,
+    pub receding: Option<Lean>,
+    /// The box's front lies flat on the page.
+    pub flat_front: bool,
+}
+
+/// How the axes of `chart` lean with its box in `plot`; `None` where it draws nothing. An axis
+/// along the floor that a box seen from below draws no names on leans, and takes its room, all the
+/// same (`rooms` slides 65 and 74).
+pub(crate) fn leans(chart: &Chart<'_, '_>, plot: Rect) -> Result<Option<Leans>, RenderError> {
+    let Some(box3d) = Plot3d::of(chart, (plot.x, plot.y, plot.w, plot.h))? else {
+        return Ok(None);
+    };
+    let (space, walls) = (&box3d.space, &box3d.walls);
+    Ok(Some(Leans {
+        upright: box3d.upright(),
+        level: Lean::of(space, walls.level(space)),
+        receding: box3d
+            .layout
+            .rows
+            .then(|| Lean::of(space, walls.receding(space))),
+        flat_front: space.front_is_flat(),
+    }))
+}
+
+/// The box's width and height before the fit: the plot's, or `c:hPercent` of its width high where
+/// the view states one, right-angle axes or not (`view` slides 13 and 14: hPercent 50 and 200 drew
+/// boxes half and twice as high as wide).
+///
+/// The box of `rows`, series by categories, is as deep as its rows, and either height times the
+/// mean of the two counts, a whole number, over the categories: `rows` slides 1 to 9 drew 1, 2, 3,
+/// 4 and 6 series over 4 categories 0.5, 0.75, 0.75, 1 and 1.25 of the plot's shape high, 2 over 8
+/// 0.625, 6 over 2 twice, and slides 24 to 26 the same under right-angle axes; hPercent 100 over 2
+/// series and 4 categories drew 0.75 of the width (`rooms` slides 59 and 61).
+fn box_size(
+    view: &View,
+    (_, _, w, h): (f64, f64, f64, f64),
+    rows: Option<(usize, usize)>,
+) -> (f64, f64) {
+    let h = view.height_percent.map_or(h, |percent| w * percent / 100.0);
+    let share = rows.map_or(1.0, |(series, categories)| {
+        ((series + categories) / 2) as f64 / categories.max(1) as f64
+    });
+    (w, h * share)
 }
 
 /// Where the bars stand across and into the box.
@@ -154,20 +211,12 @@ pub(super) struct Layout {
     stacked: bool,
     row: f64,
     bar_depth: f64,
-    extra: f64,
     pub depth: f64,
 }
 
 impl Layout {
-    /// The layout of `cat_count` categories along `extent` of a box `w` wide.
-    fn of(
-        chart: &Chart<'_, '_>,
-        view: &View,
-        extent: f64,
-        w: f64,
-        cat_count: usize,
-        rows: bool,
-    ) -> Self {
+    /// The layout of `cat_count` categories along `extent` of a box.
+    fn of(chart: &Chart<'_, '_>, view: &View, extent: f64, cat_count: usize, rows: bool) -> Self {
         let series = chart.series.len();
         let gap = chart.gap_width.unwrap_or(GAP_WIDTH).max(0.0) / 100.0;
         let gap_depth = chart.gap_depth.unwrap_or(GAP_DEPTH).max(0.0) / 100.0;
@@ -178,14 +227,16 @@ impl Layout {
         let slot = extent / cat_count as f64;
         let across = if rows || stacked { 1.0 } else { series as f64 };
         let bar = slot / (across + gap);
-        let bar_depth = bar * view.depth_percent / 100.0;
-        let row = bar_depth * (1.0 + gap_depth);
-        let extra = if view.right_angle {
-            DEPTH_EXTRA * w
+        // A row is as deep as its category is wide, whatever the two gaps are, and `c:gapDepth`
+        // leaves the bar its share in the row's middle (`rows` slides 10 to 15); a box of one
+        // row is as deep as its bars and their gap.
+        let percent = view.depth_percent / 100.0;
+        let (row, bar_depth) = if rows {
+            (slot * percent, slot * percent / (1.0 + gap_depth))
         } else {
-            0.0
+            (bar * percent * (1.0 + gap_depth), bar * percent)
         };
-        let depth = row * if rows { series as f64 } else { 1.0 } + extra;
+        let depth = row * if rows { series as f64 } else { 1.0 };
         Self {
             slot,
             bar,
@@ -195,7 +246,6 @@ impl Layout {
             stacked,
             row,
             bar_depth,
-            extra,
             depth,
         }
     }
@@ -219,7 +269,7 @@ impl Layout {
         } else {
             0.0
         };
-        let front = self.extra / 2.0 + row * self.row + (self.row - self.bar_depth) / 2.0;
+        let front = row * self.row + (self.row - self.bar_depth) / 2.0;
         (front, front + self.bar_depth)
     }
 }

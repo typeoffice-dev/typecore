@@ -28,7 +28,7 @@ pub(super) const TOP_RIGHT_GAP: f64 = 6.7;
 pub(super) const TOP_RIGHT_LIFT: f64 = 8.1;
 /// Where tick labels up the left side start, untitled: 6.5 pt in from the
 /// frame, the plot standing their offset
-/// ([`crate::chart::common::axis::side_label_offset`]) past the widest, in
+/// ([`crate::chart::common::axis::names::side_label_offset`]) past the widest, in
 /// every face and size of `testing/powerpoint-probes/chart-plot-area`.
 pub(super) const SIDE_LABEL_LEFT: f64 = 26.0 / 3.0;
 /// How far above the frame's top the top value label of an axis up the

@@ -55,7 +55,9 @@ pub(crate) fn minor_tick_lengths(mark: TickMark) -> (f64, f64) {
     tick_extent(mark, pt_px(MINOR_TICK_PT))
 }
 
-fn tick_extent(mark: TickMark, length: f64) -> (f64, f64) {
+/// How long, px, a tick mark `length` px long on each side it is drawn on runs inside and outside
+/// the axis.
+pub(crate) fn tick_extent(mark: TickMark, length: f64) -> (f64, f64) {
     let inside = if matches!(mark, TickMark::In | TickMark::Cross) {
         length
     } else {

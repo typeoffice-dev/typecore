@@ -2,7 +2,7 @@
 //! the box the chart is seen in, with its walls, gridlines and axes.
 
 use typecore_draw::Item;
-use typecore_model::chart::{BarShape, ChartGrouping};
+use typecore_model::chart::BarShape;
 
 use super::faces::{Budget, Face, draw, faces_viewer};
 use super::light::Light;
@@ -21,8 +21,7 @@ pub(crate) fn bar_chart(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    let rows = chart.grouping == Some(ChartGrouping::Standard);
-    let Some(box3d) = Plot3d::of(chart, plot, rows)? else {
+    let Some(box3d) = Plot3d::of(chart, plot)? else {
         return Ok(Vec::new());
     };
     let Plot3d {

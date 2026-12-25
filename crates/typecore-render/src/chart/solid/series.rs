@@ -8,7 +8,6 @@
 
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
-use typecore_model::chart::ChartGrouping;
 
 use super::faces::{Budget, Face, draw, faces_viewer, normal_of, quad};
 use super::light::Light;
@@ -33,15 +32,10 @@ pub(crate) fn line_or_area_chart(
     plot: (f64, f64, f64, f64),
     kind: Kind,
 ) -> Result<Vec<Item>, RenderError> {
-    let stacked = matches!(
-        chart.grouping,
-        Some(ChartGrouping::Stacked | ChartGrouping::PercentStacked)
-    );
-    let Some(box3d) = Plot3d::of(chart, plot, !stacked)? else {
+    let Some(box3d) = Plot3d::of(chart, plot)? else {
         return Ok(Vec::new());
     };
     let mut out = box3d.behind(chart)?;
-    let slot = box3d.space.w / box3d.cat_count as f64;
     let h = box3d.along_values;
     let mut faces = Vec::new();
     let light = Light::of_box(&box3d.space);
@@ -57,7 +51,7 @@ pub(crate) fn line_or_area_chart(
             .map(|(c, v)| {
                 let (base, top) = box3d.scale.segment(s_idx, c, v);
                 (
-                    (c as f64 + 0.5) * slot,
+                    box3d.points.middle(c),
                     box3d.ratio(base) * h,
                     box3d.ratio(top) * h,
                 )
@@ -110,9 +104,12 @@ pub(crate) fn line_or_area_chart(
                     let corners = toward_viewer(&box3d, corners);
                     faces.push(face((&box3d.space, &light), corners, fill, None, order(k)));
                 }
-                // The front: along the top, then back along the base.
-                let mut front: Vec<P3> = points.iter().map(|p| [p.0, p.2, z0]).collect();
-                front.extend(points.iter().rev().map(|p| [p.0, p.1, z0]));
+                // The side the viewer sees of the front and the back (`sides` slides 18 and 19):
+                // along the top, then back along the base.
+                let near = if box3d.walls.from_behind { z1 } else { z0 };
+                let mut front: Vec<P3> = points.iter().map(|p| [p.0, p.2, near]).collect();
+                front.extend(points.iter().rev().map(|p| [p.0, p.1, near]));
+                let front = toward_viewer(&box3d, front);
                 faces.push(face(
                     (&box3d.space, &light),
                     front,

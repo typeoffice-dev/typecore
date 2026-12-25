@@ -12,7 +12,7 @@ use typecore_model::chart::ChartAxis;
 use typecore_text::chart::ChartText;
 
 use super::chart_layout;
-use crate::chart::common::axis::side_label_offset;
+use crate::chart::common::axis::names::side_label_offset;
 use crate::chart::layout::axes::CHART_TITLE_WRAP_SHARE;
 use crate::chart::layout_metrics::{SIDE_LABEL_LEFT, TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::rig::Rig;

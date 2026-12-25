@@ -7,7 +7,7 @@
 //! corners of the larger sum (the top view of slide 11, read at 300 dpi: one cell split from
 //! its 30 to its 35 corner, its neighbour from its 25 to its 35), every triangle flat, cut
 //! where it crosses a band's edge, each piece lit by the way the triangle faces; the
-//! categories at their slots' middles and the series from the front to the back; a top view
+//! categories where a flat chart's points stand and the series from the front to the back; a top view
 //! (`c:surfaceChart` under `c:rotX` 90) the same sheet seen from above, a square, and
 //! `c:wireframe` the pieces' edges alone in their bands' colours.
 
@@ -41,7 +41,7 @@ pub(crate) fn surface_chart(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    let Some(box3d) = Plot3d::of(chart, plot, true)? else {
+    let Some(box3d) = Plot3d::of(chart, plot)? else {
         return Ok(Vec::new());
     };
     let rows = chart.series.len();
@@ -52,7 +52,7 @@ pub(crate) fn surface_chart(
     let mut budget = Budget::new();
     let mut out = box3d.behind(chart)?;
     let scale = &box3d.scale.scale;
-    let (w, h, d) = (box3d.space.w, box3d.along_values, box3d.space.d);
+    let (h, d) = (box3d.along_values, box3d.space.d);
     let span = |n: usize| if n > 1 { (n - 1) as f64 } else { 1.0 };
     let vertex = |r: usize, c: usize| -> P3 {
         let value = chart
@@ -62,7 +62,7 @@ pub(crate) fn surface_chart(
             .copied()
             .unwrap_or(0.0);
         [
-            (c as f64 + 0.5) / cols as f64 * w,
+            box3d.points.middle(c),
             box3d.ratio(value) * h,
             r as f64 / span(rows) * d,
         ]

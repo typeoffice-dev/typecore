@@ -65,25 +65,33 @@ fn a_box_shows_the_faces_turned_to_the_viewer() {
     );
 }
 
-/// `view` slide 1: under right-angle axes the box's front keeps the plot's proportions and
-/// the box, its depth included, fills the plot's height less 2 pt at each end.
+/// `view` slide 1: under right-angle axes the box's front keeps the plot's proportions, its depth
+/// runs up and right by its sines, and with the room around it the box fills the plot's height.
 #[test]
 fn a_right_angle_box_fills_the_plot() {
+    // The slide's plot, pt.
+    let (left, top, w, h) = (61.68, 47.04, 611.52, 297.12);
+    // Four categories of two columns 150 percent of a column apart, and as much in depth.
+    let d = w / 4.0 / 3.5 * 2.5;
     let space = Space::fit(
         &right_angle(15, 20),
-        PLOT,
-        (815.0, 396.0, 152.0),
-        ([0.0; 3], [815.0, 396.0, 152.0]),
+        (left, top, w, h),
+        (w, h, d),
+        ([0.0; 3], [w, h, d]),
     );
     let foot = space.page([0.0, 0.0, 0.0]);
-    let head = space.page([0.0, 396.0, 0.0]);
-    let back = space.page([0.0, 396.0, 152.0]);
-    let right = space.page([815.0, 0.0, 0.0]);
-    let margin = 2.0 * 4.0 / 3.0;
-    assert!((foot.y - (396.0 - margin)).abs() < 1e-6, "{foot:?}");
-    assert!((back.y - margin).abs() < 1e-6, "{back:?}");
-    assert!(((right.x - foot.x) / (foot.y - head.y) - 815.0 / 396.0).abs() < 1e-9);
-    // Depth runs up and right by its sines: 20 degrees across, 15 up.
+    let head = space.page([0.0, h, 0.0]);
+    let back = space.page([0.0, h, d]);
+    let right = space.page([w, 0.0, 0.0]);
+    for (at, mark) in [
+        (foot, (75.53, 342.08)),
+        (head, (75.53, 75.5)),
+        (right, (624.31, 342.15)),
+    ] {
+        let off = libm::hypot(at.x - mark.0, at.y - mark.1);
+        assert!(off < 0.3, "{mark:?}: {off:.2} pt off");
+    }
+    assert!(((right.x - foot.x) / (foot.y - head.y) - w / h).abs() < 1e-9);
     let (dx, dy) = (back.x - head.x, head.y - back.y);
     assert!((dy / dx - libm::sin(15f64.to_radians()) / libm::sin(20f64.to_radians())).abs() < 1e-9);
 }

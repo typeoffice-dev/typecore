@@ -9,8 +9,6 @@
 use typecore_draw::Point;
 use typecore_model::chart::{ChartData, ChartType};
 
-use crate::chart::common::pt_px;
-
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -63,8 +61,10 @@ impl View {
                 rot_y: f64::from(v.rotation_y.unwrap_or(0)),
                 right_angle: v.right_angle_axes.unwrap_or(false),
                 perspective: f64::from(v.perspective.unwrap_or(30)),
-                depth_percent: f64::from(v.depth_percent.unwrap_or(100)),
-                height_percent: v.height_percent.map(f64::from),
+                // A value past the format's range, which only a damaged file states, counts as its
+                // nearest end: a box thousands of times as high as wide would hold as many ticks.
+                depth_percent: f64::from(v.depth_percent.unwrap_or(100).clamp(20, 2000)),
+                height_percent: v.height_percent.map(|p| f64::from(p.clamp(5, 500))),
             },
         }
     }
@@ -77,9 +77,13 @@ impl View {
     }
 }
 
-/// The room left between a box under right-angle axes and the plot's edges, pt (fits over `view`
-/// slides 1 to 4, 6 and 11 to 12, within 0.1 pt of every tick mark).
-const MARGIN_OBLIQUE_PT: f64 = 2.0;
+/// How much larger than a box under right-angle axes the solid is that fills the plot, as a share
+/// of the box's width: as much across, up and into the depth, there all of it behind the box.
+///
+/// Measured in PowerPoint 16.114: with this one share each end of the value and the category axis
+/// lies within 0.5 pt on the 24 slides of `view`, `light`, `bars`, `walls`, `rows` and `sides`
+/// under right-angle axes, boxes of rows, thick walls and turns past 90 degrees among them.
+const OBLIQUE_ROOM: f64 = 0.0077;
 
 /// How far the eye stands from the middle of a turned solid, in the least distance at which its
 /// field of view, as high as the plot, holds the whole solid. The eye moves beside the middle
@@ -228,12 +232,17 @@ impl Space {
             scale: 1.0,
             origin: (0.0, 0.0),
         };
-        let (lo_x, hi_x) = extent(points.iter().map(|p| space.raw(*p).0));
-        let (lo_y, hi_y) = extent(points.iter().map(|p| space.raw(*p).1));
-        let margin = pt_px(MARGIN_OBLIQUE_PT);
-        let fit_w = (pw - 2.0 * margin).max(1.0) / (hi_x - lo_x).max(1e-9);
-        let fit_h = (ph - 2.0 * margin).max(1.0) / (hi_y - lo_y).max(1e-9);
-        space.scale = fit_w.min(fit_h);
+        let room = OBLIQUE_ROOM * w;
+        let filled = |way: fn((f64, f64)) -> f64, slant: f64| {
+            let (lo, hi) = extent(points.iter().map(|p| way(space.raw(*p))));
+            (
+                lo - room / 2.0 + (room * slant).min(0.0),
+                hi + room / 2.0 + (room * slant).max(0.0),
+            )
+        };
+        let (lo_x, hi_x) = filled(|at| at.0, kx);
+        let (lo_y, hi_y) = filled(|at| at.1, ky);
+        space.scale = (pw / (hi_x - lo_x).max(1e-9)).min(ph / (hi_y - lo_y).max(1e-9));
         let (cx, cy) = (f64::midpoint(lo_x, hi_x), f64::midpoint(lo_y, hi_y));
         space.origin = (
             px + pw / 2.0 - cx * space.scale,
