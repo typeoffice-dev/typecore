@@ -12,9 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustls::crypto::{CryptoProvider, ring};
-use ureq::http::Response;
+use ureq::config::{Config, ConfigBuilder};
 use ureq::http::header::LOCATION;
+use ureq::http::{Response, Uri};
 use ureq::tls::TlsConfig;
+use ureq::typestate::AgentScope;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use ureq::{Agent, Body, Error};
 
 use crate::web_folder::WebFolder;
@@ -96,10 +100,12 @@ impl HttpTransport {
             Some(_) => config.max_redirects(0),
             None => config,
         };
-        HttpTransport {
-            agent: config.build().into(),
-            within,
-        }
+        let here = within.as_ref().is_some_and(WebFolder::is_of_this_machine);
+        let agent = match here {
+            true => of_this_machine(config),
+            false => config.build().into(),
+        };
+        HttpTransport { agent, within }
     }
 
     /// The answer to a request of `url`, after the server sent it on where it did.
@@ -147,6 +153,37 @@ fn cryptography() -> Arc<CryptoProvider> {
     Arc::new(ring::default_provider())
 }
 
+/// An agent whose requests reach this machine and no other: no proxy is handed them, and a name
+/// is found where it leads here alone.
+fn of_this_machine(config: ConfigBuilder<AgentScope>) -> Agent {
+    let config = config.proxy(None).build();
+    Agent::with_parts(config, DefaultConnector::default(), ThisMachine::default())
+}
+
+/// Finds the addresses of this machine a name leads to, and none of another: the system may
+/// lead `localhost` anywhere.
+#[derive(Debug, Default)]
+struct ThisMachine(DefaultResolver);
+
+impl Resolver for ThisMachine {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, Error> {
+        let mut here = self.empty();
+        let found = self.0.resolve(uri, config, timeout)?;
+        for address in found.iter().filter(|a| a.ip().is_loopback()) {
+            here.push(*address);
+        }
+        match here.is_empty() {
+            true => Err(Error::HostNotFound),
+            false => Ok(here),
+        }
+    }
+}
+
 impl Transport for HttpTransport {
     fn get(
         &self,
@@ -177,6 +214,8 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    use ureq::Proxy;
 
     /// A server on this machine that answers one request per answer given, and its address.
     fn serving(answers: Vec<String>) -> String {
@@ -251,7 +290,37 @@ mod tests {
             Err(TransportFailure::Network)
         );
         assert_eq!(read, 0);
+        // Over `https` a server that speaks no TLS gives no file.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port of this machine");
+        let address = listener.local_addr().expect("its address");
+        thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let _ = stream.write_all(answer("200 OK", "file").as_bytes());
+            }
+        });
+        let url = format!("https://{address}/file");
+        assert_eq!(
+            HttpTransport::https_only("typecore-tests/1").get(&url, &mut |_| true),
+            Err(TransportFailure::Network)
+        );
     }
+
+    #[test]
+    fn what_is_read_over_http_reaches_this_machine_and_no_other() {
+        // Nothing listens at the proxy: a request handed to it would fail.
+        let proxy = Proxy::new("http://127.0.0.1:1").expect("a proxy");
+        let agent = of_this_machine(Agent::config_builder().proxy(Some(proxy)));
+        let url = serving(vec![answer("200 OK", "file"), answer("200 OK", "file")]);
+        for url in [url.replace("127.0.0.1", "localhost"), url] {
+            let answered = agent.get(&url).call().expect("an answer of this machine");
+            assert_eq!(answered.status(), 200, "{url}");
+        }
+        for other in ["http://192.0.2.1:9/file", "http://[2001:db8::1]:9/file"] {
+            let refused = agent.get(other).call();
+            assert!(matches!(refused, Err(Error::HostNotFound)), "{other}");
+        }
+    }
+
     #[test]
     fn a_transport_of_a_folder_is_sent_on_inside_it_alone() {
         let sent = |to: &str| {

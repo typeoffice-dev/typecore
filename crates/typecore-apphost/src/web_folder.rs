@@ -96,6 +96,12 @@ impl WebFolder {
             && steps.all(|step| step.is_empty() || is_inner_step(step))
     }
 
+    /// Whether it is read over `http`, which serves this machine alone: anyone between the app
+    /// and another machine could read and change what is sent.
+    pub(crate) fn is_of_this_machine(&self) -> bool {
+        self.address.scheme() == "http"
+    }
+
     /// The server's name, with its port where it is not the usual one.
     #[must_use]
     pub fn server(&self) -> String {
