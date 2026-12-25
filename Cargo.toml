@@ -133,7 +133,7 @@ encoding_rs = "0.8.42"
 # version for all of them.
 quick-xml = "0.42"
 # Opening a linked picture without waiting, and reading the kind of file system holding it.
-nix = { version = "0.31.3", default-features = false, features = ["fs", "mount"] }
+nix = { version = "0.31.3", default-features = false, features = ["dir", "fs", "mount"] }
 # The package's ZIP container. Deflate goes through flate2 on its pure-Rust miniz_oxide
 # backend, not zip's default zlib-rs, so a written part is compressed to the same bytes as before
 # and on every target; zip's other codecs are left out.

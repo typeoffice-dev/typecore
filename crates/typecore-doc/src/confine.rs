@@ -275,7 +275,7 @@ fn real_location(path: &Path) -> PathBuf {
     real
 }
 
-fn check_deck_path(path: &str) -> io::Result<()> {
+pub(crate) fn check_deck_path(path: &str) -> io::Result<()> {
     let plain = path
         .split('/')
         .all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':']));

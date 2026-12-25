@@ -1,5 +1,6 @@
 //! The document every product shares: its files and where they are read from, the reading of a
-//! document folder confined to that folder, the files a document links to outside it, the pixel
+//! document folder confined to that folder, the reading of a folder others write to
+//! ([`SharedFolder`]), the files a document links to outside it, the pixel
 //! sizes of its pictures, the structure indexes of its modules, the transforms of its modules,
 //! and the model a product built from it ([`DocumentModel`]).
 //!
@@ -27,8 +28,11 @@ mod picture;
 mod placed;
 mod product;
 mod same;
+#[cfg(any(unix, windows))]
+mod shared_folder;
 mod sources;
 pub mod terms;
+mod unfollowed;
 pub mod variants;
 mod work;
 
@@ -66,6 +70,8 @@ pub use picture::pixel_size;
 pub use placed::{DiagnosticPlace, ElementDescription, PlacedDiagnostic};
 pub use product::{BuildRequest, InputKind, LocalBoxFuture, Overlaid, Product, ProductInputs};
 pub use same::{Difference, FieldPath, Tier, ValueOrigin};
+#[cfg(any(unix, windows))]
+pub use shared_folder::{SharedEntries, SharedFolder};
 #[cfg(not(target_arch = "wasm32"))]
 pub use sources::{FolderSource, disk_path};
 pub use sources::{ModuleText, Sources};

@@ -36,11 +36,12 @@ mod mounts;
 mod walk;
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use typecore_model::linked::{LinkPlace, LinkedSource, MAX_LINKED_FILE};
+
+use crate::unfollowed::read_most;
 
 /// The most files one reader reads.
 pub const MAX_LINKED_FILES: usize = 256;
@@ -191,12 +192,7 @@ impl LinkedReader {
 /// else or a file past `room` bytes.
 fn read_file(path: &Path, room: u64) -> Option<Vec<u8>> {
     let file = local::open_regular(path).ok().flatten()?;
-    let mut bytes = Vec::new();
-    // One byte past the room tells a file that does not fit.
-    file.take(room.saturating_add(1))
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= room).then_some(bytes)
+    read_most(file, room).ok().flatten()
 }
 
 impl LinkedSource for LinkedReader {
