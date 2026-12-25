@@ -53,8 +53,8 @@ pub use rename::{
 };
 pub use variable::{
     NewVariable, Place, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta,
-    equal_words, format_date, read_date, remove_variable, set_variable, use_variable,
-    variable_places, variable_problems, variable_uses, variables, variables_read,
+    equal_words, format_date, import_variable, read_date, remove_variable, set_variable,
+    use_variable, variable_places, variable_problems, variable_uses, variables, variables_read,
 };
 pub use written::{WrittenEntry, WrittenItem, WrittenValue, written_value};
 

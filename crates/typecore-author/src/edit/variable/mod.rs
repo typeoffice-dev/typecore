@@ -346,7 +346,6 @@ pub fn use_variable(
         }
         None => {}
     }
-    let exists = |c: &str| c == variables_module || modules.iter().any(|(p, _)| *p == c);
     let mut imported: Vec<&str> = Vec::new();
     for u in uses {
         let Some((_, source)) = modules.iter().find(|(p, _)| *p == u.file) else {
@@ -364,21 +363,29 @@ pub fn use_variable(
         patches.push(Patch::new(&u.file, range, reference(u.form, name)));
         if u.file != variables_module && !imported.contains(&u.file.as_str()) {
             imported.push(&u.file);
-            let file = u.file.as_str();
-            let names =
-                |s: &str| resolve_import(file, s, exists).as_deref() == Some(variables_module);
-            if let Some(p) = import_name(
-                file,
-                source,
-                name,
-                &relative_specifier(file, variables_module),
-                &names,
-            )? {
-                patches.push(p);
-            }
+            patches.extend(import_variable(modules, variables_module, name, &u.file)?);
         }
     }
     Ok(patches)
+}
+
+/// The patch that makes the module `file` import the variable `name` of the variables module
+/// `variables_module` by a relative path, through its import of that module where it has one;
+/// none where it imports the name already. A module that binds `name` to something else answers
+/// an error.
+pub fn import_variable(
+    modules: &[(&str, &str)],
+    variables_module: &str,
+    name: &str,
+    file: &str,
+) -> Result<Option<Patch>, EditError> {
+    let Some((_, source)) = modules.iter().find(|(p, _)| *p == file) else {
+        return fail(format!("{file}: no such module in the document"));
+    };
+    let exists = |c: &str| c == variables_module || modules.iter().any(|(p, _)| *p == c);
+    let names = |s: &str| resolve_import(file, s, exists).as_deref() == Some(variables_module);
+    let specifier = relative_specifier(file, variables_module);
+    import_name(file, source, name, &specifier, &names)
 }
 
 /// What changes in a variable: its display name, its value (text and number), or the date
