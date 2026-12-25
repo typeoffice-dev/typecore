@@ -138,6 +138,8 @@ pub struct PageLayout {
     /// The nodes made one for each item of a list, by a number their list has of its own
     /// ([`PageLayout::with_lists`]).
     lists: BTreeMap<PlanKey, usize>,
+    /// The component every item of a layout is a call of ([`PageLayout::with_components`]).
+    components: BTreeMap<NodeKey, String>,
     /// The drawn elements whose text the build fits.
     refits: BTreeSet<NodeKey>,
     /// The number of the build it was laid out from, when the caller names it: a drop is
@@ -164,6 +166,7 @@ impl PageLayout {
             elements,
             layouts: BTreeMap::new(),
             lists: BTreeMap::new(),
+            components: BTreeMap::new(),
             refits,
             build: None,
         }

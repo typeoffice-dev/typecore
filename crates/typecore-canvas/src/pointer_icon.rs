@@ -45,7 +45,9 @@ pub(crate) fn of(
         Under::Mark(Marked::Headed(Headed::Border {
             axis, moves: true, ..
         })) => Some(along(axis)),
-        Under::Mark(Marked::Headed(Headed::Add { .. })) => Some(CursorIcon::PointingHand),
+        Under::Mark(Marked::Headed(Headed::Add { .. }) | Marked::More(_)) => {
+            Some(CursorIcon::PointingHand)
+        }
         Under::Handle(_)
         | Under::One(..)
         | Under::Frame(..)

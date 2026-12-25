@@ -2,10 +2,11 @@
 //! its gaps and its paddings ([`crate::spacing_marks`]), a dashed one around the layout that holds
 //! the element selected or under the pointer, and a thinner one around each layout outside that. A
 //! frame's name tag says what the layout is, and a press on it selects the layout. The first two
-//! are marked with what they have no room for ([`crate::room_marks`]), and a grid selected with the
-//! heads of its columns and its rows ([`crate::track_marks`]). An owner that shows every layout of
-//! the page has the others drawn as those outside it are, and the tag of each says what the tag of
-//! one selected does.
+//! are marked with what they have no room for ([`crate::room_marks`]) and, at the end of items that
+//! are calls of one component, with the button for one more ([`crate::more_marks`]), and a grid
+//! selected with the heads of its columns and its rows ([`crate::track_marks`]). An owner that shows
+//! every layout of the page has the others drawn as those outside it are, and the tag of each says
+//! what the tag of one selected does.
 //!
 //! Sizes are screen points at every zoom. The marks are drawn over the page's picture and read
 //! the layout the build placed: a frame costs a walk of the layouts around one element, or of the
@@ -23,6 +24,7 @@ use typecore_registry::box_edit::BoxForm;
 use crate::drag_tip::DragWords;
 use crate::edit::{Drag, Dragged, Edge, EditState, top_of};
 use crate::hit::{Answers, Target};
+use crate::more_marks::{self, MoreMark};
 use crate::place::PageLayout;
 use crate::room_marks::{self, RoomMark, RoomPressed};
 use crate::spacing_marks::{self, GapMark, PaddingMark};
@@ -105,6 +107,9 @@ pub struct LayoutMark {
     /// What the layout has no room for; nothing for the layouts around the one that holds the
     /// element selected, and while a drag runs.
     pub room: Vec<RoomMark>,
+    /// The button that puts one more item at its end, where its items are all calls of one
+    /// component; none where [`LayoutMark::room`] says nothing for how the layout stands.
+    pub more: Option<MoreMark>,
 }
 
 /// A layout's name tag: the box it is drawn in and its words.
@@ -385,6 +390,9 @@ pub(crate) fn marks(
             Some(labels) if near => room_marks::of(layout, &key, labels, t, painter),
             _ => Vec::new(),
         };
+        let more = words
+            .filter(|_| near)
+            .and_then(|words| more_marks::of(layout, &key, words, t, painter.clip_rect()));
         marks.push(LayoutMark {
             key,
             standing,
@@ -396,6 +404,7 @@ pub(crate) fn marks(
             carried,
             tracks,
             room,
+            more,
         });
     }
     marks
@@ -457,6 +466,8 @@ pub(crate) enum Marked {
     Tag(NodeKey),
     /// The mark of what a layout has no room for.
     Room(RoomPressed),
+    /// The button that puts one more item at the end of a layout.
+    More(NodeKey),
     /// The heads of the columns and the rows of a grid.
     Headed(Headed),
     /// The handle of a padding of a layout.
@@ -467,11 +478,13 @@ pub(crate) enum Marked {
 
 impl Marked {
     /// What of `marks` the screen point `p` is on that stands over a handle of what is selected: a
-    /// name tag, the mark of what a layout has no room for, or the heads of a grid.
+    /// name tag, the mark of what a layout has no room for, the button at its end, or the heads
+    /// of a grid.
     pub(crate) fn over(marks: &[LayoutMark], p: Pos2) -> Option<Self> {
         tag_at(marks, p)
             .map(|key| Marked::Tag(key.clone()))
             .or_else(|| room_marks::at(marks, p).map(Marked::Room))
+            .or_else(|| more_marks::at(marks, p).cloned().map(Marked::More))
             .or_else(|| track_marks::at(marks, p).map(Marked::Headed))
     }
 
@@ -490,6 +503,7 @@ impl Marked {
     pub(crate) fn holds(marks: &[LayoutMark], p: Pos2) -> bool {
         tag_at(marks, p).is_some()
             || room_marks::near(marks, p)
+            || more_marks::near(marks, p)
             || track_marks::at(marks, p).is_some()
     }
 }
@@ -535,6 +549,9 @@ pub(crate) fn paint(marks: &[LayoutMark], painter: &Painter, style: &OverlayStyl
     }
     for mark in marks.iter().rev() {
         room_marks::paint(&mark.room, painter, style);
+        if let Some(more) = &mark.more {
+            more_marks::paint(more, painter, style);
+        }
     }
 }
 

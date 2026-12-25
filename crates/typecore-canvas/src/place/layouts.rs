@@ -99,6 +99,40 @@ impl PageLayout {
         self
     }
 
+    /// This layout, with the component every item of a layout is a call of, by the layout's key: one
+    /// written in the source once for each item, so another is written after the last. One for a
+    /// layout a person cannot select ([`PageLayout::with_layouts`]) is left out.
+    #[must_use]
+    pub fn with_components(mut self, mut components: BTreeMap<NodeKey, String>) -> Self {
+        components.retain(|key, _| self.layouts.contains_key(key));
+        self.components = components;
+        self
+    }
+
+    /// The component every item of the layout `key` is a call of.
+    #[must_use]
+    pub fn component_of_items(&self, key: &NodeKey) -> Option<&str> {
+        self.components.get(key).map(String::as_str)
+    }
+
+    /// The layouts whose items are all calls of one component.
+    pub fn of_one_component(&self) -> impl Iterator<Item = &NodeKey> {
+        self.components.keys()
+    }
+
+    /// The last item the flow of the layout `key` places, page px, and the axis another would
+    /// follow it along: across in a grid.
+    #[must_use]
+    pub fn last_item(&self, key: &NodeKey) -> Option<(Axis, Rect)> {
+        let plan = self.plan(key)?;
+        let axis = match self.laid.nodes.get(plan)?.arrangement {
+            Arrangement::Flex { axis, .. } => axis,
+            Arrangement::Grid { .. } => Axis::Row,
+            Arrangement::Block | Arrangement::None => return None,
+        };
+        Some((axis, self.frame(self.flow_of(plan).last()?)?))
+    }
+
     /// The layouts of the page a person can select, by key.
     pub fn layouts(&self) -> impl ExactSizeIterator<Item = (&NodeKey, &KeyedLayout)> {
         self.layouts.iter()

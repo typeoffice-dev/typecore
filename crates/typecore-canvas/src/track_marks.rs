@@ -18,6 +18,7 @@ use crate::drag_tip::DragWords;
 use crate::edit::{Dragged, Intent, Measure, NewTracks, TrackChange};
 use crate::layout_marks::{LayoutLabels, LayoutMark, measured};
 use crate::layout_preview;
+use crate::more_marks;
 use crate::place::PageLayout;
 use crate::style::OverlayStyle;
 use crate::transform::PageTransform;
@@ -453,13 +454,7 @@ pub(crate) fn paint(marks: &TrackMarks, painter: &Painter, style: &OverlayStyle)
         let Some((rect, _)) = &border.add else {
             continue;
         };
-        let middle = rect.center();
-        painter.circle_filled(middle, ADD_SIZE / 2.0, style.layout);
-        let stroke = Stroke::new(style.frame_stroke, Color32::WHITE);
-        let half = ADD_PLUS / 2.0;
-        for arm in [vec2(half, 0.0), vec2(0.0, half)] {
-            painter.line_segment([middle - arm, middle + arm], stroke);
-        }
+        more_marks::plus(painter, rect.center(), (ADD_SIZE, ADD_PLUS), style);
     }
 }
 

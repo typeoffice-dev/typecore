@@ -36,6 +36,7 @@ use crate::hit::{Answers, Laid};
 use crate::layout_marks::{self, LayoutLabels, LayoutMark, LayoutsShown, Marked};
 use crate::layout_preview::{self, LayoutPreview, PreviewMarks};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
+use crate::more_marks;
 use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
 use crate::place::{Held, Mark, PageLayout};
@@ -136,6 +137,8 @@ pub struct PageState<C: PageStore> {
     layout_hover: Option<NodeKey>,
     /// The mark of a layout short of room the primary button is held on.
     room_held: Option<RoomPressed>,
+    /// The layout whose button for one more item is held down.
+    more_held: Option<NodeKey>,
     /// The button that adds a track to a grid, held down.
     add_held: Option<Headed>,
     pub(crate) cache: C,
@@ -165,6 +168,7 @@ impl<C: PageStore> Default for PageState<C> {
             add_held: None,
             layout_hover: None,
             room_held: None,
+            more_held: None,
             cache: C::default(),
             composed: ComposedPage::default(),
             presses: Presses::default(),
@@ -254,6 +258,9 @@ pub struct CanvasOutput {
     /// The mark of a layout short of room pressed this frame ([`crate::room_marks`]), whose ways
     /// to make room the owner offers.
     pub room: Option<RoomPressed>,
+    /// The layout whose button for one more item was pressed this frame ([`crate::more_marks`]),
+    /// which the owner writes after the last one.
+    pub more: Option<NodeKey>,
     /// The head of a grid's column or row pressed this frame ([`crate::track_marks`]), whose
     /// offers the owner shows.
     pub track: Option<TrackPressed>,
@@ -1306,6 +1313,7 @@ where
         }
         layout_marks::publish(ui, parent, &out.overlay.layouts);
         room_marks::publish(ui, parent, &out.overlay.layouts);
+        more_marks::publish(ui, parent, &out.overlay.layouts);
         if let (Some(labels), Some(measure)) = (&state.layout_labels, state.edit.measure) {
             spacing_marks::publish(ui, parent, &out.overlay.layouts, labels, measure);
             track_marks::publish(ui, parent, &out.overlay.layouts, (labels, measure));
@@ -1356,6 +1364,7 @@ where
             intents: Vec::new(),
             stepped: false,
             room: None,
+            more: None,
             track: None,
             hovered: None,
             transform: None,
@@ -1585,6 +1594,7 @@ where
                     state.edit.press_layout(layout)
                 }
                 Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
+                Some(Marked::More(_)) => Vec::new(),
                 Some(Marked::Headed(headed)) => {
                     if let Headed::Head(pressed) = headed {
                         out.track = Some(pressed);
@@ -1645,6 +1655,10 @@ where
                     state.room_held = Some(mark);
                     Vec::new()
                 }
+                Some(Under::Mark(Marked::More(layout))) => {
+                    state.more_held = Some(layout);
+                    Vec::new()
+                }
                 Some(Under::Mark(Marked::Padding(layout, edge))) => {
                     state.edit.press_padding(layout, edge, (x, y));
                     Vec::new()
@@ -1680,6 +1694,7 @@ where
             out.intents.extend(state.edit.press_layout(layout));
         }
         out.room = room_marks::asked(ui, out.response.id, &before.layouts);
+        out.more = more_marks::asked(ui, out.response.id, &before.layouts);
         if let Some(head) = track_marks::asked(ui, out.response.id, &before.layouts) {
             out.track = Some(head);
         }
@@ -1758,6 +1773,12 @@ where
         {
             let on = at.and_then(|p| room_marks::at(&before.layouts, p));
             out.room = on.filter(|mark| mark.same(&held));
+        }
+        if !ui.input(|i| i.pointer.primary_down())
+            && let Some(held) = state.more_held.take()
+        {
+            let on = at.and_then(|p| more_marks::at(&before.layouts, p));
+            out.more = on.filter(|on| **on == held).cloned();
         }
         if !ui.input(|i| i.pointer.primary_down())
             && let Some(held) = state.add_held.take()
@@ -1903,7 +1924,11 @@ where
             Some(p) if Marked::holds(&before.layouts, p) => state.layout_hover.take(),
             Some(p) if state.edit.drag.is_none() => {
                 let at = t.to_page(p);
-                layout_marks::hovered(&slide, drawn.target(at.0, at.1, zoomed).as_ref(), at)
+                let target = drawn.target(at.0, at.1, zoomed);
+                layout_marks::hovered(&slide, target.as_ref(), at).or_else(|| {
+                    let layout = self.layout.filter(|_| target.is_none())?;
+                    more_marks::reached(layout, p, &t, painter.clip_rect()).cloned()
+                })
             }
             _ => None,
         };
@@ -1912,6 +1937,7 @@ where
         out.overlay.layouts = framed(state, &slide, dragged.as_ref());
         let resting = pointer.filter(|_| state.edit.drag.is_none());
         track_marks::rest(&mut out.overlay.layouts, resting, state.track_open.as_ref());
+        more_marks::rest(&mut out.overlay.layouts, resting);
         if let Some(preview) = self.preview.filter(|_| self.mode == Mode::Edit)
             && dragged.is_none()
         {
@@ -1921,6 +1947,7 @@ where
             for mark in &mut overlay.layouts {
                 mark.paddings.clear();
                 mark.tracks = TrackMarks::default();
+                mark.more = None;
             }
             let (layouts, style) = (&mut overlay.layouts, &state.overlay_style);
             overlay.preview = Some(layout_preview::marks(
@@ -1930,6 +1957,7 @@ where
         out.overlay.mark_note = resting.and_then(|p| {
             let (layouts, style) = (&out.overlay.layouts, &state.overlay_style);
             room_marks::note(layouts, p, &painter, style)
+                .or_else(|| more_marks::note(layouts, p, &painter, style))
                 .or_else(|| track_marks::note(layouts, p, &painter, style))
         });
         // Over a table what a press there takes, where no handle and no mark of a layout is.

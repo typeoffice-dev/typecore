@@ -26,6 +26,7 @@ pub mod host_pixels;
 pub mod layout_marks;
 pub mod layout_preview;
 pub mod linked_marks;
+pub mod more_marks;
 pub mod owner_keys;
 pub mod page;
 pub mod place;
@@ -74,6 +75,7 @@ pub use host_pixels::{
 pub use layout_marks::{LayoutLabels, LayoutMark, LayoutStanding, LayoutTag};
 pub use layout_preview::{LayoutPreview, PreviewMarks, PreviewedLayout};
 pub use linked_marks::{ChangedMark, LinkedMark};
+pub use more_marks::MoreMark;
 pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 pub use place::{

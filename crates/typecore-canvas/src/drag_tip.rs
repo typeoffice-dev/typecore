@@ -96,6 +96,9 @@ pub trait DragWords {
 
     /// What a part of the heads of a grid is called.
     fn track(&self, said: TrackSaid<'_>) -> String;
+
+    /// What the button that puts one more call of `component` at the end of a layout is called.
+    fn one_more(&self, component: &str) -> String;
 }
 
 /// Where the tip's box stands from the pointer, in screen points (measured).
