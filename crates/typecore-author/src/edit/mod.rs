@@ -228,6 +228,28 @@ pub fn is_identifier(name: &str) -> bool {
     is_identifier_name(name) && !RESERVED.contains(&name)
 }
 
+/// Whether `name` can be written as the name of a JSX attribute, by the grammar of the JSX
+/// specification: identifiers with hyphens after their first letter, one with a namespace
+/// before a colon. A word JavaScript reserves is one, and a letter outside ASCII is a letter.
+/// A character written as an escape is a way to write a name and no name, so it is refused.
+pub fn is_attribute_name(name: &str) -> bool {
+    let is_jsx_identifier = |name: &str| {
+        let mut chars = name.chars();
+        chars.next().is_some_and(is_identifier_start)
+            && chars.all(|c| c == '-' || is_identifier_part(c))
+    };
+    match name.split_once(':') {
+        Some((namespace, name)) => is_jsx_identifier(namespace) && is_jsx_identifier(name),
+        None => is_jsx_identifier(name),
+    }
+}
+
+/// Whether `name` can be written as the tag of a component: an identifier that starts with a
+/// capital letter, since the JSX runtime takes any other for an element of its own.
+pub fn is_component_name(name: &str) -> bool {
+    is_identifier(name) && name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
 /// The words of the language, and the two names a module binds nothing to.
 const RESERVED: &[&str] = &[
     "arguments",
@@ -493,6 +515,61 @@ mod tests {
             value_code(&object([("size", Prop::Number(1.5))]), &named),
             "{ size: styles.size }"
         );
+    }
+
+    #[test]
+    fn an_attribute_is_named_by_the_grammar_of_jsx() {
+        for name in [
+            "size",
+            "data-page",
+            "a-",
+            "class",
+            "xlink:href",
+            "제목",
+            "größe",
+            "$_1",
+        ] {
+            assert!(is_attribute_name(name), "{name}");
+        }
+        for name in [
+            "",
+            " size",
+            "size ",
+            "1x",
+            "-a",
+            "a:",
+            ":a",
+            "a:b:c",
+            "a.b",
+            "a\u{2028}b",
+            "x½",
+            "a={alert()} b",
+            "a/",
+            "a>",
+            "\\u0061",
+            "a\"",
+            "a\nb",
+        ] {
+            assert!(!is_attribute_name(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_component_is_named_by_an_identifier_with_a_capital() {
+        for name in ["Badge", "KPI_2", "T제목"] {
+            assert!(is_component_name(name), "{name}");
+        }
+        for name in [
+            "",
+            "badge",
+            "Badge.Item",
+            "Badge-2",
+            "Badge {...evil}",
+            "Badge><X",
+            "제목",
+        ] {
+            assert!(!is_component_name(name), "{name:?}");
+        }
     }
 
     #[test]

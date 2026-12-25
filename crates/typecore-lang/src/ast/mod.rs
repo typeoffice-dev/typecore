@@ -12,7 +12,10 @@ use std::ops::Range;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use typecore_author::edit::{VariableKind, import_name, jsx_attribute, relative_specifier};
+use typecore_author::edit::{
+    VariableKind, import_name, is_attribute_name, is_component_name, jsx_attribute,
+    relative_specifier,
+};
 pub(crate) use typecore_author::edit::{literal_text, value_text};
 use typecore_author::{ElementRanges, element_at, position, resolve_import};
 use typecore_doc::Files;
@@ -313,6 +316,28 @@ impl AstEdit {
             _ => None,
         }
     }
+
+    /// Refuses a name the edit would write into the source as it stands where the grammar has
+    /// no such name: a name can come from a file others wrote, the changes of a team component
+    /// among them, and what is no name would be written as code. The edits
+    /// [`ops::lower`] lowers check the names they write there.
+    fn check_names(&self) -> Result<(), QueryError> {
+        match self {
+            AstEdit::SetProp { prop: name, .. } | AstEdit::RenameProp { to: name, .. }
+                if !is_attribute_name(name) =>
+            {
+                Err(QueryError::edit(format!("{name:?} is no name of a prop")))
+            }
+            AstEdit::Wrap { wrapper: name, .. } | AstEdit::RenameTag { to: name, .. }
+                if !is_component_name(name) =>
+            {
+                Err(QueryError::edit(format!(
+                    "{name:?} is no name of a component"
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// The node at `path` (its text form) in `tree`. A node's path starts with its parent's, so an
@@ -467,6 +492,7 @@ pub fn lower(
             out.extend(ops::lower(product, files, tree, edit)?);
             continue;
         };
+        edit.check_names()?;
         let (at, ranges) = resolve(product, files, tree, target)?;
         let source = text(product, files, &at.file)?;
         let file = at.file.as_str();

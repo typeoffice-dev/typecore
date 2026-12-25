@@ -8,7 +8,8 @@ use oxc::span::GetSpan;
 
 use super::names::{OuterNames, inside};
 use super::{
-    EditError, Patch, deeper, fail, is_identifier, js_string, lifted, line_start, parsed, reindent,
+    EditError, Patch, deeper, fail, is_component_name, is_identifier, js_string, lifted,
+    line_start, parsed, reindent,
 };
 use crate::provenance::{clean_text, decoded};
 
@@ -256,7 +257,7 @@ pub fn make_component(
     name: &str,
     checked: &[Checked],
 ) -> Result<Vec<Patch>, EditError> {
-    if !is_identifier(name) || !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+    if !is_component_name(name) {
         return fail(format!(
             "`{name}` is not a component name: it starts with a capital"
         ));
