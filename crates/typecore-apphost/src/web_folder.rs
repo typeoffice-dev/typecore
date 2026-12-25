@@ -66,7 +66,7 @@ impl WebFolder {
             let mut steps = address.path_segments_mut().ok()?;
             steps.pop_if_empty();
             for step in path.split('/') {
-                if matches!(step, "" | "." | "..") {
+                if !is_inner_step(step) {
                     return None;
                 }
                 steps.push(step);
@@ -88,11 +88,12 @@ impl WebFolder {
     /// path under the folder's.
     fn holds(&self, address: &Url) -> bool {
         let inside = address.path().strip_prefix(self.address.path());
+        let mut steps = inside.unwrap_or_default().split('/');
         address.origin() == self.address.origin()
             && address.username().is_empty()
             && address.password().is_none()
-            // A step of dots written in another way is read as dots by some servers.
-            && inside.is_some_and(|rest| !rest.is_empty() && !rest.to_ascii_lowercase().contains("%2e"))
+            && inside.is_some_and(|rest| !rest.is_empty())
+            && steps.all(|step| step.is_empty() || is_inner_step(step))
     }
 
     /// The server's name, with its port where it is not the usual one.
@@ -109,6 +110,40 @@ impl WebFolder {
 impl fmt::Display for WebFolder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.address.fmt(f)
+    }
+}
+
+/// What servers and systems read some characters of a path from: a sign of its own, or its
+/// number once or more often encoded.
+const READ_AS: [(&str, &str); 6] = [
+    ("%25", "%"),
+    ("%2e", "."),
+    ("%2f", "/"),
+    ("%5c", "\\"),
+    ("%3b", ";"),
+    ("%20", " "),
+];
+
+/// Whether `step`, one step of a path between its `/`, names something inside the folder before
+/// it for every server and system that reads it: none takes it for the folder itself, for one
+/// above it, or for several steps, however its dots and dividers are written.
+#[must_use]
+pub fn is_inner_step(step: &str) -> bool {
+    let mut read = step.to_ascii_lowercase();
+    loop {
+        // Some servers read a step up to `;`, and Windows without the dots and spaces at its end.
+        let name = read.split(';').next().unwrap_or_default();
+        if read.contains(['/', '\\']) || name.trim_end_matches(['.', ' ']).is_empty() {
+            return false;
+        }
+        let as_read = READ_AS.iter().fold(read.clone(), |read, (written, sign)| {
+            read.replace(written, sign)
+        });
+        // Each reading is shorter than the one before.
+        if as_read == read {
+            return true;
+        }
+        read = as_read;
     }
 }
 
@@ -192,8 +227,51 @@ mod tests {
             folder.file("harbor/a b?c").as_deref(),
             Some("https://kits.example.com/team/harbor/a%20b%3Fc")
         );
-        for out in ["", "/kit.json", "../kit.json", "harbor/../../x", "a//b"] {
+        for out in [
+            "",
+            "/kit.json",
+            "../kit.json",
+            "harbor/../../x",
+            "a//b",
+            "..%2Fkit.json",
+            "..\\kit.json",
+        ] {
             assert_eq!(folder.file(out), None, "{out}");
+        }
+    }
+
+    #[test]
+    fn a_step_read_as_another_place_in_any_way_is_none_inside_its_folder() {
+        for inner in [
+            "kit.json",
+            ".hidden",
+            "a..b",
+            "100%.png",
+            "v1.2",
+            "%ea%b0%80",
+        ] {
+            assert!(is_inner_step(inner), "{inner}");
+        }
+        for outer in [
+            "",
+            ".",
+            "..",
+            "...",
+            ".. ",
+            "..;a",
+            "a/b",
+            "..\\x",
+            "%2e%2E",
+            "..%2Fx",
+            "..%2fx",
+            "..%5Cx",
+            "a%2F..%2F..%2Fx",
+            "..%252Fx",
+            "%25252e%25252e",
+            "..%3Ba",
+            "..%20",
+        ] {
+            assert!(!is_inner_step(outer), "{outer}");
         }
     }
 
@@ -213,6 +291,10 @@ mod tests {
             ("/other/kit.json", None),
             ("../../kit.json", None),
             ("/team/%2E%2E/kit.json", None),
+            ("/team/..%2Fkit.json", None),
+            ("/team/..%5Ckit.json", None),
+            ("/team/..%252Fkit.json", None),
+            ("/team/..;/kit.json", None),
             ("http://kits.example.com/team/kit.json", None),
             ("https://kits.example.com:8443/team/kit.json", None),
             ("https://me@kits.example.com/team/kit.json", None),
