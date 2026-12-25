@@ -487,15 +487,11 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         need: Need,
         keep: bool,
     ) -> Ahead {
-        let (Some(page), Some((w, h))) = (pages.page_key(index), self.size_ahead_by(pages, index))
-        else {
+        let Some((key, scale)) = self.picture_key(ctx, pages, index, scale) else {
             return Ahead::Failed(CanvasError::NoPage(index));
         };
-        let side = ctx.input(|i| i.max_texture_side) as f64;
-        let scale = scale.min(side / w.max(h).max(1.0));
-        let size = [pixels(w * scale), pixels(h * scale)];
+        let (page, size) = (key.0.as_str(), key.2);
         self.clock += 1;
-        let key = (page.to_owned(), index, size);
         self.asked.push(Asked {
             key: key.clone(),
             bytes: size[0] * size[1] * 4,
@@ -540,6 +536,36 @@ impl<D: PageDrawing + 'static> PageCache<D> {
             self.shows(texture);
         }
         standing.map_or(Ahead::Waiting, Ahead::Standing)
+    }
+
+    /// Whether the picture [`PageCache::picture_ahead_by`] would answer as drawn is here, asking
+    /// for nothing.
+    pub fn pictured_by<S: Surface>(
+        &self,
+        ctx: &Context,
+        pages: &S,
+        index: usize,
+        scale: f64,
+    ) -> bool {
+        self.picture_key(ctx, pages, index, scale)
+            .and_then(|(key, _)| self.pictures.get(&key))
+            .is_some_and(|p| !p.stale)
+    }
+
+    /// The key of the picture of page `index` of `pages` at `scale` device pixels a page px and
+    /// the scale it is drawn at, no side past what the screen takes; `None` without that page.
+    fn picture_key<S: Surface>(
+        &self,
+        ctx: &Context,
+        pages: &S,
+        index: usize,
+        scale: f64,
+    ) -> Option<(PictureKey, f64)> {
+        let (page, (w, h)) = (pages.page_key(index)?, self.size_ahead_by(pages, index)?);
+        let side = ctx.input(|i| i.max_texture_side) as f64;
+        let scale = picture_scale((w, h), scale, side);
+        let size = [pixels(w * scale), pixels(h * scale)];
+        Some(((page.to_owned(), index, size), scale))
     }
 
     /// Notes that this frame draws the picture `texture` on the screen, so it is not released
@@ -608,12 +634,12 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     }
 
     /// Hands what this frame asked for ([`PageCache::picture_ahead_by`]) to the drawing
-    /// threads, as many as are free, most needed first, and uploads what they drew. Without a
-    /// source ([`PageCache::set_source`]), or where no thread can run, draws the most needed one
-    /// here with `drawer`, recording what `asked` asks, when `still` (nothing on the screen
-    /// moves), so a frame that scrolls never draws. What was asked for ahead and does not fit
-    /// in the budget beside what is on the screen is not drawn. Asks `ctx` for another frame
-    /// while requests wait.
+    /// threads, most needed first, as many as are free and a large one only while no other is
+    /// drawn, and uploads what they drew. Without a source ([`PageCache::set_source`]), or where
+    /// no thread can run, draws the most needed one here with `drawer`, recording what `asked`
+    /// asks, when `still` (nothing on the screen moves), so a frame that scrolls never draws.
+    /// What was asked for ahead and does not fit in the budget beside what is on the screen is
+    /// not drawn. Asks `ctx` for another frame while requests wait.
     pub fn pump_by<P: PageDrawer<Drawing = D>>(
         &mut self,
         ctx: &Context,
@@ -644,10 +670,13 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         let mut refused = None;
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(source) = self.ahead.source.clone() {
-            while self.ahead.in_flight.len() < DRAWERS {
-                let Some(job) = jobs.next() else {
-                    break;
-                };
+            let let_wait = std::mem::take(&mut self.ahead.let_wait);
+            let mut waiting = let_wait;
+            for job in jobs.by_ref() {
+                if self.ahead.in_flight.len() >= DRAWERS || !self.ahead.has_room(job.bytes()) {
+                    waiting += 1;
+                    continue;
+                }
                 if let Err(job) = self.ahead.send(ctx, Arc::clone(&source), job) {
                     // No thread runs here: what is asked for is drawn in still frames.
                     self.ahead.source = None;
@@ -655,8 +684,12 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                     break;
                 }
             }
+            if let_wait > 0 && self.ahead.has_room(usize::MAX) {
+                // The page a task waited for landed in this frame: the next one hands it over.
+                ctx.request_repaint();
+            }
             if refused.is_none() {
-                self.ahead.asked = jobs.len();
+                self.ahead.asked = waiting;
                 if self.ahead.asked == 0 && self.ahead.in_flight.is_empty() {
                     self.draw_pixels(ctx, drawer, asked, still);
                 }

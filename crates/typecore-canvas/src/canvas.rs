@@ -1684,6 +1684,14 @@ where
         ))
     }
 
+    /// Whether this canvas's slide rests and its picture at the size a canvas of `rect` shows it
+    /// is drawn already. Asks for nothing, so a slide a show has gone over is shown when its
+    /// picture is there and never drawn for it.
+    pub fn rest_drawn(&self, ctx: &Context, rect: Rect, state: &PageState<C>) -> bool {
+        let scale = self.rest_scale(ctx, rect, state);
+        self.rest_drawn_ahead(state) && state.cache.pictured_by(ctx, &self.pages, self.index, scale)
+    }
+
     /// [`Canvas::prepare`], answering how far the scene is drawn. A change between slides is
     /// drawn ahead from its frames at [`TRANSITION_SAMPLES`] points of its time, so a slide
     /// one of its frames does not draw (faded in from nothing at its start) is drawn too; a
@@ -1710,6 +1718,14 @@ where
         state: &mut PageState<C>,
         need: Need,
     ) -> Ahead {
+        let scale = self.rest_scale(ctx, rect, state);
+        state
+            .cache
+            .picture_ahead_by(ctx, &self.pages, self.index, scale, need, true)
+    }
+
+    /// The device pixels a slide px a canvas of `rect` shows this slide at.
+    fn rest_scale(&self, ctx: &Context, rect: Rect, state: &PageState<C>) -> f64 {
         let size = self.size_ahead(state);
         let zoom = self.zoom.unwrap_or(state.zoom);
         let t = PageTransform::place(
@@ -1720,10 +1736,7 @@ where
             Vec2::ZERO,
             ctx.pixels_per_point(),
         );
-        let scale = f64::from(t.scale * ctx.pixels_per_point());
-        state
-            .cache
-            .picture_ahead_by(ctx, &self.pages, self.index, scale, need, true)
+        f64::from(t.scale * ctx.pixels_per_point())
     }
 
     /// Draws ahead the frame this canvas shows ([`Canvas::prepare_scene`]).
