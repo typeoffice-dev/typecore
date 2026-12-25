@@ -105,10 +105,14 @@ pub(crate) fn unseen(chart: &ChartData<'_>) -> bool {
 /// that every part of the box is seen the same way.
 const FAR_FIELD: f64 = 0.1;
 
-/// The field of view `c:perspective` gives, degrees.
+/// The largest `c:perspective` the format allows.
+const MAX_PERSPECTIVE: f64 = 240.0;
+
+/// The field of view `c:perspective` gives, degrees. A larger value than the format allows counts
+/// as its largest: a field of 180 degrees and more holds no picture.
 fn field_of_view(perspective: f64) -> f64 {
     // A whole number of degrees, as PowerPoint halves it.
-    let half = (perspective.max(0.0) as i64 / 2) as f64;
+    let half = (perspective.clamp(0.0, MAX_PERSPECTIVE) as i64 / 2) as f64;
     if half > 0.0 { half } else { FAR_FIELD }
 }
 

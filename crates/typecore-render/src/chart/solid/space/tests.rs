@@ -1,7 +1,7 @@
 //! The camera against the tick marks PowerPoint 16.114 for Mac drew over its pictures of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use super::{Space, View};
+use super::{MAX_PERSPECTIVE, Space, View};
 
 /// The view tilted by `rot_x` and turned by `rot_y`, its axes turned with the box and without
 /// perspective.
@@ -128,5 +128,23 @@ fn a_turned_box_stands_where_the_marks_of_its_axes_do() {
             let off = libm::hypot(at.x / px - mark.0, at.y / px - mark.1);
             assert!(off < 0.3, "{} {point:?}: {off:.2} pt off", c.slide);
         }
+    }
+}
+
+/// A `c:perspective` past the format's 240, which only a damaged file states, is seen as 240 is:
+/// a field of view of 180 degrees and more would hold no picture.
+#[test]
+fn a_perspective_past_the_format_is_seen_as_its_largest() {
+    let corner = |perspective: f64| {
+        let view = View {
+            perspective,
+            ..turned(15.0, 20.0)
+        };
+        let size = (400.0, 300.0, 100.0);
+        let solid = ([0.0; 3], [size.0, size.1, size.2]);
+        Space::fit(&view, (0.0, 0.0, 600.0, 400.0), size, solid).page([size.0, size.1, 0.0])
+    };
+    for past in [241.0, 360.0, 400.0, f64::from(u32::MAX)] {
+        assert_eq!(corner(past), corner(MAX_PERSPECTIVE), "perspective {past}");
     }
 }
