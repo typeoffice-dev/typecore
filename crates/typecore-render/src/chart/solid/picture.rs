@@ -18,7 +18,8 @@ use typecore_model::chart::{ChartPictureOptions, ChartSeries, PictureFormat};
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::faces::{Budget, lit};
+use super::faces::Budget;
+use super::light::Light;
 use super::space::{P3, Space};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
@@ -106,7 +107,7 @@ impl Picture {
     pub(super) fn face(
         &self,
         chart: &Chart<'_, '_>,
-        space: &Space,
+        (space, light): (&Space, &Light),
         (corners, normal, part): (&[P3], P3, Part),
         (lo, hi, round): (P3, P3, bool),
         budget: &mut Budget,
@@ -116,7 +117,7 @@ impl Picture {
             let Some(mean) = self.mean else {
                 return Ok(Vec::new());
             };
-            let fill = FillSpec::Solid(lit(normal, mean));
+            let fill = light.fill(space, corners, normal, mean);
             return Ok(chart
                 .env
                 .path_item(outline, Some(&fill), None)?
@@ -165,13 +166,7 @@ impl Picture {
         for (base, across, up) in copies {
             body.extend(stretched(chart, space, &self.spec, (base, across, up))?);
         }
-        // The face is lit by darkening (or lifting) the picture by its light's share.
-        let share = f64::from(lit(normal, white()).rgb.r) / 255.0;
-        let (shade, alpha) = if share <= 1.0 {
-            (Rgb::new(0, 0, 0), 1.0 - share)
-        } else {
-            (Rgb::new(255, 255, 255), (share - 1.0).min(1.0))
-        };
+        let (shade, alpha) = shade(light.shares(normal, corners));
         if alpha > 0.0 {
             let fill = FillSpec::Solid(ResolvedColor { rgb: shade, alpha });
             body.extend(chart.env.path_item(grown.clone(), Some(&fill), None)?);
@@ -184,6 +179,18 @@ impl Picture {
         });
         Ok(vec![Item::Group(group)])
     }
+}
+
+/// The colour laid over a picture, and how strongly, so that it keeps `kept` of its own colours
+/// and gains `white`: a grey over a face the light leaves darker, white over a brighter one.
+fn shade((kept, white): (f64, f64)) -> (Rgb, f64) {
+    let lost = (1.0 - kept).max(0.0);
+    if white >= lost {
+        return (Rgb::new(255, 255, 255), white.min(1.0));
+    }
+    // Between 0 and 255: `white` is less than `lost`.
+    let grey = (255.0 * white / lost).round() as u8;
+    (Rgb::new(grey, grey, grey), lost)
 }
 
 /// The picture stretched over the parallelogram from `base` along `across` and `up`, its top
@@ -410,10 +417,6 @@ fn add(a: P3, b: P3) -> P3 {
 
 fn scale(a: P3, k: f64) -> P3 {
     [a[0] * k, a[1] * k, a[2] * k]
-}
-
-fn white() -> ResolvedColor {
-    ResolvedColor::opaque(Rgb::new(255, 255, 255))
 }
 
 /// The mean colour of the picture's pixels, weighted by their alpha; `None` for a picture the

@@ -1,6 +1,6 @@
 //! 3D charts: a chart whose kind is a 3D one (`c:bar3DChart` and its siblings) drawn as a
 //! box seen from the view its `c:view3D` states ([`space`]), its series built of flat faces
-//! each lit by the way it faces ([`faces`]), drawn back to front, with the walls, the floor,
+//! each ([`faces`]) lit by the way it faces ([`light`]), drawn back to front, with the walls, the floor,
 //! the gridlines on them and the axes the box carries.
 //!
 //! PowerPoint 16.114 for Mac draws the plot of a 3D chart into its PDF as one 300 dpi
@@ -10,6 +10,7 @@
 mod axes;
 mod bars;
 mod faces;
+mod light;
 mod picture;
 mod pie;
 mod plot;

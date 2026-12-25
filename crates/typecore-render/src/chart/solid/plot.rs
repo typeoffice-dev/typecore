@@ -12,10 +12,11 @@ use crate::chart::cartesian::grid::{PlotScale, plot_scale};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
 
-/// The depth the box adds to its rows, as a share of its width: fitted to `view` slides 1, 11
+/// The depth the box adds to its rows under right-angle axes, as a share of its width: fitted to `view` slides 1, 11
 /// and 12 and `bars` slides 1, 6, 7, 9 and 10, whose depths came out
 /// `depthPercent / 100 x bar width x (1 + gapDepth / 100)` plus this share of the width within
-/// 0.002 of it. The share is the measurement.
+/// 0.002 of it. The share is the measurement. A turned box adds none: its tick marks came out
+/// 0.14 pt off without and 1.2 pt off with it (`view`, `light`).
 const DEPTH_EXTRA: f64 = 0.0079;
 
 /// `c:gapWidth` and `c:gapDepth` where the chart states none, percent.
@@ -179,7 +180,11 @@ impl Layout {
         let bar = slot / (across + gap);
         let bar_depth = bar * view.depth_percent / 100.0;
         let row = bar_depth * (1.0 + gap_depth);
-        let extra = DEPTH_EXTRA * w;
+        let extra = if view.right_angle {
+            DEPTH_EXTRA * w
+        } else {
+            0.0
+        };
         let depth = row * if rows { series as f64 } else { 1.0 } + extra;
         Self {
             slot,

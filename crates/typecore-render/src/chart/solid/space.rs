@@ -2,14 +2,17 @@
 //! width, height and depth, and the projection of a point of the box onto the plot.
 //!
 //! The cameras, the view's ranges and defaults and the field of view are PowerPoint's own,
-//! stated where each is used. The margins and the eye's distance are measured on PowerPoint
-//! 16.114 for Mac's renders of `testing/powerpoint-probes/chart-3d` (`view`, `bars`), the
-//! vector tick marks PowerPoint drew over the 300 dpi picture of each plot.
+//! stated where each is used. The margin and the eye's distance are measured on PowerPoint
+//! 16.114 for Mac's renders of `testing/powerpoint-probes/chart-3d` (`view`, `light`, `bars`,
+//! `kinds`, `walls`), the vector tick marks PowerPoint drew over the 300 dpi picture of each plot.
 
 use typecore_draw::Point;
 use typecore_model::chart::{ChartData, ChartType};
 
 use crate::chart::common::pt_px;
+
+#[cfg(test)]
+pub(super) mod tests;
 
 /// A point of the box: `x` across the categories from the left, `y` up the values from the
 /// floor, `z` into the depth from the front, px of the box before it is fitted.
@@ -65,22 +68,29 @@ impl View {
             },
         }
     }
+
+    /// The way from a turned box to the viewer, a unit vector of the box.
+    fn viewer(&self) -> P3 {
+        let (sin_x, cos_x) = libm::sincos(self.rot_x.to_radians());
+        let (sin_y, cos_y) = libm::sincos(self.rot_y.to_radians());
+        [cos_x * sin_y, sin_x, -cos_x * cos_y]
+    }
 }
 
-/// The room left between the fitted box and the plot's edges, pt: 2.0 under right-angle
-/// axes, 4.27 under a turned view (fits over `view` slides 1 to 4, 6 and 11 to 12, and
-/// slide 8, within 0.1 pt of every tick mark).
+/// The room left between a box under right-angle axes and the plot's edges, pt (fits over `view`
+/// slides 1 to 4, 6 and 11 to 12, within 0.1 pt of every tick mark).
 const MARGIN_OBLIQUE_PT: f64 = 2.0;
-const MARGIN_TURNED_PT: f64 = 4.27;
 
-/// The eye's distance from the box's centre, in the box's longest sides, at a field of view `f`:
-/// `EYE_SCALE / tan(f / 2)`. PowerPoint 16.114 looks through a field of view of `c:perspective`
-/// / 2 degrees, halved as a whole number (measured in PowerPoint 16.114: perspectives 2 and 3,
-/// 30 and 31, 100 and 101 drew alike, 31 and 32 apart), and of 0.1 degree at perspective 0. The eye's
-/// distance is fitted to `view` slide 7 (perspective 30, 1.3 pt root mean square over its tick marks,
-/// the box 2.058 times as wide as high);
-/// slides 9 and 10 do not fit it.
-const EYE_SCALE: f64 = 0.2951;
+/// How far the eye stands from the middle of a turned solid, in the least distance at which its
+/// field of view, as high as the plot, holds the whole solid. The eye moves beside the middle
+/// until the solid stands evenly between the field's edges, which a solid near it, larger on its
+/// near side, needs.
+///
+/// Measured in PowerPoint 16.114: with this one share each tick mark of the 27 turned columns of
+/// `view` and `light`, at perspective 0, 30 and 100, of the surfaces of `kinds` (slides 8 and 11)
+/// and of the walls 10 thick (`walls` slide 4) lies within 0.3 pt, and the outline of the nine
+/// pies of `light` within 0.5 pt.
+const EYE_BACK: f64 = 1.029;
 
 /// Whether PowerPoint draws nothing of the 3D chart `chart` in its frame: a chart seen in
 /// perspective whose `c:perspective` is 1, the one value that halves to no field of view
@@ -91,11 +101,15 @@ pub(crate) fn unseen(chart: &ChartData<'_>) -> bool {
     chart.three_d && !view.right_angle && view.perspective == 1.0
 }
 
+/// The field of view of a chart seen without perspective, degrees: the viewer stands so far off
+/// that every part of the box is seen the same way.
+const FAR_FIELD: f64 = 0.1;
+
 /// The field of view `c:perspective` gives, degrees.
 fn field_of_view(perspective: f64) -> f64 {
     // A whole number of degrees, as PowerPoint halves it.
     let half = (perspective.max(0.0) as i64 / 2) as f64;
-    if half > 0.0 { half } else { 0.1 }
+    if half > 0.0 { half } else { FAR_FIELD }
 }
 
 /// How a point of the box lands on the page before the fit.
@@ -103,16 +117,46 @@ fn field_of_view(perspective: f64) -> f64 {
 enum Projection {
     /// Right-angle axes: the front stays square and depth runs `(kx, ky)` per unit of `z`.
     Oblique { kx: f64, ky: f64 },
-    /// The box turned by `c:rotY` then tilted by `c:rotX` about its centre, seen from `eye`
-    /// (none: from infinitely far).
+    /// The box turned by `c:rotY` then tilted by `c:rotX` about `centre`, seen from `distance`
+    /// before it and `beside` it, right and up on the page.
     Turned {
         cos_y: f64,
         sin_y: f64,
         cos_x: f64,
         sin_x: f64,
-        eye: Option<f64>,
         centre: P3,
+        distance: f64,
+        beside: (f64, f64),
     },
+}
+
+/// Where the viewer stands, in the box.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Eye {
+    /// Infinitely far, this way: a unit vector.
+    Far(P3),
+    /// At this point.
+    Near(P3),
+}
+
+impl Eye {
+    /// The way from `p` to the viewer, a unit vector.
+    pub(super) fn from(&self, p: P3) -> P3 {
+        match *self {
+            Self::Far(way) => way,
+            Self::Near(eye) => unit([eye[0] - p[0], eye[1] - p[1], eye[2] - p[2]]),
+        }
+    }
+}
+
+/// `v` at the length 1, and as it is where it has none.
+pub(super) fn unit(v: P3) -> P3 {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if length > 0.0 {
+        v.map(|c| c / length)
+    } else {
+        v
+    }
 }
 
 /// The box fitted into a plot.
@@ -123,64 +167,66 @@ pub(super) struct Space {
     pub h: f64,
     pub d: f64,
     projection: Projection,
+    eye: Eye,
     scale: f64,
     origin: (f64, f64),
 }
 
 impl Space {
     /// The box `w` by `h` by `d` seen from `view`, the solid from `lo` to `hi` around it
-    /// (the box and its walls' and floor's thickness) fitted into `plot` and centred in it.
+    /// (the box and its walls' and floor's thickness) fitted into `plot`.
     pub(super) fn fit(
         view: &View,
         plot: (f64, f64, f64, f64),
-        (w, h, d): (f64, f64, f64),
+        size: (f64, f64, f64),
         (lo, hi): (P3, P3),
     ) -> Self {
-        let projection = if view.right_angle {
-            Projection::Oblique {
-                kx: libm::sin(view.rot_y.to_radians()),
-                ky: libm::sin(view.rot_x.to_radians()),
-            }
+        let corners: Vec<P3> = [lo[0], hi[0]]
+            .iter()
+            .flat_map(|&x| [lo[1], hi[1]].map(move |y| (x, y)))
+            .flat_map(|(x, y)| [lo[2], hi[2]].map(move |z| [x, y, z]))
+            .collect();
+        let middle = std::array::from_fn(|k| f64::midpoint(lo[k], hi[k]));
+        Self::around(view, plot, size, (middle, &corners))
+    }
+
+    /// The box `w` by `h` by `d` seen from `view`, the solid of `points` about `middle` fitted
+    /// into `plot`.
+    pub(super) fn around(
+        view: &View,
+        plot: (f64, f64, f64, f64),
+        (w, h, d): (f64, f64, f64),
+        (middle, points): (P3, &[P3]),
+    ) -> Self {
+        if view.right_angle {
+            Self::oblique(view, plot, (w, h, d), points)
         } else {
-            let longest = w.max(h).max(d);
-            let eye = Some(
-                EYE_SCALE / libm::tan((field_of_view(view.perspective) / 2.0).to_radians())
-                    * longest,
-            );
-            Projection::Turned {
-                cos_y: libm::cos(view.rot_y.to_radians()),
-                sin_y: libm::sin(view.rot_y.to_radians()),
-                cos_x: libm::cos(view.rot_x.to_radians()),
-                sin_x: libm::sin(view.rot_x.to_radians()),
-                eye,
-                centre: [
-                    f64::midpoint(lo[0], hi[0]),
-                    f64::midpoint(lo[1], hi[1]),
-                    f64::midpoint(lo[2], hi[2]),
-                ],
-            }
-        };
+            Self::turned(view, plot, (w, h, d), (middle, points))
+        }
+    }
+
+    /// [`Space::around`] under right-angle axes.
+    fn oblique(
+        view: &View,
+        (px, py, pw, ph): (f64, f64, f64, f64),
+        (w, h, d): (f64, f64, f64),
+        points: &[P3],
+    ) -> Self {
+        let kx = libm::sin(view.rot_y.to_radians());
+        let ky = libm::sin(view.rot_x.to_radians());
         let mut space = Self {
             w,
             h,
             d,
-            projection,
+            projection: Projection::Oblique { kx, ky },
+            // The box is not turned: it is looked at along its own slanting depth.
+            eye: Eye::Far(unit([kx, ky, -1.0])),
             scale: 1.0,
             origin: (0.0, 0.0),
         };
-        let corners: Vec<(f64, f64)> = [lo[0], hi[0]]
-            .iter()
-            .flat_map(|&x| [lo[1], hi[1]].map(move |y| (x, y)))
-            .flat_map(|(x, y)| [lo[2], hi[2]].map(move |z| space.raw([x, y, z])))
-            .collect();
-        let (lo_x, hi_x) = extent(corners.iter().map(|c| c.0));
-        let (lo_y, hi_y) = extent(corners.iter().map(|c| c.1));
-        let margin = pt_px(if view.right_angle {
-            MARGIN_OBLIQUE_PT
-        } else {
-            MARGIN_TURNED_PT
-        });
-        let (px, py, pw, ph) = plot;
+        let (lo_x, hi_x) = extent(points.iter().map(|p| space.raw(*p).0));
+        let (lo_y, hi_y) = extent(points.iter().map(|p| space.raw(*p).1));
+        let margin = pt_px(MARGIN_OBLIQUE_PT);
         let fit_w = (pw - 2.0 * margin).max(1.0) / (hi_x - lo_x).max(1e-9);
         let fit_h = (ph - 2.0 * margin).max(1.0) / (hi_y - lo_y).max(1e-9);
         space.scale = fit_w.min(fit_h);
@@ -192,25 +238,104 @@ impl Space {
         space
     }
 
-    /// Where `p` lands before the fit, y up.
-    fn raw(&self, p: P3) -> (f64, f64) {
+    /// [`Space::around`] under axes turned with the box, seen through the field of view
+    /// `c:perspective` gives ([`EYE_BACK`]).
+    fn turned(
+        view: &View,
+        (px, py, pw, ph): (f64, f64, f64, f64),
+        (w, h, d): (f64, f64, f64),
+        (centre, points): (P3, &[P3]),
+    ) -> Self {
+        let field = field_of_view(view.perspective);
+        // How far the field reaches up and across at the distance 1.
+        let up = libm::tan((field / 2.0).to_radians());
+        let across = up * pw / ph.max(1e-9);
+        let (sin_y, cos_y) = libm::sincos(view.rot_y.to_radians());
+        let (sin_x, cos_x) = libm::sincos(view.rot_x.to_radians());
+        let mut space = Self {
+            w,
+            h,
+            d,
+            projection: Projection::Turned {
+                cos_y,
+                sin_y,
+                cos_x,
+                sin_x,
+                centre,
+                distance: 1.0,
+                beside: (0.0, 0.0),
+            },
+            eye: Eye::Far(view.viewer()),
+            scale: 1.0,
+            origin: (px + pw / 2.0, py + ph / 2.0),
+        };
+        // The least distance at which `reach` holds the points along one way of the page, and how
+        // far beside the middle the eye stands there.
+        let holds = |way: fn(P3) -> f64, reach: f64| {
+            let edge = |sign: f64| {
+                points
+                    .iter()
+                    .map(|p| space.seen(*p))
+                    .map(|q| sign * way(q) - reach * q[2])
+                    .fold(f64::NEG_INFINITY, f64::max)
+            };
+            let (hi, lo) = (edge(1.0), edge(-1.0));
+            ((hi + lo) / 2.0 / reach.max(1e-9), (hi - lo) / 2.0)
+        };
+        let (wide, right) = holds(|q| q[0], across);
+        let (high, over) = holds(|q| q[1], up);
+        let distance = EYE_BACK * wide.max(high).max(1e-9);
+        if field > FAR_FIELD {
+            let way = space.box_direction([right, over, distance]);
+            space.eye = Eye::Near(std::array::from_fn(|k| centre[k] + way[k]));
+        }
+        space.projection = Projection::Turned {
+            cos_y,
+            sin_y,
+            cos_x,
+            sin_x,
+            centre,
+            distance,
+            beside: (right, over),
+        };
+        space.scale = ph / 2.0 / up / distance;
+        space
+    }
+
+    /// Where `p` stands before the viewer: right and up on the page and away from the viewer,
+    /// from the middle of a turned box.
+    fn seen(&self, p: P3) -> P3 {
         match self.projection {
-            Projection::Oblique { kx, ky } => (p[0] + p[2] * kx, p[1] + p[2] * ky),
+            Projection::Oblique { kx, ky } => [p[0] + p[2] * kx, p[1] + p[2] * ky, p[2]],
             Projection::Turned {
                 cos_y,
                 sin_y,
                 cos_x,
                 sin_x,
-                eye,
                 centre,
+                ..
             } => {
                 let (x, y, z) = (p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]);
-                let across = x * cos_y + z * sin_y;
                 let back = -x * sin_y + z * cos_y;
-                let up = y * cos_x + back * sin_x;
-                let away = -y * sin_x + back * cos_x;
-                let f = eye.map_or(1.0, |e| e / (e + away));
-                (across * f, up * f)
+                [
+                    x * cos_y + z * sin_y,
+                    y * cos_x + back * sin_x,
+                    -y * sin_x + back * cos_x,
+                ]
+            }
+        }
+    }
+
+    /// Where `p` lands before the fit, y up.
+    fn raw(&self, p: P3) -> (f64, f64) {
+        let [across, up, away] = self.seen(p);
+        match self.projection {
+            Projection::Oblique { .. } => (across, up),
+            Projection::Turned {
+                distance, beside, ..
+            } => {
+                let near = distance / (distance + away);
+                ((across - beside.0) * near, (up - beside.1) * near)
             }
         }
     }
@@ -224,23 +349,23 @@ impl Space {
         )
     }
 
+    /// Where the viewer stands.
+    pub(super) fn eye(&self) -> Eye {
+        self.eye
+    }
+
+    /// The sine and the cosine of the turn about the upright axis; none under right-angle axes,
+    /// whose box is not turned.
+    pub(super) fn turn(&self) -> Option<(f64, f64)> {
+        match self.projection {
+            Projection::Oblique { .. } => None,
+            Projection::Turned { sin_y, cos_y, .. } => Some((sin_y, cos_y)),
+        }
+    }
+
     /// How far from the viewer `p` stands: larger is farther.
     pub(super) fn depth(&self, p: P3) -> f64 {
-        match self.projection {
-            Projection::Oblique { .. } => p[2],
-            Projection::Turned {
-                cos_y,
-                sin_y,
-                cos_x,
-                sin_x,
-                centre,
-                ..
-            } => {
-                let (x, y, z) = (p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]);
-                let back = -x * sin_y + z * cos_y;
-                -y * sin_x + back * cos_x
-            }
-        }
+        self.seen(p)[2]
     }
 
     /// The page direction a step along `x` moves, for ordering faces side by side: positive
