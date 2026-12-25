@@ -24,6 +24,7 @@ jiff.workspace = true
 icu_calendar.workspace = true
 icu_datetime.workspace = true
 ureq.workspace = true
+url.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { workspace = true, features = ["Window", "Storage"] }

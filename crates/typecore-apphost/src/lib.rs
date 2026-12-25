@@ -4,7 +4,8 @@
 //! the recent list they share in it ([`language`], [`recent`]), the theme their settings choose
 //! ([`appearance`]), the names they show and give
 //! files ([`names`]), the runner of their long jobs ([`jobs`]), the document they hand the system
-//! to print and the paper it goes on ([`print`], [`paper`]) and the reading of a file over the network ([`fetch`]).
+//! to print and the paper it goes on ([`print`], [`paper`]) and the reading of a file over the
+//! network ([`fetch`]), of a folder a person named there too ([`web_folder`]).
 //!
 //! The crate draws nothing and holds no document: it depends on no app, on no UI library and on
 //! no crate that owns a document. An app words what the crate reports (a document read as its
@@ -30,3 +31,5 @@ pub mod print;
 pub mod recent;
 #[cfg(test)]
 mod test_app;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod web_folder;

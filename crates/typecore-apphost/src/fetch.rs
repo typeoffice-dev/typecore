@@ -10,7 +10,11 @@
 use std::io::Read;
 use std::time::Duration;
 
-use ureq::{Agent, Error};
+use ureq::http::Response;
+use ureq::http::header::LOCATION;
+use ureq::{Agent, Body, Error};
+
+use crate::web_folder::WebFolder;
 
 /// How long a connection may take to stand.
 const CONNECT: Duration = Duration::from_secs(20);
@@ -18,6 +22,8 @@ const CONNECT: Duration = Duration::from_secs(20);
 const SILENCE: Duration = Duration::from_secs(60);
 /// The bytes read at a time.
 const PART: usize = 64 * 1024;
+/// How often a server may send one request on inside a folder.
+const SENT_ON: usize = 5;
 
 /// Why a file could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +32,9 @@ pub enum TransportFailure {
     Missing,
     /// The request or the reading failed.
     Network,
+    /// The server sent the request on to an address outside the folder it is read from
+    /// ([`HttpTransport::within`]).
+    Elsewhere,
 }
 
 /// Reads a file's bytes from an address.
@@ -36,7 +45,8 @@ pub trait Transport: Send + Sync {
     /// # Errors
     ///
     /// [`TransportFailure::Missing`] when the server has no such file,
-    /// [`TransportFailure::Network`] when the request or the reading failed.
+    /// [`TransportFailure::Network`] when the request or the reading failed,
+    /// [`TransportFailure::Elsewhere`] when a transport of one folder is sent out of it.
     fn get(&self, url: &str, part: &mut dyn FnMut(&[u8]) -> bool)
     -> Result<bool, TransportFailure>;
 }
@@ -44,33 +54,82 @@ pub trait Transport: Send + Sync {
 /// The desktop's transport, through `ureq` with the certificates it carries.
 pub struct HttpTransport {
     agent: Agent,
+    /// The folder every address lies in, for a transport that reads from one alone.
+    within: Option<WebFolder>,
 }
 
 impl HttpTransport {
     /// A transport whose requests name the app by `user_agent` (`<app>/<version>`).
     #[must_use]
     pub fn new(user_agent: &str) -> Self {
-        HttpTransport::with(user_agent, false)
+        HttpTransport::with(user_agent, false, None)
     }
 
     /// The same, which reads from no address but an `https` one, a redirect's included: for a
     /// file that is run or trusted once it is here.
     #[must_use]
     pub fn https_only(user_agent: &str) -> Self {
-        HttpTransport::with(user_agent, true)
+        HttpTransport::with(user_agent, true, None)
     }
 
-    fn with(user_agent: &str, https_only: bool) -> Self {
+    /// The same, which reads the files of `folder` alone: a request a server sends on is
+    /// followed inside the folder and nowhere else.
+    #[must_use]
+    pub fn within(user_agent: &str, folder: WebFolder) -> Self {
+        HttpTransport::with(user_agent, false, Some(folder))
+    }
+
+    fn with(user_agent: &str, https_only: bool, within: Option<WebFolder>) -> Self {
         let config = Agent::config_builder()
             .user_agent(user_agent)
             .https_only(https_only)
             .timeout_connect(Some(CONNECT))
             .timeout_recv_response(Some(SILENCE))
-            .timeout_per_read(Some(SILENCE))
-            .build();
+            .timeout_per_read(Some(SILENCE));
+        // Where a request is sent on inside a folder is judged here ([`HttpTransport::asked`]).
+        let config = match within {
+            Some(_) => config.max_redirects(0),
+            None => config,
+        };
         HttpTransport {
-            agent: config.into(),
+            agent: config.build().into(),
+            within,
         }
+    }
+
+    /// The answer to a request of `url`, after the server sent it on where it did.
+    fn asked(&self, url: &str) -> Result<Response<Body>, TransportFailure> {
+        let ask = |url: &str| {
+            self.agent.get(url).call().map_err(|e| match e {
+                Error::StatusCode(404) => TransportFailure::Missing,
+                other => {
+                    log::warn!("a file could not be fetched from {url}: {other}");
+                    TransportFailure::Network
+                }
+            })
+        };
+        let Some(folder) = &self.within else {
+            return ask(url);
+        };
+        let mut at = folder
+            .sent_on(url, url)
+            .ok_or(TransportFailure::Elsewhere)?;
+        for _ in 0..=SENT_ON {
+            let response = ask(&at)?;
+            if !response.status().is_redirection() {
+                return Ok(response);
+            }
+            let to = response
+                .headers()
+                .get(LOCATION)
+                .and_then(|to| to.to_str().ok());
+            at = to.and_then(|to| folder.sent_on(&at, to)).ok_or_else(|| {
+                log::warn!("the request of {at} was sent out of {folder}");
+                TransportFailure::Elsewhere
+            })?;
+        }
+        log::warn!("the request of {url} was sent on more than {SENT_ON} times");
+        Err(TransportFailure::Network)
     }
 }
 
@@ -80,14 +139,7 @@ impl Transport for HttpTransport {
         url: &str,
         part: &mut dyn FnMut(&[u8]) -> bool,
     ) -> Result<bool, TransportFailure> {
-        let response = self.agent.get(url).call().map_err(|e| match e {
-            Error::StatusCode(404) => TransportFailure::Missing,
-            other => {
-                log::warn!("a file could not be fetched from {url}: {other}");
-                TransportFailure::Network
-            }
-        })?;
-        let mut body = response.into_body();
+        let mut body = self.asked(url)?.into_body();
         let mut reader = body.as_reader();
         let mut buffer = vec![0_u8; PART];
         loop {
@@ -185,5 +237,42 @@ mod tests {
             Err(TransportFailure::Network)
         );
         assert_eq!(read, 0);
+    }
+    #[test]
+    fn a_transport_of_a_folder_is_sent_on_inside_it_alone() {
+        let sent = |to: &str| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+        };
+        let read = |answers: Vec<String>| {
+            let at = serving(answers).replace("/file", "/team/file");
+            let folder =
+                WebFolder::new(at.trim_end_matches("file"), "list.json").expect("a folder");
+            let transport = HttpTransport::within("typecore-tests/1", folder);
+            let mut body = Vec::new();
+            let end = transport.get(&at, &mut |part| {
+                body.extend_from_slice(part);
+                true
+            });
+            (end, body)
+        };
+        let inside = read(vec![sent("/team/2/file"), answer("200 OK", "file")]);
+        assert_eq!(inside, (Ok(true), b"file".to_vec()));
+        for out in ["/other/file", "https://elsewhere.example.com/team/file"] {
+            assert_eq!(
+                read(vec![sent(out)]),
+                (Err(TransportFailure::Elsewhere), Vec::new())
+            );
+        }
+        let round = read((0..=SENT_ON).map(|_| sent("file")).collect());
+        assert_eq!(round, (Err(TransportFailure::Network), Vec::new()));
+        // An address outside the folder is not asked at all.
+        let folder = WebFolder::new("http://127.0.0.1:9/team", "list.json").expect("a folder");
+        assert_eq!(
+            HttpTransport::within("typecore-tests/1", folder)
+                .get("http://127.0.0.1:9/other/file", &mut |_| true),
+            Err(TransportFailure::Elsewhere)
+        );
     }
 }

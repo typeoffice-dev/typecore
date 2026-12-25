@@ -72,7 +72,7 @@ impl From<TransportFailure> for FetchFailure {
     fn from(failure: TransportFailure) -> Self {
         match failure {
             TransportFailure::Missing => FetchFailure::Missing,
-            TransportFailure::Network => FetchFailure::Network,
+            TransportFailure::Network | TransportFailure::Elsewhere => FetchFailure::Network,
         }
     }
 }

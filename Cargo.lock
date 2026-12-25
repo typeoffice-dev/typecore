@@ -5831,6 +5831,7 @@ dependencies = [
  "typecore-l10n",
  "unicode-normalization",
  "ureq",
+ "url",
  "web-sys",
 ]
 
