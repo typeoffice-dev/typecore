@@ -1,7 +1,7 @@
 //! The boxes of charts against the tick marks PowerPoint 16.114 for Mac drew over its pictures of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use typecore_model::chart::{ChartGrouping, ChartType, ChartView3d};
+use typecore_model::chart::{BarDirection, ChartGrouping, ChartType, ChartView3d};
 
 use super::Plot3d;
 use crate::chart::rig::{Rig, chart_data, series};
@@ -373,4 +373,35 @@ fn a_box_opens_toward_the_viewer_from_every_side() {
         ],
         0.5,
     );
+}
+
+/// `axes` slides 73 and 75, clustered bars under right-angle axes: at hPercent 50 the value axis
+/// ran 139.29 pt under a category axis of 278.58, at 200 549.6 under 274.8.
+#[test]
+fn a_box_of_bars_is_as_wide_as_the_percent_of_its_height() {
+    for (percent, across, up) in [(50, 139.29, 278.58), (200, 549.6, 274.8)] {
+        let mut data = chart_data(ChartType::Bar, vec![series(&[10.0; 4], "E04040"); 2]);
+        data.categories = (0..4).map(|k| format!("C{k}")).collect();
+        data.three_d = true;
+        data.bar_direction = Some(BarDirection::Bar);
+        data.grouping = Some(ChartGrouping::Clustered);
+        data.view_3d = Some(ChartView3d {
+            rotation_x: Some(15),
+            rotation_y: Some(20),
+            right_angle_axes: Some(true),
+            height_percent: Some(percent),
+            ..ChartView3d::default()
+        });
+        let box3d = Rig::default()
+            .with(&data, |chart| Plot3d::of(chart, (0.0, 0.0, 800.0, 400.0)))
+            .expect("a layout")
+            .expect("a box");
+        let (walls, space) = (&box3d.walls, &box3d.space);
+        let length = |edge: Edge| {
+            let (from, to) = (space.page(edge.from), space.page(edge.to));
+            libm::hypot(to.x - from.x, to.y - from.y)
+        };
+        let ratio = length(walls.level(space)) / length(walls.upright(space));
+        assert!((ratio - across / up).abs() < 0.002, "{percent}: {ratio}");
+    }
 }

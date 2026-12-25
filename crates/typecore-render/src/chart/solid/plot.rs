@@ -71,8 +71,9 @@ impl Plot3d {
             return Ok(None);
         }
         let view = View::of(chart);
-        let (w, h) = box_size(&view, plot, rows.then_some((chart.series.len(), cat_count)));
         let horizontal = chart.bar_direction == Some(BarDirection::Bar);
+        let counts = rows.then_some((chart.series.len(), cat_count));
+        let (w, h) = box_size(&view, plot, horizontal, counts);
         let (along_values, along_categories) = if horizontal { (w, h) } else { (h, w) };
         let Some(scale) = plot_scale(chart, cat_count, along_values, horizontal)? else {
             return Ok(None);
@@ -181,7 +182,8 @@ pub(crate) fn leans(chart: &Chart<'_, '_>, plot: Rect) -> Result<Option<Leans>, 
 
 /// The box's width and height before the fit: the plot's, or `c:hPercent` of its width high where
 /// the view states one, right-angle axes or not (`view` slides 13 and 14: hPercent 50 and 200 drew
-/// boxes half and twice as high as wide).
+/// boxes half and twice as high as wide). The percent is of the value axis in the category axis, so
+/// the box of `horizontal` bars is that much of its height wide (`axes` slides 73 to 76).
 ///
 /// The box of `rows`, series by categories, is as deep as its rows, and either height times the
 /// mean of the two counts, a whole number, over the categories: `rows` slides 1 to 9 drew 1, 2, 3,
@@ -191,9 +193,13 @@ pub(crate) fn leans(chart: &Chart<'_, '_>, plot: Rect) -> Result<Option<Leans>, 
 fn box_size(
     view: &View,
     (_, _, w, h): (f64, f64, f64, f64),
+    horizontal: bool,
     rows: Option<(usize, usize)>,
 ) -> (f64, f64) {
-    let h = view.height_percent.map_or(h, |percent| w * percent / 100.0);
+    let h = view.height_percent.map_or(h, |percent| {
+        let share = percent / 100.0;
+        if horizontal { w / share } else { w * share }
+    });
     let share = rows.map_or(1.0, |(series, categories)| {
         ((series + categories) / 2) as f64 / categories.max(1) as f64
     });

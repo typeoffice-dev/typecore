@@ -3,8 +3,8 @@
 
 use typecore_color::Rgb;
 use typecore_model::chart::{
-    BarShape, ChartBandFormat, ChartData, ChartGrouping, ChartPictureOptions, ChartType,
-    ChartView3d, PictureFormat, ShapeLook,
+    BarShape, ChartAxis, ChartBandFormat, ChartData, ChartGrouping, ChartPictureOptions, ChartType,
+    ChartView3d, PictureFormat, ShapeLook, TickMark,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
@@ -13,7 +13,10 @@ use super::faces::{Facing, box_faces, faces_viewer};
 use super::shapes::solid;
 use super::space::tests::turned;
 use super::space::{P3, Space, View};
-use crate::chart::rig::{Rig, chart_data, fills, line, paths, series};
+use crate::chart::common::pt_px;
+use crate::chart::rig::{
+    Rig, chart_data, fills, line, near, paths, runs_of, segments, series, sized,
+};
 use crate::test_support::{encoded_png, xml};
 
 const PLOT: (f64, f64, f64, f64) = (0.0, 0.0, 815.0, 396.0);
@@ -123,6 +126,36 @@ fn a_three_d_column_draws_its_faces_lit() {
             "{face:02X?}: {colours:02X?}"
         );
     }
+}
+
+/// `rows` slides 24 to 27 and `rooms` slides 37 to 47: the names beside the upright value axis of a
+/// right-angle box have their line's middle on their tick, the baseline 3.9 pt under it at 10 pt
+/// Calibri. DejaVu Sans, which stands for it here, has 9 pt of its 9.28 over the baseline in a line
+/// of 11.64.
+#[test]
+fn the_values_of_a_right_angle_box_stand_centred_on_their_ticks() {
+    let ten = sized(10);
+    let mut c = chart_data(ChartType::Bar, vec![series(&[18.0, 30.0], "E04040")]);
+    c.three_d = true;
+    c.view_3d = Some(ChartView3d {
+        rotation_x: Some(15),
+        rotation_y: Some(20),
+        right_angle_axes: Some(true),
+        ..ChartView3d::default()
+    });
+    c.value_axis = Some(ChartAxis {
+        delete: Some(false),
+        major_tick_mark: Some(TickMark::Out),
+        text_properties: Some(&ten),
+        ..ChartAxis::default()
+    });
+    let drawn = Rig::default().draw_text(&c, 864.0, 444.0);
+    let name = runs_of(&drawn, "0")[0].clone();
+    let under = pt_px(9.0) - pt_px(10.0) * (1901.0 + 483.0) / 2048.0 / 2.0;
+    let marked = segments(&drawn)
+        .iter()
+        .any(|(x0, y0, x1, y1, _)| y0 == y1 && x1 - x0 < 6.0 && near(name.y - y0, under, 0.02));
+    assert!(marked, "{} in {:?}", name.y, segments(&drawn));
 }
 
 /// `solid` slides 1 to 3: 3D columns in perspective draw at perspective 0 and 2, and nothing
