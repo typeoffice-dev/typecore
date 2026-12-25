@@ -175,3 +175,5 @@ timeline
 grid_dots
 prohibited
 music_note_2
+fast_forward
+rewind
