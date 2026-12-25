@@ -543,7 +543,8 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     /// pictures it asked for ahead are taken in the order it asked for them as far as they fit
     /// in [`PICTURE_BUDGET`] beside the ones shown. The requests of the others are dropped, and
     /// the pictures are marked used in that order, the ones shown last, so what is released
-    /// first is what this frame needs least.
+    /// first is what this frame needs least. Pictures kept past the budget because the frame
+    /// before showed them are released here, once this one shows others.
     fn settle_asked(&mut self) {
         self.shown = std::mem::take(&mut self.showing);
         let mut asked = std::mem::take(&mut self.asked);
@@ -591,6 +592,7 @@ impl<D: PageDrawing + 'static> PageCache<D> {
                 p.used = self.clock;
             }
         }
+        self.release_pictures();
     }
 
     /// Hands what this frame asked for ([`PageCache::picture_ahead_by`]) to the drawing
