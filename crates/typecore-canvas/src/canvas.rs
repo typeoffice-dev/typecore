@@ -31,6 +31,7 @@ use crate::handle::handles;
 use crate::highlight::{Highlight, MarkSlot};
 use crate::hit::{Answers, Laid};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
+use crate::owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 use crate::page::{DrawnFor, Need, PageDrawer, PageDrawing};
 use crate::place::{Mark, PageLayout};
 use crate::pointed::{Pointed, lands};
@@ -235,6 +236,8 @@ pub struct CanvasOutput {
     /// The place for the caller's marks over the slide, when it was drawn: above the slide and
     /// its highlights, under the selection and its handles.
     pub marks: Option<MarkSlot>,
+    /// The key of the words being edited left to the page's owner ([`Canvas::owner_keys`]).
+    pub owner_key: Option<OwnerKey>,
 }
 
 /// A piece of the slide's picture drawn where a drag would leave the element it shows.
@@ -697,6 +700,7 @@ where
     touch_pan: bool,
     /// Whether the canvas asks for the input method while no widget holds the keyboard.
     keyboard_when_free: bool,
+    owner_keys: Option<OwnerKeys<'a>>,
     ahead: bool,
     fit_margin: f32,
     shadow: Option<Shadow>,
@@ -725,6 +729,7 @@ where
             zoom_keys: true,
             touch_pan: false,
             keyboard_when_free: true,
+            owner_keys: None,
             ahead: false,
             fit_margin: 0.0,
             shadow: None,
@@ -897,6 +902,15 @@ where
         self
     }
 
+    /// Leaves the keys `takes` names to the page's owner while words are edited: the first of a
+    /// frame is answered in [`CanvasOutput::owner_key`] and ends what the canvas reads of that
+    /// frame's keys (`crate::owner_keys`).
+    #[must_use]
+    pub fn owner_keys(mut self, takes: OwnerKeys<'a>) -> Self {
+        self.owner_keys = Some(takes);
+        self
+    }
+
     /// Draws the slide in all the space `ui` has left and takes this frame's input.
     pub fn show(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let label = self.label.clone();
@@ -979,6 +993,7 @@ where
             standing: false,
             fits: false,
             marks: None,
+            owner_key: None,
         };
         if self.ahead && !self.mode.edits() && self.rest_drawn_ahead(state) {
             // A show's slide at rest is its picture: what the place drew played is over.
@@ -1276,9 +1291,12 @@ where
             state.edit.scale = zoomed;
             state.edit.size = size;
             let events = ui.input(|i| i.filtered_events(&filter));
-            if let Err(e) = self.read_keys(state, (&base, asked), events, &mut out.intents) {
-                out.error = Some(e);
-                return out;
+            match self.read_keys(state, (&base, asked), events, &mut out.intents) {
+                Ok(owners) => out.owner_key = owners,
+                Err(e) => {
+                    out.error = Some(e);
+                    return out;
+                }
             }
         } else if state.edit.editing.is_some() {
             // Keyboard focus left the words while an input method was composing.
@@ -1464,7 +1482,8 @@ where
     /// of a frame while the canvas has the keyboard: for keys whose turn comes once the window
     /// shows the page no more. The page is drawn into no window; an arrow moves by the scale the
     /// edit state holds, and `now` is the input clock, in seconds. A mode that edits
-    /// nothing asks nothing.
+    /// nothing asks nothing. A key the page's owner carries out ([`Canvas::owner_keys`]) ends what
+    /// is read, as in a frame.
     ///
     /// # Errors
     ///
@@ -1474,10 +1493,10 @@ where
         state: &mut PageState<C>,
         events: Vec<Event>,
         now: f64,
-    ) -> Result<Vec<Intent>, CanvasError> {
-        let mut intents = Vec::new();
+    ) -> Result<KeysAsked, CanvasError> {
+        let mut asks = KeysAsked::default();
         if !self.mode.edits() {
-            return Ok(intents);
+            return Ok(asks);
         }
         let asked = DrawnFor {
             edit: true,
@@ -1487,9 +1506,9 @@ where
         let scale = state.edit.scale;
         state.edit.nudge.at(scale, now);
         state.edit.size = base.size();
-        self.read_keys(state, (&base, asked), events, &mut intents)?;
-        intents.extend(state.edit.next_edit());
-        Ok(intents)
+        asks.owner_key = self.read_keys(state, (&base, asked), events, &mut asks.intents)?;
+        asks.intents.extend(state.edit.next_edit());
+        Ok(asks)
     }
 
     /// The page drawn as `base`, recording what `asked` asks, with the words typed on it and not
@@ -1514,20 +1533,21 @@ where
     /// Reads `events`, the keys of a frame, on the page drawn as `base` recording what `asked`
     /// asks, each in the words as the events before it left them, and puts what they ask after
     /// `intents`. What the repeats of a key held down ask of the same elements is one intent with
-    /// what its press asked.
+    /// what its press asked. Answers the key of the words left to the page's owner, which
+    /// ends what is read of the frame's keys.
     fn read_keys(
         &self,
         state: &mut PageState<C>,
         (base, asked): (&Arc<P::Drawing>, DrawnFor),
         events: Vec<Event>,
         intents: &mut Vec<Intent>,
-    ) -> Result<(), CanvasError> {
+    ) -> Result<Option<OwnerKey>, CanvasError> {
         // The input method is asked for at the end of a frame, so the frame before this one's
         // ask governs how this frame's keys arrived.
         let ime_asked = state.ime_rect.is_some();
         let from = intents.len();
-        let mut read = Ok(());
-        for event in events {
+        let mut read = Ok(None);
+        for (at, event) in events.iter().enumerate() {
             let drawn = match self.composed(state, base, asked) {
                 Ok(drawn) => drawn,
                 Err(e) => {
@@ -1541,16 +1561,24 @@ where
                 layout: self.layout,
                 build: self.build,
             };
+            if let Some(takes) = self.owner_keys
+                && let Some((key, settled)) =
+                    state
+                        .edit
+                        .owner_key(takes, event, &events[at + 1..], &slide)
+            {
+                intents.extend(settled);
+                read = Ok(Some(key));
+                break;
+            }
             let entered = state.edit.editing.is_some();
             let holds_text = |k: &NodeKey| drawn.holds_text(k);
             let answered = match self.mode {
-                Mode::Words => state.edit.words_event(&event, &slide, holds_text),
-                Mode::View | Mode::Read | Mode::Edit => {
-                    state.edit.event(&event, &slide, holds_text)
-                }
+                Mode::Words => state.edit.words_event(event, &slide, holds_text),
+                Mode::View | Mode::Read | Mode::Edit => state.edit.event(event, &slide, holds_text),
             };
             if entered || state.edit.editing.is_some() {
-                log_text_entry(&event, ime_asked);
+                log_text_entry(event, ime_asked);
             }
             let repeated = matches!(event, Event::Key { repeat: true, .. });
             for intent in answered {

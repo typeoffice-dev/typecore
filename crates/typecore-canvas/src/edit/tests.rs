@@ -1,4 +1,4 @@
-use egui::{Event, Key, Modifiers};
+use egui::{Event, ImeEvent, Key, Modifiers, Pos2};
 use typecore_draw::{Affine, DisplayList, NodeKey, Rect};
 use typecore_render::boxes::edit::{ElementGeometry, PlacedSite};
 use typecore_render::boxes::text::SlideText;
@@ -970,4 +970,61 @@ fn elements_named_by_other_keys_stay_selected_edited_and_dragged() {
     );
     // The edit waiting behind the one handed out is asked of the element under its new key.
     assert_eq!(s.settle(Settled::Built), Some(typed("plan/0", "b")));
+}
+
+#[test]
+fn a_key_the_owner_takes_settles_the_words_and_is_not_read_by_them() {
+    let slide = boxes();
+    let mut s = EditState {
+        editing: Some(Words::at(key("a"), None, TextPos::default())),
+        ..EditState::default()
+    };
+    let tab_is_the_owners =
+        |_: &Words, _: Option<&Placed<'_>>, k: Key, m: Modifiers| k == Key::Tab && m.is_none();
+
+    let enter = pressed(Key::Enter, Modifiers::NONE);
+    assert!(
+        s.owner_key(&tab_is_the_owners, &enter, &[], &slide)
+            .is_none()
+    );
+    let typed = Event::Text("a".to_owned());
+    assert!(
+        s.owner_key(&tab_is_the_owners, &typed, &[], &slide)
+            .is_none()
+    );
+    assert!(
+        s.unsettled().next().is_none(),
+        "a key not taken writes nothing"
+    );
+
+    // The composition the key ends is written before the owner is handed the key.
+    if let Some(words) = &mut s.editing {
+        words.event(
+            &Event::Ime(ImeEvent::Preedit {
+                text: "가".to_owned(),
+                active_range_chars: None,
+            }),
+            None,
+            &[],
+        );
+    }
+    let tab = pressed(Key::Tab, Modifiers::NONE);
+    let after = [Event::PointerMoved(Pos2::ZERO), typed.clone()];
+    let (owners, settled) = s
+        .owner_key(&tab_is_the_owners, &tab, &after, &slide)
+        .unwrap();
+    assert_eq!((owners.key, owners.modifiers), (Key::Tab, Modifiers::NONE));
+    assert_eq!(owners.rest, [typed], "the pointer is read apart from it");
+    assert!(matches!(
+        settled.as_slice(),
+        [Intent::Replace { text, .. }] if text == "가"
+    ));
+    let words = s.editing.as_ref().unwrap();
+    assert!(words.composition.is_none(), "the words are still edited");
+
+    s.editing = None;
+    assert!(
+        s.owner_key(&tab_is_the_owners, &tab, &[], &slide).is_none(),
+        "outside words every key is the canvas's"
+    );
 }

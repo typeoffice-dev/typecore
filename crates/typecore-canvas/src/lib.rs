@@ -22,6 +22,7 @@ pub mod highlight;
 pub mod hit;
 pub mod host_pixels;
 pub mod linked_marks;
+pub mod owner_keys;
 pub mod page;
 pub mod place;
 pub mod pointed;
@@ -58,6 +59,7 @@ pub use host_pixels::{
     MAX_PIXELS_SIDE, Pixels,
 };
 pub use linked_marks::{ChangedMark, LinkedMark};
+pub use owner_keys::{KeysAsked, OwnerKey, OwnerKeys};
 pub use page::{DrawnFor, Need, PageDrawer, PageDrawing, PageSource};
 pub use place::{Drop, LEAVE_REACH, Mark, PageLayout, Place};
 pub use reading::Reading;

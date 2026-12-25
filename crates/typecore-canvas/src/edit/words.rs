@@ -182,6 +182,17 @@ impl Words {
         out
     }
 
+    /// What the words hold open when `event`, a key they are not to read, is pressed: the
+    /// deletion the input method asked for is written, the composition ends as the key ends it,
+    /// and what the last commit left open closes, as before a key they do read.
+    pub(crate) fn settle(&mut self, event: &Event) -> Vec<Intent> {
+        let mut out: Vec<Intent> = self.settle_around().into_iter().collect();
+        out.extend(trigger_of(event).and_then(|trigger| self.end(trigger)));
+        self.composed_over = None;
+        self.composer.typed();
+        out
+    }
+
     /// Ends the composition the way `trigger` ends it: the composing text is written as one
     /// replace of the selection (the intent returned) or dropped, and the input method's own
     /// composition is interrupted in the next frame's output either way. Nothing without a
