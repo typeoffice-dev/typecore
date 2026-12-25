@@ -12,10 +12,38 @@
 use egui::{Event, Modifiers};
 use typecore_draw::NodeKey;
 use typecore_model::element::ElementKind;
-use typecore_text::editing::TextPos;
+use typecore_text::editing::{Placed, TextPos};
 
 use super::{Drag, EditState, Intent, Trigger, Words, inside_element, linked, point, writable};
 use crate::hit::{Answers, Target};
+
+impl Words {
+    /// The words of the element `key` of `slide`, or of its table cell `cell`, with the caret
+    /// where `at` puts it in the body they are drawn in. A shape of the page that records no
+    /// words states none: its words are the empty body its first letter starts
+    /// ([`Words::bare`]), as edit mode enters them ([`EditState::entered`]). `None` for an
+    /// element that holds no words or may not be typed into.
+    #[must_use]
+    pub fn of(
+        slide: &dyn Answers,
+        key: NodeKey,
+        cell: Option<(usize, usize)>,
+        at: impl FnOnce(&Placed<'_>) -> TextPos,
+    ) -> Option<Words> {
+        if !writable(slide, &key) {
+            return None;
+        }
+        if let Some(body) = slide.body(&key, cell) {
+            return Some(Words::at(key, cell, at(&body)));
+        }
+        let element = slide.element(&key)?;
+        (element.kind == ElementKind::Shape && element.own_part).then(|| {
+            let mut words = Words::at(key, None, TextPos::default());
+            words.bare = true;
+            words
+        })
+    }
+}
 
 impl EditState {
     /// A primary press at the slide point `at` in words mode, with `modifiers` held; `target`
@@ -73,23 +101,9 @@ impl EditState {
         let Some(target) = target.or_else(|| inside_shape(slide, at)) else {
             return out;
         };
-        let key: NodeKey = target.key;
-        if !writable(slide, &key) {
+        let hit = |body: &Placed<'_>| body.hit(point(at));
+        let Some(words) = Words::of(slide, target.key, target.cell, hit) else {
             return out;
-        }
-        let words = match slide.body(&key, target.cell) {
-            Some(body) => Words::at(key, target.cell, body.hit(point(at))),
-            // A shape of the page that records no words states none: its words are the empty
-            // body its first letter starts, as edit mode enters them ([`EditState::entered`]).
-            None if slide
-                .element(&key)
-                .is_some_and(|e| e.kind == ElementKind::Shape && e.own_part) =>
-            {
-                let mut words = Words::at(key, None, TextPos::default());
-                words.bare = true;
-                words
-            }
-            None => return out,
         };
         out.push(Intent::Text(Some(words.editing())));
         self.editing = Some(words);
@@ -107,27 +121,16 @@ impl EditState {
             return Vec::new();
         }
         self.drag = None;
-        for e in slide.elements() {
-            let Ok(key) = NodeKey::new(e.key.as_str()) else {
-                continue;
-            };
-            if !writable(slide, &key) {
-                continue;
-            }
-            let words = match slide.body(&key, None) {
-                Some(body) => Words::at(key, None, body.body().end()),
-                None if e.kind == ElementKind::Shape && e.own_part => {
-                    let mut words = Words::at(key, None, TextPos::default());
-                    words.bare = true;
-                    words
-                }
-                None => continue,
-            };
-            let out = vec![Intent::Text(Some(words.editing()))];
-            self.editing = Some(words);
-            return self.queued(out);
-        }
-        Vec::new()
+        let first = slide.elements().iter().find_map(|e| {
+            let key = NodeKey::new(e.key.as_str()).ok()?;
+            Words::of(slide, key, None, |body| body.body().end())
+        });
+        let Some(words) = first else {
+            return Vec::new();
+        };
+        let out = vec![Intent::Text(Some(words.editing()))];
+        self.editing = Some(words);
+        self.queued(out)
     }
 
     /// One event while a canvas in words mode has the keyboard: inside words it is the words'
