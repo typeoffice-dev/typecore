@@ -32,6 +32,7 @@ use oxc::ast::ast::Program;
 use oxc::parser::Parser;
 use oxc::semantic::{Semantic, SemanticBuilder};
 use oxc::span::SourceType;
+use oxc::syntax::identifier::is_identifier_name;
 
 use typecore_registry::Prop;
 
@@ -47,6 +48,7 @@ pub use json::{JsonStep, JsonText, json_path};
 pub use key::{ElementKey, ensure_element_key};
 pub use names::{OuterNames, bound_around, outer_names};
 pub use objects::{ObjectEntry, object_entries, object_put, object_remove};
+pub use oxc::syntax::identifier::{is_identifier_part, is_identifier_start};
 pub use rename::{
     Occurrence, OccurrenceKind, exported_at, exports, imported_specifiers, references,
     references_among, rename,
@@ -220,15 +222,16 @@ pub(crate) fn deeper(source: &str, indent: &str) -> String {
     format!("{indent}{unit}")
 }
 
-/// Whether `name` can be written as a JavaScript identifier.
+/// Whether `name` can name a thing of a module: an identifier, by the characters the language
+/// takes for one ([`is_identifier_start`], [`is_identifier_part`]), that is none of its words.
 pub fn is_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    matches!(chars.next(), Some(c) if c.is_alphabetic() || c == '_' || c == '$')
-        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-        && !RESERVED.contains(&name)
+    is_identifier_name(name) && !RESERVED.contains(&name)
 }
 
+/// The words of the language, and the two names a module binds nothing to.
 const RESERVED: &[&str] = &[
+    "arguments",
+    "eval",
     "break",
     "case",
     "catch",
@@ -498,6 +501,22 @@ mod tests {
         assert!(is_identifier("_x1"));
         assert!(!is_identifier("1x"));
         assert!(!is_identifier("class"));
+        assert!(!is_identifier("eval"));
         assert!(!is_identifier("a-b"));
+        assert!(!is_identifier(""));
+    }
+
+    #[test]
+    fn an_identifier_holds_what_the_parser_takes_for_one() {
+        // A vowel sign and a virama belong to the letters they are written on.
+        for name in ["売上", "실적", "हिन्दी", "caf\u{e9}2", "Ⅷ", "x٣"] {
+            assert!(is_identifier(name), "{name}");
+            let module = format!("const {name} = 1;");
+            assert!(parsed("x.tsx", &module, |_, _| ()).is_ok(), "{name}");
+        }
+        // A digit in a circle or above the line is a number and no part of a name.
+        for name in ["売上①", "x²", "a½", "①", "٣x", "a b", "a\u{2028}b"] {
+            assert!(!is_identifier(name), "{name}");
+        }
     }
 }
