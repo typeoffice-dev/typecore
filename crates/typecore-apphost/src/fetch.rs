@@ -8,10 +8,13 @@
 //! on its own. The size of a body is the caller's to bound, in the parts it is handed.
 
 use std::io::Read;
+use std::sync::Arc;
 use std::time::Duration;
 
+use rustls::crypto::{CryptoProvider, ring};
 use ureq::http::Response;
 use ureq::http::header::LOCATION;
+use ureq::tls::TlsConfig;
 use ureq::{Agent, Body, Error};
 
 use crate::web_folder::WebFolder;
@@ -80,7 +83,9 @@ impl HttpTransport {
     }
 
     fn with(user_agent: &str, https_only: bool, within: Option<WebFolder>) -> Self {
+        let tls = TlsConfig::builder().unversioned_rustls_crypto_provider(cryptography());
         let config = Agent::config_builder()
+            .tls_config(tls.build())
             .user_agent(user_agent)
             .https_only(https_only)
             .timeout_connect(Some(CONNECT))
@@ -131,6 +136,15 @@ impl HttpTransport {
         log::warn!("the request of {url} was sent on more than {SENT_ON} times");
         Err(TransportFailure::Network)
     }
+}
+
+/// The cryptography of an `https` connection: that of `ring`.
+#[expect(
+    deprecated,
+    reason = "ring offers no key exchange that holds against a quantum computer; aws-lc, which does, needs an assembler on Windows and has licenses the apps do not carry"
+)]
+fn cryptography() -> Arc<CryptoProvider> {
+    Arc::new(ring::default_provider())
 }
 
 impl Transport for HttpTransport {

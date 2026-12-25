@@ -23,6 +23,7 @@ log.workspace = true
 jiff.workspace = true
 icu_calendar.workspace = true
 icu_datetime.workspace = true
+rustls.workspace = true
 ureq.workspace = true
 url.workspace = true
 
