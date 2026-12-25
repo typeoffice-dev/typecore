@@ -10,7 +10,8 @@
 //! session's, its build the session's, and its memo a fork of the session's ([`Memo::fork`]), so
 //! its first build runs the document's modules on an engine of its own and builds the parts the
 //! files replaced reach, and the next text of a row is one incremental build told its module
-//! alone.
+//! alone. A preview of several files kept over the edits of the session is brought up to date the
+//! same way ([`PreviewBuild::set_files`]).
 //!
 //! **One edit.** An edit of the session does no work for a preview: the session's file log and
 //! the number of its build tell that the preview is stale ([`PreviewBuild::is_stale`]), and the
@@ -227,11 +228,21 @@ impl PreviewBuild {
     pub fn set_with(&mut self, live: &Session, text: Vec<u8>, others: BTreeMap<String, Vec<u8>>) {
         let mut files = row_files(&self.path, text);
         files.extend(others.into_iter().map(|(path, bytes)| (path, Some(bytes))));
-        let before = mem::take(&mut self.replaced).into_iter();
-        let (kept, back): (BTreeSet<_>, _) = before.partition(|path| files.contains_key(path));
-        self.replaced = kept;
+        self.set_files(live, files);
+    }
+
+    /// Takes the files `live` changed since the preview took them, and each of `files` in the
+    /// place of the one at its path, or no file there where it has no bytes, with nothing built.
+    /// A file replaced before that `files` does not name is the one `live` has again.
+    pub fn set_files(&mut self, live: &Session, files: BTreeMap<String, Option<Vec<u8>>>) {
         self.follow(live);
-        self.take(live, back);
+        let before = mem::take(&mut self.replaced).into_iter();
+        let (kept, given_back) = before.partition(|path| files.contains_key(path));
+        self.replaced = kept;
+        let mut touched: BTreeSet<String> = given_back;
+        let held = &self.session.files;
+        touched.retain(|path| held.id(path) != live.files.id(path));
+        self.take(live, touched);
         self.put(files);
     }
 
