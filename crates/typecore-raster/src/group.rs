@@ -1,15 +1,16 @@
 //! Groups: items drawn together, then filtered, clipped, masked and faded
 //! in that order, as the display list states.
 //!
-//! A clip, a mask and an opacity are one engine layer. A mask's items are
+//! A clip, a mask, an opacity and an addition are one engine layer, and so is a group that adds one of
+//! its items to the others. A mask's items are
 //! drawn first into a buffer the size of the target, whose luminance or
 //! alpha the layer multiplies by. A filtered group's items are drawn into
 //! a buffer of their own and filtered there ([`crate::filter`]); the result
 //! is drawn into the layer as a picture.
 
-use typecore_draw::{DisplayList, Group, MaskKind};
+use typecore_draw::{Compose, DisplayList, Group, MaskKind};
 use vello_cpu::kurbo;
-use vello_cpu::peniko::{Extend, Fill, ImageQuality, ImageSampler};
+use vello_cpu::peniko::{self, BlendMode, Extend, Fill, ImageQuality, ImageSampler, Mix};
 use vello_cpu::{Image, ImageSource, Mask};
 
 use crate::canvas::{CRISP, Painter, Target, snapped};
@@ -101,7 +102,8 @@ impl Painter<'_> {
             let path = convert::path(&clip.path);
             if crisp { snapped(&path, clip_at) } else { path }
         });
-        let layered = clip.is_some() || mask.is_some() || opacity < 1.0;
+        let added = group.compose == Compose::Plus;
+        let layered = clip.is_some() || mask.is_some() || opacity < 1.0 || added || group.adds();
         if layered {
             let ctx = &mut target.ctx;
             ctx.set_transform(if crisp {
@@ -115,7 +117,7 @@ impl Painter<'_> {
             }
             ctx.push_layer(
                 clip.as_ref(),
-                None,
+                added.then_some(BlendMode::new(Mix::Normal, peniko::Compose::Plus)),
                 (opacity < 1.0).then_some(opacity as f32),
                 mask,
                 None,

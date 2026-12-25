@@ -183,3 +183,25 @@ fn a_link_that_would_run_code_is_refused_however_it_is_spelt() {
         assert!(linked(Link::Url(url.to_owned())).is_ok(), "{url:?}");
     }
 }
+
+#[test]
+fn an_added_group_is_blended_plus_lighter_within_its_group() {
+    let mut added = Group::new(vec![Item::Path(PathItem::filled(
+        square(0.0, 0.0, 10.0),
+        solid("FF0000"),
+    ))]);
+    added.compose = Compose::Plus;
+    let svg = written(vec![Item::Group(Group::new(vec![Item::Group(added)]))]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let styles: Vec<_> = elements(&doc, "g")
+        .iter()
+        .map(|g| g.attribute("style").unwrap_or("").to_owned())
+        .collect();
+    assert_eq!(
+        styles,
+        [
+            "isolation:isolate",
+            "mix-blend-mode:plus-lighter;isolation:isolate"
+        ]
+    );
+}
