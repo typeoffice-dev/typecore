@@ -20,6 +20,7 @@ use egui::{
 use typecore_draw::{Affine, NodeKey, Point, Rect as PageRect};
 use typecore_raster::ImageCache;
 
+use crate::ahead::Source;
 use crate::composed::{ComposeWork, ComposedPage, Unbuilt, composition_range, wanted};
 use crate::drag_tip::{self, TipLabels};
 use crate::drawn::PageStore;
@@ -704,6 +705,8 @@ where
     keyboard_when_free: bool,
     owner_keys: Option<OwnerKeys<'a>>,
     ahead: bool,
+    /// What the page is drawn from ahead when it is not the build's ([`Canvas::ahead_from`]).
+    source: Option<Source<P::Drawing>>,
     fit_margin: f32,
     shadow: Option<Shadow>,
     layout: Option<&'a PageLayout>,
@@ -734,6 +737,7 @@ where
             keyboard_when_free: true,
             owner_keys: None,
             ahead: false,
+            source: None,
             fit_margin: 0.0,
             shadow: None,
             layout: None,
@@ -787,6 +791,7 @@ where
         Canvas {
             scene: Some(scene),
             label: None,
+            source: self.source.clone(),
             ..*self
         }
     }
@@ -853,6 +858,16 @@ where
     pub fn ahead(mut self) -> Self {
         self.ahead = true;
         self
+    }
+
+    /// [`Canvas::ahead`] for a page that may be shown otherwise than the build has it (a slide
+    /// without the ink that is replayed over it, under a key of its own:
+    /// [`SHOWN_OTHERWISE`](crate::surface::SHOWN_OTHERWISE)): `source` draws it in place of the
+    /// build's pages, `None` for the build's own page.
+    #[must_use]
+    pub fn ahead_from(mut self, source: Option<Source<P::Drawing>>) -> Self {
+        self.source = source;
+        self.ahead()
     }
 
     /// Whether this canvas takes its slide's picture from the cache's threads: a slide at
@@ -1719,6 +1734,23 @@ where
         need: Need,
     ) -> Ahead {
         let scale = self.rest_scale(ctx, rect, state);
+        self.ask_picture(ctx, state, scale, need)
+    }
+
+    /// The picture of this canvas's page at `scale` from the cache, asked for as `need` when it is
+    /// not drawn, from the page's own source when it has one ([`Canvas::ahead_from`]).
+    fn ask_picture(
+        &self,
+        ctx: &Context,
+        state: &mut PageState<C>,
+        scale: f64,
+        need: Need,
+    ) -> Ahead {
+        if let (Some(source), Some(key)) =
+            (&self.source, Surface::page_key(&self.pages, self.index))
+        {
+            state.cache.draw_page_from(key, Arc::clone(source));
+        }
         state
             .cache
             .picture_ahead_by(ctx, &self.pages, self.index, scale, need, true)
@@ -1848,14 +1880,7 @@ where
             painter.add(shadow.as_shape(t.page_rect(size.into()), 0));
         }
         let scale = f64::from(t.scale * ui.ctx().pixels_per_point());
-        let shown = state.cache.picture_ahead_by(
-            ui.ctx(),
-            &self.pages,
-            self.index,
-            scale,
-            Need::Shown,
-            true,
-        );
+        let shown = self.ask_picture(ui.ctx(), state, scale, Need::Shown);
         // Once the slide shown is drawn, the slides a move on and a move back go to are drawn
         // ahead at its scale, so moving to one shows it drawn rather than its smaller
         // picture stretched while it is drawn. A show knows what its next press shows, which

@@ -15,6 +15,7 @@
 //! answers wait in the queue until the product takes them.
 
 use std::any::Any;
+use std::collections::BTreeMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -281,6 +282,9 @@ pub struct Drawers<D> {
     pub(crate) source: Option<Source<D>>,
     /// What this frame asked for, most needed first once sorted.
     pub(crate) wanted: Vec<Request>,
+    /// What the pages asked for in this frame are drawn from in place of `source`, by the key of
+    /// their own each has ([`SHOWN_OTHERWISE`](crate::surface::SHOWN_OTHERWISE)).
+    pub(crate) own_sources: BTreeMap<String, Source<D>>,
     /// What the threads draw now.
     pub(crate) in_flight: Vec<Job<D>>,
     /// How many pages the last frame asked for that were neither drawn nor in flight, and how
@@ -307,6 +311,7 @@ impl<D> Default for Drawers<D> {
         Self {
             source: None,
             wanted: Vec::new(),
+            own_sources: BTreeMap::new(),
             in_flight: Vec::new(),
             asked: 0,
             images: Arc::new(ImageCache::new(IMAGE_BUDGET)),
