@@ -254,7 +254,7 @@ fn a_chart_frame_rounds_its_corners_unless_told_not_to() {
 
 /// A side label's offset from its axis in DejaVu Sans at 10 pt, which stands for Calibri in
 /// these charts: five sixths of its ascent (1901 of 2048) and half its descent (483), px
-/// ([`crate::chart::common::axis::side_label_offset`]).
+/// ([`crate::chart::common::axis::names::side_label_offset`]).
 const DEJAVU_OFFSET_10PT: f64 = 40.0 / 3.0 * (5.0 / 6.0 * 1901.0 + 0.5 * 483.0) / 2048.0;
 
 /// A value label up the left side ends its offset short of the axis, which grows with the
@@ -278,9 +278,13 @@ fn side_labels_stand_clear_of_the_axis_by_their_size() {
     assert!(near(gap(&c), want, 0.05), "{} against {want}", gap(&c));
 }
 
-/// `chart-layout.pptx` slides 3 to 8: a 10 pt label along the bottom sits its baseline
-/// 21.63 px under the axis line, and a 20 pt label at the top of the side axis pushes the
-/// plot's top 22.94 px down the frame: 5 pt and half the label's line.
+/// How far under its axis a 10 pt label's baseline stands in DejaVu Sans: two thirds of the face's
+/// ascent and the ascent in whole points, 9 of 9.28, px.
+const DEJAVU_BELOW_10PT: f64 = 40.0 / 3.0 * 2.0 / 3.0 * 1901.0 / 2048.0 + 12.0;
+
+/// A 10 pt label along the bottom stands under its axis by its face, and a 20 pt label at the top
+/// of the side axis pushes the plot's top 22.94 px down the frame: 5 pt and half the label's line
+/// (`chart-layout.pptx` slides 3 to 8).
 #[test]
 fn bottom_labels_and_large_side_labels_keep_their_measured_room() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0, 40.0], "FF0000")]);
@@ -289,7 +293,7 @@ fn bottom_labels_and_large_side_labels_keep_their_measured_room() {
     let plot = Rig::default().plot_text(&c, W, H);
     let a = runs_of(&Rig::default().draw_text(&c, W, H), "A")[0].y;
     assert!(
-        near(a - (plot.y + plot.h), 21.63, 0.02),
+        near(a - (plot.y + plot.h), DEJAVU_BELOW_10PT, 0.02),
         "{a} under {plot:?}"
     );
     let twenty = sized(20);

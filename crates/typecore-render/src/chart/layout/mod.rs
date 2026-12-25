@@ -14,6 +14,7 @@ pub(crate) mod axes;
 mod bands;
 pub(crate) mod legend;
 pub(crate) mod sides;
+mod turned;
 
 use typecore_model::chart::{
     AxisGroup, BarDirection, ChartType, LegendPosition, TickLabelPosition,
@@ -23,6 +24,7 @@ use self::axes::{LEVEL_ROOM_TRIM, LEVEL_SIDE_GAP, labels_drawn, unit_label_place
 use self::bands::{Bands, SecondBand, legend_box, manual_plot, title_gap};
 use self::legend::legend_metrics;
 use self::sides::{axis_sides, is_round, second_axis_sides};
+use self::turned::{Flat, Turned};
 use crate::chart::cartesian::axes::{
     category_axis_inside_in, fitted_labels, scatter_axes_inside, value_axis_inside,
 };
@@ -99,6 +101,8 @@ pub(crate) struct ChartLayout {
     pub bottom_title: Option<Rect>,
     /// The box of the title of the second pair's value axis, on the side it stands on.
     pub second_title: Option<Rect>,
+    /// The box of the title of a 3D chart's axis into the depth.
+    pub receding_title: Option<Rect>,
     /// Which side the second pair's value axis stands on and how far from the plot.
     pub second_axis: SecondAxisPlace,
     /// The value axes' display-unit labels and their line boxes, turned with the text.
@@ -186,6 +190,7 @@ pub(crate) fn chart_layout(
             left_title: None,
             bottom_title: None,
             second_title: None,
+            receding_title: None,
             second_axis: SecondAxisPlace::default(),
             unit_labels: Vec::new(),
         });
@@ -402,6 +407,21 @@ pub(crate) fn chart_layout(
             bands.edge_left = chart.label_extent_of(axis, &[text])?.0 / 2.0;
         }
     }
+    // A 3D chart's axes stand on the sides of the page its box turns them to; a data table keeps
+    // its place under a flat plot's foot.
+    let turned = if table.is_none() {
+        let flat = Flat {
+            upright: left_axis,
+            level: bottom_axis,
+            upright_title: left_title_size,
+            level_title: bottom_title_size,
+            frame: (w, h),
+            outer,
+        };
+        Turned::fit(chart, &flat, &mut bands)?
+    } else {
+        None
+    };
     // The second pair's value axis lays its labels and its title out as the axis up the left
     // does, on the side it stands on ([`second_axis_right`]): the title's box stands against
     // the frame's inset, capped at a fifth of the width, and the labels' band between it and
@@ -621,6 +641,13 @@ pub(crate) fn chart_layout(
             th,
         )
     });
+    let (left_title, bottom_title, receding_title) = match &turned {
+        Some(turned) => {
+            let titles = turned.titles(chart, plot)?;
+            (titles.upright, titles.level, titles.receding)
+        }
+        None => (left_title, bottom_title, None),
+    };
     // The second title's box stands past the labels' band, where a box taller than the band
     // runs past the frame (`right-title-narrow`: a 121.2 px box from 369.33 px in a 480 px
     // frame).
@@ -675,6 +702,7 @@ pub(crate) fn chart_layout(
         left_title,
         bottom_title,
         second_title,
+        receding_title,
         second_axis: second_place,
         unit_labels,
     })

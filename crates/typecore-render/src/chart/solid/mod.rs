@@ -10,12 +10,14 @@
 mod axes;
 mod bars;
 mod faces;
+mod lean;
 mod light;
 mod picture;
 mod pie;
 mod plot;
 mod series;
 mod shapes;
+mod sides;
 mod space;
 mod surface;
 #[cfg(test)]
@@ -23,7 +25,9 @@ mod tests;
 mod walls;
 
 pub(crate) use bars::bar_chart;
+pub(crate) use lean::{Lean, Way};
 pub(crate) use pie::pie_chart;
+pub(crate) use plot::{Leans, leans};
 pub(crate) use series::{Kind, line_or_area_chart};
 pub(crate) use space::unseen;
 pub(crate) use surface::surface_chart;
