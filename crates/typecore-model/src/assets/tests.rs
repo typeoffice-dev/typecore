@@ -496,3 +496,13 @@ fn a_computed_content_is_read_again_from_its_own_source() {
         Ok(PICTURE)
     );
 }
+
+#[test]
+fn the_names_windows_keeps_for_devices_are_told_in_any_letter_case() {
+    for name in ["con", "Nul", "PRN", "aux", "com1", "LPT9"] {
+        assert!(is_device_name(name), "{name}");
+    }
+    for name in ["console", "com", "com10", "lptx", "null", ""] {
+        assert!(!is_device_name(name), "{name}");
+    }
+}

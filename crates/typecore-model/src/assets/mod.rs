@@ -743,5 +743,17 @@ pub fn under<'a, V>(
         .take_while(move |k| k.starts_with(prefix))
 }
 
+/// Whether `name`, the name of a file or a folder without its endings, is one Windows keeps for a
+/// device, in whatever letter case: a file of that name is not written there, the device is.
+#[must_use]
+pub fn is_device_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let numbered = |port: &str| {
+        let number = name.strip_prefix(port);
+        number.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    matches!(name.as_str(), "con" | "prn" | "aux" | "nul") || numbered("com") || numbered("lpt")
+}
+
 #[cfg(test)]
 mod tests;
