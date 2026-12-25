@@ -1,6 +1,6 @@
 //! Groups: transform, clip, mask and opacity.
 
-use typecore_draw::{Affine, Clip, EdgeMode, Group, Mask, MaskKind, Opacity};
+use typecore_draw::{Affine, Clip, Compose, EdgeMode, Group, Mask, MaskKind, Opacity};
 
 use super::*;
 
@@ -81,6 +81,31 @@ fn a_groups_opacity_fades_its_result_once() {
     let raster = drawn(&list(vec![Item::Group(group)]));
     // Two opaque squares faded together, not each.
     assert!(near(px(&raster, 5, 5), [128, 0, 0, 128], 1));
+}
+
+/// Two drawings mixed at a quarter: the first faded to three quarters and the second, faded to a
+/// quarter, added to it.
+#[test]
+fn an_added_group_mixes_with_the_items_before_it() {
+    let faded = |square, opacity, compose| {
+        let mut group = Group::new(vec![square]);
+        group.opacity = Opacity::new(opacity).expect("an opacity");
+        group.compose = compose;
+        Item::Group(group)
+    };
+    let left = filled(rect(0.0, 0.0, 20.0, 40.0), "FF0000");
+    let mixed = Group::new(vec![
+        faded(whole("0000FF"), 0.75, Compose::Over),
+        faded(left, 0.25, Compose::Plus),
+    ]);
+    let raster = drawn(&list(vec![Item::Group(mixed.clone())]));
+    // Opaque where both are, and the first alone, faded, beside it.
+    assert!(near(px(&raster, 5, 5), [64, 0, 191, 255], 1));
+    assert!(near(px(&raster, 30, 5), [0, 0, 191, 191], 1));
+    // The addition stays within its group: what lies behind shows through what the mix leaves.
+    let raster = drawn(&list(vec![whole("00FF00"), Item::Group(mixed)]));
+    assert!(near(px(&raster, 5, 5), [64, 0, 191, 255], 1));
+    assert!(near(px(&raster, 30, 5), [0, 64, 191, 255], 1));
 }
 
 #[test]

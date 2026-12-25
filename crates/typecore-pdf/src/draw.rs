@@ -147,7 +147,7 @@ impl<'w, 'f> Walk<'w, 'f> {
     }
 }
 
-fn no_face(MissingFace(index): MissingFace) -> PageError {
+pub(crate) fn no_face(MissingFace(index): MissingFace) -> PageError {
     PageError::NoFace(index)
 }
 
@@ -244,7 +244,8 @@ pub(crate) fn render_run_in(
     Ok(())
 }
 
-/// Draw one group. A filter sends the whole group to the raster backend.
+/// Draw one group. A filter sends the whole group to the raster backend, and so does an item added
+/// to the others: PDF has no blend mode that sums two drawings.
 /// A clip clips the group's items; an opacity below one or a mask draws
 /// the items into an isolated transparency group and composites that
 /// once, so overlapping items do not show through each other and a mask
@@ -272,7 +273,7 @@ fn render_group(
     if opacity <= 0.0 {
         return Ok(());
     }
-    if group.filter.is_some() {
+    if group.filter.is_some() || group.adds() {
         return render_rasterized(group, scope, at, canvas, walk);
     }
     let mask = match &group.mask {

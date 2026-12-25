@@ -1,4 +1,4 @@
-//! The one place a page holds pixels: a filtered group, drawn by
+//! The one place a page holds pixels: a filtered group, or one adding an item to the others, drawn by
 //! `typecore-raster` and placed as an image with an alpha mask.
 //!
 //! The whole group is drawn, its clip, mask and opacity with its filter, so
@@ -6,8 +6,9 @@
 
 use pdf_writer::Name;
 use typecore_draw::{Affine, DisplayList, Group, Item};
+use typecore_text::outline::covering;
 
-use crate::draw::Walk;
+use crate::draw::{Walk, no_face};
 use crate::error::PageError;
 use crate::images::write_samples;
 use crate::page::Canvas;
@@ -20,9 +21,8 @@ pub const RASTER_SCALE: f64 = 2.0;
 /// scale that fits.
 const MAX_SIDE: f64 = 8192.0;
 
-/// Draw `group`, a filtered group placed by `at` (its parent's space to
-/// the page's px), into pixels over the box its filter's region covers on
-/// the page, and place them there.
+/// Draw `group`, placed by `at` (its parent's space to the page's px), into pixels over the box its
+/// filter's region, or without a filter its items, cover on the page, and place them there.
 pub(crate) fn render_rasterized(
     group: &Group,
     scope: &DisplayList,
@@ -30,12 +30,15 @@ pub(crate) fn render_rasterized(
     canvas: &mut Canvas,
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
-    let Some(filter) = &group.filter else {
+    let area = match &group.filter {
+        // The filter draws inside its region and nowhere else.
+        Some(filter) => Some(filter.region()),
+        None => covering(&group.items, walk.faces).map_err(no_face)?,
+    };
+    let Some(area) = area else {
         return Ok(());
     };
-    let with_group = at.then(group.transform);
-    // The filter draws inside its region and nowhere else.
-    let layer = with_group.covering(filter.region());
+    let layer = at.then(group.transform).covering(area);
     if !layer.has_area() {
         return Ok(());
     }

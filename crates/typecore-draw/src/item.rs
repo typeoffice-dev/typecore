@@ -194,8 +194,23 @@ pub struct Group {
     /// `p:cNvPr` `a:hlinkClick`, a picture's and a shape's alike); `None`
     /// for none.
     pub link: Option<Link>,
+    /// How the group's result meets what its parent has drawn before it.
+    pub compose: Compose,
     /// What the group draws, bottom first.
     pub items: Vec<Item>,
+}
+
+/// How a group's result meets what its parent has drawn before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compose {
+    /// Laid over it.
+    #[default]
+    Over,
+    /// Added to it, the premultiplied colours and the alphas alike, and held at full. A drawing
+    /// faded to `1 - q` with another faded to `q` added is the mix of the two at `q`: where both
+    /// are opaque so is the mix, which one laid over the other would not be. The parent's items
+    /// are drawn apart from what lies behind the parent ([`Group::adds`]).
+    Plus,
 }
 
 impl Group {
@@ -210,8 +225,8 @@ impl Group {
 
     /// True when the group changes nothing about how its items draw and
     /// carries nothing a backend must keep: no transform, clip, mask,
-    /// filter, snap, key or link, and full opacity. A backend may draw such a
-    /// group's items as if they were its parent's.
+    /// filter, snap, key or link, full opacity, laid over its parent's drawing and adding none
+    /// of its items. A backend may draw such a group's items as if they were its parent's.
     #[must_use]
     pub fn is_plain(&self) -> bool {
         self.transform == Affine::IDENTITY
@@ -222,6 +237,17 @@ impl Group {
             && self.snap.is_none()
             && self.key.is_none()
             && self.link.is_none()
+            && self.compose == Compose::Over
+            && !self.adds()
+    }
+
+    /// Whether the group adds one of its items to those before it ([`Compose::Plus`]): it is then
+    /// drawn apart from what lies behind it, as a faded group is.
+    #[must_use]
+    pub fn adds(&self) -> bool {
+        self.items
+            .iter()
+            .any(|i| matches!(i, Item::Group(g) if g.compose == Compose::Plus))
     }
 }
 
@@ -392,6 +418,12 @@ mod tests {
         let mut linked = Group::new(vec![leaf()]);
         linked.link = Some(Link::Url(String::from("https://example.com")));
         assert!(!linked.is_plain());
+        // An item added to those before it is added to the group's own drawing alone.
+        let mut added = Group::new(vec![leaf()]);
+        added.compose = Compose::Plus;
+        assert!(!added.is_plain());
+        let mixed = Group::new(vec![leaf(), Item::Group(added)]);
+        assert!(mixed.adds() && !mixed.is_plain());
     }
 
     #[test]

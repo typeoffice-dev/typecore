@@ -11,8 +11,8 @@ use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 use tiff::encoder::{TiffEncoder, colortype};
 use typecore_draw::{
-    Affine, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,
-    Input, Item, LinearGradient, Mask, MaskKind, Paint, PathItem, Pattern, Picture, Point,
+    Affine, Compose, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,
+    Input, Item, LinearGradient, Mask, MaskKind, Opacity, Paint, PathItem, Pattern, Picture, Point,
     Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
 };
 use typecore_pdf::PdfError;
@@ -377,6 +377,37 @@ fn a_filtered_group_is_a_raster_with_an_alpha_mask() {
         .expect("the colour samples");
     let centre = (60 * 240 + 120) * 3;
     assert_eq!(&rgb[centre..centre + 3], &[0, 0, 255]);
+}
+
+#[test]
+fn a_group_adding_an_item_is_a_raster_of_the_sum() {
+    let faded = |colour: &str, opacity: f64, compose: Compose| {
+        let mut group = Group::new(vec![filled(rect(10.0, 20.0, 100.0, 50.0), colour)]);
+        group.opacity = Opacity::new(opacity).expect("an opacity");
+        group.compose = compose;
+        Item::Group(group)
+    };
+    let out = export_one(&slide(vec![Item::Group(Group::new(vec![
+        faded("0000FF", 0.75, Compose::Over),
+        faded("FF0000", 0.25, Compose::Plus),
+    ]))]));
+    assert!(out.undrawn.is_empty(), "{:?}", out.undrawn);
+    // Over the box of its items, at two raster pixels per slide pixel: a quarter of the red and
+    // three quarters of the blue, opaque.
+    let streams = inflated_streams(&out.pdf);
+    let rgb = streams
+        .iter()
+        .find(|s| s.len() == 200 * 100 * 3)
+        .expect("the colour samples");
+    let centre = (50 * 200 + 100) * 3;
+    assert!(
+        rgb[centre..centre + 3]
+            .iter()
+            .zip([64_u8, 0, 191])
+            .all(|(found, expected)| found.abs_diff(expected) <= 1),
+        "{:?}",
+        &rgb[centre..centre + 3]
+    );
 }
 
 #[test]

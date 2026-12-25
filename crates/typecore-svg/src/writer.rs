@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use typecore_draw::{
-    Affine, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl, PathItem,
-    Picture, Warp,
+    Affine, Compose, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl,
+    PathItem, Picture, Warp,
 };
 use typecore_font::FontFace;
 use typecore_text::outline::{MissingFace, covering, run_outline};
@@ -323,6 +323,12 @@ impl<'l> Writer<'l> {
         }
         if group.opacity.get() < 1.0 {
             let _ = write!(out, " opacity=\"{}\"", Num(group.opacity.get()));
+        }
+        // CSS Compositing 2's name for the sum of two drawings, and what keeps it to its group.
+        match (group.compose == Compose::Plus, group.adds()) {
+            (true, _) => out.push_str(" style=\"mix-blend-mode:plus-lighter;isolation:isolate\""),
+            (false, true) => out.push_str(" style=\"isolation:isolate\""),
+            (false, false) => {}
         }
         if let Some(key) = &group.key {
             let _ = write!(out, " data-key=\"{}\"", escape_attr(key.as_str()));
