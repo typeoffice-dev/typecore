@@ -10,6 +10,8 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use crate::unfollowed;
+
 /// Directories an automounter fills on lookup: `/net/<host>` mounts the host's exports on
 /// macOS and Linux, `/Network` is the macOS network browser, `/misc` the Linux autofs
 /// default. A path under one is refused by name, before any file system call walks it.
@@ -154,26 +156,8 @@ fn open_regular_where(
     if !fs::symlink_metadata(path)?.is_file() || !path_local(path) {
         return Ok(None);
     }
-    let file = open_nonblocking(path)?;
+    let file = unfollowed::open(path)?;
     Ok((file.metadata()?.is_file() && file_local(&file)).then_some(file))
-}
-
-/// Opens `path` for reading without waiting for a FIFO's writer and without following a link
-/// in its last component.
-#[cfg(unix)]
-fn open_nonblocking(path: &Path) -> io::Result<File> {
-    use nix::fcntl::OFlag;
-    use std::fs::OpenOptions;
-    use std::os::unix::fs::OpenOptionsExt;
-    OpenOptions::new()
-        .read(true)
-        .custom_flags((OFlag::O_NONBLOCK | OFlag::O_NOFOLLOW).bits())
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn open_nonblocking(path: &Path) -> io::Result<File> {
-    File::open(path)
 }
 
 #[cfg(test)]
@@ -260,8 +244,8 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("real"), b"x").unwrap();
         std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
-        assert!(open_nonblocking(&dir.join("real")).is_ok());
-        assert!(open_nonblocking(&dir.join("link")).is_err());
+        assert!(unfollowed::open(&dir.join("real")).is_ok());
+        assert!(unfollowed::open(&dir.join("link")).is_err());
         assert!(open_regular(&dir.join("link")).unwrap().is_none());
         fs::remove_dir_all(&dir).unwrap();
     }
