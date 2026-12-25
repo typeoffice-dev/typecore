@@ -108,6 +108,9 @@ pub(crate) struct ValueAxisLabelOptions<'o, 'd, 'e> {
     /// The axis stands on the plot's right: its labels start right of the line and its
     /// outside marks point right.
     pub right: bool,
+    /// The axis stands on the box of a 3D chart, whose names keep their line's middle on their
+    /// ticks ([`AxisText::centred`]).
+    pub on_box: bool,
 }
 
 /// A value axis's options read from the chart: gridlines are drawn when the chart states
@@ -136,6 +139,7 @@ pub(crate) fn axis_label_options<'o, 'd, 'e>(
         chart,
         line_x: None,
         right: false,
+        on_box: false,
     }
 }
 
@@ -241,10 +245,15 @@ pub(crate) fn value_axis_parts(
                 _ if opts.right => (line_x + text.side_offset(), Anchor::Start),
                 _ => (line_x - text.side_offset(), Anchor::End),
             };
+            let baseline = if opts.on_box {
+                text.centred(label_y)
+            } else {
+                text.beside(label_y)
+            };
             out.extend(chart.label(
                 &text.look,
                 &value_text(scaled, number_format),
-                (label_x, text.beside(label_y)),
+                (label_x, baseline),
                 anchor,
                 None,
             )?);

@@ -135,6 +135,7 @@ pub(super) fn axes(chart: &Chart<'_, '_>, box3d: &Plot3d) -> Result<Vec<Item>, R
     options.plot_w = None;
     options.gridlines = false;
     options.line_x = Some(foot.x);
+    options.on_box = true;
     let (labels, marks) = value_axis_parts(scale, foot.x, head.y, foot.y - head.y, options)?;
     let mut out = marks;
     out.extend(labels);
