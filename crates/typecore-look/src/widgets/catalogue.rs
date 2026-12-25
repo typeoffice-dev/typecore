@@ -160,7 +160,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "context_menu_items",
-        parts: &["ContextItem"],
+        parts: &["ContextItem", "MenuAnswer", "context_menu_answer"],
         mockup: ".dropmenu of 「리본과 창 · 도형 바로 가기 메뉴」: mi rows, hr lines and the › rows that open a submenu",
     },
     CatalogueEntry {

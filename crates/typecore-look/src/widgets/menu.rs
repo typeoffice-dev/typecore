@@ -279,6 +279,23 @@ impl<R> ContextItem<R> {
     }
 }
 
+/// What an open menu answers in a frame, each row by its `id`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MenuAnswer<R> {
+    pub pressed: Option<R>,
+    /// The row under the pointer, or the one that has the keyboard; a dimmed row too.
+    pub pointed: Option<R>,
+}
+
+impl<R> Default for MenuAnswer<R> {
+    fn default() -> Self {
+        MenuAnswer {
+            pressed: None,
+            pointed: None,
+        }
+    }
+}
+
 /// The light menu a secondary click on `response` opens at the pointer, holding `items`: rows,
 /// lines between groups and submenus. Answers the `id` of the row pressed, in the menu or in one
 /// of its submenus. A line at the start or the end of a menu, or next to another, is not drawn.
@@ -287,16 +304,25 @@ pub fn context_menu_items<R: Copy>(
     response: &Response,
     items: &[ContextItem<R>],
 ) -> Option<R> {
-    let frame = menu_frame(MenuKind::Light, colors_of(&response.ctx));
-    let mut pressed = None;
-    Popup::context_menu(response).frame(frame).show(|ui| {
-        pressed = menu_entries(look, ui, items);
-    });
-    pressed
+    context_menu_answer(look, response, items).pressed
 }
 
-/// Draws `items` as the rows of the menu `ui` stands in; the `id` of the row pressed.
-fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> Option<R> {
+/// [`context_menu_items`] that also answers the row pointed at, for an app that shows what the row
+/// would do before it is pressed.
+pub fn context_menu_answer<R: Copy>(
+    look: &Look,
+    response: &Response,
+    items: &[ContextItem<R>],
+) -> MenuAnswer<R> {
+    let frame = menu_frame(MenuKind::Light, colors_of(&response.ctx));
+    let shown = Popup::context_menu(response)
+        .frame(frame)
+        .show(|ui| menu_entries(look, ui, items));
+    shown.map(|shown| shown.inner).unwrap_or_default()
+}
+
+/// Draws `items` as the rows of the menu `ui` stands in, and answers what is done with them.
+fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> MenuAnswer<R> {
     ui.spacing_mut().item_spacing.y = 0.0;
     // A menu with an icon or a check on any row keeps its place on every row (mockup
     // `mi("", ..)`).
@@ -308,7 +334,7 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
                 | ContextItem::Check { .. }
         )
     });
-    let mut pressed = None;
+    let mut answer = MenuAnswer::default();
     let mut line = false;
     let mut drawn = false;
     for item in items {
@@ -335,8 +361,12 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
                     _ if icons => entry.icon_place(),
                     _ => entry,
                 };
-                if ui.add(entry).clicked() {
-                    pressed = Some(*id);
+                let response = ui.add(entry);
+                if response.contains_pointer() || response.has_focus() {
+                    answer.pointed = Some(*id);
+                }
+                if response.clicked() {
+                    answer.pressed = Some(*id);
                     // A row pressed by a screen reader is no pointer click: close the menu here.
                     ui.close();
                 }
@@ -354,8 +384,10 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
                 let opener = ui.add(entry);
                 if row.enabled {
                     light_submenu(ui, &opener, |ui| {
-                        if let Some(id) = menu_entries(look, ui, items) {
-                            pressed = Some(id);
+                        let within = menu_entries(look, ui, items);
+                        answer.pointed = within.pointed.or(answer.pointed);
+                        if within.pressed.is_some() {
+                            answer.pressed = within.pressed;
                             ui.close();
                         }
                     });
@@ -363,7 +395,7 @@ fn menu_entries<R: Copy>(look: &Look, ui: &mut Ui, items: &[ContextItem<R>]) -> 
             }
         }
     }
-    pressed
+    answer
 }
 
 /// Opens the submenu of the light menu's row `opener` (a [`MenuItem`] made a submenu row)

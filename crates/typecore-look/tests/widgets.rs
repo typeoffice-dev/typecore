@@ -41,9 +41,9 @@ use typecore_look::widgets::{
     SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction, StartPage,
     StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
     ToolbarButton, ToolbarCommand, ToolbarItem, VariantAxis, VariantBar, WarningLine, WindowLayout,
-    ZoomNames, ZoomSlider, apply_outline, button_row, context_menu, context_menu_items, focus_ring,
-    focus_shown, light_submenu, list_heading, menu_frame, menu_separator, report_frame, rule,
-    scrolled, status_group,
+    ZoomNames, ZoomSlider, apply_outline, button_row, context_menu, context_menu_answer,
+    context_menu_items, focus_ring, focus_shown, light_submenu, list_heading, menu_frame,
+    menu_separator, report_frame, rule, scrolled, status_group,
 };
 use typecore_look::widgets::{
     ColorPicker, Dropdown, FoldSection, KeyCap, KeyRow, Logo, PickerState, Swatches, ToggleOption,
@@ -573,6 +573,39 @@ fn a_context_menu_answers_the_row_pressed_and_closes_on_escape() {
     h.key_press(egui::Key::Escape);
     h.run();
     assert!(h.query_by_label(&about).is_none(), "Escape closes the menu");
+}
+
+/// The menu of [`context_area`], whose row pointed at is written to the state's text.
+fn pointed_area(ui: &mut Ui, s: &mut State) {
+    let (_, response) = ui.allocate_exact_size(vec2(400.0, 300.0), egui::Sense::click());
+    let row = |id: &'static str, enabled| ContextRow {
+        text: copy(&s.l10n, id),
+        shortcut: None,
+        enabled,
+        reason: None,
+    };
+    let items = [
+        ContextItem::row("about", row("w-about", true)),
+        ContextItem::row("export", row("w-export", false)),
+    ];
+    let answer = context_menu_answer(&s.look, &response, &items);
+    s.text = answer.pointed.unwrap_or_default().to_owned();
+}
+
+#[test]
+fn a_context_menu_tells_which_row_is_pointed_at() {
+    let mut h = harness(420.0, 320.0, 1.0, pointed_area);
+    secondary_click(&mut h, egui::pos2(40.0, 40.0));
+    for (id, pointed) in [("w-about", "about"), ("w-export", "export")] {
+        let row = copy(&h.state().l10n, id).as_str().to_owned();
+        let at = h.get_by_label(&row).rect().center();
+        h.hover_at(at);
+        h.run();
+        assert_eq!(h.state().text, pointed);
+    }
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert_eq!(h.state().text, "", "no row is pointed at in a closed menu");
 }
 
 /// A slide-sized area whose secondary click opens a menu of rows in two groups, the first row
