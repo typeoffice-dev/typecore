@@ -168,6 +168,13 @@ impl<'a, T: Clone> Dropdown<'a, T> {
 
     /// Draws the box in `ui`; the value of the name pressed in the list, if one was.
     pub fn show(self, ui: &mut Ui) -> Option<T> {
+        self.show_in_popup(ui).0
+    }
+
+    /// Draws the box in `ui`, the content of a popup: the value of the name pressed in the list,
+    /// and whether the list stands open after this frame. The list is then the one popup egui
+    /// holds open, and the popup the box stands in has to hold itself open under it.
+    pub fn show_in_popup(self, ui: &mut Ui) -> (Option<T>, bool) {
         let shown = self
             .shown
             .clone()
@@ -286,7 +293,7 @@ impl<'a, T: Clone> Dropdown<'a, T> {
                 node.add_action(Action::Collapse);
             }
         });
-        picked
+        (picked, open)
     }
 }
 
