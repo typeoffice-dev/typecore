@@ -5,13 +5,17 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use oxc::ast::ast::{
-    BindingPattern, Declaration, Expression, ImportDeclarationSpecifier, Statement, UnaryOperator,
-};
+use oxc::ast::ast::{BindingPattern, Declaration, Expression, Statement, UnaryOperator};
 use oxc::span::GetSpan;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use typecore_registry::{Code, Diagnostic, Source};
+
+mod dates;
+mod places;
+
+pub use dates::{format_date, read_date};
+pub use places::{Place, equal_words, remove_variable, variable_places, variables_read};
 
 use super::{
     EditError, Patch, fail, import_name, is_identifier, js_string, parsed, relative_specifier,
@@ -212,92 +216,13 @@ pub fn variable_problems(path: &str, source: &str) -> Vec<Diagnostic> {
         .collect()
 }
 
-/// How many places read each variable of `variables_module` among `modules`: the resolved
-/// references of the local name each import of the module binds. A module is parsed only
-/// when its text names the variables module's file stem, so a module that cannot import it
-/// costs a substring search.
+/// How many places read each variable of `variables_module` among `modules`
+/// ([`variable_places`]).
 pub fn variable_uses(modules: &[(&str, &str)], variables_module: &str) -> BTreeMap<String, usize> {
-    let stem = variables_module
-        .rsplit('/')
-        .next()
-        .and_then(|f| f.split('.').next())
-        .unwrap_or(variables_module);
-    let exists = |c: &str| modules.iter().any(|(p, _)| *p == c);
-    let mut out = BTreeMap::new();
-    for (path, text) in modules {
-        if *path == variables_module || !text.contains(stem) {
-            continue;
-        }
-        let counted = parsed(path, text, |program, semantic| {
-            let scoping = semantic.scoping();
-            let mut found = Vec::new();
-            for statement in &program.body {
-                let Statement::ImportDeclaration(i) = statement else {
-                    continue;
-                };
-                if resolve_import(path, &i.source.value, exists).as_deref()
-                    != Some(variables_module)
-                {
-                    continue;
-                }
-                for s in i.specifiers.iter().flatten() {
-                    if let ImportDeclarationSpecifier::ImportSpecifier(s) = s
-                        && let Some(symbol) = s.local.symbol_id.get()
-                    {
-                        found.push((
-                            s.imported.name().to_string(),
-                            scoping.get_resolved_reference_ids(symbol).len(),
-                        ));
-                    }
-                }
-            }
-            found
-        });
-        for (name, n) in counted.unwrap_or_default() {
-            *out.entry(name).or_insert(0) += n;
-        }
-    }
-    out
-}
-
-/// `date` (`yyyy-mm-dd`) written in `format`: `yyyy` and `yy` the year, `MM` and `M` the
-/// month, `dd` and `d` the day, two-letter forms padded with a zero; other text as written.
-pub fn format_date(date: &str, format: &str) -> Result<String, EditError> {
-    let parts: Vec<&str> = date.split('-').collect();
-    let [y, m, d] = parts.as_slice() else {
-        return fail(format!("`{date}` is not a date written yyyy-mm-dd"));
-    };
-    let number = |s: &str| s.parse::<u32>().ok();
-    let (Some(year), Some(month), Some(day)) = (number(y), number(m), number(d)) else {
-        return fail(format!("`{date}` is not a date written yyyy-mm-dd"));
-    };
-    if y.len() != 4 || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return fail(format!("`{date}` is not a date written yyyy-mm-dd"));
-    }
-    let mut out = String::new();
-    let mut rest = format;
-    while !rest.is_empty() {
-        let tokens: [(&str, String); 6] = [
-            ("yyyy", format!("{year:04}")),
-            ("yy", format!("{:02}", year % 100)),
-            ("MM", format!("{month:02}")),
-            ("M", month.to_string()),
-            ("dd", format!("{day:02}")),
-            ("d", day.to_string()),
-        ];
-        match tokens.iter().find(|(t, _)| rest.starts_with(t)) {
-            Some((t, v)) => {
-                out.push_str(v);
-                rest = &rest[t.len()..];
-            }
-            None => {
-                let c = rest.chars().next().unwrap_or_default();
-                out.push(c);
-                rest = &rest[c.len_utf8()..];
-            }
-        }
-    }
-    Ok(out)
+    variable_places(modules, variables_module)
+        .into_iter()
+        .map(|(name, places)| (name, places.len()))
+        .collect()
 }
 
 /// A variable to create: its comment and its value, a string or number literal as written.
@@ -468,7 +393,8 @@ pub struct VariableChange {
 
 /// Rewrites the variable `name` of the variables module `path` (`source`): its comment with
 /// the changed metadata, and its literal with the new value, or for a date variable with its
-/// date in its format.
+/// date in its format. A variable without a comment that reads takes a value of its literal's
+/// type and no display name.
 pub fn set_variable(
     path: &str,
     source: &str,
@@ -479,11 +405,21 @@ pub fn set_variable(
     let Some(v) = all.iter().find(|v| v.name == name) else {
         return fail(format!("{path}: exports no variable `{name}`"));
     };
-    let Some(mut meta) = v.meta.clone() else {
+    let undescribed = VariableMeta {
+        label: name.to_string(),
+        kind: match v.value {
+            Literal::Number(_) => VariableKind::Number,
+            _ => VariableKind::Text,
+        },
+        format: None,
+        date: None,
+    };
+    if v.meta.is_none() && change.label.is_some() {
         return fail(format!(
             "{path}: `{name}` has no `@variable` comment that reads"
         ));
-    };
+    }
+    let mut meta = v.meta.clone().unwrap_or(undescribed);
     if let Some(label) = &change.label {
         meta.label = label.clone();
     }
@@ -512,7 +448,7 @@ pub fn set_variable(
         patches.push(Patch::new(path, v.range.clone(), value));
     }
     if let Some(range) = &v.comment
-        && Some(&meta) != v.meta.as_ref()
+        && v.meta.as_ref().is_some_and(|before| *before != meta)
     {
         patches.push(Patch::new(path, range.clone(), comment(&meta)));
     }

@@ -193,3 +193,20 @@ fn uses_are_counted_in_the_modules_that_import_the_variables() {
     assert_eq!(uses.get("brand"), Some(&3));
     assert_eq!(uses.get("unused"), None);
 }
+
+#[test]
+fn a_variable_without_a_comment_takes_a_value_of_its_type() {
+    let bare = "export const rate = 3;\n";
+    let change = |value: Option<&str>, label: Option<&str>| VariableChange {
+        value: value.map(Into::into),
+        label: label.map(Into::into),
+        ..VariableChange::default()
+    };
+    let changed = set_variable(VARIABLES, bare, "rate", &change(Some("4.5"), None)).unwrap();
+    assert_eq!(
+        apply_to(VARIABLES, bare, &changed),
+        "export const rate = 4.5;\n"
+    );
+    assert!(set_variable(VARIABLES, bare, "rate", &change(Some("\"a\""), None)).is_err());
+    assert!(set_variable(VARIABLES, bare, "rate", &change(None, Some("비율"))).is_err());
+}

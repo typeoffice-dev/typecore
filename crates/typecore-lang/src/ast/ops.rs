@@ -250,19 +250,21 @@ pub fn param_range(
     ))
 }
 
-/// The patch that makes the configuration name `module` as the variables module: a new config
-/// file, or the key put first in the config's object.
-fn config_key(product: &dyn ProductLang, files: &Files, module: &str) -> Result<Patch, QueryError> {
+/// The patch that makes the configuration at `config`, whose text is `text`, name `module` as
+/// the document's variables module: the key put first in its object, or a new file where the
+/// document has no configuration.
+///
+/// # Errors
+///
+/// [`QueryError::Edit`] for a configuration that holds no object.
+pub fn variables_key(config: &str, text: Option<&str>, module: &str) -> Result<Patch, QueryError> {
     let entry = format!(
         "\"variables\": {}",
         serde_json::Value::String(module.into())
     );
-    let config = product.config_path();
-    let Some(bytes) = files.get(config) else {
+    let Some(text) = text else {
         return Ok(Patch::create(config, format!("{{\n  {entry}\n}}\n")));
     };
-    let text =
-        std::str::from_utf8(bytes).map_err(|_| QueryError::edit(format!("{config}: not UTF-8")))?;
     let open = text
         .find('{')
         .ok_or_else(|| QueryError::edit(format!("{config}: holds no object")))?;
@@ -273,6 +275,20 @@ fn config_key(product: &dyn ProductLang, files: &Files, module: &str) -> Result<
     } else {
         Patch::insert(config, open + 1, format!("\n  {entry},"))
     })
+}
+
+/// The text of the document's configuration, `None` for a document without one.
+fn config_text<'f>(
+    product: &dyn ProductLang,
+    files: &'f Files,
+) -> Result<Option<&'f str>, QueryError> {
+    let config = product.config_path();
+    files
+        .get(config)
+        .map(|bytes| {
+            std::str::from_utf8(bytes).map_err(|_| QueryError::edit(format!("{config}: not UTF-8")))
+        })
+        .transpose()
 }
 
 pub(super) fn lower(
@@ -460,7 +476,8 @@ pub(super) fn lower(
                 Some(m) => (m, None),
                 None => {
                     let m = module.clone().unwrap_or_else(|| VARIABLES.to_string());
-                    let key = config_key(product, files, &m)?;
+                    let text = config_text(product, files)?;
+                    let key = variables_key(product.config_path(), text, &m)?;
                     (m, Some(key))
                 }
             };

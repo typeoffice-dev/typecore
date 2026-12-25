@@ -52,8 +52,9 @@ pub use rename::{
     references_among, rename,
 };
 pub use variable::{
-    NewVariable, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta, format_date,
-    set_variable, use_variable, variable_problems, variable_uses, variables,
+    NewVariable, Place, Use, VARIABLES, Variable, VariableChange, VariableKind, VariableMeta,
+    equal_words, format_date, read_date, remove_variable, set_variable, use_variable,
+    variable_places, variable_problems, variable_uses, variables, variables_read,
 };
 pub use written::{WrittenEntry, WrittenItem, WrittenValue, written_value};
 
