@@ -698,6 +698,8 @@ where
     zoom: Option<Zoom>,
     zoom_keys: bool,
     touch_pan: bool,
+    /// Whether a press on a page that is only shown is the canvas's.
+    takes_presses: bool,
     /// Whether the canvas asks for the input method while no widget holds the keyboard.
     keyboard_when_free: bool,
     owner_keys: Option<OwnerKeys<'a>>,
@@ -728,6 +730,7 @@ where
             zoom: None,
             zoom_keys: true,
             touch_pan: false,
+            takes_presses: false,
             keyboard_when_free: true,
             owner_keys: None,
             ahead: false,
@@ -892,6 +895,16 @@ where
         self
     }
 
+    /// Whether a press on the page is the canvas's in view mode too (it is not by default). A
+    /// list of pages of which one is typed into turns the page pressed to [`Mode::Words`] in the
+    /// frame of the press; a widget pressed is the one that took presses in the frame before, so
+    /// only then does the press land in the page's words.
+    #[must_use]
+    pub fn takes_presses(mut self, takes: bool) -> Self {
+        self.takes_presses = takes;
+        self
+    }
+
     /// Whether the canvas asks for the input method while no widget holds the keyboard (it
     /// does by default). A window that shows two canvases to type into makes one of them the
     /// keyboard's owner and sets this to `false` on the other, so the input method is asked
@@ -969,6 +982,7 @@ where
 
     fn show_page(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let sense = match (self.mode, self.touch_pan) {
+            (Mode::View, false) if self.takes_presses => Sense::CLICK,
             (Mode::View, false) => Sense::hover(),
             (Mode::View, true) => Sense::drag(),
             (Mode::Edit | Mode::Read | Mode::Words, _) => Sense::click_and_drag(),
