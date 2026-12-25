@@ -1688,6 +1688,9 @@ where
                     state.edit.press(&slide, target, (x, y), handle, modifiers)
                 }
             });
+            if count == 2 && !armed {
+                out.intents.extend(state.edit.open_linked(&slide, (x, y)));
+            }
         }
         if let Some(layout) = layout_marks::asked(ui, out.response.id, &before.layouts) {
             out.response.request_focus();

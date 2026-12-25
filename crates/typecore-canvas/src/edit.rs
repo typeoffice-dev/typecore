@@ -258,6 +258,13 @@ pub enum Intent {
         frame: ElementFrame,
         src: CropRect,
     },
+    /// A double press on the run `range` of text the words edited receive from a document
+    /// variable or a data read: what the owner opens the run's value with.
+    OpenLinked {
+        key: NodeKey,
+        cell: Option<(usize, usize)>,
+        range: TextSpan,
+    },
 }
 
 impl Intent {

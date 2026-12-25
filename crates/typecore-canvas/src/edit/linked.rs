@@ -8,7 +8,9 @@
 //! A value the document computes ([`LinkKind::Computed`]), or words it states in another part
 //! ([`LinkKind::Elsewhere`]), are locked: a press on them puts no caret in the words, a drag that
 //! leaves them selects from them, and a press let go where it was is handed to the owner
-//! ([`Intent::PressComputed`](super::Intent::PressComputed)).
+//! ([`Intent::PressComputed`](super::Intent::PressComputed)). A double press on a run of another
+//! kind is handed to it too, which opens the value
+//! ([`Intent::OpenLinked`](super::Intent::OpenLinked)).
 //!
 //! A field's words (a slide number, a date: a run `<a:fld>` writes) are one piece the same way:
 //! the caret steps over them, a click or a drag inside them stands at their nearer edge, and a
@@ -18,6 +20,7 @@
 use typecore_draw::{NodeKey, Point};
 use typecore_text::editing::{EditBody, TextPos, TextSpan};
 
+use super::{EditState, Intent};
 use crate::hit::Answers;
 
 /// What linked text is linked to, which picks its colour.
@@ -108,6 +111,24 @@ pub(crate) fn computed_at(
         .filter(|l| l.kind.locked() && l.key == *key && l.cell == cell)
         .find(|l| is_over(slide, l, at))
         .map(|l| l.range)
+}
+
+impl EditState {
+    /// What a double press at the slide point `at` opens in the words edited: the run of text
+    /// they receive from a document variable or a data read under it.
+    #[must_use]
+    pub fn open_linked(&self, slide: &dyn Answers, at: (f64, f64)) -> Option<Intent> {
+        let words = self.editing.as_ref()?;
+        self.linked
+            .iter()
+            .filter(|l| !l.kind.locked() && l.key == words.key && l.cell == words.cell)
+            .find(|l| is_over(slide, l, at))
+            .map(|l| Intent::OpenLinked {
+                key: l.key.clone(),
+                cell: l.cell,
+                range: l.range,
+            })
+    }
 }
 
 /// Where a selection dragged out of `run` to `pos` starts: the run's end farther from `pos`, so
