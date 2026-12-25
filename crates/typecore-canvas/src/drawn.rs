@@ -3,9 +3,10 @@
 //! boxes and, for edit mode, each element's edit geometry and where each body's words are
 //! placed), and the pictures of it uploaded to the screen.
 //!
-//! Bound: the drawings of at most [`DRAWN_LIMIT`] pages, the ones used last, and pictures up
-//! to [`PICTURE_BUDGET`] bytes of pixels, the ones used last; a picture is released at once
-//! past the budget, a drawing past the limit. The pictures the screen shows are never released
+//! Bound: the drawings of at most [`DRAWN_LIMIT`] pages, or of as many as a panel of small pages
+//! shows at once ([`PageCache::keep_drawings`]), the ones used last, and pictures up to
+//! [`PICTURE_BUDGET`] bytes of pixels, the ones used last; a picture is released at once past
+//! the budget, a drawing past the limit. The pictures the screen shows are never released
 //! for others, whatever they take together, and a picture asked for ahead that does not fit in
 //! the budget beside the ones shown and the ones asked for ahead before it is not drawn
 //! ([`PageCache::settle_asked`]): two pictures that do not fit together would else release each
@@ -117,6 +118,8 @@ struct Kept<D> {
 /// it (`D`).
 pub struct PageCache<D> {
     drawn: BTreeMap<PageId, Kept<D>>,
+    /// The most pages whose drawing is kept.
+    limit: usize,
     /// Each page's size in page px, with the index it was drawn at.
     sizes: BTreeMap<PageId, (usize, (f64, f64))>,
     /// What each page drawn since it last changed had its text drawn in, with the index it
@@ -154,6 +157,7 @@ impl<D> Default for PageCache<D> {
     fn default() -> Self {
         PageCache {
             drawn: BTreeMap::new(),
+            limit: DRAWN_LIMIT,
             sizes: BTreeMap::new(),
             fonts: BTreeMap::new(),
             fonts_changes: 0,
@@ -197,6 +201,14 @@ impl<D: PageDrawing + 'static> PageCache<D> {
     /// [`IMAGE_BUDGET`]: crate::IMAGE_BUDGET
     pub fn share_images(&mut self, images: Arc<ImageCache>) {
         self.ahead.share_images(images);
+    }
+
+    /// Keeps the drawings of up to `pages` pages from now on, never of fewer than
+    /// [`DRAWN_LIMIT`]: what a panel that shows many small pages in one frame (the rows of an
+    /// outline) asks for, which would otherwise draw those past the limit again every frame.
+    pub fn keep_drawings(&mut self, pages: usize) {
+        self.limit = pages.max(DRAWN_LIMIT);
+        self.release_drawings();
     }
 
     /// The drawing of page `index` that `drawer` makes recording what `asked` asks: the kept one
@@ -1018,9 +1030,9 @@ impl<D: PageDrawing + 'static> PageCache<D> {
         self.release_pictures();
     }
 
-    /// Releases the drawings used longest ago past [`DRAWN_LIMIT`].
+    /// Releases the drawings used longest ago past the limit.
     fn release_drawings(&mut self) {
-        while self.drawn.len() > DRAWN_LIMIT {
+        while self.drawn.len() > self.limit {
             let Some(oldest) = oldest(self.drawn.iter().map(|(k, v)| (k, v.used))) else {
                 break;
             };
