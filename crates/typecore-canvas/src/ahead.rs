@@ -4,7 +4,9 @@
 //! threads (wasm32) draws one asked picture in a frame the host says is still.
 //!
 //! Bound: at most [`DRAWERS`] pages in flight, each answered once with its pictures, and the
-//! requests a frame asks for, dropped when the frame ends. A thread drawing when its source is
+//! requests a frame asks for, dropped when the frame ends. Large drawings run one at a time, so one
+//! is handed over only when no other is in flight ([`Drawers::admits`]): those of pages the screen
+//! has left since are not drawn ahead of the page it shows. A thread drawing when its source is
 //! replaced keeps that source (the build's pages and faces, shared) until the picture it draws
 //! is done; a thread ends after the job it draws when the cache is dropped.
 //!
@@ -140,6 +142,17 @@ pub(crate) struct Job<D> {
     pub drawn: Option<Arc<D>>,
 }
 
+impl<D> Job<D> {
+    /// The bytes of the largest picture the job makes.
+    pub(crate) fn bytes(&self) -> usize {
+        self.sizes
+            .iter()
+            .map(|([w, h], _)| w.saturating_mul(*h).saturating_mul(4))
+            .max()
+            .unwrap_or(0)
+    }
+}
+
 impl<D> Clone for Job<D> {
     fn clone(&self) -> Self {
         Job {
@@ -269,13 +282,16 @@ pub struct Drawers<D> {
     pub(crate) wanted: Vec<Request>,
     /// What the threads draw now.
     pub(crate) in_flight: Vec<Job<D>>,
-    /// How many pages the last frame asked for that were neither drawn nor in flight.
+    /// How many pages the last frame asked for that were neither drawn nor in flight, and how
+    /// often it was not let hand over a task.
     pub(crate) asked: usize,
     /// Decoded pictures shared by every raster the cache makes, so a photo is decoded once
     /// across edits and sizes; a changed picture has a new key.
     pub(crate) images: Arc<ImageCache>,
-    /// The ids of the tasks the threads run now.
-    pub tasks_in_flight: Vec<u64>,
+    /// The ids of the tasks the threads run now, each with the bytes its target takes.
+    pub(crate) tasks_in_flight: Vec<(u64, usize)>,
+    /// How often [`Drawers::admits`] let a task wait since the last frame ended.
+    pub(crate) let_wait: usize,
     /// The tasks done and not yet taken ([`Drawers::take_tasks`]).
     tasks_landed: Vec<TaskLanded>,
     /// The pages drawn and not yet taken ([`Drawers::landed`]).
@@ -294,6 +310,7 @@ impl<D> Default for Drawers<D> {
             asked: 0,
             images: Arc::new(ImageCache::new(IMAGE_BUDGET)),
             tasks_in_flight: Vec::new(),
+            let_wait: 0,
             tasks_landed: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pages_landed: Vec::new(),
@@ -381,6 +398,47 @@ impl<D: PageDrawing + 'static> Drawers<D> {
         self.tasks_in_flight.clear();
     }
 
+    /// Whether a task whose target takes `bytes` may be handed over now: a small one always, a
+    /// large one only while no other large drawing is in flight. One let wait is asked for again
+    /// by the next frame, which the drawing in flight wakes as it lands, so what the screen has
+    /// left by then is never drawn ahead of what it shows.
+    pub fn admits(&mut self, bytes: usize) -> bool {
+        let admitted = self.has_room(bytes);
+        self.let_wait += usize::from(!admitted);
+        admitted
+    }
+
+    /// [`Drawers::admits`] for a page or a task, which counts nothing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn has_room(&self, bytes: usize) -> bool {
+        let large = |bytes: usize| bytes >= LARGE_DRAW_BYTES;
+        // A page that has landed is in flight until a frame takes it, and draws no more.
+        let pages = |jobs: usize, landed: usize| jobs.saturating_sub(landed);
+        let running = pages(
+            self.in_flight.iter().filter(|j| large(j.bytes())).count(),
+            self.pages_landed
+                .iter()
+                .filter(|l| large(l.job.bytes()))
+                .count(),
+        ) + self
+            .tasks_in_flight
+            .iter()
+            .filter(|(_, bytes)| large(*bytes))
+            .count();
+        !large(bytes) || running < LARGE_DRAWS_AT_ONCE
+    }
+
+    /// Without threads what is asked for is drawn in the frame.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn has_room(&self, _bytes: usize) -> bool {
+        true
+    }
+
+    /// Whether the task `id` was handed over and has not landed.
+    pub fn runs(&self, id: u64) -> bool {
+        self.tasks_in_flight.iter().any(|(task, _)| *task == id)
+    }
+
     /// Hands `job` to a drawing thread, starting the threads on first use; gives the job
     /// back when no thread runs, to be drawn in a frame.
     ///
@@ -417,7 +475,8 @@ impl<D: PageDrawing + 'static> Drawers<D> {
     }
 
     /// Hands `task` to a drawing thread, starting the threads on first use; gives it back
-    /// when no thread runs. The caller keeps to [`TASKS_IN_FLIGHT`].
+    /// when no thread runs. The caller keeps to [`TASKS_IN_FLIGHT`] and asks
+    /// [`Drawers::admits`] first.
     ///
     /// # Errors
     ///
@@ -430,7 +489,7 @@ impl<D: PageDrawing + 'static> Drawers<D> {
         let Some(threads) = &self.threads else {
             return Err(task);
         };
-        let id = task.id;
+        let running = (task.id, task.bytes);
         if let Err(mpsc::SendError(work)) = threads.send.send(Work::Task(task)) {
             self.threads = None;
             let Work::Task(task) = work else {
@@ -438,7 +497,7 @@ impl<D: PageDrawing + 'static> Drawers<D> {
             };
             return Err(task);
         }
-        self.tasks_in_flight.push(id);
+        self.tasks_in_flight.push(running);
         Ok(())
     }
 
@@ -466,7 +525,7 @@ impl<D: PageDrawing + 'static> Drawers<D> {
             match answer {
                 Answer::Page(l) => self.pages_landed.push(l),
                 Answer::Task(l) => {
-                    self.tasks_in_flight.retain(|id| *id != l.id);
+                    self.tasks_in_flight.retain(|(id, _)| *id != l.id);
                     self.tasks_landed.push(l);
                 }
             }
@@ -565,13 +624,7 @@ fn drawer<D: PageDrawing>(
                     drawn: None,
                     ..job.clone()
                 };
-                let bytes = job
-                    .sizes
-                    .iter()
-                    .map(|([w, h], _)| w.saturating_mul(*h).saturating_mul(4))
-                    .max()
-                    .unwrap_or(0);
-                let _place = Place::take(bytes);
+                let _place = Place::take(job.bytes());
                 let drawn = catch_unwind(AssertUnwindSafe(|| {
                     draw_job(|index| source.draw(index), images, job)
                 }));
@@ -732,6 +785,28 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         all
+    }
+
+    #[test]
+    fn a_large_task_waits_for_the_one_in_flight_and_a_small_one_does_not() {
+        let ctx = Context::default();
+        let mut drawers = TaskDrawers::default();
+        let (go, wait) = mpsc::channel::<()>();
+        assert!(drawers.admits(LARGE_DRAW_BYTES), "nothing is in flight");
+        let first = Task {
+            id: 1,
+            bytes: LARGE_DRAW_BYTES,
+            run: Box::new(move || Box::new(wait.recv().is_ok())),
+        };
+        assert!(drawers.send_task(&ctx, first).is_ok());
+        assert!(drawers.runs(1));
+        assert!(!drawers.admits(LARGE_DRAW_BYTES));
+        assert!(drawers.admits(LARGE_DRAW_BYTES - 1), "a small one goes");
+        assert_eq!(drawers.let_wait, 1, "the one let wait is asked for again");
+        go.send(()).unwrap();
+        assert_eq!(landed(&mut drawers, 1).len(), 1);
+        assert!(!drawers.runs(1));
+        assert!(drawers.admits(LARGE_DRAW_BYTES), "the place is free again");
     }
 
     #[test]
