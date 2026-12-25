@@ -142,6 +142,7 @@ pub(crate) struct Job<D> {
     pub drawn: Option<Arc<D>>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<D> Job<D> {
     /// The bytes of the largest picture the job makes.
     pub(crate) fn bytes(&self) -> usize {
