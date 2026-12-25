@@ -11,13 +11,13 @@ use std::f64::consts::TAU;
 
 use typecore_draw::Item;
 
-use super::faces::{Budget, Face, draw, faces_viewer, lit, normal_of};
+use super::faces::{Budget, Face, draw, faces_viewer, normal_of};
+use super::light::Light;
 use super::space::{P3, Space, View};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
-use crate::spec::FillSpec;
 
 /// The disc's radius before the fit; the fit scales it to the plot.
 const RADIUS: f64 = 1000.0;
@@ -64,12 +64,17 @@ pub(crate) fn pie_chart(
     let reach = (0..values.len()).map(explosion).fold(0.0, f64::max);
     let size = (2.0 * RADIUS, thickness, 2.0 * RADIUS);
     let out_by = RADIUS * reach;
-    let bounds = (
-        [-out_by, 0.0, -out_by],
-        [2.0 * RADIUS + out_by, thickness, 2.0 * RADIUS + out_by],
+    let space = Space::around(
+        &view,
+        plot,
+        size,
+        (
+            [RADIUS, thickness / 2.0, RADIUS],
+            &disc(RADIUS + out_by, thickness),
+        ),
     );
-    let space = Space::fit(&view, plot, size, bounds);
 
+    let light = Light::of_pie(&space);
     let mut faces = Vec::new();
     let mut budget = Budget::new();
     let mut start = turn.to_radians();
@@ -103,16 +108,10 @@ pub(crate) fn pie_chart(
             if !faces_viewer(&space, &corners) {
                 continue;
             }
-            // PowerPoint lights a pie as a disc facing the viewer, tilted back and seen from
-            // its other side: its top is lit as a box's front, the back of its rim as a top,
-            // the front of its rim as a bottom, its left as a box's right (`kinds` slide 4:
-            // the top in the slices' own colours, the rim dark toward the viewer and lighter
-            // to the left).
-            let n = normal_of(&corners);
-            let normal = [-n[0], n[2], -n[1]];
+            let normal = normal_of(&corners);
             faces.push(Face {
+                fill: Some(light.fill(&space, &corners, normal, color)),
                 corners,
-                fill: Some(FillSpec::Solid(lit(normal, color))),
                 line: None,
                 order,
                 art: Vec::new(),
@@ -122,6 +121,23 @@ pub(crate) fn pie_chart(
     }
     budget.report(chart);
     draw(chart, &space, faces)
+}
+
+/// The points round the foot and the top of the disc of `radius` and `thickness` that holds every
+/// slice, however far it is pulled out.
+fn disc(radius: f64, thickness: f64) -> Vec<P3> {
+    (0..RIM_STEPS as usize)
+        .map(|k| TAU * k as f64 / RIM_STEPS)
+        .flat_map(|a| {
+            [0.0, thickness].map(|y| {
+                [
+                    RADIUS + radius * libm::sin(a),
+                    y,
+                    RADIUS + radius * libm::cos(a),
+                ]
+            })
+        })
+        .collect()
 }
 
 /// The faces of the slice about `centre` (across and into the box) from the angle `start` to

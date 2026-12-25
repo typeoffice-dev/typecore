@@ -10,13 +10,14 @@ use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_model::chart::ChartGrouping;
 
-use super::faces::{Budget, Face, draw, faces_viewer, lit, normal_of, quad};
+use super::faces::{Budget, Face, draw, faces_viewer, normal_of, quad};
+use super::light::Light;
 use super::plot::Plot3d;
-use super::space::P3;
+use super::space::{P3, Space};
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
-use crate::spec::{FillSpec, OutlineSpec};
+use crate::spec::OutlineSpec;
 
 /// What a series of a 3D line or area chart is drawn as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +44,7 @@ pub(crate) fn line_or_area_chart(
     let slot = box3d.space.w / box3d.cat_count as f64;
     let h = box3d.along_values;
     let mut faces = Vec::new();
+    let light = Light::of_box(&box3d.space);
     let mut budget = Budget::new();
     // The series of a stack are drawn top first, so a lower one's top strips cover none of
     // the upper ones'.
@@ -86,7 +88,13 @@ pub(crate) fn line_or_area_chart(
             Kind::Line => {
                 for (corners, k) in series_faces {
                     let corners = toward_viewer(&box3d, corners);
-                    faces.push(face(corners, fill, line.clone(), order(k)));
+                    faces.push(face(
+                        (&box3d.space, &light),
+                        corners,
+                        fill,
+                        line.clone(),
+                        order(k),
+                    ));
                 }
             }
             Kind::Area => {
@@ -96,16 +104,17 @@ pub(crate) fn line_or_area_chart(
                 for (p, k) in [(first, -1.0), (last, points.len() as f64)] {
                     let corners = quad([p.0, p.1, z0], [0.0, p.2 - p.1, 0.0], [0.0, 0.0, z1 - z0]);
                     let corners = toward_viewer(&box3d, corners);
-                    faces.push(face(corners, fill, None, order(k)));
+                    faces.push(face((&box3d.space, &light), corners, fill, None, order(k)));
                 }
                 for (corners, k) in series_faces {
                     let corners = toward_viewer(&box3d, corners);
-                    faces.push(face(corners, fill, None, order(k)));
+                    faces.push(face((&box3d.space, &light), corners, fill, None, order(k)));
                 }
                 // The front: along the top, then back along the base.
                 let mut front: Vec<P3> = points.iter().map(|p| [p.0, p.2, z0]).collect();
                 front.extend(points.iter().rev().map(|p| [p.0, p.1, z0]));
                 faces.push(face(
+                    (&box3d.space, &light),
                     front,
                     fill,
                     line.clone(),
@@ -135,6 +144,7 @@ fn toward_viewer(box3d: &Plot3d, mut corners: Vec<P3>) -> Vec<P3> {
 
 /// A face of `corners` in `color` lit by the way it faces, edged with `line`.
 fn face(
+    (space, light): (&Space, &Light),
     corners: Vec<P3>,
     color: Option<ResolvedColor>,
     line: Option<OutlineSpec>,
@@ -142,7 +152,7 @@ fn face(
 ) -> Face {
     let normal = normal_of(&corners);
     Face {
-        fill: color.map(|c| FillSpec::Solid(lit(normal, c))),
+        fill: color.map(|c| light.fill(space, &corners, normal, c)),
         corners,
         line,
         order,

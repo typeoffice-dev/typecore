@@ -4,7 +4,8 @@
 use typecore_draw::Item;
 use typecore_model::chart::{BarShape, ChartGrouping};
 
-use super::faces::{Budget, Face, draw, faces_viewer, lit};
+use super::faces::{Budget, Face, draw, faces_viewer};
+use super::light::Light;
 use super::picture::{Picture, Pictures, part_of, point_picture};
 use super::plot::Plot3d;
 use super::shapes::solid;
@@ -13,7 +14,6 @@ use crate::chart::common::colors::point_color;
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
-use crate::spec::FillSpec;
 
 /// A 3D column or bar chart in the plot `(x, y, w, h)`: a bar chart's values run across the
 /// box and its categories up it (`bars` slide 5).
@@ -52,6 +52,7 @@ pub(crate) fn bar_chart(
     let mut faces = Vec::new();
     let right_first = space.x_recedes();
     let seen_from_above = space.seen_from_above();
+    let light = Light::of_box(space);
     let mut budget = Budget::new();
     let mut pictures = Pictures::default();
     'series: for (s_idx, s) in chart.series.iter().enumerate() {
@@ -120,7 +121,7 @@ pub(crate) fn bar_chart(
                 let art = match picture {
                     Some(picture) => picture.face(
                         chart,
-                        space,
+                        (space, &light),
                         (&corners, normal, part_of(normal, shape == BarShape::Box)),
                         ([x0, y0, z0], [x1, y1, z1], shape != BarShape::Box),
                         &mut budget,
@@ -128,8 +129,8 @@ pub(crate) fn bar_chart(
                     None => Vec::new(),
                 };
                 faces.push(Face {
+                    fill: Some(light.fill(space, &corners, normal, color)),
                     corners,
-                    fill: Some(FillSpec::Solid(lit(normal, color))),
                     line: None,
                     order,
                     art,

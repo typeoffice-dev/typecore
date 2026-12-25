@@ -7,6 +7,7 @@ use typecore_model::chart::ChartSurface;
 
 use super::axes::{self, Edge, Run};
 use super::faces::{Budget, Face, Facing, box_faces, draw, faces_viewer, quad};
+use super::light::Light;
 use super::picture::{Part, Picture};
 use super::space::{P3, Space, View};
 use crate::chart::cartesian::axes::{across_label_y, category_labels_drawn, fitted_labels};
@@ -123,6 +124,7 @@ pub(super) fn walls(
             ),
         ),
     ];
+    let light = Light::of_box(space);
     let mut out = Vec::new();
     // The walls' own faces are at most eighteen; their pictures' copies take a budget of
     // their own.
@@ -160,7 +162,7 @@ pub(super) fn walls(
                     let normal = facing.normal();
                     picture.face(
                         chart,
-                        space,
+                        (space, &light),
                         (&corners, normal, wall_part(normal, plane_facing)),
                         (lo, hi, false),
                         &mut budget,
@@ -169,8 +171,10 @@ pub(super) fn walls(
                 None => Vec::new(),
             };
             drawn.push(Face {
+                fill: fill
+                    .as_ref()
+                    .map(|f| lit_fill(f, (space, &light), facing, &corners)),
                 corners,
-                fill: fill.as_ref().map(|f| lit_fill(f, facing)),
                 line: line.clone(),
                 order: (0.0, 0.0, 0.0),
                 art,
@@ -212,9 +216,14 @@ fn corner_bounds(corners: &[P3]) -> (P3, P3) {
 }
 
 /// `fill` as a face facing `facing` draws it: a solid fill lit, any other as it is.
-fn lit_fill(fill: &FillSpec, facing: Facing) -> FillSpec {
+fn lit_fill(
+    fill: &FillSpec,
+    (space, light): (&Space, &Light),
+    facing: Facing,
+    corners: &[P3],
+) -> FillSpec {
     match fill {
-        FillSpec::Solid(color) => FillSpec::Solid(facing.lit(*color)),
+        FillSpec::Solid(color) => light.fill(space, corners, facing.normal(), *color),
         other => other.clone(),
     }
 }

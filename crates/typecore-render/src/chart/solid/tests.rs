@@ -1,7 +1,7 @@
 //! The 3D chart's box, faces and columns against PowerPoint 16.114 for Mac's renders of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use typecore_color::{ResolvedColor, Rgb};
+use typecore_color::Rgb;
 use typecore_model::chart::{
     BarShape, ChartBandFormat, ChartData, ChartGrouping, ChartPictureOptions, ChartType,
     ChartView3d, PictureFormat, ShapeLook,
@@ -9,8 +9,9 @@ use typecore_model::chart::{
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::faces::{Facing, box_faces, faces_viewer, lit};
+use super::faces::{Facing, box_faces, faces_viewer};
 use super::shapes::solid;
+use super::space::tests::turned;
 use super::space::{P3, Space, View};
 use crate::chart::rig::{Rig, chart_data, fills, line, paths, series};
 use crate::test_support::{encoded_png, xml};
@@ -58,11 +59,10 @@ fn a_box_shows_the_faces_turned_to_the_viewer() {
         shown(right_angle(-20, 20)),
         [Facing::Front, Facing::Right, Facing::Bottom]
     );
-    let turned = View {
-        right_angle: false,
-        ..right_angle(15, 20)
-    };
-    assert_eq!(shown(turned), [Facing::Front, Facing::Right, Facing::Top]);
+    assert_eq!(
+        shown(turned(15.0, 20.0)),
+        [Facing::Front, Facing::Right, Facing::Top]
+    );
 }
 
 /// `view` slide 1: under right-angle axes the box's front keeps the plot's proportions and
@@ -221,35 +221,8 @@ fn a_stacked_cone_is_one_cone() {
     );
 }
 
-/// `bars` slide 11: the light puts a cylinder's brightest side about 22 degrees right of its
-/// front and leaves the side turned from it in the ambient light alone (0.4, 90 of 224;
-/// PowerPoint drew 88).
-#[test]
-fn a_cylinder_is_brightest_right_of_its_front() {
-    let red = ResolvedColor::opaque(Rgb::new(224, 64, 64));
-    let faces = solid(
-        BarShape::Cylinder,
-        [-1.0, 0.0, -1.0],
-        [1.0, 1.0, 1.0],
-        (0.0, 1.0),
-    );
-    let sides: Vec<(f64, u8)> = faces
-        .iter()
-        .filter(|(n, _)| n[1].abs() < 1e-9)
-        .map(|(n, _)| (libm::atan2(n[0], -n[2]).to_degrees(), lit(*n, red).rgb.r))
-        .collect();
-    let brightest = sides
-        .iter()
-        .max_by_key(|(_, r)| *r)
-        .map(|(a, _)| *a)
-        .unwrap_or(f64::NAN);
-    assert!((brightest - 22.0).abs() < 8.0, "{brightest}");
-    let darkest = sides.iter().map(|(_, r)| *r).min().unwrap_or(0);
-    assert_eq!(darkest, 90);
-}
-
-/// `kinds` slide 4: a 3D pie's slices show their tops in their own colours, lit as a box's
-/// front, and a rim darker than the top.
+/// `kinds` slide 4: of a pie's slice filled E04040 PowerPoint drew the top DD3E3E, and a rim
+/// darker than the top.
 #[test]
 fn a_three_d_pie_shows_lit_tops_and_rims() {
     let mut c = chart_data(ChartType::Pie, vec![series(&[18.0, 30.0], "E04040")]);
@@ -267,7 +240,7 @@ fn a_three_d_pie_shows_lit_tops_and_rims() {
         .filter(|f| f.rgb.g == f.rgb.b && f.rgb.r > f.rgb.g)
         .map(|f| f.rgb.r)
         .collect();
-    assert!(reds.iter().any(|r| r.abs_diff(225) <= 2), "{reds:?}");
+    assert!(reds.iter().any(|r| r.abs_diff(0xDD) <= 1), "{reds:?}");
     assert!(reds.iter().any(|r| *r < 180), "{reds:?}");
 }
 

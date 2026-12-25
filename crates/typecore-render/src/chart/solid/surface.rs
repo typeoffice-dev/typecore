@@ -14,10 +14,8 @@
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 
-use super::faces::{
-    Budget, Face, Light, SURFACE_AMBIENT, SURFACE_DIFFUSE, SURFACE_VIEW_LIGHT, draw, lit_by,
-    normal_of,
-};
+use super::faces::{Budget, Face, draw, normal_of};
+use super::light::Light;
 use super::plot::Plot3d;
 use super::space::P3;
 use crate::chart::common::colors::automatic_color;
@@ -100,11 +98,7 @@ pub(crate) fn surface_chart(
         })
         .collect::<Result<_, RenderError>>()?;
     let wireframe = chart.wireframe == Some(true);
-    let light = Light {
-        ambient: SURFACE_AMBIENT,
-        diffuse: SURFACE_DIFFUSE,
-        toward: box3d.space.box_direction(SURFACE_VIEW_LIGHT),
-    };
+    let light = Light::of_surface(&box3d.space);
     let mut faces = Vec::new();
     'cells: for r in 0..rows.saturating_sub(1).max(1) {
         for c in 0..cols.saturating_sub(1).max(1) {
@@ -144,7 +138,7 @@ pub(crate) fn surface_chart(
                     if !budget.take(1) {
                         break 'cells;
                     }
-                    let shade = lit_by(&light, normal, color);
+                    let shade = light.lit(normal, &triangle, color);
                     let (fill, line) = if wireframe {
                         (None, Some(plain_line(color, WIRE_PX)))
                     } else {
