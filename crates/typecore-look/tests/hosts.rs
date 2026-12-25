@@ -7,7 +7,8 @@ use crate::common;
 use std::sync::Arc;
 
 use egui::{
-    Event, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Theme, Ui, Vec2, vec2,
+    Event, Id, Key as EguiKey, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Theme, Ui, Vec2,
+    vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -15,10 +16,12 @@ use typecore_font::AppFonts;
 use typecore_l10n::{Key, Language, Localizer};
 use typecore_look::Look;
 use typecore_look::form::{Form, InputKind};
+use typecore_look::tokens::dialog::BESIDE_LEFT;
 use typecore_look::tokens::touch;
 use typecore_look::widgets::{
-    Bar, BarOutcome, ButtonPlace, Checkbox, DialogButton, DialogHost, DialogKind, DialogOutcome,
-    DialogSize, DialogSpec, Label, MessageHost, MessageKind, body_room, list_height, scrolled_past,
+    Bar, BarOutcome, ButtonPlace, Checkbox, Dialog, DialogButton, DialogHost, DialogKind,
+    DialogOutcome, DialogSize, DialogSpec, Label, MessageHost, MessageKind, body_room, list_height,
+    scrolled_past,
 };
 
 use common::copy;
@@ -401,6 +404,36 @@ fn a_dialog_stands_on_whole_points() {
             );
         }
     }
+}
+
+/// A dialog about the page behind it leaves the page in sight at its right.
+#[test]
+fn a_dialog_beside_the_page_stands_at_the_windows_left() {
+    let mut h = Harness::builder()
+        .with_size(vec2(1201.0, 701.0))
+        .build_ui_state(
+            |ui, state: &mut (Look, Localizer)| {
+                if state.0.fonts().is_none() {
+                    let app = common::app_fonts();
+                    state.0.set_fonts(ui.ctx(), &app, Language::Korean);
+                    ui.ctx().request_repaint();
+                    return;
+                }
+                let title = copy(&state.1, "w-export");
+                Dialog::new(&state.0, Id::unique("dialog beside"), title)
+                    .kind(DialogKind::Beside)
+                    .show(ui.ctx(), |ui| {
+                        ui.allocate_space(vec2(100.0, 40.0));
+                    });
+            },
+            (Look::new(), common::localizer(Language::Korean)),
+        );
+    h.run();
+    let title = copy(&h.state().1, "w-export");
+    let at = h.get_by_role_and_label(Role::Dialog, title.as_str()).rect();
+    assert_eq!(at.left(), BESIDE_LEFT);
+    assert_eq!(at.top().fract(), 0.0);
+    assert!((at.center().y - 350.5).abs() <= 1.0, "{at:?}");
 }
 
 /// What a dialog draws whose size the tests read: a measured one, one line and the height a list

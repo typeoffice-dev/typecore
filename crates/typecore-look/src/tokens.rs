@@ -545,6 +545,9 @@ pub mod dialog {
     /// An alert, as PowerPoint 16.114 draws its alerts (viewer.md 「대화상자 치수」 알림, measured:
     /// 260 × 192 with two lines of message and one button, 260 × 208 with three and two).
     pub const ALERT_WIDTH: f32 = 260.0;
+    /// How far in from the window's left edge a dialog stands that leaves the page in sight
+    /// (mockup `tbMapDialog`: `padding-left:24px`).
+    pub const BESIDE_LEFT: f32 = 24.0;
     /// The backdrop: black at 18 % (mockup `.scrim`).
     pub const BACKDROP: Color32 = Color32::from_black_alpha(46);
     /// The box's corner radius.

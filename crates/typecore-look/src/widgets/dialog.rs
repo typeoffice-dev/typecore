@@ -130,6 +130,9 @@ pub enum DialogKind {
     /// last) at the right (「재구성한 쇼를 같은 이름으로 2개 만들 수 없습니다」; viewer.md
     /// 「대화상자 치수」 알림): [`ALERT_WIDTH`].
     Alert,
+    /// A dialog about the page behind it, which stays in sight: at the window's left, [`BESIDE_LEFT`]
+    /// in from its edge, [`DIALOG_WIDTH`] wide.
+    Beside,
 }
 
 impl DialogKind {
@@ -137,7 +140,7 @@ impl DialogKind {
     #[must_use]
     pub fn width(self) -> f32 {
         match self {
-            DialogKind::Standard => DIALOG_WIDTH,
+            DialogKind::Standard | DialogKind::Beside => DIALOG_WIDTH,
             DialogKind::Export => EXPORT_WIDTH,
             DialogKind::Question => QUESTION_WIDTH,
             DialogKind::Alert => ALERT_WIDTH,
@@ -243,10 +246,11 @@ impl<'a> Dialog<'a> {
         if sheet {
             area = area.anchor(Align2::CENTER_BOTTOM, Vec2::ZERO);
         } else {
-            area = area.anchor(
-                Align2::CENTER_CENTER,
-                whole_point_offset(ctx, self.id, screen),
-            );
+            let offset = whole_point_offset(ctx, self.id, screen);
+            area = match self.kind {
+                DialogKind::Beside => area.anchor(Align2::LEFT_CENTER, vec2(BESIDE_LEFT, offset.y)),
+                _ => area.anchor(Align2::CENTER_CENTER, offset),
+            };
         }
         let modal = Modal::new(self.id)
             .area(area)
