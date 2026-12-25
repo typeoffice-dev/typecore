@@ -29,7 +29,7 @@ use crate::names::shown;
 #[cfg(not(target_arch = "wasm32"))]
 mod rows;
 #[cfg(not(target_arch = "wasm32"))]
-pub use rows::{RecentRow, local_civil, local_date_time, location, rows};
+pub use rows::{RecentRow, changed, local_civil, local_date_time, location, made, rows};
 
 /// The most entries the list keeps: the largest count the settings offer (5, 10, 20).
 pub const RECENT_MAX: usize = 20;

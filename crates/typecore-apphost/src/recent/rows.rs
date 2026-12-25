@@ -3,6 +3,7 @@
 //! today with its localizer (viewer.md 「시작 쪽과 최근 목록」) and hands the rows to the start
 //! page widget.
 
+use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -40,7 +41,7 @@ pub fn rows(list: &RecentList, shown: usize, module: &str) -> Vec<RecentRow> {
         .map(|entry| RecentRow {
             name: entry.name(),
             location: location(entry.path.parent().unwrap_or(&entry.path), home.as_deref()),
-            modified: modified(&entry.path, entry.kind, module).and_then(local_date_time),
+            modified: changed(&entry.path, entry.kind, module).and_then(local_date_time),
             kind: entry.kind,
         })
         .collect()
@@ -56,14 +57,35 @@ pub fn location(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
+/// How many entries of a document's folder are read for its date: more than a document keeps
+/// beside its entry module, and a bound for a folder that holds anything else.
+const ENTRIES_READ: usize = 256;
+
 /// When the document at `path` last changed: a file's modification time, and for a folder the
-/// later of the folder's and its entry module's (`module`).
-fn modified(path: &Path, kind: RecentKind, module: &str) -> Option<SystemTime> {
-    let at = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-    match kind.folder {
-        false => at(path),
-        true => at(path).max(at(&path.join(module))),
+/// latest of the folder's, its entry module's (`module`) and those of the folders it holds, which
+/// a file written into one of them dates. A hidden folder is the app's own and dates nothing.
+#[must_use]
+pub fn changed(path: &Path, kind: RecentKind, module: &str) -> Option<SystemTime> {
+    let at = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    if !kind.folder {
+        return at(path);
     }
+    let held = fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .take(ENTRIES_READ)
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|entry| entry.metadata().and_then(|m| m.modified()).ok())
+        .max();
+    at(path).max(at(&path.join(module))).max(held)
+}
+
+/// When the file or the folder at `path` was made, where the file system keeps it.
+#[must_use]
+pub fn made(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|m| m.created()).ok()
 }
 
 /// `at` in the system's time zone.
@@ -125,6 +147,32 @@ mod tests {
         // 1970-01-01 at UTC and east of it, 1969-12-31 west of it.
         let year = at.date.era_year().extended_year;
         assert!(year == 1970 || year == 1969, "{year}");
+    }
+
+    /// A slide written into the deck's folder of slides dates the deck, which itself and whose
+    /// entry module stand as they were; what the app keeps in a folder of its own does not.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_is_dated_by_the_folders_it_holds() {
+        let dir = std::env::temp_dir().join(format!("typecore-changed-{}", std::process::id()));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap();
+        }
+        for folder in ["slides", ".own"] {
+            fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        let dated = |folder: &str, days: u64| {
+            let at = SystemTime::now() + Duration::from_secs(86_400 * days);
+            let opened = File::open(dir.join(folder)).unwrap();
+            opened.set_modified(at).unwrap();
+            at
+        };
+        let slides = dated("slides", 2);
+        dated(".own", 5);
+        assert_eq!(changed(&dir, FOLDER, "deck.tsx"), Some(slides));
+        assert!(made(&dir).is_none_or(|at| at < slides));
+        assert_eq!(made(&dir.join("gone")), None);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A row is named by its entry and dated by the later of the folder and its entry module;
