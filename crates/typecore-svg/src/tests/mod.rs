@@ -12,11 +12,12 @@ use std::sync::Arc;
 use roxmltree::{Document, Node};
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{
-    Affine, Alpha, BlendMode, Clip, ColorMatrix, Compose, CompositeOp, Dash, DisplayList, DrawError,
-    EdgeMode, FaceRef, Fill, FillRule, Filter, FilterSpace, Glyph, GlyphRun, GradientStop, Group,
-    ImageData, ImageFormat, Input, Item, Jump, LineCap, LineJoin, LinearGradient, Link, Mask,
-    MaskKind, MorphologyOp, NodeKey, Opacity, Paint, Path, PathEl, PathItem, Pattern, Picture,
-    Point, Primitive, RadialGradient, Rect, Run, Spread, Stops, Stroke, Transfer,
+    Affine, Alpha, BlendMode, Clip, ColorMatrix, Compose, CompositeOp, Dash, DisplayList,
+    DrawError, EdgeMode, FaceRef, Fill, FillRule, Filter, FilterSpace, Glyph, GlyphRun,
+    GradientStop, Group, ImageData, ImageFormat, Input, Item, Jump, LineCap, LineJoin,
+    LinearGradient, Link, Mask, MaskKind, MorphologyOp, NodeKey, Opacity, Paint, Path, PathEl,
+    PathItem, Pattern, Picture, Point, Primitive, RadialGradient, Rect, Run, Spread, Stops, Stroke,
+    Transfer,
 };
 
 use super::*;

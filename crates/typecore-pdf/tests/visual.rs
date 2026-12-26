@@ -11,9 +11,9 @@ use image::ExtendedColorType;
 use image::codecs::webp::WebPEncoder;
 use tiff::encoder::{TiffEncoder, colortype};
 use typecore_draw::{
-    Affine, Compose, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData, ImageFormat,
-    Input, Item, LinearGradient, Mask, MaskKind, Opacity, Paint, PathItem, Pattern, Picture, Point,
-    Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
+    Affine, Compose, Dash, DisplayList, Fill, FillRule, Filter, GradientStop, Group, ImageData,
+    ImageFormat, Input, Item, LinearGradient, Mask, MaskKind, Opacity, Paint, PathItem, Pattern,
+    Picture, Point, Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
 };
 use typecore_pdf::PdfError;
 use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
