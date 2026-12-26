@@ -13,7 +13,7 @@ use egui::accesskit::{Action, Rect as NodeBounds};
 use egui::epaint::Vertex;
 use egui::output::IMEOutput;
 use egui::{
-    Color32, Context, Event, EventFilter, IMEPurpose, ImeEvent, Key, KeyboardShortcut, Mesh,
+    Color32, Context, Event, EventFilter, IMEPurpose, Id, ImeEvent, Key, KeyboardShortcut, Mesh,
     Modifiers, PointerButton, Pos2, Rect, Response, Role, Sense, Shadow, Shape, Stroke, StrokeKind,
     TextureId, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
 };
@@ -120,6 +120,8 @@ pub struct PageState<C: PageStore> {
     click_counts: VecDeque<u32>,
     /// Where the input method's candidates were last placed while words are edited.
     ime_rect: Option<Rect>,
+    /// The page a modal window took the keyboard from: a list draws several pages with one state.
+    keyboard_covered: Option<Id>,
 }
 
 impl<C: PageStore> Default for PageState<C> {
@@ -137,6 +139,7 @@ impl<C: PageStore> Default for PageState<C> {
             last_press: None,
             click_counts: VecDeque::new(),
             ime_rect: None,
+            keyboard_covered: None,
         }
     }
 }
@@ -995,6 +998,25 @@ where
         out
     }
 
+    /// A modal window takes the keyboard from the page under it. The page has it again once the
+    /// window closes, unless another widget holds it by then: what is typed after a question
+    /// goes where it went before.
+    fn keyboard_after_modal(&self, ui: &Ui, state: &mut PageState<C>) {
+        let id = ui.next_auto_id();
+        ui.memory_mut(|m| {
+            if !m.allows_interaction(ui.layer_id()) {
+                if m.has_focus(id) {
+                    state.keyboard_covered = Some(id);
+                }
+            } else if state.keyboard_covered == Some(id) {
+                state.keyboard_covered = None;
+                if m.focused().is_none() {
+                    m.request_focus(id);
+                }
+            }
+        });
+    }
+
     fn show_page(self, ui: &mut Ui, state: &mut PageState<C>) -> CanvasOutput {
         let sense = match (self.mode, self.touch_pan) {
             (Mode::View, false) if self.takes_presses => Sense::CLICK,
@@ -1002,6 +1024,7 @@ where
             (Mode::View, true) => Sense::drag(),
             (Mode::Edit | Mode::Read | Mode::Words, _) => Sense::click_and_drag(),
         };
+        self.keyboard_after_modal(ui, state);
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), sense);
         if let Some(label) = &self.label {
             let role = match self.mode {
