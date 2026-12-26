@@ -1314,7 +1314,8 @@ where
             // A drop held for the layout of the build drawn is taken once that layout is given.
             out.intents.extend(state.edit.release_held(slide));
         }
-        // A menu row asked for the words: answered as the key that does the same.
+        // The owner asked for the words: answered as the key that does the same, or in words
+        // mode, where no element stands selected, as an accessibility press.
         if let Some(asked) = state.edit.asked.take() {
             let key = match asked {
                 Asked::EnterWords => Key::Enter,
@@ -1327,8 +1328,10 @@ where
                 repeat: false,
                 modifiers: Modifiers::NONE,
             };
-            out.intents
-                .extend(state.edit.event(&event, slide, |k| drawn.holds_text(k)));
+            out.intents.extend(match (words_only, asked) {
+                (true, Asked::EnterWords) => state.edit.words_access_press(slide),
+                _ => state.edit.event(&event, slide, |k| drawn.holds_text(k)),
+            });
             out.response.request_focus();
         }
         if out.response.has_focus() {
