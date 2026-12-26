@@ -28,7 +28,7 @@ fn drawn_apart(own: EffectList, group: Option<EffectList>) -> Vec<Item> {
     let mut notes = Notes::new();
     let f = frame(300.0, 200.0, 0.0);
     effects
-        .apply(parts(), &f, None, &mut out, &mut notes)
+        .apply(parts(), &Extent::from(&f), None, &mut out, &mut notes)
         .expect("drawn")
 }
 
