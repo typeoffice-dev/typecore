@@ -120,8 +120,12 @@ fn scene_key(bytes: &[u8], scene: &Scene, moment: Option<(usize, f64)>, layout: 
                 hash_f64(&mut h, radius);
                 hash_f64(&mut h, cos_half);
             }
-            Light::Directional { towards, radiance } => {
-                2u8.hash(&mut h);
+            Light::Directional {
+                towards,
+                radiance,
+                wide,
+            } => {
+                (2u8, wide).hash(&mut h);
                 v3(&mut h, towards);
                 v3(&mut h, radiance);
             }

@@ -1,14 +1,16 @@
 //! How a point of a model is lit and turned into a display colour, as PowerPoint 16.114's
 //! model renderer does it (fitted to PowerPoint's pictures in `testing/powerpoint-probes/model3d`:
-//! 0.65 levels rms, 2.4 at most, over 40 readings of panels under point lights, and 1.5 rms over
-//! whole spheres under point and spot lights of no radius, 0.1 and 1 m, `rows-point` and
-//! `rows-spot`).
+//! 0.65 levels rms, 2.4 at most, over 40 readings of panels under point lights, and over whole
+//! spheres 1.1 rms under lights of no size and 1.9 under a point light of a radius of 1 m,
+//! `rows-point`, `rows-spot` and `rows-directional-sizes`).
 //!
 //! Every light adds `(diffuse * base / pi + specular) * radiance * cos` at the point, the specular a
 //! GGX lobe with a height-correlated Smith visibility and `F0 = mix(0.04, base, metallic)`; the
 //! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it) and falls or
 //! rises where the light or the viewer grazes the surface ([`grazing`]). A light of a radius lights a
-//! surface as a point would one rougher by the radius over the light's distance. The
+//! surface as a point would one rougher by the radius over the light's distance, and a directional
+//! light of an angular size, 1 degree or 90, lights every surface as a fully rough one
+//! (`rows-directional-sizes`: one picture for eight sizes on spheres of roughness 0.2 and 0.5). The
 //! ambient light scales an environment, which lights the diffuse term by its irradiance and the
 //! specular term by its radiance about the mirror direction. The sum is exposed by
 //! `pi * 2^-0.5`, tone-mapped by `1 - 2^(-1.590579 x)`, raised to `1 / 2.2` and given the
@@ -82,10 +84,11 @@ fn specular(alpha: f64, n_h: f64, n_l: f64, n_v: f64) -> f64 {
 
 /// What a surface's diffuse term is multiplied by where the light and the viewer stand `n_l` and
 /// `n_v` (cosines) over it, `l_h` the cosine between the light and the half vector:
-/// `(1 + (g - 1)(1 - n_l)^5)(1 + (g - 1)(1 - n_v)^5)` with `g = 0.5 + 2 alpha l_h^2`, so a smooth
-/// surface darkens at grazing angles and a rough one brightens.
-fn grazing(alpha: f64, n_l: f64, n_v: f64, l_h: f64) -> f64 {
-    let g = 0.5 + 2.0 * alpha * l_h * l_h - 1.0;
+/// `(1 + (g - 1)(1 - n_l)^5)(1 + (g - 1)(1 - n_v)^5)` with `g = 0.25 + 2.25 rough l_h^2`, so a
+/// smooth surface darkens at grazing angles and a rough one brightens (0.4 levels rms over a
+/// sphere of roughness 0.5 under a directional light, 0.5 at 0.2 and 0.8 at 1).
+fn grazing(rough: f64, n_l: f64, n_v: f64, l_h: f64) -> f64 {
+    let g = 0.25 + 2.25 * rough * l_h * l_h - 1.0;
     let fifth = |c: f64| libm::pow((1.0 - c).clamp(0.0, 1.0), 5.0);
     (1.0 + g * fifth(n_l)) * (1.0 + g * fifth(n_v))
 }
@@ -133,7 +136,11 @@ pub(crate) fn radiance(
                 let falloff = libm::exp2(kappa * ((-l).dot(dir) - 1.0));
                 (l, radiance * (falloff / d2), radius / d2.sqrt())
             }
-            Light::Directional { towards, radiance } => (towards, radiance, 0.0),
+            Light::Directional {
+                towards,
+                radiance,
+                wide,
+            } => (towards, radiance, if wide { 1.0 } else { 0.0 }),
         };
         let n_l = n.dot(l);
         if n_l <= 0.0 {
@@ -145,7 +152,7 @@ pub(crate) fn radiance(
         let rough = (s.roughness + wider).min(1.0);
         let alpha = (rough * rough).clamp(1e-4, 1.0);
         let spec = specular(alpha, n.dot(h).max(0.0), n_l, n_v);
-        let diffuse = diffuse * grazing(alpha, n_l, n_v, l.dot(h));
+        let diffuse = diffuse * grazing(rough, n_l, n_v, l.dot(h));
         out = out + (diffuse + f0 * spec).scaled(rad) * n_l;
     }
     if ambient != V3::ZERO {
@@ -229,26 +236,58 @@ mod tests {
         assert!((a / b - 0.01).abs() < 1e-6, "{}", a / b);
     }
 
-    /// PowerPoint 16.114's pictures of a grey sphere (0.5, roughness 0.2, half a metre in radius)
-    /// 350 pixels across, seen straight on under a light at 1, 1, 2 m of a radius of 0, 0.1 and 1 m
-    /// (`model3d`, `rows-point` and `rows-spot`): the levels at twelve places, pixels from its middle.
-    /// A wider light's highlight pales and widens, and the sides turned from it brighten.
+    /// Twelve places on the picture of a sphere 350 pixels across, pixels from its middle.
+    const PLACES: [(i32, i32); 12] = [
+        (-70, -40),
+        (-90, 30),
+        (-40, -70),
+        (0, 0),
+        (20, 60),
+        (44, 44),
+        (62, 62),
+        (80, 80),
+        (100, 20),
+        (20, 140),
+        (140, -60),
+        (110, 110),
+    ];
+
+    /// The levels at [`PLACES`] of a grey sphere (0.5) of `roughness`, half a metre in radius, seen
+    /// straight on under `light`.
+    fn sphere(roughness: f64, light: Light) -> [f64; 12] {
+        let surface = Surface {
+            base: V3::new(0.5, 0.5, 0.5),
+            metallic: 0.0,
+            roughness,
+            occlusion: 1.0,
+            emissive: V3::ZERO,
+        };
+        PLACES.map(|(right, up)| {
+            // The middle of the pixel whose corner stands there.
+            let x = (f64::from(right) + 0.5) / 175.0;
+            let y = (f64::from(up) - 0.5) / 175.0;
+            let n = V3::new(x, y, (1.0 - x * x - y * y).sqrt());
+            let towards = V3::new(0.0, 0.0, 1.0);
+            let out = radiance(&surface, n * 0.5, n, towards, &[light], V3::ZERO, &OFFICE);
+            display(out.x) * 255.0
+        })
+    }
+
+    /// The places where the levels `got` are more than `within` from the ones `read`.
+    fn misses(what: &str, within: f64, got: [f64; 12], read: [u8; 12]) -> Vec<String> {
+        PLACES
+            .iter()
+            .zip(got.iter().zip(read))
+            .filter(|(_, (got, read))| (*got - f64::from(*read)).abs() > within)
+            .map(|(place, (got, read))| format!("{what} at {place:?}: {got:.1}, {read}"))
+            .collect()
+    }
+
+    /// PowerPoint 16.114's pictures of a sphere of roughness 0.2 under a light at 1, 1, 2 m of a
+    /// radius of 0, 0.1 and 1 m (`model3d`, `rows-point` and `rows-spot`). A wider light's highlight
+    /// pales and widens, and the sides turned from it brighten.
     #[test]
     fn a_light_of_a_radius_widens_its_highlight_as_powerpoints_does() {
-        const PLACES: [(i32, i32); 12] = [
-            (-70, -40),
-            (-90, 30),
-            (-40, -70),
-            (0, 0),
-            (20, 60),
-            (44, 44),
-            (62, 62),
-            (80, 80),
-            (100, 20),
-            (20, 140),
-            (140, -60),
-            (110, 110),
-        ];
         let point: [(f64, [u8; 12]); 3] = [
             (
                 0.0,
@@ -269,50 +308,74 @@ mod tests {
             (1.0, [13, 16, 12, 38, 64, 71, 79, 78, 62, 43, 18, 49]),
         ];
         let pos = V3::new(1.0, 1.0, 2.0);
-        let grey = V3::new(0.5, 0.5, 0.5);
-        let sphere = Surface {
-            base: grey,
-            metallic: 0.0,
-            roughness: 0.2,
-            occlusion: 1.0,
-            emissive: V3::ZERO,
-        };
-        let at_point = |radius: f64| Light::Point {
-            pos,
-            radiance: V3::new(6.0, 6.0, 6.0),
-            radius,
-        };
-        let at_spot = |radius: f64| Light::Spot {
-            pos,
-            dir: (-pos).normalized().expect("a direction"),
-            radiance: V3::new(1.0, 1.0, 1.0),
-            radius,
-            cos_half: libm::cos(20f64.to_radians()),
-        };
-        let lit = |light: Light, (right, up): (i32, i32)| {
-            // The middle of the pixel whose corner stands there.
-            let x = (f64::from(right) + 0.5) / 175.0;
-            let y = (f64::from(up) - 0.5) / 175.0;
-            let n = V3::new(x, y, (1.0 - x * x - y * y).sqrt());
-            let towards = V3::new(0.0, 0.0, 1.0);
-            let out = radiance(&sphere, n * 0.5, n, towards, &[light], V3::ZERO, &OFFICE);
-            display(out.x) * 255.0
-        };
-        let mut misses = Vec::new();
-        for (radius, light, read) in point
-            .iter()
-            .map(|(r, read)| (r, at_point(*r), read))
-            .chain(spot.iter().map(|(r, read)| (r, at_spot(*r), read)))
-        {
-            for (place, level) in PLACES.into_iter().zip(read) {
-                let got = lit(light, place);
-                if (got - f64::from(*level)).abs() > 3.5 {
-                    misses.push(format!(
-                        "{light:?} at {place:?}, radius {radius}: {got:.1}, {level}"
-                    ));
-                }
-            }
+        let mut missed = Vec::new();
+        for (radius, read) in point {
+            let light = Light::Point {
+                pos,
+                radiance: V3::new(6.0, 6.0, 6.0),
+                radius,
+            };
+            missed.extend(misses(
+                &format!("point, {radius} m"),
+                3.5,
+                sphere(0.2, light),
+                read,
+            ));
         }
-        assert!(misses.is_empty(), "{}", misses.join("\n"));
+        for (radius, read) in spot {
+            let light = Light::Spot {
+                pos,
+                dir: (-pos).normalized().expect("a direction"),
+                radiance: V3::new(1.0, 1.0, 1.0),
+                radius,
+                cos_half: libm::cos(20f64.to_radians()),
+            };
+            missed.extend(misses(
+                &format!("spot, {radius} m"),
+                3.5,
+                sphere(0.2, light),
+                read,
+            ));
+        }
+        assert!(missed.is_empty(), "{}", missed.join("\n"));
+    }
+
+    /// PowerPoint 16.114's pictures of spheres of roughness 0.2 and 0.5 under a directional light from
+    /// the viewer's side, of no angular size and of one (`model3d`, `rows-directional-sizes`): a light
+    /// of a size draws no highlight, and the two spheres alike.
+    #[test]
+    fn a_directional_light_of_a_size_lights_a_fully_rough_surface() {
+        let light = |wide: bool| Light::Directional {
+            towards: V3::new(0.0, 0.0, 1.0),
+            radiance: V3::new(1.0, 1.0, 1.0),
+            wide,
+        };
+        let sized = [154, 150, 153, 162, 157, 157, 152, 143, 147, 128, 119, 117];
+        let read = [
+            (
+                0.2,
+                false,
+                [152, 148, 152, 255, 156, 156, 150, 141, 145, 123, 110, 105],
+            ),
+            (
+                0.5,
+                false,
+                [154, 149, 153, 180, 159, 159, 151, 142, 146, 125, 113, 110],
+            ),
+            (0.2, true, sized),
+            (0.5, true, sized),
+        ];
+        let missed: Vec<String> = read
+            .into_iter()
+            .flat_map(|(roughness, wide, read)| {
+                misses(
+                    &format!("roughness {roughness}, wide {wide}"),
+                    1.5,
+                    sphere(roughness, light(wide)),
+                    read,
+                )
+            })
+            .collect();
+        assert!(missed.is_empty(), "{}", missed.join("\n"));
     }
 }
