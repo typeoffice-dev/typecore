@@ -15,8 +15,11 @@ use super::faces::{Budget, Face, draw, faces_viewer, normal_of};
 use super::light::Light;
 use super::space::{P3, Space, View};
 use crate::chart::common::colors::point_color;
+use crate::chart::common::labels::resolve_series_data_labels;
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
+use crate::chart::label_place::{Disc, Host};
+use crate::chart::radial::pie::slice_label;
 use crate::error::RenderError;
 
 /// The disc's radius before the fit; the fit scales it to the plot.
@@ -29,10 +32,29 @@ const THICKNESS: f64 = 0.12;
 /// The rim's facets in a whole turn.
 const RIM_STEPS: f64 = 240.0;
 
-/// A 3D pie chart in the plot `(x, y, w, h)`: its first series.
+/// Where on the disc a label stands, in its radius (`testing/powerpoint-probes/chart-3d`,
+/// `pie-labels`): one at `ctr` in the middle of its slice, within 0.4 pt on 20 slices; the box of one
+/// at `inEnd` reaching out to [`INSIDE`], within 1 pt on 16; and that of one at `outEnd` reaching in
+/// to [`OUTSIDE`], on the slices of the far half by the disc's top and on those of the near half by
+/// its foot, within 1.5 pt on 35 of 36.
+const RING: f64 = 0.491;
+const INSIDE: f64 = 0.957;
+const OUTSIDE: Outside = Outside {
+    far: 1.0505,
+    near: 1.0365,
+};
+
+/// The radii labels outside the disc reach in to.
+struct Outside {
+    far: f64,
+    near: f64,
+}
+
+/// A 3D pie chart in the plot `(x, y, w, h)` of a chart `frame` px: its first series.
 pub(crate) fn pie_chart(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
+    frame: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let Some(series) = chart.series.first() else {
         return Ok(Vec::new());
@@ -75,6 +97,8 @@ pub(crate) fn pie_chart(
     );
 
     let light = Light::of_pie(&space);
+    let settings = resolve_series_data_labels(chart, series);
+    let mut labels = Vec::new();
     let mut faces = Vec::new();
     let mut budget = Budget::new();
     let mut start = turn.to_radians();
@@ -90,6 +114,13 @@ pub(crate) fn pie_chart(
             RADIUS + shift * libm::sin(middle),
             RADIUS + shift * libm::cos(middle),
         ];
+        labels.extend(slice_label(
+            chart,
+            (series, settings.as_ref()),
+            (index, *value, total),
+            Host::Disc(seat(&space, centre, middle, thickness)),
+            frame,
+        )?);
         let color = point_color(chart, series, index as u32);
         let order = (
             space.depth([
@@ -120,7 +151,41 @@ pub(crate) fn pie_chart(
         start = end;
     }
     budget.report(chart);
-    draw(chart, &space, faces)
+    let mut out = draw(chart, &space, faces)?;
+    out.extend(labels);
+    Ok(out)
+}
+
+/// Where the label of the slice about `centre` looks for it, the slice's middle at the angle
+/// `middle`.
+fn seat(space: &Space, centre: [f64; 2], middle: f64, thickness: f64) -> Disc {
+    let at = |radius: f64, height: f64| {
+        let on = space.page([
+            centre[0] + RADIUS * radius * libm::sin(middle),
+            height,
+            centre[1] + RADIUS * radius * libm::cos(middle),
+        ]);
+        (on.x, on.y)
+    };
+    // The face the viewer sees, and the other one, whose rim lies outmost on the near side.
+    let (face, back) = if space.seen_from_above() {
+        (thickness, 0.0)
+    } else {
+        (0.0, thickness)
+    };
+    let (outmost, outside) = if libm::cos(middle) < 0.0 {
+        (back, OUTSIDE.near)
+    } else {
+        (face, OUTSIDE.far)
+    };
+    let (from, rim) = (at(0.0, outmost), at(1.0, outmost));
+    Disc {
+        ring: at(RING, face),
+        inside: at(INSIDE, face),
+        outside: at(outside, outmost),
+        rim,
+        way: (rim.0 - from.0, rim.1 - from.1),
+    }
 }
 
 /// The points round the foot and the top of the disc of `radius` and `thickness` that holds every
@@ -188,3 +253,6 @@ fn slice(centre: [f64; 2], start: f64, end: f64, thickness: f64) -> Vec<Vec<P3>>
     ]);
     faces
 }
+
+#[cfg(test)]
+mod tests;

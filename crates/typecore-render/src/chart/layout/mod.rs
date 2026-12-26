@@ -20,7 +20,9 @@ use typecore_model::chart::{
     AxisGroup, BarDirection, ChartType, LegendPosition, TickLabelPosition,
 };
 
-use self::axes::{LEVEL_ROOM_TRIM, LEVEL_SIDE_GAP, labels_drawn, unit_label_placed};
+use self::axes::{
+    LEVEL_ROOM_TRIM, LEVEL_SIDE_GAP, SOLID_LABEL_SCALE, labels_drawn, unit_label_placed,
+};
 use self::bands::{Bands, SecondBand, legend_box, manual_plot, title_gap};
 use self::legend::legend_metrics;
 use self::sides::{axis_sides, is_round, second_axis_sides};
@@ -170,12 +172,15 @@ pub(crate) fn chart_layout(
             h,
             Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0)),
         );
-        let side = region.w.min(region.h) * chart.round_label_scale();
+        let kept = chart.round_label_scale();
         // A 3D pie is a tilted disc fitted into the whole region (`chart-3d`, `kinds` page
-        // 4: PowerPoint 16.114 drew it 516 pt wide in a 611 by 297 pt plot).
+        // 4: PowerPoint 16.114 drew it 516 pt wide in a 611 by 297 pt plot), less the labels'
+        // room up and across.
         let (pw, ph) = if chart.three_d {
-            (region.w, region.h)
+            let across = if kept < 1.0 { SOLID_LABEL_SCALE } else { 1.0 };
+            (region.w * across, region.h * kept)
         } else {
+            let side = region.w.min(region.h) * kept;
             (side, side)
         };
         return Ok(ChartLayout {

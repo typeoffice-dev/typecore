@@ -45,6 +45,10 @@ pub(crate) const CHART_TITLE_WRAP_SHARE: f64 = 0.8;
 
 /// The share of its square a pie or doughnut keeps for its labels' room.
 const ROUND_LABEL_SCALE: f64 = 13.0 / 15.0;
+/// The share of its width a 3D pie keeps where [`ROUND_LABEL_SCALE`] is the share of its height:
+/// 545.28 of 626 pt, and 514.8 of 591 beside a legend (`testing/powerpoint-probes/chart-3d`,
+/// `pie-labels`, slides 5 and 18).
+pub(super) const SOLID_LABEL_SCALE: f64 = 0.871;
 
 /// Whether a manual layout's mode is `factor`, which is the schema's default.
 pub(crate) fn is_factor(mode: Option<LayoutMode>) -> bool {

@@ -15,7 +15,7 @@ use super::colors::text_body_text_with;
 use super::label_key::LabelKey;
 use super::values::value_text;
 use crate::chart::context::Chart;
-use crate::chart::label_place::{Host, LabelGeom, place};
+use crate::chart::label_place::{Host, LabelGeom, SliceLeader, place};
 use crate::chart::paint::{line_or, segment};
 use crate::chart::scale::{AxisScale, Rect, resolve_layout};
 use crate::chart::text::{body_turn, measured};
@@ -386,14 +386,8 @@ const LEADER_LINE: Rgb = Rgb::new(0, 0, 0);
 const LEADER_LINE_PX: f64 = 0.67;
 const OTHER_LEADER_LINE: Rgb = Rgb::new(0xA6, 0xA6, 0xA6);
 const OTHER_LEADER_LINE_PX: f64 = 0.75;
-/// From the level stroke's end to the label's text, px.
-const LEADER_LABEL_GAP: f64 = 2.0;
 /// The length of the level stroke, px.
 const LEADER_TAIL: f64 = 6.1;
-/// How far under the middle of the label's box the level stroke runs, px.
-const LEADER_LEVEL_DROP: f64 = 2.8;
-/// How far across a ring's width a leader line starts from its inner edge.
-const LEADER_RING_SHARE: f64 = 0.3;
 
 /// How close a label's box may stand to the chart frame's edge, px.
 const LABEL_FRAME_MARGIN: f64 = 1.5;
@@ -443,44 +437,30 @@ fn leader_line(
     centre: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let leader = label.labels.leader_lines.as_ref();
-    let (colour, width) = if matches!(host, Host::Slice { .. }) {
+    let slice = host.slice_leader();
+    let (colour, width) = if slice.is_some() {
         (LEADER_LINE, LEADER_LINE_PX)
     } else {
         (OTHER_LEADER_LINE, OTHER_LEADER_LINE_PX)
     };
     let stated = chart.env.drawn_outline(leader.and_then(|l| l.line))?;
     let line = line_or(stated.as_ref(), ResolvedColor::opaque(colour), width);
-    let path = if let Host::Slice {
-        cx,
-        cy,
-        inner,
-        outer,
-        mid,
-        ..
-    } = host
-    {
+    let path = if let Some(SliceLeader { from, gap, drop }) = slice {
         // A slice's leader line runs from the slice to the label's near edge in two
-        // strokes: out from the slice (from its rim, or from a third of the way across a
-        // ring) to a point [`LEADER_TAIL`] short of the label, then level into it
-        // (`chart-text.pptx` slide 13).
-        let from_r = if inner > 0.0 {
-            inner + LEADER_RING_SHARE * (outer - inner)
-        } else {
-            outer
-        };
-        let from = (cx + from_r * libm::cos(mid), cy + from_r * libm::sin(mid));
+        // strokes: out from the slice to a point [`LEADER_TAIL`] short of the label, then
+        // level into it (`chart-text.pptx` slide 13).
         let right = centre.0 > from.0;
         let edge = if right {
-            centre.0 - geom.width / 2.0 - LEADER_LABEL_GAP
+            centre.0 - geom.width / 2.0 - gap
         } else {
-            centre.0 + geom.width / 2.0 + LEADER_LABEL_GAP
+            centre.0 + geom.width / 2.0 + gap
         };
         let elbow = if right {
             edge - LEADER_TAIL
         } else {
             edge + LEADER_TAIL
         };
-        let level = centre.1 + LEADER_LEVEL_DROP;
+        let level = centre.1 + drop;
         PathBuilder::new()
             .move_to(from.0, from.1)
             .line_to(elbow, level)

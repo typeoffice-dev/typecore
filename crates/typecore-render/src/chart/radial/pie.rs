@@ -53,7 +53,7 @@ fn slice_box(centre: (f64, f64), radii: (f64, f64), start: f64, sweep: f64, whol
 }
 
 /// One slice's label, `value` of `total` being its share, at `host`.
-fn slice_label<'e>(
+pub(crate) fn slice_label<'e>(
     chart: &Chart<'_, 'e>,
     (series, labels): (&ChartSeries<'e>, Option<&ChartDataLabels<'e>>),
     (index, value, total): (usize, f64, f64),

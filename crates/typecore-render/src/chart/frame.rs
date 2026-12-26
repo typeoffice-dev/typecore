@@ -87,7 +87,7 @@ fn plot_items(
             ChartType::Area => {
                 return solid::line_or_area_chart(chart, plot, frame, solid::Kind::Area);
             }
-            ChartType::Pie => return solid::pie_chart(chart, plot),
+            ChartType::Pie => return solid::pie_chart(chart, plot, frame),
             ChartType::Surface => {}
             _ => chart.env.note(solid::FLAT_3D),
         }
