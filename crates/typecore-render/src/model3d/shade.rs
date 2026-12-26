@@ -5,10 +5,11 @@
 //! `rows-point`, `rows-spot` and `rows-directional-sizes`).
 //!
 //! Every light adds `(diffuse * base / pi + specular) * radiance * cos` at the point, the specular a
-//! GGX lobe with a height-correlated Smith visibility and `F0 = mix(0.04, base, metallic)`; the
-//! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it), and that of
-//! what is not metal falls or rises where the light or the viewer grazes the surface ([`grazing`]; the
-//! picture of a metal box, `metal`, is nearer without). A light of a radius lights a
+//! GGX lobe with a height-correlated Smith visibility and the reflectance `F0 + (1 - F0)(1 - l.h)^5`
+//! of `F0 = mix(0.04, base, metallic)`; the diffuse term stays whatever the metallic (a fully metallic
+//! grey fitted only with it) and falls or rises where the light or the viewer grazes the surface
+//! ([`grazing`]). Spheres of metal and of what is not, lit from the viewer's side round to 150 degrees
+//! behind, are within 3.6 levels rms (`rows-directional-turns`). A light of a radius lights a
 //! surface as a point would one rougher by the radius over the light's distance, and a directional
 //! light of an angular size one rougher by its degrees: a light of 1 degree or more lights every
 //! surface as a fully rough one (`rows-directional-sizes`, twelve sizes on spheres of roughness 0.2
@@ -83,6 +84,11 @@ fn specular(alpha: f64, n_h: f64, n_l: f64, n_v: f64) -> f64 {
     d * v
 }
 
+/// The fifth power of what a cosine lacks of 1: how near a direction is to grazing.
+fn grazes(cos: f64) -> f64 {
+    libm::pow((1.0 - cos).clamp(0.0, 1.0), 5.0)
+}
+
 /// What a surface's diffuse term is multiplied by where the light and the viewer stand `n_l` and
 /// `n_v` (cosines) over it, `l_h` the cosine between the light and the half vector:
 /// `(1 + (g - 1)(1 - n_l)^5)(1 + (g - 1)(1 - n_v)^5)` with `g = 0.25 + 2.25 rough l_h^2`, so a
@@ -90,8 +96,7 @@ fn specular(alpha: f64, n_h: f64, n_l: f64, n_v: f64) -> f64 {
 /// sphere of roughness 0.5 under a directional light, 0.5 at 0.2 and 0.8 at 1).
 fn grazing(rough: f64, n_l: f64, n_v: f64, l_h: f64) -> f64 {
     let g = 0.25 + 2.25 * rough * l_h * l_h - 1.0;
-    let fifth = |c: f64| libm::pow((1.0 - c).clamp(0.0, 1.0), 5.0);
-    (1.0 + g * fifth(n_l)) * (1.0 + g * fifth(n_v))
+    (1.0 + g * grazes(n_l)) * (1.0 + g * grazes(n_v))
 }
 
 /// The light leaving `p` towards the viewer `v` (unit, from `p`), linear RGB before exposure.
@@ -104,8 +109,8 @@ pub(crate) fn radiance(
     ambient: V3,
     env: &Environment,
 ) -> V3 {
-    let f0 = V3::new(DIELECTRIC_F0, DIELECTRIC_F0, DIELECTRIC_F0)
-        .lerp(s.base, s.metallic.clamp(0.0, 1.0));
+    let white = V3::new(1.0, 1.0, 1.0);
+    let f0 = (white * DIELECTRIC_F0).lerp(s.base, s.metallic.clamp(0.0, 1.0));
     let n_v = n.dot(v).max(1e-4);
     let diffuse = s.base * (1.0 / PI);
     let mut out = s.emissive;
@@ -153,9 +158,10 @@ pub(crate) fn radiance(
         let rough = (s.roughness + wider).min(1.0);
         let alpha = (rough * rough).clamp(1e-4, 1.0);
         let spec = specular(alpha, n.dot(h).max(0.0), n_l, n_v);
-        let grazed = grazing(rough, n_l, n_v, l.dot(h));
-        let diffuse = diffuse * (1.0 + (1.0 - s.metallic.clamp(0.0, 1.0)) * (grazed - 1.0));
-        out = out + (diffuse + f0 * spec).scaled(rad) * n_l;
+        let l_h = l.dot(h);
+        let diffuse = diffuse * grazing(rough, n_l, n_v, l_h);
+        let reflectance = f0.lerp(white, grazes(l_h));
+        out = out + (diffuse + reflectance * spec).scaled(rad) * n_l;
     }
     if ambient != V3::ZERO {
         let r = n * (2.0 * n.dot(v)) - v;
@@ -210,36 +216,6 @@ mod tests {
         }
     }
 
-    /// PowerPoint 16.114's picture of a red metal box (`model3d`, `metal`): the face the lights graze
-    /// keeps the whole diffuse term, which a plain surface of the same roughness loses a part of.
-    #[test]
-    fn a_metal_keeps_its_diffuse_term_at_grazing_angles() {
-        let (n, v) = (V3::new(0.0, 0.0, 1.0), V3::new(0.8, 0.0, 0.6));
-        let towards = V3::new(-0.96, 0.0, 0.28);
-        let light = Light::Directional {
-            towards,
-            radiance: V3::new(1.0, 1.0, 1.0),
-            size: 0.0,
-        };
-        // What the surface sends back over its highlight, for each part of its colour.
-        let diffuse = |metallic: f64, f0: f64| {
-            let s = Surface {
-                base: V3::new(0.5, 0.5, 0.5),
-                metallic,
-                roughness: 0.3,
-                occlusion: 1.0,
-                emissive: V3::ZERO,
-            };
-            let h = (towards + v).normalized().expect("a direction");
-            let highlight = f0 * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
-            let out = radiance(&s, V3::ZERO, n, v, &[light], V3::ZERO, &OFFICE);
-            (out.x / n.dot(towards) - highlight) * PI / 0.5
-        };
-        let (metal, plain) = (diffuse(1.0, 0.5), diffuse(0.0, DIELECTRIC_F0));
-        assert!((metal - 1.0).abs() < 1e-9, "{metal}");
-        assert!(plain < 0.9, "{plain}");
-    }
-
     #[test]
     fn a_spot_light_fades_to_a_hundredth_at_its_edge() {
         let s = Surface {
@@ -284,17 +260,33 @@ mod tests {
         (110, 110),
     ];
 
-    /// The levels at [`PLACES`] of a grey sphere (0.5) of `roughness`, half a metre in radius, seen
-    /// straight on under `light`.
-    fn sphere(roughness: f64, light: Light) -> [f64; 12] {
+    /// Eight places on the same picture, towards the side a light from the right comes from.
+    const LIT_SIDE: [(i32, i32); 8] = [
+        (60, 40),
+        (20, 140),
+        (120, -70),
+        (140, 30),
+        (150, -60),
+        (160, 20),
+        (165, -30),
+        (110, 120),
+    ];
+
+    /// The levels at `places` of a grey sphere (0.5), half a metre in radius, seen straight on under
+    /// `light`.
+    fn sphere<const N: usize>(
+        (metallic, roughness): (f64, f64),
+        light: Light,
+        places: [(i32, i32); N],
+    ) -> [f64; N] {
         let surface = Surface {
             base: V3::new(0.5, 0.5, 0.5),
-            metallic: 0.0,
+            metallic,
             roughness,
             occlusion: 1.0,
             emissive: V3::ZERO,
         };
-        PLACES.map(|(right, up)| {
+        places.map(|(right, up)| {
             // The middle of the pixel whose corner stands there.
             let x = (f64::from(right) + 0.5) / 175.0;
             let y = (f64::from(up) - 0.5) / 175.0;
@@ -306,13 +298,75 @@ mod tests {
     }
 
     /// The places where the levels `got` are more than `within` from the ones `read`.
-    fn misses(what: &str, within: f64, got: [f64; 12], read: [u8; 12]) -> Vec<String> {
-        PLACES
+    fn misses<const N: usize>(
+        what: &str,
+        within: f64,
+        places: [(i32, i32); N],
+        got: [f64; N],
+        read: [u8; N],
+    ) -> Vec<String> {
+        places
             .iter()
             .zip(got.iter().zip(read))
             .filter(|(_, (got, read))| (*got - f64::from(*read)).abs() > within)
             .map(|(place, (got, read))| format!("{what} at {place:?}: {got:.1}, {read}"))
             .collect()
+    }
+
+    /// The places of the pictures of spheres (metallic, roughness) under a directional light so many
+    /// degrees round from the viewer's side where they are more than `within` levels from ours.
+    fn misses_turned(within: f64, read: &[((f64, f64), f64, [u8; 8])]) -> Vec<String> {
+        read.iter()
+            .flat_map(|&(surface, turn, read)| {
+                let turn_rad = turn.to_radians();
+                let light = Light::Directional {
+                    towards: V3::new(libm::sin(turn_rad), 0.0, libm::cos(turn_rad)),
+                    radiance: V3::new(1.0, 1.0, 1.0),
+                    size: 0.0,
+                };
+                misses(
+                    &format!("{surface:?}, {turn} degrees round"),
+                    within,
+                    LIT_SIDE,
+                    sphere(surface, light, LIT_SIDE),
+                    read,
+                )
+            })
+            .collect()
+    }
+
+    /// PowerPoint 16.114's pictures of metal spheres of roughness 0.3 and 0.6 (`model3d`,
+    /// `rows-directional-turns`): the diffuse term changes at grazing angles as a plain surface's.
+    #[test]
+    fn a_metal_is_lit_at_its_rim_as_powerpoints_is() {
+        let missed = misses_turned(
+            3.5,
+            &[
+                ((1.0, 0.3), 0.0, [159, 125, 126, 122, 96, 98, 79, 94]),
+                ((1.0, 0.3), 60.0, [167, 99, 157, 165, 157, 162, 159, 139]),
+                ((1.0, 0.6), 0.0, [183, 135, 136, 133, 113, 114, 102, 111]),
+                ((1.0, 0.6), 60.0, [197, 112, 181, 193, 177, 183, 181, 155]),
+            ],
+        );
+        assert!(missed.is_empty(), "{}", missed.join("\n"));
+    }
+
+    /// PowerPoint 16.114's pictures of spheres lit from behind (`model3d`, `rows-directional-turns`):
+    /// every surface nears a mirror where the light grazes it, so its lit rim is bright.
+    #[test]
+    fn a_light_from_behind_brightens_the_rim_as_powerpoints_does() {
+        let missed = misses_turned(
+            6.5,
+            &[
+                ((0.0, 0.2), 120.0, [0, 0, 80, 108, 118, 138, 130, 90]),
+                ((0.0, 0.2), 150.0, [0, 0, 0, 0, 40, 130, 156, 4]),
+                ((0.0, 0.5), 120.0, [0, 0, 89, 142, 135, 175, 159, 95]),
+                ((0.0, 0.5), 150.0, [0, 0, 0, 0, 91, 192, 225, 5]),
+                ((0.0, 1.0), 120.0, [0, 0, 86, 104, 124, 129, 138, 98]),
+                ((1.0, 0.6), 120.0, [0, 0, 140, 216, 200, 237, 227, 123]),
+            ],
+        );
+        assert!(missed.is_empty(), "{}", missed.join("\n"));
     }
 
     /// PowerPoint 16.114's pictures of a sphere of roughness 0.2 under a light at 1, 1, 2 m of a
@@ -350,7 +404,8 @@ mod tests {
             missed.extend(misses(
                 &format!("point, {radius} m"),
                 3.5,
-                sphere(0.2, light),
+                PLACES,
+                sphere((0.0, 0.2), light, PLACES),
                 read,
             ));
         }
@@ -365,7 +420,8 @@ mod tests {
             missed.extend(misses(
                 &format!("spot, {radius} m"),
                 3.5,
-                sphere(0.2, light),
+                PLACES,
+                sphere((0.0, 0.2), light, PLACES),
                 read,
             ));
         }
@@ -415,7 +471,8 @@ mod tests {
                 misses(
                     &format!("roughness {roughness}, {size} degrees"),
                     1.5,
-                    sphere(roughness, light),
+                    PLACES,
+                    sphere((0.0, roughness), light, PLACES),
                     read,
                 )
             })
