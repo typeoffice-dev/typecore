@@ -109,8 +109,13 @@ pub(crate) enum Light {
         radius: f64,
         cos_half: f64,
     },
-    /// Light from the direction `towards` (pointing at the light).
-    Directional { towards: V3, radiance: V3 },
+    /// Light from the direction `towards` (pointing at the light), `wide` where the light has an
+    /// angular size (`am3d:dirLight/@angularRad`).
+    Directional {
+        towards: V3,
+        radiance: V3,
+        wide: bool,
+    },
 }
 
 /// A model's scene.
@@ -289,6 +294,7 @@ impl Scene {
                         towards,
                         radiance: colour(paints, l.clr.as_deref())?
                             * ratio(l.illuminance.as_deref(), 0.0),
+                        wide: l.angular_rad.is_some_and(|angle| angle > 0),
                     });
                 }
                 _ => {}
