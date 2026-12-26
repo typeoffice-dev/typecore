@@ -11,7 +11,6 @@ use typecore_font::{ChosenFaces, FontFace, FontResolver, FontStep, FontStyle, re
 use typecore_font::Walk as FontWalk;
 use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::{DrawingDefaults, Palette};
-use typecore_model::schema::a;
 
 use crate::boxes::edit::{CellFrame, ElementGeometry, Record, Walk, preserved, record};
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
@@ -21,7 +20,7 @@ use crate::element_style::{Composing, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
 use crate::inheritance::Inheritance;
-use crate::resources::{DrawingResources, LinkTargets};
+use crate::resources::{DrawingResources, LinkTargets, carried_link};
 use crate::spec::Paints;
 use crate::svg_fonts::{chosen, requested_family, with_families};
 use crate::text::Composed;
@@ -508,9 +507,7 @@ impl<'a> Renderer<'a> {
     /// Puts on `group`, the group an element of `part` is drawn in, where a press on it and the
     /// pointer coming onto it go, as the element's non-visual properties `of` state them.
     pub fn link_group(&self, group: &mut Group, of: &NonVisual<'_>, part: &Part<'_>) {
-        let link = |stated: Option<&a::Hyperlink>| {
-            stated.and_then(|link| self.links.link(link, part.rels))
-        };
+        let link = |stated| carried_link(self.links, stated, part.rels);
         group.link = link(of.click);
         group.hover = link(of.hover);
     }

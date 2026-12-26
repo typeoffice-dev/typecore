@@ -3,10 +3,9 @@
 
 use typecore_draw::Link;
 use typecore_model::relationship::Relationship;
-use typecore_model::schema::a;
 use typecore_text::applied::RunPaint;
 
-use crate::resources::LinkTargets;
+use crate::resources::{LinkTargets, carried_link};
 
 /// What the links of a body's runs are found through: the product's reading of a link, and the
 /// relationships of the part the body is stated in.
@@ -18,14 +17,9 @@ pub(crate) struct RunLinks<'p> {
 
 impl RunLinks<'_> {
     /// Where a press on the glyphs of a run painted with `paint` and the pointer coming onto them
-    /// go. A link whose scheme runs code is left out: no viewer follows one, a backend refuses a
-    /// page that holds one, and words copied from a web page bring them (`javascript:void(0)`).
+    /// go.
     pub(crate) fn of(&self, paint: &RunPaint<'_>) -> (Option<Link>, Option<Link>) {
-        let link = |stated: Option<&a::Hyperlink>| {
-            stated
-                .and_then(|link| self.targets.link(link, self.rels))
-                .filter(|link| !link.runs_code())
-        };
+        let link = |stated| carried_link(self.targets, stated, self.rels);
         (link(paint.click), link(paint.hover))
     }
 }
@@ -33,6 +27,7 @@ impl RunLinks<'_> {
 #[cfg(test)]
 mod tests {
     use typecore_draw::Jump;
+    use typecore_model::schema::a;
 
     use super::*;
 

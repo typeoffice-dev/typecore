@@ -35,3 +35,14 @@ pub trait LinkTargets {
     /// Where `link` goes, its relationship found in `rels`.
     fn link(&self, link: &a::Hyperlink, rels: &[Relationship]) -> Option<Link>;
 }
+
+/// Where the link an element or a run states goes, as `targets` reads it. A link whose scheme runs
+/// code is left out: no viewer follows one, a backend refuses a page that holds one, and what is
+/// copied from a web page brings them (`javascript:void(0)`).
+pub(crate) fn carried_link(
+    targets: &dyn LinkTargets,
+    stated: Option<&a::Hyperlink>,
+    rels: &[Relationship],
+) -> Option<Link> {
+    targets.link(stated?, rels).filter(|link| !link.runs_code())
+}
