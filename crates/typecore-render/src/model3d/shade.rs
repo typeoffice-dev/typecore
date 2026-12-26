@@ -9,11 +9,11 @@
 //! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it) and falls or
 //! rises where the light or the viewer grazes the surface ([`grazing`]). A light of a radius lights a
 //! surface as a point would one rougher by the radius over the light's distance, and a directional
-//! light of an angular size, 1 degree or 90, lights every surface as a fully rough one
-//! (`rows-directional-sizes`: one picture for eight sizes on spheres of roughness 0.2 and 0.5). The
-//! ambient light scales an environment, which lights the diffuse term by its irradiance and the
-//! specular term by its radiance about the mirror direction. The sum is exposed by
-//! `pi * 2^-0.5`, tone-mapped by `1 - 2^(-1.590579 x)`, raised to `1 / 2.2` and given the
+//! light of an angular size one rougher by its degrees: a light of 1 degree or more lights every
+//! surface as a fully rough one (`rows-directional-sizes`, twelve sizes on spheres of roughness 0.2
+//! and four on ones of 0.5). The ambient light scales an environment, which lights the diffuse term
+//! by its irradiance and the specular term by its radiance about the mirror direction. The sum is
+//! exposed by `pi * 2^-0.5`, tone-mapped by `1 - 2^(-1.590579 x)`, raised to `1 / 2.2` and given the
 //! contrast 1.66 (`c + 0.66 (c^2 (3 - 2c) - c)`).
 
 use std::f64::consts::{FRAC_1_SQRT_2, PI};
@@ -109,8 +109,8 @@ pub(crate) fn radiance(
     let diffuse = s.base * (1.0 / PI);
     let mut out = s.emissive;
     for light in lights {
-        // The direction of the light, what it gives here, and how much rougher its radius makes the
-        // surface.
+        // The direction of the light, what it gives here, and how much rougher its size makes the
+        // surface: by the radius over the distance, and by one a degree of a directional light's.
         let (l, rad, wider) = match *light {
             Light::Point {
                 pos,
@@ -139,8 +139,8 @@ pub(crate) fn radiance(
             Light::Directional {
                 towards,
                 radiance,
-                wide,
-            } => (towards, radiance, if wide { 1.0 } else { 0.0 }),
+                size,
+            } => (towards, radiance, size),
         };
         let n_l = n.dot(l);
         if n_l <= 0.0 {
@@ -341,37 +341,49 @@ mod tests {
     }
 
     /// PowerPoint 16.114's pictures of spheres of roughness 0.2 and 0.5 under a directional light from
-    /// the viewer's side, of no angular size and of one (`model3d`, `rows-directional-sizes`): a light
-    /// of a size draws no highlight, and the two spheres alike.
+    /// the viewer's side of angular sizes from none to 45 degrees (`model3d`,
+    /// `rows-directional-sizes`): a degree makes any surface a fully rough one, and a part of one adds
+    /// that part.
     #[test]
-    fn a_directional_light_of_a_size_lights_a_fully_rough_surface() {
-        let light = |wide: bool| Light::Directional {
-            towards: V3::new(0.0, 0.0, 1.0),
-            radiance: V3::new(1.0, 1.0, 1.0),
-            wide,
-        };
-        let sized = [154, 150, 153, 162, 157, 157, 152, 143, 147, 128, 119, 117];
+    fn a_directional_light_of_a_size_roughens_what_it_lights() {
+        let rough = [154, 150, 153, 162, 157, 157, 152, 143, 147, 128, 119, 117];
         let read = [
             (
                 0.2,
-                false,
+                0.0,
                 [152, 148, 152, 255, 156, 156, 150, 141, 145, 123, 110, 105],
             ),
             (
+                0.2,
+                0.1,
+                [152, 148, 152, 236, 156, 156, 150, 141, 145, 124, 111, 107],
+            ),
+            (
+                0.2,
                 0.5,
-                false,
+                [155, 150, 154, 166, 159, 159, 152, 143, 147, 126, 116, 113],
+            ),
+            (0.2, 1.0, rough),
+            (0.2, 45.0, rough),
+            (
+                0.5,
+                0.0,
                 [154, 149, 153, 180, 159, 159, 151, 142, 146, 125, 113, 110],
             ),
-            (0.2, true, sized),
-            (0.5, true, sized),
+            (0.5, 45.0, rough),
         ];
         let missed: Vec<String> = read
             .into_iter()
-            .flat_map(|(roughness, wide, read)| {
+            .flat_map(|(roughness, size, read)| {
+                let light = Light::Directional {
+                    towards: V3::new(0.0, 0.0, 1.0),
+                    radiance: V3::new(1.0, 1.0, 1.0),
+                    size,
+                };
                 misses(
-                    &format!("roughness {roughness}, wide {wide}"),
+                    &format!("roughness {roughness}, {size} degrees"),
                     1.5,
-                    sphere(roughness, light(wide)),
+                    sphere(roughness, light),
                     read,
                 )
             })
