@@ -4,7 +4,6 @@ use std::error::Error;
 use std::fmt;
 
 use typecore_draw::DrawError;
-use typecore_image::ImageError;
 use typecore_raster::RasterError;
 
 /// Why pages could not be written as PDF.
@@ -27,13 +26,6 @@ pub enum PdfError {
         page: usize,
         /// The index into the list's face table.
         index: usize,
-    },
-    /// A picture's image could not be decoded.
-    Image {
-        /// The page, 1-based.
-        page: usize,
-        /// Why.
-        error: ImageError,
     },
     /// A filtered group could not be drawn into pixels.
     Raster {
@@ -65,9 +57,6 @@ impl fmt::Display for PdfError {
                     "page {page}: no face was given for face {index} of the list"
                 )
             }
-            Self::Image { page, error } => {
-                write!(f, "page {page}: a picture could not be decoded: {error}")
-            }
             Self::Raster { page, error } => {
                 write!(
                     f,
@@ -88,7 +77,6 @@ impl Error for PdfError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Invalid { error, .. } => Some(error),
-            Self::Image { error, .. } => Some(error),
             Self::Raster { error, .. } => Some(error),
             _ => None,
         }
@@ -100,7 +88,6 @@ impl Error for PdfError {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PageError {
     NoFace(usize),
-    Image(ImageError),
     Raster(RasterError),
     UnsafeLink(String),
 }
@@ -109,7 +96,6 @@ impl PageError {
     pub(crate) fn on(self, page: usize) -> PdfError {
         match self {
             Self::NoFace(index) => PdfError::NoFace { page, index },
-            Self::Image(error) => PdfError::Image { page, error },
             Self::Raster(error) => PdfError::Raster { page, error },
             Self::UnsafeLink(url) => PdfError::UnsafeLink { page, url },
         }

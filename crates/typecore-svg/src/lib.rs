@@ -57,8 +57,6 @@ impl<F: Fn(&Jump) -> Option<String>> JumpFragments for F {
 /// [`SvgError::Invalid`] when the list breaks one of its own rules
 /// (`DisplayList::validate`), [`SvgError::NoFace`] for a glyph run whose
 /// face `faces` does not hold,
-/// [`SvgError::Image`] for a BMP, TIFF or WebP picture that cannot be
-/// decoded to be re-encoded,
 /// [`SvgError::Png`] when decoded pixels cannot be encoded, and
 /// [`SvgError::UnsafeLink`] for a link that would run code.
 pub fn write_svg(

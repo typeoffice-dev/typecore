@@ -14,7 +14,8 @@ use std::sync::Arc;
 use pdf_writer::{Filter, Finish, Name, Ref};
 use typecore_draw::{Affine, Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect, SvgOrigin};
 use typecore_image::{
-    ImageError, SvgFonts, SvgPicture, decode, read_svg, reduced_size, unpremultiply,
+    ImageError, PictureWork, SvgFonts, SvgPicture, decode, read_svg_within, reduced_size,
+    unpremultiply,
 };
 use typecore_raster::{print_area, print_raster};
 
@@ -205,11 +206,11 @@ pub(crate) fn render_picture(
         Arc::as_ptr(&image.bytes).cast::<u8>() as usize,
         image.bytes.len(),
     );
-    if image.format == ImageFormat::Unread || walk.writer.unread.contains(&key) {
-        let mark = walk.writer.unshown.clone();
-        unshown_box(dest, at, mark.as_ref(), canvas, walk)?;
-        walk.lose_picture();
-        return Ok(());
+    if image.format == ImageFormat::Unread
+        || walk.writer.unread.contains(&key)
+        || !walk.opens(key, image)
+    {
+        return leave_out(dest, at, canvas, walk);
     }
     let (id, width, height) = match walk.writer.images.get(&key) {
         Some(found) => *found,
@@ -221,10 +222,7 @@ pub(crate) fn render_picture(
             // A picture that does not decode is drawn as a box, and the export goes on.
             Err(_) => {
                 walk.writer.unread.insert(key);
-                let mark = walk.writer.unshown.clone();
-                unshown_box(dest, at, mark.as_ref(), canvas, walk)?;
-                walk.lose_picture();
-                return Ok(());
+                return leave_out(dest, at, canvas, walk);
             }
         },
     };
@@ -255,6 +253,19 @@ pub(crate) fn render_picture(
     Ok(())
 }
 
+/// A picture that cannot be shown: a box at `dest`, counted with what the page left out.
+fn leave_out(
+    dest: Rect,
+    at: Affine,
+    canvas: &mut Canvas,
+    walk: &mut Walk<'_, '_>,
+) -> Result<(), PageError> {
+    let mark = walk.writer.unshown.clone();
+    unshown_box(dest, at, mark.as_ref(), canvas, walk)?;
+    walk.lose_picture();
+    Ok(())
+}
+
 /// An SVG picture: an `asvg:svgBlip` as its print raster ([`printed_svg`]),
 /// otherwise its own list's items drawn through `place`, cut to the
 /// destination, faded by the picture's opacity as one transparency group.
@@ -267,7 +278,9 @@ fn svg_picture(
     canvas: &mut Canvas,
     walk: &mut Walk<'_, '_>,
 ) -> Result<(), PageError> {
-    let svg = walk.svg_picture(image)?;
+    let Some(svg) = walk.svg_picture(image) else {
+        return leave_out(picture.dest(), at, canvas, walk);
+    };
     if image.format == ImageFormat::Svg(SvgOrigin::Blip)
         && printed_svg(image, &svg, picture, at, place, opacity, canvas, walk)?
     {
@@ -399,16 +412,18 @@ fn intersection(a: Rect, b: Rect) -> Option<Rect> {
 }
 
 /// `image` read as an SVG document into a display list the size its
-/// picture states, its text set in `fonts`.
+/// picture states, its text set in `fonts`, within what `work` has left.
 pub(crate) fn read_svg_picture(
     image: &ImageData,
     fonts: &SvgFonts,
+    work: &mut PictureWork,
 ) -> Result<SvgPicture, ImageError> {
-    read_svg(
+    read_svg_within(
         &image.bytes,
         f64::from(image.width.max(1)),
         f64::from(image.height.max(1)),
         fonts,
+        work,
     )
 }
 

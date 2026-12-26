@@ -65,7 +65,7 @@ use std::sync::Arc;
 
 use typecore_draw::{Affine, DisplayList, ImageData, Item, Rect};
 use typecore_font::FontFace;
-use typecore_image::SvgPicture;
+use typecore_image::{PictureWork, SvgPicture};
 
 /// An SVG picture as PowerPoint prints it: its raster, the box on
 /// the print grid it covers, and the key it is cached under (equal keys,
@@ -134,9 +134,9 @@ const MAX_SIDE: u32 = u16::MAX as u32;
 ///
 /// [`RasterError::Invalid`] when the list breaks one of its own rules,
 /// [`RasterError::Scale`] for a scale that is not a number above zero,
-/// [`RasterError::TooLarge`] past [`MAX_PIXELS`], [`RasterError::NoFace`]
-/// for a glyph run whose face `faces` does not hold, and
-/// [`RasterError::Image`] for a picture that cannot be decoded.
+/// [`RasterError::TooLarge`] past [`MAX_PIXELS`], and [`RasterError::NoFace`]
+/// for a glyph run whose face `faces` does not hold. A picture that cannot be
+/// decoded is a white box named in [`Raster::undrawn`].
 pub fn render(
     list: &DisplayList,
     faces: &[Arc<FontFace>],
@@ -216,13 +216,49 @@ pub fn render_items_cached(
     height: u32,
     cache: Option<&ImageCache>,
 ) -> Result<Raster, RasterError> {
-    list.validate()?;
     let mut painter = canvas::Painter::new(faces);
     painter.cache = cache;
+    items_of(painter, list, items, transform, (width, height), None)
+}
+
+/// [`render_items`] as one of several rasters of a page: its pictures are read within what the
+/// page has left for them.
+///
+/// # Errors
+///
+/// The errors of [`render_items`].
+pub fn render_items_within(
+    list: &DisplayList,
+    faces: &[Arc<FontFace>],
+    items: &[Item],
+    transform: Affine,
+    width: u32,
+    height: u32,
+    work: &mut PictureWork,
+) -> Result<Raster, RasterError> {
+    let mut painter = canvas::Painter::new(faces);
+    painter.work = work.clone();
+    items_of(painter, list, items, transform, (width, height), Some(work))
+}
+
+/// `items` drawn by `painter` on a target of `size`; what it read of pictures is taken from
+/// `work` too.
+fn items_of(
+    mut painter: canvas::Painter<'_>,
+    list: &DisplayList,
+    items: &[Item],
+    transform: Affine,
+    (width, height): (u32, u32),
+    work: Option<&mut PictureWork>,
+) -> Result<Raster, RasterError> {
+    list.validate()?;
     let mut target = canvas::Target::new(width, height)?;
     // The planes one filter frees are kept for the next until the drawing ends.
     filter::keeping_planes(|| painter.items(&mut target, list, items, convert::affine(transform)))?;
     let pixels = target.finish();
+    if let Some(work) = work {
+        work.go_on_from(&painter.work);
+    }
     let finished = painter.finish();
     Ok(Raster::new(
         u32::from(pixels.width()),

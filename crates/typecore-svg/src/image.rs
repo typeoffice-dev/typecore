@@ -7,18 +7,26 @@
 //! TIFF and a WebP, which not every SVG viewer decodes (a browser shows no
 //! BMP or TIFF inside an SVG, and an SVG renderer outside a browser may
 //! read no WebP), are decoded by `typecore-image` and re-encoded as PNG,
-//! so the SVG shows them wherever it is opened.
+//! so the SVG shows them wherever it is opened. One that does not decode, or
+//! that the document's pictures leave nothing for ([`PictureWork`]), is drawn
+//! white, as PowerPoint draws a picture it cannot show.
 
 use png::{BitDepth, ColorType, Encoder};
 use typecore_draw::{Alpha, ImageData, ImageFormat};
-use typecore_image::{decode, unpremultiply};
+use typecore_image::{PictureWork, decode_within, unpremultiply};
 
 use crate::error::SvgError;
 use crate::fmt::base64;
 
-/// The `data:` URL holding `image`.
-pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
+/// The `data:` URL holding `image`, decoded within `work` where it is written as another format.
+pub(crate) fn data_url(image: &ImageData, work: &mut PictureWork) -> Result<String, SvgError> {
     let (media, encoded);
+    let decoded = match image.format {
+        ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => work
+            .open(image.width, image.height)
+            .and_then(|most| decode_within(image, most).ok()),
+        _ => None,
+    };
     let bytes: &[u8] = match image.format {
         ImageFormat::Png => {
             media = "image/png";
@@ -41,21 +49,17 @@ pub(crate) fn data_url(image: &ImageData) -> Result<String, SvgError> {
             encoded = encode_png(image.width, image.height, alpha, &image.bytes)?;
             &encoded
         }
-        // A picture whose bytes no reader recognises is drawn white.
-        ImageFormat::Unread => {
+        ImageFormat::Unread | ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => {
             media = "image/png";
-            encoded = encode_png(1, 1, Alpha::Straight, &[255, 255, 255, 255])?;
-            &encoded
-        }
-        ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => {
-            let pixels = decode(image).map_err(SvgError::Image)?;
-            media = "image/png";
-            encoded = encode_png(
-                pixels.width,
-                pixels.height,
-                Alpha::Straight,
-                &pixels.to_rgba8(),
-            )?;
+            encoded = match decoded {
+                Some(pixels) => encode_png(
+                    pixels.width,
+                    pixels.height,
+                    Alpha::Straight,
+                    &pixels.to_rgba8(),
+                )?,
+                None => encode_png(1, 1, Alpha::Straight, &[255, 255, 255, 255])?,
+            };
             &encoded
         }
     };
@@ -103,6 +107,11 @@ mod tests {
     use typecore_draw::SvgOrigin;
 
     use super::*;
+
+    /// The first picture of a document.
+    fn data_url(image: &ImageData) -> Result<String, SvgError> {
+        super::data_url(image, &mut PictureWork::default())
+    }
 
     fn image(format: ImageFormat, bytes: &[u8]) -> ImageData {
         ImageData {
@@ -176,10 +185,8 @@ mod tests {
         let url = data_url(&image(ImageFormat::Webp, &blue_webp())).expect("a PNG");
         assert_eq!(decoded_pixel(&url), vec![0, 0, 255, 255]);
         for format in [ImageFormat::Bmp, ImageFormat::Tiff, ImageFormat::Webp] {
-            assert!(matches!(
-                data_url(&image(format, b"BM")),
-                Err(SvgError::Image(_))
-            ));
+            let url = data_url(&image(format, b"BM")).expect("a PNG");
+            assert_eq!(decoded_pixel(&url), vec![255, 255, 255, 255]);
         }
     }
 

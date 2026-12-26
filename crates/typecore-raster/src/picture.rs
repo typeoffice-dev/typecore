@@ -1,7 +1,8 @@
 //! Pictures: an image's source rectangle mapped onto its destination.
 //!
 //! An encoded image is decoded by `typecore-image` once per call and
-//! premultiplied into the engine's pixels. An SVG picture is read into a
+//! premultiplied into the engine's pixels, within the amount the pictures of a page have
+//! together (`typecore_image::PictureWork`). An SVG picture is read into a
 //! display list of its own there and its items are drawn through the same
 //! walk, cut to the destination, so its edges and fills are the engine's
 //! like everything else on the slide.
@@ -9,8 +10,8 @@
 use std::sync::Arc;
 
 use typecore_draw::{Alpha, DisplayList, ImageData, ImageFormat, Picture, Rect};
-use typecore_image::ImageError;
-use typecore_image::{Samples, decode, read_svg, sixteen_to_eight};
+use typecore_image::{ImageError, SvgPicture};
+use typecore_image::{Samples, decode_within, read_svg_within, reduced_size, sixteen_to_eight};
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo;
 use vello_cpu::peniko::{Color, Extend, Fill, ImageQuality, ImageSampler};
@@ -48,7 +49,15 @@ impl Painter<'_> {
             * kurbo::Affine::translate((-source.x, -source.y));
         let opacity = picture.opacity.get() as f32;
         if image.format.is_svg() {
-            return self.svg_picture(target, image, picture, at, place, opacity);
+            let svg = match self.svg(image) {
+                Ok(svg) => svg,
+                // A document that does not read leaves the rest of the page drawn too.
+                Err(error) => {
+                    self.undrawn_box(target, dest, at, error);
+                    return Ok(());
+                }
+            };
+            return self.svg_picture(target, &svg, picture, at, place, opacity);
         }
         let pixmap = match self.pixmap(image) {
             Ok(pixmap) => pixmap,
@@ -93,34 +102,53 @@ impl Painter<'_> {
         Ok(())
     }
 
-    /// An SVG picture: its own list's items drawn through `place`, cut to
+    /// `image` read as an SVG document on first use, and within what the page has left to be drawn
+    /// again. One that does not read is tried once.
+    fn svg(&mut self, image: &ImageData) -> Result<Arc<SvgPicture>, ImageError> {
+        let key = bytes_key(&image.bytes);
+        if let Some(svg) = self.svgs.get(&key) {
+            return match self.work.draw_again(svg) {
+                true => Ok(svg.clone()),
+                false => Err(ImageError::Malformed(String::new())),
+            };
+        }
+        if let Some(error) = self.failed.get(&key) {
+            return Err(error.clone());
+        }
+        let fonts = self.svg_fonts();
+        self.decoded += 1;
+        let read = read_svg_within(
+            &image.bytes,
+            f64::from(image.width.max(1)),
+            f64::from(image.height.max(1)),
+            &fonts,
+            &mut self.work,
+        );
+        match read {
+            Ok(read) => {
+                let read = Arc::new(read);
+                self.svgs.insert(key, read.clone());
+                Ok(read)
+            }
+            Err(error) => {
+                let error = compact(error);
+                self.failed.insert(key, error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    /// The SVG picture `svg`: its own list's items drawn through `place`, cut to
     /// the destination and faded by the picture's opacity.
     fn svg_picture(
         &mut self,
         target: &mut Target,
-        image: &ImageData,
+        svg: &SvgPicture,
         picture: &Picture,
         at: kurbo::Affine,
         place: kurbo::Affine,
         opacity: f32,
     ) -> Result<(), RasterError> {
-        let key = bytes_key(&image.bytes);
-        let svg = match self.svgs.get(&key) {
-            Some(svg) => svg.clone(),
-            None => {
-                let fonts = self.svg_fonts();
-                let read = read_svg(
-                    &image.bytes,
-                    f64::from(image.width.max(1)),
-                    f64::from(image.height.max(1)),
-                    &fonts,
-                )?;
-                let read = Arc::new(read);
-                self.decoded += 1;
-                self.svgs.insert(key, read.clone());
-                read
-            }
-        };
         self.lose(&svg.losses);
         let ctx = &mut target.ctx;
         ctx.set_transform(at);
@@ -168,16 +196,32 @@ impl Painter<'_> {
         if let Some(error) = self.failed.get(&key) {
             return Err(RasterError::Image(error.clone()));
         }
-        let cached = self.cache.map(|cache| (cache, cache.key(image)));
+        // The page's amount is taken before the caller's cache is asked, so that a page drawn
+        // again leaves out what it left out before.
+        let Some(most) = self.work.open(image.width, image.height) else {
+            let error = ImageError::TooLarge {
+                width: image.width,
+                height: image.height,
+            };
+            self.failed.insert(key, error.clone());
+            return Err(RasterError::Image(error));
+        };
+        // The cache holds each picture as it decodes by itself.
+        let by_itself = reduced_size(image.width, image.height)
+            .is_none_or(|(w, h)| u64::from(w) * u64::from(h) <= most);
+        let cached = self
+            .cache
+            .filter(|_| by_itself)
+            .map(|cache| (cache, cache.key(image)));
         if let Some(pixmap) = cached.as_ref().and_then(|(cache, k)| cache.get(k)) {
-            self.pixmaps.insert(key, pixmap.clone());
+            self.hold(key, &pixmap);
             return Ok(pixmap);
         }
         if let Some(error) = cached.as_ref().and_then(|(cache, k)| cache.failed(k)) {
             self.failed.insert(key, error.clone());
             return Err(RasterError::Image(error));
         }
-        let pixmap = match premultiplied(image) {
+        let pixmap = match premultiplied(image, most) {
             Ok(pixmap) => Arc::new(pixmap),
             Err(RasterError::Image(error)) => {
                 let error = compact(error);
@@ -191,16 +235,23 @@ impl Painter<'_> {
             Err(e) => return Err(e),
         };
         self.decoded += 1;
-        self.pixmaps.insert(key, pixmap.clone());
+        self.hold(key, &pixmap);
         if let Some((cache, k)) = cached {
             cache.put(k, pixmap.clone());
         }
         Ok(pixmap)
     }
+
+    /// Keeps `pixmap` for the pictures of the same bytes that follow.
+    fn hold(&mut self, key: (usize, usize), pixmap: &Arc<Pixmap>) {
+        self.work
+            .hold(pixmap.width().into(), pixmap.height().into());
+        self.pixmaps.insert(key, pixmap.clone());
+    }
 }
 
-/// `image` decoded into premultiplied engine pixels.
-pub(crate) fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
+/// `image` decoded into premultiplied engine pixels, `most` of them at most.
+pub(crate) fn premultiplied(image: &ImageData, most: u64) -> Result<Pixmap, RasterError> {
     let (width, height, data): (u32, u32, Vec<PremulRgba8>) = match image.format {
         ImageFormat::Rgba8(Alpha::Premultiplied) => (
             image.width,
@@ -219,7 +270,7 @@ pub(crate) fn premultiplied(image: &ImageData) -> Result<Pixmap, RasterError> {
                 .collect(),
         ),
         _ => {
-            let pixels = decode(image)?;
+            let pixels = decode_within(image, most)?;
             let (width, height) = (pixels.width, pixels.height);
             let data = match pixels.samples {
                 // Eight bits a channel are premultiplied where they lie: a picture

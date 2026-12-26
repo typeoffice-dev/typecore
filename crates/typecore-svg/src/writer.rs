@@ -4,14 +4,16 @@
 //! Ids are minted from one counter per document in the order items are
 //! written, so the same list always gives the same ids.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
 use typecore_draw::{
-    Affine, Compose, DisplayList, FillRule, GlyphRun, Group, Item, Link, MaskKind, PathEl,
-    PathItem, Picture, Warp,
+    Affine, Compose, DisplayList, FillRule, GlyphRun, Group, ImageData, Item, Link, MaskKind,
+    PathEl, PathItem, Picture, Warp,
 };
 use typecore_font::FontFace;
+use typecore_image::PictureWork;
 use typecore_text::outline::{MissingFace, covering, run_outline};
 
 use crate::JumpFragments;
@@ -20,6 +22,10 @@ use crate::fmt::{Num, escape_attr};
 use crate::glyphs;
 use crate::image::data_url;
 use crate::paint::matrix;
+
+/// The most bytes the SVG pictures drawn more than once add to a document: each is written where
+/// it is drawn, so a picture drawn many times is written as often.
+const DRAWN_AGAIN_BYTES: usize = 64 << 20;
 
 /// The state of one document being written.
 pub(crate) struct Writer<'l> {
@@ -32,6 +38,10 @@ pub(crate) struct Writer<'l> {
     /// The definitions written so far, in the order they were minted.
     pub(crate) defs: String,
     next_id: u32,
+    /// The SVG pictures written so far, by their index in the list, and the bytes left to those
+    /// written again.
+    embedded: BTreeSet<usize>,
+    again: usize,
 }
 
 impl<'l> Writer<'l> {
@@ -46,6 +56,8 @@ impl<'l> Writer<'l> {
             fragments,
             defs: String::new(),
             next_id: 0,
+            embedded: BTreeSet::new(),
+            again: DRAWN_AGAIN_BYTES,
         }
     }
 
@@ -58,13 +70,14 @@ impl<'l> Writer<'l> {
 
     /// The whole document.
     pub(crate) fn document(mut self) -> Result<String, SvgError> {
+        let mut work = PictureWork::default();
         for (index, image) in self.list.images().iter().enumerate() {
             // An SVG picture is written where it is drawn, at its drawn size
             // ([`Writer::picture`]).
             if image.format.is_svg() {
                 continue;
             }
-            let url = data_url(image)?;
+            let url = data_url(image, &mut work)?;
             let _ = write!(
                 self.defs,
                 "<image id=\"i{index}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"{url}\"/>",
@@ -204,6 +217,17 @@ impl<'l> Writer<'l> {
         Ok(())
     }
 
+    /// Whether the document has room for the SVG picture `image`, the list's image `index`: always
+    /// the first time it is drawn.
+    fn embeds(&mut self, index: usize, image: &ImageData) -> bool {
+        if self.embedded.insert(index) {
+            return true;
+        }
+        let left = self.again.checked_sub(image.bytes.len());
+        self.again = left.unwrap_or(self.again);
+        left.is_some()
+    }
+
     /// A picture: the image's source rectangle mapped onto the destination
     /// by a nested viewport, which also cuts off the pixels outside the
     /// source.
@@ -220,9 +244,18 @@ impl<'l> Writer<'l> {
         // rasterizer draws an SVG image at the size its element states
         // (rsvg-convert drew one stated at its 199 by 119 intrinsic size
         // and mapped onto a 400 by 240 box as a scaled-up bitmap), so a
-        // shared definition mapped by the viewport would draw it blurred.
-        if let Some(image) = image.filter(|i| i.format.is_svg())
-            && let Ok(url) = data_url(image)
+        // shared definition mapped by the viewport would draw it blurred. One the
+        // document has no room for again is drawn white.
+        let svg = image.filter(|i| i.format.is_svg());
+        let url = svg.map(|image| match self.embeds(id.index(), image) {
+            true => data_url(image, &mut PictureWork::default()),
+            false => data_url(
+                &ImageData::unread(Arc::default()),
+                &mut PictureWork::default(),
+            ),
+        });
+        if let Some(image) = svg
+            && let Some(Ok(url)) = url
             && source.width > 0.0
             && source.height > 0.0
         {

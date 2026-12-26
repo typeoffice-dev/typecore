@@ -15,7 +15,6 @@ use typecore_draw::{
     ImageFormat, Input, Item, LinearGradient, Mask, MaskKind, Opacity, Paint, PathItem, Pattern,
     Picture, Point, Primitive, RadialGradient, Rect, Spread, Stops, Stroke,
 };
-use typecore_pdf::PdfError;
 use typecore_pdf_inspect::{contains, count, inflated_streams, page_content};
 
 use common::{color, export_one, filled, jpeg, rect, slide};
@@ -408,34 +407,6 @@ fn a_group_adding_an_item_is_a_raster_of_the_sum() {
         "{:?}",
         &rgb[centre..centre + 3]
     );
-}
-
-#[test]
-fn a_picture_no_decoder_reads_names_its_page() {
-    let mut list = slide(Vec::new());
-    for (format, bytes) in [
-        (ImageFormat::Jpeg, &b"\xFF\xD8\xFF\xD9"[..]),
-        // A WebP whose header ends after its signature.
-        (ImageFormat::Webp, &b"RIFF\0\0\0\0WEBP"[..]),
-    ] {
-        let id = list
-            .add_image(ImageData {
-                format,
-                bytes: Arc::from(bytes),
-                width: 1,
-                height: 1,
-            })
-            .expect("an id");
-        list.items = vec![Item::Picture(
-            Picture::new(id, Rect::new(0.0, 0.0, 10.0, 10.0), None).expect("a picture"),
-        )];
-        let err = typecore_pdf::export(
-            &[typecore_pdf::PdfPage::new(&list, &[])],
-            &typecore_pdf::PdfOptions::default(),
-        )
-        .expect_err("a picture no decoder reads");
-        assert!(matches!(err, PdfError::Image { page: 1, .. }), "{err}");
-    }
 }
 
 #[test]

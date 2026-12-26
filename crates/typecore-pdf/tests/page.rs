@@ -324,6 +324,64 @@ fn a_picture_that_does_not_decode_is_a_box_and_the_export_goes_on() {
 
 /// With the caller's mark, the box holds the icon, drawn in the mark's ink, and the words,
 /// which the page's text layer carries, as PowerPoint 16.114 writes them (measured).
+/// A picture no reader reads leaves a box and the rest of the page, whatever its format is, and
+/// one the page has not enough left for does so on that page alone.
+#[test]
+fn a_page_leaves_out_the_pictures_it_cannot_read_and_goes_on() {
+    let place = Rect::new(100.0, 100.0, 200.0, 150.0);
+    let stated = |format: ImageFormat, bytes: &[u8], side: u32| ImageData {
+        format,
+        bytes: Arc::from(bytes),
+        width: side,
+        height: side,
+    };
+    let svg = ImageFormat::Svg(SvgOrigin::Metafile);
+    let mut list = slide(Vec::new());
+    list.items = vec![
+        picture(&mut list, stated(svg, b"<svg", 9), place),
+        picture(
+            &mut list,
+            stated(ImageFormat::Jpeg, b"\xFF\xD8\xFF\xD9", 1),
+            place,
+        ),
+        picture(
+            &mut list,
+            stated(ImageFormat::Webp, b"RIFF\0\0\0\0WEBP", 1),
+            place,
+        ),
+        filled(rect(0.0, 0.0, 10.0, 10.0), "00AA00"),
+    ];
+    let good = png(2, 2, &[255, 0, 0, 255].repeat(4));
+    let mut after = slide(Vec::new());
+    after.items = vec![picture(
+        &mut after,
+        stated(ImageFormat::Png, &good, 2),
+        place,
+    )];
+    // Nine pictures that state 30,000 pixels a side, none of which decodes, and the good one.
+    let mut full = slide(Vec::new());
+    full.items = (0..9u8)
+        .map(|tag| {
+            picture(
+                &mut full,
+                stated(ImageFormat::Png, &[tag; 9], 30_000),
+                place,
+            )
+        })
+        .collect();
+    let last = picture(&mut full, stated(ImageFormat::Png, &good, 2), place);
+    full.items.push(last);
+    let pages = [&list, &full, &after].map(|list| PdfPage::new(list, &[]));
+    let out = export(&pages, &PdfOptions::default()).expect("the export");
+    let left_out: Vec<(usize, usize)> = out
+        .undrawn
+        .iter()
+        .filter(|u| u.kind == UndrawnKind::Picture)
+        .map(|u| (u.page, u.count))
+        .collect();
+    assert_eq!(left_out, [(1, 3), (2, 9)]);
+}
+
 #[test]
 fn a_picture_that_does_not_decode_is_marked_with_the_callers_icon_and_words() {
     let mut list = slide(Vec::new());

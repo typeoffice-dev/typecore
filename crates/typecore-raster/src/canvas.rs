@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use typecore_draw::{Coverage, DisplayList, EdgeMode, GlyphRun, Growth, Item, PathItem};
 use typecore_font::{FontFace, OutlineCommand};
-use typecore_image::{ImageError, SvgFonts, SvgLoss, SvgPicture};
+use typecore_image::{ImageError, PictureWork, SvgFonts, SvgLoss, SvgPicture};
 use typecore_text::outline::run_outline;
 use vello_cpu::color::PremulRgba8;
 use vello_cpu::kurbo::{self, BezPath};
@@ -151,6 +151,8 @@ pub(crate) struct Painter<'f> {
     pub(crate) undrawn: Vec<UndrawnPicture>,
     /// Pictures that did not decode in this call, keyed by where their bytes live.
     pub(crate) failed: BTreeMap<(usize, usize), ImageError>,
+    /// What is left to the pictures not decoded yet.
+    pub(crate) work: PictureWork,
     /// How many picture files were decoded or read, each once.
     pub(crate) decoded: usize,
     /// How many SVG pictures were drawn into a print raster, and
@@ -176,6 +178,7 @@ impl<'f> Painter<'f> {
             losses: Vec::new(),
             undrawn: Vec::new(),
             failed: BTreeMap::new(),
+            work: PictureWork::default(),
             decoded: 0,
             printed: (0, 0),
             warped: (0, 0),

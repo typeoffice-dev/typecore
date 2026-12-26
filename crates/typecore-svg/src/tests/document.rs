@@ -76,6 +76,26 @@ fn an_svg_picture_is_written_at_the_size_it_is_drawn() {
     assert_eq!(viewport.attribute("width"), Some("200"));
 }
 
+/// Each element holds the picture's file again, so past an amount the document leaves the picture
+/// white where it is drawn once more.
+#[test]
+fn an_svg_picture_drawn_many_times_is_written_a_bounded_number_of_times() {
+    let mut list = DisplayList::new(500.0, 300.0).expect("a list");
+    let id = list
+        .add_image(ImageData {
+            format: ImageFormat::Svg(SvgOrigin::Metafile),
+            bytes: Arc::from(vec![b' '; 8 << 20]),
+            width: 10,
+            height: 10,
+        })
+        .expect("an id");
+    let picture = Picture::new(id, Rect::new(0.0, 0.0, 9.0, 9.0), None).expect("a picture");
+    list.items = vec![Item::Picture(picture); 20];
+    let svg = write_svg(&list, &[], &Names).expect("written");
+    let written = |media: &str| svg.matches(&format!("href=\"data:{media};")).count();
+    assert_eq!((written("image/svg+xml"), written("image/png")), (9, 11));
+}
+
 #[test]
 fn decoded_pixels_become_a_png() {
     let mut list = DisplayList::new(10.0, 10.0).expect("a list");

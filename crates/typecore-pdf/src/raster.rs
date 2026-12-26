@@ -6,6 +6,7 @@
 
 use pdf_writer::Name;
 use typecore_draw::{Affine, DisplayList, Group, Item};
+use typecore_raster::render_items_within;
 use typecore_text::outline::covering;
 
 use crate::draw::{Walk, no_face};
@@ -20,6 +21,14 @@ pub const RASTER_SCALE: f64 = 2.0;
 /// The longest side a raster may have; a larger group is drawn at the
 /// scale that fits.
 const MAX_SIDE: f64 = 8192.0;
+
+/// The most pixels the groups of one page drawn into pixels are drawn at together: eight of the
+/// largest, and 145 of a slide's size.
+pub(crate) const PAGE_PIXELS: f64 = 8.0 * MAX_SIDE * MAX_SIDE;
+
+/// The part of the pixels left that one group may take: a page of more of them draws the later
+/// ones at a coarser scale.
+const SHARE: f64 = 8.0;
 
 /// Draw `group`, placed by `at` (its parent's space to the page's px), into pixels over the box its
 /// filter's region, or without a filter its items, cover on the page, and place them there.
@@ -47,16 +56,30 @@ pub(crate) fn render_rasterized(
     if side * scale > MAX_SIDE {
         scale = MAX_SIDE / side;
     }
+    let area = layer.width * layer.height;
+    scale = scale.min((walk.raster_pixels / SHARE / area).sqrt());
     // Between 1 and MAX_SIDE + 1 by the scale chosen, so the casts are exact.
     let width = (layer.width * scale).ceil().max(1.0) as u32;
     let height = (layer.height * scale).ceil().max(1.0) as u32;
+    walk.raster_pixels = (walk.raster_pixels - f64::from(width) * f64::from(height)).max(1.0);
     let to_raster = Affine::scale(scale, scale)
         .then(Affine::translate(-layer.x, -layer.y))
         .then(at);
     let item = [Item::Group(group.clone())];
-    let raster = typecore_raster::render_items(scope, walk.faces, &item, to_raster, width, height)
-        .map_err(PageError::Raster)?;
+    let raster = render_items_within(
+        scope,
+        walk.faces,
+        &item,
+        to_raster,
+        width,
+        height,
+        &mut walk.work,
+    )
+    .map_err(PageError::Raster)?;
     walk.lose_svg(raster.losses.len());
+    for _ in &raster.undrawn {
+        walk.lose_picture();
+    }
 
     let straight = raster.straight();
     let mut rgb = Vec::with_capacity(straight.len() / 4 * 3);

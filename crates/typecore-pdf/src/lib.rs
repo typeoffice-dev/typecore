@@ -282,7 +282,6 @@ pub struct PdfOutput {
 /// [`PdfError::NoPages`] when `pages` is empty, and for a page:
 /// [`PdfError::Invalid`] when its list breaks one of its own rules,
 /// [`PdfError::NoFace`] for a glyph run whose face was not given,
-/// [`PdfError::Image`] for a picture no decoder reads,
 /// [`PdfError::Raster`] when a filtered group cannot be drawn, and
 /// [`PdfError::UnsafeLink`] for a link that would run code.
 pub fn export(pages: &[PdfPage<'_>], options: &PdfOptions) -> Result<PdfOutput, PdfError> {

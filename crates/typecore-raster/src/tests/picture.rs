@@ -345,7 +345,8 @@ fn eight_bit_pictures_premultiply_to_the_same_pixels_whatever_their_alpha() {
             width: 41,
             height: 29,
         };
-        let pixmap = crate::picture::premultiplied(&image).expect("a pixmap");
+        let pixmap =
+            crate::picture::premultiplied(&image, typecore_image::MAX_PIXELS).expect("a pixmap");
         let want = reference(&image);
         let got: Vec<[u8; 4]> = pixmap.data().iter().map(|p| [p.r, p.g, p.b, p.a]).collect();
         assert_eq!(got, want, "{name}");
@@ -382,6 +383,52 @@ fn a_picture_that_does_not_decode_is_a_white_box_the_raster_reports() {
         "the cache keeps that it does not decode"
     );
     assert_eq!(again.undrawn.len(), 1);
+}
+
+/// An SVG document the reader refuses is a box as well, and is read once however many elements
+/// draw it.
+#[test]
+fn an_svg_picture_that_does_not_read_is_a_white_box_the_raster_reports() {
+    let mut image = spread_svg("refused");
+    image.bytes = Arc::from(&b"<svg"[..]);
+    let (mut l, picture) = picture_list(image, Rect::new(5.0, 5.0, 10.0, 10.0), None);
+    l.items = vec![filled(rect(0.0, 0.0, 40.0, 20.0), "#FF0000")];
+    l.items
+        .extend((0..50).map(|_| Item::Picture(picture.clone())));
+    let r = drawn(&l);
+    assert_eq!((r.undrawn.len(), r.decoded()), (50, 1));
+    assert_eq!(px(&r, 10, 10), [255, 255, 255, 255], "the frame is white");
+    assert_eq!(px(&r, 1, 1), [255, 0, 0, 255], "the rest is drawn");
+}
+
+/// The pictures of a page are read within one amount: past it a picture is a box, and drawn
+/// again with what an earlier call decoded the page is the same.
+#[test]
+fn the_pictures_of_a_page_are_read_within_one_amount() {
+    // Each states more pixels than a fifth of the amount, and none decodes.
+    let stated = |tag: u8| ImageData {
+        format: ImageFormat::Png,
+        bytes: Arc::from(vec![tag; 16]),
+        width: 60_000,
+        height: 15_000,
+    };
+    let small = |tag: u8| ImageData::rgba8(1, 1, Alpha::Straight, Arc::from(vec![tag, 0, 0, 255]));
+    let mut l = DisplayList::new(40.0, 20.0).expect("a list");
+    let at = Rect::new(5.0, 5.0, 10.0, 10.0);
+    let mut place = |image: ImageData| {
+        let id = l.add_image(image).expect("an image");
+        Item::Picture(Picture::new(id, at, None).expect("a picture"))
+    };
+    let mut items: Vec<Item> = (0..9).map(|tag| place(stated(tag))).collect();
+    items.extend((0..3).map(|tag| place(small(tag).expect("a pixel"))));
+    l.items = items;
+    let cache = ImageCache::default();
+    let first = render_cached(&l, &[], 1.0, Some(&cache)).expect("drawn");
+    // Four were tried and five refused unread; the small ones are drawn.
+    assert_eq!((first.undrawn.len(), first.decoded()), (9, 4 + 3));
+    let again = render_cached(&l, &[], 1.0, Some(&cache)).expect("drawn");
+    assert_eq!((again.undrawn.len(), again.decoded()), (9, 0));
+    assert_eq!(again.premultiplied(), first.premultiplied());
 }
 
 /// A picture whose bytes no reader recognises is drawn as a white box over its destination and

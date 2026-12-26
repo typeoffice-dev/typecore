@@ -12,7 +12,7 @@ use typecore_draw::{
     MaskKind, Path, PathBuilder, PathEl, PathItem, Point, Rect, Warp,
 };
 use typecore_font::{FontFace, OutlineCommand};
-use typecore_image::{SvgFonts, SvgPicture};
+use typecore_image::{PictureWork, SvgFonts, SvgPicture};
 use typecore_text::outline::{MissingFace, covering, link_box, run_outline};
 
 use crate::UndrawnKind;
@@ -22,7 +22,7 @@ use crate::images::{read_svg_picture, render_picture};
 use crate::links::PlacedLink;
 use crate::page::{Canvas, GroupColor, SoftMask, pdf_matrix, pdf_rect, write_form};
 use crate::paths::{emit_path, render_path};
-use crate::raster::render_rasterized;
+use crate::raster::{PAGE_PIXELS, render_rasterized};
 use crate::text::{PlannedRun, plan_run};
 use crate::writer::Writer;
 
@@ -36,8 +36,14 @@ pub(crate) struct Walk<'w, 'f> {
     runs: Vec<PlannedRun>,
     links: Vec<PlacedLink>,
     /// SVG pictures read so far on this page, keyed by where their bytes
-    /// live. Released with the walk.
-    svgs: BTreeMap<(usize, usize), Arc<SvgPicture>>,
+    /// live: none for a document that does not read. Released with the walk.
+    svgs: BTreeMap<(usize, usize), Option<Arc<SvgPicture>>>,
+    /// What is left to the page's pictures, and whether there was enough for each raster
+    /// picture met so far, by the same key.
+    pub(crate) work: PictureWork,
+    opened: BTreeMap<(usize, usize), bool>,
+    /// The pixels left to the page's filtered groups ([`crate::raster`]).
+    pub(crate) raster_pixels: f64,
     svg_fonts: Option<SvgFonts>,
     /// Above zero inside a pattern cell, a mask or a filter's image, where
     /// what is drawn is not where it lands on the page: no text layer and
@@ -62,6 +68,9 @@ impl<'w, 'f> Walk<'w, 'f> {
             runs: Vec::new(),
             links: Vec::new(),
             svgs: BTreeMap::new(),
+            work: PictureWork::default(),
+            opened: BTreeMap::new(),
+            raster_pixels: PAGE_PIXELS,
             svg_fonts: None,
             hidden: 0,
             page,
@@ -92,15 +101,29 @@ impl<'w, 'f> Walk<'w, 'f> {
         *self.undrawn.entry(UndrawnKind::Picture).or_insert(0) += 1;
     }
 
+    /// Whether the page has enough left to read the raster picture `image`, whose bytes live at
+    /// `key`. It is taken once for a picture, whether or not another page has written it.
+    pub(crate) fn opens(&mut self, key: (usize, usize), image: &ImageData) -> bool {
+        let work = &mut self.work;
+        *self
+            .opened
+            .entry(key)
+            .or_insert_with(|| work.open(image.width, image.height).is_some())
+    }
+
     /// The SVG picture `image` as a display list, read on first use, its
-    /// text set in the page's faces.
-    pub(crate) fn svg_picture(&mut self, image: &ImageData) -> Result<Arc<SvgPicture>, PageError> {
+    /// text set in the page's faces; `None` for a document that does not read, or that the page
+    /// has not enough left to draw again.
+    pub(crate) fn svg_picture(&mut self, image: &ImageData) -> Option<Arc<SvgPicture>> {
         let key = (
             Arc::as_ptr(&image.bytes).cast::<u8>() as usize,
             image.bytes.len(),
         );
         if let Some(found) = self.svgs.get(&key) {
-            return Ok(found.clone());
+            return found
+                .as_ref()
+                .filter(|svg| self.work.draw_again(svg))
+                .cloned();
         }
         let fonts = match &self.svg_fonts {
             Some(fonts) => fonts.clone(),
@@ -117,10 +140,14 @@ impl<'w, 'f> Walk<'w, 'f> {
                 fonts
             }
         };
-        let read = Arc::new(read_svg_picture(image, &fonts).map_err(PageError::Image)?);
-        self.lose_svg(read.losses.len());
+        let read = read_svg_picture(image, &fonts, &mut self.work)
+            .ok()
+            .map(Arc::new);
+        if let Some(read) = &read {
+            self.lose_svg(read.losses.len());
+        }
         self.svgs.insert(key, read.clone());
-        Ok(read)
+        read
     }
 
     /// Place `link` over `area`, a box in page px; a link that runs code
