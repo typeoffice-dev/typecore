@@ -24,8 +24,20 @@
 //!   payload one word shorter and longer) and the arrays, strings and
 //!   bitmaps its counts and offsets name. A type it does not list is one
 //!   whose size the interpreter checks itself, or one no case reached.
+//! - A bitmap whose header states more than the record holds
+//!   ([`crate::bitmap`]).
+//!
+//! A WMF is walked by [`wmf`], which also counts what its records draw; what
+//! the records of an EMF draw is counted while it plays (`emf-core`'s
+//! `Work`), but for the bitmaps, which are counted here.
+
+mod wmf;
 
 use crate::VectorError;
+use crate::bitmap::drawn_bytes;
+
+/// The most bytes a metafile's records draw, together.
+const WORK: u64 = 256 << 20;
 
 /// `EMR_HEADER`, the first record of an EMF.
 const EMR_HEADER: u32 = 1;
@@ -50,21 +62,23 @@ const EMR_POLYTEXTOUTW: u32 = 97;
 /// Where the text structure of an `EMR_EXTTEXTOUT*` starts, and the count
 /// of an `EMR_POLYTEXTOUT*`.
 const TEXT_AT: usize = 36;
+/// `EMR_STRETCHDIBITS` and `EMR_ALPHABLEND`, the records whose bitmap is drawn: where each
+/// states its bitmap's header and pixels (an offset and a size) and the use of its colours.
+const DRAWN_BITMAPS: [(u32, usize, usize, usize); 2] = [(81, 48, 56, 64), (114, 84, 92, 80)];
 /// `ETO_PDY`: the spacing array holds two values a character.
 const ETO_PDY: u32 = 0x2000;
 
-/// Refuses a metafile the interpreter would panic on. A WMF and a stream
-/// that is no EMF are left to the interpreter, which reads them without
-/// the cases above.
+/// Refuses a metafile the interpreter would panic on or draw without end.
 pub(crate) fn check(bytes: &[u8]) -> Result<(), VectorError> {
     if u32_at(bytes, 0) != Some(EMR_HEADER) {
-        return Ok(());
+        return wmf::check(bytes);
     }
     // `nHandles` sizes the object table: indexes 0 to `nHandles` exist.
     let Some(handles) = u16_at(bytes, 56) else {
         return Ok(());
     };
     let mut at = 0;
+    let mut drawn = 0u64;
     while let (Some(kind), Some(size)) = (u32_at(bytes, at), u32_at(bytes, at + 4)) {
         let size = size as usize;
         // The interpreter skips a record of no size and reads the next header after it.
@@ -83,12 +97,44 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), VectorError> {
         let end = at.saturating_add(size);
         let record = bytes.get(at..end.min(bytes.len())).unwrap_or_default();
         check_record(kind, record, u32::from(handles))?;
+        drawn = drawn.saturating_add(bitmap_drawn(kind, record)?);
+        if drawn > WORK {
+            return Err(VectorError::Unreadable(format!(
+                "bitmaps of more than {WORK} bytes"
+            )));
+        }
         if kind == EMR_EOF || end >= bytes.len() {
             break;
         }
         at = end;
     }
     Ok(())
+}
+
+/// The bytes the bitmap of `record` is drawn as, zero for a record that draws none.
+fn bitmap_drawn(kind: u32, record: &[u8]) -> Result<u64, VectorError> {
+    let Some((_, header, pixels, usage)) = DRAWN_BITMAPS.iter().find(|b| b.0 == kind) else {
+        return Ok(0);
+    };
+    let part = |at: usize| {
+        let (from, size) = (
+            u32_at(record, at)? as usize,
+            u32_at(record, at + 4)? as usize,
+        );
+        record.get(from..from.checked_add(size)?)
+    };
+    let (Some(header), Some(pixels), Some(usage)) =
+        (part(*header), part(*pixels), u32_at(record, *usage))
+    else {
+        return Err(VectorError::Unreadable(
+            "a bitmap past the end of its record".to_owned(),
+        ));
+    };
+    // A record without a bitmap draws none.
+    if header.is_empty() {
+        return Ok(0);
+    }
+    drawn_bytes(header, usage, Some(pixels.len()))
 }
 
 fn check_record(kind: u32, record: &[u8], handles: u32) -> Result<(), VectorError> {

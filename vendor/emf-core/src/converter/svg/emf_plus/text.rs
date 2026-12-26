@@ -29,7 +29,7 @@ const LINE_EM: f64 = 1.15;
 
 impl State {
     fn font(&self, id: u8) -> Option<EmfPlusFont> {
-        match self.objects.get(&id) {
+        match self.object(id) {
             Some(Object::Font(font)) => Some(font.clone()),
             _ => {
                 info!(font_id = %id, "EMF+ font object is not defined");
@@ -137,7 +137,7 @@ impl State {
         let mut any = false;
         for (i, line) in lines.iter().enumerate() {
             let line = line.trim_end_matches('\r');
-            if line.is_empty() {
+            if line.is_empty() || !self.work.take(font.family_name.len()) {
                 continue;
             }
             let baseline = top + size * (ASCENT_EM + LINE_EM * i as f64);

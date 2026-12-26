@@ -113,13 +113,22 @@ impl State {
     // State records (MS-EMFPLUS 2.3.7).
 
     fn push_state(&mut self, index: u32) {
+        let weight = size_of::<Graphics>() + self.graphics.clip.weight();
+        if !self.work.take(weight) {
+            return;
+        }
         self.stack.push((index, self.graphics.clone()));
     }
 
     /// Brings back the state pushed under `index`, dropping it and every
     /// state pushed after it.
     fn pop_state(&mut self, index: u32) {
-        let Some(at) = self.stack.iter().rposition(|(i, _)| *i == index) else {
+        let at = self.stack.iter().rposition(|(i, _)| *i == index);
+        // An index that was not saved is looked for in all of them.
+        if at.is_none() {
+            self.work.take(self.stack.len());
+        }
+        let Some(at) = at else {
             info!(%index, "EMF+ state index was not saved");
 
             return;
@@ -268,7 +277,7 @@ impl State {
         record: &EmfPlusSetClipRegion,
         defs: &mut Vec<Node>,
     ) -> Vec<Node> {
-        let Some(Object::Region(region)) = self.objects.get(&record.object_id)
+        let Some(Object::Region(region)) = self.object(record.object_id)
         else {
             info!(region_id = %record.object_id, "EMF+ region object is not defined");
 

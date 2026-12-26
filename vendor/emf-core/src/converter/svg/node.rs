@@ -1,4 +1,4 @@
-use crate::imports::*;
+use crate::{converter::svg::work::ELEMENT, imports::*};
 
 #[derive(Clone, Debug)]
 pub struct Node {
@@ -45,6 +45,19 @@ impl Node {
         }
 
         self
+    }
+
+    /// The bytes the element and those in it hold, each with what an
+    /// element takes beside its text.
+    pub fn weight(&self) -> usize {
+        let own = match &self.typ {
+            NodeType::Node(name) => name.len(),
+            NodeType::Text(text) => text.len(),
+        };
+        let attrs: usize =
+            self.attrs.iter().map(|(k, v)| k.len() + v.len()).sum();
+
+        ELEMENT + own + attrs + self.inner.iter().map(Self::weight).sum::<usize>()
     }
 
     fn escape_text(value: impl ToString) -> String {

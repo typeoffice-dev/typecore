@@ -162,6 +162,10 @@ fn fixed_palette(bits: u32, index: usize) -> [u8; 4] {
     [rgb[2], rgb[1], rgb[0], 0xFF]
 }
 
+/// The most pixels of an indexed bitmap: each is held in as little as a bit
+/// and written as four bytes.
+const INDEXED_PIXELS: usize = 1 << 26;
+
 /// The pixels of an indexed bitmap (1, 4 or 8 bits a pixel, its palette
 /// first) as 32-bit BGRA rows through [`fixed_palette`], with their stride,
 /// which keeps the sign of `stride` so the rows keep their order.
@@ -189,7 +193,11 @@ fn expand_indexed(
     }
     let per_byte = 8 / per_pixel;
     let mask = u8::MAX >> (8 - per_pixel);
-    let mut out = Vec::with_capacity(width.checked_mul(height)?.checked_mul(4)?);
+    let count = width.checked_mul(height).filter(|n| *n <= INDEXED_PIXELS)?;
+    if stride_abs.checked_mul(height)? > pixels.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count * 4);
     for row in 0..height {
         let line = pixels.get(row * stride_abs..row * stride_abs + stride_abs)?;
         for x in 0..width {
@@ -529,6 +537,20 @@ mod tests {
             try_extract_emfplus_bitmap(&object_record(&body, false)),
             None
         );
+    }
+
+    #[test]
+    fn an_indexed_bitmap_of_more_rows_than_it_holds_is_no_bitmap() {
+        let mut data = palette(0, &[]);
+        data.extend_from_slice(&[20, 12, 0, 0]);
+        // As many pixels as 2^63 bytes hold, and as many as are drawn but not held.
+        for (side, rows) in [(0x7FFF_FFFF, 1 << 30), (4096, 4096)] {
+            let body = bitmap_body(side, rows, side, 0x0003_0803, BITMAP_DATA_TYPE_PIXEL, &data);
+            assert_eq!(
+                try_extract_emfplus_bitmap(&object_record(&body, false)),
+                None
+            );
+        }
     }
 
     #[test]

@@ -260,7 +260,7 @@ impl State {
             return vec![];
         }
         let device = self.device();
-        let Some(Object::Region(region)) = self.objects.get(&record.object_id)
+        let Some(Object::Region(region)) = self.object(record.object_id)
         else {
             info!(region_id = %record.object_id, "EMF+ region object is not defined");
 
@@ -312,6 +312,9 @@ impl State {
         object_id: u8,
         src_unit: UnitType,
     ) -> Option<&StoredBitmap> {
+        if !self.used(object_id) {
+            return None;
+        }
         let bitmap = self.images.get(&object_id)?;
 
         if src_unit != UnitType::UnitTypePixel {

@@ -30,7 +30,11 @@ use self::{
     paint::{Brush, Pen},
 };
 use crate::{
-    converter::{PlayError, emf_plus::bitmap::DecodedBitmap, svg::node::Node},
+    converter::{
+        PlayError,
+        emf_plus::bitmap::DecodedBitmap,
+        svg::{node::Node, work::Work},
+    },
     imports::*,
     parser::emf_plus::{
         CombineMode, EmfPlusBeginContainer, EmfPlusBeginContainerNoParams,
@@ -114,6 +118,11 @@ impl Default for Graphics {
 pub(super) struct State {
     images: BTreeMap<u8, StoredBitmap>,
     objects: BTreeMap<u8, Object>,
+    /// The bytes each object was read from.
+    sizes: BTreeMap<u8, usize>,
+    /// What is left to the records of the whole metafile, the EMF ones
+    /// too.
+    pub work: Work,
     // In an EMF+ Dual metafile the same graphics are also described by
     // EMF records, which the EMF playback path renders; drawing the EMF+
     // records too would double-draw, so EMF+ drawing is suppressed and
@@ -138,6 +147,8 @@ impl Default for State {
         Self {
             images: BTreeMap::new(),
             objects: BTreeMap::new(),
+            sizes: BTreeMap::new(),
+            work: Work::default(),
             dual: false,
             dpi: (96.0, 96.0),
             video_display: true,
@@ -240,6 +251,23 @@ impl State {
         Ok(())
     }
 
+    /// Keeps that the object `object_id` was read from `bytes` bytes,
+    /// which every record naming it goes through again.
+    pub fn sized(&mut self, object_id: u8, bytes: usize) {
+        self.sizes.insert(object_id, bytes);
+    }
+
+    /// The object `id`, its size taken from what is left; `None` when it
+    /// is not defined, or the metafile has nothing left to draw with.
+    fn object(&self, id: u8) -> Option<&Object> {
+        self.used(id).then(|| self.objects.get(&id)).flatten()
+    }
+
+    /// Whether there is enough left to go through the object `id` again.
+    fn used(&self, id: u8) -> bool {
+        self.work.take(self.sizes.get(&id).copied().unwrap_or(0))
+    }
+
     /// The device size of one `unit`, as (x, y) scale factors from that
     /// unit to device pixels (MS-EMFPLUS 2.1.1.32). The display unit is
     /// a pixel on a video display and 1/100 inch on a printer, as GDI+
@@ -286,7 +314,7 @@ impl State {
         match id {
             EmfPlusBrushIdOrColor::Color(c) => Some(Brush::Solid(c.clone())),
             EmfPlusBrushIdOrColor::BrushId(id) => {
-                match object_index(*id).and_then(|i| self.objects.get(&i)) {
+                match object_index(*id).and_then(|i| self.object(i)) {
                     Some(Object::Brush(brush)) => Some(brush.clone()),
                     _ => {
                         info!(brush_id = %id, "EMF+ brush object is not defined");
@@ -299,7 +327,7 @@ impl State {
     }
 
     fn pen(&self, id: u32) -> Option<Pen> {
-        match object_index(id).and_then(|i| self.objects.get(&i)) {
+        match object_index(id).and_then(|i| self.object(i)) {
             Some(Object::Pen(pen)) => Some((**pen).clone()),
             _ => {
                 info!(pen_id = %id, "EMF+ pen object is not defined");
@@ -310,7 +338,7 @@ impl State {
     }
 
     fn path(&self, id: u8) -> Option<Outline> {
-        match self.objects.get(&id) {
+        match self.object(id) {
             Some(Object::Path(path)) => Some(path_outline(path)),
             _ => {
                 info!(path_id = %id, "EMF+ path object is not defined");
@@ -333,7 +361,10 @@ impl State {
         clip
     }
 
+    /// Takes the clip `region`, which is gone through again by the
+    /// records that combine, move or save it.
     fn set_clip(&mut self, region: Region) {
+        self.work.take(region.weight());
         self.graphics.clip = region;
         self.written_clip = None;
     }

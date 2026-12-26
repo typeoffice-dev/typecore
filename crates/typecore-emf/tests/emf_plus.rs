@@ -25,7 +25,7 @@ fn u32s(values: &[u32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn floats(values: &[f32]) -> Vec<u8> {
+pub(crate) fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
@@ -51,7 +51,7 @@ fn emf_header(width: i32, height: i32, records_bytes: usize, n_records: usize) -
 }
 
 /// An EMF of `records` (already framed) ending in `EMR_EOF`.
-fn emf_file(width: i32, height: i32, records: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn emf_file(width: i32, height: i32, records: &[Vec<u8>]) -> Vec<u8> {
     let eof = emf_record(14, &u32s(&[0, 16, 20]));
     let mut body: Vec<u8> = records.iter().flatten().copied().collect();
     body.extend(eof);
@@ -60,7 +60,7 @@ fn emf_file(width: i32, height: i32, records: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-fn plus(kind: u16, flags: u16, data: &[u8]) -> Vec<u8> {
+pub(crate) fn plus(kind: u16, flags: u16, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend(kind.to_le_bytes());
     out.extend(flags.to_le_bytes());
@@ -70,7 +70,7 @@ fn plus(kind: u16, flags: u16, data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn plus_comment(records: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn plus_comment(records: &[Vec<u8>]) -> Vec<u8> {
     let mut data = 0x2B46_4D45_u32.to_le_bytes().to_vec();
     for record in records {
         data.extend(record);
@@ -87,16 +87,16 @@ fn argb(a: u8, r: u8, g: u8, b: u8) -> Vec<u8> {
     vec![b, g, r, a]
 }
 
-fn plus_header(dual: bool) -> Vec<u8> {
+pub(crate) fn plus_header(dual: bool) -> Vec<u8> {
     plus(0x4001, u16::from(dual), &u32s(&[0xDBC0_1002, 1, 96, 96]))
 }
 
 /// SetPageTransform, `UnitPixel`, scale 1.
-fn plus_page() -> Vec<u8> {
+pub(crate) fn plus_page() -> Vec<u8> {
     plus(0x4030, 2, &floats(&[1.0]))
 }
 
-fn plus_eof() -> Vec<u8> {
+pub(crate) fn plus_eof() -> Vec<u8> {
     plus(0x4002, 0, &[])
 }
 

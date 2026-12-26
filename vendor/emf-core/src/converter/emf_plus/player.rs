@@ -38,15 +38,16 @@ use crate::{
 /// [`emf_plus_object`]: EmfPlusPlayer::emf_plus_object
 pub trait EmfPlusPlayer: Sized {
     /// Handles a completed object definition (MS-EMFPLUS 2.3.5.1),
-    /// identified by its object table index. Continued objects are
-    /// reassembled before this is called.
+    /// identified by its object table index and read from `bytes` bytes.
+    /// Continued objects are reassembled before this is called.
     fn emf_plus_object(
         self,
         record_number: usize,
         object_id: u8,
         object: EmfPlusObjectData,
+        bytes: usize,
     ) -> Result<Self, PlayError> {
-        let _ = (record_number, object_id, object);
+        let _ = (record_number, object_id, object, bytes);
 
         Ok(self)
     }
@@ -207,6 +208,8 @@ impl EmfPlusDispatcher {
                         data_size,
                     )?;
 
+                    let bytes = self.assembler.pending_bytes()
+                        + record.object_data.len();
                     if let Some((object_id, object)) =
                         self.assembler.push(&record)?
                     {
@@ -215,6 +218,7 @@ impl EmfPlusDispatcher {
                             record_number,
                             object_id,
                             object,
+                            bytes,
                         )?;
                     }
                 }

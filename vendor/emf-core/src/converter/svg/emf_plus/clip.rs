@@ -88,6 +88,19 @@ impl Region {
         combined
     }
 
+    /// The bytes the region holds.
+    pub fn weight(&self) -> usize {
+        let held = match self {
+            Region::Outline(outline) => {
+                size_of_val(outline.segments.as_slice())
+            }
+            Region::Combine(_, a, b) => a.weight() + b.weight(),
+            Region::Infinite | Region::Empty | Region::Written(_) => 0,
+        };
+
+        size_of::<Self>() + held
+    }
+
     /// The nesting depth of the region: 1 for a leaf.
     fn depth(&self) -> usize {
         match self {

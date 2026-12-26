@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use typecore_emf::{VectorError, to_svg};
 
 /// What `to_svg` reports, natively, when the interpreter panicked.
-const PANICKED: &str = "the interpreter panicked";
+pub(crate) const PANICKED: &str = "the interpreter panicked";
 
 fn fixture(name: &str) -> Vec<u8> {
     let path: PathBuf = [
@@ -30,7 +30,7 @@ fn fixture(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-fn words(values: &[i32]) -> Vec<u8> {
+pub(crate) fn words(values: &[i32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
@@ -38,14 +38,14 @@ fn shorts(values: &[i16]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn record(kind: u32, payload: &[u8]) -> Vec<u8> {
+pub(crate) fn record(kind: u32, payload: &[u8]) -> Vec<u8> {
     let size = u32::try_from(8 + payload.len()).expect("small");
     [kind.to_le_bytes().as_slice(), &size.to_le_bytes(), payload].concat()
 }
 
 /// An EMF of `records` after a header naming five handles, closed by an
 /// end-of-file record.
-fn emf(mut records: Vec<Vec<u8>>) -> Vec<u8> {
+pub(crate) fn emf(mut records: Vec<Vec<u8>>) -> Vec<u8> {
     records.push(record(14, &words(&[0, 16, 20])));
     let total = 88 + records.iter().map(Vec::len).sum::<usize>();
     let mut out = record(1, &[]);

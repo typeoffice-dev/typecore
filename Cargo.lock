@@ -5974,6 +5974,7 @@ name = "typecore-emf"
 version = "0.1.0-preview.10"
 dependencies = [
  "emf-core",
+ "typecore-alloc-count",
 ]
 
 [[package]]

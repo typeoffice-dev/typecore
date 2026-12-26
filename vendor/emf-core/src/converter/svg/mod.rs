@@ -1,6 +1,7 @@
 mod emf_plus;
 mod node;
 mod util;
+mod work;
 
 use wmf_core::parser::{PointL, SizeL};
 
@@ -94,6 +95,9 @@ pub struct SVGPlayer {
     // collide on the same `elem{record_number}` id and produce SVG that
     // violates the id-uniqueness constraint.
     record_element_counts: BTreeMap<usize, usize>,
+    // The definitions already counted against `emf_plus.work`, the one
+    // budget of what the records draw.
+    counted_definitions: usize,
 }
 
 impl Default for SVGPlayer {
@@ -113,6 +117,7 @@ impl Default for SVGPlayer {
                 origin: wmf_core::parser::PointL { x: 0, y: 0 },
             },
             record_element_counts: BTreeMap::new(),
+            counted_definitions: 0,
         }
     }
 }
@@ -133,7 +138,12 @@ impl SVGPlayer {
     // sub-polygon of a POLYPOLYGON) while keeping the prefix stable as
     // the EMF record identifier.
     #[inline]
-    fn push_element(&mut self, record_number: usize, element: Node) {
+    fn push_element(
+        &mut self,
+        record_number: usize,
+        element: Node,
+    ) -> Result<(), PlayError> {
+        self.emf_plus.work.take(element.weight());
         let count =
             self.record_element_counts.entry(record_number).or_insert(0);
         let id = if *count == 0 {
@@ -144,6 +154,19 @@ impl SVGPlayer {
 
         *count += 1;
         self.elements.push(element.set("id", id));
+
+        self.count_definitions()
+    }
+
+    // Counts the definitions written since the last time; an error once
+    // the records have drawn all they may.
+    fn count_definitions(&mut self) -> Result<(), PlayError> {
+        for definition in &self.definitions[self.counted_definitions..] {
+            self.emf_plus.work.take(definition.weight());
+        }
+        self.counted_definitions = self.definitions.len();
+
+        self.emf_plus.work.check()
     }
 }
 
@@ -245,7 +268,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("height", height.to_string())
             .set("href", bitmap.as_data_url());
 
-        self.push_element(record_number, image);
+        self.push_element(record_number, image)?;
 
         Ok(self)
     }
@@ -318,7 +341,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("width", width.to_string())
             .set("height", height.to_string());
 
-        self.push_element(record_number, rect);
+        self.push_element(record_number, rect)?;
 
         Ok(self)
     }
@@ -435,7 +458,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("height", height.to_string())
             .set("href", bitmap.as_data_url());
 
-        self.push_element(record_number, image);
+        self.push_element(record_number, image)?;
 
         Ok(self)
     }
@@ -774,7 +797,7 @@ impl crate::converter::Player for SVGPlayer {
         let cx = i32::midpoint(top_left.x, bottom_right.x);
         let cy = i32::midpoint(top_left.y, bottom_right.y);
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(
             &self.context,
             self.selected_emf_object.brush.clone(),
@@ -799,7 +822,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("ry", ry.to_string());
         let ellipse = stroke.set_props(&self.context, ellipse);
 
-        self.push_element(record_number, ellipse);
+        self.push_element(record_number, ellipse)?;
 
         Ok(self)
     }
@@ -868,7 +891,7 @@ impl crate::converter::Player for SVGPlayer {
         let (text, styles) = font.set_props(&self.context, text, &point);
         let text = text.set("style", styles.join(""));
 
-        self.push_element(record_number, text);
+        self.push_element(record_number, text)?;
 
         Ok(self)
     }
@@ -908,7 +931,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("fill-rule", fill_rule.as_str())
             .set("d", self.path.to_string());
 
-        self.push_element(record_number, path);
+        self.push_element(record_number, path)?;
         self.path = Data::new();
 
         Ok(self)
@@ -981,11 +1004,11 @@ impl crate::converter::Player for SVGPlayer {
         if self.context.graphics_environment.drawing.path_bracket {
             // Inside a path bracket, accumulate into the shared path
             // instead of emitting an element.
-            self.path = self.path.clone().line_to(format!("{} {}", to.x, to.y));
+            self.path = core::mem::take(&mut self.path).line_to(format!("{} {}", to.x, to.y));
         } else {
             // Outside a path bracket the line must be rendered
             // immediately.
-            let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+            let stroke = Stroke::from(&self.selected_emf_object.pen);
             let data = Data::new()
                 .move_to(format!("{} {}", from.x, from.y))
                 .line_to(format!("{} {}", to.x, to.y));
@@ -994,7 +1017,7 @@ impl crate::converter::Player for SVGPlayer {
                 .set("d", data.to_string());
             let path = stroke.set_props(&self.context, path);
 
-            self.push_element(record_number, path);
+            self.push_element(record_number, path)?;
         }
 
         Ok(self)
@@ -1052,7 +1075,7 @@ impl crate::converter::Player for SVGPlayer {
         };
         let point = self.context.transform_point_l(point);
         self.path =
-            self.path.clone().move_to(format!("{} {}", point.x, point.y));
+            core::mem::take(&mut self.path).move_to(format!("{} {}", point.x, point.y));
 
         let mut c = vec![];
 
@@ -1109,7 +1132,7 @@ impl crate::converter::Player for SVGPlayer {
         };
         let point = self.context.transform_point_s(point);
         self.path =
-            self.path.clone().move_to(format!("{} {}", point.x, point.y));
+            core::mem::take(&mut self.path).move_to(format!("{} {}", point.x, point.y));
 
         let mut c = vec![];
 
@@ -1171,7 +1194,7 @@ impl crate::converter::Player for SVGPlayer {
                     .clone(),
             );
             self.path =
-                self.path.clone().move_to(format!("{} {}", start.x, start.y));
+                core::mem::take(&mut self.path).move_to(format!("{} {}", start.x, start.y));
         }
 
         let mut c = vec![];
@@ -1234,7 +1257,7 @@ impl crate::converter::Player for SVGPlayer {
                     .clone(),
             );
             self.path =
-                self.path.clone().move_to(format!("{} {}", start.x, start.y));
+                core::mem::take(&mut self.path).move_to(format!("{} {}", start.x, start.y));
         }
 
         let mut c = vec![];
@@ -1323,7 +1346,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(
             &self.context,
             self.selected_emf_object.brush.clone(),
@@ -1374,7 +1397,7 @@ impl crate::converter::Player for SVGPlayer {
                 .set("points", points.join(" "));
             let polygon = stroke.set_props(&self.context, polygon);
 
-            self.push_element(record_number, polygon);
+            self.push_element(record_number, polygon)?;
         }
 
         Ok(self)
@@ -1395,7 +1418,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
 
         let mut point_index: usize = 0;
 
@@ -1438,7 +1461,7 @@ impl crate::converter::Player for SVGPlayer {
                 .set("d", data.to_string());
             let path = stroke.set_props(&self.context, path);
 
-            self.push_element(record_number, path);
+            self.push_element(record_number, path)?;
             point_index += point_count as usize;
         }
 
@@ -1460,7 +1483,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
 
         let mut point_index: usize = 0;
 
@@ -1503,7 +1526,7 @@ impl crate::converter::Player for SVGPlayer {
                 .set("d", data.to_string());
             let path = stroke.set_props(&self.context, path);
 
-            self.push_element(record_number, path);
+            self.push_element(record_number, path)?;
             point_index += point_count as usize;
         }
 
@@ -1553,7 +1576,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(
             &self.context,
             self.selected_emf_object.brush.clone(),
@@ -1591,7 +1614,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("points", points.join(" "));
         let polygon = stroke.set_props(&self.context, polygon);
 
-        self.push_element(record_number, polygon);
+        self.push_element(record_number, polygon)?;
 
         Ok(self)
     }
@@ -1611,7 +1634,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(
             &self.context,
             self.selected_emf_object.brush.clone(),
@@ -1649,7 +1672,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("points", points.join(" "));
         let polygon = stroke.set_props(&self.context, polygon);
 
-        self.push_element(record_number, polygon);
+        self.push_element(record_number, polygon)?;
 
         Ok(self)
     }
@@ -1733,12 +1756,12 @@ impl crate::converter::Player for SVGPlayer {
             data = data.line_to(format!("{} {}", point.x, point.y));
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let path =
             Node::new("path").set("fill", "none").set("d", data.to_string());
         let path = stroke.set_props(&self.context, path);
 
-        self.push_element(record_number, path);
+        self.push_element(record_number, path)?;
 
         Ok(self)
     }
@@ -1790,7 +1813,7 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let mut data = self.path.clone();
+        let mut data = core::mem::take(&mut self.path);
 
         for i in 0..record.count {
             let Some(point) = record.a_points.get(i as usize) else {
@@ -1821,7 +1844,7 @@ impl crate::converter::Player for SVGPlayer {
         record_number: usize,
         record: EMR_RECTANGLE,
     ) -> Result<Self, PlayError> {
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(
             &self.context,
             self.selected_emf_object.brush.clone(),
@@ -1857,7 +1880,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("height", (bottom_right.y - top_left.y).to_string());
         let rect = stroke.set_props(&self.context, rect);
 
-        self.push_element(record_number, rect);
+        self.push_element(record_number, rect)?;
 
         Ok(self)
     }
@@ -1919,7 +1942,7 @@ impl crate::converter::Player for SVGPlayer {
         }
 
         let brush = &self.selected_emf_object.brush;
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let fill = match Fill::from(&self.context, brush.clone()) {
             Fill::Pattern { pattern } => {
                 let id = self.generate_definition_id();
@@ -1938,7 +1961,7 @@ impl crate::converter::Player for SVGPlayer {
             .set("d", self.path.to_string());
         let path = stroke.set_props(&self.context, path);
 
-        self.push_element(record_number, path);
+        self.push_element(record_number, path)?;
         self.path = Data::new();
 
         Ok(self)
@@ -1958,13 +1981,13 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let path = Node::new("path")
             .set("fill", "none")
             .set("d", self.path.to_string());
         let path = stroke.set_props(&self.context, path);
 
-        self.push_element(record_number, path);
+        self.push_element(record_number, path)?;
         self.path = Data::new();
 
         Ok(self)
@@ -2263,7 +2286,11 @@ impl crate::converter::Player for SVGPlayer {
                         )));
                     }
                 }
-                v => v.clone(),
+                v => {
+                    self.emf_plus.work.take(v.weight());
+                    self.emf_plus.work.check()?;
+                    v.clone()
+                }
             };
 
         match emf_object {
@@ -2470,13 +2497,13 @@ impl crate::converter::Player for SVGPlayer {
             return Ok(self);
         }
 
-        let stroke = Stroke::from(self.selected_emf_object.pen.clone());
+        let stroke = Stroke::from(&self.selected_emf_object.pen);
         let path = Node::new("path")
             .set("fill", "none")
             .set("d", self.path.to_string());
         let path = stroke.set_props(&self.context, path);
 
-        self.push_element(record_number, path);
+        self.push_element(record_number, path)?;
 
         Ok(self)
     }
@@ -2565,7 +2592,7 @@ impl crate::converter::Player for SVGPlayer {
             let point = self.context.transform_point_l(&record.offset);
 
             self.path =
-                self.path.clone().move_to(format!("{} {}", point.x, point.y));
+                core::mem::take(&mut self.path).move_to(format!("{} {}", point.x, point.y));
         }
 
         Ok(self)
@@ -2637,6 +2664,8 @@ impl crate::converter::Player for SVGPlayer {
         record_number: usize,
         record: EMR_SAVEDC,
     ) -> Result<Self, PlayError> {
+        self.emf_plus.work.take(size_of::<PlaybackDeviceContext>());
+        self.emf_plus.work.check()?;
         self.context_stack.push(self.context.clone());
 
         Ok(self)
@@ -3149,8 +3178,9 @@ macro_rules! emf_plus_records {
             ) -> Result<Self, PlayError> {
                 let nodes = self.emf_plus.$state(&record, &mut self.definitions);
                 for node in nodes {
-                    self.push_element(record_number, node);
+                    self.push_element(record_number, node)?;
                 }
+                self.count_definitions()?;
 
                 Ok(self)
             }
@@ -3184,8 +3214,10 @@ impl EmfPlusPlayer for SVGPlayer {
         record_number: usize,
         object_id: u8,
         object: EmfPlusObjectData,
+        bytes: usize,
     ) -> Result<Self, PlayError> {
         self.emf_plus.store_object(object_id, object)?;
+        self.emf_plus.sized(object_id, bytes);
 
         Ok(self)
     }

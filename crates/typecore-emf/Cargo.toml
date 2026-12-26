@@ -15,6 +15,10 @@ workspace = true
 # The vector interpreter; see the crate's module doc for why this one.
 emf-core.workspace = true
 
+[dev-dependencies]
+# Checks that playing a metafile takes what its bytes hold (`tests/work.rs`).
+typecore-alloc-count = { path = "../../testing/alloc-count" }
+
 [[test]]
 name = "all"
 path = "tests/all.rs"

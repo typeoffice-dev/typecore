@@ -46,6 +46,11 @@ impl EmfPlusObjectAssembler {
         self.pending.is_some()
     }
 
+    /// The bytes of the continued object received so far.
+    pub fn pending_bytes(&self) -> usize {
+        self.pending.as_ref().map_or(0, |pending| pending.data.len())
+    }
+
     /// Consumes one EmfPlusObject record. Returns the completed typed
     /// object and its table index, or `None` when the record is a
     /// non-final fragment of a continued object.

@@ -44,6 +44,14 @@
 //! [`to_svg`] reports as [`VectorError::Empty`] rather than drawing
 //! nothing at all.
 //!
+//! # What a metafile may ask for
+//!
+//! A record of a few bytes can name an object of megabytes, so what is
+//! drawn is not held by the size of the file. The records are walked
+//! before they are played: one that states a bitmap it does not hold is
+//! refused, and so is a WMF whose records together draw more than 256 MiB.
+//! The records of an EMF are held to the same while they play.
+//!
 //! # The raster shape
 //!
 //! `PowerPoint` frequently wraps a single bitmap (a screenshot, an
@@ -67,6 +75,7 @@
 
 #![warn(missing_docs)]
 
+mod bitmap;
 mod emf;
 mod emfplus;
 mod frame;
@@ -233,12 +242,12 @@ pub(crate) fn build_bmp_file(dib_header: &[u8], dib_bits: &[u8]) -> Option<Vec<u
 
     // The pixel offset counts the palette the bitmap's bit depth implies
     // (4 bytes per RGBQUAD entry, 3 per RGBTRIPLE for a core header).
+    // Both are what the header states, so nothing is reserved by them.
     let palette_len = compute_palette_len(dib_header)?;
-    let total_dib = dib_size + palette_len;
-    let file_size = 14usize + total_dib + dib_bits.len();
-    let bits_offset = 14usize + total_dib;
+    let bits_offset = dib_size.checked_add(palette_len)?.checked_add(14)?;
+    let file_size = bits_offset.checked_add(dib_bits.len())?;
 
-    let mut out = Vec::with_capacity(file_size);
+    let mut out = Vec::with_capacity(14 + dib_header.len() + dib_bits.len());
     // BITMAPFILEHEADER (14 bytes):
     out.extend_from_slice(b"BM");
     out.extend_from_slice(&u32::try_from(file_size).ok()?.to_le_bytes());
@@ -272,7 +281,7 @@ pub(crate) fn compute_palette_len(dib_header: &[u8]) -> Option<usize> {
     }
     let used = read_u32_le(dib_header, 32)? as usize;
     let count = if used == 0 { 1usize << bpp } else { used };
-    Some(4 * count)
+    count.checked_mul(4)
 }
 
 #[cfg(test)]

@@ -169,6 +169,28 @@ pub enum GraphicsObject {
 }
 
 impl GraphicsObject {
+    /// The bytes copied when the object is selected.
+    pub fn weight(&self) -> usize {
+        let held = match self {
+            Self::DeviceIndependentBitmap(dib) => {
+                dib.bitmap_buffer.a_data.len()
+            }
+            Self::LogPenEx(pen) => size_of_val(pen.style_entry.as_slice()),
+            Self::LogFontExDv(font) => {
+                size_of_val(font.design_vector.values.as_slice())
+            }
+            Self::LogPalette(palette) => {
+                size_of_val(palette.palette_entries.as_slice())
+            }
+            Self::LogBrushEx(_)
+            | Self::LogFont(_)
+            | Self::ReferenceSelf
+            | Self::Null => 0,
+        };
+
+        size_of::<Self>() + held
+    }
+
     pub fn from(
         selected_object: &SelectedObject,
         v: crate::parser::StockObject,
