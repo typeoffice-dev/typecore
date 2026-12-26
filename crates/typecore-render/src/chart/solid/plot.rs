@@ -3,7 +3,9 @@
 //! fitted into the plot with.
 
 use typecore_draw::Item;
-use typecore_model::chart::{BarDirection, ChartGrouping, ChartType};
+use typecore_model::chart::{
+    AxisCrosses, BarDirection, ChartGrouping, ChartType, TickLabelPosition,
+};
 
 use super::axes;
 use super::lean::Lean;
@@ -14,7 +16,7 @@ use crate::chart::cartesian::category_count;
 use crate::chart::cartesian::grid::{CategorySlots, PlotScale, plot_scale};
 use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::context::Chart;
-use crate::chart::scale::Rect;
+use crate::chart::scale::{AxisScale, Rect, baseline_ratio};
 use crate::error::RenderError;
 
 #[cfg(test)]
@@ -23,6 +25,10 @@ mod tests;
 /// `c:gapWidth` and `c:gapDepth` where the chart states none, percent.
 const GAP_WIDTH: f64 = 150.0;
 const GAP_DEPTH: f64 = 150.0;
+
+/// What of its axes a 3D chart is drawn without: the axes stand along the box's near edges whatever
+/// they state.
+pub(super) const PLAIN_AXES: &str = "where a 3D chart's axes cross, their reversed order or their labels' side, drawn as if left out";
 
 /// A 3D chart's box laid out in a plot.
 pub(super) struct Plot3d {
@@ -59,6 +65,34 @@ fn in_rows(chart: &Chart<'_, '_>) -> bool {
     }
 }
 
+/// Whether the axes of `chart`, its values along `scale`, state nothing but what is drawn of them. An
+/// axis that is not drawn (`c:delete`) counts for its order alone.
+fn axes_are_plain(chart: &Chart<'_, '_>, scale: &AxisScale) -> bool {
+    let axes = [
+        chart.category_axis.as_ref(),
+        chart.value_axis.as_ref(),
+        chart.series_axis.as_ref(),
+    ];
+    if axes.iter().flatten().any(|axis| axis.reverse_order == Some(true)) {
+        return false;
+    }
+    let [category, value, series] = axes.map(|axis| axis.filter(|axis| axis.delete != Some(true)));
+    // The values' axis crosses the categories before the first, the others the values at their least.
+    let value_first = value.is_none_or(|axis| {
+        axis.crosses_at
+            .map_or(axis.crosses != Some(AxisCrosses::Max), |at| at <= 1.0)
+    });
+    let at_least = [category, series]
+        .into_iter()
+        .flatten()
+        .all(|axis| baseline_ratio(scale, Some(axis)) < 1e-3);
+    let low = [category, value, series]
+        .into_iter()
+        .flatten()
+        .all(|axis| axis.tick_label_position != Some(TickLabelPosition::High));
+    value_first && at_least && low
+}
+
 impl Plot3d {
     /// The box of `chart` in `plot`; `None` where it draws nothing.
     pub(super) fn of(
@@ -78,6 +112,9 @@ impl Plot3d {
         let Some(scale) = plot_scale(chart, cat_count, along_values, horizontal)? else {
             return Ok(None);
         };
+        if !axes_are_plain(chart, &scale.scale) {
+            chart.env.note(PLAIN_AXES);
+        }
         let layout = Layout::of(chart, &view, along_categories, cat_count, rows);
         let walls = Walls::of(chart, &view, h);
         let size = (w, h, layout.depth);

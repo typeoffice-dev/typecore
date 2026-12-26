@@ -1,9 +1,11 @@
 //! The boxes of charts against the tick marks PowerPoint 16.114 for Mac drew over its pictures of
 //! `testing/powerpoint-probes/chart-3d`.
 
-use typecore_model::chart::{BarDirection, ChartGrouping, ChartType, ChartView3d};
+use typecore_model::chart::{
+    AxisCrosses, BarDirection, ChartAxis, ChartGrouping, ChartType, ChartView3d, TickLabelPosition,
+};
 
-use super::Plot3d;
+use super::{PLAIN_AXES, Plot3d};
 use crate::chart::rig::{Rig, chart_data, series};
 use crate::chart::solid::sides::Edge;
 
@@ -404,4 +406,53 @@ fn a_box_of_bars_is_as_wide_as_the_percent_of_its_height() {
         let ratio = length(walls.level(space)) / length(walls.upright(space));
         assert!((ratio - across / up).abs() < 0.002, "{percent}: {ratio}");
     }
+}
+
+/// Axes that cross off the box's near corner, run the other way or name their marks at their high end
+/// are drawn as if they stated nothing of it, and that is reported; of an axis that is not drawn only its
+/// order is.
+#[test]
+fn axes_that_cross_elsewhere_in_a_3d_chart_are_reported() {
+    let reported = |category: ChartAxis<'static>, value: ChartAxis<'static>| {
+        let mut c = chart_data(ChartType::Bar, vec![series(&[18.0, 30.0, 12.0], "E04040")]);
+        c.three_d = true;
+        (c.category_axis, c.value_axis) = (Some(category), Some(value));
+        Rig::default().notes(&c, 864.0, 444.0).contains(&PLAIN_AXES)
+    };
+    let plain = ChartAxis::default;
+    assert!(!reported(plain(), plain()));
+    let value = |change: fn(&mut ChartAxis<'static>)| {
+        let mut axis = plain();
+        change(&mut axis);
+        axis
+    };
+    assert!(reported(
+        plain(),
+        value(|axis| axis.crosses = Some(AxisCrosses::Max))
+    ));
+    assert!(reported(plain(), value(|axis| axis.crosses_at = Some(3.0))));
+    assert!(!reported(
+        plain(),
+        value(|axis| axis.crosses_at = Some(1.0))
+    ));
+    assert!(reported(
+        plain(),
+        value(|axis| axis.reverse_order = Some(true))
+    ));
+    assert!(reported(plain(), value(|axis| axis.min = Some(-20.0))));
+    assert!(reported(
+        value(|axis| axis.crosses_at = Some(10.0)),
+        plain()
+    ));
+    assert!(reported(
+        value(|axis| axis.reverse_order = Some(true)),
+        plain()
+    ));
+    let high = value(|axis| axis.tick_label_position = Some(TickLabelPosition::High));
+    assert!(reported(high, plain()));
+    let undrawn = value(|axis| {
+        axis.tick_label_position = Some(TickLabelPosition::High);
+        axis.delete = Some(true);
+    });
+    assert!(!reported(undrawn, plain()));
 }
