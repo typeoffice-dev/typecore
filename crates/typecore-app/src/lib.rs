@@ -931,11 +931,20 @@ pub trait AppCore: AppHooks {
     /// show runs and gives it back when the show ends, however it ended. The window's
     /// keys are the command table's alone: egui's own zoom keys are turned off.
     fn show(&mut self, ui: &mut Ui) {
+        self.show_under(ui, |_, _| {});
+    }
+
+    /// [`AppCore::show`] under a bar of the host's own, which `bar` draws at the top once the
+    /// frame's keys have run: a host that leaves its bar out of a show leaves it out of the first
+    /// frame of one a key starts, so its pages are drawn once, at the size they stay.
+    fn show_under(&mut self, ui: &mut Ui, bar: impl FnOnce(&mut Self, &mut Ui)) {
         if self.shows_without_frame() {
+            bar(self, ui);
             self.show_without_frame(ui);
             return;
         }
         self.begin_frame(ui);
+        bar(self, ui);
         // The license list's rows are kept only while its page is open, however it was closed.
         if self.app_mut().page != Some(Page::Licenses) && self.app_mut().licenses.revision.is_some()
         {
