@@ -66,20 +66,24 @@ impl Writer {
 
     pub fn unknown_attr(&mut self, a: &Attr) {
         // A declaration kept with the markup compatibility attributes naming its prefix.
-        if a.uri == XMLNS {
+        if *a.uri == *XMLNS {
             self.attr(&a.qname, &a.value);
             return;
         }
         if let Some((p, _)) = a.qname.split_once(':') {
-            if p != "xml" && uri_of(p) != Some(a.uri.as_str()) {
-                self.declare(p, &a.uri);
+            if p != "xml" && uri_of(p) != Some(&*a.uri) {
+                let bound = self
+                    .scopes
+                    .last()
+                    .is_some_and(|own| own.iter().any(|(q, uri)| q == p && **uri == *a.uri));
+                if !bound {
+                    self.declare(p, &a.uri);
+                }
             } else if p != "xml" {
                 self.note(&a.qname);
             }
         }
-        if a.uri == "http://schemas.openxmlformats.org/markup-compatibility/2006"
-            && a.local == "Ignorable"
-        {
+        if *a.uri == *MC && a.local == "Ignorable" {
             self.ignorable
                 .extend(a.value.split_whitespace().map(str::to_string));
         }
@@ -159,29 +163,30 @@ impl Writer {
 
     /// The written XML with the namespaces it uses declared on its root, and without
     /// the declarations in opaque fragments that repeat one of the root's.
-    pub fn finish(mut self) -> String {
+    pub fn finish(self) -> String {
         let mut needed = self.used.clone();
         needed.extend(self.ignorable.iter().cloned());
         needed.retain(|p| uri_of(p).is_some());
         let Some(at) = self.root_at else {
             return self.out;
         };
-        // Every span lies after the root's name, so removing them from the last one
-        // back keeps both the earlier spans and `at` where they are.
-        self.deferred.sort_by_key(|(s, _, _)| Reverse(*s));
+        let mut out = String::with_capacity(self.out.len());
+        out.push_str(&self.out[..at]);
+        for p in &needed {
+            if let Some(u) = uri_of(p) {
+                out.push_str(&format!(" xmlns:{p}=\"{u}\""));
+            }
+        }
+        // Every span lies after the root's name, in the order written.
+        let mut copied = at;
         for (s, t, p) in &self.deferred {
             if needed.contains(p) {
-                self.out.replace_range(*s..*t, "");
+                out.push_str(&self.out[copied..*s]);
+                copied = *t;
             }
         }
-        let mut decls = String::new();
-        for p in needed {
-            if let Some(u) = uri_of(&p) {
-                decls.push_str(&format!(" xmlns:{p}=\"{u}\""));
-            }
-        }
-        self.out.insert_str(at, &decls);
-        self.out
+        out.push_str(&self.out[copied..]);
+        out
     }
 }
 

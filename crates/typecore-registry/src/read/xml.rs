@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// One element of a parsed fragment.
+/// One element of a parsed fragment, no deeper than [`MAX_DEPTH`].
 #[derive(Debug, Default, Clone)]
 pub(super) struct Element {
     pub(super) name: String,
@@ -85,11 +85,18 @@ pub(super) fn parse(xml: &str) -> Result<Element, String> {
         }
         joining = false;
         match event {
-            Event::Start(e) => stack.push(Element {
-                name: e.name().as_ref().to_owned(),
-                attrs: attrs(&e)?,
-                content: Vec::new(),
-            }),
+            Event::Start(e) => {
+                if stack.len() == MAX_DEPTH {
+                    return Err(format!(
+                        "elements more than {MAX_DEPTH} deep inside one another"
+                    ));
+                }
+                stack.push(Element {
+                    name: e.name().as_ref().to_owned(),
+                    attrs: attrs(&e)?,
+                    content: Vec::new(),
+                });
+            }
             Event::Empty(e) => {
                 let element = Element {
                     name: e.name().as_ref().to_owned(),
@@ -140,23 +147,29 @@ fn escape(s: &str, quote: bool) -> String {
 /// An element as XML, with the attributes (namespace declarations among them) it was
 /// read with.
 pub(super) fn serialize(e: &Element) -> String {
-    let mut out = format!("<{}", e.name);
+    let mut out = String::new();
+    write_into(&mut out, e);
+    out
+}
+
+fn write_into(out: &mut String, e: &Element) {
+    out.push('<');
+    out.push_str(&e.name);
     for (k, v) in &e.attrs {
         out.push_str(&format!(" {k}=\"{}\"", escape(v, true)));
     }
     if e.content.is_empty() {
         out.push_str("/>");
-        return out;
+        return;
     }
     out.push('>');
     for c in &e.content {
         match c {
-            Content::Element(x) => out.push_str(&serialize(x)),
+            Content::Element(x) => write_into(out, x),
             Content::Text(t) => out.push_str(&escape(t, false)),
         }
     }
     out.push_str(&format!("</{}>", e.name));
-    out
 }
 
 /// The prop value of an attribute or a simple element's text, by the Rust type that holds

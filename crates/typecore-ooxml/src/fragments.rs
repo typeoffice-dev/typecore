@@ -81,14 +81,8 @@ pub trait Choice: BoundChoice + Eq + Sized {
     }
     fn read(r: &mut Reader<'_>, start: &Start) -> Result<Self, ReadError> {
         let binding = Self::binding();
-        match select_variant(&binding, r, start)? {
-            (index, None) => read_variant(&binding, index, r, start),
-            (index, Some(raw)) => {
-                let mut fragment = r.branch(raw.xml.as_bytes());
-                let start = fragment.root()?;
-                read_variant(&binding, index, &mut fragment, &start)
-            }
-        }
+        let index = select_variant(&binding, r, start)?;
+        read_variant(&binding, index, r, start)
     }
     fn write(&self, w: &mut Writer) {
         let (index, held) = self.held();
@@ -105,13 +99,13 @@ pub trait Choice: BoundChoice + Eq + Sized {
 }
 
 /// The place of the variant that reads the element `start` opened: the first of its name. Where
-/// several variants name an element alike, the one its content fits ([`capture_by_content`]), with
-/// the element captured to read it from.
+/// several variants name an element alike, the one its content fits: the first whose type declares
+/// every child element the input holds, else the first.
 fn select_variant(
     binding: &ChoiceBinding,
     r: &mut Reader<'_>,
     start: &Start,
-) -> Result<(usize, Option<Opaque>), ReadError> {
+) -> Result<usize, ReadError> {
     let first = binding
         .variants
         .iter()
@@ -128,12 +122,21 @@ fn select_variant(
             _ => None,
         })
         .collect();
-    if alike.len() < 2 || alike[0].0 != first {
-        return Ok((first, None));
+    if alike.len() < 2 || alike[0].0 != first || start.empty {
+        return Ok(first);
     }
-    let bindings: Vec<TypeBinding> = alike.iter().map(|(_, binding)| *binding).collect();
-    let (chosen, raw) = capture_by_content(r, start, &bindings)?;
-    Ok((alike[chosen].0, Some(raw)))
+    let mut fits = vec![true; alike.len()];
+    r.ahead(start, |r| {
+        while let Some(child) = r.next_child()? {
+            for (fits, (_, binding)) in fits.iter_mut().zip(&alike) {
+                *fits = *fits && binding.declares_child(&child.uri, &child.local);
+            }
+            r.skip(&child)?;
+        }
+        Ok(())
+    })?;
+    let chosen = fits.iter().position(|fits| *fits).unwrap_or(0);
+    Ok(alike[chosen].0)
 }
 
 /// Reads the element `start` opened as the variant at `index`.
@@ -172,29 +175,11 @@ fn no_variant(binding: &ChoiceBinding, start: &Start) -> ReadError {
     ))
 }
 
-/// Captures an element several variants of a choice name alike, and picks the variant
-/// that reads it: the first of `candidates` whose type declares every child element the
-/// input holds, else the first. The caller reads the captured fragment with a reader
-/// [`Reader::branch`] makes.
-pub fn capture_by_content(
-    r: &mut Reader<'_>,
-    start: &Start,
-    candidates: &[TypeBinding],
-) -> Result<(usize, Opaque), ReadError> {
-    let raw = r.capture(start)?;
-    let children = top_level_children(&raw.xml)?;
-    let chosen = candidates
-        .iter()
-        .position(|b| b.declares_children(&children))
-        .unwrap_or(0);
-    Ok((chosen, raw))
-}
-
 impl Opaque {
     /// The namespace URI and local name of the fragment's root element.
     pub fn root_name(&self) -> Option<(String, String)> {
         let mut r = Reader::new(self.xml.as_bytes());
-        r.root().ok().map(|s| (s.uri, s.local))
+        r.root().ok().map(|s| (s.uri.to_string(), s.local))
     }
 }
 
@@ -331,6 +316,10 @@ pub(crate) fn assemble(
             alternates.push((start, a));
         }
     }
+    alternates.sort_by_key(|(start, _)| *start);
+    let mut alternates = alternates.into_iter().peekable();
+    // The alternate content open now, with how many children are written when it ends.
+    let mut open: Option<(usize, &Alternate)> = None;
     let mut opaque = unknown
         .children
         .iter()
@@ -341,15 +330,13 @@ pub(crate) fn assemble(
         while let Some((_, o)) = opaque.next_if(|(at, _)| *at <= written) {
             w.opaque(o);
         }
-        for (_, a) in alternates.iter().filter(|(at, _)| *at == written) {
+        if let Some((at, a)) = alternates.next_if(|(at, _)| *at == written) {
             open_alternate(w, a);
+            open = Some((at + a.count, a));
         }
         write(w, field, taken[field]);
         taken[field] += 1;
-        for (_, a) in alternates
-            .iter()
-            .filter(|(at, a)| at + a.count == written + 1)
-        {
+        if let Some((_, a)) = open.take_if(|(end, _)| *end == written + 1) {
             close_alternate(w, a);
         }
     }

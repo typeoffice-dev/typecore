@@ -6156,6 +6156,7 @@ version = "0.1.0-preview.10"
 dependencies = [
  "quick-xml 0.42.0",
  "serde_json",
+ "typecore-alloc-count",
  "typecore-ooxml-derive",
 ]
 
@@ -6268,6 +6269,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "typecore-alloc-count",
  "typecore-color",
  "typecore-image",
  "typecore-layout",

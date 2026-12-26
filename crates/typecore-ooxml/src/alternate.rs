@@ -2,44 +2,67 @@
 
 use super::*;
 
-/// One `mc:Choice` or `mc:Fallback` as read.
-#[derive(Debug, Clone)]
-pub struct Branch {
-    pub attrs: Vec<Attr>,
-    pub raw: Opaque,
-    /// An `mc:Choice` whose required namespaces the reader understands.
-    pub understood: bool,
-    /// The namespace URI and local name of each child of an understood branch.
-    pub children: Vec<(String, String)>,
-    /// An `mc:Fallback` rather than an `mc:Choice`.
-    pub fallback: bool,
-    /// For an understood `mc:Choice`, each required prefix [`NAMESPACES`] does not name,
-    /// with the URI the input declares for it.
-    pub namespaces: Vec<(String, String)>,
+/// One branch of an `mc:AlternateContent`, as looked at before any is read.
+struct Branch {
+    /// Whether the reader understands every namespace the `mc:Choice` requires, or the
+    /// branch is the `mc:Fallback`, which requires none.
+    understood: bool,
+    fallback: bool,
+    /// Whether the type reading the alternate content declares every child of an understood
+    /// branch, and there is one.
+    declared: bool,
 }
 
-/// An `mc:AlternateContent` as read: its branches and the whole element.
-#[derive(Debug, Clone)]
-pub struct AlternateRead {
-    pub attrs: Vec<Attr>,
-    pub branches: Vec<Branch>,
-    pub whole: Opaque,
-}
-
-impl AlternateRead {
-    /// The branch markup compatibility selects (ECMA-376 Part 3): the first
-    /// `mc:Choice` whose required namespaces are understood, else the `mc:Fallback`;
-    /// `None` when that branch holds an element `declares` does not accept.
-    pub fn choose(&self, declares: impl Fn(&str, &str) -> bool) -> Option<usize> {
-        let selected = self
-            .branches
-            .iter()
-            .position(|b| b.understood && !b.fallback)
-            .or_else(|| self.branches.iter().position(|b| b.fallback))?;
-        let b = &self.branches[selected];
-        (!b.children.is_empty() && b.children.iter().all(|(u, l)| declares(u, l)))
-            .then_some(selected)
+/// The branch of the `mc:AlternateContent` started by `start` markup compatibility selects
+/// (ECMA-376 Part 3): the first `mc:Choice` whose required namespaces are understood, else the
+/// `mc:Fallback`; `None` when that branch holds nothing or an element `binding` does not
+/// declare. The reader stays at the element's start.
+pub(super) fn choose(
+    r: &mut Reader<'_>,
+    start: &Start,
+    binding: &TypeBinding,
+) -> Result<Option<usize>, ReadError> {
+    if start.empty {
+        return Ok(None);
     }
+    let branches = r.ahead(start, |r| {
+        let mut branches = Vec::new();
+        while let Some(s) = r.next_child()? {
+            let fallback = is_fallback(&s);
+            let understood = fallback || is_choice(&s) && r.understands(&s);
+            let mut declared = false;
+            if understood && !s.empty {
+                let mut others = false;
+                while let Some(child) = r.next_child()? {
+                    declared = true;
+                    others |= !binding.declares_child(&child.uri, &child.local);
+                    r.skip(&child)?;
+                }
+                declared &= !others;
+            } else {
+                r.skip(&s)?;
+            }
+            branches.push(Branch {
+                understood,
+                fallback,
+                declared,
+            });
+        }
+        Ok(branches)
+    })?;
+    let selected = branches
+        .iter()
+        .position(|b| b.understood && !b.fallback)
+        .or_else(|| branches.iter().position(|b| b.fallback));
+    Ok(selected.filter(|&at| branches[at].declared))
+}
+
+fn is_choice(s: &Start) -> bool {
+    *s.uri == *MC && s.local == "Choice"
+}
+
+pub(super) fn is_fallback(s: &Start) -> bool {
+    *s.uri == *MC && s.local == "Fallback"
 }
 
 /// An `mc:AlternateContent` whose chosen branch was read into its parent's fields.
@@ -64,44 +87,6 @@ pub struct Alternate {
     pub chosen_fallback: bool,
 }
 
-impl Alternate {
-    pub fn new(read: &AlternateRead, chosen: usize, at: usize, count: usize) -> Self {
-        Alternate {
-            at,
-            count,
-            attrs: read.attrs.clone(),
-            branches: read
-                .branches
-                .iter()
-                .enumerate()
-                .map(|(i, b)| (i != chosen).then(|| b.raw.clone()))
-                .collect(),
-            chosen_attrs: read.branches[chosen].attrs.clone(),
-            chosen_namespaces: read.branches[chosen].namespaces.clone(),
-            chosen_fallback: read.branches[chosen].fallback,
-        }
-    }
-}
-
-pub(super) fn top_level_children(xml: &str) -> Result<Vec<(String, String)>, ReadError> {
-    let mut r = Reader::new(xml.as_bytes());
-    let root = r.root()?;
-    let mut out = Vec::new();
-    if root.empty {
-        return Ok(out);
-    }
-    loop {
-        match r.next_item()? {
-            Item::End => return Ok(out),
-            Item::Text(_) => {}
-            Item::Start(s) => {
-                out.push((s.uri.clone(), s.local.clone()));
-                r.capture(&s)?;
-            }
-        }
-    }
-}
-
 /// XML the model does not type, kept byte for byte with the namespace declarations
 /// in scope where it was read, so it means the same wherever it is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,36 +95,40 @@ pub struct Opaque {
 }
 
 impl Opaque {
-    pub(super) fn with_scope(raw: &str, scope: &[(String, String)]) -> Self {
+    /// The element `raw` with the declarations `declared` added to its start tag.
+    pub(super) fn declaring(raw: &str, declared: &str) -> Self {
         let name_end = raw[1..]
             .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
             .map_or(raw.len(), |i| i + 1);
-        let tag_end = raw.find('>').unwrap_or(raw.len());
-        let used = used_prefixes(raw);
-        let mut decls = String::new();
-        // In prefix order, so a fragment reads the same whatever order the declarations
-        // in scope were made in (the written root makes them in prefix order).
-        let mut scope: Vec<&(String, String)> = scope.iter().collect();
-        scope.sort();
-        for (p, u) in scope {
-            // Only the prefixes the fragment uses, so a fragment declares the same
-            // namespaces however often it is written and read again.
-            if !p.is_empty() && !used.contains(p.as_str()) {
-                continue;
-            }
-            let attr = if p.is_empty() {
-                "xmlns".to_string()
-            } else {
-                format!("xmlns:{p}")
-            };
-            if !raw[..tag_end].contains(&format!("{attr}=")) {
-                push_attr(&mut decls, &attr, u);
-            }
-        }
         Opaque {
-            xml: format!("{}{}{}", &raw[..name_end], decls, &raw[name_end..]),
+            xml: format!("{}{declared}{}", &raw[..name_end], &raw[name_end..]),
         }
     }
+}
+
+/// The declarations the element `raw` stands on besides those of its own start tag, which
+/// declares `own`: the default namespace's and those of the prefixes it uses, as `bound` has
+/// them. In prefix order, so a fragment reads the same whatever order the declarations in
+/// scope were made in, and only of what it uses, so it declares the same namespaces however
+/// often it is written and read again.
+pub(super) fn declarations<'s>(
+    raw: &str,
+    own: &[Arc<str>],
+    bound: impl Fn(&str) -> Option<&'s Arc<str>>,
+) -> String {
+    let mut out = String::new();
+    for prefix in std::iter::once("").chain(used_prefixes(raw)) {
+        if own.iter().any(|p| **p == *prefix) {
+            continue;
+        }
+        if let Some(uri) = bound(prefix) {
+            match prefix {
+                "" => push_attr(&mut out, "xmlns", uri),
+                _ => push_attr(&mut out, &format!("xmlns:{prefix}"), uri),
+            }
+        }
+    }
+    out
 }
 
 /// The prefixes `xml` uses: before a colon in a name or a qualified value, and in the

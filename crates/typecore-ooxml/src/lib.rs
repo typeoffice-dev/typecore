@@ -9,9 +9,9 @@
 //! read as absent and reported by [`Element::missing_required`], so reading and
 //! writing loses nothing.
 
-use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 
 use quick_xml::events::{BytesStart, Event};
 
@@ -21,6 +21,7 @@ mod extension;
 mod fields;
 mod fragments;
 mod reader;
+mod scopes;
 mod writer;
 
 pub use alternate::*;
@@ -29,6 +30,7 @@ pub use extension::*;
 pub use fields::{Choices, Elements, Fields, Held, Slot, SlotMut, Values};
 pub use fragments::*;
 pub use reader::*;
+pub use scopes::{MAX_DECLARATIONS, MAX_DEPTH, MAX_NESTED};
 pub use writer::*;
 
 mod declarations;

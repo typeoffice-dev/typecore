@@ -33,7 +33,7 @@ fn named(list: &str) -> impl Iterator<Item = &str> {
 
 /// The prefix the attributes `attrs` (qualified name and value, declarations included) bind
 /// to the markup compatibility namespace.
-fn mc_prefix(attrs: &[(String, String)]) -> Option<String> {
+pub fn prefix(attrs: &[(String, String)]) -> Option<String> {
     attrs
         .iter()
         .find_map(|(q, v)| {
@@ -44,12 +44,12 @@ fn mc_prefix(attrs: &[(String, String)]) -> Option<String> {
         .or_else(|| (uri_of("mc") == Some(MC)).then(|| "mc".to_string()))
 }
 
-/// Whether `qname` is a markup compatibility attribute this prop takes.
-pub fn is_attribute(attrs: &[(String, String)], qname: &str) -> bool {
-    let Some((prefix, local)) = qname.split_once(':') else {
-        return false;
-    };
-    mc_prefix(attrs).as_deref() == Some(prefix) && MC_PREFIX_LISTS.contains(&local)
+/// Whether `qname`, on an element that binds `mc` to the markup compatibility namespace
+/// ([`prefix`]), is an attribute this prop takes.
+pub fn is_attribute(mc: Option<&str>, qname: &str) -> bool {
+    qname
+        .split_once(':')
+        .is_some_and(|(prefix, local)| mc == Some(prefix) && MC_PREFIX_LISTS.contains(&local))
 }
 
 /// The prop an element with the attributes `attrs` takes, or `None` when it carries no
@@ -57,8 +57,9 @@ pub fn is_attribute(attrs: &[(String, String)], qname: &str) -> bool {
 pub fn read(attrs: &[(String, String)]) -> Option<Prop> {
     let mut out: BTreeMap<String, Prop> = BTreeMap::new();
     let mut prefixes: BTreeSet<&str> = BTreeSet::new();
+    let mc = prefix(attrs);
     for (qname, value) in attrs {
-        if !is_attribute(attrs, qname) {
+        if !is_attribute(mc.as_deref(), qname) {
             continue;
         }
         let local = qname.split_once(':').map_or(qname.as_str(), |(_, l)| l);
@@ -161,8 +162,9 @@ mod tests {
             o.get("preserveAttributes"),
             Some(&Prop::String("mv:*".into()))
         );
-        assert!(is_attribute(&read_from, "mc:Ignorable"));
-        assert!(!is_attribute(&read_from, "saveSubsetFonts"));
+        let mc = prefix(&read_from);
+        assert!(is_attribute(mc.as_deref(), "mc:Ignorable"));
+        assert!(!is_attribute(mc.as_deref(), "saveSubsetFonts"));
         assert_eq!(
             write(&prop).unwrap(),
             attrs(&[

@@ -11,12 +11,14 @@
 //! takes a number or a boolean when its type has one and the value reads back the same.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt;
+use std::mem;
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use typecore_model::relationship::Relationship;
 use typecore_ooxml::{
-    ChoiceBinding, FieldBinding, FieldKind, TypeBinding, attribute_value, reference_text,
+    ChoiceBinding, FieldBinding, FieldKind, MAX_DEPTH, TypeBinding, attribute_value, reference_text,
 };
 
 use crate::Registry;
@@ -37,6 +39,9 @@ mod xml;
 
 pub use preserved::*;
 use xml::*;
+
+/// The element whose branches are alternatives of markup compatibility.
+const ALTERNATE: &str = "mc:AlternateContent";
 
 /// What one child element became.
 enum Entry {
@@ -70,6 +75,43 @@ fn as_node(component: String, value: Prop) -> Node {
     node
 }
 
+/// The most problems one reading lists; how many more there are is its last line.
+const MAX_PROBLEMS: usize = 1000;
+
+/// Where an element stands: its name, its place among its parent's content and the parent. It
+/// is spelled out only where a problem is told.
+#[derive(Clone, Copy)]
+struct Path<'p> {
+    parent: Option<&'p Path<'p>>,
+    name: &'p str,
+    at: usize,
+}
+
+impl fmt::Display for Path<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.parent {
+            Some(parent) => write!(f, "{parent}/{}[{}]", self.name, self.at),
+            None => f.write_str(self.name),
+        }
+    }
+}
+
+/// An element being read: what its attributes and children became so far.
+struct Reading<'t> {
+    ty: &'t TypeBinding,
+    node: Node,
+    /// Each child element, by the field it fills and the variant it takes.
+    entries: BTreeMap<usize, Vec<(Option<usize>, Entry)>>,
+    /// The children in document order: a child as read, or the next entry of a field, which
+    /// is a child node when its field is written as child nodes.
+    order: Vec<Slot>,
+    /// The fields the branches of alternate content fill.
+    alternated: Vec<usize>,
+    /// The first element from some place on that a field takes, as last looked for: its place
+    /// among the content and its name, or the content's end and none.
+    upcoming: Option<(usize, Option<String>)>,
+}
+
 /// Reads model-written XML back into nodes, collecting what no prop or child can hold.
 pub struct NodeReader<'r> {
     registry: &'r Registry,
@@ -81,6 +123,8 @@ pub struct NodeReader<'r> {
     pub preserved: Vec<PreservedFile>,
     /// The number the next preserved file takes.
     next_preserved: usize,
+    /// How many problems there are past [`MAX_PROBLEMS`].
+    untold: usize,
 }
 
 impl<'r> NodeReader<'r> {
@@ -91,22 +135,95 @@ impl<'r> NodeReader<'r> {
             problems: Vec::new(),
             preserved: Vec::new(),
             next_preserved: 1,
+            untold: 0,
         }
+    }
+
+    fn problem(&mut self, problem: fmt::Arguments<'_>) {
+        if self.problems.len() < MAX_PROBLEMS {
+            self.problems.push(problem.to_string());
+        } else {
+            self.untold += 1;
+        }
+    }
+
+    /// The node the parsed element `e` of type `ty` is written from.
+    fn root(&mut self, ty: &TypeBinding, e: &Element) -> Node {
+        let path = Path {
+            parent: None,
+            name: &e.name,
+            at: 0,
+        };
+        let node = self.node(ty, &e.attrs, &e.content, &path);
+        if self.untold > 0 {
+            self.problems.push(format!("{} more", self.untold));
+        }
+        node
     }
 
     fn component(&self, f: Option<fn() -> TypeBinding>) -> Option<String> {
         f.map(|e| self.registry.component_name(e().ct))
     }
 
-    /// The node an element of type `ty` is written from.
-    fn node(&mut self, ty: &TypeBinding, e: &Element, path: &str) -> Node {
-        let extensions = Some(self.registry.product().extensions);
-        let mut node = Node::new(self.registry.component_name(ty.ct));
-        if let Some(prop) = compatibility::read(&e.attrs) {
-            node.props
+    /// The node an element of type `ty` with `attrs` and `content` is written from.
+    ///
+    /// Reading goes one call deeper for each element inside another, and an element of a deck
+    /// can hold others of its own type to any depth the parts' reader takes: what an element
+    /// is read with is on the heap ([`Reading`]), and each step is a function of its own, so
+    /// that a level takes little of the stack.
+    fn node(
+        &mut self,
+        ty: &TypeBinding,
+        attrs: &[(String, String)],
+        content: &[Content],
+        path: &Path<'_>,
+    ) -> Node {
+        let mut reading = Box::new(Reading {
+            ty,
+            node: Node::new(self.registry.component_name(ty.ct)),
+            entries: BTreeMap::new(),
+            order: Vec::new(),
+            alternated: Vec::new(),
+            upcoming: None,
+        });
+        self.attributes(&mut reading, attrs, path);
+        for at in 0..content.len() {
+            match &content[at] {
+                Content::Text(t) => self.text(&mut reading, t, path),
+                Content::Element(c) => {
+                    let here = Path {
+                        parent: Some(path),
+                        name: &c.name,
+                        at,
+                    };
+                    if c.name == ALTERNATE {
+                        self.alternate(&mut reading, c, &here);
+                    } else {
+                        self.child(&mut reading, content, c, &here);
+                    }
+                }
+            }
+        }
+        self.finish(&mut reading, path)
+    }
+
+    /// Reads the attributes of an element into props.
+    #[inline(never)]
+    fn attributes(
+        &mut self,
+        reading: &mut Reading<'_>,
+        attrs: &[(String, String)],
+        path: &Path<'_>,
+    ) {
+        let ty = reading.ty;
+        if let Some(prop) = compatibility::read(attrs) {
+            reading
+                .node
+                .props
                 .insert(compatibility::MARKUP_COMPATIBILITY.into(), prop);
         }
-        for (qname, raw) in &e.attrs {
+        let mc = compatibility::prefix(attrs);
+        for (qname, raw) in attrs {
             // Namespace declarations, and what the package writer sets from the deck's
             // structure, are no props; the markup compatibility attributes are one.
             if qname.starts_with("xmlns")
@@ -115,7 +232,7 @@ impl<'r> NodeReader<'r> {
                     .product()
                     .package_writer_sets
                     .contains(&(ty.ct, qname.as_str()))
-                || compatibility::is_attribute(&e.attrs, qname)
+                || compatibility::is_attribute(mc.as_deref(), qname)
             {
                 continue;
             }
@@ -124,11 +241,11 @@ impl<'r> NodeReader<'r> {
                 .iter()
                 .find(|f| f.kind == FieldKind::Attribute && f.xml == qname)
             else {
-                self.problems.push(format!("{path}/@{qname}"));
+                self.problem(format_args!("{path}/@{qname}"));
                 continue;
             };
             if qname.starts_with("r:") && self.registry.rel_kind(ty.ct, qname).is_none() {
-                self.problems.push(format!(
+                self.problem(format_args!(
                     "{path}/@{qname}: {}@{qname} is a reference no relationship kind takes",
                     ty.ct
                 ));
@@ -143,95 +260,134 @@ impl<'r> NodeReader<'r> {
                     // A reference to a relationship the part lacks, or one to a file the
                     // package lacks, names nothing a deck can write: it is left out.
                     (None, _) => {
-                        self.problems
-                            .push(format!("{path}/@{qname}: no relationship {raw}"));
+                        self.problem(format_args!("{path}/@{qname}: no relationship {raw}"));
                         continue;
                     }
                 }
             } else {
                 value(f.value, raw)
             };
-            node.props.insert(prop_name(f.field), prop);
+            reading.node.props.insert(prop_name(f.field), prop);
         }
-        let has_text = ty.fields.iter().any(|f| f.kind == FieldKind::Text);
-        // Each child element, by the field it fills and the variant it takes.
-        let mut entries: BTreeMap<usize, Vec<(Option<usize>, Entry)>> = BTreeMap::new();
-        // The children in document order: a child as read, or the next entry of a field,
-        // which is a child node when its field is written as child nodes.
-        let mut order: Vec<Slot> = Vec::new();
-        // The fields the branches of alternate content fill.
-        let mut alternated: Vec<usize> = Vec::new();
-        for (n, content) in e.content.iter().enumerate() {
-            match content {
-                Content::Text(t) if has_text => order.push(Slot::Child(Child::Text(t.clone()))),
-                Content::Text(t) if t.trim().is_empty() => {}
-                Content::Text(_) => self.problems.push(format!("{path}/text()")),
-                Content::Element(c) if c.name == "mc:AlternateContent" => {
-                    let alternate =
-                        self.alternate_content(ty, e, c, &format!("{path}/{}[{n}]", c.name));
-                    // An extension transition in the alternate content PowerPoint saves it
-                    // in reads as the transition prop the writer writes it from.
-                    if let Some((name, prop)) =
-                        (self.registry.product().writing.fold_alternate)(ty, &alternate)
-                    {
-                        node.props.insert(name, prop);
-                        continue;
-                    }
-                    alternated.extend(self.fields_filled(ty, &alternate));
-                    order.push(Slot::Child(Child::from(alternate)));
-                }
-                Content::Element(c) => {
-                    let here = format!("{path}/{}[{n}]", c.name);
-                    let Some((i, variant)) = typed_target(extensions, ty, c) else {
-                        // Kept as written, before the next element a field takes.
-                        let before = e.content[n + 1..].iter().find_map(|next| match next {
-                            Content::Element(x) if typed_target(extensions, ty, x).is_some() => {
-                                Some(x.name.clone())
-                            }
-                            _ => None,
-                        });
-                        let file = format!("preserved/{}.xml", self.next_preserved);
-                        self.next_preserved += 1;
-                        self.preserved.push(PreservedFile {
-                            path: file.clone(),
-                            xml: serialize(c),
-                            parent: ty.ct.to_string(),
-                        });
-                        let mut kept = Node::new(PRESERVED).prop("src", Prop::String(file));
-                        if let Some(before) = before {
-                            kept.props.insert("before".into(), Prop::String(before));
-                        }
-                        order.push(Slot::Child(Child::from(kept)));
-                        continue;
-                    };
-                    let f = &ty.fields[i];
-                    let (element, value_ty, value_attr) = match (variant, f.choice) {
-                        (Some(j), Some(choice)) => {
-                            let v = choice().variants[j];
-                            (v.element(extensions), v.value, v.value_attr)
-                        }
-                        _ => (f.element, f.value, f.value_attr),
-                    };
-                    let entry = match element {
-                        Some(element) => {
-                            let child = self.node(&element(), c, &here);
-                            if child.children.is_empty() {
-                                Entry::Value(as_prop(child))
-                            } else {
-                                Entry::Node(child)
-                            }
-                        }
-                        // `typed_target` let only a readable simple element through.
-                        None => Entry::Value(value(
-                            value_ty,
-                            &c.simple_value(value_attr).unwrap_or_else(|| c.text()),
-                        )),
-                    };
-                    entries.entry(i).or_default().push((variant, entry));
-                    order.push(Slot::Entry(i));
+    }
+
+    /// Reads a text among an element's children.
+    #[inline(never)]
+    fn text(&mut self, reading: &mut Reading<'_>, text: &str, path: &Path<'_>) {
+        if reading.ty.fields.iter().any(|f| f.kind == FieldKind::Text) {
+            let text = Child::Text(text.to_string());
+            reading.order.push(Slot::Child(text));
+        } else if !text.trim().is_empty() {
+            self.problem(format_args!("{path}/text()"));
+        }
+    }
+
+    /// Reads an `mc:AlternateContent` among an element's children.
+    fn alternate(&mut self, reading: &mut Reading<'_>, e: &Element, path: &Path<'_>) {
+        let alternate = self.alternate_content(reading.ty, e, path);
+        // An extension transition in the alternate content PowerPoint saves it in reads as
+        // the transition prop the writer writes it from.
+        let fold = self.registry.product().writing.fold_alternate;
+        if let Some((name, prop)) = fold(reading.ty, &alternate) {
+            reading.node.props.insert(name, prop);
+            return;
+        }
+        let filled = self.fields_filled(reading.ty, &alternate);
+        reading.alternated.extend(filled);
+        reading.order.push(Slot::Child(Child::from(alternate)));
+    }
+
+    /// Reads the element `c`, among an element's `content` at `path`, into the entry of the
+    /// field that takes it.
+    fn child(
+        &mut self,
+        reading: &mut Reading<'_>,
+        content: &[Content],
+        c: &Element,
+        path: &Path<'_>,
+    ) {
+        let extensions = Some(self.registry.product().extensions);
+        let Some((i, variant)) = typed_target(extensions, reading.ty, c) else {
+            self.keep(reading, content, c, path);
+            return;
+        };
+        let f = &reading.ty.fields[i];
+        let (element, value_ty, value_attr) = match (variant, f.choice) {
+            (Some(j), Some(choice)) => {
+                let v = choice().variants[j];
+                (v.element(extensions), v.value, v.value_attr)
+            }
+            _ => (f.element, f.value, f.value_attr),
+        };
+        let entry = match element {
+            Some(element) => {
+                let child = self.node(&element(), &c.attrs, &c.content, path);
+                if child.children.is_empty() {
+                    Entry::Value(as_prop(child))
+                } else {
+                    Entry::Node(child)
                 }
             }
+            // `typed_target` let only a readable simple element through.
+            None => Entry::Value(value(
+                value_ty,
+                &c.simple_value(value_attr).unwrap_or_else(|| c.text()),
+            )),
+        };
+        reading.entries.entry(i).or_default().push((variant, entry));
+        reading.order.push(Slot::Entry(i));
+    }
+
+    /// Keeps the element `c`, among an element's `content` at `path`, as written, before the
+    /// next element a field takes.
+    #[inline(never)]
+    fn keep(
+        &mut self,
+        reading: &mut Reading<'_>,
+        content: &[Content],
+        c: &Element,
+        path: &Path<'_>,
+    ) {
+        let extensions = Some(self.registry.product().extensions);
+        let known = reading.upcoming.take().filter(|(at, _)| *at > path.at);
+        let (at, before) = known.unwrap_or_else(|| {
+            content
+                .iter()
+                .enumerate()
+                .skip(path.at + 1)
+                .find_map(|(at, next)| match next {
+                    Content::Element(x) if typed_target(extensions, reading.ty, x).is_some() => {
+                        Some((at, Some(x.name.clone())))
+                    }
+                    _ => None,
+                })
+                .unwrap_or((content.len(), None))
+        });
+        let file = format!("preserved/{}.xml", self.next_preserved);
+        self.next_preserved += 1;
+        self.preserved.push(PreservedFile {
+            path: file.clone(),
+            xml: serialize(c),
+            parent: reading.ty.ct.to_string(),
+        });
+        let mut kept = Node::new(PRESERVED).prop("src", Prop::String(file));
+        if let Some(before) = &before {
+            kept.props
+                .insert("before".into(), Prop::String(before.clone()));
         }
+        reading.upcoming = Some((at, before));
+        reading.order.push(Slot::Child(Child::from(kept)));
+    }
+
+    /// The node of an element whose attributes and children are read.
+    #[inline(never)]
+    fn finish(&mut self, reading: &mut Reading<'_>, path: &Path<'_>) -> Node {
+        let ty = reading.ty;
+        let mut node = mem::replace(&mut reading.node, Node::new(""));
+        let entries = mem::take(&mut reading.entries);
+        let mut order = mem::take(&mut reading.order);
+        let alternated = mem::take(&mut reading.alternated);
+        let extensions = Some(self.registry.product().extensions);
         let names = prop_names(ty);
         let variant_name = |i: usize, j: usize| {
             names.iter().find_map(|(n, t)| match t {
@@ -283,13 +439,13 @@ impl<'r> NodeReader<'r> {
                     });
                     match (places.back(), element) {
                         (Some(Some(_)), _) => {}
-                        (_, Some(_)) => self.problems.push(format!(
+                        (_, Some(_)) => self.problem(format_args!(
                             "{path}/{}: an element no child node writes, among child nodes",
                             variant
                                 .and_then(|j| f.choice.map(|c| c().variants[j].xml))
                                 .unwrap_or(f.xml)
                         )),
-                        (_, None) => self.problems.push(format!(
+                        (_, None) => self.problem(format_args!(
                             "{path}/{}: a simple value among child nodes",
                             f.xml
                         )),
@@ -370,7 +526,7 @@ impl<'r> NodeReader<'r> {
         node: &Node,
         placed: &BTreeMap<usize, VecDeque<Option<Child>>>,
         order: &mut Vec<Slot>,
-        path: &str,
+        path: &Path<'_>,
     ) {
         let has_node = |i: &usize| placed.get(i).is_some_and(|p| p.iter().any(Option::is_some));
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
@@ -397,7 +553,7 @@ impl<'r> NodeReader<'r> {
                     .position(|s| matches!(s, Slot::Entry(j) if fields.contains(j) && *j > i))
                     .unwrap_or(order.len());
                 order.insert(at, Slot::Child(Child::from(Node::new(component.clone()))));
-                self.problems.push(format!(
+                self.problem(format_args!(
                     "{path}/{}: left out of the source, written empty so the {component} \
                      beside it keeps its place",
                     f.xml
@@ -434,18 +590,12 @@ impl<'r> NodeReader<'r> {
 }
 
 impl NodeReader<'_> {
-    /// `mc:AlternateContent` inside an element `parent` of type `ty`: a `Choice` node for
-    /// each `mc:Choice`, with its `requires`, and a `Fallback` node for `mc:Fallback`, each
-    /// holding the props and children of `ty`'s fields its branch writes.
-    fn alternate_content(
-        &mut self,
-        ty: &TypeBinding,
-        parent: &Element,
-        e: &Element,
-        path: &str,
-    ) -> Node {
+    /// The `mc:AlternateContent` `e` inside an element of type `ty`: a `Choice` node for each
+    /// `mc:Choice`, with its `requires`, and a `Fallback` node for `mc:Fallback`, each holding
+    /// the props and children of `ty`'s fields its branch writes.
+    fn alternate_content(&mut self, ty: &TypeBinding, e: &Element, path: &Path<'_>) -> Node {
         let mut out = Node::new(ALTERNATE_CONTENT);
-        for (n, content) in e.content.iter().enumerate() {
+        for (at, content) in e.content.iter().enumerate() {
             let Content::Element(branch) = content else {
                 continue;
             };
@@ -464,17 +614,17 @@ impl NodeReader<'_> {
                 }
                 "mc:Fallback" => Node::new(FALLBACK),
                 other => {
-                    self.problems.push(format!("{path}/{other}"));
+                    self.problem(format_args!("{path}/{other}"));
                     continue;
                 }
             };
-            // A branch holds elements of the parent's fields.
-            let body = Element {
-                name: parent.name.clone(),
-                attrs: Vec::new(),
-                content: branch.content.clone(),
+            // A branch holds elements of the fields of the element around.
+            let here = Path {
+                parent: Some(path),
+                name: &branch.name,
+                at,
             };
-            let inner = self.node(ty, &body, &format!("{path}/{}[{n}]", branch.name));
+            let inner = self.node(ty, &[], &branch.content, &here);
             node.props.extend(inner.props);
             node.children = inner.children;
             out.children.push(Child::from(node));

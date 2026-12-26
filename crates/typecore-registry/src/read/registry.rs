@@ -21,7 +21,7 @@ impl Registry {
             .ok_or_else(|| format!("the model has no type {ct}"))?;
         let root = parse(xml)?;
         let mut reader = NodeReader::new(self, rels);
-        let node = reader.node(&ty, &root, &root.name);
+        let node = reader.root(&ty, &root);
         reader.problems.extend(
             reader
                 .preserved
@@ -46,7 +46,7 @@ impl Registry {
         let root = parse(xml)?;
         let mut reader = NodeReader::new(self, rels);
         reader.next_preserved = first;
-        let node = reader.node(&ty, &root, &root.name);
+        let node = reader.root(&ty, &root);
         Ok(PreservingRead {
             node,
             problems: reader.problems,

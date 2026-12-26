@@ -119,7 +119,7 @@ fn a_prefix_only_an_ignorable_list_names_stays_declared() {
     let mut r = Reader::new(xml.as_bytes());
     let root = r.root().unwrap();
     assert!(
-        root.attrs.iter().all(|a| a.uri != XMLNS),
+        root.attrs.iter().all(|a| *a.uri != *XMLNS),
         "{:?}",
         root.attrs
     );
