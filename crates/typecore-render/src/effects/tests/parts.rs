@@ -139,7 +139,7 @@ fn faced(own: Option<EffectList>) -> Vec<Item> {
     effects
         .apply_in_scene(
             body,
-            &frame(300.0, 200.0, 0.0),
+            &Extent::from(&frame(300.0, 200.0, 0.0)),
             None,
             &mut out,
             &mut notes,
@@ -205,7 +205,14 @@ fn an_element_without_a_face_has_a_background_of_what_its_words_cast() {
         };
         let f = frame(300.0, 200.0, 0.0);
         effects
-            .apply_in_scene(body, &f, None, &mut out, &mut Notes::new(), None)
+            .apply_in_scene(
+                body,
+                &Extent::from(&f),
+                None,
+                &mut out,
+                &mut Notes::new(),
+                None,
+            )
             .expect("drawn")
     };
     assert_eq!(keys(&words(None)), ["box#p0", "box#p1"]);
