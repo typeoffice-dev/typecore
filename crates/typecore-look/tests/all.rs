@@ -23,6 +23,7 @@ mod menu_size;
 mod menu_toggle;
 mod pace;
 mod pane_sizes;
+mod panes;
 mod scroll_thumb;
 mod status_ends;
 mod themes;

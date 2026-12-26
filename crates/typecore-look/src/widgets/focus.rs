@@ -4,7 +4,7 @@
 //! The ring is drawn once a frame, after the screen, around the focused widget's rectangle: in
 //! the accent colour, as wide as the text field's ring and outside the widget, so a screen
 //! that composes widgets draws nothing for it. It is shown after the keyboard moved the focus
-//! (Tab, the arrow keys) and hidden after a press, unless 「키보드 포커스 항상 표시」 is on;
+//! (Tab, F6, the arrow keys) and hidden after a press, unless 「키보드 포커스 항상 표시」 is on;
 //! then a press on a widget that takes the focus gives it the focus too, and the ring shows
 //! there.
 
@@ -27,12 +27,19 @@ pub fn focus_shown(ctx: &Context, always: bool) -> bool {
 /// Draws the focus ring around the widget holding the focus, after the frame's widgets; with
 /// `always`, a press on a widget that takes the focus gives it the focus first.
 pub fn focus_ring(ctx: &Context, always: bool) {
+    focus_ring_except(ctx, always, &[]);
+}
+
+/// [`focus_ring`], with no ring around the widgets `own`, which show themselves that they hold
+/// the keyboard (a page edited, by its caret and its selection).
+pub fn focus_ring_except(ctx: &Context, always: bool, own: &[Id]) {
     let (keyed, pressed) = ctx.input(|i| {
         let keyed = i.events.iter().any(|e| {
             matches!(
                 e,
                 Event::Key {
                     key: Key::Tab
+                        | Key::F6
                         | Key::ArrowUp
                         | Key::ArrowDown
                         | Key::ArrowLeft
@@ -58,7 +65,7 @@ pub fn focus_ring(ctx: &Context, always: bool) {
     if !focus_shown(ctx, always) {
         return;
     }
-    let Some(focused) = ctx.memory(|m| m.focused()) else {
+    let Some(focused) = ctx.memory(|m| m.focused()).filter(|id| !own.contains(id)) else {
         return;
     };
     let Some(response) = ctx.read_response(focused) else {

@@ -54,7 +54,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "focus_ring",
-        parts: &["focus_shown"],
+        parts: &["focus_shown", "focus_ring_except"],
         mockup: "the focus outline (template.html, .nav-find:focus: 2px accent outline)",
     },
     CatalogueEntry {
@@ -310,7 +310,7 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
     },
     CatalogueEntry {
         widget: "WindowLayout",
-        parts: &["Surface", "Edge"],
+        parts: &["Surface", "Edge", "Panes", "PaneStep", "stands_for_pane"],
         mockup: "vwWin (parts/70-viewer.js: .win, .body, .center)",
     },
     CatalogueEntry {
