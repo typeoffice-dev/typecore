@@ -1204,7 +1204,7 @@ fn key_cards_snapshot() {
     finish(&mut h, "key_cards");
 }
 
-/// The SlideGlance logo, as the viewer embeds it.
+/// The logo, as the viewer embeds it.
 const LOGO: &str = include_str!("../assets/slideglance-icon.svg");
 
 #[test]
@@ -3000,7 +3000,10 @@ fn about_card_snapshot() {
             ];
             let logo = Logo::new(
                 MARK_SVG,
-                l10n.text(keys::ABOUT_LOGO_NAME),
+                l10n.text_with(
+                    keys::ABOUT_LOGO_NAME,
+                    &Args::new().text("name", "TypeSlides Viewer"),
+                ),
                 tokens::about::LOGO,
             );
             AboutCard::new(logo, "TypeSlides Viewer", version, facts).show(ui, |ui| {
