@@ -210,3 +210,46 @@ fn the_streams_of_a_jpeg_tiff_are_counted_together_before_one_is_read() {
         })
     );
 }
+
+/// How many pictures of `format` and `bytes`, 2 by 2 pixels as they are placed, a page opens.
+fn opened(format: ImageFormat, bytes: Vec<u8>) -> u64 {
+    let image = ImageData {
+        format,
+        bytes: Arc::from(bytes),
+        width: 2,
+        height: 2,
+    };
+    let mut work = PictureWork::default();
+    let opened = (0..100_000).take_while(|_| work.open(&image).is_some());
+    opened.count() as u64
+}
+
+#[test]
+fn a_page_is_charged_what_is_read_inside_its_pictures() {
+    let page = 8 * MAX_READ_PIXELS;
+    // As many as a page may have, for a file that is what it states.
+    let small = stating((2, 2), &[(2, 2)], 2, false);
+    assert_eq!(opened(ImageFormat::Gif, small), 100_000);
+    let frame = stating((2, 2), &[(20_000, 20_000)], 0, false);
+    assert_eq!(opened(ImageFormat::Gif, frame), page / (20_000 * 20_000));
+    // Two rows of one tile of a hundred million bytes, grey and a palette's indices.
+    for photometric in [1, 3] {
+        let tiles = tiled((2, 2), (100_000_000, 16), 1, photometric);
+        let opened = opened(ImageFormat::Tiff, tiles);
+        assert!(opened >= 80 && opened <= page / 50_000_000, "{opened}");
+    }
+    // A file that is refused before it is read takes no more than it states.
+    let refused = stating((2, 2), &[(65_535, 65_535)], 0, false);
+    assert_eq!(opened(ImageFormat::Gif, refused), 100_000);
+}
+
+#[test]
+fn the_streams_of_a_jpeg_tiff_hold_a_few_times_the_pixels_of_its_tiles() {
+    let plan = reduce::plan(2, 2, MAX_PIXELS).expect("a plan");
+    assert_eq!(tiff_jpeg::most_pixels(plan, 16, 16), 4 * 256);
+    assert_eq!(tiff_jpeg::most_pixels(plan, 2, 1), 4 * 4);
+    assert_eq!(
+        tiff_jpeg::most_pixels(plan, u32::MAX, u32::MAX),
+        MAX_READ_PIXELS
+    );
+}

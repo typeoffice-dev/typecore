@@ -250,6 +250,18 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
     decode_within(image, MAX_PIXELS)
 }
 
+/// The pixels reading `image` goes through, by the headers of its file: those it states, or those
+/// of the frame, the strips or the tiles inside it, which state their size apart from it.
+pub(crate) fn read_pixels(image: &ImageData) -> u64 {
+    let stated = u64::from(image.width) * u64::from(image.height);
+    let inside = match image.format {
+        ImageFormat::Gif => from_gif::read_pixels(&image.bytes),
+        ImageFormat::Tiff => from_tiff::read_pixels(&image.bytes),
+        _ => None,
+    };
+    inside.map_or(stated, |inside| inside.max(stated))
+}
+
 /// The pixels of `image`, reduced to at most `budget` pixels (at most
 /// [`MAX_PIXELS`]; a larger budget is taken as [`MAX_PIXELS`]): halved, each
 /// side rounded up, as many times as it takes to fit.

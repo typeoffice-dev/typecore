@@ -61,6 +61,15 @@ impl Place {
     }
 }
 
+/// The pixels of the first frame of `bytes`, which reading the picture goes through; `None` for a
+/// file that is refused before.
+pub(crate) fn read_pixels(bytes: &[u8]) -> Option<u64> {
+    let mut decoder = DecodeOptions::new().read_info(bytes).ok()?;
+    let place = Place::of(decoder.next_frame_info().ok()??);
+    place.check(MAX_READ_PIXELS).ok()?;
+    Some(place.pixels())
+}
+
 pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     let mut options = DecodeOptions::new();
     options.set_color_output(ColorOutput::RGBA);

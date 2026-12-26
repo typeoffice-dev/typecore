@@ -289,7 +289,7 @@ impl<'l> Reader<'l> {
             width: size.0 as u32,
             height: size.1 as u32,
         };
-        let most = self.work.open(encoded.width, encoded.height);
+        let most = self.work.open(&encoded);
         let Some(pixels) = most.and_then(|most| decode_within(&encoded, most).ok()) else {
             self.lose(SvgLoss::UnreadPicture);
             return Ok(None);

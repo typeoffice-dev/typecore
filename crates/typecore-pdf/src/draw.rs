@@ -108,7 +108,7 @@ impl<'w, 'f> Walk<'w, 'f> {
         *self
             .opened
             .entry(key)
-            .or_insert_with(|| work.open(image.width, image.height).is_some())
+            .or_insert_with(|| work.open(image).is_some())
     }
 
     /// The SVG picture `image` as a display list, read on first use, its

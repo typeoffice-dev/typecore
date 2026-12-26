@@ -23,7 +23,7 @@ pub(crate) fn data_url(image: &ImageData, work: &mut PictureWork) -> Result<Stri
     let (media, encoded);
     let decoded = match image.format {
         ImageFormat::Bmp | ImageFormat::Tiff | ImageFormat::Webp => work
-            .open(image.width, image.height)
+            .open(image)
             .and_then(|most| decode_within(image, most).ok()),
         _ => None,
     };

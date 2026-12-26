@@ -33,9 +33,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use roxmltree::Document;
-use typecore_draw::{DisplayList, Item};
-use usvg::{ImageHrefResolver, Options, Tree, fontdb};
+use typecore_draw::{DisplayList, ImageFormat, Item};
+use usvg::{ImageHrefResolver, ImageKind, Options, Tree, fontdb};
 
+use crate::corrections::file_format;
 use crate::{ImageError, PictureWork};
 use bounds::Budget;
 pub(crate) use bounds::STEPS;
@@ -164,19 +165,7 @@ pub fn read_svg_within(
     // bytes a `data:` URL carries are read.
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
     options.image_href_resolver.resolve_data = Box::new(|mime, data, options| {
-        let raster = matches!(
-            mime,
-            "image/jpg" | "image/jpeg" | "image/png" | "image/gif" | "image/webp"
-        );
-        // An embedded document is held to what this one leaves of the budget. A picture of a
-        // type left out is no document and is taken by its first bytes.
-        match std::str::from_utf8(&data) {
-            Ok(text) if !raster => budget
-                .read(text, |_| known(mime, data.clone(), options))
-                .ok()
-                .flatten(),
-            _ => known(mime, data, options),
-        }
+        embedded(mime, &data, &budget, || known(mime, data.clone(), options))
     });
     let text = std::str::from_utf8(bytes)
         .map_err(|_| ImageError::Malformed("SVG: the document is not UTF-8".into()))?;
@@ -202,6 +191,32 @@ pub fn with_document<R>(
     Budget::new(STEPS)
         .read(text, then)
         .map_err(|e| ImageError::Malformed(format!("SVG: {e}")))
+}
+
+/// What `known`, the reader of `usvg`, makes of the picture `data` that a `data:` URL carries as
+/// `mime`. A document is read when `budget` has the steps for it left. Bytes that are no text are
+/// a raster picture, by their type or their signature, or nothing: `usvg` would unpack a
+/// compressed document and read it past the budget.
+fn embedded(
+    mime: &str,
+    data: &[u8],
+    budget: &Budget,
+    known: impl FnOnce() -> Option<ImageKind>,
+) -> Option<ImageKind> {
+    let typed = matches!(
+        mime,
+        "image/jpg" | "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+    );
+    match std::str::from_utf8(data) {
+        _ if typed => known(),
+        Ok(text) => budget.read(text, |_| known()).ok().flatten(),
+        Err(_) => match file_format(data) {
+            Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Gif | ImageFormat::Webp) => {
+                known()
+            }
+            _ => None,
+        },
+    }
 }
 
 /// The document `doc`, within its bounds, as a display list.

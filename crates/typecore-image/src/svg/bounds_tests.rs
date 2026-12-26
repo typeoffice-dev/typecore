@@ -306,6 +306,41 @@ fn an_embedded_document_is_held_to_what_is_left() {
     assert_eq!(nested(bounds::MAX_DEPTH - 3), 1);
 }
 
+/// `<svg width="9" height="9"><rect width="9" height="9"/></svg>`, of its namespace, as gzip packs
+/// it.
+const PACKED: [u8; 91] = [
+    31, 139, 8, 0, 0, 0, 0, 0, 0, 255, 179, 41, 46, 75, 87, 168, 200, 205, 201, 43, 182, 85, 202,
+    40, 41, 41, 176, 210, 215, 47, 47, 47, 215, 43, 55, 214, 203, 47, 74, 215, 55, 50, 48, 48, 208,
+    7, 170, 80, 82, 40, 207, 76, 41, 201, 176, 85, 178, 84, 82, 200, 72, 205, 76, 207, 40, 1, 49,
+    237, 108, 138, 82, 147, 75, 176, 74, 233, 219, 217, 128, 244, 217, 1, 0, 35, 60, 147, 248, 95,
+    0, 0, 0,
+];
+
+#[test]
+fn a_compressed_document_is_never_handed_on() {
+    let handed_on = |mime: &str, data: &[u8]| {
+        let mut asked = false;
+        let kind = embedded(mime, data, &Budget::new(bounds::STEPS), || {
+            asked = true;
+            None
+        });
+        assert!(kind.is_none());
+        asked
+    };
+    for mime in ["image/svg+xml", "text/plain", "image/svg"] {
+        assert!(!handed_on(mime, &PACKED), "{mime}");
+        let url = data_url(mime, &PACKED);
+        let image = format!(r#"{RECT}<image width="9" height="9" href="{url}"/>"#);
+        assert_eq!(paths(&image), 1, "{mime}");
+    }
+    assert!(handed_on("text/plain", b"\x89PNG\r\n\x1a\n"));
+    assert!(handed_on("image/webp", b"RIFF\xff\0\0\0WEBP"));
+    assert!(handed_on(
+        "image/svg+xml",
+        format!("{HEAD}{RECT}</svg>").as_bytes()
+    ));
+}
+
 #[test]
 fn what_a_filter_computes_at_each_pixel_is_bounded() {
     let filtered = |primitives: &str| {

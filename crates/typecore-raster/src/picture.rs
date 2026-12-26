@@ -198,7 +198,7 @@ impl Painter<'_> {
         }
         // The page's amount is taken before the caller's cache is asked, so that a page drawn
         // again leaves out what it left out before.
-        let Some(most) = self.work.open(image.width, image.height) else {
+        let Some(most) = self.work.open(image) else {
             let error = ImageError::TooLarge {
                 width: image.width,
                 height: image.height,

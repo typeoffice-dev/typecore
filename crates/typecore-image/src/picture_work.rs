@@ -10,10 +10,13 @@
 //! The amount stands with the backends and not with the page's other amounts, because a picture is
 //! decoded when a page is drawn, after its display list is made.
 
-use crate::svg::{STEPS, SvgPicture};
-use crate::{MAX_PIXELS, MAX_READ_PIXELS};
+use typecore_draw::ImageData;
 
-/// The most input pixels the pictures of a page state together: 341 pictures of [`MAX_PIXELS`].
+use crate::svg::{STEPS, SvgPicture};
+use crate::{MAX_PIXELS, MAX_READ_PIXELS, read_pixels};
+
+/// The most input pixels the pictures of a page are read from together: 341 pictures of
+/// [`MAX_PIXELS`].
 const READ: u64 = 8 * MAX_READ_PIXELS;
 
 /// The most pixels they decode to together, 768 MiB of them.
@@ -71,12 +74,17 @@ impl PictureWork {
         }
     }
 
-    /// Takes the reading of a picture of `width` by `height` pixels, and gives the most pixels it
-    /// may decode to: [`MAX_PIXELS`] while the page has room. `None`, with nothing taken, when
-    /// the page has not that many pixels left to read; `None` as well when it holds no more.
-    pub fn open(&mut self, width: u32, height: u32) -> Option<u64> {
-        let read = OPENING + u64::from(width) * u64::from(height);
-        self.read = self.read.checked_sub(read)?;
+    /// Takes the reading of `image`, and gives the most pixels it may decode to: [`MAX_PIXELS`]
+    /// while the page has room. `None`, with nothing taken, when the page has not as many pixels
+    /// left to read as the picture states, or as the frame, the strips or the tiles inside it do;
+    /// `None` as well when it holds no more.
+    pub fn open(&mut self, image: &ImageData) -> Option<u64> {
+        self.take(read_pixels(image))
+    }
+
+    /// Takes the reading of a picture that goes through `pixels`.
+    fn take(&mut self, pixels: u64) -> Option<u64> {
+        self.read = self.read.checked_sub(OPENING.saturating_add(pixels))?;
         let most = (self.held / SHARE).min(MAX_PIXELS);
         (most >= LEAST).then_some(most)
     }
@@ -123,7 +131,7 @@ mod tests {
         let stated = u64::from(width) * u64::from(height);
         let mut out = [0; 3];
         for _ in 0..count {
-            let Some(most) = work.open(width, height) else {
+            let Some(most) = work.take(stated) else {
                 out[2] += 1;
                 continue;
             };
@@ -157,7 +165,7 @@ mod tests {
             read: 3 * OPENING,
             ..PictureWork::default()
         };
-        assert_eq!(work.open(4_096, 3_072), None);
-        assert_eq!(work.open(64, 64), Some(MAX_PIXELS));
+        assert_eq!(work.take(4_096 * 3_072), None);
+        assert_eq!(work.take(64 * 64), Some(MAX_PIXELS));
     }
 }

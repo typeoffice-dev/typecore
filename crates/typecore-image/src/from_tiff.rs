@@ -148,16 +148,35 @@ pub(crate) fn limits(plan: Plan) -> Limits {
 fn chunk_size<R: Read + Seek>(decoder: &Decoder<R>, plan: Plan) -> (u32, u32) {
     let (width, height) = decoder.chunk_dimensions();
     match decoder.get_chunk_type() {
-        ChunkType::Strip => (plan.width, height),
+        ChunkType::Strip => (plan.width, height.min(plan.height)),
         ChunkType::Tile => (width, height),
     }
 }
 
+/// The pixels of four bytes that unpacking the strips or tiles of `bytes` goes through, or that
+/// their JPEG streams may hold; `None` for a file that is refused before.
+pub(crate) fn read_pixels(bytes: &[u8]) -> Option<u64> {
+    let mut decoder = Decoder::new(Cursor::new(bytes)).ok()?;
+    let (width, height) = decoder.dimensions().ok()?;
+    let plan = reduce::plan(width, height, MAX_PIXELS).ok()?;
+    if decoder.find_tag_unsigned::<u16>(Tag::Compression).ok()? == Some(tiff_jpeg::JPEG) {
+        let (chunk_w, chunk_h) = chunk_size(&decoder, plan);
+        return Some(tiff_jpeg::most_pixels(plan, chunk_w, chunk_h));
+    }
+    let unpacked = unpacked(&mut decoder, plan).ok()?;
+    (unpacked.whole <= MAX_UNPACKED).then_some(unpacked.whole / 4)
+}
+
+/// What a picture's strips or tiles unpack to, in bytes.
+struct Unpacked {
+    /// One row of a strip or tile.
+    row: u64,
+    /// All of them, with [`CHUNK_OVERHEAD`] for each.
+    whole: u64,
+}
+
 /// Refuses a picture whose strips or tiles unpack to more than [`MAX_UNPACKED`] bytes together,
-/// or to more in one row than the decoder may hold. The decoder unpacks each of the picture's
-/// rows over the whole width of the tiles it crosses and over every sample a pixel states, and
-/// drops what lies past the picture and what is not drawn. A tile states its width, and a pixel
-/// its samples, apart from the picture's size, and many tiles can name the same packed bytes.
+/// or to more in one row than the decoder may hold.
 ///
 /// # Errors
 ///
@@ -167,6 +186,23 @@ pub(crate) fn check_unpacked<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     plan: Plan,
 ) -> Result<(), ImageError> {
+    let unpacked = unpacked(decoder, plan)?;
+    let most_in_a_row = limits(plan).decoding_buffer_size as u64;
+    if unpacked.row > most_in_a_row || unpacked.whole > MAX_UNPACKED {
+        return Err(ImageError::TooLarge {
+            width: plan.width,
+            height: plan.height,
+        });
+    }
+    Ok(())
+}
+
+/// What the strips or tiles of the image `decoder` stands at unpack to. The decoder unpacks each
+/// of the picture's rows over the whole width of the tiles it crosses and over every sample a
+/// pixel states, and drops what lies past the picture and what is not drawn. A tile states its
+/// width, and a pixel its samples, apart from the picture's size, and many tiles can name the
+/// same packed bytes.
+fn unpacked<R: Read + Seek>(decoder: &mut Decoder<R>, plan: Plan) -> Result<Unpacked, ImageError> {
     let mut number = |tag| decoder.find_tag_unsigned::<u16>(tag).map_err(malformed);
     let samples = number(Tag::SamplesPerPixel)?.unwrap_or(1);
     let planar = number(Tag::PlanarConfiguration)? == Some(PLANAR);
@@ -186,14 +222,10 @@ pub(crate) fn check_unpacked<R: Read + Seek>(
         .and_then(|bytes| bytes.checked_add(down * CHUNK_OVERHEAD))
         .and_then(|bytes| bytes.checked_mul(across))
         .and_then(|bytes| bytes.checked_mul(u64::from(planes)));
-    let most_in_a_row = limits(plan).decoding_buffer_size as u64;
-    if row > most_in_a_row || whole.is_none_or(|n| n > MAX_UNPACKED) {
-        return Err(ImageError::TooLarge {
-            width: plan.width,
-            height: plan.height,
-        });
-    }
-    Ok(())
+    Ok(Unpacked {
+        row,
+        whole: whole.unwrap_or(u64::MAX),
+    })
 }
 
 /// The samples of one row of strips or tiles, each plane's rows after the

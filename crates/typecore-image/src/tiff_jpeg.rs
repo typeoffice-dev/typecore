@@ -16,7 +16,8 @@
 //! is refused. A stream states its own size beside its strip's or tile's, and
 //! many strips or tiles can name the same stream, so the bytes and the pixels
 //! of a picture's streams are bounded together, those past the picture among
-//! them, each by [`crate::MAX_READ_PIXELS`].
+//! them, the bytes by [`crate::MAX_READ_PIXELS`] and the pixels by a few times
+//! those of the strips or tiles ([`most_pixels`]).
 
 use std::io::Cursor;
 
@@ -49,6 +50,22 @@ const MAX_STREAM_BYTES: u64 = MAX_READ_PIXELS;
 /// What a stream takes besides its bytes, counted with them: its decoder's tables are made anew
 /// for each, so a picture in tiles of a few pixels is bounded by their number.
 const STREAM_OVERHEAD: u64 = 4 * 1024;
+
+/// How many times the pixels of its strips or tiles a picture's streams may hold: a stream that
+/// is larger than its strip or tile is cut to it.
+const PADDED: u64 = 4;
+
+/// The most pixels the streams of the picture of `plan` hold together, stored in strips or tiles
+/// of `chunk_w` by `chunk_h`.
+pub(crate) fn most_pixels(plan: Plan, chunk_w: u32, chunk_h: u32) -> u64 {
+    let covered = |side: u32, chunk: u32| {
+        u64::from(side.div_ceil(chunk.max(1))).saturating_mul(u64::from(chunk))
+    };
+    covered(plan.width, chunk_w)
+        .saturating_mul(covered(plan.height, chunk_h))
+        .saturating_mul(PADDED)
+        .min(MAX_READ_PIXELS)
+}
 
 pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
     decode_within(bytes, plan, MAX_READ_PIXELS)
@@ -111,6 +128,7 @@ fn decode_within(bytes: &[u8], plan: Plan, mut left: u64) -> Result<Pixels, Imag
                 .map_err(malformed)?,
         ),
     };
+    left = left.min(most_pixels(plan, chunk_w, chunk_h));
     if chunk_w == 0 || chunk_h == 0 {
         return Err(ImageError::Malformed(String::from(
             "an empty strip or tile",
