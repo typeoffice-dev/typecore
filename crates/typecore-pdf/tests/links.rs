@@ -145,8 +145,11 @@ fn a_move_to_a_named_place_goes_to_the_page_holding_it() {
 }
 
 #[test]
-fn a_linked_run_is_an_annotation_over_its_glyphs() {
+fn a_linked_run_is_an_annotation_as_tall_as_its_line() {
     let face = dejavu();
+    let em = 20.0 / f64::from(face.units_per_em());
+    let above = f64::from(face.ascender()) * em * 0.75;
+    let below = f64::from(face.descender()) * em * 0.75;
     let mut list = slide(Vec::new());
     let mut word = run(&mut list, &face, "Link", 20.0, Point::new(100.0, 100.0));
     word.link = Some(Link::Url("mailto:someone@example.com".to_owned()));
@@ -156,11 +159,16 @@ fn a_linked_run_is_an_annotation_over_its_glyphs() {
     let annots = objects_with(&objects, "/Subtype /Link");
     assert_eq!(annots.len(), 1);
     let r = numbers_after(&annots[0].dict, "Rect");
-    // The glyphs stand on the baseline at 100 px (330 pt from the foot).
+    // The word starts at 100 px (75 pt), and its baseline is 100 px down (330 pt from the foot).
+    let wanted = [75.0, 330.0 + below, 330.0 + above];
     assert!(
-        r[0] >= 75.0 && r[1] >= 329.0 && r[3] <= 405.0 - 60.0,
-        "{r:?}"
+        [r[0], r[1], r[3]]
+            .iter()
+            .zip(wanted)
+            .all(|(got, want)| (got - want).abs() < 0.1),
+        "{r:?}, not {wanted:?}"
     );
+    assert!(r[2] > r[0], "{r:?}");
 }
 
 #[test]
