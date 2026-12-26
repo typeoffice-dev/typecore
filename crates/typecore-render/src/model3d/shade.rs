@@ -230,8 +230,9 @@ mod tests {
             radiance: V3::new(1.0, 1.0, 1.0),
             size: 0.0,
         };
-        // What the surface sends back over its highlight, for each part of its colour.
-        let diffuse = |metallic: f64, f0: f64| {
+        let h = (towards + v).normalized().expect("a direction");
+        // What the surface sends back over the highlight of its reflectance, for each part of its colour.
+        let diffuse = |metallic: f64, reflectance: f64| {
             let s = Surface {
                 base: V3::new(0.5, 0.5, 0.5),
                 metallic,
@@ -239,12 +240,12 @@ mod tests {
                 occlusion: 1.0,
                 emissive: V3::ZERO,
             };
-            let h = (towards + v).normalized().expect("a direction");
-            let highlight = f0 * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
+            let highlight = reflectance * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
             let out = radiance(&s, V3::ZERO, n, v, &[light], V3::ZERO, &OFFICE);
             (out.x / n.dot(towards) - highlight) * PI / 0.5
         };
-        let (metal, plain) = (diffuse(1.0, 0.5), diffuse(0.0, DIELECTRIC_F0));
+        let risen = DIELECTRIC_F0 + (1.0 - DIELECTRIC_F0) * grazes(towards.dot(h));
+        let (metal, plain) = (diffuse(1.0, 0.5), diffuse(0.0, risen));
         assert!((metal - 1.0).abs() < 1e-9, "{metal}");
         assert!(plain < 0.9, "{plain}");
     }
@@ -369,7 +370,7 @@ mod tests {
     }
 
     /// PowerPoint 16.114's pictures of spheres lit from behind (`model3d`, `rows-directional-turns`):
-    /// every surface nears a mirror where the light grazes it, so its lit rim is bright.
+    /// what is not metal nears a mirror where the light grazes it, so its lit rim is bright.
     #[test]
     fn a_light_from_behind_brightens_the_rim_as_powerpoints_does() {
         let missed = misses_turned(
