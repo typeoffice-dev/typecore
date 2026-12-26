@@ -210,3 +210,5 @@ calendar
 number_symbol
 text_grammar_settings
 box_multiple
+bookmark_add
+bookmark_off
