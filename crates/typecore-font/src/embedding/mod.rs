@@ -376,7 +376,7 @@ pub fn is_italic(data: &[u8], index: u32) -> bool {
 /// Face `index` of `data` as a standalone sfnt: the file itself when it is not a collection.
 fn face_sfnt(data: &[u8], index: u32) -> Option<Vec<u8>> {
     if ttc::is_ttc(data) {
-        ttc::extract_ttc_faces(data).into_iter().nth(index as usize)
+        ttc::extract_ttc_face(data, index)
     } else if index == 0 {
         Some(data.to_vec())
     } else {

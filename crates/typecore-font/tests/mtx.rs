@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use ttf_parser::{Face, GlyphId, OutlineBuilder};
 use typecore_font::FontFace;
-use typecore_font::embedded::embedded_face_bytes;
+use typecore_font::embedded::{embedded_face_bytes, embedded_face_bytes_counted};
 use typecore_font::mtx;
 
 fn sample() -> Vec<u8> {
@@ -247,4 +247,24 @@ fn a_container_that_is_not_microtype_express_is_refused() {
     let part = compressed_part();
     let p = payload(&part);
     assert!(mtx::decode(&p[..p.len() / 2]).is_err());
+}
+
+/// The last block of the part is broken: what the blocks before it decoded to was done.
+#[test]
+fn a_part_that_does_not_decode_counts_what_was_done_for_it() {
+    let read = |part: &[u8]| {
+        let mut work = 0;
+        let font = embedded_face_bytes_counted(part, "ppt/fonts/font1.fntdata", &mut work);
+        (font.map(|font| font.len() as u64).ok(), work)
+    };
+    let mut part = compressed_part();
+    let (length, whole) = read(&part);
+    let length = length.expect("the part decodes");
+    // The part, the font written and at least as much decoded for it.
+    assert!(whole > part.len() as u64 + length);
+    let end = part.len();
+    part[end - 4..].fill(0xFF);
+    let (font, broken) = read(&part);
+    assert_eq!(font, None);
+    assert!(broken > part.len() as u64 && broken < whole);
 }

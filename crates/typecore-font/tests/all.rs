@@ -8,6 +8,7 @@ mod east_asian_slot;
 mod embedded_faces;
 mod embedding;
 mod hosted_faces;
+mod hostile_fonts;
 mod installed_faces;
 mod inter_correction;
 mod lazy_faces;

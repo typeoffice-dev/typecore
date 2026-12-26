@@ -13,7 +13,9 @@ use super::index::{parse_index, Index};
 use super::{calc_subroutine_bias, conv_subroutine_index, Builder, CFFError};
 use crate::parser::{NumFrom, Stream, TryNumFrom};
 use crate::var_store::*;
-use crate::{GlyphId, NormalizedCoordinate, OutlineBuilder, Rect, RectF};
+use crate::{
+    take_steps, GlyphId, NormalizedCoordinate, OutlineBuilder, Rect, RectF, OUTLINE_STEPS,
+};
 
 // https://docs.microsoft.com/en-us/typography/opentype/spec/cff2#7-top-dict-data
 // 'Operators in DICT may be preceded by up to a maximum of 513 operands.'
@@ -203,6 +205,8 @@ struct CharStringParserContext<'a> {
     had_vsindex: bool,
     had_blend: bool,
     stems_len: u32,
+    // What is left of the steps the glyph is outlined within.
+    steps: &'a mut u32,
 }
 
 impl CharStringParserContext<'_> {
@@ -234,6 +238,7 @@ fn parse_char_string(
     metadata: &Table,
     coordinates: &[NormalizedCoordinate],
     builder: &mut dyn OutlineBuilder,
+    steps: &mut u32,
 ) -> Result<Rect, CFFError> {
     let mut ctx = CharStringParserContext {
         metadata,
@@ -242,6 +247,7 @@ fn parse_char_string(
         had_vsindex: false,
         had_blend: false,
         stems_len: 0,
+        steps,
     };
 
     // Load scalars at default index.
@@ -287,6 +293,7 @@ fn _parse_char_string(
 ) -> Result<(), CFFError> {
     let mut s = Stream::new(char_string);
     while !s.at_end() {
+        take_steps(ctx.steps, 1).ok_or(CFFError::OutlineLimitReached)?;
         let op = s.read::<u8>().ok_or(CFFError::ReadOutOfBounds)?;
         match op {
             0 | 2 | 9 | 11 | 13 | 14 | 17 => {
@@ -542,6 +549,12 @@ impl<'a> Table<'a> {
         Some(metadata)
     }
 
+    /// Returns the number of charstrings the table holds.
+    #[inline]
+    pub fn number_of_glyphs(&self) -> u32 {
+        self.char_strings.len()
+    }
+
     /// Outlines a glyph.
     pub fn outline(
         &self,
@@ -549,11 +562,23 @@ impl<'a> Table<'a> {
         glyph_id: GlyphId,
         builder: &mut dyn OutlineBuilder,
     ) -> Result<Rect, CFFError> {
+        let mut steps = OUTLINE_STEPS;
+        self.outline_within(coordinates, glyph_id, builder, &mut steps)
+    }
+
+    /// Outlines a glyph within `steps`, from which one is taken for each operator and operand.
+    pub fn outline_within(
+        &self,
+        coordinates: &[NormalizedCoordinate],
+        glyph_id: GlyphId,
+        builder: &mut dyn OutlineBuilder,
+        steps: &mut u32,
+    ) -> Result<Rect, CFFError> {
         let data = self
             .char_strings
             .get(u32::from(glyph_id.0))
             .ok_or(CFFError::NoGlyph)?;
-        parse_char_string(data, self, coordinates, builder)
+        parse_char_string(data, self, coordinates, builder, steps)
     }
 }
 

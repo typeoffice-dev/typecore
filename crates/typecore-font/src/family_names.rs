@@ -12,8 +12,7 @@
 
 use ttf_parser::{Face, PlatformId, Tag};
 
-use crate::name_table::name_record_text;
-use crate::opentype::preferred_family_name;
+use crate::opentype::{preferred_family_name, texts_of};
 
 /// One family as a picker lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,19 +71,8 @@ pub fn face_family_names(data: &[u8], index: u32) -> Option<FamilyNames> {
         aliases: Vec::new(),
         symbol: is_symbol(&face),
     };
-    let names = face.names();
-    for i in 0..names.len() {
-        let Some(record) = names.get(i) else { continue };
-        if record.name_id != 1 && record.name_id != 16 {
-            continue;
-        }
-        let Some(text) = name_record_text(&record) else {
-            continue;
-        };
-        let text = text.trim();
-        if !text.is_empty() {
-            family.push_alias(text.to_owned());
-        }
+    for text in texts_of(&face, &[1, 16]) {
+        family.push_alias(text);
     }
     Some(family)
 }

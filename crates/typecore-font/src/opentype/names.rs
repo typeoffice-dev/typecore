@@ -1,30 +1,49 @@
 //! Family names read from a face's name table.
 
+use std::collections::HashSet;
+
+use ttf_parser::name::Name;
+
 use super::*;
+
+/// The most records of the names asked for that are read of one face, and the longest of
+/// them in bytes. The records share their text, so a table can hold 65,535 names of 64 KiB
+/// in 1 MiB. Of 712 font files of a Mac with Office the most is 71 family names, the longest
+/// 88 bytes.
+const NAMES: usize = 256;
+const NAME_BYTES: usize = 512;
+
+/// The records of `face` whose id is one of `ids`, each with its text as it stands, in the
+/// order of the table.
+fn names_of<'a>(face: &Face<'a>, ids: &'static [u16]) -> impl Iterator<Item = (Name<'a>, String)> {
+    face.names()
+        .into_iter()
+        .filter(|record| ids.contains(&record.name_id) && record.name.len() <= NAME_BYTES)
+        .take(NAMES)
+        .filter_map(|record| Some((record, name_record_text(&record)?)))
+}
+
+/// The texts of [`names_of`], trimmed, none of them empty.
+pub(crate) fn texts_of(face: &Face<'_>, ids: &'static [u16]) -> impl Iterator<Item = String> {
+    names_of(face, ids)
+        .map(|(_, text)| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// `names`, each once, where it is first met.
+fn each_once(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut met = HashSet::new();
+    names
+        .into_iter()
+        .filter(|name| met.insert(name.clone()))
+        .collect()
+}
 
 /// The family-bearing names `face` carries, as
 /// [`FontFace::all_family_names`] answers them.
 pub(super) fn family_names_of(face: &Face<'_>) -> Vec<String> {
-    let names = face.names();
-    let mut out: Vec<String> = Vec::new();
-    for i in 0..names.len() {
-        let Some(rec) = names.get(i) else { continue };
-        // Family-bearing IDs only - skip subfamily / version / etc.
-        if !matches!(rec.name_id, 1 | 4 | 6 | 16 | 21) {
-            continue;
-        }
-        let Some(s) = name_record_text(&rec) else {
-            continue;
-        };
-        let s = s.trim();
-        if s.is_empty() {
-            continue;
-        }
-        if !out.iter().any(|x| x == s) {
-            out.push(s.to_string());
-        }
-    }
-    out
+    // Family-bearing IDs only - skip subfamily / version / etc.
+    each_once(texts_of(face, &[1, 4, 6, 16, 21]))
 }
 
 /// Every name `face` is registered under, as
@@ -67,27 +86,10 @@ impl FontFace {
     #[must_use]
     pub fn bare_family_names(&self) -> Vec<String> {
         let face = self.header_face();
-        let names = face.names();
-        let collect = |id: u16| -> Vec<String> {
-            let mut out: Vec<String> = Vec::new();
-            for i in 0..names.len() {
-                let Some(rec) = names.get(i) else { continue };
-                if rec.name_id != id {
-                    continue;
-                }
-                let Some(text) = name_record_text(&rec) else {
-                    continue;
-                };
-                let text = text.trim();
-                if !text.is_empty() && !out.iter().any(|held| held == text) {
-                    out.push(text.to_string());
-                }
-            }
-            out
-        };
-        let typographic = collect(16);
+        let collect = |ids| each_once(texts_of(&face, ids));
+        let typographic = collect(&[16]);
         if typographic.is_empty() {
-            collect(1)
+            collect(&[1])
         } else {
             typographic
         }
@@ -138,20 +140,12 @@ pub fn face_fs_types(data: &[u8]) -> Vec<u16> {
 /// The preferred family of `face`: `name` id 16 over id 1, Windows
 /// English over Mac English over any other record of the same id.
 pub(crate) fn preferred_family_name(face: &Face<'_>) -> Option<String> {
-    let names = face.names();
     // Preferred family (id 16) wins when available; otherwise plain
     // family (id 1). Walk records in order, prefer Windows English
     // (platform 3, language 0x0409), fall back to Mac English
     // (platform 1, language 0).
     let mut best: Option<(u8, String)> = None;
-    for i in 0..names.len() {
-        let Some(rec) = names.get(i) else { continue };
-        if rec.name_id != 16 && rec.name_id != 1 {
-            continue;
-        }
-        let Some(text) = name_record_text(&rec) else {
-            continue;
-        };
+    for (rec, text) in names_of(face, &[16, 1]) {
         // Score: prefer name_id 16 (preferred family) over 1; within the
         // same id, prefer Windows English (platform 3, language 0x0409)
         // over Mac English. Higher score wins.
@@ -180,17 +174,10 @@ pub(crate) fn preferred_family_name(face: &Face<'_>) -> Option<String> {
 /// was freed at once and left the process's footprint that much larger.
 #[must_use]
 pub fn all_face_family_names(data: &[u8]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
     let face_count = ttf_parser::fonts_in_collection(data).unwrap_or(1);
-    for idx in 0..face_count {
-        let Ok(face) = Face::parse(data, idx) else {
-            continue;
-        };
-        for n in registered_names_of(&face) {
-            if !out.iter().any(|x| x == &n) {
-                out.push(n);
-            }
-        }
-    }
-    out
+    each_once(
+        (0..face_count)
+            .filter_map(|index| Face::parse(data, index).ok())
+            .flat_map(|face| registered_names_of(&face)),
+    )
 }

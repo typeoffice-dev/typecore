@@ -1,20 +1,10 @@
 //! TrueType Collection (TTC) byte-level helpers.
 //!
-//! Mirrors. A TTC bundles
-//! multiple TTF / OTF faces sharing some tables; opentype.js cannot
-//! parse them directly so the spec extracts each face into a
-//! standalone TTF buffer before handing it to `opentype.parse`.
-//!
-//! Rust's `ttf-parser` crate handles TTC natively via the `face_index`
-//! parameter on [`crate::FontFace::from_bytes`], so explicit extraction
-//! is rarely needed for measurement / shaping. We still provide
-//! [`extract_ttc_faces`] for two reasons:
-//!
-//! 1. Embedding a single face into SVG output (path-mode rendering)
-//!    requires standalone TTF bytes - the renderer can't ship a TTC
-//!    inside an `<svg>`.
-//! 2. Caching individual faces to disk by-name (so different runtime
-//!    invocations don't re-extract every time).
+//! A TTC bundles multiple TTF / OTF faces sharing some tables.
+//! `ttf-parser` reads one natively via the `face_index` parameter on
+//! [`crate::FontFace::from_bytes`], so measuring and shaping need no
+//! extraction; embedding one face in a document needs its standalone
+//! bytes, which [`extract_ttc_face`] gives.
 //!
 //! [`parse_font_data`] is the convenience entry point: takes raw bytes
 //! from a PPTX `ppt/fonts/font*.fntdata` blob and returns one or more
@@ -23,6 +13,7 @@
 use std::sync::Arc;
 
 use crate::opentype::{FontError, FontFace};
+use crate::sfnt::TABLES_TOGETHER;
 
 /// `b"ttcf"` - TTC magic number written at offset 0.
 const TTC_TAG: [u8; 4] = *b"ttcf";
@@ -33,7 +24,8 @@ pub fn is_ttc(data: &[u8]) -> bool {
     data.len() >= 4 && data[..4] == TTC_TAG
 }
 
-/// Number of faces in `data` if it is a valid TTC, else `None`.
+/// Number of faces in `data` if it is a valid TTC, else `None`: the
+/// faces that are read, of which `ttf-parser` takes the first 1024.
 ///
 /// Validates the TTC has at least the 12-byte header and the per-face
 /// offset table, but does not validate each face's table records.
@@ -47,46 +39,22 @@ pub fn ttc_face_count(data: &[u8]) -> Option<u32> {
     if data.len() < header_end {
         return None;
     }
-    Some(num_fonts)
+    ttf_parser::fonts_in_collection(data)
 }
 
-/// Extracts every face in `data` as a standalone TTF/OTF byte vector.
+/// Face `index` of the collection `data` as a standalone TTF/OTF byte vector.
 ///
-/// Returns an empty vector when `data` is not a TTC, has zero faces, or
-/// its header is truncated. Individual faces with corrupt table-record
-/// offsets are skipped; the rest are still extracted, so one bad face
-/// in a collection does not lose the others.
+/// `None` when `data` is not a TTC, has no such face, or the face's table
+/// records do not fit it. One face is written at a time: the faces of a
+/// collection share their tables, so all of them together are many times
+/// the file.
 #[must_use]
-pub fn extract_ttc_faces(data: &[u8]) -> Vec<Vec<u8>> {
-    let Some(num_fonts) = ttc_face_count(data) else {
-        return Vec::new();
-    };
-    if num_fonts == 0 {
-        return Vec::new();
+pub fn extract_ttc_face(data: &[u8], index: u32) -> Option<Vec<u8>> {
+    if index >= ttc_face_count(data)? {
+        return None;
     }
-    let mut out = Vec::with_capacity(num_fonts as usize);
-    for i in 0..num_fonts {
-        let Some(font_offset) = read_u32(data, 12 + (i as usize) * 4) else {
-            continue;
-        };
-        if let Some(extracted) = extract_single_face(data, font_offset as usize) {
-            out.push(extracted);
-        }
-    }
-    out
-}
-
-/// Extracts the first face in a TTC (the most common need - rendering
-/// and measurement only ever use one variant of a CJK pan-language TTC,
-/// and keeping only that face avoids holding every face in memory).
-#[must_use]
-pub fn extract_first_ttc_face(data: &[u8]) -> Option<Vec<u8>> {
-    let mut faces = extract_ttc_faces(data);
-    if faces.is_empty() {
-        None
-    } else {
-        Some(faces.swap_remove(0))
-    }
+    let font_offset = read_u32(data, 12 + (index as usize) * 4)?;
+    extract_single_face(data, font_offset as usize)
 }
 
 /// Parses `data` as either TTF or TTC.
@@ -95,7 +63,7 @@ pub fn extract_first_ttc_face(data: &[u8]) -> Option<Vec<u8>> {
 /// On a TTC: returns one [`FontFace`] per contained face that
 /// `ttf-parser` accepts.
 ///
-/// Unlike [`extract_ttc_faces`] which produces raw bytes, this calls
+/// Unlike [`extract_ttc_face`] which produces raw bytes, this calls
 /// [`FontFace::from_bytes`] with the TTC's natively-parsed bytes,
 /// using the `face_index` parameter - no re-extraction needed for
 /// pure metric / shaping work.
@@ -171,6 +139,9 @@ fn extract_single_face(data: &[u8], font_offset: usize) -> Option<Vec<u8>> {
     let mut data_size = 0usize;
     for table in &tables {
         data_size = data_size.checked_add(align4(table.length))?;
+    }
+    if data_size > data.len().saturating_mul(TABLES_TOGETHER) {
+        return None;
     }
     let total = header_size.checked_add(data_size)?;
 

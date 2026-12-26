@@ -27,6 +27,7 @@ pub enum CFFError {
     MissingEndChar,
     DataAfterEndChar,
     NestingLimitReached,
+    OutlineLimitReached,
     ArgumentsStackLimitReached,
     InvalidArgumentsStackLength,
     BboxOverflow,

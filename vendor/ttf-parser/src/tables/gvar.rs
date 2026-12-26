@@ -12,7 +12,7 @@ use core::convert::TryFrom;
 use core::num::NonZeroU16;
 
 use crate::parser::{LazyArray16, Offset, Offset16, Offset32, Stream, F2DOT14};
-use crate::{glyf, PhantomPoints, PointF};
+use crate::{glyf, take_steps, PhantomPoints, PointF, OUTLINE_STEPS};
 use crate::{GlyphId, NormalizedCoordinate, OutlineBuilder, Rect, RectF, Transform};
 
 /// 'The TrueType rasterizer dynamically generates 'phantom' points for each glyph
@@ -1743,7 +1743,9 @@ impl<'a> Table<'a> {
         glyph_id: GlyphId,
         builder: &mut dyn OutlineBuilder,
     ) -> Option<Rect> {
-        let mut b = glyf::Builder::new(Transform::default(), RectF::new(), builder);
+        let mut steps = OUTLINE_STEPS;
+        let mut b =
+            glyf::Builder::new(Transform::default(), RectF::new(), &mut steps, builder);
         let glyph_data = glyf_table.get(glyph_id)?;
         outline_var_impl(
             glyf_table,
@@ -1801,6 +1803,9 @@ fn outline_var_impl(
         return None;
     }
 
+    // The glyph itself, then its points.
+    take_steps(builder.steps, 1)?;
+
     let mut s = Stream::new(data);
     let number_of_contours = s.read::<i16>()?;
 
@@ -1823,6 +1828,14 @@ fn outline_var_impl(
         let all_glyph_points = glyph_points.clone();
         let points_len = glyph_points.points_left;
         gvar_table.parse_variation_data(glyph_id, coordinates, points_len, &mut tuples)?;
+
+        // A point without a delta of its own goes through the points after it, in every tuple.
+        let points = u64::from(points_len);
+        let inferred = points * points * tuples.as_mut_slice().len() as u64 / 512;
+        take_steps(
+            builder.steps,
+            u32::try_from(points + inferred).unwrap_or(u32::MAX),
+        )?;
 
         while let Some(point) = glyph_points.next() {
             let p = tuples.apply(all_glyph_points.clone(), glyph_points.clone(), point)?;
@@ -1858,7 +1871,8 @@ fn outline_var_impl(
 
             transform = Transform::combine(transform, component.transform);
 
-            let mut b = glyf::Builder::new(transform, builder.bbox, builder.builder);
+            let mut b =
+                glyf::Builder::new(transform, builder.bbox, builder.steps, builder.builder);
             if let Some(glyph_data) = glyf_table.get(component.glyph_id) {
                 outline_var_impl(
                     glyf_table,

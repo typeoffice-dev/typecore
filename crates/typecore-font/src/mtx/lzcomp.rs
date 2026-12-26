@@ -3,9 +3,9 @@
 //! distance, each read through its own adaptive Huffman tree, over a history that
 //! starts with a fixed preload; optionally run-length coded on top.
 
-use super::MtxError;
 use super::ahuff::Ahuff;
 use super::bits::BitReader;
+use super::{MtxError, TOO_LONG};
 
 /// The bytes before the data every copy may reach back into.
 const PRELOAD_SIZE: usize = 2 * 32 * 96 + 4 * 256;
@@ -33,70 +33,116 @@ fn preload() -> Vec<u8> {
     out
 }
 
-/// The bytes the LZCOMP stream `data` encodes.
+/// The bytes the LZCOMP stream `data` encodes, `most` of them at the most. `made` grows by every
+/// byte decoded on the way, those of a length that was tried and did not hold among them.
 ///
 /// The stream stores its decoded length in 24 bits, and an encoder writes a longer one
 /// wrapped. The field is tried first, then each length it may have wrapped from up to a
 /// generous bound, and the first whose decoding ends with the block is taken: a wrong
 /// length sizes the distance symbols wrongly and derails the trees within bytes.
-pub(super) fn decode(data: &[u8]) -> Result<Vec<u8>, MtxError> {
+pub(super) fn decode(data: &[u8], most: usize, made: &mut u64) -> Result<Vec<u8>, MtxError> {
     let mut bits = BitReader::new(data);
     let run_length = bits.bit()?;
     let field = bits.value(24)? as usize;
-    let first_error = match decode_with_length(data, field) {
-        Ok(out) => return finish(out, run_length),
+    if field > most {
+        return Err(TOO_LONG);
+    }
+    let first_error = match decode_with_length(data, field, field, made) {
+        Ok(out) => return finish(out, run_length, most, made),
         // Running out of bits before the length is reached is the same disagreement.
         Err(MtxError::Truncated) => LENGTH_MISMATCH,
         Err(e) => e,
     };
-    let bound = 32 * data.len();
+    let bound = data.len().saturating_mul(32).min(most);
     let mut out_len = field + LENGTH_WRAP;
     while out_len <= bound {
-        if let Ok(out) = decode_with_length(data, out_len) {
-            return finish(out, run_length);
+        // The lengths that size the distance symbols alike read the stream alike, so one
+        // decoding answers for all of them.
+        let mut last = out_len;
+        while last + LENGTH_WRAP <= bound && dist_ranges(last + LENGTH_WRAP) == dist_ranges(last) {
+            last += LENGTH_WRAP;
         }
-        out_len += LENGTH_WRAP;
+        if let Ok(out) = decode_with_length(data, out_len, last, made) {
+            return finish(out, run_length, most, made);
+        }
+        out_len = last + LENGTH_WRAP;
     }
     Err(first_error)
 }
 
-fn finish(out: Vec<u8>, run_length: bool) -> Result<Vec<u8>, MtxError> {
-    if run_length {
-        expand_runs(&out)
-    } else {
-        Ok(out)
+fn finish(
+    out: Vec<u8>,
+    run_length: bool,
+    most: usize,
+    made: &mut u64,
+) -> Result<Vec<u8>, MtxError> {
+    if !run_length {
+        return Ok(out);
     }
+    let mut expanded = Vec::with_capacity(out.len());
+    let whole = expand_runs(&out, most, &mut expanded);
+    *made += expanded.len() as u64;
+    whole.map(|()| expanded)
 }
 
-/// The bytes the LZCOMP stream `data` encodes when it decodes to `out_len` bytes,
-/// refused unless the stream ends in the block's last byte.
-fn decode_with_length(data: &[u8], out_len: usize) -> Result<Vec<u8>, MtxError> {
+/// As many three-bit distance symbols as the longest distance in `out_len` bytes needs.
+fn dist_ranges(out_len: usize) -> usize {
+    let mut ranges = 1;
+    while (1usize << (DIST_WIDTH as usize * ranges)) < out_len {
+        ranges += 1;
+    }
+    ranges
+}
+
+/// The bytes the LZCOMP stream `data` encodes when it decodes to `first` bytes, or to as many
+/// more as the length field wraps at, once or more, up to `last`: the first of these the
+/// stream ends in the block's last byte at. `first` and `last` size the distance symbols
+/// alike. `made` grows by the bytes decoded, whether the stream ends there or not.
+fn decode_with_length(
+    data: &[u8],
+    first: usize,
+    last: usize,
+    made: &mut u64,
+) -> Result<Vec<u8>, MtxError> {
+    let mut history = preload();
+    // A wrong candidate length is refused long before it is reached.
+    history.reserve(first.min(data.len().saturating_mul(8)));
+    let whole = extend(&mut history, data, first, last);
+    *made += (history.len() - PRELOAD_SIZE) as u64;
+    whole.map(|()| history.split_off(PRELOAD_SIZE))
+}
+
+/// The preload in `history` extended by the bytes [`decode_with_length`] looks for.
+fn extend(history: &mut Vec<u8>, data: &[u8], first: usize, last: usize) -> Result<(), MtxError> {
     let mut bits = BitReader::new(data);
     // The run-length flag and the length field.
     bits.value(25)?;
     let mut dist_tree = Ahuff::new(1 << DIST_WIDTH);
     let mut len_tree = Ahuff::new(1 << LEN_WIDTH);
-    // As many three-bit distance symbols as the longest distance in the data needs.
-    let mut dist_ranges: usize = 1;
-    while (1usize << (DIST_WIDTH as usize * dist_ranges)) < out_len {
-        dist_ranges += 1;
-    }
+    let dist_ranges = dist_ranges(first);
     let dup2 = 256 + (1usize << LEN_WIDTH) * dist_ranges;
     let (dup4, dup6) = (dup2 + 1, dup2 + 2);
     let mut sym_tree = Ahuff::new(dup6 + 1);
 
-    let mut history = preload();
-    // A wrong candidate length is refused long before it is reached.
-    history.reserve(out_len.min(8 * data.len()));
-    let end = PRELOAD_SIZE + out_len;
-    while history.len() < end {
+    let mut end = PRELOAD_SIZE + first;
+    let last = PRELOAD_SIZE + last;
+    loop {
+        if history.len() == end {
+            if bits.at_last_byte() {
+                return Ok(());
+            }
+            if end == last {
+                return Err(LENGTH_MISMATCH);
+            }
+            end += LENGTH_WRAP;
+        }
         let symbol = usize::from(sym_tree.read_symbol(&mut bits)?);
         let back = |n: usize, history: &[u8]| history.get(history.len() - n).copied();
         let byte = match symbol {
             s if s < 256 => Some(s as u8),
-            s if s == dup2 => back(2, &history),
-            s if s == dup4 => back(4, &history),
-            s if s == dup6 => back(6, &history),
+            s if s == dup2 => back(2, history),
+            s if s == dup4 => back(4, history),
+            s if s == dup6 => back(6, history),
             _ => None,
         };
         if let Some(byte) = byte {
@@ -119,18 +165,17 @@ fn decode_with_length(data: &[u8], out_len: usize) -> Result<Vec<u8>, MtxError> 
         let start = (history.len() + 1)
             .checked_sub(distance + length)
             .ok_or(MtxError::Malformed("copy reaches before the preload"))?;
-        if history.len() + length > end {
-            return Err(MtxError::Malformed("copy runs past the data"));
+        while history.len() + length > end {
+            if end == last {
+                return Err(MtxError::Malformed("copy runs past the data"));
+            }
+            end += LENGTH_WRAP;
         }
         for j in 0..length {
             let byte = history[start + j];
             history.push(byte);
         }
     }
-    if !bits.at_last_byte() {
-        return Err(LENGTH_MISMATCH);
-    }
-    Ok(history.split_off(PRELOAD_SIZE))
 }
 
 /// A copy item's length, read from its first symbol and as many more as it continues
@@ -158,15 +203,18 @@ fn decode_length(
     Ok((value + 2, ranges))
 }
 
-/// Undoes the run-length coding: the first byte names the escape; an escape followed by
-/// zero is the escape byte itself, followed by a count, that many of the byte after it.
-fn expand_runs(data: &[u8]) -> Result<Vec<u8>, MtxError> {
+/// Undoes the run-length coding of `data` into `out`: the first byte names the escape; an escape
+/// followed by zero is the escape byte itself, followed by a count, that many of the byte after
+/// it. More than `most` bytes are refused.
+fn expand_runs(data: &[u8], most: usize, out: &mut Vec<u8>) -> Result<(), MtxError> {
     let (&escape, rest) = data
         .split_first()
         .ok_or(MtxError::Malformed("run-length data"))?;
-    let mut out = Vec::with_capacity(rest.len());
     let mut bytes = rest.iter().copied();
     while let Some(byte) = bytes.next() {
+        if out.len() > most {
+            return Err(TOO_LONG);
+        }
         if byte != escape {
             out.push(byte);
             continue;
@@ -179,12 +227,29 @@ fn expand_runs(data: &[u8]) -> Result<Vec<u8>, MtxError> {
             }
         }
     }
-    Ok(out)
+    if out.len() > most {
+        return Err(TOO_LONG);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LENGTH_MISMATCH, PRELOAD_SIZE, decode, decode_with_length, preload};
+    use super::super::{FONT_BYTES, MtxError};
+    use super::{LENGTH_MISMATCH, LENGTH_WRAP, PRELOAD_SIZE, TOO_LONG, preload};
+
+    fn decode(block: &[u8], most: usize) -> Result<Vec<u8>, MtxError> {
+        super::decode(block, most, &mut 0)
+    }
+
+    fn decode_with_length(block: &[u8], first: usize, last: usize) -> Result<Vec<u8>, MtxError> {
+        super::decode_with_length(block, first, last, &mut 0)
+    }
+
+    fn expand_runs(data: &[u8], most: usize) -> Result<Vec<u8>, MtxError> {
+        let mut out = Vec::new();
+        super::expand_runs(data, most, &mut out).map(|()| out)
+    }
 
     /// What the 24-bit length field holds at most, plus one: a longer decoded length is
     /// stored wrapped at this. Written here rather than read from the decoder so a change
@@ -218,7 +283,7 @@ mod tests {
     #[test]
     fn the_stored_length_decodes_to_the_end_of_the_block() {
         let block = sample_block();
-        let out = decode(&block).unwrap();
+        let out = decode(&block, FONT_BYTES).unwrap();
         assert_eq!(out.len(), length_field(&block) as usize);
     }
 
@@ -227,14 +292,27 @@ mod tests {
         let mut block = sample_block();
         let field = length_field(&block);
         set_length_field(&mut block, field + 1);
-        assert_eq!(decode(&block), Err(LENGTH_MISMATCH));
+        assert_eq!(decode(&block, FONT_BYTES), Err(LENGTH_MISMATCH));
     }
 
     #[test]
     fn a_stream_that_ends_before_its_block_is_refused() {
         let mut block = sample_block();
         block.push(0);
-        assert_eq!(decode(&block), Err(LENGTH_MISMATCH));
+        assert_eq!(decode(&block, FONT_BYTES), Err(LENGTH_MISMATCH));
+    }
+
+    #[test]
+    fn the_bytes_of_a_block_that_is_refused_are_counted() {
+        let mut block = sample_block();
+        let length = u64::from(length_field(&block));
+        let mut made = 0;
+        super::decode(&block, FONT_BYTES, &mut made).unwrap();
+        assert_eq!(made, length);
+        // It decodes to its length and does not end there.
+        block.push(0);
+        assert!(super::decode(&block, FONT_BYTES, &mut made).is_err());
+        assert_eq!(made, 2 * length);
     }
 
     /// The adaptive Huffman tree of the sample code (`AHUFF`), written again for encoding:
@@ -469,10 +547,10 @@ mod tests {
             block.len(),
         );
         assert!(
-            decode_with_length(&block, field as usize).is_err(),
+            decode_with_length(&block, field as usize, field as usize).is_err(),
             "the stored length alone is not the block's length"
         );
-        let out = decode(&block).expect("the wrapped length is found");
+        let out = decode(&block, FONT_BYTES).expect("the wrapped length is found");
         assert!(
             out == expected,
             "{} bytes decoded, {} expected",
@@ -494,5 +572,39 @@ mod tests {
     #[test]
     fn a_length_wrapped_twice_is_recovered() {
         assert_recovered(2, 1_200_000, false);
+    }
+
+    /// The lengths past the first wrap size the distance symbols alike, so one decoding is
+    /// asked at each of them: it ends at the second where the block does.
+    #[test]
+    fn one_decoding_answers_for_every_length_a_field_may_have_wrapped_from() {
+        let field = 1000;
+        for wraps in [1, 2] {
+            let (block, expected) = wrapped_block(field, wraps, 1000, false);
+            let first = field as usize + LENGTH_WRAP;
+            let out = decode_with_length(&block, first, first + 2 * LENGTH_WRAP);
+            assert!(out == Ok(expected), "wrapped {wraps} times");
+        }
+    }
+
+    /// The few hundred bytes of the block state 16 MiB; the font they stand in has room for
+    /// less.
+    #[test]
+    fn a_block_longer_than_its_font_may_be_is_refused() {
+        let (block, expected) = wrapped_block(1000, 1, 600_000, false);
+        assert!(decode(&block, expected.len() - 1).is_err());
+        let (block, expected) = wrapped_block(100_000, 0, 10, false);
+        assert!(block.len() < 1000);
+        assert_eq!(decode(&block, expected.len() - 1), Err(TOO_LONG));
+        assert_eq!(decode(&block, expected.len()), Ok(expected));
+    }
+
+    #[test]
+    fn runs_longer_than_the_font_may_be_are_refused() {
+        // The escape byte, then runs of 200 zeros in three bytes each.
+        let mut data = vec![255];
+        data.extend([255, 200, 0].repeat(1000));
+        assert_eq!(expand_runs(&data, 200_000), Ok(vec![0; 200_000]));
+        assert_eq!(expand_runs(&data, 199_999), Err(TOO_LONG));
     }
 }

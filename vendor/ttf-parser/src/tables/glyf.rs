@@ -4,10 +4,14 @@
 use core::num::NonZeroU16;
 
 use crate::parser::{LazyArray16, NumFrom, Stream, F2DOT14};
-use crate::{loca, GlyphId, OutlineBuilder, Rect, RectF, Transform};
+use crate::{
+    loca, take_steps, GlyphId, OutlineBuilder, Rect, RectF, Transform, OUTLINE_STEPS,
+};
 
 pub(crate) struct Builder<'a> {
     pub builder: &'a mut dyn OutlineBuilder,
+    /// What is left of the steps the glyph is outlined within.
+    pub steps: &'a mut u32,
     pub transform: Transform,
     is_default_ts: bool, // `bool` is faster than `Option` or `is_default`.
     // We have to always calculate the bbox, because `gvar` doesn't store one
@@ -20,9 +24,15 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     #[inline]
-    pub fn new(transform: Transform, bbox: RectF, builder: &'a mut dyn OutlineBuilder) -> Self {
+    pub fn new(
+        transform: Transform,
+        bbox: RectF,
+        steps: &'a mut u32,
+        builder: &'a mut dyn OutlineBuilder,
+    ) -> Self {
         Builder {
             builder,
+            steps,
             transform,
             is_default_ts: transform.is_default(),
             bbox,
@@ -440,6 +450,9 @@ fn outline_impl(
         return None;
     }
 
+    // The glyph itself, then its points.
+    take_steps(builder.steps, 1)?;
+
     let mut s = Stream::new(data);
     let number_of_contours = s.read::<i16>()?;
     s.advance(8); // Skip bbox. We use calculated one.
@@ -449,7 +462,9 @@ fn outline_impl(
 
         // u16 casting is safe, since we already checked that the value is positive.
         let number_of_contours = NonZeroU16::new(number_of_contours as u16)?;
-        for point in parse_simple_outline(s.tail()?, number_of_contours)? {
+        let points = parse_simple_outline(s.tail()?, number_of_contours)?;
+        take_steps(builder.steps, u32::from(points.points_left))?;
+        for point in points {
             builder.push_point(
                 f32::from(point.x),
                 f32::from(point.y),
@@ -463,7 +478,8 @@ fn outline_impl(
             if let Some(range) = loca_table.glyph_range(comp.glyph_id) {
                 if let Some(glyph_data) = glyf_table.get(range) {
                     let transform = Transform::combine(builder.transform, comp.transform);
-                    let mut b = Builder::new(transform, builder.bbox, builder.builder);
+                    let mut b =
+                        Builder::new(transform, builder.bbox, builder.steps, builder.builder);
                     outline_impl(loca_table, glyf_table, glyph_data, depth + 1, &mut b)?;
 
                     // Take updated bbox.
@@ -594,7 +610,8 @@ impl<'a> Table<'a> {
     /// Outlines a glyph.
     #[inline]
     pub fn outline(&self, glyph_id: GlyphId, builder: &mut dyn OutlineBuilder) -> Option<Rect> {
-        let mut b = Builder::new(Transform::default(), RectF::new(), builder);
+        let mut steps = OUTLINE_STEPS;
+        let mut b = Builder::new(Transform::default(), RectF::new(), &mut steps, builder);
         let glyph_data = self.get(glyph_id)?;
         outline_impl(self.loca_table, self.data, glyph_data, 0, &mut b)?
     }

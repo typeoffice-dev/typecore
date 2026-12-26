@@ -4,8 +4,8 @@
 //! glyph's instructions split into the values pushed first (block 2) and the rest
 //! (block 3).
 
-use super::MtxError;
 use super::reader::Reader;
+use super::{MtxError, take};
 
 /// `numContours` of a simple glyph that states its bounding box, followed by the real
 /// count.
@@ -27,12 +27,15 @@ const X_SAME_OR_POSITIVE: u8 = 0x10;
 const Y_SAME_OR_POSITIVE: u8 = 0x20;
 
 /// The glyphs of `glyf` (block 1's table), `push` and `code` (blocks 2 and 3), as a TTF
-/// `glyf` table and the offset of each glyph in it, one more than the glyph count.
+/// `glyf` table and the offset of each glyph in it, one more than the glyph count. A glyph's
+/// points and instructions are counted in 16 bits, so each is taken from `room` once it is
+/// written.
 pub(super) fn rebuild(
     glyf: &[u8],
     push: &[u8],
     code: &[u8],
     glyph_count: usize,
+    room: &mut usize,
 ) -> Result<(Vec<u8>, Vec<u32>), MtxError> {
     let mut g = Reader::new(glyf);
     let mut p = Reader::new(push);
@@ -40,6 +43,7 @@ pub(super) fn rebuild(
     let mut out = Vec::new();
     let mut offsets = Vec::with_capacity(glyph_count + 1);
     for _ in 0..glyph_count {
+        let start = out.len();
         offsets.push(u32::try_from(out.len()).map_err(|_| MtxError::Malformed("glyf size"))?);
         let contours = g.i16()?;
         match contours {
@@ -51,6 +55,7 @@ pub(super) fn rebuild(
         while out.len() % 4 != 0 {
             out.push(0);
         }
+        take(room, out.len() - start)?;
     }
     offsets.push(u32::try_from(out.len()).map_err(|_| MtxError::Malformed("glyf size"))?);
     Ok((out, offsets))
@@ -86,8 +91,11 @@ fn simple(
     let mut coords = Vec::with_capacity(points);
     for &flag in flags {
         let (dx, dy) = triplet(flag & 0x7F, g)?;
-        x += dx;
-        y += dy;
+        let moved = |at: i32, by: i32| {
+            at.checked_add(by)
+                .ok_or(MtxError::Malformed("glyph coordinates"))
+        };
+        (x, y) = (moved(x, dx)?, moved(y, dy)?);
         coords.push((x, y, flag & 0x80 == 0));
     }
     let instructions = instructions(g, p, c)?;
@@ -322,8 +330,45 @@ fn push_instructions(values: &[i16]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{push_instructions, push_values};
+    use super::{push_instructions, push_values, rebuild, simple};
     use crate::mtx::reader::Reader;
+    use crate::mtx::{MtxError, TOO_LONG};
+
+    /// 1,000 glyphs of one point and no instructions, seven bytes each.
+    #[test]
+    fn glyphs_past_the_room_of_their_font_are_refused() {
+        let glyphs = [0, 1, 0, 0, 0, 0, 0].repeat(1000);
+        let read = |mut room: usize| {
+            rebuild(&glyphs, &[], &[], 1000, &mut room).map(|(glyf, _)| (glyf.len(), room))
+        };
+        let (length, left) = read(1 << 20).expect("the glyphs are read");
+        assert!(length > glyphs.len());
+        assert_eq!(left, (1 << 20) - length);
+        assert_eq!(read(length), Ok((length, 0)));
+        assert_eq!(read(length - 1), Err(TOO_LONG));
+    }
+
+    /// 40,001 points, each 65,535 units to the right of and above the one before.
+    #[test]
+    fn a_contour_that_leaves_the_grid_is_refused() {
+        let last = 40_000u16;
+        let mut glyph = vec![253];
+        glyph.extend(last.to_be_bytes());
+        glyph.extend(vec![0x7F; usize::from(last) + 1]);
+        glyph.extend([0xFF; 4].repeat(usize::from(last) + 1));
+        let none = || Reader::new(&[]);
+        let mut out = Vec::new();
+        assert_eq!(
+            simple(
+                1,
+                &mut Reader::new(&glyph),
+                &mut none(),
+                &mut none(),
+                &mut out
+            ),
+            Err(MtxError::Malformed("glyph coordinates"))
+        );
+    }
 
     /// Section 6.2.2: A, X1, Hop3, X2 is A, X1, A, X2, A, and A, X1, Hop4, X2, X3 is
     /// A, X1, A, X2, A, X3, A.

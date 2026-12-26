@@ -145,6 +145,15 @@ impl ParsedSetFont {
         })
     }
 
+    /// The same faces registered under `family`, sharing the file and what each has computed.
+    #[must_use]
+    pub fn named(&self, family: &str) -> Self {
+        ParsedSetFont {
+            faces: self.faces.clone(),
+            family: Some(family.to_owned()),
+        }
+    }
+
     /// Every face of `file` from its header tables, registered under its own names: the
     /// file itself is read when a face is first measured or drawn with.
     ///

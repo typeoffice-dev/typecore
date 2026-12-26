@@ -11,10 +11,13 @@
 //! read.
 //!
 //! A MicroType Express payload is decoded by [`crate::mtx`]; one that does not decode is
-//! refused with [`EmbeddedFaceError::Compressed`] and the caller reports it.
+//! refused with [`EmbeddedFaceError::Compressed`] and the caller reports it. A font that asks
+//! for far more than its bytes are worth ([`crate::bounds`]) is refused like one that is
+//! damaged.
 
 use std::fmt;
 
+use crate::bounds::within_bounds_counted;
 use crate::mtx::{self, MtxError};
 
 const EOT_MAGIC: u16 = 0x504C;
@@ -31,7 +34,8 @@ pub enum EmbeddedFaceError {
     /// The payload is MicroType Express compressed and does not decode.
     Compressed(MtxError),
     /// The part is neither an sfnt nor an EOT container holding one, or its EOT sizes
-    /// disagree with its length.
+    /// disagree with its length, or the font is not
+    /// [`within_bounds`](crate::bounds::within_bounds).
     Malformed,
 }
 
@@ -52,8 +56,36 @@ impl std::error::Error for EmbeddedFaceError {}
 ///
 /// [`EmbeddedFaceError::Compressed`] for a MicroType Express payload that does not
 /// decode and
-/// [`EmbeddedFaceError::Malformed`] for a part that holds no font file.
+/// [`EmbeddedFaceError::Malformed`] for a part that holds no font file, or one that is not
+/// [`within_bounds`](crate::bounds::within_bounds).
 pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, EmbeddedFaceError> {
+    embedded_face_bytes_counted(bytes, part_name, &mut 0)
+}
+
+/// As [`embedded_face_bytes`], `work` growing by what the part took to read, whether it gave a
+/// font or not: the bytes decoded and written on the way to it and the steps its glyphs were
+/// gone through in. A caller that reads any number of parts bounds them together by it.
+///
+/// # Errors
+///
+/// As [`embedded_face_bytes`].
+pub fn embedded_face_bytes_counted(
+    bytes: &[u8],
+    part_name: &str,
+    work: &mut u64,
+) -> Result<Vec<u8>, EmbeddedFaceError> {
+    let sfnt = sfnt_of(bytes, part_name, work)?;
+    if within_bounds_counted(&sfnt, work) {
+        Ok(sfnt)
+    } else {
+        Err(EmbeddedFaceError::Malformed)
+    }
+}
+
+/// The font file the part `bytes` holds, as it stands, `work` growing by the part's bytes and
+/// those decoded from them.
+fn sfnt_of(bytes: &[u8], part_name: &str, work: &mut u64) -> Result<Vec<u8>, EmbeddedFaceError> {
+    *work += bytes.len() as u64;
     let mut bytes = bytes.to_vec();
     if let Some(guid) = guid_of(part_name) {
         deobfuscate(&mut bytes, &guid);
@@ -86,7 +118,7 @@ pub fn embedded_face_bytes(bytes: &[u8], part_name: &str) -> Result<Vec<u8>, Emb
     if has_sfnt_tag(&payload) {
         Ok(payload)
     } else if flags & EOT_FLAG_TT_COMPRESSED != 0 {
-        mtx::decode(&payload).map_err(EmbeddedFaceError::Compressed)
+        mtx::decode_counted(&payload, work).map_err(EmbeddedFaceError::Compressed)
     } else {
         Err(EmbeddedFaceError::Malformed)
     }

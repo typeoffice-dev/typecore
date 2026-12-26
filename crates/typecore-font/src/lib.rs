@@ -63,6 +63,7 @@
 
 pub mod app_fonts;
 pub mod bidi;
+pub mod bounds;
 pub mod candidates;
 pub mod caps;
 pub mod cjk_fallback;
@@ -202,7 +203,7 @@ pub use text_path::{
     text_to_outline, text_to_svg_path, text_to_svg_path_kerned, text_to_svg_path_with_precision,
     upright_char_outline, upright_char_to_svg_path,
 };
-pub use ttc::{extract_first_ttc_face, extract_ttc_faces, is_ttc, parse_font_data, ttc_face_count};
+pub use ttc::{extract_ttc_face, is_ttc, parse_font_data, ttc_face_count};
 pub use variants::{pin_axes, resolve_styled};
 pub use web_font::{WebFontError, sfnt_bytes};
 pub use word_bounds::{WordSpan, word_around};

@@ -5,9 +5,15 @@
 # reports each code point once and none past U+10FFFF, where upstream walks
 # every range as stated, up to u32::MAX and over every overlap;
 # src/lib.rs allows mismatched_lifetime_syntaxes, which a path
-# dependency reports where a registry one is capped; and
+# dependency reports where a registry one is capped;
 # `Transform::new_rotate` and `new_skew` take their sine, cosine and tangent
-# from libm, so they are the same natively and in wasm32.
+# from libm, so they are the same natively and in wasm32; and
+# what a file can ask for is bounded: one glyph is outlined within
+# `OUTLINE_STEPS` (src/lib.rs, glyf.rs, gvar.rs, cff1.rs, cff2.rs), whose
+# `outline_within` the CFF tables give a caller that holds a whole font to
+# a number of steps (the CFF2 table its `number_of_glyphs` too), a cmap table is read to its 64th subtable and a
+# collection to its 1024th face, where upstream follows components,
+# subroutines and counts as often as they are stated.
 # Patched in through [patch.crates-io] in each manifest that builds
 # typecore-font, until an upstream release carries the fix. The
 # examples, tests and dev-dependencies of the published crate are left out.

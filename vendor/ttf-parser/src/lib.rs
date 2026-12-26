@@ -578,6 +578,23 @@ impl RgbaColor {
     }
 }
 
+/// The steps one glyph is outlined within.
+///
+/// A composite glyph names others that may be composite, and a subroutine calls others, each to
+/// a limited depth but as often as it likes, so a few hundred bytes can state an outline of any
+/// size. The specification counts the points of a composite glyph in 16 bits
+/// (`maxp.maxCompositePoints`); this is four times as many.
+pub const OUTLINE_STEPS: u32 = 1 << 18;
+
+/// Takes `by` from what is left of an outline's steps; `None`, with nothing left, when there
+/// are fewer.
+#[inline]
+pub(crate) fn take_steps(left: &mut u32, by: u32) -> Option<()> {
+    let after = left.checked_sub(by);
+    *left = after.unwrap_or(0);
+    after.map(|_| ())
+}
+
 /// A trait for glyph outline construction.
 pub trait OutlineBuilder {
     /// Appends a MoveTo segment.
@@ -2406,7 +2423,11 @@ impl core::fmt::Debug for Face<'_> {
     }
 }
 
-/// Returns the number of fonts stored in a TrueType font collection.
+/// The most fonts of a collection that are read.
+const MAX_FONTS: u32 = 1024;
+
+/// Returns the number of fonts stored in a TrueType font collection, of which the first
+/// 1024 are read.
 ///
 /// Returns `None` if a provided data is not a TrueType font collection.
 #[inline]
@@ -2417,5 +2438,5 @@ pub fn fonts_in_collection(data: &[u8]) -> Option<u32> {
     }
 
     s.skip::<u32>(); // version
-    s.read::<u32>()
+    s.read::<u32>().map(|count| count.min(MAX_FONTS))
 }

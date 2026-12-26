@@ -15,6 +15,11 @@ pub(crate) const HEAD_INDEX_TO_LOC_FORMAT: usize = 50;
 /// The sfnt version of a font with TrueType outlines.
 pub(crate) const TRUETYPE: u32 = 0x0001_0000;
 
+/// How many times its file a font's tables may be long together. A directory names its tables
+/// by offset, so a small file can name one stretch of itself thousands of times; a font that
+/// shares nothing between two tables takes one.
+pub(crate) const TABLES_TOGETHER: usize = 4;
+
 /// The sum of `data` as big-endian 32-bit words, the last one padded with zeros.
 pub(crate) fn checksum(data: &[u8]) -> u32 {
     data.chunks(4).fold(0u32, |sum, chunk| {
@@ -25,11 +30,13 @@ pub(crate) fn checksum(data: &[u8]) -> u32 {
 }
 
 /// The sfnt version and the tables by tag of the sfnt `data`, or `None` when its directory
-/// does not fit in it. A table stated with no length is left out.
+/// does not fit in it or names more than [`TABLES_TOGETHER`] times its length. A table stated
+/// with no length is left out.
 pub(crate) fn tables(data: &[u8]) -> Option<(u32, BTreeMap<Tag, &[u8]>)> {
     let version = u32::from_be_bytes(data.get(..4)?.try_into().ok()?);
     let count = usize::from(u16::from_be_bytes(data.get(4..6)?.try_into().ok()?));
     let mut out = BTreeMap::new();
+    let mut room = data.len().saturating_mul(TABLES_TOGETHER);
     for i in 0..count {
         let record = data.get(12 + 16 * i..28 + 16 * i)?;
         let tag: Tag = record[..4].try_into().ok()?;
@@ -38,6 +45,7 @@ pub(crate) fn tables(data: &[u8]) -> Option<(u32, BTreeMap<Tag, &[u8]>)> {
         if length == 0 {
             continue;
         }
+        room = room.checked_sub(length)?;
         out.insert(tag, data.get(offset..offset.checked_add(length)?)?);
     }
     Some((version, out))

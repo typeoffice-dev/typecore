@@ -171,83 +171,47 @@ fn ttc_face_count_none_for_non_ttc() {
     assert_eq!(ttc_face_count(&ttf), None);
 }
 
-// -- extract_ttc_faces ---------------------------------------------------
+// -- extract_ttc_face ----------------------------------------------------
 
 #[test]
-fn extracts_individual_ttf_buffers() {
+fn extracts_the_face_it_is_asked_for() {
     let ttc = build_ttc_from_ttfs(&[synthetic_ttf(0xAA), synthetic_ttf(0xBB)]);
-    let extracted = extract_ttc_faces(&ttc);
-    assert_eq!(extracted.len(), 2);
     // Roundtrip distinguishability: each extracted buffer's data
     // table preserves its source family marker byte.
-    let table0_offset = read_u32(&extracted[0], 12 + 8).unwrap() as usize;
-    let table1_offset = read_u32(&extracted[1], 12 + 8).unwrap() as usize;
-    assert_eq!(extracted[0][table0_offset], 0xAA);
-    assert_eq!(extracted[1][table1_offset], 0xBB);
+    for (index, marker) in [(0, 0xAA), (1, 0xBB)] {
+        let face = extract_ttc_face(&ttc, index).expect("the face");
+        let table_offset = read_u32(&face, 12 + 8).unwrap() as usize;
+        assert_eq!(face[table_offset], marker);
+    }
+    assert!(extract_ttc_face(&ttc, 2).is_none());
 }
 
 #[test]
-fn non_ttc_returns_empty() {
-    assert!(extract_ttc_faces(&synthetic_ttf(1)).is_empty());
+fn a_file_that_is_no_collection_has_no_face_to_extract() {
+    assert!(extract_ttc_face(&synthetic_ttf(1), 0).is_none());
+    assert!(extract_ttc_face(&[], 0).is_none());
 }
 
 #[test]
-fn empty_buffer_returns_empty() {
-    assert!(extract_ttc_faces(&[]).is_empty());
-}
-
-#[test]
-fn zero_face_ttc_returns_empty() {
+fn a_collection_of_no_faces_has_none_to_extract() {
     let mut buf = vec![0u8; 12];
     buf[..4].copy_from_slice(&TTC_TAG);
     write_u16(&mut buf, 4, 1); // major version
     write_u16(&mut buf, 6, 0); // minor version
     write_u32(&mut buf, 8, 0); // numFonts = 0
-    assert!(extract_ttc_faces(&buf).is_empty());
+    assert!(extract_ttc_face(&buf, 0).is_none());
 }
 
 #[test]
-fn single_face_ttc_extracts_one() {
-    let ttc = build_ttc_from_ttfs(&[synthetic_ttf(0xCC)]);
-    let extracted = extract_ttc_faces(&ttc);
-    assert_eq!(extracted.len(), 1);
-}
-
-#[test]
-fn out_of_range_table_offset_skipped() {
-    let mut ttc = build_ttc_from_ttfs(&[synthetic_ttf(0xAA)]);
-    let font_offset = read_u32(&ttc, 12).unwrap() as usize;
-    let first_table_record_offset = font_offset + 12;
-    // Corrupt the first table's offset to be wildly out of range.
-    write_u32(&mut ttc, first_table_record_offset + 8, 0xFFFF_FFFF);
-    let extracted = extract_ttc_faces(&ttc);
-    assert!(extracted.is_empty());
-}
-
-#[test]
-fn corrupt_second_face_only_returns_first() {
+fn a_face_with_a_table_out_of_range_is_not_extracted_and_the_others_keep_their_index() {
     let mut ttc = build_ttc_from_ttfs(&[synthetic_ttf(0xAA), synthetic_ttf(0xBB)]);
-    let font2_offset = read_u32(&ttc, 16).unwrap() as usize;
-    let first_table_record_offset = font2_offset + 12;
-    write_u32(&mut ttc, first_table_record_offset + 8, 0xFFFF_FFFF);
-    let extracted = extract_ttc_faces(&ttc);
-    assert_eq!(extracted.len(), 1);
-}
-
-// -- extract_first_ttc_face ---------------------------------------------
-
-#[test]
-fn extract_first_ttc_face_returns_only_first() {
-    let ttc = build_ttc_from_ttfs(&[synthetic_ttf(0xAA), synthetic_ttf(0xBB)]);
-    let face = extract_first_ttc_face(&ttc).expect("first face");
-    let table0_offset = read_u32(&face, 12 + 8).unwrap() as usize;
-    assert_eq!(face[table0_offset], 0xAA);
-}
-
-#[test]
-fn extract_first_ttc_face_none_for_non_ttc() {
-    let ttf = synthetic_ttf(1);
-    assert!(extract_first_ttc_face(&ttf).is_none());
+    let font_offset = read_u32(&ttc, 12).unwrap() as usize;
+    // Corrupt the first table's offset to be wildly out of range.
+    write_u32(&mut ttc, font_offset + 12 + 8, 0xFFFF_FFFF);
+    assert!(extract_ttc_face(&ttc, 0).is_none());
+    let face = extract_ttc_face(&ttc, 1).expect("the second face");
+    let table_offset = read_u32(&face, 12 + 8).unwrap() as usize;
+    assert_eq!(face[table_offset], 0xBB);
 }
 
 // -- parse_font_data error path -----------------------------------------

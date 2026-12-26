@@ -20,7 +20,7 @@ use super::index::{parse_index, skip_index, Index};
 use super::std_names::STANDARD_NAMES;
 use super::{calc_subroutine_bias, conv_subroutine_index, Builder, CFFError, IsEven, StringId};
 use crate::parser::{LazyArray16, NumFrom, Stream, TryNumFrom};
-use crate::{DummyOutline, GlyphId, OutlineBuilder, Rect, RectF};
+use crate::{take_steps, DummyOutline, GlyphId, OutlineBuilder, Rect, RectF, OUTLINE_STEPS};
 
 // Limits according to the Adobe Technical Note #5176, chapter 4 DICT Data.
 const MAX_OPERANDS_LEN: usize = 48;
@@ -350,6 +350,8 @@ struct CharStringParserContext<'a> {
     has_seac: bool,
     glyph_id: GlyphId, // Required to parse local subroutine in CID fonts.
     local_subrs: Option<Index<'a>>,
+    // What is left of the steps the glyph is outlined within.
+    steps: &'a mut u32,
 }
 
 fn parse_char_string(
@@ -358,6 +360,7 @@ fn parse_char_string(
     glyph_id: GlyphId,
     width_only: bool,
     builder: &mut dyn OutlineBuilder,
+    steps: &mut u32,
 ) -> Result<(Rect, Option<f32>), CFFError> {
     let local_subrs = match metadata.kind {
         FontKind::SID(ref sid) => Some(sid.local_subrs),
@@ -372,6 +375,7 @@ fn parse_char_string(
         has_seac: false,
         glyph_id,
         local_subrs,
+        steps,
     };
 
     let mut inner_builder = Builder {
@@ -422,6 +426,7 @@ fn _parse_char_string(
 ) -> Result<(), CFFError> {
     let mut s = Stream::new(char_string);
     while !s.at_end() {
+        take_steps(ctx.steps, 1).ok_or(CFFError::OutlineLimitReached)?;
         let op = s.read::<u8>().ok_or(CFFError::ReadOutOfBounds)?;
         match op {
             0 | 2 | 9 | 13 | 15 | 16 | 17 => {
@@ -953,11 +958,22 @@ impl<'a> Table<'a> {
         glyph_id: GlyphId,
         builder: &mut dyn OutlineBuilder,
     ) -> Result<Rect, CFFError> {
+        let mut steps = OUTLINE_STEPS;
+        self.outline_within(glyph_id, builder, &mut steps)
+    }
+
+    /// Outlines a glyph within `steps`, from which one is taken for each operator and operand.
+    pub fn outline_within(
+        &self,
+        glyph_id: GlyphId,
+        builder: &mut dyn OutlineBuilder,
+        steps: &mut u32,
+    ) -> Result<Rect, CFFError> {
         let data = self
             .char_strings
             .get(u32::from(glyph_id.0))
             .ok_or(CFFError::NoGlyph)?;
-        parse_char_string(data, self, glyph_id, false, builder).map(|v| v.0)
+        parse_char_string(data, self, glyph_id, false, builder, steps).map(|v| v.0)
     }
 
     /// Resolves a Glyph ID for a code point.
@@ -989,8 +1005,10 @@ impl<'a> Table<'a> {
         match self.kind {
             FontKind::SID(ref sid) => {
                 let data = self.char_strings.get(u32::from(glyph_id.0))?;
+                let mut steps = OUTLINE_STEPS;
                 let (_, width) =
-                    parse_char_string(data, self, glyph_id, true, &mut DummyOutline).ok()?;
+                    parse_char_string(data, self, glyph_id, true, &mut DummyOutline, &mut steps)
+                        .ok()?;
                 let width = width
                     .map(|w| sid.nominal_width + w)
                     .unwrap_or(sid.default_width);

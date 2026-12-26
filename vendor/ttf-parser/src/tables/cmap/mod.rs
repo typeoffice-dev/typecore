@@ -262,6 +262,10 @@ impl<'a> Iterator for SubtablesIter<'a> {
     }
 }
 
+/// The most subtables of a face that are read. Each is asked for every character until one
+/// answers.
+const MAX_SUBTABLES: u16 = 64;
+
 /// A [Character to Glyph Index Mapping Table](
 /// https://docs.microsoft.com/en-us/typography/opentype/spec/cmap).
 #[derive(Clone, Copy, Debug)]
@@ -275,7 +279,7 @@ impl<'a> Table<'a> {
     pub fn parse(data: &'a [u8]) -> Option<Self> {
         let mut s = Stream::new(data);
         s.skip::<u16>(); // version
-        let count = s.read::<u16>()?;
+        let count = s.read::<u16>()?.min(MAX_SUBTABLES);
         let records = s.read_array16::<EncodingRecord>(count)?;
         Some(Table {
             subtables: Subtables { data, records },

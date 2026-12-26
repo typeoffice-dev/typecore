@@ -4,9 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use super::MtxError;
 use super::reader::Reader;
-use super::{glyf, tables};
+use super::{FONT_BYTES, MtxError, TOO_LONG, glyf, tables, take};
 
 use crate::sfnt::{self, HEAD, HEAD_CHECKSUM_ADJUSTMENT, HEAD_INDEX_TO_LOC_FORMAT, Tag};
 
@@ -22,8 +21,14 @@ const VDMX: Tag = *b"VDMX";
 /// `head.unitsPerEm`.
 const HEAD_UNITS_PER_EM: usize = 18;
 
-/// The sfnt the three decompressed blocks describe.
-pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, MtxError> {
+/// The sfnt the three decompressed blocks describe, each table taken from `room` as it is
+/// written.
+pub(super) fn rebuild(
+    rest: &[u8],
+    push: &[u8],
+    code: &[u8],
+    room: &mut usize,
+) -> Result<Vec<u8>, MtxError> {
     let source = directory(rest)?;
     let table = |tag: &Tag| source.get(tag).copied();
     let maxp = table(&MAXP).ok_or(MtxError::Malformed("no maxp"))?;
@@ -34,13 +39,16 @@ pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, 
     }
     let units_per_em = u16::from_be_bytes([head[HEAD_UNITS_PER_EM], head[HEAD_UNITS_PER_EM + 1]]);
 
-    let mut out: BTreeMap<Tag, Vec<u8>> = source
-        .iter()
-        .filter(|(tag, _)| ![GLYF, LOCA, CVT, HDMX, VDMX, HEAD].contains(tag))
-        .map(|(tag, data)| (*tag, data.to_vec()))
-        .collect();
+    let mut out: BTreeMap<Tag, Vec<u8>> = BTreeMap::new();
+    for (tag, data) in &source {
+        if ![GLYF, LOCA, CVT, HDMX, VDMX, HEAD].contains(tag) {
+            take(room, data.len())?;
+            out.insert(*tag, data.to_vec());
+        }
+    }
     if let Some(glyf_data) = table(&GLYF) {
-        let (glyf_table, offsets) = glyf::rebuild(glyf_data, push, code, glyph_count)?;
+        let (glyf_table, offsets) = glyf::rebuild(glyf_data, push, code, glyph_count, room)?;
+        take(room, offsets.len() * 4)?;
         let mut loca = Vec::with_capacity(offsets.len() * 4);
         for offset in offsets {
             loca.extend_from_slice(&offset.to_be_bytes());
@@ -51,27 +59,33 @@ pub(super) fn rebuild(rest: &[u8], push: &[u8], code: &[u8]) -> Result<Vec<u8>, 
             .copy_from_slice(&1u16.to_be_bytes());
     }
     if let Some(cvt) = table(&CVT) {
-        out.insert(CVT, tables::cvt(cvt)?);
+        out.insert(CVT, tables::cvt(cvt, room)?);
     }
     if let Some(hdmx) = table(&HDMX) {
         let advances = advances(table(&HHEA), table(&HMTX), glyph_count)?;
-        out.insert(HDMX, tables::hdmx(hdmx, &advances, units_per_em)?);
+        out.insert(HDMX, tables::hdmx(hdmx, &advances, units_per_em, room)?);
     }
     if let Some(vdmx) = table(&VDMX) {
-        out.insert(VDMX, tables::vdmx(vdmx)?);
+        out.insert(VDMX, tables::vdmx(vdmx, room)?);
     }
     head[HEAD_CHECKSUM_ADJUSTMENT..HEAD_CHECKSUM_ADJUSTMENT + 4].fill(0);
     out.insert(HEAD, head);
     sfnt::write(sfnt::TRUETYPE, &out).ok_or(MtxError::Malformed("table count"))
 }
 
-/// Block 1's tables by tag. A table stated with no length (`loca`) is left out.
+/// Block 1's tables by tag. A table stated with no length (`loca`) is left out. Tables that
+/// are longer together than a font may be, or many times the block that holds them, are
+/// refused.
 fn directory(data: &[u8]) -> Result<BTreeMap<Tag, &[u8]>, MtxError> {
     let mut r = Reader::new(data);
     r.u32()?; // sfnt version
     let count = r.u16()?;
     r.bytes(6)?;
     let mut tables = BTreeMap::new();
+    let mut room = data
+        .len()
+        .saturating_mul(sfnt::TABLES_TOGETHER)
+        .min(FONT_BYTES);
     for _ in 0..count {
         let tag: Tag = r
             .bytes(4)?
@@ -83,6 +97,7 @@ fn directory(data: &[u8]) -> Result<BTreeMap<Tag, &[u8]>, MtxError> {
         if length == 0 {
             continue;
         }
+        room = room.checked_sub(length).ok_or(TOO_LONG)?;
         let end = offset.checked_add(length).ok_or(MtxError::Truncated)?;
         tables.insert(tag, data.get(offset..end).ok_or(MtxError::Truncated)?);
     }
