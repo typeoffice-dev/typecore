@@ -163,11 +163,12 @@ pub fn draw<'a>(
     {
         t.shape = ShapeSpec::default();
     }
-    let effects = effects::ElementEffects::read(
+    let mut effects = effects::ElementEffects::read(
         &paints,
         applied.effects.as_ref().map(|e| e.value),
         group_effects(&place.ancestors),
     )?;
+    effects.parts = r.draws_parts();
     let background = if use_background {
         r.background.clone()
     } else {

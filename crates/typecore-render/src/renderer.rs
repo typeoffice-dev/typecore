@@ -99,8 +99,8 @@ pub fn paragraph_key(shape: &str, paragraph: usize) -> String {
     format!("{shape}#p{paragraph}")
 }
 
-/// The key of the `n`th copy (from 1) of the group keyed `key`, one of the keys above: what a shadow or
-/// a reflection of the element draws of the group again.
+/// The key of the `n`th copy (from 1) of the group keyed `key`, one of the keys above: the group drawn
+/// again where the element is, as one with effects of its own inside a group with effects.
 #[must_use]
 pub fn copy_key(key: &str, n: usize) -> String {
     format!("{key}*{n}")
@@ -571,10 +571,15 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Whether parts of an element are drawn in groups of their own.
+    pub(crate) fn draws_parts(&self) -> bool {
+        self.text_ranges || self.graphic_parts
+    }
+
     /// The drawing of `items`, checked.
     pub fn finish(mut self, mut items: Vec<Item>) -> Result<Rendered, RenderError> {
         self.svg_fonts();
-        if self.text_ranges || self.graphic_parts {
+        if self.draws_parts() {
             keyed_once(&mut items)?;
         }
         self.list.items = items;

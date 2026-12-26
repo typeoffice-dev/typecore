@@ -122,6 +122,15 @@ impl EffectList {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Whether every effect of the list lies under the element, which it leaves as it is: a glow, an
+    /// outer or a preset shadow, a reflection.
+    pub fn lies_under(&self) -> bool {
+        self.blur.is_none()
+            && self.fill_overlay.is_none()
+            && self.inner_shadow.is_none()
+            && self.soft_edge.is_none()
+    }
 }
 
 /// A container of an effect graph (`a:cont`, and `a:effectDag` itself).

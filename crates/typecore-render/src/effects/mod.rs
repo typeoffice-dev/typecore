@@ -14,10 +14,13 @@ mod dag;
 mod graph;
 pub mod spec;
 
+use std::borrow::Cow;
+
 use typecore_draw::{Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, Rect};
 use typecore_model::resolve::{Effects, SchemaColor, Themed};
 use typecore_model::schema::a;
 
+use crate::copies::unkeyed;
 use crate::error::RenderError;
 use crate::fill::{Notes, tight_bounds};
 use crate::spec::Paints;
@@ -206,6 +209,9 @@ pub fn read(
 pub struct ElementEffects {
     pub own: Option<EffectsSpec>,
     pub group: Option<EffectsSpec>,
+    /// Whether parts of the element are drawn in groups of their own, which a build shows and moves
+    /// apart from what the effects cast.
+    pub parts: bool,
 }
 
 impl ElementEffects {
@@ -224,6 +230,7 @@ impl ElementEffects {
                 Some(g) => read(paints, g, None)?,
                 None => None,
             },
+            parts: false,
         })
     }
 
@@ -256,14 +263,18 @@ impl ElementEffects {
         notes: &mut Notes,
         scene: Option<&SceneShadow>,
     ) -> Result<Vec<Item>, RenderError> {
+        let cast = Cast {
+            scene,
+            parts: self.parts,
+        };
         match (&self.group, &self.own) {
             (None, None) => Ok(body),
             (Some(spec), None) | (None, Some(spec)) => {
-                apply_with(spec, body, frame, to_page, list, notes, scene)
+                apply_with(spec, body, frame, to_page, list, notes, cast)
             }
             (Some(group), Some(own)) => {
-                let mut out = apply_with(group, body.clone(), frame, to_page, list, notes, scene)?;
-                out.extend(apply_with(own, body, frame, to_page, list, notes, scene)?);
+                let mut out = apply_with(group, body.clone(), frame, to_page, list, notes, cast)?;
+                out.extend(apply_with(own, body, frame, to_page, list, notes, cast)?);
                 Ok(out)
             }
         }
@@ -327,7 +338,7 @@ pub fn apply(
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
-    apply_with(spec, body, frame, to_page, list, notes, None)
+    apply_with(spec, body, frame, to_page, list, notes, Cast::default())
 }
 
 /// The shadow of an element drawn in a 3D scene: the flat silhouette its
@@ -339,6 +350,42 @@ pub struct SceneShadow {
     pub plane: Option<Affine>,
 }
 
+/// What the effects of an element are cast from.
+#[derive(Clone, Copy, Default)]
+struct Cast<'s> {
+    /// The scene the element is drawn in.
+    scene: Option<&'s SceneShadow>,
+    /// Whether parts of the element are drawn in groups of their own.
+    parts: bool,
+}
+
+/// What a list or a graph of effects adds to an element's body.
+#[derive(Default)]
+struct Layers {
+    /// What lies under the body, bottom first.
+    under: Vec<Item>,
+    /// The filter the body is drawn under.
+    filter: Option<Filter>,
+}
+
+impl Layers {
+    /// `body` over what lies under it.
+    fn with(self, body: Vec<Item>) -> Vec<Item> {
+        let mut out = self.under;
+        match self.filter {
+            Some(filter) => out.push(filtered(body, filter)),
+            None => out.extend(body),
+        }
+        out
+    }
+}
+
+fn filtered(items: Vec<Item>, filter: Filter) -> Item {
+    let mut group = Group::new(items);
+    group.filter = Some(Box::new(filter));
+    Item::Group(group)
+}
+
 fn apply_with(
     spec: &EffectsSpec,
     body: Vec<Item>,
@@ -346,14 +393,34 @@ fn apply_with(
     to_page: Option<Affine>,
     list: &mut DisplayList,
     notes: &mut Notes,
-    scene: Option<&SceneShadow>,
+    cast: Cast<'_>,
 ) -> Result<Vec<Item>, RenderError> {
-    let Some(body_box) = items_bbox(&body) else {
-        return Ok(body);
+    Ok(layers(spec, &body, frame, to_page, list, notes, cast)?.with(body))
+}
+
+/// What `spec` draws over and under `body`, `cast` from it.
+///
+/// Where the element's parts are drawn apart, what lies under it is cast from the whole of it and
+/// drawn apart from them. PowerPoint 16.114 for Mac kept the shadow and the reflection of a text box
+/// whole and in place while its paragraphs came in and moved, one of them or all of them absent
+/// (`testing/powerpoint-probes/time-dials`, `targets.py`).
+fn layers(
+    spec: &EffectsSpec,
+    body: &[Item],
+    frame: &Frame,
+    to_page: Option<Affine>,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+    cast: Cast<'_>,
+) -> Result<Layers, RenderError> {
+    let Some(body_box) = items_bbox(body) else {
+        return Ok(Layers::default());
     };
+    let apart = cast.parts && matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
         size: (frame.w, frame.h),
         to_page,
+        under: apart,
         list,
         notes,
     };
@@ -364,9 +431,13 @@ fn apply_with(
         }
         EffectsSpec::Dag(dag) => (dag::dag_primitives(dag, &mut cx)?, Vec::new()),
     };
-    let mut out = Vec::new();
+    let whole = match cast.parts {
+        true => Cow::Owned(unkeyed(body)),
+        false => Cow::Borrowed(body),
+    };
+    let mut under = Vec::new();
     for copy in &copies {
-        match scene {
+        match cast.scene {
             // A shadow of a 3D element is cast from its flat silhouette onto
             // the scene's backdrop.
             Some(scene) if copy.fade.is_none() => {
@@ -378,23 +449,31 @@ fn apply_with(
                 if let Some(shadow) = copy.items(frame, &scene.silhouette, silhouette_box)? {
                     let mut laid = Group::new(vec![shadow]);
                     laid.transform = plane;
-                    out.push(Item::Group(laid));
+                    under.push(Item::Group(laid));
                 }
             }
-            _ => out.extend(copy.items(frame, &body, body_box)?),
+            _ => under.extend(copy.items(frame, &whole, body_box)?),
         }
     }
     let region = half_past(body_box);
     if primitives.is_empty() || !region.has_area() {
-        out.extend(body);
-    } else {
-        let mut group = Group::new(body);
-        group.filter = Some(Box::new(
-            Filter::new(region, primitives)?.with_space(FilterSpace::Srgb),
-        ));
-        out.push(Item::Group(group));
+        return Ok(Layers {
+            under,
+            filter: None,
+        });
     }
-    Ok(out)
+    let filter = Filter::new(region, primitives)?.with_space(FilterSpace::Srgb);
+    if apart {
+        under.push(filtered(whole.into_owned(), filter));
+        return Ok(Layers {
+            under,
+            filter: None,
+        });
+    }
+    Ok(Layers {
+        under,
+        filter: Some(filter),
+    })
 }
 
 #[cfg(test)]

@@ -46,8 +46,19 @@ pub struct Chain {
 pub struct ChainCx<'l> {
     pub size: (f64, f64),
     pub to_page: Option<Affine>,
+    /// Whether the filter leaves the element out of what it draws, for a list whose effects all lie
+    /// under it ([`EffectList::lies_under`]).
+    pub under: bool,
     pub list: &'l mut DisplayList,
     pub notes: &'l mut Notes,
+}
+
+/// `layers`, bottom first, under what is drawn so far; the element itself is left out where `cx` asks.
+fn laid_under(g: &mut Graph, mut layers: Vec<Input>, last: Input, cx: &ChainCx<'_>) -> Input {
+    if !(cx.under && last == Input::SourceGraphic) {
+        layers.push(last);
+    }
+    g.merge(layers)
 }
 
 /// The translation that makes a pattern in a fill overlay start its tiles
@@ -207,7 +218,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
         let blurred = g.blur(grown, soften);
         let flood = g.flood(color);
         let glow = g.composite(flood, blurred, CompositeOp::In);
-        last = g.merge(vec![glow, last]);
+        last = laid_under(&mut g, vec![glow], last, cx);
     }
 
     if let Some(sh) = &eff.outer_shadow {
@@ -238,7 +249,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
             let offset = g.offset(blur, dx, dy);
             let flood = g.flood(sh.color);
             let shadow = g.composite(flood, offset, CompositeOp::In);
-            last = g.merge(vec![shadow, last]);
+            last = laid_under(&mut g, vec![shadow], last, cx);
         }
     }
 
@@ -317,8 +328,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
                 nodes.push(g.composite(flood2, offset2, CompositeOp::In));
             }
             nodes.push(first);
-            nodes.push(merge_in);
-            last = g.merge(nodes);
+            last = laid_under(&mut g, nodes, merge_in, cx);
             ended = false;
         }
     }

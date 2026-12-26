@@ -2,22 +2,6 @@
 
 use super::*;
 
-fn list(effects: EffectList) -> EffectsSpec {
-    EffectsSpec::List(Box::new(effects))
-}
-
-fn preset(preset: u8) -> EffectList {
-    EffectList {
-        preset_shadow: Some(PresetShadow {
-            preset,
-            distance: 20.0,
-            direction: 0.0,
-            color: rgb("FF0000"),
-        }),
-        ..EffectList::default()
-    }
-}
-
 #[test]
 fn a_preset_shadow_offsets_the_alpha_along_its_direction() {
     let (items, notes) = drawn(&list(preset(1)));

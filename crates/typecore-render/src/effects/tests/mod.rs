@@ -3,6 +3,7 @@
 
 mod dag;
 mod list;
+mod parts;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{
@@ -74,6 +75,22 @@ fn copies(items: &[Item]) -> Vec<&Group> {
             _ => None,
         })
         .collect()
+}
+
+fn list(effects: EffectList) -> EffectsSpec {
+    EffectsSpec::List(Box::new(effects))
+}
+
+fn preset(preset: u8) -> EffectList {
+    EffectList {
+        preset_shadow: Some(PresetShadow {
+            preset,
+            distance: 20.0,
+            direction: 0.0,
+            color: rgb("FF0000"),
+        }),
+        ..EffectList::default()
+    }
 }
 
 fn dag(tree: bool, effects: Vec<DagEffect>) -> EffectsSpec {

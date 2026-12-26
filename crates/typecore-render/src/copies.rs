@@ -1,7 +1,8 @@
-//! What an element draws more than once: a shadow and a reflection are copies of its body, and an
-//! element with effects of its own inside a group with effects is drawn once for each. A group
-//! keyed for playback (a paragraph, a word, a chart part) comes back in every copy, where a list
-//! holds a key once.
+//! What an element draws more than once. A shadow, a reflection and a glow are cast from the whole of
+//! it: a build that shows or moves a part of the element leaves them as they stand, so the parts have no
+//! key in what casts them ([`unkeyed`]). An element with effects of its own inside a group with effects is
+//! drawn once for each, and a group keyed for playback (a paragraph, a word, a chart part) comes back
+//! in both, where a list holds a key once ([`keyed_once`]).
 
 use std::collections::BTreeMap;
 
@@ -10,9 +11,30 @@ use typecore_draw::{Group, Item, NodeKey};
 use crate::error::RenderError;
 use crate::renderer::{copy_key, is_part_key};
 
+/// `items` drawn once more with no part of an element keyed: what stands whatever a build does with
+/// the parts.
+pub(crate) fn unkeyed(items: &[Item]) -> Vec<Item> {
+    let mut items = items.to_vec();
+    strip(&mut items);
+    items
+}
+
+fn strip(items: &mut [Item]) {
+    let bare = |group: &mut Group| {
+        group.key = group.key.take().filter(|k| !is_part_key(k.as_str()));
+        strip(&mut group.items);
+    };
+    for item in items {
+        match item {
+            Item::Group(group) => bare(group),
+            Item::Warp(warp) => bare(warp.source_mut()),
+            _ => {}
+        }
+    }
+}
+
 /// Gives the key of every part of an element in `items` to one group: of the groups of a key the one
-/// drawn last keeps it, the element's own over its shadow, and those drawn before it are its copies,
-/// keyed [`copy_key`]. An element's own key is left as it is: it names one place of the source, and
+/// drawn last keeps it, and those drawn before it are its copies, keyed [`copy_key`]. An element's own key is left as it is: it names one place of the source, and
 /// a list that holds it twice is refused.
 pub(crate) fn keyed_once(items: &mut [Item]) -> Result<(), RenderError> {
     walk(items, &mut BTreeMap::new())
@@ -84,6 +106,16 @@ mod tests {
             copied,
             ["s#p0", "s#p0w0", "s#p0", "s#p0w0", "s#p0", "s#p0w0", "s#p1"]
         );
+    }
+
+    #[test]
+    fn what_stands_still_keeps_the_keys_of_elements_and_none_of_their_parts() {
+        let items = vec![
+            group("s", vec![group("s#p0", vec![group("s#p0w0", Vec::new())])]),
+            group("s#p1", vec![group("t", Vec::new())]),
+        ];
+        assert_eq!(keys(&unkeyed(&items)), ["s", "t"]);
+        assert_eq!(keys(&items).len(), 5);
     }
 
     #[test]

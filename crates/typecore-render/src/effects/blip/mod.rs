@@ -381,6 +381,7 @@ pub fn filtered(
                 chain: ChainCx {
                     size,
                     to_page: None,
+                    under: false,
                     list,
                     notes,
                 },

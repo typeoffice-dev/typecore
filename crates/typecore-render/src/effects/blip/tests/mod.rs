@@ -25,6 +25,7 @@ fn sampled(eff: &BlipEffects, source_pixel: Option<(f64, f64)>) -> (Vec<Primitiv
         chain: ChainCx {
             size: (200.0, 200.0),
             to_page: None,
+            under: false,
             list: &mut list,
             notes: &mut notes,
         },
