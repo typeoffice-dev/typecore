@@ -6,7 +6,7 @@
 
 use typecore_model::chart::LabelPosition;
 
-use super::{LabelGeom, Placed, SliceLeader, centred};
+use super::{Fit, LabelGeom, Placed, SliceLeader, centred};
 
 /// How far a label's box reaches past its text to the sides, px, and over and under its lines.
 const ROOM: (f64, f64) = (4.0, 2.0);
@@ -26,6 +26,9 @@ pub(crate) struct Disc {
     pub rim: (f64, f64),
     /// From the disc's middle to its rim at the slice's middle.
     pub way: (f64, f64),
+    /// The slice's part of the face, where a label at `bestFit` finds its place; none where that face
+    /// is seen edge on.
+    pub fit: Option<Fit>,
 }
 
 impl Disc {
@@ -39,7 +42,8 @@ impl Disc {
         }
     }
 
-    /// Where the label of `g` stands at `pos`.
+    /// Where the label of `g` stands at `pos`; at `bestFit` inside the slice where its box finds room
+    /// there, else as at `outEnd`.
     ///
     /// Its box touches the point it stands by with the part of its edge that lies the way the slice
     /// does: across the page the whole half of its width where the way is flatter than it is steep,
@@ -48,14 +52,17 @@ impl Disc {
     /// four slices whose ways rise by 0.597, 0.558, 0.482 and 0.329).
     pub(super) fn place(&self, pos: LabelPosition, g: &LabelGeom) -> Placed {
         let (w, h) = g.extent();
+        let half = (w / 2.0 + ROOM.0, h / 2.0 + ROOM.1);
         let steepest = self.way.0.abs().max(self.way.1.abs()).max(1e-9);
         let reach = (
-            (w / 2.0 + ROOM.0) * self.way.0 / steepest,
-            (h / 2.0 + ROOM.1) * self.way.1 / steepest,
+            half.0 * self.way.0 / steepest,
+            half.1 * self.way.1 / steepest,
         );
+        let outside = (self.outside.0 + reach.0, self.outside.1 + reach.1);
         let (x, y) = match pos {
-            LabelPosition::OutEnd => (self.outside.0 + reach.0, self.outside.1 + reach.1),
+            LabelPosition::OutEnd => outside,
             LabelPosition::InEnd => (self.inside.0 - reach.0, self.inside.1 - reach.1),
+            LabelPosition::BestFit => self.fit.and_then(|fit| fit.place(half)).unwrap_or(outside),
             _ => self.ring,
         };
         centred(x, y + LINES_DROP, g)

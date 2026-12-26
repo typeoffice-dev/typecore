@@ -9,6 +9,8 @@
 use typecore_draw::Point;
 use typecore_model::chart::{ChartData, ChartType};
 
+use crate::chart::label_place::Level;
+
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -360,6 +362,53 @@ impl Space {
             self.origin.0 + x * self.scale,
             self.origin.1 - y * self.scale,
         )
+    }
+
+    /// How the page lies on the level `height` of a turned box; none under right-angle axes, and none
+    /// where the viewer sees that level edge on.
+    pub(super) fn level(&self, height: f64) -> Option<Level> {
+        let Projection::Turned {
+            cos_y,
+            sin_y,
+            cos_x,
+            sin_x,
+            centre,
+            distance,
+            beside,
+        } = self.projection
+        else {
+            return None;
+        };
+        // A page point's way from the eye, and how far along it the level lies: `reach` over
+        // `(0, cos_x, -distance sin_x)` of the way.
+        let reach = height - centre[1] - beside.1 * cos_x - distance * sin_x;
+        if reach.abs() < 1e-9 * distance {
+            return None;
+        }
+        let across = [1.0 / self.scale, 0.0, -self.origin.0 / self.scale];
+        let up = [0.0, -1.0 / self.scale, self.origin.1 / self.scale];
+        let one = [0.0, 0.0, 1.0];
+        let sum = |parts: [([f64; 3], f64); 3]| -> [f64; 3] {
+            std::array::from_fn(|k| parts.iter().map(|(row, by)| row[k] * by).sum())
+        };
+        let by = sum([
+            (up, cos_x * reach.signum()),
+            (one, -distance * sin_x * reach.signum()),
+            (across, 0.0),
+        ]);
+        let reach = reach.abs();
+        // The box turned back: the tilt undone, then the turn, as in `box_direction`.
+        let beside_x = sum([(across, reach), (by, beside.0), (up, 0.0)]);
+        let back = sum([
+            (up, reach * sin_x),
+            (one, reach * distance * cos_x),
+            (by, beside.1 * sin_x - distance * cos_x),
+        ]);
+        Some(Level([
+            sum([(beside_x, cos_y), (back, -sin_y), (by, centre[0])]),
+            sum([(beside_x, sin_y), (back, cos_y), (by, centre[2])]),
+            by,
+        ]))
     }
 
     /// Where the viewer stands.

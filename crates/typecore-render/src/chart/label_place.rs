@@ -24,9 +24,11 @@ use typecore_model::chart::LabelPosition;
 use typecore_text::drawn::label::Anchor;
 
 pub(crate) use disc::Disc;
+pub(crate) use fit::{Fit, Level, Rim};
 use slice::place_on_slice;
 
 mod disc;
+mod fit;
 mod slice;
 
 /// From the bottom of a label's box to the mark it stands over, px, before

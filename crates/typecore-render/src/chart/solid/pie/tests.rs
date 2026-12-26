@@ -10,6 +10,8 @@ use crate::chart::rig::{Rig, chart_data, line, series, stroked};
 use crate::chart::scale::Rect;
 use crate::chart::solid::pie_chart;
 
+mod fitted;
+
 /// px of a pt.
 const PX: f64 = 4.0 / 3.0;
 /// The plot of a pie whose labels stand inside it, and of one that keeps room for them, pt.

@@ -18,7 +18,7 @@ use crate::chart::common::colors::point_color;
 use crate::chart::common::labels::resolve_series_data_labels;
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
-use crate::chart::label_place::{Disc, Host};
+use crate::chart::label_place::{Disc, Fit, Host, Level, Rim};
 use crate::chart::radial::pie::slice_label;
 use crate::error::RenderError;
 
@@ -71,7 +71,6 @@ pub(crate) fn pie_chart(
     let turn = view.rot_y + f64::from(chart.first_slice_angle.unwrap_or(0));
     view.rot_y = 0.0;
     view.right_angle = false;
-    let thickness = 2.0 * RADIUS * THICKNESS * view.height_percent.unwrap_or(100.0) / 100.0;
     let explosion = |index: usize| {
         series
             .data_points
@@ -84,23 +83,14 @@ pub(crate) fn pie_chart(
             / 100.0
     };
     let reach = (0..values.len()).map(explosion).fold(0.0, f64::max);
-    let size = (2.0 * RADIUS, thickness, 2.0 * RADIUS);
-    let out_by = RADIUS * reach;
-    let space = Space::around(
-        &view,
-        plot,
-        size,
-        (
-            [RADIUS, thickness / 2.0, RADIUS],
-            &disc(RADIUS + out_by, thickness),
-        ),
-    );
+    let (space, thickness) = stand(&view, plot, reach);
 
     let light = Light::of_pie(&space);
     let settings = resolve_series_data_labels(chart, series);
     let mut labels = Vec::new();
     let mut faces = Vec::new();
     let mut budget = Budget::new();
+    let seats = Seats::of(&space, thickness);
     let mut start = turn.to_radians();
     for (index, value) in values.iter().enumerate() {
         let sweep = TAU * value / total;
@@ -118,7 +108,7 @@ pub(crate) fn pie_chart(
             chart,
             (series, settings.as_ref()),
             (index, *value, total),
-            Host::Disc(seat(&space, centre, middle, thickness)),
+            Host::Disc(seats.of_slice(centre, (start, end))),
             frame,
         )?);
         let color = point_color(chart, series, index as u32);
@@ -156,35 +146,108 @@ pub(crate) fn pie_chart(
     Ok(out)
 }
 
-/// Where the label of the slice about `centre` looks for it, the slice's middle at the angle
-/// `middle`.
-fn seat(space: &Space, centre: [f64; 2], middle: f64, thickness: f64) -> Disc {
-    let at = |radius: f64, height: f64| {
-        let on = space.page([
-            centre[0] + RADIUS * radius * libm::sin(middle),
+/// The disc seen from `view` and fitted into `plot`, its slices pulled out by `reach` of its radius at
+/// most, and its thickness.
+fn stand(view: &View, plot: (f64, f64, f64, f64), reach: f64) -> (Space, f64) {
+    let thickness = 2.0 * RADIUS * THICKNESS * view.height_percent.unwrap_or(100.0) / 100.0;
+    let space = Space::around(
+        view,
+        plot,
+        (2.0 * RADIUS, thickness, 2.0 * RADIUS),
+        (
+            [RADIUS, thickness / 2.0, RADIUS],
+            &disc(RADIUS * (1.0 + reach), thickness),
+        ),
+    );
+    (space, thickness)
+}
+
+/// Where the labels of a disc's slices look for them.
+struct Seats<'a> {
+    space: &'a Space,
+    /// The height of the face the viewer sees, and of the other one, whose rim lies outmost on the
+    /// near side.
+    face: f64,
+    back: f64,
+    /// The rim of the face the viewer sees, no slice pulled out, and how the page lies on that face.
+    rim: Rim,
+    level: Option<Level>,
+}
+
+impl<'a> Seats<'a> {
+    fn of(space: &'a Space, thickness: f64) -> Self {
+        let (face, back) = if space.seen_from_above() {
+            (thickness, 0.0)
+        } else {
+            (0.0, thickness)
+        };
+        let (mut low, mut high) = (
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        );
+        for at in disc(RADIUS, face) {
+            let on = space.page([at[0], face, at[2]]);
+            low = (low.0.min(on.x), low.1.min(on.y));
+            high = (high.0.max(on.x), high.1.max(on.y));
+        }
+        Self {
+            space,
+            face,
+            back,
+            rim: Rim {
+                middle: (f64::midpoint(low.0, high.0), f64::midpoint(low.1, high.1)),
+                half: ((high.0 - low.0) / 2.0, (high.1 - low.1) / 2.0),
+            },
+            level: space.level(face),
+        }
+    }
+
+    /// Where `radius` along `angle` from the slice's point `centre` lands on the page, at `height`.
+    fn page(&self, centre: [f64; 2], (angle, radius): (f64, f64), height: f64) -> (f64, f64) {
+        let on = self.space.page([
+            centre[0] + RADIUS * radius * libm::sin(angle),
             height,
-            centre[1] + RADIUS * radius * libm::cos(middle),
+            centre[1] + RADIUS * radius * libm::cos(angle),
         ]);
         (on.x, on.y)
-    };
-    // The face the viewer sees, and the other one, whose rim lies outmost on the near side.
-    let (face, back) = if space.seen_from_above() {
-        (thickness, 0.0)
-    } else {
-        (0.0, thickness)
-    };
-    let (outmost, outside) = if libm::cos(middle) < 0.0 {
-        (back, OUTSIDE.near)
-    } else {
-        (face, OUTSIDE.far)
-    };
-    let (from, rim) = (at(0.0, outmost), at(1.0, outmost));
-    Disc {
-        ring: at(RING, face),
-        inside: at(INSIDE, face),
-        outside: at(outside, outmost),
-        rim,
-        way: (rim.0 - from.0, rim.1 - from.1),
+    }
+
+    /// The label of the slice about `centre` between the angles `cuts`.
+    fn of_slice(&self, centre: [f64; 2], cuts: (f64, f64)) -> Disc {
+        let middle = f64::midpoint(cuts.0, cuts.1);
+        let at = |radius: f64, height: f64| self.page(centre, (middle, radius), height);
+        let (outmost, outside) = if libm::cos(middle) < 0.0 {
+            (self.back, OUTSIDE.near)
+        } else {
+            (self.face, OUTSIDE.far)
+        };
+        let (from, rim) = (at(0.0, outmost), at(1.0, outmost));
+        // A slice pulled out takes its part of the rim with it.
+        let (still, moved) = (
+            self.page([RADIUS; 2], (0.0, 0.0), self.face),
+            at(0.0, self.face),
+        );
+        let fit = self.level.map(|level| Fit {
+            rim: Rim {
+                middle: (
+                    self.rim.middle.0 + moved.0 - still.0,
+                    self.rim.middle.1 + moved.1 - still.1,
+                ),
+                half: self.rim.half,
+            },
+            level,
+            point: (centre[0], centre[1]),
+            cuts,
+            ends: [cuts.0, middle, cuts.1].map(|cut| self.page(centre, (cut, 1.0), self.face)),
+        });
+        Disc {
+            ring: at(RING, self.face),
+            inside: at(INSIDE, self.face),
+            outside: at(outside, outmost),
+            rim,
+            way: (rim.0 - from.0, rim.1 - from.1),
+            fit,
+        }
     }
 }
 
