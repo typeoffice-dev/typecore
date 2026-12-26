@@ -36,11 +36,12 @@ impl LinkArea {
         x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
     }
 
-    /// Whether the link answers at the page point `(x, y)`: words over their box; an element of
-    /// `elements` (the drawing's own) on its fill, its line and its words, so not in the corners
-    /// around an ellipse nor inside an outline that paints nothing; a group on its elements and
-    /// not in the gaps between them. An element the drawing has no geometry of answers over its
-    /// box. Linear in the elements of the page, for an area whose box holds the point alone.
+    /// Whether the link answers at the page point `(x, y)` under `rule`: words over their box; an
+    /// element of `elements` (the drawing's own) on its fill, its line and its words, so not in
+    /// the corners around an ellipse, and inside an outline without a fill as the rule says; a
+    /// group on its elements and not in the gaps between them. An element the drawing has no
+    /// geometry of answers over its box. Linear in the elements recorded, for an area whose box
+    /// holds the point alone.
     #[must_use]
     pub fn answers(&self, elements: &[ElementGeometry], x: f64, y: f64, rule: &HitRule) -> bool {
         if !self.holds(x, y) {

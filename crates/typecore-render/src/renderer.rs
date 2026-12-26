@@ -183,7 +183,8 @@ pub struct Rendered {
     /// [`Renderer::records_text`] asked.
     pub item_breaks: Vec<KeyedItemBreak>,
     /// What edit mode knows of each element of the page's parts' own shape trees, in drawing
-    /// order; empty unless [`Renderer::records_elements`] asked. Held as long as the drawing
+    /// order; none of an element drawn while [`Renderer::records_elements`] did not ask. Held as
+    /// long as the drawing
     /// ([`crate::boxes::edit`] answers from them).
     pub elements: Vec<ElementGeometry>,
     /// Where each paragraph drawn in a group of its own stands, in drawing order; empty unless
