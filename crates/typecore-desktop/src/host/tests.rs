@@ -8,7 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use eframe::egui::{Context, Rect, ViewportBuilder, ViewportId, ViewportInfo, pos2, vec2};
+use eframe::egui::{
+    Context, RawInput, Rect, ViewportBuilder, ViewportCommand, ViewportId, ViewportInfo, pos2, vec2,
+};
 use typecore_app::dispatch::DispatchCore;
 use typecore_app::hooks::AppHooks;
 use typecore_app::keys::APP_SETTINGS_BACK;
@@ -246,6 +248,25 @@ fn closing_the_last_window_keeps_the_app_running_with_a_new_app() {
     );
     assert_eq!(host.windows.len(), 1);
     assert_eq!(host.windows[0].app.app().document_path(), Some(doc));
+}
+
+/// The first window leaves full screen before it is hidden: a window hidden over the whole of a
+/// display, as a slide show puts it, keeps the menu bar hidden, and the next document opens in it.
+#[test]
+fn the_first_window_closed_leaves_full_screen_before_it_is_hidden() {
+    let ctx = Context::default();
+    let mut host = host_over(&ctx, TestProduct::default());
+    let mut output = ctx.run_ui(RawInput::default(), |ui| host.close(ui.ctx(), 0));
+    output.textures_delta.clear();
+    let sent = output
+        .viewport_output
+        .remove(&ViewportId::ROOT)
+        .map(|v| v.commands)
+        .unwrap_or_default();
+    let at = |command| sent.iter().position(|c| *c == command);
+    let leaves = at(ViewportCommand::Fullscreen(false));
+    assert!(leaves.is_some(), "{sent:?}");
+    assert!(leaves < at(ViewportCommand::Visible(false)), "{sent:?}");
 }
 
 /// A press on the Dock icon with no window shown opens a new app's window, and with a window

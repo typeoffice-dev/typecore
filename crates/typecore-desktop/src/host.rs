@@ -706,13 +706,15 @@ impl<P: DesktopProduct> Host<P> {
     }
 
     /// Closes the window at `at`: saves its place and lets its app and session go. The first
-    /// window is hidden instead, with a new app, since closing it ends the app.
+    /// window is hidden instead, with a new app, since closing it ends the app; it leaves full
+    /// screen for that, which would keep the menu bar hidden, and the next document opens in it.
     fn close(&mut self, ctx: &Context, at: usize) {
         self.save_places(at);
         let id = self.windows[at].id;
         self.dialogs.forget(id);
         if id == ViewportId::ROOT {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
             let app = self.new_app();
             let root = &mut self.windows[0];

@@ -31,7 +31,13 @@
 #   its frame, style and shadow back at the end. As it comes on, and over another window of the
 #   application, it is clear until a frame of its size is handed over
 #   (Window::pre_present_notify), so the monitor goes from one picture to the other. A monitor
-#   that is gone leaves the window as it is. Measured on macOS 26 with an added display.
+#   that is gone leaves the window as it is. A window in a fullscreen space leaves it first, also
+#   to cover the monitor it fills there. While the application is in such a space, whose options
+#   hide the menu bar on that monitor alone, a window that covers another stands over the menu
+#   bar. A window that covers a monitor answers is_maximized with what it was before, without the
+#   title bar the check gives a borderless window for a moment, which moved it under a menu bar
+#   that shows. A window hidden on its way out of a fullscreen space goes once it has left, so
+#   the space goes with it. Measured on macOS 26 with an added display.
 # Everything else, the features included, is as published; the published Cargo.lock is left
 # out. Patched in by typeslides-viewer and typeslides-editor
 # through a [patch.crates-io] git entry at the typecore revision they pin.
