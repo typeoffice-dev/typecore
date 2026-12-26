@@ -192,9 +192,10 @@ pub fn group_fill<'a>(ancestors: &[ElementView<'a>]) -> Option<Applied<'a, Theme
 }
 
 /// The effects of the nearest group around a shape that states some: PowerPoint 16.114 for
-/// Mac cast a group's outer shadow behind each of its shapes, and drew a group's effect
-/// container over each of them as over a shape stating it
-/// (`testing/powerpoint-probes/not-drawn`, `same-group-effects`).
+/// Mac drew a group's effect container over each of its shapes as over a shape stating it
+/// (`testing/powerpoint-probes/not-drawn`, `same-group-effects`), and cast the effects of a
+/// group's list from all of them together (`testing/powerpoint-probes/reflections`,
+/// `grouped-effects`).
 pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>> {
     ancestors.iter().find_map(|group| {
         Some(match group.group_properties?.choice_2.as_ref()? {

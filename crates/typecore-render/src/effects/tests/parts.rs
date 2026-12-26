@@ -23,12 +23,20 @@ fn drawn_apart(own: EffectList, group: Option<EffectList>) -> Vec<Item> {
         group: group.map(list),
         parts: true,
         background: None,
+        gathered: false,
     };
     let mut out = DisplayList::new(960.0, 540.0).expect("a list");
     let mut notes = Notes::new();
     let f = frame(300.0, 200.0, 0.0);
     effects
-        .apply(parts(), &Extent::from(&f), None, &mut out, &mut notes)
+        .apply(
+            Body::faced(parts()),
+            &Extent::from(&f),
+            None,
+            &mut out,
+            &mut notes,
+            None,
+        )
         .expect("drawn")
 }
 
@@ -74,21 +82,29 @@ fn what_lies_under_an_element_is_cast_from_the_whole_of_it_apart_from_its_parts(
         ("doubled preset shadow", preset(17)),
     ];
     for (name, effects) in under {
+        let count = [effects.glow.is_some(), effects.outer_shadow.is_some()];
+        let presets = effects
+            .preset_shadow
+            .as_ref()
+            .map_or(0, |p| if p.preset == 17 { 2 } else { 1 });
+        let count = presets + count.into_iter().filter(|stated| *stated).count();
         let items = drawn_apart(effects, None);
         let (cast, own) = items.split_at(items.len() - 2);
         assert_eq!(keys(own), ["box#p0", "box#p1"], "{name}");
-        assert_eq!(cast.len(), 1, "{name}");
         assert_eq!(keys(cast), Vec::<&str>::new(), "{name}");
-        let Item::Group(cast) = &cast[0] else {
-            panic!("{name}: no group");
-        };
-        // What it draws is the shadow or the glow without the element.
-        let filter = cast.filter.as_ref().expect("a filter");
-        let last = filter.primitives().last().expect("a primitive");
-        assert!(
-            !matches!(last, Primitive::Merge { inputs } if inputs.contains(&Input::SourceGraphic)),
-            "{name}: {last:?}"
-        );
+        assert_eq!(cast.len(), count, "{name}");
+        for item in cast {
+            let Item::Group(cast) = item else {
+                panic!("{name}: no group");
+            };
+            // What it draws is the shadow or the glow without the element.
+            let filter = cast.filter.as_ref().expect("a filter");
+            let last = filter.primitives().last().expect("a primitive");
+            assert!(
+                !matches!(last, Primitive::Merge { inputs } if inputs.contains(&Input::SourceGraphic)),
+                "{name}: {last:?}"
+            );
+        }
     }
 }
 
@@ -128,6 +144,7 @@ fn faced(own: Option<EffectList>) -> Vec<Item> {
         group: None,
         parts: true,
         background: Some(NodeKey::new("box#bg").expect("a key")),
+        gathered: false,
     };
     let mut out = DisplayList::new(960.0, 540.0).expect("a list");
     let mut notes = Notes::new();
@@ -137,7 +154,7 @@ fn faced(own: Option<EffectList>) -> Vec<Item> {
         items: [face, parts()].concat(),
     };
     effects
-        .apply_in_scene(
+        .apply(
             body,
             &Extent::from(&frame(300.0, 200.0, 0.0)),
             None,
@@ -163,30 +180,31 @@ fn a_face_drawn_apart_is_one_group_with_what_lies_under_the_element() {
     let plain = faced(None);
     assert_eq!(keys(&plain), ["box#bg", "box#p0", "box#p1"]);
     assert_eq!(background(&plain).len(), face);
-    for effects in [outer(), glow(), preset(17)] {
+    for (effects, casts) in [(outer(), 1), (glow(), 1), (preset(17), 2)] {
         let items = faced(Some(effects));
         assert_eq!(keys(&items), ["box#bg", "box#p0", "box#p1"]);
         assert_eq!(items.len(), 3);
-        // The cast comes first, under the face.
+        // What they cast comes first, under the face.
         let held = background(&items);
-        assert_eq!(held.len(), face + 1);
-        assert!(matches!(&held[0], Item::Group(cast) if cast.filter.is_some()));
+        assert_eq!(held.len(), face + casts);
+        let is_cast = |item: &Item| matches!(item, Item::Group(cast) if cast.filter.is_some());
+        assert!(held[..casts].iter().all(is_cast));
     }
 }
 
 #[test]
-fn a_filter_over_the_element_keeps_its_face_apart_from_its_words() {
+fn a_filter_over_the_face_is_drawn_apart_from_the_words() {
     let soft = EffectList {
         soft_edge: Some(5.0),
         ..EffectList::default()
     };
     let items = faced(Some(soft));
-    let [Item::Group(filtered)] = items.as_slice() else {
-        panic!("{} items", items.len());
-    };
-    assert!(filtered.filter.is_some() && filtered.key.is_none());
     assert_eq!(keys(&items), ["box#bg", "box#p0", "box#p1"]);
-    assert_eq!(background(&filtered.items).len(), 2 * body().len());
+    let [Item::Group(filtered)] = background(&items) else {
+        panic!("the filtered face alone");
+    };
+    assert!(filtered.filter.is_some());
+    assert_eq!(filtered.items.len(), 2 * body().len());
 }
 
 #[test]
@@ -197,6 +215,7 @@ fn an_element_without_a_face_has_a_background_of_what_its_words_cast() {
             group: None,
             parts: true,
             background: Some(NodeKey::new("box#bg").expect("a key")),
+            gathered: false,
         };
         let mut out = DisplayList::new(960.0, 540.0).expect("a list");
         let body = Body {
@@ -205,7 +224,7 @@ fn an_element_without_a_face_has_a_background_of_what_its_words_cast() {
         };
         let f = frame(300.0, 200.0, 0.0);
         effects
-            .apply_in_scene(
+            .apply(
                 body,
                 &Extent::from(&f),
                 None,

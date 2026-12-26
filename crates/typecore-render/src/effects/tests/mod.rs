@@ -4,11 +4,12 @@
 mod dag;
 mod list;
 mod parts;
+mod words;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{
     BlendMode, CompositeOp, DisplayList, Fill, FillRule, Group, Input, Item, MorphologyOp, Paint,
-    Path, PathItem, Point, Primitive, Rect,
+    Path, PathItem, Point, Primitive, Rect, Transfer,
 };
 
 use super::spec::{

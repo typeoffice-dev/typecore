@@ -1,6 +1,12 @@
-//! An element's effects (`a:effectLst`, `a:effectDag`) as a filter over its
-//! body and copies of the body drawn behind it (SlideGlance 1's
-//! `effects.rs`).
+//! An element's effects (`a:effectLst`, `a:effectDag`) as a filter over it
+//! and copies of it drawn behind it (SlideGlance 1's `effects.rs`).
+//!
+//! The blur, the glow, the soft edges, the inner shadow and the overlay of an
+//! `a:effectLst` are its face's: PowerPoint 16.114 drew the words of a shape plain
+//! beside each of them, whether the shape had a fill, a line alone or neither,
+//! and cast the shadows and the reflection from the face as those effects left it and
+//! from the words (`testing/powerpoint-probes/effects-and-words`). An `a:effectDag` is
+//! drawn over the face and the words together, and the words once more over it.
 //!
 //! SlideGlance 1 drew a large element's detached shadow as tiles, each under
 //! a filter small enough for WebKit to allocate; that was a browser's buffer
@@ -13,12 +19,11 @@ mod copy;
 mod dag;
 mod extent;
 mod graph;
+pub mod group;
 pub mod spec;
 
-use std::borrow::Cow;
-
 use typecore_draw::{
-    Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, NodeKey, Rect,
+    Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, NodeKey, Primitive, Rect,
 };
 use typecore_model::resolve::{Effects, SchemaColor, Themed};
 use typecore_model::schema::a;
@@ -29,10 +34,11 @@ use crate::fill::{Notes, tight_bounds};
 use crate::geometry::Geometry;
 use crate::spec::Paints;
 use crate::transform::Frame;
-use chain::{ChainCx, effect_list};
-use copy::half_past;
-pub use extent::Extent;
-use spec::EffectsSpec;
+use chain::{ChainCx, effect_list, reflection_copy};
+use copy::{Copy, half_past};
+pub use extent::{Extent, Outline};
+use extent::{Lit, LitShadow, grown};
+use spec::{EffectsSpec, Reflection};
 
 /// How a glow's alpha falls off outside what it surrounds: at a distance `d`
 /// it is `Phi((grow - d) / soften)`, both shares of `@rad`. Drawn as a
@@ -220,6 +226,9 @@ pub struct ElementEffects {
     /// The key of the group the element's face is drawn in with what the effects cast, apart from its
     /// words; `None` for no such group.
     pub background: Option<NodeKey>,
+    /// Whether the effects of a group around the element are cast from it too
+    /// ([`group::Gathered`]).
+    pub gathered: bool,
 }
 
 /// What an element draws in its box.
@@ -233,7 +242,7 @@ pub struct Body {
 
 impl Body {
     /// A body with no words over it.
-    fn faced(items: Vec<Item>) -> Self {
+    pub fn faced(items: Vec<Item>) -> Self {
         Self {
             face: items.len(),
             items,
@@ -259,6 +268,7 @@ impl ElementEffects {
             },
             parts: false,
             background: None,
+            gathered: false,
         })
     }
 
@@ -267,19 +277,12 @@ impl ElementEffects {
         self.own.as_ref().or(self.group.as_ref())
     }
 
-    /// Whether one of them lays a copy of the element.
-    fn copies(&self) -> bool {
+    /// Whether one of them is drawn over the element's words with its face, as a container is.
+    pub fn lie_over_words(&self) -> bool {
         [&self.own, &self.group]
             .into_iter()
             .flatten()
-            .any(|spec| match spec {
-                EffectsSpec::List(list) => {
-                    list.reflection.is_some()
-                        || list.outer_shadow.is_some()
-                        || list.preset_shadow.is_some()
-                }
-                EffectsSpec::Dag(_) => false,
-            })
+            .any(|spec| matches!(spec, EffectsSpec::Dag(_)))
     }
 
     /// The element placed by `frame` as these effects take it ([`Extent::of`]).
@@ -289,29 +292,16 @@ impl ElementEffects {
         geometry: Option<&Geometry>,
         outside: f64,
     ) -> Result<Extent<'f>, RenderError> {
-        if self.copies() {
+        if self.gathered || self.mover().is_some() {
             Extent::of(frame, geometry, outside)
         } else {
             Ok(Extent::from(frame))
         }
     }
 
-    /// `body` with the group's effects and then the element's own over it, each from
-    /// the body alone.
+    /// `body` with the group's effects and then the element's own over it, each from the body
+    /// alone. The shadows of an element drawn in a 3D scene are laid by `scene` on its backdrop.
     pub fn apply(
-        &self,
-        body: Vec<Item>,
-        extent: &Extent<'_>,
-        to_page: Option<Affine>,
-        list: &mut DisplayList,
-        notes: &mut Notes,
-    ) -> Result<Vec<Item>, RenderError> {
-        self.apply_in_scene(Body::faced(body), extent, to_page, list, notes, None)
-    }
-
-    /// [`ElementEffects::apply`] for an element drawn in a 3D scene, whose
-    /// shadows `scene` lays on the scene's backdrop, or whose face is drawn apart from its words.
-    pub fn apply_in_scene(
         &self,
         body: Body,
         extent: &Extent<'_>,
@@ -324,7 +314,8 @@ impl ElementEffects {
             scene,
             parts: self.parts,
         };
-        let mut layers = |spec| layers(spec, &body.items, extent, to_page, list, notes, cast);
+        let casting = Casting::of(&body);
+        let mut layers = |spec| layers(spec, casting, extent, to_page, list, notes, cast);
         match (&self.group, &self.own) {
             (None, None) => Ok(self.drawn(Layers::default(), body)),
             (Some(spec), None) | (None, Some(spec)) => {
@@ -349,8 +340,9 @@ impl ElementEffects {
     /// `targets.py`). A filter over the whole body keeps the face and the words in it, and what lies
     /// under them is a group of its own.
     fn drawn(&self, layers: Layers, mut body: Body) -> Vec<Item> {
+        let words = body.items.split_off(body.face);
         let Some(key) = &self.background else {
-            return layers.with(body.items);
+            return layers.with(body.items, words);
         };
         let apart = |items: Vec<Item>| {
             (!items.is_empty()).then(|| {
@@ -359,17 +351,28 @@ impl ElementEffects {
                 Item::Group(group)
             })
         };
-        let words = body.items.split_off(body.face);
-        let Layers { mut under, filter } = layers;
-        let Some(filter) = filter else {
-            under.append(&mut body.items);
-            return apart(under).into_iter().chain(words).collect();
-        };
-        let inner = apart(body.items).into_iter().chain(words).collect();
-        apart(under)
-            .into_iter()
-            .chain([filtered(inner, filter)])
-            .collect()
+        let Layers { mut under, over } = layers;
+        match over {
+            Some(Over {
+                filter,
+                words: true,
+            }) => {
+                let inner = apart(body.items).into_iter().chain(words).collect();
+                let under = apart(under).into_iter();
+                under.chain([filtered(inner, filter)]).collect()
+            }
+            Some(Over {
+                filter,
+                words: false,
+            }) => {
+                under.push(filtered(body.items, filter));
+                apart(under).into_iter().chain(words).collect()
+            }
+            None => {
+                under.append(&mut body.items);
+                apart(under).into_iter().chain(words).collect()
+            }
+        }
     }
 }
 
@@ -430,8 +433,25 @@ pub fn apply<'c>(
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
-    let cast = Cast::default();
-    Ok(layers(spec, &body, &extent.into(), to_page, list, notes, cast)?.with(body))
+    let layers = layers(
+        spec,
+        Casting::faced(&body),
+        &extent.into(),
+        to_page,
+        list,
+        notes,
+        Cast::default(),
+    )?;
+    Ok(layers.with(body, Vec::new()))
+}
+
+/// The copy `stated` lays of `body`, which stands as `extent` says; `None` where it draws nothing.
+pub fn reflect(
+    stated: &Reflection,
+    body: &[Item],
+    extent: &Extent<'_>,
+) -> Result<Option<Item>, RenderError> {
+    reflection_copy(stated).items(extent, body, &Lit::default(), 0.0)
 }
 
 /// The shadow of an element drawn in a 3D scene: the flat silhouette its
@@ -452,23 +472,64 @@ struct Cast<'s> {
     parts: bool,
 }
 
-/// What a list or a graph of effects adds to an element's body.
+/// What an element draws, as its effects take it.
+#[derive(Clone, Copy)]
+struct Casting<'i> {
+    /// The face, over which the effects of a list are drawn; all that a group draws.
+    face: &'i [Item],
+    /// The face without the words in it, which cast no scaled shadow.
+    wordless: &'i [Item],
+    /// The words over the face.
+    words: &'i [Item],
+}
+
+impl<'i> Casting<'i> {
+    fn of(body: &'i Body) -> Self {
+        let (face, words) = body.items.split_at(body.face);
+        Self {
+            words,
+            ..Self::faced(face)
+        }
+    }
+
+    /// An element with no words over it.
+    fn faced(face: &'i [Item]) -> Self {
+        Self {
+            face,
+            wordless: face,
+            words: &[],
+        }
+    }
+}
+
+/// What a list or a graph of effects adds to an element.
 #[derive(Default)]
 struct Layers {
-    /// What lies under the body, bottom first.
+    /// What lies under the element, bottom first.
     under: Vec<Item>,
-    /// The filter the body is drawn under.
-    filter: Option<Filter>,
+    over: Option<Over>,
+}
+
+/// The filter an element is drawn under.
+struct Over {
+    filter: Filter,
+    /// Whether the words are drawn under it with the face.
+    words: bool,
 }
 
 impl Layers {
-    /// `body` over what lies under it.
-    fn with(self, body: Vec<Item>) -> Vec<Item> {
+    /// `face` and `words` over what lies under them.
+    fn with(self, mut face: Vec<Item>, mut words: Vec<Item>) -> Vec<Item> {
         let mut out = self.under;
-        match self.filter {
-            Some(filter) => out.push(filtered(body, filter)),
-            None => out.extend(body),
+        match self.over {
+            Some(over) if over.words => {
+                face.append(&mut words);
+                out.push(filtered(face, over.filter));
+            }
+            Some(over) => out.push(filtered(face, over.filter)),
+            None => out.append(&mut face),
         }
+        out.append(&mut words);
         out
     }
 }
@@ -479,24 +540,25 @@ fn filtered(items: Vec<Item>, filter: Filter) -> Item {
     Item::Group(group)
 }
 
-/// What `spec` draws over and under `body`, `cast` from it.
+/// What `spec` draws over and under the element that draws `casting`, `cast` from it.
 ///
 /// Where the element's parts are drawn apart, what lies under it is cast from the whole of it and
 /// drawn apart from them. PowerPoint 16.114 for Mac kept the shadow and the reflection of a text box
 /// whole and in place while its paragraphs came in and moved, one of them or all of them absent
 /// (`testing/powerpoint-probes/time-dials`, `targets.py`).
+///
+/// An element is reflected as it is drawn, with its glow, its shadows and its soft edges, and its
+/// reflection lies under them: PowerPoint 16.114 laid the shadow of a box, moved or half as wide, over
+/// its reflection (`testing/powerpoint-probes/reflections`, `reflected-effects`, `grouped-effects`).
 fn layers(
     spec: &EffectsSpec,
-    body: &[Item],
+    casting: Casting<'_>,
     extent: &Extent<'_>,
     to_page: Option<Affine>,
     list: &mut DisplayList,
     notes: &mut Notes,
     cast: Cast<'_>,
 ) -> Result<Layers, RenderError> {
-    let Some(body_box) = items_bbox(body) else {
-        return Ok(Layers::default());
-    };
     let apart = cast.parts && matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
         size: (extent.frame.w, extent.frame.h),
@@ -505,56 +567,116 @@ fn layers(
         list,
         notes,
     };
-    let (primitives, copies) = match spec {
-        EffectsSpec::List(effects) => {
-            let chain = effect_list(effects, &mut cx)?;
-            (chain.primitives, chain.copies)
+    let bare = |items: &[Item]| match cast.parts {
+        true => unkeyed(items),
+        false => items.to_vec(),
+    };
+    let chain = match spec {
+        EffectsSpec::List(effects) => effect_list(effects, &mut cx)?,
+        EffectsSpec::Dag(dag) => {
+            let primitives = dag::dag_primitives(dag, &mut cx)?;
+            let whole = [casting.face, casting.words].concat();
+            let filter = filter_over(&whole, extent, 0.0, primitives)?;
+            return Ok(Layers {
+                under: Vec::new(),
+                over: filter.map(|filter| Over {
+                    filter,
+                    words: true,
+                }),
+            });
         }
-        EffectsSpec::Dag(dag) => (dag::dag_primitives(dag, &mut cx)?, Vec::new()),
     };
-    let whole = match cast.parts {
-        true => Cow::Owned(unkeyed(body)),
-        false => Cow::Borrowed(body),
-    };
-    let mut under = Vec::new();
-    for copy in &copies {
-        match cast.scene {
-            // A shadow of a 3D element is cast from its flat silhouette onto
-            // the scene's backdrop.
-            Some(scene) if copy.fade.is_none() => {
-                let (Some(plane), Some(silhouette_box)) =
-                    (scene.plane, items_bbox(&scene.silhouette))
-                else {
-                    continue;
-                };
-                if let Some(shadow) = copy.items(extent, &scene.silhouette, silhouette_box)? {
-                    let mut laid = Group::new(vec![shadow]);
-                    laid.transform = plane;
-                    under.push(Item::Group(laid));
-                }
+    let filter = filter_over(casting.face, extent, chain.reach, chain.primitives)?;
+    // The face as the filter leaves it.
+    let lit = |face: &[Item]| {
+        let mut face = bare(face);
+        match &filter {
+            // A filter that leaves the element out draws what lies under it.
+            Some(filter) if apart => {
+                face.insert(0, filtered(face.clone(), filter.clone()));
+                face
             }
-            _ => under.extend(copy.items(extent, &whole, body_box)?),
+            Some(filter) => vec![filtered(face, filter.clone())],
+            None => face,
         }
+    };
+    let words = bare(casting.words);
+    let shown = [lit(casting.face), words.clone()].concat();
+    let mut under = Vec::new();
+    for copy in &chain.copies {
+        // A shadow of a 3D element is cast from its flat silhouette onto the scene's backdrop.
+        if let Some(scene) = cast.scene {
+            let shadow = copy.items(extent, &scene.silhouette, &Lit::default(), 0.0)?;
+            if let (Some(plane), Some(shadow)) = (scene.plane, shadow) {
+                let mut laid = Group::new(vec![shadow]);
+                laid.transform = plane;
+                under.push(Item::Group(laid));
+            }
+            continue;
+        }
+        let (from, past) = match (copy.plain, copy.wordless) {
+            (true, _) => ([bare(casting.face), words.clone()].concat(), 0.0),
+            (false, true) => (lit(casting.wordless), chain.reach),
+            (false, false) => (shown.clone(), chain.reach),
+        };
+        under.extend(copy.items(extent, &from, &Lit::default(), past)?);
     }
-    let region = half_past(body_box);
-    if primitives.is_empty() || !region.has_area() {
-        return Ok(Layers {
+    if let Some(copy) = &chain.reflection {
+        // A solid in a scene is reflected alone.
+        let (shown, lit) = match cast.scene {
+            Some(_) => ([bare(casting.face), words].concat(), Lit::default()),
+            None => {
+                let laid = |copy: &Copy| LitShadow {
+                    at: copy.framed_transform(extent),
+                    blur: copy.blur,
+                    glow: if copy.plain { 0.0 } else { chain.glow },
+                    words: !copy.wordless,
+                };
+                let lit = Lit {
+                    glow: chain.glow,
+                    shadows: chain.copies.iter().map(laid).collect(),
+                };
+                ([under.clone(), shown].concat(), lit)
+            }
+        };
+        let reflected = copy.items(extent, &shown, &lit, chain.reach)?;
+        under.splice(0..0, reflected);
+    }
+    match filter {
+        Some(filter) if apart => {
+            under.push(filtered(bare(casting.face), filter));
+            Ok(Layers { under, over: None })
+        }
+        filter => Ok(Layers {
             under,
-            filter: None,
-        });
+            over: filter.map(|filter| Over {
+                filter,
+                words: false,
+            }),
+        }),
     }
-    let filter = Filter::new(region, primitives)?.with_space(FilterSpace::Srgb);
-    if apart {
-        under.push(filtered(whole.into_owned(), filter));
-        return Ok(Layers {
-            under,
-            filter: None,
-        });
+}
+
+/// The filter of `primitives`, which draw `reach` px past what they are given, over `items`; `None`
+/// for one that changes nothing or lies over nothing.
+///
+/// Its region is SVG's default or, for an element as thin as a level line, what the filter draws.
+fn filter_over(
+    items: &[Item],
+    extent: &Extent<'_>,
+    reach: f64,
+    primitives: Vec<Primitive>,
+) -> Result<Option<Filter>, RenderError> {
+    let Some(drawn) = items_bbox(items).filter(|_| !primitives.is_empty()) else {
+        return Ok(None);
+    };
+    let region = half_past(drawn).union(grown(extent.outline(Affine::IDENTITY), reach));
+    if !region.has_area() {
+        return Ok(None);
     }
-    Ok(Layers {
-        under,
-        filter: Some(filter),
-    })
+    Ok(Some(
+        Filter::new(region, primitives)?.with_space(FilterSpace::Srgb),
+    ))
 }
 
 #[cfg(test)]

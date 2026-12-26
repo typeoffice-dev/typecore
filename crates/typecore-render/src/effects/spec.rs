@@ -439,7 +439,8 @@ impl Paints<'_> {
     }
 }
 
-fn reflection(r: &a::ReflectionEffect) -> Reflection {
+/// `r` as the renderer draws it.
+pub fn reflection(r: &a::ReflectionEffect) -> Reflection {
     Reflection {
         blur: emu_px(r.blur_rad),
         start_alpha: percent(r.st_a, 1.0),

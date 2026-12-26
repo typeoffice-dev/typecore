@@ -16,6 +16,7 @@ use crate::boxes::edit::{CellFrame, ElementGeometry, Record, Walk, preserved, re
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
 use crate::copies::keyed_once;
+use crate::effects::group::Gathered;
 use crate::element_style::{Composing, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
@@ -352,6 +353,8 @@ pub struct Renderer<'a> {
     /// Where the files the document's pictures link are read from. `None` from
     /// [`Renderer::new`]: a linked picture is drawn as unreachable, as a link no file answers is.
     pub linked: Option<&'a dyn LinkedSource>,
+    /// What the groups being drawn cast their effects from.
+    pub(crate) gathered: Gathered,
 }
 
 impl<'a> Renderer<'a> {
@@ -578,6 +581,7 @@ impl<'a> Renderer<'a> {
             graphic_parts: false,
             part_boxes: Vec::new(),
             linked: None,
+            gathered: Gathered::default(),
         }
     }
 
@@ -714,6 +718,9 @@ pub struct Place<'a> {
     /// The 3D scene of the nearest group stating one (`p:grpSpPr/a:scene3d`),
     /// which every shape inside it is seen through.
     pub scene: Option<GroupScene>,
+    /// Whether the effects of the nearest group stating some are cast from all of its children
+    /// together ([`Renderer::enter_group`]), so that no child draws them itself.
+    pub grouped: bool,
 }
 
 /// A group's 3D scene and the group's centre on the page, which its camera

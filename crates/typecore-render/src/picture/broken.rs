@@ -166,6 +166,7 @@ pub(super) fn draw<'a>(
         let inner = Place {
             to_page: place.to_page.then(frame.affine()).then(at),
             ancestors: Vec::new(),
+            grouped: false,
             stroke_scale: place.stroke_scale,
             scene: None,
         };

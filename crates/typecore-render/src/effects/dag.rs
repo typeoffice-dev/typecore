@@ -188,8 +188,9 @@ impl DagWriter {
             }
             DagEffect::SoftEdge(r) => {
                 let reach = round_2(r * SOFT_EDGE_ERODE_SHARE);
+                let silhouette = self.graph.painted(input);
                 let eroded = self.graph.push(Primitive::Morphology {
-                    input,
+                    input: silhouette,
                     op: MorphologyOp::Erode,
                     radius_x: reach,
                     radius_y: reach,

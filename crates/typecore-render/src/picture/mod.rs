@@ -25,7 +25,7 @@ use typecore_draw::{
     NodeKey, Path, PathItem, Rect,
 };
 use typecore_model::element::{ElementView, NonVisual};
-use typecore_model::resolve::{DrawingDefaults, group_effects};
+use typecore_model::resolve::DrawingDefaults;
 use typecore_model::schema::a;
 
 use crate::boxes::shape_edit::{CropRect, PictureCrop};
@@ -121,11 +121,12 @@ pub fn draw_in<'a>(
         return Ok(None);
     }
     let outline = paints.outline(&applied.line)?;
-    let effects = effects::ElementEffects::read(
+    let mut effects = effects::ElementEffects::read(
         &paints,
         applied.effects.as_ref().map(|e| e.value),
-        group_effects(&place.ancestors),
+        r.group_effects_on(place, false),
     )?;
+    effects.gathered = r.gathers();
     let transform = frame.affine().then(effects::transform_of(effects.mover()));
     let to_page = place.to_page.then(transform);
     if crop.is_some() {
@@ -151,7 +152,9 @@ pub fn draw_in<'a>(
         .as_ref()
         .map_or(0.0, |line| 2.0 * line.outside(place.stroke_scale));
     let extent = effects.extent(&frame, geometry.as_ref(), outside)?;
-    let items = effects.apply(items, &extent, Some(to_page), &mut r.list, &mut notes)?;
+    let drawn = effects::Body::faced(items);
+    r.gather(&effects, &drawn, &extent, to_page)?;
+    let items = effects.apply(drawn, &extent, Some(to_page), &mut r.list, &mut notes, None)?;
     r.notes(key, notes)?;
     let mut group = Group::new(items);
     group.transform = transform;

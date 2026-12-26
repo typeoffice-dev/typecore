@@ -13,8 +13,10 @@ use typecore_draw::{
 use crate::error::RenderError;
 use crate::transform::Frame;
 
-use super::extent::Extent;
+use super::chain::SHADOW_INK_SLACK;
+use super::extent::{Extent, Lit, grown};
 use super::graph::round_4;
+use super::items_bbox;
 use super::spec::Reflection;
 
 /// A copy of the body under a transform and a filter, faded by a mask.
@@ -34,14 +36,24 @@ pub struct Copy {
     pub filter: Option<CopyFilter>,
     /// The reflection's fade, when the copy is one.
     pub fade: Option<Reflection>,
+    /// The radius of the blur, in px.
+    pub blur: f64,
+    /// Whether the copy is of the element without its glow and its soft edges.
+    pub plain: bool,
+    /// Whether a shape's words are left out of the copy.
+    pub wordless: bool,
 }
 
-/// The filter of a copy: its primitives, and its region, either the copy's
-/// box widened by `pad` px or SVG's default of half the box past each side.
+/// The filter of a copy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CopyFilter {
     pub primitives: Vec<Primitive>,
-    pub pad: Option<f64>,
+    /// How far the filter draws past what it is given, in px.
+    pub reach: f64,
+    /// Whether its region goes by the element's box, with [`SHADOW_INK_SLACK`] round it, and not by
+    /// SVG's default of half the box of what is drawn past each side. Either holds all that the
+    /// filter draws.
+    pub framed: bool,
     pub space: FilterSpace,
 }
 
@@ -110,23 +122,24 @@ impl Copy {
     /// places.
     pub fn framed_transform(&self, extent: &Extent<'_>) -> Affine {
         let (page, back) = self.page(extent.frame);
-        back.then(self.transform(page.covering(extent.outline)))
-            .then(page)
+        back.then(self.transform(extent.outline(page))).then(page)
     }
 
-    /// The copy's items for the element `extent` places whose body draws
-    /// `body`, in the element's own space; `body_box` is the body's bounding
-    /// box.
+    /// The copy of `body`, which draws the element `extent` places and what `lit` says beside it,
+    /// `past` px round them at most, in the element's own space; `None` where it draws nothing.
     pub fn items(
         &self,
         extent: &Extent<'_>,
         body: &[Item],
-        body_box: Rect,
+        lit: &Lit,
+        past: f64,
     ) -> Result<Option<Item>, RenderError> {
-        let (w, h) = (extent.frame.w, extent.frame.h);
+        let Some(body_box) = items_bbox(body) else {
+            return Ok(None);
+        };
         let mut inner = Group::new(body.to_vec());
         if let Some(fade) = &self.fade {
-            let Some(mask) = self.fade_mask(fade, extent)? else {
+            let Some(mask) = self.fade_mask(fade, extent, lit)? else {
                 return Ok(None);
             };
             inner.mask = Some(Box::new(mask));
@@ -134,10 +147,15 @@ impl Copy {
         let mut copy = Group::new(vec![Item::Group(inner)]);
         copy.transform = self.framed_transform(extent);
         if let Some(f) = &self.filter {
-            let region = match f.pad {
-                Some(pad) => Rect::new(-pad, -pad, w + 2.0 * pad, h + 2.0 * pad),
-                None => half_past(body_box),
+            let own = match f.framed {
+                true => grown(
+                    Rect::new(0.0, 0.0, extent.frame.w, extent.frame.h),
+                    (f.reach + SHADOW_INK_SLACK).ceil(),
+                ),
+                false => half_past(body_box),
             };
+            let drawn = extent.faded(Affine::IDENTITY, lit);
+            let region = own.union(grown(drawn, f.reach + past));
             if !region.has_area() {
                 return Ok(None);
             }
@@ -158,13 +176,14 @@ impl Copy {
         &self,
         fade: &Reflection,
         extent: &Extent<'_>,
+        lit: &Lit,
     ) -> Result<Option<Mask>, RenderError> {
         let (page, _) = self.page(extent.frame);
-        let laid = self.transform(page.covering(extent.outline));
+        let laid = self.transform(extent.outline(page));
         let Some(back) = laid.then(page).inverse() else {
             return Ok(None);
         };
-        let faded = extent.faded(page);
+        let faded = extent.faded(page, lit);
         let (dy, dx) = libm::sincos(fade.fade_direction.to_radians());
         let along = faded.corners().map(|corner| {
             let at = laid.apply(corner);

@@ -2,17 +2,22 @@
 
 use super::*;
 
+/// The primitives of a copy's filter.
+fn cast_primitives(copy: &Group) -> Vec<Primitive> {
+    let filter = copy.filter.as_ref().expect("a filter");
+    filter.primitives().to_vec()
+}
+
 #[test]
-fn a_preset_shadow_offsets_the_alpha_along_its_direction() {
+fn a_preset_shadow_is_a_copy_moved_along_its_direction() {
     let (items, notes) = drawn(&list(preset(1)));
-    let prims = body_primitives(&items);
-    assert!(prims.contains(&Primitive::Offset {
-        input: Input::SourceAlpha,
-        dx: 20.0,
-        dy: 0.0
-    }));
+    assert!(matches!(items.last(), Some(Item::Path(_))));
+    let [copy] = copies(&items)[..] else {
+        panic!("one copy");
+    };
+    assert_eq!(copy.transform, Affine::translate(20.0, 0.0));
     assert!(notes.is_empty(), "a drop preset is drawn as written");
-    assert_eq!(floods(&prims), [rgb("FF0000")]);
+    assert_eq!(floods(&cast_primitives(copy)), [rgb("FF0000")]);
 }
 
 #[test]
@@ -69,16 +74,40 @@ fn a_plain_outer_shadow_is_a_copy_and_the_body_is_not_filtered() {
     assert_eq!(filter.region(), Rect::new(-20.0, -20.0, 340.0, 240.0));
 }
 
+/// Whether a filter lies over what `copy` is of.
+fn is_of_the_filtered(copy: &Group) -> bool {
+    let Some(Item::Group(inner)) = copy.items.first() else {
+        panic!("what is copied");
+    };
+    matches!(inner.items.first(), Some(Item::Group(face)) if face.filter.is_some())
+}
+
+/// PowerPoint 16.114 drew an outer shadow larger by the glow and as soft as soft edges left the
+/// box, and a preset one as it drew it alone.
 #[test]
-fn a_shadow_beside_a_glow_stays_in_the_chain() {
-    let (items, _) = drawn(&list(EffectList {
-        outer_shadow: Some(shadow(true, "b")),
+fn an_outer_shadow_is_cast_from_the_glow_and_the_soft_edges_and_a_preset_one_is_not() {
+    let glow = EffectList {
         glow: Some((10.0, rgb("00FF00"))),
         ..EffectList::default()
-    }));
-    assert_eq!(items.len(), 1, "no copy");
-    let prims = body_primitives(&items);
-    assert!(offsets(&prims).contains(&(30.0, 0.0)));
+    };
+    let soft = EffectList {
+        soft_edge: Some(10.0),
+        ..EffectList::default()
+    };
+    for beside in [glow, soft] {
+        let (items, _) = drawn(&list(EffectList {
+            outer_shadow: Some(shadow(true, "b")),
+            preset_shadow: preset(1).preset_shadow,
+            ..beside
+        }));
+        let [preset, outer] = copies(&items)[..] else {
+            panic!("two copies");
+        };
+        assert!(!is_of_the_filtered(preset));
+        assert!(is_of_the_filtered(outer));
+        assert_eq!(outer.transform, Affine::translate(30.0, 0.0));
+        assert!(!offsets(&body_primitives(&items)).contains(&(30.0, 0.0)));
+    }
 }
 
 #[test]
@@ -174,14 +203,19 @@ fn the_scaling_presets_hold_their_measured_corner() {
 
 #[test]
 fn the_doubled_presets_draw_a_fainter_second_copy() {
-    let (far, _) = drawn(&list(preset(13)));
-    let prims = body_primitives(&far);
-    assert!(offsets(&prims).contains(&(40.0, 0.0)));
-    assert!(floods(&prims).iter().any(|c| (c.alpha - 0.6).abs() < 1e-12));
-    let (back, _) = drawn(&list(preset(17)));
-    assert!(offsets(&body_primitives(&back)).contains(&(-20.0, 0.0)));
-    let (one, _) = drawn(&list(preset(1)));
-    assert_eq!(offsets(&body_primitives(&one)).len(), 1);
+    // How far each copy of the preset is moved, bottom first, and how opaque it is.
+    let cast = |number| {
+        let (items, _) = drawn(&list(preset(number)));
+        let laid = copies(&items).into_iter().map(|copy| {
+            let color = floods(&cast_primitives(copy))[0];
+            (copy.transform, color.alpha)
+        });
+        laid.collect::<Vec<_>>()
+    };
+    let moved = |by, alpha| (Affine::translate(by, 0.0), alpha);
+    assert_eq!(cast(13), [moved(40.0, 0.6), moved(20.0, 1.0)]);
+    assert_eq!(cast(17), [moved(-20.0, 0.6), moved(20.0, 1.0)]);
+    assert_eq!(cast(1), [moved(20.0, 1.0)]);
 }
 
 #[test]
@@ -266,7 +300,7 @@ fn reflected(extent: &Extent<'_>) -> (f64, f64, f64) {
     let items = apply(
         &reflection(),
         body(),
-        *extent,
+        extent.clone(),
         None,
         &mut list,
         &mut Notes::new(),
@@ -295,6 +329,14 @@ fn reflected(extent: &Extent<'_>) -> (f64, f64, f64) {
     )
 }
 
+/// The outline `rect` with no line.
+fn outline(rect: Rect) -> Outline {
+    Outline {
+        path: Path::rect(rect).expect("a rectangle"),
+        outside: 0.0,
+    }
+}
+
 fn assert_near(a: (f64, f64, f64), b: (f64, f64, f64)) {
     let off = [a.0 - b.0, a.1 - b.1, a.2 - b.2];
     assert!(off.iter().all(|d| d.abs() < 1e-9), "{a:?}, not {b:?}");
@@ -312,7 +354,7 @@ fn a_reflection_is_a_faded_copy() {
 fn a_reflection_is_laid_by_the_outline_and_faded_across_the_words() {
     let frame = frame(300.0, 200.0, 0.0);
     let upper = Extent {
-        outline: Rect::new(0.0, 0.0, 300.0, 120.0),
+        outlines: vec![outline(Rect::new(0.0, 0.0, 300.0, 120.0))],
         ..Extent::from(&frame)
     };
     assert_near(reflected(&upper), (240.0, 120.0, 240.0));
@@ -329,7 +371,10 @@ fn the_box_of_an_element_counts_its_line() {
     let frame = frame(300.0, 200.0, 0.0);
     let geometry = Geometry::of(None);
     let extent = Extent::of(&frame, Some(&geometry), 12.0).expect("a box");
-    assert_eq!(extent.outline, Rect::new(-12.0, -12.0, 324.0, 224.0));
+    assert_eq!(
+        extent.outline(Affine::IDENTITY),
+        Rect::new(-12.0, -12.0, 324.0, 224.0)
+    );
 }
 
 #[test]
@@ -342,4 +387,60 @@ fn the_body_box_bounds_the_chain_filter() {
         g.filter.as_ref().map(|f| f.region()),
         Some(Rect::new(-150.0, -100.0, 600.0, 400.0))
     );
+}
+
+/// A level line has a box of no height, and its glow is drawn round it.
+#[test]
+fn the_filter_of_a_thin_element_reaches_as_far_as_it_draws() {
+    let level = frame(300.0, 0.0, 0.0);
+    let geometry = Geometry::of(None);
+    let extent = Extent::of(&level, Some(&geometry), 2.0).expect("a box");
+    let line = Path::rect(Rect::new(0.0, 0.0, 300.0, 0.0)).expect("a line");
+    let body = vec![Item::Path(PathItem::filled(
+        line,
+        Fill {
+            paint: Paint::Solid(rgb("4472C4")),
+            rule: FillRule::NonZero,
+        },
+    ))];
+    let glow = list(EffectList {
+        glow: Some((10.0, rgb("00FF00"))),
+        ..EffectList::default()
+    });
+    let mut out = DisplayList::new(960.0, 540.0).expect("a list");
+    let items = apply(&glow, body, extent, None, &mut out, &mut Notes::new()).expect("drawn");
+    let [Item::Group(group)] = items.as_slice() else {
+        panic!("a filtered line");
+    };
+    let region = group.filter.as_ref().expect("a filter").region();
+    // The line's 2 px and the glow's reach.
+    assert!(
+        (region.height - 2.0 * (2.0 + 4.73 + 4.98)).abs() < 0.01,
+        "{region:?}"
+    );
+}
+
+/// A soft edge is cut from where the element paints at all, so a fill half transparent keeps its
+/// own opacity inside it.
+#[test]
+fn a_soft_edge_is_cut_from_every_pixel_the_element_paints() {
+    let soft = list(EffectList {
+        soft_edge: Some(10.0),
+        ..EffectList::default()
+    });
+    for spec in [soft, dag(true, vec![DagEffect::SoftEdge(10.0)])] {
+        let prims = body_primitives(&drawn(&spec).0);
+        let opaque = prims.iter().position(|p| {
+            matches!(p, Primitive::ComponentTransfer { a: Transfer::Discrete(table), .. }
+                if table[0] == 0.0 && table[1..].iter().all(|share| *share == 1.0))
+        });
+        let opaque = Input::Result(opaque.expect("the silhouette"));
+        let eroded = prims.iter().filter_map(|p| match p {
+            Primitive::Morphology { input, .. } => Some(*input),
+            _ => None,
+        });
+        let eroded: Vec<Input> = eroded.collect();
+        assert!(!eroded.is_empty());
+        assert!(eroded.iter().all(|input| *input == opaque), "{eroded:?}");
+    }
 }

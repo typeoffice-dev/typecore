@@ -1,8 +1,7 @@
-//! An `a:effectLst` as one filter over the element's body, in OOXML's
-//! compositing order (blur, soft edge, glow, outer shadow, inner shadow,
-//! preset shadow, fill overlay), and the copies drawn behind the body (a
-//! detached or transformed outer shadow, a preset shadow that scales or
-//! shears, a reflection). SlideGlance 1's `effects.rs` `effects_of`.
+//! An `a:effectLst` as one filter over the element, in OOXML's compositing
+//! order (blur, soft edge, glow, inner shadow, fill overlay), and the copies
+//! drawn behind it (a preset shadow, an outer shadow over it, a reflection
+//! under both).
 
 use std::f64::consts::PI;
 
@@ -14,7 +13,7 @@ use typecore_draw::{
 
 use super::copy::{Copy, CopyFilter};
 use super::graph::{Graph, round_2};
-use super::spec::{Blend, EffectList, FillOverlay};
+use super::spec::{Blend, EffectList, FillOverlay, Reflection};
 use super::{
     ALPHA_SHARE_BLUR, INNER_SHADOW_BLUR_SHARE, OUTER_SHADOW_BLUR_SHARE, PRESET_SHADOW_SECOND_ALPHA,
     REFLECTION_BLUR_SHARE, SHAPE_GLOW, SOFT_EDGE_BLUR_SHARE, SOFT_EDGE_ERODE_SHARE, glow_spread,
@@ -26,7 +25,7 @@ use crate::spec::FillSpec;
 
 /// Ink a body draws past its box (half an outline, an arrowhead), in px,
 /// which a detached shadow's region keeps.
-const SHADOW_INK_SLACK: f64 = 8.0;
+pub(super) const SHADOW_INK_SLACK: f64 = 8.0;
 
 /// Raster pixels of the 300 dpi bitmap PowerPoint draws an effect's result
 /// into, per page pixel at 96 dpi.
@@ -35,10 +34,16 @@ const EFFECT_RASTER_PER_PX: f64 = 300.0 / 96.0;
 /// What an effect list draws.
 #[derive(Debug, Default)]
 pub struct Chain {
-    /// The filter over the body; empty for none.
+    /// The filter over the element; empty for none.
     pub primitives: Vec<Primitive>,
-    /// The copies drawn behind the body, bottom first.
+    /// How far the filter draws past what it is given, in px.
+    pub reach: f64,
+    /// The shadows drawn behind the element as copies of it, bottom first.
     pub copies: Vec<Copy>,
+    /// The copy the reflection lays, under them.
+    pub reflection: Option<Copy>,
+    /// The radius of the glow, in px.
+    pub glow: f64,
 }
 
 /// Where the effects are drawn: the element's box, the map from its space to
@@ -116,14 +121,7 @@ pub fn fill_overlay(
     } else {
         overlay.blend
     };
-    let clip = if whole {
-        // Every pixel the shape paints at all counts as the shape.
-        let mut table = vec![1.0; 20];
-        table[0] = 0.0;
-        g.alpha_map(base, Transfer::Discrete(table))
-    } else {
-        base
-    };
+    let clip = if whole { g.painted(base) } else { base };
     let clipped = g.composite(flood, clip, CompositeOp::In);
     Ok(Some(g.push(Primitive::Blend {
         input: clipped,
@@ -180,7 +178,35 @@ fn shadow_primitives(deviation: f64, color: ResolvedColor) -> Vec<Primitive> {
     g.primitives
 }
 
-/// The filter and the copies of `eff` for an element's body.
+/// The copy a reflection lays.
+pub fn reflection_copy(r: &Reflection) -> Copy {
+    let deviation = round_2(r.blur * REFLECTION_BLUR_SHARE);
+    let filter = (deviation > 0.0).then(|| {
+        let mut f = Graph::default();
+        f.blur(Input::SourceGraphic, deviation);
+        CopyFilter {
+            primitives: f.primitives,
+            reach: 3.0 * deviation,
+            framed: false,
+            // Blurred in linear light, SVG's default.
+            space: FilterSpace::LinearRgb,
+        }
+    });
+    Copy {
+        offset: direction(r.distance, r.direction),
+        scale: r.scale,
+        skew: r.skew,
+        alignment: r.alignment.clone(),
+        rotate_with_shape: r.rotate_with_shape,
+        filter,
+        fade: Some(r.clone()),
+        blur: r.blur,
+        plain: false,
+        wordless: false,
+    }
+}
+
+/// The filter and the copies of `eff` for an element.
 pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, RenderError> {
     let mut chain = Chain::default();
     if eff.is_empty() {
@@ -192,7 +218,9 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
 
     // `a:blur`, which `CT_EffectList` sequences first.
     if let Some((radius, grow)) = eff.blur {
-        last = g.blur(Input::SourceGraphic, round_2(radius * ALPHA_SHARE_BLUR));
+        let deviation = round_2(radius * ALPHA_SHARE_BLUR);
+        last = g.blur(Input::SourceGraphic, deviation);
+        chain.reach += 3.0 * deviation;
         // A blur that does not grow is cut at the box's sides.
         if !grow {
             let black = Paint::Solid(ResolvedColor::new(Rgb::new(0, 0, 0), 1.0));
@@ -202,7 +230,10 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
     }
 
     if let Some(radius) = eff.soft_edge {
-        let core = g.disc_erosion(Input::SourceAlpha, radius * SOFT_EDGE_ERODE_SHARE);
+        // A fill half transparent fades from its own opacity: PowerPoint 16.114 left the middle of
+        // one as strong as without the effect (`testing/powerpoint-probes/effects-and-words`).
+        let silhouette = g.painted(Input::SourceAlpha);
+        let core = g.disc_erosion(silhouette, radius * SOFT_EDGE_ERODE_SHARE);
         let mask = g.blur(core, round_2(radius * SOFT_EDGE_BLUR_SHARE));
         last = g.composite(Input::SourceGraphic, mask, CompositeOp::In);
     }
@@ -219,38 +250,33 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
         let flood = g.flood(color);
         let glow = g.composite(flood, blurred, CompositeOp::In);
         last = laid_under(&mut g, vec![glow], last, cx);
+        chain.glow = radius;
+        chain.reach += grow + 3.0 * soften;
     }
 
     if let Some(sh) = &eff.outer_shadow {
         let deviation = round_2(sh.blur * OUTER_SHADOW_BLUR_SHARE);
-        let (dx, dy) = direction(sh.distance, sh.direction);
-        let alone = eff.soft_edge.is_none() && eff.glow.is_none() && eff.preset_shadow.is_none();
-        let transformed = sh.scale != (1.0, 1.0) || sh.skew.0 != 0.0 || sh.skew.1 != 0.0;
-        if transformed || alone {
-            // The silhouette is scaled or skewed, which no filter primitive
-            // does, so the shadow is a copy of the element drawn behind it
-            // under a filter of its own; a plain shadow takes the same copy,
-            // keeping the body out of a filter for the shadow's sake.
-            chain.copies.push(Copy {
-                offset: (dx, dy),
-                scale: sh.scale,
-                skew: sh.skew,
-                alignment: sh.alignment.clone(),
-                rotate_with_shape: sh.rotate_with_shape,
-                filter: Some(CopyFilter {
-                    primitives: shadow_primitives(deviation, sh.color),
-                    pad: Some((3.0 * deviation + SHADOW_INK_SLACK).ceil()),
-                    space: FilterSpace::Srgb,
-                }),
-                fade: None,
-            });
-        } else {
-            let blur = g.blur(Input::SourceAlpha, deviation);
-            let offset = g.offset(blur, dx, dy);
-            let flood = g.flood(sh.color);
-            let shadow = g.composite(flood, offset, CompositeOp::In);
-            last = laid_under(&mut g, vec![shadow], last, cx);
-        }
+        chain.copies.push(Copy {
+            offset: direction(sh.distance, sh.direction),
+            scale: sh.scale,
+            skew: sh.skew,
+            alignment: sh.alignment.clone(),
+            rotate_with_shape: sh.rotate_with_shape,
+            filter: Some(CopyFilter {
+                primitives: shadow_primitives(deviation, sh.color),
+                reach: 3.0 * deviation,
+                framed: true,
+                space: FilterSpace::Srgb,
+            }),
+            fade: None,
+            blur: sh.blur,
+            plain: false,
+            // PowerPoint 16.114 drew nothing of the words of a shape in a shadow that is scaled,
+            // leans or is turned over: words alone cast none, and an outlined or a filled shape
+            // cast its line and its fill (`testing/powerpoint-probes/reflections`,
+            // `grouped-effects`).
+            wordless: sh.scale != (1.0, 1.0) || sh.skew != (0.0, 0.0),
+        });
     }
 
     // PowerPoint 16.113.2 draws no inner shadow on a soft-edged shape: a
@@ -283,54 +309,45 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
     if let Some(ps) = &eff.preset_shadow {
         let (dx, dy) = direction(ps.distance, ps.direction);
         let shape = preset_shadow_shape(ps.preset);
-        let merge_in = if ended { Input::SourceGraphic } else { last };
-        if shape.is_affine() {
+        let cast = |offset: (f64, f64), color: ResolvedColor| {
             let mut f = Graph::default();
-            let flood = f.flood(ps.color);
+            let flood = f.flood(color);
             f.composite(flood, Input::SourceAlpha, CompositeOp::In);
-            // Under the outer shadow's copy, where the element has one:
-            // PowerPoint 16.113.4 for Mac drew a skewed green outer shadow over
-            // a blue `shdw10`, and drew `shdw3` sheared beside a scaled outer
-            // shadow as it drew it alone (`testing/powerpoint-probes/fills-and-shadows`,
-            // `shadow-preset10-outer-skewed`, `shadow-preset3-outer-scaled`).
-            chain.copies.insert(
-                0,
-                Copy {
-                    offset: (dx, dy),
-                    scale: (shape.scale_x, shape.scale_y),
-                    skew: (shape.skew_x, 0.0),
-                    alignment: shape.alignment.to_owned(),
-                    rotate_with_shape: true,
-                    filter: Some(CopyFilter {
-                        primitives: f.primitives,
-                        pad: None,
-                        space: FilterSpace::Srgb,
-                    }),
-                    fade: None,
-                },
-            );
-        } else {
-            let offset = g.offset(Input::SourceAlpha, dx, dy);
-            let flood = g.flood(ps.color);
-            let first = g.composite(flood, offset, CompositeOp::In);
-            let mut nodes = Vec::new();
-            if let Some(factor) = shape.second_copy {
-                let offset2 = g.offset(
-                    Input::SourceAlpha,
-                    round_2(dx * factor),
-                    round_2(dy * factor),
-                );
-                let color2 = ResolvedColor {
-                    alpha: ps.color.alpha * PRESET_SHADOW_SECOND_ALPHA,
-                    ..ps.color
-                };
-                let flood2 = g.flood(color2);
-                nodes.push(g.composite(flood2, offset2, CompositeOp::In));
+            Copy {
+                offset,
+                scale: (shape.scale_x, shape.scale_y),
+                skew: (shape.skew_x, 0.0),
+                alignment: shape.alignment.to_owned(),
+                rotate_with_shape: true,
+                filter: Some(CopyFilter {
+                    primitives: f.primitives,
+                    reach: 0.0,
+                    framed: false,
+                    space: FilterSpace::Srgb,
+                }),
+                fade: None,
+                blur: 0.0,
+                // Cast from the element without its glow and its soft edges, where an outer shadow
+                // is cast from it with them: PowerPoint 16.114 drew a preset shadow of a filled box
+                // as large and as sharp beside either as alone
+                // (`testing/powerpoint-probes/effects-and-words`).
+                plain: true,
+                wordless: false,
             }
-            nodes.push(first);
-            last = laid_under(&mut g, nodes, merge_in, cx);
-            ended = false;
-        }
+        };
+        let second = shape.second_copy.map(|factor| {
+            let color = ResolvedColor {
+                alpha: ps.color.alpha * PRESET_SHADOW_SECOND_ALPHA,
+                ..ps.color
+            };
+            cast((round_2(dx * factor), round_2(dy * factor)), color)
+        });
+        // Under the outer shadow, where the element has one: PowerPoint 16.113.4 for Mac drew a
+        // skewed green outer shadow over a blue `shdw10`, and drew `shdw3` sheared beside a scaled
+        // outer shadow as it drew it alone (`testing/powerpoint-probes/fills-and-shadows`,
+        // `shadow-preset10-outer-skewed`, `shadow-preset3-outer-scaled`).
+        let presets = second.into_iter().chain([cast((dx, dy), ps.color)]);
+        chain.copies.splice(0..0, presets);
     }
 
     // `a:fillOverlay`: one more fill painted over the shape, combined by the
@@ -343,33 +360,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
     }
     let _ = last;
 
-    if let Some(r) = &eff.reflection {
-        let deviation = round_2(r.blur * REFLECTION_BLUR_SHARE);
-        let filter = (deviation > 0.0).then(|| {
-            let mut f = Graph::default();
-            f.blur(Input::SourceGraphic, deviation);
-            CopyFilter {
-                primitives: f.primitives,
-                pad: None,
-                // SlideGlance 1's reflection blur stated no colour space, so
-                // it blurred in SVG's default linear light.
-                space: FilterSpace::LinearRgb,
-            }
-        });
-        let dir = r.direction.to_radians();
-        chain.copies.push(Copy {
-            offset: (
-                round_2(r.distance * libm::cos(dir)),
-                round_2(r.distance * libm::sin(dir)),
-            ),
-            scale: r.scale,
-            skew: r.skew,
-            alignment: r.alignment.clone(),
-            rotate_with_shape: r.rotate_with_shape,
-            filter,
-            fade: Some(r.clone()),
-        });
-    }
+    chain.reflection = eff.reflection.as_ref().map(reflection_copy);
 
     chain.primitives = g.primitives;
     Ok(chain)

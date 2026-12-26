@@ -1,8 +1,8 @@
 //! `p:sp`: a shape's geometry filled and outlined in its box, as one keyed
 //! group (SlideGlance 1's `shape.rs`).
 //!
-//! The shape's text is drawn over its face, inside the same group, so a
-//! shape's effects take its words with it (`crate::text`).
+//! The shape's text is drawn over its face, inside the same group
+//! (`crate::text`).
 
 pub mod face;
 mod inset;
@@ -18,8 +18,8 @@ use typecore_draw::{
 use typecore_model::element::{ElementKind, ElementText, ElementView};
 use typecore_model::geometry::ShapeSketch;
 use typecore_model::resolve::Source;
+use typecore_model::resolve::group_fill;
 use typecore_model::resolve::{Fill, SchemaColor};
-use typecore_model::resolve::{group_effects, group_fill};
 use typecore_model::schema::a;
 
 use crate::boxes::edit::{Record, Walk};
@@ -168,9 +168,10 @@ pub fn draw<'a>(
     let mut effects = effects::ElementEffects::read(
         &paints,
         applied.effects.as_ref().map(|e| e.value),
-        group_effects(&place.ancestors),
+        r.group_effects_on(place, three_d.is_some()),
     )?;
     effects.parts = r.draws_parts();
+    effects.gathered = r.gathers() && three_d.is_none();
     if r.graphic_parts {
         let own = background_key(key);
         effects.background = Some(NodeKey::new(own.as_str())?);
@@ -296,12 +297,13 @@ pub fn draw<'a>(
         .filter(|_| !flat)
         .and_then(|t| t.face_transform(frame.w, frame.h))
         .filter(|_| !words.is_empty());
-    // PowerPoint draws a shape moved by its transform effect with its words, and
-    // draws the words a second time where they stand without the effect, above
-    // the moved shape: PowerPoint 16.113.4 for Mac drew `scale` both shrunk with
-    // its box and at full size, and white `offset` both moved and in place, its
-    // first letters off the box lost on the white page (`effects/transform`).
-    let unmoved_words = (effect_move != Affine::IDENTITY && face_turn.is_none())
+    // PowerPoint draws a shape under a container of effects with its words, and draws the
+    // words a second time, plain and where they stand without the effects, above it:
+    // PowerPoint 16.113.4 for Mac drew `scale` both shrunk with its box and at full size, and
+    // white `offset` both moved and in place, its first letters off the box lost on the white
+    // page (`effects/transform`); 16.114 drew black words over the glow a container laid over
+    // them (`testing/powerpoint-probes/effects-and-words`).
+    let plain_words = (effects.lie_over_words() && face_turn.is_none() && !words.is_empty())
         .then(|| effect_move.inverse())
         .flatten()
         .map(|undo| {
@@ -334,11 +336,15 @@ pub fn draw<'a>(
         .map_or(0.0, |line| line.outside(place.stroke_scale));
     let mut extent = effects.extent(&frame, (!undrawn).then_some(geometry), outside)?;
     if three_d.is_some() {
-        extent.outline = frame.flip().covering(extent.outline);
+        extent.outlined_by(frame.flip());
     }
     extent.words = reach;
-    let items = effects.apply_in_scene(
-        effects::Body { items, face },
+    let drawn = effects::Body { items, face };
+    if three_d.is_none() {
+        r.gather(&effects, &drawn, &extent, to_page)?;
+    }
+    let items = effects.apply(
+        drawn,
         &extent,
         Some(to_page),
         &mut r.list,
@@ -346,7 +352,7 @@ pub fn draw<'a>(
         scene_shadow.as_ref(),
     )?;
     let mut items = items;
-    items.extend(unmoved_words);
+    items.extend(plain_words);
     r.notes(key, notes)?;
 
     let mut group = Group::new(items);

@@ -133,6 +133,13 @@ impl Graph {
         self.merge(nodes)
     }
 
+    /// Every pixel `input` paints at all, opaque.
+    pub fn painted(&mut self, input: Input) -> Input {
+        let mut table = vec![1.0; 20];
+        table[0] = 0.0;
+        self.alpha_map(input, Transfer::Discrete(table))
+    }
+
     /// The silhouette of the source eroded by a disc of radius `erode` px.
     ///
     /// A morphology erodes only by a rectangle. Eroding by a square pointed

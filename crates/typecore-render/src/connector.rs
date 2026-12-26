@@ -10,7 +10,7 @@
 
 use typecore_draw::{Group, Item, NodeKey};
 use typecore_model::element::{ElementKind, ElementView};
-use typecore_model::resolve::{Source, group_effects};
+use typecore_model::resolve::Source;
 
 use crate::boxes::edit::{Record, Walk};
 use crate::effects;
@@ -40,11 +40,12 @@ pub fn draw<'a>(
     let applied = inheritance.shape(connector)?;
     let paints = r.paints(part);
     let outline = paints.outline(&applied.line)?;
-    let effects = effects::ElementEffects::read(
+    let mut effects = effects::ElementEffects::read(
         &paints,
         applied.effects.as_ref().map(|e| e.value),
-        group_effects(&place.ancestors),
+        r.group_effects_on(place, false),
     )?;
+    effects.gathered = r.gathers();
     let geometry = Geometry::of(applied.geometry.as_ref().map(|g| g.value));
     r.record_element(
         Record {
@@ -90,7 +91,9 @@ pub fn draw<'a>(
         .as_ref()
         .map_or(0.0, |line| line.outside(place.stroke_scale));
     let extent = effects.extent(&frame, Some(&geometry), outside)?;
-    let items = effects.apply(items, &extent, Some(to_page), &mut r.list, &mut notes)?;
+    let drawn = effects::Body::faced(items);
+    r.gather(&effects, &drawn, &extent, to_page)?;
+    let items = effects.apply(drawn, &extent, Some(to_page), &mut r.list, &mut notes, None)?;
     r.notes(key, notes)?;
     let mut group = Group::new(items);
     group.transform = transform;
