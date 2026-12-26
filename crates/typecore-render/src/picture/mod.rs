@@ -146,7 +146,12 @@ pub fn draw_in<'a>(
         r.notes(key, notes)?;
         return Ok(None);
     }
-    let items = effects.apply(items, &frame, Some(to_page), &mut r.list, &mut notes)?;
+    // A picture's line lies outside it whole.
+    let outside = outline
+        .as_ref()
+        .map_or(0.0, |line| 2.0 * line.outside(place.stroke_scale));
+    let extent = effects.extent(&frame, geometry.as_ref(), outside)?;
+    let items = effects.apply(items, &extent, Some(to_page), &mut r.list, &mut notes)?;
     r.notes(key, notes)?;
     let mut group = Group::new(items);
     group.transform = transform;

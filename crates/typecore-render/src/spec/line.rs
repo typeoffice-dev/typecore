@@ -133,6 +133,17 @@ pub struct OutlineSpec {
     pub tail: Option<ArrowEnd>,
 }
 
+impl OutlineSpec {
+    /// How far a line centred on an outline, drawn `scale` times as wide, reaches past it.
+    pub fn outside(&self, scale: f64) -> f64 {
+        if self.inset {
+            0.0
+        } else {
+            self.width * scale / 2.0
+        }
+    }
+}
+
 impl Paints<'_> {
     /// The line `line` states; `None` where no stage gives it a fill, or the
     /// fill draws nothing (`a:noFill`, or a picture, which a line cannot be painted

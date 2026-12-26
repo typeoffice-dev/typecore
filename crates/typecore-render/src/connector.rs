@@ -86,7 +86,11 @@ pub fn draw<'a>(
         },
         &mut notes,
     )?;
-    let items = effects.apply(items, &frame, Some(to_page), &mut r.list, &mut notes)?;
+    let outside = outline
+        .as_ref()
+        .map_or(0.0, |line| line.outside(place.stroke_scale));
+    let extent = effects.extent(&frame, Some(&geometry), outside)?;
+    let items = effects.apply(items, &extent, Some(to_page), &mut r.list, &mut notes)?;
     r.notes(key, notes)?;
     let mut group = Group::new(items);
     group.transform = transform;

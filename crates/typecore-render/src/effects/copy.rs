@@ -11,9 +11,9 @@ use typecore_draw::{
 };
 
 use crate::error::RenderError;
-use crate::fill::gradient::bbox_map;
 use crate::transform::Frame;
 
+use super::extent::Extent;
 use super::graph::round_4;
 use super::spec::Reflection;
 
@@ -62,9 +62,8 @@ pub fn shadow_anchor(alignment: &str, w: f64, h: f64) -> (f64, f64) {
 }
 
 impl Copy {
-    /// The map of the copy for an element `w` by `h` px: the skew first, the
-    /// scale second and the offset last, about the point of the box `@algn`
-    /// names.
+    /// The map of the copy: the skew first, the scale second and the offset last, about the point
+    /// of `about` that `@algn` names.
     ///
     /// Measured in PowerPoint 16.113.2's PDF export: a 201.6 by 144 pt
     /// rectangle whose shadow of `@sy` 50% and `@kx` -20 degrees stands at
@@ -72,8 +71,9 @@ impl Copy {
     /// whole 144 pt height, 52.4 pt, where scaling first leans it half as
     /// far), and one of `@sy` -60% and `@kx` 20 degrees at `b` leaned left
     /// below the rectangle as far, where scaling first leans it right.
-    pub fn transform(&self, w: f64, h: f64) -> Affine {
-        let (ax, ay) = shadow_anchor(&self.alignment, w, h);
+    pub fn transform(&self, about: Rect) -> Affine {
+        let (ax, ay) = shadow_anchor(&self.alignment, about.width, about.height);
+        let (ax, ay) = (about.x + ax, about.y + ay);
         let mut at = Affine::translate(self.offset.0 + ax, self.offset.1 + ay);
         if self.scale.0 != 1.0 || self.scale.1 != 1.0 {
             at = at.then(Affine::scale(self.scale.0, self.scale.1));
@@ -87,56 +87,52 @@ impl Copy {
         at.then(Affine::translate(-ax, -ay))
     }
 
-    /// [`Copy::transform`] inside the group of an element placed by `frame`.
-    /// A copy that turns with the shape takes it in the element's own box.
-    /// One that does not is laid on the page about the bounding box of the
-    /// turned element, so the element's turn and flips are undone around it:
-    /// `@rotWithShape` 0 on a rectangle turned 30 degrees kept a `@dir` 0
-    /// shadow level and a `bl` shadow's skew upright in PowerPoint 16.113.4
-    /// (`SlideGlance/slideglance:testing/corpus/decks/probes/effects.pptx` slides 22 and 24), where
-    /// `@rotWithShape` 1 turned both (21 and 23).
-    pub fn framed_transform(&self, frame: &Frame) -> Affine {
-        let (w, h) = (frame.w, frame.h);
+    /// From the box of an element placed by `frame` to the space its copy is laid in, and back. A
+    /// copy that turns with the shape is laid in the element's own box. One that does not is laid
+    /// on the page, about the box the turned element covers there: `@rotWithShape` 0 on a
+    /// rectangle turned 30 degrees kept a `@dir` 0 shadow level and a `bl` shadow's skew upright in
+    /// PowerPoint 16.113.4 (`SlideGlance/slideglance:testing/corpus/decks/probes/effects.pptx`
+    /// slides 22 and 24), where `@rotWithShape` 1 turned both (21 and 23).
+    fn page(&self, frame: &Frame) -> (Affine, Affine) {
         let turned = frame.rotation != 0.0 || frame.flip_h || frame.flip_v;
         if self.rotate_with_shape || !turned {
-            return self.transform(w, h);
+            return (Affine::IDENTITY, Affine::IDENTITY);
         }
-        let (sin, cos) = libm::sincos(frame.rotation.to_radians());
-        let bw = (w * cos).abs() + (h * sin).abs();
-        let bh = (w * sin).abs() + (h * cos).abs();
-        let (bx, by) = ((w - bw) / 2.0, (h - bh) / 2.0);
-        let (cx, cy) = (w / 2.0, h / 2.0);
+        let (cx, cy) = (frame.w / 2.0, frame.h / 2.0);
         let flip = frame.flip();
-        // Flip and turn the body as the element's group does, lay the copy on
-        // the page about the turned box, then undo the turn and the flip the
-        // enclosing group applies after this.
-        flip.then(Affine::rotate(-frame.rotation, cx, cy))
-            .then(Affine::translate(bx, by))
-            .then(self.transform(bw, bh))
-            .then(Affine::translate(-bx, -by))
-            .then(Affine::rotate(frame.rotation, cx, cy))
-            .then(flip)
+        (
+            Affine::rotate(frame.rotation, cx, cy).then(flip),
+            flip.then(Affine::rotate(-frame.rotation, cx, cy)),
+        )
     }
 
-    /// The copy's items for an element placed by `frame` whose body draws
+    /// [`Copy::transform`] about the element's outline, inside the group of the element `extent`
+    /// places.
+    pub fn framed_transform(&self, extent: &Extent<'_>) -> Affine {
+        let (page, back) = self.page(extent.frame);
+        back.then(self.transform(page.covering(extent.outline)))
+            .then(page)
+    }
+
+    /// The copy's items for the element `extent` places whose body draws
     /// `body`, in the element's own space; `body_box` is the body's bounding
-    /// box, which a reflection's fade is laid over.
+    /// box.
     pub fn items(
         &self,
-        frame: &Frame,
+        extent: &Extent<'_>,
         body: &[Item],
         body_box: Rect,
     ) -> Result<Option<Item>, RenderError> {
-        let (w, h) = (frame.w, frame.h);
+        let (w, h) = (extent.frame.w, extent.frame.h);
         let mut inner = Group::new(body.to_vec());
         if let Some(fade) = &self.fade {
-            if !body_box.has_area() {
+            let Some(mask) = self.fade_mask(fade, extent)? else {
                 return Ok(None);
-            }
-            inner.mask = Some(Box::new(fade_mask(fade, body_box)?));
+            };
+            inner.mask = Some(Box::new(mask));
         }
         let mut copy = Group::new(vec![Item::Group(inner)]);
-        copy.transform = self.framed_transform(frame);
+        copy.transform = self.framed_transform(extent);
         if let Some(f) = &self.filter {
             let region = match f.pad {
                 Some(pad) => Rect::new(-pad, -pad, w + 2.0 * pad, h + 2.0 * pad),
@@ -151,6 +147,70 @@ impl Copy {
         }
         Ok(Some(Item::Group(copy)))
     }
+
+    /// A reflection's fade as a mask over the reflected body: its alpha runs from
+    /// `@stA` at `@stPos` to `@endA` at `@endPos` along `@fadeDir`, as shares of
+    /// the box [`Extent::faded`] as the copy turns it over, and stays level before and after.
+    ///
+    /// The fade lies on the space the copy is laid in, so the mask, which stands inside the copy,
+    /// is carried back through its map. `None` where that map leaves nothing to draw.
+    fn fade_mask(
+        &self,
+        fade: &Reflection,
+        extent: &Extent<'_>,
+    ) -> Result<Option<Mask>, RenderError> {
+        let (page, _) = self.page(extent.frame);
+        let laid = self.transform(page.covering(extent.outline));
+        let Some(back) = laid.then(page).inverse() else {
+            return Ok(None);
+        };
+        let faded = extent.faded(page);
+        let (dy, dx) = libm::sincos(fade.fade_direction.to_radians());
+        let along = faded.corners().map(|corner| {
+            let at = laid.apply(corner);
+            at.x * dx + at.y * dy
+        });
+        let first = along.iter().copied().fold(f64::INFINITY, f64::min);
+        let last = along.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if last <= first {
+            return Ok(None);
+        }
+        let white = |alpha: f64| {
+            ResolvedColor::new(Rgb::new(255, 255, 255), round_4(alpha.clamp(0.0, 1.0)))
+        };
+        let start = round_4(fade.start_position.clamp(0.0, 1.0));
+        let end = round_4(fade.end_position.clamp(0.0, 1.0)).max(start);
+        let stops = Stops::new(vec![
+            GradientStop {
+                offset: start,
+                color: white(fade.start_alpha),
+            },
+            GradientStop {
+                offset: end,
+                color: white(fade.end_alpha),
+            },
+        ])?;
+        let gradient = Paint::Linear(Box::new(LinearGradient {
+            start: Point::new(first * dx, first * dy),
+            end: Point::new(last * dx, last * dy),
+            stops,
+            spread: Spread::Pad,
+            transform: Affine::IDENTITY,
+        }));
+        let rect = PathItem::filled(
+            Path::rect(half_past(laid.covering(faded)))?,
+            Fill {
+                paint: gradient,
+                rule: FillRule::NonZero,
+            },
+        );
+        let mut on_copy = Group::new(vec![Item::Path(rect)]);
+        on_copy.transform = back;
+        Ok(Some(Mask {
+            kind: MaskKind::Luminance,
+            items: vec![Item::Group(on_copy)],
+        }))
+    }
 }
 
 /// SVG's default filter region: half the box past each side.
@@ -161,68 +221,4 @@ pub fn half_past(b: Rect) -> Rect {
         b.width * 2.0,
         b.height * 2.0,
     )
-}
-
-/// A reflection's fade as a mask over the reflected body: its alpha runs from
-/// `@stA` at `@stPos` to `@endA` at `@endPos` along `@fadeDir`, as fractions
-/// of the reflected box. Measured in PowerPoint: a reflection with `stA` 0.6
-/// and `endPos` 0.9 was 0.6 opaque at the mirror line and clear 0.9 of the
-/// shape's height below it, falling linearly between.
-///
-/// The mask sits inside the copy's transform, so the direction is carried
-/// back through the copy's linear part into the body's own unit box.
-fn fade_mask(r: &Reflection, body_box: Rect) -> Result<Mask, RenderError> {
-    let (kx, ky) = (
-        libm::tan(r.skew.0.to_radians()),
-        libm::tan(r.skew.1.to_radians()),
-    );
-    let (sx, sy) = r.scale;
-    // scale(sx, sy) skewY(ky) skewX(kx), as `Copy::transform`.
-    let l = [[sx, sx * kx], [sy * ky, sy * (1.0 + ky * kx)]];
-    let v = (
-        libm::cos(r.fade_direction.to_radians()),
-        libm::sin(r.fade_direction.to_radians()),
-    );
-    let u = (l[0][0] * v.0 + l[1][0] * v.1, l[0][1] * v.0 + l[1][1] * v.1);
-    let len2 = (u.0 * u.0 + u.1 * u.1).max(f64::EPSILON);
-    let along = [0.0, u.0, u.1, u.0 + u.1];
-    let (lo, hi) = along
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &x| {
-            (a.min(x), b.max(x))
-        });
-    let white =
-        |alpha: f64| ResolvedColor::new(Rgb::new(255, 255, 255), round_4(alpha.clamp(0.0, 1.0)));
-    let start = round_4(r.start_position.clamp(0.0, 1.0));
-    let end = round_4(r.end_position.clamp(0.0, 1.0)).max(start);
-    let stops = Stops::new(vec![
-        GradientStop {
-            offset: start,
-            color: white(r.start_alpha),
-        },
-        GradientStop {
-            offset: end,
-            color: white(r.end_alpha),
-        },
-    ])?;
-    let gradient = Paint::Linear(Box::new(LinearGradient {
-        start: Point::new(round_4(u.0 * lo / len2), round_4(u.1 * lo / len2)),
-        end: Point::new(round_4(u.0 * hi / len2), round_4(u.1 * hi / len2)),
-        stops,
-        spread: Spread::Pad,
-        transform: Affine::IDENTITY,
-    }));
-    let rect = PathItem::filled(
-        Path::rect(Rect::new(-0.5, -0.5, 2.0, 2.0))?,
-        Fill {
-            paint: gradient,
-            rule: FillRule::NonZero,
-        },
-    );
-    let mut unit = Group::new(vec![Item::Path(rect)]);
-    unit.transform = bbox_map(body_box);
-    Ok(Mask {
-        kind: MaskKind::Luminance,
-        items: vec![Item::Group(unit)],
-    })
 }

@@ -11,6 +11,7 @@ pub mod blip;
 mod chain;
 mod copy;
 mod dag;
+mod extent;
 mod graph;
 pub mod spec;
 
@@ -25,10 +26,12 @@ use typecore_model::schema::a;
 use crate::copies::unkeyed;
 use crate::error::RenderError;
 use crate::fill::{Notes, tight_bounds};
+use crate::geometry::Geometry;
 use crate::spec::Paints;
 use crate::transform::Frame;
 use chain::{ChainCx, effect_list};
 use copy::half_past;
+pub use extent::Extent;
 use spec::EffectsSpec;
 
 /// How a glow's alpha falls off outside what it surrounds: at a distance `d`
@@ -264,17 +267,46 @@ impl ElementEffects {
         self.own.as_ref().or(self.group.as_ref())
     }
 
+    /// Whether one of them lays a copy of the element.
+    fn copies(&self) -> bool {
+        [&self.own, &self.group]
+            .into_iter()
+            .flatten()
+            .any(|spec| match spec {
+                EffectsSpec::List(list) => {
+                    list.reflection.is_some()
+                        || list.outer_shadow.is_some()
+                        || list.preset_shadow.is_some()
+                }
+                EffectsSpec::Dag(_) => false,
+            })
+    }
+
+    /// The element placed by `frame` as these effects take it ([`Extent::of`]).
+    pub fn extent<'f>(
+        &self,
+        frame: &'f Frame,
+        geometry: Option<&Geometry>,
+        outside: f64,
+    ) -> Result<Extent<'f>, RenderError> {
+        if self.copies() {
+            Extent::of(frame, geometry, outside)
+        } else {
+            Ok(Extent::from(frame))
+        }
+    }
+
     /// `body` with the group's effects and then the element's own over it, each from
     /// the body alone.
     pub fn apply(
         &self,
         body: Vec<Item>,
-        frame: &Frame,
+        extent: &Extent<'_>,
         to_page: Option<Affine>,
         list: &mut DisplayList,
         notes: &mut Notes,
     ) -> Result<Vec<Item>, RenderError> {
-        self.apply_in_scene(Body::faced(body), frame, to_page, list, notes, None)
+        self.apply_in_scene(Body::faced(body), extent, to_page, list, notes, None)
     }
 
     /// [`ElementEffects::apply`] for an element drawn in a 3D scene, whose
@@ -282,7 +314,7 @@ impl ElementEffects {
     pub fn apply_in_scene(
         &self,
         body: Body,
-        frame: &Frame,
+        extent: &Extent<'_>,
         to_page: Option<Affine>,
         list: &mut DisplayList,
         notes: &mut Notes,
@@ -292,7 +324,7 @@ impl ElementEffects {
             scene,
             parts: self.parts,
         };
-        let mut layers = |spec| layers(spec, &body.items, frame, to_page, list, notes, cast);
+        let mut layers = |spec| layers(spec, &body.items, extent, to_page, list, notes, cast);
         match (&self.group, &self.own) {
             (None, None) => Ok(self.drawn(Layers::default(), body)),
             (Some(spec), None) | (None, Some(spec)) => {
@@ -388,18 +420,18 @@ fn glyphs_box(run: &GlyphRun) -> Option<Rect> {
     boxes.reduce(Rect::union)
 }
 
-/// `body` (an element's face, in its own box) with `spec`'s effects: the
+/// `body` (the face of the element `extent` places, in its own box) with `spec`'s effects: the
 /// copies behind it, then the body under the filter, if any.
-pub fn apply(
+pub fn apply<'c>(
     spec: &EffectsSpec,
     body: Vec<Item>,
-    frame: &Frame,
+    extent: impl Into<Extent<'c>>,
     to_page: Option<Affine>,
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
     let cast = Cast::default();
-    Ok(layers(spec, &body, frame, to_page, list, notes, cast)?.with(body))
+    Ok(layers(spec, &body, &extent.into(), to_page, list, notes, cast)?.with(body))
 }
 
 /// The shadow of an element drawn in a 3D scene: the flat silhouette its
@@ -456,7 +488,7 @@ fn filtered(items: Vec<Item>, filter: Filter) -> Item {
 fn layers(
     spec: &EffectsSpec,
     body: &[Item],
-    frame: &Frame,
+    extent: &Extent<'_>,
     to_page: Option<Affine>,
     list: &mut DisplayList,
     notes: &mut Notes,
@@ -467,7 +499,7 @@ fn layers(
     };
     let apart = cast.parts && matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
-        size: (frame.w, frame.h),
+        size: (extent.frame.w, extent.frame.h),
         to_page,
         under: apart,
         list,
@@ -495,13 +527,13 @@ fn layers(
                 else {
                     continue;
                 };
-                if let Some(shadow) = copy.items(frame, &scene.silhouette, silhouette_box)? {
+                if let Some(shadow) = copy.items(extent, &scene.silhouette, silhouette_box)? {
                     let mut laid = Group::new(vec![shadow]);
                     laid.transform = plane;
                     under.push(Item::Group(laid));
                 }
             }
-            _ => under.extend(copy.items(frame, &whole, body_box)?),
+            _ => under.extend(copy.items(extent, &whole, body_box)?),
         }
     }
     let region = half_past(body_box);

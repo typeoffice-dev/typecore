@@ -239,9 +239,8 @@ fn an_overlay_that_paints_nothing_draws_nothing_as_powerpoint_does() {
     assert!(notes.is_empty(), "{notes:?}");
 }
 
-#[test]
-fn a_reflection_is_a_faded_copy() {
-    let (items, _) = drawn(&list(EffectList {
+fn reflection() -> EffectsSpec {
+    list(EffectList {
         reflection: Some(Reflection {
             blur: 0.0,
             start_alpha: 0.6,
@@ -257,16 +256,80 @@ fn a_reflection_is_a_faded_copy() {
             rotate_with_shape: true,
         }),
         ..EffectList::default()
-    }));
+    })
+}
+
+/// Where the top of the box stands in the reflection of the body `extent` places, and where the
+/// fade begins and ends, down the box.
+fn reflected(extent: &Extent<'_>) -> (f64, f64, f64) {
+    let mut list = DisplayList::new(960.0, 540.0).expect("a list");
+    let items = apply(
+        &reflection(),
+        body(),
+        *extent,
+        None,
+        &mut list,
+        &mut Notes::new(),
+    );
+    let items = items.expect("drawn");
     let copy = copies(&items)[0];
     assert!(copy.filter.is_none(), "no blur, no filter");
     let Some(Item::Group(inner)) = copy.items.first() else {
         panic!("the faded body");
     };
-    assert!(inner.mask.is_some());
-    // Mirrored about the box's bottom.
-    let mirrored = copy.transform.apply(Point::new(0.0, 0.0));
-    assert!((mirrored.y - 400.0).abs() < 1e-9, "{mirrored:?}");
+    let mask = inner.mask.as_ref().expect("a fade");
+    let Some(Item::Group(laid)) = mask.items.first() else {
+        panic!("the fade laid on the copy");
+    };
+    let Some(Item::Path(path)) = laid.items.first() else {
+        panic!("a painted box");
+    };
+    let Some(Paint::Linear(fade)) = path.fill.as_ref().map(|fill| &fill.paint) else {
+        panic!("a straight fade");
+    };
+    let at = copy.transform.then(laid.transform);
+    (
+        copy.transform.apply(Point::new(0.0, 0.0)).y,
+        at.apply(fade.start).y,
+        at.apply(fade.end).y,
+    )
+}
+
+fn assert_near(a: (f64, f64, f64), b: (f64, f64, f64)) {
+    let off = [a.0 - b.0, a.1 - b.1, a.2 - b.2];
+    assert!(off.iter().all(|d| d.abs() < 1e-9), "{a:?}, not {b:?}");
+}
+
+/// Turned over about the foot of the box, faded from there to where its top falls.
+#[test]
+fn a_reflection_is_a_faded_copy() {
+    let frame = frame(300.0, 200.0, 0.0);
+    assert_near(reflected(&Extent::from(&frame)), (400.0, 200.0, 400.0));
+}
+
+/// An outline that is not the box, and words reaching past it over its head.
+#[test]
+fn a_reflection_is_laid_by_the_outline_and_faded_across_the_words() {
+    let frame = frame(300.0, 200.0, 0.0);
+    let upper = Extent {
+        outline: Rect::new(0.0, 0.0, 300.0, 120.0),
+        ..Extent::from(&frame)
+    };
+    assert_near(reflected(&upper), (240.0, 120.0, 240.0));
+    let worded = Extent {
+        words: Some(Rect::new(-20.0, -16.0, 340.0, 80.0)),
+        ..Extent::from(&frame)
+    };
+    assert_near(reflected(&worded), (400.0, 200.0, 416.0));
+}
+
+/// A line centred on an outline reaches half its width past it, one inside it not at all.
+#[test]
+fn the_box_of_an_element_counts_its_line() {
+    let frame = frame(300.0, 200.0, 0.0);
+    let geometry = Geometry::of(None);
+    let extent = Extent::of(&frame, Some(&geometry), 12.0).expect("a box");
+    assert_eq!(extent.outline, Rect::new(-12.0, -12.0, 324.0, 224.0));
 }
 
 #[test]

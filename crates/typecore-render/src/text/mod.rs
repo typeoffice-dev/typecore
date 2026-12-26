@@ -63,6 +63,7 @@ use typecore_text::drawn::{item_breaks::ItemBreakFinding, item_breaks::item_brea
 use typecore_text::editing::EditBody;
 use typecore_text::leaf::TextLeaf;
 use typecore_text::math_measurer::equation_source;
+use typecore_text::text_block::{PX_PER_PT, SINGLE_LINE_PITCH_EM};
 use typecore_text::units::{TextUnit, paragraph_units};
 use typecore_text::{EquationFace, LayoutMemo, MathMeasurer};
 use typecore_units::Emu;
@@ -275,10 +276,17 @@ fn print_fields(body: &mut TextBody, fields: &FieldContext) {
     }
 }
 
-/// The text of a shape drawn in its own box: its items, when recorded its
-/// geometry with the map from the body's frame into the shape's group, and
-/// the frame its warp is evaluated in when it states one.
-pub(crate) type ShapeText = (Vec<Item>, Option<(Affine, BodyGeometry)>, Option<WarpFrame>);
+/// The text of a shape drawn in its own box; empty for a shape with no text.
+#[derive(Default)]
+pub(crate) struct ShapeText {
+    pub items: Vec<Item>,
+    /// Its geometry when recorded, with the map from the body's frame into the shape's group.
+    pub geometry: Option<(Affine, BodyGeometry)>,
+    /// The frame its warp is evaluated in, when it states one.
+    pub warp: Option<WarpFrame>,
+    /// [`DrawnText::reach`] in the shape's group.
+    pub reach: Option<Rect>,
+}
 
 /// The text of `shape` drawn in its own box `frame` (the shape's group's
 /// space), with its geometry's text rectangle; empty for a shape with no
@@ -301,11 +309,11 @@ pub(crate) fn shape_text<'a>(
     let takes_caret = r.records_text && stated.is_some();
     let composing = r.composing_of(key, None);
     if !(has_text(stated) || takes_caret || composing.is_some()) {
-        return Ok((Vec::new(), None, None));
+        return Ok(ShapeText::default());
     }
     let Some(state) = r.text.as_ref() else {
         notes.push(TEXT_WITHOUT_FONTS);
-        return Ok((Vec::new(), None, None));
+        return Ok(ShapeText::default());
     };
     let words = match composing {
         Some(edits) => {
@@ -335,7 +343,7 @@ pub(crate) fn shape_text<'a>(
             .map(|(body, paints)| (body, paints.unwrap_or_default())),
     };
     let Some((mut body, mut paints)) = words else {
-        return Ok((Vec::new(), None, None));
+        return Ok(ShapeText::default());
     };
     let style = r.style_of(key);
     if let Some(style) = style {
@@ -374,7 +382,7 @@ pub(crate) fn shape_text<'a>(
         notes,
     )?;
     let Some(drawn) = drawn else {
-        return Ok((Vec::new(), None, None));
+        return Ok(ShapeText::default());
     };
     // A flipped shape mirrors its geometry and not its words: the words are
     // flipped back inside the shape's group, then turned as the body's
@@ -390,7 +398,12 @@ pub(crate) fn shape_text<'a>(
         placed.transform = transform;
         vec![Item::Group(placed)]
     });
-    Ok((items, geometry, warp))
+    Ok(ShapeText {
+        items,
+        geometry,
+        warp,
+        reach: drawn.reach.map(|reach| transform.covering(reach)),
+    })
 }
 
 /// The words of `body`, a shape's text body read against `theme`, laid out in a box `width` by
@@ -481,6 +494,32 @@ pub struct DrawnText {
     /// The frame the body's warp is evaluated in, mapped by `to_shape`; `None`
     /// for a body stating no warp, or one the standard does not define.
     pub warp: Option<WarpFrame>,
+    /// What the lines of the words cover, mapped by `to_shape` ([`line_reach`]); `None` for a body
+    /// without a line that draws something.
+    pub reach: Option<Rect>,
+}
+
+/// How far the box of a line of words reaches past its ends, over the line and under it, in ems of
+/// its largest size. PowerPoint 16.114 laid the fade of a reflection from 0.3 em over the first
+/// line to 0.6 em under the last, and drew its picture from 0.6 em before the words: 14, 20, 30, 40
+/// and 60 pt Arial, Calibri, Times New Roman and Malgun Gothic at the top, the middle and the
+/// bottom of their boxes, one line, two and three (`testing/powerpoint-probes/reflections`).
+const REACH_BESIDE_EM: f64 = 0.6;
+const REACH_OVER_EM: f64 = 0.3;
+const REACH_UNDER_EM: f64 = 0.6;
+
+/// The box of `line`'s words: the line itself, one single spacing high, and what lies past it.
+fn line_reach(line: &DrawnLine) -> Rect {
+    let em = line.size_pt * PX_PER_PT;
+    let (left, right) = line.words;
+    let over = line.ascender_ratio + REACH_OVER_EM;
+    let height = REACH_OVER_EM + SINGLE_LINE_PITCH_EM + REACH_UNDER_EM;
+    Rect::new(
+        left - REACH_BESIDE_EM * em,
+        line.baseline - over * em,
+        right - left + 2.0 * REACH_BESIDE_EM * em,
+        height * em,
+    )
 }
 
 /// `input`'s words laid out by `typeslides-text` and painted, with the map
@@ -605,8 +644,15 @@ pub fn body_items<'p>(
             to_shape: body_frame.to_shape,
             geometry: Some(geometry),
             warp,
+            reach: None,
         }));
     }
+    let reach = drawn
+        .lines
+        .iter()
+        .map(line_reach)
+        .reduce(Rect::union)
+        .map(|reach| drawn.turn.covering(reach));
     let mut turned = Group::new(items);
     turned.transform = drawn.turn;
     let inner = match drawn.clip_width {
@@ -626,6 +672,7 @@ pub fn body_items<'p>(
         to_shape: body_frame.to_shape,
         geometry,
         warp,
+        reach,
     }))
 }
 

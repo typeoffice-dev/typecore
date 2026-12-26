@@ -33,7 +33,7 @@ use crate::renderer::{
 };
 use crate::spec::{FillSpec, GradientKind, OutlineSpec};
 use crate::spec::{line::Compound, line::Join};
-use crate::text;
+use crate::text::{self, ShapeText};
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::ShapeSpec;
 use crate::three_d::{self, ThreeD};
@@ -263,7 +263,12 @@ pub fn draw<'a>(
         walk,
         Vec::new(),
     );
-    let (words, text_geometry, warp) = text::shape_text(
+    let ShapeText {
+        items: words,
+        geometry: text_geometry,
+        warp,
+        reach,
+    } = text::shape_text(
         r,
         (part, key),
         place,
@@ -321,9 +326,18 @@ pub fn draw<'a>(
         }),
         _ => None,
     };
+    let outside = outline
+        .as_ref()
+        .filter(|_| !undrawn)
+        .map_or(0.0, |line| line.outside(place.stroke_scale));
+    let mut extent = effects.extent(&frame, (!undrawn).then_some(geometry), outside)?;
+    if three_d.is_some() {
+        extent.outline = frame.flip().covering(extent.outline);
+    }
+    extent.words = reach;
     let items = effects.apply_in_scene(
         effects::Body { items, face },
-        &frame,
+        &extent,
         Some(to_page),
         &mut r.list,
         &mut notes,
