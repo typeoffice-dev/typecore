@@ -69,10 +69,18 @@ pub fn chart_point_key(frame: &str, series: usize, category: usize, suffix: &str
     format!("{frame}#s{series}c{category}{suffix}")
 }
 
-/// What a group drawn apart for a chart build shows.
+/// The key of the group drawing what the shape keyed `shape` draws under its words, its fill and
+/// its line, when [`Renderer::graphic_parts`] asks for one.
+#[must_use]
+pub fn background_key(shape: &str) -> String {
+    format!("{shape}#bg")
+}
+
+/// What a group drawn apart for a build shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChartPart {
-    /// A run of the chart's background: its area, axes, gridlines, legend and titles.
+    /// What stands under the parts: a run of a chart's background (its area, axes, gridlines,
+    /// legend and titles), or a shape's fill and line without its words.
     Background,
     /// One point of one series (in plot order), with its label and shadow; a line chart's
     /// series also in one of its points' groups when `category` is `None`.
@@ -82,10 +90,10 @@ pub enum ChartPart {
     },
 }
 
-/// A group drawn apart for a chart build ([`Renderer::graphic_parts`]).
+/// A group drawn apart for a build ([`Renderer::graphic_parts`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GraphicPartBox {
-    /// The key of the graphic frame the chart is in.
+    /// The key of the graphic frame the chart is in, or of the shape.
     pub shape: String,
     pub part: ChartPart,
     /// The key of the group.
@@ -190,7 +198,8 @@ pub struct Rendered {
     /// Where each paragraph drawn in a group of its own stands, in drawing order; empty unless
     /// [`Renderer::text_ranges`] asked.
     pub text_ranges: Vec<TextRangeBox>,
-    /// Every group drawn apart for a chart build, in drawing order; empty unless
+    /// Every group drawn apart for a build, in drawing order, and each shape's background, whose
+    /// key names no group where the shape draws nothing under its words; empty unless
     /// [`Renderer::graphic_parts`] asked.
     pub graphic_parts: Vec<GraphicPartBox>,
 }
@@ -335,8 +344,9 @@ pub struct Renderer<'a> {
     pub style: Option<(&'a str, &'a ElementStyle<'a>)>,
     /// The words drawn with edits not built yet.
     pub composing: Option<&'a Composing<'a>>,
-    /// Whether chart parts are drawn in keyed groups ([`chart_point_key`]). `false` from
-    /// [`Renderer::new`]: a chart is drawn as one group, which draws the same pixels.
+    /// Whether chart parts ([`chart_point_key`]) and what a shape draws under its words
+    /// ([`background_key`]) are drawn in keyed groups. `false` from [`Renderer::new`]: a chart
+    /// and a shape are each drawn as one group, which draws the same pixels.
     pub graphic_parts: bool,
     pub part_boxes: Vec<GraphicPartBox>,
     /// Where the files the document's pictures link are read from. `None` from

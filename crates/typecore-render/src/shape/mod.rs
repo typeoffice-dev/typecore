@@ -28,7 +28,9 @@ use crate::error::RenderError;
 use crate::fill::rect_path::shape_path_pattern;
 use crate::fill::{Notes, Placement};
 use crate::geometry::{self, Drawn, Geometry, UNDRAWN_GEOMETRY};
-use crate::renderer::{GroupScene, Part, Place, Renderer};
+use crate::renderer::{
+    ChartPart, GraphicPartBox, GroupScene, Part, Place, Renderer, background_key,
+};
 use crate::spec::{FillSpec, GradientKind, OutlineSpec};
 use crate::spec::{line::Compound, line::Join};
 use crate::text;
@@ -169,6 +171,15 @@ pub fn draw<'a>(
         group_effects(&place.ancestors),
     )?;
     effects.parts = r.draws_parts();
+    if r.graphic_parts {
+        let own = background_key(key);
+        effects.background = Some(NodeKey::new(own.as_str())?);
+        r.part_boxes.push(GraphicPartBox {
+            shape: key.to_owned(),
+            part: ChartPart::Background,
+            key: own,
+        });
+    }
     let background = if use_background {
         r.background.clone()
     } else {
@@ -227,6 +238,7 @@ pub fn draw<'a>(
             &mut notes,
         )?
     };
+    let face = items.len();
     r.record_element(
         Record {
             key,
@@ -310,7 +322,7 @@ pub fn draw<'a>(
         _ => None,
     };
     let items = effects.apply_in_scene(
-        items,
+        effects::Body { items, face },
         &frame,
         Some(to_page),
         &mut r.list,

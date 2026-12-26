@@ -22,6 +22,7 @@ fn drawn_apart(own: EffectList, group: Option<EffectList>) -> Vec<Item> {
         own: Some(list(own)),
         group: group.map(list),
         parts: true,
+        background: None,
     };
     let mut out = DisplayList::new(960.0, 540.0).expect("a list");
     let mut notes = Notes::new();
@@ -117,4 +118,98 @@ fn an_effect_that_changes_the_element_keeps_its_parts_in_it() {
 fn an_element_under_its_groups_effects_and_its_own_is_drawn_for_each() {
     let items = drawn_apart(outer(), Some(glow()));
     assert_eq!(keys(&items), ["box#p0", "box#p1", "box#p0", "box#p1"]);
+}
+
+/// A face of two items under two parts, its words, with `own` over them and the face in a group keyed
+/// `box#bg`.
+fn faced(own: Option<EffectList>) -> Vec<Item> {
+    let effects = ElementEffects {
+        own: own.map(list),
+        group: None,
+        parts: true,
+        background: Some(NodeKey::new("box#bg").expect("a key")),
+    };
+    let mut out = DisplayList::new(960.0, 540.0).expect("a list");
+    let mut notes = Notes::new();
+    let face = [body(), body()].concat();
+    let body = Body {
+        face: face.len(),
+        items: [face, parts()].concat(),
+    };
+    effects
+        .apply_in_scene(
+            body,
+            &frame(300.0, 200.0, 0.0),
+            None,
+            &mut out,
+            &mut notes,
+            None,
+        )
+        .expect("drawn")
+}
+
+/// The items of the group of `items` keyed `box#bg`.
+fn background(items: &[Item]) -> &[Item] {
+    let Some(Item::Group(group)) = items.first() else {
+        panic!("no group");
+    };
+    assert_eq!(group.key.as_ref().map(NodeKey::as_str), Some("box#bg"));
+    &group.items
+}
+
+#[test]
+fn a_face_drawn_apart_is_one_group_with_what_lies_under_the_element() {
+    let face = 2 * body().len();
+    let plain = faced(None);
+    assert_eq!(keys(&plain), ["box#bg", "box#p0", "box#p1"]);
+    assert_eq!(background(&plain).len(), face);
+    for effects in [outer(), glow(), preset(17)] {
+        let items = faced(Some(effects));
+        assert_eq!(keys(&items), ["box#bg", "box#p0", "box#p1"]);
+        assert_eq!(items.len(), 3);
+        // The cast comes first, under the face.
+        let held = background(&items);
+        assert_eq!(held.len(), face + 1);
+        assert!(matches!(&held[0], Item::Group(cast) if cast.filter.is_some()));
+    }
+}
+
+#[test]
+fn a_filter_over_the_element_keeps_its_face_apart_from_its_words() {
+    let soft = EffectList {
+        soft_edge: Some(5.0),
+        ..EffectList::default()
+    };
+    let items = faced(Some(soft));
+    let [Item::Group(filtered)] = items.as_slice() else {
+        panic!("{} items", items.len());
+    };
+    assert!(filtered.filter.is_some() && filtered.key.is_none());
+    assert_eq!(keys(&items), ["box#bg", "box#p0", "box#p1"]);
+    assert_eq!(background(&filtered.items).len(), 2 * body().len());
+}
+
+#[test]
+fn an_element_without_a_face_has_a_background_of_what_its_words_cast() {
+    let words = |own: Option<EffectList>| {
+        let effects = ElementEffects {
+            own: own.map(list),
+            group: None,
+            parts: true,
+            background: Some(NodeKey::new("box#bg").expect("a key")),
+        };
+        let mut out = DisplayList::new(960.0, 540.0).expect("a list");
+        let body = Body {
+            face: 0,
+            items: parts(),
+        };
+        let f = frame(300.0, 200.0, 0.0);
+        effects
+            .apply_in_scene(body, &f, None, &mut out, &mut Notes::new(), None)
+            .expect("drawn")
+    };
+    assert_eq!(keys(&words(None)), ["box#p0", "box#p1"]);
+    let shadowed = words(Some(outer()));
+    assert_eq!(keys(&shadowed), ["box#bg", "box#p0", "box#p1"]);
+    assert_eq!(background(&shadowed).len(), 1);
 }

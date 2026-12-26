@@ -16,7 +16,9 @@ pub mod spec;
 
 use std::borrow::Cow;
 
-use typecore_draw::{Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, Rect};
+use typecore_draw::{
+    Affine, DisplayList, Filter, FilterSpace, GlyphRun, Group, Item, NodeKey, Rect,
+};
 use typecore_model::resolve::{Effects, SchemaColor, Themed};
 use typecore_model::schema::a;
 
@@ -212,6 +214,28 @@ pub struct ElementEffects {
     /// Whether parts of the element are drawn in groups of their own, which a build shows and moves
     /// apart from what the effects cast.
     pub parts: bool,
+    /// The key of the group the element's face is drawn in with what the effects cast, apart from its
+    /// words; `None` for no such group.
+    pub background: Option<NodeKey>,
+}
+
+/// What an element draws in its box.
+#[derive(Clone, Debug)]
+pub struct Body {
+    /// Its face, a fill and a line, and the words over it.
+    pub items: Vec<Item>,
+    /// How many of the items the face is.
+    pub face: usize,
+}
+
+impl Body {
+    /// A body with no words over it.
+    fn faced(items: Vec<Item>) -> Self {
+        Self {
+            face: items.len(),
+            items,
+        }
+    }
 }
 
 impl ElementEffects {
@@ -231,6 +255,7 @@ impl ElementEffects {
                 None => None,
             },
             parts: false,
+            background: None,
         })
     }
 
@@ -249,14 +274,14 @@ impl ElementEffects {
         list: &mut DisplayList,
         notes: &mut Notes,
     ) -> Result<Vec<Item>, RenderError> {
-        self.apply_in_scene(body, frame, to_page, list, notes, None)
+        self.apply_in_scene(Body::faced(body), frame, to_page, list, notes, None)
     }
 
     /// [`ElementEffects::apply`] for an element drawn in a 3D scene, whose
-    /// shadows `scene` lays on the scene's backdrop.
+    /// shadows `scene` lays on the scene's backdrop, or whose face is drawn apart from its words.
     pub fn apply_in_scene(
         &self,
-        body: Vec<Item>,
+        body: Body,
         frame: &Frame,
         to_page: Option<Affine>,
         list: &mut DisplayList,
@@ -267,17 +292,52 @@ impl ElementEffects {
             scene,
             parts: self.parts,
         };
+        let mut layers = |spec| layers(spec, &body.items, frame, to_page, list, notes, cast);
         match (&self.group, &self.own) {
-            (None, None) => Ok(body),
+            (None, None) => Ok(self.drawn(Layers::default(), body)),
             (Some(spec), None) | (None, Some(spec)) => {
-                apply_with(spec, body, frame, to_page, list, notes, cast)
+                let layers = layers(spec)?;
+                Ok(self.drawn(layers, body))
             }
             (Some(group), Some(own)) => {
-                let mut out = apply_with(group, body.clone(), frame, to_page, list, notes, cast)?;
-                out.extend(apply_with(own, body, frame, to_page, list, notes, cast)?);
+                let (group, own) = (layers(group)?, layers(own)?);
+                let mut out = self.drawn(group, body.clone());
+                out.extend(self.drawn(own, body));
                 Ok(out)
             }
         }
+    }
+
+    /// `body` over and under `layers`.
+    ///
+    /// A face drawn apart is one group with what lies under the element, since the two come and go as
+    /// one picture: PowerPoint 16.114 for Mac faded the fill of a shape in with its shadow and showed
+    /// none of the shadow through the fill halfway, and brought the shadow of the words of a shape with
+    /// neither a fill nor a line in with the background (`testing/powerpoint-probes/time-dials`,
+    /// `targets.py`). A filter over the whole body keeps the face and the words in it, and what lies
+    /// under them is a group of its own.
+    fn drawn(&self, layers: Layers, mut body: Body) -> Vec<Item> {
+        let Some(key) = &self.background else {
+            return layers.with(body.items);
+        };
+        let apart = |items: Vec<Item>| {
+            (!items.is_empty()).then(|| {
+                let mut group = Group::new(items);
+                group.key = Some(key.clone());
+                Item::Group(group)
+            })
+        };
+        let words = body.items.split_off(body.face);
+        let Layers { mut under, filter } = layers;
+        let Some(filter) = filter else {
+            under.append(&mut body.items);
+            return apart(under).into_iter().chain(words).collect();
+        };
+        let inner = apart(body.items).into_iter().chain(words).collect();
+        apart(under)
+            .into_iter()
+            .chain([filtered(inner, filter)])
+            .collect()
     }
 }
 
@@ -338,7 +398,8 @@ pub fn apply(
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
-    apply_with(spec, body, frame, to_page, list, notes, Cast::default())
+    let cast = Cast::default();
+    Ok(layers(spec, &body, frame, to_page, list, notes, cast)?.with(body))
 }
 
 /// The shadow of an element drawn in a 3D scene: the flat silhouette its
@@ -384,18 +445,6 @@ fn filtered(items: Vec<Item>, filter: Filter) -> Item {
     let mut group = Group::new(items);
     group.filter = Some(Box::new(filter));
     Item::Group(group)
-}
-
-fn apply_with(
-    spec: &EffectsSpec,
-    body: Vec<Item>,
-    frame: &Frame,
-    to_page: Option<Affine>,
-    list: &mut DisplayList,
-    notes: &mut Notes,
-    cast: Cast<'_>,
-) -> Result<Vec<Item>, RenderError> {
-    Ok(layers(spec, &body, frame, to_page, list, notes, cast)?.with(body))
 }
 
 /// What `spec` draws over and under `body`, `cast` from it.
