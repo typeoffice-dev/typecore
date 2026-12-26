@@ -6,8 +6,8 @@
 //! its app, so a double click selects its word however late its
 //! frame is drawn (viewer.md 「텍스트 선택과 복사」).
 //!
-//! This module and the open-documents module are the only code of the workspace with `unsafe`:
-//! it installs the monitor and does nothing else.
+//! One of the modules of the crate with `unsafe` (`lib.rs` names them): it installs the monitor
+//! and does nothing else.
 
 use std::ptr::NonNull;
 use std::sync::Mutex;

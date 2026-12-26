@@ -1,12 +1,13 @@
 //! The desktop shell an app built on the shared library runs in: what it asks of the system
 //! beside its windows.
 
-// One of the two modules of the workspace that may use `unsafe`: it receives macOS's
+// One of the three modules of the crate that may use `unsafe`: it receives macOS's
 // open-documents events and nothing else (see its documentation).
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod open_documents;
-// The other: it installs the event monitor that reads macOS's click counts and nothing else.
+// Another: it installs the event monitor that reads macOS's click counts and nothing else. The
+// third is `print::sheets`, the view that tells AppKit the pages of a print.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 pub mod click_counts;

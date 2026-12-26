@@ -8,9 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-# The workspace's lints, with unsafe denied rather than forbidden so that the two modules that
-# receive macOS's events (src/open_documents.rs, the open-documents event, and
-# src/click_counts.rs, the click counts) can allow it; nothing else may.
+# The workspace's lints, with unsafe denied rather than forbidden so that the modules that receive
+# macOS's events (src/open_documents.rs, the open-documents event, and src/click_counts.rs, the
+# click counts) and the view that names a print's pages (src/print/sheets.rs) can allow it;
+# nothing else may.
 [lints.rust]
 unsafe_code = "deny"
 
@@ -42,6 +43,18 @@ objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 objc2.workspace = true
 block2.workspace = true
+
+# The print test writes a document of pages, prints it to a file and reads where they stand.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libtest-mimic.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSBitmapImageRep", "NSColor"] }
+pdf-writer.workspace = true
+
+# AppKit prints on the process's first thread alone, which the usual harness keeps for itself.
+[[test]]
+name = "print_sheets"
+path = "tests/print_sheets.rs"
+harness = false
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows.workspace = true

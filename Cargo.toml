@@ -244,7 +244,7 @@ block2 = "0.6.2"
 # The Windows shell reads the system's animation setting through the WinRT projection, whose
 # property reads are safe Rust.
 windows = { version = "0.62.2", default-features = false, features = ["std", "UI_ViewManagement"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSUserDefaults", "NSProcessInfo", "NSDate"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSGeometry", "NSString", "NSURL", "NSUserDefaults", "NSProcessInfo", "NSDate", "NSRange"] }
 
 [profile.release]
 debug = "line-tables-only"

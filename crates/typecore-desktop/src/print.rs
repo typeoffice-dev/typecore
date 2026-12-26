@@ -26,6 +26,10 @@ use tempfile::{Builder, TempDir};
 #[cfg(not(target_os = "macos"))]
 use crate::export::open_file;
 
+// The view a print's sheets come from: the methods AppKit asks it for its pages.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod sheets;
 #[cfg(target_os = "macos")]
 mod window;
 
