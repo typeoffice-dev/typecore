@@ -11,6 +11,7 @@
 pub mod boxes;
 pub mod chart;
 pub mod connector;
+mod copies;
 pub mod diagram;
 pub mod effects;
 pub mod element_style;

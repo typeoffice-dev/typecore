@@ -15,6 +15,7 @@ use typecore_model::resolve::{DrawingDefaults, Palette};
 use crate::boxes::edit::{CellFrame, ElementGeometry, Record, Walk, preserved, record};
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
+use crate::copies::keyed_once;
 use crate::element_style::{Composing, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
@@ -96,6 +97,33 @@ pub struct GraphicPartBox {
 #[must_use]
 pub fn paragraph_key(shape: &str, paragraph: usize) -> String {
     format!("{shape}#p{paragraph}")
+}
+
+/// The key of the `n`th copy (from 1) of the group keyed `key`, one of the keys above: what a shadow or
+/// a reflection of the element draws of the group again.
+#[must_use]
+pub fn copy_key(key: &str, n: usize) -> String {
+    format!("{key}*{n}")
+}
+
+/// The key of the group the one keyed `key` is a copy of ([`copy_key`]); `key` itself for a group
+/// that is none. A copy stands as the group it repeats stands.
+#[must_use]
+pub fn copied_key(key: &str) -> &str {
+    match key.rsplit_once('*') {
+        Some((group, n))
+            if is_part_key(group) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            group
+        }
+        _ => key,
+    }
+}
+
+/// Whether `key` names a part of an element (one of the keys above), and not the element itself.
+#[must_use]
+pub fn is_part_key(key: &str) -> bool {
+    key.contains('#')
 }
 
 /// Something of the page the renderer left out.
@@ -535,8 +563,11 @@ impl<'a> Renderer<'a> {
     }
 
     /// The drawing of `items`, checked.
-    pub fn finish(mut self, items: Vec<Item>) -> Result<Rendered, RenderError> {
+    pub fn finish(mut self, mut items: Vec<Item>) -> Result<Rendered, RenderError> {
         self.svg_fonts();
+        if self.text_ranges || self.graphic_parts {
+            keyed_once(&mut items)?;
+        }
         self.list.items = items;
         self.list.validate()?;
         Ok(Rendered {
