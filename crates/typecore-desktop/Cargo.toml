@@ -1,6 +1,6 @@
 [package]
 name = "typecore-desktop"
-description = "The desktop shell of an app built on the shared library: the system's motion and dialog language, colour space, click counts and open-documents events, the editor hand-off and the export host"
+description = "The desktop shell of an app built on the shared library: the system's motion and dialog language, colour space, click counts and open-documents events, the editor hand-off, the export host and the print window"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -30,6 +30,10 @@ typecore-apphost.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 typecore-app = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+# The folder a document to print is written in where the system opens it in its PDF app.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "macos")))'.dependencies]
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

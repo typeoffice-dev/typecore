@@ -1,6 +1,6 @@
 [package]
 name = "typecore-web"
-description = "The web shell of an app built on the shared library: the page's canvas, pickers and drops, the reading of what was chosen, full screen, orientation, safe area and downloads"
+description = "The web shell of an app built on the shared library: the page's canvas, pickers and drops, the reading of what was chosen, full screen, orientation, safe area, downloads and the print window"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,4 +21,4 @@ eframe.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Window", "Document", "Node", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "Response", "Navigator", "Performance", "MediaQueryList", "console", "AddEventListenerOptions", "EventTarget", "DragEvent", "DataTransfer", "DataTransferItem", "DataTransferItemList", "FileSystemEntry", "FileSystemFileEntry", "FileSystemDirectoryEntry", "FileSystemDirectoryReader", "DomRect", "TouchEvent", "MouseEvent", "UiEvent", "TouchList", "Touch", "ReadableStream", "ReadableStreamDefaultReader", "VisualViewport", "Cache", "CacheStorage", "Screen", "HtmlMediaElement", "HtmlTrackElement", "CssStyleDeclaration", "MediaDevices", "MediaStream", "MediaStreamConstraints", "MediaStreamTrack"] }
+web-sys = { workspace = true, features = ["Window", "Document", "Node", "Element", "HtmlElement", "HtmlCanvasElement", "HtmlInputElement", "FileList", "File", "Blob", "BlobPropertyBag", "Url", "HtmlAnchorElement", "HtmlIFrameElement", "Response", "Navigator", "Performance", "MediaQueryList", "console", "AddEventListenerOptions", "EventTarget", "DragEvent", "DataTransfer", "DataTransferItem", "DataTransferItemList", "FileSystemEntry", "FileSystemFileEntry", "FileSystemDirectoryEntry", "FileSystemDirectoryReader", "DomRect", "TouchEvent", "MouseEvent", "UiEvent", "TouchList", "Touch", "ReadableStream", "ReadableStreamDefaultReader", "VisualViewport", "Cache", "CacheStorage", "Screen", "HtmlMediaElement", "HtmlTrackElement", "CssStyleDeclaration", "MediaDevices", "MediaStream", "MediaStreamConstraints", "MediaStreamTrack"] }

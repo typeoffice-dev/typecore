@@ -1,5 +1,6 @@
 //! What an app built on the shared library holds besides its document: its long jobs and the
-//! window they wake ([`jobs`]), the app font set it reads ([`font_store`]) and fetches on the
+//! window they wake ([`jobs`]), what it prints ([`printing`]), the app font set it reads
+//! ([`font_store`]) and fetches on the
 //! user's confirmation ([`font_fetch`]), the window's form ([`form`]), the end of a scroll
 //! gesture held to the next frame ([`wheel`]), which online videos a page lets play
 //! ([`online_video`]), where a document chosen in a window opens ([`windows`]) and the places of
@@ -87,6 +88,7 @@ pub mod normal;
 pub mod online_video;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod opening;
+pub mod printing;
 pub mod recent;
 pub mod refusal;
 pub mod settings;
@@ -174,6 +176,8 @@ pub struct App {
     /// The PDF export a desktop window runs: its dialog, its thread and its bar.
     #[cfg(not(target_arch = "wasm32"))]
     export: export::Export,
+    /// What the window prints: its pages being made, the document the shell shows and the bar.
+    printing: printing::Printing,
     /// What hands the document shown to the editor app ([`App::set_editor_host`]).
     #[cfg(not(target_arch = "wasm32"))]
     editor: Option<Arc<dyn editor::EditorHost>>,
@@ -724,6 +728,7 @@ impl App {
             installed_seen: InstalledSeen::default(),
             #[cfg(not(target_arch = "wasm32"))]
             export: export::Export::default(),
+            printing: printing::Printing::default(),
             #[cfg(not(target_arch = "wasm32"))]
             editor: None,
             message: None,
@@ -915,6 +920,8 @@ pub trait AppCore: AppHooks {
         self.keyboard(ui);
         #[cfg(not(target_arch = "wasm32"))]
         self.poll_export(ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        self.app_mut().poll_print(ui.ctx());
     }
 
     /// Draws the viewer in `ui`, in its view or the page open over it and in its look, which

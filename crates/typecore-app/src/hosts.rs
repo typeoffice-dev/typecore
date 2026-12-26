@@ -4,7 +4,7 @@
 //!
 //! [`Viewer::bar`] answers the bar the window's state calls for, the most urgent first: an
 //! error before a warning before information, and among bars of one kind a refusal to open,
-//! then the PDF export's bar, then app data not saved, then app data read as its defaults
+//! then the PDF export's bar, then the print's, then app data not saved, then app data read as its defaults
 //! ([`crate::app_data`]). The host is posted that bar each frame and draws it
 //! ([`Viewer::show_bar`]), and what was pressed goes to [`Viewer::bar_pressed`]. The bar follows
 //! the state, and its text the UI language. Each kind of dialog is an arm of [`ViewerDialog`];
@@ -96,6 +96,8 @@ pub enum BarCommand {
     /// A button of the PDF export's bar.
     #[cfg(not(target_arch = "wasm32"))]
     Export(ExportBarAction),
+    /// The print asked for again after nothing was printed: 「다시 시도」.
+    PrintAgain,
     /// 「새로 고침」: takes the changes made from outside that wait.
     #[cfg(not(target_arch = "wasm32"))]
     Refresh,
@@ -128,6 +130,7 @@ pub enum Source {
     Refusal,
     #[cfg(not(target_arch = "wasm32"))]
     Export,
+    Print,
     #[cfg(not(target_arch = "wasm32"))]
     Refresh,
     #[cfg(not(target_arch = "wasm32"))]
@@ -297,6 +300,13 @@ pub trait HostsCore: AppHooks {
             }
             bars.push((Source::Export, bar));
         }
+        if let Some((kind, message)) = self.app().print_bar() {
+            let mut bar = Bar::new(kind, message).closable();
+            if kind == MessageKind::Error {
+                bar = bar.action(keys::APP_PRINT_RETRY, BarCommand::PrintAgain);
+            }
+            bars.push((Source::Print, bar));
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(message) = self.app().gone_message() {
             bars.push((
@@ -413,6 +423,12 @@ pub trait HostsCore: AppHooks {
             }
             #[cfg(not(target_arch = "wasm32"))]
             (Source::Export, BarOutcome::Closed) => self.app_mut().close_export_bar(),
+            (Source::Print, outcome) => {
+                self.app_mut().close_print_bar();
+                if outcome == BarOutcome::Action(BarCommand::PrintAgain) {
+                    self.run(ctx, SharedCommand::Core(CoreCommand::Print));
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             (Source::Refresh, BarOutcome::Action(BarCommand::Refresh)) => {
                 self.app_mut().apply_refresh()

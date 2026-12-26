@@ -75,6 +75,10 @@ app-fonts-confirm-export = 그대로 내보내기
 
 app-fonts-confirm-download-export = 받고 내보내기
 
+app-fonts-confirm-print = 그대로 인쇄
+
+app-fonts-confirm-download-print = 받고 인쇄
+
 app-fonts-column-name = 글꼴
 
 app-fonts-column-size = 크기

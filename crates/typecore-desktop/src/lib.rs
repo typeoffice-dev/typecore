@@ -29,3 +29,5 @@ pub mod host;
 pub mod menu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod motion;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod print;

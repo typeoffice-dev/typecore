@@ -3,8 +3,8 @@
 //! ([`app_log`]), the display language and
 //! the recent list they share in it ([`language`], [`recent`]), the theme their settings choose
 //! ([`appearance`]), the names they show and give
-//! files ([`names`]), the runner of their long jobs ([`jobs`]) and the reading of a file over the
-//! network ([`fetch`]).
+//! files ([`names`]), the runner of their long jobs ([`jobs`]), the document they hand the system
+//! to print and the paper it goes on ([`print`], [`paper`]) and the reading of a file over the network ([`fetch`]).
 //!
 //! The crate draws nothing and holds no document: it depends on no app, on no UI library and on
 //! no crate that owns a document. An app words what the crate reports (a document read as its
@@ -25,6 +25,8 @@ pub mod identity;
 pub mod jobs;
 pub mod language;
 pub mod names;
+pub mod paper;
+pub mod print;
 pub mod recent;
 #[cfg(test)]
 mod test_app;
