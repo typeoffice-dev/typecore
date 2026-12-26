@@ -20,7 +20,7 @@ use crate::chart::combo::combo_chart;
 use crate::chart::common::legend::legend;
 use crate::chart::context::Chart;
 use crate::chart::layout::axes::title_text_anchor;
-use crate::chart::layout::{SecondAxisPlace, chart_layout};
+use crate::chart::layout::{ChartLayout, chart_layout};
 use crate::chart::radial::of_pie::of_pie_chart;
 use crate::chart::radial::pie::{doughnut_chart, pie_chart};
 use crate::chart::radial::radar::radar_chart;
@@ -68,16 +68,17 @@ fn without_axis_labels<'e>(chart: &ChartData<'e>) -> ChartData<'e> {
     plot
 }
 
-/// The plot of `chart`'s type in `plot` of a frame `frame` px.
+/// The plot of `chart`'s type in `plot` of a frame `frame` px laid out as `layout`.
 fn plot_items(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
     frame: (f64, f64),
-    second_axis: SecondAxisPlace,
+    layout: &ChartLayout,
 ) -> Result<Vec<Item>, RenderError> {
     if chart.is_combo {
-        return combo_chart(chart, plot, frame, second_axis);
+        return combo_chart(chart, plot, frame, layout.second_axis);
     }
+    let taken = [layout.title, layout.legend];
     if chart.three_d {
         match chart.chart_type {
             ChartType::Bar => return solid::bar_chart(chart, plot, frame),
@@ -87,7 +88,7 @@ fn plot_items(
             ChartType::Area => {
                 return solid::line_or_area_chart(chart, plot, frame, solid::Kind::Area);
             }
-            ChartType::Pie => return solid::pie_chart(chart, plot, frame),
+            ChartType::Pie => return solid::pie_chart(chart, plot, frame, taken),
             ChartType::Surface => {}
             _ => chart.env.note(solid::FLAT_3D),
         }
@@ -95,7 +96,7 @@ fn plot_items(
     match chart.chart_type {
         ChartType::Bar => bar_chart(chart, plot, frame),
         ChartType::Line => line_chart(chart, plot, frame),
-        ChartType::Pie => pie_chart(chart, plot, frame),
+        ChartType::Pie => pie_chart(chart, plot, frame, taken),
         ChartType::Doughnut => doughnut_chart(chart, plot, frame),
         ChartType::Area => area_chart(chart, plot, frame),
         ChartType::Scatter => scatter_chart(chart, plot, frame),
@@ -231,12 +232,7 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
     let table_free_view = table_free.as_ref().map(|data| chart.with_data(data));
     let plot_chart = table_free_view.as_ref().unwrap_or(chart);
     if plot.w > 0.0 && plot.h > 0.0 {
-        out.extend(plot_items(
-            plot_chart,
-            plot_rect,
-            frame,
-            layout.second_axis,
-        )?);
+        out.extend(plot_items(plot_chart, plot_rect, frame, &layout)?);
     }
 
     if let Some(stated) = &chart.legend

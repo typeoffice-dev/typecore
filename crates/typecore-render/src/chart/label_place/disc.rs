@@ -6,10 +6,7 @@
 
 use typecore_model::chart::LabelPosition;
 
-use super::{BOX_ROOM, Fit, LabelGeom, Placed, SliceLeader, centred};
-
-/// How far under the middle of its box a label's lines stand, px.
-const LINES_DROP: f64 = 0.65;
+use super::{BOX_ROOM, Fit, LINES_DROP, LabelGeom, Outside, Placed, Rim, SliceLeader, centred};
 
 /// A slice of a 3D pie where its label looks for it, px of the page.
 #[derive(Clone, Copy, Debug)]
@@ -22,6 +19,8 @@ pub(crate) struct Disc {
     pub outside: (f64, f64),
     /// The rim at the slice's middle, on the face the label stands by: a leader line starts there.
     pub rim: (f64, f64),
+    /// The rims of the disc's two faces.
+    pub rims: [Rim; 2],
     /// From the disc's middle to its rim at the slice's middle.
     pub way: (f64, f64),
     /// The slice's part of the face, where a label at `bestFit` finds its place; none where that face
@@ -40,8 +39,22 @@ impl Disc {
         }
     }
 
+    /// What the label stands against that finds no place for its box, `half` its width and its height,
+    /// inside the slice; none where it finds one.
+    pub(super) fn outside(&self, half: (f64, f64)) -> Option<Outside> {
+        if self.fit.is_some_and(|fit| fit.place(half).is_some()) {
+            return None;
+        }
+        let long = libm::hypot(self.way.0, self.way.1).max(1e-9);
+        Some(Outside {
+            rims: self.rims,
+            from: self.rim,
+            way: (self.way.0 / long, self.way.1 / long),
+        })
+    }
+
     /// Where the label of `g` stands at `pos`; at `bestFit` inside the slice where its box finds room
-    /// there, else as at `outEnd`.
+    /// there, else outside by itself ([`Outside::alone`]).
     ///
     /// Its box touches the point it stands by with the part of its edge that lies the way the slice
     /// does: across the page the whole half of its width where the way is flatter than it is steep,
@@ -49,8 +62,7 @@ impl Disc {
     /// higher, moved by half of the one and by 0.594, 0.561, 0.485 and 0.326 of half of the other on
     /// four slices whose ways rise by 0.597, 0.558, 0.482 and 0.329).
     pub(super) fn place(&self, pos: LabelPosition, g: &LabelGeom) -> Placed {
-        let (w, h) = g.extent();
-        let half = (w / 2.0 + BOX_ROOM.0, h / 2.0 + BOX_ROOM.1);
+        let half = g.half_box();
         let steepest = self.way.0.abs().max(self.way.1.abs()).max(1e-9);
         let reach = (
             half.0 * self.way.0 / steepest,
@@ -60,7 +72,12 @@ impl Disc {
         let (x, y) = match pos {
             LabelPosition::OutEnd => outside,
             LabelPosition::InEnd => (self.inside.0 - reach.0, self.inside.1 - reach.1),
-            LabelPosition::BestFit => self.fit.and_then(|fit| fit.place(half)).unwrap_or(outside),
+            LabelPosition::BestFit => match self.fit.and_then(|fit| fit.place(half)) {
+                Some(inside) => inside,
+                None => self
+                    .outside(half)
+                    .map_or(outside, |stands| stands.alone(half)),
+            },
             _ => self.ring,
         };
         centred(x, y + LINES_DROP, g)

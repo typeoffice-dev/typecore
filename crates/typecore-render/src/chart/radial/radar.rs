@@ -9,9 +9,8 @@ use typecore_text::drawn::label::Anchor;
 
 use crate::chart::common::axis::axis_text;
 use crate::chart::common::colors::{point_color, varies_by_point};
-use crate::chart::common::labels::{
-    PointFacts, point_label, resolve_point_label, resolve_series_data_labels,
-};
+use crate::chart::common::drawn_label::point_label;
+use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
 use crate::chart::common::values::get_max_value;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;

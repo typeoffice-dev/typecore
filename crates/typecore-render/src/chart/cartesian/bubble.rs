@@ -8,9 +8,8 @@ use super::axes::value_axes;
 use super::scatter::scatter_x;
 use super::{fitted_range, value_extent};
 use crate::chart::common::colors::point_color;
-use crate::chart::common::labels::{
-    PointFacts, point_label, resolve_point_label, resolve_series_data_labels,
-};
+use crate::chart::common::drawn_label::point_label;
+use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::paint::{circle, solid};

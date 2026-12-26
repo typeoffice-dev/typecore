@@ -26,10 +26,12 @@ use typecore_text::drawn::label::Anchor;
 pub(crate) use disc::Disc;
 pub(crate) use fit::{Fit, Level, Rim};
 use slice::place_on_slice;
+pub(crate) use spread::{LabelBox, LeaderWay, Outside, spread};
 
 mod disc;
 mod fit;
 mod slice;
+mod spread;
 
 /// From the bottom of a label's box to the mark it stands over, px, before
 /// [`shift_up`]: the mean of 10 sizes from 8 to 32 px of a column's
@@ -152,11 +154,20 @@ impl LabelGeom {
     fn turned(&self) -> bool {
         self.turn.abs() > f64::EPSILON
     }
+
+    /// Half the width and the height of the box of a slice's label, [`BOX_ROOM`] larger than its text.
+    pub(crate) fn half_box(&self) -> (f64, f64) {
+        let (w, h) = self.extent();
+        (w / 2.0 + BOX_ROOM.0, h / 2.0 + BOX_ROOM.1)
+    }
 }
 
 /// How far the box of a slice's label reaches past its text to the sides, px, and over and under its
 /// lines.
 const BOX_ROOM: (f64, f64) = (4.0, 2.0);
+
+/// How far under the middle of its box the lines of a slice's label stand, px.
+pub(crate) const LINES_DROP: f64 = 0.65;
 /// How far across a ring's width a leader line starts from its inner edge.
 const LEADER_RING_SHARE: f64 = 0.3;
 
@@ -243,6 +254,19 @@ impl Host {
                 })
             }
             Self::Disc(ref disc) => Some(disc.leader()),
+            _ => None,
+        }
+    }
+
+    /// What the label of `g` stands against where it is to find its own place (`bestFit`, or `pos`
+    /// left out) and its slice holds none for it.
+    pub(crate) fn outside(&self, pos: Option<LabelPosition>, g: &LabelGeom) -> Option<Outside> {
+        if pos.unwrap_or_else(|| self.default_position()) != LabelPosition::BestFit {
+            return None;
+        }
+        match self {
+            Self::Slice { .. } => slice::outside(self, g.half_box()),
+            Self::Disc(disc) => disc.outside(g.half_box()),
             _ => None,
         }
     }

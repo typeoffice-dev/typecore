@@ -16,7 +16,8 @@ use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ChartSeries};
 
 use super::common::axis::axis_text;
 use super::common::colors::point_color;
-use super::common::labels::{PointFacts, point_label, resolve_point_label};
+use super::common::drawn_label::point_label;
+use super::common::labels::{PointFacts, resolve_point_label};
 use super::context::Chart;
 use super::label_place::Host;
 use super::scale::{AutoRange, Padding, interval_budget};

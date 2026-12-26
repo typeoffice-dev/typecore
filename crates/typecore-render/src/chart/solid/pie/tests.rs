@@ -71,6 +71,7 @@ fn check(slides: &[Slide], within: f64) {
                 chart,
                 (left, top, right - left, bottom - top),
                 (720.0 * PX, 405.0 * PX),
+                [None; 2],
             )
             .expect("a pie")
         });

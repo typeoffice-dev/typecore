@@ -4,15 +4,13 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{FillRule, Item, Path, PathBuilder};
-use typecore_model::chart::{ChartData, ChartDataLabels, ChartSeries};
+use typecore_model::chart::{ChartData, ChartSeries};
 
+use super::slice_labels::{Slice, Taken, slice_labels};
 use super::wedge;
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::colors::{
     automatic_color, first_slice_angle, pie_slice_color, point_explosion, varies_by_point,
-};
-use crate::chart::common::labels::{
-    PointFacts, point_label, resolve_point_label, resolve_series_data_labels,
 };
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
@@ -52,38 +50,6 @@ fn slice_box(centre: (f64, f64), radii: (f64, f64), start: f64, sweep: f64, whol
     Rect::new(lo_x, lo_y, hi_x - lo_x, hi_y - lo_y)
 }
 
-/// One slice's label, `value` of `total` being its share, at `host`.
-pub(crate) fn slice_label<'e>(
-    chart: &Chart<'_, 'e>,
-    (series, labels): (&ChartSeries<'e>, Option<&ChartDataLabels<'e>>),
-    (index, value, total): (usize, f64, f64),
-    host: Host,
-    frame: (f64, f64),
-) -> Result<Vec<Item>, RenderError> {
-    let Some(point) = resolve_point_label(labels, series, index as u32) else {
-        return Ok(Vec::new());
-    };
-    let category = chart.categories.get(index).map(String::as_str);
-    let text = point.text(&PointFacts {
-        value,
-        category,
-        series_name: series.name.as_deref(),
-        percent: Some(value / total),
-        bubble_size: None,
-        x: None,
-    });
-    match text {
-        Some(text) => point_label(
-            chart,
-            &point,
-            &text,
-            (host, pie_slice_color(index, chart)),
-            frame,
-        ),
-        None => Ok(Vec::new()),
-    }
-}
-
 /// The series' own shadow copies of `pieces`, cut at the chart's frame, and its shadow and
 /// glow under `slices`: what goes under a pie or a doughnut. A slice's copy is cut at the
 /// chart's frame, not at the plot: PowerPoint 16.113.2 drew a flipped slice shadow down to
@@ -101,11 +67,12 @@ fn under_slices(
     Ok(out)
 }
 
-/// A pie chart in the plot `(x, y, w, h)` of a frame `frame` px.
+/// A pie chart in the plot `(x, y, w, h)` of a frame `frame` px that holds `taken` too.
 pub(crate) fn pie_chart(
     chart: &Chart<'_, '_>,
     (x, y, w, h): (f64, f64, f64, f64),
     frame: (f64, f64),
+    taken: Taken,
 ) -> Result<Vec<Item>, RenderError> {
     let series = match chart.series.first() {
         Some(s) if !s.values.is_empty() => s,
@@ -121,7 +88,7 @@ pub(crate) fn pie_chart(
     // 16.113 for Mac: the slices of an unexploded pie touched all four sides of the plot
     // area's fill).
     let radius = w.min(h) / 2.0;
-    let labels = resolve_series_data_labels(chart, series);
+    let mut labelled = Vec::with_capacity(series.values.len());
     let mut current_angle = first_slice_angle(chart);
     let mut out = Vec::new();
     // The slices alone, for the series' own shadow and glow drawn under the whole pie, and
@@ -159,11 +126,10 @@ pub(crate) fn pie_chart(
             rect: slice_box((ox, oy), (0.0, radius), current_angle, slice_angle, single),
         });
         out.extend(chart.env.mark(0, Some(i), "", slice)?);
-        let label = slice_label(
-            chart,
-            (series, labels.as_ref()),
-            (i, *val, total),
-            Host::Slice {
+        labelled.push(Slice {
+            index: i,
+            value: *val,
+            host: Host::Slice {
                 cx: ox,
                 cy: oy,
                 inner: 0.0,
@@ -171,10 +137,11 @@ pub(crate) fn pie_chart(
                 mid,
                 sweep: slice_angle,
             },
-            frame,
-        )?;
-        out.extend(chart.env.mark(0, Some(i), "l", label)?);
+        });
         current_angle += slice_angle;
+    }
+    for (i, label) in slice_labels(chart, series, (labelled, total), taken, frame)? {
+        out.extend(chart.env.mark(0, Some(i), "l", label)?);
     }
     let mut drawn = under_slices(chart, series, &slices, &pieces, frame)?;
     drawn.extend(out);
@@ -290,7 +257,7 @@ fn draw_ring<'e>(
     let total: f64 = series.values.iter().sum();
     let mut current_angle = first_slice_angle(chart);
     let single = series.values.len() == 1;
-    let labels = resolve_series_data_labels(chart, series);
+    let mut labelled = Vec::with_capacity(series.values.len());
     for (i, val) in series.values.iter().enumerate() {
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
@@ -331,11 +298,10 @@ fn draw_ring<'e>(
             rect: slice_box(centre, radii, current_angle, slice_angle, single),
         });
         out.extend(chart.env.mark(place, Some(i), "", slice)?);
-        let label = slice_label(
-            chart,
-            (series, labels.as_ref()),
-            (i, *val, total),
-            Host::Slice {
+        labelled.push(Slice {
+            index: i,
+            value: *val,
+            host: Host::Slice {
                 cx,
                 cy,
                 inner: inner_r,
@@ -343,10 +309,12 @@ fn draw_ring<'e>(
                 mid: current_angle + slice_angle / 2.0,
                 sweep: slice_angle,
             },
-            frame,
-        )?;
-        labels_out.extend(chart.env.mark(place, Some(i), "l", label)?);
+        });
         current_angle += slice_angle;
+    }
+    // A ring's labels stand on their slices, whatever else the frame holds.
+    for (i, label) in slice_labels(chart, series, (labelled, total), [None; 2], frame)? {
+        labels_out.extend(chart.env.mark(place, Some(i), "l", label)?);
     }
     Ok(())
 }

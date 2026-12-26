@@ -11,9 +11,8 @@ use super::grid::error_bars;
 use super::line::{indexed_runs, line_segments};
 use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::colors::{point_color, varies_by_point};
-use crate::chart::common::labels::{
-    PointFacts, point_label, resolve_point_label, resolve_series_data_labels,
-};
+use crate::chart::common::drawn_label::point_label;
+use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_is_smooth, smooth_path};
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;

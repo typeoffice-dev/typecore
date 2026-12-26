@@ -3,6 +3,7 @@
 pub(crate) mod of_pie;
 pub(crate) mod pie;
 pub(crate) mod radar;
+pub(crate) mod slice_labels;
 
 use std::f64::consts::PI;
 

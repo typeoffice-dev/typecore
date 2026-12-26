@@ -265,7 +265,7 @@ fn a_series_own_effects_draw_under_every_bar_and_on_each() {
     let mut pie = line.clone();
     pie.chart_type = ChartType::Pie;
     let items = Rig::default().with(&pie, |chart| {
-        pie_chart(chart, (0.0, 0.0, 200.0, 200.0), (200.0, 200.0)).expect("a pie")
+        pie_chart(chart, (0.0, 0.0, 200.0, 200.0), (200.0, 200.0), [None; 2]).expect("a pie")
     });
     assert_eq!(fills(&items).len(), 9);
 }

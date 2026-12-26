@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use typecore_model::chart::LabelPosition;
 
-use super::{BOX_ROOM, Host, LabelGeom, Placed, centred, on_slice};
+use super::{Host, LINES_DROP, LabelGeom, Outside, Placed, Rim, centred, on_slice};
 
 /// From a pie slice's rim to the box of a label drawn outside it, px
 /// (8.8 at 8 to 24 pt, within 1.1).
@@ -64,6 +64,35 @@ fn between_cuts(outer: f64, (mid, sweep): (f64, f64), half: (f64, f64)) -> Optio
     (out >= 0.0).then_some((start.0 + out * way.0, start.1 + out * way.1))
 }
 
+/// What the label of a flat pie's slice stands against that finds no place for its box, `half` its width
+/// and its height, inside; none where it finds one, and in a ring.
+pub(super) fn outside(host: &Host, half: (f64, f64)) -> Option<Outside> {
+    let Host::Slice {
+        cx,
+        cy,
+        inner,
+        outer,
+        mid,
+        sweep,
+    } = *host
+    else {
+        return None;
+    };
+    if inner > 0.0 || between_cuts(outer, (mid, sweep), half).is_some() {
+        return None;
+    }
+    let way = (libm::cos(mid), libm::sin(mid));
+    let rim = Rim {
+        middle: (cx, cy),
+        half: (outer, outer),
+    };
+    Some(Outside {
+        rims: [rim; 2],
+        from: (cx + outer * way.0, cy + outer * way.1),
+        way,
+    })
+}
+
 /// Where the label of `g` stands against a pie or doughnut slice
 /// ([`Host::Slice`]).
 pub(super) fn place_on_slice(host: &Host, pos: LabelPosition, g: &LabelGeom) -> Placed {
@@ -88,7 +117,7 @@ pub(super) fn place_on_slice(host: &Host, pos: LabelPosition, g: &LabelGeom) -> 
     // middle by its nearest corner, a fixed gap from it in each
     // direction that depends on the quadrant. Near the vertical
     // and the horizontal it stands off along the slice's middle.
-    let outside = |at: f64| {
+    let at_out_end = |at: f64| {
         let radial = (cx + at * dx, cy + at * dy);
         let (gap_x, gap_y) = match (dx >= 0.0, dy >= 0.0) {
             (true, false) => SLICE_CORNER_UR,
@@ -114,15 +143,21 @@ pub(super) fn place_on_slice(host: &Host, pos: LabelPosition, g: &LabelGeom) -> 
             let d = ring;
             (cx + d * dx, cy + d * dy)
         }
-        LabelPosition::OutEnd => outside(outer_at),
+        LabelPosition::OutEnd => at_out_end(outer_at),
         LabelPosition::InEnd => {
             let d = outer - SLICE_PAD_IN - along;
             (cx + d * dx, cy + d * dy)
         }
         LabelPosition::BestFit => {
-            let half = (w / 2.0 + BOX_ROOM.0, h / 2.0 + BOX_ROOM.1);
-            between_cuts(outer, (mid, sweep), half)
-                .map_or_else(|| outside(outer_at), |(x, y)| (cx + x, cy + y))
+            let half = g.half_box();
+            let (x, y) = outside(host, half).map_or_else(
+                || {
+                    let (x, y) = between_cuts(outer, (mid, sweep), half).unwrap_or_default();
+                    (cx + x, cy + y)
+                },
+                |stands| stands.alone(half),
+            );
+            (x, y + LINES_DROP)
         }
         _ => (cx + ring * dx, cy + ring * dy),
     };
