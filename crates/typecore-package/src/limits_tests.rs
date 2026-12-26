@@ -6,7 +6,7 @@ use std::io::{Cursor, Write};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-use crate::limits::{Entries, Inflated, UnzipError, unzip, unzip_after};
+use crate::limits::{Entries, Inflated, UnzipError, bound_of, unzip, unzip_after};
 use crate::recover::recover_zip;
 use crate::{Limit, LimitExceeded, NAME_BYTES, ReadLimits};
 
@@ -114,4 +114,20 @@ fn what_a_damaged_package_inflates_counts() {
     }
     let read = unzip_after(&bytes, &limits(), &mut total);
     assert_eq!(past(read).limit, Limit::TotalXmlBytes);
+}
+
+#[test]
+fn a_part_taken_back_leaves_its_bytes_to_the_others() {
+    let limits = limits();
+    let mut total = Inflated::default();
+    total.add("page.xml", 900);
+    total.add("picture.png", 5_000);
+    assert_eq!(total.bytes(), 5_900);
+    assert_eq!(bound_of("next.xml", &limits, &total).0, 1_000);
+    total.add("other.xml", 900);
+    assert_eq!(bound_of("next.xml", &limits, &total).0, 700);
+    total.remove("other.xml", 900);
+    total.remove("picture.png", 5_000);
+    assert_eq!(total.bytes(), 900);
+    assert_eq!(bound_of("next.xml", &limits, &total).0, 1_000);
 }
