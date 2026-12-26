@@ -45,7 +45,7 @@ use std::ops::Range;
 use typecore_color::ResolvedColor;
 
 use typecore_draw::{Affine, Clip, EdgeMode, FillRule, Group, Item, NodeKey, Path, Rect};
-use typecore_font::text_model::{AutoFit, TextBody};
+use typecore_font::text_model::{AutoFit, BodyProperties, TextBody};
 use typecore_font::{
     CjkPlatform, FontMapping, FontResolver, Kinsoku, MemoisingMeasurer, PairedTextMeasurer,
     ScriptFontContext, TextMeasurer,
@@ -352,16 +352,10 @@ pub(crate) fn shape_text<'a>(
     if let Some(style) = style {
         style.text_format(&mut body, &mut paints);
     }
-    // The geometry's own text rectangle insets the words further, as the
-    // layout measured them.
-    let (l, t, rr, b) = geometry.text_insets(frame.w, frame.h);
-    let bp = &mut body.body_properties;
-    bp.face_lines = r.in_diagram;
-    let emu = |px: f64| Emu((px * crate::units::EMU_PER_PX).round() as i64);
-    bp.margin_left = Emu(bp.margin_left.0.saturating_add(emu(l).0));
-    bp.margin_top = Emu(bp.margin_top.0.saturating_add(emu(t).0));
-    bp.margin_right = Emu(bp.margin_right.0.saturating_add(emu(rr).0));
-    bp.margin_bottom = Emu(bp.margin_bottom.0.saturating_add(emu(b).0));
+    body.body_properties.face_lines = r.in_diagram;
+    let room = words_room(geometry, frame, &mut body.body_properties);
+    // The words are set in the box as it stands unmirrored, whichever way the shape is.
+    let to_room = frame.flip().then(Affine::translate(room.x, room.y));
     let ranges = r.text_ranges.then_some(key);
     let drawn = body_items(
         r,
@@ -370,13 +364,13 @@ pub(crate) fn shape_text<'a>(
             body,
             paints: &paints,
             frame: ShapeBox {
-                width: frame.w,
-                height: frame.h,
+                width: room.width,
+                height: room.height,
                 rotation: frame.rotation,
                 flip_v: frame.flip_v,
             },
             place,
-            box_to_page: place.to_page.then(frame.affine()).then(frame.flip()),
+            box_to_page: place.to_page.then(frame.affine()).then(to_room),
             rels: part.rels,
             is_table_cell: false,
             ranges,
@@ -390,7 +384,7 @@ pub(crate) fn shape_text<'a>(
     // A flipped shape mirrors its geometry and not its words: the words are
     // flipped back inside the shape's group, then turned as the body's
     // frame says.
-    let transform = frame.flip().then(drawn.to_shape);
+    let transform = to_room.then(drawn.to_shape);
     let geometry = drawn.geometry.map(|g| (transform, g));
     let warp = drawn.warp.map(|w| WarpFrame {
         to_box: transform,
@@ -407,6 +401,41 @@ pub(crate) fn shape_text<'a>(
         warp,
         reach: drawn.reach.map(|reach| transform.covering(reach)),
     })
+}
+
+/// The box the words of a shape at `frame` are laid out in, `bp` theirs, in the shape's box as it
+/// stands on the page before its turn.
+///
+/// It is the text rectangle of `geometry`, mirrored with the outline: PowerPoint 16.114 set the words
+/// of a right triangle, a callout, a rectangle with a corner cut and a custom geometry in the
+/// mirrored rectangle for `flipH`, `flipV` and both, the insets by the words' own sides, and turned a
+/// body stating `@rot` or `@upright` about the middle of that rectangle
+/// (`testing/powerpoint-probes/mirrored-text`). A warp is laid over the whole box, inside which the
+/// rectangle insets its words.
+fn words_room(geometry: &Geometry, frame: &Frame, bp: &mut BodyProperties) -> Rect {
+    let (left, top, right, foot) = geometry.text_insets(frame.w, frame.h);
+    if bp.prst_tx_warp.is_none() {
+        return Rect::new(
+            if frame.flip_h { right } else { left },
+            if frame.flip_v { foot } else { top },
+            (frame.w - left - right).max(0.0),
+            (frame.h - top - foot).max(0.0),
+        );
+    }
+    // Half a turn for `flipV` leaves one mirroring across, or none.
+    let (left, right) = match frame.flip_h == frame.flip_v {
+        true => (left, right),
+        false => (right, left),
+    };
+    let inset = |margin: Emu, px: f64| {
+        let more = (px * crate::units::EMU_PER_PX).round() as i64;
+        Emu(margin.0.saturating_add(more))
+    };
+    bp.margin_left = inset(bp.margin_left, left);
+    bp.margin_top = inset(bp.margin_top, top);
+    bp.margin_right = inset(bp.margin_right, right);
+    bp.margin_bottom = inset(bp.margin_bottom, foot);
+    Rect::new(0.0, 0.0, frame.w, frame.h)
 }
 
 /// The words of `body`, a shape's text body read against `theme`, laid out in a box `width` by

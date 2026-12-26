@@ -122,6 +122,24 @@ fn upright_turns_back_by_the_shape_and_stands_the_frame_up_near_a_quarter_turn()
     }
 }
 
+/// PowerPoint 16.114 set an upright body level in a right triangle turned by a quarter, mirrored down
+/// or not (`testing/powerpoint-probes/mirrored-text`).
+#[test]
+fn a_vertical_flip_does_not_turn_an_upright_body() {
+    let bp = BodyProperties {
+        upright: true,
+        ..BodyProperties::default()
+    };
+    for rotation in [0.0, 90.0] {
+        let flipped = ShapeBox {
+            flip_v: true,
+            ..shape(600.0, 300.0, rotation)
+        };
+        let as_it_is = BodyFrame::of(&bp, shape(600.0, 300.0, rotation), (1.0, 1.0), 1.0);
+        assert_eq!(BodyFrame::of(&bp, flipped, (1.0, 1.0), 1.0), as_it_is);
+    }
+}
+
 #[test]
 fn a_body_without_rot_or_upright_is_not_turned() {
     let f = BodyFrame::of(

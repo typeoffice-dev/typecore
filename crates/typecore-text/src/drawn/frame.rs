@@ -13,7 +13,7 @@ use typecore_font::{Kinsoku, TextMeasurer};
 use super::layout::{BodyLayout, is_vertical};
 use crate::text_block::{BlockAnchor, BlockBox, PlacedLine, place_paragraphs};
 
-/// The shape box a body is drawn in, as the slide states it.
+/// The box a body is drawn in: its shape's text rectangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeBox {
     /// The box's width and height, in px.
@@ -51,7 +51,9 @@ impl BodyFrame {
     /// nearer a quarter turn than a half (45 to 135 degrees either way) it
     /// is laid out with width and height exchanged about the centre
     /// (probes 7-10). A `flipV` shape adds half a turn to `@rot`; `flipH`
-    /// adds none (`text-flip.pptx`, PowerPoint 16.113.4 for Mac).
+    /// adds none (`text-flip.pptx`, PowerPoint 16.113.4 for Mac), and
+    /// neither turns an `@upright` body, which reads level on the page
+    /// (`testing/powerpoint-probes/mirrored-text`, PowerPoint 16.114).
     #[must_use]
     pub fn of(bp: &BodyProperties, shape: ShapeBox, (sx, sy): (f64, f64), correction: f64) -> Self {
         let uneven = sx > 0.0 && sy > 0.0 && (sx - sy).abs() > 1e-9 * sx.max(sy);
@@ -72,7 +74,11 @@ impl BodyFrame {
         } else {
             0.0
         };
-        let flip = if shape.flip_v { 180.0 } else { 0.0 };
+        let flip = if shape.flip_v && !bp.upright {
+            180.0
+        } else {
+            0.0
+        };
         let degrees = finite((finite(bp.rotation) + flip - own).rem_euclid(360.0));
         let swapped = bp.upright && (45.0..135.0).contains(&own.rem_euclid(180.0));
         if degrees != 0.0 {
