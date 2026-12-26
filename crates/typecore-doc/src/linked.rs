@@ -68,6 +68,17 @@ impl Limits {
     };
 }
 
+/// The absolute `path` with every link on it followed, found without a lookup outside this
+/// computer's own disks: each name is looked at only once the place before it is known to be local
+/// and no automounter's. `None` for a path that reaches no file there. What a document links, a
+/// sound or a video as a picture, is looked up only through here before a person confirmed it.
+pub fn resolve_local(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    walk::resolve(path, &local::automount_roots(), &walk::Walk::HOST)
+}
+
 /// Reads the files a document's pictures link from beside the document, each when first asked for.
 #[derive(Debug)]
 pub struct LinkedReader {
