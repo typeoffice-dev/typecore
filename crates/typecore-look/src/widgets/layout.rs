@@ -14,9 +14,9 @@ use std::ops::RangeInclusive;
 use egui::emath::TSTransform;
 use egui::layers::{PaintList, ShapeIdx};
 use egui::{
-    Align, AsIdSalt, CentralPanel, Color32, CornerRadius, CursorIcon, Frame, Id, Layout, Margin,
-    Panel, Rect, Response, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Align, AsIdSalt, CentralPanel, Color32, CornerRadius, CursorIcon, Frame, Id, LayerId, Layout,
+    Margin, Panel, Rect, Response, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
 use super::command_bar::{Toolbar, ToolbarResponse};
@@ -97,6 +97,8 @@ pub struct WindowLayout<'u> {
     ui: &'u mut Ui,
     id: Id,
     parts: Vec<(&'static str, Edge)>,
+    /// What was left before the part added last.
+    before: Rect,
 }
 
 impl Debug for WindowLayout<'_> {
@@ -114,6 +116,7 @@ impl<'u> WindowLayout<'u> {
     pub fn new(ui: &'u mut Ui, id_salt: impl AsIdSalt) -> Self {
         let id = ui.make_persistent_id(("typecore-look layout", id_salt));
         WindowLayout {
+            before: ui.available_rect_before_wrap(),
             ui,
             id,
             parts: Vec::new(),
@@ -147,7 +150,23 @@ impl<'u> WindowLayout<'u> {
     fn part_id(&mut self, kind: &'static str, edge: Edge) -> Id {
         let nth = self.parts.iter().filter(|p| **p == (kind, edge)).count();
         self.parts.push((kind, edge));
+        self.before = self.ui.available_rect_before_wrap();
         self.id.with((kind, edge, nth))
+    }
+
+    /// Where the part added last stands: its layer and what it took of the space left.
+    #[must_use]
+    pub fn last_part(&self) -> Option<(LayerId, Rect)> {
+        let (_, edge) = self.parts.last()?;
+        let left = self.ui.available_rect_before_wrap();
+        let mut taken = self.before;
+        match edge {
+            Edge::Top => taken.max.y = left.top(),
+            Edge::Bottom => taken.min.y = left.bottom(),
+            Edge::Left => taken.max.x = left.left(),
+            Edge::Right => taken.min.x = left.right(),
+        }
+        Some((self.ui.layer_id(), taken))
     }
 
     /// The title bar, as high and in the colour [`TitleBar`] gives (the window's chrome bar or

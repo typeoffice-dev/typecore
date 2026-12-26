@@ -33,6 +33,7 @@ mod overlay;
 pub mod page;
 mod page_title;
 mod pane_close;
+mod panes;
 mod popover;
 mod settings;
 mod side_menu;
@@ -72,7 +73,7 @@ pub use dropdown::{Dropdown, ToggleOption, ValueList};
 pub use entry::{Entered, EntryLayouter, TextEntry};
 pub use failure::{BuildFailure, ErrorRow, FailedPage};
 pub use field::TextField;
-pub use focus::{focus_ring, focus_shown};
+pub use focus::{focus_ring, focus_ring_except, focus_shown};
 pub use fold::FoldSection;
 pub use hatch::hatch;
 pub use host::{
@@ -99,6 +100,7 @@ pub use outline::{Outline, OutlineAnswer, OutlineEntry, OutlinePlace, apply_outl
 pub use overlay::{Drawer, OverlayResponse, Sheet};
 pub use page_title::PageTitle;
 pub use pane_close::PaneClose;
+pub use panes::{PaneStep, Panes, stands_for_pane};
 pub use popover::{Report, ReportAnswer, ReportRow, ReportSection, report_frame};
 pub use settings::{AppearanceGroup, SettingGroup, SettingRow, StartGroup, StartPick};
 pub use side_menu::{SideMenu, SideMenuAnswer, SideMenuEntry};
