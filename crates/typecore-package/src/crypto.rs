@@ -399,6 +399,7 @@ struct Agile {
 
 fn attribute(e: &BytesStart<'_>, name: &str) -> Option<String> {
     e.attributes()
+        .with_checks(false)
         .flatten()
         .find(|a| a.key.local_name().as_ref() == name)
         .map(|a| a.value.into_owned())

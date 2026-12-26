@@ -30,8 +30,9 @@ mod unlocking;
 pub use crypto::{CryptoError, Integrity};
 pub use drawing_root::{DRAWING_ROOT_ELEMENTS, DrawingRoot};
 pub use limits::{
-    DIRECTORY_BYTES, END_RECORDS, ENTRIES, INPUT_BYTES, Limit, LimitExceeded, NAME_BYTES,
-    PART_BYTES, RELATIONSHIPS, ReadLimits, TOTAL_BYTES, TOTAL_XML_BYTES, XML_PART_BYTES,
+    ATTRIBUTE_BYTES, DIRECTORY_BYTES, ELEMENT_BYTES, END_RECORDS, ENTRIES, INPUT_BYTES, Limit,
+    LimitExceeded, NAME_BYTES, PART_BYTES, RELATIONSHIPS, ReadLimits, TOTAL_BYTES, TOTAL_XML_BYTES,
+    XML_PART_BYTES, xml_weight,
 };
 pub use strict::{to_strict, to_transitional};
 pub use unlocking::{Question, RepairDate, Unlocking};

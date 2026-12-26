@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use flate2::{Decompress, FlushDecompress, Status};
 
 use crate::limits::{
-    Inflated, Limit, LimitExceeded, ReadLimits, UnzipError, bound_of, name_within,
+    Inflated, Limit, LimitExceeded, ReadLimits, UnzipError, bound_of, is_xml, name_within,
     relationships_within,
 };
 
@@ -87,6 +87,11 @@ pub fn recover_zip(
         let is_dir = name.ends_with('/');
         if !is_dir {
             total.add(&name, data.len() as u64);
+            if is_xml(&name) {
+                total
+                    .weigh(&name, &data, limits)
+                    .map_err(UnzipError::Limit)?;
+            }
             if name.ends_with(".rels") {
                 relationships_within(&data, &name, limits.relationships)?;
             }

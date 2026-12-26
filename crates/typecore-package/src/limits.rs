@@ -23,8 +23,9 @@ pub struct ReadLimits {
     pub input_bytes: u64,
     /// Bytes one part inflates to.
     pub part_bytes: u64,
-    /// Bytes one XML part ([`is_xml`]) inflates to. An XML part is parsed into the model,
-    /// which holds a multiple of its bytes, so it is bounded below [`ReadLimits::part_bytes`].
+    /// Bytes one XML part ([`is_xml`]) inflates to, counted by [`xml_weight`]. An XML part is
+    /// parsed into the model, which holds a multiple of its bytes, so it is bounded below
+    /// [`ReadLimits::part_bytes`].
     pub xml_part_bytes: u64,
     /// Bytes every part of the package inflates to together.
     pub total_bytes: u64,
@@ -39,8 +40,8 @@ pub struct ReadLimits {
     /// whole: the least recently loaded are released to make room, and a part that does not
     /// fit beside what cannot be released is refused.
     pub loaded_bytes: u64,
-    /// Bytes every XML part of the package inflates to together: what the model parsed from
-    /// them holds is a multiple of this.
+    /// Bytes every XML part of the package inflates to together, counted by [`xml_weight`]: what
+    /// the model parsed from them holds is a multiple of this.
     pub total_xml_bytes: u64,
     /// Bytes from the start of the central directory an end record points the archive reader
     /// at to the end of the package: what parsing that directory may read, judged for every
@@ -86,6 +87,43 @@ pub const RELATIONSHIPS: u64 = 65_535;
 /// so a name costs a multiple of its bytes. A file name of 255 characters, each written as nine
 /// (`%EA%B0%80`), is within it.
 pub const NAME_BYTES: u64 = 4096;
+
+/// The bytes an element counts as at least toward the XML limits, its attributes aside: the model
+/// holds about as much of an element written in four bytes as of one written in forty.
+pub const ELEMENT_BYTES: u64 = 20;
+
+/// The bytes an attribute counts as at least toward the XML limits, beside its element: a reader
+/// holds a name, a value and a namespace for one written in six bytes as for a longer one.
+pub const ATTRIBUTE_BYTES: u64 = 10;
+
+/// What the XML part `xml` counts as toward the XML limits: its bytes, or [`ELEMENT_BYTES`] for
+/// each of its elements and [`ATTRIBUTE_BYTES`] for each of their attributes where that is more.
+/// The XML of a corpus deck counts as 1.15 times its bytes at most.
+///
+/// The part is read by the parser its model is read by, so a tag inside a comment, a character
+/// data section or a value counts as what it is to that parser: text. Where the part is not well
+/// formed the parser stops, and so does the count.
+pub fn xml_weight(xml: &[u8]) -> u64 {
+    let mut reader = Reader::from_reader(xml);
+    // An end tag that does not match is an error of the document's order alone: a reader that
+    // looks for single elements goes on past it.
+    let config = reader.config_mut();
+    config.check_end_names = false;
+    config.allow_unmatched_ends = true;
+    let mut held = 0_u64;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e) | Event::Empty(e)) => {
+                let attributes = e.attributes().with_checks(false).count() as u64;
+                held = held
+                    .saturating_add(ELEMENT_BYTES)
+                    .saturating_add(attributes.saturating_mul(ATTRIBUTE_BYTES));
+            }
+            Ok(Event::Eof) | Err(_) => return held.max(xml.len() as u64),
+            Ok(_) => {}
+        }
+    }
+}
 
 impl Default for ReadLimits {
     fn default() -> Self {
@@ -529,6 +567,11 @@ impl<'a> Entries<'a> {
         }
     }
 
+    /// The bytes of XML read so far.
+    pub fn xml_bytes(&self) -> u64 {
+        self.total.xml
+    }
+
     /// The names of the package's entries.
     pub fn names(&self) -> Vec<String> {
         self.zip
@@ -551,7 +594,7 @@ pub fn is_xml(name: &str) -> bool {
 pub struct Inflated {
     /// Every part's.
     bytes: u64,
-    /// The XML parts'.
+    /// The XML parts', by their weight ([`xml_weight`]).
     xml: u64,
 }
 
@@ -568,12 +611,52 @@ impl Inflated {
         }
     }
 
-    /// Takes back the `len` bytes counted for the part `name`, which the package no longer holds.
-    pub fn remove(&mut self, name: &str, len: u64) {
-        self.bytes = self.bytes.saturating_sub(len);
-        if is_xml(name) {
-            self.xml = self.xml.saturating_sub(len);
+    /// What the part `name`, which holds `part`, counts by itself: its bytes, and its weight where
+    /// it is XML.
+    pub fn of(name: &str, part: &[u8]) -> Self {
+        let xml = match is_xml(name) {
+            true => xml_weight(part),
+            false => 0,
+        };
+        Self {
+            bytes: part.len() as u64,
+            xml,
         }
+    }
+
+    /// Counts `part` ([`Inflated::of`]) with the others.
+    pub fn join(&mut self, part: Self) {
+        self.bytes = self.bytes.saturating_add(part.bytes);
+        self.xml = self.xml.saturating_add(part.xml);
+    }
+
+    /// [`Inflated::join`] for the part `name` within `limits`; refuses it past them, and counts
+    /// nothing of it then.
+    pub fn hold(
+        &mut self,
+        name: &str,
+        part: Self,
+        limits: &ReadLimits,
+    ) -> Result<(), LimitExceeded> {
+        let (most, limit, bound) = bound_of(name, limits, self);
+        if part.bytes > most {
+            return Err(LimitExceeded {
+                limit,
+                part: Some(name.to_owned()),
+                bound,
+            });
+        }
+        if is_xml(name) {
+            self.weighs(name, part.xml, limits)?;
+        }
+        self.bytes = self.bytes.saturating_add(part.bytes);
+        Ok(())
+    }
+
+    /// Takes back what `part` counted ([`Inflated::of`]), which the package no longer holds.
+    pub fn remove(&mut self, part: Self) {
+        self.bytes = self.bytes.saturating_sub(part.bytes);
+        self.xml = self.xml.saturating_sub(part.xml);
     }
 
     /// The bytes counted, every part's.
@@ -581,25 +664,50 @@ impl Inflated {
         self.bytes
     }
 
-    /// Counts the part `name`, `len` bytes inflated and counted already, as one that is about to
-    /// be read as XML; refuses it past the XML limits. A part that is XML by its name was held to
-    /// them when it was inflated.
+    /// Counts what the XML part `name`, counted by its bytes, weighs past them; refuses it past
+    /// the XML limits.
+    pub fn weigh(
+        &mut self,
+        name: &str,
+        xml: &[u8],
+        limits: &ReadLimits,
+    ) -> Result<(), LimitExceeded> {
+        let mut total = *self;
+        total.xml = total.xml.saturating_sub(xml.len() as u64);
+        total.weighs(name, xml_weight(xml), limits)?;
+        self.xml = total.xml;
+        Ok(())
+    }
+
+    /// Counts the part `name`, which holds `xml` and is inflated and counted already, as one that
+    /// is about to be read as XML; refuses it past the XML limits. A part that is XML by its name
+    /// was held to them when it was inflated.
     pub fn read_as_xml(
         &mut self,
         name: &str,
-        len: u64,
+        xml: &[u8],
         limits: &ReadLimits,
     ) -> Result<(), LimitExceeded> {
         if is_xml(name) {
             return Ok(());
         }
+        self.weighs(name, xml_weight(xml), limits)
+    }
+
+    /// Counts `weight` for the part `name` as XML; refuses it past the XML limits.
+    fn weighs(
+        &mut self,
+        name: &str,
+        weight: u64,
+        limits: &ReadLimits,
+    ) -> Result<(), LimitExceeded> {
         let left = limits.total_xml_bytes.saturating_sub(self.xml);
-        let (limit, bound) = if len > limits.xml_part_bytes {
+        let (limit, bound) = if weight > limits.xml_part_bytes {
             (Limit::XmlPartBytes, limits.xml_part_bytes)
-        } else if len > left {
+        } else if weight > left {
             (Limit::TotalXmlBytes, limits.total_xml_bytes)
         } else {
-            self.xml = self.xml.saturating_add(len);
+            self.xml = self.xml.saturating_add(weight);
             return Ok(());
         };
         Err(LimitExceeded {
@@ -646,15 +754,8 @@ impl<'a> Produced<'a> {
             });
         }
         for (name, bytes) in parts.get(self.counted..).unwrap_or_default() {
-            let (bound, limit, stated) = bound_of(name, self.limits, &self.total);
-            if bytes.len() as u64 > bound {
-                return Err(LimitExceeded {
-                    limit,
-                    part: Some(name.clone()),
-                    bound: stated,
-                });
-            }
-            self.total.add(name, bytes.len() as u64);
+            self.total
+                .hold(name, Inflated::of(name, bytes), self.limits)?;
         }
         self.counted = parts.len();
         Ok(())
@@ -716,6 +817,11 @@ fn within<R: Read>(
     total.count(xml, data.len() as u64);
     if !within? {
         return Err(exceeded(limit, Some(name), stated));
+    }
+    if xml {
+        total
+            .weigh(name, &data, limits)
+            .map_err(UnzipError::Limit)?;
     }
     if name.ends_with(".rels") {
         relationships_within(&data, name, limits.relationships)?;

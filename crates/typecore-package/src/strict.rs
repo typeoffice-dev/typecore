@@ -169,7 +169,7 @@ fn restated(namespace: &str, e: &BytesStart<'_>) -> Option<BytesStart<'static>> 
     let mut changed = false;
     let name = e.name().as_ref().to_owned();
     let mut out = BytesStart::new(name);
-    for a in e.attributes().flatten() {
+    for a in e.attributes().with_checks(false).flatten() {
         let key = a.key.as_ref().to_owned();
         let value = attribute_value(&a).ok()?.into_owned();
         let whole = listed
