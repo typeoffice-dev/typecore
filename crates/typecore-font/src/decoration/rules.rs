@@ -1,5 +1,6 @@
 //! Underline rules, the metrics they are drawn from and the highlight band.
 
+use super::stand_ins::stood_in_for;
 use super::*;
 
 /// Which figures PowerPoint places a face's single underline by, decided
@@ -118,7 +119,9 @@ impl DecorationMetrics {
 
     /// The figures `face` states, each taken from [`Self::FALLBACK`]
     /// where the face states none or states a thickness of zero, with
-    /// the single underline placed by the face's [`UnderlineRule`].
+    /// the single underline placed by the face's [`UnderlineRule`]. A face
+    /// standing in for one a deck names takes the lines of that face
+    /// ([`stood_in_for`]).
     #[must_use]
     pub fn of_face(face: &FontFace) -> Self {
         let inner = face.face();
@@ -135,6 +138,10 @@ impl DecorationMetrics {
         if let Some(line) = inner.strikeout_metrics().filter(|line| line.thickness > 0) {
             metrics.strike_top = f64::from(line.position) / upem;
             metrics.strike_thickness = f64::from(line.thickness) / upem;
+        }
+        if let Some(lines) = stood_in_for(face, face.weight() >= BOLD_WEIGHT_CUTOFF) {
+            (post_top, post_thickness) = lines.underline;
+            (metrics.strike_top, metrics.strike_thickness) = lines.strike;
         }
         let range = inner
             .raw_face()

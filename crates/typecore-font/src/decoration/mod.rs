@@ -12,6 +12,7 @@
 use crate::text_model::{StrikeType, UnderlineType};
 use ttf_parser::Tag;
 
+use crate::font_set::BOLD_WEIGHT_CUTOFF;
 use crate::line_metrics::SINGLE_LINE_PITCH_EM;
 use crate::line_metrics::baseline_on_whole_point_pt;
 use crate::opentype::FontFace;
@@ -19,6 +20,7 @@ use crate::text_measurer::{LineHeightSource, face_ascender_ratio, single_line_ex
 
 mod lines;
 mod rules;
+mod stand_ins;
 
 pub use lines::*;
 pub use rules::*;

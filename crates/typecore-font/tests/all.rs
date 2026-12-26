@@ -20,5 +20,6 @@ mod picked_families;
 mod pinned_set_reports_the_estimate;
 mod quotes_by_language;
 mod sign_fallback;
+mod stand_in_lines;
 mod upright_glyphs;
 mod variable_face_pairing;

@@ -28,7 +28,7 @@ use crate::text_measurer::OpentypeTextMeasurer;
 /// `OS/2.usWeightClass` from which a face fills a family's bold slot.
 /// PPTX `<a:rPr b="1">` maps to CSS weight 700, and faces label
 /// themselves anywhere from 600 (Semibold) up.
-const BOLD_WEIGHT_CUTOFF: u16 = 600;
+pub(crate) const BOLD_WEIGHT_CUTOFF: u16 = 600;
 /// How far an italic face is pushed from a slot's target weight, so an
 /// upright face of any weight takes the slot before it.
 const ITALIC_DISTANCE: u32 = 1000;
