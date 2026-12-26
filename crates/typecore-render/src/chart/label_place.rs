@@ -154,6 +154,9 @@ impl LabelGeom {
     }
 }
 
+/// How far the box of a slice's label reaches past its text to the sides, px, and over and under its
+/// lines.
+const BOX_ROOM: (f64, f64) = (4.0, 2.0);
 /// How far across a ring's width a leader line starts from its inner edge.
 const LEADER_RING_SHARE: f64 = 0.3;
 
@@ -169,7 +172,7 @@ pub(crate) struct SliceLeader {
 }
 
 /// The mark a label names.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Host {
     /// A segment of a vertical bar: `tip` is the end of the value's
     /// extent and `base` the other end, as y.
@@ -212,7 +215,7 @@ pub(crate) enum Host {
         sweep: f64,
     },
     /// A slice of a 3D pie.
-    Disc(Disc),
+    Disc(Box<Disc>),
 }
 
 impl Host {
@@ -239,7 +242,7 @@ impl Host {
                     drop: 2.8,
                 })
             }
-            Self::Disc(disc) => Some(disc.leader()),
+            Self::Disc(ref disc) => Some(disc.leader()),
             _ => None,
         }
     }
@@ -409,7 +412,7 @@ pub(crate) fn place(host: &Host, pos: Option<LabelPosition>, g: &LabelGeom) -> P
         },
         Host::Band { x, top, bottom } => on_mark(x, f64::midpoint(top, bottom), g),
         Host::Slice { .. } => place_on_slice(host, pos, g),
-        Host::Disc(disc) => disc.place(pos, g),
+        Host::Disc(ref disc) => disc.place(pos, g),
     }
 }
 

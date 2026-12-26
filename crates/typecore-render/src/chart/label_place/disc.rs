@@ -6,10 +6,8 @@
 
 use typecore_model::chart::LabelPosition;
 
-use super::{Fit, LabelGeom, Placed, SliceLeader, centred};
+use super::{BOX_ROOM, Fit, LabelGeom, Placed, SliceLeader, centred};
 
-/// How far a label's box reaches past its text to the sides, px, and over and under its lines.
-const ROOM: (f64, f64) = (4.0, 2.0);
 /// How far under the middle of its box a label's lines stand, px.
 const LINES_DROP: f64 = 0.65;
 
@@ -37,7 +35,7 @@ impl Disc {
     pub(super) fn leader(&self) -> SliceLeader {
         SliceLeader {
             from: self.rim,
-            gap: ROOM.0,
+            gap: BOX_ROOM.0,
             drop: -6.0 - LINES_DROP,
         }
     }
@@ -52,7 +50,7 @@ impl Disc {
     /// four slices whose ways rise by 0.597, 0.558, 0.482 and 0.329).
     pub(super) fn place(&self, pos: LabelPosition, g: &LabelGeom) -> Placed {
         let (w, h) = g.extent();
-        let half = (w / 2.0 + ROOM.0, h / 2.0 + ROOM.1);
+        let half = (w / 2.0 + BOX_ROOM.0, h / 2.0 + BOX_ROOM.1);
         let steepest = self.way.0.abs().max(self.way.1.abs()).max(1e-9);
         let reach = (
             half.0 * self.way.0 / steepest,

@@ -33,10 +33,10 @@ const THICKNESS: f64 = 0.12;
 const RIM_STEPS: f64 = 240.0;
 
 /// Where on the disc a label stands, in its radius (`testing/powerpoint-probes/chart-3d`,
-/// `pie-labels`): one at `ctr` in the middle of its slice, within 0.4 pt on 20 slices; the box of one
-/// at `inEnd` reaching out to [`INSIDE`], within 1 pt on 16; and that of one at `outEnd` reaching in
-/// to [`OUTSIDE`], on the slices of the far half by the disc's top and on those of the near half by
-/// its foot, within 1.5 pt on 35 of 36.
+/// `pie-labels`): one at `ctr` in the middle of its slice, within 1.2 pt on 12 slices; the box of one
+/// at `inEnd` reaching out to [`INSIDE`], and that of one at `outEnd` reaching in to [`OUTSIDE`], on the
+/// slices of the far half by the disc's top and on those of the near half by its foot, both within
+/// 1.7 pt on 12 slices each.
 const RING: f64 = 0.491;
 const INSIDE: f64 = 0.957;
 const OUTSIDE: Outside = Outside {
@@ -108,7 +108,7 @@ pub(crate) fn pie_chart(
             chart,
             (series, settings.as_ref()),
             (index, *value, total),
-            Host::Disc(seats.of_slice(centre, (start, end))),
+            Host::Disc(Box::new(seats.of_slice(centre, (start, end)))),
             frame,
         )?);
         let color = point_color(chart, series, index as u32);

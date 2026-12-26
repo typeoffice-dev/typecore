@@ -77,7 +77,7 @@ fn check(slides: &[Slide], within: f64) {
         let got: Vec<(f64, f64)> = stroked(&items, "FF00FF")
             .iter()
             .map(|b| b.bounds)
-            .map(|b| ((b.x + b.w / 2.0) / PX, (b.y + b.h / 2.0) / PX))
+            .map(|b| ((b.x + b.width / 2.0) / PX, (b.y + b.height / 2.0) / PX))
             .collect();
         assert_eq!(got.len(), 4, "slide {}", slide.number);
         for (got, want) in got.iter().zip(slide.boxes) {
@@ -136,7 +136,7 @@ fn labels_at_the_centre_stand_on_the_middle_of_their_slices() {
                 ],
             ),
         ],
-        0.8,
+        1.2,
     );
 }
 

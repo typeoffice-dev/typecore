@@ -3,7 +3,7 @@
 //! PowerPoint 16.114 for Mac, `testing/powerpoint-probes/chart-3d`, `pie-fit`, `pie-wide` and
 //! `pie-labels`: 90 labels of 11 to 67 pt on slices of 3 to 45 percent, on discs tilted by 15, 30 and 60
 //! degrees and seen from the top, and 39 on slices of 50 to 100 percent stand within 1.5 pt of the place
-//! found here, 0.7 pt on average.
+//! found here, 0.7 pt on average; 8 on discs seen in perspective of 30 within 2.9 pt.
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
