@@ -227,8 +227,11 @@ pub struct PartWork {
 
 글꼴 해석 체인은 `typecore_doc::text_resolver(source, files, app, faces, report)`가 만든다. 순서는 문서 폴더의 `fonts/` 글꼴, 문서
 패키지에 포함된 글꼴, 앱 글꼴 세트다. 같은 이름의 글꼴이 둘이면 뒤의 것을 쓰므로 포함된 글꼴이 폴더의 글꼴보다 우선한다. 패키지의 어느 파트가
-포함된 글꼴인지와 파트 바이트를 글꼴로 읽는 규칙은 제품이 `EmbeddedSource::embedded(&mut DocumentFaces) -> Embedded`로 답한다(TypeSlides:
-`p:embeddedFontLst`와 Embedded OpenType 컨테이너, `DeckEmbedded`). 체인을 만들지 못한 이유는 `ChainError::{Faces(String), App(AppFontError)}`이고,
+포함된 글꼴인지와 파트 바이트에서 글꼴 파일을 꺼내는 규칙은 제품이 `EmbeddedSource::embedded(&mut DocumentFaces) -> Embedded`로 답한다(TypeSlides:
+`p:embeddedFontLst`와 Embedded OpenType 컨테이너, `DeckEmbedded`). `DocumentFaces`는 파트마다 한 번만 읽어 여러 서체 이름이 함께 쓰고, 꺼낸 글꼴
+파일은 합쳐 256 MiB, 등록하는 글꼴 면은 4,096개까지만 읽는다. 넘는 글꼴은 `UnreadReason::TooLarge`로 알린다. 파트를 푸는 데 든 일(만든 바이트와
+글리프를 확인한 단계)도 세어, 8로 나눈 값이 글꼴 파일의 길이보다 크면 그 값을 길이로 친다. 글꼴을 얻지 못한 파트도 같다. 글꼴 하나는 파일 크기에 비해 지나치게
+많은 일을 시키지 않는지 `typecore_font::bounds::within_bounds`로 한 번 확인한 뒤에만 쓴다. 체인을 만들지 못한 이유는 `ChainError::{Faces(String), App(AppFontError)}`이고,
 제품 오류는 이 값에서 변환하며 문구를 그대로 둔다. 체인은 빌드마다 한 번 만들고 편집 하나에 일을 더하지 않는다.
 
 문서 변형의 설정과 변형 파일 읽기, 모듈 사본 만들기(`variants::apply`, `Applied`와 그 `Overlaid` 구현), 변형 보고는 `typecore-doc`에

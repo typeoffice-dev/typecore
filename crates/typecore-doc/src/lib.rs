@@ -56,8 +56,8 @@ pub use confine::{
 pub use error::{DocError, ProductError};
 pub use eval::{EvalError, EvalWork, TransformCache, Transformed, transform_modules};
 pub use faces::{
-    DocumentFaces, Embedded, EmbeddedList, EmbeddedPart, EmbeddedTypeface, FolderFace, UnreadFace,
-    UnreadReason, face_parses,
+    DocumentFaces, Embedded, EmbeddedList, EmbeddedTypeface, FolderFace, UnreadFace, UnreadReason,
+    Unwrap, face_parses,
 };
 pub use fonts::{FONT_FOLDER, is_font_path};
 pub use linked::{LinkedReader, MAX_LINKED_BYTES, MAX_LINKED_FILES, resolve_local};

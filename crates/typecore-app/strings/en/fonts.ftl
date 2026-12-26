@@ -14,6 +14,8 @@ app-fonts-unread-not-a-font = The file is not a font file.
 
 app-fonts-unread-bare = Not used, because the font is not saved in the embedded font format.
 
+app-fonts-unread-too-large = Not used, because the embedded fonts are too many or too large.
+
 app-fonts-installed-title = Drawn with fonts installed on this computer
 
 app-fonts-installed-hint = On a computer without these fonts, other fonts are used and the layout may look different.

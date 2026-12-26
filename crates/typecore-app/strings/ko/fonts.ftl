@@ -14,6 +14,8 @@ app-fonts-unread-not-a-font = 글꼴 파일이 아닙니다.
 
 app-fonts-unread-bare = 포함 글꼴 형식으로 저장되지 않아 쓰지 않습니다.
 
+app-fonts-unread-too-large = 포함된 글꼴이 너무 많거나 커서 쓰지 않습니다.
+
 app-fonts-installed-title = 이 컴퓨터에 설치된 글꼴로 그렸습니다
 
 app-fonts-installed-hint = 이 글꼴이 없는 컴퓨터에서는 다른 글꼴로 그려 배치가 다르게 보일 수 있습니다.

@@ -22,7 +22,7 @@ use crate::keys::{
     APP_FONTS_INSTALLED_HINT, APP_FONTS_INSTALLED_TITLE, APP_FONTS_NOT_DRAWN,
     APP_FONTS_REPLACEMENT_ROW, APP_FONTS_UNREAD_BARE, APP_FONTS_UNREAD_COMPRESSED,
     APP_FONTS_UNREAD_HINT, APP_FONTS_UNREAD_MALFORMED, APP_FONTS_UNREAD_NOT_A_FONT,
-    APP_FONTS_UNREAD_ROW,
+    APP_FONTS_UNREAD_ROW, APP_FONTS_UNREAD_TOO_LARGE,
 };
 use crate::texts::AppTexts;
 
@@ -232,5 +232,6 @@ fn reason_key(reason: UnreadReason, texts: &AppTexts) -> Key {
         UnreadReason::NotAFont => APP_FONTS_UNREAD_NOT_A_FONT,
         UnreadReason::NotEnabled => texts.fonts_unread_not_enabled,
         UnreadReason::Bare => APP_FONTS_UNREAD_BARE,
+        UnreadReason::TooLarge => APP_FONTS_UNREAD_TOO_LARGE,
     }
 }
