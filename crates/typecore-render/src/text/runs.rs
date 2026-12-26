@@ -28,6 +28,7 @@ use super::fill::RunFills;
 use super::links::RunLinks;
 use super::math::{EquationFont, RunFill, equation};
 use super::paint::{UNSTATED, bold_stroke, outline, synthesizes_bold, text_color};
+use super::reflection::{RunLine, reflected};
 use crate::element_style::TextAt;
 use crate::error::RenderError;
 use crate::fill::Notes;
@@ -257,7 +258,11 @@ impl<'a> Painter<'_, 'a> {
                     piece.width.max(0.0),
                     2.0 * size_px,
                 );
-                Ok(super::effects::around(items, effects, piece.size_pt, cell)?)
+                let drawn = super::effects::around(items, effects, piece.size_pt, cell)?;
+                match effects.reflection {
+                    Some(stated) => reflected(drawn, stated, RunLine::of(line, piece)),
+                    None => Ok(drawn),
+                }
             }
             None => Ok(items),
         }

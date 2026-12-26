@@ -71,13 +71,14 @@ pub struct InnerShadow<'a> {
     pub color: ResolvedColor,
 }
 
-/// The glow and shadows a run's effect list states, or the ones an effect container
-/// states at its top level.
+/// The glow, the shadows and the reflection a run's effect list states, or the ones an effect
+/// container states at its top level.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct RunEffects<'a> {
     pub glow: Option<Glow<'a>>,
     pub outer_shadow: Option<OuterShadow<'a>>,
     pub inner_shadow: Option<InnerShadow<'a>>,
+    pub reflection: Option<&'a a::ReflectionEffect>,
 }
 
 /// What paints one run.
@@ -337,6 +338,7 @@ fn effects<'a>(
             glow: l.glow.as_deref().map(glow).transpose()?,
             outer_shadow: l.outer_shdw.as_deref().map(outer).transpose()?,
             inner_shadow: l.inner_shdw.as_deref().map(inner).transpose()?,
+            reflection: l.reflection.as_deref(),
         }),
         a::TextCharacterPropertiesChoice2Choice::EffectDag(d) => {
             let mut out = RunEffects::default();
@@ -350,6 +352,9 @@ fn effects<'a>(
                     }
                     a::EffectContainerChoiceChoice::InnerShdw(s) if out.inner_shadow.is_none() => {
                         out.inner_shadow = Some(inner(s)?);
+                    }
+                    a::EffectContainerChoiceChoice::Reflection(r) if out.reflection.is_none() => {
+                        out.reflection = Some(r);
                     }
                     _ => {}
                 }

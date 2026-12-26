@@ -23,6 +23,9 @@ mod math;
 #[cfg(test)]
 mod math_tests;
 mod paint;
+mod reflection;
+#[cfg(test)]
+mod reflection_tests;
 mod runs;
 mod warp;
 #[cfg(test)]
