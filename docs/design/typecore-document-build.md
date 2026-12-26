@@ -333,7 +333,7 @@ TypeSlides의 숨긴 슬라이드 설정과 슬라이드 잉크 쓰기는 `Sessi
 않는다. 작업 중의 빌드 진행은 스레드가 쥔 `BuildProgress`에 기록되므로(`Session::follow_builds`), 첫 빌드와 같은
 `SessionThread::build_state`로 읽는다.
 
-세션은 파일 하나를 바꾼 읽기 전용 빌드를 만든다.
+세션은 파일을 바꾼 읽기 전용 빌드를 만든다. 바꾸는 파일은 모듈 하나이고, 아직 하지 않은 편집의 결과를 보일 때는 그 편집이 함께 쓰는 파일도 바꾼다.
 
 ```rust
 impl Session {
@@ -352,6 +352,9 @@ impl PreviewBuild {
     pub fn show(&mut self, live: &Session, text: Vec<u8>) -> Result<(), &DocError>;
     /// The two halves of `show`: what changed taken with nothing built, and the build in steps.
     pub fn set(&mut self, live: &Session, text: Vec<u8>);
+    /// `set` with more files replaced, by path: what a change that writes more than the module
+    /// leaves. A file replaced before and not in `others` is the one `live` holds again.
+    pub fn set_with(&mut self, live: &Session, text: Vec<u8>, others: BTreeMap<String, Vec<u8>>);
     pub async fn build(&mut self) -> Result<(), &DocError>;
     /// `set` for an owner whose text of the module stands: the other files `live` changed.
     pub fn follow(&mut self, live: &Session);
@@ -373,7 +376,7 @@ impl PreviewBuild {
 바꾸지 않는다. 미리 보기가 열린 동안의 편집은 문서만 빌드한다. 미리 보기는 세션의 파일 변경 기록과 빌드 번호로 뒤처졌는지 판정하고, 다시 보일 때 그동안
 바뀐 파일을 가져와 한 번 빌드한다. 모듈 원문은 `files_mark` 뒤에 그 모듈이 바뀌었을 때만 호출자가 다시 만들어 `set`으로 넘기고, 아니면 `follow`로 나머지
 파일만 가져온다. 파일이 바뀌지 않은 세션의 빌드(계산을 마친 보정 그림, 받은 글꼴 면) 뒤에도 한 번 빌드한다. 파일은 세션과 같은 저장소를
-쓰고 모듈 원문만 한 벌 더 보관하며, 미리 보기를 닫으면 모두 해제한다.
+쓰고 바꾼 파일의 원문만 한 벌 더 보관하며, 미리 보기를 닫으면 모두 해제한다.
 
 세션은 파일에 남는 변경마다 기록자(`Recorder`)를 호출한다. 기록자는 세션의 소유자가 `Session::set_recorder`로 하나를 등록하며, 적용한
 변경과 그 변경을 되돌리는 변경, 변경을 만든 단계(`Step`: 편집, 입력한 글자, 실행 취소, 다시 실행, 쓰지 못해 폴더의 내용으로 되돌린

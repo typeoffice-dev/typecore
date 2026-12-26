@@ -1,6 +1,7 @@
 //! A build of the session's files with one module replaced, for reading only ([`PreviewBuild`]):
-//! a batch row previewed with the row's values in the variables module. It never touches the
-//! session's history, files or build.
+//! a batch row previewed with the row's values in the variables module, or a change seen before it
+//! is made, with every file it writes ([`PreviewBuild::set_with`]). It never touches the session's
+//! history, files or build.
 //!
 //! The preview is a viewing session of its own, so a window takes a [`Snapshot`] of it and draws
 //! it as it draws the document. It starts where the session stands: its files are the session's
@@ -21,8 +22,9 @@
 //! the module sources; the parts, faces and files shared with the session are held once. All of
 //! it goes when the preview is dropped.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::{iter, mem};
 
 use typecore_doc::{Changed, DocError, Work};
 use typecore_lang::SourceIndex;
@@ -39,6 +41,8 @@ pub struct PreviewBuild {
     session: Session,
     /// The document path of the module replaced.
     path: String,
+    /// The other files replaced, by their document paths ([`PreviewBuild::set_with`]).
+    others: BTreeSet<String>,
     /// Where the files of the session previewed stood when the preview took them.
     mark: FilesMark,
     /// The number of the session's build the preview followed last.
@@ -79,6 +83,7 @@ impl Session {
         let mut preview = PreviewBuild {
             session: self.beside(selection),
             path: module_path.to_string(),
+            others: BTreeSet::new(),
             mark: self.files_mark(),
             live_build: self.builds,
             again: false,
@@ -165,12 +170,25 @@ impl PreviewBuild {
     /// Takes the files `live` changed since the preview took them, and `text` in the module's
     /// place, with nothing built: [`PreviewBuild::build`] builds what changed.
     pub fn set(&mut self, live: &Session, text: Vec<u8>) {
+        self.set_with(live, text, BTreeMap::new());
+    }
+
+    /// [`PreviewBuild::set`] with `others`, by their document paths, in the place of more files or
+    /// beside them: what a change that writes more than the module leaves. A file replaced so
+    /// before and not in `others` is the one `live` holds again.
+    pub fn set_with(&mut self, live: &Session, text: Vec<u8>, others: BTreeMap<String, Vec<u8>>) {
+        let before = mem::replace(&mut self.others, others.keys().cloned().collect());
         self.follow(live);
+        let back: BTreeSet<String> = before.difference(&self.others).cloned().collect();
+        self.take(live, back);
+        for (path, bytes) in others {
+            self.put_at(path, bytes);
+        }
         self.put(text);
     }
 
-    /// Takes the files `live` changed since the preview last took them, the module replaced kept as
-    /// it is: what [`PreviewBuild::set`] does for an owner whose text of the module stands. The
+    /// Takes the files `live` changed since the preview last took them, the files replaced kept as
+    /// they are: what [`PreviewBuild::set`] does for an owner whose text of the module stands. The
     /// font set `live` measures with is the preview's too.
     pub fn follow(&mut self, live: &Session) {
         self.again |= live.builds != self.live_build;
@@ -185,8 +203,21 @@ impl PreviewBuild {
         }
         let paths = live.files_changed_since(self.mark);
         self.mark = now;
-        let mut touched = BTreeSet::new();
-        for path in paths.iter().flatten().filter(|path| **path != self.path) {
+        let Some(paths) = paths else {
+            return self.follow_whole(live);
+        };
+        let replaced = |path: &str| path == self.path || self.others.contains(path);
+        let touched = paths
+            .into_iter()
+            .filter(|path| !replaced(path))
+            .map(str::to_string)
+            .collect();
+        self.take(live, touched);
+    }
+
+    /// Takes the files at `paths` as `live` holds them, marked changed.
+    fn take(&mut self, live: &Session, paths: BTreeSet<String>) {
+        for path in &paths {
             if !live.files.contains_key(path) {
                 self.session.files.remove_unread(path);
             } else if let Ok(bytes) = live.files.read(path) {
@@ -194,12 +225,8 @@ impl PreviewBuild {
             } else {
                 return self.follow_whole(live);
             }
-            touched.insert((*path).to_string());
         }
-        match paths {
-            Some(_) => self.session.mark(touched),
-            None => self.follow_whole(live),
-        }
+        self.session.mark(paths);
     }
 
     /// Builds what changed since the last build, in steps an owner with no thread to spare runs
@@ -280,24 +307,31 @@ impl PreviewBuild {
 
     /// Puts `text` in the module's place, marked changed where it is another text.
     fn put(&mut self, text: Vec<u8>) {
-        let same = self
-            .session
-            .files
-            .read(&self.path)
-            .is_ok_and(|held| *held == *text);
-        if !same {
-            self.session.files.replace(&self.path, text);
-            self.session.mark(BTreeSet::from([self.path.clone()]));
+        self.put_at(self.path.clone(), text);
+    }
+
+    /// Puts `bytes` at `path`, marked changed where they are others than those held there.
+    fn put_at(&mut self, path: String, bytes: Vec<u8>) {
+        let held = self.session.files.read(&path);
+        if !held.is_ok_and(|held| *held == *bytes) {
+            self.session.files.replace(&path, bytes);
+            self.session.mark(BTreeSet::from([path]));
         }
     }
 
-    /// Takes every file of `live` again, the module replaced kept: what changed is not known,
-    /// or a file changed is one its store can no longer read.
+    /// Takes every file of `live` again, those replaced kept: what changed is not known, or a
+    /// file changed is one its store can no longer read.
     fn follow_whole(&mut self, live: &Session) {
-        let module = self.session.files.read(&self.path).map(|b| b.to_vec());
+        let replaced: Vec<(String, Vec<u8>)> = iter::once(&self.path)
+            .chain(&self.others)
+            .filter_map(|path| {
+                let held = self.session.files.read(path).ok()?;
+                Some((path.clone(), held.to_vec()))
+            })
+            .collect();
         self.session.files = live.files.clone();
-        if let Ok(module) = module {
-            self.session.files.replace(&self.path, module);
+        for (path, bytes) in replaced {
+            self.session.files.replace(&path, bytes);
         }
         self.session.changed = Changed::All;
     }
