@@ -1,10 +1,14 @@
 //! How a point of a model is lit and turned into a display colour, as PowerPoint 16.114's
 //! model renderer does it (fitted to PowerPoint's pictures in `testing/powerpoint-probes/model3d`:
-//! 0.65 levels rms, 2.4 at most, over 40 readings of point lights).
+//! 0.65 levels rms, 2.4 at most, over 40 readings of panels under point lights, and 1.5 rms over
+//! whole spheres under point and spot lights of no radius, 0.1 and 1 m, `rows-point` and
+//! `rows-spot`).
 //!
-//! Every light adds `(base / pi + specular) * radiance * cos` at the point, the specular a GGX
-//! lobe with a height-correlated Smith visibility and `F0 = mix(0.04, base, metallic)`; the
-//! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it). The
+//! Every light adds `(diffuse * base / pi + specular) * radiance * cos` at the point, the specular a
+//! GGX lobe with a height-correlated Smith visibility and `F0 = mix(0.04, base, metallic)`; the
+//! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it) and falls or
+//! rises where the light or the viewer grazes the surface ([`grazing`]). A light of a radius lights a
+//! surface as a point would one rougher by the radius over the light's distance. The
 //! ambient light scales an environment, which lights the diffuse term by its irradiance and the
 //! specular term by its radiance about the mirror direction. The sum is exposed by
 //! `pi * 2^-0.5`, tone-mapped by `1 - 2^(-1.590579 x)`, raised to `1 / 2.2` and given the
@@ -76,6 +80,16 @@ fn specular(alpha: f64, n_h: f64, n_l: f64, n_v: f64) -> f64 {
     d * v
 }
 
+/// What a surface's diffuse term is multiplied by where the light and the viewer stand `n_l` and
+/// `n_v` (cosines) over it, `l_h` the cosine between the light and the half vector:
+/// `(1 + (g - 1)(1 - n_l)^5)(1 + (g - 1)(1 - n_v)^5)` with `g = 0.5 + 2 alpha l_h^2`, so a smooth
+/// surface darkens at grazing angles and a rough one brightens.
+fn grazing(alpha: f64, n_l: f64, n_v: f64, l_h: f64) -> f64 {
+    let g = 0.5 + 2.0 * alpha * l_h * l_h - 1.0;
+    let fifth = |c: f64| libm::pow((1.0 - c).clamp(0.0, 1.0), 5.0);
+    (1.0 + g * fifth(n_l)) * (1.0 + g * fifth(n_v))
+}
+
 /// The light leaving `p` towards the viewer `v` (unit, from `p`), linear RGB before exposure.
 pub(crate) fn radiance(
     s: &Surface,
@@ -88,22 +102,28 @@ pub(crate) fn radiance(
 ) -> V3 {
     let f0 = V3::new(DIELECTRIC_F0, DIELECTRIC_F0, DIELECTRIC_F0)
         .lerp(s.base, s.metallic.clamp(0.0, 1.0));
-    let alpha = (s.roughness * s.roughness).clamp(1e-4, 1.0);
     let n_v = n.dot(v).max(1e-4);
     let diffuse = s.base * (1.0 / PI);
     let mut out = s.emissive;
     for light in lights {
-        let (l, rad) = match *light {
-            Light::Point { pos, radiance } => {
+        // The direction of the light, what it gives here, and how much rougher its radius makes the
+        // surface.
+        let (l, rad, wider) = match *light {
+            Light::Point {
+                pos,
+                radiance,
+                radius,
+            } => {
                 let to = pos - p;
                 let d2 = to.dot(to).max(1e-12);
                 let Some(l) = to.normalized() else { continue };
-                (l, radiance * (1.0 / d2))
+                (l, radiance * (1.0 / d2), radius / d2.sqrt())
             }
             Light::Spot {
                 pos,
                 dir,
                 radiance,
+                radius,
                 cos_half,
             } => {
                 let to = pos - p;
@@ -111,9 +131,9 @@ pub(crate) fn radiance(
                 let Some(l) = to.normalized() else { continue };
                 let kappa = SPOT_CONCENTRATION / (1.0 - cos_half).max(1e-6);
                 let falloff = libm::exp2(kappa * ((-l).dot(dir) - 1.0));
-                (l, radiance * (falloff / d2))
+                (l, radiance * (falloff / d2), radius / d2.sqrt())
             }
-            Light::Directional { towards, radiance } => (towards, radiance),
+            Light::Directional { towards, radiance } => (towards, radiance, 0.0),
         };
         let n_l = n.dot(l);
         if n_l <= 0.0 {
@@ -122,7 +142,10 @@ pub(crate) fn radiance(
         let Some(h) = (l + v).normalized() else {
             continue;
         };
+        let rough = (s.roughness + wider).min(1.0);
+        let alpha = (rough * rough).clamp(1e-4, 1.0);
         let spec = specular(alpha, n.dot(h).max(0.0), n_l, n_v);
+        let diffuse = diffuse * grazing(alpha, n_l, n_v, l.dot(h));
         out = out + (diffuse + f0 * spec).scaled(rad) * n_l;
     }
     if ambient != V3::ZERO {
@@ -149,6 +172,7 @@ mod tests {
         let light = Light::Point {
             pos: V3::new(0.0, 0.0, distance),
             radiance: V3::new(intensity, intensity, intensity),
+            radius: 0.0,
         };
         let z = V3::new(0.0, 0.0, 1.0);
         let out = radiance(&s, V3::ZERO, z, z, &[light], V3::ZERO, &OFFICE);
@@ -191,15 +215,104 @@ mod tests {
             pos: z,
             dir: -z,
             radiance: V3::new(1.0, 1.0, 1.0),
+            radius: 0.0,
             cos_half: libm::cos(15f64.to_radians()),
         };
         let point = Light::Point {
             pos: z,
             radiance: V3::new(1.0, 1.0, 1.0),
+            radius: 0.0,
         };
         let at = V3::new(libm::tan(15f64.to_radians()), 0.0, 0.0);
         let a = radiance(&s, at, z, z, &[spot], V3::ZERO, &OFFICE).x;
         let b = radiance(&s, at, z, z, &[point], V3::ZERO, &OFFICE).x;
         assert!((a / b - 0.01).abs() < 1e-6, "{}", a / b);
+    }
+
+    /// PowerPoint 16.114's pictures of a grey sphere (0.5, roughness 0.2, half a metre in radius)
+    /// 350 pixels across, seen straight on under a light at 1, 1, 2 m of a radius of 0, 0.1 and 1 m
+    /// (`model3d`, `rows-point` and `rows-spot`): the levels at twelve places, pixels from its middle.
+    /// A wider light's highlight pales and widens, and the sides turned from it brighten.
+    #[test]
+    fn a_light_of_a_radius_widens_its_highlight_as_powerpoints_does() {
+        const PLACES: [(i32, i32); 12] = [
+            (-70, -40),
+            (-90, 30),
+            (-40, -70),
+            (0, 0),
+            (20, 60),
+            (44, 44),
+            (62, 62),
+            (80, 80),
+            (100, 20),
+            (20, 140),
+            (140, -60),
+            (110, 110),
+        ];
+        let point: [(f64, [u8; 12]); 3] = [
+            (
+                0.0,
+                [87, 107, 86, 163, 188, 254, 194, 193, 185, 169, 115, 174],
+            ),
+            (
+                0.1,
+                [87, 107, 86, 163, 190, 253, 196, 193, 185, 170, 115, 175],
+            ),
+            (
+                1.0,
+                [95, 112, 93, 167, 191, 194, 198, 196, 188, 172, 121, 179],
+            ),
+        ];
+        let spot: [(f64, [u8; 12]); 3] = [
+            (0.0, [11, 15, 11, 37, 63, 198, 77, 76, 60, 42, 17, 47]),
+            (0.1, [12, 15, 11, 37, 64, 166, 78, 76, 60, 42, 17, 47]),
+            (1.0, [13, 16, 12, 38, 64, 71, 79, 78, 62, 43, 18, 49]),
+        ];
+        let pos = V3::new(1.0, 1.0, 2.0);
+        let grey = V3::new(0.5, 0.5, 0.5);
+        let sphere = Surface {
+            base: grey,
+            metallic: 0.0,
+            roughness: 0.2,
+            occlusion: 1.0,
+            emissive: V3::ZERO,
+        };
+        let at_point = |radius: f64| Light::Point {
+            pos,
+            radiance: V3::new(6.0, 6.0, 6.0),
+            radius,
+        };
+        let at_spot = |radius: f64| Light::Spot {
+            pos,
+            dir: (-pos).normalized().expect("a direction"),
+            radiance: V3::new(1.0, 1.0, 1.0),
+            radius,
+            cos_half: libm::cos(20f64.to_radians()),
+        };
+        let lit = |light: Light, (right, up): (i32, i32)| {
+            // The middle of the pixel whose corner stands there.
+            let x = (f64::from(right) + 0.5) / 175.0;
+            let y = (f64::from(up) - 0.5) / 175.0;
+            let n = V3::new(x, y, (1.0 - x * x - y * y).sqrt());
+            let towards = V3::new(0.0, 0.0, 1.0);
+            let out = radiance(&sphere, n * 0.5, n, towards, &[light], V3::ZERO, &OFFICE);
+            display(out.x) * 255.0
+        };
+        let mut misses = Vec::new();
+        for (radius, light, read) in point
+            .iter()
+            .map(|(r, read)| (r, at_point(*r), read))
+            .chain(spot.iter().map(|(r, read)| (r, at_spot(*r), read)))
+        {
+            for (place, level) in PLACES.into_iter().zip(read) {
+                let got = lit(light, place);
+                if (got - f64::from(*level)).abs() > 3.5 {
+                    misses.push(format!(
+                        "{light:?} at {place:?}, radius {radius}: {got:.1}, {level}"
+                    ));
+                }
+            }
+        }
+        assert!(misses.is_empty(), "{}", misses.join("\n"));
     }
 }
