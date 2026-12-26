@@ -80,9 +80,13 @@ fn plot_items(
     }
     if chart.three_d {
         match chart.chart_type {
-            ChartType::Bar => return solid::bar_chart(chart, plot),
-            ChartType::Line => return solid::line_or_area_chart(chart, plot, solid::Kind::Line),
-            ChartType::Area => return solid::line_or_area_chart(chart, plot, solid::Kind::Area),
+            ChartType::Bar => return solid::bar_chart(chart, plot, frame),
+            ChartType::Line => {
+                return solid::line_or_area_chart(chart, plot, frame, solid::Kind::Line);
+            }
+            ChartType::Area => {
+                return solid::line_or_area_chart(chart, plot, frame, solid::Kind::Area);
+            }
             ChartType::Pie => return solid::pie_chart(chart, plot),
             ChartType::Surface => {}
             _ => chart.env.note(solid::FLAT_3D),

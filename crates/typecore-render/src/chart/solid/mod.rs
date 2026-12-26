@@ -10,6 +10,7 @@
 mod axes;
 mod bars;
 mod faces;
+mod labels;
 mod lean;
 mod light;
 mod picture;

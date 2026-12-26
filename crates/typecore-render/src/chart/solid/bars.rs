@@ -5,6 +5,7 @@ use typecore_draw::Item;
 use typecore_model::chart::BarShape;
 
 use super::faces::{Budget, Face, draw, faces_viewer};
+use super::labels::SeriesLabels;
 use super::light::Light;
 use super::picture::{Picture, Pictures, part_of, point_picture};
 use super::plot::Plot3d;
@@ -15,11 +16,12 @@ use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
 
-/// A 3D column or bar chart in the plot `(x, y, w, h)`: a bar chart's values run across the
-/// box and its categories up it (`bars` slide 5).
+/// A 3D column or bar chart in the plot `(x, y, w, h)` of a chart `frame` px: a bar chart's values
+/// run across the box and its categories up it (`bars` slide 5).
 pub(crate) fn bar_chart(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
+    frame: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
     let Some(box3d) = Plot3d::of(chart, plot)? else {
         return Ok(Vec::new());
@@ -49,6 +51,7 @@ pub(crate) fn bar_chart(
         })
     };
     let mut faces = Vec::new();
+    let mut labels = Vec::new();
     let right_first = space.x_recedes();
     let seen_from_above = space.seen_from_above();
     let light = Light::of_box(space);
@@ -58,6 +61,7 @@ pub(crate) fn bar_chart(
         let picture = chart
             .picture_fill(s)?
             .map(|spec| Picture::new(spec, s.picture_options.as_ref()));
+        let series_labels = SeriesLabels::of(chart, s, frame);
         let values = resolved_values(&s.values, chart.display_blanks_as);
         for (c, slot) in values.iter().enumerate() {
             let Some(val) = *slot else {
@@ -69,16 +73,29 @@ pub(crate) fn bar_chart(
                 b.min(t).clamp(0.0, 1.0) * along_values,
                 b.max(t).clamp(0.0, 1.0) * along_values,
             );
+            let (c0, c1) = layout.across(c, s_idx);
+            let (z0, z1) = layout.along(s_idx);
+            labels.extend(series_labels.point(
+                chart,
+                (c, val),
+                box3d.bar_host(
+                    (
+                        b.clamp(0.0, 1.0) * along_values,
+                        t.clamp(0.0, 1.0) * along_values,
+                    ),
+                    (c0, c1),
+                    z0,
+                    scale.stack.is_some(),
+                ),
+            )?);
             if v1 <= v0 {
                 continue;
             }
-            let (c0, c1) = layout.across(c, s_idx);
             let ((x0, x1), (y0, y1)) = if horizontal {
                 ((v0, v1), (c0, c1))
             } else {
                 ((c0, c1), (v0, v1))
             };
-            let (z0, z1) = layout.along(s_idx);
             let color = point_color(chart, s, c as u32);
             let centre = [
                 f64::midpoint(x0, x1),
@@ -140,6 +157,7 @@ pub(crate) fn bar_chart(
     budget.report(chart);
     out.extend(draw(chart, space, faces)?);
     out.extend(box3d.over(chart)?);
+    out.extend(labels);
     Ok(out)
 }
 

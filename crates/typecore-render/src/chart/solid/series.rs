@@ -10,6 +10,7 @@ use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 
 use super::faces::{Budget, Face, draw, faces_viewer, normal_of, quad};
+use super::labels::SeriesLabels;
 use super::light::Light;
 use super::plot::Plot3d;
 use super::space::{P3, Space};
@@ -25,11 +26,12 @@ pub(crate) enum Kind {
     Area,
 }
 
-/// A 3D line or area chart in the plot `(x, y, w, h)`. Its series stand in rows into the depth
-/// unless they are stacked.
+/// A 3D line or area chart in the plot `(x, y, w, h)` of a chart `frame` px. Its series stand in
+/// rows into the depth unless they are stacked.
 pub(crate) fn line_or_area_chart(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
+    frame: (f64, f64),
     kind: Kind,
 ) -> Result<Vec<Item>, RenderError> {
     let Some(box3d) = Plot3d::of(chart, plot)? else {
@@ -38,6 +40,7 @@ pub(crate) fn line_or_area_chart(
     let mut out = box3d.behind(chart)?;
     let h = box3d.along_values;
     let mut faces = Vec::new();
+    let mut labels = Vec::new();
     let light = Light::of_box(&box3d.space);
     let mut budget = Budget::new();
     // The series of a stack are drawn top first, so a lower one's top strips cover none of
@@ -57,6 +60,19 @@ pub(crate) fn line_or_area_chart(
                 )
             })
             .collect();
+        let depths = box3d.layout.along(s_idx);
+        let series_labels = SeriesLabels::of(chart, s, frame);
+        let stated = values
+            .iter()
+            .enumerate()
+            .filter_map(|(c, v)| v.map(|v| (c, v)));
+        for (point, (across, base, top)) in stated.zip(&points) {
+            let host = match kind {
+                Kind::Line => box3d.point_host(*across, *top, depths),
+                Kind::Area => box3d.band_host(*across, (*base, *top), depths),
+            };
+            labels.extend(series_labels.point(chart, point, host)?);
+        }
         if points.len() < 2 {
             continue;
         }
@@ -66,7 +82,7 @@ pub(crate) fn line_or_area_chart(
         if !budget.take(pieces) {
             break;
         }
-        let (z0, z1) = box3d.layout.along(s_idx);
+        let (z0, z1) = depths;
         let row_depth = box3d.space.depth([0.0, 0.0, f64::midpoint(z0, z1)]);
         let order = |k: f64| (row_depth, -k, 0.0);
         let fill = Some(s.color);
@@ -123,6 +139,7 @@ pub(crate) fn line_or_area_chart(
     budget.report(chart);
     out.extend(draw(chart, &box3d.space, faces)?);
     out.extend(box3d.over(chart)?);
+    out.extend(labels);
     Ok(out)
 }
 
