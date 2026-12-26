@@ -31,6 +31,14 @@ span with its colour, all in pt from the frame's top-left.
 | `side-width` | line widths of 0.75 and 6 pt on either value axis |
 | `seats` | one series of columns whose axes state one text: Calibri at 8 to 32 pt, Arial at 10 to 24, Verdana, Times New Roman, Malgun Gothic and Consolas at 18; `majorTickMark` `cross`, `in` and `none`, `minorTickMark` `out` and `cross`, `lblOffset` 0 and 1000, no labels, the category axis along the top, bars |
 | `names` | category names too wide for their slots: three and seven words, one long word, Korean and hyphened names over 4 to 30 categories, at 10 and 18 pt, level, at -45 and at -90 degrees; months and numbers of 12 to 200 categories; the names of bars |
+| `turns` | how far names turn and which are left out: 17 to 60 names of one long word at 10 to 20 pt, with `c:tickLblSkip` 1 to 4; the lines of the names up a side |
+| `low` | names of one to eighty words in charts 80 to 400 pt high and 130 to 720 wide: broken within a word, ended by an ellipsis or level over one another; names on the tick marks |
+| `region` | names beside a legend, a chart title, axis titles and a second value axis, and in manual layouts of the plot with and without its labels |
+| `cut`, `kept` | names of two to seven words with one long word at each place: where a cut name leans and where it lies level |
+| `grouped` | wide names under a level of two groups, in rows of its own and flattened |
+| `han` | names of ideographs and kana |
+| `stated-turns` | `a:bodyPr @rot` of each axis, of titles, data labels and display-unit labels, and the automatic -60000000 |
+| `date-names`, `date-steps` | date axes stating no major unit, 13 to 3000 days or months long, in four formats and at three sizes, and a day or a month more a slide where the step or the turn changes |
 | `levels-skip` | `tickMarkSkip` 1, 2, 3 and 5 over 5 and 6 points with two and three levels, tick marks none, out and cross, minor tick marks, one level, a horizontal bar chart |
 | `levels` | a two-level category axis with `majorTickMark` `none`, `out`, `in` and `cross`, with `minorTickMark` `out`, without an axis line, with `tickMarkSkip` 2; a three-level axis with `none` and `out`; a horizontal bar chart's two-level axis with each mark |
 
@@ -85,3 +93,21 @@ PowerPoint 16.114 (build 16.114.26101123) for Mac, macOS 26.6, PDFs read at 0.01
   at the start), through the outer rows only, and none past the last boundary: 5 points, n of 2:
   at 0 and 4; n of 3: at 0 and 5; n of 5: at 0 only; 6 points, n of 2: at 0 and 4, n of 3: at
   0 and 5; three levels, n of 2: the second level's at 0 and 3, the third's at 0 and 5.
+- **Names wider than their slots** (`names`, `turns`, `low`, `region`, `cut`, `kept`): a name whose
+  words all fit its slot stays level and breaks between them. With a word wider than the slot, every
+  k-th name is drawn, k the least that leaves a line's height between two of them; they lean 45 degrees
+  where they stand 1.414 lines apart and stand upright where they stand closer. A turned name longer
+  than half of the chart's height, less its title and legend and the gap to the axis, ends in an
+  ellipsis. A name cut below 0.655 of its length, at least half of it before the first wide word, is
+  drawn level in lines five slots wide, over its neighbours. `c:tickLblSkip` states k, and a stated
+  turn of 0 or -90 degrees is kept. Names of bars break in the height of their slots, at most half of the
+  chart's width long.
+- **The plot beside its names**: the first and the last name keep 6 pt from the ends of the room the legend
+  and the titles leave. Where the axes take less there, the plot gives up the rest.
+- **Marks and gaps** (`seats`): a major mark is a third of the names' ascent long and a minor one a
+  quarter, and the names stand a mark and a quarter of a line for each 100 of `c:lblOffset` from the axis.
+- **Date axes** (`date-names`, `date-steps`): the major step is the least of 1, 2, 7 and 14 days, 1, 2, 3
+  and 4 months and a year whose upright labels stand 1.21 lines apart. The labels are level where they
+  stand 1.21 of the first one's width apart, lean where they stand 1.21 of a leaning one's width apart
+  (1.42 for 7 and 14 days), and stand upright otherwise.
+- **A turn of -60000000** leaves the turn of tick labels to the chart; in any other text it is -1000 degrees.
