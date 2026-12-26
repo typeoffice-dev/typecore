@@ -286,6 +286,7 @@ pub enum CoreCommand {
     Save,
     SaveAs,
     ExportPdf,
+    Print,
     Close,
     NewWindow,
     NextWindow,

@@ -1,16 +1,20 @@
-//! The system's file dialogs: the open dialog 「열기」 asks for (`App::take_open_request`) and
-//! the save dialog the PDF export's 「위치」 asks for (`App::take_location_request`).
+//! The system's file dialogs and its print window: the open dialog 「열기」 asks for
+//! (`App::take_open_request`), the save dialog the PDF export's 「위치」 asks for
+//! (`App::take_location_request`) and the print window over a document the app made ready
+//! (`App::take_print_request`).
 //! The app has one host of them for all its windows, [`FileDialogs`] (viewer.md 「여러 창」
 //! 대화상자): a window hands it what its app asked for after the app's frame, never inside
 //! it ([`take_ask`]), and the host shows one dialog at a time without waiting for it, so every
 //! window keeps drawing and answering screen readers while the dialog is up; a request made
-//! meanwhile waits for it to close. On macOS the dialog is a sheet on the app's main window, so
-//! the window that asked is brought forward first and the dialog is shown once it is in front. The user's answer goes back to the
+//! meanwhile waits for it to close. macOS runs its print window over the whole app instead
+//! ([`System::print`]). On macOS a file dialog is a sheet on the app's main window, so
+//! the window that asked is brought forward first and the dialog is shown once it is in front.
+//! The user's answer goes back to the
 //! window that asked on the first frame after it arrives ([`Answered`]); a window closed
 //! meanwhile is not there to take it.
 
 use std::collections::VecDeque;
-use std::future::Future;
+use std::future::{Future, ready};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -21,9 +25,15 @@ use rfd::AsyncFileDialog;
 use typecore_app::App;
 use typecore_app::export::LocationRequest;
 use typecore_app::keys::APP_OPEN_DIALOG_TITLE;
+use typecore_apphost::print::{PrintDocument, Printed};
+
+use crate::print;
 
 /// The answer of a dialog shown: the path the user chose, or `None` when they cancelled.
 pub type Answer = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
+
+/// What became of a document given to the system to print.
+pub type PrintAnswer = Pin<Box<dyn Future<Output = Printed>>>;
 
 /// What the system shows: each call starts a dialog and returns at once, with the answer to
 /// come.
@@ -34,10 +44,15 @@ pub trait System {
 
     /// The save dialog `request` describes.
     fn save(&self, request: &LocationRequest) -> Answer;
+
+    /// The print window over `document`. It may run over the whole app and return with the
+    /// answer given.
+    fn print(&self, document: &PrintDocument) -> PrintAnswer;
 }
 
-/// The system's dialogs as `rfd` shows them, opening the files with `extensions` and the
-/// folders whose entry module has the extension `entry`.
+/// The system's dialogs: the file dialogs as `rfd` shows them, opening the files with
+/// `extensions` and the folders whose entry module has the extension `entry`, and the print
+/// window ([`print::show`]).
 #[derive(Clone, Copy)]
 pub struct Rfd {
     extensions: &'static [&'static str],
@@ -88,6 +103,10 @@ impl System for Rfd {
         let chosen = dialog.save_file();
         Box::pin(async move { chosen.await.map(PathBuf::from) })
     }
+
+    fn print(&self, document: &PrintDocument) -> PrintAnswer {
+        Box::pin(ready(print::show(document)))
+    }
 }
 
 /// A dialog a window asked for.
@@ -97,17 +116,21 @@ pub enum Ask {
     Open { title: String, filter: String },
     /// The save dialog of the PDF export.
     Location(LocationRequest),
+    /// The print window over a document.
+    Print(PrintDocument),
 }
 
-/// What the user answered a dialog with: the path chosen, `None` when they cancelled.
+/// What the user answered a dialog with: the path chosen, `None` when they cancelled; or what
+/// became of the document to print.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answered {
     Open(Option<PathBuf>),
     Location(Option<PathBuf>),
+    Print(Printed),
 }
 
-/// The dialog `app` asked for since the last call, if it did: the open dialog before the save
-/// dialog when it asked for both.
+/// The dialog `app` asked for since the last call, if it did: the open dialog first, then the
+/// save dialog, then the print window, when it asked for more than one.
 pub fn take_ask(app: &mut App) -> Option<Ask> {
     if app.take_open_request() {
         let l10n = app.localizer();
@@ -119,24 +142,22 @@ pub fn take_ask(app: &mut App) -> Option<Ask> {
                 .to_owned(),
         });
     }
-    app.take_location_request().map(Ask::Location)
+    app.take_location_request()
+        .map(Ask::Location)
+        .or_else(|| app.take_print_request().map(Ask::Print))
 }
 
-/// Which dialog a shown one is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Open,
-    Location,
-}
+/// The answer to come of the dialog shown, whichever it is.
+type Shown = Pin<Box<dyn Future<Output = Answered>>>;
 
-/// The app's one host of the system's file dialogs, for windows named `W`.
+/// The app's one host of the system's file dialogs and its print window, for windows named `W`.
 ///
 /// Bound: one dialog shown, and one waiting request per window that asked while it is up (a
 /// window asks again only after its app's frame, and an app keeps one request of each
 /// kind).
 pub struct FileDialogs<S, W> {
     system: S,
-    shown: Option<(W, Kind, Answer)>,
+    shown: Option<(W, Shown)>,
     waiting: VecDeque<(W, Ask)>,
 }
 
@@ -180,29 +201,40 @@ impl<S: System, W: Copy + PartialEq> FileDialogs<S, W> {
         if self.shown.is_none()
             && let Some((window, ask)) = self.waiting.pop_front()
         {
-            let (kind, answer) = match &ask {
-                Ask::Open { title, filter } => (Kind::Open, self.system.open(title, filter)),
-                Ask::Location(request) => (Kind::Location, self.system.save(request)),
-            };
-            self.shown = Some((window, kind, answer));
+            self.shown = Some((window, self.show(&ask)));
             opened = Some(window);
         }
-        let Some((window, kind, answer)) = &mut self.shown else {
+        let Some((window, answer)) = &mut self.shown else {
             return (opened, None);
         };
         let waker = Waker::from(Arc::new(Repaint(ctx.clone())));
-        let Poll::Ready(chosen) = answer.as_mut().poll(&mut TaskContext::from_waker(&waker)) else {
+        let Poll::Ready(answered) = answer.as_mut().poll(&mut TaskContext::from_waker(&waker))
+        else {
             return (opened, None);
-        };
-        let answered = match kind {
-            Kind::Open => Answered::Open(chosen),
-            Kind::Location => Answered::Location(chosen),
         };
         let window = *window;
         self.shown = None;
         // The next request waits for the next frame, which this answer asks for.
         ctx.request_repaint();
         (opened, Some((window, answered)))
+    }
+
+    /// Has the system show the dialog `ask` names.
+    fn show(&self, ask: &Ask) -> Shown {
+        match ask {
+            Ask::Open { title, filter } => {
+                let answer = self.system.open(title, filter);
+                Box::pin(async move { Answered::Open(answer.await) })
+            }
+            Ask::Location(request) => {
+                let answer = self.system.save(request);
+                Box::pin(async move { Answered::Location(answer.await) })
+            }
+            Ask::Print(document) => {
+                let answer = self.system.print(document);
+                Box::pin(async move { Answered::Print(answer.await) })
+            }
+        }
     }
 }
 

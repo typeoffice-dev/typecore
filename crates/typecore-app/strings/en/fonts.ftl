@@ -67,6 +67,10 @@ app-fonts-confirm-export = Export Anyway
 
 app-fonts-confirm-download-export = Download and Export
 
+app-fonts-confirm-print = Print Anyway
+
+app-fonts-confirm-download-print = Download and Print
+
 app-fonts-column-name = Font
 
 app-fonts-column-size = Size

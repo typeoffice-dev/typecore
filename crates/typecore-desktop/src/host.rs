@@ -61,6 +61,7 @@ use crate::fonts::{FontWatch, desktop_fonts};
 #[cfg(target_os = "macos")]
 use crate::menu::{ListedWindow, MenuBar, MenuChoice};
 use crate::motion::SystemMotion;
+use crate::print;
 
 /// What a product gives the host beside its windows' apps: the app every window holds, which
 /// answers the app's own hooks, and what the host asks of it besides. The product implements it
@@ -455,11 +456,12 @@ impl<P: DesktopProduct> Host<P> {
         }
     }
 
-    /// Saves where every window stands, as the app ends.
+    /// Saves where every window stands and removes the document printed last, as the app ends.
     pub fn exit(&mut self) {
         for at in 0..self.windows.len() {
             self.save_places(at);
         }
+        print::forget();
     }
 
     /// One frame of the window `id`: its app's frame, and after it what the app asked of
@@ -742,6 +744,12 @@ impl<P: DesktopProduct> Host<P> {
             Answered::Location(chosen) => {
                 if let Some(at) = self.index(window) {
                     self.windows[at].app.app_mut().answer_location(chosen);
+                    ctx.request_repaint_of(window);
+                }
+            }
+            Answered::Print(printed) => {
+                if let Some(at) = self.index(window) {
+                    self.windows[at].app.app_mut().answer_print(printed);
                     ctx.request_repaint_of(window);
                 }
             }

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use eframe::egui::epaint::MarginF32;
 use eframe::egui::{Context, Rect, SafeAreaInsets, Vec2, vec2};
 use js_sys::{Function, Promise, Reflect};
+use typecore_apphost::print::Printed;
 use typecore_apphost::recent::RecentKind;
 use typecore_commands::Chord;
 use typecore_doc::Files;
@@ -54,6 +55,8 @@ pub struct Inbox {
     pub reading: Option<(String, RecentKind, u64, u64)>,
     /// Why something could not be read.
     pub failure: Option<Message>,
+    /// What became of the document given to the browser to print.
+    pub printed: Option<Printed>,
     /// The app's context, once it runs, which a callback asks for the frame that takes
     /// what it handed over: the page draws only when something asks it to.
     pub repaint: Option<Context>,
@@ -79,6 +82,7 @@ impl Inbox {
             chosen: None,
             reading: None,
             failure: None,
+            printed: None,
             repaint: None,
             text_field: None,
             click_counts: Vec::new(),
@@ -633,8 +637,8 @@ pub fn unreadable(inbox: &Rc<RefCell<Inbox>>, cause: &str) {
     }
 }
 
-/// Hands `bytes` to the browser as a PDF download named `name`, releasing the URL of the
-/// download before it held in `last`.
+/// Hands `bytes` of the media type `mime` to the browser as a download named `name`, releasing
+/// the URL of the download before it held in `last`.
 pub fn download(
     name: &str,
     bytes: &[u8],
@@ -644,20 +648,30 @@ pub fn download(
     if let Some(url) = last.take() {
         web_sys::Url::revoke_object_url(&url)?;
     }
-    let document = web_sys::window()
-        .and_then(|w| w.document())
-        .ok_or_else(|| JsValue::from_str("no document"))?;
+    let url = object_url(bytes, mime)?;
+    save_as(&url, name)?;
+    *last = Some(url);
+    Ok(())
+}
+
+/// The address `bytes` of the media type `mime` stand at in this page until it is revoked.
+pub fn object_url(bytes: &[u8], mime: &str) -> Result<String, JsValue> {
     let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(bytes));
     let options = web_sys::BlobPropertyBag::new();
     options.set_type(mime);
     let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob)?;
-    let link = document
+    web_sys::Url::create_object_url_with_blob(&blob)
+}
+
+/// Hands what stands at `url` to the browser as a download named `name`.
+pub fn save_as(url: &str, name: &str) -> Result<(), JsValue> {
+    let link = web_sys::window()
+        .and_then(|w| w.document())
+        .ok_or_else(|| JsValue::from_str("no document"))?
         .create_element("a")?
         .dyn_into::<web_sys::HtmlAnchorElement>()?;
-    link.set_href(&url);
+    link.set_href(url);
     link.set_download(name);
     link.click();
-    *last = Some(url);
     Ok(())
 }

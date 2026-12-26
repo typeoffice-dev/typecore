@@ -4,10 +4,12 @@
 use std::collections::BTreeSet;
 
 use crate::error::{DrawError, positive};
-use crate::geom::Rect;
-use crate::item::{Group, Item, visit_all};
+use crate::geom::{Affine, Rect};
+use crate::item::{Clip, Group, Item, visit_all};
 use crate::node::{Link, NodeKey};
+use crate::path::Path;
 use crate::picture::{ImageData, ImageId};
+use crate::style::{EdgeMode, FillRule};
 use crate::text::{FaceId, FaceRef};
 
 /// What one slide draws.
@@ -57,6 +59,35 @@ impl DisplayList {
     pub fn cover(&mut self, box_: Rect) {
         self.width = self.width.max(box_.right());
         self.height = self.height.max(box_.bottom());
+    }
+
+    /// The page laid on a sheet `width` by `height`: stretched whole over `at` and cut to itself,
+    /// as a page is printed on paper. The faces and images stay the list's.
+    ///
+    /// # Errors
+    ///
+    /// As [`DisplayList::new`] for the sheet's sides, and as [`Path::rect`] for the page's own.
+    pub fn on_sheet(self, width: f64, height: f64, at: Rect) -> Result<Self, DrawError> {
+        positive(width, "a page's width")?;
+        positive(height, "a page's height")?;
+        let page = self.bounds();
+        let mut drawn = Group::new(self.items);
+        drawn.transform = Affine::translate(at.x, at.y).then(Affine::scale(
+            at.width / page.width,
+            at.height / page.height,
+        ));
+        drawn.clip = Some(Clip {
+            path: Path::rect(page)?,
+            rule: FillRule::NonZero,
+            edges: EdgeMode::Smooth,
+        });
+        Ok(Self {
+            width,
+            height,
+            faces: self.faces,
+            images: self.images,
+            items: vec![Item::Group(drawn)],
+        })
     }
 
     /// The id of `face`, adding it to the face table when it is not there
@@ -207,9 +238,8 @@ mod tests {
     use crate::geom::Point;
     use crate::item::{Group, PathItem};
     use crate::paint::Paint;
-    use crate::path::Path;
     use crate::picture::{Alpha, ImageFormat, Picture};
-    use crate::style::{EdgeMode, Fill, FillRule};
+    use crate::style::Fill;
     use crate::text::GlyphRun;
 
     fn list() -> DisplayList {
@@ -251,6 +281,26 @@ mod tests {
         .expect("valid");
         run.fill = Some(black());
         Item::Glyphs(run)
+    }
+
+    /// A page of 960 by 540 on a sheet of 600 by 800 keeps its faces and pictures, and what stood
+    /// at its corners stands at the corners of its place there.
+    #[test]
+    fn a_page_on_a_sheet_is_whole_at_its_place() {
+        let mut page = list();
+        page.add_face(calibri()).expect("a face");
+        page.add_image(png(2, 2)).expect("a picture");
+        let at = Rect::new(60.0, 100.0, 480.0, 270.0);
+        let sheet = page.on_sheet(600.0, 800.0, at).expect("a sheet");
+        assert_eq!(sheet.bounds(), Rect::new(0.0, 0.0, 600.0, 800.0));
+        assert_eq!((sheet.faces().len(), sheet.images().len()), (1, 1));
+        let [Item::Group(group)] = sheet.items.as_slice() else {
+            panic!("one group: {:?}", sheet.items);
+        };
+        let placed = |x, y| group.transform.apply(Point::new(x, y));
+        assert_eq!(placed(0.0, 0.0), Point::new(60.0, 100.0));
+        assert_eq!(placed(960.0, 540.0), Point::new(540.0, 370.0));
+        assert!(group.clip.is_some(), "cut to the page");
     }
 
     #[test]

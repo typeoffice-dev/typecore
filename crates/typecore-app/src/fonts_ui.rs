@@ -38,7 +38,7 @@ use typecore_commands::Command as SharedCommand;
 use typecore_commands::CoreCommand;
 use typecore_look::widgets::FailedPage;
 
-/// The answer to the question before a show or a PDF export that waits for font groups.
+/// The answer to the question before a show, a PDF export or a print that waits for font groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FontChoice {
     /// 「그대로 시작」: run what waited without the groups.
@@ -236,17 +236,43 @@ impl App {
     }
 }
 
-/// The title, width and buttons of the question before a show or a PDF export.
-/// `export` says the export waits, else a show.
-pub fn fonts_spec(l10n: &Localizer, export: bool) -> DialogSpec {
-    let (anyway, download) = match !export {
-        true => (
+/// What waits for the answer to the question about fonts not fetched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontsBefore {
+    /// A show.
+    Show,
+    /// The PDF export.
+    Export,
+    /// A print.
+    Print,
+}
+
+impl FontsBefore {
+    /// What `command` starts.
+    #[must_use]
+    pub fn of<P>(command: &SharedCommand<P>) -> Self {
+        match command {
+            SharedCommand::Core(CoreCommand::ExportPdf) => FontsBefore::Export,
+            SharedCommand::Core(CoreCommand::Print) => FontsBefore::Print,
+            _ => FontsBefore::Show,
+        }
+    }
+}
+
+/// The title, width and buttons of the question about fonts not fetched, before `waits` starts.
+pub fn fonts_spec(l10n: &Localizer, waits: FontsBefore) -> DialogSpec {
+    let (anyway, download) = match waits {
+        FontsBefore::Show => (
             keys::APP_FONTS_CONFIRM_START,
             keys::APP_FONTS_CONFIRM_DOWNLOAD_START,
         ),
-        false => (
+        FontsBefore::Export => (
             keys::APP_FONTS_CONFIRM_EXPORT,
             keys::APP_FONTS_CONFIRM_DOWNLOAD_EXPORT,
+        ),
+        FontsBefore::Print => (
+            keys::APP_FONTS_CONFIRM_PRINT,
+            keys::APP_FONTS_CONFIRM_DOWNLOAD_PRINT,
         ),
     };
     DialogSpec {
@@ -569,7 +595,7 @@ pub trait FontsUiCore: AppHooks {
         response
     }
 
-    /// Asks before a show or a PDF export while the document needs groups not fetched
+    /// Asks before a show, a PDF export or a print while the document needs groups not fetched
     /// (「받지 않은 글꼴이 있습니다」); answers whether the question was opened, in which case
     /// `after` waits for its answer.
     fn ask_fonts_before(&mut self, command: SharedCommand<Self::Command>) -> bool {
@@ -581,7 +607,7 @@ pub trait FontsUiCore: AppHooks {
         true
     }
 
-    /// Draws the question before a show or a PDF export while it is open, and acts on the
+    /// Draws the question before a show, a PDF export or a print while it is open, and acts on the
     /// answer: 「취소」 closes it, 「그대로 시작」 runs what waited, 「받고 시작」 fetches the
     /// groups and runs it once they arrived.
     fn show_fonts_dialog(&mut self, ctx: &Context) {
@@ -599,13 +625,13 @@ pub trait FontsUiCore: AppHooks {
                 (w, place)
             })
             .collect();
-        let export = after == SharedCommand::Core(CoreCommand::ExportPdf);
+        let waits = FontsBefore::of(&after);
         let app = self.app_mut();
         let (look, l10n, texts) = (&app.look, &app.l10n, app.texts);
         let outcome = app.hosts.dialogs.show(
             ctx,
             look,
-            |_| fonts_spec(l10n, export),
+            |_| fonts_spec(l10n, waits),
             |_, ui| fonts_body(ui, (l10n, texts), &missing),
         );
         match outcome {
@@ -615,7 +641,7 @@ pub trait FontsUiCore: AppHooks {
         }
     }
 
-    /// Acts on the answer to the question before a show or a PDF export: `Anyway` runs what
+    /// Acts on the answer to the question before a show, a PDF export or a print: `Anyway` runs what
     /// waited, `Fetch` fetches the groups and runs it once they arrived.
     fn answer_fonts(
         &mut self,

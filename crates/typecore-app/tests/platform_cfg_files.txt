@@ -13,6 +13,7 @@ hooks.rs | availability
 hosts.rs | dialog
 lib.rs | files
 normal.rs | availability
+printing.rs | dialog
 refusal.rs | threads
 settings.rs | availability
 settings_fonts.rs | availability

@@ -538,31 +538,34 @@ fn take_location(form: &mut Form, chosen: &Path) {
 
 /// The failure bar's cause in the UI language.
 pub fn cause_text(l10n: &Localizer, texts: &AppTexts, cause: &ExportCause) -> ScreenText {
-    let page =
-        |key, number: usize| l10n.text_with(key, &Args::new().number("number", number as f64));
-    match cause {
-        ExportCause::NoPages => l10n.text(texts.pdf_cause_no_pages),
-        ExportCause::NotBuilt => l10n.text(texts.pdf_cause_not_built),
-        ExportCause::Fonts => l10n.text(texts.pdf_cause_fonts),
-        ExportCause::Page { number, fault } => page(
-            match fault {
+    l10n.message(&cause_message(texts, cause))
+}
+
+/// Why there is no PDF, as a sentence that follows the UI language.
+pub(crate) fn cause_message(texts: &AppTexts, cause: &ExportCause) -> Message {
+    Message::from(match cause {
+        ExportCause::NoPages => texts.pdf_cause_no_pages,
+        ExportCause::NotBuilt => texts.pdf_cause_not_built,
+        ExportCause::Fonts => texts.pdf_cause_fonts,
+        ExportCause::Page { number, fault } => {
+            let key = match fault {
                 PageFault::Content => texts.pdf_cause_page,
                 PageFault::Picture => texts.pdf_cause_picture,
                 PageFault::Effect => texts.pdf_cause_effect,
                 PageFault::Link => texts.pdf_cause_link,
                 PageFault::Face => texts.pdf_cause_face,
-            },
-            *number,
-        ),
-        ExportCause::Document => l10n.text(keys::APP_PDF_CAUSE_DOCUMENT),
-        ExportCause::WriteDenied => l10n.text(keys::APP_PDF_CAUSE_WRITE_DENIED),
-        ExportCause::FolderMissing => l10n.text(keys::APP_PDF_CAUSE_FOLDER_MISSING),
-        ExportCause::DiskFull => l10n.text(keys::APP_PDF_CAUSE_DISK_FULL),
-        ExportCause::WriteFailed => l10n.text(keys::APP_PDF_CAUSE_WRITE_FAILED),
-        ExportCause::Appeared => l10n.text(keys::APP_PDF_CAUSE_APPEARED),
-        ExportCause::Unstarted => l10n.text(keys::APP_PDF_CAUSE_UNSTARTED),
-        ExportCause::Interrupted => l10n.text(keys::APP_PDF_CAUSE_INTERRUPTED),
-    }
+            };
+            return Message::new(key, Args::new().number("number", *number as f64));
+        }
+        ExportCause::Document => keys::APP_PDF_CAUSE_DOCUMENT,
+        ExportCause::WriteDenied => keys::APP_PDF_CAUSE_WRITE_DENIED,
+        ExportCause::FolderMissing => keys::APP_PDF_CAUSE_FOLDER_MISSING,
+        ExportCause::DiskFull => keys::APP_PDF_CAUSE_DISK_FULL,
+        ExportCause::WriteFailed => keys::APP_PDF_CAUSE_WRITE_FAILED,
+        ExportCause::Appeared => keys::APP_PDF_CAUSE_APPEARED,
+        ExportCause::Unstarted => keys::APP_PDF_CAUSE_UNSTARTED,
+        ExportCause::Interrupted => keys::APP_PDF_CAUSE_INTERRUPTED,
+    })
 }
 
 /// Writes `bytes` to `target` whole or not at all: to a new file of its own beside it, then

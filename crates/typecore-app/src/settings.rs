@@ -24,6 +24,7 @@ use crate::hooks::AppHooks;
 use crate::keys;
 use crate::texts::AppTexts;
 use typecore_apphost::app_data::Fallback;
+use typecore_apphost::paper::PaperSize;
 use typecore_apphost::recent::RECENT_SHOWN;
 
 /// How many recent documents the start page may show: the counts the settings offer.
@@ -255,6 +256,12 @@ impl App {
     #[must_use]
     pub fn system_language(&self) -> Language {
         choose(self.system_languages.iter().map(String::as_str))
+    }
+
+    /// The paper usual where the system's languages say the person is.
+    #[must_use]
+    pub fn usual_paper(&self) -> PaperSize {
+        PaperSize::usual(self.system_languages.iter().map(String::as_str))
     }
 
     /// Whether the main input is touch, as the app reads it (web: `pointer: coarse`): the
