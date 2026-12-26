@@ -89,13 +89,16 @@ pub struct GlyphRun {
     /// Where a click on the glyphs goes (a run's `a:rPr` `a:hlinkClick`);
     /// `None` for none.
     pub link: Option<Link>,
+    /// Where the pointer coming onto the glyphs goes (a run's `a:rPr` `a:hlinkMouseOver`);
+    /// `None` for none. A backend writes none.
+    pub hover: Option<Link>,
     /// Whether a backend that keeps a page's characters beside its outlines (a PDF's text
     /// layer, an SVG path's label) keeps this run's. False for text drawn as shapes only, as
     /// PowerPoint draws a body stating `forceAA`; the outlines are drawn either way.
     pub text_layer: bool,
 }
 
-/// The run's fields; `text_layer` only when false, so a run drawn as every run was before the
+/// The run's fields; `hover` only when there is one and `text_layer` only when false, so a run drawn as every run was before the
 /// field existed prints as it did, and a printed display list hashes the same
 /// (`typeslides-doc`'s `library_versions` test holds published designs to those hashes).
 impl fmt::Debug for GlyphRun {
@@ -109,6 +112,9 @@ impl fmt::Debug for GlyphRun {
             .field("fill", &self.fill)
             .field("stroke", &self.stroke)
             .field("link", &self.link);
+        if self.hover.is_some() {
+            out.field("hover", &self.hover);
+        }
         if !self.text_layer {
             out.field("text_layer", &self.text_layer);
         }
@@ -156,6 +162,7 @@ impl GlyphRun {
             fill: None,
             stroke: None,
             link: None,
+            hover: None,
             text_layer: true,
         })
     }

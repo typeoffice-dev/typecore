@@ -5,12 +5,13 @@ use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use typecore_draw::{Affine, DisplayList, ImageData, Item, Paint, Rect};
+use typecore_draw::{Affine, DisplayList, Group, ImageData, Item, Paint, Rect};
 use typecore_font::{ChosenFaces, FontFace, FontResolver, FontStep, FontStyle, resolve_styled};
 // `Walk` is also the edit geometry's walk over the shape tree.
 use typecore_font::Walk as FontWalk;
-use typecore_model::element::ElementView;
+use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::{DrawingDefaults, Palette};
+use typecore_model::schema::a;
 
 use crate::boxes::edit::{CellFrame, ElementGeometry, Record, Walk, preserved, record};
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
@@ -502,6 +503,16 @@ impl<'a> Renderer<'a> {
             key: key.to_owned(),
             what,
         });
+    }
+
+    /// Puts on `group`, the group an element of `part` is drawn in, where a press on it and the
+    /// pointer coming onto it go, as the element's non-visual properties `of` state them.
+    pub fn link_group(&self, group: &mut Group, of: &NonVisual<'_>, part: &Part<'_>) {
+        let link = |stated: Option<&a::Hyperlink>| {
+            stated.and_then(|link| self.links.link(link, part.rels))
+        };
+        group.link = link(of.click);
+        group.hover = link(of.hover);
     }
 
     /// Each of `notes` recorded through [`Renderer::not_drawn`].

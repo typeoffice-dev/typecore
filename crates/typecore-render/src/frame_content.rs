@@ -61,6 +61,7 @@ pub fn frame_group<'a>(
     let mut group = Group::new(items);
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
+    r.link_group(&mut group, &view.non_visual, part);
     Ok(Some(Some(Item::Group(group))))
 }
 

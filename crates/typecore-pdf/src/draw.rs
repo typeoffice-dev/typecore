@@ -13,7 +13,7 @@ use typecore_draw::{
 };
 use typecore_font::{FontFace, OutlineCommand};
 use typecore_image::{SvgFonts, SvgPicture};
-use typecore_text::outline::{MissingFace, covering, outline_bounds, run_outline};
+use typecore_text::outline::{MissingFace, covering, link_box, run_outline};
 
 use crate::UndrawnKind;
 use crate::error::PageError;
@@ -237,7 +237,7 @@ pub(crate) fn render_run_in(
             let planned = plan_run(run, &face, at, walk.fonts);
             walk.runs.push(planned);
         }
-        if let (Some(link), Some(bounds)) = (&run.link, outline_bounds(&commands)) {
+        if let (Some(link), Some(bounds)) = (&run.link, link_box(run, &face)) {
             walk.link(link, at.covering(bounds))?;
         }
     }

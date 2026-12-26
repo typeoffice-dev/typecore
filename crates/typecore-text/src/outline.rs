@@ -66,6 +66,32 @@ pub fn outline_bounds(commands: &[OutlineCommand]) -> Option<Rect> {
     Rect::covering(points)
 }
 
+/// The box a link on `run`'s glyphs covers, in the run's user space: from the first glyph to the end
+/// of the last one's advance, as tall as the face's ascent and descent, and never less than the
+/// outlines, so a press between two letters or over a low one falls in it. Glyphs turned on a
+/// curve or standing upright cover their outlines alone. `None` for a run of no outlines.
+#[must_use]
+pub fn link_box(run: &GlyphRun, face: &FontFace) -> Option<Rect> {
+    let drawn = outline_bounds(&run_outline(run, face))?;
+    let (Some(first), Some(last)) = (run.glyphs().first(), run.glyphs().last()) else {
+        return Some(drawn);
+    };
+    if run.glyphs().iter().any(|g| g.rotate != 0.0) {
+        return Some(drawn);
+    }
+    let em = run.size() / f64::from(face.units_per_em().max(1));
+    let (up, down) = (
+        f64::from(face.ascender()) * em,
+        f64::from(face.descender()) * em,
+    );
+    let origin = run.origin();
+    let line = Rect::covering([
+        Point::new(origin.x + first.x, origin.y - up),
+        Point::new(origin.x + last.x + last.advance, origin.y - down),
+    ]);
+    Some(line.map_or(drawn, |line| drawn.union(line)))
+}
+
 /// A glyph run names a face no face was given for: the index into the
 /// list's face table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

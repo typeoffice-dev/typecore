@@ -176,6 +176,7 @@ pub fn draw<'a>(
     let mut group = Group::new(items);
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
+    r.link_group(&mut group, &frame.non_visual, part);
     Ok(Some(Some(Item::Group(group))))
 }
 

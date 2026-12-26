@@ -323,10 +323,7 @@ pub fn draw<'a>(
     let mut group = Group::new(items);
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
-    group.link = view
-        .non_visual
-        .click
-        .and_then(|h| r.links.link(h, part.rels));
+    r.link_group(&mut group, &view.non_visual, part);
     Ok(Some(Item::Group(group)))
 }
 

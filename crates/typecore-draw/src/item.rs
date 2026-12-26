@@ -6,6 +6,8 @@
 //! two subtrees here: `typeslides-render` clones the body into the
 //! shadow's group, so no backend resolves references.
 
+use std::fmt;
+
 use crate::error::{DrawError, Opacity};
 use crate::filter::{Filter, Primitive};
 use crate::geom::{Affine, Rect};
@@ -172,7 +174,7 @@ pub struct Snap {
 /// items, applies the filter to their drawing, clips that, masks it, and
 /// composites the result at the group's opacity: the order SVG applies a
 /// `<g>`'s `filter`, `clip-path`, `mask` and `opacity` in.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Group {
     /// The map from the group's space to its parent's.
     pub transform: Affine,
@@ -196,6 +198,10 @@ pub struct Group {
     pub link: Option<Link>,
     /// How the group's result meets what its parent has drawn before it.
     pub compose: Compose,
+    /// Where the pointer coming onto what the group draws goes (an element's
+    /// `p:cNvPr` `a:hlinkHover`); `None` for none. A backend writes none: a page
+    /// has no such link.
+    pub hover: Option<Link>,
     /// What the group draws, bottom first.
     pub items: Vec<Item>,
 }
@@ -211,6 +217,30 @@ pub enum Compose {
     /// are opaque so is the mix, which one laid over the other would not be. The parent's items
     /// are drawn apart from what lies behind the parent ([`Group::adds`]).
     Plus,
+}
+
+/// The group's fields; `compose` only when it is not laid over and `hover` only when there is one, so
+/// a list without either prints as it did before the fields existed and hashes the same (`GlyphRun`'s
+/// `Debug`).
+impl fmt::Debug for Group {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("Group");
+        out.field("transform", &self.transform)
+            .field("opacity", &self.opacity)
+            .field("clip", &self.clip)
+            .field("mask", &self.mask)
+            .field("filter", &self.filter)
+            .field("key", &self.key)
+            .field("snap", &self.snap)
+            .field("link", &self.link);
+        if self.compose != Compose::Over {
+            out.field("compose", &self.compose);
+        }
+        if self.hover.is_some() {
+            out.field("hover", &self.hover);
+        }
+        out.field("items", &self.items).finish()
+    }
 }
 
 impl Group {
@@ -238,6 +268,7 @@ impl Group {
             && self.key.is_none()
             && self.link.is_none()
             && self.compose == Compose::Over
+            && self.hover.is_none()
             && !self.adds()
     }
 
@@ -341,6 +372,7 @@ mod tests {
 
     use super::*;
     use crate::geom::Rect;
+    use crate::node::Jump;
     use crate::paint::Pattern;
 
     fn square() -> Path {
@@ -424,6 +456,17 @@ mod tests {
         assert!(!added.is_plain());
         let mixed = Group::new(vec![leaf(), Item::Group(added)]);
         assert!(mixed.adds() && !mixed.is_plain());
+        let mut pointed = Group::new(vec![leaf()]);
+        pointed.hover = Some(Link::Internal(Jump::Next));
+        assert!(!pointed.is_plain());
+    }
+
+    #[test]
+    fn a_link_for_the_pointer_is_printed_only_where_there_is_one() {
+        let mut group = Group::new(vec![leaf()]);
+        assert!(!format!("{group:?}").contains("hover"));
+        group.hover = Some(Link::Internal(Jump::Next));
+        assert!(format!("{group:?}").contains("hover: Some(Internal(Next))"));
     }
 
     #[test]

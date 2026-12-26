@@ -99,6 +99,7 @@ fn same_but_items(g: &Group, h: &Group) -> bool {
         && g.snap == h.snap
         && g.link == h.link
         && g.compose == h.compose
+        && g.hover == h.hover
 }
 
 /// The items of `items` that can draw inside `r` (slide px), groups that composite pixel by
@@ -128,6 +129,7 @@ fn within(items: &[Item], r: PageRect, at: Affine) -> Vec<Item> {
                         snap: g.snap.clone(),
                         link: g.link.clone(),
                         compose: g.compose,
+                        hover: g.hover.clone(),
                         items: kept,
                     }));
                 }

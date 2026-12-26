@@ -24,7 +24,7 @@ use typecore_draw::{
     Affine, Clip, DisplayList, DrawError, EdgeMode, Fill, FillRule, Group, ImageFormat, Item,
     NodeKey, Path, PathItem, Rect,
 };
-use typecore_model::element::ElementView;
+use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::{DrawingDefaults, group_effects};
 use typecore_model::schema::a;
 
@@ -60,19 +60,19 @@ pub fn draw<'a>(
         place,
         pic,
         Frame::of(xfrm.value),
-        pic.non_visual.click,
+        &pic.non_visual,
         key,
     )
 }
 
-/// `pic` drawn in `frame`, carrying `link`.
+/// `pic` drawn in `frame`, carrying the links of `linked`.
 pub fn draw_in<'a>(
     r: &mut Renderer<'a>,
     part: &Part<'a>,
     place: &Place<'a>,
     pic: &ElementView<'a>,
     frame: Frame,
-    link: Option<&a::Hyperlink>,
+    linked: &NonVisual<'_>,
     key: &str,
 ) -> Result<Option<Item>, RenderError> {
     let inheritance = part.inheritance();
@@ -81,7 +81,7 @@ pub fn draw_in<'a>(
         return Ok(None);
     };
     if let Some(broken) = fill.blip.as_deref().and_then(|b| paints.broken_link(b)) {
-        return broken::draw(r, part, place, frame, (link, key), broken);
+        return broken::draw(r, part, place, frame, (linked, key), broken);
     }
     let spec = paints.picture(fill)?;
     let crop = match &spec {
@@ -151,7 +151,7 @@ pub fn draw_in<'a>(
     let mut group = Group::new(items);
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
-    group.link = link.and_then(|h| r.links.link(h, part.rels));
+    r.link_group(&mut group, linked, part);
     Ok(Some(Item::Group(group)))
 }
 
