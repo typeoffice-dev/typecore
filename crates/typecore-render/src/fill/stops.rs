@@ -36,15 +36,44 @@ pub fn gradient_stops(fill: &GradientSpec) -> Result<Option<Stops>, DrawError> {
         },
     };
     let stops = match sorted[..] {
-        [first, last] if first.position == 0.0 && last.position == 1.0 => (0..=EASED_STEPS)
-            .map(|step| {
-                let t = f64::from(step) / f64::from(EASED_STEPS);
-                stop(t, eased(&first.color, &last.color, t))
-            })
-            .collect(),
+        [first, last] if first.position == 0.0 && last.position == 1.0 => {
+            let end = |s: Stop| stop(s.position, s.color).color;
+            return ease(&end(first), &end(last)).map(Some);
+        }
         _ => sorted.iter().map(|s| stop(s.position, s.color)).collect(),
     };
     Stops::new(stops).map(Some)
+}
+
+/// `stops` that [`gradient_stops`] eased between two ends, eased between what
+/// `tone` makes of those ends; `None` for stops it did not ease.
+pub fn eased_between(
+    stops: &Stops,
+    tone: impl Fn(ResolvedColor) -> ResolvedColor,
+) -> Result<Option<Stops>, DrawError> {
+    let given = stops.as_slice();
+    let (Some(first), Some(last)) = (given.first(), given.last()) else {
+        return Ok(None);
+    };
+    if *stops != ease(&first.color, &last.color)? {
+        return Ok(None);
+    }
+    ease(&tone(first.color), &tone(last.color)).map(Some)
+}
+
+/// The stops drawing the profile of [`eased`] from one end to the other.
+fn ease(from: &ResolvedColor, to: &ResolvedColor) -> Result<Stops, DrawError> {
+    Stops::new(
+        (0..=EASED_STEPS)
+            .map(|step| {
+                let t = f64::from(step) / f64::from(EASED_STEPS);
+                GradientStop {
+                    offset: t,
+                    color: eased(from, to, t),
+                }
+            })
+            .collect(),
+    )
 }
 
 /// The colour `along` the way along a gradient whose only two stops sit at
@@ -186,6 +215,21 @@ mod tests {
         let three = gradient_of(&[(0.0, grey(0)), (0.3, grey(255)), (1.0, grey(0))]);
         let stops = gradient_stops(&three).expect("stops").expect("some");
         assert_eq!(levels(&stops).len(), 3);
+    }
+
+    #[test]
+    fn eased_stops_ease_between_the_tones_of_their_ends() {
+        let halved = |c: ResolvedColor| grey(c.rgb.r / 2);
+        let stops_of = |ends: &[(f64, ResolvedColor)]| {
+            gradient_stops(&gradient_of(ends))
+                .expect("stops")
+                .expect("some")
+        };
+        let toned = eased_between(&stops_of(&[(0.0, grey(40)), (1.0, grey(200))]), halved);
+        let want = stops_of(&[(0.0, grey(20)), (1.0, grey(100))]);
+        assert_eq!(toned.expect("stops"), Some(want));
+        let straight = stops_of(&[(0.0, grey(40)), (0.5, grey(90)), (1.0, grey(200))]);
+        assert_eq!(eased_between(&straight, halved).expect("stops"), None);
     }
 
     #[test]
