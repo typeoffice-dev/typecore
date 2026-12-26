@@ -1,7 +1,7 @@
 # The About page and the open-source license list, which the viewer and the editor draw alike, and
 # the version text.
 
-about-logo-name = SlideGlance logo
+about-logo-name = { $name } logo
 about-version = Version { $version } ({ $commit })
 about-version-only = Version { $version }
 about-label-made-by = Made by

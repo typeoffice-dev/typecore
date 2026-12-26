@@ -357,7 +357,7 @@ pub trait SettingsUiCore: AppHooks {
                             }
                         }
                         ui.add(PageTitle(l10n.text(section.label())));
-                        scrolled(ui, "typecore-app-settings", |ui| match section {
+                        scrolled(ui, ("typecore-app-settings", section), |ui| match section {
                             Section::General => self.general_rows(ui, &mut intents),
                             Section::Product(_) => {
                                 self.product_settings_rows(ui, section, &mut intents);
@@ -563,7 +563,10 @@ impl App {
         ];
         let logo = Logo::new(
             crate::about::LOGO_SVG,
-            l10n.text(ABOUT_LOGO_NAME),
+            l10n.text_with(
+                ABOUT_LOGO_NAME,
+                &Args::new().text("name", self.identity.name),
+            ),
             typecore_look::tokens::about::LOGO,
         );
         AboutCard::new(logo, self.identity.name, version, facts).show(ui, |ui| {
