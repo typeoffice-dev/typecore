@@ -109,12 +109,12 @@ pub(crate) enum Light {
         radius: f64,
         cos_half: f64,
     },
-    /// Light from the direction `towards` (pointing at the light), `wide` where the light has an
-    /// angular size (`am3d:dirLight/@angularRad`).
+    /// Light from the direction `towards` (pointing at the light) of an angular `size` in degrees
+    /// (`am3d:dirLight/@angularRad`).
     Directional {
         towards: V3,
         radiance: V3,
-        wide: bool,
+        size: f64,
     },
 }
 
@@ -177,8 +177,12 @@ fn a_ratio(r: Option<&a::Ratio>) -> f64 {
 }
 
 /// A schema angle (60,000ths of a degree) in radians.
+fn degrees(angle: i64) -> f64 {
+    angle as f64 / 60_000.0
+}
+
 fn radians(angle: i64) -> f64 {
-    (angle as f64 / 60_000.0).to_radians()
+    degrees(angle).to_radians()
 }
 
 /// A light's colour in linear RGB: an `a:scrgbClr` without transforms as written, any other
@@ -294,7 +298,7 @@ impl Scene {
                         towards,
                         radiance: colour(paints, l.clr.as_deref())?
                             * ratio(l.illuminance.as_deref(), 0.0),
-                        wide: l.angular_rad.is_some_and(|angle| angle > 0),
+                        size: degrees(l.angular_rad.unwrap_or(0)).max(0.0),
                     });
                 }
                 _ => {}
