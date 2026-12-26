@@ -5,12 +5,12 @@
 //! `rows-point`, `rows-spot` and `rows-directional-sizes`).
 //!
 //! Every light adds `(diffuse * base / pi + specular) * radiance * cos` at the point, the specular a
-//! GGX lobe with a height-correlated Smith visibility and the reflectance `F0 + (1 - F0)(1 - l.h)^5`
-//! of `F0 = mix(0.04, base, metallic)`; the diffuse term stays whatever the metallic (a fully metallic
-//! grey fitted only with it), and that of what is not metal falls or rises where the light or the
-//! viewer grazes the surface ([`grazing`]; the picture of a metal box, `metal`, is nearer without).
-//! Spheres that are not metal, lit from the viewer's side round to 150 degrees behind, are within 3.6
-//! levels rms (`rows-directional-turns`). A light of a radius lights a
+//! GGX lobe with a height-correlated Smith visibility and `F0 = mix(0.04, base, metallic)`; the
+//! diffuse term stays whatever the metallic (a fully metallic grey fitted only with it). Where the light
+//! or the viewer grazes what is not metal, the diffuse term falls or rises ([`grazing`]) and the
+//! reflectance rises to `F0 + (1 - F0)(1 - l.h)^5`; metal keeps both, as in the picture of a metal box
+//! (`metal`). Spheres that are not metal, lit from the viewer's side round to 150 degrees behind, are
+//! within 3.6 levels rms (`rows-directional-turns`). A light of a radius lights a
 //! surface as a point would one rougher by the radius over the light's distance, and a directional
 //! light of an angular size one rougher by its degrees: a light of 1 degree or more lights every
 //! surface as a fully rough one (`rows-directional-sizes`, twelve sizes on spheres of roughness 0.2
@@ -114,6 +114,7 @@ pub(crate) fn radiance(
     let f0 = (white * DIELECTRIC_F0).lerp(s.base, s.metallic.clamp(0.0, 1.0));
     let n_v = n.dot(v).max(1e-4);
     let diffuse = s.base * (1.0 / PI);
+    let not_metal = 1.0 - s.metallic.clamp(0.0, 1.0);
     let mut out = s.emissive;
     for light in lights {
         // The direction of the light, what it gives here, and how much rougher its size makes the
@@ -161,8 +162,8 @@ pub(crate) fn radiance(
         let spec = specular(alpha, n.dot(h).max(0.0), n_l, n_v);
         let l_h = l.dot(h);
         let grazed = grazing(rough, n_l, n_v, l_h);
-        let diffuse = diffuse * (1.0 + (1.0 - s.metallic.clamp(0.0, 1.0)) * (grazed - 1.0));
-        let reflectance = f0.lerp(white, grazes(l_h));
+        let diffuse = diffuse * (1.0 + not_metal * (grazed - 1.0));
+        let reflectance = f0.lerp(white, not_metal * grazes(l_h));
         out = out + (diffuse + reflectance * spec).scaled(rad) * n_l;
     }
     if ambient != V3::ZERO {
@@ -239,8 +240,7 @@ mod tests {
                 emissive: V3::ZERO,
             };
             let h = (towards + v).normalized().expect("a direction");
-            let reflectance = f0 + (1.0 - f0) * grazes(towards.dot(h));
-            let highlight = reflectance * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
+            let highlight = f0 * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
             let out = radiance(&s, V3::ZERO, n, v, &[light], V3::ZERO, &OFFICE);
             (out.x / n.dot(towards) - highlight) * PI / 0.5
         };
