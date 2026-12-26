@@ -294,6 +294,7 @@ impl Names {
                 new.fill = run.fill.as_ref().map(|f| self.fill(f)).transpose()?;
                 new.stroke = run.stroke.as_ref().map(|s| self.stroke(s)).transpose()?;
                 new.link = run.link.clone();
+                new.hover = run.hover.clone();
                 new.text_layer = run.text_layer;
                 Item::Glyphs(new)
             }

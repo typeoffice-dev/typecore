@@ -145,10 +145,7 @@ pub fn draw<'a>(
     let mut group = Group::new(vec![Item::Picture(picture)]);
     group.transform = frame_box.affine();
     group.key = Some(NodeKey::new(key)?);
-    group.link = frame
-        .non_visual
-        .click
-        .and_then(|h| r.links.link(h, part.rels));
+    r.link_group(&mut group, &frame.non_visual, part);
     let _ = place;
     Ok(Some(Some(Item::Group(group))))
 }

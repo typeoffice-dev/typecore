@@ -1,29 +1,44 @@
-//! Where a press on a drawn page follows a link: every linked group and
-//! glyph run of the drawing with the box it covers on the page, read off
-//! the display list the way [`super::element_boxes`] reads the elements, so
-//! a viewer tests its pointer against the same areas the PDF backend writes
-//! its link annotations over.
+//! Where a press on a drawn page and the pointer coming onto it follow a link: every linked group
+//! and glyph run of the drawing with the box it covers on the page, read off the display list the
+//! way [`super::element_boxes`] reads the elements, so a viewer tests its pointer against the same
+//! areas the PDF backend writes its link annotations over.
 
-use std::slice;
 use std::sync::Arc;
 
-use typecore_draw::{Affine, DisplayList, Item, Link, Rect};
+use typecore_draw::{Affine, DisplayList, Item, Link, NodeKey, Rect};
 use typecore_font::FontFace;
-use typecore_text::outline::{MissingFace, covering};
+use typecore_text::outline::{MissingFace, covering, link_box};
 
 use super::intersection;
 
-/// A link and the box on the page (px from the top left) a press on it
-/// falls in.
+/// The links of one group or glyph run and the box on the page (px from the top left) they
+/// answer in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkArea {
     pub area: Rect,
-    pub link: Link,
+    /// Where a press goes.
+    pub link: Option<Link>,
+    /// Where the pointer coming onto the area goes.
+    pub hover: Option<Link>,
+    /// The keys of the elements it is drawn in, the outermost first.
+    pub within: Vec<NodeKey>,
+}
+
+impl LinkArea {
+    /// Whether the area holds the page point `(x, y)`.
+    #[must_use]
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        let r = self.area;
+        x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
+    }
 }
 
 /// Every link of `list` with its area, in drawing order: a group before
 /// the links drawn inside it. Glyph runs are outlined from `faces`
 /// (`faces[i]` for the list's face `i`).
+///
+/// Of the areas that hold a point the one drawn last answers, so a linked run of text wins over a
+/// link on the shape it is drawn in, as it is drawn over it.
 ///
 /// # Errors
 ///
@@ -33,45 +48,30 @@ pub fn link_areas(
     faces: &[Arc<FontFace>],
 ) -> Result<Vec<LinkArea>, MissingFace> {
     let mut out = Vec::new();
-    walk(&list.items, Affine::IDENTITY, faces, &mut out)?;
+    walk(&list.items, Affine::IDENTITY, faces, &[], &mut out)?;
     Ok(out)
-}
-
-/// The link a press at the page point `(x, y)` follows: of the areas that
-/// hold the point, the one drawn last, so a linked run of text wins over a
-/// link on the shape it is drawn in, as it is drawn over it. `None` where
-/// no link's area holds the point.
-///
-/// # Errors
-///
-/// [`MissingFace`] for a glyph run whose face `faces` does not hold.
-pub fn link_at(
-    list: &DisplayList,
-    faces: &[Arc<FontFace>],
-    x: f64,
-    y: f64,
-) -> Result<Option<Link>, MissingFace> {
-    Ok(link_areas(list, faces)?
-        .into_iter()
-        .rev()
-        .find(|a| {
-            let r = a.area;
-            x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
-        })
-        .map(|a| a.link))
 }
 
 fn walk(
     items: &[Item],
     at: Affine,
     faces: &[Arc<FontFace>],
+    within: &[NodeKey],
     out: &mut Vec<LinkArea>,
 ) -> Result<(), MissingFace> {
     for item in items {
         match item {
             Item::Group(group) => {
                 let inner = at.then(group.transform);
-                if let Some(link) = &group.link {
+                let keyed: Vec<NodeKey>;
+                let within = match &group.key {
+                    Some(key) => {
+                        keyed = within.iter().chain([key]).cloned().collect();
+                        keyed.as_slice()
+                    }
+                    None => within,
+                };
+                if group.link.is_some() || group.hover.is_some() {
                     let drawn = match &group.filter {
                         Some(filter) => Some(filter.region()),
                         None => covering(&group.items, faces)?,
@@ -83,23 +83,27 @@ fn walk(
                     if let Some(rect) = drawn {
                         out.push(LinkArea {
                             area: inner.covering(rect),
-                            link: link.clone(),
+                            link: group.link.clone(),
+                            hover: group.hover.clone(),
+                            within: within.to_vec(),
                         });
                     }
                 }
-                walk(&group.items, inner, faces, out)?;
+                walk(&group.items, inner, faces, within, out)?;
             }
-            Item::Glyphs(run) => {
-                if let (Some(link), Some(rect)) =
-                    (&run.link, covering(slice::from_ref(item), faces)?)
-                {
+            Item::Glyphs(run) if run.link.is_some() || run.hover.is_some() => {
+                let index = run.face().index();
+                let face = faces.get(index).ok_or(MissingFace(index))?;
+                if let Some(rect) = link_box(run, face) {
                     out.push(LinkArea {
                         area: at.covering(rect),
-                        link: link.clone(),
+                        link: run.link.clone(),
+                        hover: run.hover.clone(),
+                        within: within.to_vec(),
                     });
                 }
             }
-            Item::Path(_) | Item::Picture(_) | Item::Warp(_) => {}
+            Item::Glyphs(_) | Item::Path(_) | Item::Picture(_) | Item::Warp(_) => {}
         }
     }
     Ok(())
@@ -129,6 +133,12 @@ mod tests {
         Item::Group(group)
     }
 
+    /// The link a press at `(x, y)` follows.
+    fn link_at(areas: &[LinkArea], x: f64, y: f64) -> Option<Link> {
+        let holds = |a: &&LinkArea| a.link.is_some() && a.holds(x, y);
+        areas.iter().rev().find(holds)?.link.clone()
+    }
+
     fn list(items: Vec<Item>) -> DisplayList {
         let mut list = DisplayList::new(960.0, 540.0).expect("a list");
         list.items = items;
@@ -155,12 +165,35 @@ mod tests {
         assert_eq!(areas.len(), 3);
         assert_eq!(areas[1].area, Rect::new(100.0, 100.0, 10.0, 10.0));
         // The inner link is drawn over the outer one.
-        assert_eq!(link_at(&drawn, &[], 105.0, 105.0), Ok(Some(next)));
-        assert_eq!(link_at(&drawn, &[], 250.0, 250.0), Ok(Some(file)));
-        assert_eq!(link_at(&drawn, &[], 50.0, 50.0), Ok(None));
+        assert_eq!(link_at(&areas, 105.0, 105.0), Some(next));
+        assert_eq!(link_at(&areas, 250.0, 250.0), Some(file));
+        assert_eq!(link_at(&areas, 50.0, 50.0), None);
         assert_eq!(
-            link_at(&drawn, &[], 505.0, 5.0),
-            Ok(Some(Link::Run(Run::Macro("M".to_owned()))))
+            link_at(&areas, 505.0, 5.0),
+            Some(Link::Run(Run::Macro("M".to_owned())))
         );
+    }
+
+    #[test]
+    fn a_link_for_the_pointer_is_an_area_of_its_own_with_the_elements_it_stands_in() {
+        let next = Link::Internal(Jump::Next);
+        let key = |k: &str| NodeKey::new(k).expect("a key");
+        let mut inner = Group::new(vec![square(0.0, 0.0, 10.0)]);
+        inner.key = Some(key("slide/1.0"));
+        inner.hover = Some(next.clone());
+        let mut outer = Group::new(vec![Item::Group(inner)]);
+        outer.key = Some(key("slide/1"));
+        let areas = link_areas(&list(vec![Item::Group(outer)]), &[]).expect("no text");
+        assert_eq!(
+            areas,
+            [LinkArea {
+                area: Rect::new(0.0, 0.0, 10.0, 10.0),
+                link: None,
+                hover: Some(next),
+                within: vec![key("slide/1"), key("slide/1.0")],
+            }]
+        );
+        assert!(areas[0].holds(10.0, 10.0));
+        assert!(!areas[0].holds(10.5, 10.0));
     }
 }

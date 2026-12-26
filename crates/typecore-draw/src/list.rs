@@ -195,36 +195,39 @@ impl DisplayList {
     }
 }
 
-/// `Ok` when the item's link names a target and its key is not in `keys`,
+/// `Ok` when the item's links name a target and its key is not in `keys`,
 /// which then holds it: a per-node cache and a hit test each need one
 /// group per element.
 fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawError> {
-    let link = match item {
-        Item::Glyphs(run) => run.link.as_ref(),
+    let links = match item {
+        Item::Glyphs(run) => [run.link.as_ref(), run.hover.as_ref()],
         Item::Group(group) => keyed(group, keys)?,
         Item::Warp(warp) => keyed(warp.source(), keys)?,
-        Item::Path(_) | Item::Picture(_) => None,
+        Item::Path(_) | Item::Picture(_) => [None, None],
     };
-    match link {
-        Some(
-            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } | Link::Anchor(url),
-        ) if url.is_empty() => Err(DrawError::EmptyLink),
-        _ => Ok(()),
+    let empty = links.into_iter().flatten().any(|link| {
+        matches!(link,
+            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } | Link::Anchor(url)
+                if url.is_empty())
+    });
+    match empty {
+        true => Err(DrawError::EmptyLink),
+        false => Ok(()),
     }
 }
 
-/// The group's link, once its key, if any, is in `keys` and was not before.
+/// The group's links, once its key, if any, is in `keys` and was not before.
 fn keyed<'g>(
     group: &'g Group,
     keys: &mut BTreeSet<NodeKey>,
-) -> Result<Option<&'g Link>, DrawError> {
+) -> Result<[Option<&'g Link>; 2], DrawError> {
     // A key is a shared string, so holding it costs a count.
     if let Some(key) = &group.key
         && !keys.insert(key.clone())
     {
         return Err(DrawError::DuplicateKey(key.clone()));
     }
-    Ok(group.link.as_ref())
+    Ok([group.link.as_ref(), group.hover.as_ref()])
 }
 
 #[cfg(test)]
