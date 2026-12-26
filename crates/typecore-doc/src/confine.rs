@@ -3,7 +3,9 @@
 //! folder, or a document path that names a place outside it, is refused with an error naming the
 //! file; a link that stays inside the folder is followed. Writes are held to the same bound,
 //! and the folders a write makes are made one at a time under folders already checked, so none
-//! is made through a link.
+//! is made through a link. Nor does a write reach a hidden entry of the folder, which holds what
+//! belongs to other programs, by a path that does not name it: through a link, or by another name
+//! the system has for it (another case, a short name).
 //!
 //! Files made from a document and kept outside it (one for each row of a data file) go to a
 //! folder of the disk, which [`folder_standing`] places by the same real locations.
@@ -18,6 +20,7 @@ use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::skipped_in_document_folder;
 use crate::sources::disk_path;
 
 /// A document folder by its real location, the bound every read under it is held to.
@@ -62,6 +65,8 @@ impl DeckRoot {
     fn target(&self, path: &str, create: bool, follow_last: bool) -> io::Result<PathBuf> {
         check_deck_path(path)?;
         let parts: Vec<&str> = path.split('/').collect();
+        let mut named = parts.clone();
+        named.retain(|part| skipped_in_document_folder(part));
         let mut at = self.real.clone();
         for (i, part) in parts.iter().enumerate() {
             let last = i + 1 == parts.len();
@@ -74,17 +79,45 @@ impl DeckRoot {
                         Err(_) => return Err(outside(path, &next, &self.real)),
                     };
                 }
-                Ok(_) => at = next,
+                Ok(meta) => {
+                    at = next;
+                    // Removing a link reaches nothing of where it leads.
+                    if meta.file_type().is_symlink() {
+                        continue;
+                    }
+                }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {
                     if create && !last {
                         std::fs::create_dir(&next)?;
                     }
                     at = next;
+                    continue;
                 }
                 Err(e) => return Err(e),
             }
+            if self.is_other_hidden(&at, &named)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{path} leads to {}, a hidden entry of the document folder it does not name",
+                        at.display()
+                    ),
+                ));
+            }
         }
         Ok(at)
+    }
+
+    /// Whether `at`, which stands inside the folder, is a hidden entry of it or in one, by the
+    /// names the system has for them, that is none of those `named`.
+    fn is_other_hidden(&self, at: &Path, named: &[&str]) -> io::Result<bool> {
+        let real = at.canonicalize()?;
+        let inside = real.strip_prefix(&self.real).unwrap_or(&real);
+        Ok(inside.components().any(|part| {
+            let part = part.as_os_str().to_string_lossy();
+            skipped_in_document_folder(&part)
+                && !named.iter().any(|name| name.eq_ignore_ascii_case(&part))
+        }))
     }
 
     /// Hands every file under the folder to `visit` by document path, skipping entries `skip`
@@ -139,8 +172,9 @@ pub fn read_deck_file(root: &Path, path: &str) -> io::Result<Vec<u8>> {
 }
 
 /// Writes `bytes` at the document path `path` of the document folder `root`, making its missing folders
-/// one at a time: refused, with nothing written, when `path` is not a plain document path or when a
-/// folder on its way or the file itself is a link that leads outside the document folder.
+/// one at a time: refused, with nothing written, when `path` is not a plain document path, when a
+/// folder on its way or the file itself is a link that leads outside the document folder, and when
+/// it reaches a hidden entry of the folder that it does not name.
 pub fn write_deck_file(root: &Path, path: &str, bytes: &[u8]) -> io::Result<()> {
     let deck = DeckRoot::new(root)?;
     let target = deck.target(path, true, true)?;
@@ -444,6 +478,57 @@ mod tests {
             b"1"
         );
         assert_eq!(list_deck_files(&folder.0, "own/log").unwrap(), []);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_names_no_hidden_entry_reaches_none() {
+        use std::os::unix::fs::symlink;
+
+        let folder = Folder::new("hidden");
+        let own = [".own/settings", "node_modules/a/index.js"];
+        for path in own {
+            write_deck_file(&folder.0, path, b"kept").unwrap();
+        }
+        symlink(".own", folder.0.join("pictures")).unwrap();
+        symlink(".own/settings", folder.0.join("page.txt")).unwrap();
+        symlink("node_modules/a", folder.0.join("a")).unwrap();
+        // One the document keeps itself, which leads to what another program keeps.
+        std::fs::create_dir(folder.0.join(".document")).unwrap();
+        symlink("../.own/settings", folder.0.join(".document/config")).unwrap();
+        let mut paths = vec![
+            ".document/config",
+            "pictures/settings",
+            "pictures/new/deep",
+            "page.txt",
+            "a/index.js",
+        ];
+        // One entry for both names where the system takes them for the same.
+        if folder.0.join("Node_Modules").exists() {
+            paths.extend(["Node_Modules/a/index.js", "NODE_MODULES/b/new.js"]);
+        }
+        for path in paths {
+            for refused in [
+                write_deck_file(&folder.0, path, b"taken"),
+                append_deck_file(&folder.0, path, b"taken"),
+            ] {
+                let kind = refused.unwrap_err().kind();
+                assert_eq!(kind, io::ErrorKind::PermissionDenied, "{path}");
+            }
+        }
+        assert!(!folder.0.join(".own/new").exists());
+        assert!(!folder.0.join("node_modules/b").exists());
+        for path in own {
+            assert_eq!(read_deck_file(&folder.0, path).unwrap(), b"kept");
+        }
+        // The link itself goes, and what it leads to stays.
+        remove_deck_file(&folder.0, "page.txt").unwrap();
+        assert!(folder.0.join(".own/settings").exists());
+        // A link between the files a document reads is followed.
+        write_deck_file(&folder.0, "slides/one.txt", b"1").unwrap();
+        symlink("slides", folder.0.join("pages")).unwrap();
+        write_deck_file(&folder.0, "pages/one.txt", b"2").unwrap();
+        assert_eq!(read_deck_file(&folder.0, "slides/one.txt").unwrap(), b"2");
     }
 
     #[cfg(unix)]
