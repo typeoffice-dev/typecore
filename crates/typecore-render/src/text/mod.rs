@@ -18,6 +18,7 @@ mod fill;
 mod gradient;
 #[cfg(test)]
 mod gradient_tests;
+mod links;
 mod math;
 #[cfg(test)]
 mod math_tests;
@@ -31,6 +32,7 @@ pub use compose::Composed;
 pub(crate) use compose::compose;
 pub use faces::Faces;
 pub(crate) use fill::RunFills;
+use links::RunLinks;
 pub(crate) use runs::Painter;
 
 use std::cell::OnceCell;
@@ -541,8 +543,14 @@ pub fn body_items<'p>(
         }),
         to_page: Some(input.box_to_page.then(body_frame.to_shape).then(drawn.turn)),
     };
+    let links = RunLinks {
+        targets: r.links,
+        rels: input.rels,
+    };
     let items = match &drawn.warp {
-        Some(warped) => warp::warp_items(warped, paints, (&fills, &mut r.list), notes)?,
+        Some(warped) => {
+            warp::warp_items(warped, paints, (&fills, Some(&links), &mut r.list), notes)?
+        }
         None => {
             let text_units = r.text_units;
             let mut painter = Painter {
@@ -555,6 +563,7 @@ pub fn body_items<'p>(
                 equations: &state.equations,
                 equation_font: OnceCell::new(),
                 fills,
+                links: Some(links),
                 recolour: input.recolour,
                 at: TextAt::default(),
                 text_layer: !body.body_properties.force_aa,
