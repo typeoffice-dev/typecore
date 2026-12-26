@@ -15,6 +15,7 @@ workspace = true
 quick-xml.workspace = true
 
 [dev-dependencies]
+typecore-alloc-count = { path = "../../testing/alloc-count" }
 typecore-ooxml-derive = { path = "../typecore-ooxml-derive" }
 serde_json = "1"
 

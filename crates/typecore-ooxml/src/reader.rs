@@ -1,16 +1,26 @@
 //! The pull reader over an element and its children.
 
 use std::borrow::Cow;
+use std::mem;
 
 use quick_xml::escape::EscapeError;
 use quick_xml::events::BytesRef;
 use quick_xml::events::attributes::Attribute;
 
+use super::scopes::{Declaration, Scopes};
 use super::*;
 
 pub(super) fn err(m: impl Into<String>) -> ReadError {
     ReadError(m.into())
 }
+
+/// The namespace the prefix `xml` is bound to without a declaration.
+const XML: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// How many times its own bytes a part may have repeated in what is kept of it as written: a
+/// fragment is kept with the namespace declarations it stands on, each time with their whole
+/// names.
+const REPEATED: usize = 16;
 
 /// The text a general reference (`&name;`, `&#n;`, `&#xh;`) stands for: the character of a
 /// character reference or one of the five predefined entities; `None` for any other name,
@@ -32,7 +42,8 @@ pub fn attribute_value<'v>(a: &'v Attribute<'_>) -> Result<Cow<'v, str>, EscapeE
 /// qualified name and the unescaped value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attr {
-    pub uri: String,
+    /// Shared by every attribute read under the same declaration.
+    pub uri: Arc<str>,
     pub local: String,
     pub qname: String,
     pub value: String,
@@ -41,12 +52,15 @@ pub struct Attr {
 /// A start tag as read.
 #[derive(Debug, Clone)]
 pub struct Start {
-    pub uri: String,
+    /// Shared by every element read under the same declaration.
+    pub uri: Arc<str>,
     pub local: String,
     pub attrs: Vec<Attr>,
     pub empty: bool,
+    /// Where the tag starts in the input.
     pos: usize,
-    scope: Vec<(String, String)>,
+    /// The prefixes the tag declares.
+    declares: Vec<Arc<str>>,
 }
 
 /// One item of an element's content.
@@ -56,11 +70,42 @@ pub enum Item {
     End,
 }
 
+/// A place in the input: a tokenizer over what follows `base`.
+struct Cursor<'a> {
+    tokens: quick_xml::Reader<&'a [u8]>,
+    base: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn at(input: &'a [u8], base: usize) -> Self {
+        let mut tokens = quick_xml::Reader::from_reader(input.get(base..).unwrap_or_default());
+        tokens.config_mut().trim_text(false);
+        Cursor { tokens, base }
+    }
+
+    fn position(&self) -> usize {
+        self.base + self.tokens.buffer_position() as usize
+    }
+
+    fn event(&mut self) -> Result<Event<'a>, ReadError> {
+        self.tokens.read_event().map_err(|e| err(e.to_string()))
+    }
+}
+
 /// A namespace-resolving pull reader over a part's or a fragment's bytes.
+///
+/// What it reads is bounded, whatever the bytes hold: elements one inside another
+/// ([`MAX_DEPTH`], [`MAX_NESTED`]), declarations in scope ([`MAX_DECLARATIONS`]) and what is
+/// kept beyond the bytes themselves. Past a bound reading fails as it does for XML that is not
+/// well formed.
 pub struct Reader<'a> {
     input: &'a [u8],
-    inner: quick_xml::Reader<&'a [u8]>,
-    scopes: Vec<Vec<(String, String)>>,
+    cursor: Cursor<'a>,
+    scopes: Scopes,
+    /// The name of no namespace.
+    unnamed: Arc<str>,
+    /// The bytes of the declarations repeated in what was kept so far.
+    repeated: usize,
     understood: Vec<String>,
     /// The codecs of a product's elements at shared positions.
     extensions: Option<&'static ExtensionSet>,
@@ -73,12 +118,12 @@ impl<'a> Reader<'a> {
         let input = input
             .strip_prefix(b"\xEF\xBB\xBF".as_slice())
             .unwrap_or(input);
-        let mut inner = quick_xml::Reader::from_reader(input);
-        inner.config_mut().trim_text(false);
         Reader {
             input,
-            inner,
-            scopes: Vec::new(),
+            cursor: Cursor::at(input, 0),
+            scopes: Scopes::default(),
+            unnamed: Arc::from(""),
+            repeated: 0,
             understood: Vec::new(),
             extensions: None,
         }
@@ -117,149 +162,93 @@ impl<'a> Reader<'a> {
         self.extensions
     }
 
-    /// A reader over a branch of this reader's input, understanding the same namespaces
-    /// and carrying the same codecs.
-    pub fn branch<'b>(&self, input: &'b [u8]) -> Reader<'b> {
-        let mut r = Reader::new(input);
-        r.understood = self.understood.clone();
-        r.extensions = self.extensions;
-        r
-    }
-
-    /// Reads an `mc:AlternateContent` element whose start tag was just read.
-    pub fn alternate(&mut self, start: &Start) -> Result<AlternateRead, ReadError> {
-        let mut branches = Vec::new();
-        if !start.empty {
-            loop {
-                match self.next_item()? {
-                    Item::End => break,
-                    Item::Text(_) => {}
-                    Item::Start(s) => {
-                        let is_choice = s.uri == MC && s.local == "Choice";
-                        let is_fallback = s.uri == MC && s.local == "Fallback";
-                        let understood = is_fallback
-                            || is_choice
-                                && s.attrs
-                                    .iter()
-                                    .find(|a| a.local == "Requires" && a.uri.is_empty())
-                                    .is_some_and(|a| {
-                                        a.value.split_whitespace().all(|p| {
-                                            self.lookup(p)
-                                                .is_some_and(|u| self.understood.contains(&u))
-                                        })
-                                    });
-                        let local = s.local.clone();
-                        let attrs = s.attrs.clone();
-                        let namespaces = if understood && is_choice {
-                            self.undeclared_requirements(&s)
-                        } else {
-                            Vec::new()
-                        };
-                        let raw = self.capture(&s)?;
-                        let children = if understood {
-                            top_level_children(&raw.xml)?
-                        } else {
-                            Vec::new()
-                        };
-                        branches.push(Branch {
-                            attrs,
-                            raw,
-                            understood,
-                            children,
-                            fallback: local == "Fallback",
-                            namespaces,
-                        });
-                    }
-                }
-            }
-        }
-        let end = self.inner.buffer_position() as usize;
-        let whole = Opaque::with_scope(
-            &String::from_utf8_lossy(&self.input[start.pos..end]),
-            &start.scope,
-        );
-        Ok(AlternateRead {
-            attrs: start.attrs.clone(),
-            branches,
-            whole,
+    /// Whether every namespace the `mc:Choice` started by `choice` requires is understood.
+    pub(super) fn understands(&self, choice: &Start) -> bool {
+        required(choice).is_some_and(|mut prefixes| {
+            prefixes.all(|p| {
+                self.lookup(p)
+                    .is_some_and(|uri| self.understood.iter().any(|u| *u == *uri))
+            })
         })
     }
 
-    /// Each prefix the `mc:Choice` started by `s` requires that [`NAMESPACES`] does not
+    /// Each prefix the `mc:Choice` started by `choice` requires that [`NAMESPACES`] does not
     /// name, with the URI in scope for it: the declarations writing the branch back needs.
-    fn undeclared_requirements(&self, s: &Start) -> Vec<(String, String)> {
-        s.attrs
-            .iter()
-            .find(|a| a.local == "Requires" && a.uri.is_empty())
-            .map(|a| {
-                a.value
-                    .split_whitespace()
-                    .filter(|p| uri_of(p).is_none())
-                    .filter_map(|p| Some((p.to_string(), self.lookup(p)?)))
-                    .collect()
-            })
-            .unwrap_or_default()
+    pub(super) fn undeclared_requirements(
+        &mut self,
+        choice: &Start,
+    ) -> Result<Vec<(String, String)>, ReadError> {
+        let mut out = Vec::new();
+        for prefix in required(choice).into_iter().flatten() {
+            if uri_of(prefix).is_some() {
+                continue;
+            }
+            if let Some(uri) = self.lookup(prefix) {
+                self.repeat(prefix.len() + uri.len())?;
+                out.push((prefix.to_string(), uri.to_string()));
+            }
+        }
+        Ok(out)
     }
 
-    fn lookup(&self, prefix: &str) -> Option<String> {
+    /// Counts `bytes` of declarations repeated beside what the input itself holds.
+    fn repeat(&mut self, bytes: usize) -> Result<(), ReadError> {
+        self.repeated += bytes;
+        match self.repeated > REPEATED * self.input.len() {
+            true => Err(err(format!(
+                "what is kept as written repeats more than {REPEATED} times its bytes in \
+                 namespace declarations"
+            ))),
+            false => Ok(()),
+        }
+    }
+
+    fn lookup(&self, prefix: &str) -> Option<Arc<str>> {
         if prefix == "xml" {
-            return Some("http://www.w3.org/XML/1998/namespace".into());
+            return Some(Arc::from(XML));
         }
-        self.scopes
-            .iter()
-            .rev()
-            .flat_map(|s| s.iter().rev())
-            .find(|(p, _)| p == prefix)
-            .map(|(_, u)| u.clone())
-    }
-
-    fn in_scope(&self) -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = Vec::new();
-        for (p, u) in self.scopes.iter().flatten() {
-            out.retain(|(q, _)| q != p);
-            out.push((p.clone(), u.clone()));
-        }
-        out
+        self.scopes.bound(prefix).cloned()
     }
 
     fn start(&mut self, s: &BytesStart<'_>, empty: bool, pos: usize) -> Result<Start, ReadError> {
-        let mut decls = Vec::new();
+        let mut own: Vec<Declaration> = Vec::new();
         let mut raw = Vec::new();
         for a in s.attributes().with_checks(false) {
             let a = a.map_err(|e| err(e.to_string()))?;
-            let key = a.key.as_ref().to_string();
-            let value = attribute_value(&a)
-                .map_err(|e| err(e.to_string()))?
-                .into_owned();
+            let key = a.key.as_ref();
+            let value = attribute_value(&a).map_err(|e| err(e.to_string()))?;
             if key == "xmlns" {
-                decls.push((String::new(), value));
+                own.push((self.unnamed.clone(), Arc::from(&*value)));
             } else if let Some(p) = key.strip_prefix("xmlns:") {
-                decls.push((p.to_string(), value));
+                own.push((Arc::from(p), Arc::from(&*value)));
             } else {
-                raw.push((key, value));
+                raw.push((key.to_string(), value.into_owned()));
             }
         }
-        self.scopes.push(decls);
-        let scope = self.in_scope();
-        let name = s.name().as_ref().to_string();
-        let (prefix, local) = match name.split_once(':') {
-            Some((p, l)) => (p.to_string(), l.to_string()),
-            None => (String::new(), name.clone()),
-        };
-        let uri = match self.lookup(&prefix) {
+        let declares = own.iter().map(|(p, _)| p.clone()).collect();
+        self.scopes.open(own)?;
+        let name = s.name();
+        let name = name.as_ref();
+        let (prefix, local) = name.split_once(':').unwrap_or(("", name));
+        let uri = match self.lookup(prefix) {
             Some(u) => u,
-            None if prefix.is_empty() => String::new(),
+            None if prefix.is_empty() => self.unnamed.clone(),
             None => return Err(err(format!("undeclared prefix in <{name}>"))),
         };
-        let mut attrs = Vec::new();
+        let mut attrs = Vec::with_capacity(raw.len());
         for (qname, value) in raw {
             let (uri, local) = match qname.split_once(':') {
-                Some((p, l)) => (
-                    self.lookup(p)
-                        .ok_or_else(|| err(format!("undeclared prefix in @{qname}")))?,
-                    l.to_string(),
-                ),
-                None => (String::new(), qname.clone()),
+                Some((p, l)) => {
+                    let uri = self
+                        .lookup(p)
+                        .ok_or_else(|| err(format!("undeclared prefix in @{qname}")))?;
+                    // Kept, the attribute is written with a declaration of its own.
+                    if uri_of(p) != Some(&*uri) && p != "xml" {
+                        self.repeat(p.len() + uri.len())?;
+                    }
+                    (uri, l.to_string())
+                }
+                None => (self.unnamed.clone(), qname.clone()),
             };
             attrs.push(Attr {
                 uri,
@@ -274,44 +263,41 @@ impl<'a> Reader<'a> {
         // element is written with it.
         let named: BTreeSet<String> = attrs
             .iter()
-            .filter(|a| a.uri == MC && MC_PREFIX_LISTS.contains(&a.local.as_str()))
-            .flat_map(|a| {
-                a.value
-                    .split_whitespace()
-                    .map(|t| t.split(':').next().unwrap_or(t).to_string())
-                    .collect::<Vec<_>>()
-            })
+            .filter(|a| *a.uri == *MC && MC_PREFIX_LISTS.contains(&a.local.as_str()))
+            .flat_map(|a| a.value.split_whitespace())
+            .map(|t| t.split(':').next().unwrap_or(t).to_string())
             .collect();
         for p in named {
             if let Some(u) = self.lookup(&p)
-                && uri_of(&p) != Some(u.as_str())
+                && uri_of(&p) != Some(&*u)
             {
+                self.repeat(p.len() + u.len())?;
                 attrs.push(Attr {
-                    uri: XMLNS.to_string(),
-                    local: p.clone(),
+                    uri: Arc::from(XMLNS),
                     qname: format!("xmlns:{p}"),
-                    value: u,
+                    local: p,
+                    value: u.to_string(),
                 });
             }
         }
         if empty {
-            self.scopes.pop();
+            self.scopes.close();
         }
         Ok(Start {
             uri,
-            local,
+            local: local.to_string(),
             attrs,
             empty,
             pos,
-            scope,
+            declares,
         })
     }
 
     /// Reads the root start tag.
     pub fn root(&mut self) -> Result<Start, ReadError> {
         loop {
-            let pos = self.inner.buffer_position() as usize;
-            match self.inner.read_event().map_err(|e| err(e.to_string()))? {
+            let pos = self.cursor.position();
+            match self.cursor.event()? {
                 Event::Start(s) => return self.start(&s, false, pos),
                 Event::Empty(s) => return self.start(&s, true, pos),
                 Event::Eof => return Err(err("no root element")),
@@ -323,12 +309,12 @@ impl<'a> Reader<'a> {
     /// The next item inside the element whose start tag was read last at this level.
     pub fn next_item(&mut self) -> Result<Item, ReadError> {
         loop {
-            let pos = self.inner.buffer_position() as usize;
-            match self.inner.read_event().map_err(|e| err(e.to_string()))? {
+            let pos = self.cursor.position();
+            match self.cursor.event()? {
                 Event::Start(s) => return Ok(Item::Start(self.start(&s, false, pos)?)),
                 Event::Empty(s) => return Ok(Item::Start(self.start(&s, true, pos)?)),
                 Event::End(_) => {
-                    self.scopes.pop();
+                    self.scopes.close();
                     return Ok(Item::End);
                 }
                 // A reference is its own event, so a text with references in it arrives in
@@ -341,6 +327,18 @@ impl<'a> Reader<'a> {
                 Event::CData(c) => return Ok(Item::Text(c.into_inner().into_owned())),
                 Event::Eof => return Err(err("unexpected end of input")),
                 _ => {}
+            }
+        }
+    }
+
+    /// The next child element of the element whose start tag was read last at this level, the
+    /// text before it passed over; `None` at the element's end.
+    pub(super) fn next_child(&mut self) -> Result<Option<Start>, ReadError> {
+        loop {
+            match self.next_item()? {
+                Item::Start(s) => return Ok(Some(s)),
+                Item::Text(_) => {}
+                Item::End => return Ok(None),
             }
         }
     }
@@ -362,25 +360,73 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Passes over the rest of the element `start` opened, whose start tag was read last.
+    pub(super) fn skip(&mut self, start: &Start) -> Result<(), ReadError> {
+        if start.empty {
+            return Ok(());
+        }
+        let mut inside = 0usize;
+        loop {
+            match self.cursor.event()? {
+                Event::Start(_) => {
+                    inside += 1;
+                    self.scopes.holds(inside)?;
+                }
+                Event::Empty(_) => self.scopes.holds(inside + 1)?,
+                Event::End(_) if inside == 0 => break,
+                Event::End(_) => inside -= 1,
+                Event::Eof => return Err(err("unexpected end of input")),
+                _ => {}
+            }
+        }
+        self.scopes.close();
+        Ok(())
+    }
+
     /// Skips the rest of the element `start` opened and returns it as an opaque fragment.
     pub fn capture(&mut self, start: &Start) -> Result<Opaque, ReadError> {
-        let end = if start.empty {
-            self.inner.buffer_position() as usize
-        } else {
-            let mut depth = 0usize;
-            loop {
-                match self.inner.read_event().map_err(|e| err(e.to_string()))? {
-                    Event::Start(_) => depth += 1,
-                    Event::End(_) if depth == 0 => break,
-                    Event::End(_) => depth -= 1,
-                    Event::Eof => return Err(err("unexpected end of input")),
-                    _ => {}
-                }
-            }
-            self.scopes.pop();
-            self.inner.buffer_position() as usize
-        };
-        let raw = String::from_utf8_lossy(&self.input[start.pos..end]).into_owned();
-        Ok(Opaque::with_scope(&raw, &start.scope))
+        self.skip(start)?;
+        let raw = String::from_utf8_lossy(&self.input[start.pos..self.cursor.position()]);
+        let declared = alternate::declarations(&raw, &start.declares, |p| self.scopes.bound(p));
+        self.repeat(declared.len())?;
+        Ok(Opaque::declaring(&raw, &declared))
     }
+
+    /// Reads the content of the element `start` opened, whose start tag was read last, with
+    /// `look`, which goes to the element's end, and comes back to its start.
+    pub(super) fn ahead<T>(
+        &mut self,
+        start: &Start,
+        look: impl FnOnce(&mut Self) -> Result<T, ReadError>,
+    ) -> Result<T, ReadError> {
+        let own = self.scopes.own().to_vec();
+        let mut cursor = Cursor::at(self.input, start.pos);
+        cursor.event()?;
+        let here = mem::replace(&mut self.cursor, cursor);
+        let repeated = self.repeated;
+        let found = look(self)?;
+        self.cursor = here;
+        // What was looked at is read again, and counts then.
+        self.repeated = repeated;
+        self.scopes.open(own)?;
+        Ok(found)
+    }
+
+    /// Enters an element read as the complex type `ct`, until [`Reader::leave`].
+    pub(super) fn enter(&mut self, ct: &'static str) -> Result<(), ReadError> {
+        self.scopes.enter(ct)
+    }
+
+    pub(super) fn leave(&mut self) {
+        self.scopes.leave();
+    }
+}
+
+/// The prefixes the `mc:Choice` started by `choice` requires.
+fn required(choice: &Start) -> Option<impl Iterator<Item = &str>> {
+    choice
+        .attrs
+        .iter()
+        .find(|a| a.local == "Requires" && a.uri.is_empty())
+        .map(|a| a.value.split_whitespace())
 }

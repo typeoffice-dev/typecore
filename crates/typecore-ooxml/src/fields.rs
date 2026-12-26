@@ -227,6 +227,7 @@ pub(super) fn read(
     r: &mut Reader<'_>,
     start: &Start,
 ) -> Result<(), ReadError> {
+    r.enter(binding.ct)?;
     for a in &start.attrs {
         read_attribute(value, binding, a);
     }
@@ -245,7 +246,7 @@ pub(super) fn read(
                     _ if t.trim().is_empty() => whitespace.push_str(&t),
                     _ => return Err(unexpected_text(binding.ct, &t)),
                 },
-                Item::Start(s) if s.uri == MC && s.local == "AlternateContent" => {
+                Item::Start(s) if *s.uri == *MC && s.local == "AlternateContent" => {
                     read_alternate(value, binding, r, &s, &mut seq)?;
                 }
                 Item::Start(s) => read_child(value, binding, r, &s, &mut seq)?,
@@ -259,6 +260,7 @@ pub(super) fn read(
     if !unknown.alternates.is_empty() || !seq.is_sorted() {
         unknown.order = seq;
     }
+    r.leave();
     Ok(())
 }
 
@@ -283,8 +285,9 @@ fn read_attribute(value: &mut dyn Fields, binding: &TypeBinding, a: &Attr) {
     value.unknown_mut().attrs.push(a.clone());
 }
 
-/// Reads the branch of an `mc:AlternateContent` markup compatibility selects into the fields, or
-/// keeps the element whole where the type does not declare every element of that branch.
+/// Reads the branch of an `mc:AlternateContent` markup compatibility selects into the fields and
+/// keeps the others as read, or keeps the element whole where the type does not declare every
+/// element of that branch. No branch is copied to be read: it is read where it stands.
 fn read_alternate(
     value: &mut dyn Fields,
     binding: &TypeBinding,
@@ -292,23 +295,38 @@ fn read_alternate(
     start: &Start,
     seq: &mut Vec<u16>,
 ) -> Result<(), ReadError> {
-    let alternate = r.alternate(start)?;
-    let Some(chosen) = alternate.choose(|uri, local| binding.declares_child(uri, local)) else {
-        let whole = (seq.len(), alternate.whole);
+    let Some(chosen) = alternate::choose(r, start, binding)? else {
+        let whole = (seq.len(), r.capture(start)?);
         value.unknown_mut().children.push(whole);
         return Ok(());
     };
-    let mut branch = r.branch(alternate.branches[chosen].raw.xml.as_bytes());
-    branch.root()?;
-    let at = seq.len();
-    loop {
-        match branch.next_item()? {
-            Item::End => break,
-            Item::Text(_) => {}
-            Item::Start(s) => read_child(value, binding, &mut branch, &s, seq)?,
+    let mut read = Alternate {
+        at: seq.len(),
+        count: 0,
+        attrs: start.attrs.clone(),
+        branches: Vec::new(),
+        chosen_attrs: Vec::new(),
+        chosen_namespaces: Vec::new(),
+        chosen_fallback: false,
+    };
+    r.enter("mc:AlternateContent")?;
+    while let Some(branch) = r.next_child()? {
+        if read.branches.len() != chosen {
+            read.branches.push(Some(r.capture(&branch)?));
+            continue;
         }
+        read.branches.push(None);
+        read.chosen_fallback = alternate::is_fallback(&branch);
+        if !read.chosen_fallback {
+            read.chosen_namespaces = r.undeclared_requirements(&branch)?;
+        }
+        while let Some(s) = r.next_child()? {
+            read_child(value, binding, r, &s, seq)?;
+        }
+        read.count = seq.len() - read.at;
+        read.chosen_attrs = branch.attrs;
     }
-    let read = Alternate::new(&alternate, chosen, at, seq.len() - at);
+    r.leave();
     value.unknown_mut().alternates.push(read);
     Ok(())
 }

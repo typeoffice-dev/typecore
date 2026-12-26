@@ -166,12 +166,12 @@ mod tests {
     fn names(xml: &str) -> Vec<(String, String)> {
         let mut r = Reader::new(xml.as_bytes());
         let root = r.root().unwrap();
-        let mut out = vec![(root.uri.clone(), root.local.clone())];
+        let mut out = vec![(root.uri.to_string(), root.local.clone())];
         let mut depth = usize::from(!root.empty);
         while depth > 0 {
             match r.next_item().unwrap() {
                 Item::Start(s) => {
-                    out.push((s.uri.clone(), s.local.clone()));
+                    out.push((s.uri.to_string(), s.local.clone()));
                     if !s.empty {
                         depth += 1;
                     }
@@ -211,7 +211,7 @@ mod tests {
 
     fn attr(prefix: &str, uri: &str) -> Attr {
         Attr {
-            uri: uri.to_string(),
+            uri: uri.into(),
             local: "v".to_string(),
             qname: format!("{prefix}:v"),
             value: "1".to_string(),
@@ -410,7 +410,7 @@ mod tests {
     fn an_ignorable_prefix_stays_declared_when_its_declaration_goes() {
         let a14 = uri_of("a14").unwrap();
         let ignorable = Attr {
-            uri: MC.to_string(),
+            uri: MC.into(),
             local: "Ignorable".to_string(),
             qname: "mc:Ignorable".to_string(),
             value: "a14".to_string(),
