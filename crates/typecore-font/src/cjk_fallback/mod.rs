@@ -132,9 +132,10 @@ pub fn get_cjk_fallback_fonts(_platform: CjkPlatform, mapped_font_name: &str) ->
 
 /// The letterform of the face a run draws in, which picks the list
 /// [`get_glyph_link_fonts`] answers with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum GlyphLinkStyle {
     /// A face without serifs, or one whose letterform is not stated.
+    #[default]
     Sans,
     /// A serif face: a Latin text serif, a Mincho, a Myeongjo, a Song.
     Serif,

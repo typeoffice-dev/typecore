@@ -57,11 +57,13 @@ use crate::text_measurer::FontStyle;
 
 mod faced;
 mod glyphs;
+mod kept;
 mod linked;
 mod segment;
 
 pub use faced::*;
 pub use glyphs::*;
+pub use kept::*;
 pub use linked::*;
 pub use segment::*;
 
@@ -77,6 +79,10 @@ pub use segment::*;
 ///    then the faces the platform links for the cluster's script
 ///    ([`LinkedFaces`]), the list for the letterform of the run's first
 ///    slot ([`link_style_of`]);
+///
+///    a sign and a math symbol ask the faces PowerPoint keeps for them
+///    between the first of the run's faces and the others
+///    ([`sign_face`], [`math_first`]);
 /// 2. the faces the deck and its kit declared
 ///    ([`FontResolver::declared_faces`]), those of the run's own weight
 ///    and slant first, each group in declaration order;
@@ -139,8 +145,11 @@ pub struct FallbackFaces {
     declared: Vec<Arc<FontFace>>,
     chain_end: ChainEnd,
     style: FontStyle,
-    /// Whether [`MATH_FACE`] is asked for a math symbol the run's own face lacks
-    /// ([`math_first`]).
+    /// The letterform of the run's first face, which picks the face of a sign
+    /// ([`sign_face`]).
+    letterform: GlyphLinkStyle,
+    /// Whether the faces PowerPoint keeps for signs and math symbols are asked for one the
+    /// run's own face lacks ([`sign_face`], [`math_first`]).
     math: bool,
     /// Whether the run's language is Korean, Japanese or Chinese, by
     /// `lang` or `altLang`.
@@ -198,30 +207,6 @@ pub enum Found {
     Waiting(WaitingFace),
     /// No face of the list carries the cluster.
     Nowhere,
-}
-
-/// The face PowerPoint draws a math symbol in when the run's face lacks it.
-pub const MATH_FACE: &str = "Cambria Math";
-
-/// Whether `ch`, which the run's own face lacks, is looked for in [`MATH_FACE`]
-/// before the run's other faces: a letterlike symbol or a mathematical operator
-/// whatever the run's language, and an enclosed alphanumeric in a run whose
-/// language is not East Asian, which takes its East Asian face first.
-///
-/// Measured in PowerPoint 16.113.4 for Mac (`testing/powerpoint-probes/ppt-findings`,
-/// `glyph-*`): in Arial and Times New Roman runs `①`, `⑳`, `∀` and `℃` were drawn in
-/// Cambria Math in English, and `∀` and `℃` in Korean too though Malgun Gothic, the run's
-/// East Asian face, holds them; `①` in a Korean run was drawn in Malgun Gothic, `⑳`,
-/// which it lacks, in Cambria Math; `⑴` and `※`, which Cambria Math lacks, came from
-/// the glyph links. The auto-number `circleNumDbPlain` follows the rule in its first
-/// run's face.
-#[must_use]
-pub fn math_first(ch: char, east_asian_lang: bool) -> bool {
-    match ch {
-        '\u{2100}'..='\u{214F}' | '\u{2200}'..='\u{22FF}' => true,
-        '\u{2460}'..='\u{24FF}' => !east_asian_lang,
-        _ => false,
-    }
 }
 
 /// What [`FallbackFaces::for_run`] reads of a segment's text: whether
@@ -299,12 +284,8 @@ impl FallbackFaces {
             },
             Slot::Face(face) => Some(Arc::clone(face)),
         });
-        let linked = LinkedFaces::new(
-            resolver,
-            link_style_of(first.as_deref()),
-            segment,
-            props.lang.as_deref(),
-        );
+        let letterform = link_style_of(first.as_deref());
+        let linked = LinkedFaces::new(resolver, letterform, segment, props.lang.as_deref());
         let mut codes: Vec<&'static str> = CJK_SCRIPT_CODES.to_vec();
         for part_script in segment.chars().map(|ch| classify_script(ch as u32)) {
             if let Some(code) = part_script.code().filter(|_| part_script.is_complex())
@@ -331,7 +312,9 @@ impl FallbackFaces {
             declared: by_style(resolver.declared_faces(), style),
             chain_end: ChainEnd::Resolver,
             style,
-            // The family PowerPoint looks a math symbol up in, whatever the run names.
+            letterform,
+            // The families PowerPoint looks a sign and a math symbol up in, whatever the run
+            // names.
             math: true,
             east_asian_lang: crate::kinsoku::east_asian_language(
                 props.lang.as_deref(),
@@ -367,6 +350,7 @@ impl FallbackFaces {
             declared: by_style(declared, style),
             chain_end: ChainEnd::Ready(chain_end),
             style,
+            letterform: GlyphLinkStyle::default(),
             math: false,
             east_asian_lang: false,
             east_asian_quotes: is_east_asian_language(lang),
@@ -512,13 +496,16 @@ impl FallbackFaces {
                 matches!(script, Script::Korean | Script::Japanese) || script.is_complex()
             })
             .and_then(Script::code);
-        let routed = cluster
+        let kept_for = cluster
             .chars()
-            .find(|ch| !is_default_ignorable(*ch))
-            .is_some_and(|ch| math_first(ch, self.east_asian_lang));
+            .find(|ch| self.math && !is_default_ignorable(*ch))
+            .map_or([None; 2], |ch| {
+                let math = math_first(ch, self.east_asian_lang).then_some(MATH_FACE);
+                [sign_face(ch, self.letterform), math]
+            });
 
         // The run's own face is the first slot that gives a face; the others follow it and the
-        // math face.
+        // faces kept for signs and math symbols.
         let mut rest = 0;
         for (index, held) in self.slots.iter().enumerate() {
             let probe = slot(held);
@@ -532,11 +519,11 @@ impl FallbackFaces {
             }
             rest = index + 1;
         }
-        if self.math && routed {
+        for name in kept_for.into_iter().flatten() {
             let chosen = ChosenFaces::all(resolver);
             let probe = Probe::of(|| {
-                crate::variants::resolve_styled(&chosen, MATH_FACE, self.style)
-                    .or_else(|| chosen.resolve_answered(MATH_FACE).map(|answer| answer.face))
+                crate::variants::resolve_styled(&chosen, name, self.style)
+                    .or_else(|| chosen.resolve_answered(name).map(|answer| answer.face))
             });
             if let Some(end) = step(probe) {
                 return end;
