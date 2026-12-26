@@ -25,6 +25,7 @@ use super::decoration::{
 };
 use super::faces::Faces;
 use super::fill::RunFills;
+use super::links::RunLinks;
 use super::math::{EquationFont, RunFill, equation};
 use super::paint::{UNSTATED, bold_stroke, outline, synthesizes_bold, text_color};
 use crate::element_style::TextAt;
@@ -53,6 +54,8 @@ pub(crate) struct Painter<'p, 'a> {
     pub equation_font: OnceCell<Option<EquationFont<'p>>>,
     /// What a run's pattern and picture fills resolve through.
     pub fills: RunFills<'p>,
+    /// What the runs' links are found through; `None` for text that states none (a chart's).
+    pub links: Option<RunLinks<'p>>,
     /// The colour each part of the words is drawn in, made of the one it states; `None` draws
     /// the stated colours.
     pub recolour: Option<&'p dyn Fn(TextAt, ResolvedColor) -> ResolvedColor>,
@@ -173,6 +176,7 @@ impl<'a> Painter<'_, 'a> {
         }
         let text_paint = self.text_paint(&paint, line)?;
         let stroke = outline(&paint)?;
+        let (link, hover) = self.links.map(|l| l.of(&paint)).unwrap_or_default();
         let size_px = piece.size_pt * PX_PER_PT;
         for (run, face) in self.glyph_runs(
             &piece.text,
@@ -196,6 +200,9 @@ impl<'a> Painter<'_, 'a> {
             let mut over = run;
             over.fill = fill;
             over.stroke = stroke.clone();
+            // The glyphs a synthesized bold draws under these carry none: one link, one area.
+            over.link = link.clone();
+            over.hover = hover.clone();
             if over.fill.is_some() || over.stroke.is_some() {
                 drawn.push(Item::Glyphs(over));
             }

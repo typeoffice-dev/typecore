@@ -234,6 +234,7 @@ impl Env<'_> {
             equations,
             equation_font: std::cell::OnceCell::new(),
             fills: RunFills::NONE,
+            links: None,
             recolour: None,
             at: TextAt::default(),
             text_layer: true,

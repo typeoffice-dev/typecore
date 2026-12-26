@@ -70,7 +70,7 @@ fn a_warped_gradient_run_is_laid_over_its_glyphs_box() -> Result<(), RenderError
     let items = warp_items(
         &warped,
         &paints(vec![Some(gradient)]),
-        (&RunFills::NONE, &mut list),
+        (&RunFills::NONE, None, &mut list),
         &mut notes,
     )?;
     assert_eq!(items.len(), 3);
@@ -96,7 +96,7 @@ fn a_solid_run_paints_its_colour_and_a_run_with_no_fill_draws_nothing() -> Resul
     let items = warp_items(
         &warped,
         &paints(vec![Some(TextFill::Solid(red)), Some(TextFill::None), None]),
-        (&RunFills::NONE, &mut list),
+        (&RunFills::NONE, None, &mut list),
         &mut notes,
     )?;
     assert_eq!(items.len(), 2);

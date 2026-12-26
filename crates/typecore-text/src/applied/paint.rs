@@ -98,6 +98,10 @@ pub struct RunPaint<'a> {
     /// (`a:uFillTx`, or nothing stated).
     pub underline_fill: Option<TextFill<'a>>,
     pub effects: Option<RunEffects<'a>>,
+    /// The run's own links, for a press on its glyphs (`a:hlinkClick`) and for the pointer coming
+    /// onto them (`a:hlinkMouseOver`); a run inherits neither.
+    pub click: Option<&'a a::Hyperlink>,
+    pub hover: Option<&'a a::Hyperlink>,
 }
 
 /// What paints a paragraph's runs, one per run of the paragraph the text body holds, and
@@ -134,8 +138,9 @@ pub fn body_paint<'a>(
                         a::TextParagraphChoiceChoice::M(_) => None,
                     };
                     let mut paint = run_paint(palette, &chain.run_properties(&applied, r_pr))?;
-                    if let Some(link) = r_pr
-                        .and_then(|r| r.hlink_click.as_deref().or(r.hlink_mouse_over.as_deref()))
+                    paint.click = r_pr.and_then(|r| r.hlink_click.as_deref());
+                    paint.hover = r_pr.and_then(|r| r.hlink_mouse_over.as_deref());
+                    if let Some(link) = paint.click.or(paint.hover)
                         && let Some(color) = hyperlink_color(palette, link)?
                     {
                         paint.fill = Some(TextFill::Solid(color));
@@ -234,6 +239,8 @@ pub fn run_paint<'a>(palette: &Palette, r: &AppliedRun<'a>) -> Result<RunPaint<'
         underline_line,
         underline_fill,
         effects,
+        click: None,
+        hover: None,
     })
 }
 

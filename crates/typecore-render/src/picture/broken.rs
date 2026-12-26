@@ -18,7 +18,7 @@ use typecore_font::text_model::{
     BodyProperties, Paragraph, ParagraphProperties, RunProperties, TextBody, TextRun,
     VerticalAnchor, WrapMode,
 };
-use typecore_model::schema::a;
+use typecore_model::element::NonVisual;
 use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::drawn::frame::ShapeBox;
 use typecore_units::{Emu, Pt};
@@ -131,13 +131,13 @@ fn message(text: &str) -> TextBody {
     }
 }
 
-/// The frame of `broken` over `frame`, keyed `key` and carrying `link`.
+/// The frame of `broken` over `frame`, keyed `key` and carrying the links of `linked`.
 pub(super) fn draw<'a>(
     r: &mut Renderer<'a>,
     part: &Part<'a>,
     place: &Place<'a>,
     frame: Frame,
-    (link, key): (Option<&a::Hyperlink>, &str),
+    (linked, key): (&NonVisual<'_>, &str),
     broken: BrokenLink,
 ) -> Result<Option<Item>, RenderError> {
     let (w, h) = (frame.w, frame.h);
@@ -214,6 +214,6 @@ pub(super) fn draw<'a>(
         edges: EdgeMode::Smooth,
     });
     group.key = Some(NodeKey::new(key)?);
-    group.link = link.and_then(|l| r.links.link(l, part.rels));
+    r.link_group(&mut group, linked, part);
     Ok(Some(Item::Group(group)))
 }
