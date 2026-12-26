@@ -20,6 +20,8 @@ pub mod crypto;
 pub mod deferred;
 mod drawing_root;
 pub mod limits;
+#[cfg(test)]
+mod limits_tests;
 pub mod recover;
 pub mod strict;
 mod strict_percentages;
@@ -28,8 +30,8 @@ mod unlocking;
 pub use crypto::{CryptoError, Integrity};
 pub use drawing_root::{DRAWING_ROOT_ELEMENTS, DrawingRoot};
 pub use limits::{
-    DIRECTORY_BYTES, END_RECORDS, ENTRIES, INPUT_BYTES, Limit, LimitExceeded, PART_BYTES,
-    RELATIONSHIPS, ReadLimits, TOTAL_BYTES, TOTAL_XML_BYTES, XML_PART_BYTES,
+    DIRECTORY_BYTES, END_RECORDS, ENTRIES, INPUT_BYTES, Limit, LimitExceeded, NAME_BYTES,
+    PART_BYTES, RELATIONSHIPS, ReadLimits, TOTAL_BYTES, TOTAL_XML_BYTES, XML_PART_BYTES,
 };
 pub use strict::{to_strict, to_transitional};
 pub use unlocking::{Question, RepairDate, Unlocking};
@@ -174,7 +176,7 @@ fn root_qname(xml: &[u8]) -> Option<(String, usize)> {
     let start = r.root().ok()?;
     let prefix = typecore_ooxml::NAMESPACES
         .iter()
-        .find(|(_, u)| *u == start.uri)
+        .find(|(_, u)| **u == *start.uri)
         .map(|(p, _)| *p)?;
     let at = xml.iter().enumerate().position(|(i, c)| {
         *c == b'<' && xml.get(i + 1).is_some_and(|n| *n != b'?' && *n != b'!')

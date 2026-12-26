@@ -16,4 +16,5 @@ panels-reason-read-failed = The file could not be read.
 panels-reason-too-large = The file is larger than the { $size } MB that can be opened.
 panels-reason-too-much-content = The file holds more content than can be read ({ $size } MB).
 panels-reason-too-many-parts = The file is made of more parts than can be read.
+panels-reason-part-name-too-long = The file contains a name that is too long to read.
 panels-reason-unknown = An unexpected problem occurred.
