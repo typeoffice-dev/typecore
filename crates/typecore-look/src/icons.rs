@@ -49,13 +49,15 @@ pub enum IconSize {
     S28,
     /// 32: a large button of the editor's ribbon (mockup `.big .bi svg`).
     S32,
+    /// 36: a pane with nothing to list, or one that could not be read (mockup `.m3a-big svg`).
+    S36,
     /// 48: a page that could not be drawn (viewer.md 「치수」 창 · 그리지 못한 슬라이드).
     S48,
 }
 
 impl IconSize {
     /// Every size, smallest first.
-    pub const ALL: [IconSize; 9] = [
+    pub const ALL: [IconSize; 10] = [
         IconSize::S12,
         IconSize::S14,
         IconSize::S15,
@@ -64,6 +66,7 @@ impl IconSize {
         IconSize::S20,
         IconSize::S28,
         IconSize::S32,
+        IconSize::S36,
         IconSize::S48,
     ];
 
@@ -80,6 +83,7 @@ impl IconSize {
             IconSize::S20 => icon::S20,
             IconSize::S28 => icon::S28,
             IconSize::S32 => icon::S32,
+            IconSize::S36 => icon::S36,
             IconSize::S48 => icon::S48,
         }
     }

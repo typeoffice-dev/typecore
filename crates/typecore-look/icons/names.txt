@@ -162,3 +162,11 @@ print
 data_bar_vertical
 video
 video_person
+history
+document_bullet_list_clock
+mail_read
+branch_compare
+document_edit
+arrow_previous
+arrow_next
+arrow_circle_up

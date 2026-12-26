@@ -184,6 +184,8 @@ pub mod icon {
     pub const S28: u16 = 28;
     /// A large button of the editor's ribbon (mockup `.big .bi svg`).
     pub const S32: u16 = 32;
+    /// A pane with nothing to list, or one that could not be read (mockup `.m3a-big svg`).
+    pub const S36: u16 = 36;
     /// A page that could not be drawn (viewer.md 「치수」 창 · 그리지 못한 슬라이드).
     pub const S48: u16 = 48;
 }
