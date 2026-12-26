@@ -96,21 +96,28 @@ fn scene_key(bytes: &[u8], scene: &Scene, moment: Option<(usize, f64)>, layout: 
     v3(&mut h, scene.ambient);
     for light in &scene.lights {
         match *light {
-            Light::Point { pos, radiance } => {
+            Light::Point {
+                pos,
+                radiance,
+                radius,
+            } => {
                 0u8.hash(&mut h);
                 v3(&mut h, pos);
                 v3(&mut h, radiance);
+                hash_f64(&mut h, radius);
             }
             Light::Spot {
                 pos,
                 dir,
                 radiance,
+                radius,
                 cos_half,
             } => {
                 1u8.hash(&mut h);
                 v3(&mut h, pos);
                 v3(&mut h, dir);
                 v3(&mut h, radiance);
+                hash_f64(&mut h, radius);
                 hash_f64(&mut h, cos_half);
             }
             Light::Directional { towards, radiance } => {

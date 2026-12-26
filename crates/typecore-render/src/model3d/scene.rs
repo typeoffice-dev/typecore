@@ -99,13 +99,14 @@ pub(crate) enum Viewport {
 /// One light of a scene, in linear RGB already scaled by its intensity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Light {
-    /// Intensity over the squared distance.
-    Point { pos: V3, radiance: V3 },
+    /// Intensity over the squared distance, from a sphere `radius` metres across its half.
+    Point { pos: V3, radiance: V3, radius: f64 },
     /// A point light narrowed to a cone about `dir` (towards where it shines).
     Spot {
         pos: V3,
         dir: V3,
         radiance: V3,
+        radius: f64,
         cos_half: f64,
     },
     /// Light from the direction `towards` (pointing at the light).
@@ -131,6 +132,11 @@ fn metres(p: Option<&a::Point3D>) -> V3 {
             p.z.map_or(0.0, |v| v.0 as f64),
         ) * (1.0 / EMU_PER_METRE)
     })
+}
+
+/// A light's radius (`am3d:ptLight/@rad`, `am3d:spotLight/@rad`) in metres.
+fn radius(rad: Option<i64>) -> f64 {
+    rad.unwrap_or(0).max(0) as f64 / EMU_PER_METRE
 }
 
 fn vector(v: Option<&a::Vector3D>) -> V3 {
@@ -256,6 +262,7 @@ impl Scene {
                         pos: metres(l.pos.as_deref()),
                         radiance: colour(paints, l.clr.as_deref())?
                             * ratio(l.intensity.as_deref(), 0.0),
+                        radius: radius(l.rad),
                     });
                 }
                 am3d::Model3DChoice2Choice::SpotLight(l) if l.enabled != Some(false) => {
@@ -268,6 +275,7 @@ impl Scene {
                         dir,
                         radiance: colour(paints, l.clr.as_deref())?
                             * ratio(l.intensity.as_deref(), 0.0),
+                        radius: radius(l.rad),
                         cos_half: libm::cos(radians(l.spot_ang.unwrap_or(0)) / 2.0),
                     });
                 }
