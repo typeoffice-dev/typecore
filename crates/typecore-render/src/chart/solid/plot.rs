@@ -73,7 +73,11 @@ fn axes_are_plain(chart: &Chart<'_, '_>, scale: &AxisScale) -> bool {
         chart.value_axis.as_ref(),
         chart.series_axis.as_ref(),
     ];
-    if axes.iter().flatten().any(|axis| axis.reverse_order == Some(true)) {
+    if axes
+        .iter()
+        .flatten()
+        .any(|axis| axis.reverse_order == Some(true))
+    {
         return false;
     }
     let [category, value, series] = axes.map(|axis| axis.filter(|axis| axis.delete != Some(true)));
