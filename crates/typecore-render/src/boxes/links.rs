@@ -1,7 +1,7 @@
 //! Where a press on a drawn page and the pointer coming onto it follow a link: every linked group
 //! and glyph run of the drawing with the box it covers on the page, read off the display list the
-//! way [`super::element_boxes`] reads the elements, so a viewer tests its pointer against the same
-//! areas the PDF backend writes its link annotations over.
+//! way [`super::element_boxes`] reads the elements. A viewer tests its pointer against the
+//! geometry recorded of the linked element, and against the box where there is none.
 
 use std::sync::Arc;
 
@@ -12,19 +12,20 @@ use typecore_text::outline::{MissingFace, covering, link_box};
 use super::edit::{ElementGeometry, HitRule};
 use super::intersection;
 
-/// The links of one group or glyph run and the box on the page (px from the top left) they
-/// answer in.
+/// The links of one group or glyph run and where on the page they answer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkArea {
-    pub area: Rect,
+    /// The box covering what is drawn with the link, px from the page's top left; `None` where
+    /// nothing is, as of a shape without a fill, a line and words.
+    pub area: Option<Rect>,
     /// Where a press goes.
     pub link: Option<Link>,
     /// Where the pointer coming onto the area goes.
     pub hover: Option<Link>,
     /// The keys of the elements it is drawn in, the outermost first.
     pub within: Vec<NodeKey>,
-    /// Whether the link is of words, which answer over their whole box; one of an element
-    /// answers where the element is painted.
+    /// Whether the link is of words, which answer over their box; one of an element answers on
+    /// the element itself ([`LinkArea::answers`]).
     pub words: bool,
 }
 
@@ -32,32 +33,43 @@ impl LinkArea {
     /// Whether the box of the area holds the page point `(x, y)`.
     #[must_use]
     pub fn holds(&self, x: f64, y: f64) -> bool {
-        let r = self.area;
-        x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
+        self.area
+            .is_some_and(|r| x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom())
     }
 
     /// Whether the link answers at the page point `(x, y)` under `rule`: words over their box; an
-    /// element of `elements` (the drawing's own) on its fill, its line and its words, so not in
-    /// the corners around an ellipse, and inside an outline without a fill as the rule says; a
-    /// group on its elements and not in the gaps between them. An element the drawing has no
-    /// geometry of answers over its box. Linear in the elements recorded, for an area whose box
-    /// holds the point alone.
+    /// element on itself ([`on_element`]), whether it paints anything there or not; an element
+    /// the drawing has no geometry of over its box.
     #[must_use]
     pub fn answers(&self, elements: &[ElementGeometry], x: f64, y: f64, rule: &HitRule) -> bool {
-        if !self.holds(x, y) {
-            return false;
-        }
-        let Some(key) = self.within.last().filter(|_| !self.words) else {
-            return true;
-        };
-        let part = |e: &&ElementGeometry| {
-            e.key
-                .strip_prefix(key.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        };
-        let mut parts = elements.iter().filter(part).peekable();
-        parts.peek().is_none() || parts.any(|e| e.hit(Point::new(x, y), rule).is_some())
+        self.within
+            .last()
+            .filter(|_| !self.words)
+            .and_then(|key| on_element(elements, key.as_str(), x, y, rule))
+            .unwrap_or_else(|| self.holds(x, y))
     }
+}
+
+/// Whether the page point `(x, y)` is on the element `key` under `rule`: inside its outline or on
+/// its line, so not in the corners around an ellipse, and for a group on one of its elements and
+/// not in the gaps between them; `None` when `elements` (the drawing's own) hold no geometry of
+/// it. Linear in the elements recorded.
+#[must_use]
+pub fn on_element(
+    elements: &[ElementGeometry],
+    key: &str,
+    x: f64,
+    y: f64,
+    rule: &HitRule,
+) -> Option<bool> {
+    let part = |e: &&ElementGeometry| {
+        e.key
+            .strip_prefix(key)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    let mut parts = elements.iter().filter(part).peekable();
+    parts.peek()?;
+    Some(parts.any(|e| e.hit(Point::new(x, y), rule).is_some()))
 }
 
 /// Every link of `list` with its area, in drawing order: a group before
@@ -107,15 +119,13 @@ fn walk(
                         (Some(clip), Some(rect)) => intersection(rect, clip.path.control_bounds()),
                         (_, drawn) => drawn,
                     };
-                    if let Some(rect) = drawn {
-                        out.push(LinkArea {
-                            area: inner.covering(rect),
-                            link: group.link.clone(),
-                            hover: group.hover.clone(),
-                            within: within.to_vec(),
-                            words: false,
-                        });
-                    }
+                    out.push(LinkArea {
+                        area: drawn.map(|rect| inner.covering(rect)),
+                        link: group.link.clone(),
+                        hover: group.hover.clone(),
+                        within: within.to_vec(),
+                        words: false,
+                    });
                 }
                 walk(&group.items, inner, faces, within, out)?;
             }
@@ -124,7 +134,7 @@ fn walk(
                 let face = faces.get(index).ok_or(MissingFace(index))?;
                 if let Some(rect) = link_box(run, face) {
                     out.push(LinkArea {
-                        area: at.covering(rect),
+                        area: Some(at.covering(rect)),
                         link: run.link.clone(),
                         hover: run.hover.clone(),
                         within: within.to_vec(),
@@ -192,7 +202,7 @@ mod tests {
         ]);
         let areas = link_areas(&drawn, &[]).expect("no text");
         assert_eq!(areas.len(), 3);
-        assert_eq!(areas[1].area, Rect::new(100.0, 100.0, 10.0, 10.0));
+        assert_eq!(areas[1].area, Some(Rect::new(100.0, 100.0, 10.0, 10.0)));
         // The inner link is drawn over the outer one.
         assert_eq!(link_at(&areas, 105.0, 105.0), Some(next));
         assert_eq!(link_at(&areas, 250.0, 250.0), Some(file));
@@ -216,7 +226,7 @@ mod tests {
         assert_eq!(
             areas,
             [LinkArea {
-                area: Rect::new(0.0, 0.0, 10.0, 10.0),
+                area: Some(Rect::new(0.0, 0.0, 10.0, 10.0)),
                 link: None,
                 hover: Some(next),
                 within: vec![key("slide/1"), key("slide/1.0")],
