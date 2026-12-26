@@ -176,11 +176,12 @@ fn a_ratio(r: Option<&a::Ratio>) -> f64 {
     }
 }
 
-/// A schema angle (60,000ths of a degree) in radians.
+/// A schema angle (60,000ths of a degree) in degrees.
 fn degrees(angle: i64) -> f64 {
     angle as f64 / 60_000.0
 }
 
+/// A schema angle in radians.
 fn radians(angle: i64) -> f64 {
     degrees(angle).to_radians()
 }
