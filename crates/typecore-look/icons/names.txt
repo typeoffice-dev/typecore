@@ -155,3 +155,6 @@ grid
 text_bullet_list_square
 color
 print
+data_bar_vertical
+video
+video_person
