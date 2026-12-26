@@ -13,4 +13,5 @@ panels-reason-read-failed = 파일을 읽지 못했습니다.
 panels-reason-too-large = 파일이 열 수 있는 크기({ $size } MB)를 넘습니다.
 panels-reason-too-much-content = 파일의 내용이 읽을 수 있는 한도({ $size } MB)보다 많습니다.
 panels-reason-too-many-parts = 파일이 읽을 수 있는 한도보다 많은 부분으로 이루어져 있습니다.
+panels-reason-part-name-too-long = 파일 안에 읽을 수 있는 길이를 넘는 이름이 있습니다.
 panels-reason-unknown = 예기치 않은 문제가 발생했습니다.

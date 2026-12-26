@@ -1,5 +1,5 @@
 //! Bounds on what reading a ZIP package costs: the package's own bytes, bytes per part, bytes per XML part, bytes
-//! over the package, bytes over its XML parts, end records the archive reader may try, entries, and relationships per
+//! over the package, bytes over its XML parts, bytes of a part's name, end records the archive reader may try, entries, and relationships per
 //! relationships part. A package past a bound is refused with
 //! a [`LimitExceeded`] naming the bound and the part; inflating stops at the bound, so a part
 //! that inflates past it costs no more than the bound in memory and time.
@@ -81,6 +81,12 @@ pub const ENTRIES: u64 = 65_535;
 /// entries.
 pub const RELATIONSHIPS: u64 = 65_535;
 
+/// The most bytes the name of an entry holds, about sixty times the longest name of a part in the
+/// corpus: what refers to a part (a relationship, a content type, a report) states its name again,
+/// so a name costs a multiple of its bytes. A file name of 255 characters, each written as nine
+/// (`%EA%B0%80`), is within it.
+pub const NAME_BYTES: u64 = 4096;
+
 impl Default for ReadLimits {
     fn default() -> Self {
         ReadLimits {
@@ -111,6 +117,8 @@ pub enum Limit {
     DirectoryBytes,
     EndRecords,
     Entries,
+    /// An entry's name past [`NAME_BYTES`].
+    NameBytes,
     Relationships,
 }
 
@@ -119,8 +127,8 @@ pub enum Limit {
 pub struct LimitExceeded {
     pub limit: Limit,
     /// The part reading stopped at; `None` for [`Limit::InputBytes`],
-    /// [`Limit::DirectoryBytes`], [`Limit::EndRecords`] and [`Limit::Entries`], bounds on the
-    /// package.
+    /// [`Limit::DirectoryBytes`], [`Limit::EndRecords`], [`Limit::Entries`] and
+    /// [`Limit::NameBytes`], bounds on the package.
     pub part: Option<String>,
     /// The bound passed.
     pub bound: u64,
@@ -171,6 +179,11 @@ impl fmt::Display for LimitExceeded {
             Limit::Entries => write!(
                 f,
                 "read limit: the package holds more than the entry limit of {bound} entries"
+            ),
+            Limit::NameBytes => write!(
+                f,
+                "read limit: the package holds an entry whose name is longer than the limit of \
+                 {bound} bytes"
             ),
             Limit::Relationships => write!(
                 f,
@@ -290,7 +303,18 @@ pub fn open_reader<R: Read + Seek>(
     if zip.len() as u64 > bound {
         return Err(exceeded(Limit::Entries, None, bound));
     }
+    for name in zip.file_names().filter_map(Result::ok) {
+        name_within(name.as_bytes())?;
+    }
     Ok(zip)
+}
+
+/// Refuses an entry whose name is longer than [`NAME_BYTES`].
+pub(crate) fn name_within(name: &[u8]) -> Result<(), UnzipError> {
+    match name.len() as u64 > NAME_BYTES {
+        true => Err(exceeded(Limit::NameBytes, None, NAME_BYTES)),
+        false => Ok(()),
+    }
 }
 
 /// The directory an end record states: its entries and where its first header starts.
@@ -419,7 +443,7 @@ pub fn unzip_xml<R: Read + Seek>(
             .map_err(|e| UnzipError::Zip(e.to_string()))?
             .into_owned();
         let entry = if is_xml(&name) {
-            Entry::Xml(within(&mut f, &name, limits, &mut total, data_end)?)
+            Entry::Xml(within(&mut f, &name, true, limits, &mut total, data_end)?)
         } else {
             let (bound, limit, stated) = bound_of(&name, limits, &total);
             let (id, len) =
@@ -434,10 +458,20 @@ pub fn unzip_xml<R: Read + Seek>(
 
 /// Every file entry of `bytes` in ZIP order with its inflated bytes, within `limits`.
 pub fn unzip(bytes: &[u8], limits: &ReadLimits) -> Result<Vec<(String, Vec<u8>)>, UnzipError> {
+    unzip_after(bytes, limits, &mut Inflated::default())
+}
+
+/// [`unzip`] of a package that is one of several read for one document: what it inflates counts
+/// against `limits` after `total`, what the others inflated, and is added to it, a package that
+/// turns out not to read included.
+pub fn unzip_after(
+    bytes: &[u8],
+    limits: &ReadLimits,
+    total: &mut Inflated,
+) -> Result<Vec<(String, Vec<u8>)>, UnzipError> {
     let mut zip = open(bytes, limits)?;
     let data_end = zip.central_directory_start();
     let mut out = Vec::new();
-    let mut total = Inflated::default();
     for i in 0..zip.len() {
         let mut f = zip
             .by_index(i)
@@ -449,7 +483,7 @@ pub fn unzip(bytes: &[u8], limits: &ReadLimits) -> Result<Vec<(String, Vec<u8>)>
             .name()
             .map_err(|e| UnzipError::Zip(e.to_string()))?
             .into_owned();
-        let data = within(&mut f, &name, limits, &mut total, data_end)?;
+        let data = within(&mut f, &name, is_xml(&name), limits, total, data_end)?;
         out.push((name, data));
     }
     Ok(out)
@@ -476,9 +510,20 @@ impl<'a> Entries<'a> {
     /// The bytes of the entry `name`; `None` when the package holds no such entry. Each read
     /// counts against the package limits, a second read of the same entry included.
     pub fn get(&mut self, name: &str) -> Result<Option<Vec<u8>>, UnzipError> {
+        self.entry(name, is_xml(name))
+    }
+
+    /// [`Entries::get`] for an entry that is read as XML because something leads to it as such,
+    /// a relationship or a content type: held to the XML limits whatever its name ends in.
+    pub fn xml(&mut self, name: &str) -> Result<Option<Vec<u8>>, UnzipError> {
+        self.entry(name, true)
+    }
+
+    fn entry(&mut self, name: &str, xml: bool) -> Result<Option<Vec<u8>>, UnzipError> {
         let data_end = self.zip.central_directory_start();
+        let (limits, total) = (&self.limits, &mut self.total);
         match self.zip.by_name(name) {
-            Ok(mut f) => within(&mut f, name, &self.limits, &mut self.total, data_end).map(Some),
+            Ok(mut f) => within(&mut f, name, xml, limits, total, data_end).map(Some),
             Err(zip::result::ZipError::FileNotFound) => Ok(None),
             Err(e) => Err(UnzipError::Zip(e.to_string())),
         }
@@ -494,7 +539,9 @@ impl<'a> Entries<'a> {
     }
 }
 
-/// Whether the part `name` is XML, which reading parses into the model.
+/// Whether the part `name` is XML by its name, which reading a package parses into the model. A
+/// part under another name is XML only to a reader something else leads to it
+/// ([`Entries::xml`], [`Inflated::read_as_xml`]).
 pub fn is_xml(name: &str) -> bool {
     name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml")
 }
@@ -511,10 +558,42 @@ pub struct Inflated {
 impl Inflated {
     /// Counts `len` bytes inflated for the part `name`.
     pub fn add(&mut self, name: &str, len: u64) {
+        self.count(is_xml(name), len);
+    }
+
+    fn count(&mut self, xml: bool, len: u64) {
         self.bytes = self.bytes.saturating_add(len);
-        if is_xml(name) {
+        if xml {
             self.xml = self.xml.saturating_add(len);
         }
+    }
+
+    /// Counts the part `name`, `len` bytes inflated and counted already, as one that is about to
+    /// be read as XML; refuses it past the XML limits. A part that is XML by its name was held to
+    /// them when it was inflated.
+    pub fn read_as_xml(
+        &mut self,
+        name: &str,
+        len: u64,
+        limits: &ReadLimits,
+    ) -> Result<(), LimitExceeded> {
+        if is_xml(name) {
+            return Ok(());
+        }
+        let left = limits.total_xml_bytes.saturating_sub(self.xml);
+        let (limit, bound) = if len > limits.xml_part_bytes {
+            (Limit::XmlPartBytes, limits.xml_part_bytes)
+        } else if len > left {
+            (Limit::TotalXmlBytes, limits.total_xml_bytes)
+        } else {
+            self.xml = self.xml.saturating_add(len);
+            return Ok(());
+        };
+        Err(LimitExceeded {
+            limit,
+            part: Some(name.to_owned()),
+            bound,
+        })
     }
 }
 
@@ -574,7 +653,11 @@ impl<'a> Produced<'a> {
 /// limit after `total`. The smallest of these, with the limit it names and the bound that
 /// limit states.
 pub fn bound_of(name: &str, limits: &ReadLimits, total: &Inflated) -> (u64, Limit, u64) {
-    let xml = is_xml(name);
+    bound_on(is_xml(name), limits, total)
+}
+
+/// [`bound_of`] for a part that is read as XML or is not, whatever its name.
+fn bound_on(xml: bool, limits: &ReadLimits, total: &Inflated) -> (u64, Limit, u64) {
     let part = (limits.part_bytes, Limit::PartBytes, limits.part_bytes);
     let package = (
         limits.total_bytes.saturating_sub(total.bytes),
@@ -603,19 +686,24 @@ pub fn bound_of(name: &str, limits: &ReadLimits, total: &Inflated) -> (u64, Limi
         .fold(part, |least, b| if b.0 < least.0 { b } else { least })
 }
 
-/// The inflated bytes of the entry `f` named `name`, within the bound [`bound_of`] gives
-/// after `total`, which the bytes are added to. A relationships part is refused past the
-/// relationships limit.
+/// The inflated bytes of the entry `f` named `name`, read as XML where `xml` says so, within the
+/// bound [`bound_on`] gives after `total`. What was inflated is added to `total` whether or not
+/// the entry turns out to read. A relationships part is refused past the relationships limit.
 fn within<R: Read>(
     f: &mut ZipFile<'_, R>,
     name: &str,
+    xml: bool,
     limits: &ReadLimits,
     total: &mut Inflated,
     data_end: u64,
 ) -> Result<Vec<u8>, UnzipError> {
-    let (bound, limit, stated) = bound_of(name, limits, total);
-    let data = inflate(f, bound, data_end)?.ok_or_else(|| exceeded(limit, Some(name), stated))?;
-    total.add(name, data.len() as u64);
+    let (bound, limit, stated) = bound_on(xml, limits, total);
+    let mut data = Vec::new();
+    let within = inflate(f, bound, data_end, &mut data);
+    total.count(xml, data.len() as u64);
+    if !within? {
+        return Err(exceeded(limit, Some(name), stated));
+    }
     if name.ends_with(".rels") {
         relationships_within(&data, name, limits.relationships)?;
     }
@@ -639,7 +727,7 @@ fn as_stated<R: Read>(f: &ZipFile<'_, R>, len: u64) -> Result<(), UnzipError> {
     }
 }
 
-/// The inflated bytes of `f`; `None` when they pass `bound`. The header's size is checked
+/// Inflates `f` into `data`, empty before; `false` when it passes `bound`. The header's size is checked
 /// first; the bytes are then read through a bound of one past `bound`, so a header that
 /// understates the size stops inflating there, and a part that inflates to another size than
 /// its header states is refused. The buffer is reserved for the stated size up to the bytes
@@ -652,24 +740,25 @@ fn inflate<R: Read>(
     f: &mut ZipFile<'_, R>,
     bound: u64,
     data_end: u64,
-) -> Result<Option<Vec<u8>>, UnzipError> {
+    data: &mut Vec<u8>,
+) -> Result<bool, UnzipError> {
     if f.size() > bound {
-        return Ok(None);
+        return Ok(false);
     }
     let held = f
         .data_start()
         .map_or(0, |start| data_end.saturating_sub(start))
         .min(f.compressed_size());
     let reserve = f.size().min(held.max(RESERVE));
-    let mut data = Vec::with_capacity(usize::try_from(reserve).unwrap_or(0));
+    data.reserve(usize::try_from(reserve).unwrap_or(0));
     f.take(bound.saturating_add(1))
-        .read_to_end(&mut data)
+        .read_to_end(data)
         .map_err(UnzipError::Io)?;
     if data.len() as u64 > bound {
-        return Ok(None);
+        return Ok(false);
     }
     as_stated(f, data.len() as u64)?;
-    Ok(Some(data))
+    Ok(true)
 }
 
 /// The identity and length of what `f` inflates to, read through a bound of one past `bound`
@@ -709,9 +798,11 @@ pub fn part<R: Read + Seek>(
     let data_end = zip.central_directory_start();
     match zip.by_name(name) {
         Ok(mut f) => {
-            let data = inflate(&mut f, bound, data_end)?
-                .ok_or_else(|| exceeded(Limit::LoadedPartBytes, Some(name), bound))?;
-            Ok(Some(data))
+            let mut data = Vec::new();
+            match inflate(&mut f, bound, data_end, &mut data)? {
+                true => Ok(Some(data)),
+                false => Err(exceeded(Limit::LoadedPartBytes, Some(name), bound)),
+            }
         }
         Err(zip::result::ZipError::FileNotFound) => Ok(None),
         Err(e) => Err(UnzipError::Zip(e.to_string())),

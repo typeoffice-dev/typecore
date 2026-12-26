@@ -6,7 +6,8 @@ use std::collections::BTreeSet;
 use flate2::{Decompress, FlushDecompress, Status};
 
 use crate::limits::{
-    Inflated, Limit, LimitExceeded, ReadLimits, UnzipError, bound_of, relationships_within,
+    Inflated, Limit, LimitExceeded, ReadLimits, UnzipError, bound_of, name_within,
+    relationships_within,
 };
 
 /// The signature of a ZIP local file header.
@@ -57,6 +58,7 @@ pub fn recover_zip(
         let Some(name) = bytes.get(at + 30..at + 30 + name_len) else {
             break;
         };
+        name_within(name)?;
         let name = String::from_utf8_lossy(name).into_owned();
         let data_at = at + 30 + name_len + extra_len;
         headers += 1;

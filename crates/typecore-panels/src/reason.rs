@@ -145,6 +145,7 @@ pub fn limit_exceeded(exceeded: &LimitExceeded, texts: &ReasonTexts) -> Message 
         Limit::EndRecords | Limit::Entries | Limit::Relationships | Limit::DirectoryBytes => {
             Message::from(keys::PANELS_REASON_TOO_MANY_PARTS)
         }
+        Limit::NameBytes => Message::from(keys::PANELS_REASON_PART_NAME_TOO_LONG),
     }
 }
 
