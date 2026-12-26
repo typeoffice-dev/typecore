@@ -14,6 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 static LIVE: AtomicIsize = AtomicIsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+static ASKED: AtomicUsize = AtomicUsize::new(0);
 
 static MEASURING: Mutex<()> = Mutex::new(());
 
@@ -49,7 +50,14 @@ pub fn reset_peak() {
     PEAK.store(BYTES.load(Ordering::SeqCst), Ordering::SeqCst);
 }
 
+/// The bytes asked for since the program began, freed or not: what work that copies as it goes
+/// costs, however little of it is held at once.
+pub fn bytes_asked() -> usize {
+    ASKED.load(Ordering::SeqCst)
+}
+
 fn grown(by: usize) {
+    ASKED.fetch_add(by, Ordering::SeqCst);
     let now = BYTES.fetch_add(by, Ordering::SeqCst) + by;
     PEAK.fetch_max(now, Ordering::SeqCst);
 }

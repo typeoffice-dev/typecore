@@ -568,6 +568,19 @@ impl Inflated {
         }
     }
 
+    /// Takes back the `len` bytes counted for the part `name`, which the package no longer holds.
+    pub fn remove(&mut self, name: &str, len: u64) {
+        self.bytes = self.bytes.saturating_sub(len);
+        if is_xml(name) {
+            self.xml = self.xml.saturating_sub(len);
+        }
+    }
+
+    /// The bytes counted, every part's.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
     /// Counts the part `name`, `len` bytes inflated and counted already, as one that is about to
     /// be read as XML; refuses it past the XML limits. A part that is XML by its name was held to
     /// them when it was inflated.
