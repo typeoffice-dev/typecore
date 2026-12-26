@@ -7,9 +7,10 @@
 //! Every light adds `(diffuse * base / pi + specular) * radiance * cos` at the point, the specular a
 //! GGX lobe with a height-correlated Smith visibility and the reflectance `F0 + (1 - F0)(1 - l.h)^5`
 //! of `F0 = mix(0.04, base, metallic)`; the diffuse term stays whatever the metallic (a fully metallic
-//! grey fitted only with it) and falls or rises where the light or the viewer grazes the surface
-//! ([`grazing`]). Spheres of metal and of what is not, lit from the viewer's side round to 150 degrees
-//! behind, are within 3.6 levels rms (`rows-directional-turns`). A light of a radius lights a
+//! grey fitted only with it), and that of what is not metal falls or rises where the light or the
+//! viewer grazes the surface ([`grazing`]; the picture of a metal box, `metal`, is nearer without).
+//! Spheres that are not metal, lit from the viewer's side round to 150 degrees behind, are within 3.6
+//! levels rms (`rows-directional-turns`). A light of a radius lights a
 //! surface as a point would one rougher by the radius over the light's distance, and a directional
 //! light of an angular size one rougher by its degrees: a light of 1 degree or more lights every
 //! surface as a fully rough one (`rows-directional-sizes`, twelve sizes on spheres of roughness 0.2
@@ -159,7 +160,8 @@ pub(crate) fn radiance(
         let alpha = (rough * rough).clamp(1e-4, 1.0);
         let spec = specular(alpha, n.dot(h).max(0.0), n_l, n_v);
         let l_h = l.dot(h);
-        let diffuse = diffuse * grazing(rough, n_l, n_v, l_h);
+        let grazed = grazing(rough, n_l, n_v, l_h);
+        let diffuse = diffuse * (1.0 + (1.0 - s.metallic.clamp(0.0, 1.0)) * (grazed - 1.0));
         let reflectance = f0.lerp(white, grazes(l_h));
         out = out + (diffuse + reflectance * spec).scaled(rad) * n_l;
     }
@@ -214,6 +216,37 @@ mod tests {
                 "base {base} rough {rough} metal {metal} I {i} d {d}: {got} vs {expect}"
             );
         }
+    }
+
+    /// PowerPoint 16.114's picture of a red metal box (`model3d`, `metal`): the face the lights graze
+    /// keeps the whole diffuse term, which a plain surface of the same roughness loses a part of.
+    #[test]
+    fn a_metal_keeps_its_diffuse_term_at_grazing_angles() {
+        let (n, v) = (V3::new(0.0, 0.0, 1.0), V3::new(0.8, 0.0, 0.6));
+        let towards = V3::new(-0.96, 0.0, 0.28);
+        let light = Light::Directional {
+            towards,
+            radiance: V3::new(1.0, 1.0, 1.0),
+            size: 0.0,
+        };
+        // What the surface sends back over its highlight, for each part of its colour.
+        let diffuse = |metallic: f64, f0: f64| {
+            let s = Surface {
+                base: V3::new(0.5, 0.5, 0.5),
+                metallic,
+                roughness: 0.3,
+                occlusion: 1.0,
+                emissive: V3::ZERO,
+            };
+            let h = (towards + v).normalized().expect("a direction");
+            let reflectance = f0 + (1.0 - f0) * grazes(towards.dot(h));
+            let highlight = reflectance * specular(0.09, n.dot(h), n.dot(towards), n.dot(v));
+            let out = radiance(&s, V3::ZERO, n, v, &[light], V3::ZERO, &OFFICE);
+            (out.x / n.dot(towards) - highlight) * PI / 0.5
+        };
+        let (metal, plain) = (diffuse(1.0, 0.5), diffuse(0.0, DIELECTRIC_F0));
+        assert!((metal - 1.0).abs() < 1e-9, "{metal}");
+        assert!(plain < 0.9, "{plain}");
     }
 
     #[test]
@@ -333,22 +366,6 @@ mod tests {
                 )
             })
             .collect()
-    }
-
-    /// PowerPoint 16.114's pictures of metal spheres of roughness 0.3 and 0.6 (`model3d`,
-    /// `rows-directional-turns`): the diffuse term changes at grazing angles as a plain surface's.
-    #[test]
-    fn a_metal_is_lit_at_its_rim_as_powerpoints_is() {
-        let missed = misses_turned(
-            3.5,
-            &[
-                ((1.0, 0.3), 0.0, [159, 125, 126, 122, 96, 98, 79, 94]),
-                ((1.0, 0.3), 60.0, [167, 99, 157, 165, 157, 162, 159, 139]),
-                ((1.0, 0.6), 0.0, [183, 135, 136, 133, 113, 114, 102, 111]),
-                ((1.0, 0.6), 60.0, [197, 112, 181, 193, 177, 183, 181, 155]),
-            ],
-        );
-        assert!(missed.is_empty(), "{}", missed.join("\n"));
     }
 
     /// PowerPoint 16.114's pictures of spheres lit from behind (`model3d`, `rows-directional-turns`):
