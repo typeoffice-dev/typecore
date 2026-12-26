@@ -16,6 +16,7 @@ first value axis grey with dark labels, the second value axis green with green l
 import json
 import os
 import sys
+from datetime import date
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROBES = os.path.dirname(HERE)
@@ -34,12 +35,14 @@ GREEN, GREY, PLOT = "00A000", "808080", "FF00FF"
 
 
 def deck(name, cases):
-    """`cases` is a list of `(description, chart part)`."""
+    """`cases` is a list of `(description, chart part)`, and the chart's width and height, pt, where it
+    is not the slides' own."""
     slides = []
-    for i, (_, part) in enumerate(cases):
+    for i, (_, part, *size) in enumerate(cases):
+        width, height = size[0] if size else (648, 333)
         frame = (
             '<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="2" name="Chart"/><p:cNvGraphicFramePr/><p:nvPr/>'
-            f'</p:nvGraphicFramePr>{xfrm(36, 36, 648, 333, "p:xfrm")}'
+            f'</p:nvGraphicFramePr>{xfrm(36, 36, width, height, "p:xfrm")}'
             '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">'
             '<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId2"/>'
             "</a:graphicData></a:graphic></p:graphicFrame>"
@@ -47,12 +50,12 @@ def deck(name, cases):
         slides.append(Slide(slide_xml(frame), layout_rels(("rId2", CHART_REL, f"../charts/chart{i + 1}.xml")),
                             parts={f"ppt/charts/chart{i + 1}.xml": (CHART_TYPE, part)}))
     write_deck(deck_at(FIXTURES_COMMIT, BASE), os.path.join(OUT, name + ".pptx"), slides)
-    CASES[name] = [d for d, _ in cases]
+    CASES[name] = [case[0] for case in cases]
 
 
-def txpr(rgb, size=1000):
+def txpr(rgb, size=1000, face="Calibri"):
     return (f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{size}"><a:solidFill>'
-            f'<a:srgbClr val="{rgb}"/></a:solidFill><a:latin typeface="Calibri"/></a:defRPr></a:pPr>'
+            f'<a:srgbClr val="{rgb}"/></a:solidFill><a:latin typeface="{face}"/></a:defRPr></a:pPr>'
             '<a:endParaRPr lang="en-US"/></a:p></c:txPr>')
 
 
@@ -402,6 +405,354 @@ LEVELS = [
     ("bar chart, two levels, majorTickMark cross", levels("cross", bar=True)),
 ]
 deck("levels", LEVELS)
+
+
+# One series of columns whose two axes state one text and one tick mark: how far the marks run and
+# the labels stand from their lines, by the size and the face.
+def seats(size, face="Calibri", major="out", minor="none", offset=100, labels="nextTo", over=False, bar=False):
+    cat = cd.str_ref(cd.CATEGORIES)
+    if bar:
+        group = ('<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
+                 + cd.bar_series(cat) + '<c:gapWidth val="150"/><c:axId val="1"/><c:axId val="2"/></c:barChart>')
+    else:
+        group = cd.bar_group(cat)
+    cpos, vpos = ("l", "b") if bar else ("t" if over else "b", "l")
+    marks = f'<c:majorTickMark val="{major}"/><c:minorTickMark val="{minor}"/><c:tickLblPos val="{labels}"/>'
+    text = txpr("404040", size * 100, face)
+    cat_ax = (f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>'
+              f'<c:axPos val="{cpos}"/>{marks}{line("000000", 9525)}{text}<c:crossAx val="2"/><c:crosses val="autoZero"/>'
+              f'<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="{offset}"/><c:noMultiLvlLbl val="0"/></c:catAx>')
+    turned = "maxMin" if over else "minMax"
+    val_ax = (f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="{turned}"/><c:max val="40"/><c:min val="0"/>'
+              f'</c:scaling><c:delete val="0"/><c:axPos val="{vpos}"/><c:numFmt formatCode="General" sourceLinked="1"/>'
+              f'{marks}{line(GREY, 9525)}{text}<c:crossAx val="1"/><c:crosses val="autoZero"/>'
+              '<c:crossBetween val="between"/><c:majorUnit val="10"/><c:minorUnit val="5"/></c:valAx>')
+    return cd.space(group + cat_ax + val_ax + plot_fill())
+
+
+SEATS = [(f"{size} pt {face}", seats(size, face)) for size, face in
+         [(s, "Calibri") for s in (8, 10, 12, 14, 18, 24, 32)]
+         + [(s, "Arial") for s in (10, 14, 18, 24)]
+         + [(18, f) for f in ("Verdana", "Times New Roman", "Malgun Gothic", "Consolas")]]
+SEATS += [(f"18 pt Calibri, majorTickMark {m}", seats(18, major=m)) for m in ("cross", "in", "none")]
+SEATS += [(f"18 pt Calibri, minorTickMark {m}", seats(18, major="none", minor=m)) for m in ("out", "cross")]
+SEATS += [(f"{s} pt {f}, lblOffset {o}", seats(s, f, offset=o))
+          for s, f, o in ((18, "Calibri", 0), (18, "Calibri", 1000), (18, "Arial", 1000), (10, "Calibri", 1000))]
+SEATS += [("18 pt Calibri, tickLblPos none", seats(18, labels="none"))]
+SEATS += [(f"{s} pt {f}, the category axis along the top", seats(s, f, over=True))
+          for s, f in ((10, "Calibri"), (18, "Calibri"), (18, "Arial"), (24, "Calibri"))]
+SEATS += [(f"{s} pt {f}, bar", seats(s, f, bar=True)) for s, f in ((10, "Calibri"), (18, "Calibri"), (18, "Arial"))]
+deck("seats", SEATS)
+
+
+# Names of a category axis too wide for their slots: the lines they break into, when they turn, which
+# of them are left out, and the room they take, by their number, length and size.
+def names(texts, size=10, body="<a:bodyPr/>", bar=False, face="Calibri"):
+    count = len(texts)
+    points = "".join(f'<c:pt idx="{i}"><c:v>{t}</c:v></c:pt>' for i, t in enumerate(texts))
+    cat = (f'<c:strRef><c:f>Sheet1!$A$2:$A${count + 1}</c:f><c:strCache><c:ptCount val="{count}"/>{points}'
+           '</c:strCache></c:strRef>')
+    values = "".join(f'<c:pt idx="{i}"><c:v>{10 + 7 * i % 28}</c:v></c:pt>' for i in range(count))
+    series = (f'<c:ser><c:idx val="0"/><c:order val="0"/><c:invertIfNegative val="0"/><c:cat>{cat}</c:cat><c:val><c:numRef>'
+              f'<c:f>Sheet1!$B$2:$B${count + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{count}"/>'
+              f'{values}</c:numCache></c:numRef></c:val></c:ser>')
+    way, cpos, vpos = ("bar", "l", "b") if bar else ("col", "b", "l")
+    group = (f'<c:barChart><c:barDir val="{way}"/><c:grouping val="clustered"/><c:varyColors val="0"/>{series}'
+             '<c:gapWidth val="150"/><c:axId val="1"/><c:axId val="2"/></c:barChart>')
+    marks = '<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+    text = txpr("404040", size * 100, face)
+    cat_ax = (f'<c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/>'
+              f'<c:axPos val="{cpos}"/>{marks}{line("000000", 9525)}{text.replace("<a:bodyPr/>", body)}<c:crossAx val="2"/>'
+              '<c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>')
+    val_ax = (f'<c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/><c:max val="40"/><c:min val="0"/>'
+              f'</c:scaling><c:delete val="0"/><c:axPos val="{vpos}"/><c:numFmt formatCode="General" sourceLinked="1"/>'
+              f'{marks}{line(GREY, 9525)}{text}<c:crossAx val="1"/><c:crosses val="autoZero"/>'
+              '<c:crossBetween val="between"/><c:majorUnit val="10"/></c:valAx>')
+    return cd.space(group + cat_ax + val_ax + plot_fill())
+
+
+def counted(text, count):
+    """`count` names of `text`, a number at the end of each."""
+    return [f"{text} {i + 1}" for i in range(count)]
+
+
+LEVEL, UP, STEEP_TURN = ('<a:bodyPr rot="0" vert="horz"/>', '<a:bodyPr rot="-5400000" vert="horz"/>', '<a:bodyPr rot="-2700000" vert="horz"/>')
+AUTO = '<a:bodyPr rot="-60000000" vert="horz"/>'
+WORDS, SENTENCE, ONE_WORD = "Category number", "The first long name of category", "Internationalization"
+KOREAN = "대한민국 서울특별시 강남구"
+NAMES = [(f"three words, {n} categories", names(counted(WORDS, n))) for n in (4, 6, 8, 10, 12, 16, 20, 30)]
+NAMES += [(f"seven words, {n} categories", names(counted(SENTENCE, n))) for n in (4, 6, 8, 10, 12, 16, 20)]
+NAMES += [(f"one long word, {n} categories", names([ONE_WORD] * n)) for n in (4, 6, 8, 10, 14, 20, 30)]
+NAMES += [("one name long among eight", names(["A", "B", SENTENCE, "D", "E", "F", "G", "H"])),
+          ("one word long among eight", names(["A", "B", ONE_WORD * 2, "D", "E", "F", "G", "H"]))]
+NAMES += [(f"seven words, {n} categories, 18 pt", names(counted(SENTENCE, n), 18)) for n in (4, 6, 8)]
+NAMES += [(f"seven words, 10 categories, {what}", names(counted(SENTENCE, 10), body=body))
+          for what, body in (("rot 0", LEVEL), ("rot -5400000", UP), ("rot -2700000", STEEP_TURN), ("rot -60000000", AUTO))]
+NAMES += [("one long word, 10 categories, rot 0", names([ONE_WORD] * 10, body=LEVEL)),
+          ("three words, 30 categories, rot 0", names(counted(WORDS, 30), body=LEVEL))]
+NAMES += [(f"months, {n} categories", names([f"M{i + 1} 2026" for i in range(n)])) for n in (12, 24, 48, 96)]
+NAMES += [(f"numbers, {n} categories", names([str(i + 1) for i in range(n)])) for n in (30, 60, 200)]
+NAMES += [(f"Korean words, {n} categories", names(counted(KOREAN, n), face="Malgun Gothic")) for n in (4, 8, 12)]
+NAMES += [("Korean without spaces, 8 categories", names([KOREAN.replace(" ", "")] * 8, face="Malgun Gothic")),
+          ("words joined by hyphens, 8 categories", names(["north-south-east-west"] * 8))]
+NAMES += [(f"bars, seven words, {n} categories", names(counted(SENTENCE, n), bar=True)) for n in (4, 10, 30)]
+NAMES += [("bars, two sentences, 4 categories", names([SENTENCE + " and " + SENTENCE + " and " + SENTENCE] * 4, bar=True)),
+          ("bars, numbers, 60 categories", names([str(i + 1) for i in range(60)], bar=True))]
+deck("names", NAMES)
+
+
+def stating(part, old, new):
+    """The chart part with `old`, which it states once, written as `new`."""
+    assert part.count(old.encode()) == 1, old
+    return part.replace(old.encode(), new.encode())
+
+
+def skipping(texts, k):
+    return stating(names(texts), "<c:noMultiLvlLbl", f'<c:tickLblSkip val="{k}"/><c:noMultiLvlLbl')
+
+
+# How far names turn and which are left out, by the slot and the size; the lines of the names up a side.
+GREEK = ["Alpha", "Beta", "Gamma", "Delta"]
+TURNS = [(f"one long word, {n} categories", names([ONE_WORD] * n)) for n in (32, 34, 36, 38, 40, 44, 60)]
+TURNS += [(f"one long word, {n} categories, 20 pt", names([ONE_WORD] * n, 20)) for n in (3, 4, 6, 8, 10, 14, 17, 20, 30)]
+TURNS += [(f"four short words, {size} pt, {w} by {h}", names(GREEK, size), (w, h))
+          for size, w, h in ((20, 300, 247), (20, 250, 247), (20, 200, 247), (20, 160, 247), (20, 250, 400), (10, 160, 247), (10, 130, 247))]
+TURNS += [(f"one long word, 10 categories, 648 by {h}", names([ONE_WORD] * 10), (648, h)) for h in (200, 140, 100)]
+TURNS += [(f"seven words, {n} categories, 648 by {h}", names(counted(SENTENCE, n)), (648, h)) for n, h in ((10, 140), (10, 100), (20, 200), (20, 140))]
+TURNS += [(f"one long word, 20 categories, tickLblSkip {k}",
+           skipping([ONE_WORD] * 20, k)) for k in (1, 2, 4)]
+TURNS += [(f"seven words, 20 categories, tickLblSkip {k}",
+           skipping(counted(SENTENCE, 20), k)) for k in (1, 2)]
+TURNS += [("numbers, 200 categories, tickLblSkip 1",
+           skipping([str(i + 1) for i in range(200)], 1))]
+TURNS += [(f"one long word, {n} categories, rot 0", names([ONE_WORD] * n, body=LEVEL)) for n in (8, 20, 30)]
+TURNS += [(f"months, {n} categories, rot -5400000", names([f"M{i + 1} 2026" for i in range(n)], body=UP)) for n in (12, 60)]
+TURNS += [(f"months, {n} categories, rot -2700000", names([f"M{i + 1} 2026" for i in range(n)], body=STEEP_TURN)) for n in (30, 60, 96)]
+TURNS += [(f"months, {n} categories, rot 2700000", names([f"M{i + 1} 2026" for i in range(n)], body='<a:bodyPr rot="2700000" vert="horz"/>')) for n in (12, 60)]
+TURNS += [(f"bars, {k} words, 4 categories", names([" ".join(["Sentence"] * k)] * 4, bar=True)) for k in (4, 5, 6, 7, 8, 9, 16)]
+TURNS += [(f"bars, {k} words, 4 categories, 300 wide", names([" ".join(["Sentence"] * k)] * 4, bar=True), (300, 333)) for k in (2, 3, 4, 6)]
+TURNS += [("bars, one long word, 4 categories, 200 wide", names([ONE_WORD * 2] * 4, bar=True), (200, 333)),
+          ("bars, two sentences, 30 categories", names([SENTENCE + " and " + SENTENCE + " and " + SENTENCE] * 30, bar=True))]
+TURNS += [(f"over the plot, {what}", stating(names(texts), '<c:orientation val="minMax"/><c:max', '<c:orientation val="maxMin"/><c:max'))
+          for what, texts in (("seven words, 10 categories", counted(SENTENCE, 10)), ("one long word, 10 categories", [ONE_WORD] * 10), ("months, 48 categories", [f"M{i + 1} 2026" for i in range(48)]))]
+TURNS += [(f"one long word, 7 categories, {w} by 333", names([ONE_WORD] * 7), (w, 333)) for w in (588, 594, 600, 606, 612, 620)]
+TURNS += [(f"three words, 17 categories, {w} by 333", names(counted(WORDS, 17)), (w, 333)) for w in (640, 652, 664)]
+deck("turns", TURNS)
+
+
+# The most room names take of a low or a narrow chart, and what becomes of longer ones: broken within a
+# word, ended by an ellipsis or drawn level.
+def on_ticks(texts):
+    return stating(names(texts), '<c:crossBetween val="between"/>', '<c:crossBetween val="midCat"/>')
+
+
+def titled_space(texts, chart=False, axis=False):
+    part = names(texts)
+    if chart:
+        part = stating(part, '<c:autoTitleDeleted val="1"/>', title("Title", "404040", 1800, "0") + '<c:autoTitleDeleted val="0"/>')
+    if axis:
+        part = stating(part, '<c:axPos val="b"/>', '<c:axPos val="b"/>' + title("Axis", "404040", 1000, "0"))
+    return part
+
+
+LOW = [(f"one long word, 10 categories, 648 by {h}", names([ONE_WORD] * 10), (648, h)) for h in (90, 110, 120, 130, 146, 152, 160, 170, 180)]
+LOW += [(f"one long word, 40 categories, 648 by {h}", names([ONE_WORD] * 40), (648, h)) for h in (80, 100, 120, 140, 160, 180)]
+LOW += [(f"one long word, 10 categories, 20 pt, 648 by {h}", names([ONE_WORD] * 10, 20), (648, h)) for h in (160, 200, 240, 280, 310)]
+LOW += [(f"one long word, 20 categories, 20 pt, 648 by {h}", names([ONE_WORD] * 20, 20), (648, h)) for h in (200, 250, 300)]
+LOW += [("one long word, 10 categories, titled, 648 by 180", titled_space([ONE_WORD] * 10, chart=True), (648, 180)),
+        ("one long word, 10 categories, axis titled, 648 by 180", titled_space([ONE_WORD] * 10, axis=True), (648, 180))]
+LOW += [(f"seven words, 20 categories, 648 by {h}", names(counted(SENTENCE, 20)), (648, h)) for h in (100, 120, 150, 160, 170, 180, 220)]
+LOW += [(f"{k} words, {n} categories, 648 by {h}", names([" ".join(["Sentence"] * k)] * n), (648, h))
+        for k, n, h in ((40, 4, 333), (40, 4, 200), (40, 4, 140), (80, 4, 333), (16, 10, 333), (16, 10, 200), (16, 10, 140))]
+LOW += [(f"one long word, 30 categories, rot 0, {w} by 333", names([ONE_WORD] * 30, body=LEVEL), (w, 333)) for w in (652, 660, 667, 675, 682)]
+LOW += [(f"one long word, 8 categories, rot 0, {w} by 333", names([ONE_WORD] * 8, body=LEVEL), (w, 333)) for w in (680, 685, 693)]
+LOW += [(f"bars, one long word, 4 categories, {w} by 333", names([ONE_WORD * 2] * 4, bar=True), (w, 333)) for w in (160, 180, 220, 240, 260, 300)]
+LOW += [("bars, one long word, 4 categories, 20 pt, 300 by 333", names([ONE_WORD * 2] * 4, 20, bar=True), (300, 333))]
+LOW += [(f"bars, 16 words, {n} categories, 300 by 333", names([" ".join(["Sentence"] * 16)] * n, bar=True), (300, 333)) for n in (6, 10, 16)]
+LOW += [("one long word, 10 categories, rot -5400000, 648 by 140", names([ONE_WORD] * 10, body=UP), (648, 140))]
+LOW += [("one long word, 8 categories, on the ticks", on_ticks([ONE_WORD] * 8)), ("three words, 10 categories, on the ticks", on_ticks(counted(WORDS, 10))),
+        ("one long word, 20 categories, on the ticks", on_ticks([ONE_WORD] * 20)), ("three words, 4 categories, on the ticks", on_ticks(counted(WORDS, 4)))]
+deck("low", LOW)
+
+# What the rooms of names are taken from: the frame less the legend, the titles and the other axes.
+def legend(side):
+    return (f'<c:legend><c:legendPos val="{side}"/><c:overlay val="0"/>' + txpr("404040") + '</c:legend>')
+
+
+def around(texts, old=None, new=None, **look):
+    return stating(names(texts, **look), old, new) if old else names(texts, **look)
+
+
+PLOT_ONLY = '<c:plotVisOnly val="1"/>'
+LONG_WORDS, LONG_BARS = [ONE_WORD] * 10, [ONE_WORD * 2] * 4
+
+
+def manual(target, x, y, w, h):
+    return (f'<c:layout><c:manualLayout><c:layoutTarget val="{target}"/><c:xMode val="edge"/><c:yMode val="edge"/>'
+            f'<c:x val="{x}"/><c:y val="{y}"/><c:w val="{w}"/><c:h val="{h}"/></c:manualLayout></c:layout>')
+
+
+REGION = [(f"one long word, 10 categories, a legend at {side}, 648 by {h}", around(LONG_WORDS, PLOT_ONLY, legend(side) + PLOT_ONLY), (648, h))
+          for side, h in (("r", 333), ("l", 333), ("r", 180), ("t", 180), ("b", 180))]
+REGION += [("one long word, 10 categories, the value axis titled", around(LONG_WORDS, '<c:axPos val="l"/>', '<c:axPos val="l"/>' + title("Values", "404040"))),
+           ("one long word, 10 categories, value labels of five digits", around(LONG_WORDS, '<c:numFmt formatCode="General"', '<c:numFmt formatCode="0.0000"')),
+           ("one long word, 10 categories, no value axis", around(LONG_WORDS, '<c:delete val="0"/><c:axPos val="l"/>', '<c:delete val="1"/><c:axPos val="l"/>'))]
+REGION += [(f"bars, one long word, 4 categories, a legend at {side}, 300 by 333", around(LONG_BARS, PLOT_ONLY, legend(side) + PLOT_ONLY, bar=True), (300, 333))
+           for side in ("r", "l")]
+REGION += [("bars, one long word, 4 categories, the category axis titled, 300 by 333",
+            around(LONG_BARS, '<c:axPos val="l"/>', '<c:axPos val="l"/>' + title("Names", "404040"), bar=True), (300, 333))]
+REGION += [(f"{what}, 10 categories, {target} layout {w} wide", around(texts, "<c:layout/>", manual(target, x, 0.1, w, 0.6)))
+           for what, texts in (("one long word", LONG_WORDS), ("three words", counted(WORDS, 10)))
+           for target, x, w in (("inner", 0.3, 0.6), ("outer", 0.3, 0.6), ("inner", 0.05, 0.9))]
+REGION += [(f"{what}, lblOffset {o}, 648 by {h}", around(texts, '<c:lblOffset val="100"/>', f'<c:lblOffset val="{o}"/>'), (648, h))
+           for what, texts, o, h in (("one long word, 10 categories", LONG_WORDS, 500, 180), ("one long word, 10 categories", LONG_WORDS, 500, 333),
+                                     ("three words, 10 categories", counted(WORDS, 10), 500, 333))]
+REGION += [(f"three words, 10 categories, lblAlgn {a}", around(counted(WORDS, 10), '<c:lblAlgn val="ctr"/>', f'<c:lblAlgn val="{a}"/>')) for a in ("l", "r")]
+REGION += [(f"one long word, 10 categories, lblAlgn {a}", around(LONG_WORDS, '<c:lblAlgn val="ctr"/>', f'<c:lblAlgn val="{a}"/>')) for a in ("l", "r")]
+REGION += [(f"bars, 9 words, 4 categories, lblAlgn {a}, 300 by 333",
+            around([" ".join(["Sentence"] * 5)] * 4, '<c:lblAlgn val="ctr"/>', f'<c:lblAlgn val="{a}"/>', bar=True), (300, 333)) for a in ("l", "r")]
+REGION += [(f"over the plot, {what}, 648 by {h}", around(texts, '<c:orientation val="minMax"/><c:max', '<c:orientation val="maxMin"/><c:max'), (648, h))
+           for what, texts, h in (("one long word, 10 categories", LONG_WORDS, 140),)]
+REGION += [("one long word, 10 categories, turned over", around(LONG_WORDS, '<c:axId val="1"/><c:scaling><c:orientation val="minMax"/>', '<c:axId val="1"/><c:scaling><c:orientation val="maxMin"/>')),
+           ("one long word, 60 categories, turned over", around([ONE_WORD] * 60, '<c:axId val="1"/><c:scaling><c:orientation val="minMax"/>', '<c:axId val="1"/><c:scaling><c:orientation val="maxMin"/>'))]
+deck("region", REGION)
+
+# Turns stated on the other axis and on the other texts of a chart, and the value PowerPoint writes for an
+# automatic one.
+AUTO_TURN = "-60000000"
+
+
+def turned(which, turn, texts=None, bar=False):
+    """Columns or bars whose axis `which` states `turn` in its text."""
+    part = names(texts or list("ABCD"), bar=bar).decode()
+    at = part.index("<c:catAx>" if which == "cat" else "<c:valAx>")
+    head, tail = part[:at], part[at:]
+    return (head + tail.replace("<a:bodyPr/>", f'<a:bodyPr rot="{turn}" vert="horz"/>', 1)).encode()
+
+
+def finer(part, unit, code=None):
+    part = stating(part, '<c:majorUnit val="10"/>', f'<c:majorUnit val="{unit}"/>')
+    return stating(part, '<c:numFmt formatCode="General"', f'<c:numFmt formatCode="{code}"') if code else part
+
+
+def data_labels(turn):
+    text = txpr("0000FF").replace("<a:bodyPr/>", f'<a:bodyPr rot="{turn}" vert="horz"/>')
+    flags = "".join(f'<c:{k} val="{int(k == "showVal")}"/>' for k in ("showLegendKey", "showVal", "showCatName", "showSerName", "showPercent", "showBubbleSize"))
+    return stating(names(list("ABCD")), "<c:gapWidth", f"<c:dLbls>{text}{flags}</c:dLbls><c:gapWidth")
+
+
+def units(turn):
+    text = txpr("0000FF").replace("<a:bodyPr/>", f'<a:bodyPr rot="{turn}" vert="horz"/>')
+    return stating(names(list("ABCD")), '<c:majorUnit val="10"/>',
+                   f'<c:majorUnit val="10"/><c:dispUnits><c:builtInUnit val="hundreds"/><c:dispUnitsLbl>{text}</c:dispUnitsLbl></c:dispUnits>')
+
+
+def axis_named(pos, turn):
+    return stating(names(list("ABCD")), f'<c:axPos val="{pos}"/>', f'<c:axPos val="{pos}"/>' + title("The title", "0000FF", 1000, turn))
+
+
+STATED = [(f"values up the side, rot {t}", turned("val", t)) for t in ("-5400000", "-2700000", "2700000", "5400000", AUTO_TURN)]
+STATED += [(f"values along the foot, rot {t}", turned("val", t, bar=True)) for t in ("-5400000", "-2700000", "2700000", "5400000", AUTO_TURN)]
+STATED += [(f"values along the foot by {u}, {c}, rot {t}", finer(turned("val", t, bar=True), u, c))
+           for u, c, t in ((2, "0.0000", AUTO_TURN), (1, "0.0000", AUTO_TURN), (0.5, "0.0000", AUTO_TURN), (1, "0.0000", "0"), (0.5, "0.0000", "0"), (1, "0.0000", "-5400000"), (1, "0.0000", "-2700000"))]
+STATED += [(f"values up the side by {u}, rot {t}", finer(turned("val", t), u)) for u, t in ((1, AUTO_TURN), (1, "0"), (0.5, AUTO_TURN))]
+STATED += [(f"names of bars, rot {t}", turned("cat", t, counted(WORDS, 4), bar=True)) for t in ("-5400000", "-2700000", "2700000", AUTO_TURN)]
+STATED += [(f"30 names of bars, rot {t}", turned("cat", t, counted(WORDS, 30), bar=True)) for t in ("-5400000", "-2700000", "0")]
+STATED += [(f"data labels, rot {t}", data_labels(t)) for t in ("-5400000", AUTO_TURN)]
+STATED += [(f"display units, rot {t}", units(t)) for t in ("-5400000", AUTO_TURN)]
+STATED += [(f"the title of the axis at {p}, rot {t}", axis_named(p, t)) for p in ("l", "b") for t in ("-5400000", AUTO_TURN, "0")]
+deck("stated-turns", STATED)
+
+# The names of a date axis that states no major unit: which dates are named, by their number and their width.
+def month_starts(count):
+    """The serials of the first days of `count` months from January 2023."""
+    first = date(1899, 12, 30)
+    return [(date(2023 + k // 12, k % 12 + 1, 1) - first).days for k in range(count)]
+
+
+def dates(serials, base, code, stated="", body="<a:bodyPr/>", size=10):
+    part = names([str(v) for v in serials], size, body).decode()
+    part = part.replace("<c:strRef><c:f>Sheet1!$A", "<c:numRef><c:f>Sheet1!$A").replace(
+        "<c:strCache>", f"<c:numCache><c:formatCode>{code}</c:formatCode>").replace("</c:strCache></c:strRef></c:cat>", "</c:numCache></c:numRef></c:cat>")
+    head, axis = part.split("<c:catAx>")
+    axis, tail = axis.split("</c:catAx>")
+    axis = axis.replace('<c:majorTickMark', f'<c:numFmt formatCode="{code}" sourceLinked="0"/><c:majorTickMark', 1)
+    axis = axis[:axis.index('<c:lblAlgn')] + f'<c:lblOffset val="100"/><c:baseTimeUnit val="{base}"/>{stated}'
+    return (head + "<c:dateAx>" + axis + "</c:dateAx>" + tail).encode()
+
+
+DAY = "m/d/yyyy"
+DATES = [(f"{n} days", dates(range(44927, 44927 + n), "days", DAY)) for n in (5, 10, 12, 14, 20, 31, 45, 60, 90, 120, 180, 365, 730, 1500)]
+DATES += [(f"{n} days, 300 wide", dates(range(44927, 44927 + n), "days", DAY), (300, 333)) for n in (5, 14, 31, 90, 365)]
+DATES += [(f"{n} days, d", dates(range(44927, 44927 + n), "days", "d")) for n in (31, 60, 90)]
+DATES += [(f"{n} months, mmm-yy", dates(month_starts(n), "months", "mmm-yy")) for n in (12, 18, 24, 36, 48, 60, 120, 240)]
+DATES += [(f"{n} years, yyyy", dates([month_starts(12 * n)[12 * k] for k in range(n)], "years", "yyyy")) for n in (10, 25, 40, 77)]
+DATES += [("60 days, majorUnit 1", dates(range(44927, 44987), "days", DAY, '<c:majorUnit val="1"/><c:majorTimeUnit val="days"/>')),
+          ("60 days, majorUnit 7", dates(range(44927, 44987), "days", DAY, '<c:majorUnit val="7"/><c:majorTimeUnit val="days"/>')),
+          ("365 days, majorUnit 1 month", dates(range(44927, 45292), "days", DAY, '<c:majorUnit val="1"/><c:majorTimeUnit val="months"/>')),
+          ("60 days, rot 0", dates(range(44927, 44987), "days", DAY, body=LEVEL)), ("365 days, rot 0", dates(range(44927, 45292), "days", DAY, body=LEVEL)),
+          ("60 days, rot -5400000", dates(range(44927, 44987), "days", DAY, body=UP)), ("60 days, rot -2700000", dates(range(44927, 44987), "days", DAY, body=STEEP_TURN)),
+          ("365 days, rot -5400000", dates(range(44927, 45292), "days", DAY, body=UP)), ("60 days, 18 pt", dates(range(44927, 44987), "days", DAY, size=18))]
+deck("date-names", DATES)
+
+# Where a date axis goes from one unit and one turn to the next: a day or a month more a slide.
+STEPS = [(f"{n} days", dates(range(44927, 44927 + n), "days", DAY)) for n in (*range(13, 52), *range(76, 96, 2), 130, 150, 160, 170, 190, 210, 240, 270, 300, 330)]
+STEPS += [(f"{n} days, 300 wide", dates(range(44927, 44927 + n), "days", DAY), (300, 333)) for n in (*range(6, 24), 60, 70, 80, 120, 180, 240, 300, 330)]
+STEPS += [(f"{n} months, mmm-yy", dates(month_starts(n), "months", "mmm-yy")) for n in (*range(17, 34), 42, 45, 54)]
+STEPS += [(f"{n} days, 14 pt", dates(range(44927, 44927 + n), "days", DAY, size=14)) for n in range(8, 32)]
+STEPS += [(f"{n} days, d", dates(range(44927, 44927 + n), "days", "d")) for n in (40, 45, 50, 52, 54, 56, 58, 62, 66)]
+STEPS += [(f"{n} days, rot {t}", dates(range(44927, 44927 + n), "days", DAY, body=body))
+          for t, body in (("0", LEVEL), ("-2700000", STEEP_TURN), ("-5400000", UP)) for n in (40, 45, 50, 80, 100, 120, 200, 300, 500, 800, 1500, 3000)]
+deck("date-steps", STEPS)
+
+# What becomes of names of several words that are higher broken, and longer turned, than half the chart: which
+# are ended by an ellipsis and which are drawn level over one another, and how wide those run.
+CUT = [(f"{what}, 10 categories, 648 by {h}", names([text] * 10), (648, h))
+       for what, text in (("two words, the first long", ONE_WORD + " again"), ("two words, the last long", "of " + ONE_WORD)) for h in (100, 120, 140, 160, 180)]
+CUT += [(f"seven words, 20 categories, 648 by {h}", names(counted(SENTENCE, 20)), (648, h)) for h in (161, 163, 165, 167)]
+CUT += [(f"seven words, 10 categories, 18 pt, 648 by {h}", names(counted(SENTENCE, 10), 18), (648, h)) for h in (333, 300, 260, 220, 180)]
+CUT += [(f"{k} words, 10 categories, 648 by {h}", names([" ".join(["Sentence"] * k)] * 10), (648, h))
+        for k, hs in ((16, (380, 410, 420)), (8, (180, 200, 215, 225)), (4, (90, 100, 110, 118, 124)), (3, (90, 94, 98)), (2, (60, 68, 74))) for h in hs]
+CUT += [(f"40 words, {n} categories, 648 by 200", names([" ".join(["Sentence"] * 40)] * n), (648, 200)) for n in (2, 3, 5, 6, 8, 12)]
+deck("cut", CUT)
+
+# How short a leaning name of several words is cut before the names are drawn level: names of two to seven
+# words none of which is long, names with one long word among several, and more or fewer names.
+KEPT = [(f"{what}, 20 categories, 648 by {h}", names([text] * 20), (648, h))
+        for what, text in (("two short words", "Category number"), ("three short words", "Category number one"),
+                           ("four short words", "Category number one here")) for h in (76, 90, 104)]
+KEPT += [(f"{what}, 10 categories, 648 by {h}", names([text] * 10), (648, h))
+         for what, text in (("seven words, the first long", ONE_WORD + " of the whole of the one"),
+                            ("seven words, the last long", "the whole of the one of " + ONE_WORD),
+                            ("three words, the middle long", "of " + ONE_WORD + " again")) for h in (110, 150, 190)]
+KEPT += [(f"seven words, {n} categories, 648 by {h}", names(counted(SENTENCE, n), 10), (648, h)) for n in (17, 30, 40, 60) for h in (140, 200)]
+deck("kept", KEPT)
+
+# The names of the innermost level of an axis of two levels, wider than their slots.
+def grouped(texts, flat=False, size=10):
+    """`names` over a level of two groups, in rows of its own or, `flat`, on the names' own axis."""
+    part, count, half = names(texts, size).decode(), len(texts), (len(texts) + 1) // 2
+    leaves = part[part.index("<c:pt idx"):part.index("</c:strCache>")]
+    outer = "".join(f'<c:pt idx="{i}"><c:v>{t}</c:v></c:pt>' for i, t in ((0, "First"), (half, "Second")))
+    head, tail = part[:part.index("<c:strRef>")], part[part.index("</c:strRef>") + len("</c:strRef>"):]
+    part = (head + f'<c:multiLvlStrRef><c:f>Sheet1!$A$2:$B${count + 1}</c:f><c:multiLvlStrCache><c:ptCount val="{count}"/>'
+            f'<c:lvl>{leaves}</c:lvl><c:lvl>{outer}</c:lvl></c:multiLvlStrCache></c:multiLvlStrRef>' + tail)
+    return part.replace('<c:noMultiLvlLbl val="0"/>', f'<c:noMultiLvlLbl val="{int(flat)}"/>').encode()
+
+
+GROUPED = [(f"{what}, {n} categories in two groups{', flattened' if flat else ''}", grouped(texts, flat))
+           for flat in (False, True)
+           for what, n, texts in (("three words", 8, counted(WORDS, 8)), ("three words", 16, counted(WORDS, 16)), ("three words", 30, counted(WORDS, 30)),
+                                  ("one long word", 6, [ONE_WORD] * 6), ("one long word", 10, [ONE_WORD] * 10), ("one long word", 40, [ONE_WORD] * 40),
+                                  ("numbers", 200, [str(i + 1) for i in range(200)]))]
+deck("grouped", GROUPED)
+
+# Names of ideographs and kana, which have no spaces between their words.
+deck("han", [(f"{what}, {n} categories, {size} pt", names([text] * n, size))
+             for size in (10, 18)
+             for what, text in (("Chinese", "中华人民共和国北京市朝阳区"), ("Japanese", "東京都千代田区丸の内一丁目"), ("kana", "インターナショナルセンター"),
+                                ("Korean and a Latin word", "대한민국서울특별시Internationalization"))
+             for n in (6, 10, 20)])
 
 with open(os.path.join(OUT, "cases.json"), "w") as f:
     json.dump(CASES, f, indent=1)

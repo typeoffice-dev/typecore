@@ -146,6 +146,7 @@ pub fn draw<'a>(
         data: &data,
         env: &env,
         dates: None,
+        names: None,
     };
     let mut items = frame::chart_items(&chart, box_frame.w, box_frame.h)?;
     let sink = env.sink.into_inner();

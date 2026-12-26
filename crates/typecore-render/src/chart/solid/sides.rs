@@ -77,44 +77,78 @@ impl Walls {
         space.d - self.back_z(space)
     }
 
-    /// Where the axis up the box stands into it, at its left: at the outer edge of the wall there.
-    fn upright_z(&self, space: &Space) -> f64 {
-        if self.side_right {
-            self.back_z(space)
-        } else {
+    /// Where an axis up the box stands into it, `x` across it: at the outer edge of the side wall,
+    /// and along the back wall anywhere else.
+    fn upright_z(&self, space: &Space, x: f64) -> f64 {
+        if (x - self.side_x(space)).abs() < 1e-9 {
             self.open_z(space)
+        } else {
+            self.back_z(space)
         }
     }
 
-    /// The axis up the box.
-    pub(super) fn upright(&self, space: &Space) -> Edge {
-        let z = self.upright_z(space);
+    /// The axis up the box, `share` of the way across it, the axis along the floor starting at the
+    /// share `low`. Its names stand on the side of the page the edge is on. Inside the box it
+    /// stands as deep in it, and carries its names on the same side, as it would at that start
+    /// (`crossed` slides 2 to 4).
+    pub(super) fn upright(&self, space: &Space, share: f64, low: f64) -> Edge {
+        let x = share * space.w;
+        let end = if share > 0.0 && share < 1.0 {
+            low
+        } else {
+            share
+        };
+        let z = self.upright_z(space, end * space.w);
         Edge {
-            from: [0.0, 0.0, z],
-            to: [0.0, space.h, z],
+            from: [x, 0.0, z],
+            to: [x, space.h, z],
             stand: Stand::Upright {
-                right: self.from_behind,
+                right: self.from_behind != (end >= 1.0),
             },
         }
     }
 
-    /// The axis along the floor's open side, at the foot of the floor's slab.
-    pub(super) fn level(&self, space: &Space) -> Edge {
-        let (foot, z) = (-self.floor, self.open_z(space));
-        Edge {
-            from: [0.0, foot, z],
-            to: [space.w, foot, z],
-            stand: Stand::Foot,
+    /// The height of a plane `share` of the way up the box, that of the floor at the foot of its
+    /// slab.
+    pub(super) fn plane(&self, space: &Space, share: f64) -> f64 {
+        if share > 0.0 {
+            share * space.h
+        } else {
+            -self.floor
         }
     }
 
-    /// The axis into the depth, along the floor's side across from the side wall.
-    pub(super) fn receding(&self, space: &Space) -> Edge {
-        let (foot, x) = (-self.floor, self.open_x(space));
+    /// The axis across the box, `share` of the way up it: along the open side of the floor or of a
+    /// plane inside the box, and along the back wall at the box's top.
+    pub(super) fn level(&self, space: &Space, share: f64) -> Edge {
+        let over = share >= 1.0;
+        let y = self.plane(space, share);
+        let z = if over {
+            self.back_z(space)
+        } else {
+            self.open_z(space)
+        };
         Edge {
-            from: [x, foot, 0.0],
-            to: [x, foot, space.d],
-            stand: Stand::Foot,
+            from: [0.0, y, z],
+            to: [space.w, y, z],
+            stand: Stand::Level { over },
+        }
+    }
+
+    /// The axis into the depth, `share` of the way up the box: along the side across from the side
+    /// wall, and along the side wall at the box's top.
+    pub(super) fn receding(&self, space: &Space, share: f64) -> Edge {
+        let over = share >= 1.0;
+        let y = self.plane(space, share);
+        let x = if over {
+            self.side_x(space)
+        } else {
+            self.open_x(space)
+        };
+        Edge {
+            from: [x, y, 0.0],
+            to: [x, y, space.d],
+            stand: Stand::Level { over },
         }
     }
 }
@@ -124,8 +158,9 @@ impl Walls {
 pub(super) enum Stand {
     /// Up the box: its names on the page's left, or on its right.
     Upright { right: bool },
-    /// Along the floor: its names under the edge, or beside one that is steep on the page.
-    Foot,
+    /// Across the box or into its depth: its names under the edge, or `over` one at the box's top,
+    /// or beside one that is steep on the page.
+    Level { over: bool },
 }
 
 /// An axis along the box's edge from `from` to `to`.

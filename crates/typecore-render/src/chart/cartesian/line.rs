@@ -4,13 +4,14 @@
 use typecore_draw::{Item, Path, PathBuilder};
 
 use super::axes::{
-    across_label_y, category_axis_inside, category_labels_drawn, category_reversed, fitted_labels,
-    level_labels, sided_axis_lines, sided_value_labels, sided_value_marks,
+    category_axis_inside, category_reversed, level_labels, sided_axis_lines, sided_value_labels,
+    sided_value_marks,
 };
 use super::grid::{CategoryGrid, PlotScale, category_tick_marks_at, error_bars, plot_scale};
+use super::names::category_names;
 use super::points::{category_points, plotted_points, point_x, points_between_categories};
 use super::{Parts, category_count, category_label, forecast_categories};
-use crate::chart::common::axis::{axis_text, unstated_line_color, unstated_line_px};
+use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
@@ -23,7 +24,7 @@ use crate::chart::label_place::Host;
 use crate::chart::levels::draws_level_rows;
 use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
 use crate::chart::paint::{plain_line, polyline};
-use crate::chart::scale::{Rect, baseline_ratio, draws_nth};
+use crate::chart::scale::{Rect, baseline_ratio};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
 
@@ -119,30 +120,11 @@ fn category_furniture(
     let inside = category_axis_inside(chart, &plot.scale);
     let line_y = inside.map(|ratio| y + h - ratio * h);
     let mut out = category_grid_and_value_labels(chart, plot, plot_rect, cat_count)?;
-    if category_labels_drawn(chart.category_axis.as_ref()) {
-        let (px, pw, divisor) = point_span(chart, x, w, cat_count);
-        let skip = chart.category_axis.as_ref().and_then(|a| a.tick_label_skip);
-        let label = fitted_labels(
-            chart,
-            axis_text(chart, chart.category_axis.as_ref())?,
-            (pw / divisor.max(1.0)).abs(),
-        );
-        for c in 0..cat_count {
-            if !draws_nth(c, skip) {
-                continue;
-            }
-            let text = chart.categories.get(c).map_or("", String::as_str);
-            out.extend(label.across(
-                chart,
-                text,
-                (
-                    px + (c as f64 / divisor) * pw,
-                    (pw / divisor.max(1.0)).abs(),
-                ),
-                across_label_y(chart, &label, y, h, line_y),
-            )?);
-        }
-    }
+    let (px, pw, divisor) = point_span(chart, x, w, cat_count);
+    let slot = (pw / divisor.max(1.0)).abs();
+    out.extend(category_names(chart, (y, h), line_y, slot, |c| {
+        px + (c as f64 / divisor) * pw
+    })?);
     Ok(out)
 }
 
@@ -204,7 +186,7 @@ pub(crate) fn line_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart);
+    let dated = dated_chart(chart, chart.date_step());
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));

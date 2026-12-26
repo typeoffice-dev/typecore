@@ -7,7 +7,7 @@ use typecore_model::chart::{
 };
 
 use super::{combo_chart, groups_of, layer};
-use crate::chart::layout::SecondAxisPlace;
+use crate::chart::layout::{SecondAxisPlace, chart_layout};
 use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, runs_of, segments, series};
 
 fn of_kind<'a>(chart_type: ChartType, axis: AxisGroup) -> ChartSeries<'a> {
@@ -181,8 +181,9 @@ fn combo_of<'a>(kinds: &[(ChartType, AxisGroup, Vec<f64>)]) -> ChartData<'a> {
 
 fn drawn(chart: &ChartData<'_>) -> Vec<Item> {
     Rig::default().with_fonts(chart, |c| {
+        let layout = chart_layout(c, 1000.0, 500.0).expect("a layout");
         combo_chart(
-            c,
+            &c.with_names(layout.names.as_ref()),
             (100.0, 50.0, 800.0, 400.0),
             (1000.0, 500.0),
             SecondAxisPlace::default(),

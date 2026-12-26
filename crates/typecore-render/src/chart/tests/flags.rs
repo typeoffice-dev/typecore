@@ -405,7 +405,7 @@ fn a_date_axis_at_the_slot_cap_marks_in_linear_time() {
         ..ChartAxis::default()
     });
     let started = Instant::now();
-    let dated = dated_chart(&c).expect("a date axis");
+    let dated = dated_chart(&c, None).expect("a date axis");
     let took = started.elapsed();
     assert_eq!(dated.ticks.major.len(), slots as usize + 1);
     assert_eq!(dated.ticks.minor.as_deref().map(<[usize]>::len), Some(0));

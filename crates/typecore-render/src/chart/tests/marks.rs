@@ -10,8 +10,7 @@ use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
 use super::series_marks::run_width;
-use super::{named, shown_axis};
-use crate::chart::common::pt_px;
+use super::{MAJOR_MARK, MINOR_MARK, named, shown_axis};
 use crate::chart::radial::of_pie::of_pie_geometry;
 use crate::chart::rig::{Rig, chart_data, fills, near, runs_of, segments, sized, stroked};
 use crate::test_support::xml;
@@ -143,8 +142,7 @@ fn line_y(c: &ChartData<'_>) -> f64 {
 /// The value axis is deleted here, so every upright line is a tick mark.
 #[test]
 fn category_tick_marks_stand_on_the_ticks_and_between() {
-    let major = pt_px(3.17);
-    let minor = pt_px(2.38);
+    let (major, minor) = (MAJOR_MARK, MINOR_MARK);
     let mut chart = four_columns();
     chart.bar_direction = Some(BarDirection::Col);
     chart.value_axis = Some(ChartAxis {
@@ -393,12 +391,12 @@ fn an_unstated_major_tick_mark_crosses_the_axis() {
             .iter()
             .filter(|l| l.1 == l.3)
             .map(|l| l.2 - l.0)
-            .filter(|len| near(*len, 8.46, 0.02) || near(*len, 4.23, 0.01))
+            .filter(|len| near(*len, 2.0 * MAJOR_MARK, 0.02) || near(*len, MAJOR_MARK, 0.01))
             .collect()
     };
     let crossing = spans(&c);
     assert!(
-        !crossing.is_empty() && crossing.iter().all(|l| near(*l, 8.46, 0.02)),
+        !crossing.is_empty() && crossing.iter().all(|l| near(*l, 2.0 * MAJOR_MARK, 0.02)),
         "{crossing:?}"
     );
     if let Some(axis) = c.value_axis.as_mut() {
@@ -406,7 +404,7 @@ fn an_unstated_major_tick_mark_crosses_the_axis() {
     }
     let outside = spans(&c);
     assert!(
-        !outside.is_empty() && outside.iter().all(|l| near(*l, 4.23, 0.01)),
+        !outside.is_empty() && outside.iter().all(|l| near(*l, MAJOR_MARK, 0.01)),
         "{outside:?}"
     );
 }

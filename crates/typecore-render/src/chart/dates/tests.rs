@@ -49,7 +49,7 @@ fn serials_read_on_both_systems() {
 fn a_chart_stating_no_system_reads_1904() {
     let mut c = chart(Some(TimeUnit::Years), "yyyy", &[(2018, 3, 1)]);
     c.date_1904 = None;
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories, vec!["2022".to_owned()]);
 }
 
@@ -60,7 +60,7 @@ fn days_lay_out_one_slot_per_day() {
         "m-d",
         &[(2024, 1, 1), (2024, 1, 2), (2024, 1, 5), (2024, 1, 20)],
     );
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories.len(), 20);
     assert_eq!(
         (0..4).map(|i| dated.slot(i)).collect::<Vec<_>>(),
@@ -81,7 +81,7 @@ fn months_share_a_slot_and_label_every_major_step() {
         axis.major_unit = Some(2.0);
         axis.major_time_unit = Some(TimeUnit::Months);
     }
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories.len(), 11);
     assert_eq!(
         (0..4).map(|i| dated.slot(i)).collect::<Vec<_>>(),
@@ -100,7 +100,7 @@ fn years_leave_empty_years_as_slots() {
         "yyyy",
         &[(2018, 3, 1), (2019, 7, 1), (2021, 1, 1)],
     );
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories, ["2018", "2019", "2020", "2021"]);
     assert_eq!(dated.slot(2), 3);
 }
@@ -109,10 +109,10 @@ fn years_leave_empty_years_as_slots() {
 fn a_category_axis_or_text_categories_lay_out_nothing() {
     let mut c = chart(Some(TimeUnit::Days), "d", &[(2024, 1, 1)]);
     c.categories = vec!["Q1".into()];
-    assert!(dated_chart(&c).is_none());
+    assert!(dated_chart(&c, None).is_none());
     let mut c = chart(Some(TimeUnit::Days), "d", &[(2024, 1, 1)]);
     c.category_axis.as_mut().unwrap().kind = AxisKind::Category;
-    assert!(dated_chart(&c).is_none());
+    assert!(dated_chart(&c, None).is_none());
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn a_hostile_major_unit_stays_bounded() {
             axis.major_unit = Some(1e300);
             axis.major_time_unit = Some(unit);
         }
-        let dated = dated_chart(&c).unwrap();
+        let dated = dated_chart(&c, None).unwrap();
         assert_eq!(dated.chart.categories.len(), 9);
         assert_eq!(dated.chart.categories[0], "1");
         assert!(dated.chart.categories[1..].iter().all(String::is_empty));
@@ -134,9 +134,9 @@ fn a_hostile_major_unit_stays_bounded() {
 fn serials_far_apart_lay_out_nothing() {
     let mut c = chart(Some(TimeUnit::Days), "d", &[(2024, 1, 1)]);
     c.categories = vec!["1".into(), "9000000".into()];
-    assert!(dated_chart(&c).is_none());
+    assert!(dated_chart(&c, None).is_none());
     c.categories = vec!["1e300".into()];
-    assert!(dated_chart(&c).is_none());
+    assert!(dated_chart(&c, None).is_none());
 }
 
 #[test]
@@ -160,10 +160,10 @@ fn date_codes_format() {
 fn an_overlong_format_code_is_not_copied_into_every_label() {
     let long = format!("d{}", "0".repeat(100_000));
     let c = chart(Some(TimeUnit::Days), &long, &[(2024, 1, 1), (2024, 1, 9)]);
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories[0], "1/1/2024");
     let fits = format!("d{}", "0".repeat(MAX_FORMAT_CHARS - 1));
     let c = chart(Some(TimeUnit::Days), &fits, &[(2024, 1, 1), (2024, 1, 9)]);
-    let dated = dated_chart(&c).unwrap();
+    let dated = dated_chart(&c, None).unwrap();
     assert_eq!(dated.chart.categories[0].len(), MAX_FORMAT_CHARS);
 }

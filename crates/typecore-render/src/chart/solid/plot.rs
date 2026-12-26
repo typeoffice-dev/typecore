@@ -3,20 +3,21 @@
 //! fitted into the plot with.
 
 use typecore_draw::Item;
-use typecore_model::chart::{
-    AxisCrosses, BarDirection, ChartGrouping, ChartType, TickLabelPosition,
-};
+use typecore_model::chart::{BarDirection, ChartGrouping, ChartType, TickLabelPosition};
 
-use super::axes;
+use super::axes::{self, Place};
+use super::crossing::Crossings;
 use super::lean::Lean;
-use super::sides::Walls;
+use super::lines::{self, axes_of};
+use super::sides::{Edge, Walls};
 use super::space::{Space, View};
 use super::walls;
+use crate::chart::cartesian::axes::category_reversed;
 use crate::chart::cartesian::category_count;
 use crate::chart::cartesian::grid::{CategorySlots, PlotScale, plot_scale};
 use crate::chart::cartesian::points::points_between_categories;
 use crate::chart::context::Chart;
-use crate::chart::scale::{AxisScale, Rect, baseline_ratio};
+use crate::chart::scale::{Rect, tick_label_position};
 use crate::error::RenderError;
 
 #[cfg(test)]
@@ -25,10 +26,6 @@ mod tests;
 /// `c:gapWidth` and `c:gapDepth` where the chart states none, percent.
 const GAP_WIDTH: f64 = 150.0;
 const GAP_DEPTH: f64 = 150.0;
-
-/// What of its axes a 3D chart is drawn without: the axes stand along the box's near edges whatever
-/// they state.
-pub(super) const PLAIN_AXES: &str = "where a 3D chart's axes cross, their reversed order or their labels' side, drawn as if left out";
 
 /// A 3D chart's box laid out in a plot.
 pub(super) struct Plot3d {
@@ -42,12 +39,14 @@ pub(super) struct Plot3d {
     /// their categories' slots or, under `c:crossBetween` `midCat`, on the ticks, the first on the
     /// box's left and the last on its right (`rooms` slides 52, 55 and 57, a box of the depth it
     /// has under `between`).
-    pub points: CategorySlots,
+    points: CategorySlots,
     /// The points stand on the ticks, and their names with them.
     pub points_on_ticks: bool,
     pub layout: Layout,
     pub walls: Walls,
     pub space: Space,
+    /// Where the axes cross one another.
+    pub crossings: Crossings,
     /// A surface chart stated as a flat one (`c:surfaceChart`): contours seen from above.
     contour: bool,
 }
@@ -63,38 +62,6 @@ fn in_rows(chart: &Chart<'_, '_>) -> bool {
             Some(ChartGrouping::Stacked | ChartGrouping::PercentStacked)
         ),
     }
-}
-
-/// Whether the axes of `chart`, its values along `scale`, state nothing but what is drawn of them. An
-/// axis that is not drawn (`c:delete`) counts for its order alone.
-fn axes_are_plain(chart: &Chart<'_, '_>, scale: &AxisScale) -> bool {
-    let axes = [
-        chart.category_axis.as_ref(),
-        chart.value_axis.as_ref(),
-        chart.series_axis.as_ref(),
-    ];
-    if axes
-        .iter()
-        .flatten()
-        .any(|axis| axis.reverse_order == Some(true))
-    {
-        return false;
-    }
-    let [category, value, series] = axes.map(|axis| axis.filter(|axis| axis.delete != Some(true)));
-    // The values' axis crosses the categories before the first, the others the values at their least.
-    let value_first = value.is_none_or(|axis| {
-        axis.crosses_at
-            .map_or(axis.crosses != Some(AxisCrosses::Max), |at| at <= 1.0)
-    });
-    let at_least = [category, series]
-        .into_iter()
-        .flatten()
-        .all(|axis| baseline_ratio(scale, Some(axis)) < 1e-3);
-    let low = [category, value, series]
-        .into_iter()
-        .flatten()
-        .all(|axis| axis.tick_label_position != Some(TickLabelPosition::High));
-    value_first && at_least && low
 }
 
 impl Plot3d {
@@ -116,14 +83,12 @@ impl Plot3d {
         let Some(scale) = plot_scale(chart, cat_count, along_values, horizontal)? else {
             return Ok(None);
         };
-        if !axes_are_plain(chart, &scale.scale) {
-            chart.env.note(PLAIN_AXES);
-        }
         let layout = Layout::of(chart, &view, along_categories, cat_count, rows);
         let walls = Walls::of(chart, &view, h);
         let size = (w, h, layout.depth);
         let space = Space::fit(&view, plot, size, walls.bounds(size));
         Ok(Some(Self {
+            crossings: Crossings::of(chart, &scale.scale, horizontal),
             horizontal,
             along_values,
             cat_count,
@@ -141,11 +106,66 @@ impl Plot3d {
     /// The axis up the box. That of contours, looked at along its length, keeps its marks and its
     /// names on the left as one standing on the page does, and the plot reaches down to the axis
     /// along the foot (`kinds` slides 11 to 13).
-    pub(super) fn upright(&self) -> Lean {
-        if self.contour {
-            Lean::of(&self.space, self.walls.upright(&self.space))
+    pub(super) fn upright(&self) -> Place {
+        let at = self.crossings.upright;
+        let leaning = |share: f64| {
+            let edge = self.walls.upright(&self.space, share, at.low);
+            let lean = if self.contour {
+                Lean::of(&self.space, edge)
+            } else {
+                Lean::up(&self.space, &self.walls, edge)
+            };
+            (edge, lean)
+        };
+        Place {
+            line: leaning(at.line),
+            names: leaning(at.names),
+        }
+    }
+
+    /// The axis across the box; `None` along the floor of a box seen from below.
+    pub(super) fn level(&self) -> Option<Place> {
+        let at = self.crossings.level;
+        self.seen([at.line, at.names], |share| {
+            self.walls.level(&self.space, share)
+        })
+    }
+
+    /// The axis into the depth; `None` along the floor of a box seen from below.
+    pub(super) fn receding(&self) -> Option<Place> {
+        let at = self.crossings.receding;
+        self.seen([at.line, at.names], |share| {
+            self.walls.receding(&self.space, share)
+        })
+    }
+
+    /// An axis whose line and names stand at the shares `at` up the box, along the edges `edge`
+    /// gives.
+    fn seen(&self, at: [f64; 2], edge: impl Fn(f64) -> Edge) -> Option<Place> {
+        if at.contains(&0.0) && !self.space.seen_from_above() {
+            return None;
+        }
+        let [line, names] = at.map(|share| {
+            let edge = edge(share);
+            (edge, Lean::of(&self.space, edge))
+        });
+        Some(Place { line, names })
+    }
+
+    /// Whether the axis into the depth draws a line of its own: one of rows that crosses the values
+    /// off the floor and off the plane the categories' axis outlines.
+    pub(super) fn own_receding_line(&self) -> bool {
+        let line = self.crossings.receding.line;
+        self.layout.rows && line > 0.0 && (line - self.crossings.level.line).abs() > 1e-9
+    }
+
+    /// Where the points of category `c` stand across the box, from its left.
+    pub(super) fn point_across(&self, c: usize) -> f64 {
+        let middle = self.points.middle(c);
+        if self.layout.categories_turned {
+            self.space.w - middle
         } else {
-            Lean::up(&self.space, &self.walls)
+            middle
         }
     }
 
@@ -158,26 +178,22 @@ impl Plot3d {
     /// axis lines.
     pub(super) fn behind(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
         let mut out = walls::walls(chart, &self.space, &self.walls)?;
-        out.extend(axes::gridlines(
+        out.extend(lines::gridlines(
             chart,
             &self.space,
             &self.walls,
             &self.scale.scale,
             self.horizontal,
         )?);
-        out.extend(axes::axis_lines(
-            chart,
-            &self.space,
-            &self.walls,
-            self.horizontal,
-        )?);
+        out.extend(lines::behind(chart, self)?);
         Ok(out)
     }
 
-    /// What stands over the series: the axes' marks and labels, and the series axis of a box
-    /// of rows.
+    /// What stands over the series: the open sides of the planes inside the box, the axes' marks
+    /// and labels, and the series axis of a box of rows.
     pub(super) fn over(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
-        let mut out = axes::axes(chart, self)?;
+        let mut out = lines::over(chart, self)?;
+        out.extend(axes::axes(chart, self)?);
         if self.layout.rows {
             let names: Vec<String> = chart
                 .series
@@ -193,11 +209,17 @@ impl Plot3d {
 /// How the axes of a 3D chart's box lean on the page.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Leans {
-    /// The axis up the box, the one along its floor's open side and the one into its depth, along
-    /// which only series in rows are named.
+    /// The axis up the box, the one across it and the one into its depth, along which only series
+    /// in rows are named: each as the edge its names stand at leans.
     pub upright: Lean,
     pub level: Lean,
     pub receding: Option<Lean>,
+    /// The names of the axis up the box stand over the box, beside an axis seen from behind.
+    pub upright_over_box: bool,
+    /// The names of the axis across the box and of the one into its depth stand inside the box,
+    /// beside an axis there.
+    pub level_inside: bool,
+    pub receding_inside: bool,
     /// The box's front lies flat on the page.
     pub flat_front: bool,
 }
@@ -209,14 +231,20 @@ pub(crate) fn leans(chart: &Chart<'_, '_>, plot: Rect) -> Result<Option<Leans>, 
     let Some(box3d) = Plot3d::of(chart, (plot.x, plot.y, plot.w, plot.h))? else {
         return Ok(None);
     };
-    let (space, walls) = (&box3d.space, &box3d.walls);
+    let (space, walls, crossings) = (&box3d.space, &box3d.walls, &box3d.crossings);
+    let inside = |share: f64| share > 0.0 && share < 1.0;
     Ok(Some(Leans {
-        upright: box3d.upright(),
-        level: Lean::of(space, walls.level(space)),
+        upright: box3d.upright().names.1,
+        level: Lean::of(space, walls.level(space, crossings.level.names)),
         receding: box3d
             .layout
             .rows
-            .then(|| Lean::of(space, walls.receding(space))),
+            .then(|| Lean::of(space, walls.receding(space, crossings.receding.names))),
+        upright_over_box: walls.from_behind
+            && tick_label_position(axes_of(chart, box3d.horizontal).0)
+                .is_none_or(|at| at == TickLabelPosition::NextTo),
+        level_inside: inside(crossings.level.names),
+        receding_inside: inside(crossings.receding.names),
         flat_front: space.front_is_flat(),
     }))
 }
@@ -259,6 +287,11 @@ pub(super) struct Layout {
     row: f64,
     bar_depth: f64,
     pub depth: f64,
+    /// The length of the box along its categories.
+    extent: f64,
+    /// The categories run from the box's far end, and the series from its back.
+    pub categories_turned: bool,
+    pub series_turned: bool,
 }
 
 impl Layout {
@@ -294,6 +327,10 @@ impl Layout {
             row,
             bar_depth,
             depth,
+            extent,
+            categories_turned: category_reversed(chart),
+            series_turned: rows
+                && chart.series_axis.as_ref().and_then(|a| a.reverse_order) == Some(true),
         }
     }
 
@@ -305,7 +342,22 @@ impl Layout {
         } else {
             left + s as f64 * self.bar
         };
-        (left, left + self.bar)
+        if self.categories_turned {
+            (self.extent - left - self.bar, self.extent - left)
+        } else {
+            (left, left + self.bar)
+        }
+    }
+
+    /// How far into the box series `s` of `count` at the axis's points stands.
+    pub(super) fn point_into(&self, s: usize, count: usize) -> f64 {
+        let share = s as f64 / count.saturating_sub(1).max(1) as f64;
+        self.depth
+            * if self.series_turned {
+                1.0 - share
+            } else {
+                share
+            }
     }
 
     /// The front and back of series `s`'s bars.
@@ -317,6 +369,10 @@ impl Layout {
             0.0
         };
         let front = row * self.row + (self.row - self.bar_depth) / 2.0;
-        (front, front + self.bar_depth)
+        if self.series_turned {
+            (self.depth - front - self.bar_depth, self.depth - front)
+        } else {
+            (front, front + self.bar_depth)
+        }
     }
 }

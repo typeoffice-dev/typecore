@@ -8,6 +8,7 @@ mod bar_tips;
 pub(crate) mod bubble;
 pub(crate) mod grid;
 pub(crate) mod line;
+pub(crate) mod names;
 pub(crate) mod points;
 pub(crate) mod scatter;
 

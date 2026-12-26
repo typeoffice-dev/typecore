@@ -47,14 +47,14 @@ pub(crate) fn line_or_area_chart(
     // the upper ones'.
     for (s_idx, s) in chart.series.iter().enumerate() {
         let values = resolved_values(&s.values, chart.display_blanks_as);
-        let points: Vec<(f64, f64, f64)> = values
+        let mut points: Vec<(f64, f64, f64)> = values
             .iter()
             .enumerate()
             .filter_map(|(c, v)| v.map(|v| (c, v)))
             .map(|(c, v)| {
                 let (base, top) = box3d.scale.segment(s_idx, c, v);
                 (
-                    box3d.points.middle(c),
+                    box3d.point_across(c),
                     box3d.ratio(base) * h,
                     box3d.ratio(top) * h,
                 )
@@ -76,6 +76,10 @@ pub(crate) fn line_or_area_chart(
         if points.len() < 2 {
             continue;
         }
+        // The strips are drawn from the box's left to its right, whichever way the categories run.
+        if box3d.layout.categories_turned {
+            points.reverse();
+        }
         // A row is a strip between each two points, and an area adds its two ends and its
         // front.
         let pieces = points.len() - 1 + if kind == Kind::Area { 3 } else { 0 };
@@ -88,10 +92,16 @@ pub(crate) fn line_or_area_chart(
         let fill = Some(s.color);
         let line = chart.env.outline(s.look.line)?.and_then(|o| o.spec());
         let mut series_faces = Vec::new();
-        // The strips along the top, each two-sided: the side the viewer sees is drawn.
+        // The strips along a line, or along the side of an area the viewer sees: its top, which is
+        // its base where its values run down from it. Each is two-sided.
         for (k, pair) in points.windows(2).enumerate() {
             let (a, b) = (pair[0], pair[1]);
-            let corners = quad_between([a.0, a.2, z0], [b.0, b.2, z0], z1 - z0);
+            let (left, right) = match kind {
+                Kind::Line => (a.2, b.2),
+                Kind::Area if box3d.space.seen_from_above() => (a.1.max(a.2), b.1.max(b.2)),
+                Kind::Area => (a.1.min(a.2), b.1.min(b.2)),
+            };
+            let corners = quad_between([a.0, left, z0], [b.0, right, z0], z1 - z0);
             series_faces.push((corners, k as f64));
         }
         match kind {

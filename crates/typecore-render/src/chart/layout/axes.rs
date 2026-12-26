@@ -15,9 +15,7 @@ use crate::chart::common::values::{Stacking, stacking, value_text};
 use crate::chart::common::{pt_px, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{AXIS_TITLE_SHARE, TITLE_PAD_X, TITLE_PAD_Y};
-use crate::chart::scale::{
-    Padding, Rect, axis_is_deleted, build_scale, resolve_layout, tick_label_position,
-};
+use crate::chart::scale::{Padding, Rect, axis_is_deleted, build_scale, tick_label_position};
 use crate::chart::text::{UnitLabel, measured};
 use crate::error::RenderError;
 use crate::ui_language::{self, UiLanguage};
@@ -27,7 +25,7 @@ pub(crate) const LEVEL_SIDE_GAP: f64 = 2.9;
 /// Between the label rows of a multi-level axis beyond a line of text.
 const LEVEL_STEP_PADDING: f64 = 9.4595;
 /// What a flattened level's line is short of a line of text.
-const FLATTENED_LINE_TRIM: f64 = 1.0;
+pub(super) const FLATTENED_LINE_TRIM: f64 = 1.0;
 /// What a second category axis's distance holds beyond one level step.
 const SECOND_AXIS_ROOM: f64 = 1.0;
 /// What the outer levels' rows take from the plot, short of their steps: the plot's foot
@@ -397,13 +395,6 @@ impl Chart<'_, '_> {
         self.level_step(axis) + SECOND_AXIS_ROOM
     }
 
-    /// The line a flattened multi-level axis (`noMultiLvlLbl`) adds for each level under its
-    /// labels: one line of text less 1 px (15.3 px under 10 pt Calibri, `chart-combo.pptx`
-    /// slide 13).
-    pub(crate) fn flattened_level_line(&self, axis: &ChartAxis<'_>) -> f64 {
-        self.body_line_height(axis.text_properties) - FLATTENED_LINE_TRIM
-    }
-
     /// How far the first and the last category labels reach past the plot's left and right
     /// edges, as `(left, right)`: half of each where the categories sit on the ticks
     /// ([`points_between_categories`]), since the end labels are centred on the plot's
@@ -577,24 +568,6 @@ pub(crate) fn padded(line: Rect, turn: f64) -> Rect {
         line.w + 2.0 * px,
         line.h + 2.0 * py,
     )
-}
-
-/// Where a unit label's box stands once its own `c:layout` moves it: an `edge` position is
-/// the box's corner, and the text keeps a title's padding inside it (measured on
-/// `chart-layout.pptx` slide 1, a label at `x` 0.3, `y` 0.05 whose text began 3 pt right of
-/// 0.3 of the frame).
-pub(crate) fn unit_label_placed(label: &UnitLabel, w: f64, h: f64, auto: Rect) -> Rect {
-    let Some(layout) = label.layout.as_ref() else {
-        return auto;
-    };
-    let mut placed = resolve_layout(Some(layout), w, h, auto);
-    if layout.x.is_some() && !is_factor(layout.x_mode) {
-        placed.x += TITLE_PAD_X;
-    }
-    if layout.y.is_some() && !is_factor(layout.y_mode) {
-        placed.y += TITLE_PAD_Y;
-    }
-    placed
 }
 
 /// Where a title's text anchor (its middle, on its baseline) sits in its box when drawn

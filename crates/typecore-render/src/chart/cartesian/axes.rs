@@ -4,29 +4,27 @@ use typecore_draw::Item;
 use typecore_model::chart::{
     BarDirection, ChartAxis, ChartData, ChartType, TickLabelPosition, TickMark,
 };
-use typecore_text::drawn::label::Anchor;
 
 use super::grid::{CategorySlots, PlotScale, axis_format, plot_scale};
+use super::names::across_stand;
 use super::points::points_between_categories;
 use super::{category_count, forecast_categories};
 use crate::chart::common::axis::{
-    AxisText, axis_line, axis_text, major_gridline, value_axis_labels, value_axis_options,
+    Stand, axis_line, axis_text, major_gridline, value_axis_labels, value_axis_options,
     value_axis_parts,
 };
 use crate::chart::common::values::value_text;
-use crate::chart::common::{UNSTATED_TICK_MARK, tick_lengths, unit_divisor};
+use crate::chart::common::{UNSTATED_TICK_MARK, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::axis_sides;
-use crate::chart::levels::{draws_level_rows, flattened, levels};
+use crate::chart::levels::{draws_level_rows, levels};
 use crate::chart::paint::segment;
-use crate::chart::scale::{
-    AxisScale, axis_is_deleted, baseline_ratio, draws_nth, tick_label_position,
-};
+use crate::chart::scale::{AxisScale, axis_is_deleted, baseline_ratio, draws_nth};
 use crate::chart::snap;
 use crate::error::RenderError;
 
 /// The outer levels of a multi-level category axis under the plot: the dividers and the
-/// rows of labels, or the group labels under the first label row of a flattened axis.
+/// rows of labels. A flattened axis has none: its names hold them.
 pub(crate) fn level_labels(
     chart: &Chart<'_, '_>,
     plot: (f64, f64, f64, f64),
@@ -40,15 +38,11 @@ pub(crate) fn level_labels(
     else {
         return Ok(Vec::new());
     };
-    if chart.category_levels.is_empty() || axis_sides(chart).horizontal_top {
+    if !draws_level_rows(chart) || axis_sides(chart).horizontal_top {
         return Ok(Vec::new());
     }
     let slots = CategorySlots::of(chart, plot.2, count);
-    if draws_level_rows(chart) {
-        levels(chart, axis, plot, count, slots, reversed)
-    } else {
-        flattened(chart, axis, plot, count, slots, reversed)
-    }
+    levels(chart, axis, plot, count, slots, reversed)
 }
 
 /// Whether a category axis draws its labels at all.
@@ -155,31 +149,6 @@ pub(crate) fn category_reversed(chart: &ChartData<'_>) -> bool {
     chart.category_axis.as_ref().and_then(|a| a.reverse_order) == Some(true)
 }
 
-/// The baseline of a label of the axis running across the plot: under the plot, or over it
-/// when [`axis_sides`] stands the axis along the top, or under the line the axis stands at
-/// when that is inside the plot (`line`). An axis inside the plot states where its labels
-/// go: beside it (`nextTo`), under the plot (`low`) or over it (`high`).
-pub(crate) fn across_label_y(
-    chart: &ChartData<'_>,
-    text: &AxisText,
-    y: f64,
-    h: f64,
-    line: Option<f64>,
-) -> f64 {
-    if let Some(at) = line {
-        return match tick_label_position(chart.category_axis.as_ref()) {
-            Some(TickLabelPosition::Low) => text.below(y + h),
-            Some(TickLabelPosition::High) => text.above(y),
-            _ => text.below(at),
-        };
-    }
-    if axis_sides(chart).horizontal_top {
-        text.above(y)
-    } else {
-        text.below(y + h)
-    }
-}
-
 /// How far along the value axis, from its low end (0 to 1), the category axis stands when
 /// it crosses away from the plot's edge: at `autoZero` over values on both sides of zero, or
 /// at a stated `crossesAt` above the low end. `None` for an axis on the low edge, for one at
@@ -228,24 +197,29 @@ pub(crate) fn value_axis_inside(chart: &ChartData<'_>) -> Option<f64> {
         return None;
     }
     let at = chart.value_axis.as_ref()?.crosses_at?;
-    let count = category_count(chart) + forecast_categories(chart);
-    if !at.is_finite() || count == 0 {
+    if !at.is_finite() || category_count(chart) + forecast_categories(chart) == 0 {
         return None;
     }
-    let slots = if points_between_categories(chart) {
-        count as f64
-    } else {
-        count.saturating_sub(1).max(1) as f64
-    };
-    // A category beyond the last puts the axis on the plot's far edge, its labels inside
-    // the plot beside it.
-    let ratio = ((at - 1.0) / slots).clamp(0.0, 1.0);
-    let ratio = if category_reversed(chart) {
-        1.0 - ratio
-    } else {
-        ratio
-    };
+    let ratio = category_share(chart, at);
     (ratio > 0.0005).then_some(ratio)
+}
+
+/// How far along the plot, 0 to 1, an axis crossing the category axis at the category `at` (1 the
+/// first) stands: the start of that category's slot under `between`, its tick under `midCat`. A
+/// category beyond the last puts it on the plot's far edge, its labels inside the plot beside it.
+pub(crate) fn category_share(chart: &ChartData<'_>, at: f64) -> f64 {
+    let count = category_count(chart) + forecast_categories(chart);
+    let slots = if points_between_categories(chart) {
+        count
+    } else {
+        count.saturating_sub(1)
+    };
+    let share = ((at - 1.0) / slots.max(1) as f64).clamp(0.0, 1.0);
+    if category_reversed(chart) {
+        1.0 - share
+    } else {
+        share
+    }
 }
 
 /// Whether the category axis of `chart` stands inside a plot `w` by `h` px
@@ -271,20 +245,6 @@ pub(crate) fn category_axis_inside_in(
     Ok(plot_scale(chart, cat_count, length, horizontal)?
         .and_then(|plot| category_axis_inside(chart, &plot.scale))
         .is_some())
-}
-
-/// `text`, the category labels' text, turned where its labels would otherwise run into one
-/// another across `slot` px ([`AxisText::fitted`]); an axis stating a skip keeps its level
-/// labels.
-pub(crate) fn fitted_labels(chart: &Chart<'_, '_>, text: AxisText, slot: f64) -> AxisText {
-    if chart
-        .category_axis
-        .as_ref()
-        .is_some_and(|a| a.tick_label_skip.is_some())
-    {
-        return text;
-    }
-    text.fitted(chart, chart.categories.iter().map(String::as_str), slot)
 }
 
 /// The x axis of a scatter or bubble chart, a value axis along the bottom, in two layers:
@@ -331,7 +291,7 @@ fn x_value_axis(
             )?);
         }
         if !deleted && !matches!(mark, TickMark::None) {
-            let (in_len, out_len) = tick_lengths(mark);
+            let (in_len, out_len) = label.major_marks(mark);
             marks.extend(chart.env.path_item(
                 segment(line_x, line_y - in_len, line_x, line_y + out_len)?,
                 None,
@@ -339,12 +299,14 @@ fn x_value_axis(
             )?);
         }
         if labels && draws_nth(index, skip) {
-            out.extend(chart.label(
-                &label.look,
-                &value_text(tick, format),
-                (tick_x, label.below(line_y)),
-                Anchor::Middle,
-                None,
+            out.extend(label.set_along(
+                chart,
+                (
+                    label.turn.unwrap_or(0.0),
+                    &[value_text(tick, format).into()],
+                ),
+                (tick_x, 0.0),
+                Stand::Under(line_y),
             )?);
         }
     }
@@ -470,12 +432,11 @@ pub(super) fn bottom_value_axis(
                 continue;
             }
             let text = value_text(tick / divisor, format);
-            out.extend(chart.label(
-                &label.look,
-                &text,
-                (x + ratio * w, across_label_y(chart, &label, y, h, None)),
-                Anchor::Middle,
-                None,
+            out.extend(label.set_along(
+                chart,
+                (label.turn.unwrap_or(0.0), &[text.into()]),
+                (x + ratio * w, 0.0),
+                across_stand(chart, y, h, None),
             )?);
         }
     }

@@ -17,7 +17,7 @@
 //! the groups' edges, and the plot's foot rose 24.5 px for the second
 //! level and 26 px more for the third. `<c:noMultiLvlLbl val="1"/>` draws
 //! no rows: a group's label goes under its first point's label, on a line
-//! of its own.
+//! of its own ([`flattened`]).
 
 use typecore_draw::Item;
 use typecore_model::chart::{
@@ -222,6 +222,14 @@ pub(crate) fn levels(
     }
     let step = chart.level_step(axis);
     let text = axis_text(chart, Some(axis))?;
+    // The leaf row is as much higher as its names are than one line (`axis-readings`, `grouped`).
+    let higher = chart
+        .names
+        .map_or(0.0, |names| (names.extent - text.line()).max(0.0));
+    let depth = |rows: usize| match rows {
+        0 => 0.0,
+        rows => higher + step * rows as f64,
+    };
     let line = divider_line(chart, axis)?;
     // A point's boundary stands at the start of its slot.
     let extent = level_extent(chart, count);
@@ -241,12 +249,7 @@ pub(crate) fn levels(
     let mut divider = |boundary: usize, from: usize, to: usize| -> Result<(), RenderError> {
         let line_x = at(boundary);
         out.extend(chart.env.path_item(
-            segment(
-                line_x,
-                y + h + step * from as f64,
-                line_x,
-                y + h + step * to as f64,
-            )?,
+            segment(line_x, y + h + depth(from), line_x, y + h + depth(to))?,
             None,
             line.as_ref(),
         )?);
@@ -259,14 +262,13 @@ pub(crate) fn levels(
         divider(count, 0, full)?;
     }
     for (index, groups) in levels.iter().enumerate() {
-        let row = (index + 1) as f64;
         for (at_group, (first, label)) in groups.iter().enumerate() {
             let last = groups.get(at_group + 1).map_or(extent, |(next, _)| *next);
             let middle = f64::midpoint(at(*first), at(last));
             out.extend(chart.label(
                 &text.look,
                 &clipped_label(label),
-                (middle, text.below(y + h + step * row)),
+                (middle, text.below(y + h + depth(index + 1))),
                 Anchor::Middle,
                 None,
             )?);
@@ -346,34 +348,17 @@ pub(crate) fn levels_side(
     Ok(out)
 }
 
-/// The labels a flattened axis (`noMultiLvlLbl`) adds under the points that start a group,
-/// one line for each level that starts one there.
-pub(crate) fn flattened(
-    chart: &Chart<'_, '_>,
-    axis: &ChartAxis<'_>,
-    plot: (f64, f64, f64, f64),
-    count: usize,
-    slots: CategorySlots,
-    reversed: bool,
-) -> Result<Vec<Item>, RenderError> {
-    let (x, y, w, h) = plot;
-    let text = axis_text(chart, Some(axis))?;
-    let line = chart.flattened_level_line(axis);
-    let mut out = Vec::new();
-    for (index, groups) in outer_levels(chart, count).iter().enumerate() {
+/// `names`, the names of the first `count` categories, each followed by the outer levels' names that
+/// start at it, a line of its own for each: what a flattened axis (`noMultiLvlLbl`) names a point.
+pub(crate) fn flattened(chart: &ChartData<'_>, names: &mut [String]) {
+    for groups in outer_levels(chart, names.len()) {
         for (first, label) in groups {
-            let along = slots.middle(*first);
-            let line_x = if reversed { x + w - along } else { x + along };
-            out.extend(chart.label(
-                &text.look,
-                &clipped_label(label),
-                (line_x, text.below(y + h) + line * (index + 1) as f64),
-                Anchor::Middle,
-                None,
-            )?);
+            if let Some(name) = names.get_mut(first) {
+                name.push('\n');
+                name.push_str(&clipped_label(label));
+            }
         }
     }
-    Ok(out)
 }
 
 #[cfg(test)]

@@ -29,6 +29,8 @@ span with its colour, all in pt from the frame's top-left.
 | `side-at2` | `crossesAt` 1 with the labels of the two axes at 8 to 18 pt, titled, with four-digit labels |
 | `side-high` | `tickLblPos` `high` on `autoZero` crossings, `low` on `max` with a title and 18 pt labels |
 | `side-width` | line widths of 0.75 and 6 pt on either value axis |
+| `seats` | one series of columns whose axes state one text: Calibri at 8 to 32 pt, Arial at 10 to 24, Verdana, Times New Roman, Malgun Gothic and Consolas at 18; `majorTickMark` `cross`, `in` and `none`, `minorTickMark` `out` and `cross`, `lblOffset` 0 and 1000, no labels, the category axis along the top, bars |
+| `names` | category names too wide for their slots: three and seven words, one long word, Korean and hyphened names over 4 to 30 categories, at 10 and 18 pt, level, at -45 and at -90 degrees; months and numbers of 12 to 200 categories; the names of bars |
 | `levels-skip` | `tickMarkSkip` 1, 2, 3 and 5 over 5 and 6 points with two and three levels, tick marks none, out and cross, minor tick marks, one level, a horizontal bar chart |
 | `levels` | a two-level category axis with `majorTickMark` `none`, `out`, `in` and `cross`, with `minorTickMark` `out`, without an axis line, with `tickMarkSkip` 2; a three-level axis with `none` and `out`; a horizontal bar chart's two-level axis with each mark |
 

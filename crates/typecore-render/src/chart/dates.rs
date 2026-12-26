@@ -7,9 +7,10 @@
 //! slot of its date: under `months` every date in a month shares its
 //! month's slot, under `years` its year's. A line runs straight from one
 //! point to the next across the empty slots between them. The labels name
-//! every `majorUnit`-th slot (every slot when the axis states none) in the
-//! axis's number format, centred on the slot, and the major tick marks
-//! stand at the same step.
+//! every `majorUnit`-th slot in the axis's number format, centred on the
+//! slot, and the major tick marks stand at the same step; an axis stating
+//! no major unit takes the least step of its kind that leaves its labels
+//! room ([`steps_of`]).
 //!
 //! The major tick marks and gridlines stand on the slot boundaries the major
 //! steps reach, and the minor ones on the boundaries `c:minorUnit` steps of
@@ -25,9 +26,12 @@
 //! each point stands in ([`DatedChart::slot`]) and the boundaries its marks
 //! stand on ([`DatedChart::ticks`]).
 
-use std::fmt::Write as _;
+use typecore_model::chart::{AxisKind, ChartAxis, ChartData, TimeUnit};
 
-use typecore_model::chart::{AxisKind, ChartData, TimeUnit};
+pub(super) use self::calendar::format_date;
+use self::calendar::{civil_from_days, days_from_civil};
+
+mod calendar;
 
 /// A category chart with its date axis laid out in slots.
 pub(super) struct DatedChart<'a> {
@@ -71,55 +75,162 @@ const MAX_FORMAT_CHARS: usize = 255;
 /// days than [`MAX_SLOTS`] years hold.
 const MAX_STEP: f64 = (MAX_SLOTS * 366) as f64;
 
-/// The chart `chart` with its date axis laid out, or `None` when its
-/// category axis is not a date axis or its categories are not all date
-/// serials.
-pub(super) fn dated_chart<'a>(chart: &ChartData<'a>) -> Option<DatedChart<'a>> {
-    let axis = chart.category_axis.as_ref()?;
-    if axis.kind != AxisKind::Date || chart.categories.is_empty() {
-        return None;
-    }
-    let system = DateSystem::of(chart);
-    let days: Vec<i64> = chart
-        .categories
-        .iter()
-        .map(|c| {
-            let serial = c.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
-            system.day_number(serial)
+/// A major step of a date axis: so many of a unit.
+pub(crate) type DateStep = (TimeUnit, f64);
+
+/// The slots of a date axis.
+struct DateSlots {
+    /// The day of each point.
+    days: Vec<i64>,
+    /// The unit a slot holds.
+    base: TimeUnit,
+    /// The number of the first slot's unit.
+    origin: i64,
+    /// How many slots follow the first.
+    span: i64,
+}
+
+impl DateSlots {
+    /// The slots of `chart`'s category axis; `None` when it is not a date axis, its categories are
+    /// not all date serials, or they lie too far apart ([`MAX_SLOTS`]).
+    fn of(chart: &ChartData<'_>) -> Option<Self> {
+        let axis = chart.category_axis.as_ref()?;
+        if axis.kind != AxisKind::Date || chart.categories.is_empty() {
+            return None;
+        }
+        let system = DateSystem::of(chart);
+        let days: Vec<i64> = chart
+            .categories
+            .iter()
+            .map(|c| {
+                let serial = c.trim().parse::<f64>().ok().filter(|v| v.is_finite())?;
+                system.day_number(serial)
+            })
+            .collect::<Option<_>>()?;
+        let base = axis.base_time_unit.unwrap_or_else(|| automatic_base(&days));
+        let origin = unit_index(base, *days.iter().min()?);
+        let span = unit_index(base, *days.iter().max()?) - origin;
+        (0..MAX_SLOTS).contains(&span).then_some(Self {
+            days,
+            base,
+            origin,
+            span,
         })
-        .collect::<Option<_>>()?;
-    let first = *days.iter().min()?;
-    let last = *days.iter().max()?;
-    let base = axis.base_time_unit.unwrap_or_else(|| automatic_base(&days));
-    let index = |day: i64| unit_index(base, day);
-    let origin = index(first);
-    let span = index(last) - origin;
-    if !(0..MAX_SLOTS).contains(&span) {
-        return None;
     }
+}
+
+/// The code `axis` writes its dates by. Every label is written through it, so a code longer than a
+/// spreadsheet accepts is not used: its text would be copied into every one of up to [`MAX_SLOTS`]
+/// labels.
+fn date_code<'x>(axis: &'x ChartAxis<'_>) -> &'x str {
+    axis.number_format
+        .as_ref()
+        .map(|f| f.format_code.as_str())
+        .filter(|code| code.chars().count() <= MAX_FORMAT_CHARS)
+        .unwrap_or("m/d/yyyy")
+}
+
+/// What the labels of a date axis are set by: how many slots it has, its first label, and the
+/// major steps it may take, the least first, each with the slots it spans.
+pub(crate) struct DateSteps {
+    pub(crate) slots: usize,
+    pub(crate) first: String,
+    /// The one the axis states, or the ones it chooses among.
+    pub(crate) steps: Vec<(DateStep, f64)>,
+}
+
+/// What the labels of `chart`'s date axis are set by; `None` where it is no date axis.
+pub(crate) fn date_steps(chart: &ChartData<'_>) -> Option<DateSteps> {
+    let axis = chart.category_axis.as_ref()?;
+    let slots = DateSlots::of(chart)?;
+    let steps = match major_of(axis) {
+        Some(step) => {
+            let unit = axis.major_time_unit.unwrap_or(slots.base);
+            vec![((unit, step), (step * slots_of(unit, slots.base)).max(1.0))]
+        }
+        None => steps_of(slots.base),
+    };
+    Some(DateSteps {
+        slots: usize::try_from(slots.span + 1).ok()?,
+        first: format_date(date_code(axis), unit_start(slots.base, slots.origin))
+            .unwrap_or_default(),
+        steps,
+    })
+}
+
+/// How many `base` slots a `unit` spans, on average.
+fn slots_of(unit: TimeUnit, base: TimeUnit) -> f64 {
+    let days = |unit| match unit {
+        TimeUnit::Days => 1.0,
+        TimeUnit::Months => DAYS_OF_YEAR / 12.0,
+        TimeUnit::Years => DAYS_OF_YEAR,
+    };
+    days(unit) / days(base)
+}
+
+/// The major unit `axis` states, held within the longest axis: a step past it lands beyond the
+/// last slot after the first label, and a document's `majorUnit` of 1e300 would overflow the day
+/// arithmetic.
+fn major_of(axis: &ChartAxis<'_>) -> Option<f64> {
+    axis.major_unit
+        .filter(|u| u.is_finite() && *u >= 1.0)
+        .map(|u| u.min(MAX_STEP))
+}
+
+/// The steps an axis of `base` slots may take by itself, and how many slots each spans.
+///
+/// PowerPoint 16.114 for Mac labelled axes of 13 to 3000 days by 1, 2, 7 and 14 days, 1, 2, 3 and 4
+/// months and a year, and axes of months by 1 and 2 months
+/// (`testing/powerpoint-probes/axis-readings`, `date-names` and `date-steps`).
+fn steps_of(base: TimeUnit) -> Vec<(DateStep, f64)> {
+    let days = [1.0, 2.0, 7.0, 14.0].map(|n| (TimeUnit::Days, n));
+    let months = [1.0, 2.0, 3.0, 4.0, 6.0].map(|n| (TimeUnit::Months, n));
+    let years = [1.0, 10.0, 100.0, 1000.0, 10_000.0]
+        .into_iter()
+        .flat_map(|ten| [ten, 2.0 * ten, 5.0 * ten])
+        .map(|n| (TimeUnit::Years, n));
+    let finer: Vec<DateStep> = match base {
+        TimeUnit::Days => days.into_iter().chain(months).collect(),
+        TimeUnit::Months => months.to_vec(),
+        TimeUnit::Years => Vec::new(),
+    };
+    finer
+        .into_iter()
+        .chain(years)
+        .map(|(unit, n)| ((unit, n), n * slots_of(unit, base)))
+        .collect()
+}
+
+/// The days of a year, on average.
+const DAYS_OF_YEAR: f64 = 365.25;
+
+/// The chart `chart` with its date axis laid out, its major step the one it states or else
+/// `automatic` ([`date_steps`]), or `None` when its category axis is not a date axis or its
+/// categories are not all date serials.
+pub(super) fn dated_chart<'a>(
+    chart: &ChartData<'a>,
+    automatic: Option<DateStep>,
+) -> Option<DatedChart<'a>> {
+    let axis = chart.category_axis.as_ref()?;
+    let DateSlots {
+        days,
+        base,
+        origin,
+        span,
+    } = DateSlots::of(chart)?;
+    let index = |day: i64| unit_index(base, day);
     let count = usize::try_from(span + 1).ok()?;
     let slots: Vec<usize> = days
         .iter()
         .map(|d| usize::try_from(index(*d) - origin).unwrap_or(0))
         .collect();
 
-    // A step past the longest axis lands beyond the last slot after the
-    // first label, so it is held there: a document's `majorUnit` of 1e300
-    // would otherwise overflow the day arithmetic.
-    let major = axis
-        .major_unit
-        .filter(|u| u.is_finite() && *u >= 1.0)
-        .map(|u| u.min(MAX_STEP));
-    let major_unit = axis.major_time_unit.unwrap_or(base);
-    // Every label is written through the code, so a code longer than a
-    // spreadsheet accepts is not used: its text would be copied into
-    // every one of up to `MAX_SLOTS` labels.
-    let format = axis
-        .number_format
-        .as_ref()
-        .map(|f| f.format_code.as_str())
-        .filter(|code| code.chars().count() <= MAX_FORMAT_CHARS)
-        .unwrap_or("m/d/yyyy");
+    let (major_unit, major) = match (major_of(axis), automatic) {
+        (Some(step), _) => (axis.major_time_unit.unwrap_or(base), Some(step)),
+        (None, Some((unit, step))) => (unit, Some(step)),
+        (None, None) => (base, None),
+    };
+    let format = date_code(axis);
     let mut labels = vec![String::new(); count];
     // Walk the major steps from the first slot's date.
     let start = unit_start(base, origin);
@@ -282,149 +393,6 @@ impl DateSystem {
             days_from_civil(1899, 12, 30) + whole
         })
     }
-}
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const WEEKDAYS: [&str; 7] = [
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-];
-
-/// `day` (days since 1970-01-01) written through the spreadsheet date
-/// format `code`: `yyyy` `yy`, `mmmm` `mmm` `mm` `m`, `dddd` `ddd` `dd`
-/// `d`, quoted text and `\`-escaped characters, any other character as
-/// itself. The first section of a sectioned code is used. Returns `None`
-/// for a code that names no date part, which is a number format.
-pub(super) fn format_date(code: &str, day: i64) -> Option<String> {
-    let code = code.split(';').next().unwrap_or(code);
-    let (y, m, d) = civil_from_days(day);
-    let month = usize::try_from(m.saturating_sub(1)).ok()?;
-    let weekday = usize::try_from(day.rem_euclid(7)).ok()?;
-    let mut out = String::new();
-    let mut dated = false;
-    let chars: Vec<char> = code.chars().collect();
-    let mut i = 0;
-    while let Some(&c) = chars.get(i) {
-        // Only a date part reads its run of letters; any other character
-        // stands for itself, so a long run of one is walked once.
-        let run = if matches!(c.to_ascii_lowercase(), 'y' | 'm' | 'd') {
-            chars[i..]
-                .iter()
-                .take_while(|x| x.eq_ignore_ascii_case(&c))
-                .count()
-        } else {
-            1
-        };
-        match c.to_ascii_lowercase() {
-            '"' => {
-                let close = chars[i + 1..].iter().position(|x| *x == '"');
-                let end = close.map_or(chars.len(), |p| i + 1 + p);
-                out.extend(&chars[i + 1..end]);
-                i = end + 1;
-                continue;
-            }
-            '\\' => {
-                if let Some(next) = chars.get(i + 1) {
-                    out.push(*next);
-                }
-                i += 2;
-                continue;
-            }
-            '[' => {
-                // A locale, colour or condition: drawn as nothing.
-                let close = chars[i..].iter().position(|x| *x == ']');
-                i = close.map_or(chars.len(), |p| i + p + 1);
-                continue;
-            }
-            'y' => {
-                dated = true;
-                if run <= 2 {
-                    let _ = write!(out, "{:02}", y.rem_euclid(100));
-                } else {
-                    let _ = write!(out, "{y}");
-                }
-            }
-            'm' => {
-                dated = true;
-                match run {
-                    1 => out.push_str(&m.to_string()),
-                    2 => {
-                        let _ = write!(out, "{m:02}");
-                    }
-                    3 => out.push_str(MONTHS[month].get(..3)?),
-                    5 => out.push_str(MONTHS[month].get(..1)?),
-                    _ => out.push_str(MONTHS[month]),
-                }
-            }
-            'd' => {
-                dated = true;
-                match run {
-                    1 => out.push_str(&d.to_string()),
-                    2 => {
-                        let _ = write!(out, "{d:02}");
-                    }
-                    3 => out.push_str(WEEKDAYS[weekday].get(..3)?),
-                    _ => out.push_str(WEEKDAYS[weekday]),
-                }
-            }
-            _ => {
-                out.push(c);
-                i += 1;
-                continue;
-            }
-        }
-        i += run;
-    }
-    dated.then_some(out)
-}
-
-/// The civil date `(year, month, day)` of day number `z` (days since
-/// 1970-01-01), by Howard Hinnant's `civil_from_days`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (
-        y,
-        u32::try_from(m).unwrap_or(1),
-        u32::try_from(d).unwrap_or(1),
-    )
-}
-
-/// The day number of the civil date `(y, m, d)`, a day past the end of the
-/// month carried into the next (`days_from_civil`, Howard Hinnant).
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let m = i64::from(m);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 #[cfg(test)]

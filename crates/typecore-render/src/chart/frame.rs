@@ -230,9 +230,12 @@ pub(crate) fn chart_items(chart: &Chart<'_, '_>, w: f64, h: f64) -> Result<Vec<I
     let in_table = table_room(chart)?.is_some();
     let table_free = in_table.then(|| without_axis_labels(chart));
     let table_free_view = table_free.as_ref().map(|data| chart.with_data(data));
-    let plot_chart = table_free_view.as_ref().unwrap_or(chart);
+    let plot_chart = table_free_view
+        .as_ref()
+        .unwrap_or(chart)
+        .with_names(layout.names.as_ref());
     if plot.w > 0.0 && plot.h > 0.0 {
-        out.extend(plot_items(plot_chart, plot_rect, frame, &layout)?);
+        out.extend(plot_items(&plot_chart, plot_rect, frame, &layout)?);
     }
 
     if let Some(stated) = &chart.legend

@@ -5,6 +5,7 @@ use typecore_model::chart::{LayoutTarget, LegendPosition, ManualLayout};
 
 use super::axes::is_factor;
 use super::sides::AxisSides;
+use crate::chart::common::axis::END_MARGIN;
 use crate::chart::layout_metrics::{EDGE, INSET, LABEL_TITLE_GAP};
 use crate::chart::scale::{Rect, resolve_layout};
 
@@ -65,10 +66,14 @@ pub(super) struct Bands {
     /// How far down the frame the side labels put the plot's automatic top
     /// ([`crate::chart::layout_metrics::SIDE_LABEL_TOP`]).
     pub top_label_reach: f64,
-    /// The least room the plot leaves on its left and its right for the end category
-    /// labels ([`Chart::end_label_halves`]).
+    /// The least room the plot leaves on its left and its right for the labels at the ends of a
+    /// value axis along its foot.
     pub edge_left: f64,
     pub edge_right: f64,
+    /// The least room the plot leaves for the category names at its ends, from each edge of the
+    /// room the chart's title and legend leave: its left and its right, its foot and its top.
+    pub name_ends: (f64, f64),
+    pub name_ends_up: (f64, f64),
     /// The room over the plot for the labels of a category axis standing inside it that
     /// states `tickLblPos high`.
     pub top_labels: f64,
@@ -100,14 +105,20 @@ impl Bands {
         }
         let (second_left, second_right) = self.second.sides();
         let (left, right) = (
-            (left + second_left).max(self.edge_left),
-            (right + second_right).max(self.edge_right),
+            (left + second_left)
+                .max(self.edge_left)
+                .max(self.name_ends.0 - END_MARGIN),
+            (right + second_right)
+                .max(self.edge_right)
+                .max(self.name_ends.1 - END_MARGIN),
         );
         let mut top = top + self.top_labels;
         let mut bottom = self.bottom_title + self.bottom_labels;
         if self.sides.horizontal_top {
             (top, bottom) = (bottom, top);
         }
+        let bottom = bottom.max(self.name_ends_up.0 - END_MARGIN);
+        let top = top.max(self.name_ends_up.1 - END_MARGIN);
         Rect::new(
             outer.x + left,
             outer.y + top,
@@ -140,16 +151,21 @@ pub(super) fn legend_box(
     }
 }
 
-/// The plot a manual plot area layout places in a `frame` whose title and legend leave
-/// `outer`, its labels taking `bands` and the labelled sides `(left, bottom)`.
-pub(super) fn manual_plot(
+/// Whether `layout` places the plot: one stating neither its place nor its width leaves it where
+/// the automatic layout puts it.
+pub(super) fn places_plot(layout: &ManualLayout) -> bool {
+    layout.x.is_some() || layout.width.is_some()
+}
+
+/// The rectangle a manual plot area layout states in a frame `w` by `h` px whose title and legend
+/// leave `outer`, the parts of the chart taking `bands`: of the plot itself, or of the plot with
+/// its labels.
+pub(super) fn manual_box(
     layout: &ManualLayout,
     (w, h): (f64, f64),
     outer: Rect,
     bands: &Bands,
-    (left_band, bottom_band): (f64, f64),
 ) -> Rect {
-    let inner_target = layout.target == Some(LayoutTarget::Inner);
     let auto = factor_auto(
         layout,
         w,
@@ -163,42 +179,79 @@ pub(super) fn manual_plot(
         ),
         bands.inner(outer, false),
     );
-    let mut placed = resolve_layout(Some(layout), w, h, auto);
-    if inner_target && is_factor(layout.x_mode) {
-        // PowerPoint keeps an inner plot's tick labels in the frame: a 0.9-wide plot
-        // centred at 15.6 px was drawn at 29.2 px, its 21.2 px label band plus the gap.
-        placed.x = placed.x.max(left_band + bands.second.sides().0);
-    }
-    if inner_target && is_factor(layout.y_mode) {
-        // And a plot pushed down by `y` 0.2 stopped with its category labels at the frame's
-        // foot (514.7 px of 540).
-        placed.y = placed.y.min(h - bottom_band - placed.h).max(0.0);
-    }
-    if inner_target {
-        return placed;
-    }
-    // The outer target bounds the plot with its tick labels (not its axis titles, which
-    // stand outside it), and keeps the gap between labels and a title on a labelled side
-    // even where no title stands: PowerPoint 16.113 for Mac put the plot of two untitled
-    // outer layouts 29.2 px in from the left and 25.3 px up from the bottom, where the
-    // automatic layout's label bands were 21.2 and 17.3 px, under 10 and 14 pt legends
-    // alike.
-    let left = if bands.left_title == 0.0 {
-        left_band
-    } else {
-        bands.left_labels
-    };
-    let bottom = if bands.bottom_title == 0.0 {
-        bottom_band
-    } else {
-        bands.bottom_labels
+    resolve_layout(Some(layout), w, h, auto)
+}
+
+/// What the parts of a chart take of each side of the rectangle a manual layout states for the
+/// plot with its labels.
+pub(super) struct SideRoom {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub foot: f64,
+}
+
+/// The rooms of `bands` in the outer rectangle of a manual layout.
+///
+/// The outer target bounds the plot with its tick labels (not its axis titles, which stand outside
+/// it), and keeps the gap between labels and a title on a labelled side even where no title
+/// stands: PowerPoint 16.113 for Mac put the plot of two untitled outer layouts 29.2 px in from
+/// the left and 25.3 px up from the bottom, where the automatic layout's label bands were 21.2 and
+/// 17.3 px, under 10 and 14 pt legends alike.
+pub(super) fn outer_rooms(bands: &Bands) -> SideRoom {
+    let beside = |labels: f64, title: f64| {
+        if labels > 0.0 && title == 0.0 {
+            labels + LABEL_TITLE_GAP
+        } else {
+            labels
+        }
     };
     let (second_left, second_right) = bands.second.sides();
-    let left = left + second_left;
+    SideRoom {
+        left: (beside(bands.left_labels, bands.left_title) + second_left).max(bands.name_ends.0),
+        right: (bands.right_overhang + second_right).max(bands.name_ends.1),
+        top: bands.top_overhang.max(bands.name_ends_up.1),
+        foot: beside(bands.bottom_labels, bands.bottom_title).max(bands.name_ends_up.0),
+    }
+}
+
+/// The plot a manual plot area layout places in a `frame` whose title and legend leave
+/// `outer`, the parts of the chart taking `bands`.
+pub(super) fn manual_plot(
+    layout: &ManualLayout,
+    (w, h): (f64, f64),
+    outer: Rect,
+    bands: &Bands,
+) -> Rect {
+    let mut placed = manual_box(layout, (w, h), outer, bands);
+    if layout.target == Some(LayoutTarget::Inner) {
+        // An inner layout's labels keep the gap beside a side with no title from the frame.
+        let kept = |labels: f64, title: f64| {
+            if labels > 0.0 && title == 0.0 {
+                labels + LABEL_TITLE_GAP
+            } else {
+                labels + title
+            }
+        };
+        if is_factor(layout.x_mode) {
+            // PowerPoint keeps an inner plot's tick labels in the frame: a 0.9-wide plot
+            // centred at 15.6 px was drawn at 29.2 px, its 21.2 px label band plus the gap.
+            let left = kept(bands.left_labels, bands.left_title);
+            placed.x = placed.x.max(left + bands.second.sides().0);
+        }
+        if is_factor(layout.y_mode) {
+            // And a plot pushed down by `y` 0.2 stopped with its category labels at the frame's
+            // foot (514.7 px of 540).
+            let foot = kept(bands.bottom_labels, bands.bottom_title);
+            placed.y = placed.y.min(h - foot - placed.h).max(0.0);
+        }
+        return placed;
+    }
+    let room = outer_rooms(bands);
     Rect::new(
-        placed.x + left,
-        placed.y + bands.top_overhang,
-        (placed.w - left - bands.right_overhang - second_right).max(0.0),
-        (placed.h - bands.top_overhang - bottom).max(0.0),
+        placed.x + room.left,
+        placed.y + room.top,
+        (placed.w - room.left - room.right).max(0.0),
+        (placed.h - room.top - room.foot).max(0.0),
     )
 }

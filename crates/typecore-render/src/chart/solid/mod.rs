@@ -9,10 +9,12 @@
 
 mod axes;
 mod bars;
+mod crossing;
 mod faces;
 mod labels;
 mod lean;
 mod light;
+mod lines;
 mod picture;
 mod pie;
 mod plot;

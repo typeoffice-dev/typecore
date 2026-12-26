@@ -8,7 +8,7 @@ use typecore_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
 use typecore_draw::PathEl;
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartTrendline,
-    ChartType, DisplayBlanksAs, NumberFormat, TickMark, TrendlineType,
+    ChartType, DisplayBlanksAs, NumberFormat, TrendlineType,
 };
 use typecore_model::resolve::Effects;
 
@@ -18,11 +18,11 @@ use crate::chart::common::labels::{
     compose_point_label, resolve_point_label, resolve_series_data_labels,
 };
 use crate::chart::common::legend::{legend_entries, legend_key_room, line_key_extra};
+use crate::chart::common::pt_px;
 use crate::chart::common::smooth::smooth_path;
 use crate::chart::common::values::{
     Stacking, bar_slots, general_number, resolved_values, stack_layout, stacking, value_text,
 };
-use crate::chart::common::{minor_tick_lengths, pt_px, tick_lengths};
 use crate::chart::rig::{Rig, effects, groups, near};
 use crate::chart::scale::Rect;
 use crate::spec::{FillSpec, GradientSpec};
@@ -186,17 +186,6 @@ fn a_bar_gradient_runs_along_powerpoints_curve() {
         panic!("a gradient");
     };
     assert_eq!(three.stops.len(), 3);
-}
-
-/// 3.17 pt a side for a major mark and 2.38 pt for a minor one.
-#[test]
-fn tick_marks_run_as_far_as_powerpoints() {
-    let px = |(a, b): (f64, f64)| ((a * 100.0).round() / 100.0, (b * 100.0).round() / 100.0);
-    assert_eq!(px(tick_lengths(TickMark::Out)), (0.0, 4.23));
-    assert_eq!(px(tick_lengths(TickMark::In)), (4.23, 0.0));
-    assert_eq!(px(tick_lengths(TickMark::Cross)), (4.23, 4.23));
-    assert_eq!(px(minor_tick_lengths(TickMark::Cross)), (3.17, 3.17));
-    assert_eq!(px(minor_tick_lengths(TickMark::None)), (0.0, 0.0));
 }
 
 #[test]

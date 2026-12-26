@@ -139,6 +139,8 @@ pub struct Run {
     pub fill: Option<ResolvedColor>,
     /// Whether a group above it turns it.
     pub turned: bool,
+    /// How far the groups above it turn it, degrees clockwise.
+    pub turn: f64,
 }
 
 /// Every run of text of `items`, groups entered, in drawing order.
@@ -153,6 +155,11 @@ fn walk_runs(items: &[Item], at: Affine, out: &mut Vec<Run>) {
         match item {
             Item::Glyphs(run) => {
                 let o = at.apply(run.origin());
+                let (from, along) = (
+                    at.apply(Point::new(0.0, 0.0)),
+                    at.apply(Point::new(1.0, 0.0)),
+                );
+                let turn = libm::atan2(along.y - from.y, along.x - from.x).to_degrees();
                 out.push(Run {
                     text: run.text().to_owned(),
                     x: o.x,
@@ -162,7 +169,8 @@ fn walk_runs(items: &[Item], at: Affine, out: &mut Vec<Run>) {
                         Paint::Solid(c) => Some(*c),
                         _ => None,
                     }),
-                    turned: at.apply(Point::new(1.0, 0.0)).y != at.apply(Point::new(0.0, 0.0)).y,
+                    turned: along.y != from.y,
+                    turn,
                 });
             }
             Item::Group(g) => walk_runs(&g.items, at.then(g.transform), out),

@@ -397,9 +397,14 @@ fn a_pie_draws_in_the_largest_centred_square() {
     );
 }
 
+mod crossed;
+mod crossed_inside;
+mod letters;
 mod manual;
+mod names;
 mod probe;
 mod right;
+mod seats;
 mod second;
 mod turned;
 mod turned_names;

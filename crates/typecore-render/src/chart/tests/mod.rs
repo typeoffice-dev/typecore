@@ -5,6 +5,7 @@ use typecore_model::chart::{ChartAxis, ChartSeries};
 
 use crate::chart::rig::series;
 
+mod axis_text;
 mod basics;
 mod boxes;
 mod cartesian;
@@ -30,6 +31,11 @@ mod theme_readers;
 mod units;
 mod varying;
 mod visibility;
+
+/// How far, px, a major and a minor tick mark run under the rig's 10 pt names, a third and a quarter
+/// of their ascent.
+const MAJOR_MARK: f64 = 4.16;
+const MINOR_MARK: f64 = 3.12;
 
 /// A series of `values` in `colour` named `name`.
 fn named<'a>(name: &str, values: &[f64], colour: &str) -> ChartSeries<'a> {

@@ -17,7 +17,8 @@ use typecore_text::applied::{ParagraphPaint, RunPaint, TextFill};
 use typecore_text::chart::{ChartText, ChartTheme};
 use typecore_text::drawn::{label::Anchor, label::place};
 
-use super::dates::DateTicks;
+use super::common::axis::Names;
+use super::dates::{DateStep, DateTicks};
 use super::style::StyleLook;
 use crate::element_style::TextAt;
 use crate::error::RenderError;
@@ -142,6 +143,8 @@ pub(crate) struct Chart<'d, 'e> {
     pub env: &'d Env<'e>,
     /// The slot boundaries of a date axis's marks, where the data is laid out in time slots.
     pub dates: Option<&'d DateTicks>,
+    /// The names of the category axis as the layout set them; `None` for a chart that draws none.
+    pub names: Option<&'d Names>,
 }
 
 impl<'d, 'e> Chart<'d, 'e> {
@@ -155,6 +158,7 @@ impl<'d, 'e> Chart<'d, 'e> {
             data,
             env: self.env,
             dates: self.dates,
+            names: self.names,
         }
     }
 
@@ -172,6 +176,25 @@ impl<'d, 'e> Chart<'d, 'e> {
             data,
             env: self.env,
             dates: Some(dates),
+            names: self.names,
+        }
+    }
+
+    /// The major step its date axis takes by itself, as the layout chose it.
+    pub(crate) fn date_step(&self) -> Option<DateStep> {
+        self.names.and_then(|names| names.date_step)
+    }
+
+    /// The same chart with the names of its category axis set as `names`.
+    pub(crate) fn with_names<'x>(&self, names: Option<&'x Names>) -> Chart<'x, 'e>
+    where
+        'd: 'x,
+    {
+        Chart {
+            data: self.data,
+            env: self.env,
+            dates: self.dates,
+            names,
         }
     }
 

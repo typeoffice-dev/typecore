@@ -3,6 +3,7 @@
 
 use crate::chart::axis::{AxisKind, ChartAxis, DisplayUnits, DisplayUnitsLabel};
 use crate::chart::data::ShapeLook;
+use crate::chart::labels::stated_turn;
 use crate::schema::{a, c};
 
 use super::cache::{plain_text, rich};
@@ -203,8 +204,7 @@ fn display_units(d: &c::DispUnits) -> DisplayUnits<'_> {
 /// The turn a title's body states in degrees: the rich body's `a:bodyPr @rot`, else its
 /// `c:txPr`'s.
 pub(super) fn title_rotation(title: &c::Title) -> Option<f64> {
-    let rot = |b: Option<&a::TextBody>| b?.body_pr.as_deref()?.rot;
-    rot(rich(title.tx.as_deref()))
-        .or_else(|| rot(title.tx_pr.as_deref()))
-        .map(|r| r.0 as f64 / 60_000.0)
+    rich(title.tx.as_deref())
+        .and_then(stated_turn)
+        .or_else(|| title.tx_pr.as_deref().and_then(stated_turn))
 }

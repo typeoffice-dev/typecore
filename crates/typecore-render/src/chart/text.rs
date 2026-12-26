@@ -7,7 +7,7 @@ use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_font::text_measurer::FaceExtents;
 use typecore_font::{ScriptFontContext, split_by_script};
-use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ManualLayout};
+use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ManualLayout, stated_turn};
 use typecore_model::resolve::{Palette, Theme};
 use typecore_model::schema::a;
 use typecore_text::chart::{
@@ -22,7 +22,6 @@ use typecore_text::drawn::{
 
 use super::common::pt_px;
 use super::context::Chart;
-use super::label_place::LabelGeom;
 use super::paint::Outline;
 use super::scale::display_unit;
 use super::style::{StyleLook, scheme};
@@ -113,13 +112,6 @@ fn chart_bodies<'a>(chart: &ChartData<'a>) -> Vec<&'a a::TextBody> {
     bodies
 }
 
-/// The turn a text body's `a:bodyPr @rot` states, in degrees; 0 where it states none.
-pub(crate) fn body_turn(body: Option<&a::TextBody>) -> f64 {
-    body.and_then(|b| b.body_pr.as_deref())
-        .and_then(|b| b.rot)
-        .map_or(0.0, |r| r.0 as f64 / 60_000.0)
-}
-
 impl Chart<'_, '_> {
     /// The look of body text (labels, legend entries, tick labels) stating `body`.
     pub(crate) fn body_look(&self, body: Option<&a::TextBody>) -> Result<TextLook, RenderError> {
@@ -194,18 +186,6 @@ impl Chart<'_, '_> {
                 text: text.to_owned(),
                 props: measured(look).props(),
             }],
-        )
-    }
-
-    /// The geometry of `text` drawn in `look` turned by `turn` degrees.
-    pub(crate) fn label_geom(&self, look: &TextLook, text: &str, turn: f64) -> LabelGeom {
-        let measured = measured(look);
-        LabelGeom::new(
-            self.measure(look, text),
-            pt_px(look.size_pt),
-            (measured.face.as_deref(), measured.ea_face.as_deref()),
-            turn,
-            self.measurer(),
         )
     }
 
@@ -499,7 +479,7 @@ pub(crate) fn unit_label(
     // A `c:txPr` names the turn its `a:bodyPr @rot` gives; one with no `@rot` reads as 0
     // and sets the label level.
     let unstated_turn = if upright { -90.0 } else { 0.0 };
-    let turn = props.map_or(unstated_turn, |p| body_turn(Some(p)));
+    let turn = props.map_or(unstated_turn, |p| stated_turn(p).unwrap_or(0.0));
     let schemes = &chart.env.schemes;
     let mut look = chart.body_look(props)?;
     if let Some(rich) = label.rich {

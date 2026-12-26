@@ -2,21 +2,21 @@
 
 use typecore_draw::Item;
 use typecore_model::chart::TickMark;
-use typecore_text::drawn::label::Anchor;
 
 use crate::chart::cartesian::axes::axis_lines_at;
+use crate::chart::cartesian::names::category_names;
 use crate::chart::cartesian::{Parts, fitted_range, value_extent};
+use crate::chart::common::UNSTATED_TICK_MARK;
 use crate::chart::common::axis::{
     axis_line, axis_text, unstated_line_color, unstated_line_px, value_axis_options,
     value_axis_parts,
 };
-use crate::chart::common::{UNSTATED_TICK_MARK, tick_lengths};
 use crate::chart::context::Chart;
 use crate::chart::dates::dated_chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::marker::{MarkerLook, series_marker};
 use crate::chart::paint::{plain_line, polyline, segment};
-use crate::chart::scale::{Padding, axis_is_deleted, build_scale, draws_nth};
+use crate::chart::scale::{Padding, axis_is_deleted, build_scale};
 use crate::error::RenderError;
 
 /// The most points a stock chart places per series: its first series' count, held to what a
@@ -50,7 +50,7 @@ pub(crate) fn stock_parts(
     // A date axis lays the points out in time slots, the days without a price left empty
     // (`chart-look.pptx` slides 12 to 14).
     let point_count = first.values.len();
-    let dated = dated_chart(chart);
+    let dated = dated_chart(chart, chart.date_step());
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
@@ -105,7 +105,7 @@ pub(crate) fn stock_parts(
         a.major_tick_mark.unwrap_or(UNSTATED_TICK_MARK)
     });
     if parts.marks && !axis_is_deleted(cat_axis) && !matches!(mark, TickMark::None) {
-        let (in_len, out_len) = tick_lengths(mark);
+        let (in_len, out_len) = axis_text(chart, cat_axis)?.major_marks(mark);
         let stated = chart.env.outline(cat_axis.and_then(|a| a.line))?;
         let line = axis_line(chart, stated.as_ref());
         for c in 0..=cat_count {
@@ -118,21 +118,9 @@ pub(crate) fn stock_parts(
         }
     }
     if parts.furniture {
-        let label = axis_text(chart, chart.category_axis.as_ref())?;
-        let skip = chart.category_axis.as_ref().and_then(|a| a.tick_label_skip);
-        for c in 0..cat_count {
-            if !draws_nth(c, skip) {
-                continue;
-            }
-            let text = chart.categories.get(c).map_or("", String::as_str);
-            out.extend(chart.label(
-                &label.look,
-                text,
-                (x + (c as f64 + 0.5) * group_w, label.below(y + h)),
-                Anchor::Middle,
-                None,
-            )?);
-        }
+        out.extend(category_names(chart, (y, h), None, group_w, |c| {
+            x + (c as f64 + 0.5) * group_w
+        })?);
     }
     if !parts.series {
         return Ok(out);

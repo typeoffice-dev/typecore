@@ -26,7 +26,7 @@ pub use data::{
 };
 pub use labels::{
     ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,
-    LegendPosition,
+    LegendPosition, stated_turn, tick_label_turn,
 };
 pub(crate) use read::scheme_rgb;
 pub use read::{palette, read};

@@ -6,9 +6,12 @@ use typecore_draw::Item;
 use typecore_model::chart::{ChartAxis, TickLabelPosition, TickMark};
 use typecore_text::drawn::label::Anchor;
 
-pub(crate) use self::names::{AxisText, TURNED_LABEL_BAND_EXTRA, axis_text};
+pub(crate) use self::names::{AxisText, Stand, axis_text};
+#[cfg(test)]
+pub(crate) use self::setting::NameLine;
+pub(crate) use self::setting::{END_MARGIN, NameRoom, Names};
 use super::values::value_text;
-use super::{UNSTATED_TICK_MARK, minor_tick_lengths, pt_px, tick_lengths, unit_divisor};
+use super::{UNSTATED_TICK_MARK, pt_px, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::paint::{Outline, line_or, segment};
 use crate::chart::scale::{
@@ -20,6 +23,7 @@ use crate::spec::OutlineSpec;
 use crate::spec::line::LineFill;
 
 pub(crate) mod names;
+mod setting;
 
 /// The colour of a line the chart states no outline for (an axis, its tick marks, a
 /// gridline, a series line joining an of-pie chart's plots): `tx1`. The built-in style does
@@ -245,21 +249,21 @@ pub(crate) fn value_axis_parts(
                 _ if opts.right => (line_x + text.side_offset(), Anchor::Start),
                 _ => (line_x - text.side_offset(), Anchor::End),
             };
-            let baseline = if opts.on_box {
-                text.centred(label_y)
+            let value = value_text(scaled, number_format);
+            out.extend(if opts.on_box {
+                let at = (label_x, text.centred(label_y));
+                chart.label(&text.look, &value, at, anchor, None)?
             } else {
-                text.beside(label_y)
-            };
-            out.extend(chart.label(
-                &text.look,
-                &value_text(scaled, number_format),
-                (label_x, baseline),
-                anchor,
-                None,
-            )?);
+                text.set_beside(
+                    chart,
+                    (text.turn.unwrap_or(0.0), &[value.into()]),
+                    (label_x, label_y),
+                    anchor == Anchor::Start,
+                )?
+            });
         }
         if !deleted && !matches!(opts.tick_mark, TickMark::None) && draws_nth(index, mark_skip) {
-            let (in_len, out_len) = tick_lengths(opts.tick_mark);
+            let (in_len, out_len) = text.major_marks(opts.tick_mark);
             marks.extend(chart.env.path_item(
                 segment(
                     line_x - outward * out_len,
@@ -297,12 +301,12 @@ pub(crate) fn value_axis_parts(
         }
         let tick_y = snap::along_y(y + h - ratio * h, y, y + h);
         if !deleted && let Some(mark) = minor_mark.filter(|m| !matches!(m, TickMark::None)) {
-            let (in_len, out_len) = minor_tick_lengths(mark);
+            let (in_len, out_len) = text.minor_marks(mark);
             marks.extend(chart.env.path_item(
                 segment(
-                    line_x - outward * out_len / 2.0,
+                    line_x - outward * out_len,
                     tick_y,
-                    line_x + outward * in_len / 2.0,
+                    line_x + outward * in_len,
                     tick_y,
                 )?,
                 None,

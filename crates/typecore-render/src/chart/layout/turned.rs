@@ -58,6 +58,10 @@ impl Room {
         );
         let (x, y) = match self.way {
             Way::Under => (middle.0 - w / 2.0, lean.from.y.max(lean.to.y) + self.labels),
+            Way::Over => (
+                middle.0 - w / 2.0,
+                lean.from.y.min(lean.to.y) - self.labels - h,
+            ),
             Way::Left => (lean.from.x.min(lean.to.x) - room, middle.1 - h / 2.0),
             Way::Right => (
                 lean.from.x.max(lean.to.x) + room - self.title_band,
@@ -93,6 +97,9 @@ pub(super) struct Turned {
     upright: Room,
     level: Room,
     receding: Option<Room>,
+    /// The names along the floor stand under a front that is square to the page, as those of a
+    /// flat chart do.
+    flat_front: bool,
 }
 
 /// Whether `chart` is drawn in a box with axes along its edges.
@@ -121,13 +128,19 @@ impl Turned {
         let level = level_room(chart, &leans, flat, bands)?;
         let upright = upright_room(chart, &leans, flat, &level, bands)?;
         let receding = match (&leans.receding, chart.series_axis.as_ref()) {
-            (Some(lean), Some(axis)) => Some(receding_room(chart, axis, lean, flat)?),
+            (Some(lean), Some(axis)) => Some(receding_room(
+                chart,
+                axis,
+                (lean, leans.receding_inside),
+                flat,
+            )?),
             _ => None,
         };
         let turned = Self {
             upright,
             level,
             receding,
+            flat_front: leans.flat_front,
         };
         turned.take(chart, flat, bands)?;
         Ok(Some(turned))
@@ -163,7 +176,7 @@ impl Turned {
             .fold(0.0, f64::max);
         bands.sides = AxisSides::default();
         bands.left_labels_high = false;
-        bands.top_labels = 0.0;
+        bands.top_labels = self.side(Way::Over);
         bands.left_title = if self.upright.way == Way::Left && self.upright.total() >= left {
             self.upright.title_band
         } else {
@@ -209,6 +222,10 @@ impl Turned {
         }
         bands.right_overhang = right.max(last);
         bands.edge_right = 0.0;
+        bands.name_ends_up = (0.0, 0.0);
+        if !self.flat_front {
+            bands.name_ends = (0.0, 0.0);
+        }
         Ok(())
     }
 
@@ -230,8 +247,9 @@ impl Turned {
     }
 }
 
-/// The room of the axis up the box: at its left the band the flat layout gave it; at its right
-/// none but its title's box, its names standing over the box (`rooms` slides 14 to 16, 40, 44).
+/// The room of the axis up the box: the band the flat layout gave it, on the side its names stand
+/// on (`axes` slides 1, 2, 13, 14 and 21 to 24), and none but its title's box where they stand over
+/// the box beside an axis seen from behind (`rooms` slides 14 to 16, 40, 44, `axes` slide 3).
 ///
 /// An axis looked at along its length from straight above stands over the axis along the floor
 /// and takes the width of its widest name from the foot, under that axis's own band (`rooms`
@@ -264,13 +282,12 @@ fn upright_room(
             ..room
         });
     }
-    Ok(match room.way {
-        Way::Left => Room {
-            labels: bands.left_labels,
-            ..room
-        },
-        Way::Under | Way::Right => room,
-    })
+    let labels = if leans.upright_over_box {
+        0.0
+    } else {
+        bands.left_labels
+    };
+    Ok(Room { labels, ..room })
 }
 
 /// The room of the axis along the floor.
@@ -286,23 +303,29 @@ fn level_room(
         labels: 0.0,
         title: flat.level_title,
         title_band: match (way, flat.level_title) {
-            (Way::Under, _) => bands.bottom_title,
+            (Way::Under | Way::Over, _) => bands.bottom_title,
             (_, Some((width, _))) => width,
             (_, None) => 0.0,
         },
         reach: 0.0,
     };
-    let Some(axis) = flat.level.filter(|a| labels_drawn(Some(a))) else {
+    let Some(axis) = flat
+        .level
+        .filter(|a| labels_drawn(Some(a)) && !leans.level_inside)
+    else {
         return Ok(room);
     };
     let values = chart.bar_direction == Some(BarDirection::Bar);
-    if way == Way::Under && leans.flat_front && !values && bands.bottom_labels > 0.0 {
-        room.labels = bands.bottom_labels;
+    // The flat layout has the names under the plot, or over it for an axis inside it.
+    let flat_names = bands.bottom_labels.max(bands.top_labels);
+    let level_names = matches!(way, Way::Under | Way::Over);
+    if level_names && leans.flat_front && !values && flat_names > 0.0 {
+        room.labels = flat_names;
         return Ok(room);
     }
     let (widest, line) = chart.side_label_extent(axis, values, flat.outer.w, true)?;
     let text = axis_text(chart, Some(axis))?;
-    let lines = if values || way != Way::Under {
+    let lines = if values || !level_names {
         1
     } else {
         let slots = if points_between_categories(chart) {
@@ -314,7 +337,7 @@ fn level_room(
         most_lines(chart, &text, &chart.categories, slot)
     };
     let gap = title_gap(flat.level_title.is_some());
-    (room.labels, room.reach) = names_room(way, &text, widest, (line, lines), 0.0, gap);
+    (room.labels, room.reach) = names_room(&leans.level, &text, widest, (line, lines), 0.0, gap);
     Ok(room)
 }
 
@@ -322,7 +345,7 @@ fn level_room(
 fn receding_room(
     chart: &Chart<'_, '_>,
     axis: &ChartAxis<'_>,
-    lean: &Lean,
+    (lean, inside): (&Lean, bool),
     flat: &Flat<'_, '_>,
 ) -> Result<Room, RenderError> {
     let title = match &axis.title {
@@ -330,12 +353,13 @@ fn receding_room(
         None => None,
     };
     let way = lean.names;
+    let level_names = matches!(way, Way::Under | Way::Over);
     let mut room = Room {
         way,
         labels: 0.0,
         title,
         title_band: title.map_or(0.0, |(width, height)| {
-            if way == Way::Under {
+            if level_names {
                 height.min(AXIS_TITLE_SHARE * flat.frame.1)
             } else {
                 width
@@ -355,7 +379,7 @@ fn receding_room(
         chart.series.len()
     };
     let slot = (lean.to.x - lean.from.x).abs() / slots.max(1) as f64;
-    let lines = if way == Way::Under {
+    let lines = if level_names {
         most_lines(chart, &text, &names, slot)
     } else {
         1
@@ -363,7 +387,14 @@ fn receding_room(
     let gap = title_gap(title.is_some());
     // The series' names start at the frame's own margin, as those of an axis up the side do.
     let margin = SIDE_LABEL_LEFT - INSET;
-    (room.labels, room.reach) = names_room(way, &text, widest, (line, lines), margin, gap);
+    let (labels, reach) = names_room(lean, &text, widest, (line, lines), margin, gap);
+    // Names inside the box take no room beside it, and the plot keeps what they would take or reach
+    // under it all the same (`axes` slides 42 and 43, `crossed` slide 7).
+    (room.labels, room.reach) = match inside {
+        true if level_names => (0.0, labels),
+        true => (0.0, reach),
+        false => (labels, reach),
+    };
     Ok(room)
 }
 
@@ -376,28 +407,33 @@ fn most_lines(chart: &Chart<'_, '_>, text: &AxisText, names: &[String], slot: f6
         .unwrap_or(1)
 }
 
-/// The room names in `text` take, the widest `widest` px, of `lines` lines `line` px high, with
-/// the gap `gap` before a title, and how far up from the frame's foot names beside the axis
-/// reach.
+/// The room names in `text` take along an axis as it `lean`s, the widest `widest` px, of `lines`
+/// lines `line` px high, with the gap `gap` before a title, and how far up from the frame's foot
+/// names beside the axis reach.
 ///
-/// Under the axis they take what a flat chart's take, whatever the lean lowers them by. Beside it
-/// they take their width and what a level edge square to them would hold them off by, however the
-/// axis leans, from `margin` inside the inset; and the lowest reaches as far under the plot's foot
-/// as the highest beside an axis up the box does over its top (`rooms` slides 13 to 29).
+/// Under the axis they take what a flat chart's take, whatever the lean lowers them by, and over it
+/// the same (`axes` slides 4, 5, 11, 12, 22 and 23). Beside it they take their width and what a level
+/// edge square to them would hold them off by, however the axis leans, from `margin` inside the
+/// inset; and the lowest beside the floor reaches as far under the plot's foot as the highest beside
+/// an axis up the box does over its top (`rooms` slides 13 to 29).
 fn names_room(
-    way: Way,
+    lean: &Lean,
     text: &AxisText,
     widest: f64,
     (line, lines): (f64, usize),
     margin: f64,
     gap: f64,
 ) -> (f64, f64) {
-    if way == Way::Under {
+    if matches!(lean.names, Way::Under | Way::Over) {
         let below = BOTTOM_LABEL_ASCENT_SHARE * text.metrics.ascent * text.size;
         let room = lines as f64 * line + below + BOTTOM_LABEL_FOOT - INSET + text.offset + gap;
         (room, 0.0)
     } else {
-        let reach = (SIDE_LABEL_TOP + line / 2.0 - INSET).max(0.0);
+        let reach = if lean.top {
+            0.0
+        } else {
+            (SIDE_LABEL_TOP + line / 2.0 - INSET).max(0.0)
+        };
         (widest + text.clear_of_line() + margin + gap, reach)
     }
 }

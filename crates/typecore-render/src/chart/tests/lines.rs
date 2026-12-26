@@ -13,7 +13,8 @@ const W: f64 = 960.0;
 const H: f64 = 540.0;
 
 /// A second value axis stands on the plot's right as the first one stands on its left: its
-/// out marks are as long as the first axis's and run right of the line, its labels start one
+/// out marks are as long as the first axis's (a third of the ascent of its names, 4.125 px) and run
+/// right of the line, its labels start one
 /// side label offset from it (DejaVu Sans's, which stands for Calibri here: five sixths of
 /// its ascent and half its descent at 10 pt, 11.89 px), and an axis stating `none` draws no
 /// marks.
@@ -52,7 +53,7 @@ fn a_secondary_value_axis_is_laid_out_as_the_first_one_mirrored() {
     };
     let marks = marks_of(&lines);
     assert!(marks.len() >= 3, "{marks:?}");
-    assert!(marks.iter().all(|m| (m - 4.23).abs() < 0.01), "{marks:?}");
+    assert!(marks.iter().all(|m| (m - 4.125).abs() < 0.01), "{marks:?}");
     let starts: Vec<f64> = runs(&items)
         .iter()
         .filter(|r| r.x > axis_x)

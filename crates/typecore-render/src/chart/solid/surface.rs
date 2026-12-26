@@ -52,8 +52,7 @@ pub(crate) fn surface_chart(
     let mut budget = Budget::new();
     let mut out = box3d.behind(chart)?;
     let scale = &box3d.scale.scale;
-    let (h, d) = (box3d.along_values, box3d.space.d);
-    let span = |n: usize| if n > 1 { (n - 1) as f64 } else { 1.0 };
+    let h = box3d.along_values;
     let vertex = |r: usize, c: usize| -> P3 {
         let value = chart
             .series
@@ -62,9 +61,9 @@ pub(crate) fn surface_chart(
             .copied()
             .unwrap_or(0.0);
         [
-            box3d.points.middle(c),
+            box3d.point_across(c),
             box3d.ratio(value) * h,
-            r as f64 / span(rows) * d,
+            box3d.layout.point_into(r, rows),
         ]
     };
     // The band edges: the value axis's ticks, as heights in the box.

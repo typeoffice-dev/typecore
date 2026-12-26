@@ -4,14 +4,12 @@
 use typecore_draw::Item;
 use typecore_model::chart::ChartSeries;
 
-use super::axes::{
-    across_label_y, category_axis_inside, category_labels_drawn, category_reversed, fitted_labels,
-};
+use super::axes::{category_axis_inside, category_reversed};
 use super::grid::{CategorySlots, plot_scale};
 use super::line::{category_axis_marks, category_grid_and_value_labels};
+use super::names::category_names;
 use super::points::point_x;
 use super::{Parts, category_count, category_label, forecast_categories};
-use crate::chart::common::axis::axis_text;
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::pt_px;
@@ -20,7 +18,7 @@ use crate::chart::context::Chart;
 use crate::chart::dates::dated_chart;
 use crate::chart::label_place::Host;
 use crate::chart::paint::{plain_line, polygon, solid};
-use crate::chart::scale::{Rect, baseline_ratio, draws_nth};
+use crate::chart::scale::{Rect, baseline_ratio};
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
 
@@ -101,7 +99,7 @@ pub(crate) fn area_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart);
+    let dated = dated_chart(chart, chart.date_step());
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
@@ -144,25 +142,10 @@ pub(crate) fn area_parts(
     // plot to the seventh (177.30 to 797.61 pt in a plot from 73.92 to 901.00), and one
     // stating `midCat` from edge to edge.
     let cats = CategorySlots::of(chart, w, cat_count);
-    if parts.furniture && category_labels_drawn(chart.category_axis.as_ref()) {
-        let skip = chart.category_axis.as_ref().and_then(|a| a.tick_label_skip);
-        let label = fitted_labels(
-            chart,
-            axis_text(chart, chart.category_axis.as_ref())?,
-            cats.size,
-        );
-        for c in 0..cat_count {
-            if !draws_nth(c, skip) {
-                continue;
-            }
-            let text = chart.categories.get(c).map_or("", String::as_str);
-            out.extend(label.across(
-                chart,
-                text,
-                (x + cats.middle(c), cats.size),
-                across_label_y(chart, &label, y, h, line_y),
-            )?);
-        }
+    if parts.furniture {
+        out.extend(category_names(chart, (y, h), line_y, cats.size, |c| {
+            x + cats.middle(c)
+        })?);
     }
     if !parts.series && !parts.labels {
         out.extend(over);

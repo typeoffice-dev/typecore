@@ -3,6 +3,7 @@
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Affine, Group, Item, Path, PathBuilder};
+use typecore_model::chart::stated_turn;
 use typecore_text::chart::{ChartText, TextLook};
 use typecore_text::drawn::label::Anchor;
 
@@ -15,7 +16,7 @@ use crate::chart::label_place::{
 };
 use crate::chart::paint::{line_or, segment};
 use crate::chart::scale::{Rect, resolve_layout};
-use crate::chart::text::{body_turn, measured};
+use crate::chart::text::measured;
 use crate::error::RenderError;
 
 /// A leader line's colour and width where `c:leaderLines` states none: black at 0.5 pt, as
@@ -113,7 +114,7 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
             key.map_or(text_width, |k| k.box_width(text_width)),
             pt_px(look.size_pt),
             (look.face.as_deref(), look.ea_face.as_deref()),
-            body_turn(body),
+            body.and_then(stated_turn).unwrap_or(0.0),
             chart.measurer(),
         )
         .with_lines(lines.len());

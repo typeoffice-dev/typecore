@@ -4,16 +4,15 @@
 use typecore_draw::Point;
 use typecore_text::drawn::label::Anchor;
 
-use super::turned::{
-    FRAME, Faces, LONG, LONG_SERIES, PX, Slide, WITHIN, chart, rows, slide, stated,
-};
+use super::letters::{Faces, PX};
+use super::turned::{FRAME, LONG, LONG_SERIES, Slide, WITHIN, chart, rows, slide, stated};
 use crate::chart::common::axis::axis_text;
 use crate::chart::rig::Rig;
 use crate::chart::scale::Rect;
 use crate::chart::solid::leans;
 
 /// The numbers of a reading, groups of `N` with commas between.
-fn read<const N: usize>(stated: &str) -> Vec<[f64; N]> {
+pub(super) fn read<const N: usize>(stated: &str) -> Vec<[f64; N]> {
     stated
         .split(", ")
         .filter(|group| !group.is_empty())
@@ -163,7 +162,7 @@ fn the_names_of_a_leaning_axis_stand_clear_of_it() {
                         y: along(lean.from.y, lean.to.y),
                     };
                     let width = (to - from) * PX;
-                    let ((x, y), anchor) = lean.name(&text, width, p);
+                    let ((x, y), anchor) = lean.name(&text, (width, 1), p);
                     let start = match anchor {
                         Anchor::Start => x,
                         Anchor::Middle => x - width / 2.0,

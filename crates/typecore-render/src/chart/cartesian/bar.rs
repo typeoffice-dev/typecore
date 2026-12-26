@@ -3,18 +3,17 @@
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 use typecore_model::chart::{BarDirection, ChartSeries, TickLabelPosition};
-use typecore_text::drawn::label::Anchor;
 
 use super::axes::{
-    across_label_y, bottom_value_axis, category_axis_inside, category_labels_drawn,
-    category_reversed, fitted_labels, level_labels, sided_axis_lines, sided_value_labels,
-    sided_value_marks,
+    bottom_value_axis, category_axis_inside, category_labels_drawn, category_reversed,
+    level_labels, sided_axis_lines, sided_value_labels, sided_value_marks,
 };
 use super::bar_tips::BarTips;
 use super::grid::{
     CategoryGrid, CategorySlots, PlotScale, category_tick_marks_at, clipped, error_bars, inverts,
     plot_scale, snapped_span,
 };
+use super::names::category_names;
 use super::points::category_points;
 use super::{Parts, category_count, category_label, forecast_categories};
 use crate::chart::common::axis::axis_text;
@@ -32,7 +31,7 @@ use crate::chart::levels::{draws_level_rows, levels_side};
 use crate::chart::marker::inverted_look;
 use crate::chart::paint::{rect_path, solid};
 use crate::chart::picture::PictureBar;
-use crate::chart::scale::{Rect, draws_nth, tick_label_position};
+use crate::chart::scale::{Rect, tick_label_position};
 use crate::chart::trendline::trendlines;
 use crate::error::RenderError;
 
@@ -57,7 +56,7 @@ pub(crate) fn bar_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart);
+    let dated = dated_chart(chart, chart.date_step());
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
@@ -206,32 +205,32 @@ impl Bars<'_, '_, '_> {
         // bar chart: Q1 at the bottom, series 1 under series 2 in each row).
         let top_down = category_reversed(chart);
         let row = |c: usize| if top_down { c } else { cat_count - 1 - c };
-        if parts.furniture && category_labels_drawn(chart.category_axis.as_ref()) {
-            let label = axis_text(chart, chart.category_axis.as_ref())?;
-            let skip = chart.category_axis.as_ref().and_then(|a| a.tick_label_skip);
-            for c in 0..cat_count {
-                if !draws_nth(c, skip) {
+        if parts.furniture
+            && category_labels_drawn(chart.category_axis.as_ref())
+            && let Some(names) = chart.names
+        {
+            let text = axis_text(chart, chart.category_axis.as_ref())?;
+            let near_x = if sides.vertical_right {
+                x + w + text.side_offset()
+            } else {
+                let line = self.inside.map_or(x, |ratio| {
+                    match tick_label_position(chart.category_axis.as_ref()) {
+                        Some(TickLabelPosition::Low) => x,
+                        _ => x + ratio * w,
+                    }
+                });
+                line - text.side_offset()
+            };
+            for (c, lines) in names.lines.iter().enumerate().take(cat_count) {
+                if lines.is_empty() {
                     continue;
                 }
-                let text = chart.categories.get(c).map_or("", String::as_str);
-                let label_y = y + cats.middle(row(c)) + label.along_slot(cats.size);
-                let (label_x, anchor) = if sides.vertical_right {
-                    (x + w + label.side_offset(), Anchor::Start)
-                } else {
-                    let line = self.inside.map_or(x, |ratio| {
-                        match tick_label_position(chart.category_axis.as_ref()) {
-                            Some(TickLabelPosition::Low) => x,
-                            _ => x + ratio * w,
-                        }
-                    });
-                    (line - label.side_offset(), Anchor::End)
-                };
-                out.extend(chart.label(
-                    &label.look,
-                    text,
-                    (label_x, label.beside(label_y)),
-                    anchor,
-                    None,
+                let middle = y + cats.middle(row(c)) + text.along_slot(cats.size, lines.len());
+                out.extend(text.set_beside(
+                    chart,
+                    (names.turn, lines),
+                    (near_x, middle),
+                    sides.vertical_right,
                 )?);
             }
         }
@@ -372,22 +371,9 @@ impl Bars<'_, '_, '_> {
             }
         };
         let line_y = self.inside.map(|ratio| y + h - ratio * h);
-        if parts.furniture && category_labels_drawn(chart.category_axis.as_ref()) {
-            let label = axis_text(chart, chart.category_axis.as_ref())?;
-            let label = fitted_labels(chart, label, cats.size);
-            let skip = chart.category_axis.as_ref().and_then(|a| a.tick_label_skip);
-            for c in 0..cat_count {
-                if !draws_nth(c, skip) {
-                    continue;
-                }
-                let text = chart.categories.get(c).map_or("", String::as_str);
-                out.extend(label.across(
-                    chart,
-                    text,
-                    (across(x + cats.middle(c), 0.0), cats.size),
-                    across_label_y(chart, &label, y, h, line_y),
-                )?);
-            }
+        if parts.furniture {
+            let middle = |c| across(x + cats.middle(c), 0.0);
+            out.extend(category_names(chart, (y, h), line_y, cats.size, middle)?);
         }
         if parts.furniture {
             out.extend(level_labels(chart, self.rect, cat_count, reversed)?);

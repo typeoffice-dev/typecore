@@ -2,7 +2,7 @@
 
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartSeries, ChartType, LabelField, LabelPosition,
-    ManualLayout, NumberFormat,
+    ManualLayout, NumberFormat, ShapeLook,
 };
 use typecore_model::schema::a;
 
@@ -112,7 +112,7 @@ pub(crate) fn resolve_series_data_labels<'e>(
         },
         // A series' `c:txPr` draws its labels, else the chart level's.
         text_properties: series_lbl.text_properties.or(chart_lbl.text_properties),
-        look: typecore_model::chart::ShapeLook {
+        look: ShapeLook {
             fill: series_lbl.look.fill.or(chart_lbl.look.fill),
             line: series_lbl.look.line.or(chart_lbl.look.line),
             effects: None,
@@ -301,7 +301,7 @@ fn merge_point_label<'e>(
             .clone()
             .or_else(|| base.number_format.clone()),
         text_properties: o.text_properties.or(base.text_properties),
-        look: typecore_model::chart::ShapeLook {
+        look: ShapeLook {
             fill: o.look.fill.or(base.look.fill),
             line: o.look.line.or(base.look.line),
             effects: None,

@@ -7,9 +7,9 @@ use typecore_model::chart::{ChartAxis, ChartData, ChartSeries};
 use super::axes::category_reversed;
 use super::points::{category_points, points_between_categories};
 use super::{fitted_range, trended_extent, value_extent};
-use crate::chart::common::axis::{axis_line, major_gridline, minor_gridline};
+use crate::chart::common::UNSTATED_TICK_MARK;
+use crate::chart::common::axis::{axis_line, axis_text, major_gridline, minor_gridline};
 use crate::chart::common::values::{StackLayout, Stacking, stack_layout, stacking};
-use crate::chart::common::{UNSTATED_TICK_MARK, minor_tick_lengths, tick_lengths};
 use crate::chart::context::Chart;
 use crate::chart::layout::sides::axis_sides;
 use crate::chart::marker::{error_amount, error_bar};
@@ -349,8 +349,8 @@ fn category_ticks(chart: &ChartData<'_>, span: f64, count: usize) -> Vec<f64> {
 ///
 /// Measured in PowerPoint 16.113.2's PDF export on three- and six-category column, bar and
 /// line charts: the major marks stood on the axis's ticks, every `c:tickMarkSkip`th of them
-/// from the first, 3.17 pt to a side; the minor marks stood halfway between two ticks and
-/// once more at the axis's far end in category order, 2.38 pt to a side. `out` marks point
+/// from the first; the minor marks stood halfway between two ticks and
+/// once more at the axis's far end in category order. `out` marks point
 /// away from the plot; `in` marks into it. An axis stating neither mark drew both across its
 /// line.
 pub(crate) fn category_tick_marks(
@@ -426,9 +426,10 @@ pub(crate) fn category_tick_marks_at(
     };
     let stated = chart.env.outline(axis.and_then(|a| a.line))?;
     let mark_line = axis_line(chart, stated.as_ref());
+    let text = axis_text(chart, axis)?;
     for (positions, (in_len, out_len)) in [
-        (&minor, minor_tick_lengths(minor_mark)),
-        (&major, tick_lengths(major_mark)),
+        (&minor, text.minor_marks(minor_mark)),
+        (&major, text.major_marks(major_mark)),
     ] {
         if in_len == 0.0 && out_len == 0.0 {
             continue;

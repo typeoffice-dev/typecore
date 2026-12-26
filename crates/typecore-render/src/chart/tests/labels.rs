@@ -1,15 +1,15 @@
-//! Data labels, where they stand and how they wrap, the 3D bubble's dome, turned and
-//! wrapped axis text, and the legend's rows (`chart-text.pptx`).
+//! Data labels, where they stand and how they wrap, the 3D bubble's dome and the legend's rows
+//! (`chart-text.pptx`).
 
 use typecore_draw::{Item, Primitive};
 use typecore_model::chart::{
-    ChartAxis, ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint, ChartLegend, ChartType,
+    ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint, ChartLegend, ChartType,
     LabelPosition, LegendPosition, ManualLayout,
 };
 use typecore_model::resolve::Fill;
 use typecore_model::schema::a;
 
-use super::{named, shown_axis};
+use super::named;
 use crate::chart::rig::{
     Rig, body, chart_data, fills, hex, last_width, near, runs, runs_of, sized, stroked,
 };
@@ -306,74 +306,6 @@ fn doughnut_area_and_radar_charts_draw_their_labels() {
             );
         }
     }
-}
-
-/// Slide 3: tick labels turned -90 degrees hang from the axis; an axis stating no turn keeps
-/// them level.
-#[test]
-fn turned_category_labels_hang_from_the_axis() {
-    let up = body(r#"<a:txBody><a:bodyPr rot="-5400000"/><a:p><a:endParaRPr/></a:p></a:txBody>"#);
-    let mut c = chart_data(
-        ChartType::Bar,
-        vec![named("S", &[30.0, 42.0, 18.0], "2E75B6")],
-    );
-    c.category_axis = Some(ChartAxis {
-        text_properties: Some(&up),
-        ..shown_axis()
-    });
-    c.value_axis = Some(shown_axis());
-    assert!(runs_of(&Rig::default().draw_text(&c, W, H), "A")[0].turned);
-    if let Some(axis) = c.category_axis.as_mut() {
-        axis.text_properties = None;
-    }
-    assert!(!runs_of(&Rig::default().draw_text(&c, W, H), "A")[0].turned);
-}
-
-/// `chart-text.pptx` slide 2: the title of the axis up the left side, turned level, breaks
-/// into lines where the natural turn (up) keeps it whole, and the plot gives the level title
-/// its width.
-#[test]
-fn a_left_axis_title_turned_level_wraps_and_widens_its_band() {
-    let title = "Revenue growth across every region and quarter of the year";
-    let build = |turn: Option<f64>| {
-        let mut c = chart_data(
-            ChartType::Bar,
-            vec![named("S", &[33.0, 47.0, 19.0], "2E75B6")],
-        );
-        c.value_axis = Some(ChartAxis {
-            title: Some(title.to_owned()),
-            title_rotation: turn,
-            ..shown_axis()
-        });
-        c
-    };
-    assert_eq!(
-        runs_of(&Rig::default().draw_text(&build(None), W, H), title).len(),
-        1
-    );
-    assert!(runs_of(&Rig::default().draw_text(&build(Some(0.0)), W, H), title).is_empty());
-    let left = |c: &ChartData<'_>| Rig::default().plot_text(c, W, H).x;
-    assert!(left(&build(Some(0.0))) > left(&build(None)) + 100.0);
-}
-
-/// `chart-text.pptx` slide 16: category labels that would run into one another turn, and
-/// ones that fit stay level.
-#[test]
-fn crowded_category_labels_turn_to_stand_apart() {
-    let mut c = chart_data(
-        ChartType::Bar,
-        vec![named("S", &[33.0, 47.0, 19.0], "2E75B6")],
-    );
-    c.value_axis = Some(shown_axis());
-    c.category_axis = Some(shown_axis());
-    assert!(!runs_of(&Rig::default().draw_text(&c, W, H), "A")[0].turned);
-    let long = "Quarterly recurring revenue from long term subscription contracts";
-    c.categories = vec![
-        long.into(),
-        "Quarterly recurring revenue from long term service agreements".into(),
-        "Quarterly recurring revenue from long term licence agreements".into(),
-    ];
-    assert!(runs_of(&Rig::default().draw_text(&c, W, H), long)[0].turned);
 }
 
 /// `chart-text.pptx` slides 9 and 11: scatter, bubble and combo series draw their labels

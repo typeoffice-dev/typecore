@@ -96,3 +96,25 @@ pub enum LegendPosition {
     R,
     Tr,
 }
+
+/// The `a:bodyPr @rot` of tick labels whose turn the application picks. PowerPoint writes it into
+/// the axes it makes.
+const AUTOMATIC_TURN: i64 = -60_000_000;
+
+/// The turn a chart text's `a:bodyPr @rot` states, in degrees clockwise from -180 up to 180 with the
+/// whole turns left out; `None` where it states none. PowerPoint 16.114 for Mac drew titles, data
+/// labels and display-unit labels stating -60000000 (-1000 degrees) 80 degrees clockwise
+/// (`testing/powerpoint-probes/axis-readings`, `stated-turns`).
+#[must_use]
+pub fn stated_turn(body: &a::TextBody) -> Option<f64> {
+    let turn = (body.body_pr.as_deref()?.rot?.0 as f64 / 60_000.0).rem_euclid(360.0);
+    Some(if turn > 180.0 { turn - 360.0 } else { turn })
+}
+
+/// The turn the tick labels of an axis state in their `c:txPr` `body` ([`stated_turn`]); `None` also
+/// where they leave it to the application ([`AUTOMATIC_TURN`]).
+#[must_use]
+pub fn tick_label_turn(body: &a::TextBody) -> Option<f64> {
+    let rot = body.body_pr.as_deref()?.rot?.0;
+    (rot != AUTOMATIC_TURN).then(|| stated_turn(body)).flatten()
+}

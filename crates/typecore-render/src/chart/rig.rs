@@ -219,6 +219,7 @@ impl Rig {
             data,
             env: &env,
             dates: None,
+            names: None,
         })
     }
 

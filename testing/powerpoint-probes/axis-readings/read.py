@@ -64,6 +64,7 @@ def spans(page):
                     bbox = s["bbox"]
                     out.append({"text": s["text"], "colour": "#%02X%02X%02X" % rgb, "size": round(s["size"], 2),
                                 "x0": pt(bbox[0]), "x1": pt(bbox[2]), "y0": pt(bbox[1]), "y1": pt(bbox[3]),
+                                "base": pt(s["origin"][1]),
                                 "dir": [round(v, 2) for v in line["dir"]]})
     return out
 

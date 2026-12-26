@@ -9,6 +9,7 @@ use typecore_model::chart::{
 };
 use typecore_model::schema::a;
 
+use super::MAJOR_MARK;
 use crate::chart::rig::{Rig, colour, fills, hex, line, near, paths, segments, stroked};
 use crate::chart::specialty::stock_chart;
 
@@ -145,14 +146,14 @@ fn category_tick_marks_stand_on_the_slot_boundaries() {
     );
     assert!(
         out.iter()
-            .all(|l| near(l.1, 400.0, 0.01) && near(l.2, 404.23, 0.01)),
+            .all(|l| near(l.1, 400.0, 0.01) && near(l.2, 400.0 + MAJOR_MARK, 0.01)),
         "{out:?}"
     );
     let cross = with(TickMark::Cross, false);
     assert!(
         cross
             .iter()
-            .all(|l| near(l.1, 395.77, 0.01) && near(l.2, 404.23, 0.01)),
+            .all(|l| near(l.1, 400.0 - MAJOR_MARK, 0.01) && near(l.2, 400.0 + MAJOR_MARK, 0.01)),
         "{cross:?}"
     );
     assert!(with(TickMark::None, false).is_empty());
