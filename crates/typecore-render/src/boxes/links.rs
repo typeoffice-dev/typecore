@@ -5,10 +5,11 @@
 
 use std::sync::Arc;
 
-use typecore_draw::{Affine, DisplayList, Item, Link, NodeKey, Rect};
+use typecore_draw::{Affine, DisplayList, Item, Link, NodeKey, Point, Rect};
 use typecore_font::FontFace;
 use typecore_text::outline::{MissingFace, covering, link_box};
 
+use super::edit::{ElementGeometry, HitRule};
 use super::intersection;
 
 /// The links of one group or glyph run and the box on the page (px from the top left) they
@@ -22,14 +23,39 @@ pub struct LinkArea {
     pub hover: Option<Link>,
     /// The keys of the elements it is drawn in, the outermost first.
     pub within: Vec<NodeKey>,
+    /// Whether the link is of words, which answer over their whole box; one of an element
+    /// answers where the element is painted.
+    pub words: bool,
 }
 
 impl LinkArea {
-    /// Whether the area holds the page point `(x, y)`.
+    /// Whether the box of the area holds the page point `(x, y)`.
     #[must_use]
     pub fn holds(&self, x: f64, y: f64) -> bool {
         let r = self.area;
         x >= r.x && x <= r.right() && y >= r.y && y <= r.bottom()
+    }
+
+    /// Whether the link answers at the page point `(x, y)`: words over their box; an element of
+    /// `elements` (the drawing's own) on its fill, its line and its words, so not in the corners
+    /// around an ellipse nor inside an outline that paints nothing; a group on its elements and
+    /// not in the gaps between them. An element the drawing has no geometry of answers over its
+    /// box. Linear in the elements of the page, for an area whose box holds the point alone.
+    #[must_use]
+    pub fn answers(&self, elements: &[ElementGeometry], x: f64, y: f64, rule: &HitRule) -> bool {
+        if !self.holds(x, y) {
+            return false;
+        }
+        let Some(key) = self.within.last().filter(|_| !self.words) else {
+            return true;
+        };
+        let part = |e: &&ElementGeometry| {
+            e.key
+                .strip_prefix(key.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        let mut parts = elements.iter().filter(part).peekable();
+        parts.peek().is_none() || parts.any(|e| e.hit(Point::new(x, y), rule).is_some())
     }
 }
 
@@ -86,6 +112,7 @@ fn walk(
                             link: group.link.clone(),
                             hover: group.hover.clone(),
                             within: within.to_vec(),
+                            words: false,
                         });
                     }
                 }
@@ -100,6 +127,7 @@ fn walk(
                         link: run.link.clone(),
                         hover: run.hover.clone(),
                         within: within.to_vec(),
+                        words: true,
                     });
                 }
             }
@@ -191,6 +219,7 @@ mod tests {
                 link: None,
                 hover: Some(next),
                 within: vec![key("slide/1"), key("slide/1.0")],
+                words: false,
             }]
         );
         assert!(areas[0].holds(10.0, 10.0));
