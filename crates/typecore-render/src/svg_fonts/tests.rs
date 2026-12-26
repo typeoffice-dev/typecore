@@ -1,8 +1,8 @@
 //! An SVG picture's text families resolved as PowerPoint resolves them.
 
 use super::{
-    CURSIVE_FAMILY, DEFAULT_FAMILY, FANTASY_FAMILY, MONOSPACE_FAMILY, SERIF_FAMILY, chosen,
-    families, with_families,
+    CURSIVE_FAMILY, DEFAULT_FAMILY, FAMILIES, FANTASY_FAMILY, MONOSPACE_FAMILY, SERIF_FAMILY,
+    chosen, declarations, families, with_families,
 };
 
 fn names(list: &[&str]) -> Vec<String> {
@@ -99,4 +99,37 @@ fn a_document_without_text_or_with_a_root_family_gains_no_default() {
         rewritten(rooted),
         r#"<svg xmlns="http://www.w3.org/2000/svg" font-family="CALIBRI"><text>x</text></svg>"#
     );
+}
+
+#[test]
+fn a_document_no_picture_is_read_from_is_left_as_it_is() {
+    let choose = |_: &[String]| Some("Chosen".to_owned());
+    let nested = |depth: usize| {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" font-family="Own">{}x{}</svg>"#,
+            "<text>".repeat(depth),
+            "</text>".repeat(depth)
+        )
+    };
+    let kept = nested(8);
+    assert!(
+        with_families(kept.as_bytes(), choose)
+            .windows(8)
+            .any(|w| w == b"\"Chosen\"")
+    );
+    // Deeper than a picture is read, no element of it is looked at.
+    let deep = nested(2_000);
+    assert_eq!(&*with_families(deep.as_bytes(), choose), deep.as_bytes());
+    let typed = format!("<!DOCTYPE svg>{kept}");
+    assert_eq!(&*with_families(typed.as_bytes(), choose), typed.as_bytes());
+}
+
+#[test]
+fn the_first_families_of_a_long_list_are_looked_at() {
+    let list = vec!["Name"; 100_000].join(",");
+    assert_eq!(families(&list).len(), FAMILIES);
+    // An ampersand that starts no reference is a character of its own.
+    let css = format!("font-family:{};color:red", "&".repeat(1_000));
+    let found = declarations(&css, 0);
+    assert_eq!(found[0].range, 12..1_012);
 }

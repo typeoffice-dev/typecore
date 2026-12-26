@@ -12,7 +12,7 @@ use typecore_draw::{
 
 use super::*;
 
-fn read(svg: &str) -> SvgPicture {
+pub(super) fn read(svg: &str) -> SvgPicture {
     read_svg(svg.as_bytes(), 100.0, 50.0, &SvgFonts::new(&[])).expect("a picture")
 }
 
@@ -25,7 +25,7 @@ fn root(picture: &SvgPicture) -> &typecore_draw::Group {
 }
 
 /// How many items of the picture, at any depth, `pick` holds for.
-fn count(picture: &SvgPicture, pick: impl Fn(&Item) -> bool) -> usize {
+pub(super) fn count(picture: &SvgPicture, pick: impl Fn(&Item) -> bool) -> usize {
     let mut n = 0;
     for item in &picture.list.items {
         item.visit(&mut |i| {
@@ -267,7 +267,7 @@ fn red_png_url() -> String {
 }
 
 /// A 1 by 1 lossless WebP of one opaque blue pixel, as a data URL.
-fn blue_webp_url() -> String {
+pub(super) fn blue_webp_url() -> String {
     let mut out = Vec::new();
     WebPEncoder::new_lossless(&mut out)
         .encode(&[0, 0, 255, 255], 1, 1, ExtendedColorType::Rgba8)

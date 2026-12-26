@@ -22,6 +22,8 @@ gif.workspace = true
 image.workspace = true
 tiff.workspace = true
 usvg.workspace = true
+simplecss.workspace = true
+svgtypes.workspace = true
 roxmltree.workspace = true
 
 [dev-dependencies]

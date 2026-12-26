@@ -9,9 +9,10 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use crate::{ImageError, MAX_SIDE, Pixels, Samples, reduce};
+use crate::reduce::{self, Within};
+use crate::{ImageError, MAX_SIDE, Pixels, Samples};
 
-pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     match baseline(bytes, budget, true) {
         Ok(Some(pixels)) => Ok(pixels),
         Ok(None) => crate::jpeg::decode(bytes, budget),
@@ -37,7 +38,7 @@ pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
 /// A baseline or progressive 8-bit Huffman coded JPEG within the budget, through
 /// `zune-jpeg`, which refuses any departure from the standard when `strict`; `None` for one
 /// past the budget.
-fn baseline(bytes: &[u8], budget: u64, strict: bool) -> Result<Option<Pixels>, ImageError> {
+fn baseline(bytes: &[u8], budget: Within, strict: bool) -> Result<Option<Pixels>, ImageError> {
     let malformed = |e: zune_jpeg::errors::DecodeErrors| ImageError::Malformed(e.to_string());
     let side = usize::try_from(MAX_SIDE).unwrap_or(usize::MAX);
     // No SIMD at run time either: the same file decodes to the same pixels

@@ -47,7 +47,7 @@ mod markers;
 #[cfg(test)]
 mod tests;
 
-use crate::reduce::{self, Plan, halved};
+use crate::reduce::{self, Plan, Within, halved};
 use crate::{ImageError, Pixels, Samples, check_held};
 use arith::{Arith, Conditioning};
 use color::Plane;
@@ -338,7 +338,7 @@ fn malformed(cause: impl Into<String>) -> ImageError {
 /// [`ImageError::Malformed`] for a file this decoder cannot read, [`ImageError::TooLarge`]
 /// for a side past 65535 or a progressive or lossless frame past
 /// [`crate::MAX_HELD_PIXELS`], [`ImageError::Empty`] for a frame of no pixels.
-pub(crate) fn decode(data: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(data: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     if !data.starts_with(&[0xFF, 0xD8]) {
         return Err(malformed("not a JPEG: no SOI marker"));
     }
@@ -367,7 +367,7 @@ pub(crate) fn decode(data: &[u8], budget: u64) -> Result<Pixels, ImageError> {
 }
 
 impl Image {
-    fn new(frame: Frame, budget: u64) -> Result<Self, ImageError> {
+    fn new(frame: Frame, budget: Within) -> Result<Self, ImageError> {
         let (width, height) = (frame.width, frame.height);
         let (w, h) = (side(width), side(height));
         if u64::from(w) * u64::from(h) > MAX_FRAME_PIXELS {

@@ -258,7 +258,7 @@ fn an_interlaced_png_reduces_into_sums_of_the_output() {
 /// A GIF of a `width` by `height` screen whose one frame, at `(left, top)`, is `frame_w`
 /// by `frame_h` indices into a 256-colour palette, index 0 transparent; `interlaced` stores
 /// its rows in the interlaced order.
-fn gif_file(
+pub(super) fn gif_file(
     (width, height): (u16, u16),
     (left, top, frame_w, frame_h): (u16, u16, u16, u16),
     interlaced: bool,

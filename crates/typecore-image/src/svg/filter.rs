@@ -5,9 +5,11 @@
 //! composite and a merge work in sRGB, as PowerPoint draws them, and the filter is
 //! marked as an SVG picture's ([`FilterKind::SvgPicture`]).
 
+use std::collections::HashMap;
+
 use typecore_draw::{
     BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterKind, FilterSpace,
-    Input, Light, MorphologyOp, NoiseKind, Primitive, Rect, Transfer,
+    Input, Light, MAX_OCTAVES, MorphologyOp, NoiseKind, Primitive, Rect, Transfer,
 };
 use usvg::filter::{self as f, Kind};
 
@@ -20,8 +22,9 @@ impl Reader<'_> {
         let mut out: Vec<Primitive> = Vec::new();
         let mut subregions: Vec<Option<Rect>> = Vec::new();
         let mut spaces: Vec<Option<FilterSpace>> = Vec::new();
-        // The index of the result each primitive's name stands for.
-        let mut names: Vec<(&str, usize)> = Vec::new();
+        // The index of the result each primitive's name stands for, the last one's of a name
+        // given twice.
+        let mut names: HashMap<&str, usize> = HashMap::new();
         // A deviation past the filter region's larger side blurs it no further: the
         // document is untrusted, and a deviation stays within what can show.
         let region = filter.rect();
@@ -40,10 +43,8 @@ impl Reader<'_> {
                     // A name no primitive gave reads the result before,
                     // as SVG reads an unknown `in`.
                     f::Input::Reference(name) => names
-                        .iter()
-                        .rev()
-                        .find(|(n, _)| *n == name.as_str())
-                        .map(|&(_, i)| Input::Result(i))
+                        .get(name.as_str())
+                        .map(|&i| Input::Result(i))
                         .or(last.map(Input::Result))
                         .unwrap_or(Input::SourceGraphic),
                 }
@@ -212,7 +213,8 @@ impl Reader<'_> {
                     },
                     base_frequency_x: f64::from(fe.base_frequency_x().get()),
                     base_frequency_y: f64::from(fe.base_frequency_y().get()),
-                    octaves: fe.num_octaves(),
+                    // Those past the bound change no level of the picture.
+                    octaves: fe.num_octaves().min(MAX_OCTAVES),
                     seed: fe.seed(),
                     stitch_tiles: fe.stitch_tiles(),
                 }],
@@ -230,7 +232,7 @@ impl Reader<'_> {
                 })
             }));
             out.extend(added);
-            names.push((primitive.result(), out.len() - 1));
+            names.insert(primitive.result(), out.len() - 1);
         }
         if out.is_empty() {
             return Ok(None);

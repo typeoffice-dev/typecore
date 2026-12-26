@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use gif::{ColorOutput, DecodeOptions, DisposalMethod, MemoryLimit, Repeat};
 
+use crate::from_gif::Place;
 use crate::{ImageError, MAX_PIXELS, check_size};
 
 /// One frame of an animation: the whole screen's straight RGBA pixels and how long it shows.
@@ -86,12 +87,13 @@ pub const SHORT_DELAY: u32 = 100;
 
 /// The animation of the GIF `bytes`; `None` for a still GIF, one whose frames would hold more
 /// than `budget` bytes (pixels and [`FRAME_OVERHEAD`] each) or one of more than [`MAX_FRAMES`]
-/// frames, which is drawn still.
+/// frames, which is drawn still. A frame larger than the screen it is cut to counts by its own
+/// size, which is what reading it takes.
 ///
 /// # Errors
 ///
-/// [`ImageError::Malformed`] when the file does not read, [`ImageError::TooLarge`] past the
-/// pixel budget.
+/// [`ImageError::Malformed`] when the file does not read, [`ImageError::TooLarge`] for a screen
+/// or a frame past the pixel budget.
 pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>, ImageError> {
     let malformed = |e: gif::DecodingError| ImageError::Malformed(e.to_string());
     let mut options = DecodeOptions::new();
@@ -107,16 +109,27 @@ pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>
     let mut canvas = vec![0u8; size];
     let mut frames: Vec<GifFrame> = Vec::new();
     let mut held = 0usize;
-    while let Some(frame) = decoder.read_next_frame().map_err(malformed)? {
-        held = held.saturating_add(size).saturating_add(FRAME_OVERHEAD);
+    let mut pixels: Vec<u8> = Vec::new();
+    while let Some(frame) = decoder.next_frame_info().map_err(malformed)? {
+        let place = Place::of(frame);
+        let (stated_delay, dispose) = (frame.delay, frame.dispose);
+        place.check(MAX_PIXELS)?;
+        let frame_size = place.width * place.height * 4;
+        held = held
+            .saturating_add(size.max(frame_size))
+            .saturating_add(FRAME_OVERHEAD);
         if held > budget || frames.len() >= MAX_FRAMES {
             return Ok(None);
         }
-        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
-        let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
-        let before = (frame.dispose == DisposalMethod::Previous).then(|| canvas.clone());
+        // Emptied first: an index past the palette leaves its pixel as it is.
+        pixels.clear();
+        pixels.resize(frame_size, 0);
+        decoder.read_into_buffer(&mut pixels).map_err(malformed)?;
+        let (left, top) = (place.left, place.top);
+        let (fw, fh) = (place.width, place.height);
+        let before = (dispose == DisposalMethod::Previous).then(|| canvas.clone());
         let frame_stride = fw * 4;
-        for (row, line) in frame.buffer.chunks_exact(frame_stride.max(1)).enumerate() {
+        for (row, line) in pixels.chunks_exact(frame_stride.max(1)).enumerate() {
             let y = top + row;
             if y >= height as usize || left >= width as usize {
                 continue;
@@ -132,12 +145,12 @@ pub fn gif_animation(bytes: &[u8], budget: usize) -> Result<Option<GifAnimation>
                 }
             }
         }
-        let delay = u32::from(frame.delay) * 10;
+        let delay = u32::from(stated_delay) * 10;
         frames.push(GifFrame {
             pixels: Arc::from(canvas.as_slice()),
             delay: if delay == 0 { SHORT_DELAY } else { delay },
         });
-        match frame.dispose {
+        match dispose {
             DisposalMethod::Background => {
                 for y in top..(top + fh).min(height as usize) {
                     if left >= width as usize {

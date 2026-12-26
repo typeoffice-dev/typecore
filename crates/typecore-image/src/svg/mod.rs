@@ -12,16 +12,18 @@
 //! units and inheritance resolved), and each node of its tree maps onto a
 //! display list item.
 //!
-//! The document is untrusted. No file is read for an `<image>` that names
-//! one (only `data:` URLs load), no system font is read, and every
-//! embedded raster picture goes through [`crate::decode`] and its pixel
-//! budget. Text is set by `usvg` in the faces the caller hands over
+//! The document is untrusted. What reading it takes, each reference it makes
+//! followed, is counted first and bounded (`bounds`). No file is read for an
+//! `<image>` that names one (only `data:` URLs load), no system font is
+//! read, and the embedded raster pictures are decoded within the amount of the page's pictures
+//! ([`PictureWork`]), each once however often it is used. Text is set by `usvg` in the faces the caller hands over
 //! ([`SvgFonts`]); a family none of them carries falls back to the first.
 //!
 //! What has no display list form is drawn without it and named in
 //! [`SvgPicture::losses`]: a group's blend mode, a picture the decoder
 //! refuses, text when no face was given.
 
+mod bounds;
 mod filter;
 mod node;
 mod paint;
@@ -30,10 +32,13 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+use roxmltree::Document;
 use typecore_draw::{DisplayList, Item};
-use usvg::{Options, Tree, fontdb};
+use usvg::{ImageHrefResolver, Options, Tree, fontdb};
 
-use crate::ImageError;
+use crate::{ImageError, PictureWork};
+use bounds::Budget;
+pub(crate) use bounds::STEPS;
 
 /// The faces an SVG picture's text is set in, loaded once and shared by
 /// every picture a caller reads.
@@ -113,6 +118,8 @@ pub struct SvgPicture {
     /// What the document holds that the list does not draw, each kind once,
     /// in order.
     pub losses: Vec<SvgLoss>,
+    /// The steps reading the document took, which drawing its list again takes as well.
+    pub(crate) steps: u64,
 }
 
 /// The SVG document `bytes` as a display list `width` by `height` px: the
@@ -121,16 +128,34 @@ pub struct SvgPicture {
 ///
 /// # Errors
 ///
-/// [`ImageError::Malformed`] when `usvg` cannot read the document,
-/// [`ImageError::Draw`] when the box is not a size above zero or a mapped
-/// item breaks a display list rule.
+/// [`ImageError::Malformed`] when `usvg` cannot read the document or
+/// reading it would go past its bounds, [`ImageError::Draw`] when the box
+/// is not a size above zero or a mapped item breaks a display list rule.
 pub fn read_svg(
     bytes: &[u8],
     width: f64,
     height: f64,
     fonts: &SvgFonts,
 ) -> Result<SvgPicture, ImageError> {
-    let mut list = DisplayList::new(width, height)?;
+    read_svg_within(bytes, width, height, fonts, &mut PictureWork::default())
+}
+
+/// [`read_svg`] of one of the pictures of a page: what reading it takes, whether it is read or
+/// refused, is taken from `work`.
+///
+/// # Errors
+///
+/// As [`read_svg`], and [`ImageError::Malformed`] when the page has not the steps left.
+pub fn read_svg_within(
+    bytes: &[u8],
+    width: f64,
+    height: f64,
+    fonts: &SvgFonts,
+    work: &mut PictureWork,
+) -> Result<SvgPicture, ImageError> {
+    // Both outlive the options, whose reader of a `data:` URL borrows them.
+    let budget = Budget::new(work.steps());
+    let known = ImageHrefResolver::default_data_resolver();
     let mut options = Options {
         fontdb: fonts.db.clone(),
         ..Options::default()
@@ -138,8 +163,59 @@ pub fn read_svg(
     // A picture names files on a machine it was never made on: only the
     // bytes a `data:` URL carries are read.
     options.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    options.image_href_resolver.resolve_data = Box::new(|mime, data, options| {
+        let raster = matches!(
+            mime,
+            "image/jpg" | "image/jpeg" | "image/png" | "image/gif" | "image/webp"
+        );
+        // An embedded document is held to what this one leaves of the budget. A picture of a
+        // type left out is no document and is taken by its first bytes.
+        match std::str::from_utf8(&data) {
+            Ok(text) if !raster => budget
+                .read(text, |_| known(mime, data.clone(), options))
+                .ok()
+                .flatten(),
+            _ => known(mime, data, options),
+        }
+    });
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| ImageError::Malformed("SVG: the document is not UTF-8".into()))?;
+    let malformed = |e: String| ImageError::Malformed(format!("SVG: {e}"));
+    let read = budget.read(text, |doc| drawn(doc, &options, width, height, fonts, work));
+    let steps = budget.taken();
+    work.step(steps);
+    let mut picture = read.map_err(malformed)??;
+    picture.steps = steps;
+    Ok(picture)
+}
+
+/// What `then` makes of the SVG document `text` parsed as XML, held to the bounds [`read_svg`]
+/// draws it within.
+///
+/// # Errors
+///
+/// [`ImageError::Malformed`] when `text` is not XML or reading it would go past its bounds.
+pub fn with_document<R>(
+    text: &str,
+    then: impl FnOnce(&Document<'_>) -> R,
+) -> Result<R, ImageError> {
+    Budget::new(STEPS)
+        .read(text, then)
+        .map_err(|e| ImageError::Malformed(format!("SVG: {e}")))
+}
+
+/// The document `doc`, within its bounds, as a display list.
+fn drawn(
+    doc: &Document<'_>,
+    options: &Options<'_>,
+    width: f64,
+    height: f64,
+    fonts: &SvgFonts,
+    work: &mut PictureWork,
+) -> Result<SvgPicture, ImageError> {
+    let mut list = DisplayList::new(width, height)?;
     let tree =
-        Tree::from_data(bytes, &options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
+        Tree::from_xmltree(doc, options).map_err(|e| ImageError::Malformed(format!("SVG: {e}")))?;
     let size = tree.size();
     let scale = typecore_draw::Affine::scale(
         width / f64::from(size.width()),
@@ -147,9 +223,10 @@ pub fn read_svg(
     );
     let mut reader = node::Reader::new(
         &mut list,
-        node::FixedStrokes::new(fixed_strokes(bytes), scale),
+        node::FixedStrokes::new(fixed_strokes(doc), scale),
+        work,
     );
-    if fonts.is_empty() && holds_text(bytes) {
+    if fonts.is_empty() && holds_text(doc) {
         reader.lose(SvgLoss::Text);
     }
     let mut root = reader.group(tree.root())?;
@@ -161,7 +238,11 @@ pub fn read_svg(
         vec![Item::Group(root)]
     };
     list.validate()?;
-    Ok(SvgPicture { list, losses })
+    Ok(SvgPicture {
+        list,
+        losses,
+        steps: 0,
+    })
 }
 
 /// The ids of the elements whose stroke does not scale with the document
@@ -169,13 +250,7 @@ pub fn read_svg(
 /// the list, whatever the transforms and the picture's box. `usvg` reads the
 /// property and does not keep it, so it is read here, for the elements that
 /// carry an id; a metafile's strokes always do (`typecore-emf`).
-fn fixed_strokes(bytes: &[u8]) -> BTreeSet<String> {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return BTreeSet::new();
-    };
-    let Ok(doc) = roxmltree::Document::parse(text) else {
-        return BTreeSet::new();
-    };
+fn fixed_strokes(doc: &Document<'_>) -> BTreeSet<String> {
     doc.descendants()
         .filter(|n| n.attribute("vector-effect") == Some("non-scaling-stroke"))
         .filter_map(|n| n.attribute("id"))
@@ -184,13 +259,7 @@ fn fixed_strokes(bytes: &[u8]) -> BTreeSet<String> {
 }
 
 /// True when the document has a `<text>` element with characters in it.
-fn holds_text(bytes: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    let Ok(doc) = roxmltree::Document::parse(text) else {
-        return false;
-    };
+fn holds_text(doc: &Document<'_>) -> bool {
     doc.descendants()
         .filter(|n| n.tag_name().name() == "text")
         .any(|n| {
@@ -199,5 +268,9 @@ fn holds_text(bytes: &[u8]) -> bool {
         })
 }
 
+#[cfg(test)]
+mod bounds_tests;
+#[cfg(test)]
+mod reference_tests;
 #[cfg(test)]
 pub(crate) mod tests;

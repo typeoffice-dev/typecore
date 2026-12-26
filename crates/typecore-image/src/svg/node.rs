@@ -2,18 +2,18 @@
 //! transform, opacity, clip, mask and filters; paths; pictures; text as
 //! the outlines `usvg` set it in.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{
-    Affine, Clip, DisplayList, EdgeMode, Fill, FillRule, Group, ImageData, ImageFormat, Item, Mask,
-    MaskKind, Opacity, Paint, Path, PathEl, PathItem, Picture, Point, Rect,
+    Affine, Clip, DisplayList, EdgeMode, Fill, FillRule, Group, ImageData, ImageFormat, ImageId,
+    Item, Mask, MaskKind, Opacity, Paint, Path, PathEl, PathItem, Picture, Point, Rect,
 };
 use usvg::tiny_skia_path::PathSegment;
 
 use super::SvgLoss;
-use crate::{ImageError, decode};
+use crate::{ImageError, PictureWork, decode_within};
 
 /// The state of one document being read: the list whose image table the
 /// embedded pictures go into, the strokes that keep their width on the list,
@@ -22,6 +22,10 @@ pub(super) struct Reader<'l> {
     list: &'l mut DisplayList,
     fixed: FixedStrokes,
     losses: Vec<SvgLoss>,
+    /// The raster pictures decoded, by their bytes: `None` for one the decoder refused.
+    pictures: HashMap<Arc<Vec<u8>>, Option<ImageId>>,
+    /// What is left to the pictures of the page.
+    work: &'l mut PictureWork,
 }
 
 /// The elements of the document whose stroke width is a width on the list
@@ -61,11 +65,17 @@ impl FixedStrokes {
 }
 
 impl<'l> Reader<'l> {
-    pub(super) fn new(list: &'l mut DisplayList, fixed: FixedStrokes) -> Self {
+    pub(super) fn new(
+        list: &'l mut DisplayList,
+        fixed: FixedStrokes,
+        work: &'l mut PictureWork,
+    ) -> Self {
         Self {
             list,
             fixed,
             losses: Vec::new(),
+            pictures: HashMap::new(),
+            work,
         }
     }
 
@@ -246,21 +256,15 @@ impl<'l> Reader<'l> {
                 return Ok(());
             }
         };
-        let encoded = ImageData {
-            format,
-            bytes: Arc::from(bytes.as_slice()),
-            width: 0,
-            height: 0,
-        };
-        let pixels = match decode(&encoded) {
-            Ok(pixels) => pixels.into_image_data()?,
-            Err(ImageError::Malformed(_) | ImageError::Empty) => {
-                self.lose(SvgLoss::UnreadPicture);
-                return Ok(());
+        let id = match self.pictures.get(bytes) {
+            Some(known) => *known,
+            None => {
+                let decoded = self.decoded(format, bytes, (w, h))?;
+                self.pictures.insert(bytes.clone(), decoded);
+                decoded
             }
-            Err(e) => return Err(e),
         };
-        let Some(id) = self.list.add_image(pixels) else {
+        let Some(id) = id else {
             return Ok(());
         };
         out.push(Item::Picture(Picture::new(
@@ -269,6 +273,29 @@ impl<'l> Reader<'l> {
             None,
         )?));
         Ok(())
+    }
+
+    /// The raster picture `bytes`, which states `size`, in the list's image table; `None` for one
+    /// the decoder refuses or the page has nothing left for.
+    fn decoded(
+        &mut self,
+        format: ImageFormat,
+        bytes: &Arc<Vec<u8>>,
+        size: (f64, f64),
+    ) -> Result<Option<ImageId>, ImageError> {
+        let encoded = ImageData {
+            format,
+            bytes: Arc::from(bytes.as_slice()),
+            width: size.0 as u32,
+            height: size.1 as u32,
+        };
+        let most = self.work.open(encoded.width, encoded.height);
+        let Some(pixels) = most.and_then(|most| decode_within(&encoded, most).ok()) else {
+            self.lose(SvgLoss::UnreadPicture);
+            return Ok(None);
+        };
+        self.work.hold(pixels.width, pixels.height);
+        Ok(self.list.add_image(pixels.into_image_data()?))
     }
 
     /// The clip of `clip`: set on `group` when it is one path drawn with

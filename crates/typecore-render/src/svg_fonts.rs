@@ -19,6 +19,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use typecore_image::with_svg_document;
+
 /// The family a document draws text in when it names none it has.
 pub const DEFAULT_FAMILY: &str = "Arial";
 /// The family the generic `serif` draws in.
@@ -29,6 +31,12 @@ pub const MONOSPACE_FAMILY: &str = "Courier New";
 pub const CURSIVE_FAMILY: &str = "Comic Sans MS";
 /// The family the generic `fantasy` draws in.
 pub const FANTASY_FAMILY: &str = "Gabriola";
+
+/// The most families of one list that are looked at, far past any list a program writes.
+const FAMILIES: usize = 64;
+
+/// The longest name of a reference to a character, `#x10FFFF`, with room to spare.
+const REFERENCE_BYTES: usize = 16;
 
 /// One `font-family` value of a document: where its text stands, and its families in order,
 /// unquoted.
@@ -41,20 +49,31 @@ struct FamilyList {
 /// `svg` with every `font-family` value replaced by the family `choose` answers for its
 /// families, and, where the document holds a `<text>`, the root given `choose`'s answer for
 /// no family at all as its own `font-family` when it states none; the bytes themselves when
-/// nothing changes or the document does not parse. A value whose answer `choose` does not
+/// nothing changes, when the document does not parse, declares a document type or is past what
+/// a picture is read within ([`with_svg_document`]). A value whose answer `choose` does not
 /// give, or whose answer cannot be written unquoted, is kept.
-pub fn with_families(
-    svg: &[u8],
-    mut choose: impl FnMut(&[String]) -> Option<String>,
-) -> Cow<'_, [u8]> {
+pub fn with_families(svg: &[u8], choose: impl FnMut(&[String]) -> Option<String>) -> Cow<'_, [u8]> {
     let Ok(text) = std::str::from_utf8(svg) else {
         return Cow::Borrowed(svg);
     };
-    let Ok(doc) = roxmltree::Document::parse(text) else {
+    if text.contains("<!DOCTYPE") {
         return Cow::Borrowed(svg);
-    };
+    }
+    with_svg_document(text, |doc| rewritten(text, doc, choose))
+        .ok()
+        .flatten()
+        .map_or(Cow::Borrowed(svg), |text| Cow::Owned(text.into_bytes()))
+}
+
+/// `text`, the document `doc` was read from, with the families `choose` answers; `None` when
+/// nothing changes.
+fn rewritten(
+    text: &str,
+    doc: &roxmltree::Document<'_>,
+    mut choose: impl FnMut(&[String]) -> Option<String>,
+) -> Option<String> {
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-    for list in family_lists(&doc) {
+    for list in family_lists(doc) {
         if let Some(family) = choose(&list.families).filter(|f| writable(f)) {
             edits.push((list.range, family));
         }
@@ -73,7 +92,7 @@ pub fn with_families(
         edits.push((at..at, format!(" font-family=\"{family}\"")));
     }
     if edits.is_empty() {
-        return Cow::Borrowed(svg);
+        return None;
     }
     edits.sort_by_key(|(range, _)| range.start);
     let mut out = String::with_capacity(text.len() + 64);
@@ -87,7 +106,7 @@ pub fn with_families(
         copied = range.end;
     }
     out.push_str(&text[copied..]);
-    Cow::Owned(out.into_bytes())
+    Some(out)
 }
 
 /// Where the name of the start tag at `start` (a `<`) ends, before its first attribute.
@@ -171,7 +190,7 @@ fn declarations(css: &str, offset: usize) -> Vec<FamilyList> {
             } else if rest.starts_with("&apos;") {
                 ('\'', 6)
             } else if rest.starts_with('&') {
-                ('&', rest.find(';').map_or(1, |semi| semi + 1))
+                ('&', reference(rest))
             } else {
                 let c = rest.chars().next().unwrap_or(' ');
                 (c, c.len_utf8())
@@ -199,6 +218,21 @@ fn declarations(css: &str, offset: usize) -> Vec<FamilyList> {
         from = value_start + end;
     }
     out
+}
+
+/// How long the reference to a character `text` starts with is, its `&` and its `;` included; the
+/// `&` alone where it starts none.
+fn reference(text: &str) -> usize {
+    let name = text
+        .bytes()
+        .skip(1)
+        .take(REFERENCE_BYTES)
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'#')
+        .count();
+    match text.as_bytes().get(1 + name) {
+        Some(b';') if name > 0 => name + 2,
+        _ => 1,
+    }
 }
 
 /// `raw` with the character entities XML defines and numeric ones replaced by their
@@ -236,7 +270,7 @@ fn unescaped(raw: &str) -> String {
     out
 }
 
-/// The families of a `font-family` value, in order, unquoted.
+/// The families of a `font-family` value, in order, unquoted, the first [`FAMILIES`].
 fn families(value: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -248,6 +282,9 @@ fn families(value: &str) -> Vec<String> {
             None if c == '"' || c == '\'' => quote = Some(c),
             None if c == ',' => {
                 out.push(std::mem::take(&mut current));
+                if out.len() == FAMILIES {
+                    break;
+                }
             }
             None => current.push(c),
         }

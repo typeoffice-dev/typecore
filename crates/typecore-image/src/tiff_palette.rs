@@ -16,8 +16,8 @@ use tiff::ColorType;
 use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 
-use crate::from_tiff::{Band, Bands, limits, malformed};
-use crate::reduce::{self, Rows};
+use crate::from_tiff::{Band, Bands, check_unpacked, limits, malformed};
+use crate::reduce::{self, Rows, Within};
 use crate::{ImageError, Pixels, Samples};
 
 /// `PhotometricInterpretation` 1: grey, zero black.
@@ -25,7 +25,7 @@ const BLACK_IS_ZERO: u16 = 1;
 /// `PhotometricInterpretation` 3: each sample indexes the colour map.
 pub(crate) const RGB_PALETTE: u16 = 3;
 
-pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let map = decoder
         .find_tag_unsigned_vec::<u16>(Tag::ColorMap)
@@ -38,6 +38,7 @@ pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
     let (width, height) = decoder.dimensions().map_err(malformed)?;
     let plan = reduce::plan(width, height, budget)?;
     let mut decoder = decoder.with_limits(limits(plan));
+    check_unpacked(&mut decoder, plan)?;
     let bits = match decoder.colortype().map_err(malformed)? {
         ColorType::Gray(bits @ (1 | 2 | 4 | 8)) => bits,
         other => {

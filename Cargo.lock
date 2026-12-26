@@ -6014,6 +6014,8 @@ dependencies = [
  "png",
  "roxmltree",
  "serde_json",
+ "simplecss",
+ "svgtypes",
  "tiff",
  "typecore-alloc-count",
  "typecore-color",

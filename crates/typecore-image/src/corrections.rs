@@ -247,7 +247,7 @@ pub fn correct_file(bytes: &[u8], corrections: &Corrections) -> Result<Vec<u8>, 
 /// [`ImageError`] for a format that is not corrected or a file that does not decode.
 pub fn decode_layer(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
     if bytes.starts_with(&from_jxr::SIGNATURE) {
-        return from_jxr::decode(bytes, budget);
+        return from_jxr::decode(bytes, budget.into());
     }
     let format = file_format(bytes)
         .ok_or_else(|| ImageError::Malformed("not a picture format that is corrected".into()))?;
@@ -463,6 +463,7 @@ pub fn file_format(bytes: &[u8]) -> Option<ImageFormat> {
 }
 
 fn decode_file(bytes: &[u8], format: ImageFormat, budget: u64) -> Result<Pixels, ImageError> {
+    let budget = budget.into();
     match format {
         ImageFormat::Png => crate::from_png::decode(bytes, budget),
         ImageFormat::Jpeg => crate::from_jpeg::decode(bytes, budget),

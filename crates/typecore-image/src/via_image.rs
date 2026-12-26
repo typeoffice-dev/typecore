@@ -10,11 +10,15 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 
-use crate::reduce::{self, Plan, Rows, widen_into};
-use crate::{ImageError, MAX_HELD_PIXELS, MAX_PIXELS, Pixels, Samples, check_held};
+use crate::reduce::{self, Plan, Rows, Within, widen_into};
+use crate::{ImageError, MAX_HELD_PIXELS, MAX_PIXELS, Pixels, Samples, check_held, webp};
 
 /// `bytes` decoded as `format`, its size checked from its header first.
-pub(crate) fn decode(bytes: &[u8], format: ImageFormat, budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(
+    bytes: &[u8],
+    format: ImageFormat,
+    budget: Within,
+) -> Result<Pixels, ImageError> {
     let malformed = |e: image::ImageError| ImageError::Malformed(e.to_string());
     let (width, height) = ImageReader::with_format(Cursor::new(bytes), format)
         .into_dimensions()
@@ -22,6 +26,9 @@ pub(crate) fn decode(bytes: &[u8], format: ImageFormat, budget: u64) -> Result<P
     let plan = reduce::plan(width, height, budget)?;
     if plan.reduces() {
         check_held(width, height)?;
+    }
+    if format == ImageFormat::WebP {
+        webp::check_frame(bytes, (width, height))?;
     }
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = Limits::default();

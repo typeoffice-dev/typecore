@@ -17,7 +17,7 @@
 //! side rounded up) for the smallest `k` that fits [`MAX_PIXELS`], each
 //! output pixel the mean of the block of input pixels it covers, as
 //! PowerPoint holds such a picture ([`reduced_size`]). A side past 65535
-//! pixels is refused. The pixels a call returns are the caller's: at most
+//! pixels is refused, and so is a picture of more than [`MAX_READ_PIXELS`]. The pixels a call returns are the caller's: at most
 //! [`MAX_PIXELS`] times 8 bytes (a 16-bit picture's RGBA), 96 MiB, released
 //! when the caller drops them.
 //!
@@ -51,11 +51,13 @@ mod from_tiff;
 mod gif_frames;
 mod header;
 mod jpeg;
+mod picture_work;
 mod reduce;
 mod svg;
 mod tiff_jpeg;
 mod tiff_palette;
 mod via_image;
+mod webp;
 
 use std::error::Error;
 use std::fmt;
@@ -66,11 +68,16 @@ use std::sync::Arc;
 use image::ImageFormat as Codec;
 use typecore_draw::{Alpha, DrawError, ImageData, ImageFormat};
 
+use crate::reduce::Within;
+
 pub use gif_frames::{
     FRAME_OVERHEAD, GifAnimation, GifFrame, MAX_FRAMES, SHORT_DELAY, gif_animation,
 };
 pub use header::{Header, tiff_header, webp_header};
-pub use svg::{SvgFonts, SvgLoss, SvgPicture, read_svg};
+pub use picture_work::PictureWork;
+pub use svg::{
+    SvgFonts, SvgLoss, SvgPicture, read_svg, read_svg_within, with_document as with_svg_document,
+};
 
 /// The most pixels a decoded picture has: a picture of more is decoded
 /// halved until it fits ([`reduced_size`]).
@@ -89,6 +96,11 @@ pub const MAX_PIXELS: u64 = 4096 * 3072;
 /// strips or tiles. 8192 by 8192; a picture needing more is refused.
 pub const MAX_HELD_PIXELS: u64 = 1 << 26;
 
+/// The most input pixels of a picture that is read row by row: 23,170 by 23,170, above every
+/// camera and scanner. A picture of one colour packs a thousand times smaller than its rows, so
+/// the size it states, not the bytes it holds, is what reading it takes.
+pub const MAX_READ_PIXELS: u64 = 1 << 29;
+
 /// The longest side a decoded picture may have, which the decoders are
 /// told as well; a picture with a longer side is refused.
 const MAX_SIDE: u32 = 65_535;
@@ -97,7 +109,7 @@ const MAX_SIDE: u32 = 65_535;
 /// it holds at most [`MAX_PIXELS`] pixels, otherwise each side halved,
 /// rounded up, as many times as it takes to fit (6000 by 6000 decodes to
 /// 3000 by 3000, 9000 by 6000 to 2250 by 1500). `None` for a picture of no
-/// pixels or with a side past 65535.
+/// pixels, with a side past 65535 or of more than [`MAX_READ_PIXELS`].
 #[must_use]
 pub fn reduced_size(width: u32, height: u32) -> Option<(u32, u32)> {
     let plan = reduce::plan(width, height, MAX_PIXELS).ok()?;
@@ -111,7 +123,8 @@ pub enum ImageError {
     /// picture, which [`read_svg`] reads into display list items instead.
     Unsupported(ImageFormat),
     /// The picture states a side past 65535 pixels, or more pixels than
-    /// [`MAX_HELD_PIXELS`] for a decoder that holds the whole picture.
+    /// [`MAX_READ_PIXELS`], or than [`MAX_HELD_PIXELS`] for a decoder that holds the whole
+    /// picture.
     TooLarge { width: u32, height: u32 },
     /// The picture states no pixels.
     Empty,
@@ -230,8 +243,8 @@ fn check_held(width: u32, height: u32) -> Result<(), ImageError> {
 /// # Errors
 ///
 /// [`ImageError::Unsupported`] for SVG, [`ImageError::TooLarge`] for a side
-/// past 65535 or a picture past [`MAX_HELD_PIXELS`] that its decoder holds
-/// whole, [`ImageError::Empty`] for a picture of no pixels,
+/// past 65535, a picture past [`MAX_READ_PIXELS`] or one past [`MAX_HELD_PIXELS`] that its
+/// decoder holds whole, [`ImageError::Empty`] for a picture of no pixels,
 /// [`ImageError::Malformed`] for a file the decoder cannot read.
 pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
     decode_within(image, MAX_PIXELS)
@@ -241,11 +254,21 @@ pub fn decode(image: &ImageData) -> Result<Pixels, ImageError> {
 /// [`MAX_PIXELS`]; a larger budget is taken as [`MAX_PIXELS`]): halved, each
 /// side rounded up, as many times as it takes to fit.
 ///
+/// The size `image` states, where it states one, bounds what is read: a file whose decoder finds
+/// more pixels than the header it was placed by is refused.
+///
 /// # Errors
 ///
 /// As [`decode`].
 pub fn decode_within(image: &ImageData, budget: u64) -> Result<Pixels, ImageError> {
-    let budget = budget.clamp(1, MAX_PIXELS);
+    let stated = u64::from(image.width) * u64::from(image.height);
+    let budget = Within {
+        made: budget.clamp(1, MAX_PIXELS),
+        read: match stated {
+            0 => MAX_READ_PIXELS,
+            stated => stated,
+        },
+    };
     match image.format {
         ImageFormat::Rgba8(alpha) => {
             let plan = reduce::plan(image.width, image.height, budget)?;
@@ -311,6 +334,8 @@ pub fn unpremultiply(px: &[u8; 4]) -> [u8; 4] {
 mod reduce_tests;
 #[cfg(test)]
 mod retention_tests;
+#[cfg(test)]
+mod stated_size_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

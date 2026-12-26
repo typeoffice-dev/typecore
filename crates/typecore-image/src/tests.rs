@@ -253,7 +253,7 @@ fn a_side_past_the_largest_is_refused_and_a_huge_claim_with_no_pixels_is_malform
     );
     // Decoded reduced, row by row: the missing rows are found missing.
     assert!(matches!(
-        decode(&image(ImageFormat::Png, png_claiming(65_535, 65_535))),
+        decode(&image(ImageFormat::Png, png_claiming(65_535, 8_192))),
         Err(ImageError::Malformed(_))
     ));
     assert!(matches!(
@@ -355,8 +355,8 @@ fn a_png_cut_short_keeps_its_rows_and_is_black_past_the_cut() {
     );
 }
 
-/// A PNG of a few hundred bytes whose header declares the largest picture a side allows and
-/// whose data holds one row: decoding it reads that row, makes the rest black, and takes time
+/// A PNG of a few hundred bytes whose header declares the largest picture read and whose data
+/// holds one row: decoding it reads that row, makes the rest black, and takes time
 /// that follows the reduced picture, not the declared height.
 #[test]
 fn a_tiny_png_declaring_a_huge_picture_decodes_in_bounded_time() {
@@ -365,7 +365,7 @@ fn a_tiny_png_declaring_a_huge_picture_decodes_in_bounded_time() {
     let mut file = png_file(side, 1, ColorType::Rgb, BitDepth::Eight, &row, None, None);
     assert!(file.len() < 4096, "{} bytes", file.len());
     // IHDR's height at bytes 20..24, its CRC over type and data at 29..33.
-    file[20..24].copy_from_slice(&side.to_be_bytes());
+    file[20..24].copy_from_slice(&8_192u32.to_be_bytes());
     let crc = crc32(&file[12..29]);
     file[29..33].copy_from_slice(&crc.to_be_bytes());
     let start = Instant::now();

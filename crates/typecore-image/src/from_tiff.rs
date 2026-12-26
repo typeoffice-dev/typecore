@@ -12,18 +12,19 @@
 //! A picture past the budget is read one row of strips or tiles at a time
 //! ([`Bands`]) into the reduction's sums; a row of strips or tiles of more
 //! than [`MAX_HELD_PIXELS`] pixels (a picture stored as one strip) is
-//! refused.
+//! refused, and so is a picture whose strips or tiles unpack to far more
+//! than it shows ([`check_unpacked`]).
 
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek};
 
 use tiff::decoder::{ChunkType, Decoder, DecodingResult, Limits};
 use tiff::tags::Tag;
 use tiff::{ColorType, TiffError};
 
-use crate::reduce::{self, Plan, Rows};
+use crate::reduce::{self, Plan, Rows, Within};
 use crate::{
-    ImageError, MAX_HELD_PIXELS, MAX_PIXELS, Pixels, Samples, tiff_jpeg, tiff_palette,
-    unpremultiply,
+    ImageError, MAX_HELD_PIXELS, MAX_PIXELS, MAX_READ_PIXELS, Pixels, Samples, tiff_jpeg,
+    tiff_palette, unpremultiply,
 };
 
 /// `PlanarConfiguration` 2: each sample in a plane of its own.
@@ -31,11 +32,20 @@ const PLANAR: u16 = 2;
 /// `ExtraSamples` 1: the extra sample is an associated (premultiplied) alpha.
 const ASSOCIATED_ALPHA: u16 = 1;
 
+/// The most bytes a picture's strips or tiles unpack to: eight bytes a pixel, 16-bit RGBA, of the
+/// largest picture that is read.
+const MAX_UNPACKED: u64 = MAX_READ_PIXELS * 8;
+
+/// What a strip or tile takes besides its bytes, counted with them: its decompressor's tables and
+/// window are made anew for each, so a picture in tiles of a few pixels is bounded by their
+/// number.
+const CHUNK_OVERHEAD: u64 = 16 * 1024;
+
 pub(crate) fn malformed(e: TiffError) -> ImageError {
     ImageError::Malformed(e.to_string())
 }
 
-pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let (width, height) = decoder.dimensions().map_err(malformed)?;
     let plan = reduce::plan(width, height, budget)?;
@@ -54,6 +64,7 @@ pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
         return tiff_palette::decode(bytes, budget);
     }
     let mut decoder = decoder.with_limits(limits(plan));
+    check_unpacked(&mut decoder, plan)?;
     let colour = decoder.colortype().map_err(malformed)?;
     let planar = decoder
         .find_tag_unsigned::<u16>(Tag::PlanarConfiguration)
@@ -133,6 +144,58 @@ pub(crate) fn limits(plan: Plan) -> Limits {
     limits
 }
 
+/// The width and height of a strip or tile of the image `decoder` stands at.
+fn chunk_size<R: Read + Seek>(decoder: &Decoder<R>, plan: Plan) -> (u32, u32) {
+    let (width, height) = decoder.chunk_dimensions();
+    match decoder.get_chunk_type() {
+        ChunkType::Strip => (plan.width, height),
+        ChunkType::Tile => (width, height),
+    }
+}
+
+/// Refuses a picture whose strips or tiles unpack to more than [`MAX_UNPACKED`] bytes together,
+/// or to more in one row than the decoder may hold. The decoder unpacks each of the picture's
+/// rows over the whole width of the tiles it crosses and over every sample a pixel states, and
+/// drops what lies past the picture and what is not drawn. A tile states its width, and a pixel
+/// its samples, apart from the picture's size, and many tiles can name the same packed bytes.
+///
+/// # Errors
+///
+/// [`ImageError::TooLarge`] for such a picture, [`ImageError::Malformed`] for tags the decoder
+/// cannot read.
+pub(crate) fn check_unpacked<R: Read + Seek>(
+    decoder: &mut Decoder<R>,
+    plan: Plan,
+) -> Result<(), ImageError> {
+    let mut number = |tag| decoder.find_tag_unsigned::<u16>(tag).map_err(malformed);
+    let samples = number(Tag::SamplesPerPixel)?.unwrap_or(1);
+    let planar = number(Tag::PlanarConfiguration)? == Some(PLANAR);
+    let bits = decoder
+        .find_tag_unsigned_vec::<u16>(Tag::BitsPerSample)
+        .map_err(malformed)?
+        .and_then(|bits| bits.first().copied())
+        .unwrap_or(1);
+    let (chunk_w, chunk_h) = chunk_size(decoder, plan);
+    let across = u64::from(plan.width.div_ceil(chunk_w.max(1)));
+    let down = u64::from(plan.height.div_ceil(chunk_h.max(1)));
+    let (in_a_plane, planes) = if planar { (1, samples) } else { (samples, 1) };
+    // A row's bits, a product of 32, 16 and 16 bits, fit 64; the product over the rows may not.
+    let row = (u64::from(chunk_w) * u64::from(bits) * u64::from(in_a_plane)).div_ceil(8);
+    let whole = row
+        .checked_mul(u64::from(plan.height))
+        .and_then(|bytes| bytes.checked_add(down * CHUNK_OVERHEAD))
+        .and_then(|bytes| bytes.checked_mul(across))
+        .and_then(|bytes| bytes.checked_mul(u64::from(planes)));
+    let most_in_a_row = limits(plan).decoding_buffer_size as u64;
+    if row > most_in_a_row || whole.is_none_or(|n| n > MAX_UNPACKED) {
+        return Err(ImageError::TooLarge {
+            width: plan.width,
+            height: plan.height,
+        });
+    }
+    Ok(())
+}
+
 /// The samples of one row of strips or tiles, each plane's rows after the
 /// previous plane's.
 pub(crate) enum Band {
@@ -161,20 +224,15 @@ impl Bands {
     ///
     /// [`ImageError::TooLarge`] for a row of strips or tiles past
     /// [`MAX_HELD_PIXELS`].
-    pub(crate) fn new<R: std::io::Read + std::io::Seek>(
+    pub(crate) fn new<R: Read + Seek>(
         decoder: &Decoder<R>,
         plan: Plan,
         planes: usize,
         plane_bits: usize,
     ) -> Result<Self, ImageError> {
         let (width, height) = (plan.width as usize, plan.height as usize);
-        let (chunk_w, chunk_h) = match decoder.get_chunk_type() {
-            ChunkType::Strip => (width, decoder.chunk_dimensions().1 as usize),
-            ChunkType::Tile => {
-                let (w, h) = decoder.chunk_dimensions();
-                (w as usize, h as usize)
-            }
-        };
+        let (chunk_w, chunk_h) = chunk_size(decoder, plan);
+        let (chunk_w, chunk_h) = (chunk_w as usize, chunk_h as usize);
         if chunk_w == 0 || chunk_h == 0 {
             return Err(ImageError::Malformed(String::from(
                 "an empty strip or tile",
@@ -225,7 +283,7 @@ impl Bands {
     ///
     /// [`ImageError::Malformed`] for a chunk the decoder cannot read or one
     /// holding fewer samples than its place in the picture.
-    pub(crate) fn read<R: std::io::Read + std::io::Seek>(
+    pub(crate) fn read<R: Read + Seek>(
         &self,
         decoder: &mut Decoder<R>,
         r: usize,
@@ -318,7 +376,7 @@ fn channels(colour: ColorType) -> Result<usize, ImageError> {
 
 /// A picture past the budget read a row of strips or tiles at a time into
 /// `plan`'s reduction.
-fn reduced<R: std::io::Read + std::io::Seek>(
+fn reduced<R: Read + Seek>(
     decoder: &mut Decoder<R>,
     plan: Plan,
     colour: ColorType,

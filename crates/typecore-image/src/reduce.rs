@@ -14,7 +14,7 @@
 //! pixels in any order (an interlaced picture's passes) and keeps one sum per
 //! output sample.
 
-use crate::{ImageError, MAX_SIDE};
+use crate::{ImageError, MAX_READ_PIXELS, MAX_SIDE};
 
 /// A sample type of 8 or 16 bits.
 pub(crate) trait Level: Copy + Default {
@@ -40,6 +40,24 @@ impl Level for u16 {
     }
     fn narrow(v: u32) -> Self {
         u16::try_from(v).unwrap_or(u16::MAX)
+    }
+}
+
+/// What the decoding of a picture may take.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Within {
+    /// The most pixels it decodes to: a larger picture is halved until it fits.
+    pub(crate) made: u64,
+    /// The most pixels it states: a larger picture is refused.
+    pub(crate) read: u64,
+}
+
+impl From<u64> for Within {
+    fn from(made: u64) -> Self {
+        Self {
+            made,
+            read: MAX_READ_PIXELS,
+        }
     }
 }
 
@@ -73,20 +91,23 @@ impl Plan {
     }
 }
 
-/// The plan for a picture of `width` by `height` under `budget` pixels.
+/// The plan for a picture of `width` by `height`, the size its decoder reads, `within` what it
+/// may take.
 ///
 /// # Errors
 ///
 /// [`ImageError::Empty`] for no pixels, [`ImageError::TooLarge`] for a side
-/// past `MAX_SIDE`.
-pub(crate) fn plan(width: u32, height: u32, budget: u64) -> Result<Plan, ImageError> {
+/// past `MAX_SIDE` or more pixels than may be read, [`MAX_READ_PIXELS`] at most.
+pub(crate) fn plan(width: u32, height: u32, within: impl Into<Within>) -> Result<Plan, ImageError> {
+    let within = within.into();
     if width == 0 || height == 0 {
         return Err(ImageError::Empty);
     }
-    if width > MAX_SIDE || height > MAX_SIDE {
+    let pixels = u64::from(width) * u64::from(height);
+    if width > MAX_SIDE || height > MAX_SIDE || pixels > within.read.min(MAX_READ_PIXELS) {
         return Err(ImageError::TooLarge { width, height });
     }
-    let budget = budget.max(1);
+    let budget = within.made.max(1);
     let mut shift = 0;
     while u64::from(halved(width, shift)) * u64::from(halved(height, shift)) > budget {
         shift += 1;
@@ -382,11 +403,19 @@ mod tests {
     fn the_budget_keeps_4096_by_3072_whole_and_halves_one_row_more() {
         assert_eq!(size(4096, 3072), (4096, 3072));
         assert_eq!(size(4096, 3073), (2048, 1537));
-        assert_eq!(size(65_535, 65_535), (2048, 2048));
+        assert_eq!(size(23_170, 23_170), (2897, 2897));
+        assert_eq!(size(65_535, 8_192), (8192, 1024));
     }
 
     #[test]
-    fn a_side_past_the_largest_is_refused_and_no_pixels_are_empty() {
+    fn a_side_or_a_picture_past_the_largest_is_refused_and_no_pixels_are_empty() {
+        assert_eq!(
+            plan(65_535, 8_193, MAX_PIXELS),
+            Err(ImageError::TooLarge {
+                width: 65_535,
+                height: 8_193
+            })
+        );
         assert_eq!(
             plan(65_536, 1, MAX_PIXELS),
             Err(ImageError::TooLarge {

@@ -9,7 +9,8 @@
 
 use openreadout_jpegxr::{Image, SampleType, decode as decode_codestream};
 
-use crate::{ImageError, MAX_PIXELS, Pixels, Samples, reduce};
+use crate::reduce::{self, Within};
+use crate::{ImageError, MAX_PIXELS, Pixels, Samples};
 
 /// The signature an HD Photo file starts with: little-endian TIFF order, the JPEG XR mark and
 /// version 1.
@@ -138,12 +139,13 @@ fn eight_bit(image: &Image, channels: u32, what: &str) -> Result<Vec<u8>, ImageE
 /// length past the file, samples other than 8 or 16 bits, or a codestream past the bytes it may
 /// allocate; [`ImageError::TooLarge`] for a picture past the pixel budget; [`ImageError::Empty`]
 /// for no pixels.
-pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     let dir = directory(bytes)?;
     let (Some(width), Some(height)) = (dir.width, dir.height) else {
         return Err(malformed("the directory states no size"));
     };
     crate::check_size(width, height)?;
+    let plan = reduce::plan(width, height, budget)?;
     let (Some(offset), Some(length)) = dir.image else {
         return Err(malformed("the directory names no image codestream"));
     };
@@ -193,7 +195,6 @@ pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
         };
         rgba.extend_from_slice(&[r, px[1], b, a]);
     }
-    let plan = reduce::plan(width, height, budget)?;
     let samples = if plan.reduces() {
         let mut rows = reduce::Rows::new(plan);
         for row in rgba.chunks_exact(width as usize * 4) {

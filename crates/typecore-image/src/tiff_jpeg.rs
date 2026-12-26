@@ -13,7 +13,10 @@
 //! image rows passed on before the next row is decoded; a picture past the
 //! budget sums them into the reduction, and a row of strips or tiles of more
 //! than [`crate::MAX_HELD_PIXELS`] pixels (a picture stored as one strip)
-//! is refused.
+//! is refused. A stream states its own size beside its strip's or tile's, and
+//! many strips or tiles can name the same stream, so the bytes and the pixels
+//! of a picture's streams are bounded together, those past the picture among
+//! them, each by [`crate::MAX_READ_PIXELS`].
 
 use std::io::Cursor;
 
@@ -26,7 +29,7 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
 use crate::reduce::{Plan, Rows};
-use crate::{ImageError, MAX_HELD_PIXELS, MAX_SIDE, Pixels, Samples};
+use crate::{ImageError, MAX_HELD_PIXELS, MAX_READ_PIXELS, MAX_SIDE, Pixels, Samples};
 
 /// `Compression` 7: JPEG, one stream a strip or tile.
 pub(crate) const JPEG: u16 = 7;
@@ -39,7 +42,20 @@ enum Photometric {
     YCbCr,
 }
 
+/// The most bytes the streams of one picture hold together, the directory's tables in front of
+/// every stream among them: a byte for each pixel of the largest picture that is read.
+const MAX_STREAM_BYTES: u64 = MAX_READ_PIXELS;
+
+/// What a stream takes besides its bytes, counted with them: its decoder's tables are made anew
+/// for each, so a picture in tiles of a few pixels is bounded by their number.
+const STREAM_OVERHEAD: u64 = 4 * 1024;
+
 pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
+    decode_within(bytes, plan, MAX_READ_PIXELS)
+}
+
+/// The picture of `plan`, its streams decoded to at most `left` pixels together.
+fn decode_within(bytes: &[u8], plan: Plan, mut left: u64) -> Result<Pixels, ImageError> {
     let malformed = |e: TiffError| ImageError::Malformed(e.to_string());
     let mut decoder = Decoder::new(Cursor::new(bytes)).map_err(malformed)?;
     let (width, height) = (plan.width, plan.height);
@@ -129,6 +145,14 @@ pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
         .map(|(&o, &c)| (o, c))
         .take(chunks)
         .collect();
+    let tables = tables.as_deref();
+    let besides = tables.map_or(0, |t| t.len() as u64) + STREAM_OVERHEAD;
+    let read = streams.iter().fold(0u64, |n, &(_, count)| {
+        n.saturating_add(count).saturating_add(besides)
+    });
+    if read > MAX_STREAM_BYTES {
+        return Err(ImageError::TooLarge { width, height });
+    }
     for (r, row_of_chunks) in streams.chunks_exact(across).enumerate() {
         let y0 = r * chunk_h as usize;
         let band_rows = (chunk_h as usize).min(h - y0);
@@ -136,7 +160,7 @@ pub(crate) fn decode(bytes: &[u8], plan: Plan) -> Result<Pixels, ImageError> {
         band.resize(w * band_rows * 4, 0);
         for (c, &(offset, count)) in row_of_chunks.iter().enumerate() {
             let stream = slice(bytes, offset, count)?;
-            let chunk = decode_stream(&spliced(tables.as_deref(), stream), photometric)?;
+            let chunk = decode_stream(&spliced(tables, stream), photometric, &mut left)?;
             let x0 = c * chunk_w as usize;
             // A tile at the right or bottom edge holds padding past the image.
             let kept_rows = chunk.height.min(band_rows);
@@ -199,8 +223,13 @@ struct Chunk {
 /// A JPEG stream of `photometric` samples decoded to RGBA. A stream of
 /// three components that names no colour of its own is taken as YCbCr by
 /// the decoder, so an RGB one is read without its colour converted and
-/// widened here.
-fn decode_stream(stream: &[u8], photometric: Photometric) -> Result<Chunk, ImageError> {
+/// widened here. The pixels the stream states are taken from `left`, the most
+/// the picture's streams may still hold, before one is decoded.
+fn decode_stream(
+    stream: &[u8],
+    photometric: Photometric,
+    left: &mut u64,
+) -> Result<Chunk, ImageError> {
     let malformed = |e: zune_jpeg::errors::DecodeErrors| ImageError::Malformed(e.to_string());
     let side = usize::try_from(MAX_SIDE).unwrap_or(usize::MAX);
     let options = |colour| {
@@ -227,12 +256,14 @@ fn decode_stream(stream: &[u8], photometric: Photometric) -> Result<Chunk, Image
     if info.width == 0 || info.height == 0 {
         return Err(ImageError::Empty);
     }
-    if u64::from(info.width) * u64::from(info.height) > MAX_HELD_PIXELS {
-        return Err(ImageError::TooLarge {
+    let pixels = u64::from(info.width) * u64::from(info.height);
+    *left = left
+        .checked_sub(pixels)
+        .filter(|_| pixels <= MAX_HELD_PIXELS)
+        .ok_or(ImageError::TooLarge {
             width: u32::from(info.width),
             height: u32::from(info.height),
-        });
-    }
+        })?;
     let (width, height) = (usize::from(info.width), usize::from(info.height));
     let raw = decoder.decode().map_err(malformed)?;
     let channels = if unconverted { 3 } else { 4 };
@@ -255,4 +286,27 @@ fn decode_stream(stream: &[u8], photometric: Photometric) -> Result<Chunk, Image
         height,
         rgba,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_within;
+    use crate::tiff_webp_tests::jpeg_tiff;
+    use crate::{ImageError, MAX_PIXELS, reduce};
+
+    #[test]
+    fn a_pictures_streams_hold_no_more_pixels_together_than_they_may() {
+        let flat = include_bytes!("../testdata/flat-8x8.jpg");
+        // Four strips of two rows, each named with a stream of eight.
+        let file = jpeg_tiff((8, 8, 2), 3, 6, None, &[flat, flat, flat, flat]);
+        let plan = reduce::plan(8, 8, MAX_PIXELS).expect("a plan");
+        assert!(decode_within(&file, plan, 4 * 64).is_ok());
+        assert_eq!(
+            decode_within(&file, plan, 4 * 64 - 1),
+            Err(ImageError::TooLarge {
+                width: 8,
+                height: 8
+            })
+        );
+    }
 }

@@ -10,14 +10,14 @@ use std::io::Cursor;
 
 use png::{BitDepth, ColorType, Decoder, Limits, Reader, Transformations};
 
-use crate::reduce::{self, Grid, Level, Plan, Rows, widen_into};
+use crate::reduce::{self, Grid, Level, Plan, Rows, Within, widen_into};
 use crate::{ImageError, MAX_PIXELS, Pixels, Samples};
 
 fn malformed(e: png::DecodingError) -> ImageError {
     ImageError::Malformed(e.to_string())
 }
 
-pub(crate) fn decode(bytes: &[u8], budget: u64) -> Result<Pixels, ImageError> {
+pub(crate) fn decode(bytes: &[u8], budget: Within) -> Result<Pixels, ImageError> {
     // Eight bytes a pixel is a 16-bit RGBA picture at the budget; the
     // decoder's own buffers are bounded by the same figure.
     let limit = usize::try_from(MAX_PIXELS * 8).unwrap_or(usize::MAX);

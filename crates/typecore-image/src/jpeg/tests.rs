@@ -20,7 +20,7 @@ macro_rules! fixture {
 }
 
 fn decoded(bytes: &[u8]) -> Pixels {
-    let pixels = decode(bytes, crate::MAX_PIXELS).expect("decoded");
+    let pixels = decode(bytes, crate::MAX_PIXELS.into()).expect("decoded");
     assert_eq!((pixels.width, pixels.height), (64, 64));
     pixels
 }
@@ -71,8 +71,8 @@ fn the_baseline_decode_agrees_with_zune_jpeg() {
     // This decoder gives djpeg's pixels for every DCT fixture; `zune-jpeg` upsamples the
     // chroma its own way, 4 levels apart at most here.
     let ours = eight(&decoded(fixture!("baseline")));
-    let zune =
-        crate::from_jpeg::decode(fixture!("baseline"), crate::MAX_PIXELS).expect("zune decodes it");
+    let zune = crate::from_jpeg::decode(fixture!("baseline"), crate::MAX_PIXELS.into())
+        .expect("zune decodes it");
     let delta = max_delta(&ours, &zune.to_rgba8());
     assert!(delta <= 4, "{delta}");
 }
@@ -158,7 +158,7 @@ fn a_frame_this_decoder_does_not_read_is_refused() {
         0xFF, 0xD8, 0xFF, 0xC5, 0x00, 0x0B, 0x08, 0x00, 0x01, 0x00, 0x01, 0x01, 0x01, 0x11, 0x00,
         0xFF, 0xD9,
     ];
-    assert!(decode(&file, crate::MAX_PIXELS).is_err());
+    assert!(decode(&file, crate::MAX_PIXELS.into()).is_err());
 }
 
 /// The offsets of each marker segment of `bytes` up to its first scan's entropy-coded data:
@@ -245,7 +245,7 @@ fn huffman_data_ending_early_leaves_the_blocks_after_it_grey() {
     );
     // Reduced to a half (one inverse DCT halving) and to a sixteenth (summed past an eighth).
     for budget in [32 * 32, 4 * 4] {
-        let reduced = decode(&short, budget).expect("decoded");
+        let reduced = decode(&short, budget.into()).expect("decoded");
         let (w, h) = (reduced.width as usize, reduced.height as usize);
         assert_eq!(
             rgba(&reduced, w - 1, h - 1),
@@ -261,11 +261,12 @@ fn huffman_data_ending_early_leaves_the_blocks_after_it_grey() {
 fn a_small_file_claiming_a_huge_frame_costs_bounded_work() {
     let short = cut(fixture!("baseline"), 200);
     assert!(matches!(
-        decode(&claiming(&short, 65_535, 65_535), crate::MAX_PIXELS),
+        decode(&claiming(&short, 65_535, 65_535), crate::MAX_PIXELS.into()),
         Err(crate::ImageError::TooLarge { .. })
     ));
     let start = std::time::Instant::now();
-    let pixels = decode(&claiming(&short, 11_000, 11_000), crate::MAX_PIXELS).expect("decoded");
+    let pixels =
+        decode(&claiming(&short, 11_000, 11_000), crate::MAX_PIXELS.into()).expect("decoded");
     assert_eq!(
         rgba(&pixels, pixels.width as usize - 1, 0),
         [128, 128, 128, 255]
@@ -287,7 +288,7 @@ fn more_than_a_hundred_scans_are_refused() {
         many.extend_from_slice(scans);
     }
     many.extend_from_slice(&[0xFF, 0xD9]);
-    let err = decode(&many, crate::MAX_PIXELS).expect_err("refused");
+    let err = decode(&many, crate::MAX_PIXELS.into()).expect_err("refused");
     assert!(err.to_string().contains("scans"), "{err}");
 }
 
@@ -315,7 +316,7 @@ fn a_component_coded_again_is_not_decoded_again() {
 fn a_file_ending_inside_its_data_decodes_grey_from_the_end() {
     let mut short = cut(fixture!("baseline"), 200);
     short.truncate(short.len() - 2);
-    let pixels = crate::from_jpeg::decode(&short, crate::MAX_PIXELS).expect("decoded");
+    let pixels = crate::from_jpeg::decode(&short, crate::MAX_PIXELS.into()).expect("decoded");
     assert_eq!(pixels.to_rgba8(), eight(&decoded(&short)));
     assert_eq!(rgba(&pixels, 40, 40), [128, 128, 128, 255]);
 }
