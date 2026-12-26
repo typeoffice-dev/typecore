@@ -23,6 +23,15 @@
 #   not forwarded. Under an input method the view answers as published: Korean 2-set stops
 #   marking its syllable for a client that answers a selection. Measured on macOS 26 with the
 #   ABC layout and Korean 2-set; tests/macos_press_and_hold.rs drives the calls.
+# - macOS: a window asked onto a monitor (Fullscreen::Borderless(Some(monitor))) while more than
+#   one is attached covers that monitor in the space it stands in, the dock and the menu bar
+#   hidden, instead of going into a fullscreen space. It goes from one monitor to another at
+#   once; a window in a fullscreen space has to leave it, move and enter another, 0.8 to 2.3 s
+#   on the screen, and as published it stays where it is. It follows its monitor's size and gets
+#   its frame, style and shadow back at the end. As it comes on, and over another window of the
+#   application, it is clear until a frame of its size is handed over
+#   (Window::pre_present_notify), so the monitor goes from one picture to the other. A monitor
+#   that is gone leaves the window as it is. Measured on macOS 26 with an added display.
 # Everything else, the features included, is as published; the published Cargo.lock is left
 # out. Patched in by typeslides-viewer and typeslides-editor
 # through a [patch.crates-io] git entry at the typecore revision they pin.

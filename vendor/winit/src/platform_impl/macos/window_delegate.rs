@@ -12,17 +12,18 @@ use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2::{declare_class, msg_send_id, mutability, sel, ClassType, DeclaredClass};
 use objc2_app_kit::{
     NSAppKitVersionNumber, NSAppKitVersionNumber10_12, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSApplication, NSApplicationPresentationOptions, NSBackingStoreType,
-    NSColor, NSDraggingDestination, NSFilenamesPboardType, NSPasteboard,
-    NSRequestUserAttentionType, NSScreen, NSView, NSWindowButton, NSWindowDelegate,
-    NSWindowFullScreenButton, NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode,
-    NSWindowSharingType, NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
+    NSAppearanceNameAqua, NSApplication, NSApplicationDidChangeScreenParametersNotification,
+    NSApplicationPresentationOptions, NSBackingStoreType, NSColor, NSDraggingDestination,
+    NSFilenamesPboardType, NSPasteboard, NSRequestUserAttentionType, NSScreen, NSView, NSWindow,
+    NSWindowAnimationBehavior, NSWindowButton, NSWindowDelegate, NSWindowFullScreenButton,
+    NSWindowLevel, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowSharingType,
+    NSWindowStyleMask, NSWindowTabbingMode, NSWindowTitleVisibility,
 };
 use objc2_foundation::{
     ns_string, CGFloat, MainThreadMarker, NSArray, NSCopying, NSDictionary, NSKeyValueChangeKey,
-    NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions, NSObject,
-    NSObjectNSDelayedPerforming, NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint,
-    NSRect, NSSize, NSString,
+    NSKeyValueChangeNewKey, NSKeyValueChangeOldKey, NSKeyValueObservingOptions,
+    NSNotificationCenter, NSObject, NSObjectNSDelayedPerforming,
+    NSObjectNSKeyValueObserverRegistration, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 use tracing::{trace, warn};
 
@@ -120,9 +121,46 @@ pub(crate) struct State {
     // We must not toggle fullscreen when this is true.
     in_fullscreen_transition: Cell<bool>,
     standard_frame: Cell<Option<NSRect>>,
+    /// The frame the window had before fullscreen took it to another monitor, which it gets back
+    /// when it leaves fullscreen.
+    frame_before_move: Cell<Option<NSRect>>,
+    /// What the window gets back when it stops covering a monitor, while it covers one
+    /// ([`WindowDelegate::cover`]).
+    uncovered: Cell<Option<Uncovered>>,
+    /// Whether the window is clear until it presents a frame of the size it was given, since it
+    /// comes on or came over another window of the application ([`WindowDelegate::cover`]).
+    clear_until_drawn: Cell<bool>,
     is_simple_fullscreen: Cell<bool>,
     saved_style: Cell<Option<NSWindowStyleMask>>,
     is_borderless_game: Cell<bool>,
+}
+
+/// How long after it is handed over a frame stands on the screen, in s: six refreshes of a
+/// monitor at 60 Hz.
+const PRESENTED_AFTER: f64 = 0.1;
+
+/// How long a window that went to a monitor stays clear at most when no frame of its size comes, in
+/// s.
+const CLEAR_AT_MOST: f64 = 0.5;
+
+/// How long a window that comes on stays clear at most, in s: its first frame waits for what the
+/// application makes before it.
+const CLEAR_AT_FIRST: f64 = 3.0;
+
+/// What a window had before it covered a monitor.
+#[derive(Clone, Copy, Debug)]
+struct Uncovered {
+    frame: NSRect,
+    has_shadow: bool,
+    movable: bool,
+    animation: NSWindowAnimationBehavior,
+}
+
+thread_local! {
+    /// How many windows cover a monitor, and the presentation options the application had before
+    /// the first of them did.
+    static COVERING: Cell<(usize, NSApplicationPresentationOptions)> =
+        const { Cell::new((0, NSApplicationPresentationOptions::empty())) };
 }
 
 declare_class!(
@@ -151,6 +189,10 @@ declare_class!(
         #[method(windowWillClose:)]
         fn window_will_close(&self, _: Option<&AnyObject>) {
             trace_scope!("windowWillClose:");
+            if self.ivars().uncovered.take().is_some() {
+                self.give_presentation_back();
+                self.show_clear(self.window().frame());
+            }
             // `setDelegate:` retains the previous value and then autoreleases it
             autoreleasepool(|_| {
                 // Since El Capitan, we need to be careful that delegate methods can't
@@ -304,10 +346,11 @@ declare_class!(
             trace_scope!("windowDidExitFullScreen:");
 
             self.restore_state_from_fullscreen();
-            self.ivars().in_fullscreen_transition.set(false);
-            if let Some(target_fullscreen) = self.ivars().target_fullscreen.take() {
-                self.set_fullscreen(target_fullscreen);
-            }
+            // The window is put back where it stood before fullscreen after this call, so what was
+            // asked for meanwhile waits for the next turn of the run loop.
+            unsafe {
+                self.performSelector_withObject_afterDelay(sel!(afterFullscreen), None, 0.0)
+            };
         }
 
         /// Invoked when fail to enter fullscreen
@@ -359,6 +402,40 @@ declare_class!(
             if is_simple_fullscreen {
                 if let Some(screen) = self.window().screen() {
                     self.window().setFrame_display(screen.frame(), true);
+                }
+            }
+            self.fit_covered();
+        }
+    }
+
+    unsafe impl WindowDelegate {
+        /// A monitor was added, went, or changed its size or its place.
+        #[method(screenParametersDidChange:)]
+        fn screen_parameters_did_change(&self, _: Option<&AnyObject>) {
+            trace_scope!("screenParametersDidChange:");
+            self.fit_covered();
+        }
+
+        /// Shows the window, which was clear until it had a frame of its size.
+        #[method(showDrawn)]
+        fn show_drawn(&self) {
+            trace_scope!("showDrawn");
+            self.ivars().clear_until_drawn.set(false);
+            unsafe { self.window().setAlphaValue(1.0) };
+        }
+
+        /// Goes on to what was asked for while the window left fullscreen, or gives it its place
+        /// back.
+        #[method(afterFullscreen)]
+        fn after_fullscreen(&self) {
+            trace_scope!("afterFullscreen");
+            self.ivars().in_fullscreen_transition.set(false);
+            if let Some(target_fullscreen) = self.ivars().target_fullscreen.take() {
+                self.set_fullscreen(target_fullscreen);
+            }
+            if self.ivars().fullscreen.borrow().is_none() {
+                if let Some(frame) = self.ivars().frame_before_move.take() {
+                    self.put_back(frame);
                 }
             }
         }
@@ -732,6 +809,9 @@ impl WindowDelegate {
             target_fullscreen: RefCell::new(None),
             in_fullscreen_transition: Cell::new(false),
             standard_frame: Cell::new(None),
+            frame_before_move: Cell::new(None),
+            uncovered: Cell::new(None),
+            clear_until_drawn: Cell::new(false),
             is_simple_fullscreen: Cell::new(false),
             saved_style: Cell::new(None),
             is_borderless_game: Cell::new(attrs.platform_specific.borderless_game),
@@ -756,6 +836,17 @@ impl WindowDelegate {
                 NSKeyValueObservingOptions::NSKeyValueObservingOptionNew
                     | NSKeyValueObservingOptions::NSKeyValueObservingOptionOld,
                 ptr::null_mut(),
+            )
+        };
+
+        // SAFETY: The selector is a method of the delegate that takes the notification, and the
+        // center lets go of an observer that is gone.
+        unsafe {
+            NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+                &delegate,
+                sel!(screenParametersDidChange:),
+                Some(NSApplicationDidChangeScreenParametersNotification),
+                None,
             )
         };
 
@@ -917,8 +1008,14 @@ impl WindowDelegate {
         self.ivars().app_delegate.queue_redraw(self.window().id());
     }
 
+    /// The frame about to be presented is the first of its size for a window that waits for one: it
+    /// is shown once the frame stands on the screen.
     #[inline]
-    pub fn pre_present_notify(&self) {}
+    pub fn pre_present_notify(&self) {
+        if self.ivars().clear_until_drawn.take() {
+            self.show_drawn_after(PRESENTED_AFTER);
+        }
+    }
 
     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, NotSupportedError> {
         let position = flip_window_screen_coordinates(self.window().frame());
@@ -1233,6 +1330,184 @@ impl WindowDelegate {
         self.set_maximized(maximized);
     }
 
+    /// Whether a window asked onto a monitor covers it ([`WindowDelegate::cover`]) instead of going
+    /// into a space of its own there: with more than one monitor it may go on to another, which a
+    /// fullscreen window reaches by leaving its space and entering one there.
+    fn covers_monitors(mtm: MainThreadMarker) -> bool {
+        NSScreen::screens(mtm).len() > 1
+    }
+
+    /// Puts the window over the whole of `monitor`, in the space it stands in and without its title
+    /// bar, the dock and the menu bar hidden, so the other displays keep what they show. Answers
+    /// whether the monitor is there.
+    fn cover(&self, monitor: &MonitorHandle) -> bool {
+        let mtm = MainThreadMarker::from(self);
+        let Some(screen) = monitor.ns_screen(mtm) else {
+            return false;
+        };
+        let window = self.window();
+        if self.ivars().uncovered.get().is_none() {
+            self.ivars().initial_fullscreen.set(false);
+            self.ivars().maximized.set(self.is_zoomed());
+            self.ivars().uncovered.set(Some(Uncovered {
+                frame: window.frame(),
+                has_shadow: window.hasShadow(),
+                movable: unsafe { window.isMovable() },
+                animation: unsafe { window.animationBehavior() },
+            }));
+            self.take_presentation();
+            let mask = window.styleMask();
+            self.ivars().saved_style.set(Some(mask));
+            self.set_style_mask(
+                mask & !(NSWindowStyleMask::Titled
+                    | NSWindowStyleMask::Miniaturizable
+                    | NSWindowStyleMask::Resizable),
+            );
+            window.setHasShadow(false);
+            window.setMovable(false);
+            // It comes on over the whole monitor at once, not growing to it.
+            unsafe { window.setAnimationBehavior(NSWindowAnimationBehavior::None) };
+        }
+        let (left, place) = (window.frame(), screen.frame());
+        let moves = left != place;
+        // A window that comes on is white until its first frame.
+        let comes_on = !window.isVisible();
+        if comes_on || moves && !self.others_filling(place).is_empty() {
+            unsafe { window.setAlphaValue(0.0) };
+            self.ivars().clear_until_drawn.set(true);
+            self.show_drawn_after(if comes_on { CLEAR_AT_FIRST } else { CLEAR_AT_MOST });
+        }
+        if moves {
+            window.setFrame_display(place, true);
+            if window.isVisible() {
+                window.orderFront(None);
+            }
+            self.show_clear(left);
+        }
+        true
+    }
+
+    /// Shows the window, clear until it has a frame of its size, in `seconds` and not when it was
+    /// to be shown before.
+    fn show_drawn_after(&self, seconds: f64) {
+        // SAFETY: The selector is a method of the delegate that takes no argument, and a call that
+        // waits holds the delegate.
+        unsafe {
+            NSObject::cancelPreviousPerformRequestsWithTarget_selector_object(
+                self,
+                sel!(showDrawn),
+                None,
+            );
+            self.performSelector_withObject_afterDelay(sel!(showDrawn), None, seconds);
+        }
+    }
+
+    /// The other windows of the application on the screen that fill `place`.
+    fn others_filling(&self, place: NSRect) -> Vec<Retained<NSWindow>> {
+        let own: &NSWindow = self.window();
+        NSApplication::sharedApplication(MainThreadMarker::from(self))
+            .windows()
+            .into_iter()
+            .filter(|other| **other != *own && other.isVisible() && other.frame() == place)
+            .collect()
+    }
+
+    /// Shows the windows that are clear until they have a picture over `place`, which the window
+    /// they came over leaves: nothing else fills it.
+    fn show_clear(&self, place: NSRect) {
+        for other in self.others_filling(place) {
+            unsafe { other.setAlphaValue(1.0) };
+        }
+    }
+
+    /// Puts a window that covers a monitor over the whole of it again, or of the one it is on when
+    /// that monitor is gone.
+    fn fit_covered(&self) {
+        if self.ivars().uncovered.get().is_none() {
+            return;
+        }
+        let mtm = MainThreadMarker::from(self);
+        let asked = match &*self.ivars().fullscreen.borrow() {
+            Some(Fullscreen::Borderless(Some(monitor))) => monitor.ns_screen(mtm),
+            _ => None,
+        };
+        if let Some(screen) = asked.or_else(|| self.window().screen()) {
+            self.window().setFrame_display(screen.frame(), true);
+        }
+    }
+
+    /// Gives the window back what it had before it covered a monitor.
+    fn uncover(&self) {
+        let Some(before) = self.ivars().uncovered.take() else {
+            return;
+        };
+        self.give_presentation_back();
+        self.show_clear(self.window().frame());
+        self.ivars().clear_until_drawn.set(false);
+        unsafe { self.window().setAlphaValue(1.0) };
+        self.window().setHasShadow(before.has_shadow);
+        self.window().setMovable(before.movable);
+        unsafe { self.window().setAnimationBehavior(before.animation) };
+        self.ivars().fullscreen.replace(None);
+        let mask = self.saved_style();
+        self.set_style_mask(mask);
+        self.put_back(before.frame);
+        self.set_maximized(self.ivars().maximized.get());
+    }
+
+    /// Notes that a window covers its monitor: with the first one the dock and the menu bar hide.
+    fn take_presentation(&self) {
+        let mtm = MainThreadMarker::from(self);
+        let app = NSApplication::sharedApplication(mtm);
+        let (covering, before) = COVERING.get();
+        if covering > 0 {
+            COVERING.set((covering + 1, before));
+            return;
+        }
+        let now = app.presentationOptions();
+        // The options of a fullscreen window's space are the system's, not the application's.
+        let of_space = NSApplicationPresentationOptions::NSApplicationPresentationFullScreen;
+        let before = match now.contains(of_space) {
+            true => NSApplicationPresentationOptions::NSApplicationPresentationDefault,
+            false => now,
+        };
+        COVERING.set((1, before));
+        app.setPresentationOptions(
+            NSApplicationPresentationOptions::NSApplicationPresentationAutoHideDock
+                | NSApplicationPresentationOptions::NSApplicationPresentationAutoHideMenuBar,
+        );
+    }
+
+    /// Notes that a window covers its monitor no more: with the last one the dock and the menu bar
+    /// come back.
+    fn give_presentation_back(&self) {
+        let (covering, before) = COVERING.get();
+        COVERING.set((covering.saturating_sub(1), before));
+        if covering == 1 {
+            let mtm = MainThreadMarker::from(self);
+            NSApplication::sharedApplication(mtm).setPresentationOptions(before);
+        }
+    }
+
+    /// Gives the window `frame`, where it stood before, unless the monitor it stood on is gone:
+    /// then the size alone, on the monitor it is on.
+    fn put_back(&self, mut frame: NSRect) {
+        let mtm = MainThreadMarker::from(self);
+        let shown = |screen: NSRect| {
+            frame.origin.x < screen.origin.x + screen.size.width
+                && screen.origin.x < frame.origin.x + frame.size.width
+                && frame.origin.y < screen.origin.y + screen.size.height
+                && screen.origin.y < frame.origin.y + frame.size.height
+        };
+        if !NSScreen::screens(mtm).into_iter().any(|screen| shown(screen.frame())) {
+            let Some(screen) = self.window().screen() else {
+                return;
+            };
+            frame.origin = screen.visibleFrame().origin;
+        }
+        self.window().setFrame_display(frame, true);
+    }
+
     #[inline]
     pub fn set_minimized(&self, minimized: bool) {
         let is_minimized = self.window().isMiniaturized();
@@ -1311,16 +1586,51 @@ impl WindowDelegate {
             self.ivars().target_fullscreen.replace(Some(fullscreen));
             return;
         }
+        let covers = self.ivars().uncovered.get().is_some();
+        if covers && !matches!(fullscreen, Some(Fullscreen::Borderless(_))) {
+            self.uncover();
+        }
         let old_fullscreen = self.ivars().fullscreen.borrow().clone();
         if fullscreen == old_fullscreen {
             return;
+        }
+
+        if let Some(Fullscreen::Borderless(monitor)) = &fullscreen {
+            let covers_monitors = Self::covers_monitors(mtm);
+            match (&old_fullscreen, monitor) {
+                // Asked for no monitor, the window stays over the one it covers.
+                (Some(_), None) if covers => {
+                    self.ivars().fullscreen.replace(fullscreen);
+                    return;
+                },
+                (old, Some(monitor)) if covers || (old.is_none() && covers_monitors) => {
+                    self.ivars().fullscreen.replace(fullscreen.clone());
+                    if !self.cover(monitor) {
+                        warn!("a window was asked onto a monitor that is gone");
+                        self.ivars().fullscreen.replace(old_fullscreen);
+                    }
+                    return;
+                },
+                // A fullscreen window stands in a space of its own on its monitor, and neither
+                // moving it nor `toggleFullScreen` takes it to another or out of that space: it
+                // leaves fullscreen first, and `after_fullscreen` puts it where it is asked for.
+                (Some(Fullscreen::Borderless(_)), Some(monitor))
+                    if covers_monitors
+                        || self.current_monitor_inner().as_ref() != Some(monitor) =>
+                {
+                    self.ivars().target_fullscreen.replace(Some(fullscreen));
+                    self.window().toggleFullScreen(None);
+                    return;
+                },
+                _ => {},
+            }
         }
 
         // If the fullscreen is on a different monitor, we must move the window
         // to that monitor before we toggle fullscreen (as `toggleFullScreen`
         // does not take a screen parameter, but uses the current screen)
         if let Some(ref fullscreen) = fullscreen {
-            let new_screen = match fullscreen {
+            let monitor = match fullscreen {
                 Fullscreen::Borderless(Some(monitor)) => monitor.clone(),
                 Fullscreen::Borderless(None) => {
                     if let Some(monitor) = self.current_monitor_inner() {
@@ -1330,12 +1640,17 @@ impl WindowDelegate {
                     }
                 },
                 Fullscreen::Exclusive(video_mode) => video_mode.monitor(),
-            }
-            .ns_screen(mtm)
-            .unwrap();
+            };
+            let Some(new_screen) = monitor.ns_screen(mtm) else {
+                warn!("a window was asked onto a monitor that is gone");
+                return;
+            };
 
             let old_screen = self.window().screen().unwrap();
             if old_screen != new_screen {
+                if old_fullscreen.is_none() && self.ivars().frame_before_move.get().is_none() {
+                    self.ivars().frame_before_move.set(Some(self.window().frame()));
+                }
                 unsafe { self.window().setFrameOrigin(new_screen.frame().origin) };
             }
         }
