@@ -34,7 +34,7 @@ fn xml(part: &str, e: impl std::fmt::Display) -> DataError {
 /// The value of the attribute `local` of `e`, its references resolved; with `prefixed`, only
 /// a prefixed one (`r:id`).
 fn attr(e: &BytesStart<'_>, local: &str, prefixed: bool) -> Option<String> {
-    e.attributes().flatten().find_map(|a| {
+    e.attributes().with_checks(false).flatten().find_map(|a| {
         (a.key.local_name().as_ref() == local && a.key.prefix().is_some() == prefixed)
             .then(|| attribute_value(&a).ok().map(|v| v.into_owned()))
             .flatten()

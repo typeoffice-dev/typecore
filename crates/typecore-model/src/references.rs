@@ -1,6 +1,8 @@
 //! Shape references whose shape is missing: an element that names a shape of its part by an
 //! attribute, read against the ids the part's elements state.
 
+use std::collections::HashSet;
+
 /// Whether `value` is the id of a VML shape of the part's legacy drawing
 /// (`_x0000_s1026`: the escaped NUL character, a letter and a number). A reference field typed
 /// as a shape id (`p:oleObj@spid`) holds one where the shape is drawn in VML; it names no
@@ -37,7 +39,7 @@ pub fn dangling_in(
     id_element: &str,
     references: &'static [(&'static str, &'static str)],
 ) -> Vec<Dangling> {
-    let ids: Vec<&str> = xml
+    let ids: HashSet<&str> = xml
         .split(id_element)
         .skip(1)
         .filter_map(|tag| attribute(tag, "id"))
@@ -54,7 +56,7 @@ pub fn dangling_in(
             let Some(id) = attribute(tag, attr) else {
                 continue;
             };
-            if !ids.contains(&id) && !is_vml_shape_id(id) {
+            if !ids.contains(id) && !is_vml_shape_id(id) {
                 found.push((
                     at,
                     Dangling {

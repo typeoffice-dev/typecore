@@ -3,7 +3,7 @@
 //! (`Sheet1!$B$2:$B$5`) and carries their values in its cache, so the cells follow from
 //! the chart whatever kind of chart it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -89,6 +89,10 @@ fn point_cell(start: (u32, u32), vertical: bool, idx: u32) -> Option<(u32, u32)>
 /// States each of `points` in `sheets` as the number Excel cannot hold, which the workbook
 /// writes as the error cell `#NUM!`.
 pub fn mark_non_finite(sheets: &mut [Sheet], points: &[NonFinite]) {
+    let mut place: HashMap<String, usize> = HashMap::new();
+    for (i, sheet) in sheets.iter().enumerate() {
+        place.entry(sheet.name.clone()).or_insert(i);
+    }
     for p in points {
         let Some((name, start, end)) = formula_range(&p.formula) else {
             continue;
@@ -96,7 +100,7 @@ pub fn mark_non_finite(sheets: &mut [Sheet], points: &[NonFinite]) {
         let Some(at) = point_cell(start, start.1 == end.1, p.idx) else {
             continue;
         };
-        if let Some(sheet) = sheets.iter_mut().find(|s| s.name == name)
+        if let Some(sheet) = place.get(&name).and_then(|i| sheets.get_mut(*i))
             && let Some(cell) = sheet.cells.get_mut(&at)
         {
             *cell = CellValue::Number(f64::NAN);
@@ -131,6 +135,7 @@ pub fn sheets(chart_xml: &str) -> Result<Vec<Sheet>, String> {
                     "pt" if current.is_some() => {
                         point = s
                             .attributes()
+                            .with_checks(false)
                             .flatten()
                             .find(|a| a.key.local_name().as_ref() == "idx")
                             .and_then(|a| a.value.parse().ok());
@@ -175,20 +180,19 @@ pub fn sheets(chart_xml: &str) -> Result<Vec<Sheet>, String> {
         }
     }
     let mut sheets: Vec<Sheet> = Vec::new();
+    // Where each sheet stands in `sheets`, by its name.
+    let mut place: HashMap<String, usize> = HashMap::new();
     for r in refs {
         let Some(formula) = r.formula else { continue };
         let (name, start, end) =
             formula_range(&formula).ok_or_else(|| format!("{formula:?} is not a cell range"))?;
-        let at = match sheets.iter().position(|s| s.name == name) {
-            Some(i) => i,
-            None => {
-                sheets.push(Sheet {
-                    name: name.clone(),
-                    cells: BTreeMap::new(),
-                });
-                sheets.len() - 1
-            }
-        };
+        let at = *place.entry(name).or_insert_with_key(|name| {
+            sheets.push(Sheet {
+                name: name.clone(),
+                cells: BTreeMap::new(),
+            });
+            sheets.len() - 1
+        });
         let vertical = start.1 == end.1;
         for (idx, value) in r.points {
             let position = point_cell(start, vertical, idx).ok_or_else(|| {

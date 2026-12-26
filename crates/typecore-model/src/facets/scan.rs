@@ -29,7 +29,8 @@ enum Frame {
     Unbound,
 }
 
-/// Every value of the part `xml` outside its simple type, in document order. The root
+/// The values of the part `xml` outside their simple types, in document order, at most the
+/// first `most` elements' that hold one. The root
 /// element is of `root`'s type; an element no binding describes is passed over with its
 /// content, and the branches of `mc:AlternateContent` hold children of the type that holds
 /// it. A product's element at a shared position is bound through `extensions`, and values
@@ -39,11 +40,15 @@ pub fn scan(
     root: TypeBinding,
     extensions: Option<&ExtensionSet>,
     facets: &FacetTables,
+    most: usize,
 ) -> Vec<Scanned> {
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<(String, Frame)> = Vec::new();
     let mut out = Vec::new();
     while let Ok(event) = reader.read_event() {
+        if out.len() >= most {
+            break;
+        }
         match event {
             Event::Start(e) => {
                 let frame = open(&e, &stack, root, extensions, facets, &mut out);
@@ -191,7 +196,7 @@ fn check_attributes(
     facets: &FacetTables,
     out: &mut Vec<Scanned>,
 ) {
-    for a in e.attributes().flatten() {
+    for a in e.attributes().with_checks(false).flatten() {
         let key = a.key.as_ref().to_owned();
         let bound = ty
             .fields
@@ -219,6 +224,7 @@ fn check_attributes(
 /// The unescaped value of the attribute `key` of `e`.
 fn attribute(e: &BytesStart, key: &str) -> Option<String> {
     e.attributes()
+        .with_checks(false)
         .flatten()
         .find(|a| a.key.as_ref() == key)
         .map(|a| match attribute_value(&a) {

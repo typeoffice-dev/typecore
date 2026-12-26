@@ -42,6 +42,7 @@ pub fn refused_adjust_lists(xml: &str) -> Vec<RefusedAdjusts> {
             Event::Start(e) | Event::Empty(e) if ns => {
                 let attr = |key: &str| {
                     e.attributes()
+                        .with_checks(false)
                         .flatten()
                         .find(|a| a.key.as_ref() == key)
                         .and_then(|a| attribute_value(&a).ok().map(|v| v.into_owned()))
@@ -92,6 +93,7 @@ pub fn unknown_presets(xml: &str) -> Vec<String> {
         {
             let name = e
                 .attributes()
+                .with_checks(false)
                 .flatten()
                 .find(|a| a.key.as_ref() == "prst")
                 .and_then(|a| attribute_value(&a).ok().map(|v| v.into_owned()))
