@@ -34,14 +34,14 @@ fn copy(name: &str) -> PathBuf {
 #[test]
 fn the_crate_folder_passes() {
     let sets = read(&crate_icons()).expect("the crate's icons pass the check");
-    assert_eq!(sets.len(), 157);
+    assert_eq!(sets.len(), 160);
     assert!(
         sets.iter()
             .all(|s| s.designs.iter().any(|(d, _)| *d == icons::BASE))
     );
     let code = generate_code(&crate_icons()).expect("the code is written");
     assert!(code.contains("    FolderOpen,\n"));
-    assert!(code.contains("pub const ALL: [Icon; 157]"));
+    assert!(code.contains("pub const ALL: [Icon; 160]"));
 }
 
 #[test]
