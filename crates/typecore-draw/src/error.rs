@@ -95,6 +95,15 @@ pub enum DrawError {
         /// The entries it holds.
         found: usize,
     },
+    /// A number says how much is computed at each pixel, and says more than a filter takes.
+    PastBound {
+        /// What the number states.
+        what: &'static str,
+        /// The most it may be.
+        most: usize,
+        /// What it is.
+        found: usize,
+    },
 }
 
 impl fmt::Display for DrawError {
@@ -159,6 +168,9 @@ impl fmt::Display for DrawError {
                 f,
                 "{what} holds {found} entries where {expected} are needed"
             ),
+            Self::PastBound { what, most, found } => {
+                write!(f, "{found} is more than the {most} {what} may be")
+            }
         }
     }
 }

@@ -166,10 +166,13 @@ fn sum(
         y *= 2.0;
         ratio *= 2.0;
         if let Some(s) = stitch.as_mut() {
-            s.width *= 2;
-            s.wrap_x = 2 * s.wrap_x - PERLIN_N;
-            s.height *= 2;
-            s.wrap_y = 2 * s.wrap_y - PERLIN_N;
+            // Only the low bits of a lattice cell are read, so the numbers of a frequency far
+            // past the picture's pixels may wrap.
+            let wrap = |at: i32| at.wrapping_mul(2).wrapping_sub(PERLIN_N);
+            s.width = s.width.wrapping_mul(2);
+            s.wrap_x = wrap(s.wrap_x);
+            s.height = s.height.wrapping_mul(2);
+            s.wrap_y = wrap(s.wrap_y);
         }
     }
     total
@@ -186,26 +189,26 @@ fn noise2(
     // The reference truncates toward zero; the noise's offset keeps the values positive.
     let t = x + f64::from(PERLIN_N);
     let mut bx0 = t as i32;
-    let mut bx1 = bx0 + 1;
+    let mut bx1 = bx0.wrapping_add(1);
     let rx0 = t - (t as i64) as f64;
     let rx1 = rx0 - 1.0;
     let t = y + f64::from(PERLIN_N);
     let mut by0 = t as i32;
-    let mut by1 = by0 + 1;
+    let mut by1 = by0.wrapping_add(1);
     let ry0 = t - (t as i64) as f64;
     let ry1 = ry0 - 1.0;
     if let Some(s) = stitch {
         if bx0 >= s.wrap_x {
-            bx0 -= s.width;
+            bx0 = bx0.wrapping_sub(s.width);
         }
         if bx1 >= s.wrap_x {
-            bx1 -= s.width;
+            bx1 = bx1.wrapping_sub(s.width);
         }
         if by0 >= s.wrap_y {
-            by0 -= s.height;
+            by0 = by0.wrapping_sub(s.height);
         }
         if by1 >= s.wrap_y {
-            by1 -= s.height;
+            by1 = by1.wrapping_sub(s.height);
         }
     }
     // Masked to 0..=255, so the casts are exact.

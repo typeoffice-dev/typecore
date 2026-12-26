@@ -42,7 +42,7 @@ pub use curve::Polyline;
 pub use error::{DrawError, Opacity};
 pub use filter::{
     BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterKind, FilterSpace,
-    Input, Light, MorphologyOp, NoiseKind, Primitive, Transfer,
+    Input, Light, MAX_KERNEL, MAX_OCTAVES, MorphologyOp, NoiseKind, Primitive, Transfer,
 };
 pub use geom::{Affine, Point, Rect};
 pub use item::{Clip, Compose, Group, Growth, Item, Mask, MaskKind, PathItem, Snap};

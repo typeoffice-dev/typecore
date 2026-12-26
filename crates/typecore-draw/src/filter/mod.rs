@@ -128,7 +128,7 @@ pub enum Primitive {
         base_frequency_x: f64,
         /// The base frequency along y, per user space unit.
         base_frequency_y: f64,
-        /// How many octaves are summed.
+        /// How many octaves are summed, at most [`MAX_OCTAVES`].
         octaves: u32,
         /// The seed of the noise's random lattice.
         seed: i32,
@@ -186,7 +186,7 @@ pub enum Primitive {
         order_x: u32,
         /// The kernel's rows.
         order_y: u32,
-        /// The kernel, row by row, `order_x * order_y` entries.
+        /// The kernel, row by row, `order_x * order_y` entries, at most [`MAX_KERNEL`].
         kernel: Vec<f64>,
         /// What each sum is divided by; never zero.
         divisor: f64,
@@ -232,6 +232,15 @@ impl Primitive {
         }
     }
 }
+
+/// The most octaves a noise sums, each computed at every pixel. An octave adds half of what the
+/// one before it does, so all those past this one together add less than a hundredth of an 8-bit
+/// level.
+pub const MAX_OCTAVES: u32 = 16;
+
+/// The most entries a convolution's kernel holds, each read at every pixel: 32 columns by 32 rows,
+/// where drawing programs write 3 by 3 to 9 by 9.
+pub const MAX_KERNEL: usize = 1024;
 
 /// The colour space a filter's primitives compute in (SVG's
 /// `color-interpolation-filters`).

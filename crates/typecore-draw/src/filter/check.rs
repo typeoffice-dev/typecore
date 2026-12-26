@@ -1,8 +1,8 @@
 //! The numbers each filter primitive takes, checked.
 
-use super::Primitive;
 use super::ops::{check_light, check_transfer};
 use super::{ColorMatrix, CompositeOp};
+use super::{MAX_KERNEL, MAX_OCTAVES, Primitive};
 use crate::error::{DrawError, finite, non_negative};
 
 impl Primitive {
@@ -62,8 +62,16 @@ impl Primitive {
             Self::Turbulence {
                 base_frequency_x,
                 base_frequency_y,
+                octaves,
                 ..
             } => {
+                if *octaves > MAX_OCTAVES {
+                    return Err(DrawError::PastBound {
+                        what: "octaves of a noise",
+                        most: MAX_OCTAVES as usize,
+                        found: *octaves as usize,
+                    });
+                }
                 non_negative(*base_frequency_x, "a noise frequency")?;
                 non_negative(*base_frequency_y, "a noise frequency")?;
             }
@@ -111,6 +119,13 @@ impl Primitive {
                         what: "a convolution kernel",
                         expected: entries,
                         found: kernel.len(),
+                    });
+                }
+                if entries > MAX_KERNEL {
+                    return Err(DrawError::PastBound {
+                        what: "entries of a convolution kernel",
+                        most: MAX_KERNEL,
+                        found: entries,
                     });
                 }
                 for k in kernel {

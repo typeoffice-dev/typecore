@@ -203,6 +203,43 @@ fn a_convolution_needs_its_order_of_entries_and_a_divisor() {
 }
 
 #[test]
+fn what_is_computed_at_each_pixel_is_bounded() {
+    let noise = |octaves: u32| {
+        let primitive = Primitive::Turbulence {
+            kind: NoiseKind::Turbulence,
+            base_frequency_x: 0.1,
+            base_frequency_y: 0.1,
+            octaves,
+            seed: 1,
+            stitch_tiles: false,
+        };
+        Filter::new(region(), vec![primitive])
+    };
+    assert!(noise(MAX_OCTAVES).is_ok());
+    assert!(matches!(
+        noise(MAX_OCTAVES + 1),
+        Err(DrawError::PastBound { .. })
+    ));
+    let kernel = |order_y: u32| {
+        let primitive = Primitive::ConvolveMatrix {
+            input: Input::SourceGraphic,
+            order_x: 32,
+            order_y,
+            kernel: vec![1.0; 32 * order_y as usize],
+            divisor: 1.0,
+            bias: 0.0,
+            target_x: 0,
+            target_y: 0,
+            edge: ConvolveEdge::None,
+            preserve_alpha: false,
+        };
+        Filter::new(region(), vec![primitive])
+    };
+    assert!(kernel(32).is_ok());
+    assert!(matches!(kernel(33), Err(DrawError::PastBound { .. })));
+}
+
+#[test]
 fn a_primitive_takes_its_own_subregion_and_space_or_the_filters() {
     let filter = Filter::new(region(), shadow())
         .expect("valid")
