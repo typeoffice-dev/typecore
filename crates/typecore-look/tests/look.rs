@@ -6,12 +6,14 @@
 
 use crate::common;
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use egui::{
     FontDefinitions, FontFamily, FontId, RawInput, Rect, Theme, ThemePreference, pos2, vec2,
 };
-use typecore_font::FontStyle;
+use typecore_font::{AppFonts, ArrivingSource, FontStyle};
 use typecore_l10n::Language;
 use typecore_look::fonts::{BOLD_FAMILY, SYMBOLS, base_fonts, bold, ui_fonts};
 use typecore_look::palette::Palette;
@@ -175,6 +177,45 @@ fn the_ui_fonts_share_the_font_sets_bytes() {
         face.data().as_ptr(),
         "egui reads the set's buffer, not a copy"
     );
+}
+
+/// A page gets the files of the set one by one, the bold faces as often after the regular
+/// ones as before: a face that arrives late joins its family.
+#[test]
+fn a_bold_face_that_arrives_late_joins_the_bold_family() {
+    let folder = PathBuf::from(
+        typecore_font::env::FONTS
+            .get()
+            .expect("TYPECORE_FONTS names the app font set"),
+    );
+    let source = ArrivingSource::new();
+    let arrive = |file: &str| {
+        let bytes = fs::read(folder.join(file)).expect("the app font set holds it");
+        source.insert(file, Arc::new(bytes));
+    };
+    arrive("Selawik-Regular.ttf");
+    arrive("NotoSansCJKkr-Regular.otf");
+    let app = AppFonts::new(source.clone()).expect("the app font set's lock reads");
+    let ctx = egui::Context::default();
+    let mut look = Look::new();
+    let early = look.set_fonts(&ctx, &app, Language::Korean);
+    assert!(early.complete());
+    assert!(
+        !early
+            .definitions
+            .font_data
+            .contains_key("Noto Sans CJK KR Bold")
+    );
+
+    arrive("Selawik-Bold.ttf");
+    arrive("NotoSansCJKkr-Bold.otf");
+    let late = look.set_fonts(&ctx, &app, Language::Korean);
+    let bold_chain = &late.definitions.families[&bold()];
+    assert_eq!(bold_chain[0], "Selawik Bold");
+    assert_eq!(bold_chain[1], "Noto Sans CJK KR Bold");
+    // With nothing new arrived they are not made again.
+    look.set_fonts(&ctx, &app, Language::Korean);
+    assert_eq!(look.made().fonts, 2);
 }
 
 #[test]

@@ -72,6 +72,9 @@ pub struct UiFonts {
     pub definitions: FontDefinitions,
     /// The families of the chain, in order, each with whether its regular face was read.
     pub chain: Vec<(&'static str, bool)>,
+    /// The set's generation ([`AppFonts::generation`]) these were made at: a face that arrived
+    /// since is in none of them.
+    pub generation: u64,
 }
 
 impl UiFonts {
@@ -94,6 +97,8 @@ pub fn ui_fonts(app: &AppFonts, language: Language) -> UiFonts {
         bold: true,
         italic: false,
     };
+    // Read before the faces, so one that arrives while they are read is taken the next time.
+    let generation = app.generation();
     let first = cjk_first(language);
     let mut order: Vec<&'static str> = vec![LATIN, first];
     order.extend(CJK.iter().copied().filter(|f| *f != first));
@@ -152,7 +157,11 @@ pub fn ui_fonts(app: &AppFonts, language: Language) -> UiFonts {
         .families
         .insert(FontFamily::Proportional, proportional);
     definitions.families.insert(bold(), bold_chain);
-    UiFonts { definitions, chain }
+    UiFonts {
+        definitions,
+        chain,
+        generation,
+    }
 }
 
 /// The face's bytes as egui reads them: the buffer the set holds, shared, not copied.

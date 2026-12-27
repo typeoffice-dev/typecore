@@ -181,12 +181,17 @@ impl Look {
     }
 
     /// Makes the UI fonts for `language` from `app` and gives them to `ctx`, unless they were
-    /// made for that language already from faces all read ([`UiFonts::complete`]). Called when
-    /// the app font set is given, when the UI language changes and, in the browser, when faces
-    /// the set was fetching arrive; a frame never calls it.
+    /// made for that language already, with no face arrived since and the regular faces read
+    /// ([`UiFonts::complete`]). A bold face or one further down the chain may arrive after
+    /// those. Called when the app font set is given, when the UI language changes and, in the
+    /// browser, when faces the set was fetching arrive.
     pub fn set_fonts(&mut self, ctx: &Context, app: &AppFonts, language: Language) -> &UiFonts {
         let current = match self.fonts.take() {
-            Some((made_for, fonts)) if made_for == language && fonts.complete() => {
+            Some((made_for, fonts))
+                if made_for == language
+                    && fonts.generation == app.generation()
+                    && fonts.complete() =>
+            {
                 (made_for, fonts)
             }
             _ => {
