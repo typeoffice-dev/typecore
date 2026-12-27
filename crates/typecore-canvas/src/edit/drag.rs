@@ -14,7 +14,7 @@ use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
 use super::{
     Attach, DRAW_CLICK, EditState, End, HeldRelease, Intent, SITE_REACH, Side, box_of, inside,
-    linked, locks, point, spanned, top_level, turnable,
+    join, linked, locks, point, spanned, top_level, turnable,
 };
 use crate::drag_tip::DragTip;
 use crate::handle::{
@@ -439,7 +439,7 @@ impl EditState {
                         && inside(r, area)
                         && !selected.contains(&b.key)
                     {
-                        selected.push(b.key.clone());
+                        join(slide.boxes(), &mut selected, b.key.clone());
                     }
                 }
                 // A layout kept selected gives way to the elements added to it.

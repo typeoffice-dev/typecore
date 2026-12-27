@@ -745,7 +745,7 @@ impl EditState {
                 }
                 false => {
                     self.selected = self.elements_only(slide);
-                    self.join(slide.boxes(), key);
+                    join(slide.boxes(), &mut self.selected, key);
                     self.drag = Some(Drag::Move {
                         keys: movable(slide, &self.selected),
                         from: at,
@@ -862,25 +862,6 @@ impl EditState {
             },
         });
         self.queued(out)
-    }
-
-    /// Adds the element `key` to the selection. A member of another group than `key`'s, or of a
-    /// group where `key` is in none, gives its place to its group: PowerPoint 16.114 keeps
-    /// members selected beside members of their own group alone.
-    fn join(&mut self, boxes: &[ElementBox], key: NodeKey) {
-        let top = top_of(boxes, &key);
-        let mut joined: Vec<NodeKey> = Vec::with_capacity(self.selected.len() + 1);
-        for k in &self.selected {
-            let kept = match top_of(boxes, k) {
-                Some(own) if Some(own) != top => own,
-                _ => k,
-            };
-            if !joined.contains(kept) {
-                joined.push(kept.clone());
-            }
-        }
-        joined.push(key);
-        self.selected = joined;
     }
 
     /// The flip of the selected elements, as the command that mirrors them asks it; `None`
@@ -1297,6 +1278,26 @@ fn next_stop(slide: &dyn Answers, from: Option<usize>, back: bool) -> Option<&El
             .find(stop)
             .or_else(|| top_level(boxes).filter(|b| selectable(slide, b)).last()),
     }
+}
+
+/// Adds the element `key` to those `selected`. A member of another group than `key`'s, or of any
+/// group when `key` is drawn on the page itself, gives its place to its group: PowerPoint 16.114
+/// keeps members selected beside members of their own group alone, whether a press or a
+/// rectangle adds to them.
+fn join(boxes: &[ElementBox], selected: &mut Vec<NodeKey>, key: NodeKey) {
+    let top = top_of(boxes, &key);
+    let on_page = top == Some(&key);
+    let mut joined: Vec<NodeKey> = Vec::with_capacity(selected.len() + 1);
+    for k in selected.iter().chain([&key]) {
+        let kept = match top_of(boxes, k) {
+            Some(own) if k != &key && (on_page || Some(own) != top) => own,
+            _ => k,
+        };
+        if !joined.contains(kept) {
+            joined.push(kept.clone());
+        }
+    }
+    *selected = joined;
 }
 
 /// The drag a press at `at` on the handle `handle` of the element `key` starts.
