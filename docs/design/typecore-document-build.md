@@ -133,6 +133,9 @@ pub trait Product: Send + Sync + 'static {
         memo: &'a mut dyn PartMemo,
         work: &'a mut PartWork,
     ) -> LocalBoxFuture<'a, Result<Built, DocError>>;
+    /// Holds in `replaced` a share of each part of `was` that `is`, the build of `memo` after
+    /// it, does not hold.
+    fn hold_replaced(&self, memo: &dyn PartMemo, was: &Built, is: &Built, replaced: &mut Replaced);
     /// The units whose drawing may differ between two builds: units of a different hash, and
     /// the units that inherit from a changed unit.
     fn changes(&self, old: &Built, new: &Built) -> PartChanges;
@@ -222,6 +225,11 @@ pub struct PartWork {
 보정 그림의 도착 수(`Bakes::landed`)는 같은 입력의 빌드인지 판정하는 데 쓰고, `begin_build`는 빌드를 시작할 때 지난 빌드가 새로 만든 빌드
 단위를 지우고, `inputs_changed`는 모듈 아닌 입력 파일이 바뀌었을 때 배치 기억을 버린다. 미리 보기의 대역 기준(`STUB_MIN_BYTES`)은 `Memo`에
 있다.
+
+새 빌드가 쓰지 않는 앞선 빌드의 파트는 `Memo`가 `Replaced`(`typecore-registry`)에 보관했다가 나누어 해제한다. 제품은
+`Product::hold_replaced`로 자기 모델과 제품 기억에서 그 파트를 넣고, `Memo`는 평가 트리의 요소를 넣는다. 한 묶음은 공유 포인터
+하나이고, 다른 곳에서 그 파트를 아직 쓰면 해제하지 않고 남겨 둔다. 앱은 처리할 일이 없는 동안 `Memo::free_replaced(count)`를 호출한다.
+빌드는 시작할 때 32개를 해제하고, 보관하는 수는 빌드 단위 수의 12배에 256을 더한 값을 넘지 않는다.
 
 문서의 파일 하나만 바꾼 사본을 문서와 나란히 빌드할 때(데이터 행의 값을 넣어 보는 미리 보기)는 `Memo::fork`로 만든 기억을 쓴다. 이 기억은
 문서의 마지막 빌드에서 시작한다. 바뀐 파일을 알려 주면 첫 빌드부터 그 파일을 읽는 빌드 단위만 빌드하고, 나머지 빌드 단위와 변환한 모듈,
