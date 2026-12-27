@@ -117,9 +117,15 @@ pub enum Intent {
     },
     /// Give the element the frame `frame`, stated in its parent's space as its `a:xfrm` is.
     Resize { key: NodeKey, frame: ElementFrame },
+    /// Give each element its frame, stated as [`Intent::Resize`] states one, all in one edit: a
+    /// handle of one of several elements selected, dragged.
+    ResizeAll {
+        frames: Vec<(NodeKey, ElementFrame)>,
+    },
     /// Turn the element to `rotation` degrees clockwise.
     Rotate { key: NodeKey, rotation: f64 },
-    /// Turn the elements `by` degrees clockwise, each about its own centre (⌥← and ⌥→).
+    /// Turn the elements `by` degrees clockwise, each about its own centre (⌥← and ⌥→, and
+    /// the rotation handle of one of several elements selected).
     Turn { keys: Vec<NodeKey>, by: f64 },
     /// Multiply the width of each element by `x` and its height by `y`, each about its own
     /// centre (⇧ and an arrow key).
@@ -800,6 +806,22 @@ impl EditState {
             out.push(Intent::Text(Some(words.editing())));
         }
         out
+    }
+
+    /// A press at the page point `at` on the handle `handle` of `key`, one of several elements
+    /// selected: the drag it starts changes all of them ([`Intent::ResizeAll`],
+    /// [`Intent::Turn`]).
+    pub(crate) fn press_one(
+        &mut self,
+        key: NodeKey,
+        handle: Handle,
+        at: (f64, f64),
+    ) -> Vec<Intent> {
+        self.pressed = None;
+        self.cells = None;
+        let out = self.leave_words();
+        self.drag = Some(gripped(key, handle, at));
+        self.queued(out)
     }
 
     /// The group every selected element is a member of, drawn on the page itself; `None` for no

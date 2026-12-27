@@ -14,10 +14,12 @@ use super::grid::{bounds_of, snaps_frame};
 use super::smart::{SmartLine, aligned};
 use super::{
     Attach, DRAW_CLICK, EditState, End, HeldRelease, Intent, SITE_REACH, Side, box_of, inside,
-    linked, locks, point, spanned, top_level,
+    linked, locks, point, spanned, top_level, turnable,
 };
 use crate::drag_tip::DragTip;
-use crate::handle::{adjusted, end_point, reframed, resized, rotated};
+use crate::handle::{
+    Sizing, adjusted, end_point, factors, keeps_aspect, pulled, reframed, resized, rotated, sized,
+};
 use crate::hit::Answers;
 use crate::place::{Drop, LEAVE_REACH};
 
@@ -32,13 +34,15 @@ pub enum Drag {
         from: (f64, f64),
         toggled: Option<NodeKey>,
     },
-    /// Resizes the element by a side or a corner of its box.
+    /// Resizes the element by a side or a corner of its box, and the elements selected with it
+    /// by the same factors.
     Resize {
         key: NodeKey,
         side: Side,
         from: (f64, f64),
     },
-    /// Turns the element by its rotation handle.
+    /// Turns the element by its rotation handle, and the elements selected with it by the same
+    /// angle.
     Rotate { key: NodeKey, from: (f64, f64) },
     /// Drags the element's adjust handle `index`.
     Adjust {
@@ -210,17 +214,21 @@ impl EditState {
                 })
             }
             Drag::Resize { key, side, from } => {
-                let e = slide.element(key)?;
-                let frame = self.resized_on_grid(e, *side, *from, at)?;
-                Some(Dragged::Maps(vec![(key.clone(), reframed(e, &frame)?)]))
+                let frames =
+                    self.resized_together(slide, key, *side, (*from, at), sizing(modifiers))?;
+                Some(Dragged::Maps(maps_to(slide, &frames)))
             }
             Drag::Rotate { key, from } => {
                 let e = slide.element(key)?;
-                let frame = ElementFrame {
-                    rotation: rotated(e, point(*from), point(at), snap)?,
-                    ..e.frame
+                let by = rotated(e, point(*from), point(at), snap)? - e.frame.rotation;
+                let turned = |k: NodeKey| {
+                    let f = slide.element(&k)?.frame;
+                    let rotation = f.rotation + by;
+                    Some((k, ElementFrame { rotation, ..f }))
                 };
-                Some(Dragged::Maps(vec![(key.clone(), reframed(e, &frame)?)]))
+                let keys = turnable(slide, self.held_with(key));
+                let frames: Vec<_> = keys.into_iter().filter_map(turned).collect();
+                Some(Dragged::Maps(maps_to(slide, &frames)))
             }
             Drag::Adjust { key, index, .. } => {
                 let e = slide.element(key)?;
@@ -367,14 +375,27 @@ impl EditState {
                 Some(Intent::Insert { at, to })
             }
             Drag::Resize { key, side, from } => {
-                let e = slide.element(&key)?;
-                let frame = self.resized_on_grid(e, side, from, at)?;
-                (frame != e.frame).then_some(Intent::Resize { key, frame })
+                let mut frames =
+                    self.resized_together(slide, &key, side, (from, at), sizing(modifiers))?;
+                frames.retain(|(k, f)| slide.element(k).is_some_and(|e| e.frame != *f));
+                match frames.len() {
+                    0 => None,
+                    1 => frames
+                        .pop()
+                        .map(|(key, frame)| Intent::Resize { key, frame }),
+                    _ => Some(Intent::ResizeAll { frames }),
+                }
             }
             Drag::Rotate { key, from } => {
                 let e = slide.element(&key)?;
                 let rotation = rotated(e, point(from), point(at), snap)?;
-                (rotation != e.frame.rotation).then_some(Intent::Rotate { key, rotation })
+                let by = rotation - e.frame.rotation;
+                let keys = turnable(slide, self.held_with(&key));
+                match keys.len() {
+                    _ if by == 0.0 => None,
+                    0 | 1 => Some(Intent::Rotate { key, rotation }),
+                    _ => Some(Intent::Turn { keys, by }),
+                }
             }
             Drag::Adjust { key, index, from } => {
                 if at == from {
@@ -529,7 +550,7 @@ impl EditState {
             }
             Drag::Resize { key, side, from } => {
                 let e = slide.element(key)?;
-                let frame = self.resized_on_grid(e, *side, *from, at)?;
+                let frame = self.resized_on_grid(e, *side, (*from, at), sizing(modifiers))?;
                 Some(DragTip::Size {
                     width: frame.width,
                     height: frame.height,
@@ -577,19 +598,57 @@ impl EditState {
         }
     }
 
-    /// The frame a drag of `e`'s handle `side` from `from` to `at` leaves, its dragged edges on
-    /// the grid when the frame stands unturned in the slide's own space and keeps no
-    /// proportions (an element in a group, a turned one or a corner that keeps its aspect
-    /// takes the pointer as it is).
+    /// The elements a drag of a handle of `key` changes: every element selected with it.
+    fn held_with<'a>(&'a self, key: &'a NodeKey) -> &'a [NodeKey] {
+        match self.selected.contains(key) {
+            true => &self.selected,
+            false => slice::from_ref(key),
+        }
+    }
+
+    /// The frames the elements selected take when the side `side` of `key` is dragged between
+    /// the two points `drag`: its own, and for each of the others its size multiplied by the same
+    /// factors ([`sized`]). An element locked against resizing keeps its frame and is left out.
+    fn resized_together(
+        &self,
+        slide: &dyn Answers,
+        key: &NodeKey,
+        side: Side,
+        drag: ((f64, f64), (f64, f64)),
+        sizing: Sizing,
+    ) -> Option<Vec<(NodeKey, ElementFrame)>> {
+        let e = slide.element(key)?;
+        let frame = self.resized_on_grid(e, side, drag, sizing)?;
+        // The others take what the pointer asks for, not what this element's proportions make
+        // of it.
+        let by = match keeps_aspect(e, side, sizing) {
+            true => pulled(e, side, point(drag.0), point(drag.1), sizing)?,
+            false => factors(e, &frame),
+        };
+        let other = |k: &NodeKey| {
+            let o = slide.element(k).filter(|o| !o.locks.no_resize)?;
+            Some((k.clone(), sized(o, side, by, sizing)))
+        };
+        let frames = self.held_with(key).iter().filter_map(|k| match k == key {
+            true => Some((k.clone(), frame)),
+            false => other(k),
+        });
+        Some(frames.collect())
+    }
+
+    /// The frame a drag of `e`'s handle `side` between the points `from` and `at` leaves, its
+    /// dragged edges on the grid when the frame stands unturned in the slide's own space and
+    /// keeps neither its proportions nor its centre (an element in a group, a turned one, a
+    /// corner that keeps its aspect and a box sized about its centre take the pointer as it is).
     fn resized_on_grid(
         &self,
         e: &ElementGeometry,
         side: Side,
-        from: (f64, f64),
-        at: (f64, f64),
+        (from, at): ((f64, f64), (f64, f64)),
+        sizing: Sizing,
     ) -> Option<ElementFrame> {
-        let frame = resized(e, side, point(from), point(at))?;
-        let kept = e.locks.no_change_aspect && side.is_corner();
+        let frame = resized(e, side, point(from), point(at), sizing)?;
+        let kept = sizing.about_centre || keeps_aspect(e, side, sizing);
         match self.grid {
             Some(g) if !kept && snaps_frame(&e.to_page, frame.rotation) => {
                 let r = g.resized(side, Rect::new(frame.x, frame.y, frame.width, frame.height));
@@ -604,6 +663,21 @@ impl EditState {
             _ => Some(frame),
         }
     }
+}
+
+/// What the keys held make of a drag of a handle: ⇧ keeps a corner's proportions and ⌃ sizes
+/// about the centre (PowerPoint 16.114).
+fn sizing(modifiers: Modifiers) -> Sizing {
+    Sizing {
+        keeps_aspect: modifiers.shift,
+        about_centre: modifiers.ctrl,
+    }
+}
+
+/// The maps from where the elements are drawn to where the frames would draw them.
+fn maps_to(slide: &dyn Answers, frames: &[(NodeKey, ElementFrame)]) -> Vec<(NodeKey, Affine)> {
+    let map = |(k, f): &(NodeKey, ElementFrame)| Some((k.clone(), reframed(slide.element(k)?, f)?));
+    frames.iter().filter_map(map).collect()
 }
 
 /// Whether a drag with `modifiers` held copies what it moves: ⌥, or ⌃ where it is not the

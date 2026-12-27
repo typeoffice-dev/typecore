@@ -109,6 +109,22 @@ impl Side {
         }
         Rect::new(left, top, right - left, bottom - top)
     }
+
+    /// `r` with its width multiplied by `x` and its height by `y`, the side or the corner
+    /// opposite this handle left where it is.
+    #[must_use]
+    pub fn stretch(self, r: Rect, x: f64, y: f64) -> Rect {
+        let (w, h) = (r.width * x, r.height * y);
+        let left = match self {
+            Side::TopLeft | Side::Left | Side::BottomLeft => r.right() - w,
+            _ => r.x,
+        };
+        let top = match self {
+            Side::TopLeft | Side::Top | Side::TopRight => r.bottom() - h,
+            _ => r.y,
+        };
+        Rect::new(left, top, w, h)
+    }
 }
 
 /// One end of a connector: where its box starts and where it ends, a flip swapping them on
@@ -218,19 +234,119 @@ fn frame_map(e: &ElementGeometry, frame: &ElementFrame) -> Affine {
         .then(Affine::translate(frame.x, frame.y))
 }
 
-/// The frame `e` takes when its side `side` is dragged from the page point `from` to `to`;
-/// `None` for a box mapped to nothing. Under `noChangeAspect` a corner keeps the box's
-/// proportions, by the larger of the two changes it was dragged through.
+/// How the keys held while a handle is dragged change what it does (PowerPoint 16.114).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Sizing {
+    /// A corner keeps the box's proportions (⇧).
+    pub keeps_aspect: bool,
+    /// The box grows on both sides of its centre (⌃).
+    pub about_centre: bool,
+}
+
+/// The factors by which a drag of the side or corner `side` of `e` from the page point `from`
+/// to `to` multiplies the width and the height of its box, neither kept to the other; 1 where
+/// `e` has no measure. `None` for a box mapped to nothing.
 #[must_use]
-pub fn resized(e: &ElementGeometry, side: Side, from: Point, to: Point) -> Option<ElementFrame> {
+pub fn pulled(
+    e: &ElementGeometry,
+    side: Side,
+    from: Point,
+    to: Point,
+    sizing: Sizing,
+) -> Option<(f64, f64)> {
+    let local = pulled_box(e, side, from, to, sizing)?;
+    Some(factors_of(e, local.width, local.height))
+}
+
+/// `e`'s box, in its own space, with `side` dragged from the page point `from` to `to`.
+fn pulled_box(
+    e: &ElementGeometry,
+    side: Side,
+    from: Point,
+    to: Point,
+    sizing: Sizing,
+) -> Option<Rect> {
     let back = box_map(e).inverse()?;
     let (a, b) = (back.apply(from), back.apply(to));
+    let whole = Rect::new(0.0, 0.0, e.frame.width, e.frame.height);
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    Some(match sizing.about_centre {
+        true => {
+            let r = side.drag(whole, 2.0 * dx, 2.0 * dy);
+            centred(whole, r.width, r.height)
+        }
+        false => side.drag(whole, dx, dy),
+    })
+}
+
+/// The box `width` by `height` about the centre of `r`.
+fn centred(r: Rect, width: f64, height: f64) -> Rect {
+    Rect::new(
+        r.x + (r.width - width) / 2.0,
+        r.y + (r.height - height) / 2.0,
+        width,
+        height,
+    )
+}
+
+/// Whether a drag of `side` keeps the proportions of `e`: a corner does under `noChangeAspect`
+/// or with ⇧ held, a side never.
+#[must_use]
+pub fn keeps_aspect(e: &ElementGeometry, side: Side, sizing: Sizing) -> bool {
+    let measured = e.frame.width > 0.0 && e.frame.height > 0.0;
+    side.is_corner() && measured && (sizing.keeps_aspect || e.locks.no_change_aspect)
+}
+
+/// The frame `e` takes when its side `side` is dragged from the page point `from` to `to`;
+/// `None` for a box mapped to nothing. A corner that keeps the box's proportions scales it by
+/// the larger of its two changes, as PowerPoint does.
+#[must_use]
+pub fn resized(
+    e: &ElementGeometry,
+    side: Side,
+    from: Point,
+    to: Point,
+    sizing: Sizing,
+) -> Option<ElementFrame> {
+    let local = pulled_box(e, side, from, to, sizing)?;
+    Some(match keeps_aspect(e, side, sizing) {
+        true => sized(e, side, factors_of(e, local.width, local.height), sizing),
+        false => boxed(e, local),
+    })
+}
+
+/// The frame `e` takes when a drag of the handle `side`, its own or that of an element selected
+/// with it, multiplies widths by `x` and heights by `y` ([`pulled`]): the side or the corner of
+/// `e` opposite `side`, or its centre, is left where it is, and proportions kept take the larger
+/// factor on both sides (PowerPoint 16.114).
+#[must_use]
+pub fn sized(e: &ElementGeometry, side: Side, (x, y): (f64, f64), sizing: Sizing) -> ElementFrame {
+    let whole = Rect::new(0.0, 0.0, e.frame.width, e.frame.height);
+    let (x, y) = match keeps_aspect(e, side, sizing) {
+        true => (x.max(y), x.max(y)),
+        false => (x, y),
+    };
+    let local = match sizing.about_centre {
+        true => centred(whole, whole.width * x, whole.height * y),
+        false => side.stretch(whole, x, y),
+    };
+    boxed(e, local)
+}
+
+/// The factors by which `frame` is wider and higher than `e`'s own; 1 where `e` has no measure.
+#[must_use]
+pub fn factors(e: &ElementGeometry, frame: &ElementFrame) -> (f64, f64) {
+    factors_of(e, frame.width, frame.height)
+}
+
+fn factors_of(e: &ElementGeometry, width: f64, height: f64) -> (f64, f64) {
+    let ratio = |a: f64, b: f64| if a > 0.0 { b / a } else { 1.0 };
+    (ratio(e.frame.width, width), ratio(e.frame.height, height))
+}
+
+/// The frame of `e` whose box is `local`, stated in `e`'s own box.
+fn boxed(e: &ElementGeometry, local: Rect) -> ElementFrame {
     let f = e.frame;
-    let whole = Rect::new(0.0, 0.0, f.width, f.height);
-    let mut local = side.drag(whole, b.x - a.x, b.y - a.y);
-    if e.locks.no_change_aspect && side.is_corner() && f.width > 0.0 && f.height > 0.0 {
-        local = kept_aspect(side, whole, local);
-    }
     // The new box's centre, from the old box's space into the parent's: the frame turns about
     // its own centre, so the side left alone stays where it was on the page.
     let centre = Affine::rotate(f.rotation, f.x + f.width / 2.0, f.y + f.height / 2.0)
@@ -239,29 +355,13 @@ pub fn resized(e: &ElementGeometry, side: Side, from: Point, to: Point) -> Optio
             local.x + local.width / 2.0,
             local.y + local.height / 2.0,
         ));
-    Some(ElementFrame {
+    ElementFrame {
         x: centre.x - local.width / 2.0,
         y: centre.y - local.height / 2.0,
         width: local.width,
         height: local.height,
         ..f
-    })
-}
-
-/// `dragged`, the box `whole` with its corner `side` dragged, scaled back to `whole`'s
-/// proportions by the larger of its two changes, the opposite corner left where it is.
-fn kept_aspect(side: Side, whole: Rect, dragged: Rect) -> Rect {
-    let k = (dragged.width / whole.width).max(dragged.height / whole.height);
-    let (w, h) = (whole.width * k, whole.height * k);
-    let x = match side {
-        Side::TopLeft | Side::BottomLeft => whole.right() - w,
-        _ => whole.x,
-    };
-    let y = match side {
-        Side::TopLeft | Side::TopRight => whole.bottom() - h,
-        _ => whole.y,
-    };
-    Rect::new(x, y, w, h)
+    }
 }
 
 /// The rotation `e` takes when its rotation handle is dragged from the page point `from` to
@@ -288,11 +388,8 @@ pub fn rotated(e: &ElementGeometry, from: Point, to: Point, snap: bool) -> Optio
 /// stretched to the new size and placed by the new frame.
 #[must_use]
 pub fn reframed(e: &ElementGeometry, frame: &ElementFrame) -> Option<Affine> {
-    let ratio = |a: f64, b: f64| if a > 0.0 { b / a } else { 1.0 };
-    let stretch = Affine::scale(
-        ratio(e.frame.width, frame.width),
-        ratio(e.frame.height, frame.height),
-    );
+    let (x, y) = factors(e, frame);
+    let stretch = Affine::scale(x, y);
     Some(
         frame_map(e, frame)
             .then(stretch)

@@ -286,6 +286,9 @@ pub struct Overlay {
     pub editing: Option<[Pos2; 4]>,
     /// The handles of the one element selected, each with the square it is drawn in.
     pub handles: Vec<(Handle, Rect)>,
+    /// The handles of each of several elements selected: a drag of one changes all of them
+    /// (PowerPoint 16.114). A shape's adjust handles show while it is selected alone.
+    pub several: Vec<(NodeKey, Handle, Rect)>,
     /// The frame of the one group selected, or of the group whose members alone are.
     pub group: Option<GroupFrame>,
     /// The moved, stretched or turned pictures of the elements a drag would change: each
@@ -463,6 +466,22 @@ impl Overlay {
                 })
                 .collect();
         }
+        if edit.selected.len() > 1 && words.is_none() {
+            let scale = f64::from(t.scale);
+            overlay.several = edit
+                .selected
+                .iter()
+                .filter_map(|key| Some((key, slide.element(key)?)))
+                .flat_map(|(key, e)| {
+                    let m = map_of(key);
+                    handles(e, scale)
+                        .into_iter()
+                        .filter(|(h, _)| !matches!(h, Handle::Adjust(_)))
+                        .map(move |(h, p)| (key.clone(), h, m.apply(p)))
+                })
+                .map(|(key, h, p)| (key, h, Rect::from_center_size(screen(p), HANDLE_SIZE)))
+                .collect();
+        }
         overlay.ghosts = maps
             .iter()
             .filter_map(|(key, m)| ghost(box_of(boxes, key)?, *m, bounds, t))
@@ -529,11 +548,23 @@ impl Overlay {
             .map(|(h, _)| *h)
     }
 
+    /// The handle under the screen point `p` of one of several elements selected, and that
+    /// element.
+    #[must_use]
+    pub fn handle_of_several(&self, p: Pos2) -> Option<(NodeKey, Handle)> {
+        self.several
+            .iter()
+            .find(|(_, _, r)| r.expand(HANDLE_REACH - r.width() / 2.0).contains(p))
+            .map(|(key, h, _)| (key.clone(), *h))
+    }
+
     /// The overlay with every handle `size` screen points across, about the same centre.
     #[must_use]
     pub fn with_handle_size(mut self, size: f32) -> Self {
         let group = self.group.iter_mut().flat_map(|g| &mut g.handles);
-        for (_, r) in self.handles.iter_mut().chain(group) {
+        let several = self.several.iter_mut().map(|(_, _, r)| r);
+        let single = self.handles.iter_mut().chain(group).map(|(_, r)| r);
+        for r in single.chain(several) {
             *r = Rect::from_center_size(r.center(), egui::vec2(size, size));
         }
         self
@@ -657,7 +688,12 @@ impl Overlay {
             );
         }
         let group = self.group.iter().flat_map(|g| &g.handles);
-        for (h, r) in group.chain(&self.handles) {
+        let several = self.several.iter().map(|(_, h, r)| (h, r));
+        for (h, r) in group
+            .chain(&self.handles)
+            .map(|(h, r)| (h, r))
+            .chain(several)
+        {
             let (fill, outline) = match h {
                 Handle::Adjust(_) => (style.adjust_fill, grey),
                 _ => (style.handle_fill, accent),
@@ -1311,14 +1347,16 @@ where
             before.layouts = framed(state, &slide);
             before
         };
-        // The layout whose name tag a press at a point takes: a draw armed and a handle, of the
+        // The layout whose name tag a press at a point takes: a draw armed and a handle, of an
         // element selected or of the frame of its group, come before it.
         let armed = state.edit.armed;
-        let on_group = |p: Pos2| {
+        let gripped = |p: Pos2| {
             let hold = before.group.as_ref().and_then(|g| g.hold_at(p));
-            matches!(hold, Some(FrameHold::Handle(_)))
+            before.handle_at(p).is_some()
+                || before.handle_of_several(p).is_some()
+                || matches!(hold, Some(FrameHold::Handle(_)))
         };
-        let tagged = |p: Pos2| match armed || before.handle_at(p).is_some() || on_group(p) {
+        let tagged = |p: Pos2| match armed || gripped(p) {
             true => None,
             false => layout_marks::tag_at(&before.layouts, p).cloned(),
         };
@@ -1359,20 +1397,19 @@ where
         if let Some((modifiers, p)) = press {
             out.response.request_focus();
             let handle = before.handle_at(p);
-            let frame = match handle {
-                None if !words_only && !state.edit.armed => before.group.as_ref(),
-                _ => None,
-            };
+            let free = handle.is_none() && !words_only && !state.edit.armed;
+            let one = before.handle_of_several(p).filter(|_| free);
+            let frame = before.group.as_ref().filter(|_| free && one.is_none());
             let held = frame.and_then(|g| Some((g.key.clone(), g.hold_at(p)?)));
             // A press while elements are selected that found no handle: where it landed, how
             // many elements were selected and how many handles were drawn, for the app's log.
-            if handle.is_none() && held.is_none() && !before.outlines.is_empty() {
+            if handle.is_none() && one.is_none() && held.is_none() && !before.outlines.is_empty() {
                 log::info!(
                     "press found no handle: at ({:.1}, {:.1}), {} selected, {} handles drawn",
                     p.x,
                     p.y,
                     before.outlines.len(),
-                    before.handles.len()
+                    before.handles.len() + before.several.len()
                 );
             }
             let (x, y) = t.to_page(p);
@@ -1383,13 +1420,12 @@ where
                 layout: self.layout,
                 build: self.build,
             };
-            out.intents.extend(match (words_only, tagged(p), held) {
-                (true, ..) => state.edit.words_press(&slide, target, (x, y), modifiers),
-                (false, Some(layout), _) => state.edit.press_layout(layout),
-                (false, None, Some((group, hold))) => {
-                    state.edit.press_frame(&slide, group, hold, (x, y))
-                }
-                (false, None, None) => state.edit.press(&slide, target, (x, y), handle, modifiers),
+            out.intents.extend(match (tagged(p), one, held) {
+                _ if words_only => state.edit.words_press(&slide, target, (x, y), modifiers),
+                (Some(layout), ..) => state.edit.press_layout(layout),
+                (_, Some((key, handle)), _) => state.edit.press_one(key, handle, (x, y)),
+                (.., Some((group, hold))) => state.edit.press_frame(&slide, group, hold, (x, y)),
+                _ => state.edit.press(&slide, target, (x, y), handle, modifiers),
             });
         }
         if let Some(layout) = layout_marks::asked(ui, out.response.id, &before.layouts) {
@@ -1586,7 +1622,9 @@ where
         out.overlay.layouts = framed(state, &slide);
         let grips = |p: &Pos2| {
             let framed = |g: &GroupFrame| g.hold_at(*p).is_some();
-            out.overlay.handle_at(*p).is_some() || out.overlay.group.as_ref().is_some_and(framed)
+            out.overlay.handle_at(*p).is_some()
+                || out.overlay.handle_of_several(*p).is_some()
+                || out.overlay.group.as_ref().is_some_and(framed)
         };
         let free = |p: &Pos2| tagged(*p).is_none() && !grips(p);
         if let Some(p) = pointer.filter(|p| !words_only && free(p))
@@ -2279,6 +2317,7 @@ where
         // Reading draws the selection alone: no caret, handles or editing frame.
         overlay.caret = None;
         overlay.handles.clear();
+        overlay.several.clear();
         overlay.group = None;
         overlay.editing = None;
         overlay.off_slide.clear();
