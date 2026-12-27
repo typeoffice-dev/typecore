@@ -887,6 +887,23 @@ impl Session {
         self.build();
     }
 
+    /// Measures and draws with the app font set `fonts` from now on (「컴퓨터에 설치된 글꼴 사용」
+    /// turned on or off): the whole document is built again once, and every build after it, an
+    /// edit's included, is made with it. Changes nothing of the document's files or its history.
+    pub fn set_fonts(&mut self, fonts: Option<Arc<AppFonts>>) {
+        let same = match (&self.fonts, &fonts) {
+            (Some(held), Some(given)) => Arc::ptr_eq(held, given),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.fonts = fonts;
+        self.changed = Changed::All;
+        self.build();
+    }
+
     /// The document's variants: each axis's options as its config names them, none for a
     /// document without them (an imported package file has no config).
     pub fn variants(&self) -> &Arc<VariantChoices> {
