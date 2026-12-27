@@ -3,6 +3,7 @@
 //! SVG text turned into assertions on items).
 
 mod extrusion;
+mod line;
 mod slide;
 mod translucent;
 mod views;
@@ -68,6 +69,17 @@ fn draw_over(
     shape: Option<&ShapeSpec>,
     fill: &FillSpec,
     path: &Path,
+    size: (f64, f64),
+) -> Scene {
+    draw_lined(scene, shape, (fill, None), path, size)
+}
+
+/// [`draw_over`] with the shape's fill and its line.
+fn draw_lined(
+    scene: &SceneSpec,
+    shape: Option<&ShapeSpec>,
+    (fill, line): (&FillSpec, Option<Line>),
+    path: &Path,
     (w, h): (f64, f64),
 ) -> Scene {
     let three_d = ThreeD {
@@ -87,6 +99,7 @@ fn draw_over(
             strokes: &[path],
             clip: &clip,
             fill,
+            line,
             width: w,
             height: h,
         },
@@ -106,15 +119,13 @@ fn near(got: ResolvedColor, want: u32, tolerance: i32) -> bool {
         && (i32::from(g.b) - i32::from(w.b)).abs() <= tolerance
 }
 
-/// The solid fill colours of the paths among `items`, in order.
+/// The solid fill colours of the paths among `items` and in their groups,
+/// in order.
 fn fills(items: &[Item]) -> Vec<ResolvedColor> {
-    items
-        .iter()
-        .filter_map(|i| match i {
-            Item::Path(p) => match p.fill.as_ref().map(|f| &f.paint) {
-                Some(Paint::Solid(c)) => Some(*c),
-                _ => None,
-            },
+    paths(items)
+        .into_iter()
+        .filter_map(|p| match p.fill.as_ref().map(|f| &f.paint) {
+            Some(Paint::Solid(c)) => Some(*c),
             _ => None,
         })
         .collect()

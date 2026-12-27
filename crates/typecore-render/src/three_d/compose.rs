@@ -2,31 +2,42 @@
 //! face lit (or its projected outline, shaded across it), then the bevel
 //! and the contour in the face's turn.
 
-use typecore_draw::{Clip, DisplayList, EdgeMode, FillRule, Group, Item, Path};
+use typecore_draw::{Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
 
-use super::{Outline, ThreeD, clipped, lit, scene, wire};
+use super::{Line, Outline, ThreeD, clipped, lit, scene, wire};
 use crate::error::RenderError;
 use crate::fill::Notes;
 use crate::geometry::Drawn;
+use crate::polygons::path_of;
 use crate::shape::face::{Face, is_clipped_picture};
 use crate::spec::FillSpec;
 
-/// `face` drawn over `drawn` inside `three_d`'s scene; `fill` is the
-/// shape's own fill, which the scene is lit from. `solid`, when given, is
-/// the outline the scene extrudes ([`crate::geometry::Geometry::drawn_extruded`]),
-/// the rest of `drawn` lying flat on the face. The shape's text goes after
-/// these items, under [`ThreeD::face_transform`].
+/// What a shape's scene is raised and lit from besides its face.
+pub struct Solid<'a> {
+    /// The outline the scene extrudes, where it is not all the shape draws
+    /// ([`crate::geometry::Geometry::drawn_extruded`]): the rest lies flat
+    /// on the face.
+    pub outline: Option<&'a Path>,
+    /// The shape's own fill.
+    pub fill: &'a FillSpec,
+    /// The shape's line, which the solid is raised with.
+    pub line: Option<Line>,
+}
+
+/// `face` drawn over `drawn` inside `three_d`'s scene, `body` saying what is
+/// raised. The shape's text goes after these items, under
+/// [`ThreeD::face_transform`].
 pub fn compose(
     three_d: &ThreeD,
     face: &Face<'_>,
     drawn: &Drawn,
-    solid: Option<&Path>,
-    fill: &FillSpec,
+    body: &Solid<'_>,
     list: &mut DisplayList,
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
     let (width, height) = face.placement.size.unwrap_or((0.0, 0.0));
+    let (solid, line) = (body.outline, body.line);
     let (paths, strokes): (Vec<&Path>, Vec<&Path>) = match (solid, drawn) {
         (Some(solid), Drawn::Layers { strokes, .. }) => (vec![solid], strokes.iter().collect()),
         (_, Drawn::Single(path)) => (vec![path], vec![path]),
@@ -48,7 +59,8 @@ pub fn compose(
         paths: &paths,
         strokes: &strokes,
         clip: &clip,
-        fill,
+        fill: body.fill,
+        line,
         width,
         height,
     };
@@ -56,6 +68,8 @@ pub fn compose(
         return Ok(wire::wireframe(three_d, &outline)?);
     }
     let scene = scene(three_d, &outline)?;
+    let beneath = fill_beneath(&outline, drawn)?;
+    let drawn = beneath.as_ref().unwrap_or(drawn);
     if scene.face_shade.is_none() {
         return face.items(drawn, list, notes);
     }
@@ -96,24 +110,18 @@ pub fn compose(
             growth: &[],
             sampled_line: false,
         };
-        let items = flat.items(&Drawn::Single(path.clone()), list, notes)?;
+        let drawn = match &scene.face_fill {
+            Some(fill) => Drawn::Layers {
+                fills: vec![(fill.clone(), None)],
+                strokes: vec![path.clone()],
+            },
+            None => Drawn::Single(path.clone()),
+        };
+        let items = flat.items(&drawn, list, notes)?;
         let shown = shown(items, sheen.take())?;
         // A translucent bevel lies over the page, not over the face: the
-        // projected face stops at the bevel's inner outline, placed by the
-        // map the bevel is drawn under. A bevel drawn in depth has already
-        // cut the projected face to its inner outline.
-        let clip = scene
-            .face_clip
-            .clone()
-            .filter(|_| !scene.raised)
-            .map(|clip| match scene.face_transform {
-                Some(transform) => Clip {
-                    path: clip.path.transformed(transform),
-                    ..clip
-                },
-                None => clip,
-            });
-        out.extend(clipped(shown, clip));
+        // projected face stops at the bevel's inner outline.
+        out.extend(clipped(shown, scene.projected_clip.clone()));
     }
     let mut inner = if projected.is_none() {
         let in_place = Face {
@@ -177,4 +185,20 @@ pub fn compose(
         _ => out.extend(inner),
     }
     Ok(out)
+}
+
+/// `drawn` with its fill reaching as far past the shape's edge as a solid's
+/// does under its line, which shows where the line is clear; `None` where
+/// nothing shows of it.
+fn fill_beneath(outline: &Outline<'_>, drawn: &Drawn) -> Result<Option<Drawn>, DrawError> {
+    let Drawn::Single(edge) = drawn else {
+        return Ok(None);
+    };
+    let Some(fill) = outline.beneath(&outline.fine(&[edge])?) else {
+        return Ok(None);
+    };
+    Ok(path_of(&fill)?.map(|fill| Drawn::Layers {
+        fills: vec![(fill, None)],
+        strokes: vec![edge.clone()],
+    }))
 }

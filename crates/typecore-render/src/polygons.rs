@@ -5,7 +5,7 @@
 //! rather than from a second statement of every preset's outline.
 
 use typecore_draw::kurbo::{CubicBez, ParamCurve, ParamCurveDeriv, Point as CurvePoint, QuadBez};
-use typecore_draw::{DrawError, Path, PathEl, Point};
+use typecore_draw::{DrawError, Path, PathBuilder, PathEl, Point};
 
 /// How far a flattened curve may stray from the curve, in px.
 pub const TOLERANCE: f64 = 0.25;
@@ -175,6 +175,32 @@ fn returns_to_start(points: &[(f64, f64)]) -> bool {
     }
 }
 
+/// `polygons` as one path of closed subpaths; `None` where none has a point.
+pub fn path_of<'a>(
+    polygons: impl IntoIterator<Item = &'a Polygon>,
+) -> Result<Option<Path>, DrawError> {
+    let mut builder = PathBuilder::new();
+    let mut any = false;
+    for poly in polygons {
+        for (k, &(x, y)) in poly.iter().enumerate() {
+            if k == 0 {
+                builder.move_to(x, y);
+            } else {
+                builder.line_to(x, y);
+            }
+        }
+        if !poly.is_empty() {
+            builder.close();
+            any = true;
+        }
+    }
+    if any {
+        builder.finish().map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
 /// Twice the signed area of a polygon: positive when its points run
 /// clockwise on the page (`y` down).
 pub fn signed_area2(poly: &[(f64, f64)]) -> f64 {
@@ -301,7 +327,6 @@ fn reversed(els: &[PathEl]) -> Vec<PathEl> {
 
 #[cfg(test)]
 mod tests {
-    use typecore_draw::PathBuilder;
     use typecore_draw::kurbo::{Ellipse, Point, Shape as _};
 
     use super::*;

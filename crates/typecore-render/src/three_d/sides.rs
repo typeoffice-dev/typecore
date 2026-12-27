@@ -3,13 +3,15 @@
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{
-    DrawError, Fill, FillRule, Item, LineJoin, Paint, Path, PathBuilder, PathItem, Stroke,
+    Clip, DrawError, EdgeMode, Fill, FillRule, Group, Item, LineJoin, Paint, Path, PathBuilder,
+    PathItem, Stroke,
 };
 
 use super::bevel::opaque;
+use super::body;
 use super::camera::Projection;
 use super::light::Lighting;
-use crate::polygons::{Polygon, contains, signed_area2};
+use crate::polygons::{Polygon, path_of};
 
 /// The width of the stroke each side is outlined with in its own colour,
 /// which closes the seams between neighbouring sides.
@@ -21,6 +23,9 @@ pub(crate) struct Extrusion<'a> {
     pub projection: &'a Projection,
     pub lighting: &'a Lighting,
     pub colour: ResolvedColor,
+    /// Whether the sides facing away show through the front of an opaque
+    /// material.
+    pub seen_through: bool,
     /// The depth of the sides' front edge, `z` toward the viewer: the
     /// face's plane, or behind it by a top bevel drawn in depth.
     pub near: f64,
@@ -58,18 +63,11 @@ pub(crate) fn painted(mut pieces: Vec<(bool, f64, Item)>) -> Vec<Item> {
 pub(crate) fn extrusion_pieces(e: &Extrusion<'_>) -> Result<Vec<(bool, f64, Item)>, DrawError> {
     let (cx, cy) = (e.width / 2.0, e.height / 2.0);
     let mut sides: Vec<(bool, f64, Item)> = Vec::new();
+    let mut far_sides: Vec<(bool, f64, Item)> = Vec::new();
     for (k, poly) in e.polygons.iter().enumerate() {
         // A side faces out of the solid: out of an outline, and into a hole
-        // an outline holds (one inside an odd number of others).
-        let depth = poly.first().map_or(0, |&p| {
-            e.polygons
-                .iter()
-                .enumerate()
-                .filter(|&(j, other)| j != k && contains(other, p))
-                .count()
-        });
-        let outward = if signed_area2(poly) >= 0.0 { 1.0 } else { -1.0 };
-        let sign = if depth % 2 == 0 { outward } else { -outward };
+        // an outline holds.
+        let sign = body::facing(e.polygons, k);
         for i in 0..poly.len() {
             let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -84,11 +82,16 @@ pub(crate) fn extrusion_pieces(e: &Extrusion<'_>) -> Result<Vec<(bool, f64, Item
                 e.near - e.depth / 2.0,
             ];
             let facing = e.projection.faces_viewer_at(normal, mid);
-            if !facing && !e.lighting.translucent() {
+            // One seen edge on has no area on the page, only a seam.
+            let away = e.seen_through && e.projection.faces_viewer_at(normal.map(|v: f64| -v), mid);
+            if !facing && !e.lighting.translucent() && !away {
                 continue;
             }
-            // A side seen from inside is lit as the surface facing the eye.
-            let lit_normal = if facing {
+            // A side of a translucent material seen from inside is lit as the
+            // surface facing the eye; one of an opaque material seen through
+            // a clear line keeps the light on its outer face (PowerPoint
+            // 16.114).
+            let lit_normal = if facing || !e.lighting.translucent() {
                 normal
             } else {
                 [-normal[0], -normal[1], 0.0]
@@ -125,8 +128,25 @@ pub(crate) fn extrusion_pieces(e: &Extrusion<'_>) -> Result<Vec<(bool, f64, Item
                 stroke.join = LineJoin::Round;
                 side.stroke = Some(stroke);
             }
-            sides.push((facing, e.projection.nearness(mid), Item::Path(side)));
+            let list = if facing || e.lighting.translucent() {
+                &mut sides
+            } else {
+                &mut far_sides
+            };
+            list.push((facing, e.projection.nearness(mid), Item::Path(side)));
         }
+    }
+    // The far sides of an opaque material are seen through the front alone:
+    // cut to it, their seams do not run past the solid.
+    let front = projected_path(e.polygons, e.projection, e.near, e.width, e.height)?;
+    if let Some(front) = front.filter(|_| !far_sides.is_empty()) {
+        let mut group = Group::new(painted(far_sides));
+        group.clip = Some(Clip {
+            path: front,
+            rule: FillRule::NonZero,
+            edges: EdgeMode::Smooth,
+        });
+        sides.push((false, f64::NEG_INFINITY, Item::Group(group)));
     }
     // The sides seen from inside lie behind every side seen from outside.
     Ok(sides)
@@ -142,25 +162,16 @@ pub(crate) fn projected_path(
     height: f64,
 ) -> Result<Option<Path>, DrawError> {
     let (cx, cy) = (width / 2.0, height / 2.0);
-    let mut builder = PathBuilder::new();
-    let mut any = false;
-    for poly in polygons {
-        for (k, p) in poly.iter().enumerate() {
-            let (x, y) = projection.project([p.0 - cx, p.1 - cy, plane]);
-            if k == 0 {
-                builder.move_to(x + cx, y + cy);
-            } else {
-                builder.line_to(x + cx, y + cy);
-            }
-        }
-        if !poly.is_empty() {
-            builder.close();
-            any = true;
-        }
-    }
-    if any {
-        builder.finish().map(Some)
-    } else {
-        Ok(None)
-    }
+    let shown: Vec<Polygon> = polygons
+        .iter()
+        .map(|poly| {
+            poly.iter()
+                .map(|p| {
+                    let (x, y) = projection.project([p.0 - cx, p.1 - cy, plane]);
+                    (x + cx, y + cy)
+                })
+                .collect()
+        })
+        .collect();
+    path_of(&shown)
 }

@@ -468,6 +468,9 @@ pub(crate) fn body(
     let (w, h) = (input.frame.w, input.frame.h);
     let paints_fill = input.use_background && input.background.is_some()
         || !matches!(input.fill, FillSpec::None | FillSpec::Unsupported(_));
+    let solid_body = input.three_d.is_some_and(ThreeD::is_solid);
+    let whole_line = input.outline.filter(|_| solid_body).map(three_d::whole);
+    let outline = whole_line.as_ref().or(input.outline);
     // A rectangle's dash pattern starts at its top-left corner and runs
     // clockwise, as its geometry's path does, in PowerPoint 16.114's drawing
     // and its PDF alike (`testing/powerpoint-probes/axis-edges`, `remaining`).
@@ -506,12 +509,12 @@ pub(crate) fn body(
         && input
             .three_d
             .is_some_and(|t| t.face_transform(w, h).is_none());
-    let inset_line = match input.outline {
+    let inset_line = match outline {
         Some(o)
             if o.inset
                 && input.geometry.plain_rect
                 && (input.three_d.is_none()
-                    || (upright_scene && o.compound == Compound::Single)) =>
+                    || (upright_scene && !solid_body && o.compound == Compound::Single)) =>
         {
             let by = o.width * input.stroke_scale / 2.0 - INSET_OUTWARD_PX;
             let path = rect_from_bottom_left(w - 2.0 * by, h - 2.0 * by)?;
@@ -564,7 +567,7 @@ pub(crate) fn body(
     // A shape in a 3D scene PowerPoint renders on whole pixels of its own,
     // its line, inset or not, about its edge at the stated width.
     let outline_edges = match (
-        on_axis && !input.outline.is_some_and(|o| o.inset),
+        on_axis && !outline.is_some_and(|o| o.inset),
         input.connector,
     ) {
         _ if on_axis && input.three_d.is_some() => EdgeMode::Scene,
@@ -586,6 +589,16 @@ pub(crate) fn body(
     } else {
         Vec::new()
     };
+    // A solid's bevel is drawn over the part of its line it covers, so an
+    // inset line lies under it with the rest of the face.
+    let align = if inset_line.is_some() || outline_edges == EdgeMode::Scene && !solid_body {
+        Align::Centre
+    } else {
+        Align::of(outline)
+    };
+    let raised_line = outline
+        .filter(|_| solid_body)
+        .and_then(|o| three_d::Line::of(o, input.stroke_scale, paints_fill));
     let face = Face {
         // A shape showing a picture background paints nothing of its own.
         fill: if input.use_background {
@@ -594,21 +607,13 @@ pub(crate) fn body(
             input.fill
         },
         background: background.as_ref(),
-        outline: if inset_line.is_some() {
-            None
-        } else {
-            input.outline
-        },
+        outline: if inset_line.is_some() { None } else { outline },
         placement,
         stroke_scale: input.stroke_scale,
         drawing_defaults: r.drawing_defaults,
         crisp,
         outline_edges,
-        align: if inset_line.is_some() || outline_edges == EdgeMode::Scene {
-            Align::Centre
-        } else {
-            Align::of(input.outline)
-        },
+        align,
         clip: input.geometry.clip(w, h)?,
         growth: &growth,
         sampled_line: outline_edges != EdgeMode::Scene,
@@ -618,8 +623,11 @@ pub(crate) fn body(
             scene,
             &face,
             &drawn,
-            solid.as_ref(),
-            input.fill,
+            &three_d::Solid {
+                outline: solid.as_ref(),
+                fill: input.fill,
+                line: raised_line,
+            },
             &mut r.list,
             notes,
         )?,
@@ -636,7 +644,7 @@ pub(crate) fn body(
                 join: Some(Join::Miter),
                 ..o.clone()
             });
-        let inset_edges = match input.outline {
+        let inset_edges = match outline {
             _ if upright_scene => EdgeMode::SceneInset,
             _ if !on_axis => EdgeMode::Smooth,
             // A single line on convex geometry is fitted by its own box, as
@@ -657,7 +665,7 @@ pub(crate) fn body(
         let face = Face {
             fill: &unfilled,
             background: None,
-            outline: mitred.as_ref().or(input.outline),
+            outline: mitred.as_ref().or(outline),
             crisp: false,
             outline_edges: inset_edges,
             align: Align::Centre,
