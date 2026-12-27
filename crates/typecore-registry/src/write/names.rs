@@ -32,16 +32,25 @@ pub(super) fn shape_token(escaped_key: &str) -> String {
 /// Escapes text and attribute values.
 pub(super) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
+    escape_into(&mut out, s);
     out
+}
+
+/// Writes `s` escaped ([`escape`]) at the end of `out`.
+pub(super) fn escape_into(out: &mut String, s: &str) {
+    let mut rest = s;
+    while let Some(at) = rest.find(['&', '<', '>', '"']) {
+        let (plain, marked) = rest.split_at(at);
+        out.push_str(plain);
+        out.push_str(match marked.as_bytes()[0] {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            _ => "&quot;",
+        });
+        rest = &marked[1..];
+    }
+    out.push_str(rest);
 }
 
 /// `sld_sz` → `sldSz`, `type_` → `type`.

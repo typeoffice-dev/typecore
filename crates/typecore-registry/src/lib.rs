@@ -250,6 +250,11 @@ impl Registry {
         self.names.get(ty.ct).is_some_and(|n| n == name)
     }
 
+    /// Whether `name` is the component the type `ct` is written as ([`Self::component_name`]).
+    pub fn is_component_of(&self, ct: &str, name: &str) -> bool {
+        self.names.get(ct).map_or(ct, String::as_str) == name
+    }
+
     /// The component that gathers children named `child` in a type, and the props it
     /// states of its own.
     pub fn child_wrap(&self, ct: &str, child: &str) -> Option<(String, BTreeMap<String, Prop>)> {

@@ -125,6 +125,7 @@ impl<'r> Writer<'r> {
     pub(super) fn note(&mut self, qname: &str) {
         if let Some((prefix, _)) = qname.split_once(':')
             && prefix != "xml"
+            && !self.prefixes.contains(prefix)
         {
             self.prefixes.insert(prefix.to_string());
         }

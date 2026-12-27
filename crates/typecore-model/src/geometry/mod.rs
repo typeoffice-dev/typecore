@@ -229,7 +229,7 @@ fn opens_with<S: AsRef<str>>(takes: &[(S, S)], stated: &[&str]) -> bool {
 
 /// The adjust values the preset shape `name` takes, each with its default formula, in the
 /// order the standard lists them; `None` where the standard defines no such preset.
-fn preset_adjusts(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
+pub fn preset_adjusts(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
     find(presets::SHAPES, name).map(|def| def.av)
 }
 

@@ -31,10 +31,10 @@ impl<'r> Writer<'r> {
             }
         };
         let mut expanded = expanded;
-        let properties = self.registry.component_name("a:CT_ShapeProperties");
-        let given_as_child = children
-            .iter()
-            .any(|c| matches!(c, Child::Node(n) if n.component == properties));
+        let registry = self.registry;
+        let given_as_child = children.iter().any(|c| {
+            matches!(c, Child::Node(n) if registry.is_component_of("a:CT_ShapeProperties", &n.component))
+        });
         // Only what is authored states a rectangle for itself; a module marked imported writes
         // the geometry the package states, absent or not.
         if !given_as_child && self.profile(source) == Some(Profile::Authored) {
@@ -268,7 +268,7 @@ impl<'r> Writer<'r> {
                         .extend(wrapper_props.remove(&wrapper).unwrap_or_default());
                     // A text body the registry makes takes an empty list style, as
                     // PowerPoint writes every text body.
-                    if wrapper == self.registry.component_name(TEXT_BODY) {
+                    if self.registry.is_component_of(TEXT_BODY, &wrapper) {
                         w.props.entry("lstStyle".into()).or_insert(Prop::Bool(true));
                     }
                     gathered.push(Child::from(w));
@@ -449,7 +449,11 @@ impl<'r> Writer<'r> {
                     };
                     if let Some(v) = value {
                         self.note(f.xml);
-                        attrs.push_str(&format!(" {}=\"{}\"", f.xml, escape(&v)));
+                        attrs.push(' ');
+                        attrs.push_str(f.xml);
+                        attrs.push_str("=\"");
+                        escape_into(&mut attrs, &v);
+                        attrs.push('"');
                     }
                 }
                 FieldKind::Text => {}
@@ -512,20 +516,35 @@ impl<'r> Writer<'r> {
                 None => format!("{body}<a:extLst>{ext}</a:extLst>"),
             };
         }
-        let content = format!("{body}{}", escape(&text));
+        escape_into(&mut body, &text);
         if qname.is_empty() {
-            return content;
+            return body;
         }
-        let xml = if content.is_empty() {
-            format!("<{qname}{attrs}/>")
-        } else {
-            format!("<{qname}{attrs}>{content}</{qname}>")
-        };
+        let xml = written(qname, &attrs, &body);
         if ty.ct == "a:CT_PresetGeometry2D" {
             self.check_adjusts(&xml, source);
         }
         xml
     }
+}
+
+/// The element `qname` with the attributes `attrs`, each with the space before it, and `content`.
+fn written(qname: &str, attrs: &str, content: &str) -> String {
+    let marks = "<></>".len();
+    let mut xml = String::with_capacity(2 * qname.len() + attrs.len() + content.len() + marks);
+    xml.push('<');
+    xml.push_str(qname);
+    xml.push_str(attrs);
+    if content.is_empty() {
+        xml.push_str("/>");
+    } else {
+        xml.push('>');
+        xml.push_str(content);
+        xml.push_str("</");
+        xml.push_str(qname);
+        xml.push('>');
+    }
+    xml
 }
 
 /// Where a child was written, or its parent where it records no position.
