@@ -949,11 +949,11 @@ impl EditState {
         self.queued(out)
     }
 
-    /// The words Enter enters, and text typed outside words is written into: those of the one
-    /// element selected when it draws words, or is a shape that states none, and they may be
-    /// edited, with the caret at their end. A table's words are its cells': its first cell's, and
-    /// while cells of it are chosen those of the first of them, all selected, so what is typed
-    /// stands in their place.
+    /// The words Enter enters: those of the one element selected when it draws words, or is a
+    /// shape that states none, and they may be edited, all of them selected, so what is typed or
+    /// composed next stands in their place (measured in PowerPoint 16.114 on a shape, a
+    /// group's member and a table). A table's words are its cells': its first cell's, and while cells of it
+    /// are chosen those of the first of them.
     pub fn entered(
         &self,
         slide: &dyn Answers,
@@ -971,34 +971,39 @@ impl EditState {
         if !(holds_text(key) || bare) || !writable(slide, key) {
             return None;
         }
-        let chosen = self
+        let cell = self
             .cells_chosen()
-            .map(|c| (c.range.rows.start, c.range.columns.start));
-        let cell = chosen.or_else(|| {
-            let cells = &slide.element(key)?.cells;
-            cells.first().map(|c| (c.row, c.column))
-        });
+            .map(|c| (c.range.rows.start, c.range.columns.start))
+            .or_else(|| {
+                let cells = &slide.element(key)?.cells;
+                cells.first().map(|c| (c.row, c.column))
+            });
         let (start, end) = slide
             .body(key, cell)
             .map(|b| (b.body().start(), b.body().end()))
             .unwrap_or_default();
         let mut words = Words::at(key.clone(), cell, end);
-        if chosen.is_some() {
-            words.anchor = start;
-        }
+        words.anchor = start;
         words.bare = bare;
         Some(words)
     }
 
     /// The words text typed or composed outside words is written into: those [`EditState::entered`]
-    /// answers, unless the element stands locked ([`EditState::locked`]).
+    /// answers, unless the element stands locked ([`EditState::locked`]). The caret stands at
+    /// their end with nothing selected; over cells chosen they stay selected, so the text stands
+    /// in place of the words of the first of them.
     pub fn typed_into(
         &self,
         slide: &dyn Answers,
         holds_text: impl Fn(&NodeKey) -> bool,
     ) -> Option<Words> {
-        self.entered(slide, holds_text)
-            .filter(|w| !self.locked.contains(&w.key))
+        let mut words = self
+            .entered(slide, holds_text)
+            .filter(|w| !self.locked.contains(&w.key))?;
+        if self.cells_chosen().is_none() {
+            words.anchor = words.cursor.pos;
+        }
+        Some(words)
     }
 
     /// [`EditState::event`], every intent handed back as it is asked for.
