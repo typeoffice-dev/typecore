@@ -9,6 +9,63 @@
 
 use std::collections::HashMap;
 
+/// The modules a run reaches, read for what they import a few at a time, so a run of many gives
+/// its owner the frame back before any of them runs.
+pub(crate) struct ToRun {
+    starts: Vec<String>,
+    /// The modules reached that are not read yet.
+    unread: Vec<String>,
+    /// By module read, the modules it imports that have not run, in the order it imports them;
+    /// none for a module that cannot be ordered.
+    imports: HashMap<String, Option<Vec<String>>>,
+}
+
+impl ToRun {
+    pub(crate) fn new(starts: Vec<String>) -> Self {
+        ToRun {
+            unread: starts.clone(),
+            starts,
+            imports: HashMap::new(),
+        }
+    }
+
+    /// Reads up to `count` of the modules not read yet; whether any is left. `imports` answers the
+    /// modules the one at a path imports that have not run, in the order it imports them, or none
+    /// where it cannot be ordered.
+    pub(crate) fn read(
+        &mut self,
+        count: usize,
+        mut imports: impl FnMut(&str) -> Option<Vec<String>>,
+    ) -> bool {
+        for _ in 0..count {
+            let Some(path) = self.unread.pop() else {
+                return false;
+            };
+            if self.imports.contains_key(&path) {
+                continue;
+            }
+            let found = imports(&path);
+            for import in found.iter().flatten() {
+                if !self.imports.contains_key(import) {
+                    self.unread.push(import.clone());
+                }
+            }
+            self.imports.insert(path, found);
+        }
+        !self.unread.is_empty()
+    }
+
+    /// The modules in the order they are run in, once every one is read ([`order`]). The first the
+    /// walk enters that cannot be ordered comes alone.
+    pub(crate) fn ordered(mut self) -> Vec<String> {
+        order(&self.starts, |path| match self.imports.remove(path) {
+            Some(None) => Err(path.to_string()),
+            read => Ok(read.flatten().unwrap_or_default()),
+        })
+        .unwrap_or_else(|path| vec![path])
+    }
+}
+
 /// A module the walk entered and has not left.
 struct Entered {
     path: String,
@@ -25,7 +82,7 @@ struct Entered {
 /// The modules to run one by one so that every module `starts` reaches has run, in the order an
 /// engine asked for each of `starts` in turn runs them. `imports` answers the modules the one at a
 /// path imports that have not run, in the order it imports them.
-pub(crate) fn order<E>(
+fn order<E>(
     starts: &[String],
     mut imports: impl FnMut(&str) -> Result<Vec<String>, E>,
 ) -> Result<Vec<String>, E> {
@@ -100,20 +157,25 @@ pub(crate) fn order<E>(
 
 #[cfg(test)]
 mod tests {
-    use std::convert::Infallible;
-
     use super::*;
 
-    /// The order of the modules reached from `start` in `graph`, each with its imports.
+    /// The order of the modules reached from `start` in `graph`, each with its imports: the one
+    /// order, however many modules are read at a time.
     fn ordered(graph: &[(&str, &[&str])], start: &[&str]) -> Vec<String> {
         let imports: HashMap<&str, Vec<String>> = graph
             .iter()
             .map(|(m, i)| (*m, i.iter().map(|i| i.to_string()).collect()))
             .collect();
-        let starts: Vec<String> = start.iter().map(|s| s.to_string()).collect();
-        let Ok(out) = order(&starts, |path| {
-            Ok::<_, Infallible>(imports.get(path).cloned().unwrap_or_default())
-        });
+        let read = |count: usize| {
+            let mut to_run = ToRun::new(start.iter().map(|s| s.to_string()).collect());
+            while to_run.read(count, |path| {
+                Some(imports.get(path).cloned().unwrap_or_default())
+            }) {}
+            to_run.ordered()
+        };
+        let out = read(1);
+        assert_eq!(read(3), out);
+        assert_eq!(read(usize::MAX), out);
         out
     }
 
@@ -163,6 +225,17 @@ mod tests {
             ["theme", "card", "a", "b", "deck"]
         );
         assert_eq!(ordered(graph, &["b", "a"]), ["theme", "card", "a", "b"]);
+    }
+
+    #[test]
+    fn the_first_module_entered_that_cannot_be_ordered_comes_alone() {
+        let mut to_run = ToRun::new(vec!["deck".to_string()]);
+        while to_run.read(1, |path| match path {
+            "deck" => Some(vec!["a".to_string(), "b".to_string()]),
+            "a" => Some(vec!["c".to_string()]),
+            _ => None,
+        }) {}
+        assert_eq!(to_run.ordered(), ["c"]);
     }
 
     #[test]

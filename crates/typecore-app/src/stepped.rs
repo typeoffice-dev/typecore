@@ -26,7 +26,7 @@ use typecore_session::{Completion, Session};
 
 use egui::Context;
 use std::path::Path;
-use typecore_panels::stepping::FrameShare;
+use typecore_panels::stepping::{FrameShare, free_replaced};
 use typecore_session::BuildState;
 
 use crate::App;
@@ -287,6 +287,14 @@ pub trait SteppedCore: AppHooks {
             self.fonts_arrived();
         }
         ctx.request_repaint();
+    }
+
+    /// Frees, for a small part of the frame, what the builds of a session on the window's
+    /// thread replaced.
+    fn free_replaced(&mut self, ctx: &Context) {
+        if let Some(session) = &mut self.app_mut().session {
+            free_replaced(session, ctx);
+        }
     }
 
     /// Whether the page `index` (kept within the document) is built whole: always, once the

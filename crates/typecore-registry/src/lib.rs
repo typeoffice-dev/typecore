@@ -34,6 +34,7 @@ mod progress;
 pub mod queries;
 pub mod read;
 pub mod rels;
+mod replaced;
 mod runs;
 pub mod sites;
 pub mod smartart;
@@ -67,6 +68,7 @@ pub use progress::{BuildPhase, BuildProgress};
 pub use queries::{Accepted, ProductQueries, SchemaOnly};
 pub use read::{PreservedFile, PreservingRead};
 pub use rels::REL_ATTRIBUTES;
+pub use replaced::{Replaced, Share};
 pub use runs::Runs;
 pub use smartart::{
     Item as SmartArtItem, colors as smartart_colors, data as smartart_data,

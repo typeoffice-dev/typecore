@@ -59,6 +59,7 @@ mod kept;
 mod preview;
 mod preview_build;
 mod recorder;
+mod replaced;
 mod source_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod spare;

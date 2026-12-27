@@ -13,7 +13,7 @@ use typecore_model::assets::{AssetSource, DocumentFiles};
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::part::PartChanges;
 use typecore_registry::variants::VariantSelection;
-use typecore_registry::{BuildProgress, Node, Profiles};
+use typecore_registry::{BuildProgress, Node, Profiles, Replaced};
 use typecore_script::{Evaluated, ModuleSources, ProductModules};
 
 use crate::data::DataReport;
@@ -68,6 +68,10 @@ pub trait Product: Send + Sync + 'static {
         memo: &'a mut dyn PartMemo,
         work: &'a mut PartWork,
     ) -> LocalBoxFuture<'a, Result<Built, DocError>>;
+
+    /// Holds in `replaced` a share of each part of `was` that `is`, the build of `memo` after
+    /// it, does not hold: its units and what was found of them.
+    fn hold_replaced(&self, memo: &dyn PartMemo, was: &Built, is: &Built, replaced: &mut Replaced);
 
     /// The units whose drawing may differ between two builds: units of a different hash, and
     /// the units that inherit from a changed unit.

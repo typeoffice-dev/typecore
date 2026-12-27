@@ -12,7 +12,7 @@ use std::sync::Arc;
 use typecore_author::{child_value_imports, element_type_imports, module_imports};
 
 use crate::loader::{is_relative, resolve_in};
-use crate::order::order;
+use crate::order::ToRun;
 use crate::{ModuleChanges, ModuleSources, ProductModules};
 
 /// How the importers of a module use what they import from it: the specifiers used only as
@@ -389,16 +389,22 @@ impl Graph {
     }
 
     /// The modules to run one by one so that `starts` and all they import have run, those loaded
-    /// left out, in the order the engine runs them in ([`order`]). A module importing one that
-    /// is not in the document comes alone: the engine reads every module before it runs one, so
-    /// it says what is missing first.
-    pub(crate) fn to_run(&self, starts: &[String]) -> Vec<String> {
-        let starts: Vec<String> = starts
-            .iter()
-            .filter(|path| !self.loaded.contains_key(*path))
-            .cloned()
-            .collect();
-        let imports = |path: &str| {
+    /// left out: to be read for what they import ([`Graph::read_imports`]) before they are ordered.
+    pub(crate) fn to_run(&self, starts: &[String]) -> ToRun {
+        ToRun::new(
+            starts
+                .iter()
+                .filter(|path| !self.loaded.contains_key(*path))
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// Reads what up to `count` more of the modules of `to_run` import; whether any is left to
+    /// read. A module importing one that is not in the document comes alone: the engine reads every
+    /// module before it runs one, so it says what is missing first.
+    pub(crate) fn read_imports(&self, to_run: &mut ToRun, count: usize) -> bool {
+        to_run.read(count, |path| {
             let mut out = Vec::new();
             for name in self
                 .files
@@ -407,16 +413,14 @@ impl Graph {
                 .unwrap_or_default()
             {
                 if is_relative(&name) {
-                    let to =
-                        resolve_in(&self.files, path, &name).ok_or_else(|| path.to_string())?;
+                    let to = resolve_in(&self.files, path, &name)?;
                     if !self.loaded.contains_key(&to) {
                         out.push(to);
                     }
                 }
             }
-            Ok::<_, String>(out)
-        };
-        order(&starts, imports).unwrap_or_else(|path| vec![path])
+            Some(out)
+        })
     }
 
     /// Gives `paths` new specifiers, so the next import of each runs it anew, and answers

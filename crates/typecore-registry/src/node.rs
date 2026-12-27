@@ -512,6 +512,11 @@ impl Shared {
     pub fn ptr_eq(a: &Shared, b: &Shared) -> bool {
         Arc::ptr_eq(&a.0, &b.0)
     }
+
+    /// Whether no other copy shares the node.
+    pub fn is_last(&self) -> bool {
+        Arc::strong_count(&self.0) == 1
+    }
 }
 
 impl From<Shared> for Child {

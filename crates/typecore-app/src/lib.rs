@@ -26,6 +26,7 @@ use crate::opening::OpeningCore;
 use crate::settings::Section;
 use crate::settings_ui::SettingsUiCore;
 use crate::shortcuts::ShortcutsCore;
+use crate::stepped::SteppedCore;
 use crate::texts::AppTexts;
 use egui::{Context, Rect, Ui};
 #[cfg(not(target_arch = "wasm32"))]
@@ -832,6 +833,7 @@ pub trait AppCore: AppHooks {
     fn logic_at(&mut self, ctx: &Context, now: Instant) {
         let texts = self.app().texts;
         self.step_document(ctx);
+        self.free_replaced(ctx);
         self.poll_fonts(ctx);
         self.take_dropped(ctx);
         self.follow_threads(ctx, now);
@@ -900,6 +902,7 @@ pub trait AppCore: AppHooks {
     #[cfg(target_arch = "wasm32")]
     fn logic(&mut self, ctx: &Context) {
         self.step_document(ctx);
+        self.free_replaced(ctx);
         self.poll_fonts(ctx);
         self.follow_product(ctx);
     }

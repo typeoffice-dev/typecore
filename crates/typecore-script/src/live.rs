@@ -20,6 +20,12 @@ use crate::{Evaluated, HostSlot, ModuleSources, ProductModules, Renewed, ScriptE
 /// The modules one step runs.
 const MODULES: usize = 8;
 
+/// The modules one step reads for what they import.
+const READ: usize = 16;
+
+/// The modules one step tells the runtime of.
+const TOLD: usize = 128;
+
 /// What the evaluations in an engine did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Work {
@@ -54,6 +60,8 @@ enum Relinked {
 enum Doing {
     /// Nothing: the document is what the modules loaded export.
     Settled,
+    /// Modules were taken that differ from those loaded, and none of them has run.
+    Taken,
     /// Modules that are not loaded are to run, and then the document is what the entry exports.
     Running,
     /// The modules named run again, without those importing them.
@@ -135,10 +143,12 @@ impl Live {
     ) -> Result<Ran, ScriptError> {
         self.ticks_before = self.ticks_bound() + 1;
         self.engine.restart();
+        // What an evaluation let go had taken and not run is no change `changed` tells.
+        let told = changed.filter(|_| self.doing != Doing::Taken);
         let before = self.go_on().await?;
         locked(&self.graph).take(given, changed);
         let relinked = if again.is_empty() && self.doing == Doing::Settled {
-            self.relink(changed).await?
+            self.relink(told).await?
         } else {
             Relinked::Not(0)
         };
@@ -169,6 +179,10 @@ impl Live {
     async fn go_on(&mut self) -> Result<usize, ScriptError> {
         match &self.doing {
             Doing::Settled | Doing::Running => Ok(0),
+            Doing::Taken => {
+                self.doing = Doing::Settled;
+                Ok(0)
+            }
             Doing::Alone(changed) => {
                 let importers = locked(&self.graph).rerun_importers(changed);
                 self.doing = Doing::Running;
@@ -220,8 +234,11 @@ impl Live {
 
     /// Runs those of `starts`, and of the modules they import, that are not loaded.
     async fn run_modules(&mut self, starts: &[String]) -> Result<(), ScriptError> {
-        let order = locked(&self.graph).to_run(starts);
-        for (i, modules) in order.chunks(MODULES).enumerate() {
+        let mut to_run = locked(&self.graph).to_run(starts);
+        while locked(&self.graph).read_imports(&mut to_run, READ) {
+            yield_now().await;
+        }
+        for (i, modules) in to_run.ordered().chunks(MODULES).enumerate() {
             if i > 0 {
                 yield_now().await;
             }
@@ -297,28 +314,35 @@ impl Live {
         let (Some(Relinkable { changed, held }), Some(entry)) = (relinkable, entry) else {
             return Ok(Relinked::Not(0));
         };
+        self.doing = Doing::Taken;
         let was: Vec<String> = {
             let mut graph = locked(&self.graph);
             changed.iter().map(|path| graph.specifier(path)).collect()
         };
-        self.engine.step(|asked| {
-            asked.call::<_, ()>("start", ())?;
-            for specifier in was.iter().chain(held.iter().flatten()) {
-                asked.know(specifier)?;
-            }
-            Ok(())
-        })?;
+        self.engine.step(|asked| asked.call::<_, ()>("start", ()))?;
+        let known: Vec<&String> = was.iter().chain(held.iter().flatten()).collect();
+        for specifiers in known.chunks(TOLD) {
+            yield_now().await;
+            self.engine
+                .step(|asked| specifiers.iter().try_for_each(|s| asked.know(s)))?;
+        }
+        yield_now().await;
         let now = locked(&self.graph).respecify(&changed);
         self.doing = Doing::Alone(changed.clone());
-        self.run_modules(&changed).await?;
         yield_now().await;
-        let taken = self.engine.step(|asked| {
-            for (((name, was), now), held) in changed.iter().zip(&was).zip(&now).zip(&held) {
-                asked.know(now)?;
-                asked.call::<_, ()>("ranAgain", (name, was, now, held.clone()))?;
-            }
-            asked.call::<_, bool>("relink", ())
-        })?;
+        self.run_modules(&changed).await?;
+        let ran: Vec<_> = changed.iter().zip(&was).zip(&now).zip(&held).collect();
+        for modules in ran.chunks(TOLD) {
+            yield_now().await;
+            self.engine.step(|asked| {
+                modules.iter().try_for_each(|(((name, was), now), held)| {
+                    asked.know(now)?;
+                    asked.call("ranAgain", (*name, *was, *now, (*held).clone()))
+                })
+            })?;
+        }
+        yield_now().await;
+        let taken: bool = self.engine.step(|asked| asked.call("relink", ()))?;
         if !taken {
             return Ok(Relinked::Not(changed.len() + self.go_on().await?));
         }

@@ -18,6 +18,7 @@ use std::time::Instant;
 
 use egui::Context;
 use typecore_registry::steps::step;
+use typecore_session::Session;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant;
 
@@ -30,6 +31,12 @@ pub const IDLE_STEP_BUDGET: Duration = Duration::from_millis(32);
 /// The most a frame gives a build with a [`FrameShare`] while the window gets no input: an input
 /// that comes meanwhile waits at most this long beyond the frame's own work.
 pub const MOST_IDLE_STEP_BUDGET: Duration = Duration::from_millis(100);
+
+/// The time a frame gives to freeing what the builds replaced while the window gets input.
+const FREEING_BUDGET: Duration = Duration::from_millis(1);
+
+/// The parts freed between two looks at the time.
+const FREED_AT_ONCE: usize = 4;
 
 /// Whether the window gets no input this frame.
 fn idle(ctx: &Context) -> bool {
@@ -48,6 +55,24 @@ pub fn share(window: Option<Duration>, idle: bool) -> Duration {
     window.map_or(IDLE_STEP_BUDGET, |took| {
         took.clamp(IDLE_STEP_BUDGET, MOST_IDLE_STEP_BUDGET)
     })
+}
+
+/// Frees what the builds of `session`, which lives on the window's thread, replaced
+/// ([`Session::free_replaced`]): for a millisecond of a frame while the window gets input, for
+/// [`STEP_BUDGET`] otherwise. It asks for the next frame where more is left to free; what
+/// something still shows is looked at again in a frame that comes anyway.
+pub fn free_replaced(session: &mut Session, ctx: &Context) {
+    let budget = match idle(ctx) {
+        true => STEP_BUDGET,
+        false => FREEING_BUDGET,
+    };
+    let until = Instant::now() + budget;
+    while session.free_replaced(FREED_AT_ONCE) > 0 {
+        if Instant::now() >= until {
+            ctx.request_repaint();
+            return;
+        }
+    }
 }
 
 /// The steps of one build over the frames, each given the frame's [`share`].

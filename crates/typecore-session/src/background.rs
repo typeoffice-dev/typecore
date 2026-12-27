@@ -31,6 +31,9 @@
 //! share frees them. The window hands the build before the one it shows to the thread
 //! ([`SessionThread::let_go`]), so no frame of it waits for that.
 //!
+//! **While nothing waits** the thread frees what the builds replaced, a few parts at a time
+//! ([`Session::free_replaced`]).
+//!
 //! Bound: one session and its build on the thread; one snapshot of each build in the channel to
 //! the window until the window takes it, a clone of the module sources and the other files'
 //! shared store; one command queue, which holds a build let go until the thread comes to it.
@@ -52,6 +55,8 @@ use crate::Waker;
 use crate::event::{After, Event, OpenError, QUIET, Ran};
 use crate::snapshot::Snapshot;
 use crate::{Job, RequestId, Session};
+
+mod waiting;
 
 /// What opens the session on its thread, with the progress the first build reports into.
 pub type Opener = Box<dyn FnOnce(Arc<BuildProgress>) -> Result<Session, OpenError> + Send>;
@@ -314,11 +319,11 @@ impl<P> Worker<P> {
                         }
                         continue;
                     }
-                    self.inbox.recv_timeout(QUIET - quiet)
+                    self.next(session, QUIET - quiet)
                 }
                 // Nothing waits: the folder or the file is looked for each [`QUIET`], since a
                 // watch may report nothing when the watched place itself moves.
-                _ => self.inbox.recv_timeout(QUIET),
+                _ => self.next(session, QUIET),
             };
             match command {
                 Ok(Command::Changed) => {

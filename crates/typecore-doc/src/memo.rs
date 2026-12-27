@@ -39,7 +39,8 @@
 //! distinct content under `fonts/` and per embedded part in the last build; one structure
 //! index per module the variant builds read; one engine holding the document's modules and
 //! superseded module instances up to their source bytes; one read data file per path and
-//! encoding the modules name.
+//! encoding the modules name; what the last builds replaced, until it is freed
+//! ([`Memo::free_replaced`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -49,7 +50,7 @@ use typecore_model::assets::{AssetError, AssetId, AssetSource, Assets, DocumentF
 use typecore_registry::diagnostic::Diagnostic;
 use typecore_registry::steps::{block_on, yield_now};
 use typecore_registry::variants::{VARIANT, VariantSelection, holds_variant, is_variant_path};
-use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Profiles, Shared};
+use typecore_registry::{Bakes, BuildPhase, BuildProgress, Child, Profiles, Replaced, Shared};
 use typecore_script::{
     Evaluated, Evaluator, ModuleChanges, ModuleSources, Renewed, Spare, SpareRequest,
 };
@@ -60,6 +61,8 @@ use crate::{
     Built, Changed, DocError, DocumentFaces, EvalWork, ModuleIndexes, PartMemo, PartWork,
     ProductError, TransformCache, VariantCache, is_font_path, is_module,
 };
+
+mod replaced;
 
 /// The least total source of the unit modules that have a stand-in for a preview to evaluate
 /// them as stand-ins: below it the evaluation of the document costs less than the second
@@ -391,6 +394,8 @@ pub struct Memo {
     variants: VariantCache,
     /// Whether a `Variant` stands under each child of the last tree's root.
     holds: VariantHolds,
+    /// What the builds replaced ([`Memo::free_replaced`]).
+    replaced: Replaced,
     /// Whether the last build read a module copy a variant overlaid.
     overlaid: bool,
     /// Where the builds report their step and the units they built, while an owner follows
@@ -429,6 +434,7 @@ impl Memo {
             assets: None,
             variants: VariantCache::default(),
             holds: VariantHolds::default(),
+            replaced: Replaced::default(),
             overlaid: false,
             progress: None,
             stub_min_bytes: None,
@@ -471,6 +477,7 @@ impl Memo {
             assets: self.assets.clone(),
             variants: self.variants.clone(),
             holds: VariantHolds::default(),
+            replaced: Replaced::default(),
             overlaid: self.overlaid,
             progress: None,
             stub_min_bytes: self.stub_min_bytes,
@@ -624,6 +631,7 @@ impl Memo {
         selection: &VariantSelection,
         preview: Option<(&BTreeSet<usize>, bool)>,
     ) -> Result<Built, DocError> {
+        self.free_a_builds_share().await;
         // A build that returns the kept build again, or fails, made no unit anew.
         self.part.begin_build();
         self.unread.extend(changed);
@@ -755,7 +763,7 @@ impl Memo {
         // before made stay the basis their hashes are taken from.
         let held = if others_changed {
             self.part.inputs_changed();
-            self.last.take().and_then(|l| l.built.ok())
+            self.last.take()
         } else {
             None
         };
@@ -828,7 +836,8 @@ impl Memo {
             && same_tree(&last.evaluated, &evaluated)
         {
             // The next evaluation tells what it put anew in this tree, not in the equal one held.
-            last.evaluated = evaluated;
+            let was = std::mem::replace(&mut last.evaluated, evaluated);
+            replaced::hold_tree(&mut self.replaced, &was, &last.evaluated);
             self.unread = Changed::none();
             return last.built.clone().map_err(Failure::into_error);
         }
@@ -836,11 +845,8 @@ impl Memo {
         let findings = [variant_findings.as_slice(), data.diagnostics.as_slice()].concat();
         // The units and hashes of the build before, which a unit laid out from the same
         // inputs, or the very unit it held, takes the hash of.
-        let kept = match &self.last {
-            Some(Last { built: Ok(b), .. }) => Some(b),
-            _ => None,
-        };
-        let before = held.as_ref().or(kept);
+        let before = held.as_ref().or(self.last.as_ref());
+        let before = before.and_then(|last| last.built.as_ref().ok());
         // Told which modules changed, and that nothing but modules did, the build differs from
         // the last one in the children of the root the evaluation put anew alone.
         let renewed = self
@@ -883,7 +889,7 @@ impl Memo {
         if preview.is_some() {
             return out;
         }
-        self.last = Some(Last {
+        let last = Last {
             evaluated,
             variant_findings,
             data,
@@ -892,7 +898,8 @@ impl Memo {
             records,
             landed,
             built,
-        });
+        };
+        self.keep_last(last, held);
         out
     }
 
