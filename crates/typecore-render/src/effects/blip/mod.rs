@@ -25,6 +25,7 @@ use super::chain::ChainCx;
 use super::dag::DagWriter;
 use super::graph::{Graph, round_3};
 use super::items_bbox;
+use super::overlay::fill_overlay;
 use super::spec::{Container, DagEffect};
 use crate::error::RenderError;
 use crate::fill::Notes;
