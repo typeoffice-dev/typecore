@@ -1,5 +1,6 @@
-//! The dialog frame: a white box over a dark backdrop, with a heading, a body and a row of
-//! buttons at the bottom right, the primary one at the right end (viewer.md 「위젯」 대화상자 틀).
+//! The dialog frame: a box over a dark backdrop, with a heading, a body and a row of buttons at
+//! the bottom right, the primary one at the right end (viewer.md 「위젯」 대화상자 틀). The heading
+//! and the button row stand on the panel colour and the body on the dialog's own.
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
@@ -232,7 +233,7 @@ impl<'a> Dialog<'a> {
             false => CornerRadius::same(RADIUS),
         };
         let frame = Frame::new()
-            .fill(p.panel)
+            .fill(p.dialog)
             .corner_radius(radius)
             .shadow(SHADOW)
             .inner_margin(Margin::ZERO);
@@ -314,7 +315,17 @@ impl<'a> Dialog<'a> {
                     true => 0.0,
                     false => HEADING_HEIGHT,
                 };
-                Frame::new().inner_margin(margin).show(ui, |ui| {
+                // Under a sheet's handle the heading's corners are square.
+                let corners = match sheet {
+                    true => CornerRadius::ZERO,
+                    false => CornerRadius {
+                        sw: 0,
+                        se: 0,
+                        ..radius
+                    },
+                };
+                let band = Frame::new().fill(p.panel).corner_radius(corners);
+                band.inner_margin(margin).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.allocate_ui_with_layout(
                         vec2(ui.available_width(), height),
@@ -344,7 +355,7 @@ impl<'a> Dialog<'a> {
                 let inner = body_frame(ui, chrome, body);
                 let held = ui.min_rect().height() - above - chrome.body_margin().sum().y;
                 line(ui);
-                pressed = footer(ui, look, buttons, stacked, chrome).or(pressed);
+                pressed = footer(ui, look, buttons, stacked, (chrome, radius)).or(pressed);
                 // What the box holds beside the body's own height, which [`body_room`] reads in
                 // the frame after.
                 let beside = ui.min_rect().height() - held;
@@ -376,7 +387,7 @@ impl<'a> Dialog<'a> {
                 .inner;
             line(ui);
             let top = ui.cursor().min.y;
-            pressed = footer(ui, look, buttons, stacked, chrome).or(pressed);
+            pressed = footer(ui, look, buttons, stacked, (chrome, radius)).or(pressed);
             let drawn = ui.min_rect().bottom() - top;
             ui.ctx().data_mut(|d| d.insert_temp(footer_id, drawn));
             inner
@@ -534,13 +545,14 @@ fn heading_link(ui: &mut Ui, look: &Look, b: &DialogButton) -> bool {
 /// The row of `buttons`, from the right in one row with the ones of [`ButtonPlace::Start`] at
 /// its left end, across an alert's width in equal parts in the order added, or across the box
 /// one under another with the primary one (added last) on top when `stacked`; answers the index
-/// of the one pressed. A heading's link is no part of the row.
+/// of the one pressed. A heading's link is no part of the row. A dialog's row stands on the panel
+/// colour in the lower corners of the box's `radius`, an alert's on the alert's own.
 fn footer(
     ui: &mut Ui,
     look: &Look,
     buttons: &[DialogButton],
     stacked: bool,
-    chrome: Chrome,
+    (chrome, radius): (Chrome, CornerRadius),
 ) -> Option<usize> {
     let mut pressed = None;
     let (margin, gap) = match chrome {
@@ -548,7 +560,19 @@ fn footer(
         Chrome::Alert { .. } => (ALERT_FOOTER_MARGIN, ALERT_BUTTON_GAP),
         Chrome::Touch => (TOUCH_FOOTER_MARGIN, TOUCH_FOOTER_BUTTON_GAP),
     };
-    Frame::new().inner_margin(margin).show(ui, |ui| {
+    let band = match chrome {
+        Chrome::Alert { .. } => Frame::new(),
+        Chrome::Pointer | Chrome::Touch => {
+            Frame::new()
+                .fill(colors(ui).panel)
+                .corner_radius(CornerRadius {
+                    nw: 0,
+                    ne: 0,
+                    ..radius
+                })
+        }
+    };
+    band.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let mut add = |ui: &mut Ui, index: usize, b: &DialogButton| {
             let widget = if b.primary {
