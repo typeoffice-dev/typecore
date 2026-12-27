@@ -53,6 +53,7 @@ pub struct StatusSegment<'a> {
     state: StatusState,
     enabled: bool,
     clickable: bool,
+    warns: bool,
     reason: Option<ScreenText>,
 }
 
@@ -68,6 +69,7 @@ impl<'a> StatusSegment<'a> {
             state: StatusState::Plain,
             enabled: true,
             clickable: false,
+            warns: false,
             reason: None,
         }
     }
@@ -116,6 +118,13 @@ impl<'a> StatusSegment<'a> {
         self
     }
 
+    /// Draws it in the warning colours: a count of what the page may show otherwise elsewhere.
+    #[must_use]
+    pub fn warns(mut self) -> Self {
+        self.warns = true;
+        self
+    }
+
     /// Whether it can be pressed; a disabled segment draws faint.
     #[must_use]
     pub fn enabled(mut self, enabled: bool) -> Self {
@@ -137,8 +146,13 @@ impl Widget for StatusSegment<'_> {
         let color = match (self.enabled, self.state) {
             (false, _) => colors(ui).ink_3,
             (true, StatusState::Accent) => colors(ui).accent,
+            (true, _) if self.warns => colors(ui).message_warning.text,
             (true, StatusState::On) => colors(ui).on_ink,
             (true, _) => colors(ui).ink_2,
+        };
+        let icon_color = match self.enabled && self.warns {
+            true => colors(ui).message_warning.icon,
+            false => color,
         };
         let icon_side = self.icon.map_or(0.0, |_| f32::from(IconSize::S15.points()));
         // A segment wider than the room left in its row ends in an ellipsis, its whole text the
@@ -197,7 +211,7 @@ impl Widget for StatusSegment<'_> {
             if let Some(icon) = self.icon {
                 let at = pos2(x, rect.center().y - icon_side / 2.0);
                 self.look
-                    .paint_icon(ui, icon, IconSize::S15, at, color, self.enabled);
+                    .paint_icon(ui, icon, IconSize::S15, at, icon_color, self.enabled);
                 x += icon_side + GAP;
             }
             if let Some(galley) = galley {

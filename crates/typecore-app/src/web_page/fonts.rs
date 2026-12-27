@@ -21,7 +21,7 @@ use wasm_bindgen::prelude::JsValue;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::Cache;
 
-use crate::font_fetch::{FetchFailure, FontFetchRequest, FontPlace, base_resolved};
+use crate::font_fetch::{FetchFailure, FontDownloads, FontFetchRequest, FontPlace, base_resolved};
 use crate::font_store::{FontStore, readable_fonts};
 use crate::fonts_ui::FontsUiCore;
 use crate::fonts_ui::place_message;
@@ -58,6 +58,73 @@ struct Inbox {
     /// The names of the browser's cache that keeps the font groups the user confirmed: its own,
     /// then the names earlier versions of the product kept them under, newest first.
     kept: &'static [&'static str],
+}
+
+/// What a page's app does with the fonts the page fetches. Every app over [`AppHooks`] is one; an
+/// app with hosts of its own says it itself.
+pub trait FontsHost {
+    /// The app's fetches of the groups the user confirms, which the page carries out.
+    fn downloads(&mut self) -> &mut FontDownloads<&'static str>;
+
+    /// Whether the user asked to fetch again what could not be fetched, once.
+    fn take_fonts_retry(&mut self) -> bool;
+
+    /// Says that the app's own faces could not be read or fetched.
+    fn fonts_failed(&mut self, why: Message);
+
+    /// Makes the UI fonts of `ctx` from `fonts`, when they were made for another UI language or
+    /// `arrived` (faces arrived since they were made).
+    fn make_ui_fonts(&mut self, ctx: &Context, fonts: &Arc<AppFonts>, arrived: bool);
+
+    /// Whether a document is open, which is built again with the faces that arrive.
+    fn has_document(&self) -> bool;
+
+    /// Faces of the app set arrived: the document is built again.
+    fn faces_arrived(&mut self);
+
+    /// The faces the page's host serves changed for `families`, or for every family.
+    fn host_faces_changed(&mut self, families: Option<BTreeSet<String>>);
+
+    /// The fetch of `group` ended.
+    fn group_ended(&mut self, group: &str, end: Result<(), FetchFailure>);
+}
+
+impl<H: AppHooks> FontsHost for H {
+    fn downloads(&mut self) -> &mut FontDownloads<&'static str> {
+        self.app_mut().font_downloads_mut()
+    }
+
+    fn take_fonts_retry(&mut self) -> bool {
+        self.app_mut().take_fonts_retry()
+    }
+
+    fn fonts_failed(&mut self, why: Message) {
+        self.app_mut().fonts_failed(why);
+    }
+
+    fn make_ui_fonts(&mut self, ctx: &Context, fonts: &Arc<AppFonts>, arrived: bool) {
+        let language = self.app().language();
+        let made_for = self.app().look().fonts().map(|(l, _)| l);
+        if arrived || made_for != Some(language) {
+            self.app_mut().look_mut().set_fonts(ctx, fonts, language);
+        }
+    }
+
+    fn has_document(&self) -> bool {
+        self.app().session().is_some()
+    }
+
+    fn faces_arrived(&mut self) {
+        self.fonts_arrived();
+    }
+
+    fn host_faces_changed(&mut self, families: Option<BTreeSet<String>>) {
+        self.hosted_faces_changed(families);
+    }
+
+    fn group_ended(&mut self, group: &str, end: Result<(), FetchFailure>) {
+        self.font_group_ended(group, end);
+    }
 }
 
 /// The app font set of a page and the fetches that fill it.
@@ -255,7 +322,7 @@ impl Fonts {
     /// out only the pages that measured a family the new index answers otherwise, and the
     /// pages drawn in such a family are drawn again; the files already supplied stay supplied.
     /// Nothing happens when the index is the one held.
-    pub fn set_hosted<H: AppHooks>(&mut self, app: &mut H, faces: Vec<HostedFace>) {
+    pub fn set_hosted<H: FontsHost>(&mut self, app: &mut H, faces: Vec<HostedFace>) {
         self.hosted_urls = faces.iter().map(|face| face.file().to_owned()).collect();
         let Some(fonts) = self.set() else {
             // The set has not arrived: its first build reads the index.
@@ -268,7 +335,7 @@ impl Fonts {
         }
         let families = before.changed_families(&fonts.installed_seen());
         self.built_at = fonts.generation();
-        app.hosted_faces_changed(families);
+        app.host_faces_changed(families);
     }
 
     /// The files fetched or being fetched: those of the app font set by their names, then the
@@ -286,19 +353,17 @@ impl Fonts {
 
     /// Hands the app what the fetches brought since the last frame, and starts the fetches
     /// the app and the builds ask for. Run once a frame, before the app's own `logic`.
-    pub fn pump<H: AppHooks>(&mut self, ctx: &Context, app: &mut H) {
+    pub fn pump<H: FontsHost>(&mut self, ctx: &Context, app: &mut H) {
         if !self.placed {
             self.placed = true;
-            app.app_mut()
-                .font_downloads_mut()
-                .set_web_place(self.place.clone());
+            app.downloads().set_web_place(self.place.clone());
         }
-        if app.app_mut().take_fonts_retry() {
+        if app.take_fonts_retry() {
             self.retry(ctx);
         }
         let mut inbox = self.inbox.borrow_mut();
         if let Some(failure) = inbox.failure.take() {
-            app.app_mut().fonts_failed(failure);
+            app.fonts_failed(failure);
         }
         if !inbox.unfetched.is_empty() {
             self.unfetched.extend(std::mem::take(&mut inbox.unfetched));
@@ -308,7 +373,7 @@ impl Fonts {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join(", ");
-            app.app_mut().fonts_failed(Message::new(
+            app.fonts_failed(Message::new(
                 APP_FONTS_UNFETCHED,
                 Args::new()
                     .text("files", files)
@@ -319,16 +384,13 @@ impl Fonts {
             // The UI fonts take the faces that arrived, until the ones they use have all. They
             // also follow the UI language the settings can change.
             let generation = fonts.generation();
-            let language = app.app().language();
-            let made_for = app.app().look().fonts().map(|(l, _)| l);
-            if self.ui_fonts_at != Some(generation) || made_for != Some(language) {
-                self.ui_fonts_at = Some(generation);
-                app.app_mut().look_mut().set_fonts(ctx, &fonts, language);
-            }
+            let arrived = self.ui_fonts_at != Some(generation);
+            self.ui_fonts_at = Some(generation);
+            app.make_ui_fonts(ctx, &fonts, arrived);
             // Coalesces the faces that arrived since the last build into one build.
-            if generation != self.built_at && app.app().session().is_some() {
+            if generation != self.built_at && app.has_document() {
                 self.built_at = generation;
-                app.fonts_arrived();
+                app.faces_arrived();
             }
             // The app's own faces are fetched as builds ask for them; a group the app does not
             // include waits for the user's confirmation (viewer.md 「글꼴」).
@@ -364,14 +426,12 @@ impl Fonts {
             }
         }
         if let Some((group, received)) = inbox.group_received.take() {
-            app.app_mut()
-                .font_downloads_mut()
-                .received_bytes(&group, received);
+            app.downloads().received_bytes(&group, received);
         }
         if let Some((group, end)) = inbox.group_ended.take() {
-            app.font_group_ended(&group, end);
+            app.group_ended(&group, end);
         }
-        if let Some(request) = app.app_mut().font_downloads_mut().take_request() {
+        if let Some(request) = app.downloads().take_request() {
             spawn_local(fetch_group(
                 Rc::clone(&self.base),
                 request,

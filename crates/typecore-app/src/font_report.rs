@@ -13,10 +13,11 @@
 //! Bound: one row per family and the face that drew it, one per family and the installed face
 //! that drew it, and one per font the document supplies.
 
-use typecore_doc::UnreadReason;
-use typecore_font::{InstalledFamily, SubstitutedFamily};
+use typecore_doc::{UnreadFace, UnreadReason};
+use typecore_font::{DocumentFontUse, InstalledFamily, OwnFamily, SubstitutedFamily};
 use typecore_l10n::{Args, Key, Localizer, ScreenText};
 use typecore_look::widgets::{ReportRow, ReportSection};
+use typecore_panels::FontTexts;
 
 use crate::keys::{
     APP_FONTS_INSTALLED_HINT, APP_FONTS_INSTALLED_TITLE, APP_FONTS_NOT_DRAWN,
@@ -35,6 +36,30 @@ pub struct UnreadFont {
     pub reason: UnreadReason,
 }
 
+impl UnreadFont {
+    /// The fonts of `faces` once each by name and reason, in the order first listed.
+    #[must_use]
+    pub fn of(faces: &[UnreadFace]) -> Vec<Self> {
+        let mut out: Vec<Self> = Vec::new();
+        for face in faces {
+            let font = Self {
+                name: face.typeface.clone().unwrap_or_else(|| face.source.clone()),
+                reason: face.reason,
+            };
+            if !out.contains(&font) {
+                out.push(font);
+            }
+        }
+        out
+    }
+
+    /// The sentence saying why it was not read.
+    #[must_use]
+    pub fn why(&self, texts: &FontTexts) -> Key {
+        reason_key(self.reason, texts)
+    }
+}
+
 /// What the status bar's fonts report shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FontReport {
@@ -44,11 +69,39 @@ pub struct FontReport {
     pub substituted: Vec<SubstitutedFamily>,
     /// The families drawn in a face installed on the machine, by family, then by the face.
     pub installed: Vec<InstalledFamily>,
+    /// The families drawn in a face of their own, the document's or the app set's, by family.
+    pub own: Vec<OwnFamily>,
     /// The fonts not read, once each by name and reason, in the order the build lists them.
     pub unread: Vec<UnreadFont>,
 }
 
 impl FontReport {
+    /// Folds the report again when `seen` (the document's address and the cache's change count)
+    /// is not what it was folded from: `used` answers what the pages were drawn in and `unread`
+    /// the faces the build could not read. With nothing shown (`None`) it is empty.
+    pub fn refresh<'f>(
+        &mut self,
+        seen: Option<(usize, u64)>,
+        used: impl FnOnce() -> DocumentFontUse,
+        unread: impl FnOnce() -> &'f [UnreadFace],
+    ) {
+        if self.seen == seen {
+            return;
+        }
+        if seen.is_none() {
+            *self = FontReport::default();
+            return;
+        }
+        let used = used();
+        *self = FontReport {
+            seen,
+            substituted: used.substituted,
+            installed: used.installed,
+            own: used.own,
+            unread: UnreadFont::of(unread()),
+        };
+    }
+
     /// The number 「글꼴 대체 n」 shows: each family drawn in another face, and each font not
     /// read whose name is not among those families, once.
     #[must_use]
@@ -118,7 +171,7 @@ impl FontReport {
                 .unread
                 .iter()
                 .map(|font| {
-                    let reason = l10n.text(reason_key(font.reason, texts));
+                    let reason = l10n.text(font.why(texts.fonts));
                     ReportRow {
                         name: font.name.clone(),
                         label: l10n.text_with(
@@ -224,13 +277,13 @@ fn page_list(pages: &[usize]) -> String {
 }
 
 /// The sentence saying why a font was not read.
-fn reason_key(reason: UnreadReason, texts: &AppTexts) -> Key {
+fn reason_key(reason: UnreadReason, texts: &FontTexts) -> Key {
     match reason {
-        UnreadReason::Missing => texts.fonts_unread_missing,
+        UnreadReason::Missing => texts.unread_missing,
         UnreadReason::Compressed => APP_FONTS_UNREAD_COMPRESSED,
         UnreadReason::Malformed => APP_FONTS_UNREAD_MALFORMED,
         UnreadReason::NotAFont => APP_FONTS_UNREAD_NOT_A_FONT,
-        UnreadReason::NotEnabled => texts.fonts_unread_not_enabled,
+        UnreadReason::NotEnabled => texts.unread_not_enabled,
         UnreadReason::Bare => APP_FONTS_UNREAD_BARE,
         UnreadReason::TooLarge => APP_FONTS_UNREAD_TOO_LARGE,
     }

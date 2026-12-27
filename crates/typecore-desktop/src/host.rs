@@ -49,7 +49,7 @@ use typecore_app::windows::WindowRequest;
 use typecore_app::windows::{OpenIn, OpenWindow, next_window, open_in};
 use typecore_apphost::recent::RecentEntry;
 use typecore_commands::Command;
-use typecore_font::{AppFonts, InstalledFonts};
+use typecore_font::AppFonts;
 use typecore_l10n::Key;
 use typecore_l10n::Language;
 #[cfg(target_os = "macos")]
@@ -57,7 +57,7 @@ use typecore_l10n::Message;
 
 use crate::colour;
 use crate::dialogs::{Answered, FileDialogs, Rfd, take_ask};
-use crate::fonts::{FontWatch, desktop_fonts};
+use crate::fonts::DesktopFonts;
 #[cfg(target_os = "macos")]
 use crate::menu::{ListedWindow, MenuBar, MenuChoice};
 use crate::motion::SystemMotion;
@@ -280,12 +280,9 @@ pub struct Host<P: DesktopProduct> {
     front: ViewportId,
     /// The number the next window's viewport is named after.
     next: u64,
-    fonts: Option<Arc<AppFonts>>,
-    /// The store of the app font set every window reads and fetches groups into, which the set
-    /// is read from again when the installed-fonts setting changes.
-    font_store: Option<FontStore>,
+    /// The app font set every window draws with, over the store they fetch groups into.
+    fonts: DesktopFonts,
     images: Arc<P::Images>,
-    font_watch: Option<FontWatch>,
     motion: SystemMotion,
     dialogs: FileDialogs<Rfd, ViewportId>,
     /// How many times the window of the next dialog was asked to come forward.
@@ -324,10 +321,7 @@ impl<P: DesktopProduct> Host<P> {
         let menu = (seams.menu)(ctx, &mut first);
         #[cfg(not(target_os = "macos"))]
         (seams.menu)(ctx, &mut first);
-        let font_watch = fonts
-            .as_ref()
-            .and_then(|set| set.installed())
-            .and_then(|installed| FontWatch::new(installed));
+        let fonts = DesktopFonts::over(fonts, font_store, seams.installed_only);
         let title = first.window_title().as_str().to_owned();
         let builder = (seams.viewport)(&title, &places);
         Host {
@@ -347,9 +341,7 @@ impl<P: DesktopProduct> Host<P> {
             front: ViewportId::ROOT,
             next: 1,
             fonts,
-            font_store,
             images,
-            font_watch,
             motion: SystemMotion::new(),
             dialogs: FileDialogs::new(seams.dialogs),
             dialog_waits: 0,
@@ -361,7 +353,7 @@ impl<P: DesktopProduct> Host<P> {
 
     /// An app for a new window: the first window's setup, sharing the app's fonts and pictures.
     fn new_app(&self) -> P::App {
-        let mut app = (self.seams.app)(self.fonts.clone(), self.font_store.clone());
+        let mut app = (self.seams.app)(self.fonts.set().cloned(), self.fonts.store().cloned());
         P::share_images(&mut app, Arc::clone(&self.images));
         app.app_mut().answer_windows();
         app
@@ -514,7 +506,7 @@ impl<P: DesktopProduct> Host<P> {
         let window = &mut self.windows[at];
         // The UI fonts follow the UI language: made again only when it changed.
         let language = window.app.app().language();
-        if let Some(app) = &self.fonts
+        if let Some(app) = self.fonts.set()
             && window.app.app().look().fonts().map(|(l, _)| l) != Some(language)
         {
             window
@@ -851,26 +843,14 @@ impl<P: DesktopProduct> Host<P> {
     /// document again, and the installed fonts are watched only while they are read.
     fn follow_font_setting(&mut self, ctx: &Context, at: usize) {
         let wanted = P::installed_fonts_wanted(&self.windows[at].app);
-        let reads = self
-            .fonts
-            .as_ref()
-            .is_some_and(|set| set.installed().is_some());
-        if wanted == reads || self.fonts.is_none() {
+        let Some(message) = self.fonts.follow_setting(wanted) else {
             return;
-        }
-        let installed = wanted.then(InstalledFonts::system);
-        let (fonts, message) = desktop_fonts(
-            self.font_store.clone(),
-            installed,
-            self.seams.installed_only,
-        );
-        self.font_watch = fonts
-            .as_ref()
-            .and_then(|set| set.installed())
-            .and_then(|installed| FontWatch::new(installed));
-        self.fonts = fonts;
+        };
         for window in &mut self.windows {
-            window.app.app_mut().set_app_fonts(self.fonts.clone());
+            window
+                .app
+                .app_mut()
+                .set_app_fonts(self.fonts.set().cloned());
             window.app.reopen();
             if let Some(message) = &message {
                 window.app.app_mut().notify(message.clone());
@@ -883,13 +863,7 @@ impl<P: DesktopProduct> Host<P> {
     /// changed, every window builds its document again; only the parts whose families the
     /// change touched are laid out again.
     fn follow_fonts(&mut self, ctx: &Context) {
-        if self.font_watch.as_ref().is_some_and(FontWatch::take)
-            && self
-                .fonts
-                .as_ref()
-                .and_then(|set| set.installed())
-                .is_some_and(|installed| installed.refresh())
-        {
+        if self.fonts.installed_changed() {
             for window in &mut self.windows {
                 P::installed_fonts_changed(&mut window.app);
                 ctx.request_repaint_of(window.id);

@@ -29,5 +29,5 @@ mod l10n {
     include!(concat!(env!("OUT_DIR"), "/l10n.rs"));
 }
 
-pub use env::{FontWaits, PanelEnv};
+pub use env::{FontTexts, FontWaits, PanelEnv};
 pub use l10n::{RESOURCES, keys};

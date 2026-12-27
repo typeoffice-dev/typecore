@@ -44,6 +44,8 @@ use crate::settings::SettingsCore;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::settings::{PdfFolder, Startup};
 use crate::settings_fonts::FontIntent;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::settings_fonts::installed_fonts_row;
 use crate::shell::ShellCore;
 use typecore_apphost::appearance::Appearance;
 use typecore_commands::Command as SharedCommand;
@@ -143,25 +145,15 @@ pub trait SettingsUiCore: AppHooks {
     /// 「글꼴」: whether the fonts installed on the machine are read (desktop; the browser reads
     /// none), then the font groups ([`crate::settings_fonts`]).
     fn font_rows(&self, ui: &mut Ui, intents: &mut Vec<Intent>) {
-        #[cfg(not(target_arch = "wasm32"))]
-        let texts = self.app().texts;
         ui.spacing_mut().item_spacing.y = 0.0;
         // The installed fonts row stands first in the section's one group (desktop).
         let mut installed: Option<bool> = None;
         let first = |ui: &mut Ui| {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let mut on = self.app_settings().installed_fonts();
-                SettingRow::new(self.app().l10n.text(texts.settings_installed_fonts))
-                    .description(
-                        self.app()
-                            .l10n
-                            .text(texts.settings_installed_fonts_description),
-                    )
-                    .checkbox(ui, &self.app().look, &mut on);
-                if on != self.app_settings().installed_fonts() {
-                    installed = Some(on);
-                }
+                let app = self.app();
+                let names = (&app.look, &app.l10n, app.texts.fonts);
+                installed = installed_fonts_row(ui, names, self.app_settings().installed_fonts());
             }
             #[cfg(target_arch = "wasm32")]
             let _ = (ui, &mut installed);

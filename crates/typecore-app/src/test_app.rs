@@ -49,6 +49,7 @@ use crate::settings_ui::Intent;
 use crate::shell::TitleView;
 use crate::texts::AppTexts;
 use crate::{App, AppProduct};
+use typecore_panels::FontTexts;
 
 /// The kind of the tests' documents: files named `*.doc`.
 pub const DOC_KIND: RecentKind = RecentKind {
@@ -76,15 +77,32 @@ const IDENTITY: AppIdentity = AppIdentity {
     window_document: "test-window.json",
 };
 
+/// The tests' product's sentences about the font groups: one key for every one.
+static FONT_TEXTS: FontTexts = FontTexts {
+    download_message: APP_SETTINGS_BACK,
+    confirm_message: APP_SETTINGS_BACK,
+    confirm_hint: APP_SETTINGS_BACK,
+    missing_title: APP_SETTINGS_BACK,
+    missing_title_hint: APP_SETTINGS_BACK,
+    downloading_title: APP_SETTINGS_BACK,
+    downloading_title_hint: APP_SETTINGS_BACK,
+    fetch_all: APP_SETTINGS_BACK,
+    fetch_all_description: APP_SETTINGS_BACK,
+    installed_fonts: APP_SETTINGS_BACK,
+    installed_fonts_description: APP_SETTINGS_BACK,
+    unread_missing: APP_SETTINGS_BACK,
+    unread_not_enabled: APP_SETTINGS_BACK,
+};
+
 /// The tests' product's sentences: one key for every one.
 static TEXTS: AppTexts = AppTexts {
+    fonts: &FONT_TEXTS,
     dark_mode_off_description: APP_SETTINGS_BACK,
     open_dialog_filter: APP_SETTINGS_BACK,
     about_license: APP_SETTINGS_BACK,
     editor_open_failed: APP_SETTINGS_BACK,
     external_folder_missing_message: APP_SETTINGS_BACK,
     external_file_missing_message: APP_SETTINGS_BACK,
-    fonts_download_message: APP_SETTINGS_BACK,
     making_laying_out: APP_SETTINGS_BACK,
     making_running: APP_SETTINGS_BACK,
     making_pages: APP_SETTINGS_BACK,
@@ -95,7 +113,6 @@ static TEXTS: AppTexts = AppTexts {
     settings_a11y_announce: APP_SETTINGS_BACK,
     settings_a11y_announce_description: APP_SETTINGS_BACK,
     settings_a11y_motion_description: APP_SETTINGS_BACK,
-    settings_installed_fonts_description: APP_SETTINGS_BACK,
     settings_language_description: APP_SETTINGS_BACK,
     settings_pdf_folder_beside: APP_SETTINGS_BACK,
     settings_recent_count: APP_SETTINGS_BACK,
@@ -114,7 +131,6 @@ static TEXTS: AppTexts = AppTexts {
     web_no_document_title_hint: APP_SETTINGS_BACK,
     web_phone_hint: APP_SETTINGS_BACK,
     web_slow_origin: APP_SETTINGS_BACK,
-    settings_fetch_all_description: APP_SETTINGS_BACK,
     window_title: APP_SETTINGS_BACK,
     open_not_found: APP_SETTINGS_BACK,
     open_not_found_listed: APP_SETTINGS_BACK,
@@ -129,22 +145,12 @@ static TEXTS: AppTexts = AppTexts {
     pdf_cause_link: APP_SETTINGS_BACK,
     pdf_cause_face: APP_SETTINGS_BACK,
     pdf_installed: APP_SETTINGS_BACK,
-    fonts_confirm_message: APP_SETTINGS_BACK,
-    fonts_downloading_title_hint: APP_SETTINGS_BACK,
-    fonts_missing_title: APP_SETTINGS_BACK,
     fonts_pages: APP_SETTINGS_BACK,
     fonts_substituted_hint: APP_SETTINGS_BACK,
     fonts_substituted_title: APP_SETTINGS_BACK,
-    fonts_unread_missing: APP_SETTINGS_BACK,
-    fonts_unread_not_enabled: APP_SETTINGS_BACK,
     fonts_unread_title: APP_SETTINGS_BACK,
     fonts_installed_row: APP_SETTINGS_BACK,
-    fonts_confirm_hint: APP_SETTINGS_BACK,
-    fonts_downloading_title: APP_SETTINGS_BACK,
-    fonts_missing_title_hint: APP_SETTINGS_BACK,
     web_fonts_failed_title_hint: APP_SETTINGS_BACK,
-    settings_fetch_all: APP_SETTINGS_BACK,
-    settings_installed_fonts: APP_SETTINGS_BACK,
     settings_a11y_motion: APP_SETTINGS_BACK,
     settings_language: APP_SETTINGS_BACK,
 };

@@ -123,6 +123,93 @@ impl FontWatch {
     }
 }
 
+/// The fonts an app on the desktop runs with: its set, the store the set reads, and the watch over
+/// the installed fonts while 「컴퓨터에 설치된 글꼴 사용」 is on.
+pub struct DesktopFonts {
+    store: Option<FontStore>,
+    set: Option<Arc<AppFonts>>,
+    /// Whether the set was read with the installed fonts; `None` while no set was handed over
+    /// and the setting was not asked yet.
+    reads_installed: Option<bool>,
+    watch: Option<FontWatch>,
+    /// The message the app shows when the set reads none of its own faces.
+    installed_only: Key,
+}
+
+impl DesktopFonts {
+    /// The fonts over `store`, with the installed fonts when `wanted`, and the message the app
+    /// shows about them ([`desktop_fonts`]).
+    pub fn read(
+        store: Option<FontStore>,
+        wanted: bool,
+        installed_only: Key,
+    ) -> (Self, Option<Message>) {
+        let mut fonts = Self::over(None, store, installed_only);
+        let message = fonts.read_again(wanted);
+        (fonts, message)
+    }
+
+    /// The fonts of the set `set`, read over `store` already.
+    pub fn over(set: Option<Arc<AppFonts>>, store: Option<FontStore>, installed_only: Key) -> Self {
+        let mut fonts = Self {
+            store,
+            set: None,
+            reads_installed: None,
+            watch: None,
+            installed_only,
+        };
+        fonts.take_set(set);
+        fonts
+    }
+
+    fn take_set(&mut self, set: Option<Arc<AppFonts>>) {
+        let installed = set.as_ref().and_then(|set| set.installed());
+        self.reads_installed = set.is_some().then_some(installed.is_some());
+        self.watch = installed.and_then(|installed| FontWatch::new(installed));
+        self.set = set;
+    }
+
+    fn read_again(&mut self, wanted: bool) -> Option<Message> {
+        let installed = wanted.then(InstalledFonts::system);
+        let (set, message) = desktop_fonts(self.store.clone(), installed, self.installed_only);
+        self.take_set(set);
+        self.reads_installed = Some(wanted);
+        message
+    }
+
+    /// The set.
+    #[must_use]
+    pub fn set(&self) -> Option<&Arc<AppFonts>> {
+        self.set.as_ref()
+    }
+
+    /// The store the set reads and the app fetches groups into.
+    #[must_use]
+    pub fn store(&self) -> Option<&FontStore> {
+        self.store.as_ref()
+    }
+
+    /// Reads the set again with the installed fonts, or without them, when `wanted` is not how
+    /// it was read, and answers the message the app shows about it; `None` when nothing is read
+    /// again. The installed fonts are watched only while they are read.
+    pub fn follow_setting(&mut self, wanted: bool) -> Option<Option<Message>> {
+        let reads = *self.reads_installed.get_or_insert(wanted);
+        (wanted != reads).then(|| self.read_again(wanted))
+    }
+
+    /// Whether a font was installed or removed since the last call: the folders' listing is read
+    /// again when the watch saw a change in them.
+    #[must_use]
+    pub fn installed_changed(&self) -> bool {
+        self.watch.as_ref().is_some_and(FontWatch::take)
+            && self
+                .set
+                .as_ref()
+                .and_then(|set| set.installed())
+                .is_some_and(|installed| installed.refresh())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -251,6 +338,26 @@ mod tests {
         let set = set.expect("the app font set reads");
         assert!(message.is_none(), "{message:?}");
         assert!(set.installed().is_none());
+    }
+
+    /// The setting turned off and on again reads the set again each time, and a setting that
+    /// stands reads nothing.
+    #[test]
+    fn the_set_is_read_again_only_when_the_setting_changes() {
+        let (mut fonts, message) =
+            DesktopFonts::read(store(Some(app_font_set())), false, INSTALLED_ONLY);
+        assert!(message.is_none(), "{message:?}");
+        let first = Arc::clone(fonts.set().expect("the app font set reads"));
+        assert!(first.installed().is_none());
+        assert_eq!(fonts.follow_setting(false), None);
+        assert!(Arc::ptr_eq(fonts.set().expect("the set"), &first));
+        assert!(!fonts.installed_changed(), "nothing is watched");
+
+        assert_eq!(fonts.follow_setting(true), Some(None));
+        assert!(fonts.set().is_some_and(|set| set.installed().is_some()));
+        assert_eq!(fonts.follow_setting(true), None);
+        assert_eq!(fonts.follow_setting(false), Some(None));
+        assert!(fonts.set().is_some_and(|set| set.installed().is_none()));
     }
 
     #[test]

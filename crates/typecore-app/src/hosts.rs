@@ -14,7 +14,6 @@
 use egui::{Context, Ui};
 #[cfg(not(target_arch = "wasm32"))]
 use typecore_l10n::{Args, Message};
-use typecore_look::Icon;
 use typecore_look::Look;
 use typecore_look::widgets::{Bar, BarOutcome, DialogHost, MessageHost, MessageKind, PopoverHost};
 use typecore_panels::unlocking::PasswordForm;
@@ -33,7 +32,7 @@ use crate::download::DownloadForm;
 use crate::export::Form;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::export_ui::ExportBarAction;
-use crate::fonts_ui::FontBar;
+use crate::fonts_ui::FontAsk;
 use crate::fonts_ui::FontsUiCore;
 use crate::hooks::AppHooks;
 use crate::keys;
@@ -345,28 +344,14 @@ pub trait HostsCore: AppHooks {
                     .closable(),
             ));
         }
-        match self.font_bar() {
-            Some(FontBar::Confirm(message)) => bars.push((
-                Source::Groups,
-                Bar::new(MessageKind::Info, message)
-                    .icon(Icon::TextFont)
-                    .primary_action(keys::APP_FONTS_DOWNLOAD, BarCommand::FetchGroups)
-                    .action(keys::APP_FONTS_LATER, BarCommand::LaterGroups),
-            )),
-            Some(FontBar::Fetching(message, share)) => bars.push((
-                Source::Groups,
-                Bar::new(MessageKind::Info, message)
-                    .icon(Icon::ArrowDownload)
-                    .progress(share)
-                    .action(keys::APP_FONTS_CANCEL, BarCommand::CancelGroups),
-            )),
-            Some(FontBar::Failed(message)) => bars.push((
-                Source::Groups,
-                Bar::new(MessageKind::Error, message)
-                    .action(keys::APP_FONTS_RETRY, BarCommand::RetryGroups)
-                    .closable(),
-            )),
-            None => {}
+        if let Some(bar) = self.font_bar() {
+            let bar = bar.bar(|ask| match ask {
+                FontAsk::Fetch => BarCommand::FetchGroups,
+                FontAsk::Later => BarCommand::LaterGroups,
+                FontAsk::Cancel => BarCommand::CancelGroups,
+                FontAsk::Retry => BarCommand::RetryGroups,
+            });
+            bars.push((Source::Groups, bar));
         }
         if self.app().slow_origin {
             bars.push((

@@ -14,9 +14,10 @@ use std::sync::Arc;
 use egui::{Context, Rect, Response, Ui};
 use typecore_canvas::CanvasError;
 use typecore_font::WaitingGroup;
-use typecore_l10n::{Args, Key, Localizer, Message};
+use typecore_l10n::{Args, Key, Localizer, Message, ScreenText};
 use typecore_look::widgets::{
-    DialogButton, DialogKind, DialogOutcome, DialogSpec, Label, StatusSegment, StatusState, Tone,
+    Bar, DialogButton, DialogKind, DialogOutcome, DialogSpec, Label, MessageKind, StatusSegment,
+    StatusState, Tone,
 };
 use typecore_look::{Icon, Look};
 use typecore_panels::keys::PANELS_REASON_SLIDE_WAITING;
@@ -37,6 +38,7 @@ use typecore_apphost::fetch::Transport;
 use typecore_commands::Command as SharedCommand;
 use typecore_commands::CoreCommand;
 use typecore_look::widgets::FailedPage;
+use typecore_panels::FontTexts;
 
 /// The answer to the question before a show, a PDF export or a print that waits for font groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +57,39 @@ pub enum FontBar {
     Fetching(Message, f32),
     /// A group could not be fetched: 「다시 시도」.
     Failed(Message),
+}
+
+/// What a button of the font groups' bar asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontAsk {
+    /// 「받기」: fetch every group the pages wait for.
+    Fetch,
+    /// 「나중에」: ask no more until the status bar's count is pressed.
+    Later,
+    /// 「취소」 of the group being fetched.
+    Cancel,
+    /// 「다시 시도」 of the group that could not be fetched.
+    Retry,
+}
+
+impl FontBar {
+    /// The message bar that says it, each button meaning what `means` makes of its ask.
+    #[must_use]
+    pub fn bar<A>(self, means: impl Fn(FontAsk) -> A) -> Bar<A> {
+        match self {
+            FontBar::Confirm(message) => Bar::new(MessageKind::Info, message)
+                .icon(Icon::TextFont)
+                .primary_action(keys::APP_FONTS_DOWNLOAD, means(FontAsk::Fetch))
+                .action(keys::APP_FONTS_LATER, means(FontAsk::Later)),
+            FontBar::Fetching(message, share) => Bar::new(MessageKind::Info, message)
+                .icon(Icon::ArrowDownload)
+                .progress(share)
+                .action(keys::APP_FONTS_CANCEL, means(FontAsk::Cancel)),
+            FontBar::Failed(message) => Bar::new(MessageKind::Error, message)
+                .action(keys::APP_FONTS_RETRY, means(FontAsk::Retry))
+                .closable(),
+        }
+    }
 }
 
 /// A megabyte as the screens count it.
@@ -219,16 +254,6 @@ impl App {
         &mut self.font_downloads
     }
 
-    /// Where the group `id` is downloaded from: what the lock, the mirror or the page names.
-    fn group_place(&self, id: &str) -> FontPlace {
-        group_place(&self.font_downloads, id)
-    }
-
-    /// The size of the group `id`, from the lock.
-    fn group_bytes(&self, id: &str) -> u64 {
-        group_bytes(&self.font_downloads, id)
-    }
-
     /// Whether `error` is a page waiting for groups the user is asked to fetch: one of them
     /// is missing and none is being fetched.
     pub fn asks_for_fonts(&self, error: Option<&CanvasError>) -> bool {
@@ -299,7 +324,7 @@ pub(crate) fn fonts_body(
         let args = group_args(&group.group, group.bytes, place_summary(place))
             .text("pages", page_numbers(&group.pages))
             .number("count", group.pages.len() as f64);
-        ui.add(Label::new(l10n.text_with(texts.fonts_confirm_message, &args)).wrap());
+        ui.add(Label::new(l10n.text_with(texts.fonts.confirm_message, &args)).wrap());
         let addresses = Args::new().text("addresses", place.bases().join("\n"));
         ui.add(
             Label::new(l10n.text_with(keys::APP_FONTS_CONFIRM_ADDRESSES, &addresses))
@@ -311,7 +336,7 @@ pub(crate) fn fonts_body(
     pages.sort_unstable();
     pages.dedup();
     let hint = l10n.text_with(
-        texts.fonts_confirm_hint,
+        texts.fonts.confirm_hint,
         &Args::new().number("count", pages.len() as f64),
     );
     ui.add(Label::new(hint).tone(Tone::Secondary).wrap());
@@ -340,7 +365,7 @@ pub fn asks_for_fonts(
 /// response and whether 「받기」 was pressed.
 pub fn waiting_card(
     ui: &mut Ui,
-    (look, l10n, texts): (&Look, &Localizer, &AppTexts),
+    (look, l10n, texts): (&Look, &Localizer, &FontTexts),
     (downloads, problem): (&FontDownloads<&'static str>, Option<&Message>),
     (rect, index, groups): (Rect, usize, &[String]),
     offer: bool,
@@ -355,14 +380,14 @@ pub fn waiting_card(
         match problem {
             Some(_) if missing.is_empty() => FailedPage::new(
                 look,
-                l10n.text_with(texts.fonts_missing_title, &number),
+                l10n.text_with(texts.missing_title, &number),
                 l10n.text(PANELS_REASON_SLIDE_WAITING),
                 rect,
             ),
             _ => FailedPage::new(
                 look,
-                l10n.text(texts.fonts_downloading_title),
-                l10n.text_with(texts.fonts_downloading_title_hint, &number),
+                l10n.text(texts.downloading_title),
+                l10n.text_with(texts.downloading_title_hint, &number),
                 rect,
             ),
         }
@@ -377,8 +402,8 @@ pub fn waiting_card(
         .number("number", (index + 1) as f64);
         let card = FailedPage::new(
             look,
-            l10n.text_with(texts.fonts_missing_title, &number),
-            l10n.text_with(texts.fonts_missing_title_hint, &args),
+            l10n.text_with(texts.missing_title, &number),
+            l10n.text_with(texts.missing_title_hint, &args),
             rect,
         )
         .icon(Icon::TextFont);
@@ -405,6 +430,133 @@ fn group_bytes(downloads: &FontDownloads<&'static str>, id: &str) -> u64 {
         .map_or(0, |g| g.bytes)
 }
 
+/// The groups `downloads` fetches on confirmation and does not hold that pages wait for, each
+/// with its pages (ascending) and its size, in the order the lock lists the groups;
+/// `waited_for` names every page that waits and the groups it waits for.
+#[must_use]
+pub fn missing_fonts(
+    downloads: &FontDownloads<&'static str>,
+    waited_for: impl FnOnce(&mut dyn FnMut(usize, &[String])),
+) -> Vec<WaitingGroup> {
+    let Some(store) = downloads.store() else {
+        return Vec::new();
+    };
+    let mut missing: Vec<WaitingGroup> = store
+        .groups()
+        .iter()
+        .filter(|g| downloads.missing(&g.id))
+        .map(|g| WaitingGroup {
+            group: g.id.clone(),
+            bytes: g.bytes,
+            pages: Vec::new(),
+        })
+        .collect();
+    waited_for(&mut |index, groups| {
+        for row in missing.iter_mut().filter(|m| groups.contains(&m.group)) {
+            row.pages.push(index);
+        }
+    });
+    missing.retain_mut(|m| {
+        m.pages.sort_unstable();
+        m.pages.dedup();
+        !m.pages.is_empty()
+    });
+    missing
+}
+
+/// The bar the font groups call for, as `downloads` stand: the failure, the group being fetched,
+/// or, unless `asked` (a question open says the same), the confirmation while the first of
+/// `missing` was not fetched and 「나중에」 was not pressed.
+#[must_use]
+pub fn font_bar(
+    downloads: &FontDownloads<&'static str>,
+    texts: &FontTexts,
+    asked: bool,
+    missing: impl FnOnce() -> Vec<WaitingGroup>,
+) -> Option<FontBar> {
+    let place = |group: &str| place_message(&group_place(downloads, group));
+    if let Some((group, why)) = downloads.failure() {
+        let args = group_args(group, group_bytes(downloads, group), place(group))
+            .message("reason", fetch_reason(why));
+        return Some(FontBar::Failed(Message::new(
+            keys::APP_FONTS_FAILED_MESSAGE,
+            args,
+        )));
+    }
+    if let Some((group, received, total)) = downloads.progress() {
+        let args = group_args(group, total, place(group))
+            .number("received", megabytes(received))
+            .number("total", megabytes(total));
+        let share = match total {
+            0 => 0.0,
+            _ => (received as f64 / total as f64) as f32,
+        };
+        return Some(FontBar::Fetching(
+            Message::new(keys::APP_FONTS_DOWNLOADING_MESSAGE, args),
+            share,
+        ));
+    }
+    if downloads.later || downloads.busy() || asked {
+        return None;
+    }
+    let first = missing().into_iter().next()?;
+    let args = group_args(&first.group, first.bytes, place(&first.group))
+        .text("pages", page_numbers(&first.pages))
+        .number("count", first.pages.len() as f64);
+    Some(FontBar::Confirm(Message::new(texts.download_message, args)))
+}
+
+/// What the status bar says of the font groups.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FontsStatus {
+    /// 「글꼴 받는 중 n%」 while a group is fetched.
+    Fetching(ScreenText),
+    /// 「받지 않은 글꼴 n」 while pages need groups not fetched; a press brings the
+    /// confirmation bar back.
+    Missing(ScreenText),
+}
+
+impl FontsStatus {
+    /// What the bar says in `l10n` as `downloads` stand and `missing` counts the groups pages
+    /// wait for.
+    #[must_use]
+    pub fn of(
+        l10n: &Localizer,
+        downloads: &FontDownloads<&'static str>,
+        missing: impl FnOnce() -> usize,
+    ) -> Option<Self> {
+        if let Some((_, received, total)) = downloads.progress() {
+            let percent = match total {
+                0 => 0,
+                _ => (received.saturating_mul(100) / total).min(100),
+            };
+            return Some(Self::Fetching(l10n.text_with(
+                keys::APP_STATUS_FONTS_DOWNLOADING,
+                &Args::new().number("percent", percent as f64),
+            )));
+        }
+        let count = missing();
+        (count > 0).then(|| {
+            Self::Missing(l10n.text_with(
+                keys::APP_STATUS_FONTS_MISSING,
+                &Args::new().number("count", count as f64),
+            ))
+        })
+    }
+
+    /// The cell that says it, not yet pressable.
+    #[must_use]
+    pub fn cell<'a>(&self, look: &'a Look) -> StatusSegment<'a> {
+        match self {
+            Self::Fetching(text) => {
+                StatusSegment::indicator(look, Icon::ArrowDownload, text.clone())
+            }
+            Self::Missing(text) => StatusSegment::indicator(look, Icon::TextFont, text.clone())
+                .state(StatusState::Accent),
+        }
+    }
+}
+
 /// The app's code of this module, written over what the product hands it ([`AppHooks`]).
 pub trait FontsUiCore: AppHooks {
     /// The groups the pages asked for so far wait for that the app fetches on confirmation and
@@ -412,30 +564,9 @@ pub trait FontsUiCore: AppHooks {
     /// lists the groups.
     #[must_use]
     fn missing_fonts(&self) -> Vec<WaitingGroup> {
-        let Some(store) = self.app().font_downloads.store() else {
-            return Vec::new();
-        };
-        let mut missing: Vec<WaitingGroup> = store
-            .groups()
-            .iter()
-            .filter(|g| self.app().font_downloads.missing(&g.id))
-            .map(|g| WaitingGroup {
-                group: g.id.clone(),
-                bytes: g.bytes,
-                pages: Vec::new(),
-            })
-            .collect();
-        self.fonts_waited_for(&mut |index, groups| {
-            for row in missing.iter_mut().filter(|m| groups.contains(&m.group)) {
-                row.pages.push(index);
-            }
-        });
-        missing.retain_mut(|m| {
-            m.pages.sort_unstable();
-            m.pages.dedup();
-            !m.pages.is_empty()
-        });
-        missing
+        missing_fonts(&self.app().font_downloads, |each| {
+            self.fonts_waited_for(each)
+        })
     }
 
     /// Fetches every group the document needs and has not fetched (「받기」).
@@ -484,91 +615,35 @@ pub trait FontsUiCore: AppHooks {
     /// confirmation while a group the document needs was not fetched and 「나중에」 was not
     /// pressed.
     fn font_bar(&self) -> Option<FontBar> {
-        let texts = self.app().texts;
-        if let Some((group, why)) = self.app().font_downloads.failure() {
-            let bytes = self.app().group_bytes(group);
-            let args = group_args(group, bytes, place_message(&self.app().group_place(group)))
-                .message("reason", fetch_reason(why));
-            return Some(FontBar::Failed(Message::new(
-                keys::APP_FONTS_FAILED_MESSAGE,
-                args,
-            )));
-        }
-        if let Some((group, received, total)) = self.app().font_downloads.progress() {
-            let args = group_args(group, total, place_message(&self.app().group_place(group)))
-                .number("received", megabytes(received))
-                .number("total", megabytes(total));
-            let share = match total {
-                0 => 0.0,
-                _ => (received as f64 / total as f64) as f32,
-            };
-            return Some(FontBar::Fetching(
-                Message::new(keys::APP_FONTS_DOWNLOADING_MESSAGE, args),
-                share,
-            ));
-        }
         // The question before a show or a PDF says the same: the bar stands aside while it is open.
         let asked = matches!(
             self.app().hosts.dialogs.current(),
             Some(ViewerDialog::Fonts(_))
         );
-        if self.app().font_downloads.later || self.app().font_downloads.busy() || asked {
-            return None;
-        }
-        let first = self.missing_fonts().into_iter().next()?;
-        let args = group_args(
-            &first.group,
-            first.bytes,
-            place_message(&self.app().group_place(&first.group)),
+        font_bar(
+            &self.app().font_downloads,
+            self.app().texts.fonts,
+            asked,
+            || self.missing_fonts(),
         )
-        .text("pages", page_numbers(&first.pages))
-        .number("count", first.pages.len() as f64);
-        Some(FontBar::Confirm(Message::new(
-            texts.fonts_download_message,
-            args,
-        )))
     }
 
     /// 「글꼴 받는 중 n%」 while a group is fetched, else 「받지 않은 글꼴 n」 while the
     /// document needs groups not fetched; answers the latter's response, whose press brings
     /// the confirmation bar back.
     fn fonts_status(&self, ui: &mut Ui) -> Option<Response> {
-        if let Some((_, received, total)) = self.app().font_downloads.progress() {
-            let percent = match total {
-                0 => 0,
-                _ => (received.saturating_mul(100) / total).min(100),
-            };
-            let text = self.app().l10n.text_with(
-                keys::APP_STATUS_FONTS_DOWNLOADING,
-                &Args::new().number("percent", percent as f64),
-            );
-            ui.add(self.app().indicator(StatusSegment::indicator(
-                &self.app().look,
-                Icon::ArrowDownload,
-                text,
-            )));
-            return None;
+        let app = self.app();
+        let status = FontsStatus::of(&app.l10n, &app.font_downloads, || {
+            self.missing_fonts().len()
+        })?;
+        let cell = app.indicator(status.cell(&app.look));
+        match status {
+            FontsStatus::Fetching(_) => {
+                ui.add(cell);
+                None
+            }
+            FontsStatus::Missing(_) => Some(ui.add(cell.clickable(true))),
         }
-        let count = self.missing_fonts().len();
-        if count == 0 {
-            return None;
-        }
-        let text = self.app().l10n.text_with(
-            keys::APP_STATUS_FONTS_MISSING,
-            &Args::new().number("count", count as f64),
-        );
-        Some(
-            ui.add(
-                self.app()
-                    .indicator(StatusSegment::indicator(
-                        &self.app().look,
-                        Icon::TextFont,
-                        text,
-                    ))
-                    .clickable(true)
-                    .state(StatusState::Accent),
-            ),
-        )
     }
 
     /// The card in the place of page `index`, over `rect`, which failed waiting for
@@ -584,7 +659,7 @@ pub trait FontsUiCore: AppHooks {
         let app = self.app();
         let (response, pressed) = waiting_card(
             ui,
-            (&app.look, &app.l10n, app.texts),
+            (&app.look, &app.l10n, app.texts.fonts),
             (&app.font_downloads, app.fonts_problem.as_ref()),
             (rect, index, groups),
             offer,
@@ -621,7 +696,7 @@ pub trait FontsUiCore: AppHooks {
             .missing_fonts()
             .into_iter()
             .map(|w| {
-                let place = self.app().group_place(&w.group);
+                let place = group_place(&self.app().font_downloads, &w.group);
                 (w, place)
             })
             .collect();

@@ -2,10 +2,13 @@
 //! ([`AppTexts`]): the app's code names no product's key.
 
 use typecore_l10n::Key;
+use typecore_panels::FontTexts;
 
 /// The keys of every sentence the app's code shows, each the product's own.
 #[derive(Debug)]
 pub struct AppTexts {
+    /// The sentences about the font groups fetched on confirmation.
+    pub fonts: &'static FontTexts,
     /// The key of the app's about license text.
     pub about_license: Key,
     /// The key of the app's editor open failed text.
@@ -14,8 +17,6 @@ pub struct AppTexts {
     pub external_folder_missing_message: Key,
     /// The key of the app's external file missing message text.
     pub external_file_missing_message: Key,
-    /// The key of the app's fonts download message text.
-    pub fonts_download_message: Key,
     /// The key of the app's making laying out text.
     pub making_laying_out: Key,
     /// The key of the app's making running text.
@@ -36,8 +37,6 @@ pub struct AppTexts {
     pub settings_a11y_announce_description: Key,
     /// The key of the app's settings a11y motion description text.
     pub settings_a11y_motion_description: Key,
-    /// The key of the app's settings installed fonts description text.
-    pub settings_installed_fonts_description: Key,
     /// The key of the app's settings language description text.
     pub settings_language_description: Key,
     /// The key of the app's settings pdf folder beside text.
@@ -74,8 +73,6 @@ pub struct AppTexts {
     pub web_phone_hint: Key,
     /// The key of the app's web slow origin text.
     pub web_slow_origin: Key,
-    /// The key of the app's settings fetch all description text.
-    pub settings_fetch_all_description: Key,
     /// The key of the app's window title text.
     pub window_title: Key,
     /// The key of the app's open not found text.
@@ -104,38 +101,18 @@ pub struct AppTexts {
     pub pdf_cause_face: Key,
     /// The key of the app's pdf installed text.
     pub pdf_installed: Key,
-    /// The key of the app's fonts confirm message text.
-    pub fonts_confirm_message: Key,
-    /// The key of the app's fonts downloading title hint text.
-    pub fonts_downloading_title_hint: Key,
-    /// The key of the app's fonts missing title text.
-    pub fonts_missing_title: Key,
     /// The key of the app's fonts pages text.
     pub fonts_pages: Key,
     /// The key of the app's fonts substituted hint text.
     pub fonts_substituted_hint: Key,
     /// The key of the app's fonts substituted title text.
     pub fonts_substituted_title: Key,
-    /// The key of the app's fonts unread missing text.
-    pub fonts_unread_missing: Key,
-    /// The key of the app's fonts unread not enabled text.
-    pub fonts_unread_not_enabled: Key,
     /// The key of the app's fonts unread title text.
     pub fonts_unread_title: Key,
     /// The key of the app's fonts installed row text.
     pub fonts_installed_row: Key,
-    /// The key of the app's fonts confirm hint text.
-    pub fonts_confirm_hint: Key,
-    /// The key of the app's fonts downloading title text.
-    pub fonts_downloading_title: Key,
-    /// The key of the app's fonts missing title hint text.
-    pub fonts_missing_title_hint: Key,
     /// The key of the app's web fonts failed title hint text.
     pub web_fonts_failed_title_hint: Key,
-    /// The key of the app's settings fetch all text.
-    pub settings_fetch_all: Key,
-    /// The key of the app's settings installed fonts text.
-    pub settings_installed_fonts: Key,
     /// The key of the app's settings a11y motion text.
     pub settings_a11y_motion: Key,
     /// The key of the app's settings language text.
