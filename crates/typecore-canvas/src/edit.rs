@@ -10,10 +10,10 @@
 //!
 //! Two levels of element, as PowerPoint selects them: a press on a member of a group selects
 //! the group, and a press on a member of a group already selected (or holding a selected
-//! member) selects the member. Tab and ⇧Tab, ⌘A and a drag rectangle take the elements drawn
-//! on the page itself (an [`ElementBox`] whose `top` is its own key), in the order they are
-//! drawn, as PowerPoint's Tab walks its stacking order and its rectangle takes whole shapes. A
-//! Tab after a press on a member goes on from the group it is drawn in.
+//! member) selects the member. ⌘A and a drag rectangle take the elements drawn on the page
+//! itself (an [`ElementBox`] whose `top` is its own key), as PowerPoint's rectangle takes whole
+//! shapes. Tab and ⇧Tab walk the order the elements are drawn in, as PowerPoint's Tab walks its
+//! stacking order: a group, then its members at any depth, a group inside it passed over.
 //!
 //! Words are entered by a press on one of their drawn characters, or by Enter on the one
 //! element selected when it draws words, or by typing over it, which writes after its last
@@ -882,11 +882,12 @@ impl EditState {
     /// layout item selected alone trades places with its neighbour along the flow instead,
     /// [`crate::PageLayout::step`]), ⇧ and an arrow key size the selected elements a step about
     /// their centres ([`SCALE_STEP`]), ⌥← and ⌥→ turn them 15 degrees each about its own centre,
-    /// Tab and ⇧Tab select the next and the previous element drawn on the slide (wrapping), ⌘A selects every element drawn on the slide, Enter enters the words of the
-    /// one element selected with the caret at their end, text typed or composed is written at
-    /// that end ([`EditState::entered`]), and Escape drops the drag in progress, or with none
-    /// selects the innermost layout that holds everything selected, or clears the selection
-    /// where none does.
+    /// Tab and ⇧Tab select the next and the previous element in drawing order (wrapping), a
+    /// group before its members and no group inside it (`tab_stop`), ⌘A selects every element
+    /// drawn on the slide, Enter enters the words of the one element selected with the caret at
+    /// their end, text typed or composed is written at that end ([`EditState::entered`]), and
+    /// Escape drops the drag in progress, or with none selects the innermost layout that holds
+    /// everything selected, or clears the selection where none does.
     pub fn event(
         &mut self,
         event: &Event,
@@ -1047,25 +1048,12 @@ impl EditState {
                 self.select(above)
             }
             Key::Tab => {
-                let order: Vec<&NodeKey> = top_level(boxes)
-                    .filter(|b| selectable(slide, b))
-                    .map(|b| &b.key)
-                    .collect();
-                let n = order.len();
-                if n == 0 {
-                    return None;
-                }
-                let current = self.selected.last().and_then(|key| {
-                    let top = top_of(boxes, key);
-                    order.iter().position(|k| Some(*k) == top)
-                });
-                let next = match (current, modifiers.shift) {
-                    (None, false) => 0,
-                    (None, true) => n - 1,
-                    (Some(i), false) => (i + 1) % n,
-                    (Some(i), true) => (i + n - 1) % n,
-                };
-                self.select(vec![order[next].clone()])
+                let from = self
+                    .selected
+                    .last()
+                    .and_then(|key| boxes.iter().position(|b| &b.key == key));
+                let next = next_stop(slide, from, modifiers.shift)?;
+                self.select(vec![next.key.clone()])
             }
             Key::A if modifiers.command => self.select(
                 top_level(boxes)
@@ -1199,13 +1187,46 @@ fn inside_element(slide: &dyn Answers, key: &NodeKey, at: (f64, f64)) -> bool {
     }
 }
 
-/// Whether Tab and ⌘A take the top-level element `b`: it draws something, is the page's own
+/// Whether Tab and ⌘A may take the element `b`: it draws something, is the page's own
 /// (a master's or a layout's shape drawn on the page takes no press, PowerPoint 16.114) and is
 /// not locked against selection.
 fn selectable(slide: &dyn Answers, b: &ElementBox) -> bool {
     b.rect.is_some()
         && !locks(slide, &b.key).no_select
         && slide.element(&b.key).is_none_or(|e| e.own_part)
+}
+
+/// Whether Tab stops at the element `b`: at every element ⌘A takes, and at the members of a
+/// group of the page at any depth, the groups inside it passed over for their members
+/// (PowerPoint 16.114). The members of a group locked against selection are locked with it, as
+/// they are to a press.
+fn tab_stop(slide: &dyn Answers, b: &ElementBox) -> bool {
+    selectable(slide, b)
+        && (b.key == b.top
+            || slide
+                .element(&b.key)
+                .is_some_and(|e| e.kind != ElementKind::Group)
+                && slide
+                    .element(&b.top)
+                    .is_some_and(|g| g.kind == ElementKind::Group && !g.locks.no_select))
+}
+
+/// The element Tab takes after the box `from` of the page, or ⇧Tab before it for `back`; with
+/// no `from`, the first stop or the last. Past the last stop comes the first. Before the first
+/// comes the last element drawn on the page itself, a group as a whole (PowerPoint 16.114).
+fn next_stop(slide: &dyn Answers, from: Option<usize>, back: bool) -> Option<&ElementBox> {
+    let boxes = slide.boxes();
+    let stop = |b: &&ElementBox| tab_stop(slide, b);
+    match (from, back) {
+        (None, false) => boxes.iter().find(stop),
+        (None, true) => boxes.iter().rev().find(stop),
+        (Some(at), false) => boxes[at + 1..].iter().chain(&boxes[..=at]).find(stop),
+        (Some(at), true) => boxes[..at]
+            .iter()
+            .rev()
+            .find(stop)
+            .or_else(|| top_level(boxes).filter(|b| selectable(slide, b)).last()),
+    }
 }
 
 /// The locks of the element `key`; none for an element without edit geometry.

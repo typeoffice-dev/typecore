@@ -294,7 +294,7 @@ fn tab_walks_the_slide_elements_in_drawing_order_and_wraps() {
     assert_eq!(
         s.event(&tab, &boxes, no_text).into_iter().next(),
         Some(Intent::Select(keys(&["g"]))),
-        "a group's child is skipped and an element drawing nothing is not taken"
+        "an element drawing nothing is not taken, nor a child with no edit geometry"
     );
     assert_eq!(
         s.event(&tab, &boxes, no_text).into_iter().next(),
@@ -305,11 +305,17 @@ fn tab_walks_the_slide_elements_in_drawing_order_and_wraps() {
         s.event(&back, &boxes, no_text).into_iter().next(),
         Some(Intent::Select(keys(&["g"])))
     );
-    // From a child, Tab goes on from the element it is drawn in.
+    // From a child, Tab goes on from where the child is drawn.
     s.selected = keys(&["g.1"]);
     assert_eq!(
         s.event(&tab, &boxes, no_text).into_iter().next(),
         Some(Intent::Select(keys(&["t"])))
+    );
+    s.selected = keys(&["g.1"]);
+    assert_eq!(
+        s.event(&back, &boxes, no_text).into_iter().next(),
+        Some(Intent::Select(keys(&["g"]))),
+        "⇧Tab from a child takes its group"
     );
     let mut empty = EditState::default();
     assert_eq!(
