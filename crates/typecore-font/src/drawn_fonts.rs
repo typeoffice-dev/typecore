@@ -45,6 +45,20 @@ pub(crate) fn note_row(row: &FontSubstitution) {
     });
 }
 
+/// Keeps `family`, one of a run's own families that a face of that family answered, in the
+/// drawing under way, unless the face was one installed on the machine, which
+/// [`note_installed`] keeps.
+pub(crate) fn note_own(family: &str) {
+    DRAWINGS.with(|d| {
+        if let Some(top) = d.borrow_mut().last_mut()
+            && !top.fonts.own.iter().any(|held| held == family)
+            && !(top.fonts.installed.used.iter()).any(|row| row.requested == family)
+        {
+            top.fonts.own.push(family.to_owned());
+        }
+    });
+}
+
 /// Gives the drawing under way on this thread `normalized`, a family name looked up among the
 /// deck's own faces, answered or not.
 pub(crate) fn note_named(normalized: &str) {
@@ -182,6 +196,10 @@ pub struct DrawingFonts {
     /// The families its text named that a face of another family answered, each with the
     /// step that answered and the face used, once each in the order first asked.
     pub substituted: Vec<FontSubstitution>,
+    /// The families its text named that a face of the family itself answered, from the deck
+    /// or the app set, once each in the order first asked. A family a face installed on the
+    /// machine answered is in [`InstalledRecord::used`] instead.
+    pub own: Vec<String>,
     /// The app-set files its text asked for that have not arrived, once each in the order
     /// first asked: the slide waits for their groups and is not drawn in another face.
     pub waiting: Vec<WaitingFace>,
@@ -209,6 +227,11 @@ impl DrawingFonts {
                 self.substituted.push(row.clone());
             }
         }
+        for family in &other.own {
+            if !self.own.contains(family) {
+                self.own.push(family.clone());
+            }
+        }
         for w in &other.waiting {
             if !self.waiting.contains(w) {
                 self.waiting.push(w.clone());
@@ -228,6 +251,7 @@ impl DrawingFonts {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.substituted.is_empty()
+            && self.own.is_empty()
             && self.waiting.is_empty()
             && self.installed.used.is_empty()
             && self.installed.asked.is_empty()
@@ -290,6 +314,16 @@ pub struct InstalledFamily {
     pub pages: Vec<usize>,
 }
 
+/// A family the deck's text named that a face of the family itself drew, from the deck or the
+/// app set, and the slides it was drawn on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnFamily {
+    /// The family the deck named.
+    pub family: String,
+    /// The pages it was drawn on, by index from 0, ascending.
+    pub pages: Vec<usize>,
+}
+
 /// What a deck's slides were drawn in: the families drawn in another face, the families drawn
 /// in a face installed on the machine and the groups the slides wait for, each with its slides.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -301,6 +335,8 @@ pub struct DocumentFontUse {
     /// One row per family and the installed face that drew it, ordered by family, then by
     /// the face.
     pub installed: Vec<InstalledFamily>,
+    /// One row per family a face of the family itself drew, ordered by family.
+    pub own: Vec<OwnFamily>,
 }
 
 impl DocumentFontUse {
@@ -313,6 +349,7 @@ impl DocumentFontUse {
     ) -> Self {
         let mut substituted: Vec<SubstitutedFamily> = Vec::new();
         let mut installed: Vec<InstalledFamily> = Vec::new();
+        let mut own: Vec<OwnFamily> = Vec::new();
         let mut waiting: Vec<WaitingGroup> = groups
             .iter()
             .map(|g| WaitingGroup {
@@ -340,6 +377,15 @@ impl DocumentFontUse {
                     }
                 };
                 family.pages.push(index);
+            }
+            for family in &fonts.own {
+                match own.iter_mut().find(|f| f.family == *family) {
+                    Some(row) => row.pages.push(index),
+                    None => own.push(OwnFamily {
+                        family: family.clone(),
+                        pages: vec![index],
+                    }),
+                }
             }
             for row in &fonts.installed.used {
                 let Some(used) = &row.used else { continue };
@@ -377,10 +423,16 @@ impl DocumentFontUse {
             family.pages.dedup();
         }
         installed.sort_by(|a, b| (&a.requested, &a.used).cmp(&(&b.requested, &b.used)));
+        for row in &mut own {
+            row.pages.sort_unstable();
+            row.pages.dedup();
+        }
+        own.sort_by(|a, b| a.family.cmp(&b.family));
         Self {
             substituted,
             waiting,
             installed,
+            own,
         }
     }
 }
@@ -485,11 +537,13 @@ mod tests {
                 waiting("NotoSansCJKjp-Regular.otf", "sans-jp"),
                 waiting("NotoSansCJKjp-Bold.otf", "sans-jp"),
             ],
+            own: vec!["Pretendard".into(), "Inter".into()],
             installed: InstalledRecord::default(),
         };
         let b = DrawingFonts {
             substituted: vec![row("Calibri", FontStep::Mapped, "Carlito")],
             waiting: vec![waiting("NotoSansCJKjp-Regular.otf", "sans-jp")],
+            own: vec!["Pretendard".into()],
             installed: InstalledRecord::default(),
         };
         let groups = [group("base", 1), group("sans-jp", 2), group("serif-jp", 3)];
@@ -523,6 +577,19 @@ mod tests {
                     group: "serif-jp".into(),
                     bytes: 3,
                     pages: vec![3],
+                },
+            ]
+        );
+        assert_eq!(
+            deck.own,
+            vec![
+                OwnFamily {
+                    family: "Inter".into(),
+                    pages: vec![3],
+                },
+                OwnFamily {
+                    family: "Pretendard".into(),
+                    pages: vec![3, 8],
                 },
             ]
         );

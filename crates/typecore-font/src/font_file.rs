@@ -20,6 +20,7 @@ use std::time::SystemTime;
 use sha2::{Digest, Sha256};
 use ttf_parser::Tag;
 
+use crate::embedding::{Licence, licence};
 use crate::{FontError, FontFace};
 
 /// The tables copied into a face's header sfnt: what `ttf-parser` needs
@@ -184,6 +185,22 @@ impl FontFile {
             self.bytes()
                 .map(|bytes| Sha256::digest(bytes.as_slice()).into())
         })
+    }
+
+    /// The file's length in bytes when it was opened.
+    #[must_use]
+    pub fn size(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether the licence of every face the file holds allows its outlines to go with a
+    /// document ([`Licence::allows_outlines`]), read from the header tables. A face that states
+    /// no `OS/2` table is under no restriction.
+    #[must_use]
+    pub fn allows_embedding(&self) -> bool {
+        self.faces
+            .iter()
+            .all(|face| licence(&face.sfnt, 0).is_none_or(Licence::allows_outlines))
     }
 
     pub(crate) fn face(&self, index: u32) -> Option<&FaceHeader> {

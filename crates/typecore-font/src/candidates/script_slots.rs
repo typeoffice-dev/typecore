@@ -220,6 +220,7 @@ pub fn choose_run_face(
     if style.bold || style.italic {
         for family in [font_family, font_family_ea].into_iter().flatten() {
             if let Some(face) = crate::variants::resolve_styled(resolver, family, style) {
+                crate::drawn_fonts::note_own(family);
                 return choice(Chosen::Styled(face));
             }
         }

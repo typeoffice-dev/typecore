@@ -296,6 +296,25 @@ impl InstalledIndex {
         self.faces.resolve_variant(name, style)
     }
 
+    /// The files that hold the regular, bold, italic and bold italic faces of the family
+    /// `name`, each once in that order: what a document takes into its own `fonts/` folder to
+    /// draw the family where it is not installed. Empty when no file names the family.
+    #[must_use]
+    pub fn family_files(&self, name: &str) -> Vec<Arc<FontFile>> {
+        let styled = [(true, false), (false, true), (true, true)]
+            .into_iter()
+            .filter_map(|(bold, italic)| self.styled_face(name, FontStyle { bold, italic }));
+        let mut files: Vec<Arc<FontFile>> = Vec::new();
+        for face in self.face(name).into_iter().chain(styled) {
+            if let Some(file) = face.source_file()
+                && !files.iter().any(|held| Arc::ptr_eq(held, file))
+            {
+                files.push(Arc::clone(file));
+            }
+        }
+        files
+    }
+
     /// Every family name whose answer may differ between this index and `newer`: the names
     /// registered by each file one of them holds and the other does not, or holds in
     /// another version, spelled as [`crate::font_resolver::normalize_font_name`] spells

@@ -184,6 +184,10 @@ impl<R: FontResolver> FontResolver for LastResortResolver<R> {
             };
             self.report.record(requested, step, Some(&answer.used));
         }
+        // One of the run's own families drew it, the deck's face or the app set's.
+        if step == FontStep::Supplied && answer.step == FontStep::Supplied {
+            crate::drawn_fonts::note_own(candidate);
+        }
         Some(answer.face)
     }
 

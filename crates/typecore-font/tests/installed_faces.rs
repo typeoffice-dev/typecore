@@ -10,9 +10,9 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use typecore_font::{
-    AppFonts, ChosenFaces, CjkPlatform, DirectorySource, FontMapping, FontReport, FontResolver,
-    FontStep, FontStyle, InstalledFonts, PairedTextMeasurer, ScriptFontContext, SetFont,
-    TextMeasurer, deck_resolver, default_font_mapping,
+    AppFonts, ChosenFaces, CjkPlatform, DirectorySource, DrawingFonts, FontMapping, FontReport,
+    FontResolver, FontStep, FontStyle, InstalledFonts, PairedTextMeasurer, ScriptFontContext,
+    SetFont, TextMeasurer, deck_resolver, default_font_mapping,
 };
 
 const SIZE_PT: f64 = 18.0;
@@ -300,4 +300,23 @@ fn an_app_set_that_reads_keeps_its_own_last_resort_with_the_installed_faces_on()
         .collect();
     assert_eq!(own, with);
     assert!(on.reads_an_own_face());
+}
+
+/// A drawing keeps the run's own family when a face of it answered, the deck's or the app
+/// set's, a styled face too, and leaves out the family a replacement or an installed face drew.
+#[test]
+fn a_drawing_keeps_the_families_drawn_in_their_own_face() {
+    let folder = Folder::new("own-families");
+    folder.put("TypecoreTest-Regular.ttf");
+    let on = with_installed(&folder);
+    let report = Arc::new(FontReport::new());
+    let (_, fonts) = DrawingFonts::recording(|| {
+        for family in ["Carlito", "Calibri", "Typecore Test"] {
+            width(&on, &report, family, false);
+        }
+        width(&on, &report, "Liberation Sans", true);
+    });
+    assert_eq!(fonts.own, ["Carlito", "Liberation Sans"], "{fonts:?}");
+    assert_eq!(fonts.installed.used.len(), 1, "{fonts:?}");
+    assert_eq!(fonts.substituted.len(), 1, "{fonts:?}");
 }

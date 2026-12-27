@@ -133,8 +133,10 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 mod default_table;
+mod widths;
 
 pub use default_table::*;
+pub use widths::ReplacementWidths;
 
 /// Builds the default mapping table.
 ///

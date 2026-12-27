@@ -134,3 +134,56 @@ fn the_system_index_is_made_once_per_process() {
         os_font_directories().as_slice()
     );
 }
+
+/// The font file `bytes` with every face's `OS/2` `fsType` set to `fs_type`.
+fn licensed(mut bytes: Vec<u8>, fs_type: u16) -> Vec<u8> {
+    let u32_at = |bytes: &[u8], at: usize| {
+        u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes")) as usize
+    };
+    let tables = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+    for record in (0..tables).map(|i| 12 + i * 16) {
+        if &bytes[record..record + 4] == b"OS/2" {
+            let table = u32_at(&bytes, record + 8);
+            bytes[table + 8..table + 10].copy_from_slice(&fs_type.to_be_bytes());
+        }
+    }
+    bytes
+}
+
+#[test]
+fn a_familys_files_are_its_styles_files_once_each() {
+    let folder = Folder::new("family-files");
+    let regular = folder.put("TypecoreTest-PairRegular.otf", "pair-regular.otf");
+    let bold = folder.put("TypecoreTest-PairBold.otf", "pair-bold.otf");
+    let single = folder.put("TypecoreTest-Regular.ttf", "single.ttf");
+    let index = InstalledFonts::in_directories(vec![folder.0.clone()]).index();
+    let files = |family: &str| -> Vec<PathBuf> {
+        index
+            .family_files(family)
+            .iter()
+            .map(|f| f.path().to_path_buf())
+            .collect()
+    };
+    assert_eq!(files("Typecore Test Pair"), [regular, bold]);
+    assert_eq!(files("Typecore Test"), [single]);
+    assert!(files("Nonesuch Display").is_empty());
+    // Which files hold a family is read from the header tables alone.
+    assert_eq!(index.held_bytes(), 0);
+}
+
+#[test]
+fn a_file_goes_with_a_document_unless_its_licence_is_restricted() {
+    let folder = Folder::new("licence");
+    let fixture = crate::test_fonts::read("TypecoreTest-Regular.ttf").expect("the fixture reads");
+    for (fs_type, allowed) in [(0, true), (0x0002, false), (0x0004, true), (0x0008, true)] {
+        let path = folder.0.join(format!("licence-{fs_type}.ttf"));
+        fs::write(&path, licensed(fixture.to_vec(), fs_type)).expect("the font is written");
+        let file = FontFile::open(&path).expect("the font opens");
+        assert_eq!(file.allows_embedding(), allowed, "fsType {fs_type}");
+        assert_eq!(file.size(), fixture.len() as u64);
+        assert!(
+            !file.is_loaded(),
+            "the licence is read from the header tables"
+        );
+    }
+}

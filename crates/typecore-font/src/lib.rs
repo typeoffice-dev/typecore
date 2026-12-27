@@ -127,7 +127,8 @@ pub use candidates::{
 };
 pub use cjk_fallback::{CjkPlatform, GlyphLinkStyle, get_cjk_fallback_fonts, get_glyph_link_fonts};
 pub use drawn_fonts::{
-    DocumentFontUse, DrawingFonts, InstalledFamily, SubstitutedFamily, WaitingGroup, Walk,
+    DocumentFontUse, DrawingFonts, InstalledFamily, OwnFamily, SubstitutedFamily, WaitingGroup,
+    Walk,
 };
 pub use extracted_metrics::{
     Face as ExtractedFace, extracted_face, extracted_faces, width_change_percent,
@@ -168,8 +169,8 @@ pub use last_resort::face_for_text;
 pub use latin_defaults::{get_latin_os_defaults, get_missing_face_substitutes};
 pub use lazy::{FaceList, Picked, Probe};
 pub use mapping::{
-    DEFAULT_FONT_MAPPING, FontMapping, create_font_mapping, default_font_mapping, get_mapped_font,
-    shared_font_mapping,
+    DEFAULT_FONT_MAPPING, FontMapping, ReplacementWidths, create_font_mapping,
+    default_font_mapping, get_mapped_font, shared_font_mapping,
 };
 pub use memoising::{GLYPH_CACHE_BYTES, MeasureMemo, MemoisingMeasurer, RUN_CACHE_BYTES};
 pub use name_table::{decode_mac_roman, name_record_text};
