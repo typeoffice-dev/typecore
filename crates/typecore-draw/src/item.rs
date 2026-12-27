@@ -202,6 +202,10 @@ pub struct Group {
     /// `p:cNvPr` `a:hlinkHover`); `None` for none. A backend writes none: a page
     /// has no such link.
     pub hover: Option<Link>,
+    /// The box in the group's space its [`Group::link`] covers besides what the group draws: that
+    /// of a shape which paints neither its inside nor its line; `None` where the drawing alone
+    /// says where the link is.
+    pub link_area: Option<Rect>,
     /// What the group draws, bottom first.
     pub items: Vec<Item>,
 }
@@ -219,9 +223,9 @@ pub enum Compose {
     Plus,
 }
 
-/// The group's fields; `compose` only when it is not laid over and `hover` only when there is one, so
-/// a list without either prints as it did before the fields existed and hashes the same (`GlyphRun`'s
-/// `Debug`).
+/// The group's fields; `compose` only when it is not laid over, `hover` and `link_area` only when
+/// there is one, so a list without them prints as it did before the fields existed and hashes the
+/// same (`GlyphRun`'s `Debug`).
 impl fmt::Debug for Group {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = f.debug_struct("Group");
@@ -238,6 +242,9 @@ impl fmt::Debug for Group {
         }
         if self.hover.is_some() {
             out.field("hover", &self.hover);
+        }
+        if self.link_area.is_some() {
+            out.field("link_area", &self.link_area);
         }
         out.field("items", &self.items).finish()
     }
@@ -467,6 +474,9 @@ mod tests {
         assert!(!format!("{group:?}").contains("hover"));
         group.hover = Some(Link::Internal(Jump::Next));
         assert!(format!("{group:?}").contains("hover: Some(Internal(Next))"));
+        assert!(!format!("{group:?}").contains("link_area"));
+        group.link_area = Some(Rect::new(0.0, 0.0, 4.0, 2.0));
+        assert!(format!("{group:?}").contains("link_area: Some("));
     }
 
     #[test]

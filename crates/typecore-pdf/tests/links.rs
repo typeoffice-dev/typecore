@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use typecore_draw::{
-    Group, ImageData, ImageFormat, Item, Jump, Link, Picture, Point, Rect, SvgOrigin,
+    Affine, Group, ImageData, ImageFormat, Item, Jump, Link, Picture, Point, Rect, SvgOrigin,
 };
 use typecore_pdf::{PdfError, PdfOptions, PdfPage, Undrawn, UndrawnKind, export};
 use typecore_pdf_inspect::{numbers_after, objects, objects_with, ref_after};
@@ -46,6 +46,29 @@ fn a_linked_group_is_a_uri_annotation_over_what_it_draws() {
         .find(|o| !o.dict.contains("/Pages"))
         .expect("the page");
     assert!(page.dict.contains("/Annots"), "{}", page.dict);
+}
+
+/// A shape laid over a picture for its link alone paints nothing: the annotation covers its box,
+/// and a text box's covers the box as well as the words in it.
+#[test]
+fn a_linked_group_that_paints_nothing_is_an_annotation_over_its_box() {
+    for (items, wanted) in [
+        (Vec::new(), [75.0, 315.0, 225.0, 345.0]),
+        (
+            vec![filled(rect(0.0, 20.0, 40.0, 40.0), "336699")],
+            [75.0, 300.0, 225.0, 345.0],
+        ),
+    ] {
+        let mut group = Group::new(items);
+        group.transform = Affine::translate(100.0, 80.0);
+        group.link = Some(Link::Url("https://example.com/a".to_owned()));
+        group.link_area = Some(Rect::new(0.0, 0.0, 200.0, 40.0));
+        let out = export_one(&slide(vec![Item::Group(group)]));
+        let objects = objects(&out.pdf);
+        let annots = objects_with(&objects, "/Subtype /Link");
+        assert_eq!(annots.len(), 1);
+        assert_eq!(numbers_after(&annots[0].dict, "Rect"), wanted);
+    }
 }
 
 #[test]

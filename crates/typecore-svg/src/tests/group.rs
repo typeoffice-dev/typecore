@@ -81,6 +81,25 @@ fn a_group_writes_its_transform_opacity_key_and_link() {
     assert_eq!(g.attribute("data-key"), Some("slide1/sp\"2"));
 }
 
+/// A linked shape that paints nothing answers over its box, which draws nothing either.
+#[test]
+fn a_linked_group_that_paints_nothing_answers_over_its_area() {
+    let mut group = Group::new(Vec::new());
+    group.link_area = Some(Rect::new(1.0, 2.0, 30.0, 20.0));
+    let unlinked = written(vec![Item::Group(group.clone())]);
+    assert!(!unlinked.contains("<rect"), "{unlinked}");
+    group.link = Some(Link::Url("https://example.com".to_owned()));
+    let svg = written(vec![Item::Group(group)]);
+    let doc = Document::parse(&svg).expect("parsed");
+    let rect = only(&doc, "rect");
+    let read = |name| rect.attribute(name);
+    assert_eq!(read("fill"), Some("none"));
+    assert_eq!(read("pointer-events"), Some("all"));
+    let place = ["x", "y", "width", "height"].map(read);
+    assert_eq!(place, [Some("1"), Some("2"), Some("30"), Some("20")]);
+    assert!(rect.ancestors().any(|n| n.has_tag_name("a")));
+}
+
 #[test]
 fn a_plain_group_writes_its_items_alone() {
     let group = Group::new(vec![Item::Path(PathItem::filled(

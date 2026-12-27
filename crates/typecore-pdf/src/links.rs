@@ -15,8 +15,9 @@
 //! own and a conforming reader may ignore it, so writing one would make the
 //! link work in one viewer and do nothing in the next. A go-to the last
 //! page would be a different jump from the one the deck states. The
-//! rectangle is the box what the link's items draw covers on the page,
-//! which is what a reader's pointer is tested against.
+//! rectangle is the box what the link's items draw covers on the page, with the shape's own where
+//! the shape paints nothing (`Group::link_area`; PowerPoint 16.114 writes the same boxes), which is
+//! what a reader's pointer is tested against.
 
 use pdf_writer::types::{ActionType, AnnotationType};
 use pdf_writer::{Finish, Rect, Ref, Str};

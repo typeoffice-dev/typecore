@@ -13,7 +13,7 @@ use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Fill as DrawFill;
 use typecore_draw::{
     Affine, DrawError, EdgeMode, FillRule, Group, Item, NodeKey, Paint, Path, PathBuilder, PathEl,
-    PathItem, Point,
+    PathItem, Point, Rect,
 };
 use typecore_model::element::{ElementKind, ElementText, ElementView};
 use typecore_model::geometry::ShapeSketch;
@@ -239,6 +239,10 @@ pub fn draw<'a>(
         )?
     };
     let face = items.len();
+    let fills = !undrawn
+        && (use_background && background.is_some()
+            || !matches!(fill, FillSpec::None | FillSpec::Unsupported(_)));
+    let paints = fills || (!undrawn && outline.is_some());
     r.record_element(
         Record {
             key,
@@ -249,9 +253,7 @@ pub fn draw<'a>(
             frame_inherited: xfrm.source != Source::Own,
             to_page: place.to_page,
             geometry: (!bodiless).then_some(text_geometry),
-            fills: !undrawn
-                && (use_background && background.is_some()
-                    || !matches!(fill, FillSpec::None | FillSpec::Unsupported(_))),
+            fills,
             line_width: if undrawn {
                 0.0
             } else {
@@ -351,6 +353,9 @@ pub fn draw<'a>(
     group.transform = transform;
     group.key = Some(NodeKey::new(key)?);
     r.link_group(&mut group, &view.non_visual, part);
+    if group.link.is_some() && !paints {
+        group.link_area = Some(Rect::new(0.0, 0.0, frame.w, frame.h));
+    }
     Ok(Some(Item::Group(group)))
 }
 

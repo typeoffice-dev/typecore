@@ -98,6 +98,7 @@ fn same_but_items(g: &Group, h: &Group) -> bool {
         && g.key == h.key
         && g.snap == h.snap
         && g.link == h.link
+        && g.link_area == h.link_area
         && g.compose == h.compose
         && g.hover == h.hover
 }
@@ -128,6 +129,7 @@ fn within(items: &[Item], r: PageRect, at: Affine) -> Vec<Item> {
                         key: g.key.clone(),
                         snap: g.snap.clone(),
                         link: g.link.clone(),
+                        link_area: g.link_area,
                         compose: g.compose,
                         hover: g.hover.clone(),
                         items: kept,

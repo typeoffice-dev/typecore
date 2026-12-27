@@ -292,6 +292,10 @@ fn render_group(
             Some(filter) => Some(filter.region()),
             None => covering(&group.items, walk.faces).map_err(no_face)?,
         };
+        let area = match (area, group.link_area) {
+            (Some(drawn), Some(own)) => Some(drawn.union(own)),
+            (drawn, own) => drawn.or(own),
+        };
         if let Some(area) = area {
             walk.link(link, inner.covering(area))?;
         }

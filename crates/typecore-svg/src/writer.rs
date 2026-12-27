@@ -367,6 +367,17 @@ impl<'l> Writer<'l> {
             let _ = write!(out, " data-key=\"{}\"", escape_attr(key.as_str()));
         }
         out.push('>');
+        // A pointer meets nothing where a shape paints nothing: its box answers for the link.
+        if let (Some(_), Some(area)) = (&link, group.link_area) {
+            let _ = write!(
+                out,
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" pointer-events=\"all\"/>",
+                Num(area.x),
+                Num(area.y),
+                Num(area.width),
+                Num(area.height)
+            );
+        }
         self.items(out, &group.items)?;
         out.push_str("</g>");
         if link.is_some() {
