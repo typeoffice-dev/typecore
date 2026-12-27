@@ -114,6 +114,9 @@ pub struct PageState<C: PageStore> {
     /// The words of the layouts' name tags, which the owner names; the layouts' frames are
     /// drawn without tags and gaps where it names none.
     pub layout_labels: Option<LayoutLabels>,
+    /// Whether edit mode draws the frame and the name tag of every layout of the page, whatever
+    /// is selected or under the pointer.
+    pub every_layout: bool,
     /// The layout under the pointer when the last frame was drawn, kept while the pointer is on
     /// a name tag that frame drew.
     layout_hover: Option<NodeKey>,
@@ -143,6 +146,7 @@ impl<C: PageStore> Default for PageState<C> {
             view_lines: ViewLines::default(),
             tip_labels: None,
             layout_labels: None,
+            every_layout: false,
             layout_hover: None,
             cache: C::default(),
             composed: ComposedPage::default(),
@@ -1274,6 +1278,7 @@ where
                 &state.edit,
                 slide,
                 state.layout_hover.as_ref(),
+                state.every_layout,
                 state.layout_labels.as_ref(),
                 &t,
                 &painter,

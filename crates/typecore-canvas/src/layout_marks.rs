@@ -1,11 +1,13 @@
 //! The frames edit mode draws around layouts: a solid frame around the layout selected, with
 //! the band and the value of each of its gaps, a dashed one around the layout that holds the
 //! element selected or under the pointer, and a thinner one around each layout outside that. A
-//! frame's name tag says what the layout is, and a press on it selects the layout.
+//! frame's name tag says what the layout is, and a press on it selects the layout. An owner that
+//! shows every layout of the page has the others drawn as those outside it are, and the tag of each
+//! says what the tag of one selected does.
 //!
 //! Sizes are screen points at every zoom. The marks are drawn over the page's picture and read
-//! the layout the build placed: a frame costs a walk of the layouts around one element, never
-//! of the document.
+//! the layout the build placed: a frame costs a walk of the layouts around one element, or of the
+//! page's where all are shown, never of the document.
 
 use egui::accesskit::Action;
 use egui::{
@@ -60,7 +62,7 @@ pub struct LayoutLabels {
 /// How a layout stands to what is selected or under the pointer, the weaker first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LayoutStanding {
-    /// It holds the layout that holds it.
+    /// It holds the layout that holds it, or is one of the others where every layout is shown.
     Outer,
     /// It holds it, or is a group selected as an element.
     Inner,
@@ -149,7 +151,7 @@ impl LayoutLabels {
     }
 
     /// The words of the tag of the layout `key` of `layout`; `details` adds what the tag of a
-    /// layout selected says.
+    /// layout selected says, and every tag where all layouts are shown.
     fn tag(&self, layout: &PageLayout, key: &NodeKey, details: bool) -> Option<String> {
         let kept = layout.layout(key)?;
         Some(match (kept.group, details) {
@@ -176,12 +178,14 @@ pub(crate) fn hovered(
 }
 
 /// The layouts to draw for the selection of `edit` and the layout `hovered`, each with how it
-/// stands and whether it is named, the innermost of each first.
+/// stands and whether it is named, the innermost of each first; the others of the page after them
+/// where `all` are shown.
 fn standing(
     edit: &EditState,
     slide: &dyn Answers,
     layout: &PageLayout,
     hovered: Option<&NodeKey>,
+    all: bool,
 ) -> Vec<(NodeKey, LayoutStanding, bool)> {
     let mut out: Vec<(NodeKey, LayoutStanding, bool)> = Vec::new();
     let mut add = |key: &NodeKey, standing: LayoutStanding, named: bool| match out
@@ -219,15 +223,22 @@ fn standing(
             add(around, LayoutStanding::Outer, true);
         }
     }
+    if all {
+        for (key, _) in layout.layouts() {
+            add(key, LayoutStanding::Outer, true);
+        }
+    }
     out
 }
 
 /// The marks of the layouts around the selection of `edit` and of the layout `hovered` on the
-/// page read through `slide`, placed by `t` and measured and kept in sight by `painter`.
+/// page read through `slide`, and of its every other layout where `all` are shown, placed by `t`
+/// and measured and kept in sight by `painter`.
 pub(crate) fn marks(
     edit: &EditState,
     slide: &dyn Answers,
     hovered: Option<&NodeKey>,
+    all: bool,
     labels: Option<&LayoutLabels>,
     t: &PageTransform,
     painter: &Painter,
@@ -236,21 +247,24 @@ pub(crate) fn marks(
         return Vec::new();
     };
     let mut marks: Vec<LayoutMark> = Vec::new();
-    for (key, standing, named) in standing(edit, slide, layout, hovered) {
+    for (key, standing, named) in standing(edit, slide, layout, hovered, all) {
         let Some(frame) = layout.shown_frame(&key).map(|r| t.rect_to_screen(r)) else {
             continue;
         };
         let selected = standing == LayoutStanding::Selected;
         let tag = labels.filter(|_| named).and_then(|labels| {
-            let text = labels.tag(layout, &key, selected)?;
+            let text = labels.tag(layout, &key, selected || all)?;
             // A grid's own tag leaves the edge its columns are headed on.
             let below = selected && layout.layout(&key).is_some_and(|l| l.form == BoxForm::Grid);
             let mut tag = name_tag(painter, frame, text, below);
-            for other in marks.iter().filter_map(|m| m.tag.as_ref()) {
-                if other.rect.intersects(tag.rect) {
-                    let apart = other.rect.right() + TAG_APART - tag.rect.left();
-                    tag.rect = tag.rect.translate(vec2(apart, 0.0));
-                }
+            // Each move is to the right of a tag, so one that stands in no other's way ends it.
+            let covered = |rect: Rect| {
+                let mut tags = marks.iter().filter_map(|m| m.tag.as_ref());
+                tags.find(|other| other.rect.intersects(rect))
+            };
+            while let Some(other) = covered(tag.rect) {
+                let apart = other.rect.right() + TAG_APART - tag.rect.left();
+                tag.rect = tag.rect.translate(vec2(apart, 0.0));
             }
             Some(tag)
         });
