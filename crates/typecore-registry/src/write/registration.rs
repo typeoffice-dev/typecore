@@ -37,7 +37,7 @@ impl<'r> Writer<'r> {
         let Some(Some(keyed)) = self.key_stack.last().cloned() else {
             return;
         };
-        let key = escape(&keyed.key);
+        let key = shape_key(&keyed.key);
         match self.key_owners.get(&key) {
             None => {
                 self.key_ids.insert(key.clone(), id.to_string());
@@ -83,13 +83,14 @@ impl<'r> Writer<'r> {
                 None => {
                     let mut keys: Vec<&str> = self.key_ids.keys().map(String::as_str).collect();
                     keys.sort_unstable();
-                    let expected: Vec<String> = keys.into_iter().map(str::to_string).collect();
+                    let named = |key: &str| key.replace(CLOSING, ")");
+                    let expected: Vec<String> = keys.into_iter().map(named).collect();
                     self.report(
                         Diagnostic::new(
                             Code::ReferenceDangling,
-                            format!("no shape of this part has the key {key:?}"),
+                            format!("no shape of this part has the key {:?}", named(key)),
                         )
-                        .actual(key)
+                        .actual(named(key))
                         .expected(expected)
                         .at(source),
                     );

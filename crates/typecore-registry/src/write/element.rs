@@ -425,7 +425,7 @@ impl<'r> Writer<'r> {
                                 if self.registry.is_shape_reference(ty.ct, f.xml)
                                     && !is_shape_number(&s) =>
                             {
-                                Some(shape_token(&escape(&s)))
+                                Some(shape_token(&s))
                             }
                             Ok(s) if ty.ct == "a:CT_NonVisualDrawingProps" && f.xml == "id" => {
                                 self.check_facets(ty, f, &s, source);

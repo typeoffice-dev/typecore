@@ -24,9 +24,19 @@ pub const PRESERVED: &str = "Preserved";
 pub const SHAPE_REFERENCES: &[(&str, &str)] =
     &[("a:CT_Connection", "id"), ("a14:CT_CameraTool", "spid")];
 
-/// The placeholder a shape reference takes until the part is written.
-pub(super) fn shape_token(escaped_key: &str) -> String {
-    format!("@shape({escaped_key})")
+/// What stands for a `)` of a key inside a shape reference's placeholder, which a `)` ends: a
+/// character no XML document holds.
+pub(super) const CLOSING: char = '\u{1}';
+
+/// The placeholder a shape reference takes until the part is written. The attribute it is the
+/// value of is escaped as every attribute is, once, so the key is taken as it is here.
+pub(super) fn shape_token(key: &str) -> String {
+    format!("@shape({})", key.replace(')', &CLOSING.to_string()))
+}
+
+/// `key` as the placeholder of a reference to it stands in the written part.
+pub(super) fn shape_key(key: &str) -> String {
+    escape(&key.replace(')', &CLOSING.to_string()))
 }
 
 /// Escapes text and attribute values.
