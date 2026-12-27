@@ -175,7 +175,7 @@ pub fn blip_primitives(
     cx: &mut BlipCx<'_>,
 ) -> Result<Vec<Primitive>, RenderError> {
     let (w, h) = cx.chain.size;
-    let mut dag = DagWriter::new(w, h);
+    let mut dag = DagWriter::new((w, h), cx.chain.opacity);
     let mut last = Input::SourceGraphic;
     let grey = |g: &mut Graph, input: Input| {
         g.push(Primitive::ColorMatrix {
@@ -382,6 +382,7 @@ pub fn filtered(
                     size,
                     to_page: None,
                     under: false,
+                    opacity: 1.0,
                     list,
                     notes,
                 },

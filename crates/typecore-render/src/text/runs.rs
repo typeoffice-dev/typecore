@@ -154,7 +154,11 @@ impl<'a> Painter<'_, 'a> {
         }
     }
 
-    /// One piece: its highlight, its glyphs, its lines.
+    /// One piece: its highlight, its glyphs, its lines, each with the run's effects of its own.
+    ///
+    /// PowerPoint 16.114 laid the shadow, the glow and the reflection of a run's letters over its
+    /// highlight, and those of the line under them over the letters
+    /// (`testing/powerpoint-probes/reflections`, `reflections-away`).
     pub(crate) fn piece(
         &mut self,
         line: &DrawnLine,
@@ -164,7 +168,7 @@ impl<'a> Painter<'_, 'a> {
         if piece.kind == PieceKind::Equation {
             return self.equation(line, piece, &paint);
         }
-        let mut items = Vec::new();
+        let mut behind = Vec::new();
         if let Some(color) = paint.highlight {
             let size_px = piece.size_pt * PX_PER_PT;
             let (top, band) = match line.highlight_band {
@@ -173,8 +177,9 @@ impl<'a> Painter<'_, 'a> {
                 // 0.25 below it.
                 None => (piece.baseline, (size_px * 0.85, size_px * 0.25)),
             };
-            items.extend(highlight((piece.x, top, piece.width), band, color)?);
+            behind.extend(highlight((piece.x, top, piece.width), band, color)?);
         }
+        let mut letters = Vec::new();
         let text_paint = self.text_paint(&paint, line)?;
         let stroke = outline(&paint)?;
         let (link, hover) = self.links.map(|l| l.of(&paint)).unwrap_or_default();
@@ -217,13 +222,14 @@ impl<'a> Painter<'_, 'a> {
                 let slant = libm::tan(ITALIC_SLANT_DEGREES.to_radians());
                 group.transform = Affine::translate(slant * piece.baseline, 0.0)
                     .then(Affine::skew_x(-ITALIC_SLANT_DEGREES));
-                items.push(Item::Group(group));
+                letters.push(Item::Group(group));
             } else {
-                items.extend(drawn);
+                letters.extend(drawn);
             }
         }
         let decorated = piece.props.underline.is_some_and(|u| u.is_drawn())
             || piece.props.strike.is_some_and(|s| s.is_drawn());
+        let mut lines = Vec::new();
         if decorated {
             let metrics = piece.glyphs.first().map_or_else(
                 || {
@@ -246,10 +252,25 @@ impl<'a> Painter<'_, 'a> {
                 },
             );
             snap_to_point_grid(&mut rects, self.block_top);
-            items.extend(decoration_items(rects)?);
+            lines = decoration_items(rects)?;
         }
+        let mut items = Vec::new();
+        for part in [behind, letters, lines] {
+            items.extend(Self::lit(part, &paint, line, piece)?);
+        }
+        Ok(items)
+    }
+
+    /// `part` of what `piece` draws, with the effects its run states round it.
+    fn lit(
+        part: Vec<Item>,
+        paint: &RunPaint<'_>,
+        line: &DrawnLine,
+        piece: &DrawnPiece,
+    ) -> Result<Vec<Item>, RenderError> {
         match &paint.effects {
             Some(effects) => {
+                let size_px = piece.size_pt * PX_PER_PT;
                 // The glyphs lie within the run's advance and a generous em
                 // above and below the line's baseline.
                 let cell = Rect::new(
@@ -258,13 +279,13 @@ impl<'a> Painter<'_, 'a> {
                     piece.width.max(0.0),
                     2.0 * size_px,
                 );
-                let drawn = super::effects::around(items, effects, piece.size_pt, cell)?;
+                let drawn = super::effects::around(part, effects, piece.size_pt, cell)?;
                 match effects.reflection {
                     Some(stated) => reflected(drawn, stated, RunLine::of(line, piece)),
                     None => Ok(drawn),
                 }
             }
-            None => Ok(items),
+            None => Ok(part),
         }
     }
 

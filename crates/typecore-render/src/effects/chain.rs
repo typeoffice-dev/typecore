@@ -54,6 +54,8 @@ pub struct ChainCx<'l> {
     /// Whether the filter leaves the element out of what it draws, for a list whose effects all lie
     /// under it ([`EffectList::lies_under`]).
     pub under: bool,
+    /// How opaque the element is painted ([`faintest`](super::opacity::faintest)).
+    pub opacity: f64,
     pub list: &'l mut DisplayList,
     pub notes: &'l mut Notes,
 }
@@ -200,6 +202,7 @@ pub fn reflection_copy(r: &Reflection) -> Copy {
         rotate_with_shape: r.rotate_with_shape,
         filter,
         fade: Some(r.clone()),
+        gap: r.distance / 2.0,
         blur: r.blur,
         plain: false,
         wordless: false,
@@ -232,7 +235,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
     if let Some(radius) = eff.soft_edge {
         // A fill half transparent fades from its own opacity: PowerPoint 16.114 left the middle of
         // one as strong as without the effect (`testing/powerpoint-probes/effects-and-words`).
-        let silhouette = g.painted(Input::SourceAlpha);
+        let silhouette = g.silhouette(Input::SourceAlpha, cx.opacity);
         let core = g.disc_erosion(silhouette, radius * SOFT_EDGE_ERODE_SHARE);
         let mask = g.blur(core, round_2(radius * SOFT_EDGE_BLUR_SHARE));
         last = g.composite(Input::SourceGraphic, mask, CompositeOp::In);
@@ -269,6 +272,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
                 space: FilterSpace::Srgb,
             }),
             fade: None,
+            gap: 0.0,
             blur: sh.blur,
             plain: false,
             // PowerPoint 16.114 drew nothing of the words of a shape in a shadow that is scaled,
@@ -326,6 +330,7 @@ pub fn effect_list(eff: &EffectList, cx: &mut ChainCx<'_>) -> Result<Chain, Rend
                     space: FilterSpace::Srgb,
                 }),
                 fade: None,
+                gap: 0.0,
                 blur: 0.0,
                 // Cast from the element without its glow and its soft edges, where an outer shadow
                 // is cast from it with them: PowerPoint 16.114 drew a preset shadow of a filled box

@@ -36,6 +36,9 @@ pub struct Copy {
     pub filter: Option<CopyFilter>,
     /// The reflection's fade, when the copy is one.
     pub fade: Option<Reflection>,
+    /// How far under the element the fade begins, in px: at the line the copy is turned over about,
+    /// half its distance from both.
+    pub gap: f64,
     /// The radius of the blur, in px.
     pub blur: f64,
     /// Whether the copy is of the element without its glow and its soft edges.
@@ -154,7 +157,7 @@ impl Copy {
                 ),
                 false => half_past(body_box),
             };
-            let drawn = extent.faded(Affine::IDENTITY, lit);
+            let drawn = extent.faded(Affine::IDENTITY, lit, 0.0);
             let region = own.union(grown(drawn, f.reach + past));
             if !region.has_area() {
                 return Ok(None);
@@ -168,7 +171,11 @@ impl Copy {
 
     /// A reflection's fade as a mask over the reflected body: its alpha runs from
     /// `@stA` at `@stPos` to `@endA` at `@endPos` along `@fadeDir`, as shares of
-    /// the box [`Extent::faded`] as the copy turns it over, and stays level before and after.
+    /// the box [`Extent::faded`] answers for [`Copy::gap`], as the copy turns it over, and stays
+    /// level before and after. PowerPoint 16.114 let the fade of a copy 40 and 80 pt away begin 20
+    /// and 40 pt short of it whatever the copy's direction, half as far for a copy half as high and
+    /// at its other end for one not turned over (`testing/powerpoint-probes/reflections`,
+    /// `reflections-away`).
     ///
     /// The fade lies on the space the copy is laid in, so the mask, which stands inside the copy,
     /// is carried back through its map. `None` where that map leaves nothing to draw.
@@ -183,7 +190,7 @@ impl Copy {
         let Some(back) = laid.then(page).inverse() else {
             return Ok(None);
         };
-        let faded = extent.faded(page, lit);
+        let faded = extent.faded(page, lit, self.gap);
         let (dy, dx) = libm::sincos(fade.fade_direction.to_radians());
         let along = faded.corners().map(|corner| {
             let at = laid.apply(corner);

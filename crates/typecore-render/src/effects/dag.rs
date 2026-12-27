@@ -35,6 +35,8 @@ pub struct DagWriter {
     pub graph: Graph,
     w: f64,
     h: f64,
+    /// How opaque the element is painted.
+    opacity: f64,
     /// The result of each named container, for `a:effect @ref`.
     named: BTreeMap<String, Input>,
     /// Each `a:fill` effect's painted fill, by the effect's address: painted
@@ -44,11 +46,12 @@ pub struct DagWriter {
 }
 
 impl DagWriter {
-    pub fn new(w: f64, h: f64) -> Self {
+    pub fn new((w, h): (f64, f64), opacity: f64) -> Self {
         Self {
             graph: Graph::default(),
             w,
             h,
+            opacity,
             named: BTreeMap::new(),
             fills: BTreeMap::new(),
         }
@@ -188,7 +191,11 @@ impl DagWriter {
             }
             DagEffect::SoftEdge(r) => {
                 let reach = round_2(r * SOFT_EDGE_ERODE_SHARE);
-                let silhouette = self.graph.painted(input);
+                // What the effects before it make of the element is taken wherever it is painted.
+                let silhouette = match input {
+                    Input::SourceGraphic => self.graph.silhouette(input, self.opacity),
+                    _ => self.graph.painted(input),
+                };
                 let eroded = self.graph.push(Primitive::Morphology {
                     input: silhouette,
                     op: MorphologyOp::Erode,
@@ -258,8 +265,7 @@ pub fn dag_primitives(
     dag: &Container,
     cx: &mut ChainCx<'_>,
 ) -> Result<Vec<Primitive>, RenderError> {
-    let (w, h) = cx.size;
-    let mut writer = DagWriter::new(w, h);
+    let mut writer = DagWriter::new(cx.size, cx.opacity);
     writer.paint_fills(dag, cx)?;
     let out = writer.container(dag, Input::SourceGraphic);
     if writer.graph.primitives.is_empty() && out == Input::SourceGraphic {

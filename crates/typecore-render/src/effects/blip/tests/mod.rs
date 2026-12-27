@@ -26,6 +26,7 @@ fn sampled(eff: &BlipEffects, source_pixel: Option<(f64, f64)>) -> (Vec<Primitiv
             size: (200.0, 200.0),
             to_page: None,
             under: false,
+            opacity: 1.0,
             list: &mut list,
             notes: &mut notes,
         },

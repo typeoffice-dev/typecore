@@ -106,18 +106,25 @@ impl<'a> Extent<'a> {
             .unwrap_or_else(|| at.covering(Rect::new(0.0, 0.0, self.frame.w, self.frame.h)))
     }
 
-    /// The box a reflection's fade runs across in the space `page` maps the element into: the
-    /// outline together with the words and with what the element's other effects add to them.
-    pub(super) fn faded(&self, page: Affine, lit: &Lit) -> Rect {
+    /// The box the fade of a reflection `2 * gap` px away runs across in the space `page` maps the
+    /// element into: the outline down to the line it is turned over about, together with the words
+    /// and with what the element's other effects add to them. PowerPoint 16.114 took neither the
+    /// words nor a glow further down for the distance: under a box 60 pt high whose words ran 105 pt
+    /// past it, a fade 130 pt away began at the last line's foot, and round a box with a glow of
+    /// 10 pt, 80 pt away, 40 pt under the box (`testing/powerpoint-probes/reflections`).
+    pub(super) fn faded(&self, page: Affine, lit: &Lit, gap: f64) -> Rect {
         let covered = |at: Affine, by: f64, glow: f64, words: bool| {
             let outline = grown(self.outline(at), glow);
             let words = self.words.filter(|_| words).map(|w| at.covering(w));
             grown(words.map_or(outline, |words| outline.union(words)), by)
         };
+        let mut led = self.outline(page);
+        led.height += gap;
         lit.shadows
             .iter()
             .map(|cast| covered(page.then(cast.at), cast.blur, cast.glow, cast.words))
             .fold(covered(page, 0.0, lit.glow, true), Rect::union)
+            .union(led)
     }
 }
 

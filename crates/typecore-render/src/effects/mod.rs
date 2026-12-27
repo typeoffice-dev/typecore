@@ -20,6 +20,7 @@ mod dag;
 mod extent;
 mod graph;
 pub mod group;
+mod opacity;
 pub mod spec;
 
 use typecore_draw::{
@@ -38,6 +39,7 @@ use chain::{ChainCx, effect_list, reflection_copy};
 use copy::{Copy, half_past};
 pub use extent::{Extent, Outline};
 use extent::{Lit, LitShadow, grown};
+use opacity::faintest;
 use spec::{EffectsSpec, Reflection};
 
 /// How a glow's alpha falls off outside what it surrounds: at a distance `d`
@@ -445,13 +447,18 @@ pub fn apply<'c>(
     Ok(layers.with(body, Vec::new()))
 }
 
-/// The copy `stated` lays of `body`, which stands as `extent` says; `None` where it draws nothing.
+/// The copy `stated` lays of `body`, which stands as `extent` says, its fade across that extent
+/// alone; `None` where it draws nothing.
 pub fn reflect(
     stated: &Reflection,
     body: &[Item],
     extent: &Extent<'_>,
 ) -> Result<Option<Item>, RenderError> {
-    reflection_copy(stated).items(extent, body, &Lit::default(), 0.0)
+    let copy = Copy {
+        gap: 0.0,
+        ..reflection_copy(stated)
+    };
+    copy.items(extent, body, &Lit::default(), 0.0)
 }
 
 /// The shadow of an element drawn in a 3D scene: the flat silhouette its
@@ -564,6 +571,7 @@ fn layers(
         size: (extent.frame.w, extent.frame.h),
         to_page,
         under: apart,
+        opacity: faintest(casting.face),
         list,
         notes,
     };

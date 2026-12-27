@@ -140,6 +140,20 @@ impl Graph {
         self.alpha_map(input, Transfer::Discrete(table))
     }
 
+    /// The silhouette of the source, whose alpha is `input`, painted at `opacity` or more. Its edge
+    /// keeps the share the outline covers of each pixel, which [`Graph::painted`] takes for the
+    /// whole pixel.
+    pub fn silhouette(&mut self, input: Input, opacity: f64) -> Input {
+        if opacity >= 1.0 {
+            return input;
+        }
+        let whole = Transfer::Linear {
+            slope: round_4(1.0 / opacity),
+            intercept: 0.0,
+        };
+        self.alpha_map(input, whole)
+    }
+
     /// The silhouette of the source eroded by a disc of radius `erode` px.
     ///
     /// A morphology erodes only by a rectangle. Eroding by a square pointed

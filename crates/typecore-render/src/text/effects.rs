@@ -68,8 +68,8 @@ fn coloured(primitives: &mut Vec<Primitive>, shape: Input, color: ResolvedColor)
     });
 }
 
-/// `drawing` (a run's highlight, glyphs and lines, set at `size_pt`, its
-/// glyphs inside `cell`) with the glow and shadows `effects` state round it:
+/// `drawing` (a run's highlight, its glyphs or its lines, set at `size_pt`,
+/// its glyphs inside `cell`) with the glow and shadows `effects` state round it:
 /// the outer shadow and the glow under it, the inner shadow over it.
 ///
 /// A glow's region reaches its dilation and three deviations of its blur

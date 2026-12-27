@@ -296,9 +296,13 @@ fn reflection() -> EffectsSpec {
 /// Where the top of the box stands in the reflection of the body `extent` places, and where the
 /// fade begins and ends, down the box.
 fn reflected(extent: &Extent<'_>) -> (f64, f64, f64) {
+    reflected_as(&reflection(), extent)
+}
+
+fn reflected_as(stated: &EffectsSpec, extent: &Extent<'_>) -> (f64, f64, f64) {
     let mut list = DisplayList::new(960.0, 540.0).expect("a list");
     let items = apply(
-        &reflection(),
+        stated,
         body(),
         extent.clone(),
         None,
@@ -365,6 +369,37 @@ fn a_reflection_is_laid_by_the_outline_and_faded_across_the_words() {
     assert_near(reflected(&worded), (400.0, 200.0, 416.0));
 }
 
+/// PowerPoint 16.114 on a box from 150 to 210 pt reflected 80 pt away, each way the copy goes
+/// (`testing/powerpoint-probes/reflections`, `reflections-away`): the fade begins half the distance
+/// before the copy, and past the far end of one that is not turned over. Words reaching further
+/// down than that line begin it at their own foot (`reflections` slides 7 and 9).
+#[test]
+fn a_distant_reflection_fades_from_the_line_it_is_turned_over_about() {
+    let frame = frame(200.0, 60.0, 0.0);
+    let laid = |direction: f64, scale: f64, words: Option<Rect>| {
+        let EffectsSpec::List(mut effects) = reflection() else {
+            panic!("a list");
+        };
+        let stated = effects.reflection.as_mut().expect("a reflection");
+        (stated.distance, stated.direction) = (80.0, direction);
+        stated.scale.1 = scale;
+        let extent = Extent {
+            words,
+            ..Extent::from(&frame)
+        };
+        reflected_as(&EffectsSpec::List(effects), &extent)
+    };
+    let away = |direction, scale| laid(direction, scale, None);
+    assert_near(away(90.0, -1.0), (200.0, 100.0, 200.0));
+    assert_near(away(0.0, -1.0), (120.0, 20.0, 120.0));
+    assert_near(away(270.0, -1.0), (40.0, -60.0, 40.0));
+    assert_near(away(90.0, -0.5), (170.0, 120.0, 170.0));
+    assert_near(away(90.0, 1.0), (80.0, 80.0, 180.0));
+    let worded = |foot: f64| laid(90.0, -1.0, Some(Rect::new(0.0, 0.0, 200.0, foot)));
+    assert_near(worded(90.0), (200.0, 100.0, 200.0));
+    assert_near(worded(130.0), (200.0, 70.0, 200.0));
+}
+
 /// A line centred on an outline reaches half its width past it, one inside it not at all.
 #[test]
 fn the_box_of_an_element_counts_its_line() {
@@ -420,27 +455,43 @@ fn the_filter_of_a_thin_element_reaches_as_far_as_it_draws() {
     );
 }
 
-/// A soft edge is cut from where the element paints at all, so a fill half transparent keeps its
-/// own opacity inside it.
+/// A soft edge is cut from the element's silhouette: its alpha as it is where it is opaque, and
+/// divided by its opacity where it is painted half transparent, so that the middle keeps its own
+/// opacity and an edge between two pixels its place.
 #[test]
-fn a_soft_edge_is_cut_from_every_pixel_the_element_paints() {
+fn a_soft_edge_is_cut_from_the_silhouette_whatever_the_opacity() {
     let soft = list(EffectList {
         soft_edge: Some(10.0),
         ..EffectList::default()
     });
     for spec in [soft, dag(true, vec![DagEffect::SoftEdge(10.0)])] {
-        let prims = body_primitives(&drawn(&spec).0);
-        let opaque = prims.iter().position(|p| {
-            matches!(p, Primitive::ComponentTransfer { a: Transfer::Discrete(table), .. }
-                if table[0] == 0.0 && table[1..].iter().all(|share| *share == 1.0))
-        });
-        let opaque = Input::Result(opaque.expect("the silhouette"));
-        let eroded = prims.iter().filter_map(|p| match p {
-            Primitive::Morphology { input, .. } => Some(*input),
-            _ => None,
-        });
-        let eroded: Vec<Input> = eroded.collect();
-        assert!(!eroded.is_empty());
-        assert!(eroded.iter().all(|input| *input == opaque), "{eroded:?}");
+        for (alpha, slope) in [(1.0, None), (0.5, Some(2.0))] {
+            let mut body = body();
+            let Some(Item::Path(face)) = body.first_mut() else {
+                panic!("a face");
+            };
+            let color = ResolvedColor::new(Rgb::new(0, 0, 0), alpha);
+            face.fill.as_mut().expect("a fill").paint = Paint::Solid(color);
+            let frame = frame(300.0, 200.0, 0.0);
+            let mut out = DisplayList::new(960.0, 540.0).expect("a list");
+            let items = apply(&spec, body, &frame, None, &mut out, &mut Notes::new());
+            let items = items.expect("drawn");
+            let prims = body_primitives(&items);
+            let eroded = prims.iter().find_map(|p| match p {
+                Primitive::Morphology { input, .. } => Some(*input),
+                _ => None,
+            });
+            let cut = match eroded.expect("an erosion") {
+                Input::Result(at) => match &prims[at] {
+                    Primitive::ComponentTransfer {
+                        a: Transfer::Linear { slope, .. },
+                        ..
+                    } => Some(*slope),
+                    other => panic!("a silhouette, got {other:?}"),
+                },
+                _ => None,
+            };
+            assert_eq!(cut, slope, "{spec:?} at {alpha}");
+        }
     }
 }
