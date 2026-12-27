@@ -251,11 +251,16 @@ mod tests {
     use objc2::AnyThread;
     use objc2_foundation::NSURL;
 
-    /// What a picker answers with once the file at `path` was picked in it.
+    /// What a picker answers with once the file at `path` was picked in it, which the library
+    /// calls by the file's name without its extension.
     fn read_file(path: &Path) -> Picked {
         let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().expect("a name")));
-        let provider = NSItemProvider::initWithContentsOfURL(NSItemProvider::alloc(), Some(&url))
-            .expect("the file is there");
+        // SAFETY: the URL is given, as the method asks.
+        let provider =
+            unsafe { NSItemProvider::initWithContentsOfURL(NSItemProvider::alloc(), Some(&url)) }
+                .expect("the file is there");
+        let called = path.file_stem().and_then(|stem| stem.to_str());
+        provider.setSuggestedName(called.map(NSString::from_str).as_deref());
         let (answers, answer) = channel();
         let ctx = Context::default();
         read(&provider, Answers { answers, ctx });
