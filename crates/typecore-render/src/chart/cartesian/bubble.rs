@@ -12,7 +12,7 @@ use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
-use crate::chart::paint::{circle, solid};
+use crate::chart::paint::circle;
 use crate::chart::scale::{AxisScale, Padding, build_scale};
 use crate::error::RenderError;
 use crate::spec::{FillSpec, OutlineSpec};
@@ -214,7 +214,7 @@ pub(crate) fn bubble_chart(
             // fills at 75% and 40% alpha at exactly those alphas
             // (probes/chart-bubble.pptx slides 1 to 4).
             let border = chart.point_border(s, index)?;
-            let fill = solid(point_color(chart, s, index));
+            let fill = chart.point_fill(s, index, point_color(chart, s, index))?;
             let bubble = if draws_as_sphere(s, index) {
                 sphere(chart, (px, py), radius, &fill, border.as_ref())?
             } else {

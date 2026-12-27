@@ -8,6 +8,10 @@
 //! with the result; what it fails to read of its document it reports as a
 //! [`RenderError::Product`].
 
+// The DrawingML model nests deep enough that proving a static value of it `Sync` (the fills and
+// the line of a chart in black and white) takes more than the compiler's default depth.
+#![recursion_limit = "256"]
+
 pub mod boxes;
 pub mod chart;
 pub mod connector;

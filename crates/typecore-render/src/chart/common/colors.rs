@@ -14,7 +14,7 @@ use crate::chart::context::Chart;
 use crate::chart::paint::{line_or, plain_line};
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
-use crate::spec::{FillSpec, GradientSpec, PictureSpec};
+use crate::spec::{FillSpec, PictureSpec};
 use crate::spec::{line::Cap, line::DashStyle, line::Join, line::LineFill};
 
 impl Chart<'_, '_> {
@@ -82,18 +82,47 @@ impl Chart<'_, '_> {
         Ok(self.env.outline(series.look.line)?.and_then(|o| o.cap))
     }
 
-    /// The gradient a series' `c:spPr` fills with.
-    pub(crate) fn gradient_fill(
+    /// `fill` where it is a gradient or a pattern, which stand for more than one colour.
+    fn shaded(&self, fill: Option<Fill<'_>>) -> Result<Option<FillSpec>, RenderError> {
+        self.env
+            .fill(fill.filter(|f| matches!(f, Fill::Gradient(_) | Fill::Pattern(_))))
+    }
+
+    /// What `series` fills one shape for all its points with (an area, a legend's key): its
+    /// gradient or its pattern, else `color`.
+    pub(crate) fn series_fill(
         &self,
         series: &ChartSeries<'_>,
-    ) -> Result<Option<GradientSpec>, RenderError> {
-        match series.look.fill {
-            Some(f @ Fill::Gradient(_)) => match self.env.fill(Some(f))? {
-                Some(FillSpec::Gradient(g)) => Ok(Some(g)),
-                _ => Ok(None),
-            },
-            _ => Ok(None),
-        }
+        color: ResolvedColor,
+    ) -> Result<FillSpec, RenderError> {
+        Ok(self
+            .shaded(series.look.fill)?
+            .unwrap_or(FillSpec::Solid(color)))
+    }
+
+    /// The gradient or the pattern point `index` of `series` is filled with, which its own
+    /// `c:spPr` states, or its series' where its own states no fill; `None` where the fill that
+    /// counts is another one.
+    pub(crate) fn shaded_fill(
+        &self,
+        series: &ChartSeries<'_>,
+        index: u32,
+    ) -> Result<Option<FillSpec>, RenderError> {
+        let own = series.data_points.iter().find(|p| p.idx == index);
+        self.shaded(own.and_then(|p| p.look.fill).or(series.look.fill))
+    }
+
+    /// What point `index` of `series` is filled with: its gradient or its pattern
+    /// ([`Self::shaded_fill`]), else `color`.
+    pub(crate) fn point_fill(
+        &self,
+        series: &ChartSeries<'_>,
+        index: u32,
+        color: ResolvedColor,
+    ) -> Result<FillSpec, RenderError> {
+        Ok(self
+            .shaded_fill(series, index)?
+            .unwrap_or(FillSpec::Solid(color)))
     }
 
     /// The picture a series' `c:spPr` fills with, read through the chart part's

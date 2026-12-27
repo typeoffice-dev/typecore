@@ -14,7 +14,7 @@ use crate::chart::common::colors::{
 };
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
-use crate::chart::paint::{pt, solid};
+use crate::chart::paint::pt;
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -115,9 +115,10 @@ pub(crate) fn pie_chart(
             wedge(ox, oy, radius, current_angle, slice_angle)?
         };
         let border = chart.point_border(series, index)?;
+        let fill = chart.point_fill(series, index, color)?;
         let slice: Vec<Item> = chart
             .env
-            .path_item(path, Some(&solid(color)), border.as_ref())?
+            .path_item(path, Some(&fill), border.as_ref())?
             .into_iter()
             .collect();
         slices.extend(slice.iter().cloned());
@@ -263,14 +264,11 @@ fn draw_ring<'e>(
         let slice_angle = (val / total) * 2.0 * PI;
         let color = ring_slice_color(chart, series, i);
         let border = chart.point_border(series, index)?;
+        let fill = chart.point_fill(series, index, color)?;
         let mut slice: Vec<Item> = if single {
             chart
                 .env
-                .path_item(
-                    ring_path(centre, radii)?,
-                    Some(&solid(color)),
-                    border.as_ref(),
-                )?
+                .path_item(ring_path(centre, radii)?, Some(&fill), border.as_ref())?
                 .into_iter()
                 .collect()
         } else {
@@ -278,7 +276,7 @@ fn draw_ring<'e>(
                 .env
                 .path_item(
                     ring_slice(centre, radii, current_angle, slice_angle)?,
-                    Some(&solid(color)),
+                    Some(&fill),
                     border.as_ref(),
                 )?
                 .into_iter()

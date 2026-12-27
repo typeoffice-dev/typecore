@@ -15,7 +15,7 @@ use crate::chart::common::values::get_max_value;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
-use crate::chart::paint::{circle, plain_line, polygon, segment, solid};
+use crate::chart::paint::{circle, plain_line, polygon, segment};
 use crate::error::RenderError;
 
 /// The half-width of the marker a radar label keeps clear of when its series draws none:
@@ -123,10 +123,12 @@ pub(crate) fn radar_chart(
                 shape.extend(chart.env.path_item(path, None, Some(&line))?);
             }
         } else if is_filled {
+            // A stated fill covers what is behind it, and only a stated line outlines it, as
+            // PowerPoint 16.114 for Mac printed four series one inside the other.
             if let Some(path) = polygon(&coords)? {
-                let fill = solid(ResolvedColor::new(s.color.rgb, 0.3));
-                let line = plain_line(line_color, 2.0);
-                shape.extend(chart.env.path_item(path, Some(&fill), Some(&line))?);
+                let fill = chart.series_fill(s, s.color)?;
+                let line = chart.area_stroke(s)?;
+                shape.extend(chart.env.path_item(path, Some(&fill), line.as_ref())?);
             }
         } else if chart.line_segments_vary(s)? {
             // Each side ends at a vertex and takes its colour; the closing side, from the

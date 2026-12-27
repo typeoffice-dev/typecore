@@ -46,12 +46,13 @@ fn a_radar_draws_a_ring_grid_and_a_polygon() {
 }
 
 #[test]
-fn a_filled_radar_fills_at_three_tenths() {
+fn a_filled_radar_covers_what_is_behind_it() {
     let mut c = chart_data(ChartType::Radar, vec![series(&[1.0, 2.0, 3.0], "00AA00")]);
     c.radar_style = Some(RadarStyle::Filled);
     let areas = filled(&Rig::default().draw(&c, W, H), "00AA00");
     assert_eq!(areas.len(), 1);
-    assert_eq!(areas[0].fill.map(|f| f.alpha), Some(0.3));
+    assert_eq!(areas[0].fill.map(|f| f.alpha), Some(1.0));
+    assert!(areas[0].stroke.is_none());
 }
 
 #[test]

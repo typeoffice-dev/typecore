@@ -17,7 +17,7 @@ use crate::chart::common::values::{Stacking, resolved_values};
 use crate::chart::context::Chart;
 use crate::chart::dates::dated_chart;
 use crate::chart::label_place::Host;
-use crate::chart::paint::{plain_line, polygon, solid};
+use crate::chart::paint::{plain_line, polygon};
 use crate::chart::scale::{Rect, baseline_ratio};
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
@@ -57,7 +57,7 @@ fn points_box(points: &[(f64, f64)]) -> Option<Rect> {
 }
 
 impl Chart<'_, '_> {
-    /// The stroke of an area series' outline: the line `a:ln` states, or none.
+    /// The stroke of an area's outline, or a filled radar's: the line `a:ln` states, or none.
     ///
     /// Measured in PowerPoint 16.113.2's PDF export on area series: one whose `c:spPr`
     /// states no `a:ln`, or an `a:ln` holding `a:noFill`, or one stating only a width, was
@@ -65,7 +65,10 @@ impl Chart<'_, '_> {
     /// 12 pt) or at 0.75 pt where it states none. A glow runs from the stroke's outer edge:
     /// 10 pt of glow reached 10.2 pt past the fill with no line, 13.1 pt with a 6 pt line
     /// and 16.2 pt with a 12 pt one.
-    fn area_stroke(&self, series: &ChartSeries<'_>) -> Result<Option<OutlineSpec>, RenderError> {
+    pub(crate) fn area_stroke(
+        &self,
+        series: &ChartSeries<'_>,
+    ) -> Result<Option<OutlineSpec>, RenderError> {
         if self.line_hidden(series) {
             return Ok(None);
         }
@@ -212,7 +215,7 @@ pub(crate) fn area_parts(
         }
         // An area fills at its colour's own alpha: PowerPoint 16.113 for Mac painted
         // opaque series colours opaque, each area hiding the one behind it.
-        let fill = solid(s.color);
+        let fill = chart.series_fill(s, s.color)?;
         let stroke = chart.area_stroke(s)?;
         let mut outline_points = tops.clone();
         if plot.mode == Stacking::None {

@@ -355,6 +355,9 @@ pub struct Renderer<'a> {
     pub linked: Option<&'a dyn LinkedSource>,
     /// What the groups being drawn cast their effects from.
     pub(crate) gathered: Gathered,
+    /// Whether the page is drawn for an output of black and white alone, where a chart tells
+    /// the fills it states no colour for apart by patterns. `false` from [`Renderer::new`].
+    pub monochrome: bool,
 }
 
 impl<'a> Renderer<'a> {
@@ -582,6 +585,7 @@ impl<'a> Renderer<'a> {
             part_boxes: Vec::new(),
             linked: None,
             gathered: Gathered::default(),
+            monochrome: false,
         }
     }
 

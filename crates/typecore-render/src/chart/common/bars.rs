@@ -248,7 +248,10 @@ impl Chart<'_, '_> {
             None => self.env.effects(series.look.effects)?,
         };
         let painted = !styled
-            || self.gradient_fill(series)?.is_some()
+            || matches!(
+                self.shaded_fill(series, index)?,
+                Some(FillSpec::Gradient(_))
+            )
             || style.fill.is_some()
             || style.outline.is_some()
             || style.effects.is_some()
@@ -302,8 +305,8 @@ impl Chart<'_, '_> {
         };
         let body = paint.own.as_ref().and_then(body_effects);
         let softened = matches!(&body, Some(EffectsSpec::List(l)) if l.soft_edge.is_some());
-        let own_gradient = self.gradient_fill(series)?.map(FillSpec::Gradient);
-        let fill = match own_gradient
+        let shaded = self.shaded_fill(series, index)?;
+        let fill = match shaded
             .as_ref()
             .or(style.fill.as_ref())
             .filter(|_| paint.styled)
@@ -319,7 +322,12 @@ impl Chart<'_, '_> {
         let local = Rect::new(0.0, 0.0, w, h);
         let mut face: Vec<Item> = self
             .env
-            .path_item(rect_path(local)?, Some(&fill), outline.as_ref())?
+            .path_item_at(
+                (rect.x, rect.y),
+                rect_path(local)?,
+                Some(&fill),
+                outline.as_ref(),
+            )?
             .into_iter()
             .collect();
         if let Some(body) = &body {

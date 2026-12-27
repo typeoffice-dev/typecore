@@ -13,6 +13,7 @@ mod category_axis;
 mod common;
 mod decorations;
 mod faces;
+mod fills;
 mod flags;
 mod grouping;
 mod kinds;

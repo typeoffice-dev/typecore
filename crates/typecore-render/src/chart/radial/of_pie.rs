@@ -10,7 +10,7 @@ use super::wedge;
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::colors::pie_slice_color;
 use crate::chart::context::Chart;
-use crate::chart::paint::{line_or, rect_path, segment, solid};
+use crate::chart::paint::{line_or, rect_path, segment};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -167,7 +167,7 @@ pub(crate) fn of_pie_chart(
     let mut angle = start;
     for &(i, val) in &primary {
         let sweep = (val / total) * 2.0 * PI;
-        let fill = solid(pie_slice_color(i, chart));
+        let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
         let slice = chart.env.path_item(
             wedge(g.cx, g.cy, g.radius, angle, sweep)?,
             Some(&fill),
@@ -183,7 +183,8 @@ pub(crate) fn of_pie_chart(
     if secondary_total > 0.0 {
         // The other slice takes the colour of the point after the last one: PowerPoint drew
         // it in accent 5 behind four points.
-        let fill = solid(pie_slice_color(series.values.len(), chart));
+        let rest = series.values.len();
+        let fill = chart.point_fill(series, rest as u32, pie_slice_color(rest, chart))?;
         let other = chart.env.path_item(
             wedge(g.cx, g.cy, g.radius, angle, other_sweep)?,
             Some(&fill),
@@ -204,7 +205,7 @@ pub(crate) fn of_pie_chart(
             } else {
                 0.0
             };
-            let fill = solid(pie_slice_color(i, chart));
+            let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
             let bar = chart.env.path_item(
                 rect_path(Rect::new(g.second_x, bar_y, g.second_w, bar_h))?,
                 Some(&fill),
@@ -217,7 +218,7 @@ pub(crate) fn of_pie_chart(
         let mut angle = start;
         for &(i, val) in &secondary {
             let sweep = (val / secondary_total) * 2.0 * PI;
-            let fill = solid(pie_slice_color(i, chart));
+            let fill = chart.point_fill(series, i as u32, pie_slice_color(i, chart))?;
             let slice = chart.env.path_item(
                 wedge(second_cx, g.cy, second_r, angle, sweep)?,
                 Some(&fill),

@@ -22,6 +22,7 @@ mod layout;
 mod layout_metrics;
 mod levels;
 mod marker;
+mod monochrome;
 mod numfmt;
 mod paint;
 mod picture;
@@ -108,9 +109,12 @@ pub fn draw<'a>(
         r.not_drawn(key, CHART_PART_MISSING)?;
         return Ok(Some(None));
     };
-    let Some(data) = typecore_model::chart::read(&schemes, &part_chart.chart)? else {
+    let Some(mut data) = typecore_model::chart::read(&schemes, &part_chart.chart)? else {
         return Ok(Some(None));
     };
+    if r.monochrome {
+        monochrome::state(&mut data);
+    }
     let box_frame = Frame::of(xfrm.value);
     let transform = box_frame.affine();
     // The plot's positions stand on a grid of the page, so the frame's place on it is held

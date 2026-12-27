@@ -20,13 +20,13 @@ use crate::chart::scale::{Rect, resolve_layout};
 use crate::chart::text::measured;
 use crate::chart::trendline::{MAX_TRENDLINES, legend_name, stroke as trendline_stroke};
 use crate::error::RenderError;
-use crate::spec::OutlineSpec;
+use crate::spec::{FillSpec, OutlineSpec};
 
-/// One legend entry: its label and the colour of its swatch.
+/// One legend entry: its label and its key.
 pub(crate) struct LegendEntry<'e> {
     /// The category or series name.
     pub label: String,
-    /// The swatch colour.
+    /// The colour of a key drawn as a line.
     pub color: ResolvedColor,
     /// The key drawn before the label.
     pub key: LegendKey<'e>,
@@ -38,14 +38,14 @@ pub(crate) struct LegendEntry<'e> {
 /// The key a legend entry draws before its label.
 pub(crate) enum LegendKey<'e> {
     /// A filled square.
-    Swatch,
+    Swatch(FillSpec),
     /// A short stroke carrying the series marker, for a series the plot draws as a line.
     /// The flag is whether the stroke is drawn, which it is not for a series whose `a:ln`
     /// hides its line: PowerPoint 16.113 for Mac drew such a key as the marker alone.
     Line(Option<ChartMarker<'e>>, bool, Box<MarkerLook>),
     /// A filled bar as long as a line key, for a series that is not a line in a combo
     /// chart that also draws lines.
-    Bar,
+    Bar(FillSpec),
     /// A line key in a trendline's own stroke, dash included.
     Trend(Option<OutlineSpec>),
 }
@@ -53,7 +53,7 @@ pub(crate) enum LegendKey<'e> {
 impl LegendKey<'_> {
     /// Whether the key is as long as a line key.
     pub(crate) fn is_long(&self) -> bool {
-        !matches!(self, Self::Swatch)
+        !matches!(self, Self::Swatch(_))
     }
 }
 
@@ -84,8 +84,8 @@ const LINE_KEY_GAP: f64 = 2.7;
 /// The room a legend key takes before its label, px: the key and the gap after it.
 pub(crate) fn legend_key_room(entry: &LegendEntry<'_>, font_px: f64) -> f64 {
     match entry.key {
-        LegendKey::Swatch => (SWATCH_KEY + SWATCH_KEY_GAP) * font_px,
-        LegendKey::Line(..) | LegendKey::Bar | LegendKey::Trend(_) => {
+        LegendKey::Swatch(_) => (SWATCH_KEY + SWATCH_KEY_GAP) * font_px,
+        LegendKey::Line(..) | LegendKey::Bar(_) | LegendKey::Trend(_) => {
             pt_px(entry.key_pt) + LINE_KEY_GAP
         }
     }
@@ -119,7 +119,7 @@ fn legend_key(
 ) -> Result<(Vec<Item>, f64), RenderError> {
     let mut out = Vec::new();
     match &entry.key {
-        LegendKey::Bar => {
+        LegendKey::Bar(fill) => {
             let height = BAR_KEY * font_px;
             let rect = Rect {
                 x,
@@ -127,11 +127,7 @@ fn legend_key(
                 w: pt_px(entry.key_pt),
                 h: height,
             };
-            out.extend(
-                chart
-                    .env
-                    .path_item(rect_path(rect)?, Some(&solid(entry.color)), None)?,
-            );
+            out.extend(chart.env.path_item(rect_path(rect)?, Some(fill), None)?);
             Ok((out, legend_key_room(entry, font_px)))
         }
         LegendKey::Trend(stroke) => {
@@ -142,7 +138,7 @@ fn legend_key(
             )?);
             Ok((out, legend_key_room(entry, font_px)))
         }
-        LegendKey::Swatch => {
+        LegendKey::Swatch(fill) => {
             let side = SWATCH_KEY * font_px;
             let rect = Rect {
                 x,
@@ -150,11 +146,7 @@ fn legend_key(
                 w: side,
                 h: side,
             };
-            out.extend(
-                chart
-                    .env
-                    .path_item(rect_path(rect)?, Some(&solid(entry.color)), None)?,
-            );
+            out.extend(chart.env.path_item(rect_path(rect)?, Some(fill), None)?);
             Ok((out, side + SWATCH_KEY_GAP * font_px))
         }
         LegendKey::Line(marker, stroked, look) => {
@@ -187,28 +179,33 @@ fn point_entries<'e>(
     chart: &Chart<'_, 'e>,
     pie: bool,
     deleted: &dyn Fn(usize) -> bool,
-) -> Vec<LegendEntry<'e>> {
+) -> Result<Vec<LegendEntry<'e>>, RenderError> {
     let first = chart.series.first();
     chart
         .categories
         .iter()
         .enumerate()
         .filter(|(i, _)| !deleted(*i))
-        .map(|(i, cat)| LegendEntry {
-            label: cat.clone(),
-            color: match first {
+        .map(|(i, cat)| {
+            let color = match first {
                 Some(series) if !pie => point_color(chart, series, i as u32),
                 _ => pie_slice_color(i, chart),
-            },
-            key: match first {
+            };
+            let key = match first {
                 Some(series) if !pie && draws_series_as_lines(chart) => LegendKey::Line(
                     series.marker,
                     !chart.line_hidden(series),
                     Box::new(MarkerLook::of(chart, 0, series)),
                 ),
-                _ => LegendKey::Swatch,
-            },
-            key_pt: LINE_KEY_PT,
+                Some(series) => LegendKey::Swatch(chart.point_fill(series, i as u32, color)?),
+                None => LegendKey::Swatch(solid(color)),
+            };
+            Ok(LegendEntry {
+                label: cat.clone(),
+                color,
+                key,
+                key_pt: LINE_KEY_PT,
+            })
         })
         .collect()
 }
@@ -230,7 +227,7 @@ pub(crate) fn legend_entries<'e>(
         ChartType::Pie | ChartType::Doughnut | ChartType::OfPie
     );
     if legend_lists_points(chart) {
-        return Ok(point_entries(chart, pie, &deleted));
+        return point_entries(chart, pie, &deleted);
     }
     // A combo chart that draws any series as a line gives every key a line key's length:
     // PowerPoint 16.113 for Mac drew a column and line combo's legend with 19.2 pt lines in
@@ -259,9 +256,9 @@ pub(crate) fn legend_entries<'e>(
         } else if long_keys && combo_line(s) {
             (line_key(), chart.series_line_color(s)?)
         } else if long_keys {
-            (LegendKey::Bar, s.color)
+            (LegendKey::Bar(chart.series_fill(s, s.color)?), s.color)
         } else {
-            (LegendKey::Swatch, s.color)
+            (LegendKey::Swatch(chart.series_fill(s, s.color)?), s.color)
         };
         entries.push(LegendEntry {
             label: series_label(s, i),

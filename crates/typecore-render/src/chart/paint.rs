@@ -211,11 +211,20 @@ impl Env<'_> {
         }
     }
 
-    /// The paint `fill` puts on `path`.
-    pub(crate) fn paint(&self, fill: &FillSpec, path: &Path) -> Result<Option<Paint>, RenderError> {
+    /// The paint `fill` puts on `path`, whose points stand `to_page` on the page.
+    fn paint(
+        &self,
+        fill: &FillSpec,
+        path: &Path,
+        to_page: Affine,
+    ) -> Result<Option<Paint>, RenderError> {
         let mut sink = self.sink.borrow_mut();
         let sink = &mut *sink;
-        paint(fill, path, Placement::default(), sink.list, &mut sink.notes)
+        let placement = Placement {
+            to_page: Some(to_page),
+            ..Placement::default()
+        };
+        paint(fill, path, placement, sink.list, &mut sink.notes)
     }
 
     /// `path` filled with `fill` and stroked with `line`, each where given and drawing
@@ -226,27 +235,31 @@ impl Env<'_> {
         fill: Option<&FillSpec>,
         line: Option<&OutlineSpec>,
     ) -> Result<Option<Item>, RenderError> {
+        self.path_item_at((0.0, 0.0), path, fill, line)
+    }
+
+    /// [`Self::path_item`] for a path whose caller moves it to `at` in the chart.
+    pub(crate) fn path_item_at(
+        &self,
+        at: (f64, f64),
+        path: Path,
+        fill: Option<&FillSpec>,
+        line: Option<&OutlineSpec>,
+    ) -> Result<Option<Item>, RenderError> {
+        // A pattern tiles from the page's grid, as a shape's does: PowerPoint 16.114 for Mac
+        // drew a chart's patterned series lines, gridlines, axis line and column outlines as
+        // tiled strokes (`testing/powerpoint-probes/chart-3d`, `patterns`).
+        let (x, y) = snap::origin();
+        let to_page = Affine::translate(x + at.0, y + at.1);
         let fill = match fill {
-            Some(f) => self.paint(f, &path)?.map(|paint| DrawFill {
+            Some(f) => self.paint(f, &path, to_page)?.map(|paint| DrawFill {
                 paint,
                 rule: FillRule::NonZero,
             }),
             None => None,
         };
-        // A patterned line tiles from the page's grid, as a shape's outline does:
-        // PowerPoint 16.114 for Mac drew a chart's patterned series lines, gridlines, axis
-        // line and column outlines as tiled strokes (`testing/powerpoint-probes/chart-3d`,
-        // `patterns`).
-        let (x, y) = snap::origin();
         let stroke = match line {
-            Some(l) => stroke(
-                l,
-                &path,
-                1.0,
-                1.0,
-                Some(Affine::translate(x, y)),
-                &self.drawing_defaults,
-            )?,
+            Some(l) => stroke(l, &path, 1.0, 1.0, Some(to_page), &self.drawing_defaults)?,
             None => None,
         };
         if fill.is_none() && stroke.is_none() {

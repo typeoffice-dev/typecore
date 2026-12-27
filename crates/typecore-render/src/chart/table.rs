@@ -36,7 +36,7 @@ use crate::chart::common::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::INSET;
 use crate::chart::levels::{MAX_LEVELS, clipped_label, draws_level_rows, outer_levels};
-use crate::chart::paint::{line_or, plain_line, rect_path, segment, solid};
+use crate::chart::paint::{line_or, plain_line, rect_path, segment};
 use crate::chart::scale::Rect;
 use crate::error::RenderError;
 
@@ -345,7 +345,7 @@ pub(crate) fn data_table(
                 let key = Rect::new(key_left, middle - size / 2.0, size, size);
                 out.extend(chart.env.path_item(
                     rect_path(key)?,
-                    Some(&solid(series.color)),
+                    Some(&chart.series_fill(series, series.color)?),
                     None,
                 )?);
                 name_x = key_left + size + 0.3 * m.size;

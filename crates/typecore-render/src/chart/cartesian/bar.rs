@@ -29,7 +29,7 @@ use crate::chart::label_place::Host;
 use crate::chart::layout::sides::axis_sides;
 use crate::chart::levels::{draws_level_rows, levels_side};
 use crate::chart::marker::inverted_look;
-use crate::chart::paint::{rect_path, solid};
+use crate::chart::paint::rect_path;
 use crate::chart::picture::PictureBar;
 use crate::chart::scale::{Rect, tick_label_position};
 use crate::chart::trendline::trendlines;
@@ -170,7 +170,7 @@ impl Bars<'_, '_, '_> {
             let (fill, line) = inverted_look(&bar.color, None);
             (fill, border.or(line))
         } else {
-            (solid(bar.color), border)
+            (chart.point_fill(bar.series, bar.index, bar.color)?, border)
         };
         out.extend(
             chart
