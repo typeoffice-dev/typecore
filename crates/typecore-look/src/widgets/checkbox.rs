@@ -20,7 +20,8 @@ use crate::tokens::{DISABLED_OPACITY, LINE_WIDTH, PROSE_WIDTH, text};
 /// label, wrapped at [`PROSE_WIDTH`] and given to screen readers as the checkbox's
 /// description. Checked, the box takes the accent colour with a white `checkmark`. Mixed (the
 /// things it is about hold the value differently), the box takes the accent colour with a white
-/// bar, screen readers hear it as mixed, and a press checks it.
+/// bar, screen readers hear it as mixed, and a press checks it, or unchecks it where the form it
+/// stands in says so ([`Checkbox::clears_mixed`]).
 #[derive(Debug)]
 pub struct Checkbox<'a> {
     look: &'a Look,
@@ -30,6 +31,7 @@ pub struct Checkbox<'a> {
     enabled: bool,
     mixed: bool,
     box_only: bool,
+    clears: bool,
 }
 
 impl<'a> Checkbox<'a> {
@@ -44,6 +46,7 @@ impl<'a> Checkbox<'a> {
             enabled: true,
             mixed: false,
             box_only: false,
+            clears: false,
         }
     }
 
@@ -59,6 +62,14 @@ impl<'a> Checkbox<'a> {
     #[must_use]
     pub fn mixed(mut self, mixed: bool) -> Self {
         self.mixed = mixed;
+        self
+    }
+
+    /// A press on the mixed state unchecks it: the rows of a pane about several elements
+    /// (measured in PowerPoint 16.114's format pane).
+    #[must_use]
+    pub fn clears_mixed(mut self) -> Self {
+        self.clears = true;
         self
     }
 
@@ -125,7 +136,10 @@ impl Widget for Checkbox<'_> {
         };
         let (rect, mut response) = ui.allocate_exact_size(size, sense);
         if response.clicked() {
-            *self.checked = self.mixed || !*self.checked;
+            *self.checked = match self.mixed {
+                true => !self.clears,
+                false => !*self.checked,
+            };
             response.mark_changed();
         }
         // The state drawn is the one before the press, as the frame shows it.

@@ -94,6 +94,22 @@ struct Mixed {
 /// A checkbox over values that differ reads as mixed, and a press checks it.
 #[test]
 fn a_mixed_checkbox_reads_as_mixed_and_a_press_checks_it() {
+    let (on, toggled) = pressed_from_mixed(false);
+    assert!(on, "a press on a mixed box checks it");
+    assert_eq!(toggled, Some(egui::accesskit::Toggled::True));
+}
+
+/// The checkbox of a pane about several elements is unchecked by a press on its mixed state.
+#[test]
+fn a_press_on_a_mixed_checkbox_that_clears_unchecks_it() {
+    let (on, toggled) = pressed_from_mixed(true);
+    assert!(!on, "a press on a mixed box that clears unchecks it");
+    assert_eq!(toggled, Some(egui::accesskit::Toggled::False));
+}
+
+/// A mixed checkbox drawn, read as mixed and pressed: whether it is checked then, and the state
+/// a screen reader hears.
+fn pressed_from_mixed(clears: bool) -> (bool, Option<egui::accesskit::Toggled>) {
     let state = Mixed {
         look: Look::new(),
         l10n: common::localizer(Language::Korean),
@@ -105,15 +121,18 @@ fn a_mixed_checkbox_reads_as_mixed_and_a_press_checks_it() {
         .with_theme(Theme::Light)
         .with_size(vec2(600.0, 200.0))
         .build_ui_state(
-            |ui, s: &mut Mixed| {
+            move |ui, s: &mut Mixed| {
                 if s.look.fonts().is_none() {
                     let app = Arc::clone(&s.app);
                     s.look.set_fonts(ui.ctx(), &app, Language::Korean);
                 }
                 s.look.apply_once(ui.ctx());
-                let response = ui.add(
-                    Checkbox::new(&s.look, &mut s.on, copy(&s.l10n, "w-pdf-hidden")).mixed(s.mixed),
-                );
+                let mut checkbox =
+                    Checkbox::new(&s.look, &mut s.on, copy(&s.l10n, "w-pdf-hidden")).mixed(s.mixed);
+                if clears {
+                    checkbox = checkbox.clears_mixed();
+                }
+                let response = ui.add(checkbox);
                 if response.changed() {
                     s.mixed = false;
                 }
@@ -128,10 +147,7 @@ fn a_mixed_checkbox_reads_as_mixed_and_a_press_checks_it() {
     );
     h.get_by_label(&name).click();
     h.run();
-    assert!(h.state().on, "a press on a mixed box checks it");
     assert!(!h.state().mixed);
-    assert_eq!(
-        h.get_by_label(&name).accesskit_node().toggled(),
-        Some(egui::accesskit::Toggled::True)
-    );
+    let toggled = h.get_by_label(&name).accesskit_node().toggled();
+    (h.state().on, toggled)
 }
