@@ -243,33 +243,23 @@ pub struct Sizing {
     pub about_centre: bool,
 }
 
-/// The factors by which a drag of the side or corner `side` of `e` from the page point `from`
-/// to `to` multiplies the width and the height of its box, neither kept to the other; 1 where
-/// `e` has no measure. `None` for a box mapped to nothing.
+/// The factors by which a drag of the side or corner `side` of `e` to the page point `to`
+/// multiplies the width and the height of its box, neither kept to the other; 1 where `e` has no
+/// measure. `None` for a box mapped to nothing.
 #[must_use]
-pub fn pulled(
-    e: &ElementGeometry,
-    side: Side,
-    from: Point,
-    to: Point,
-    sizing: Sizing,
-) -> Option<(f64, f64)> {
-    let local = pulled_box(e, side, from, to, sizing)?;
+pub fn pulled(e: &ElementGeometry, side: Side, to: Point, sizing: Sizing) -> Option<(f64, f64)> {
+    let local = pulled_box(e, side, to, sizing)?;
     Some(factors_of(e, local.width, local.height))
 }
 
-/// `e`'s box, in its own space, with `side` dragged from the page point `from` to `to`.
-fn pulled_box(
-    e: &ElementGeometry,
-    side: Side,
-    from: Point,
-    to: Point,
-    sizing: Sizing,
-) -> Option<Rect> {
+/// `e`'s box, in its own space, with `side` dragged to the page point `to`: the edge itself goes
+/// there, wherever on the handle the press was, and for a group, whose handles stand off its box,
+/// too (PowerPoint 16.114).
+fn pulled_box(e: &ElementGeometry, side: Side, to: Point, sizing: Sizing) -> Option<Rect> {
     let back = box_map(e).inverse()?;
-    let (a, b) = (back.apply(from), back.apply(to));
     let whole = Rect::new(0.0, 0.0, e.frame.width, e.frame.height);
-    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let (to, (x, y)) = (back.apply(to), side.point(whole));
+    let (dx, dy) = (to.x - x, to.y - y);
     Some(match sizing.about_centre {
         true => {
             let r = side.drag(whole, 2.0 * dx, 2.0 * dy);
@@ -297,18 +287,11 @@ pub fn keeps_aspect(e: &ElementGeometry, side: Side, sizing: Sizing) -> bool {
     side.is_corner() && measured && (sizing.keeps_aspect || e.locks.no_change_aspect)
 }
 
-/// The frame `e` takes when its side `side` is dragged from the page point `from` to `to`;
-/// `None` for a box mapped to nothing. A corner that keeps the box's proportions scales it by
+/// The frame `e` takes when its side `side` is dragged to the page point `to`; `None` for a box mapped to nothing. A corner that keeps the box's proportions scales it by
 /// the larger of its two changes, as PowerPoint does.
 #[must_use]
-pub fn resized(
-    e: &ElementGeometry,
-    side: Side,
-    from: Point,
-    to: Point,
-    sizing: Sizing,
-) -> Option<ElementFrame> {
-    let local = pulled_box(e, side, from, to, sizing)?;
+pub fn resized(e: &ElementGeometry, side: Side, to: Point, sizing: Sizing) -> Option<ElementFrame> {
+    let local = pulled_box(e, side, to, sizing)?;
     Some(match keeps_aspect(e, side, sizing) {
         true => sized(e, side, factors_of(e, local.width, local.height), sizing),
         false => boxed(e, local),

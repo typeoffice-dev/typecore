@@ -214,8 +214,12 @@ impl EditState {
                 })
             }
             Drag::Resize { key, side, from } => {
-                let frames =
-                    self.resized_together(slide, key, *side, (*from, at), sizing(modifiers))?;
+                let frames = self.resized_together(
+                    slide,
+                    key,
+                    *side,
+                    Pull::new(*from, at, scale, modifiers),
+                )?;
                 Some(Dragged::Maps(maps_to(slide, &frames)))
             }
             Drag::Rotate { key, from } => {
@@ -375,8 +379,12 @@ impl EditState {
                 Some(Intent::Insert { at, to })
             }
             Drag::Resize { key, side, from } => {
-                let mut frames =
-                    self.resized_together(slide, &key, side, (from, at), sizing(modifiers))?;
+                let mut frames = self.resized_together(
+                    slide,
+                    &key,
+                    side,
+                    Pull::new(from, at, scale, modifiers),
+                )?;
                 frames.retain(|(k, f)| slide.element(k).is_some_and(|e| e.frame != *f));
                 match frames.len() {
                     0 => None,
@@ -550,7 +558,8 @@ impl EditState {
             }
             Drag::Resize { key, side, from } => {
                 let e = slide.element(key)?;
-                let frame = self.resized_on_grid(e, *side, (*from, at), sizing(modifiers))?;
+                let pull = Pull::new(*from, at, self.scale, modifiers);
+                let frame = self.resized_on_grid(e, *side, pull)?;
                 Some(DragTip::Size {
                     width: frame.width,
                     height: frame.height,
@@ -606,28 +615,28 @@ impl EditState {
         }
     }
 
-    /// The frames the elements selected take when the side `side` of `key` is dragged between
-    /// the two points `drag`: its own, and for each of the others its size multiplied by the same
+    /// The frames the elements selected take when the side `side` of `key` is dragged by
+    /// `pull`: its own, and for each of the others its size multiplied by the same
     /// factors ([`sized`]). An element locked against resizing keeps its frame and is left out.
     fn resized_together(
         &self,
         slide: &dyn Answers,
         key: &NodeKey,
         side: Side,
-        drag: ((f64, f64), (f64, f64)),
-        sizing: Sizing,
+        pull: Pull,
     ) -> Option<Vec<(NodeKey, ElementFrame)>> {
         let e = slide.element(key)?;
-        let frame = self.resized_on_grid(e, side, drag, sizing)?;
+        let frame = self.resized_on_grid(e, side, pull)?;
         // The others take what the pointer asks for, not what this element's proportions make
         // of it.
-        let by = match keeps_aspect(e, side, sizing) {
-            true => pulled(e, side, point(drag.0), point(drag.1), sizing)?,
+        let by = match keeps_aspect(e, side, pull.sizing) {
+            _ if pull.rests => (1.0, 1.0),
+            true => pulled(e, side, pull.to, pull.sizing)?,
             false => factors(e, &frame),
         };
         let other = |k: &NodeKey| {
             let o = slide.element(k).filter(|o| !o.locks.no_resize)?;
-            Some((k.clone(), sized(o, side, by, sizing)))
+            Some((k.clone(), sized(o, side, by, pull.sizing)))
         };
         let frames = self.held_with(key).iter().filter_map(|k| match k == key {
             true => Some((k.clone(), frame)),
@@ -636,19 +645,16 @@ impl EditState {
         Some(frames.collect())
     }
 
-    /// The frame a drag of `e`'s handle `side` between the points `from` and `at` leaves, its
+    /// The frame a drag of `e`'s handle `side` by `pull` leaves, its
     /// dragged edges on the grid when the frame stands unturned in the slide's own space and
     /// keeps neither its proportions nor its centre (an element in a group, a turned one, a
     /// corner that keeps its aspect and a box sized about its centre take the pointer as it is).
-    fn resized_on_grid(
-        &self,
-        e: &ElementGeometry,
-        side: Side,
-        (from, at): ((f64, f64), (f64, f64)),
-        sizing: Sizing,
-    ) -> Option<ElementFrame> {
-        let frame = resized(e, side, point(from), point(at), sizing)?;
-        let kept = sizing.about_centre || keeps_aspect(e, side, sizing);
+    fn resized_on_grid(&self, e: &ElementGeometry, side: Side, pull: Pull) -> Option<ElementFrame> {
+        if pull.rests {
+            return Some(e.frame);
+        }
+        let frame = resized(e, side, pull.to, pull.sizing)?;
+        let kept = pull.sizing.about_centre || keeps_aspect(e, side, pull.sizing);
         match self.grid {
             Some(g) if !kept && snaps_frame(&e.to_page, frame.rotation) => {
                 let r = g.resized(side, Rect::new(frame.x, frame.y, frame.width, frame.height));
@@ -665,12 +671,31 @@ impl EditState {
     }
 }
 
-/// What the keys held make of a drag of a handle: ⇧ keeps a corner's proportions and ⌃ sizes
-/// about the centre (PowerPoint 16.114).
-fn sizing(modifiers: Modifiers) -> Sizing {
-    Sizing {
-        keeps_aspect: modifiers.shift,
-        about_centre: modifiers.ctrl,
+/// A drag of a side or a corner of a box.
+#[derive(Clone, Copy)]
+struct Pull {
+    /// The page point the dragged edge goes to: where the pointer is.
+    to: Point,
+    /// The pointer moved no farther than a click may, which leaves the box as it is: without it
+    /// a press that only shakes would take the edge from where it stands to the pointer
+    /// (PowerPoint 16.114).
+    rests: bool,
+    sizing: Sizing,
+}
+
+impl Pull {
+    /// The drag from the press at `from` to `at`, the page drawn at `scale` screen points a page
+    /// px: ⇧ keeps a corner's proportions and ⌃ sizes about the centre (PowerPoint 16.114).
+    fn new(from: (f64, f64), at: (f64, f64), scale: f64, modifiers: Modifiers) -> Self {
+        let far = (at.0 - from.0).abs().max((at.1 - from.1).abs());
+        Self {
+            to: point(at),
+            rests: far * scale <= DRAW_CLICK,
+            sizing: Sizing {
+                keeps_aspect: modifiers.shift,
+                about_centre: modifiers.ctrl,
+            },
+        }
     }
 }
 
