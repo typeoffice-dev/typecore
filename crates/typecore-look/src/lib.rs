@@ -39,6 +39,7 @@ pub mod fonts;
 pub mod form;
 pub mod gesture;
 pub mod icons;
+mod key_order;
 pub mod pace;
 pub mod palette;
 pub mod style;
@@ -66,6 +67,7 @@ pub use fonts::{UiFonts, ui_fonts};
 pub use icons::{Icon, IconError, IconMask, IconSize, Scale, rasterize};
 pub use l10n::{RESOURCES, keys};
 
+use crate::key_order::KeyOrder;
 use crate::tokens::DISABLED_OPACITY;
 
 /// What a look has made since it was made: how often, so a test can count it.
@@ -160,6 +162,7 @@ impl Look {
     /// when the app starts; the styles are shared, not copied.
     pub fn apply(&self, ctx: &Context) {
         ctx.options_mut(|o| o.fallback_theme = Theme::Light);
+        ctx.add_plugin(KeyOrder::default());
         ctx.set_style_of(Theme::Light, Arc::clone(&self.light));
         ctx.set_style_of(Theme::Dark, Arc::clone(&self.dark));
         match &self.fonts {

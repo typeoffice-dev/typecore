@@ -13,6 +13,7 @@ mod gesture;
 mod hosts;
 mod icon_build;
 mod icons;
+mod key_order;
 mod lint;
 mod lint_paths;
 mod list_edit;
