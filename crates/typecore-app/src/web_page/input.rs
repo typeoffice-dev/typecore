@@ -208,6 +208,23 @@ pub fn claim_keys(
     })
 }
 
+/// Runs `pressed` inside the handler of each press the browser counts as a person's action: a key,
+/// a mouse's button going down, a finger leaving the screen. Some things the browser allows only
+/// there (a sound it refused before), and the frame that answers the press comes after it.
+#[must_use]
+pub fn on_press(pressed: impl Fn() + Clone + 'static) -> Vec<Listener> {
+    let Some(window) = web_sys::window() else {
+        return Vec::new();
+    };
+    ["keydown", "mousedown", "touchend"]
+        .into_iter()
+        .filter_map(|event| {
+            let pressed = pressed.clone();
+            listen(window.as_ref(), event, move |_: web_sys::Event| pressed())
+        })
+        .collect()
+}
+
 /// Hands `changed` whether the page is in full screen each time the browser goes into or
 /// leaves it (the `fullscreenchange` event), including when the person leaves it with Escape.
 pub fn watch_fullscreen(changed: impl Fn(bool) + 'static) -> Option<Listener> {
