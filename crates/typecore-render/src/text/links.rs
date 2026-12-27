@@ -38,7 +38,7 @@ mod tests {
         fn link(&self, link: &a::Hyperlink, _: &[Relationship]) -> Option<Link> {
             Some(match link.action.as_deref()? {
                 "next" => Link::Internal(Jump::Next),
-                action => Link::Url(action.to_owned()),
+                action => Link::Url(action.into()),
             })
         }
     }
@@ -65,7 +65,7 @@ mod tests {
             })
         };
         let next = Link::Internal(Jump::Next);
-        let web = Link::Url("https://example.com/".to_owned());
+        let web = Link::Url("https://example.com/".into());
         assert_eq!(of(None, None), (None, None));
         assert_eq!(
             of(Some("https://example.com/"), Some("next")),

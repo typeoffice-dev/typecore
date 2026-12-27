@@ -115,7 +115,7 @@ fn a_linked_run_is_wrapped_in_its_link() {
     let face = dejavu();
     let mut list = run_of("H", 0.0, 0.0, &face);
     if let Some(Item::Glyphs(run)) = list.items.first_mut() {
-        run.link = Some(Link::Url("https://example.com".to_owned()));
+        run.link = Some(Link::Url("https://example.com".into()));
     }
     let svg = write_svg(&list, &[face], &Names).expect("written");
     let doc = Document::parse(&svg).expect("parsed");

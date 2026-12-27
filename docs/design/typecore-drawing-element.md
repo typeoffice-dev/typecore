@@ -276,16 +276,24 @@ DrawingML 루트도 제품의 읽기 설정(`PartReader`: 모델링한 접두사
 
 ```rust
 // typecore-draw
+/// The address a link leads to. All that is drawn with one link shares its text; whether it runs
+/// code (`javascript:`, `vbscript:`, `data:`) is read once.
+pub struct Address { /* … */ }
+impl Address {
+    pub fn as_str(&self) -> &str;
+    pub fn runs_code(&self) -> bool;
+}
+
 pub enum Link {
-    Url(String),
+    Url(Address),
     /// A move between the document's units.
     Internal(Jump),
-    File(String),
+    File(Address),
     /// Another document, opened at a unit when given.
-    Document { path: String, part: Option<NonZeroU32> },
+    Document { path: Address, part: Option<NonZeroU32> },
     Run(Run),
     /// A named place in the document: a bookmark.
-    Anchor(String),
+    Anchor(Arc<str>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -326,7 +334,8 @@ pub trait LinkTargets {
 }
 ```
 
-`Jump`은 값 복사가 되는 타입이고, 이름 있는 위치는 `Link::Anchor`로 둔다. SVG는 `Jump`을 제품이 주는 조각 이름으로, 이름 있는 위치를 그 이름의
+주소는 `Address`가 담는다. 링크 하나로 그린 글자, 도형, 그림은 주소의 문자열을 함께 쓰므로, 그린 조각의 수에 주소 길이를 곱한
+메모리가 들지 않는다. `Jump`은 값 복사가 되는 타입이고, 이름 있는 위치는 `Link::Anchor`로 둔다. SVG는 `Jump`을 제품이 주는 조각 이름으로, 이름 있는 위치를 그 이름의
 조각(`#이름`)으로 쓴다. PDF는 `Jump::Part(n)`을 n번째 쪽으로, `Next`, `Previous`, `First`, `Last`를 쪽 이동으로, 이름 있는 위치를 그 위치를
 담은 쪽(`PdfPage::anchors`)을 표시하는 동작으로 쓰고, `End`, `LastViewed`, `Product`는 쓰지 않는다.
 
@@ -448,7 +457,7 @@ pub enum ProductTarget { Unit(String), Part(usize) }
 | `#[ooxml(extension)]` | `typecore-ooxml-derive` |
 | `PartRoots`, `DrawingRoot`, `Package`, `Content` | `typecore-package` |
 | `Relationship`, `RelKind`, `RelTarget`, `ProductTarget` | `typecore-model` |
-| `Link`, `Jump` | `typecore-draw` |
+| `Link`, `Address`, `Jump` | `typecore-draw` |
 | `JumpFragments` | `typecore-svg` |
 | DrawingML 계열(`schema::drawing`, `facets`의 DrawingML 표), `FacetTable`, `FacetTables`, `Pattern`, `scan` | `typecore-model` |
 | TypeSlides의 `element::presentation`(`shape_view` 등), `SlideScope`, `DeckResources`(`LinkTargets`, `DrawingResources`의 구현), 덱의 오류 변환(`resolve_failure`), PresentationML의 `ExtensionSet`, PresentationML 계열(`schema::presentation`, PresentationML 제약 표), `PRESENTATION_FACETS`, `Root`, 기본 이름 | `typeslides-render`, `typeslides-model`, `typeslides-pptx` |

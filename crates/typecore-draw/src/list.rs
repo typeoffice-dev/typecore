@@ -207,8 +207,9 @@ fn check_identity(item: &Item, keys: &mut BTreeSet<NodeKey>) -> Result<(), DrawE
     };
     let empty = links.into_iter().flatten().any(|link| {
         matches!(link,
-            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } | Link::Anchor(url)
+            Link::Url(url) | Link::File(url) | Link::Document { path: url, .. }
                 if url.is_empty())
+            || matches!(link, Link::Anchor(name) if name.is_empty())
     });
     match empty {
         true => Err(DrawError::EmptyLink),
@@ -447,17 +448,17 @@ mod tests {
         let Item::Glyphs(mut linked) = run(face) else {
             unreachable!("run() makes a glyph run")
         };
-        linked.link = Some(Link::Url(String::new()));
+        linked.link = Some(Link::Url("".into()));
         list.items = vec![Item::Glyphs(linked.clone())];
         assert_eq!(list.validate(), Err(DrawError::EmptyLink));
-        linked.link = Some(Link::Url(String::from("https://example.com")));
+        linked.link = Some(Link::Url("https://example.com".into()));
         list.items = vec![Item::Glyphs(linked)];
         assert_eq!(list.validate(), Ok(()));
         let mut group = Group::new(vec![run(face)]);
-        group.link = Some(Link::Url(String::new()));
+        group.link = Some(Link::Url("".into()));
         list.items = vec![Item::Group(group.clone())];
         assert_eq!(list.validate(), Err(DrawError::EmptyLink));
-        group.link = Some(Link::Anchor(String::new()));
+        group.link = Some(Link::Anchor("".into()));
         list.items = vec![Item::Group(group.clone())];
         assert_eq!(list.validate(), Err(DrawError::EmptyLink));
         group.link = Some(Link::Internal(crate::node::Jump::Part(

@@ -69,7 +69,7 @@ fn a_group_writes_its_transform_opacity_key_and_link() {
     group.transform = Affine::translate(3.0, 4.0);
     group.opacity = Opacity::new(0.75).expect("an opacity");
     group.key = Some(NodeKey::new("slide1/sp\"2").expect("a key"));
-    group.link = Some(Link::Url("https://example.com/?a=1&b=2".to_owned()));
+    group.link = Some(Link::Url("https://example.com/?a=1&b=2".into()));
     let svg = written(vec![Item::Group(group)]);
     let doc = Document::parse(&svg).expect("parsed");
     let a = only(&doc, "a");
@@ -88,7 +88,7 @@ fn a_linked_group_that_paints_nothing_answers_over_its_area() {
     group.link_area = Some(Rect::new(1.0, 2.0, 30.0, 20.0));
     let unlinked = written(vec![Item::Group(group.clone())]);
     assert!(!unlinked.contains("<rect"), "{unlinked}");
-    group.link = Some(Link::Url("https://example.com".to_owned()));
+    group.link = Some(Link::Url("https://example.com".into()));
     let svg = written(vec![Item::Group(group)]);
     let doc = Document::parse(&svg).expect("parsed");
     let rect = only(&doc, "rect");
@@ -144,7 +144,7 @@ fn a_move_inside_the_document_is_the_fragment_the_product_names() {
         let svg = linked(Link::Internal(jump)).expect("written");
         assert!(svg.contains(&format!("<a href=\"{fragment}\">")), "{svg}");
     }
-    let place = linked(Link::Anchor("results".to_owned())).expect("written");
+    let place = linked(Link::Anchor("results".into())).expect("written");
     assert!(place.contains("<a href=\"#results\">"), "{place}");
     let nameless = |_: &Jump| None;
     let svg = write_svg(
@@ -169,17 +169,17 @@ fn a_move_inside_the_document_is_the_fragment_the_product_names() {
 #[test]
 fn an_action_to_run_writes_no_link_and_a_file_writes_its_path() {
     for run in [
-        Run::Program("/Applications/Calculator.app".to_owned()),
-        Run::Macro("Module1.Show".to_owned()),
+        Run::Program("/Applications/Calculator.app".into()),
+        Run::Macro("Module1.Show".into()),
         Run::OleVerb(0),
     ] {
         let svg = linked(Link::Run(run.clone())).expect("written");
         assert!(!svg.contains("<a "), "{run:?}: {svg}");
     }
-    let svg = linked(Link::File("report.xlsx".to_owned())).expect("written");
+    let svg = linked(Link::File("report.xlsx".into())).expect("written");
     assert!(svg.contains("<a href=\"report.xlsx\">"), "{svg}");
     assert_eq!(
-        linked(Link::File("javascript:x".to_owned())),
+        linked(Link::File("javascript:x".into())),
         Err(SvgError::UnsafeLink("javascript:x".to_owned()))
     );
 }
@@ -193,13 +193,13 @@ fn a_link_that_would_run_code_is_refused_however_it_is_spelt() {
         "VBScript:x",
     ] {
         assert_eq!(
-            linked(Link::Url(url.to_owned())),
+            linked(Link::Url(url.into())),
             Err(SvgError::UnsafeLink(url.to_owned())),
             "{url:?}"
         );
     }
     for url in ["mailto:a@b.c", "file.pptx", "https://x/javascript:"] {
-        assert!(linked(Link::Url(url.to_owned())).is_ok(), "{url:?}");
+        assert!(linked(Link::Url(url.into())).is_ok(), "{url:?}");
     }
 }
 

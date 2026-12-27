@@ -159,7 +159,7 @@ impl<'w, 'f> Walk<'w, 'f> {
         if link.runs_code()
             && let Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } = link
         {
-            return Err(PageError::UnsafeLink(url.clone()));
+            return Err(PageError::UnsafeLink(url.as_str().to_owned()));
         }
         // A PDF reader may launch what a link names; an action the deck asks
         // to run (a program, a macro, an OLE verb) is never written.

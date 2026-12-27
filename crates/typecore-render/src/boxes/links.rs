@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_press_follows_the_link_drawn_last_where_two_hold_it() {
-        let file = Link::File("report.xlsx".to_owned());
+        let file = Link::File("report.xlsx".into());
         let next = Link::Internal(Jump::Next);
         let mut moved = Group::new(vec![linked(vec![square(0.0, 0.0, 10.0)], next.clone())]);
         moved.transform = Affine::translate(100.0, 100.0);
@@ -197,7 +197,7 @@ mod tests {
             ),
             linked(
                 vec![square(500.0, 0.0, 10.0)],
-                Link::Run(Run::Macro("M".to_owned())),
+                Link::Run(Run::Macro("M".into())),
             ),
         ]);
         let areas = link_areas(&drawn, &[]).expect("no text");
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(link_at(&areas, 50.0, 50.0), None);
         assert_eq!(
             link_at(&areas, 505.0, 5.0),
-            Some(Link::Run(Run::Macro("M".to_owned())))
+            Some(Link::Run(Run::Macro("M".into())))
         );
     }
 

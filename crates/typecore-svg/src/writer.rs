@@ -424,10 +424,12 @@ fn href(link: &Link, fragments: &dyn JumpFragments) -> Result<Option<String>, Sv
     if link.runs_code()
         && let Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } = link
     {
-        return Err(SvgError::UnsafeLink(url.clone()));
+        return Err(SvgError::UnsafeLink(url.as_str().to_owned()));
     }
     Ok(match link {
-        Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } => Some(url.clone()),
+        Link::Url(url) | Link::File(url) | Link::Document { path: url, .. } => {
+            Some(url.as_str().to_owned())
+        }
         Link::Run(_) => None,
         Link::Internal(jump) => fragments.fragment(jump).map(|name| format!("#{name}")),
         Link::Anchor(name) => Some(format!("#{name}")),

@@ -28,7 +28,7 @@ fn linked(link: Link, area: Rect) -> Item {
 #[test]
 fn a_linked_group_is_a_uri_annotation_over_what_it_draws() {
     let list = slide(vec![linked(
-        Link::Url("https://example.com/a".to_owned()),
+        Link::Url("https://example.com/a".into()),
         Rect::new(100.0, 80.0, 200.0, 40.0),
     )]);
     let out = export_one(&list);
@@ -61,7 +61,7 @@ fn a_linked_group_that_paints_nothing_is_an_annotation_over_its_box() {
     ] {
         let mut group = Group::new(items);
         group.transform = Affine::translate(100.0, 80.0);
-        group.link = Some(Link::Url("https://example.com/a".to_owned()));
+        group.link = Some(Link::Url("https://example.com/a".into()));
         group.link_area = Some(Rect::new(0.0, 0.0, 200.0, 40.0));
         let out = export_one(&slide(vec![Item::Group(group)]));
         let objects = objects(&out.pdf);
@@ -119,7 +119,7 @@ fn a_slide_jump_goes_to_that_slides_page_and_the_end_of_the_show_nowhere() {
 #[test]
 fn a_move_to_a_named_place_goes_to_the_page_holding_it() {
     let first = slide(vec![linked(
-        Link::Anchor("results".to_owned()),
+        Link::Anchor("results".into()),
         Rect::new(0.0, 0.0, 10.0, 10.0),
     )]);
     let other = slide(Vec::new());
@@ -156,7 +156,7 @@ fn a_move_to_a_named_place_goes_to_the_page_holding_it() {
     );
 
     let nowhere = slide(vec![linked(
-        Link::Anchor("missing".to_owned()),
+        Link::Anchor("missing".into()),
         Rect::new(0.0, 0.0, 10.0, 10.0),
     )]);
     let out = export(&[PdfPage::new(&nowhere, &[])], &PdfOptions::default()).expect("export");
@@ -175,7 +175,7 @@ fn a_linked_run_is_an_annotation_as_tall_as_its_line() {
     let below = f64::from(face.descender()) * em * 0.75;
     let mut list = slide(Vec::new());
     let mut word = run(&mut list, &face, "Link", 20.0, Point::new(100.0, 100.0));
-    word.link = Some(Link::Url("mailto:someone@example.com".to_owned()));
+    word.link = Some(Link::Url("mailto:someone@example.com".into()));
     list.items = vec![Item::Glyphs(word)];
     let out = export(&[PdfPage::new(&list, &[face])], &PdfOptions::default()).expect("export");
     let objects = objects(&out.pdf);
@@ -197,7 +197,7 @@ fn a_linked_run_is_an_annotation_as_tall_as_its_line() {
 #[test]
 fn a_link_that_runs_code_is_refused() {
     let list = slide(vec![linked(
-        Link::Url(" JavaScript:alert(1)".to_owned()),
+        Link::Url(" JavaScript:alert(1)".into()),
         Rect::new(0.0, 0.0, 10.0, 10.0),
     )]);
     let err = export(&[PdfPage::new(&list, &[])], &PdfOptions::default()).expect_err("refused");

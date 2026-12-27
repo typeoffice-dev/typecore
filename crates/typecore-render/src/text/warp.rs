@@ -24,7 +24,8 @@ pub(crate) fn warp_items(
     notes: &mut Notes,
 ) -> Result<Vec<Item>, RenderError> {
     let mut items = Vec::with_capacity(warped.glyphs.len());
-    let mut linked: Option<((usize, usize), Group)> = None;
+    // The run the glyphs before were of, with the group of its glyphs where it links.
+    let mut last: Option<((usize, usize), Option<Group>)> = None;
     for glyph in &warped.glyphs {
         let run = (glyph.paragraph, glyph.run);
         let paint = paints
@@ -32,14 +33,15 @@ pub(crate) fn warp_items(
             .and_then(|p| p.runs.get(glyph.run))
             .cloned()
             .unwrap_or_default();
-        if linked.as_ref().is_none_or(|(of, _)| *of != run) {
-            items.extend(linked.take().map(|(_, group)| Item::Group(group)));
+        if last.as_ref().is_none_or(|(of, _)| *of != run) {
+            items.extend(last.take().and_then(|(_, group)| group).map(Item::Group));
             let (link, hover) = links.map(|l| l.of(&paint)).unwrap_or_default();
-            if link.is_some() || hover.is_some() {
+            let group = (link.is_some() || hover.is_some()).then(|| {
                 let mut group = Group::new(Vec::new());
                 (group.link, group.hover) = (link, hover);
-                linked = Some((run, group));
-            }
+                group
+            });
+            last = Some((run, group));
         }
         let over = match (&paint.fill, warped.ink) {
             (Some(fill), Some(ink)) => fills.over(fill, ink, list, notes)?,
@@ -55,11 +57,11 @@ pub(crate) fn warp_items(
                 rule: FillRule::NonZero,
             },
         ));
-        match &mut linked {
-            Some((_, group)) => group.items.push(drawn),
-            None => items.push(drawn),
+        match &mut last {
+            Some((_, Some(group))) => group.items.push(drawn),
+            _ => items.push(drawn),
         }
     }
-    items.extend(linked.map(|(_, group)| Item::Group(group)));
+    items.extend(last.and_then(|(_, group)| group).map(Item::Group));
     Ok(items)
 }

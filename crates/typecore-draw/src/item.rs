@@ -455,7 +455,7 @@ mod tests {
         keyed.key = Some(NodeKey::new("cover#title").expect("valid"));
         assert!(!keyed.is_plain());
         let mut linked = Group::new(vec![leaf()]);
-        linked.link = Some(Link::Url(String::from("https://example.com")));
+        linked.link = Some(Link::Url("https://example.com".into()));
         assert!(!linked.is_plain());
         // An item added to those before it is added to the group's own drawing alone.
         let mut added = Group::new(vec![leaf()]);

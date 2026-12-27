@@ -50,7 +50,7 @@ pub use item::{Clip, Compose, Group, Growth, Item, Mask, MaskKind, PathItem, Sna
 /// names its types through this crate and the version stays the one draw uses.
 pub use kurbo;
 pub use list::DisplayList;
-pub use node::{Jump, Link, NodeKey, Run};
+pub use node::{Address, Jump, Link, NodeKey, Run};
 pub use paint::{GradientStop, LinearGradient, Paint, Pattern, RadialGradient, Spread, Stops};
 pub use path::{Path, PathBuilder, PathEl};
 pub use picture::{Alpha, ImageData, ImageFormat, ImageId, Picture, SvgOrigin};
