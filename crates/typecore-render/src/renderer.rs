@@ -515,6 +515,13 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Marks the record of the shape `key` as filled with a picture, cropped as `crop` says.
+    pub(crate) fn record_picture_fill(&mut self, key: &str, crop: Option<PictureCrop>) {
+        if let Some(e) = self.elements.iter_mut().rev().find(|e| e.key == key) {
+            (e.picture_fill, e.crop) = (true, crop);
+        }
+    }
+
     /// Records that `what` of the element `key` was drawn approximately.
     pub fn approximated(&mut self, key: &str, what: &'static str) {
         self.approximated.push(Approximated {

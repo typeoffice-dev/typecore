@@ -28,9 +28,11 @@ use crate::error::RenderError;
 use crate::fill::rect_path::shape_path_pattern;
 use crate::fill::{Notes, Placement};
 use crate::geometry::{self, Drawn, Geometry, UNDRAWN_GEOMETRY};
+use crate::picture::{self, crop_of_fill, cut_off};
 use crate::renderer::{
     ChartPart, GraphicPartBox, GroupScene, Part, Place, Renderer, background_key,
 };
+use crate::spec::fill::RelRect;
 use crate::spec::{FillSpec, GradientKind, OutlineSpec};
 use crate::spec::{line::Compound, line::Join};
 use crate::text::{self, ShapeText};
@@ -70,7 +72,7 @@ pub fn draw<'a>(
     }
     let applied = inheritance.shape(view)?;
     let paints = r.paints(part);
-    let fill = match &applied.fill {
+    let mut fill = match &applied.fill {
         Some(f) if f.value.value == Fill::Group => match group_fill(&place.ancestors) {
             Some(g) => paints.fill(g.value.value, None)?,
             None => FillSpec::None,
@@ -81,6 +83,25 @@ pub fn draw<'a>(
         )?,
         None => FillSpec::None,
     };
+    // A picture of a group's fill is the group's: the shape is not cropped by it.
+    let picture_fill = matches!(
+        applied.fill.as_ref().map(|f| f.value.value),
+        Some(Fill::Picture(_))
+    );
+    let crop = match &fill {
+        FillSpec::Picture(pic) if picture_fill && r.records_elements => crop_of_fill(pic),
+        _ => None,
+    };
+    // The record keeps the document's crop and frame: what is shown before the build is its
+    // owner's to hold.
+    let stated = frame;
+    let shown = r.crop_shown(key).filter(|_| picture_fill);
+    if let (Some(shown), FillSpec::Picture(pic)) = (shown, &mut fill) {
+        pic.src_rect = Some(shown.src.rel());
+        pic.stretch = Some(RelRect::default());
+        pic.rotate_with_shape = true;
+        frame = shown.frame.frame();
+    }
     let outline = paints.outline(&applied.line)?;
     let (fill, outline) = match r.style_of(key) {
         Some(style) => (style.fill(fill), style.outline(outline, &applied.line)),
@@ -259,7 +280,7 @@ pub fn draw<'a>(
             kind: ElementKind::Shape,
             id: view.non_visual.id,
             glue: [None, None],
-            frame,
+            frame: stated,
             frame_inherited: xfrm.source != Source::Own,
             to_page: place.to_page,
             geometry: (!bodiless).then_some(text_geometry),
@@ -275,6 +296,9 @@ pub fn draw<'a>(
         walk,
         Vec::new(),
     );
+    if picture_fill {
+        r.record_picture_fill(key, crop);
+    }
     let ShapeText {
         items: words,
         geometry: text_geometry,
@@ -362,6 +386,25 @@ pub fn draw<'a>(
     )?;
     let mut items = items;
     items.extend(plain_words);
+    // The parts of its picture the shape cuts off, under it. A 3-D scene shows its face turned,
+    // where no flat part stands beside it.
+    if let (Some(shown), FillSpec::Picture(pic)) = (shown, &fill)
+        && shown.hidden
+        && three_d.is_none()
+    {
+        let input = picture::Body {
+            frame,
+            spec: &fill,
+            geometry: (!bodiless).then_some(geometry),
+            outline: None,
+            to_page,
+            stroke_scale: place.stroke_scale,
+            drawing_defaults: r.drawing_defaults,
+        };
+        if let Some(cut) = cut_off(pic, &input, &mut r.list)? {
+            items.insert(0, cut);
+        }
+    }
     r.notes(key, notes)?;
 
     let mut group = Group::new(items);

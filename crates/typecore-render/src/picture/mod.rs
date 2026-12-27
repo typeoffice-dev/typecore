@@ -454,7 +454,7 @@ fn laid(
 
 /// The parts of the stretched picture `pic` that its outline cuts off, in grey, as crop mode
 /// shows them; `None` for a picture with no such part to show: tiled, unread or of no size.
-fn cut_off(
+pub(crate) fn cut_off(
     pic: &PictureSpec,
     input: &Body<'_>,
     list: &mut DisplayList,
@@ -522,14 +522,28 @@ fn greyed(region: Rect) -> Result<Filter, DrawError> {
 #[cfg(test)]
 mod tests;
 
+/// The size of the picture `pic` in px, where it is known.
+fn size_of(pic: &PictureSpec) -> Option<(f64, f64)> {
+    let image = &pic.data.image;
+    (image.width > 0 && image.height > 0).then(|| (f64::from(image.width), f64::from(image.height)))
+}
+
 /// The crop `pic` is drawn with, as edit mode answers it.
 fn crop_of(pic: &PictureSpec) -> PictureCrop {
     let rect = |r: Option<&RelRect>| r.map(CropRect::from).unwrap_or_default();
-    let image = &pic.data.image;
     PictureCrop {
         src: rect(pic.src_rect.as_ref()),
         fill: rect(pic.stretch.as_ref()),
-        image: (image.width > 0 && image.height > 0)
-            .then(|| (f64::from(image.width), f64::from(image.height))),
+        image: size_of(pic),
     }
+}
+
+/// The crop a shape filled with `pic` shows it with, as edit mode answers it: `None` for a
+/// picture tiled over the shape and for one of no size.
+pub(crate) fn crop_of_fill(pic: &PictureSpec) -> Option<PictureCrop> {
+    if pic.tile.is_some() {
+        return None;
+    }
+    let whole = stretched_picture_box(pic.src_rect.as_ref(), pic.stretch.as_ref());
+    PictureCrop::over(whole, size_of(pic))
 }

@@ -252,8 +252,9 @@ fn opaque(r: u8, g: u8, b: u8) -> ResolvedColor {
     }
 }
 
-/// A picture's frame and crop not built yet: what crop mode shows while a crop handle is
-/// dragged and until the build of the crop comes back.
+/// The frame and the crop not built yet of a picture, or of the picture a shape is filled with:
+/// what crop mode shows while a crop handle is dragged and until the build of the crop comes
+/// back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CropShown {
     /// The picture's frame, in its parent's space, px.

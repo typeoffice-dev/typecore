@@ -239,7 +239,11 @@ pub struct ElementGeometry {
     pub text: Option<Rect>,
     /// The frame its text's warp is evaluated in; `None` for text with no warp.
     pub warp: Option<WarpFrame>,
-    /// A picture's crop as drawn; `None` for an element that is not a drawn picture.
+    /// Whether it is a shape whose own fill is a picture.
+    pub picture_fill: bool,
+    /// The crop of the picture it shows as drawn: a picture's own, or that of the picture a shape
+    /// is filled with, its inset counted as a crop. `None` for an element that shows none and for
+    /// a shape its picture is tiled over.
     pub crop: Option<PictureCrop>,
     /// The locks its non-visual properties state.
     pub locks: Locks,
@@ -252,6 +256,13 @@ pub struct ElementGeometry {
 }
 
 impl ElementGeometry {
+    /// Whether it shows a picture the commands of a picture work on: a picture, or a shape
+    /// filled with one.
+    #[must_use]
+    pub fn shows_picture(&self) -> bool {
+        self.kind == ElementKind::Picture || self.picture_fill
+    }
+
     /// The map from the element's own box to the page, turn and flip included.
     #[must_use]
     pub fn box_to_page(&self) -> Affine {
@@ -652,6 +663,7 @@ pub(crate) fn record(
         line_width: r.line_width,
         text,
         warp: None,
+        picture_fill: false,
         crop: None,
         locks: r.locks,
         preserved,

@@ -47,6 +47,23 @@ impl CropRect {
         [self.left, self.top, self.right, self.bottom].map(|v| (v * 100_000.0).round() as i64)
     }
 
+    /// The `a:fillRect` that lays the whole picture where this crop of it lays it: what the crop
+    /// of a shape filled with a picture is written as. `None` for a crop that leaves the picture
+    /// no size.
+    #[must_use]
+    pub fn as_inset(&self) -> Option<CropRect> {
+        let (x, y, w, h) = stretched_picture_box(Some(&self.rel()), None);
+        let shown = |cut: f64| cut.abs() >= f64::EPSILON;
+        let across = shown(1.0 - self.left - self.right);
+        let down = shown(1.0 - self.top - self.bottom);
+        (across && down).then_some(CropRect {
+            left: x,
+            top: y,
+            right: 1.0 - x - w,
+            bottom: 1.0 - y - h,
+        })
+    }
+
     pub(crate) fn rel(&self) -> RelRect {
         RelRect {
             left: self.left,
@@ -75,6 +92,25 @@ pub struct PictureCrop {
     pub src: CropRect,
     pub fill: CropRect,
     pub image: Option<(f64, f64)>,
+}
+
+impl PictureCrop {
+    /// The crop of a picture whose whole lies at `whole` (x, y, width, height) of the unit box it
+    /// fills, over all of that box: how the picture a shape is filled with is cropped, whichever
+    /// of `a:srcRect` and `a:fillRect` lays it there. `None` for a picture with no size.
+    pub(crate) fn over(whole: (f64, f64, f64, f64), image: Option<(f64, f64)>) -> Option<Self> {
+        let (x, y, w, h) = whole;
+        (w.abs() >= f64::EPSILON && h.abs() >= f64::EPSILON).then(|| PictureCrop {
+            src: CropRect {
+                left: -x / w,
+                top: -y / h,
+                right: (x + w - 1.0) / w,
+                bottom: (y + h - 1.0) / h,
+            },
+            fill: CropRect::default(),
+            image,
+        })
+    }
 }
 
 /// How a picture is fitted to its frame by the crop commands: PowerPoint's 「채우기」 covers the
