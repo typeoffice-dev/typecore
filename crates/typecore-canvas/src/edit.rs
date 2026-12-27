@@ -935,10 +935,11 @@ impl EditState {
     /// their centres ([`SCALE_STEP`]), ⌥← and ⌥→ turn them 15 degrees each about its own centre,
     /// Tab and ⇧Tab select the next and the previous element in drawing order (wrapping), a
     /// group before its members and no group inside it (`tab_stop`), ⌘A selects every element
-    /// drawn on the slide, Enter enters the words of the one element selected with the caret at
-    /// their end, text typed or composed is written at that end ([`EditState::entered`]), and
-    /// Escape drops the drag in progress, or with none selects the innermost layout that holds
-    /// everything selected, or clears the selection where none does.
+    /// drawn on the slide, Enter enters the words of the one element selected, all of them
+    /// selected ([`EditState::entered`]), text typed or composed is written at their end
+    /// ([`EditState::typed_into`]), and Escape drops the drag in progress, or with none selects
+    /// the innermost layout that holds everything selected, or clears the selection where none
+    /// does.
     pub fn event(
         &mut self,
         event: &Event,
