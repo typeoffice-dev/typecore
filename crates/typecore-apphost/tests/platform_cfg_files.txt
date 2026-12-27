@@ -6,3 +6,4 @@
 app_data.rs | files
 lib.rs | threads
 recent.rs | files
+recent/rows.rs | test
