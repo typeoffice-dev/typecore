@@ -6,6 +6,7 @@
 //! ([`online_video`]), where a document chosen in a window opens ([`windows`]) and the places of
 //! its windows ([`window_place`]). Its log is the app host's (`typecore_apphost::app_log`).
 
+use crate::click::keep_clicks_over_slow_frames;
 use crate::dispatch::DispatchCore;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::export::ExportCore;
@@ -63,6 +64,7 @@ use typecore_font::InstalledSeen;
 
 pub mod about;
 pub mod app_data;
+mod click;
 pub mod components;
 pub mod dispatch;
 pub mod download;
@@ -906,6 +908,7 @@ pub trait AppCore: AppHooks {
     /// moves a show to this frame's time, and runs the frame's keys.
     fn begin_frame(&mut self, ui: &mut Ui) {
         self.app_mut().look.apply_once(ui.ctx());
+        keep_clicks_over_slow_frames(ui.ctx());
         self.read_form(ui.ctx());
         // The theme the settings choose; the system's is followed by egui frame by frame. A
         // switch repaints the chrome in the other palette and rebuilds nothing.
