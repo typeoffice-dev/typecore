@@ -17,6 +17,7 @@ pub mod drawn;
 pub mod edit;
 pub mod error;
 pub mod fonts;
+pub mod group_frame;
 pub mod handle;
 pub mod highlight;
 pub mod hit;
@@ -53,7 +54,8 @@ pub use edit::{
 };
 pub use error::CanvasError;
 pub use fonts::FontChain;
-pub use handle::{End, Handle, ROTATION_REACH, Side};
+pub use group_frame::{FrameHold, GroupFrame};
+pub use handle::{End, GROUP_GAP, Handle, ROTATION_REACH, Side};
 pub use highlight::{Highlight, HighlightArea, MarkSlot};
 pub use hit::{Answers, LINE_REACH, Laid, Target, hit_rule};
 pub use host_pixels::{

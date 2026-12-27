@@ -25,6 +25,10 @@ use typecore_render::boxes::edit::{ElementFrame, ElementGeometry};
 /// How far above the top of a selected box its rotation handle stands, in screen points.
 pub const ROTATION_REACH: f64 = 20.0;
 
+/// How far outside its box the frame of a group is drawn, in screen points at every zoom, with
+/// the group's handles on it (PowerPoint 16.114, at 40 to 200 %).
+pub const GROUP_GAP: f64 = 18.0;
+
 /// A side or corner of a selected element's box that a drag resizes it by, named as the box
 /// stands unturned and unflipped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +154,7 @@ pub fn handles(e: &ElementGeometry, scale: f64) -> Vec<(Handle, Point)> {
         }
         _ => {
             let map = box_map(e);
-            let local = Rect::new(0.0, 0.0, e.frame.width, e.frame.height);
+            let local = framed(e, scale);
             let sides = Side::ALL
                 .into_iter()
                 .filter(|s| !locks.no_resize && (s.is_corner() || !locks.no_change_aspect));
@@ -165,7 +169,8 @@ pub fn handles(e: &ElementGeometry, scale: f64) -> Vec<(Handle, Point)> {
                 && !e.preserved
                 && scale > 0.0
             {
-                out.push((Handle::Rotate, e.rotation_handle(ROTATION_REACH / scale).1));
+                let reach = ROTATION_REACH / scale - local.y;
+                out.push((Handle::Rotate, e.rotation_handle(reach).1));
             }
         }
     }
@@ -177,6 +182,25 @@ pub fn handles(e: &ElementGeometry, scale: f64) -> Vec<(Handle, Point)> {
         );
     }
     out
+}
+
+/// The rectangle the frame of the selected `e` is drawn along, in its own box, at `scale`
+/// screen points a page px: the box, and for a group [`GROUP_GAP`] outside it.
+fn framed(e: &ElementGeometry, scale: f64) -> Rect {
+    let gap = match e.kind == ElementKind::Group && scale > 0.0 {
+        true => GROUP_GAP / scale,
+        false => 0.0,
+    };
+    let (w, h) = (e.frame.width, e.frame.height);
+    Rect::new(-gap, -gap, w + 2.0 * gap, h + 2.0 * gap)
+}
+
+/// The corners of the frame drawn around the selected `e` on the page, from its top left
+/// clockwise as the box stands unflipped, at `scale` screen points a page px.
+#[must_use]
+pub(crate) fn frame_corners(e: &ElementGeometry, scale: f64) -> [Point; 4] {
+    let map = box_map(e);
+    framed(e, scale).corners().map(|p| map.apply(p))
 }
 
 /// The map from `e`'s box, unflipped, to the page: what its corners and its sides stand on,

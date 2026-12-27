@@ -22,14 +22,6 @@ impl EditState {
         self.queued(out)
     }
 
-    /// The selection `key` is added to: the elements selected, without a layout selected
-    /// alone.
-    pub(super) fn elements_with(&self, slide: &dyn Answers, key: NodeKey) -> Vec<NodeKey> {
-        let mut keys = self.elements_only(slide);
-        keys.push(key);
-        keys
-    }
-
     /// The elements selected; none for a layout selected alone.
     pub(super) fn elements_only(&self, slide: &dyn Answers) -> Vec<NodeKey> {
         self.selected

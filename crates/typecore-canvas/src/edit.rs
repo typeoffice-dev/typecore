@@ -49,6 +49,7 @@ use typecore_render::boxes::ElementBox;
 use typecore_render::boxes::edit::{CellRange, ElementFrame};
 use typecore_text::editing::TextSpan;
 
+use crate::group_frame::FrameHold;
 use crate::handle::{End, Handle, Side};
 use crate::hit::{Answers, Target};
 use crate::place::{Place, holds};
@@ -717,20 +718,7 @@ impl EditState {
         out.extend(self.leave_words());
         if let ([key], Some(handle)) = (self.selected.as_slice(), handle) {
             let key = key.clone();
-            self.drag = Some(match handle {
-                Handle::Resize(side) => Drag::Resize {
-                    key,
-                    side,
-                    from: at,
-                },
-                Handle::Rotate => Drag::Rotate { key, from: at },
-                Handle::Adjust(index) => Drag::Adjust {
-                    key,
-                    index,
-                    from: at,
-                },
-                Handle::End(end) => Drag::End { key, end, from: at },
-            });
+            self.drag = Some(gripped(key, handle, at));
             return out;
         }
         let toggle = modifiers.shift || modifiers.command;
@@ -750,7 +738,8 @@ impl EditState {
                     });
                 }
                 false => {
-                    self.selected = self.elements_with(slide, key);
+                    self.selected = self.elements_only(slide);
+                    self.join(slide.boxes(), key);
                     self.drag = Some(Drag::Move {
                         keys: movable(slide, &self.selected),
                         from: at,
@@ -811,6 +800,65 @@ impl EditState {
             out.push(Intent::Text(Some(words.editing())));
         }
         out
+    }
+
+    /// The group every selected element is a member of, drawn on the page itself; `None` for no
+    /// selection, for one that holds an element of the page itself or members of two groups, and
+    /// for a group locked against selection.
+    pub(crate) fn members_group(&self, slide: &dyn Answers) -> Option<NodeKey> {
+        let boxes = slide.boxes();
+        let top = top_of(boxes, self.selected.first()?)?;
+        let members = self
+            .selected
+            .iter()
+            .all(|k| k != top && top_of(boxes, k) == Some(top));
+        let group = slide
+            .element(top)
+            .is_some_and(|g| g.kind == ElementKind::Group && !g.locks.no_select);
+        (members && group).then(|| top.clone())
+    }
+
+    /// A press at the page point `at` on `hold` of the frame of the group the selected members
+    /// are drawn in ([`crate::GroupFrame`]): the group is selected in their place and dragged.
+    pub(crate) fn press_frame(
+        &mut self,
+        slide: &dyn Answers,
+        group: NodeKey,
+        hold: FrameHold,
+        at: (f64, f64),
+    ) -> Vec<Intent> {
+        self.pressed = None;
+        self.cells = None;
+        let mut out = self.leave_words();
+        out.extend(self.select(vec![group.clone()]));
+        self.drag = Some(match hold {
+            FrameHold::Handle(handle) => gripped(group, handle, at),
+            FrameHold::Line => Drag::Move {
+                keys: movable(slide, &self.selected),
+                from: at,
+                toggled: None,
+            },
+        });
+        self.queued(out)
+    }
+
+    /// Adds the element `key` to the selection. A member of another group than `key`'s, or of a
+    /// group where `key` is in none, gives its place to its group: PowerPoint 16.114 keeps
+    /// members selected beside members of their own group alone.
+    fn join(&mut self, boxes: &[ElementBox], key: NodeKey) {
+        let top = top_of(boxes, &key);
+        let mut joined: Vec<NodeKey> = Vec::with_capacity(self.selected.len() + 1);
+        for k in &self.selected {
+            let kept = match top_of(boxes, k) {
+                Some(own) if Some(own) != top => own,
+                _ => k,
+            };
+            if !joined.contains(kept) {
+                joined.push(kept.clone());
+            }
+        }
+        joined.push(key);
+        self.selected = joined;
     }
 
     /// The flip of the selected elements, as the command that mirrors them asks it; `None`
@@ -1226,6 +1274,24 @@ fn next_stop(slide: &dyn Answers, from: Option<usize>, back: bool) -> Option<&El
             .rev()
             .find(stop)
             .or_else(|| top_level(boxes).filter(|b| selectable(slide, b)).last()),
+    }
+}
+
+/// The drag a press at `at` on the handle `handle` of the element `key` starts.
+fn gripped(key: NodeKey, handle: Handle, at: (f64, f64)) -> Drag {
+    match handle {
+        Handle::Resize(side) => Drag::Resize {
+            key,
+            side,
+            from: at,
+        },
+        Handle::Rotate => Drag::Rotate { key, from: at },
+        Handle::Adjust(index) => Drag::Adjust {
+            key,
+            index,
+            from: at,
+        },
+        Handle::End(end) => Drag::End { key, end, from: at },
     }
 }
 
