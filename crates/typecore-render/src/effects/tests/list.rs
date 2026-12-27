@@ -100,7 +100,8 @@ fn an_outer_shadow_is_cast_from_the_glow_and_the_soft_edges_and_a_preset_one_is_
             preset_shadow: preset(1).preset_shadow,
             ..beside
         }));
-        let [preset, outer] = copies(&items)[..] else {
+        // The glow lies over the copies.
+        let [preset, outer, ..] = copies(&items)[..] else {
             panic!("two copies");
         };
         assert!(!is_of_the_filtered(preset));
@@ -444,8 +445,8 @@ fn the_filter_of_a_thin_element_reaches_as_far_as_it_draws() {
     });
     let mut out = DisplayList::new(960.0, 540.0).expect("a list");
     let items = apply(&glow, body, extent, None, &mut out, &mut Notes::new()).expect("drawn");
-    let [Item::Group(group)] = items.as_slice() else {
-        panic!("a filtered line");
+    let [Item::Group(group), Item::Path(_)] = items.as_slice() else {
+        panic!("the line over its glow");
     };
     let region = group.filter.as_ref().expect("a filter").region();
     // The line's 2 px and the glow's reach.

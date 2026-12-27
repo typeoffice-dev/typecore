@@ -84,16 +84,28 @@ fn face_alone() -> Vec<(&'static str, EffectList)> {
     ]
 }
 
+/// Holds `items` to the face under `effects` with the plain words over it: a filter over the face, and
+/// the face itself over what lies under it.
+fn assert_words_over_the_face(name: &str, items: &[Item], effects: &EffectList) {
+    let [Item::Group(lit), face @ .., over] = items else {
+        panic!("{name}: {} items", items.len());
+    };
+    assert!(lit.filter.is_some(), "{name}");
+    assert_eq!(lit.items, body(), "{name}");
+    let plain = if effects.lies_under() {
+        body()
+    } else {
+        Vec::new()
+    };
+    assert_eq!(face, plain, "{name}");
+    assert_eq!(over, &words(), "{name}");
+}
+
 #[test]
 fn an_effect_of_the_face_leaves_the_words_as_they_are() {
     for (name, effects) in face_alone() {
         let items = worded(list(effects.clone()), body());
-        let [Item::Group(face), over] = items.as_slice() else {
-            panic!("{name}: {} items", items.len());
-        };
-        assert!(face.filter.is_some(), "{name}");
-        assert_eq!(face.items, body(), "{name}");
-        assert_eq!(over, &words(), "{name}");
+        assert_words_over_the_face(name, &items, &effects);
         // Words with neither a fill nor a line under them are all that is drawn.
         assert_eq!(worded(list(effects), Vec::new()), [words()], "{name}");
     }
@@ -118,11 +130,7 @@ fn a_shadow_is_cast_from_the_face_with_its_effects_and_from_the_plain_words() {
             ..effects
         };
         let items = worded(list(shadowed.clone()), body());
-        let [Item::Group(face), over] = copied(&items) else {
-            panic!("{name}: the face and the words");
-        };
-        assert!(face.filter.is_some(), "{name}");
-        assert_eq!(over, &words(), "{name}");
+        assert_words_over_the_face(name, copied(&items), &shadowed);
         // The words cast it where they are all that is drawn.
         let alone = worded(list(shadowed), Vec::new());
         assert_eq!(copied(&alone), [words()], "{name}");

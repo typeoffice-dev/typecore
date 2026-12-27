@@ -6,7 +6,7 @@ use super::*;
 use crate::effects::spec::InnerShadow;
 
 /// Two parts of the element keyed `box`.
-fn parts() -> Vec<Item> {
+fn two_parts() -> Vec<Item> {
     ["box#p0", "box#p1"]
         .map(|key| {
             let mut group = Group::new(body());
@@ -16,12 +16,17 @@ fn parts() -> Vec<Item> {
         .into()
 }
 
-/// What `own` and an enclosing group's effects draw over the parts.
+/// What `own` and an enclosing group's effects draw over the parts, drawn as a build takes them.
 fn drawn_apart(own: EffectList, group: Option<EffectList>) -> Vec<Item> {
+    drawn_with(true, own, group)
+}
+
+/// What `own` and an enclosing group's effects draw over the parts; `parts` as [`ElementEffects::parts`].
+fn drawn_with(parts: bool, own: EffectList, group: Option<EffectList>) -> Vec<Item> {
     let effects = ElementEffects {
         own: Some(list(own)),
         group: group.map(list),
-        parts: true,
+        parts,
         background: None,
         gathered: false,
     };
@@ -30,7 +35,7 @@ fn drawn_apart(own: EffectList, group: Option<EffectList>) -> Vec<Item> {
     let f = frame(300.0, 200.0, 0.0);
     effects
         .apply(
-            Body::faced(parts()),
+            Body::faced(two_parts()),
             &Extent::from(&f),
             None,
             &mut out,
@@ -109,6 +114,26 @@ fn what_lies_under_an_element_is_cast_from_the_whole_of_it_apart_from_its_parts(
 }
 
 #[test]
+fn an_element_and_its_cast_are_the_same_groups_whether_or_not_its_parts_are() {
+    let lists = [
+        glow(),
+        outer(),
+        EffectList {
+            outer_shadow: Some(shadow(true, "b")),
+            ..glow()
+        },
+        EffectList {
+            soft_edge: Some(5.0),
+            ..glow()
+        },
+    ];
+    for effects in lists {
+        let drawn = |parts| unkeyed(&drawn_with(parts, effects.clone(), Some(glow())));
+        assert_eq!(drawn(false), drawn(true), "{effects:?}");
+    }
+}
+
+#[test]
 fn an_effect_that_changes_the_element_keeps_its_parts_in_it() {
     let soft = EffectList {
         soft_edge: Some(5.0),
@@ -151,7 +176,7 @@ fn faced(own: Option<EffectList>) -> Vec<Item> {
     let face = [body(), body()].concat();
     let body = Body {
         face: face.len(),
-        items: [face, parts()].concat(),
+        items: [face, two_parts()].concat(),
     };
     effects
         .apply(
@@ -220,7 +245,7 @@ fn an_element_without_a_face_has_a_background_of_what_its_words_cast() {
         let mut out = DisplayList::new(960.0, 540.0).expect("a list");
         let body = Body {
             face: 0,
-            items: parts(),
+            items: two_parts(),
         };
         let f = frame(300.0, 200.0, 0.0);
         effects

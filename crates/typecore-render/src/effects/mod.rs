@@ -549,8 +549,8 @@ fn filtered(items: Vec<Item>, filter: Filter) -> Item {
 
 /// What `spec` draws over and under the element that draws `casting`, `cast` from it.
 ///
-/// Where the element's parts are drawn apart, what lies under it is cast from the whole of it and
-/// drawn apart from them. PowerPoint 16.114 for Mac kept the shadow and the reflection of a text box
+/// What lies under the element is cast from the whole of it and drawn apart from it, whether or not its
+/// parts are groups of their own, so that a morph mixes the same groups in every drawing. PowerPoint 16.114 for Mac kept the shadow and the reflection of a text box
 /// whole and in place while its paragraphs came in and moved, one of them or all of them absent
 /// (`testing/powerpoint-probes/time-dials`, `targets.py`).
 ///
@@ -566,7 +566,7 @@ fn layers(
     notes: &mut Notes,
     cast: Cast<'_>,
 ) -> Result<Layers, RenderError> {
-    let apart = cast.parts && matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
+    let apart = matches!(spec, EffectsSpec::List(effects) if effects.lies_under());
     let mut cx = ChainCx {
         size: (extent.frame.w, extent.frame.h),
         to_page,
