@@ -1136,7 +1136,8 @@ fn radios_snapshot() {
                 ui.add(Radio::new(&short, true, 200.0));
                 ui.add(Radio::new(&short, false, 200.0).row_height(24.0));
                 ui.add(Radio::new(&short, false, 200.0).enabled(false));
-                ui.add(Radio::new(&long, false, 90.0));
+                // Narrower than the name in every language and wide enough for its two lines.
+                ui.add(Radio::new(&long, false, 180.0));
             });
     });
     finish(&mut h, "radios");
