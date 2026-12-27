@@ -674,6 +674,18 @@ pub mod checkbox {
     pub const MIXED_BAR: f32 = 7.0;
 }
 
+/// An item of a radio list (viewer.md 「치수」 서식 창 · 라디오 행; mockup `.radio`, `.radio i`).
+pub mod radio {
+    /// The dot's side, the ring around its middle, and the gap before the name.
+    pub const DOT: f32 = 14.0;
+    pub const INNER_INSET: f32 = 4.0;
+    pub const GAP: f32 = 8.0;
+    /// A row's least height in a pane, the dot in the middle of it.
+    pub const HEIGHT: f32 = 18.0;
+    /// The name's size.
+    pub const TEXT: f32 = 12.5;
+}
+
 /// The settings row (viewer.md 「위젯」 설정 행; mockup `.vw-sr`, `.vw-sr small`).
 pub mod settings {
     /// The value column's width (viewer.md).

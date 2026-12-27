@@ -36,7 +36,7 @@ use typecore_look::widgets::{
     Bar, Button, CATALOGUE, Checkbox, ContextItem, ContextRow, Dialog, DialogButton, DialogHost,
     DialogKind, DialogSize, DialogSpec, Drawer, Edge, FindField, Label, ListOption, ListSection,
     MenuItem, MenuKind, MessageBar, MessageHost, MessageKind, Notice, Outline, OutlineAnswer,
-    OutlineEntry, OutlinePlace, PageTitle, PaneClose, PopoverHost, RecentEntry, RecentKind,
+    OutlineEntry, OutlinePlace, PageTitle, PaneClose, PopoverHost, Radio, RecentEntry, RecentKind,
     RecentList, Report, ReportRow, ReportSection, RowCheck, SectionName, SectionedList,
     SettingGroup, SettingRow, Sheet, SideMenu, SideMenuAnswer, SideMenuEntry, StartAction,
     StartPage, StatusSegment, StatusState, Surface, TextField, TitleBar, TitleMore, Tone, Toolbar,
@@ -1119,6 +1119,27 @@ fn checkboxes_snapshot() {
             });
     });
     finish(&mut h, "checkboxes");
+}
+
+/// A radio list's items: the chosen one, one that is not, one that cannot be pressed, and one
+/// whose name takes a second line, the dot beside its first.
+#[test]
+fn radios_snapshot() {
+    let mut h = harness(300.0, 140.0, 1.0, |ui, s| {
+        let l10n = &s.l10n;
+        Frame::new()
+            .fill(colors(ui).panel)
+            .inner_margin(12)
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                let (short, long) = (copy(l10n, "w-notes-pane"), copy(l10n, "w-pdf-hidden"));
+                ui.add(Radio::new(&short, true, 200.0));
+                ui.add(Radio::new(&short, false, 200.0).row_height(24.0));
+                ui.add(Radio::new(&short, false, 200.0).enabled(false));
+                ui.add(Radio::new(&long, false, 90.0));
+            });
+    });
+    finish(&mut h, "radios");
 }
 
 /// Six colours the swatch and picker snapshots offer: red, blue, green, amber, black, white.
@@ -2996,6 +3017,7 @@ const GALLERY: &[(&str, &[&str])] = &[
         ],
     ),
     ("dialog_host", &["DialogHost", "Checkbox", "Label"]),
+    ("radios", &["Radio"]),
     ("viewer_failed_slide", &["FailedPage"]),
     ("viewer_build_failure", &["BuildFailure"]),
     ("pending_preview", &["hatch"]),
@@ -3382,6 +3404,7 @@ fn every_gallery_frame_fits_in_every_language() {
             info_page_with_a_side_column_snapshot,
         ),
         ("page_title_snapshot", page_title_snapshot),
+        ("radios_snapshot", radios_snapshot),
         ("pane_close_snapshot", pane_close_snapshot),
         ("crumb_snapshot", crumb_snapshot),
         ("about_card_snapshot", about_card_snapshot),

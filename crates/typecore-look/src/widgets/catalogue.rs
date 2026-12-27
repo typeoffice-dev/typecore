@@ -210,6 +210,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: "Chk (template.html, .check), vwSetCheck",
     },
     CatalogueEntry {
+        widget: "Radio",
+        parts: &["radio_dot"],
+        mockup: "a radio row (template.html, .radio, .radio i) of the format pane, the dialogs and the animation pane's 「트리거」",
+    },
+    CatalogueEntry {
         widget: "SettingRow",
         parts: &[],
         mockup: "vwSetRow (parts/70-viewer.js, .vw-sr) and, as `checkbox`, vwSetCheck (.vw-sr.vw-chk)",

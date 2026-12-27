@@ -35,6 +35,7 @@ mod page_title;
 mod pane_close;
 mod panes;
 mod popover;
+mod radio;
 mod settings;
 mod side_menu;
 mod start;
@@ -104,6 +105,7 @@ pub use page_title::PageTitle;
 pub use pane_close::PaneClose;
 pub use panes::{PaneStep, Panes, stands_for_pane};
 pub use popover::{Report, ReportAnswer, ReportRow, ReportSection, report_frame};
+pub use radio::{Radio, radio_dot};
 pub use settings::{AppearanceGroup, SettingGroup, SettingRow, StartGroup, StartPick};
 pub use side_menu::{SideMenu, SideMenuAnswer, SideMenuEntry};
 pub use start::{

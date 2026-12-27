@@ -189,3 +189,4 @@ align_stretch_vertical
 table_link
 document_one_page_multiple
 open
+flash
