@@ -205,8 +205,8 @@ fn style_shadows_go_under_every_bar_and_bevels_over_each() {
 
 /// A series' own effects, as PowerPoint 16.113.2 drew them: a column series' shadow and glow
 /// go under every bar of the plot, its soft edge and inner shadow on each bar, and a series
-/// stating none draws neither. A line series' shadow is its line drawn again under the
-/// filter before the line, and a pie's is its slices drawn again under the whole pie.
+/// stating none draws neither. A line series' shadow is cast from its line and lies under
+/// it, and a pie's is cast from its slices and lies under the whole pie.
 #[test]
 fn a_series_own_effects_draw_under_every_bar_and_on_each() {
     let shadow_soft = effects(
@@ -256,18 +256,17 @@ fn a_series_own_effects_draw_under_every_bar_and_on_each() {
     let items = Rig::default().with(&line, |chart| {
         line_chart(chart, (0.0, 0.0, 400.0, 200.0), (400.0, 200.0)).expect("a line")
     });
-    // The layer under the line is the shadow and the line it is cast from, as an SVG filter
-    // merges its source over its shadow; the line itself is drawn over that layer.
+    // The line is drawn once, over the shadow cast from it.
     let lines = stroked(&items, "123456");
-    assert_eq!(lines.len(), 3);
-    assert!(lines[0].filtered && !lines[1].filtered && !lines[2].filtered);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].filtered && !lines[1].filtered);
 
     let mut pie = line.clone();
     pie.chart_type = ChartType::Pie;
     let items = Rig::default().with(&pie, |chart| {
         pie_chart(chart, (0.0, 0.0, 200.0, 200.0), (200.0, 200.0), [None; 2]).expect("a pie")
     });
-    assert_eq!(fills(&items).len(), 9);
+    assert_eq!(fills(&items).len(), 6);
 }
 
 /// An area series' own glow stops at the plot's top and bottom and runs past its sides.

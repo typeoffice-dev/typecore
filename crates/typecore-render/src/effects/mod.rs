@@ -448,6 +448,31 @@ pub fn apply<'c>(
     Ok(layers.with(body, Vec::new()))
 }
 
+/// What `spec` draws under `body`, for a caller that draws the body itself. Effects that change the
+/// element, and a graph of effects, draw it with them, so theirs hold the body.
+pub fn under<'c>(
+    spec: &EffectsSpec,
+    body: &[Item],
+    extent: impl Into<Extent<'c>>,
+    to_page: Option<Affine>,
+    list: &mut DisplayList,
+    notes: &mut Notes,
+) -> Result<Vec<Item>, RenderError> {
+    let layers = layers(
+        spec,
+        Casting::faced(body),
+        &extent.into(),
+        to_page,
+        list,
+        notes,
+        Cast::default(),
+    )?;
+    Ok(match layers.over {
+        Some(_) => layers.with(body.to_vec(), Vec::new()),
+        None => layers.under,
+    })
+}
+
 /// The copy `stated` lays of `body`, which stands as `extent` says, its fade across that extent
 /// alone; `None` where it draws nothing.
 pub fn reflect(

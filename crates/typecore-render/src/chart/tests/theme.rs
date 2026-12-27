@@ -189,9 +189,11 @@ fn doughnut_and_area_series_draw_their_own_effects() {
     ring.series[0].look.effects = Some(Effects::List(&shadow));
     let items = Rig::default().draw(&ring, W, H);
     let all = paths(&items);
-    // The ring is drawn again under the shadow, before the ring itself.
+    // The shadow is cast under the ring, whose slices are drawn once.
     let first_plain = all.iter().position(|d| !d.filtered).expect("the ring");
     assert!(all.iter().take(first_plain).any(|d| d.filtered));
+    let slices = fills(&items).iter().filter(|d| !d.filtered).count();
+    assert_eq!(slices, 3);
 
     let glow = effects(RED_GLOW);
     let mut area = chart_data(

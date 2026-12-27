@@ -10,7 +10,8 @@ use crate::chart::context::{Chart, Env};
 use crate::chart::paint::{rect_path, solid};
 use crate::chart::scale::Rect;
 use crate::chart::style::SeriesStyle;
-use crate::effects::{spec::EffectList, spec::EffectsSpec};
+use crate::effects::spec::{EffectList, EffectsSpec};
+use crate::effects::{self, items_bbox};
 use crate::error::RenderError;
 use crate::spec::fill::Stop;
 use crate::spec::{FillSpec, GradientSpec};
@@ -86,11 +87,11 @@ fn moved(items: Vec<Item>, x: f64, y: f64) -> Item {
 }
 
 impl Env<'_> {
-    /// `body`, drawn in its own `w` by `h` box, with `effects`: the copies behind it, then
+    /// `body`, drawn in its own `w` by `h` box, with the effects of `spec`: the copies behind it, then
     /// the body under the filter.
     pub(crate) fn effected(
         &self,
-        effects: &EffectsSpec,
+        spec: &EffectsSpec,
         body: Vec<Item>,
         w: f64,
         h: f64,
@@ -102,7 +103,26 @@ impl Env<'_> {
         };
         let mut sink = self.sink.borrow_mut();
         let sink = &mut *sink;
-        crate::effects::apply(effects, body, &frame, None, sink.list, &mut sink.notes)
+        effects::apply(spec, body, &frame, None, sink.list, &mut sink.notes)
+    }
+
+    /// What `spec` draws under `body`, drawn in its own `w` by `h` box, for a caller that draws the
+    /// body itself.
+    pub(crate) fn under(
+        &self,
+        spec: &EffectsSpec,
+        body: &[Item],
+        w: f64,
+        h: f64,
+    ) -> Result<Vec<Item>, RenderError> {
+        let frame = Frame {
+            w,
+            h,
+            ..Frame::default()
+        };
+        let mut sink = self.sink.borrow_mut();
+        let sink = &mut *sink;
+        effects::under(spec, body, &frame, None, sink.list, &mut sink.notes)
     }
 }
 
@@ -348,8 +368,7 @@ impl Chart<'_, '_> {
         else {
             return Ok(Vec::new());
         };
-        // The filter keeps the rectangle, which the bar then covers.
-        let drawn = self.env.effected(effects, vec![silhouette], w, h)?;
+        let drawn = self.env.under(effects, &[silhouette], w, h)?;
         if drawn.is_empty() {
             return Ok(Vec::new());
         }
@@ -379,11 +398,10 @@ impl Chart<'_, '_> {
         Ok(vec![moved(drawn, rect.x, rect.y)])
     }
 
-    /// `content`, a series' line or slices, drawn again under the series' own outer shadow
-    /// and glow ([`under_effects`]) for the caller to put under the series; nothing where
-    /// the series states neither. A shadow that scales or skews is left to
-    /// [`Chart::series_shadow_copies`]. The copy is drawn in the mark's own colours, so the
-    /// mark over it covers it and its antialiased edge does not darken.
+    /// The series' own outer shadow and glow ([`under_effects`]) of `content`, its line or
+    /// slices, for the caller to put under the series; nothing where the series states
+    /// neither. A shadow that scales or skews is left to [`Chart::series_shadow_copies`]. The
+    /// content is not in it, so that the antialiased edge of a mark is drawn once.
     pub(crate) fn series_under_layer(
         &self,
         series: &ChartSeries<'_>,
@@ -403,11 +421,11 @@ impl Chart<'_, '_> {
                 return Ok(Vec::new());
             }
         }
-        let Some(bounds) = crate::effects::items_bbox(content) else {
+        let Some(bounds) = items_bbox(content) else {
             return Ok(Vec::new());
         };
         let (w, h) = (bounds.x + bounds.width, bounds.y + bounds.height);
-        self.env.effected(&under, content.to_vec(), w, h)
+        self.env.under(&under, content, w, h)
     }
 
     /// The copies a series' own scaled or skewed outer shadow draws, one for each of
@@ -442,11 +460,9 @@ impl Chart<'_, '_> {
         for piece in pieces {
             let r = piece.rect;
             let body = vec![moved(piece.body.clone(), -r.x, -r.y)];
-            let drawn = self.env.effected(&only, body, r.w, r.h)?;
-            // The copies alone: the body itself is the last item `effected` returns.
-            let copies = &drawn[..drawn.len().saturating_sub(1)];
+            let copies = self.env.under(&only, &body, r.w, r.h)?;
             if !copies.is_empty() {
-                out.push(moved(copies.to_vec(), r.x, r.y));
+                out.push(moved(copies, r.x, r.y));
             }
         }
         Ok(out)
