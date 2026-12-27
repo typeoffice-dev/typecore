@@ -242,6 +242,12 @@ impl Checker {
         &self.caches
     }
 
+    /// What the checker keeps between checks and the faces under the document's fonts folder as
+    /// the last check read them, for a reading of the build it checked.
+    pub fn parts_mut(&mut self) -> (&mut Caches, &mut DocumentFaces) {
+        (&mut self.caches, &mut self.faces)
+    }
+
     /// How many files were digested to tell which changed: the files that are not modules,
     /// at each check.
     pub fn files_digested(&self) -> u64 {

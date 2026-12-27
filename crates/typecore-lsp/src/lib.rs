@@ -31,7 +31,7 @@ pub use complete::{
 };
 pub use documents::Documents;
 pub use fixes::{QuickFix, moved_edits, quick_fixes};
-pub use inspect::{HoverText, hover_at};
+pub use inspect::{HoverPlace, HoverText, hover_at, hover_place};
 pub use navigate::{
     ValueAt, built_start, literal_text, node_of, nodes, prop_number, prop_str, tag_place, value_at,
 };

@@ -149,13 +149,19 @@ impl<P: LspProduct> Documents<P> {
         if self.text(path).as_deref() == Some(text) {
             return;
         }
+        // The index of the text held before places the elements of a text that does not parse:
+        // the one parsed already, or one parsed below, only when it is needed.
+        let mut unread = None;
         if !self.open.contains_key(path) {
             let held = self
                 .text(path)
                 .map(Cow::into_owned)
                 .unwrap_or_else(|| text.to_owned());
             let mut open = Open::new(0, held);
-            open.reparse(self.lang, path);
+            open.parsed = self.indexes.get(path).cloned().flatten();
+            if open.parsed.is_none() {
+                unread = Some(open.text.clone());
+            }
             self.open.insert(path.to_owned(), open);
         }
         self.generation += 1;
@@ -165,6 +171,12 @@ impl<P: LspProduct> Documents<P> {
         let (range, with) = changed(&open.text, text);
         open.replace(range, with, self.generation);
         open.reparse(self.lang, path);
+        if let Some(before) = unread.filter(|_| open.index.is_none() && is_module(path))
+            && let Ok(before) = index(path, &before, self.lang.author())
+        {
+            open.index = Some(Arc::new(shifted(&before, &open.since_parse)));
+            open.parsed = Some(Arc::new(before));
+        }
         self.files.insert(path.to_owned(), text.as_bytes().to_vec());
         self.indexes.remove(path);
     }
@@ -220,7 +232,7 @@ impl<P: LspProduct> Documents<P> {
     /// positions; a document broken for longer than the edits kept forgets its last good build.
     pub fn take_built(&mut self, snapshot: Arc<Snapshot<P>>) {
         let generation = snapshot.generation;
-        if snapshot.context.is_some() {
+        if snapshot.built {
             self.good = Some(Arc::clone(&snapshot));
         }
         let since_good: usize = self

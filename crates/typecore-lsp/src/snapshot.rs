@@ -23,7 +23,11 @@ pub struct Snapshot<P: LspProduct> {
     pub report: CheckReport,
     /// The tree the sources evaluated to; none where they did not.
     pub tree: Option<Node>,
-    /// The product's layout report and context, where the document built.
+    /// Whether the document built: a build that did answers the queries until the next that does.
+    pub built: bool,
+    /// The product's layout report and context, where the document built and the owner of the
+    /// builds makes them with each: an owner that reads the layout of the elements asked about
+    /// alone gives it with the question ([`HoverPlace::text`](crate::HoverPlace::text)).
     pub layout: Option<P::Layout>,
     pub context: Option<P::Context>,
     /// The product's diagnostic where the document's declarations differ from what its build
@@ -35,24 +39,24 @@ pub struct Snapshot<P: LspProduct> {
 }
 
 impl<P: LspProduct> Snapshot<P> {
-    /// The build of the edit count `generation` that read `texts`.
+    /// The build of the edit count `generation` that read `texts`, `built` telling whether the
+    /// document built, with no answer of the product's beside its report.
     pub fn new(
         generation: u64,
         texts: BTreeMap<String, Arc<str>>,
         report: CheckReport,
         tree: Option<Node>,
-        layout: Option<P::Layout>,
-        context: Option<P::Context>,
-        types_stale: Option<Diagnostic>,
+        built: bool,
     ) -> Self {
         Snapshot {
             generation,
             texts,
             report,
             tree,
-            layout,
-            context,
-            types_stale,
+            built,
+            layout: None,
+            context: None,
+            types_stale: None,
             nodes: OnceLock::new(),
         }
     }
@@ -71,15 +75,14 @@ impl<P: LspProduct> Snapshot<P> {
             context,
         } = analysed;
         let types_stale = run.built.as_ref().and_then(|b| product.stale(files, b));
-        let snapshot = Snapshot::new(
-            generation,
-            module_texts(files),
-            run.report,
-            run.tree,
+        let texts = module_texts(files);
+        let built = run.built.is_some();
+        let snapshot = Snapshot {
             layout,
             context,
             types_stale,
-        );
+            ..Snapshot::new(generation, texts, run.report, run.tree, built)
+        };
         (snapshot, run.built)
     }
 
