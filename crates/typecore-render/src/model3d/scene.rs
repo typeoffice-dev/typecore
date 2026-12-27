@@ -16,6 +16,12 @@ use crate::spec::Paints;
 /// EMU in one metre of a model's scene.
 pub(crate) const EMU_PER_METRE: f64 = 36_000_000.0;
 
+/// How many of a model's lights PowerPoint 16.114 lights it with: a third point light changed no pixel
+/// of a sphere or a box wherever it stood and however strong it was, and of three lights of any kinds
+/// the first two alone lit a sphere (`testing/powerpoint-probes/model3d`, `rows-several-lights` and
+/// `rows-light-kinds`). Every model PowerPoint inserts states three.
+const LIGHTS: usize = 2;
+
 /// How the camera maps the scene onto the viewport.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Projection {
@@ -208,6 +214,64 @@ fn colour(paints: &Paints<'_>, c: Option<&a::Color>) -> Result<V3, RenderError> 
     }
 }
 
+/// The lights that light a model stating `stated`: the first [`LIGHTS`] of them, whatever their
+/// kinds. One turned off or giving no light is counted and lights nothing, and one of no known kind
+/// (`am3d:unkLight`) is not counted.
+fn lights(
+    paints: &Paints<'_>,
+    stated: &[am3d::Model3DChoice2Choice],
+) -> Result<Vec<Light>, RenderError> {
+    let mut out = Vec::new();
+    for light in stated
+        .iter()
+        .filter(|light| !matches!(light, am3d::Model3DChoice2Choice::UnkLight(_)))
+        .take(LIGHTS)
+    {
+        out.extend(light_of(paints, light)?);
+    }
+    Ok(out)
+}
+
+/// What `light` lights a model with; `None` for one turned off, of no direction or of no known kind.
+fn light_of(
+    paints: &Paints<'_>,
+    light: &am3d::Model3DChoice2Choice,
+) -> Result<Option<Light>, RenderError> {
+    let light = match light {
+        am3d::Model3DChoice2Choice::PtLight(l) if l.enabled != Some(false) => Light::Point {
+            pos: metres(l.pos.as_deref()),
+            radiance: colour(paints, l.clr.as_deref())? * ratio(l.intensity.as_deref(), 0.0),
+            radius: radius(l.rad),
+        },
+        am3d::Model3DChoice2Choice::SpotLight(l) if l.enabled != Some(false) => {
+            let pos = metres(l.pos.as_deref());
+            let Some(dir) = (metres(l.look_at.as_deref()) - pos).normalized() else {
+                return Ok(None);
+            };
+            Light::Spot {
+                pos,
+                dir,
+                radiance: colour(paints, l.clr.as_deref())? * ratio(l.intensity.as_deref(), 0.0),
+                radius: radius(l.rad),
+                cos_half: libm::cos(radians(l.spot_ang.unwrap_or(0)) / 2.0),
+            }
+        }
+        am3d::Model3DChoice2Choice::DirLight(l) if l.enabled != Some(false) => {
+            let from = metres(l.pos.as_deref()) - metres(l.look_at.as_deref());
+            let Some(towards) = from.normalized() else {
+                return Ok(None);
+            };
+            Light::Directional {
+                towards,
+                radiance: colour(paints, l.clr.as_deref())? * ratio(l.illuminance.as_deref(), 0.0),
+                size: degrees(l.angular_rad.unwrap_or(0)).max(0.0),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(light))
+}
+
 impl Scene {
     /// The scene `model` states; `None` when it lacks its camera, which PowerPoint repairs
     /// the document for rather than drawing (`model3d`, `m3d_bisect`).
@@ -264,47 +328,7 @@ impl Scene {
             }
             _ => V3::ZERO,
         };
-        let mut lights = Vec::new();
-        for light in &model.choice_2 {
-            match light {
-                am3d::Model3DChoice2Choice::PtLight(l) if l.enabled != Some(false) => {
-                    lights.push(Light::Point {
-                        pos: metres(l.pos.as_deref()),
-                        radiance: colour(paints, l.clr.as_deref())?
-                            * ratio(l.intensity.as_deref(), 0.0),
-                        radius: radius(l.rad),
-                    });
-                }
-                am3d::Model3DChoice2Choice::SpotLight(l) if l.enabled != Some(false) => {
-                    let pos = metres(l.pos.as_deref());
-                    let Some(dir) = (metres(l.look_at.as_deref()) - pos).normalized() else {
-                        continue;
-                    };
-                    lights.push(Light::Spot {
-                        pos,
-                        dir,
-                        radiance: colour(paints, l.clr.as_deref())?
-                            * ratio(l.intensity.as_deref(), 0.0),
-                        radius: radius(l.rad),
-                        cos_half: libm::cos(radians(l.spot_ang.unwrap_or(0)) / 2.0),
-                    });
-                }
-                am3d::Model3DChoice2Choice::DirLight(l) if l.enabled != Some(false) => {
-                    let Some(towards) =
-                        (metres(l.pos.as_deref()) - metres(l.look_at.as_deref())).normalized()
-                    else {
-                        continue;
-                    };
-                    lights.push(Light::Directional {
-                        towards,
-                        radiance: colour(paints, l.clr.as_deref())?
-                            * ratio(l.illuminance.as_deref(), 0.0),
-                        size: degrees(l.angular_rad.unwrap_or(0)).max(0.0),
-                    });
-                }
-                _ => {}
-            }
-        }
+        let lights = lights(paints, &model.choice_2)?;
         Ok(Some(Self {
             camera,
             placement,
@@ -317,7 +341,99 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
+    use typecore_model::resolve::Palette;
+
     use super::*;
+    use crate::test_support::{Files, xml};
+
+    /// The kinds and the red, green and blue of the lights a model stating `stated` is lit by.
+    fn lit_by(stated: &str) -> Vec<(&'static str, [f64; 3])> {
+        let files = Files::default();
+        let palette = Palette {
+            scheme: None,
+            map: None,
+        };
+        let paints = Paints {
+            palette: &palette,
+            rels: &[],
+            resources: &files,
+            linked: None,
+        };
+        let model: am3d::Model3D = xml(&format!(
+            r#"<am3d:model3d xmlns:am3d="http://schemas.microsoft.com/office/drawing/2017/model3d">{stated}</am3d:model3d>"#
+        ));
+        lights(&paints, &model.choice_2)
+            .expect("lights")
+            .into_iter()
+            .map(|light| {
+                let (kind, c) = match light {
+                    Light::Point { radiance, .. } => ("point", radiance),
+                    Light::Spot { radiance, .. } => ("spot", radiance),
+                    Light::Directional { radiance, .. } => ("directional", radiance),
+                };
+                (kind, [c.x, c.y, c.z])
+            })
+            .collect()
+    }
+
+    /// Of a red, a green and a blue light in this order PowerPoint 16.114 lit a sphere by the first
+    /// two, a light turned off counted and one of no known kind not
+    /// (`testing/powerpoint-probes/model3d`, `rows-light-kinds`).
+    #[test]
+    fn the_first_two_lights_light_a_model_whatever_their_kinds() {
+        const RED: [f64; 3] = [1.0, 0.0, 0.0];
+        const GREEN: [f64; 3] = [0.0, 1.0, 0.0];
+        const BLUE: [f64; 3] = [0.0, 0.0, 1.0];
+        let end = |[r, g, b]: [f64; 3], strength: &str| {
+            let part = |v: f64| (v * 100_000.0).round();
+            format!(
+                r#"<am3d:clr><a:scrgbClr r="{}" g="{}" b="{}"/></am3d:clr><am3d:{strength} n="1" d="1"/><am3d:pos x="36000000" y="0" z="0"/>"#,
+                part(r),
+                part(g),
+                part(b)
+            )
+        };
+        let look = r#"<am3d:lookAt x="0" y="0" z="0"/>"#;
+        let point = |on: &str, colour| {
+            format!(
+                r#"<am3d:ptLight rad="0"{on}>{}</am3d:ptLight>"#,
+                end(colour, "intensity")
+            )
+        };
+        let spot = |colour| {
+            format!(
+                r#"<am3d:spotLight rad="0" spotAng="7200000">{}{look}</am3d:spotLight>"#,
+                end(colour, "intensity")
+            )
+        };
+        let directional = |colour| {
+            format!(
+                r#"<am3d:dirLight angularRad="0">{}{look}</am3d:dirLight>"#,
+                end(colour, "illuminance")
+            )
+        };
+        let off = r#" enabled="0""#;
+        for (stated, expected) in [
+            (
+                [point("", RED), point("", GREEN), point("", BLUE)],
+                vec![("point", RED), ("point", GREEN)],
+            ),
+            (
+                [spot(RED), directional(GREEN), point("", BLUE)],
+                vec![("spot", RED), ("directional", GREEN)],
+            ),
+            (
+                [point(off, RED), point("", GREEN), point("", BLUE)],
+                vec![("point", GREEN)],
+            ),
+            (
+                ["<am3d:unkLight/>".into(), point("", GREEN), point("", BLUE)],
+                vec![("point", GREEN), ("point", BLUE)],
+            ),
+        ] {
+            assert_eq!(lit_by(&stated.concat()), expected);
+        }
+    }
 
     fn close(a: V3, b: V3) -> bool {
         (a - b).length() < 1e-9
