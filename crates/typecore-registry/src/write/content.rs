@@ -1,5 +1,6 @@
 //! Alternate content, references, fills and preset adjusts.
 
+use typecore_model::geometry::{StatedPreset, preset_names, stated_presets};
 use typecore_model::relationship::ProductTarget;
 
 use super::*;
@@ -8,7 +9,7 @@ impl<'r> Writer<'r> {
     /// Refuses a preset geometry the standard lacks in an authored module, and one whose
     /// `a:avLst` PowerPoint asks to repair: one stating some of the adjust values the preset
     /// takes, another name, or all of them in another order than the standard's
-    /// ([`typecore_model::geometry::refused_adjust_lists`]).
+    /// ([`StatedPreset::refused`]).
     /// Assembling the deck refuses the same lists again on every path into a package; this
     /// one names the source position.
     pub(super) fn check_adjusts(&mut self, xml: &str, source: Option<&Source>) {
@@ -16,24 +17,22 @@ impl<'r> Writer<'r> {
         let declared = format!(
             r#"<r xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">{xml}</r>"#
         );
+        let presets = stated_presets(&declared);
         // A module marked imported keeps a name other producers write, so a deck that carries
         // one still opens and draws; only what is authored is refused.
-        let unknown = if self.profile(source) == Some(Profile::Authored) {
-            typecore_model::geometry::unknown_presets(&declared)
-        } else {
-            Vec::new()
-        };
-        for name in unknown {
-            let message = format!("{name} is not a preset geometry");
-            self.report(
-                Diagnostic::new(Code::EnumInvalid, message)
-                    .prop("prst")
-                    .actual(name.as_str())
-                    .expected(nearest(&name, typecore_model::geometry::preset_names(), 5))
-                    .at(source),
-            );
+        if self.profile(source) == Some(Profile::Authored) {
+            for StatedPreset { preset, .. } in presets.iter().filter(|p| !p.is_known()) {
+                let message = format!("{preset} is not a preset geometry");
+                self.report(
+                    Diagnostic::new(Code::EnumInvalid, message)
+                        .prop("prst")
+                        .actual(preset.as_str())
+                        .expected(nearest(preset, preset_names(), 5))
+                        .at(source),
+                );
+            }
         }
-        for refused in typecore_model::geometry::refused_adjust_lists(&declared) {
+        for refused in presets.into_iter().filter_map(StatedPreset::refused) {
             let takes = if refused.takes.is_empty() {
                 "none".to_owned()
             } else {

@@ -5,7 +5,7 @@ use quick_xml::events::Event;
 use quick_xml::name::ResolveResult;
 use typecore_ooxml::attribute_value;
 
-use super::preset;
+use super::{opens_with, preset_adjusts};
 
 /// The DrawingML main namespace, which `a:prstGeom`, `a:avLst` and `a:gd` are in.
 const DRAWINGML: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
@@ -22,16 +22,46 @@ pub struct RefusedAdjusts {
     pub takes: Vec<String>,
 }
 
-/// Every `a:prstGeom` in `xml`, in document order, whose `a:avLst` states adjust values
-/// PowerPoint asks to repair: some of the ones the preset takes, another name, or all of
-/// them in another order. A preset the standard does not define is left to the token's
-/// own check. Reading stops at the first malformed byte; what was read before it is
-/// still judged.
-pub fn refused_adjust_lists(xml: &str) -> Vec<RefusedAdjusts> {
+/// A preset geometry as XML states it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StatedPreset {
+    /// The preset's name (`a:prstGeom@prst`), empty where none is stated.
+    pub preset: String,
+    /// The adjust names its `a:avLst` states, in the order written.
+    pub stated: Vec<String>,
+}
+
+impl StatedPreset {
+    /// Whether the standard defines the preset: PowerPoint asks to repair a deck holding a name
+    /// it does not define.
+    pub fn is_known(&self) -> bool {
+        preset_adjusts(&self.preset).is_some()
+    }
+
+    /// The preset where its `a:avLst` states adjust values PowerPoint asks to repair: some of
+    /// the ones the preset takes, another name, or all of them in another order. A preset the
+    /// standard does not define is left to [`is_known`](Self::is_known).
+    pub fn refused(self) -> Option<RefusedAdjusts> {
+        let takes = preset_adjusts(&self.preset)?;
+        let names: Vec<&str> = self.stated.iter().map(String::as_str).collect();
+        if opens_with(takes, &names) {
+            return None;
+        }
+        Some(RefusedAdjusts {
+            preset: self.preset,
+            takes: takes.iter().map(|(name, _)| (*name).to_owned()).collect(),
+            stated: self.stated,
+        })
+    }
+}
+
+/// Every `a:prstGeom` in `xml` with the adjust names it states, in document order. Reading
+/// stops at the first malformed byte; what was read before it is still answered.
+pub fn stated_presets(xml: &str) -> Vec<StatedPreset> {
     let mut reader = NsReader::from_str(xml);
     let mut out = Vec::new();
-    // The open `a:prstGeom`: its preset and the names its `a:avLst` stated so far.
-    let mut open: Option<(String, Vec<String>)> = None;
+    // The open `a:prstGeom` and the names its `a:avLst` stated so far.
+    let mut open: Option<StatedPreset> = None;
     loop {
         let (ns, event) = match reader.read_resolved_event() {
             Ok((ResolveResult::Bound(ns), event)) => (ns.as_ref() == DRAWINGML, event),
@@ -49,77 +79,35 @@ pub fn refused_adjust_lists(xml: &str) -> Vec<RefusedAdjusts> {
                 };
                 match e.local_name().as_ref() {
                     "prstGeom" => {
-                        if let Some(done) = open.take() {
-                            judge(done, &mut out);
-                        }
-                        open = Some((attr("prst").unwrap_or_default(), Vec::new()));
+                        out.extend(open.take());
+                        open = Some(StatedPreset {
+                            preset: attr("prst").unwrap_or_default(),
+                            stated: Vec::new(),
+                        });
                     }
                     "gd" => {
-                        if let Some((_, names)) = open.as_mut() {
-                            names.push(attr("name").unwrap_or_default());
+                        if let Some(preset) = open.as_mut() {
+                            preset.stated.push(attr("name").unwrap_or_default());
                         }
                     }
                     _ => {}
                 }
             }
             Event::End(e) if ns && e.local_name().as_ref() == "prstGeom" => {
-                if let Some(done) = open.take() {
-                    judge(done, &mut out);
-                }
+                out.extend(open.take());
             }
             _ => {}
         }
     }
-    if let Some(done) = open.take() {
-        judge(done, &mut out);
-    }
+    out.extend(open.take());
     out
 }
 
-/// The names of the `a:prstGeom` elements in `xml`, in document order, that the standard does
-/// not define as a preset geometry: PowerPoint asks to repair a deck holding one.
-pub fn unknown_presets(xml: &str) -> Vec<String> {
-    let mut reader = NsReader::from_str(xml);
-    let mut out = Vec::new();
-    loop {
-        let (ns, event) = match reader.read_resolved_event() {
-            Ok((ResolveResult::Bound(ns), event)) => (ns.as_ref() == DRAWINGML, event),
-            Ok((_, Event::Eof)) | Err(_) => break,
-            Ok((_, event)) => (false, event),
-        };
-        if let Event::Start(e) | Event::Empty(e) = event
-            && ns
-            && e.local_name().as_ref() == "prstGeom"
-        {
-            let name = e
-                .attributes()
-                .with_checks(false)
-                .flatten()
-                .find(|a| a.key.as_ref() == "prst")
-                .and_then(|a| attribute_value(&a).ok().map(|v| v.into_owned()))
-                .unwrap_or_default();
-            if preset(&name).is_none() {
-                out.push(name);
-            }
-        }
-    }
-    out
-}
-
-/// Adds `(preset, stated)` to `out` when PowerPoint asks to repair it.
-fn judge((preset_name, stated): (String, Vec<String>), out: &mut Vec<RefusedAdjusts>) {
-    let Some(def) = preset(&preset_name) else {
-        return;
-    };
-    let names: Vec<&str> = stated.iter().map(String::as_str).collect();
-    if def.opens_with_adjusts(&names) {
-        return;
-    }
-    out.push(RefusedAdjusts {
-        preset: preset_name,
-        takes: def.adjusts().map(|(n, _)| n.to_owned()).collect(),
-        stated,
-    });
+/// Every `a:prstGeom` in `xml`, in document order, whose `a:avLst` states adjust values
+/// PowerPoint asks to repair ([`StatedPreset::refused`]).
+pub fn refused_adjust_lists(xml: &str) -> Vec<RefusedAdjusts> {
+    let presets = stated_presets(xml).into_iter();
+    presets.filter_map(StatedPreset::refused).collect()
 }
 
 #[cfg(test)]
@@ -156,6 +144,11 @@ mod tests {
         let xml = format!(
             r#"<r {A}><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:prstGeom prst="zzUnknown"/><a:prstGeom prst="Rect"><a:avLst/></a:prstGeom><a:prstGeom><a:avLst/></a:prstGeom></r>"#
         );
-        assert_eq!(unknown_presets(&xml), ["zzUnknown", "Rect", ""]);
+        let presets = stated_presets(&xml);
+        let unknown = presets.iter().filter(|p| !p.is_known());
+        let names: Vec<&str> = unknown.map(|p| p.preset.as_str()).collect();
+        assert_eq!(names, ["zzUnknown", "Rect", ""]);
+        // What an unknown preset states is left to the name's own check.
+        assert_eq!(refused_adjust_lists(&xml), []);
     }
 }

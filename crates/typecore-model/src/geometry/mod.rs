@@ -31,7 +31,7 @@ use typecore_ooxml::Value;
 
 use crate::schema::a;
 
-pub use adjust_lists::{RefusedAdjusts, refused_adjust_lists, unknown_presets};
+pub use adjust_lists::{RefusedAdjusts, StatedPreset, refused_adjust_lists, stated_presets};
 pub use eval::{ConnectionSite, GeometryPath, PathCommand, TextRect};
 pub use formula::ArcSegment;
 pub use freeform::{
@@ -213,12 +213,24 @@ impl Definition {
     /// does not take, or all of them in another order (PowerPoint 16.113.4,
     /// `testing/powerpoint-probes/adjust-values`).
     pub fn opens_with_adjusts(&self, stated: &[&str]) -> bool {
-        stated.is_empty()
-            || stated
-                .iter()
-                .copied()
-                .eq(self.av.iter().map(|(n, _)| n.as_str()))
+        opens_with(&self.av, stated)
     }
+}
+
+/// [`Definition::opens_with_adjusts`] for a geometry that takes the adjust values `takes`,
+/// each a name and its default formula.
+fn opens_with<S: AsRef<str>>(takes: &[(S, S)], stated: &[&str]) -> bool {
+    stated.is_empty()
+        || stated
+            .iter()
+            .copied()
+            .eq(takes.iter().map(|(name, _)| name.as_ref()))
+}
+
+/// The adjust values the preset shape `name` takes, each with its default formula, in the
+/// order the standard lists them; `None` where the standard defines no such preset.
+fn preset_adjusts(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    find(presets::SHAPES, name).map(|def| def.av)
 }
 
 fn find(table: &'static [StaticDef], name: &str) -> Option<&'static StaticDef> {
