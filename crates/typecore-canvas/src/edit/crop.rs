@@ -231,8 +231,11 @@ impl EditState {
         let now = self.cropped_now().map(|c| &c.key);
         let shown = |c: &Cropping| {
             let hidden = now == Some(&c.key);
-            let built = Cropped::built(slide.element(&c.key)?)?;
-            let Cropped { frame, src } = c.shown().or_else(|| hidden.then_some(built))?;
+            let e = slide.element(&c.key)?;
+            let built = Cropped::built(e)?;
+            // A picture not cropped in place stays as it is built until a crop is given to it.
+            let kept = hidden && e.crops_in_place();
+            let Cropped { frame, src } = c.shown().or_else(|| kept.then_some(built))?;
             let shown = CropShown { frame, src, hidden };
             Some((c.key.clone(), shown))
         };

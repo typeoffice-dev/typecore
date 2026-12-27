@@ -96,8 +96,8 @@ pub struct PictureCrop {
 
 impl PictureCrop {
     /// The crop of a picture whose whole lies at `whole` (x, y, width, height) of the unit box it
-    /// fills, over all of that box: how the picture a shape is filled with is cropped, whichever
-    /// of `a:srcRect` and `a:fillRect` lays it there. `None` for a picture with no size.
+    /// fills, over all of that box: how the picture `a:fillRect` lays over a shape is cropped.
+    /// `None` for a picture with no size.
     pub(crate) fn over(whole: (f64, f64, f64, f64), image: Option<(f64, f64)>) -> Option<Self> {
         let (x, y, w, h) = whole;
         (w.abs() >= f64::EPSILON && h.abs() >= f64::EPSILON).then(|| PictureCrop {

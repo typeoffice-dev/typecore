@@ -22,7 +22,7 @@ use typecore_model::resolve::group_fill;
 use typecore_model::resolve::{Fill, SchemaColor};
 use typecore_model::schema::a;
 
-use crate::boxes::edit::{Record, Walk};
+use crate::boxes::edit::{FilledPicture, Record, Walk};
 use crate::effects::{self, SceneShadow};
 use crate::error::RenderError;
 use crate::fill::rect_path::shape_path_pattern;
@@ -88,15 +88,17 @@ pub fn draw<'a>(
         applied.fill.as_ref().map(|f| f.value.value),
         Some(Fill::Picture(_))
     );
-    let crop = match &fill {
-        FillSpec::Picture(pic) if picture_fill && r.records_elements => crop_of_fill(pic),
-        _ => None,
-    };
+    let laid = (picture_fill && r.records_elements).then(|| match &fill {
+        FillSpec::Picture(pic) => crop_of_fill(pic),
+        // A picture that is not read has no part to show.
+        _ => (FilledPicture::Fixed, None),
+    });
     // The record keeps the document's crop and frame: what is shown before the build is its
     // owner's to hold.
     let stated = frame;
     let shown = r.crop_shown(key).filter(|_| picture_fill);
     if let (Some(shown), FillSpec::Picture(pic)) = (shown, &mut fill) {
+        pic.tile = None;
         pic.src_rect = Some(shown.src.rel());
         pic.stretch = Some(RelRect::default());
         pic.rotate_with_shape = true;
@@ -296,8 +298,8 @@ pub fn draw<'a>(
         walk,
         Vec::new(),
     );
-    if picture_fill {
-        r.record_picture_fill(key, crop);
+    if let Some(laid) = laid {
+        r.record_picture_fill(key, laid);
     }
     let ShapeText {
         items: words,

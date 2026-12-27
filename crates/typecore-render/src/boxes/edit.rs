@@ -202,6 +202,17 @@ pub struct PlacedHandle {
     pub handle: AdjustHandle,
 }
 
+/// How the picture a shape is filled with is laid on it, as the crop commands take it (PowerPoint
+/// 16.114, measured).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilledPicture {
+    /// Stretched over the shape: its inset (`a:fillRect`) counts as its crop.
+    Inset,
+    /// Cropped in its file (`a:srcRect`) or tiled: a proportion takes it as laid over the whole
+    /// shape, and the other crop commands leave it as it is.
+    Fixed,
+}
+
 /// What edit mode knows of one drawn element.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ElementGeometry {
@@ -239,11 +250,12 @@ pub struct ElementGeometry {
     pub text: Option<Rect>,
     /// The frame its text's warp is evaluated in; `None` for text with no warp.
     pub warp: Option<WarpFrame>,
-    /// Whether it is a shape whose own fill is a picture.
-    pub picture_fill: bool,
-    /// The crop of the picture it shows as drawn: a picture's own, or that of the picture a shape
-    /// is filled with, its inset counted as a crop. `None` for an element that shows none and for
-    /// a shape its picture is tiled over.
+    /// How the picture of its own fill is laid; `None` for any element but a shape filled with
+    /// one.
+    pub picture_fill: Option<FilledPicture>,
+    /// The crop of the picture it shows as the crop commands take it: a picture's own as drawn,
+    /// or that of the picture a shape is filled with ([`FilledPicture`]). `None` for an element
+    /// that shows none.
     pub crop: Option<PictureCrop>,
     /// The locks its non-visual properties state.
     pub locks: Locks,
@@ -260,7 +272,15 @@ impl ElementGeometry {
     /// filled with one.
     #[must_use]
     pub fn shows_picture(&self) -> bool {
-        self.kind == ElementKind::Picture || self.picture_fill
+        self.kind == ElementKind::Picture || self.picture_fill.is_some()
+    }
+
+    /// Whether the part of its picture it shows is changed in place, by crop mode and by laying
+    /// the picture over or inside the frame: not for a shape filled with a picture its fill
+    /// crops or tiles.
+    #[must_use]
+    pub fn crops_in_place(&self) -> bool {
+        self.picture_fill != Some(FilledPicture::Fixed)
     }
 
     /// The map from the element's own box to the page, turn and flip included.
@@ -431,6 +451,7 @@ impl ElementGeometry {
     pub fn with_crop(&self, frame: ElementFrame, src: CropRect) -> Option<Self> {
         let crop = PictureCrop { src, ..self.crop? };
         let mut e = self.clone();
+        e.picture_fill = e.picture_fill.map(|_| FilledPicture::Inset);
         (e.frame, e.crop) = (frame, Some(crop));
         e.outline = e.outline_with(&e.adjust);
         Some(e)
@@ -663,7 +684,7 @@ pub(crate) fn record(
         line_width: r.line_width,
         text,
         warp: None,
-        picture_fill: false,
+        picture_fill: None,
         crop: None,
         locks: r.locks,
         preserved,

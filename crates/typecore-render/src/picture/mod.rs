@@ -33,6 +33,7 @@ use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::DrawingDefaults;
 use typecore_model::schema::a;
 
+use crate::boxes::edit::FilledPicture;
 use crate::boxes::shape_edit::{CropRect, PictureCrop};
 use crate::effects::{self, items_bbox};
 use crate::error::RenderError;
@@ -538,12 +539,14 @@ fn crop_of(pic: &PictureSpec) -> PictureCrop {
     }
 }
 
-/// The crop a shape filled with `pic` shows it with, as edit mode answers it: `None` for a
-/// picture tiled over the shape and for one of no size.
-pub(crate) fn crop_of_fill(pic: &PictureSpec) -> Option<PictureCrop> {
-    if pic.tile.is_some() {
-        return None;
-    }
-    let whole = stretched_picture_box(pic.src_rect.as_ref(), pic.stretch.as_ref());
-    PictureCrop::over(whole, size_of(pic))
+/// How `pic` is laid on the shape it fills and the crop the crop commands take it with, as edit
+/// mode answers them; no crop for a picture laid with no size.
+pub(crate) fn crop_of_fill(pic: &PictureSpec) -> (FilledPicture, Option<PictureCrop>) {
+    let cut = pic.src_rect.as_ref().map(CropRect::from);
+    let (laid, inset) = match pic.tile.is_some() || cut.is_some_and(|c| c.written() != [0; 4]) {
+        true => (FilledPicture::Fixed, None),
+        false => (FilledPicture::Inset, pic.stretch.as_ref()),
+    };
+    let whole = stretched_picture_box(None, inset);
+    (laid, PictureCrop::over(whole, size_of(pic)))
 }

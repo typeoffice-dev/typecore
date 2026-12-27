@@ -12,7 +12,9 @@ use typecore_font::Walk as FontWalk;
 use typecore_model::element::{ElementView, NonVisual};
 use typecore_model::resolve::{DrawingDefaults, Palette};
 
-use crate::boxes::edit::{CellFrame, ElementGeometry, Record, Walk, preserved, record};
+use crate::boxes::edit::{
+    CellFrame, ElementGeometry, FilledPicture, Record, Walk, preserved, record,
+};
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
 use crate::copies::keyed_once;
@@ -515,10 +517,15 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    /// Marks the record of the shape `key` as filled with a picture, cropped as `crop` says.
-    pub(crate) fn record_picture_fill(&mut self, key: &str, crop: Option<PictureCrop>) {
+    /// Marks the record of the shape `key` as filled with a picture laid as `laid` says, the crop
+    /// commands taking it with `crop`.
+    pub(crate) fn record_picture_fill(
+        &mut self,
+        key: &str,
+        (laid, crop): (FilledPicture, Option<PictureCrop>),
+    ) {
         if let Some(e) = self.elements.iter_mut().rev().find(|e| e.key == key) {
-            (e.picture_fill, e.crop) = (true, crop);
+            (e.picture_fill, e.crop) = (Some(laid), crop);
         }
     }
 
