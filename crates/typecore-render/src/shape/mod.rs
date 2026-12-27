@@ -155,6 +155,13 @@ pub fn draw<'a>(
         )?),
         None => three_d::read(&paints, view.properties)?,
     };
+    let (fill, outline) = match (r.raised, three_d.as_mut()) {
+        (Some(tones), Some(scene)) => {
+            tones.scene(scene);
+            (tones.fill(fill), tones.outline(outline, &applied.line))
+        }
+        _ => (fill, outline),
+    };
     let body_pr = inheritance.body(view)?;
     let body_solid = three_d::words::read(&paints, &body_pr)?;
     let flat = three_d::words::is_flat(&body_pr);

@@ -27,6 +27,7 @@ use crate::svg_fonts::{chosen, requested_family, with_families};
 use crate::text::Composed;
 use crate::text::{BodyGeometry, Faces, TextState};
 use crate::three_d::spec::SceneSpec;
+use crate::tones::RaisedTones;
 use crate::ui_language::UiLanguage;
 use typecore_model::linked::LinkedSource;
 use typecore_model::relationship::Relationship;
@@ -358,6 +359,9 @@ pub struct Renderer<'a> {
     /// Whether the page is drawn for an output of black and white alone, where a chart tells
     /// the fills it states no colour for apart by patterns. `false` from [`Renderer::new`].
     pub monochrome: bool,
+    /// The tones a shape in a 3D scene takes before the scene lights it, in output that is not in
+    /// the document's colours. `None` from [`Renderer::new`]: a shape keeps its colours.
+    pub raised: Option<RaisedTones>,
 }
 
 impl<'a> Renderer<'a> {
@@ -586,6 +590,7 @@ impl<'a> Renderer<'a> {
             linked: None,
             gathered: Gathered::default(),
             monochrome: false,
+            raised: None,
         }
     }
 

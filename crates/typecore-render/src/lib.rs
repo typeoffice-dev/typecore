@@ -39,6 +39,7 @@ pub mod svg_fonts;
 pub mod svg_picture;
 pub mod text;
 pub mod three_d;
+pub mod tones;
 pub mod transform;
 pub mod ui_language;
 pub mod units;
