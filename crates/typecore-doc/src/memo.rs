@@ -499,8 +499,8 @@ impl Memo {
         self.build_variant(files, entry, fonts, changed, &VariantSelection::default())
     }
 
-    /// Reports the step of the builds from now on and the units they build into `progress`,
-    /// or into nothing (`None`). An owner follows the build it wants shown, its first, and
+    /// Reports the step of the builds from now on and the units they build or take over into
+    /// `progress`, or into nothing (`None`). An owner follows the build it wants shown, its first, and
     /// takes the progress back after, so the builds of its edits report nothing.
     pub fn set_progress(&mut self, progress: Option<Arc<BuildProgress>>) {
         self.progress = progress;
@@ -839,6 +839,11 @@ impl Memo {
             let was = std::mem::replace(&mut last.evaluated, evaluated);
             replaced::hold_tree(&mut self.replaced, &was, &last.evaluated);
             self.unread = Changed::none();
+            if let (Some(progress), Ok(built)) = (&self.progress, &last.built) {
+                let units = built.sites.parts.table.order.len();
+                progress.start_parts(units);
+                progress.parts_taken(units);
+            }
             return last.built.clone().map_err(Failure::into_error);
         }
         self.work.builds += 1;

@@ -21,7 +21,7 @@ pub enum BuildPhase {
     LayingOut,
 }
 
-/// A build's step and its count of parts built, out of the document's parts.
+/// A build's step and its count of parts built or taken over, out of the document's parts.
 #[derive(Debug, Default)]
 pub struct BuildProgress {
     phase: AtomicU8,
@@ -40,7 +40,8 @@ impl BuildProgress {
         }
     }
 
-    /// The parts built so far, and the document's parts; `(0, 0)` until the parts are known.
+    /// The parts done so far, built or taken over from the build before, and the document's
+    /// parts; `(0, 0)` until the parts are known.
     pub fn parts(&self) -> (usize, usize) {
         (
             self.done.load(Ordering::Acquire),
@@ -59,7 +60,7 @@ impl BuildProgress {
         self.phase.store(value, Ordering::Release);
     }
 
-    /// Starts building `total` parts.
+    /// Starts building a document of `total` parts, the ones taken over among them.
     pub fn start_parts(&self, total: usize) {
         self.done.store(0, Ordering::Release);
         self.total.store(total, Ordering::Release);
@@ -68,6 +69,11 @@ impl BuildProgress {
 
     /// One more part built.
     pub fn part_built(&self) {
-        self.done.fetch_add(1, Ordering::AcqRel);
+        self.parts_taken(1);
+    }
+
+    /// `count` more parts done: taken over from the build before as they stood.
+    pub fn parts_taken(&self, count: usize) {
+        self.done.fetch_add(count, Ordering::AcqRel);
     }
 }
