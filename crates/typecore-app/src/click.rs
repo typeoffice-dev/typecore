@@ -87,7 +87,9 @@ mod tests {
         let mut clicked = false;
         let mut output = ctx.run_ui(input, |ui| {
             keep_clicks_over_slow_frames(ui.ctx());
-            clicked = ui.interact(rect, ui.id().with("button"), Sense::click()).clicked();
+            clicked = ui
+                .interact(rect, ui.scope_id().with("button"), Sense::click())
+                .clicked();
         });
         output.textures_delta.clear();
         clicked
@@ -106,7 +108,10 @@ mod tests {
         }
         let clicked = frame(&ctx, 1.0 + last, vec![button(false)]);
         let limit = ctx.options(|o| o.input_options.max_click_duration);
-        assert!((limit - 0.8).abs() < f64::EPSILON, "the duration is {limit}");
+        assert!(
+            (limit - 0.8).abs() < f64::EPSILON,
+            "the duration is {limit}"
+        );
         clicked
     }
 
@@ -120,9 +125,8 @@ mod tests {
     #[test]
     fn a_second_click_over_slow_frames_is_a_double_click_within_its_time() {
         let ctx = Context::default();
-        let twice = |ctx: &Context| {
-            ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary))
-        };
+        let twice =
+            |ctx: &Context| ctx.input(|i| i.pointer.button_double_clicked(PointerButton::Primary));
         frame(&ctx, 0.0, vec![Event::PointerMoved(AT)]);
         frame(&ctx, 1.0, vec![button(true)]);
         assert!(frame(&ctx, 2.0, vec![button(false)]));
@@ -139,7 +143,11 @@ mod tests {
         frame(&ctx, 0.0, vec![Event::PointerMoved(AT)]);
         frame(&ctx, 1.0, vec![button(true)]);
         let away = pos2(90.0, 50.0);
-        assert!(!frame(&ctx, 2.0, vec![Event::PointerMoved(away), button(false)]));
+        assert!(!frame(
+            &ctx,
+            2.0,
+            vec![Event::PointerMoved(away), button(false)]
+        ));
     }
 
     #[test]
