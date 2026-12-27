@@ -1,16 +1,15 @@
-//! A run's properties as the font crate measures them, with its links.
+//! A run's properties as the font crate measures them.
 
 use typecore_font::text_model::{RunProperties, StrikeType, TextCaps, TextOutline, UnderlineType};
+use typecore_model::resolve::Applied;
 use typecore_model::resolve::AppliedRun;
 use typecore_model::resolve::Typeface;
-use typecore_model::resolve::{Applied, Source};
 use typecore_model::schema::a;
 use typecore_units::{Emu, HundredthPt, Pt};
 
 use crate::drawn::SCRIPT_SHARE;
 
 use super::paint::DEFAULT_LINE_WIDTH;
-use super::{TextError, TextSources};
 
 /// A face's name; a theme slot that names none leaves the run's slot empty, which the
 /// font crate fills from [`super::script_fonts`] per script.
@@ -33,18 +32,12 @@ fn drawn_line(ln: &a::LineProperties) -> Option<TextOutline> {
     })
 }
 
-pub(super) fn run_properties<'a>(
-    sources: &dyn TextSources<'a>,
-    r: &AppliedRun<'a>,
-    own: Option<&'a a::TextCharacterProperties>,
-) -> Result<RunProperties, TextError> {
-    let rels = sources.rels(Source::Own);
-    let link = |h: Option<&a::Hyperlink>| match h {
-        Some(h) => sources.hyperlink(rels, h),
-        None => Ok(None),
-    };
+pub(super) fn run_properties(
+    r: &AppliedRun<'_>,
+    own: Option<&a::TextCharacterProperties>,
+) -> RunProperties {
     let shifted = r.baseline.as_ref().is_some_and(|b| b.value.0 != 0);
-    Ok(RunProperties {
+    RunProperties {
         font_size: r
             .sz
             .as_ref()
@@ -79,7 +72,6 @@ pub(super) fn run_properties<'a>(
             .baseline
             .as_ref()
             .map_or(0.0, |b| b.value.0 as f64 / 1000.0),
-        hyperlink: link(own.and_then(|o| o.hlink_click.as_deref()))?,
         outline: r.ln.as_ref().and_then(|l| drawn_line(l.value)),
         font_family_sym: face(&r.sym),
         kern: r.kern.as_ref().map(|k| HundredthPt::new(k.value)),
@@ -92,10 +84,9 @@ pub(super) fn run_properties<'a>(
         char_spacing: r.spc.as_ref().map(|s| HundredthPt::new(s.value.0)),
         lang: r.lang.as_ref().map(|l| l.value.to_owned()),
         alt_lang: r.alt_lang.as_ref().map(|l| l.value.to_owned()),
-        mouse_over_hyperlink: link(own.and_then(|o| o.hlink_mouse_over.as_deref()))?,
         math: None,
         math_wrap_width: None,
-    })
+    }
 }
 
 /// Whether a run's own properties link it, on a click or on the mouse passing over it.

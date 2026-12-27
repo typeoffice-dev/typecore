@@ -19,70 +19,6 @@ pub struct TextRun {
     pub field_type: Option<String>,
 }
 
-/// `<a:hlinkClick>` · `<a:hlinkHover>` · `<a:hlinkMouseOver>` payload. A
-/// hover link sits in its own field on the run, shape or picture that
-/// carries it (`mouse_over_hyperlink`), so one element can hold both.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hyperlink {
-    /// The relationship's target: a URL for an external link, and empty
-    /// for an action that names none.
-    ///
-    /// A slide jump carries the target part's name alone (`slide3.xml`),
-    /// not the path the declaring part spells it by. A relationship
-    /// target is relative to the part declaring it, so the same jump is
-    /// written `slide3.xml` on a slide and `../slides/slide3.xml` on a
-    /// chart's user shapes part; keeping the name alone means a link
-    /// carries the same value wherever it sits, and it is what
-    /// [`HyperlinkAction::Slide`]'s own number is read from.
-    pub url: String,
-    /// `@tooltip`.
-    pub tooltip: Option<String>,
-    /// `@action`, when the link runs a PowerPoint action rather than
-    /// opening `url`.
-    pub action: Option<HyperlinkAction>,
-}
-
-/// `<a:hlinkClick @action>`: the `ppaction://` actions.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum HyperlinkAction {
-    /// `ppaction://hlinksldjump`: go to the slide with this 1-based number.
-    /// `parse_slide` alone takes the number from the target part's file
-    /// name; a deck parse sets it from the slide order.
-    Slide(u32),
-    /// `ppaction://hlinkshowjump?jump=nextslide`.
-    NextSlide,
-    /// `ppaction://hlinkshowjump?jump=previousslide`.
-    PreviousSlide,
-    /// `ppaction://hlinkshowjump?jump=firstslide`.
-    FirstSlide,
-    /// `ppaction://hlinkshowjump?jump=lastslide`.
-    LastSlide,
-    /// `ppaction://hlinkshowjump?jump=endshow`.
-    EndShow,
-    /// `ppaction://hlinkshowjump?jump=lastslideviewed`.
-    LastSlideViewed,
-    /// `ppaction://customshow?id=..&return=..`: play custom show `id`, and with `back` return
-    /// to the slide that held the link after it.
-    CustomShow {
-        /// The custom show's `p:custShow@id`.
-        id: u32,
-        /// Whether the show returns to the slide that held the link (`return=true`).
-        back: bool,
-    },
-    /// `ppaction://hlinkfile`: open the file at `url`.
-    File,
-    /// `ppaction://hlinkpres`: open the presentation at `url`.
-    Presentation,
-    /// `ppaction://program`: run the program at `url`.
-    Program,
-    /// `ppaction://ole`: an OLE verb on the target object.
-    Ole,
-    /// `ppaction://macro`: run the named macro.
-    Macro,
-    /// Any other action, kept as written.
-    Custom(String),
-}
-
 /// `<a:ln>` outline applied to text glyphs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextOutline {
@@ -163,8 +99,6 @@ pub struct RunProperties {
     /// thousandths, so `30000` there is `30.0` here; `0.0` is a run on
     /// the baseline.
     pub baseline: f64,
-    /// `<a:hlinkClick>`.
-    pub hyperlink: Option<Hyperlink>,
     /// `<a:ln>` text outline.
     pub outline: Option<TextOutline>,
     /// `<a:sym @typeface>`: symbol font for private-use area codepoints.
@@ -188,8 +122,6 @@ pub struct RunProperties {
     pub lang: Option<String>,
     /// `<a:rPr @altLang>`: the language of the run's East Asian text.
     pub alt_lang: Option<String>,
-    /// `<a:hlinkMouseOver>`: where hovering the run goes.
-    pub mouse_over_hyperlink: Option<Hyperlink>,
     /// The OMML markup of the `a14:m` this run stands in for, when the
     /// run came from an `mc:AlternateContent` holding math; the run's
     /// `text` is then the `mc:Fallback` text. `None` for an ordinary run.

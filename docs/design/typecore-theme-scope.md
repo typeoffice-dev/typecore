@@ -19,8 +19,9 @@
 - 텍스트: `typeslides_text::applied`의 `shape_text_body`, `cell_text_body`, `bare_shape_text_body`(본문이 없는 도형에 첫 글자를 쓸 때의
   빈 본문)는 개체 틀 상속으로 본문의 상속 사슬(`Scope::shape_text`, `cell_text`)과 본문 속성(`body_properties`)을 구하고,
   `typecore_text::applied::text_body`로 텍스트 모델을 채운다. 문자 체계별 글꼴(`script_fonts`)은 `Theme`만 읽는다. 텍스트 채우기
-  (`body_paint`)는 사슬과 팔레트를, 런 속성과 글머리 기호는 그림 글머리 기호와 링크가 있는 파트의 관계, 덱의 파일, 링크의 해석을
-  `DeckText`(`TextSources`의 구현)로 읽는다.
+  (`body_paint`)는 사슬과 팔레트를, 글머리 기호는 그림 글머리 기호가 있는 파트의 관계와 덱의 파일을
+  `DeckText`(`TextSources`의 구현)로 읽는다. 런의 링크는 텍스트 모델에 없다. 그리기가 `LinkTargets`로 읽고, 레이아웃은 링크가 있는
+  런에 밑줄을 긋는다.
 - 렌더는 빌드 단위 하나를 그릴 때 그 단위의 팔레트를 한 번 구하고(`Renderer::palette`), 요소마다 `Part{scope, key, rels, is_slide}`로 상속을
   찾는다. 차트 그리기는 차트 틀의 위치만 상속으로 찾고, 데이터 읽기(`chart::read(&Theme, …)`), 팔레트, 글꼴, 서식은 그 슬라이드의
   `Theme`으로 읽는다.
@@ -174,8 +175,6 @@ impl<'a> AppliedBody<'a> {
 pub trait TextSources<'a> {
     fn rels(&self, source: Source<'a>) -> &'a [Relationship];
     fn file(&self, path: &str) -> Option<Arc<[u8]>>;
-    fn hyperlink(&self, rels: &'a [Relationship], link: &a::Hyperlink)
-        -> Result<Option<Hyperlink>, TextError>;
 }
 
 pub fn text_body<'a>(sources: &dyn TextSources<'a>, chain: &TextChain<'a>, body: &'a a::TextBody,
@@ -187,8 +186,8 @@ pub fn body_paint<'a>(palette: &Palette, chain: &TextChain<'a>, body: &'a a::Tex
 단계의 순서와 단계 이름은 제품이 정한다. 사슬은 단계를 가까운 것부터 읽고, 단계가 정하지 않은 값에는 측정한 기본값을 쓴다. 문서가
 기본 텍스트 스타일을 두는지(`document_default`)와 본문을 담은 것(`Carrier`)에 따라 기본값이 달라진다. TypeSlides는 마스터의 기타 텍스트
 스타일(`stage::MASTER_OTHER_STYLE`)을 `unread_word_breaks`로 준다. PowerPoint는 그 스타일의 `latinLnBrk`로 텍스트 상자의 단어
-나눔을 정하지 않는다. 관계 ID가 가리키는 파일과 링크의 이동 대상은 제품이 구현한 `TextSources`로 읽는다. TypeSlides의
-`DeckText`는 단계의 파트 관계(`Scope::rels`), 덱의 자산, `ppaction://` 동작과 슬라이드 번호를 읽는다.
+나눔을 정하지 않는다. 관계 ID가 가리키는 파일은 제품이 구현한 `TextSources`로 읽는다. TypeSlides의
+`DeckText`는 단계의 파트 관계(`Scope::rels`)와 덱의 자산을 읽는다.
 
 ## 크레이트 위치
 
@@ -197,7 +196,7 @@ pub fn body_paint<'a>(palette: &Palette, chain: &TextChain<'a>, body: &'a a::Tex
 | `Theme`, `Source`, `Origin`, `DrawingDefaults`, `LineJoin`, `Applied`, `AppliedShape`, `Palette` | `typecore-model` | DrawingML 타입만 읽는다 |
 | 차트 텍스트, 문자 체계별 글꼴 | `typecore-text` | `Theme`만 읽는다 |
 | `TextChain`, `Stage`, `Carrier`, `AppliedParagraph`, `AppliedRun`, `RunFill`, `AppliedBody` | `typecore-model` | DrawingML 타입만 읽고, 단계의 순서는 제품이 정한다 |
-| 텍스트 채우기, 런 속성, 글머리 기호(`applied`: `text_body`, `body_paint`, `TextSources`, `TextError`) | `typecore-text` | 본문의 상속 사슬과, 제품이 `TextSources`로 주는 관계, 파일, 링크를 읽는다 |
+| 텍스트 채우기, 런 속성, 글머리 기호(`applied`: `text_body`, `body_paint`, `TextSources`, `TextError`) | `typecore-text` | 본문의 상속 사슬과, 제품이 `TextSources`로 주는 관계와 파일을 읽는다 |
 | 사슬을 만드는 함수(`Scope::shape_text`, `cell_text`, `body_properties`), `DeckText`, 도형과 셀의 진입점(`shape_text_body`, `cell_text_body`, `shape_text_paint`, `cell_text_paint`), `deck_kinsoku` | `typeslides-model`, `typeslides-text` | 개체 틀 상속과 `p:` 요소를 읽는다 |
 | 차트 그리기의 환경(`chart::Env`) | `typecore-render` | 슬라이드의 `Theme`을 담고, 차트 틀의 위치만 상속으로 찾는다 |
 | 단계 이름(`stage`), `PRESENTATION_DRAWING_DEFAULTS` | `typeslides-model` | 프레젠테이션의 상속 단계와 기본값이다 |

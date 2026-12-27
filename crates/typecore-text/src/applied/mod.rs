@@ -3,7 +3,7 @@
 //! A product's inheritance chain ([`TextChain`]) answers what each property comes to and
 //! where from; this module turns those answers into `typecore_font::text_model` bodies,
 //! paragraphs and runs, the measuring subset the font crate reads, and the paint of their
-//! runs. What a value names in the document (a relationship, a file, a link) the document
+//! runs. What a value names in the document (a relationship, a file) the document
 //! answers through [`TextSources`].
 
 mod bullet;
@@ -16,9 +16,8 @@ use std::sync::{Arc, OnceLock};
 use typecore_font::ScriptFontContext;
 use typecore_font::text_model::{
     AutoFit, BodyProperties, BulletFollowsText, BulletType, FontAlignment, HorizontalOverflow,
-    Hyperlink, Paragraph, ParagraphAlignment, ParagraphProperties, SpacingValue, TabStop,
-    TabStopAlignment, TextBody, TextRun, TextVerticalType, TextWarp, VerticalAnchor,
-    VerticalOverflow, WrapMode,
+    Paragraph, ParagraphAlignment, ParagraphProperties, SpacingValue, TabStop, TabStopAlignment,
+    TextBody, TextRun, TextVerticalType, TextWarp, VerticalAnchor, VerticalOverflow, WrapMode,
 };
 use typecore_math::{drawn_by_powerpoint, inline_omml};
 use typecore_model::relationship::Relationship;
@@ -63,18 +62,11 @@ impl std::error::Error for TextError {}
 /// What a text body's document answers about the parts its values were stated in.
 pub trait TextSources<'a> {
     /// The relationships of the part a value from `source` was stated in, where a relationship
-    /// ID in that value (a picture bullet's `r:embed`, a link's `r:id`) is looked up.
+    /// ID in that value (a picture bullet's `r:embed`) is looked up.
     fn rels(&self, source: Source<'a>) -> &'a [Relationship];
     /// The bytes of the document's file at `path`, read again where the document released
     /// them; `None` for a file it does not hold.
     fn file(&self, path: &str) -> Option<Arc<[u8]>>;
-    /// A run's link `link`, its relationship looked up in `rels`, as the document reads its
-    /// target and action; `None` for a link that goes nowhere.
-    fn hyperlink(
-        &self,
-        rels: &'a [Relationship],
-        link: &a::Hyperlink,
-    ) -> Result<Option<Hyperlink>, TextError>;
 }
 
 /// A text body of one empty paragraph and nothing else.
@@ -105,7 +97,7 @@ pub fn script_fonts(theme: &Theme<'_>) -> ScriptFontContext {
     )
 }
 
-/// A text body read through `chain`, its parts and links answered by `sources`.
+/// A text body read through `chain`, its parts and files answered by `sources`.
 pub fn text_body<'a>(
     sources: &dyn TextSources<'a>,
     chain: &TextChain<'a>,
@@ -262,11 +254,11 @@ fn paragraph<'a>(
                 f.type_.clone(),
             ),
             a::TextParagraphChoiceChoice::M(m) => {
-                runs.push(math_run(sources, chain, &applied, m)?);
+                runs.push(math_run(chain, &applied, m));
                 continue;
             }
         };
-        let properties = run_properties(sources, &chain.run_properties(&applied, r_pr), r_pr)?;
+        let properties = run_properties(&chain.run_properties(&applied, r_pr), r_pr);
         runs.push(TextRun {
             text,
             properties,
@@ -283,7 +275,7 @@ fn paragraph<'a>(
     let last_run = runs.iter().rev().find(|run| run.properties.math.is_none());
     let end = match (end_r_pr, last_run) {
         (None, Some(last)) => last.properties.clone(),
-        _ => run_properties(sources, &chain.run_properties(&applied, end_r_pr), end_r_pr)?,
+        _ => run_properties(&chain.run_properties(&applied, end_r_pr), end_r_pr),
     };
     Ok(Paragraph {
         runs,
@@ -295,22 +287,21 @@ fn paragraph<'a>(
 /// An Office Math run: no text of its own, the equation as OMML, measured at the size
 /// its own run properties inside the equation state where they state one.
 fn math_run<'a>(
-    sources: &dyn TextSources<'a>,
     chain: &TextChain<'a>,
     applied: &AppliedParagraph<'a>,
     m: &a14::TextMath,
-) -> Result<TextRun, TextError> {
+) -> TextRun {
     let omml = typecore_ooxml::write_fragment(m, "a14:m");
-    let mut properties = run_properties(sources, &chain.run_properties(applied, None), None)?;
+    let mut properties = run_properties(&chain.run_properties(applied, None), None);
     if let Some(size) = omml_run_size(&omml) {
         properties.font_size = Some(size);
     }
     properties.math = Some(omml);
-    Ok(TextRun {
+    TextRun {
         text: String::new(),
         properties,
         field_type: None,
-    })
+    }
 }
 
 /// A paragraph's equations as PowerPoint 16.113 for Mac sets them.
