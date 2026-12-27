@@ -21,8 +21,9 @@ pub struct Built {
     pub model: SharedModel,
     /// The build's units in document order, with the hash of what the build made of each.
     pub parts: PartIndex,
-    /// What the build found that does not keep the document from being built.
-    pub diagnostics: Vec<Diagnostic>,
+    /// What the build found that does not keep the document from being built. A build that follows
+    /// an edit shares each finding it did not make anew with the build before it.
+    pub diagnostics: Vec<Arc<Diagnostic>>,
     /// Where the document's elements were written, shared by the copies of the build.
     pub sites: Arc<Sites>,
     /// The layout trees the document was laid out by.
@@ -35,6 +36,15 @@ pub struct Built {
     /// The structure indexes of the modules, made on first ask and shared by every build of
     /// one memo, each kept until an edit writes its module.
     pub modules: Arc<ModuleIndexes>,
+}
+
+impl Built {
+    /// What the build found, each finding by itself: copied where another build shares it.
+    #[must_use]
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        let found = self.diagnostics.into_iter();
+        found.map(Arc::unwrap_or_clone).collect()
+    }
 }
 
 /// Two builds are equal when their models are the same document and every other part is
@@ -53,11 +63,16 @@ impl PartialEq for Built {
         } = self;
         model.same(&*other.model)
             && *parts == other.parts
-            && *diagnostics == other.diagnostics
+            && same_findings(diagnostics, &other.diagnostics)
             && *sites == other.sites
             && *plan == other.plan
             && *data_files == other.data_files
             && *data_uses == other.data_uses
             && *modules == other.modules
     }
+}
+
+/// Whether two builds found the same: a finding both share is told by its pointer.
+fn same_findings(a: &[Arc<Diagnostic>], b: &[Arc<Diagnostic>]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || a == b)
 }

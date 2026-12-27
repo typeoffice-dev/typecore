@@ -274,23 +274,28 @@ impl KeptFixes {
 /// it stood: a slide inserted or removed shifts the build's diagnostics by its own few.
 const SHIFT: usize = 8;
 
-/// The build's own diagnostics as the last check shared them, so a check of a build that kept
-/// them shares the same ones again instead of copying each.
+/// The build's own diagnostics as the last check shared them, so that a build which found each of
+/// them anew hands on the ones the last check had, whose fixes are then found by pointer.
 #[derive(Default)]
 pub struct KeptBuilt {
     last: Vec<Arc<Diagnostic>>,
-    /// Diagnostics copied rather than shared from the last check.
+    /// Diagnostics the last check did not have.
     copied: u64,
 }
 
 impl KeptBuilt {
-    /// `diagnostics`, the build's, shared: each one equal to the last check's diagnostic where
-    /// it stood (or a few places on) is that one, every other is copied.
-    pub fn shared(&mut self, diagnostics: &[Diagnostic]) -> Vec<Arc<Diagnostic>> {
+    /// `diagnostics`, the build's: each one that is or equals the last check's diagnostic where
+    /// it stood (or a few places on) is that one, every other is the build's own.
+    pub fn shared(&mut self, diagnostics: &[Arc<Diagnostic>]) -> Vec<Arc<Diagnostic>> {
         let mut at = 0;
         let mut out = Vec::with_capacity(diagnostics.len());
         for d in diagnostics {
-            let found = (at..self.last.len().min(at + SHIFT)).find(|&i| *self.last[i] == *d);
+            let near = at..self.last.len().min(at + SHIFT);
+            let is = |i: &usize| Arc::ptr_eq(&self.last[*i], d);
+            let found = near
+                .clone()
+                .find(is)
+                .or_else(|| near.clone().find(|&i| self.last[i] == *d));
             match found {
                 Some(i) => {
                     out.push(Arc::clone(&self.last[i]));
@@ -298,7 +303,7 @@ impl KeptBuilt {
                 }
                 None => {
                     self.copied += 1;
-                    out.push(Arc::new(d.clone()));
+                    out.push(Arc::clone(d));
                 }
             }
         }
@@ -306,7 +311,7 @@ impl KeptBuilt {
         out
     }
 
-    /// How many of the build's diagnostics were copied rather than shared from the last check.
+    /// How many of the build's diagnostics the last check did not have.
     pub fn copied(&self) -> u64 {
         self.copied
     }

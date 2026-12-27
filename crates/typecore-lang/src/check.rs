@@ -515,7 +515,7 @@ async fn checked_built(
     // The review codes are computed over the built document, after the build's own.
     let mut diagnostics: Vec<Arc<Diagnostic>> = match kept_built {
         Some(kept) => kept.shared(&built.diagnostics),
-        None => built.diagnostics.iter().cloned().map(Arc::new).collect(),
+        None => built.diagnostics.clone(),
     };
     diagnostics.extend(check.review());
     // A glossary that does not read holds nothing; the document's spellings are still
