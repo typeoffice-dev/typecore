@@ -21,6 +21,7 @@ mod extent;
 mod graph;
 pub mod group;
 mod opacity;
+mod overlay;
 pub mod spec;
 
 use typecore_draw::{

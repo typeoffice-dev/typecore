@@ -21,7 +21,7 @@ use typecore_draw::{
     Primitive, Rect, Transfer,
 };
 
-use super::chain::{ChainCx, fill_overlay};
+use super::chain::ChainCx;
 use super::dag::DagWriter;
 use super::graph::{Graph, round_3};
 use super::items_bbox;

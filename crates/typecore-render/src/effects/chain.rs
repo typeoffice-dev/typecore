@@ -13,7 +13,8 @@ use typecore_draw::{
 
 use super::copy::{Copy, CopyFilter};
 use super::graph::{Graph, round_2};
-use super::spec::{Blend, EffectList, FillOverlay, Reflection};
+use super::overlay::fill_overlay;
+use super::spec::{Blend, EffectList, Reflection};
 use super::{
     ALPHA_SHARE_BLUR, INNER_SHADOW_BLUR_SHARE, OUTER_SHADOW_BLUR_SHARE, PRESET_SHADOW_SECOND_ALPHA,
     REFLECTION_BLUR_SHARE, SHAPE_GLOW, SOFT_EDGE_BLUR_SHARE, SOFT_EDGE_ERODE_SHARE, glow_spread,
@@ -94,55 +95,16 @@ pub fn blend_mode(mode: Blend) -> BlendMode {
     }
 }
 
-/// The primitives of one `a:fillOverlay` over `base`; `None` with nothing
-/// added for an overlay that paints nothing (a picture whose bytes the document
-/// does not hold, a box with no area), which PowerPoint 16.113.4 for Mac
-/// draws as nothing: a red box under a picture overlay with no blip, or one
-/// naming a relationship the page does not hold, stayed red
-/// (`testing/powerpoint-probes/fills-and-shadows`, `overlay-picture-no-blip`,
-/// `overlay-picture-dangling`).
-///
-/// A solid overlay is clipped by the element's own alpha and blended by the
-/// stated mode. A gradient, pattern or picture overlay is a fill of the whole
-/// shape: PowerPoint 16.113 for Mac drew it at full strength over a
-/// half-transparent shape and combined it with the shape as `multiply` does,
-/// for `over` and `mult` alike (effects.pptx slides 28 to 30). So that fill
-/// is clipped by where the shape paints at all, not by how strongly, and
-/// `over` blends as `multiply`.
-pub fn fill_overlay(
-    g: &mut Graph,
-    overlay: &FillOverlay,
-    base: Input,
-    cx: &mut ChainCx<'_>,
-) -> Result<Option<Input>, RenderError> {
-    let Some((flood, whole)) = fill_image(g, &overlay.fill, cx)? else {
-        return Ok(None);
-    };
-    let mode = if whole && overlay.blend == Blend::Over {
-        Blend::Multiply
-    } else {
-        overlay.blend
-    };
-    let clip = if whole { g.painted(base) } else { base };
-    let clipped = g.composite(flood, clip, CompositeOp::In);
-    Ok(Some(g.push(Primitive::Blend {
-        input: clipped,
-        input2: base,
-        mode: blend_mode(mode),
-    })))
-}
-
 /// `fill` as a graph node over the element's box: a flood for a solid fill, the painted
-/// box for a gradient, a pattern or a picture (`true` beside it); `None` for a fill that
-/// paints nothing.
+/// box for a gradient, a pattern or a picture; `None` for a fill that paints nothing.
 pub fn fill_image(
     g: &mut Graph,
     fill: &FillSpec,
     cx: &mut ChainCx<'_>,
-) -> Result<Option<(Input, bool)>, RenderError> {
+) -> Result<Option<Input>, RenderError> {
     let (w, h) = cx.size;
     match fill {
-        FillSpec::Solid(color) => Ok(Some((g.flood(*color), false))),
+        FillSpec::Solid(color) => Ok(Some(g.flood(*color))),
         FillSpec::Gradient(_) | FillSpec::Pattern(_) | FillSpec::Picture(_)
             if w > 0.0 && h > 0.0 =>
         {
@@ -158,7 +120,7 @@ pub fn fill_image(
             let Some(p) = paint(fill, &rect, placement, cx.list, cx.notes)? else {
                 return Ok(None);
             };
-            Ok(Some((g.box_image(w, h, p)?, true)))
+            Ok(Some(g.box_image(w, h, p)?))
         }
         _ => Ok(None),
     }

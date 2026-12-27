@@ -241,11 +241,11 @@ fn a_solid_fill_overlay_blends_over_the_shape() {
 }
 
 #[test]
-fn a_gradient_fill_overlay_is_laid_over_the_box_and_multiplied() {
+fn a_gradient_fill_overlay_is_laid_over_the_box_and_blended_as_a_solid_one() {
     let gradient = gradient_of(&[(0.0, rgb("FF0000")), (1.0, rgb("FFFF00"))]);
     let (items, _) = drawn(&list(EffectList {
         fill_overlay: Some(FillOverlay {
-            blend: Blend::Over,
+            blend: Blend::Screen,
             fill: FillSpec::Gradient(gradient),
         }),
         ..EffectList::default()
@@ -255,11 +255,66 @@ fn a_gradient_fill_overlay_is_laid_over_the_box_and_multiplied() {
     assert!(matches!(
         prims.last(),
         Some(Primitive::Blend {
-            mode: BlendMode::Multiply,
+            mode: BlendMode::Screen,
             ..
         })
     ));
 }
+
+/// The mode `over` is no blend mode of that name: a grey of a half laid whole over a fill leaves it,
+/// so the rule reads both colours channel by channel and never lays one over the other.
+#[test]
+fn an_overlay_of_the_mode_over_is_mixed_channel_by_channel() {
+    for (opacity, last) in [(1.0, CompositeOp::In), (0.5, LESS)] {
+        let faint = |item| match item {
+            Item::Path(mut path) => {
+                if let Some(Fill {
+                    paint: Paint::Solid(color),
+                    ..
+                }) = &mut path.fill
+                {
+                    color.alpha = opacity;
+                }
+                Item::Path(path)
+            }
+            other => other,
+        };
+        let spec = list(EffectList {
+            fill_overlay: Some(FillOverlay {
+                blend: Blend::Over,
+                fill: FillSpec::Solid(rgb("808080")),
+            }),
+            ..EffectList::default()
+        });
+        let f = frame(300.0, 200.0, 0.0);
+        let mut out = DisplayList::new(960.0, 540.0).expect("a list");
+        let face = body().into_iter().map(faint).collect();
+        let items = apply(
+            &spec,
+            face,
+            Extent::from(&f),
+            None,
+            &mut out,
+            &mut Notes::new(),
+        )
+        .expect("drawn");
+        let prims = body_primitives(&items);
+        assert!(!prims.iter().any(|p| matches!(p, Primitive::Blend { .. })));
+        // An opaque face takes the mixed colour whole and its own edges afterwards.
+        let Some(Primitive::Composite { op, .. }) = prims.last() else {
+            panic!("{opacity}: {:?}", prims.last());
+        };
+        assert_eq!(*op, last, "{opacity}");
+    }
+}
+
+/// The first input less the second.
+const LESS: CompositeOp = CompositeOp::Arithmetic {
+    k1: 0.0,
+    k2: 1.0,
+    k3: -1.0,
+    k4: 0.0,
+};
 
 #[test]
 fn an_overlay_that_paints_nothing_draws_nothing_as_powerpoint_does() {

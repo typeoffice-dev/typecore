@@ -66,7 +66,7 @@ impl DagWriter {
         for effect in &container.effects {
             match effect {
                 DagEffect::Fill(Some(fill)) => {
-                    if let Some((image, _)) = fill_image(&mut self.graph, fill, cx)? {
+                    if let Some(image) = fill_image(&mut self.graph, fill, cx)? {
                         self.fills
                             .insert(std::ptr::from_ref(effect) as usize, image);
                     }
