@@ -1155,9 +1155,10 @@ fn unusable_records_are_skipped() {
 fn many_combined_clips_stay_shallow() {
     // Every intersecting clip record nests the region one level deeper;
     // walking a region tens of thousands of levels deep would exhaust
-    // the stack.
+    // the stack. Twice as many go through more bytes than the records
+    // of one metafile may.
     let mut records = vec![clip_rect(0, 0.0, 0.0, 100.0, 100.0)];
-    for i in 0..60_000_u16 {
+    for i in 0..30_000_u16 {
         records.push(clip_rect(1, f32::from(i % 7), 0.0, 100.0, 100.0));
     }
     records.push(plus(0x4035, 0, &lef(&[1.0, 2.0]))); // OffsetClip

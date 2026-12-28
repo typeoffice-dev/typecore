@@ -519,6 +519,7 @@ mod tests {
             _record_number: usize,
             object_id: u8,
             _object: EmfPlusObjectData,
+            _bytes: usize,
         ) -> Result<Self, PlayError> {
             self.events.push(alloc::format!("object:{object_id}"));
 
