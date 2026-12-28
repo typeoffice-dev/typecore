@@ -66,8 +66,19 @@ pub fn import_component(
     name: &str,
     components: &ProductComponents,
 ) -> Result<Option<Patch>, EditError> {
-    let package = components.package;
-    import_from(path, source, name, package, &|s| s == package, &|s| {
+    import_component_of(path, source, name, components.package, components)
+}
+
+/// [`import_component`], a component the module does not take yet imported from the entry point
+/// `specifier`, such as the component library.
+pub fn import_component_of(
+    path: &str,
+    source: &str,
+    name: &str,
+    specifier: &str,
+    components: &ProductComponents,
+) -> Result<Option<Patch>, EditError> {
+    import_from(path, source, name, specifier, &|s| s == specifier, &|s| {
         is_component_source(components, s)
     })
 }
