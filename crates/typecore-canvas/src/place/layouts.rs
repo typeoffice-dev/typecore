@@ -375,7 +375,8 @@ impl PageLayout {
     }
 
     /// Every gap of the layout `key`: between its neighbouring items and lines, or between the
-    /// neighbouring columns and rows of a grid.
+    /// neighbouring columns and rows of a grid, each as far across as the layout is seen
+    /// ([`PageLayout::shown_frame`]).
     #[must_use]
     pub fn gaps(&self, key: &NodeKey) -> Vec<Gap> {
         let Some(plan) = self.plan(key) else {
@@ -386,9 +387,30 @@ impl PageLayout {
             .into_iter()
             .map(|band| Gap {
                 axis: band.axis,
-                area: rect(&band.area),
+                area: across(rect(&band.area), band.axis, self.drop_area(plan)),
                 overlaps: band.overlaps,
             })
             .collect()
+    }
+}
+
+/// The band `area` of a gap along `axis`, cut across it to what is `seen` of its layout.
+fn across(area: Rect, axis: Axis, seen: Option<Rect>) -> Rect {
+    let Some(seen) = seen else {
+        return area;
+    };
+    let cut = |from: f64, to: f64, first: f64, last: f64| {
+        let (a, b) = (from.max(first), to.min(last));
+        if a < b { (a, b - a) } else { (from, to - from) }
+    };
+    match axis {
+        Axis::Row => {
+            let (y, height) = cut(area.y, area.bottom(), seen.y, seen.bottom());
+            Rect { y, height, ..area }
+        }
+        Axis::Column => {
+            let (x, width) = cut(area.x, area.right(), seen.x, seen.right());
+            Rect { x, width, ..area }
+        }
     }
 }
