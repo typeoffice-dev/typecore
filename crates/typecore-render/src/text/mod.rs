@@ -59,7 +59,7 @@ use typecore_model::resolve::Theme;
 use typecore_text::applied::{ParagraphPaint, script_fonts};
 use typecore_text::autofit::NormalFit;
 use typecore_text::body::MeasureContext;
-use typecore_text::drawn::marks::mark_spaces;
+use typecore_text::drawn::marks::line_end_spaces;
 use typecore_text::drawn::{DrawRequest, DrawnBody, DrawnGlyph, DrawnLine, DrawnPiece, draw_body};
 use typecore_text::drawn::{
     char_boxes::CharBox, char_boxes::char_boxes, char_boxes::drawn_offsets,
@@ -611,7 +611,7 @@ pub fn body_items<'p>(
         let edit = EditBody::with_boxes(&body, &drawn, &boxes);
         BodyGeometry {
             edit: match input.is_table_cell {
-                true => edit.with_marks(&mark_spaces(&request, &measurer)),
+                true => edit.with_line_ends(line_end_spaces(&request, &measurer)),
                 false => edit,
             },
             boxes,

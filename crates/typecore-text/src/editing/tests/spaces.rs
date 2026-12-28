@@ -7,7 +7,7 @@
 use typecore_font::text_model::{BulletType, ParagraphAlignment};
 
 use super::*;
-use crate::drawn::marks::mark_spaces;
+use crate::drawn::marks::line_end_spaces;
 use crate::editing::{Affinity, Slot, TextSpan};
 
 /// Where character `offset` of paragraph `paragraph` stands.
@@ -56,24 +56,28 @@ fn the_longest_line_with_none_broken_is_as_long_at_every_width() {
     near(e.unbroken(), whole);
     near(long(words, 200.0), whole);
     near(long(words, 60.0), whole);
-    // The white space at its end takes no room, and a line break ends a line.
-    near(long("alpha beta gamma delta  ", 60.0), whole);
+    // The white space at its end takes its room, wrapped or not, and a line break ends a line.
+    let ended = long("alpha beta gamma delta  ", 1000.0);
+    assert!(ended > whole);
+    near(long("alpha beta gamma delta  ", 60.0), ended);
     near(long("alpha beta gamma delta\nalpha", 60.0), whole);
     assert!(long("alpha beta\ngamma delta", 1000.0) < whole);
     near(long("", 60.0), 0.0);
 }
 
-/// A space in the font and at the size of a paragraph's mark stands behind its last line, and
-/// alone in an empty paragraph.
+/// A space in the font and at the size of a line's last run stands behind every line a break or
+/// the paragraph ends, whatever size the paragraph's mark states; the mark's behind no words.
 #[test]
-fn the_mark_of_a_cells_paragraph_takes_a_space_behind_its_last_line() {
+fn the_end_of_a_cells_line_takes_a_space_behind_it() {
     let measurer = dejavu();
-    let long = |text: &str, mark: Option<f64>| {
-        let mut p = paragraph(vec![run(text, "en-US")]);
-        p.end_para_run_properties = mark.map(|size| RunProperties {
-            font_size: Some(Pt::new(size)),
-            ..run("", "en-US").properties
-        });
+    let sized = |text: &str, size: f64| {
+        let mut run = run(text, "en-US");
+        run.properties.font_size = Some(Pt::new(size));
+        run
+    };
+    let long = |runs: Vec<TextRun>, mark: Option<f64>| {
+        let mut p = paragraph(runs);
+        p.end_para_run_properties = mark.map(|size| sized("", size).properties);
         let b = body(vec![p], TextVerticalType::Horz);
         let request = DrawRequest {
             body: &b,
@@ -85,20 +89,27 @@ fn the_mark_of_a_cells_paragraph_takes_a_space_behind_its_last_line() {
             equations: None,
             highlighted: &|_, _| false,
         };
-        let marks = mark_spaces(&request, &measurer);
+        let ends = line_end_spaces(&request, &measurer);
         let e = EditBody::new(&b, &draw_body(&request, &measurer));
-        (e.unbroken(), e.with_marks(&marks).unbroken())
+        (e.unbroken(), e.with_line_ends(ends).unbroken())
     };
     let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} against {b}");
-    let (bare, marked) = long("alpha", None);
-    let space = marked - bare;
+    let one = |text: &str, mark| long(vec![sized(text, 18.0)], mark);
+    let (bare, ended) = one("alpha", None);
+    let space = ended - bare;
     assert!(space > 0.0);
-    let (bare, marked) = long("alpha", Some(36.0));
-    near(marked - bare, 2.0 * space);
-    near(long("", None).1, space);
-    // The longest line is not the one the mark ends.
-    let (bare, marked) = long("alpha beta\nalpha", None);
-    near(marked, bare);
+    near(one("alpha", Some(36.0)).1, ended);
+    near(one("", None).1, space);
+    near(one("", Some(36.0)).1, 2.0 * space);
+    near(one("alpha  ", None).1, bare + 3.0 * space);
+    // The longest line, with the break after it or before it.
+    let whole = one("alpha beta", None).1;
+    near(one("alpha beta\nalpha", None).1, whole);
+    near(one("alpha\nalpha beta", None).1, whole);
+    // The last run of a line decides, not the one before it nor the break's.
+    let runs = vec![sized("alpha", 18.0), sized("a", 36.0), sized("\n", 18.0)];
+    let (bare, ended) = long(runs, None);
+    near(ended - bare, 2.0 * space);
 }
 
 #[test]

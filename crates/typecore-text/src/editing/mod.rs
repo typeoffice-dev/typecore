@@ -96,27 +96,25 @@ struct Paragraph {
     direction: Direction,
     /// What its margins and its indent take of its first line and of the others, px.
     beside: (f64, f64),
-    /// What its mark takes behind its last line, px ([`EditBody::with_marks`]).
-    mark: f64,
+    /// What the end of each of the lines its line breaks part it in takes behind it, px
+    /// ([`EditBody::with_line_ends`]).
+    ends: Vec<f64>,
 }
 
 impl Paragraph {
     /// How long each of its lines is, px, with none broken for want of room: those its line
-    /// breaks part it in, without the white space they end in, the last with its mark.
+    /// breaks part it in, with the white space they end in and the room of their end.
     fn unbroken(&self) -> impl Iterator<Item = f64> {
         let mut at = 0;
-        let last = self.text.iter().filter(|c| **c == '\n').count();
         self.text
             .split(|c| *c == '\n')
             .enumerate()
             .map(move |(n, line)| {
                 let slots = &self.slots[at..at + line.len()];
                 at += line.len() + 1;
-                let words = line.iter().rposition(|c| !c.is_whitespace());
-                let words = &slots[..words.map_or(0, |last| last + 1)];
                 let beside = if n == 0 { self.beside.0 } else { self.beside.1 };
-                let mark = if n == last { self.mark } else { 0.0 };
-                beside + words.iter().map(|s| (s.trail - s.lead).abs()).sum::<f64>() + mark
+                let end = self.ends.get(n).copied().unwrap_or(0.0);
+                beside + slots.iter().map(|s| (s.trail - s.lead).abs()).sum::<f64>() + end
             })
     }
 }
@@ -303,7 +301,7 @@ impl EditBody {
                     each_a_word,
                     lines: Vec::new(),
                     beside: beside_words(&p.properties),
-                    mark: 0.0,
+                    ends: Vec::new(),
                 }
             })
             .collect();
@@ -384,15 +382,15 @@ impl EditBody {
         &self.fields
     }
 
-    /// The places of the body with `marks`, what each paragraph's mark takes behind its words, px
-    /// ([`mark_spaces`]), counted in [`Self::unbroken`]: the mark of a table's cell takes room,
-    /// that of a shape's words none.
+    /// The places of the body with `ends`, what the end of each line of each paragraph takes
+    /// behind it, px ([`line_end_spaces`]), counted in [`Self::unbroken`]: the end of a line in a
+    /// table's cell takes room, that of a shape's words none.
     ///
-    /// [`mark_spaces`]: crate::drawn::marks::mark_spaces
+    /// [`line_end_spaces`]: crate::drawn::marks::line_end_spaces
     #[must_use]
-    pub fn with_marks(mut self, marks: &[f64]) -> Self {
-        for (paragraph, mark) in self.paragraphs.iter_mut().zip(marks) {
-            paragraph.mark = *mark;
+    pub fn with_line_ends(mut self, ends: Vec<Vec<f64>>) -> Self {
+        for (paragraph, ends) in self.paragraphs.iter_mut().zip(ends) {
+            paragraph.ends = ends;
         }
         self
     }
