@@ -12,10 +12,10 @@ use super::{CellFrame, ElementGeometry};
 pub enum TableSpot {
     /// The table itself, from just outside an edge.
     Frame,
-    /// The rows of the cell at the place `at` (row, grid column), from beside the table: from
+    /// The row of the place `at` (row, grid column), from beside the table: from
     /// its right side with `past`, else from its left one.
     Rows { at: (usize, usize), past: bool },
-    /// The columns of the cell at the place `at`, from under the table with `past`, else from
+    /// The column of the place `at`, from under the table with `past`, else from
     /// above it.
     Columns { at: (usize, usize), past: bool },
     /// All words of the cell at the place `at`, from its start.
@@ -56,7 +56,7 @@ impl ElementGeometry {
         let local = self.to_box(p)?;
         let (width, height) = extent(&self.cells)?;
         let near = self.cell_near(p)?;
-        let at = (near.row, near.column);
+        let at = self.place_near(p)?;
         let along = (0.0..=width).contains(&local.x);
         let down = (0.0..=height).contains(&local.y);
         // Before the first edge, or past the last one.

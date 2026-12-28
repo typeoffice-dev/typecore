@@ -383,6 +383,9 @@ pub struct EditState {
     /// The run of text the document computes the press in progress is on, which its release hands
     /// back ([`Intent::PressComputed`]).
     pub pressed: Option<PressedText>,
+    /// The place of a table's grid the last press landed on, of a cell over several the one of
+    /// them under the pointer: where the cells a drag chooses begin.
+    pub pressed_place: Option<(usize, usize)>,
     /// The slide point under the pointer, as the slide was last drawn; none while it is elsewhere
     /// or drags. The linked text under it shows its label.
     pub pointer: Option<(f64, f64)>,
@@ -763,6 +766,8 @@ impl EditState {
     ) -> Vec<Intent> {
         let chosen = self.cells_chosen().is_some();
         self.pressed = None;
+        let table = target.as_ref().and_then(|t| slide.element(&t.key));
+        self.pressed_place = table.and_then(|e| e.place_near(point(at)));
         let mut out = self.press_at(slide, target, at, handle, modifiers);
         let told = |i: &Intent| matches!(i, Intent::Select(_) | Intent::Text(Some(_)));
         if chosen && self.cells.is_none() && !out.iter().any(told) {

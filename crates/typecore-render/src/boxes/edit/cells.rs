@@ -91,24 +91,6 @@ impl CellRange {
         let common = |a: &Range<usize>, b: &Range<usize>| a.start.max(b.start) < a.end.min(b.end);
         common(&self.rows, &other.rows) && common(&self.columns, &other.columns)
     }
-
-    /// These places and those around them that the cells `cells` cover, until they cut none of
-    /// them: the whole rows and columns that cells chosen among merged ones stand in.
-    #[must_use]
-    pub fn grown(&self, cells: &[CellFrame]) -> CellRange {
-        let mut range = self.clone();
-        loop {
-            let around = cells
-                .iter()
-                .map(CellFrame::range)
-                .filter(|cell| cell.meets(&range))
-                .fold(range.clone(), |all, cell| all.with(&cell));
-            if around == range {
-                return range;
-            }
-            range = around;
-        }
-    }
 }
 
 impl ElementGeometry {
@@ -138,6 +120,27 @@ impl ElementGeometry {
         self.cells
             .iter()
             .min_by(|a, b| away(a.rect).total_cmp(&away(b.rect)))
+    }
+
+    /// The place of the grid the page point `p` is over, else the one nearest to it: of a cell over
+    /// several rows or columns the one of them that stands there.
+    #[must_use]
+    pub fn place_near(&self, p: Point) -> Option<(usize, usize)> {
+        let local = self.to_box(p)?;
+        let cell = self.cell_near(p)?;
+        // The last of the lines in the cell that stands before the point.
+        let reached =
+            |first: usize, count: usize, lines: Vec<Option<f64>>, past: &dyn Fn(f64) -> bool| {
+                let inner = (first + 1..first + count).rev();
+                let mut inner =
+                    inner.filter(|line| lines.get(*line).copied().flatten().is_some_and(past));
+                inner.next().unwrap_or(first)
+            };
+        let row = reached(cell.row, cell.rows, self.row_lines(), &|y| local.y >= y);
+        let mirrored = self.mirrored();
+        let past = |x: f64| if mirrored { local.x <= x } else { local.x >= x };
+        let column = reached(cell.column, cell.columns, self.column_lines(), &past);
+        Some((row, column))
     }
 
     /// The cell that covers the place `at` of the grid, its row and its grid column.
@@ -276,6 +279,16 @@ impl ElementGeometry {
         self.cells.iter().filter(|cell| cell.range().meets(range))
     }
 
+    /// The places the cells that cover one of the places `range` cover together, where those are a
+    /// whole rectangle: what they become when they are made one cell.
+    #[must_use]
+    pub fn joined(&self, range: &CellRange) -> Option<CellRange> {
+        let cells = self.cells_in(range).map(CellFrame::range);
+        let around = cells.reduce(|all, cell| all.with(&cell))?;
+        let whole = self.cells_in(&around).all(|cell| cell.range().meets(range));
+        whole.then_some(around)
+    }
+
     /// Where the first of the cells that cover one of the places `range` stands.
     #[must_use]
     pub fn first_in(&self, range: &CellRange) -> Option<(usize, usize)> {
@@ -348,14 +361,45 @@ mod tests {
     }
 
     #[test]
-    fn places_chosen_grow_until_they_cut_no_cell() {
-        let cells = merged();
-        assert_eq!(range(3..4, 0..1).grown(&cells), range(3..4, 0..1));
-        // The cell over the two middle rows brings the third row.
-        assert_eq!(range(1..2, 0..2).grown(&cells), range(1..3, 0..2));
-        // The top's cell over two columns, then the one of two rows under it.
-        assert_eq!(range(0..2, 1..2).grown(&cells), range(0..3, 0..2));
-        assert_eq!(range(2..3, 3..4).grown(&cells), range(1..3, 2..4));
+    fn cells_chosen_join_where_they_make_a_rectangle() {
+        let mut table = table();
+        table.cells = merged();
+        let joined = |rows, columns| table.joined(&range(rows, columns));
+        assert_eq!(joined(3..4, 0..2), Some(range(3..4, 0..2)));
+        // The cell over the two middle rows stands out under the one beside it.
+        assert_eq!(joined(1..2, 0..2), None);
+        assert_eq!(joined(1..3, 0..2), Some(range(1..3, 0..2)));
+        // One place of the cell of two by two is all of it, and so with the row under it.
+        assert_eq!(joined(2..4, 2..4), Some(range(1..4, 2..4)));
+        assert_eq!(joined(2..4, 3..4), None);
+    }
+
+    #[test]
+    fn the_place_in_a_cell_over_several_is_the_one_under_the_point() {
+        let mut table = table();
+        let cell = |row, column, rows, columns, rect| CellFrame {
+            row,
+            column,
+            rows,
+            columns,
+            rect,
+            need: 0.0,
+            margin: 0.0,
+            anchor: VerticalAnchor::T,
+            lined: [true; 4],
+        };
+        // One cell over two columns, two under it.
+        table.cells = vec![
+            cell(0, 0, 1, 2, Rect::new(0.0, 0.0, 100.0, 20.0)),
+            cell(1, 0, 1, 1, Rect::new(0.0, 20.0, 40.0, 20.0)),
+            cell(1, 1, 1, 1, Rect::new(40.0, 20.0, 60.0, 20.0)),
+        ];
+        let to_page = table.box_to_page();
+        let at = |x, y| table.place_near(to_page.apply(Point::new(x, y)));
+        assert_eq!(at(10.0, 5.0), Some((0, 0)));
+        assert_eq!(at(70.0, 5.0), Some((0, 1)));
+        assert_eq!(at(70.0, 30.0), Some((1, 1)));
+        assert_eq!(at(70.0, -8.0), Some((0, 1)));
     }
 
     #[test]

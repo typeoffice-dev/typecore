@@ -67,8 +67,9 @@ impl Cells {
         })
     }
 
-    /// The whole rows of the table `e`, keyed `table`, or its whole columns, from those of the
-    /// cell over `from` to those of the one over `to`, and those the merged cells in them cover.
+    /// The whole rows of the table `e`, keyed `table`, or its whole columns, from the one of the
+    /// place `from` to the one of the place `to`. A merged cell in them is chosen whole and brings
+    /// none of the other rows or columns it covers (PowerPoint 16.114, measured).
     fn whole(
         table: &NodeKey,
         e: &ElementGeometry,
@@ -81,27 +82,9 @@ impl Cells {
             all.rows.end.checked_sub(1)?,
             all.columns.end.checked_sub(1)?,
         );
-        let ends = |first: usize, last: usize, back: bool| match back {
-            true => (last, first),
-            false => (first, last),
-        };
         let (from, to) = match lines {
-            Lines::Rows => {
-                let rows = e
-                    .cells_between((from.0, 0), (to.0, last.1))?
-                    .grown(&e.cells)
-                    .rows;
-                let (from, to) = ends(rows.start, rows.end.checked_sub(1)?, to.0 < from.0);
-                ((from, 0), (to, last.1))
-            }
-            Lines::Columns => {
-                let columns = e
-                    .cells_between((0, from.1), (last.0, to.1))?
-                    .grown(&e.cells)
-                    .columns;
-                let (from, to) = ends(columns.start, columns.end.checked_sub(1)?, to.1 < from.1);
-                ((0, from), (last.0, to))
-            }
+            Lines::Rows => ((from.0, 0), (to.0, last.1)),
+            Lines::Columns => ((0, from.1), (last.0, to.1)),
         };
         Cells::between(table, e, from, to)
     }
@@ -184,7 +167,6 @@ impl EditState {
             Whole::Columns | Whole::Table => Lines::Columns,
         };
         let cells = held.and_then(|(table, held)| {
-            let held = held.grown(&slide.element(table)?.cells);
             let from = (held.rows.start, held.columns.start);
             let to = (
                 held.rows.end.checked_sub(1)?,
@@ -229,10 +211,15 @@ impl EditState {
     /// that is another, and where the words were selected from.
     fn reached(&self, slide: &dyn Answers, at: (f64, f64)) -> Option<(Cells, TextPos)> {
         let words = self.editing.as_ref()?;
-        let from = words.cell?;
+        let cell = words.cell?;
         let e = slide.element(&words.key)?;
-        let to = near(e, at).filter(|to| *to != from)?;
-        Some((Cells::between(&words.key, e, from, to)?, words.anchor))
+        let to = near(e, at).filter(|to| !same_cell(e, *to, cell))?;
+        // The place pressed, of a cell over several.
+        let pressed = self
+            .pressed_place
+            .filter(|place| same_cell(e, *place, cell));
+        let cells = Cells::between(&words.key, e, pressed.unwrap_or(cell), to)?;
+        Some((cells, words.anchor))
     }
 
     /// The cell the caret is in, or the cells chosen were chosen from, with its table.
@@ -322,8 +309,9 @@ impl EditState {
                     return Vec::new();
                 };
                 match caret {
-                    Some(caret) if to == chosen.from => {
-                        let words = Words::at(chosen.table.clone(), Some(to), caret);
+                    Some(caret) if same_cell(e, to, chosen.from) => {
+                        let cell = e.cell_over(to).map(|c| (c.row, c.column));
+                        let words = Words::at(chosen.table.clone(), cell, caret);
                         let out = vec![Intent::Text(Some(words.editing()))];
                         self.cells = None;
                         self.editing = Some(words);
@@ -353,9 +341,14 @@ impl EditState {
     }
 }
 
-/// The place of the cell of the table `e` the page point `at` is in, else of the nearest.
+/// The place of the table `e` the page point `at` is over, else the nearest.
 fn near(e: &ElementGeometry, at: (f64, f64)) -> Option<(usize, usize)> {
-    e.cell_near(point(at)).map(|c| (c.row, c.column))
+    e.place_near(point(at))
+}
+
+/// Whether one cell of the table `e` covers the places `a` and `b`.
+fn same_cell(e: &ElementGeometry, a: (usize, usize), b: (usize, usize)) -> bool {
+    e.cell_over(a).is_some_and(|cell| cell.range().holds(b))
 }
 
 /// Every cell of the table `e`, keyed `table`.
