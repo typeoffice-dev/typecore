@@ -8,23 +8,26 @@ use super::*;
 
 /// The disc of `radius` about the middle of the 40 by 20 px slide.
 fn disc(radius: f64) -> Path {
-    disc_about(20.0, radius)
+    discs(&[(20.0, radius)])
 }
 
-/// The disc of `radius` about the point `x` px along the line through the middle of the slide.
-fn disc_about(x: f64, radius: f64) -> Path {
+/// One path of discs, each about a point so many px along the line through the middle of the
+/// slide and of a radius.
+fn discs(places: &[(f64, f64)]) -> Path {
     let mut b = PathBuilder::new();
-    b.move_to(x - radius, 10.0);
-    for x in [x + radius, x - radius] {
-        b.arc_to(
-            (radius, radius),
-            0.0,
-            false,
-            true,
-            typecore_draw::Point::new(x, 10.0),
-        );
+    for &(x, radius) in places {
+        b.move_to(x - radius, 10.0);
+        for x in [x + radius, x - radius] {
+            b.arc_to(
+                (radius, radius),
+                0.0,
+                false,
+                true,
+                typecore_draw::Point::new(x, 10.0),
+            );
+        }
+        b.close();
     }
-    b.close();
     b.finish().expect("a path")
 }
 
@@ -103,7 +106,13 @@ fn a_curve_past_a_side_leaves_the_pixels_inside_alone() {
 #[test]
 fn a_disc_that_reaches_far_past_the_slide_keeps_its_edge() {
     // It begins in the middle of the slide and ends 640,000 pixels past it.
-    let disc = disc_about(20_020.0, 20_000.0);
+    let disc = discs(&[(20_020.0, 20_000.0)]);
     let area = covered(filled(disc, "000000"));
     assert!((area - 320.0 * 320.0).abs() < 0.1 * 320.0, "{area}");
+}
+
+#[test]
+fn a_disc_keeps_its_radius_beside_one_of_its_path_that_reaches_far() {
+    let radius = radius_of(covered(filled(discs(&[(20.0, 9.0), (2e9, 1e9)]), "000000")));
+    assert!((radius - 144.0).abs() < 0.03, "{radius}");
 }

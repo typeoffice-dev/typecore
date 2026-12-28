@@ -7,63 +7,147 @@
 //! some five of the 255 levels of a pixel, and the engine meets lines only.
 
 use std::borrow::Cow;
+use std::slice::Iter;
 
-use vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect, flatten};
+use vello_cpu::kurbo::{
+    Affine, BezPath, CubicBez, ParamCurve as _, PathEl, PathSeg, Point, QuadBez, Rect, flatten,
+};
 
 /// How far a chord may stray from its curve, in the target's pixels.
 const FLATNESS: f64 = 0.02;
 
-/// The chords a curve is cut into where it bends the most for its reach. A curve that reaches past
-/// some 300,000 pixels is cut coarser than [`FLATNESS`] for it, so that no file makes a curve of
-/// more chords than a page shows.
+/// The largest curve that is cut whole, in the target's pixels: `flatten` cuts no curve finer than
+/// 2^-17 of its own size, so that a larger one would lose [`FLATNESS`].
+const LARGEST: f64 = FLATNESS * 131_072.0;
+
+/// How often a curve is halved at most: as often as its numbers have bits. What is still larger
+/// than [`LARGEST`] then belongs to a curve of more than 10^19 pixels, and is one chord.
+const HALVINGS: u32 = f64::MANTISSA_DIGITS;
+
+/// The chords a stroked curve is laid out for where it bends the most for its reach. A path that
+/// reaches past some 300,000 pixels is stroked coarser than [`FLATNESS`] for it, so that no file
+/// makes a stroke of more curves than a page shows.
 const CHORDS: f64 = 4096.0;
 
 /// `path`, drawn through `at` onto a target of `size` pixels, with its curves as chords. A curve
 /// wholly past one side of the target is one chord: it covers no pixel, and the lines through the
-/// target cross it as often as they cross the chord.
+/// target cross it as often as they cross the chord. A curve too large to be cut whole is halved
+/// until each part is small enough or past a side, so that it keeps its edge on the target however
+/// far it reaches, and takes no more chords than the target has room for.
 pub(crate) fn cut<'p>(path: &'p BezPath, at: Affine, size: (u16, u16)) -> Cow<'p, BezPath> {
     let elements = path.elements();
     let curved = |el: &PathEl| matches!(el, PathEl::QuadTo(..) | PathEl::CurveTo(..));
     if !elements.iter().any(curved) {
         return Cow::Borrowed(path);
     }
-    let Some(tolerance) = tolerance(path, at) else {
+    let Some(tolerance) = finest(at) else {
         return Cow::Borrowed(path);
     };
-    let (width, height) = (f64::from(size.0), f64::from(size.1));
-    let past = |points: &[Point]| {
-        let nothing = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        let hull = points
-            .iter()
-            .fold(nothing, |hull, p| hull.union_pt(at * *p));
-        hull.x1 < 0.0 || hull.x0 > width || hull.y1 < 0.0 || hull.y0 > height
+    let near = Near {
+        elements: elements.iter(),
+        start: Point::ZERO,
+        pen: Point::ZERO,
+        waiting: Vec::new(),
+        at,
+        width: f64::from(size.0),
+        height: f64::from(size.1),
     };
-    let (mut start, mut pen) = (Point::ZERO, Point::ZERO);
-    let near = elements.iter().map(|el| {
-        let (drawn, end) = match *el {
-            PathEl::QuadTo(c, p) if past(&[pen, c, p]) => (PathEl::LineTo(p), p),
-            PathEl::CurveTo(c1, c2, p) if past(&[pen, c1, c2, p]) => (PathEl::LineTo(p), p),
-            PathEl::MoveTo(p) => {
-                start = p;
-                (*el, p)
-            }
-            PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => (*el, p),
-            PathEl::ClosePath => (*el, start),
-        };
-        pen = end;
-        drawn
-    });
     let mut out = BezPath::with_capacity(2 * elements.len());
     flatten(near, tolerance, |el| out.push(el));
     Cow::Owned(out)
 }
 
-/// How far a chord may stray from the curves of `path`, in the space `at` maps onto the target:
-/// [`FLATNESS`] over the most `at` stretches a length, or more for a path that reaches far past
-/// any target ([`CHORDS`]). `None` when `at` maps everything onto a point or is not a number.
-pub(crate) fn tolerance(path: &BezPath, at: Affine) -> Option<f64> {
+/// The elements of a path with each curve in the parts it is cut in ([`cut`]).
+struct Near<'p> {
+    elements: Iter<'p, PathEl>,
+    /// Where the contour began and where it stands.
+    start: Point,
+    pen: Point,
+    /// The parts of the curve at the pen still to come, the next one last, and how often each has
+    /// been halved.
+    waiting: Vec<(PathSeg, u32)>,
+    /// The map onto the target, and the target's size.
+    at: Affine,
+    width: f64,
+    height: f64,
+}
+
+impl Near<'_> {
+    /// The first part of `curve`, a part halved `halvings` times itself, that is small enough or
+    /// past a side of the target; the rest of it waits.
+    fn part(&mut self, mut curve: PathSeg, mut halvings: u32) -> PathEl {
+        loop {
+            let hull = self.hull(curve);
+            let past =
+                hull.x1 < 0.0 || hull.x0 > self.width || hull.y1 < 0.0 || hull.y0 > self.height;
+            if !past && hull.width().max(hull.height()) <= LARGEST {
+                return curve.as_path_el();
+            }
+            if past || halvings == HALVINGS {
+                return PathEl::LineTo(curve.end());
+            }
+            halvings += 1;
+            let (first, second) = curve.subdivide();
+            self.waiting.push((second, halvings));
+            curve = first;
+        }
+    }
+
+    /// The box on the target round the points that state `curve`.
+    fn hull(&self, curve: PathSeg) -> Rect {
+        let points = match curve {
+            PathSeg::Line(l) => [l.p0, l.p1, l.p1, l.p1],
+            PathSeg::Quad(q) => [q.p0, q.p1, q.p2, q.p2],
+            PathSeg::Cubic(c) => [c.p0, c.p1, c.p2, c.p3],
+        };
+        let nothing = Rect::new(f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        points
+            .into_iter()
+            .fold(nothing, |hull, p| hull.union_pt(self.at * p))
+    }
+}
+
+impl Iterator for Near<'_> {
+    type Item = PathEl;
+
+    fn next(&mut self) -> Option<PathEl> {
+        if let Some((curve, halvings)) = self.waiting.pop() {
+            return Some(self.part(curve, halvings));
+        }
+        let el = *self.elements.next()?;
+        let from = self.pen;
+        let (drawn, end) = match el {
+            PathEl::MoveTo(p) => {
+                self.start = p;
+                (el, p)
+            }
+            PathEl::LineTo(p) => (el, p),
+            PathEl::QuadTo(c, p) => (self.part(PathSeg::Quad(QuadBez::new(from, c, p)), 0), p),
+            PathEl::CurveTo(c1, c2, p) => {
+                let curve = PathSeg::Cubic(CubicBez::new(from, c1, c2, p));
+                (self.part(curve, 0), p)
+            }
+            PathEl::ClosePath => (el, self.start),
+        };
+        self.pen = end;
+        Some(drawn)
+    }
+}
+
+/// How far a chord may stray from its curve, in the space `at` maps onto the target: [`FLATNESS`]
+/// over the most `at` stretches a length. `None` when `at` maps everything onto a point or is not
+/// a number.
+fn finest(at: Affine) -> Option<f64> {
     let [a, b, c, d, ..] = at.as_coeffs();
     let longest = 0.5 * (libm::hypot(a + d, b - c) + libm::hypot(a - d, b + c));
+    let tolerance = FLATNESS / longest;
+    (tolerance.is_finite() && tolerance > 0.0).then_some(tolerance)
+}
+
+/// How far the outline of a stroke of `path` may stray from it, in the space `at` maps onto the
+/// target: as far as a chord ([`finest`]), or more for a path that reaches far past any target
+/// ([`CHORDS`]).
+pub(crate) fn tolerance(path: &BezPath, at: Affine) -> Option<f64> {
     let reach = path
         .elements()
         .iter()
@@ -76,8 +160,10 @@ pub(crate) fn tolerance(path: &BezPath, at: Affine) -> Option<f64> {
         .flatten()
         .map(|p| at * p)
         .fold(0.0, |reach: f64, p| reach.max(p.x.abs()).max(p.y.abs()));
-    let tolerance = FLATNESS.max(reach / (CHORDS * CHORDS)) / longest;
-    (tolerance.is_finite() && tolerance > 0.0).then_some(tolerance)
+    let coarser = (reach / (CHORDS * CHORDS * FLATNESS)).max(1.0);
+    finest(at)
+        .map(|tolerance| tolerance * coarser)
+        .filter(|tolerance| tolerance.is_finite())
 }
 
 #[cfg(test)]
@@ -93,13 +179,22 @@ mod tests {
     }
 
     #[test]
-    fn a_curve_as_large_as_a_page_is_cut_finely_and_an_immense_one_into_so_many_chords() {
+    fn a_curve_as_large_as_a_page_is_cut_finely_and_an_immense_one_where_the_target_is() {
         assert!(chords(1e3) > chords(10.0));
-        // A whole circle takes half pi times as many as `CHORDS` states for its reach.
-        let most = 2 * CHORDS as usize;
-        for radius in [1e6, 1e9, 1e14] {
+        // Each halving leaves one chord past a side, at either end of the contour.
+        let most = chords(1e3) + 2 * HALVINGS as usize;
+        for radius in [1e6, 1e9, 1e14, 1e40, 1e155, 1e172, 1e300] {
             assert!(chords(radius) < most, "{radius}: {}", chords(radius));
         }
+    }
+
+    #[test]
+    fn a_curve_squeezed_onto_a_pixel_is_cut_whole() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.quad_to((1e-6, 5e8), (0.0, 1e9));
+        let at = Affine::new([1e6, 0.0, 0.0, 1e-9, 50.0, 50.0]);
+        assert!(cut(&path, at, (100, 100)).elements().len() < 1000);
     }
 
     #[test]
