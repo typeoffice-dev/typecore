@@ -91,8 +91,8 @@ use waiver::{FileDigest, Imported, Waiver, import_file};
 pub enum FollowedPlace<'a> {
     /// A document folder.
     Folder { root: &'a Path },
-    /// A package file, read within `limits`; `own` is the stamp of the session's own last
-    /// write of it, which the watch does not take for a change from outside.
+    /// A package file, read within `limits`; `own` is the stamp the file had when the session
+    /// last read or wrote it: while it has it, the watch takes nothing for a change from outside.
     Package {
         file: &'a Path,
         limits: &'a ReadLimits,
@@ -126,8 +126,8 @@ struct Package {
     /// again waives the check only while the file still has them; a file that changed is
     /// checked, and refused as the first open was when it fails.
     waived: Option<FileDigest>,
-    /// The file as the session last wrote it (a change of the product's own): a change the
-    /// watch reports of the file still so is the session's own and is not imported again.
+    /// The file as the session last read or wrote it (a change of the product's own): what the
+    /// watch reports of the file still so is no change, and the file is not imported again.
     own: Own,
 }
 
@@ -457,19 +457,23 @@ impl Session {
     ) -> Result<(Self, Box<dyn Any + Send>), DocError> {
         #[cfg(not(target_arch = "wasm32"))]
         let followed = match &origin {
-            PackageOrigin::File(file) => FolderWatch::file(file).ok().map(|watch| Followed {
-                watch: Some(watch),
-                waker: None,
-                place: Place::Package(Package {
-                    file: file.clone(),
-                    limits: *limits,
-                    unlocking: Unlocking {
-                        open_unverified: false,
-                        ..unlocking.clone()
-                    },
-                    waived: None,
-                    own: Own::default(),
-                }),
+            PackageOrigin::File(file) => FolderWatch::file(file).ok().map(|watch| {
+                let own = Own::default();
+                own.before_reading(file);
+                Followed {
+                    watch: Some(watch),
+                    waker: None,
+                    place: Place::Package(Package {
+                        file: file.clone(),
+                        limits: *limits,
+                        unlocking: Unlocking {
+                            open_unverified: false,
+                            ..unlocking.clone()
+                        },
+                        waived: None,
+                        own,
+                    }),
+                }
             }),
             PackageOrigin::Memory(_) => None,
         };
@@ -1643,6 +1647,7 @@ impl Session {
                 self.sync(&paths)
             }
             (Place::Package(package), Some(_)) => {
+                package.own.before_reading(&package.file);
                 let waiver = package.waived.map_or(Waiver::Off, Waiver::Bytes);
                 match import_file(
                     &*self.product,

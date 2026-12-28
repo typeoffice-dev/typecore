@@ -1,8 +1,10 @@
 //! Where a session keeps a change, and how it knows its own writes from changes made outside.
 //!
 //! The session's own write reaches its watch like a change from outside. The files of a document
-//! folder then read as held, which changes nothing; a package file written is known by its length
-//! and time ([`Stamp`]) and not imported again.
+//! folder then read as held, which changes nothing. A package file is known by the length and time
+//! ([`Stamp`]) it had when the session last read or wrote it, and is not imported again while it
+//! still has them: a save made before it was opened that the system reports late, or a mark set on
+//! the file, is no change either.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::collections::BTreeSet;
@@ -39,7 +41,7 @@ pub enum Saved {
     Memory,
 }
 
-/// A file as the session last wrote it: its length and modification time.
+/// A file as the session last read or wrote it: its length and modification time.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
@@ -58,9 +60,9 @@ impl Stamp {
     }
 }
 
-/// The package file as the session last wrote it, shared with the thread that writes its ink. The
-/// thread holds the lock from the rename on until the stamp of the file it renamed into place
-/// is set, so a look at the file under the lock finds the stamp of the last write finished.
+/// The package file as the session last read or wrote it, shared with the thread that writes its
+/// ink. The thread holds the lock from the rename on until the stamp of the file it renamed into
+/// place is set, so a look at the file under the lock finds the stamp of the last write finished.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone, Default)]
 pub struct Own(Arc<Mutex<Option<Stamp>>>);
@@ -73,6 +75,13 @@ impl Own {
 
     pub fn set(&self, stamp: Stamp) {
         *self.lock() = Some(stamp);
+    }
+
+    /// Takes the stamp of `file`, which the session is about to read: a save made while it is
+    /// read gives the file another one, so it is taken as a change.
+    pub(super) fn before_reading(&self, file: &Path) {
+        let mut own = self.lock();
+        *own = Stamp::of(file).ok();
     }
 }
 
@@ -89,8 +98,9 @@ impl Session {
     /// Whether what the watch holds is a change made from outside, for a window that waits
     /// for one before it takes the changes: drains the watch and keeps what it reports for the
     /// next drain, unless all it reports is the session's own write (files that read as held,
-    /// the package file as the session wrote it, the write lock taken and let go), which is let
-    /// go. A document gone, or nothing followed, answers `true`: the next drain finds out.
+    /// the package file as the session last read or wrote it, the write lock taken and let go),
+    /// which is let go. A document gone, or nothing followed, answers `true`: the next drain
+    /// finds out.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn outside_change(&mut self) -> Result<bool, SessionError> {
         let Some(followed) = &self.followed else {
@@ -120,7 +130,8 @@ impl Session {
     }
 
     /// `report` without the session's own write: the paths of a document folder whose files read
-    /// as held, and for a package file, a file whose length and time are those it wrote.
+    /// as held, and for a package file, a file whose length and time are those it last read or
+    /// wrote.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn without_own(&self, mut report: Report) -> Result<Report, SessionError> {
         match self.followed.as_ref().map(|f| &f.place) {
