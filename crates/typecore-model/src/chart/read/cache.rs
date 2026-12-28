@@ -19,10 +19,7 @@ pub const MAX_BLANKS: usize = 32_000;
 const NOT_AVAILABLE: &str = "#N/A";
 
 /// The points of `pts` that have an entry in [`by_index`], each with that entry's place.
-fn entries<'p, P>(
-    pts: &'p [P],
-    idx: impl Fn(&P) -> Option<i64>,
-) -> impl Iterator<Item = (usize, &'p P)> {
+fn entries<P>(pts: &[P], idx: impl Fn(&P) -> Option<i64>) -> impl Iterator<Item = (usize, &P)> {
     let most = pts.len().saturating_add(MAX_BLANKS);
     pts.iter().enumerate().filter_map(move |(place, pt)| {
         let at = idx(pt).map_or(Some(place), |i| usize::try_from(i).ok())?;
