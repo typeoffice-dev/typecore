@@ -246,6 +246,11 @@ pub const CATALOGUE: &[CatalogueEntry] = &[
         mockup: "inp with dd (template.html .inp.dd) opening the .vw-ddm list",
     },
     CatalogueEntry {
+        widget: "ValueList",
+        parts: &[],
+        mockup: "the .vw-ddm list (parts/70-viewer.js) that .inp.dd and vwVariantBar's .vw-dd open",
+    },
+    CatalogueEntry {
         widget: "Logo",
         parts: &["LogoError", "rasterize_logo"],
         mockup: "vwAbout's .vw-logo (ASSETS[\"slideglance-icon\"])",

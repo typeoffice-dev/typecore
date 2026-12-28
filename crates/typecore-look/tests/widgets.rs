@@ -3042,7 +3042,10 @@ const GALLERY: &[(&str, &[&str])] = &[
     ("start_group", &["StartGroup"]),
     ("settings_checkbox_rows", &["SettingRow", "Checkbox"]),
     ("side_menu", &["SideMenu", "WindowLayout"]),
-    ("dropdown", &["Dropdown", "MenuItem", "menu_frame"]),
+    (
+        "dropdown",
+        &["Dropdown", "ValueList", "MenuItem", "menu_frame"],
+    ),
     (
         "dropdown_headings",
         &["Dropdown", "MenuItem", "menu_frame", "menu_heading"],
