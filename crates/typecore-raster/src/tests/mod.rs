@@ -1,5 +1,6 @@
 //! The backend's pixels per item kind, read back from the target.
 
+mod curves;
 mod filter;
 mod group;
 mod moved;

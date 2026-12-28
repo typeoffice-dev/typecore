@@ -14,6 +14,7 @@ use vello_cpu::peniko::ImageAlphaType;
 use vello_cpu::{Level, PixelMetadata, Pixmap, RenderContext, RenderSettings, Resources};
 
 use crate::convert;
+use crate::curves::{cut, tolerance};
 use crate::error::RasterError;
 use crate::image_cache::ImageCache;
 use crate::outline::{Fit, line_fit};
@@ -312,10 +313,12 @@ impl<'f> Painter<'f> {
         let ctx = &mut target.ctx;
         ctx.set_fill_rule(convert::fill_rule(fill.rule));
         if crisp {
-            fill_crisp(ctx, &snapped(path, at), at);
+            let device = snapped(path, at);
+            let size = (target.width, target.height);
+            fill_crisp(ctx, &cut(&device, kurbo::Affine::IDENTITY, size), at);
         } else {
             ctx.set_transform(at);
-            ctx.fill_path(path);
+            ctx.fill_path(&cut(path, at, (target.width, target.height)));
         }
         Ok(())
     }
@@ -471,9 +474,15 @@ fn draw_stroke(
     };
     let ctx = &mut target.ctx;
     let Some(runs) = runs else {
+        // A map onto a point leaves nothing to draw.
+        let Some(tolerance) = tolerance(path, at) else {
+            return;
+        };
         ctx.set_transform(at);
-        ctx.set_stroke(style);
-        ctx.stroke_path(path);
+        let options = kurbo::StrokeOpts::default();
+        let outline = kurbo::stroke(path.iter(), &style, &options, tolerance);
+        ctx.set_fill_rule(vello_cpu::peniko::Fill::NonZero);
+        ctx.fill_path(&cut(&outline, at, (target.width, target.height)));
         return;
     };
     // The runs of each level as one path of whole-pixel rectangles, filled

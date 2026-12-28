@@ -40,6 +40,7 @@
 
 mod canvas;
 mod convert;
+mod curves;
 mod error;
 mod filter;
 mod group;

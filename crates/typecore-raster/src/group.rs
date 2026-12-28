@@ -15,6 +15,7 @@ use vello_cpu::{Image, ImageSource, Mask};
 
 use crate::canvas::{CRISP, Painter, Target, snapped};
 use crate::convert;
+use crate::curves::cut;
 use crate::error::RasterError;
 use crate::outline::{Fit, line_fit};
 
@@ -100,7 +101,12 @@ impl Painter<'_> {
         let clip_at = self.moved(at);
         let clip = group.clip.as_ref().map(|clip| {
             let path = convert::path(&clip.path);
-            if crisp { snapped(&path, clip_at) } else { path }
+            let (path, at) = if crisp {
+                (snapped(&path, clip_at), kurbo::Affine::IDENTITY)
+            } else {
+                (path, clip_at)
+            };
+            cut(&path, at, (target.width, target.height)).into_owned()
         });
         let added = group.compose == Compose::Plus;
         let layered = clip.is_some() || mask.is_some() || opacity < 1.0 || added || group.adds();
