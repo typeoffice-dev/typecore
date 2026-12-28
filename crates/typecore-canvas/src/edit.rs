@@ -49,7 +49,7 @@ use typecore_draw::{ImageData, NodeKey, Point, Rect};
 use typecore_layout::Axis;
 use typecore_model::element::{ElementKind, Locks};
 use typecore_render::boxes::ElementBox;
-use typecore_render::boxes::edit::{CellRange, ElementFrame};
+use typecore_render::boxes::edit::{CellRange, ElementFrame, TableLine, TableSpot};
 use typecore_render::boxes::shape_edit::CropRect;
 use typecore_text::editing::TextSpan;
 
@@ -66,6 +66,7 @@ const TURN_STEP: f64 = 15.0;
 /// speeding up while the key is held.
 pub const SCALE_STEP: f64 = 1.1;
 use crate::view_lines::Guide;
+use cells::fitted;
 pub use cells::{Cells, Whole};
 pub use context::Asked;
 pub use crop::{CropPart, Cropped, Cropping};
@@ -212,6 +213,20 @@ pub enum Intent {
     AddRow {
         table: NodeKey,
         below: (usize, usize),
+    },
+    /// Move the line `line` of the grid of the table to `to` px from the edge its first row or
+    /// its first column is at: a line between two rows or two columns, or an edge of the table.
+    MoveLine {
+        table: NodeKey,
+        line: TableLine,
+        to: f64,
+    },
+    /// Make the grid column `column` of the table `width` px wide: the room the words of its
+    /// cells take with none of their lines broken.
+    FitColumn {
+        table: NodeKey,
+        column: usize,
+        width: f64,
     },
     /// Mirror the elements, each across its own centre.
     Flip { keys: Vec<NodeKey>, flip: Flip },
@@ -591,7 +606,8 @@ impl EditState {
                 | Drag::Crop { key, .. }
                 | Drag::Gap { layout: key, .. }
                 | Drag::Padding { layout: key, .. }
-                | Drag::Border { layout: key, .. },
+                | Drag::Border { layout: key, .. }
+                | Drag::GridLine { table: key, .. },
             ) => rename(key),
             Some(
                 Drag::Words
@@ -755,6 +771,34 @@ impl EditState {
         self.queued(out)
     }
 
+    /// The press at the slide point `at` that [`EditState::press`] took was the `clicks`-th of a
+    /// multiple click: in the words edited the second selects the word under it and any further
+    /// one the paragraph, and the second on a line of a table's columns asks the column in front
+    /// of it to fit its words.
+    pub fn press_again(
+        &mut self,
+        slide: &dyn Answers,
+        at: (f64, f64),
+        clicks: u32,
+    ) -> Option<Intent> {
+        match &self.drag {
+            Some(Drag::Words) => {
+                self.read_word(slide, at, clicks);
+                None
+            }
+            Some(Drag::GridLine {
+                table,
+                line: TableLine::Column { line, .. },
+                ..
+            }) if clicks == 2 => {
+                let fitted = fitted(slide, table, *line);
+                self.drag = None;
+                fitted
+            }
+            _ => None,
+        }
+    }
+
     /// [`EditState::press`], every intent handed back as it is asked for.
     fn press_at(
         &mut self,
@@ -783,9 +827,24 @@ impl EditState {
             }
             self.stop_crop();
         }
-        let plain = handle.is_none() && !self.armed && !modifiers.shift && !modifiers.command;
-        if plain && let Some((table, spot)) = slide.table_spot(at.0, at.1, self.scale) {
-            return self.press_spot(slide, &table, spot);
+        // ⇧ and ⌘ change nothing of a press on a table's line; any other spot takes a plain
+        // press alone.
+        let plain = !modifiers.shift && !modifiers.command;
+        let free = handle.is_none() && !self.armed;
+        let spot = free.then(|| self.table_spot(slide, at, self.scale));
+        let mut target = target;
+        match spot.flatten() {
+            Some((table, TableSpot::Frame)) => {
+                target = Some(Target {
+                    key: table.clone(),
+                    top: table,
+                    glyph: false,
+                    cell: None,
+                });
+            }
+            Some((table, TableSpot::Line(line))) => return self.press_line(&table, line, at),
+            Some((table, spot)) if plain => return self.press_spot(slide, &table, spot),
+            _ => {}
         }
         // A press on a drawing guide, where no element and no handle is, drags the guide.
         if target.is_none()

@@ -11,7 +11,7 @@ use typecore_draw::{NodeKey, Point};
 use typecore_render::boxes::edit::{CellFrame, CellRange, ElementGeometry};
 use typecore_text::editing::{Placed, TextPos};
 
-use super::{Cells, all_of, every};
+use super::{Cells, all_of};
 use crate::edit::{EditState, Intent, Words, writable};
 use crate::hit::Answers;
 
@@ -82,7 +82,7 @@ impl Side {
                 e.cell_over((0, next))
             }),
             Side::Up => self.beside(e, at).or_else(|| {
-                let foot = every(e)?.rows.end.checked_sub(1)?;
+                let foot = e.every_cell()?.rows.end.checked_sub(1)?;
                 e.cell_over((foot, from.column.checked_sub(1)?))
             }),
         }

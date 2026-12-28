@@ -10,15 +10,17 @@
 //! table's cells.
 
 use typecore_draw::NodeKey;
-use typecore_render::boxes::edit::{CellFrame, CellRange, ElementGeometry, TableSpot};
+use typecore_render::boxes::edit::{CellRange, ElementGeometry, TableSpot};
 use typecore_text::editing::TextPos;
 
 use super::{Drag, EditState, Intent, Trigger, Words, point};
 use crate::hit::{Answers, Target};
 
 mod keys;
+mod lines;
 
 use keys::Entry;
+pub(super) use lines::fitted;
 
 /// Cells of a table chosen together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,7 +75,7 @@ impl Cells {
         to: (usize, usize),
         lines: Lines,
     ) -> Option<Self> {
-        let all = every(e)?;
+        let all = e.every_cell()?;
         let last = (
             all.rows.end.checked_sub(1)?,
             all.columns.end.checked_sub(1)?,
@@ -192,6 +194,7 @@ impl EditState {
                 out.extend(self.enter_cell(slide, table, at, Entry::All));
                 return out;
             }
+            TableSpot::Frame | TableSpot::Line(_) => return out,
         };
         let chosen = slide
             .element(table)
@@ -275,7 +278,10 @@ impl EditState {
             Some(Drag::Spot(spot)) => {
                 let lines = match spot {
                     TableSpot::Rows { .. } => Lines::Rows,
-                    TableSpot::Columns { .. } | TableSpot::Words { .. } => Lines::Columns,
+                    TableSpot::Frame
+                    | TableSpot::Columns { .. }
+                    | TableSpot::Words { .. }
+                    | TableSpot::Line(_) => Lines::Columns,
                 };
                 let further = self.cells.as_ref().and_then(|chosen| {
                     let e = slide.element(&chosen.table)?;
@@ -332,13 +338,7 @@ fn near(e: &ElementGeometry, at: (f64, f64)) -> Option<(usize, usize)> {
     e.cell_near(point(at)).map(|c| (c.row, c.column))
 }
 
-/// The places of the grid of the table `e`; none where it draws no cell.
-fn every(e: &ElementGeometry) -> Option<CellRange> {
-    let cells = e.cells.iter().map(CellFrame::range);
-    cells.reduce(|all, cell| all.with(&cell))
-}
-
 /// Every cell of the table `e`, keyed `table`.
 fn all_of(table: &NodeKey, e: &ElementGeometry) -> Option<Cells> {
-    Some(Cells::of(table.clone(), every(e)?))
+    Some(Cells::of(table.clone(), e.every_cell()?))
 }

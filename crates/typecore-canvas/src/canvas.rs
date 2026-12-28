@@ -32,8 +32,8 @@ use crate::error::CanvasError;
 use crate::group_frame::{FrameHold, GroupFrame};
 use crate::handle::{End, Handle, Side, frame_corners, handles, on_item, picture_handles};
 use crate::highlight::{Highlight, MarkSlot};
-use crate::hit::{Answers, Laid};
-use crate::layout_marks::{self, LayoutLabels, LayoutMark, LayoutsShown, Marked};
+use crate::hit::Answers;
+use crate::layout_marks::{self, LayoutLabels, LayoutMark, Marked};
 use crate::layout_preview::{self, LayoutPreview, PreviewMarks};
 use crate::linked_marks::{self, ChangedMark, LinkedMark};
 use crate::more_marks;
@@ -53,6 +53,8 @@ use crate::transform::{Arrangement, PageTransform, Zoom};
 use crate::unshown::{self, UnshownMark};
 use crate::view_lines::{self, ViewLines};
 use typecore_registry::part::PartChanges;
+
+mod pointer;
 
 /// What the canvas does with input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +121,8 @@ pub struct PageState<C: PageStore> {
     pub highlights: Vec<Highlight>,
     /// How edit mode's overlay is drawn, or that it is not drawn.
     pub overlay_style: OverlayStyle,
-    /// The gridlines and drawing guides edit mode draws over the slide, which the owner names.
+    /// The gridlines, the drawing guides and the sides of table cells without a line edit mode
+    /// draws over the slide, which the owner names.
     pub view_lines: ViewLines,
     /// The words of the tip a move, a resize or a turn shows beside the pointer, which the
     /// owner names; no tip without them.
@@ -144,7 +147,8 @@ pub struct PageState<C: PageStore> {
     pub(crate) cache: C,
     /// The slide shown drawn with the edits of words not built yet.
     composed: ComposedPage<C::Drawing>,
-    /// What tells a double press in edit mode and in read mode ([`PageState::press_counts`]).
+    /// How many presses in a row a press is in edit mode and in read mode
+    /// ([`PageState::press_counts`]).
     presses: Presses,
     /// Where the input method's candidates were last placed while words are edited.
     ime_rect: Option<Rect>,
@@ -366,6 +370,8 @@ pub struct Overlay {
     /// Where the items of a layout stand that a drag moves: their boxes, which the layout
     /// keeps until the drop.
     pub origins: Vec<[Pos2; 4]>,
+    /// The line of a table's grid being moved, through the whole table.
+    pub grid_line: Option<[Pos2; 2]>,
     /// The grid cells a drop would take.
     pub cells: Vec<Rect>,
     /// Whether another item stands there, which the drop trades cells with or which keeps
@@ -443,6 +449,10 @@ impl Overlay {
             Some(Dragged::Line { path, sites }) => {
                 overlay.connector = path.iter().map(|p| screen(*p)).collect();
                 overlay.sites = sites.iter().map(|p| screen(*p)).collect();
+                &[]
+            }
+            Some(Dragged::GridLine(ends)) => {
+                overlay.grid_line = Some(ends.map(screen));
                 &[]
             }
             Some(Dragged::Place { maps, drop }) => {
@@ -845,6 +855,11 @@ impl Overlay {
         }
         if let Some([a, b]) = self.insertion {
             painter.line_segment([a, b], Stroke::new(style.strong_stroke, accent));
+        }
+        if let Some(ends) = self.grid_line {
+            let stroke = Stroke::new(style.stroke, accent);
+            let dashes = Shape::dashed_line(&ends, stroke, style.dash.0, style.dash.1);
+            painter.extend(dashes);
         }
         for (points, closed) in &self.adjusted {
             painter.add(match closed {
@@ -1520,178 +1535,19 @@ where
         // A press reads what it lands near by the scale of the page it lands on.
         state.edit.scale = zoomed;
         state.edit.size = size;
-        // Words mode selects no layout.
-        let framed = |state: &PageState<C>, slide: &dyn Answers, dragged: Option<&Dragged>| {
-            if words_only {
-                return Vec::new();
-            }
-            let shown = LayoutsShown {
-                hovered: state.layout_hover.as_ref(),
-                every: state.every_layout,
-                labels: state.layout_labels.as_ref(),
-                words: self.drag_words,
-            };
-            layout_marks::marks(&state.edit, slide, &shown, dragged, &t, &painter)
-        };
-        let before = {
-            let slide = Laid {
-                drawn: &*drawn,
-                key: drawn.key(),
-                layout: self.layout,
-                build: self.build,
-            };
-            state.edit.hold_cells(&slide);
-            let mut before =
-                Overlay::of(&state.edit, &slide, &t, size, None).with_handle_size(handle_size);
-            before.layouts = framed(state, &slide, None);
-            before
-        };
-        // The mark of a layout a press at a point takes; a draw armed comes before every one.
+        state.edit.hold_cells(&self.laid(&drawn));
+        // What stands selected and the layouts' marks, as the first press finds them.
+        let before = self.shown(state, &self.laid(&drawn), (&t, &painter));
+        // A draw armed comes before every mark of a layout.
         let armed = state.edit.armed;
-        let marked = |p: Pos2| match before.pressed_at(p).filter(|_| !armed) {
-            Some(Under::Mark(mark)) => Some(mark),
-            _ => None,
+        let on = (&t, rect, &painter);
+        let pressed = match self.read_pointer(ui, state, (&base, asked), on, &mut out) {
+            Ok(pressed) => pressed,
+            Err(e) => {
+                out.error = Some(e);
+                return out;
+            }
         };
-        let mut counted = state.presses.of_frame(ui);
-        // The modifiers held at the press and the place it landed, as the press event reports
-        // them: the pointer can have moved on by the time this frame is drawn.
-        let mut press = None;
-        for e in Pointed::of_frame(ui) {
-            if let Pointed::Press {
-                button: PointerButton::Primary,
-                modifiers,
-                at,
-            } = e
-                && lands(ui, &out.response, rect, at)
-            {
-                let count = state.presses.count(&mut counted, at);
-                // Of two presses in one frame the first is read, and told as the pair they are.
-                let (first, _) = press.unwrap_or(((modifiers, at), count));
-                press = Some((first, count));
-            }
-        }
-        // A secondary press selects what the shortcut menu the host opens then acts on.
-        let context = Pointed::of_frame(ui).into_iter().find_map(|e| match e {
-            Pointed::Press {
-                button: PointerButton::Secondary,
-                at,
-                ..
-            } if lands(ui, &out.response, rect, at) => Some(at),
-            _ => None,
-        });
-        // Words mode selects no element for a shortcut menu.
-        if let Some(p) = context.filter(|_| !words_only) {
-            let (x, y) = t.to_page(p);
-            let target = drawn.target(x, y, zoomed);
-            let slide = Laid {
-                drawn: &*drawn,
-                key: drawn.key(),
-                layout: self.layout,
-                build: self.build,
-            };
-            out.intents.extend(match marked(p) {
-                Some(Marked::Tag(layout) | Marked::Padding(layout, _) | Marked::Gap(layout, _)) => {
-                    state.edit.press_layout(layout)
-                }
-                Some(Marked::Room(mark)) => state.edit.press_layout(mark.layout),
-                Some(Marked::More(_)) => Vec::new(),
-                Some(Marked::Headed(headed)) => {
-                    if let Headed::Head(pressed) = headed {
-                        out.track = Some(pressed);
-                    }
-                    Vec::new()
-                }
-                None => state.edit.context_press(&slide, target, (x, y)),
-            });
-        }
-        if let Some(((modifiers, p), count)) = press {
-            out.response.request_focus();
-            let under = before.pressed_at(p);
-            let handle = match &under {
-                Some(Under::Handle(handle)) => Some(*handle),
-                _ => None,
-            };
-            // A press while elements are selected that found no handle: where it landed, how
-            // many elements were selected and how many handles were drawn, for the app's log.
-            if matches!(under, None | Some(Under::Mark(_))) && !before.outlines.is_empty() {
-                log::info!(
-                    "press found no handle: at ({:.1}, {:.1}), {} selected, {} handles drawn",
-                    p.x,
-                    p.y,
-                    before.outlines.len(),
-                    before.handles.len() + before.several.len()
-                );
-            }
-            let (x, y) = t.to_page(p);
-            let target = drawn.target(x, y, zoomed);
-            let slide = Laid {
-                drawn: &*drawn,
-                key: drawn.key(),
-                layout: self.layout,
-                build: self.build,
-            };
-            // The second press on a handle of a layout or of an item of one asks for the size its
-            // contents and its layout make, in place of starting another drag.
-            let refit = handle
-                .filter(|_| count == 2 && !armed)
-                .and_then(|handle| state.edit.refit(&slide, handle));
-            let evened = match &under {
-                Some(Under::Mark(Marked::Headed(Headed::Border {
-                    layout,
-                    axis,
-                    border,
-                    moves: true,
-                }))) if count == 2 && !armed => EditState::evened(&slide, layout, *axis, *border),
-                _ => None,
-            };
-            out.intents.extend(match under.filter(|_| !armed) {
-                _ if words_only => state.edit.words_press(&slide, target, (x, y), modifiers),
-                _ if refit.is_some() => refit.into_iter().collect(),
-                _ if evened.is_some() => evened.into_iter().collect(),
-                Some(Under::Mark(Marked::Tag(layout))) => {
-                    state.edit.press_tag(&slide, layout, (x, y))
-                }
-                Some(Under::Mark(Marked::Room(mark))) => {
-                    state.room_held = Some(mark);
-                    Vec::new()
-                }
-                Some(Under::Mark(Marked::More(layout))) => {
-                    state.more_held = Some(layout);
-                    Vec::new()
-                }
-                Some(Under::Mark(Marked::Padding(layout, edge))) => {
-                    state.edit.press_padding(layout, edge, (x, y));
-                    Vec::new()
-                }
-                Some(Under::Mark(Marked::Gap(layout, axis))) => {
-                    state.edit.press_gap(layout, axis, (x, y));
-                    Vec::new()
-                }
-                Some(Under::Mark(Marked::Headed(headed))) => {
-                    match headed {
-                        Headed::Border {
-                            layout,
-                            axis,
-                            border,
-                            moves: true,
-                        } => state.edit.press_border(layout, axis, border, (x, y)),
-                        Headed::Add { .. } => state.add_held = Some(headed),
-                        Headed::Head(_) | Headed::Border { .. } => {}
-                    }
-                    Vec::new()
-                }
-                Some(Under::One(key, handle)) => state.edit.press_one(key, handle, (x, y)),
-                Some(Under::Frame(group, hold)) => {
-                    state.edit.press_frame(&slide, group, hold, (x, y))
-                }
-                Some(Under::Handle(_)) | None => {
-                    state.edit.press(&slide, target, (x, y), handle, modifiers)
-                }
-            });
-            if count == 2 && !armed {
-                out.intents.extend(state.edit.open_linked(&slide, (x, y)));
-            }
-        }
         if let Some(layout) = layout_marks::asked(ui, out.response.id, &before.layouts) {
             out.response.request_focus();
             out.intents.extend(state.edit.press_layout(layout));
@@ -1714,17 +1570,11 @@ where
         // An accessibility press names no point: it gives the canvas the keyboard and leaves
         // the selection as it is; in words mode it also enters the words at their end, as a
         // press after their last letter does.
-        if press.is_none()
-            && ui.input(|i| i.has_accesskit_action_request(out.response.id, Action::Click))
+        if !pressed && ui.input(|i| i.has_accesskit_action_request(out.response.id, Action::Click))
         {
             out.response.request_focus();
             if words_only {
-                let slide = Laid {
-                    drawn: &*drawn,
-                    key: drawn.key(),
-                    layout: self.layout,
-                    build: self.build,
-                };
+                let slide = self.laid(&drawn);
                 out.intents.extend(state.edit.words_access_press(&slide));
             }
         }
@@ -1740,34 +1590,18 @@ where
             return out;
         };
         drawn = now;
-        let laid = Laid {
-            drawn: &*drawn,
-            key: drawn.key(),
-            layout: self.layout,
-            build: self.build,
-        };
+        let laid = self.laid(&drawn);
         let slide: &dyn Answers = &laid;
         let at = out.response.interact_pointer_pos().or(pointer);
         let modifiers = ui.input(|i| i.modifiers);
-        if ui.input(|i| i.pointer.primary_down())
-            && let Some(p) = at
-        {
-            match words_only {
-                true => state.edit.drag_words(slide, t.to_page(p)),
-                false => out
-                    .intents
-                    .extend(state.edit.drag_text(slide, t.to_page(p))),
-            }
-            state.edit.drag_crop(slide, t.to_page(p), modifiers);
-        }
-        if ui.input(|i| i.pointer.primary_released())
-            && state.edit.drag.is_some()
-            && let Some(p) = at
-        {
+        // A pointer held still goes on over the page that moved under it.
+        let held = ui.input(|i| i.pointer.primary_down());
+        if held && let Some(p) = at {
             out.intents
-                .extend(state.edit.released(slide, t.to_page(p), zoomed, modifiers));
-        } else if state.edit.held_release.is_some() && !ui.input(|i| i.pointer.primary_down()) {
-            // A drop held for the layout of the build drawn is taken once that layout is given.
+                .extend(self.drag_on(state, &laid, &t, p, modifiers));
+        }
+        // A drop held for the layout of the build drawn is taken once that layout is given.
+        if !held && state.edit.held_release.is_some() {
             out.intents.extend(state.edit.release_held(slide));
         }
         // The mark of a layout short of room is pressed where the button is let go on it.
@@ -1863,12 +1697,7 @@ where
         let Some(drawn) = recompose(state, &mut out) else {
             return out;
         };
-        let slide = Laid {
-            drawn: &*drawn,
-            key: drawn.key(),
-            layout: self.layout,
-            build: self.build,
-        };
+        let slide = self.laid(&drawn);
         // The words took or gave up lines: the host gives the page its new room next frame.
         if drawn.size() != size {
             ui.ctx().request_repaint();
@@ -1937,7 +1766,7 @@ where
         };
         out.overlay = Overlay::of(&state.edit, &slide, &t, size, dragged.as_ref())
             .with_handle_size(handle_size);
-        out.overlay.layouts = framed(state, &slide, dragged.as_ref());
+        out.overlay.layouts = self.layouts_marked(state, &slide, dragged.as_ref(), (&t, &painter));
         let resting = pointer.filter(|_| state.edit.drag.is_none());
         track_marks::rest(&mut out.overlay.layouts, resting, state.track_open.as_ref());
         more_marks::rest(&mut out.overlay.layouts, resting);
@@ -1985,6 +1814,14 @@ where
                 &state.view_lines,
                 &state.overlay_style,
             );
+            if state.view_lines.cells {
+                let tables = state
+                    .edit
+                    .selected
+                    .iter()
+                    .filter_map(|key| slide.element(key));
+                view_lines::paint_cells(&painter, &t, tables, &state.overlay_style);
+            }
             if let Some(p) = at {
                 // A layout decides where what is dropped in it stands and what becomes of its
                 // items when a length changes: no smart guide pulls such a drag, and its left and
@@ -2203,12 +2040,7 @@ where
                     break;
                 }
             };
-            let slide = Laid {
-                drawn: &*drawn,
-                key: drawn.key(),
-                layout: self.layout,
-                build: self.build,
-            };
+            let slide = self.laid(&drawn);
             if let Some(takes) = self.owner_keys
                 && let Some((key, settled)) =
                     state
@@ -2566,15 +2398,10 @@ where
         let mut counted = state.presses.of_frame(ui);
         // The frame's pointer events in order: a double click, or a whole drag, can land
         // within one frame, and each press is where its own event put it.
-        let events: Vec<Pointed> = Pointed::of_frame(ui)
-            .into_iter()
-            .filter(|e| match e {
-                Pointed::Press { at, .. } => lands(ui, &out.response, rect, *at),
-                Pointed::Move(_) | Pointed::Release(_) => true,
-            })
-            .collect();
-        let pressed = events.iter().any(|e| matches!(e, Pointed::Press { .. }));
-        if !pressed && state.edit.selected.is_empty() {
+        let events = Pointed::of_frame(ui);
+        let on_page = |at: Pos2| lands(ui, &out.response, rect, at);
+        let presses = |e: &Pointed| matches!(e, Pointed::Press { at, .. } if on_page(*at));
+        if !events.iter().any(presses) && state.edit.selected.is_empty() {
             return;
         }
         let asked = DrawnFor {
@@ -2602,6 +2429,10 @@ where
                 Pointed::Release(at) => {
                     state.edit.drag_words(slide, t.to_page(at));
                     state.edit.drag = None;
+                    continue;
+                }
+                Pointed::Press { button, at, .. } if !on_page(at) => {
+                    counted.pass(button);
                     continue;
                 }
                 Pointed::Press {

@@ -1,19 +1,19 @@
 //! How many presses in a row a primary press is: a second one near the first and soon after it
-//! makes the two a double press.
+//! makes the two a double press, a third a triple one.
 
 use std::collections::VecDeque;
 use std::mem;
 
-use egui::{Pos2, Ui};
+use egui::{PointerButton, Pos2, Ui};
 
-/// How far apart, in screen points, the two presses of a double press may be.
+/// How far apart, in screen points, two presses in a row may be.
 const DOUBLE_REACH: f32 = 6.0;
 
 /// What a canvas remembers of its primary presses from one frame to the next.
 #[derive(Debug, Default)]
 pub(crate) struct Presses {
-    /// When and where the last first press of a pair was.
-    last: Option<(f64, Pos2)>,
+    /// When and where the last one was, and how many in a row it was.
+    last: Option<(f64, Pos2, u32)>,
     /// The count the system gave each primary press since the last frame, in order.
     counts: VecDeque<u32>,
 }
@@ -25,6 +25,16 @@ pub(crate) struct FramePresses {
     delay: f64,
     /// Whether one was counted in this frame already.
     follows: bool,
+}
+
+impl FramePresses {
+    /// Passes over a press of `button` that landed on something else, with the count the system
+    /// gave it.
+    pub(crate) fn pass(&mut self, button: PointerButton) {
+        if button == PointerButton::Primary {
+            self.counts.pop_front();
+        }
+    }
 }
 
 impl Presses {
@@ -46,16 +56,16 @@ impl Presses {
     }
 
     /// How many presses in a row the next press of `frame`, at the screen point `p`, is. Two
-    /// near each other in one frame are a pair.
+    /// near each other in one frame follow each other.
     pub(crate) fn count(&mut self, frame: &mut FramePresses, p: Pos2) -> u32 {
         let count = frame.counts.pop_front().unwrap_or_else(|| {
-            let double = self.last.is_some_and(|(at, q)| {
+            let before = self.last.filter(|(at, q, _)| {
                 (frame.follows || frame.now - at <= frame.delay) && q.distance(p) <= DOUBLE_REACH
             });
-            if double { 2 } else { 1 }
+            before.map_or(1, |(.., count)| count + 1)
         });
         frame.follows = true;
-        self.last = (count == 1).then_some((frame.now, p));
+        self.last = Some((frame.now, p, count));
         count
     }
 }
@@ -76,14 +86,13 @@ mod tests {
     }
 
     #[test]
-    fn two_presses_near_each_other_and_soon_after_are_a_pair() {
+    fn presses_near_each_other_and_soon_after_are_in_a_row() {
         let mut presses = Presses::default();
         let p = pos2(10.0, 10.0);
         for (now, at, count) in [
             (0.0, p, 1),
             (0.2, p + egui::vec2(3.0, 0.0), 2),
-            // A third begins anew.
-            (0.3, p, 1),
+            (0.3, p, 3),
             (0.7, p, 1),
             (0.8, p + egui::vec2(9.0, 0.0), 1),
         ] {
@@ -100,5 +109,14 @@ mod tests {
         let mut one = frame(9.0, &[]);
         assert_eq!(presses.count(&mut one, p), 1);
         assert_eq!(presses.count(&mut one, p), 2);
+    }
+
+    #[test]
+    fn a_press_on_something_else_takes_its_own_count_with_it() {
+        let mut presses = Presses::default();
+        let mut one = frame(0.0, &[1, 2]);
+        one.pass(PointerButton::Secondary);
+        one.pass(PointerButton::Primary);
+        assert_eq!(presses.count(&mut one, pos2(10.0, 10.0)), 2);
     }
 }

@@ -49,7 +49,7 @@ mod spots;
 
 pub use cells::{CellFrame, CellRange};
 pub(crate) use locks::{Walk, preserved};
-pub use spots::{SpotReach, TableSpot};
+pub use spots::{SpotReach, TableLine, TableSpot};
 
 /// How far a flattened outline may stray from the curve it stands for, in page px.
 const FLATTENING: f64 = 0.05;

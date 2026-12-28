@@ -36,9 +36,13 @@ pub const LINE_REACH: f64 = 7.0;
 /// (PowerPoint 16.114: 11 points out took them, 13.5 did not).
 pub const LINES_REACH: f64 = 12.0;
 
-/// How far in from the left edge of a cell a press takes all of its words, in screen points
-/// (PowerPoint 16.114, measured).
-pub const CELL_REACH: f64 = 8.5;
+/// How far out from the edges of a table that is selected, or has the caret, a press takes the
+/// table itself, in screen points (PowerPoint 16.114, measured).
+pub const TABLE_REACH: f64 = 4.0;
+
+/// How far from a line of a table's grid a press still takes the line, in screen points: before
+/// a line between two columns and after one between two rows (PowerPoint 16.114, measured).
+pub const GRID_LINE_REACH: f64 = 6.0;
 
 /// The hit rule at `scale` screen points a slide px.
 #[must_use]
@@ -50,11 +54,13 @@ pub fn hit_rule(scale: f64) -> HitRule {
     }
 }
 
-/// How far the spots of a table reach at `scale` screen points a slide px; none at no scale.
-fn spot_reach(scale: f64) -> Option<SpotReach> {
+/// How far the spots of a table reach at `scale` screen points a slide px, `selected` for one
+/// selected or with the caret in it; none at no scale.
+fn spot_reach(scale: f64, selected: bool) -> Option<SpotReach> {
     (scale > 0.0).then(|| SpotReach {
+        frame: if selected { TABLE_REACH / scale } else { 0.0 },
         outside: LINES_REACH / scale,
-        start: CELL_REACH / scale,
+        line: GRID_LINE_REACH / scale,
     })
 }
 
@@ -141,8 +147,21 @@ pub trait Answers {
     /// points a page px: what a press beside the words of its cells takes. The table whose cell
     /// the point is in comes before one it is only beside. None where an element drawn over the
     /// table takes the press, and for a table drawn in a group or locked against selection.
-    fn table_spot(&self, x: f64, y: f64, scale: f64) -> Option<(NodeKey, TableSpot)> {
-        let (at, reach) = (Point::new(x, y), spot_reach(scale)?);
+    /// `selected` is the table that is selected or has the caret: just outside its edges the press
+    /// takes the table itself.
+    fn table_spot(
+        &self,
+        x: f64,
+        y: f64,
+        scale: f64,
+        selected: Option<&NodeKey>,
+    ) -> Option<(NodeKey, TableSpot)> {
+        let at = Point::new(x, y);
+        let (own, other) = (spot_reach(scale, true)?, spot_reach(scale, false)?);
+        let spot = |e: &ElementGeometry| {
+            let is_own = selected.is_some_and(|s| s.as_str() == e.key);
+            e.spot_at(at, if is_own { own } else { other })
+        };
         let elements = self.elements();
         let tables = || {
             elements.iter().enumerate().rev().filter(|(_, e)| {
@@ -151,8 +170,8 @@ pub trait Answers {
         };
         let (place, table) = tables()
             .find(|(_, e)| e.cell_at(at).is_some())
-            .or_else(|| tables().find(|(_, e)| e.spot_at(at, reach).is_some()))?;
-        let spot = table.spot_at(at, reach)?;
+            .or_else(|| tables().find(|(_, e)| spot(e).is_some()))?;
+        let spot = spot(table)?;
         let rule = hit_rule(scale);
         let covered = elements
             .iter()

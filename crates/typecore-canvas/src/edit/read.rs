@@ -78,9 +78,9 @@ impl EditState {
         out
     }
 
-    /// The `clicks`-th press of a multiple click at the slide point `at` in read mode, in the
-    /// words selected: a double click selects the word under it, a triple click (or more) its
-    /// paragraph.
+    /// The `clicks`-th press of a multiple click at the slide point `at` in the words entered: a
+    /// double click selects the word under it, a triple click (or more) its paragraph, a run of
+    /// linked text or a field either reaches into taken whole.
     pub fn read_word(&mut self, slide: &dyn Answers, at: (f64, f64), clicks: u32) {
         let Some(words) = &mut self.editing else {
             return;
@@ -93,6 +93,8 @@ impl EditState {
             2 => body.word_at(pos),
             _ => body.paragraph_at(pos),
         };
+        let spans = linked::spans_of(&self.linked, &words.key, words.cell, Some(body.body()));
+        let word = linked::widened(&spans, word);
         words.anchor = word.start;
         words.place(word.end, true);
         self.drag = None;

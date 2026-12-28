@@ -9,7 +9,9 @@ use egui::Modifiers;
 use typecore_draw::{Affine, NodeKey, Point, Rect};
 use typecore_layout::Axis;
 use typecore_model::geometry::routed_family;
-use typecore_render::boxes::edit::{ElementFrame, ElementGeometry, OutlinePart, TableSpot};
+use typecore_render::boxes::edit::{
+    ElementFrame, ElementGeometry, OutlinePart, TableLine, TableSpot,
+};
 use typecore_text::editing::{TextPos, TextSpan};
 
 use super::crop::{CropPart, Cropped};
@@ -86,6 +88,12 @@ pub enum Drag {
     /// rows or its columns up to the pointer, or from the cell whose words the press selected to
     /// the one under the pointer.
     Spot(TableSpot),
+    /// Moves the line `line` of the grid of the table `table`.
+    GridLine {
+        table: NodeKey,
+        line: TableLine,
+        from: (f64, f64),
+    },
     /// Carries in something the caller inserts ([`EditState::start_insert`]).
     Insert,
     /// Draws something the caller armed ([`EditState::start_draw`]) from the press.
@@ -180,6 +188,8 @@ pub enum Dragged {
     Padding(NewPadding),
     /// The two columns or rows a grid would have beside a border.
     Tracks(NewTracks),
+    /// The line of a table being moved, from one edge of the table to the other.
+    GridLine([Point; 2]),
     /// A drop in a layout container: the elements carried, each with the map from where it is
     /// drawn to under the pointer (none for something being inserted), and where the drop
     /// would put them.
@@ -389,6 +399,11 @@ impl EditState {
                 *from,
                 drawn_corner(*from, at, modifiers.shift),
             ))),
+            Drag::GridLine { table, line, from } => {
+                let moved = at != *from;
+                let through = moved.then(|| slide.element(table)?.line_through(*line, point(at)));
+                through.flatten().map(Dragged::GridLine)
+            }
             // What a drag in crop mode leaves is drawn as the picture itself.
             Drag::Words
             | Drag::Computed { .. }
@@ -606,6 +621,13 @@ impl EditState {
                     selected.retain(|k| !slide.seen_through(k));
                 }
                 self.select(selected)
+            }
+            Drag::GridLine { table, line, from } => {
+                if at == from {
+                    return self.clicked_line(slide, &table, line, at);
+                }
+                let to = slide.element(&table)?.line_place(line, point(at))?;
+                Some(Intent::MoveLine { table, line, to })
             }
             Drag::Words | Drag::Cells { .. } | Drag::Spot(_) | Drag::Crop { .. } => None,
             Drag::Computed { .. } => pressed(),

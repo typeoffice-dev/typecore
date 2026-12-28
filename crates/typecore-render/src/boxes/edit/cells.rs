@@ -1,8 +1,10 @@
 //! The cells of a table as it is drawn, and the places of its grid chosen together.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use typecore_draw::{Point, Rect};
+use typecore_font::text_model::VerticalAnchor;
 
 use super::ElementGeometry;
 
@@ -18,6 +20,16 @@ pub struct CellFrame {
     pub columns: usize,
     /// Its box in the table frame's own box, px.
     pub rect: Rect,
+    /// How high its words and their margins ask its rows to be, px: 0 for words turned down
+    /// the rows, which take the height they are given.
+    pub need: f64,
+    /// The margin before its words, in from its left edge, px: where a press takes all of them.
+    pub margin: f64,
+    /// Where its words stand between its top and its bottom.
+    pub anchor: VerticalAnchor,
+    /// Whether a line is drawn on the side it starts at, the side it ends at, its top and its
+    /// bottom.
+    pub lined: [bool; 4],
 }
 
 impl CellFrame {
@@ -165,13 +177,97 @@ impl ElementGeometry {
         })
     }
 
-    /// How far along its box each line between the table's columns stands, px, from its left edge
-    /// to its right one; none for a line no cell starts or ends at.
+    /// How far along its box each line between the table's columns stands, px, from the edge its
+    /// first column is at to the other one; none for a line no cell starts or ends at.
     #[must_use]
     pub fn column_lines(&self) -> Vec<Option<f64>> {
+        let mirrored = self.mirrored();
         lines(&self.cells, |c| {
-            [(c.column, c.rect.x), (c.column + c.columns, c.rect.right())]
+            let (start, end) = match mirrored {
+                false => (c.rect.x, c.rect.right()),
+                true => (c.rect.right(), c.rect.x),
+            };
+            [(c.column, start), (c.column + c.columns, end)]
         })
+    }
+
+    /// Whether the table's first column stands at its right edge, as in a table read from right
+    /// to left.
+    #[must_use]
+    pub fn mirrored(&self) -> bool {
+        let first = self.cells.iter().find(|c| c.column == 0);
+        first.is_some_and(|f| {
+            let beyond = |c: &CellFrame| c.column > 0 && c.rect.x < f.rect.x;
+            self.cells.iter().any(beyond)
+        })
+    }
+
+    /// The stretches of the cells' sides on which no line is drawn, neither by the cell on the one
+    /// side nor by the one on the other, from page point to page point.
+    #[must_use]
+    pub fn unlined(&self) -> Vec<[Point; 2]> {
+        if self.cells.iter().all(|c| c.lined == [true; 4]) {
+            return Vec::new();
+        }
+        let (at, mirrored) = (self.box_to_page(), self.mirrored());
+        let stretch =
+            |a: (f64, f64), b: (f64, f64)| [a, b].map(|(x, y)| at.apply(Point::new(x, y)));
+        let over: HashMap<(usize, usize), &CellFrame> = self
+            .cells
+            .iter()
+            .flat_map(|c| c.range().places().map(move |place| (place, c)))
+            .collect();
+        // The cells at these places, each once, as they follow one another.
+        let beside = |places: Vec<(usize, usize)>| {
+            let mut cells: Vec<&CellFrame> = Vec::new();
+            for cell in places.iter().filter_map(|place| over.get(place)) {
+                if cells.last().is_none_or(|last| last.range() != cell.range()) {
+                    cells.push(cell);
+                }
+            }
+            cells
+        };
+        let mut out = Vec::new();
+        for c in &self.cells {
+            let CellRange { rows, columns } = c.range();
+            let [starts, ends, top, bottom] = c.lined;
+            let r = c.rect;
+            let (start, end) = match mirrored {
+                false => (r.x, r.right()),
+                true => (r.right(), r.x),
+            };
+            // A side between two cells is the business of the one before it; one no cell is
+            // beyond is the cell's own.
+            if !starts && columns.start == 0 {
+                out.push(stretch((start, r.y), (start, r.bottom())));
+            }
+            if !top && rows.start == 0 {
+                out.push(stretch((r.x, r.y), (r.right(), r.y)));
+            }
+            if !ends {
+                let next = beside(rows.clone().map(|row| (row, columns.end)).collect());
+                if next.is_empty() {
+                    out.push(stretch((end, r.y), (end, r.bottom())));
+                }
+                for n in next.iter().filter(|n| !n.lined[0]) {
+                    let from = n.rect.y.max(r.y);
+                    let to = n.rect.bottom().min(r.bottom());
+                    out.push(stretch((end, from), (end, to)));
+                }
+            }
+            if !bottom {
+                let next = beside(columns.clone().map(|column| (rows.end, column)).collect());
+                if next.is_empty() {
+                    out.push(stretch((r.x, r.bottom()), (r.right(), r.bottom())));
+                }
+                for n in next.iter().filter(|n| !n.lined[2]) {
+                    let from = n.rect.x.max(r.x);
+                    let to = n.rect.right().min(r.right());
+                    out.push(stretch((from, r.bottom()), (to, r.bottom())));
+                }
+            }
+        }
+        out
     }
 
     /// The cells drawn at the places `range`, row by row; those a merge starts elsewhere are
@@ -180,6 +276,13 @@ impl ElementGeometry {
         self.cells
             .iter()
             .filter(|cell| range.holds((cell.row, cell.column)))
+    }
+
+    /// The places of the whole grid of the table; none where it draws no cell.
+    #[must_use]
+    pub fn every_cell(&self) -> Option<CellRange> {
+        let cells = self.cells.iter().map(CellFrame::range);
+        cells.reduce(|all, cell| all.with(&cell))
     }
 }
 
@@ -203,6 +306,7 @@ fn lines(cells: &[CellFrame], ends: impl Fn(&CellFrame) -> [(usize, f64); 2]) ->
 
 #[cfg(test)]
 mod tests {
+    use super::super::spots::tests::table;
     use super::*;
 
     /// Four rows and four columns: a cell over two columns at the top left, one over two rows
@@ -214,6 +318,10 @@ mod tests {
             rows,
             columns,
             rect: Rect::new(0.0, 0.0, 1.0, 1.0),
+            need: 0.0,
+            margin: 0.0,
+            anchor: VerticalAnchor::T,
+            lined: [true; 4],
         };
         vec![
             cell(0, 0, 1, 2),
@@ -253,6 +361,10 @@ mod tests {
             rows,
             columns,
             rect,
+            need: 0.0,
+            margin: 0.0,
+            anchor: VerticalAnchor::T,
+            lined: [true; 4],
         };
         // Three rows: the two cells of the first span the second, so no line stands under it.
         let cells = [
@@ -268,6 +380,35 @@ mod tests {
             [(c.column, c.rect.x), (c.column + c.columns, c.rect.right())]
         });
         assert_eq!(columns, [Some(0.0), Some(40.0), Some(100.0)]);
+    }
+
+    #[test]
+    fn a_side_neither_of_its_cells_draws_a_line_on_is_unlined() {
+        let mut table = table();
+        assert!(table.unlined().is_empty());
+        let stretches = |table: &ElementGeometry| -> Vec<[(f64, f64); 2]> {
+            let all = table.unlined().into_iter();
+            all.map(|s| s.map(|p| (p.x, p.y))).collect()
+        };
+        // The bottom of the first cell: the cell over both columns under it still draws its top.
+        table.cells[0].lined[3] = false;
+        assert!(stretches(&table).is_empty());
+        table.cells[2].lined[2] = false;
+        assert_eq!(stretches(&table), [[(100.0, 70.0), (160.0, 70.0)]]);
+        // Between the two cells of the first row, and at the table's edges.
+        table.cells[0].lined = [false, false, false, true];
+        table.cells[1].lined = [false, true, true, true];
+        table.cells[2].lined = [true, false, true, false];
+        assert_eq!(
+            stretches(&table),
+            [
+                [(100.0, 50.0), (100.0, 70.0)],
+                [(100.0, 50.0), (160.0, 50.0)],
+                [(160.0, 50.0), (160.0, 70.0)],
+                [(200.0, 70.0), (200.0, 100.0)],
+                [(100.0, 100.0), (200.0, 100.0)],
+            ]
+        );
     }
 
     #[test]

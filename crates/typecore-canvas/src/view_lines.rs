@@ -1,6 +1,7 @@
 //! The lines edit mode draws over the page that are no part of it: the grid's lines
-//! (「눈금선」) and the drawing guides (「안내선」). Both are the owner's to name each frame and
-//! cost a line each, however large the document.
+//! (「눈금선」), the drawing guides (「안내선」) and the sides of table cells no line is drawn on
+//! (「눈금선 보기」). They are the owner's to name each frame and cost a line each, however large
+//! the document.
 //!
 //! Gridlines are drawn every `k` spacings, `k` the first of 1, 2, 5, 10, 20, 50, … that puts them
 //! at least [`MIN_GAP`] screen points apart, so they thin out as the page is zoomed out
@@ -8,6 +9,7 @@
 //! across the whole edit area, as PowerPoint draws it.
 
 use egui::{Painter, Rect, Shape, Stroke, pos2};
+use typecore_render::boxes::edit::ElementGeometry;
 
 use crate::edit::{Grid, SmartLine};
 use crate::style::OverlayStyle;
@@ -24,11 +26,13 @@ pub struct Guide {
     pub at: f64,
 }
 
-/// What the owner asks drawn over the slide: the grid's lines, and the guides.
+/// What the owner asks drawn over the slide: the grid's lines, the guides, and the sides of
+/// the cells of the table selected on which no line is drawn.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewLines {
     pub grid: Option<Grid>,
     pub guides: Vec<Guide>,
+    pub cells: bool,
 }
 
 /// How many spacings apart gridlines are drawn at `scale` screen points a slide px.
@@ -106,6 +110,20 @@ pub fn paint(
             style.dash.0,
             style.dash.1,
         ));
+    }
+}
+
+/// Draws the sides of the cells of `tables` on which no line is drawn, placed by `t`: a line one
+/// pixel of the screen wide, whatever the zoom (PowerPoint 16.114, measured).
+pub fn paint_cells<'e>(
+    painter: &Painter,
+    t: &PageTransform,
+    tables: impl Iterator<Item = &'e ElementGeometry>,
+    style: &OverlayStyle,
+) {
+    let stroke = Stroke::new(painter.ctx().pixels_per_point().recip(), style.cell_side);
+    for side in tables.flat_map(ElementGeometry::unlined) {
+        painter.line_segment(side.map(|p| t.to_screen(p.x, p.y)), stroke);
     }
 }
 
