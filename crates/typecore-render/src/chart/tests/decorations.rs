@@ -13,6 +13,7 @@ use typecore_model::chart::{
 };
 
 use super::named;
+use crate::chart::common::blanks::settle;
 use crate::chart::rig::{
     Rig, body, chart_data, colour, fills, hex, near, paths, runs, segments, stroked,
 };
@@ -351,8 +352,8 @@ fn a_data_table_border_takes_the_tint_and_the_foot_its_margin() {
     assert!(near(foot, H - 20.0 / 3.0, 0.02), "{foot}");
 }
 
-/// `gap` breaks the line, `zero` draws the point on the axis, `span` joins its neighbours,
-/// and a chart stating nothing leaves the blank out as `gap` does.
+/// `gap` breaks the line, `zero` draws the point on the axis, `span` joins its neighbours past a
+/// point it leaves out, and a chart stating nothing draws the zero of the schema's default.
 #[test]
 fn display_blanks_as_decides_what_a_gap_draws() {
     let drawn = |blanks: Option<DisplayBlanksAs>| {
@@ -361,6 +362,7 @@ fn display_blanks_as_decides_what_a_gap_draws() {
             vec![named("One", &[10.0, f64::NAN, 30.0], "FF0000")],
         );
         c.display_blanks_as = blanks;
+        settle(&mut c);
         let items = Rig::default().draw(&c, W, H);
         let line = stroked(&items, "FF0000")
             .into_iter()
@@ -372,11 +374,11 @@ fn display_blanks_as_decides_what_a_gap_draws() {
             .any(|d| near(d.bounds.y + d.bounds.height / 2.0, 525.2, 0.5));
         (line, markers.len(), on_axis)
     };
+    assert_eq!(drawn(None), (1, 3, true));
     // A run of one point draws no line, only its marker.
-    assert_eq!(drawn(None), (0, 2, false));
     assert_eq!(drawn(Some(DisplayBlanksAs::Gap)), (0, 2, false));
     assert_eq!(drawn(Some(DisplayBlanksAs::Zero)), (1, 3, true));
-    assert_eq!(drawn(Some(DisplayBlanksAs::Span)), (1, 3, false));
+    assert_eq!(drawn(Some(DisplayBlanksAs::Span)), (1, 2, false));
 }
 
 #[test]
