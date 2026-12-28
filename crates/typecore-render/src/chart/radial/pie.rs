@@ -3,7 +3,7 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use typecore_draw::{FillRule, Item, Path, PathBuilder};
-use typecore_model::chart::{ChartData, ChartSeries};
+use typecore_model::chart::ChartSeries;
 
 use super::slice_labels::{Slice, Taken, slice_labels};
 use super::wedge;
