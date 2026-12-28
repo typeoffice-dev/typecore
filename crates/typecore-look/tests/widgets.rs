@@ -1125,7 +1125,7 @@ fn checkboxes_snapshot() {
 /// whose name takes a second line, the dot beside its first.
 #[test]
 fn radios_snapshot() {
-    let mut h = harness(300.0, 140.0, 1.0, |ui, s| {
+    let mut h = harness(300.0, 170.0, 1.0, |ui, s| {
         let l10n = &s.l10n;
         Frame::new()
             .fill(colors(ui).panel)
