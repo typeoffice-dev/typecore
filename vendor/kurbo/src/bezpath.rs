@@ -554,6 +554,18 @@ impl Extend<PathEl> for BezPath {
 /// Proportion of tolerance budget that goes to cubic to quadratic conversion.
 const TO_QUAD_TOL: f64 = 0.1;
 
+/// The finest [`flatten`] cuts a curve, as a share of its own size. The lines a curve is cut
+/// into grow with the square root of its size over the tolerance, so this bounds them, at a
+/// few hundred, for a curve of any size.
+const FINEST_SHARE: f64 = 1.0 / 131_072.0;
+
+/// `tolerance`, or the finest a curve of the control points `of` is cut where that is coarser.
+fn within_share(of: &[Point], tolerance: f64) -> f64 {
+    let low = of.iter().fold(of[0], |a, p| Point::new(a.x.min(p.x), a.y.min(p.y)));
+    let high = of.iter().fold(of[0], |a, p| Point::new(a.x.max(p.x), a.y.max(p.y)));
+    tolerance.max((high.x - low.x).max(high.y - low.y) * FINEST_SHARE)
+}
+
 /// Flatten the path, invoking the callback repeatedly.
 ///
 /// Flattening is the action of approximating a curve with a succession of line segments.
@@ -605,6 +617,9 @@ const TO_QUAD_TOL: f64 = 0.1;
 ///   </g>
 /// </svg>
 ///
+/// A curve more than 2^17 times the tolerance across is cut to 2^-17 of its own
+/// size, so the number of its segments is bounded whatever its coordinates are.
+///
 /// The callback will be called in order with each element of the generated
 /// path. Because the result is made of polylines, these will be straight-line
 /// path elements only, no curves.
@@ -624,7 +639,6 @@ pub fn flatten(
     tolerance: f64,
     mut callback: impl FnMut(PathEl),
 ) {
-    let sqrt_tol = tolerance.sqrt();
     let mut last_pt = None;
     let mut quad_buf = Vec::new();
     for el in path {
@@ -639,6 +653,7 @@ pub fn flatten(
             }
             PathEl::QuadTo(p1, p2) => {
                 if let Some(p0) = last_pt {
+                    let sqrt_tol = within_share(&[p0, p1, p2], tolerance).sqrt();
                     let q = QuadBez::new(p0, p1, p2);
                     let params = q.estimate_subdiv(sqrt_tol);
                     let n = ((0.5 * params.val / sqrt_tol).ceil() as usize).max(1);
@@ -655,6 +670,8 @@ pub fn flatten(
             }
             PathEl::CurveTo(p1, p2, p3) => {
                 if let Some(p0) = last_pt {
+                    let tolerance = within_share(&[p0, p1, p2, p3], tolerance);
+                    let sqrt_tol = tolerance.sqrt();
                     let c = CubicBez::new(p0, p1, p2, p3);
 
                     // Subdivide into quadratics, and estimate the number of

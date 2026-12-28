@@ -12,13 +12,14 @@ use std::collections::BTreeMap;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Affine, DrawError, Path, PathBuilder, Point, Rect};
-
-use crate::polygons::even_odd;
 use typecore_model::geometry::{
     self, Definition, GeometryPath, PathCommand, PathFill, ShapeSketch,
 };
 use typecore_model::schema::a;
 
+use crate::page_work::PageWork;
+use crate::polygons::even_odd;
+use crate::three_d::Solids;
 use crate::units::EMU_PER_PX;
 
 /// The overlay a shaded path fill mode paints over the shape's own fill.
@@ -41,6 +42,13 @@ fn shade(mode: PathFill) -> Option<ResolvedColor> {
 /// What PowerPoint draws as nothing a custom geometry with a path command outside an open
 /// subpath ([`Definition::draws_nothing`]).
 pub const UNDRAWN_GEOMETRY: &str = "a custom geometry with a path command outside an open subpath";
+
+/// The parts ([`geometry::stated_parts`]) the geometries of one page are evaluated from together:
+/// more than the largest part states, so only a geometry many elements inherit reaches it.
+pub(crate) const PAGE_PARTS: u64 = 1 << 21;
+
+pub(crate) const GEOMETRY_PAST_PAGE: &str =
+    "a geometry past the most path commands of a page, drawn as its box";
 
 /// One path of a geometry in pixels, with what it draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,6 +130,16 @@ impl Geometry {
             definition,
             plain_rect,
         }
+    }
+
+    /// The geometry `choice` states where the parts it is evaluated from are left in `parts`,
+    /// which they are taken from; the fallback rectangle and `false` where they are not.
+    pub(crate) fn within(
+        parts: &mut PageWork,
+        choice: Option<&a::ShapePropertiesChoiceChoice>,
+    ) -> (Self, bool) {
+        let held = parts.take(choice.map_or(0, geometry::stated_parts) as u64);
+        (Self::of(choice.filter(|_| held)), held)
     }
 
     /// The geometry `definition` draws with the adjust values `adjust`.
@@ -227,28 +245,37 @@ impl Geometry {
     /// what it draws, one filled path and its lines. PowerPoint 16.114 drew
     /// a triangle inside a rectangle, both extruded, as a hole with sides,
     /// its `darken` mode unused, and with `@extrusionOk` 0 as a darkened
-    /// triangle on the face (`three-d-placement`, `extok`).
+    /// triangle on the face (`three-d-placement`, `extok`). `None` too where `solids` has less
+    /// left than combining the paths is worth: the shape is then its lit face alone.
     pub fn drawn_extruded(
         &self,
         w: f64,
         h: f64,
         has_fill: bool,
+        solids: &mut Solids<'_>,
     ) -> Result<Option<(Drawn, Path)>, DrawError> {
         let parts = self.parts(w, h)?;
         let drawn: Vec<&GeometryPart> = parts
             .iter()
             .filter(|p| p.stroke || (has_fill && p.fill != PathFill::None))
             .collect();
-        let solids: Vec<&Path> = drawn
+        let extruded: Vec<&Path> = drawn
             .iter()
             .filter(|p| p.extruded && p.fill != PathFill::None)
             .map(|p| &p.path)
             .collect();
         let decals = drawn.iter().any(|p| !p.extruded);
-        if solids.is_empty() || (solids.len() == 1 && !decals) {
+        if extruded.is_empty() || (extruded.len() == 1 && !decals) {
             return Ok(None);
         }
-        let solid = even_odd(&solids)?;
+        let Some(mut cutting) = solids.cutting() else {
+            return Ok(None);
+        };
+        let Some(solid) = even_odd(&extruded, &mut cutting)? else {
+            solids.refuse();
+            return Ok(None);
+        };
+        solids.cut(&cutting);
         let mut fills = Vec::new();
         if has_fill {
             fills.push((solid.clone(), None));

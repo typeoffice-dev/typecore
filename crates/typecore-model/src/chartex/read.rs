@@ -9,8 +9,9 @@ use super::data::{
     DoubleOrAuto, ElementVisibility, LabelFormat, LabelVisibility, SeriesLayout,
     SeriesLayoutProperties, SidePosition, TickMarksType,
 };
-use super::points::series_points;
-use crate::chart::{ShapeLook, scheme_rgb};
+use super::points::{Data, stated_entries};
+use crate::chart::{ShapeLook, cell_format, held, scheme_rgb, stated_runs};
+use crate::resolve::fonts::face_name;
 use crate::resolve::{ColorError, Palette, Theme};
 use crate::schema::{a, cx};
 use typecore_ooxml::value::XsdDouble;
@@ -54,25 +55,29 @@ pub fn read<'a>(
         background: scheme_rgb(&palette, "bg1")?,
         minor_font: fonts
             .and_then(|f| f.latin.as_deref())
-            .and_then(|l| l.typeface.clone())
-            .filter(|face| !face.is_empty()),
+            .and_then(|l| face_name(l.typeface.as_deref()))
+            .filter(|face| !face.is_empty())
+            .map(str::to_owned),
         minor_font_ea: fonts
             .and_then(|f| f.ea.as_deref())
-            .and_then(|e| e.typeface.clone())
-            .filter(|face| !face.is_empty()),
+            .and_then(|e| face_name(e.typeface.as_deref()))
+            .filter(|face| !face.is_empty())
+            .map(str::to_owned),
     };
-    let data = space.chart_data.as_deref().map_or(&[][..], |d| &d.data[..]);
-    let overrides = space
-        .fmt_ovrs
-        .as_deref()
-        .map_or(&[][..], |o| &o.fmt_ovr[..]);
+    let mut data = Data::of(data_of(space));
+    let mut overrides = BTreeMap::new();
+    for ovr in space.fmt_ovrs.as_deref().map_or(&[][..], |o| &o.fmt_ovr) {
+        if let Some(index) = ovr.idx {
+            overrides.entry(index).or_insert(ovr);
+        }
+    }
     let plot = chart.plot_area.as_deref();
     let region = plot.and_then(|p| p.plot_area_region.as_deref());
     let series = region
         .map_or(&[][..], |r| &r.series[..])
         .iter()
         .enumerate()
-        .map(|(i, s)| read_series(s, i, data, overrides))
+        .map(|(i, s)| read_series(s, i, &mut data, &overrides))
         .collect();
     let axes = plot
         .map_or(&[][..], |p| &p.axis[..])
@@ -110,14 +115,57 @@ pub fn read<'a>(
     }))
 }
 
+fn data_of(space: &cx::ChartSpace) -> &[cx::Data] {
+    space.chart_data.as_deref().map_or(&[][..], |d| &d.data)
+}
+
+/// What reading the chart of `space` and drawing it grows with, in points: the entries and the
+/// points of its data, its series and what they state of single points, and the runs of its
+/// titles and its units labels.
+pub fn stated_points(space: &cx::ChartSpace) -> u64 {
+    let Some(chart) = space.chart.as_deref() else {
+        return 0;
+    };
+    let plot = chart.plot_area.as_deref();
+    let runs = |tx: Option<&cx::Text>| rich_of(tx).map_or(0, stated_runs);
+    let series = plot.and_then(|p| p.plot_area_region.as_deref());
+    let series = series.map_or(&[][..], |r| &r.series).iter().map(|s| {
+        let labels = s.data_labels.as_deref();
+        let labels = labels.map_or(0, |l| l.data_label.len() + l.data_label_hidden.len());
+        let layout = s.layout_pr.as_deref();
+        let subtotals = layout.and_then(|l| l.subtotals.as_deref());
+        1 + s.data_pt.len() + labels + subtotals.map_or(0, |s| s.idx.len())
+    });
+    let text = |tx: Option<&cx::Text>, properties: Option<&a::TextBody>| {
+        runs(tx) + properties.map_or(0, stated_runs)
+    };
+    let axes = plot.map_or(&[][..], |p| &p.axis).iter().map(|axis| {
+        let title = axis.title.as_deref();
+        let units = axis.units.as_deref().and_then(|u| u.units_label.as_deref());
+        1 + title.map_or(0, |t| text(t.tx.as_deref(), t.tx_pr.as_deref()))
+            + units.map_or(0, |l| text(l.tx.as_deref(), l.tx_pr.as_deref()))
+    });
+    let title = runs(chart.title.as_deref().and_then(|t| t.tx.as_deref()));
+    let formats = space.fmt_ovrs.as_deref().map_or(0, |o| o.fmt_ovr.len());
+    let rest = title + formats + series.sum::<usize>() + axes.sum::<usize>();
+    (rest as u64).saturating_add(stated_entries(data_of(space)) as u64)
+}
+
 /// The text a `cx:tx` holds: a cell's cached value, or a typed body's runs with its
 /// paragraphs joined by a space.
 fn text_of(text: &cx::Text) -> String {
     match text.choice.as_ref() {
-        Some(cx::TextChoiceChoice::TxData(d)) => d.v.first().cloned().unwrap_or_default(),
-        Some(cx::TextChoiceChoice::Rich(body)) => body_text(body),
+        Some(cx::TextChoiceChoice::TxData(d)) => {
+            held(d.v.first().map(String::as_str)).unwrap_or_default()
+        }
+        Some(cx::TextChoiceChoice::Rich(body)) => typed(body),
         None => String::new(),
     }
+}
+
+/// [`body_text`] up to the characters of a name.
+fn typed(body: &a::TextBody) -> String {
+    held(Some(&body_text(body))).unwrap_or_default()
 }
 
 /// The runs' and fields' text of each paragraph of `body`, the paragraphs joined by a
@@ -166,12 +214,11 @@ fn double_or_auto(value: Option<&str>) -> Option<DoubleOrAuto> {
 fn read_series<'a>(
     s: &'a cx::Series,
     position: usize,
-    data: &'a [cx::Data],
-    overrides: &'a [cx::FormatOverride],
+    data: &mut Data<'a>,
+    overrides: &BTreeMap<i64, &'a cx::FormatOverride>,
 ) -> ChartExSeries<'a> {
     let format_index = s.format_idx.and_then(|i| u32::try_from(i).ok());
     let id = s.data_id.as_deref().and_then(|d| d.val);
-    let source = id.and_then(|id| data.iter().find(|d| d.id == Some(id)));
     let mut point_looks = BTreeMap::new();
     for point in &s.data_pt {
         if let Some(i) = index(point.idx) {
@@ -185,7 +232,7 @@ fn read_series<'a>(
         hidden: s.hidden == Some(true),
         owner_index: s.owner_idx.and_then(|i| u32::try_from(i).ok()),
         format_index,
-        name: s.tx.as_deref().map(text_of).unwrap_or_default(),
+        name: held(s.tx.as_deref().map(text_of).as_deref()).unwrap_or_default(),
         look: formatted(
             ShapeLook::of(s.sp_pr.as_deref()),
             format_index.map_or(i64::try_from(position).ok(), |i| Some(i64::from(i))),
@@ -198,7 +245,7 @@ fn read_series<'a>(
             .as_deref()
             .map(layout_properties)
             .unwrap_or_default(),
-        points: series_points(source),
+        points: data.points(id),
     }
 }
 
@@ -213,9 +260,9 @@ fn read_series<'a>(
 fn formatted<'a>(
     own: ShapeLook<'a>,
     index: Option<i64>,
-    overrides: &'a [cx::FormatOverride],
+    overrides: &BTreeMap<i64, &'a cx::FormatOverride>,
 ) -> ShapeLook<'a> {
-    let Some(ovr) = index.and_then(|i| overrides.iter().find(|o| o.idx == Some(i))) else {
+    let Some(ovr) = index.and_then(|i| overrides.get(&i)) else {
         return own;
     };
     let ovr = ShapeLook::of(ovr.sp_pr.as_deref());
@@ -234,16 +281,20 @@ fn visibility(v: Option<&cx::DataLabelVisibilities>) -> Option<LabelVisibility> 
     })
 }
 
+fn format_of(format: Option<&cx::NumberFormat>) -> Option<String> {
+    cell_format(format?.format_code.as_deref())
+}
+
 fn data_labels(l: &cx::DataLabels) -> ChartExDataLabels<'_> {
     let mut points = BTreeMap::new();
     for label in &l.data_label {
         if let Some(i) = index(label.idx) {
             points.entry(i).or_insert_with(|| LabelFormat {
                 position: label.pos.clone(),
-                format_code: label.num_fmt.as_deref().and_then(|f| f.format_code.clone()),
+                format_code: format_of(label.num_fmt.as_deref()),
                 text_properties: label.tx_pr.as_deref(),
                 visibility: visibility(label.visibility.as_deref()),
-                separator: label.separator.clone(),
+                separator: held(label.separator.as_deref()),
                 look: ShapeLook::of(label.sp_pr.as_deref()),
             });
         }
@@ -251,10 +302,10 @@ fn data_labels(l: &cx::DataLabels) -> ChartExDataLabels<'_> {
     ChartExDataLabels {
         format: LabelFormat {
             position: l.pos.clone(),
-            format_code: l.num_fmt.as_deref().and_then(|f| f.format_code.clone()),
+            format_code: format_of(l.num_fmt.as_deref()),
             text_properties: l.tx_pr.as_deref(),
             visibility: visibility(l.visibility.as_deref()),
-            separator: l.separator.clone(),
+            separator: held(l.separator.as_deref()),
             look: ShapeLook::of(l.sp_pr.as_deref()),
         },
         points,
@@ -322,10 +373,10 @@ fn binning(b: &cx::Binning) -> Binning {
 /// the cell's value. `None` where it states none of them.
 fn axis_text(tx: Option<&cx::Text>, tx_pr: Option<&a::TextBody>) -> Option<String> {
     if let Some(body) = rich_of(tx) {
-        return Some(body_text(body));
+        return Some(typed(body));
     }
     if let Some(props) = tx_pr.filter(|b| !b.p.is_empty()) {
-        return Some(body_text(props));
+        return Some(typed(props));
     }
     tx.map(text_of)
 }
@@ -389,7 +440,56 @@ fn read_axis(x: &cx::Axis) -> ChartExAxis<'_> {
         minor_tick_marks: ticks(x.minor_tick_marks.as_deref()),
         line: ShapeLook::of(x.sp_pr.as_deref()),
         tick_labels: x.tick_labels.is_some(),
-        format_code: x.num_fmt.as_deref().and_then(|f| f.format_code.clone()),
+        format_code: format_of(x.num_fmt.as_deref()),
         text_properties: x.tx_pr.as_deref(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use typecore_ooxml::read_fragment;
+
+    use super::{axis_text, read_axis, stated_points};
+    use crate::schema::cx;
+
+    const NS: &str = r#"xmlns:cx="http://schemas.microsoft.com/office/drawing/2014/chartex" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
+
+    /// A typed body holding `text`.
+    fn typed(text: &str) -> String {
+        format!(
+            "<cx:tx><cx:rich><a:bodyPr/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></cx:rich></cx:tx>"
+        )
+    }
+
+    /// Many frames may show one part, each reading its texts, whatever they are cut to.
+    #[test]
+    fn the_texts_of_every_axis_count_with_a_chart() {
+        let axis = |inner: &str| {
+            let xml = format!(
+                r#"<cx:chartSpace {NS}><cx:chart><cx:plotArea><cx:plotAreaRegion/><cx:axis id="0"><cx:valScaling/>{inner}</cx:axis></cx:plotArea></cx:chart></cx:chartSpace>"#
+            );
+            let space: cx::ChartSpace = read_fragment(xml.as_bytes()).expect("a chart space");
+            stated_points(&space)
+        };
+        let long = typed(&"a".repeat(1_000));
+        assert_eq!(axis(""), 1);
+        // The axis, a paragraph, a run and its characters.
+        assert_eq!(axis(&format!("<cx:title>{long}</cx:title>")), 1 + 1_002);
+        let units = format!(
+            r#"<cx:units unit="hundreds"><cx:unitsLabel>{long}</cx:unitsLabel></cx:units>"#
+        );
+        assert_eq!(axis(&units), 1 + 1_002);
+    }
+
+    #[test]
+    fn a_typed_title_is_read_to_the_characters_of_a_name() {
+        let xml = format!(
+            r#"<cx:axis {NS} id="0"><cx:valScaling/><cx:title>{}</cx:title></cx:axis>"#,
+            typed(&"가".repeat(5_000))
+        );
+        let axis: cx::Axis = read_fragment(xml.as_bytes()).expect("an axis");
+        let title = read_axis(&axis).title.expect("a title");
+        assert_eq!(title.text, "가".repeat(1 << 10));
+        assert_eq!(axis_text(None, None), None);
     }
 }

@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use typecore_draw::{DisplayList, Item};
@@ -18,18 +19,22 @@ use typecore_model::resolve::{DrawingDefaults, LineJoin, Theme, stated_language}
 use typecore_model::schema::{a, c};
 use typecore_text::EquationFace;
 
+use super::PAGE_POINTS;
 use super::context::{Chart, Env, Sink};
 use super::frame::chart_items;
 use super::picture::MAX_CHART_COPIES;
 use super::style::StyleLook;
 use super::text::chart_theme;
+use crate::page_pictures::PagePictures;
+use crate::page_work::PageWork;
 use crate::spec::Paints;
 pub(crate) use crate::test_support::drawn::{
     Drawn, Run, colour, filled, fills, groups, hex, last_width, near, numbers, paths, runs,
     runs_of, segments, stroked,
 };
 use crate::test_support::{CLR_SCHEME, Files, part, xml};
-use crate::text::Faces;
+use crate::text::{Faces, PAGE_CHARACTERS};
+use crate::three_d::PAGE_PLANES;
 use crate::ui_language::UiLanguage;
 
 /// The Office theme: its colours ([`CLR_SCHEME`]), Calibri Light over Calibri, and no
@@ -117,6 +122,10 @@ pub(crate) struct Rig {
     pub rels: Vec<Relationship>,
     /// The language of the text the chart provides itself.
     pub ui_language: UiLanguage,
+    /// The characters the page has for the chart's text, where not all of a page's.
+    pub words: Option<u64>,
+    /// The points the page has for its charts, where not all of a page's.
+    pub points: Option<u64>,
 }
 
 impl Rig {
@@ -138,7 +147,7 @@ impl Rig {
                 kind: RelKind::Image,
                 target: RelTarget::Asset(path),
             }],
-            ui_language: UiLanguage::default(),
+            ..Self::default()
         }
     }
 
@@ -149,8 +158,7 @@ impl Rig {
                 theme: part(theme),
                 ..Document::default()
             },
-            rels: Vec::new(),
-            ui_language: UiLanguage::default(),
+            ..Self::default()
         }
     }
 
@@ -184,11 +192,16 @@ impl Rig {
         let palette = schemes.palette().expect("a palette");
         let mut list = DisplayList::new(960.0, 540.0).expect("a list");
         let mut faces = Faces::default();
+        let mut solids = PageWork::new(PAGE_PLANES);
+        let mut points = PageWork::new(self.points.unwrap_or(PAGE_POINTS));
+        let mut words = PageWork::new(self.words.unwrap_or(PAGE_CHARACTERS));
+        let pictures = Rc::<PagePictures>::default();
         let paints = Paints {
             palette: &palette,
             rels: &self.rels,
             resources: &self.document.files,
             linked: None,
+            pictures: &pictures,
         };
         let style = StyleLook::read(data, &paints, schemes.formats).expect("a style");
         let theme = chart_theme(data, &style, &palette).expect("a theme");
@@ -198,6 +211,7 @@ impl Rig {
             drawing_defaults: DRAWING_DEFAULTS,
             resources: &self.document.files,
             linked: None,
+            pictures: Rc::clone(&pictures),
             rels: &self.rels,
             schemes,
             style,
@@ -212,6 +226,9 @@ impl Rig {
                 faces: &mut faces,
                 notes: Vec::new(),
                 copies_left: MAX_CHART_COPIES,
+                solids: &mut solids,
+                words: &mut words,
+                points: &mut points,
                 parts: Vec::new(),
             }),
         };

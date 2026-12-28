@@ -12,7 +12,6 @@ use crate::chart::common::axis::{
     value_axis_parts,
 };
 use crate::chart::context::Chart;
-use crate::chart::dates::dated_chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::marker::{MarkerLook, series_marker};
 use crate::chart::paint::{plain_line, polyline, segment};
@@ -50,7 +49,7 @@ pub(crate) fn stock_parts(
     // A date axis lays the points out in time slots, the days without a price left empty
     // (`chart-look.pptx` slides 12 to 14).
     let point_count = first.values.len();
-    let dated = dated_chart(chart, chart.date_step());
+    let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));

@@ -38,7 +38,7 @@ use crate::spec::{line::Compound, line::Join};
 use crate::text::{self, ShapeText};
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::ShapeSpec;
-use crate::three_d::{self, ThreeD};
+use crate::three_d::{self, Solids, ThreeD};
 use crate::transform::Frame;
 use face::{Align, Face};
 
@@ -71,6 +71,7 @@ pub fn draw<'a>(
         frame.h = height;
     }
     let applied = inheritance.shape(view)?;
+    let own_geometry = r.geometry(key, applied.geometry.as_ref().map(|g| g.value));
     let paints = r.paints(part);
     let mut fill = match &applied.fill {
         Some(f) if f.value.value == Fill::Group => match group_fill(&place.ancestors) {
@@ -109,7 +110,6 @@ pub fn draw<'a>(
         Some(style) => (style.fill(fill), style.outline(outline, &applied.line)),
         None => (fill, outline),
     };
-    let own_geometry = Geometry::of(applied.geometry.as_ref().map(|g| g.value));
     let own_custom = matches!(
         applied.geometry.as_ref().map(|g| g.value),
         Some(a::ShapePropertiesChoiceChoice::CustGeom(_))
@@ -320,7 +320,11 @@ pub fn draw<'a>(
     // lie on its face whatever their body states.
     let words = match body_solid {
         Some(solid) if three_d.is_none() && !words.is_empty() => {
-            three_d::words::solid_words(&r.faces, words, &solid)?
+            let mut solids = Solids {
+                work: &mut r.solids,
+                notes: &mut notes,
+            };
+            three_d::words::solid_words(&r.faces, words, &solid, &mut solids)?
         }
         _ => words,
     };
@@ -524,10 +528,19 @@ pub(crate) fn body(
     // In a 3D scene the paths it extrudes make one solid, the others lie
     // flat on its face.
     let (drawn, solid) = match input.three_d {
-        Some(_) => match input.geometry.drawn_extruded(w, h, paints_fill)? {
-            Some((drawn, solid)) => (drawn, Some(solid)),
-            None => (input.geometry.drawn(w, h, paints_fill)?, None),
-        },
+        Some(_) => {
+            let mut solids = Solids {
+                work: &mut r.solids,
+                notes,
+            };
+            let extruded = input
+                .geometry
+                .drawn_extruded(w, h, paints_fill, &mut solids)?;
+            match extruded {
+                Some((drawn, solid)) => (drawn, Some(solid)),
+                None => (input.geometry.drawn(w, h, paints_fill)?, None),
+            }
+        }
         None => (input.geometry.drawn(w, h, paints_fill)?, None),
     };
     // A flipped shape in a 3D scene shows the scene of its mirrored outline,
@@ -571,7 +584,8 @@ pub(crate) fn body(
         // by half its width, single or compound (`EdgeMode::InsetShape`).
         Some(o) if o.inset && input.three_d.is_none() => match &drawn {
             Drawn::Single(path) => {
-                inset::moved_in(path, o.width * input.stroke_scale / 2.0).map(Drawn::Single)
+                let half = o.width * input.stroke_scale / 2.0;
+                inset::moved_in(path, half, &mut r.solids).map(Drawn::Single)
             }
             Drawn::Layers { .. } => None,
         },
@@ -676,7 +690,10 @@ pub(crate) fn body(
                 line: raised_line,
             },
             &mut r.list,
-            notes,
+            &mut Solids {
+                work: &mut r.solids,
+                notes,
+            },
         )?,
         None => face.items(&drawn, &mut r.list, notes)?,
     };

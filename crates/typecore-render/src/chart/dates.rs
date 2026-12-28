@@ -33,6 +33,8 @@ use self::calendar::{civil_from_days, days_from_civil};
 
 mod calendar;
 
+use super::context::Chart;
+
 /// A category chart with its date axis laid out in slots.
 pub(super) struct DatedChart<'a> {
     /// The chart with one category per slot, labelled where the axis
@@ -74,6 +76,38 @@ const MAX_FORMAT_CHARS: usize = 255;
 /// The longest major step a date axis is walked with, in any unit: more
 /// days than [`MAX_SLOTS`] years hold.
 const MAX_STEP: f64 = (MAX_SLOTS * 366) as f64;
+
+/// The slots of a date axis that take as long as a point: most stand empty.
+const SLOTS_A_POINT: u64 = 1 << 4;
+
+pub(crate) const DATES_PAST_PAGE: &str =
+    "a date axis past the most points of a page, drawn as a category axis";
+
+impl<'e> Chart<'_, 'e> {
+    /// [`dated_chart`] by the step the layout chose; `None`, which draws the axis as a category
+    /// axis, where the page's points do not hold its slots. The layout has taken them for a chart
+    /// whose names it set, and has set the names of a category axis where they were not left.
+    pub(super) fn dated(&self) -> Option<DatedChart<'e>> {
+        if self.names.is_some() {
+            return dated_chart(self.data, Some(self.date_step()?));
+        }
+        let dated = dated_chart(self.data, None)?;
+        self.takes_slots(dated.chart.categories.len())
+            .then_some(dated)
+    }
+
+    /// Takes `slots` slots of a date axis from the page's points, each once for every series that
+    /// may stand in it: whether they were left.
+    pub(super) fn takes_slots(&self, slots: usize) -> bool {
+        let layers = 1 + self.series.len() as u64;
+        let units = slots as u64 * layers / SLOTS_A_POINT;
+        let held = self.env.sink.borrow_mut().points.take(units);
+        if !held {
+            self.env.note(DATES_PAST_PAGE);
+        }
+        held
+    }
+}
 
 /// A major step of a date axis: so many of a unit.
 pub(crate) type DateStep = (TimeUnit, f64);

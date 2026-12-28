@@ -11,6 +11,8 @@
 //! (`c:surfaceChart` under `c:rotX` 90) the same sheet seen from above, a square, and
 //! `c:wireframe` the pieces' edges alone in their bands' colours.
 
+use std::collections::BTreeMap;
+
 use typecore_color::ResolvedColor;
 use typecore_draw::Item;
 
@@ -82,11 +84,14 @@ pub(crate) fn surface_chart(
     }
     // Each band's colour, resolved once: a merged band takes its lowest band's.
     let all_bands = ticks.len().saturating_sub(1);
+    let mut stated = BTreeMap::new();
+    for format in &chart.band_formats {
+        stated.entry(format.idx as usize).or_insert(format);
+    }
     let band_colors: Vec<Option<ResolvedColor>> = (0..edges.len().saturating_sub(1))
         .map(|band| {
             let k = band * step;
-            let stated = chart.band_formats.iter().find(|b| b.idx as usize == k);
-            match stated.and_then(|b| b.look.fill) {
+            match stated.get(&k).and_then(|b| b.look.fill) {
                 Some(fill) => match chart.env.fill(Some(fill)) {
                     Ok(Some(FillSpec::Solid(c))) => Ok(Some(c)),
                     Ok(_) => Ok(None),

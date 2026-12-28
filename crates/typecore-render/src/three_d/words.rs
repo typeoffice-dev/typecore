@@ -16,6 +16,7 @@ use typecore_model::resolve::AppliedBody;
 use typecore_model::schema::a;
 use typecore_text::outline::{outline_bounds, run_outline};
 
+use super::budget::Solids;
 use super::camera::Placing;
 use super::lit_face;
 use super::spec::{ShapeSpec, ThreeD, scene_spec, shape_spec};
@@ -87,6 +88,7 @@ pub(crate) fn solid_words(
     faces: &Faces,
     words: Vec<Item>,
     three_d: &ThreeD,
+    solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, RenderError> {
     let mut ink: Option<Rect> = None;
     for item in &words {
@@ -99,7 +101,7 @@ pub(crate) fn solid_words(
     let size = (ink.width, ink.height);
     let mut out = Vec::new();
     for item in words {
-        out.extend(solid_item(faces, item, three_d, size, to_ink)?);
+        out.extend(solid_item(faces, item, three_d, size, to_ink, solids)?);
     }
     Ok(out)
 }
@@ -132,6 +134,7 @@ fn solid_item(
     three_d: &ThreeD,
     size: (f64, f64),
     to_body: Affine,
+    solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, RenderError> {
     match item {
         Item::Group(mut group) => {
@@ -139,7 +142,7 @@ fn solid_item(
             let items = mem::take(&mut group.items);
             let mut out = Vec::new();
             for child in items {
-                out.extend(solid_item(faces, child, three_d, size, inner)?);
+                out.extend(solid_item(faces, child, three_d, size, inner, solids)?);
             }
             group.items = out;
             Ok(vec![Item::Group(group)])
@@ -167,6 +170,7 @@ fn solid_item(
                 &fill,
                 size,
                 vec![in_body(Item::Glyphs(run), to_body)],
+                solids,
             )?;
             let mut group = Group::new(solid);
             group.transform = back;

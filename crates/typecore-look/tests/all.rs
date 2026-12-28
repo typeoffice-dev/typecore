@@ -17,6 +17,7 @@ mod key_order;
 mod lint;
 mod lint_paths;
 mod list_edit;
+mod long_words;
 mod look;
 mod menu_reason;
 mod menu_rows;

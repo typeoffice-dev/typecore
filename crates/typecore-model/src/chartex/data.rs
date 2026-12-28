@@ -1,6 +1,7 @@
 //! The values an extended chart part draws.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use typecore_color::Rgb;
 
@@ -177,7 +178,8 @@ pub struct ChartExSeries<'a> {
     /// `cx:layoutPr`.
     pub layout_properties: SeriesLayoutProperties,
     /// What the series reads through `cx:dataId` from the part's `cx:data`.
-    pub points: SeriesPoints,
+    /// Shared by the series that read the same `cx:data`.
+    pub points: Arc<SeriesPoints>,
 }
 
 impl<'a> ChartExSeries<'a> {
@@ -218,7 +220,7 @@ pub struct ChartExDataLabels<'a> {
     /// counting.
     pub points: BTreeMap<usize, LabelFormat<'a>>,
     /// `cx:dataLabelHidden @idx`: the points whose label is not drawn.
-    pub hidden: Vec<usize>,
+    pub hidden: BTreeSet<usize>,
 }
 
 impl ChartExDataLabels<'_> {

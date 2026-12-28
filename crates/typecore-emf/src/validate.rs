@@ -36,9 +36,6 @@ mod wmf;
 use crate::VectorError;
 use crate::bitmap::drawn_bytes;
 
-/// The most bytes a metafile's records draw, together.
-const WORK: u64 = 256 << 20;
-
 /// `EMR_HEADER`, the first record of an EMF.
 const EMR_HEADER: u32 = 1;
 /// `EMR_EOF`, the last.
@@ -68,17 +65,17 @@ const DRAWN_BITMAPS: [(u32, usize, usize, usize); 2] = [(81, 48, 56, 64), (114, 
 /// `ETO_PDY`: the spacing array holds two values a character.
 const ETO_PDY: u32 = 0x2000;
 
-/// Refuses a metafile the interpreter would panic on or draw without end.
-pub(crate) fn check(bytes: &[u8]) -> Result<(), VectorError> {
+/// Refuses a metafile the interpreter would panic on, or whose bitmaps (an EMF) or records (a WMF)
+/// draw more than `left` bytes, and takes what they draw from it.
+pub(crate) fn check(bytes: &[u8], left: &mut u64) -> Result<(), VectorError> {
     if u32_at(bytes, 0) != Some(EMR_HEADER) {
-        return wmf::check(bytes);
+        return wmf::check(bytes, left);
     }
     // `nHandles` sizes the object table: indexes 0 to `nHandles` exist.
     let Some(handles) = u16_at(bytes, 56) else {
         return Ok(());
     };
     let mut at = 0;
-    let mut drawn = 0u64;
     while let (Some(kind), Some(size)) = (u32_at(bytes, at), u32_at(bytes, at + 4)) {
         let size = size as usize;
         // The interpreter skips a record of no size and reads the next header after it.
@@ -97,11 +94,10 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), VectorError> {
         let end = at.saturating_add(size);
         let record = bytes.get(at..end.min(bytes.len())).unwrap_or_default();
         check_record(kind, record, u32::from(handles))?;
-        drawn = drawn.saturating_add(bitmap_drawn(kind, record)?);
-        if drawn > WORK {
-            return Err(VectorError::Unreadable(format!(
-                "bitmaps of more than {WORK} bytes"
-            )));
+        if !take(left, bitmap_drawn(kind, record)?) {
+            return Err(VectorError::Unreadable(
+                "bitmaps of more bytes than there is work left for".to_owned(),
+            ));
         }
         if kind == EMR_EOF || end >= bytes.len() {
             break;
@@ -109,6 +105,13 @@ pub(crate) fn check(bytes: &[u8]) -> Result<(), VectorError> {
         at = end;
     }
     Ok(())
+}
+
+/// Takes `bytes` from `left`; whether that much was left.
+fn take(left: &mut u64, bytes: u64) -> bool {
+    let after = left.checked_sub(bytes);
+    *left = after.unwrap_or(0);
+    after.is_some()
 }
 
 /// The bytes the bitmap of `record` is drawn as, zero for a record that draws none.

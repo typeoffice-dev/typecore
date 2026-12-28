@@ -14,6 +14,7 @@ mod readings_percentage;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{DisplayList, Item};
@@ -28,12 +29,15 @@ use typecore_text::EquationFace;
 use typecore_text::chart::ChartTheme;
 
 use super::chart_items;
+use crate::chart::PAGE_POINTS;
 use crate::chart::context::{Env, Sink};
 use crate::chart::picture::MAX_CHART_COPIES;
 use crate::chart::rig::{DRAWING_DEFAULTS, Document};
 use crate::chart::style::StyleLook;
+use crate::page_work::PageWork;
 pub(super) use crate::test_support::chartex::{data_of, plot, space};
-use crate::text::Faces;
+use crate::text::{Faces, PAGE_CHARACTERS};
+use crate::three_d::PAGE_PLANES;
 use crate::ui_language::UiLanguage;
 
 /// The document extended charts are drawn against.
@@ -67,12 +71,16 @@ impl Rig {
         let schemes = self.document.theme();
         let mut list = DisplayList::new(960.0, 540.0).expect("a list");
         let mut faces = Faces::default();
+        let mut solids = PageWork::new(PAGE_PLANES);
+        let mut words = PageWork::new(PAGE_CHARACTERS);
+        let mut points = PageWork::new(PAGE_POINTS);
         let env = Env {
             palette: schemes.palette().expect("a palette"),
             default_language: self.document.default_language(),
             drawing_defaults: DRAWING_DEFAULTS,
             resources: &self.document.files,
             linked: None,
+            pictures: Rc::default(),
             rels: &[],
             schemes,
             style: StyleLook::default(),
@@ -93,6 +101,9 @@ impl Rig {
                 faces: &mut faces,
                 notes: Vec::new(),
                 copies_left: MAX_CHART_COPIES,
+                solids: &mut solids,
+                words: &mut words,
+                points: &mut points,
                 parts: Vec::new(),
             }),
         };

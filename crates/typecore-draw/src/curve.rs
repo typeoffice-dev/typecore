@@ -64,7 +64,9 @@ impl PathBuilder {
             large_arc,
             sweep,
         };
-        match Arc::from_svg_arc(&svg) {
+        // An arc so large that its centre is no number cannot be drawn either.
+        let told = |arc: &Arc| arc.center.is_finite() && arc.sweep_angle.is_finite();
+        match Arc::from_svg_arc(&svg).filter(told) {
             Some(arc) => {
                 let tolerance = arc.radii.x.max(arc.radii.y) * ARC_TOLERANCE;
                 arc.to_cubic_beziers(tolerance, |c1, c2, e| {
@@ -80,6 +82,73 @@ impl PathBuilder {
             None => self.line_to(end.x, end.y),
         }
     }
+}
+
+/// The most lines a path is cut into, unless it has more elements than that.
+const MAX_LINES: usize = 1 << 20;
+
+/// The most lines one curve is cut into, for telling without cutting it whether a path may
+/// pass the most: `kurbo` cuts none finer than a share of its own size.
+const LINES_A_CURVE: usize = 1_024;
+
+/// Gives `each` the moves, lines and closes of `path` with every curve cut into lines within
+/// `tolerance` px of it. A path that would be cut into more than a million lines is cut
+/// coarser, down to a line for each curve, so the lines are bounded by the path's elements and
+/// not by how far they reach.
+pub fn cut_into_lines(path: &BezPath, tolerance: f64, each: impl FnMut(kurbo::PathEl)) {
+    kurbo::flatten(path, tolerance_within(path, tolerance, MAX_LINES), each);
+}
+
+/// `tolerance`, or the coarser one that cuts `path` into `most` lines at the most, or into one
+/// for each of its elements.
+fn tolerance_within(path: &BezPath, tolerance: f64, most: usize) -> f64 {
+    let elements = path.elements().len();
+    let most = most.max(elements);
+    let mut tolerance = tolerance;
+    if elements.saturating_mul(LINES_A_CURVE) > most {
+        let bounds = path.control_box();
+        let extent = bounds.width().max(bounds.height());
+        while tolerance < extent {
+            let over = pieces(path, tolerance) as f64 / most as f64;
+            if over <= 1.0 {
+                break;
+            }
+            // The lines go with the inverse of the tolerance's root.
+            tolerance = (tolerance * (over * over).max(4.0)).max(extent / 1_048_576.0);
+        }
+    }
+    tolerance
+}
+
+/// The moves, lines and closes `path` is cut into within `tolerance`.
+fn pieces(path: &BezPath, tolerance: f64) -> usize {
+    let mut count = 0;
+    kurbo::flatten(path, tolerance, |_| count += 1);
+    count
+}
+
+/// `path` cut into lines within `tolerance`, one polyline per subpath.
+fn polylines(path: &BezPath, tolerance: f64) -> Vec<Polyline> {
+    let mut out: Vec<Polyline> = Vec::new();
+    kurbo::flatten(path, tolerance, |el| match el {
+        kurbo::PathEl::MoveTo(p) => out.push(Polyline {
+            points: vec![from_kurbo_point(p)],
+            closed: false,
+        }),
+        kurbo::PathEl::LineTo(p) => {
+            if let Some(line) = out.last_mut() {
+                line.points.push(from_kurbo_point(p));
+            }
+        }
+        kurbo::PathEl::ClosePath => {
+            if let Some(line) = out.last_mut() {
+                line.closed = true;
+            }
+        }
+        // It is cut into moves, lines and closes only.
+        kurbo::PathEl::QuadTo(..) | kurbo::PathEl::CurveTo(..) => {}
+    });
+    out
 }
 
 impl Path {
@@ -118,7 +187,8 @@ impl Path {
     }
 
     /// The path as polylines, every curve replaced by straight pieces that
-    /// stray from it by at most `tolerance` px, one polyline per subpath.
+    /// stray from it by at most `tolerance` px, or by more where a path is
+    /// too large for that ([`cut_into_lines`]), one polyline per subpath.
     ///
     /// # Errors
     ///
@@ -126,26 +196,35 @@ impl Path {
     /// `tolerance` is not a length above zero.
     pub fn flatten(&self, tolerance: f64) -> Result<Vec<Polyline>, DrawError> {
         positive(tolerance, "a flattening tolerance")?;
-        let mut out: Vec<Polyline> = Vec::new();
-        kurbo::flatten(self.to_kurbo(), tolerance, |el| match el {
-            kurbo::PathEl::MoveTo(p) => out.push(Polyline {
-                points: vec![from_kurbo_point(p)],
-                closed: false,
-            }),
-            kurbo::PathEl::LineTo(p) => {
-                if let Some(line) = out.last_mut() {
-                    line.points.push(from_kurbo_point(p));
-                }
-            }
-            kurbo::PathEl::ClosePath => {
-                if let Some(line) = out.last_mut() {
-                    line.closed = true;
-                }
-            }
-            // `flatten` emits moves, lines and closes only.
-            kurbo::PathEl::QuadTo(..) | kurbo::PathEl::CurveTo(..) => {}
-        });
-        Ok(out)
+        let path = self.to_kurbo();
+        Ok(polylines(
+            &path,
+            tolerance_within(&path, tolerance, MAX_LINES),
+        ))
+    }
+
+    /// [`Path::flatten`], or `None` where that cuts the path into more than `most` moves, lines
+    /// and closes, which are counted before one is kept.
+    ///
+    /// # Errors
+    ///
+    /// As [`Path::flatten`].
+    pub fn flatten_within(
+        &self,
+        tolerance: f64,
+        most: usize,
+    ) -> Result<Option<Vec<Polyline>>, DrawError> {
+        positive(tolerance, "a flattening tolerance")?;
+        let elements = self.elements().len();
+        if elements > most {
+            return Ok(None);
+        }
+        let path = self.to_kurbo();
+        let tolerance = tolerance_within(&path, tolerance, MAX_LINES);
+        if elements.saturating_mul(LINES_A_CURVE) > most && pieces(&path, tolerance) > most {
+            return Ok(None);
+        }
+        Ok(Some(polylines(&path, tolerance)))
     }
 
     /// The area `stroke` covers when it draws this path, as a path filled
@@ -414,6 +493,78 @@ mod tests {
         );
         assert!(circle.flatten(0.0).is_err());
         assert!(circle.flatten(f64::NAN).is_err());
+    }
+
+    #[test]
+    fn a_path_of_more_lines_than_asked_for_is_not_cut() {
+        let circle = PathBuilder::new()
+            .move_to(20.0, 10.0)
+            .arc_to((10.0, 10.0), 0.0, false, true, Point::new(0.0, 10.0))
+            .arc_to((10.0, 10.0), 0.0, false, true, Point::new(20.0, 10.0))
+            .close()
+            .finish()
+            .expect("valid");
+        let whole = circle.flatten(0.01).expect("valid");
+        // Its points, the first of them the move, and the close.
+        let pieces = whole[0].points.len() + 1;
+        let within = |most: usize| circle.flatten_within(0.01, most).expect("valid");
+        assert_eq!(within(1 << 20).as_ref(), Some(&whole));
+        assert_eq!(within(pieces).as_ref(), Some(&whole));
+        assert_eq!(within(pieces - 1), None);
+        assert_eq!(within(0), None);
+        assert!(circle.flatten_within(0.0, 100).is_err());
+    }
+
+    #[test]
+    fn a_circle_of_any_size_is_cut_into_a_bounded_number_of_lines() {
+        let points = |r: f64| {
+            let circle = PathBuilder::new()
+                .move_to(2.0 * r, r)
+                .arc_to((r, r), 0.0, false, true, Point::new(0.0, r))
+                .arc_to((r, r), 0.0, false, true, Point::new(2.0 * r, r))
+                .close()
+                .finish()
+                .expect("valid");
+            circle.flatten(0.01).expect("valid")[0].points.len()
+        };
+        // The number grows with the root of the size up to a circle as large as a page.
+        assert!(points(1_000.0) > 8 * points(10.0));
+        for r in [1e6, 1e9, 1e15] {
+            let cut = points(r);
+            assert!((500..2_000).contains(&cut), "{r}: {cut} points");
+        }
+        // The centre of these is past every number: a line goes to the end of each.
+        assert_eq!(points(1e100), 3);
+    }
+
+    #[test]
+    fn a_path_of_many_immense_curves_is_cut_into_a_bounded_number_of_lines() {
+        let lines = |curves: usize, most: usize| {
+            let mut path = BezPath::new();
+            path.move_to((0.0, 0.0));
+            for i in 0..curves {
+                let (from, to) = if i % 2 == 0 { (0.0, 1e9) } else { (1e9, 0.0) };
+                path.curve_to((from, 1e9), (to, 1e9), (to, 0.0));
+            }
+            let mut count = 0;
+            kurbo::flatten(&path, tolerance_within(&path, 0.01, most), |_| count += 1);
+            count
+        };
+        let one = lines(1, 10_000);
+        assert!(one > 100, "{one} lines");
+        let ten = lines(10, 10_000);
+        assert!(
+            (10 * (one - 1)..=10 * one).contains(&ten),
+            "each of ten as the one: {ten}"
+        );
+        let many = lines(1_000, 10_000);
+        assert!(
+            (1_000..=10_000).contains(&many),
+            "{many} lines, not {}",
+            1_000 * one
+        );
+        // A path of more curves than the most keeps a line for each, after its move.
+        assert_eq!(lines(1_000, 500), 1_001);
     }
 
     fn line(length: f64) -> Path {

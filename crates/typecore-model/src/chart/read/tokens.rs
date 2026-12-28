@@ -206,9 +206,19 @@ pub(super) fn manual_layout(layout: Option<&c::Layout>) -> Option<ManualLayout> 
     })
 }
 
+/// The most characters of a cell's number format, as Excel holds it. A format is read again for
+/// every value it draws, so a longer one is taken as none, which draws the plain number.
+const FORMAT_CHARACTERS: usize = 255;
+
+/// `code` where it is one a cell can hold.
+pub(crate) fn cell_format(code: Option<&str>) -> Option<String> {
+    code.filter(|code| code.chars().nth(FORMAT_CHARACTERS).is_none())
+        .map(str::to_owned)
+}
+
 pub(super) fn number_format(n: &c::NumFmt) -> NumberFormat {
     NumberFormat {
-        format_code: n.format_code.clone().unwrap_or_default(),
+        format_code: cell_format(n.format_code.as_deref()).unwrap_or_default(),
         source_linked: n.source_linked,
     }
 }

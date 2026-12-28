@@ -16,7 +16,6 @@ use crate::boxes::edit::{Glue, Record, Walk};
 use crate::effects;
 use crate::error::RenderError;
 use crate::fill::Notes;
-use crate::geometry::Geometry;
 use crate::renderer::{Part, Place, Renderer};
 use crate::shape::{BodyInput, body};
 use crate::spec::FillSpec;
@@ -38,6 +37,7 @@ pub fn draw<'a>(
     };
     let frame = Frame::of(xfrm.value);
     let applied = inheritance.shape(connector)?;
+    let geometry = r.geometry(key, applied.geometry.as_ref().map(|g| g.value));
     let paints = r.paints(part);
     let outline = paints.outline(&applied.line)?;
     let mut effects = effects::ElementEffects::read(
@@ -46,7 +46,6 @@ pub fn draw<'a>(
         r.group_effects_on(place, false),
     )?;
     effects.gathered = r.gathers();
-    let geometry = Geometry::of(applied.geometry.as_ref().map(|g| g.value));
     r.record_element(
         Record {
             key,

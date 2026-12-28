@@ -10,9 +10,10 @@
 use std::sync::Arc;
 
 use typecore_draw::{ImageData, ImageFormat, SvgOrigin};
-use typecore_emf::{detect_metafile_kind, extract_raster, to_svg};
+use typecore_emf::{detect_metafile_kind, extract_raster, to_svg_within};
 use typecore_image::{tiff_header, webp_header};
 
+use crate::page_work::PageWork;
 use crate::svg_picture::{as_powerpoint_draws, svg_size};
 
 /// The resolution PowerPoint 16.113.4 lays a picture at when its file states
@@ -116,10 +117,15 @@ impl PictureData {
     /// An EMF or WMF picture: the SVG its records play to, which draws the
     /// whole picture; failing that, the bitmap a bitmap-wrapping metafile
     /// carries (`typecore-emf`). `None` for bytes that are no metafile,
-    /// or one neither plays nor holds a bitmap.
-    pub fn metafile(bytes: &[u8]) -> Option<Self> {
+    /// or one neither plays nor holds a bitmap. The bytes its records draw
+    /// are taken from `work`, and one that draws more than is left does not
+    /// play.
+    pub fn metafile(bytes: &[u8], work: &mut PageWork) -> Option<Self> {
         detect_metafile_kind(bytes)?;
-        if let Some(played) = to_svg(bytes)
+        let mut left = work.left();
+        let svg = to_svg_within(bytes, &mut left);
+        work.take(work.left() - left);
+        if let Some(played) = svg
             .ok()
             .and_then(|svg| Self::svg(&svg, SvgOrigin::Metafile))
         {

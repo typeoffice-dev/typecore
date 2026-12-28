@@ -2,6 +2,7 @@
 //! the same scene (SlideGlance 1's `three_d/tests.rs`, its assertions on
 //! SVG text turned into assertions on items).
 
+mod budget;
 mod extrusion;
 mod line;
 mod slide;
@@ -15,6 +16,8 @@ use typecore_model::schema::a;
 use super::camera::Placing;
 use super::spec::{BevelSpec, Rotation, SceneSpec, ShapeSpec};
 use super::*;
+use crate::fill::Notes;
+use crate::page_work::PageWork;
 use crate::spec::FillSpec;
 
 /// 1 pt in px.
@@ -78,13 +81,34 @@ fn draw_over(
 fn draw_lined(
     scene: &SceneSpec,
     shape: Option<&ShapeSpec>,
+    paint: (&FillSpec, Option<Line>),
+    path: &Path,
+    size: (f64, f64),
+) -> Scene {
+    scene_within(
+        scene,
+        &shape.cloned().unwrap_or_default(),
+        paint,
+        path,
+        size,
+        &mut PageWork::new(PAGE_PLANES),
+        &mut Notes::new(),
+    )
+}
+
+/// The scene of a solid that takes its planes from `work`.
+fn scene_within(
+    scene: &SceneSpec,
+    shape: &ShapeSpec,
     (fill, line): (&FillSpec, Option<Line>),
     path: &Path,
     (w, h): (f64, f64),
+    work: &mut PageWork,
+    notes: &mut Notes,
 ) -> Scene {
     let three_d = ThreeD {
         scene: scene.clone(),
-        shape: shape.cloned().unwrap_or_default(),
+        shape: shape.clone(),
         placing: Placing::default(),
     };
     let clip = Clip {
@@ -103,6 +127,7 @@ fn draw_lined(
             width: w,
             height: h,
         },
+        &mut Solids { work, notes },
     )
     .expect("a scene")
 }

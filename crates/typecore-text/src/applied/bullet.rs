@@ -8,6 +8,18 @@ use typecore_model::schema::a;
 
 use super::{TextError, TextSources};
 
+/// The greatest number a list starts at (`ST_TextBulletStartAtNum`). A Roman numeral has a letter
+/// for every thousand of its number.
+const MOST_START: u32 = 32_767;
+
+/// The most characters of a bullet that are read: one stated in a list style is laid out again
+/// for every paragraph that inherits it. PowerPoint 16.114 draws a bullet of forty characters
+/// whole (measured), and the text after it.
+const MOST_CHARACTERS: usize = 256;
+
+/// The bullet PowerPoint 16.114 draws where the file states one of no character (measured).
+const NO_CHARACTER: &str = "\u{2981}";
+
 pub(super) fn bullet<'a>(
     sources: &dyn TextSources<'a>,
     b: &Applied<'a, &'a a::TextParagraphPropertiesChoice4Choice>,
@@ -15,14 +27,17 @@ pub(super) fn bullet<'a>(
     Ok(match b.value {
         a::TextParagraphPropertiesChoice4Choice::BuNone(_) => BulletType::None,
         a::TextParagraphPropertiesChoice4Choice::BuChar(c) => BulletType::Char {
-            char: c.char.clone().unwrap_or_else(|| "\u{2022}".to_owned()),
+            char: characters(c.char.as_deref()),
         },
         a::TextParagraphPropertiesChoice4Choice::BuAutoNum(n) => BulletType::AutoNum {
             scheme: n
                 .type_
                 .as_ref()
                 .map_or(AutoNumScheme::ArabicPeriod, auto_num),
-            start_at: n.start_at.and_then(|s| u32::try_from(s).ok()).unwrap_or(1),
+            start_at: n
+                .start_at
+                .and_then(|s| u32::try_from(s).ok())
+                .map_or(1, |s| s.min(MOST_START)),
         },
         a::TextParagraphPropertiesChoice4Choice::BuBlip(blip) => {
             let id = blip
@@ -37,11 +52,20 @@ pub(super) fn bullet<'a>(
                 path: path.to_owned(),
             })?;
             BulletType::Picture {
-                bytes: bytes.to_vec(),
+                bytes,
                 mime: image_mime(path).to_owned(),
             }
         }
     })
+}
+
+/// The characters a bullet stated as `char` draws.
+fn characters(char: Option<&str>) -> String {
+    match char {
+        None => "\u{2022}".to_owned(),
+        Some("") => NO_CHARACTER.to_owned(),
+        Some(text) => text.chars().take(MOST_CHARACTERS).collect(),
+    }
 }
 
 fn asset_path<'a>(rels: &'a [Relationship], id: &str) -> Result<&'a str, TextError> {
@@ -116,5 +140,20 @@ fn auto_num(s: &a::TextAutonumberScheme) -> AutoNumScheme {
         S::HindiNumPeriod => AutoNumScheme::HindiNumPeriod,
         S::HindiNumParenR => AutoNumScheme::HindiNumParenR,
         S::HindiAlpha1Period => AutoNumScheme::HindiAlpha1Period,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MOST_CHARACTERS, characters};
+
+    #[test]
+    fn a_bullet_draws_every_character_it_states_up_to_the_most() {
+        assert_eq!(characters(Some("가나")), "가나");
+        assert_eq!(characters(Some(&"Ab".repeat(20))), "Ab".repeat(20));
+        let long = "가".repeat(1 << 20);
+        assert_eq!(characters(Some(&long)), "가".repeat(MOST_CHARACTERS));
+        assert_eq!(characters(Some("")), "\u{2981}");
+        assert_eq!(characters(None), "\u{2022}");
     }
 }

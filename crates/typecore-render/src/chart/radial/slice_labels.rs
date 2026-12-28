@@ -5,9 +5,7 @@ use typecore_model::chart::ChartSeries;
 
 use crate::chart::common::colors::pie_slice_color;
 use crate::chart::common::drawn_label::LaidLabel;
-use crate::chart::common::labels::{
-    PointFacts, PointLabel, resolve_point_label, resolve_series_data_labels,
-};
+use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
 use crate::chart::context::Chart;
 use crate::chart::label_place::{Host, LabelBox, spread};
 use crate::chart::scale::Rect;
@@ -38,39 +36,40 @@ pub(crate) fn slice_labels<'e>(
     frame: (f64, f64),
 ) -> Result<Vec<(usize, Vec<Item>)>, RenderError> {
     let settings = resolve_series_data_labels(chart, series);
-    let labels: Vec<Option<(PointLabel<'_>, String)>> = slices
-        .iter()
-        .map(|slice| {
-            let label = resolve_point_label(settings.as_ref(), series, slice.index as u32)?;
-            let text = label.text(&PointFacts {
-                value: slice.value,
-                category: chart.categories.get(slice.index).map(String::as_str),
-                series_name: series.name.as_deref(),
-                percent: Some(slice.value / total),
-                bubble_size: None,
-                x: None,
-            })?;
-            Some((label, text))
-        })
-        .collect();
+    let count = slices.len();
     let mut laid = Vec::new();
-    for (slice, label) in slices.into_iter().zip(&labels) {
-        let Some((label, text)) = label else {
+    for slice in slices {
+        // Each is laid out as it is composed, so no more are held than the page has characters for.
+        let Some(label) = chart.point_label_of(settings.as_ref(), series, slice.index as u32)
+        else {
+            continue;
+        };
+        let text = label.text(&PointFacts {
+            value: slice.value,
+            category: chart.categories.get(slice.index).map(String::as_str),
+            series_name: series.name.as_deref(),
+            percent: Some(slice.value / total),
+            bubble_size: None,
+            x: None,
+        });
+        let Some(text) = text else {
             continue;
         };
         let mark = (slice.host, pie_slice_color(slice.index, chart));
-        laid.push((slice.index, LaidLabel::of(chart, label, text, mark, frame)?));
+        if let Some(label) = LaidLabel::of(chart, label, &text, mark, frame)? {
+            laid.push((slice.index, label));
+        }
     }
-    if laid.len() == labels.len() {
+    if laid.len() == count {
         keep_apart(&mut laid, taken, frame);
     }
-    laid.iter()
-        .map(|(index, label)| Ok((*index, label.draw(chart)?)))
+    laid.into_iter()
+        .map(|(index, label)| Ok((index, label.draw(chart)?)))
         .collect()
 }
 
 /// Takes labels outside their slices to the end of a leader line where they would lie over others.
-fn keep_apart(laid: &mut [(usize, LaidLabel<'_, '_>)], taken: Taken, frame: (f64, f64)) {
+fn keep_apart(laid: &mut [(usize, LaidLabel<'_>)], taken: Taken, frame: (f64, f64)) {
     let mut outside = Vec::new();
     let mut free = Vec::new();
     let mut boxes: Vec<LabelBox> = taken

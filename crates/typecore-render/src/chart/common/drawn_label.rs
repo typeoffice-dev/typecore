@@ -4,7 +4,7 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Affine, Group, Item, Path, PathBuilder};
 use typecore_model::chart::stated_turn;
-use typecore_text::chart::{ChartText, TextLook};
+use typecore_text::chart::ChartText;
 use typecore_text::drawn::label::Anchor;
 
 use super::label_key::LabelKey;
@@ -66,11 +66,11 @@ fn wrap_label_line(line: &str, limit: f64, measure: &dyn Fn(&str) -> f64) -> Vec
 }
 
 /// A point's label laid out: what it draws and where it stands.
-pub(crate) struct LaidLabel<'l, 'e> {
-    label: &'l PointLabel<'e>,
+pub(crate) struct LaidLabel<'e> {
+    label: PointLabel<'e>,
     host: Host,
-    look: TextLook,
-    lines: Vec<String>,
+    /// Its lines, whose characters the page has given.
+    text: ChartText,
     text_width: f64,
     key: Option<LabelKey>,
     geom: LabelGeom,
@@ -83,16 +83,16 @@ pub(crate) struct LaidLabel<'l, 'e> {
     line: Option<LeaderWay>,
 }
 
-impl<'l, 'e> LaidLabel<'l, 'e> {
+impl<'e> LaidLabel<'e> {
     /// `text` as the label of a point at `host`, where its `c:dLblPos` puts it ([`place`]), honouring the
-    /// `c:layout` that moved it.
+    /// `c:layout` that moved it; `None` where the page has no characters left for it.
     pub(crate) fn of(
         chart: &Chart<'_, '_>,
-        label: &'l PointLabel<'e>,
+        label: PointLabel<'e>,
         text: &str,
         (host, key_color): (Host, ResolvedColor),
         chart_size: (f64, f64),
-    ) -> Result<Self, RenderError> {
+    ) -> Result<Option<Self>, RenderError> {
         let body = label.labels.text_properties;
         let mut look = chart.body_look(body)?;
         look.face = Some(chart.body_face(body));
@@ -107,6 +107,15 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
             .split('\n')
             .flat_map(|raw| wrap_label_line(raw, limit, &measure))
             .collect();
+        let text = ChartText {
+            lines: lines
+                .iter()
+                .map(|line| vec![look.run(line.as_str())])
+                .collect(),
+        };
+        if !chart.env.takes_words(&text) {
+            return Ok(None);
+        }
         let text_width = lines.iter().map(|line| measure(line)).fold(0.0, f64::max);
         let key = (label.labels.show_legend_key == Some(true))
             .then(|| LabelKey::of(look.size_pt, key_color));
@@ -148,11 +157,10 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
             keep(at.centre.1 + placed.y - at.y, box_h / 2.0, chart_size.1),
         );
         stand(&mut at, middle);
-        Ok(Self {
+        Ok(Some(Self {
             label,
             host,
-            look,
-            lines,
+            text,
             text_width,
             key,
             geom,
@@ -160,7 +168,7 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
             at,
             moved,
             line: None,
-        })
+        }))
     }
 
     /// The box the label takes among the labels of a pie.
@@ -234,7 +242,7 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
         // The box of a label with a fill or an outline is its text's line box grown 4 px
         // each side and 2.65 over and 1.35 under, turned with the text.
         let (geom, centre) = (&self.geom, self.at.centre);
-        let rows = self.lines.len() as f64;
+        let rows = self.text.lines.len() as f64;
         let rect = Rect {
             x: centre.0 - (geom.width + 2.0 * LABEL_BOX_PAD_X) / 2.0,
             y: centre.1 - geom.pitch() * rows / 2.0 - LABEL_BOX_PAD_TOP,
@@ -258,7 +266,7 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
     }
 
     /// What the label draws: its leader line, its box, its key and its lines.
-    pub(crate) fn draw(&self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
+    pub(crate) fn draw(self, chart: &Chart<'_, '_>) -> Result<Vec<Item>, RenderError> {
         let mut out = self.leader_line(chart)?;
         out.extend(self.boxed(chart)?);
         let (at, turn) = (&self.at, self.turn());
@@ -272,12 +280,12 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
                 None => out.extend(words),
             }
             let text_left = key.text_left(left);
-            if self.lines.len() > 1 {
+            if self.text.lines.len() > 1 {
                 (Anchor::Middle, text_left + self.text_width / 2.0)
             } else {
                 (Anchor::Start, text_left)
             }
-        } else if self.lines.len() > 1 {
+        } else if self.text.lines.len() > 1 {
             let middle = match at.anchor {
                 Anchor::Start => at.x + self.geom.width / 2.0,
                 Anchor::End => at.x - self.geom.width / 2.0,
@@ -287,15 +295,14 @@ impl<'l, 'e> LaidLabel<'l, 'e> {
         } else {
             (at.anchor, at.x)
         };
-        for (i, line) in self.lines.iter().enumerate() {
-            if line.is_empty() {
+        let (top, pitch) = (at.y, self.geom.pitch());
+        for (i, line) in self.text.lines.into_iter().enumerate() {
+            if line.iter().all(|run| run.run.text.is_empty()) {
                 continue;
             }
-            let text = ChartText {
-                lines: vec![vec![self.look.run(line.as_str())]],
-            };
-            let baseline = at.y + i as f64 * self.geom.pitch();
-            out.extend(chart.text(&text, (x, baseline), anchor, turn)?);
+            let text = ChartText { lines: vec![line] };
+            let baseline = top + i as f64 * pitch;
+            out.extend(chart.env.taken_text(&text, (x, baseline), anchor, turn)?);
         }
         Ok(out)
     }
@@ -327,10 +334,13 @@ fn strokes([from, elbow, end]: LeaderWay) -> Result<Path, RenderError> {
 /// One point's label at `host`, where its `c:dLblPos` and its `c:layout` put it, with its leader line.
 pub(crate) fn point_label(
     chart: &Chart<'_, '_>,
-    label: &PointLabel<'_>,
+    label: PointLabel<'_>,
     text: &str,
     mark: (Host, ResolvedColor),
     chart_size: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    LaidLabel::of(chart, label, text, mark, chart_size)?.draw(chart)
+    match LaidLabel::of(chart, label, text, mark, chart_size)? {
+        Some(laid) => laid.draw(chart),
+        None => Ok(Vec::new()),
+    }
 }

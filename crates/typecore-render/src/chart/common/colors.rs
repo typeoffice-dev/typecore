@@ -1,6 +1,7 @@
 //! The colours a chart's points, slices and lines take, and what a series' own `c:spPr`
 //! states of its line, fill and effects.
 
+use std::borrow::Cow;
 use std::f64::consts::PI;
 
 use typecore_color::{ResolvedColor, Rgb, styled_chart_color};
@@ -12,6 +13,7 @@ use super::axis::theme_line_pt;
 use super::pt_px;
 use crate::chart::context::Chart;
 use crate::chart::paint::{line_or, plain_line};
+use crate::chart::text::LABEL_CHARACTERS;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
 use crate::spec::{FillSpec, PictureSpec};
@@ -168,7 +170,7 @@ impl Chart<'_, '_> {
         series: &ChartSeries<'_>,
         index: u32,
     ) -> Result<Option<OutlineSpec>, RenderError> {
-        let own = series.data_points.iter().find(|p| p.idx == index);
+        let own = series.data_point(index);
         if let Some(own) = own.and_then(|p| p.look.line)
             && let Some(outline) = self.env.drawn_outline(Some(own))?
         {
@@ -268,12 +270,7 @@ pub(crate) fn point_color(
     series: &ChartSeries<'_>,
     idx: u32,
 ) -> ResolvedColor {
-    if let Some(color) = series
-        .data_points
-        .iter()
-        .find(|dp| dp.idx == idx)
-        .and_then(|dp| dp.color)
-    {
+    if let Some(color) = series.data_point(idx).and_then(|dp| dp.color) {
         return color;
     }
     if varies_by_point(chart, series) {
@@ -285,9 +282,7 @@ pub(crate) fn point_color(
 /// The explosion of one slice: its point's own, else the series'.
 pub(crate) fn point_explosion(series: &ChartSeries<'_>, idx: u32) -> f64 {
     series
-        .data_points
-        .iter()
-        .find(|dp| dp.idx == idx)
+        .data_point(idx)
         .and_then(|dp| dp.explosion)
         .or(series.explosion)
         .unwrap_or(0.0)
@@ -299,12 +294,7 @@ pub(crate) fn pie_slice_color(index: usize, chart: &ChartData<'_>) -> ResolvedCo
     let Some(series) = chart.series.first() else {
         return automatic_color(chart, index, chart.categories.len());
     };
-    if let Some(color) = series
-        .data_points
-        .iter()
-        .find(|dp| dp.idx as usize == index)
-        .and_then(|dp| dp.color)
-    {
+    if let Some(color) = series.data_point(index as u32).and_then(|dp| dp.color) {
         return color;
     }
     // A slice takes its own colour under the same rule as a bar: off with
@@ -366,25 +356,41 @@ pub(crate) fn text_body_text(body: &a::TextBody) -> String {
 }
 
 /// [`text_body_text`] with each field's text given by `fill` where it gives one, else the
-/// text the field stores.
+/// text the field stores; up to [`LABEL_CHARACTERS`], a run and a field each counted as one.
 pub(crate) fn text_body_text_with(
     body: &a::TextBody,
     fill: impl Fn(&a::TextField) -> Option<String>,
 ) -> String {
-    let mut parts: Vec<String> = Vec::new();
+    let mut text = String::new();
+    let mut left = LABEL_CHARACTERS;
     for p in &body.p {
-        let line: String = p
-            .choice
-            .iter()
-            .filter_map(|c| match c {
-                a::TextParagraphChoiceChoice::R(r) => r.t.clone(),
-                a::TextParagraphChoiceChoice::Fld(f) => fill(f).or_else(|| f.t.clone()),
+        let mut begun = false;
+        for choice in &p.choice {
+            let part = match choice {
+                a::TextParagraphChoiceChoice::R(r) => r.t.as_deref().map(Cow::Borrowed),
+                a::TextParagraphChoiceChoice::Fld(f) => fill(f)
+                    .map(Cow::Owned)
+                    .or_else(|| f.t.as_deref().map(Cow::Borrowed)),
                 _ => None,
-            })
-            .collect();
-        if !line.is_empty() {
-            parts.push(line);
+            };
+            if left == 0 {
+                return text;
+            }
+            left -= 1;
+            let Some(part) = part.filter(|part| !part.is_empty()) else {
+                continue;
+            };
+            if !begun && !text.is_empty() {
+                text.push(' ');
+            }
+            begun = true;
+            let end = part.char_indices().nth(left).map(|(end, _)| end);
+            text.push_str(&part[..end.unwrap_or(part.len())]);
+            left = match end {
+                Some(_) => 0,
+                None => left - part.chars().count(),
+            };
         }
     }
-    parts.join(" ")
+    text
 }

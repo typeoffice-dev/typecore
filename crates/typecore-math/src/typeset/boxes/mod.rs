@@ -34,10 +34,12 @@
 //! or offset is the room PowerPoint takes.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use roxmltree::{Document, Node};
 
-use super::{Drawable, MathFace, Typeset, TypesetOptions, style, typeset_mathml_with};
+use super::pieces::Pieces;
+use super::{Drawable, MathFace, Typeset, style};
 use crate::MathError;
 
 /// The class the OMML converter puts on the script element of an n-ary
@@ -58,28 +60,21 @@ const CLASS: &str = "omml-reported-box";
 /// # Errors
 ///
 /// The errors of typesetting a construct on its own.
-pub(super) fn prepare(
-    mathml: &str,
-    options: TypesetOptions,
-    face: &MathFace,
-) -> Result<String, MathError> {
+pub(super) fn prepare(mathml: &str, pieces: &Pieces) -> Result<String, MathError> {
+    let face = pieces.face;
     let Ok(doc) = Document::parse(mathml) else {
         return Ok(mathml.to_string());
     };
     let root = doc.root_element();
-    let size = options.font_size_pt;
+    let size = pieces.options.font_size_pt;
     let (script_space_em, radical_ascender_em) = face.script_space_and_radical_ascender_em();
     let em = |pt: f64| super::coord(pt / size);
     // A construct typeset on its own, in the style it has here.
-    let alone = |markup: &str, display: bool| -> Result<Typeset, MathError> {
-        typeset_mathml_with(
-            &format!(
-                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{}\"><mrow class=\"{CLASS}\">{markup}</mrow></math>",
-                if display { "block" } else { "inline" }
-            ),
-            options,
-            face,
-        )
+    let alone = |markup: &str, display: bool| -> Result<Rc<Typeset>, MathError> {
+        pieces.set(format!(
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{}\"><mrow class=\"{CLASS}\">{markup}</mrow></math>",
+            if display { "block" } else { "inline" }
+        ))
     };
 
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();

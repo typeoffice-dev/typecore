@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::ops::Deref;
+use std::rc::Rc;
 
 use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, DisplayList, Group, Item, NodeKey};
@@ -22,10 +23,12 @@ use super::dates::{DateStep, DateTicks};
 use super::style::StyleLook;
 use crate::element_style::TextAt;
 use crate::error::RenderError;
+use crate::page_pictures::PagePictures;
+use crate::page_work::PageWork;
 use crate::renderer::{ChartPart, GraphicPartBox, chart_point_key};
 use crate::resources::DrawingFiles;
 use crate::spec::Paints;
-use crate::text::{Faces, Painter, RunFills};
+use crate::text::{Faces, Painter, RunFills, TEXT_PAST_PAGE, of_runs};
 use crate::ui_language::UiLanguage;
 
 /// Why a chart's text is not drawn when no fonts were given.
@@ -40,6 +43,12 @@ pub(crate) struct Sink<'e> {
     /// How many more copies of pictures the chart's bars may repeat
     /// ([`crate::chart::picture::MAX_CHART_COPIES`]).
     pub copies_left: usize,
+    /// The planes left for the page's solids, which its bubbles take theirs from.
+    pub solids: &'e mut PageWork,
+    /// The characters left for the page's text, which the chart's takes theirs from.
+    pub words: &'e mut PageWork,
+    /// The points left for the page's charts, which the slots of a date axis are taken from.
+    pub points: &'e mut PageWork,
     /// The groups drawn apart for a chart build so far ([`Env::marks`]).
     pub parts: Vec<GraphicPartBox>,
 }
@@ -56,6 +65,8 @@ pub(crate) struct Env<'e> {
     pub resources: &'e dyn DrawingFiles,
     /// The files the document's pictures link ([`crate::renderer::Renderer::linked`]).
     pub linked: Option<&'e dyn LinkedSource>,
+    /// The picture files the page has read.
+    pub pictures: Rc<PagePictures>,
     /// The chart part's relationships, which its pictures are found through.
     pub rels: &'e [Relationship],
     /// The page's theme, which the chart's theme fonts and colours come from.
@@ -88,6 +99,7 @@ impl<'e> Env<'e> {
             rels: self.rels,
             resources: self.resources,
             linked: self.linked,
+            pictures: &self.pictures,
         }
     }
 
@@ -216,10 +228,46 @@ impl<'d, 'e> Chart<'d, 'e> {
 }
 
 impl Env<'_> {
+    /// Whether the page has no characters left for another label (noted once), which is then
+    /// neither composed nor measured.
+    pub(crate) fn words_spent(&self) -> bool {
+        let spent = self.sink.borrow().words.left() == 0;
+        if spent {
+            self.note(TEXT_PAST_PAGE);
+        }
+        spent
+    }
+
+    /// Takes the characters of `text` from the page's: whether they were left. A text past
+    /// them is left out whole (noted once).
+    pub(crate) fn takes_words(&self, text: &ChartText) -> bool {
+        let runs = text.lines.iter().flatten();
+        let units = of_runs(runs.map(|run| run.run.text.as_str()));
+        let held = self.sink.borrow_mut().words.take(units);
+        if !held {
+            self.note(TEXT_PAST_PAGE);
+        }
+        held
+    }
+
     /// `text`'s lines placed with the first baseline at `(x, baseline)`, each line
     /// anchored at `x`, turned by `turn` degrees about `(cx, cy)` where given; nothing
-    /// when no fonts were given (noted once).
+    /// when no fonts were given or the page has no characters left for it (noted once).
     pub(crate) fn text(
+        &self,
+        text: &ChartText,
+        at: (f64, f64),
+        anchor: Anchor,
+        turn: Option<(f64, f64, f64)>,
+    ) -> Result<Vec<Item>, RenderError> {
+        if !self.takes_words(text) {
+            return Ok(Vec::new());
+        }
+        self.taken_text(text, at, anchor, turn)
+    }
+
+    /// [`Self::text`] of a text whose characters were taken ([`Self::takes_words`]).
+    pub(crate) fn taken_text(
         &self,
         text: &ChartText,
         (x, baseline): (f64, f64),

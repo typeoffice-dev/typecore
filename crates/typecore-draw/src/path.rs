@@ -130,6 +130,10 @@ impl Path {
 #[derive(Clone, Debug, Default)]
 pub struct PathBuilder {
     els: Vec<PathEl>,
+    /// Where the last subpath started.
+    start: Option<Point>,
+    /// Where the pen is ([`Self::pen`]).
+    pen: Option<Point>,
 }
 
 impl PathBuilder {
@@ -141,52 +145,43 @@ impl PathBuilder {
 
     /// Start a subpath at `x`, `y`.
     pub fn move_to(&mut self, x: f64, y: f64) -> &mut Self {
-        self.els.push(PathEl::MoveTo(Point::new(x, y)));
-        self
+        let to = Point::new(x, y);
+        self.start = Some(to);
+        self.add(PathEl::MoveTo(to), Some(to))
     }
 
     /// A line to `x`, `y`.
     pub fn line_to(&mut self, x: f64, y: f64) -> &mut Self {
-        self.els.push(PathEl::LineTo(Point::new(x, y)));
-        self
+        let to = Point::new(x, y);
+        self.add(PathEl::LineTo(to), Some(to))
     }
 
     /// A quadratic curve through `c` to `end`.
     pub fn quad_to(&mut self, c: Point, end: Point) -> &mut Self {
-        self.els.push(PathEl::QuadTo(c, end));
-        self
+        self.add(PathEl::QuadTo(c, end), Some(end))
     }
 
     /// A cubic curve through `c1` and `c2` to `end`.
     pub fn cubic_to(&mut self, c1: Point, c2: Point, end: Point) -> &mut Self {
-        self.els.push(PathEl::CubicTo(c1, c2, end));
+        self.add(PathEl::CubicTo(c1, c2, end), Some(end))
+    }
+
+    /// Close the current subpath.
+    pub fn close(&mut self) -> &mut Self {
+        self.add(PathEl::Close, self.start)
+    }
+
+    /// One element more, which leaves the pen at `pen`.
+    fn add(&mut self, el: PathEl, pen: Option<Point>) -> &mut Self {
+        self.els.push(el);
+        self.pen = pen;
         self
     }
 
     /// Where the pen is: the last element's end point, or the start of
     /// the subpath a close returned to; `None` before the first element.
     pub(crate) fn pen(&self) -> Option<Point> {
-        let mut start = None;
-        let mut pen = None;
-        for el in &self.els {
-            match *el {
-                PathEl::MoveTo(p) => {
-                    start = Some(p);
-                    pen = Some(p);
-                }
-                PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CubicTo(_, _, p) => {
-                    pen = Some(p);
-                }
-                PathEl::Close => pen = start,
-            }
-        }
-        pen
-    }
-
-    /// Close the current subpath.
-    pub fn close(&mut self) -> &mut Self {
-        self.els.push(PathEl::Close);
-        self
+        self.pen
     }
 
     /// The path built.
@@ -202,6 +197,22 @@ impl PathBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pen is where the last element left it, whatever stands before.
+    #[test]
+    fn the_pen_stands_where_the_last_element_ends() {
+        let at = |x: f64, y: f64| Some(Point::new(x, y));
+        let mut b = PathBuilder::new();
+        assert_eq!(b.pen(), None);
+        assert_eq!(b.close().pen(), None);
+        assert_eq!(b.move_to(1.0, 2.0).pen(), at(1.0, 2.0));
+        assert_eq!(b.line_to(3.0, 4.0).pen(), at(3.0, 4.0));
+        let c = Point::new(9.0, 9.0);
+        assert_eq!(b.quad_to(c, Point::new(5.0, 6.0)).pen(), at(5.0, 6.0));
+        assert_eq!(b.cubic_to(c, c, Point::new(7.0, 8.0)).pen(), at(7.0, 8.0));
+        assert_eq!(b.close().pen(), at(1.0, 2.0));
+        assert_eq!(b.move_to(0.0, 0.0).close().pen(), at(0.0, 0.0));
+    }
 
     #[test]
     fn a_path_starts_with_a_move() {

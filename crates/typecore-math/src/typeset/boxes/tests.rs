@@ -1,6 +1,6 @@
 use super::*;
 use crate::typeset::test_sizes::{laid_out_size, level_sizes};
-use crate::typeset::{Drawable, Glyph, MathFontSource, Typeset, typeset_omml_with};
+use crate::typeset::{Drawable, Glyph, MathFontSource, Typeset, TypesetOptions, typeset_omml_with};
 
 const SIZE: f64 = 20.0;
 

@@ -218,7 +218,7 @@ impl Chart<'_, '_> {
         series: &ChartSeries<'_>,
         index: u32,
     ) -> Result<Option<EffectsSpec>, RenderError> {
-        match series.data_points.iter().find(|p| p.idx == index) {
+        match series.data_point(index) {
             Some(p) => self.env.effects(p.look.effects),
             None => Ok(None),
         }

@@ -10,6 +10,7 @@
 //! EMU for a shape.
 
 mod adjust_lists;
+mod amount;
 mod connector;
 mod eval;
 mod formula;
@@ -33,6 +34,7 @@ use typecore_ooxml::Value;
 use crate::schema::a;
 
 pub use adjust_lists::{RefusedAdjusts, StatedPreset, refused_adjust_lists, stated_presets};
+pub use amount::{of_text, stated_parts};
 pub use connector::{
     ConnectorArea, ConnectorFrame, ConnectorRoute, GluedEnd, connector_leaving, connector_route,
     connector_span, nearest_sites, routed_family,
@@ -350,6 +352,16 @@ fn point(pt: Option<&a::AdjPoint2D>) -> (String, String) {
     )
 }
 
+/// The edges `a:rect` states, a guide name or a number each.
+fn text_edges(rect: &a::GeomRect) -> [String; 4] {
+    [
+        token(&rect.l),
+        token(&rect.t),
+        token(&rect.r),
+        token(&rect.b),
+    ]
+}
+
 /// A shape's custom geometry (`a:custGeom`).
 pub fn custom(geometry: &a::CustomGeometry2D) -> Definition {
     let fill = |f: &Option<a::PathFillMode>| match f {
@@ -360,8 +372,15 @@ pub fn custom(geometry: &a::CustomGeometry2D) -> Definition {
         Some(a::PathFillMode::Darken) => PathFill::Darken,
         Some(a::PathFillMode::DarkenLess) => PathFill::DarkenLess,
     };
-    let flat = |pts: &[a::AdjPoint2D]| {
-        pts.iter()
+    // The points `most` a curve has, flattened; one stating another number draws to its last.
+    let flat = |pts: &[a::AdjPoint2D], most: usize| {
+        let from = if pts.len() == most {
+            0
+        } else {
+            pts.len().saturating_sub(1)
+        };
+        pts[from..]
+            .iter()
             .flat_map(|p| {
                 let (x, y) = point(Some(p));
                 [x, y]
@@ -397,10 +416,7 @@ pub fn custom(geometry: &a::CustomGeometry2D) -> Definition {
         av: guide_list(geometry.av_lst.as_deref()),
         gd: guide_list(geometry.gd_lst.as_deref()),
         ah,
-        rect: geometry
-            .rect
-            .as_deref()
-            .map(|r| [token(&r.l), token(&r.t), token(&r.r), token(&r.b)]),
+        rect: geometry.rect.as_deref().map(text_edges),
         cxn: geometry.cxn_lst.as_deref().map_or_else(Vec::new, |l| {
             l.cxn
                 .iter()
@@ -437,8 +453,8 @@ pub fn custom(geometry: &a::CustomGeometry2D) -> Definition {
                                 m.st_ang.clone().unwrap_or_else(|| "0".to_owned()),
                                 m.sw_ang.clone().unwrap_or_else(|| "0".to_owned()),
                             ),
-                            a::Path2DChoiceChoice::QuadBezTo(m) => Cmd::Quad(flat(&m.pt)),
-                            a::Path2DChoiceChoice::CubicBezTo(m) => Cmd::Cubic(flat(&m.pt)),
+                            a::Path2DChoiceChoice::QuadBezTo(m) => Cmd::Quad(flat(&m.pt, 2)),
+                            a::Path2DChoiceChoice::CubicBezTo(m) => Cmd::Cubic(flat(&m.pt, 3)),
                             a::Path2DChoiceChoice::Close(_) => Cmd::Close,
                         })
                         .collect(),

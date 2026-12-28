@@ -74,9 +74,7 @@ pub(crate) fn pie_chart(
     view.right_angle = false;
     let explosion = |index: usize| {
         series
-            .data_points
-            .iter()
-            .find(|p| p.idx as usize == index)
+            .data_point(index as u32)
             .and_then(|p| p.explosion)
             .or(series.explosion)
             .unwrap_or(0.0)

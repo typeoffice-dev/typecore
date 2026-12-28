@@ -6,7 +6,10 @@
 //! equation or a capitalised run (SlideGlance 1's
 //! `text/body/hostile_values_tests.rs`).
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use typecore_draw::Affine;
+use typecore_font::text_measurer::FontStyle;
 use typecore_font::text_model::{
     AutoFit, BodyProperties, HorizontalOverflow, ParagraphProperties, RunProperties, TextBody,
     TextCaps, TextRun, TextVerticalType, VerticalOverflow, WrapMode,
@@ -253,4 +256,67 @@ fn hostile_vertical_runs_draw_and_box_without_panicking() {
         true,
     );
     exercise(&long, (96.0, 720.0, 0.0), &shaping);
+}
+
+/// Every character 10 px, what was asked counted.
+#[derive(Default)]
+struct Counted(AtomicU64);
+
+impl TextMeasurer for Counted {
+    fn measure_text_width(
+        &self,
+        text: &str,
+        _: f64,
+        _: FontStyle,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> f64 {
+        self.0.fetch_add(text.len() as u64, Ordering::Relaxed);
+        10.0 * text.chars().count() as f64
+    }
+
+    fn get_line_height_ratio(&self, _: Option<&str>, _: Option<&str>) -> f64 {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        1.2
+    }
+
+    fn get_ascender_ratio(&self, _: Option<&str>, _: Option<&str>) -> f64 {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        0.9
+    }
+}
+
+/// What a paragraph asks of its faces grows with its runs and lines, never with one times the
+/// other.
+#[test]
+fn what_a_paragraph_measures_grows_with_its_text() {
+    type Edit = fn(&mut BodyProperties);
+    let asked = |edit: Edit, runs: Vec<TextRun>| {
+        let mut body = super::body(vec![paragraph(ParagraphProperties::default(), runs)]);
+        edit(&mut body.body_properties);
+        let counted = Counted::default();
+        draw_in(&body, (400.0, 300.0), &counted);
+        counted.0.load(Ordering::Relaxed)
+    };
+    let pieces: [&[&str]; 5] = [
+        &["\n"],
+        &["word", "\n"],
+        &["word", "\n", "\n"],
+        &["a "],
+        &["a\tb "],
+    ];
+    let plain = |_: &mut BodyProperties| {};
+    let stacked = |bp: &mut BodyProperties| bp.vert = TextVerticalType::WordArtVert;
+    let shrunk = |bp: &mut BodyProperties| bp.auto_fit = AutoFit::NormAutofit;
+    let bodies: [(&str, Edit); 3] = [("plain", plain), ("stacked", stacked), ("shrunk", shrunk)];
+    for (name, edit) in bodies {
+        for piece in pieces {
+            let times = |n: usize| {
+                let runs = (0..n).flat_map(|_| piece.iter().map(|text| run(text, None)));
+                asked(edit, runs.collect())
+            };
+            let (few, many) = (times(100), times(400));
+            assert!(many <= 5 * few, "{name} {piece:?}: {many} against {few}");
+        }
+    }
 }

@@ -29,7 +29,7 @@ pub(super) fn set_names(
     outer: Rect,
     bands: &Bands,
 ) -> Result<Names, RenderError> {
-    let dates = date_steps(chart);
+    let dates = date_steps(chart).filter(|dates| chart.takes_slots(dates.slots));
     let count = dates.as_ref().map_or_else(
         || category_count(chart) + forecast_categories(chart),
         |dates| dates.slots + forecast_categories(chart),

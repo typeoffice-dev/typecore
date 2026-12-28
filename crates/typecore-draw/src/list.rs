@@ -2,6 +2,7 @@
 //! name, and the items, bottom first.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::error::{DrawError, positive};
 use crate::geom::{Affine, Rect};
@@ -104,7 +105,13 @@ impl DisplayList {
     /// The id of `image`, adding it to the image table when the same bytes
     /// are not there yet; `None` past `u32::MAX` images.
     pub fn add_image(&mut self, image: ImageData) -> Option<ImageId> {
-        if let Some(index) = self.images.iter().position(|i| *i == image) {
+        // An image drawn again shares its bytes, which finds it without going through them.
+        let same = |i: &ImageData| {
+            Arc::ptr_eq(&i.bytes, &image.bytes)
+                && (i.format, i.width, i.height) == (image.format, image.width, image.height)
+        };
+        let known = self.images.iter().position(same);
+        if let Some(index) = known.or_else(|| self.images.iter().position(|i| *i == image)) {
             return ImageId::from_index(index);
         }
         let id = ImageId::from_index(self.images.len())?;

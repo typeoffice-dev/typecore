@@ -29,7 +29,8 @@ use std::ops::Range;
 
 use roxmltree::{Document, Node};
 
-use super::{Drawable, MathFace, TypesetOptions, typeset_mathml_with};
+use super::pieces::Pieces;
+use super::{Drawable, MathFace};
 use crate::MathError;
 
 /// The class token the OMML converter puts on the `<mrow>` of an `m:d`.
@@ -53,17 +54,13 @@ pub(crate) const SHORTFALL_EM: f64 = 0.25;
 /// # Errors
 ///
 /// The errors of typesetting a delimiter's content.
-pub(super) fn prepare(
-    mathml: &str,
-    options: TypesetOptions,
-    face: &MathFace,
-) -> Result<String, MathError> {
+pub(super) fn prepare(mathml: &str, pieces: &Pieces) -> Result<String, MathError> {
     let Ok(doc) = Document::parse(mathml) else {
         return Ok(mathml.to_string());
     };
     let root = doc.root_element();
     let display = root.attribute("display").unwrap_or("inline");
-    let size = options.font_size_pt;
+    let size = pieces.options.font_size_pt;
     let em = |pt: f64| format!("{}em", super::coord(pt / size));
 
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
@@ -83,14 +80,10 @@ pub(super) fn prepare(
             continue;
         }
         let content = &mathml[open.range().end..close.range().start];
-        let set = typeset_mathml_with(
-            &format!(
-                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{display}\">{content}</math>"
-            ),
-            options,
-            face,
-        )?;
-        let Some((top, bottom)) = ink(&set.drawables, face) else {
+        let set = pieces.set(format!(
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{display}\">{content}</math>"
+        ))?;
+        let Some((top, bottom)) = ink(&set.drawables, pieces.face) else {
             continue;
         };
         let height = bottom - top;

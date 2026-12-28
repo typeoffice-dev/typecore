@@ -111,7 +111,8 @@ fn labels_beside_a_deleted_one_are_not_kept_apart() {
                             ..ChartDataLabels::default()
                         },
                         ..ChartDataLabel::default()
-                    }];
+                    }]
+                    .into();
                 }
                 pairs(&drawn(&data).0)
             })

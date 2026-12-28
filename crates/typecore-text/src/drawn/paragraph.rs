@@ -3,6 +3,9 @@
 //! hung beside its first line (the paragraph half of SlideGlance 1's
 //! `render_text_body_as_path`).
 
+use std::cell::OnceCell;
+use std::collections::HashMap;
+
 use typecore_font::text_measurer::FaceLine;
 use typecore_font::text_model::{Paragraph, ParagraphAlignment, RunProperties, TextRun};
 
@@ -75,6 +78,17 @@ pub(super) struct ParagraphPass<'a> {
     /// The face line the paragraph's lines are stepped by, where the body sets its lines
     /// by their faces' own lines ([`on_face_line`]).
     pub(super) face: Option<FaceLine>,
+    /// What every line with nothing on it takes ([`Self::blank`]).
+    blank: OnceCell<BlankSize>,
+}
+
+/// The size of a line with nothing on it, which is its paragraph's.
+#[derive(Clone, Copy)]
+struct BlankSize {
+    /// The size its paragraph is drawn at, in pt.
+    size_pt: f64,
+    /// The natural height of the paragraph's tallest run, in pt.
+    natural: f64,
 }
 
 impl<'a> ParagraphPass<'a> {
@@ -136,7 +150,29 @@ impl<'a> ParagraphPass<'a> {
                 ctx.request.body.body_properties.face_lines,
                 ctx.measurer,
             ),
+            blank: OnceCell::new(),
         }
+    }
+
+    /// The size of the paragraph's lines with nothing on them, read from its runs once.
+    fn blank(&self) -> BlankSize {
+        *self.blank.get_or_init(|| {
+            let layout = &self.ctx.layout;
+            let natural = compute_line_natural_height(
+                &self.para.runs,
+                layout.default_font_size,
+                layout.font_scale,
+                self.ctx.measurer,
+            );
+            BlankSize {
+                size_pt: self.ctx.paragraph_size_pt(self.para),
+                natural: if natural > 0.0 {
+                    natural
+                } else {
+                    layout.default_natural_height_pt
+                },
+            }
+        })
     }
 
     pub(super) fn sizing(&self) -> Sizing {
@@ -378,7 +414,7 @@ impl<'a> ParagraphPass<'a> {
             .flat_map(|(run, r)| r.text.chars().map(move |c| (c, run)))
             .collect();
         // Each white space character's advance in each run, measured once.
-        let mut measured: Vec<((char, usize), f64)> = Vec::new();
+        let mut measured: HashMap<(char, usize), f64> = HashMap::new();
         let mut at = 0;
         for (line, list) in wrapped.iter().zip(out.iter_mut()) {
             for segment in &line.segments {
@@ -395,12 +431,12 @@ impl<'a> ParagraphPass<'a> {
             {
                 let advance = if c == '\t' {
                     0.0
-                } else if let Some((_, w)) = measured.iter().find(|(key, _)| *key == (c, run)) {
+                } else if let Some(w) = measured.get(&(c, run)) {
                     *w
                 } else {
                     let props = &self.para.runs[run].properties;
                     let w = text_width(self.ctx.measurer, self.sizing(), &c.to_string(), props);
-                    measured.push(((c, run), w));
+                    measured.insert((c, run), w);
                     w
                 };
                 list.push(advance);
@@ -513,8 +549,6 @@ impl<'a> ParagraphPass<'a> {
         }
     }
 
-    /// A wrapped line with nothing on it: its paragraph's height, or a
-    /// stacked box's empty cell.
     /// What each stacked line of `wrapped` is to its word ([`stacked_words`]),
     /// each line's cell read at its own size.
     fn stacked_words_of(&self, wrapped: &[WrappedLine]) -> Vec<StackedWord> {
@@ -540,21 +574,12 @@ impl<'a> ParagraphPass<'a> {
         stacked_words(&lines)
     }
 
+    /// A wrapped line with nothing on it: its paragraph's height, or a
+    /// stacked box's empty cell.
     fn blank_line(&self, flow: &mut Flow, line_index: usize, gap: f64) {
         let ctx = self.ctx;
         let layout = &ctx.layout;
-        let size_pt = ctx.paragraph_size_pt(self.para);
-        let natural = compute_line_natural_height(
-            &self.para.runs,
-            layout.default_font_size,
-            layout.font_scale,
-            ctx.measurer,
-        );
-        let natural = if natural > 0.0 {
-            natural
-        } else {
-            layout.default_natural_height_pt
-        };
+        let BlankSize { size_pt, natural } = self.blank();
         if ctx.stacked {
             let props = self
                 .para

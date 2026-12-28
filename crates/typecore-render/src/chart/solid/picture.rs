@@ -23,8 +23,16 @@ use super::light::Light;
 use super::space::{P3, Space};
 use crate::chart::context::Chart;
 use crate::error::RenderError;
+use crate::page_pictures::PagePictures;
 use crate::spec::FillSpec;
 use crate::spec::{fill::PictureSpec, fill::RelRect};
+
+/// The most pictures one chart's points are filled with, all of them looked through for its like
+/// whenever a point states one.
+const MAX_PICTURES: usize = 64;
+
+const PICTURES_CUT: &str =
+    "a 3D chart filled with more pictures than the renderer reads, the rest drawn in colour";
 
 /// The most copies one face of a stacked picture repeats.
 const MAX_COPIES: f64 = 200.0;
@@ -53,17 +61,11 @@ pub(super) enum Part {
 }
 
 impl Picture {
-    /// The picture `spec` under `options`.
-    pub(super) fn new(spec: Box<PictureSpec>, options: Option<&ChartPictureOptions>) -> Self {
-        Self::with_mean(spec, options, &mut None)
-    }
-
-    /// The picture `spec` under `options`, its mean colour taken from `mean` when already
-    /// found and stored there when found now.
-    fn with_mean(
+    /// The picture `spec` under `options`, its mean colour found among the page's `pictures`.
+    pub(super) fn new(
         spec: Box<PictureSpec>,
         options: Option<&ChartPictureOptions>,
-        mean: &mut Option<Option<ResolvedColor>>,
+        pictures: &PagePictures,
     ) -> Self {
         let front = options.and_then(|o| o.apply_to_front).unwrap_or(true);
         let sides = options.and_then(|o| o.apply_to_sides).unwrap_or(true);
@@ -81,7 +83,7 @@ impl Picture {
         let mean = if front && sides && end {
             None
         } else {
-            *mean.get_or_insert_with(|| mean_color(&spec))
+            pictures.mean(&spec.data.image)
         };
         Self {
             spec,
@@ -226,9 +228,8 @@ fn stretched(
     Ok(Some(Item::Group(group)))
 }
 
-/// The pictures one chart's points fill with, each resolved (its file read, its mean colour
-/// found) once however many points name it: a point's own fill equal to one seen before takes
-/// what that one resolved.
+/// The pictures one chart's points fill with, each resolved once however many points name it: a
+/// point's own fill equal to one seen before takes what that one resolved.
 #[derive(Default)]
 pub(super) struct Pictures<'a> {
     seen: Vec<Seen<'a>>,
@@ -239,11 +240,11 @@ pub(super) struct Pictures<'a> {
 struct Seen<'a> {
     fill: &'a a::BlipFillProperties,
     spec: Option<Box<PictureSpec>>,
-    mean: Option<Option<ResolvedColor>>,
 }
 
 impl<'a> Pictures<'a> {
-    /// The picture `fill` draws under `options`; `None` for a fill that resolves to none.
+    /// The picture `fill` draws under `options`; `None` for a fill that resolves to none, and
+    /// for one past [`MAX_PICTURES`].
     fn picture(
         &mut self,
         chart: &Chart<'_, '_>,
@@ -252,25 +253,22 @@ impl<'a> Pictures<'a> {
     ) -> Result<Option<Picture>, RenderError> {
         let at = match self.seen.iter().position(|s| *s.fill == *fill) {
             Some(at) => at,
+            None if self.seen.len() >= MAX_PICTURES => {
+                chart.env.note(PICTURES_CUT);
+                return Ok(None);
+            }
             None => {
                 self.resolved += 1;
                 let spec = match chart.env.fill(Some(Fill::Picture(fill)))? {
                     Some(FillSpec::Picture(spec)) => Some(spec),
                     _ => None,
                 };
-                self.seen.push(Seen {
-                    fill,
-                    spec,
-                    mean: None,
-                });
+                self.seen.push(Seen { fill, spec });
                 self.seen.len() - 1
             }
         };
-        let seen = &mut self.seen[at];
-        Ok(seen
-            .spec
-            .clone()
-            .map(|spec| Picture::with_mean(spec, options, &mut seen.mean)))
+        let spec = self.seen[at].spec.clone();
+        Ok(spec.map(|spec| Picture::new(spec, options, &chart.env.pictures)))
     }
 }
 
@@ -286,9 +284,9 @@ pub(super) fn point_picture<'a>(
     pictures: &mut Pictures<'a>,
 ) -> Result<Option<Option<Picture>>, RenderError> {
     let Some(point) = series
-        .data_points
+        .points_at(index)
         .iter()
-        .find(|p| p.idx == index && (p.look.fill.is_some() || p.picture_options.is_some()))
+        .find(|p| p.look.fill.is_some() || p.picture_options.is_some())
     else {
         return Ok(None);
     };
@@ -419,38 +417,13 @@ fn scale(a: P3, k: f64) -> P3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 
-/// The mean colour of the picture's pixels, weighted by their alpha; `None` for a picture the
-/// decoder cannot read.
-fn mean_color(spec: &PictureSpec) -> Option<ResolvedColor> {
-    let pixels = typecore_image::decode(&spec.data.image).ok()?;
-    let rgba = pixels.to_rgba8();
-    let (mut sum, mut weight) = ([0.0_f64; 3], 0.0_f64);
-    for px in rgba.as_chunks::<4>().0 {
-        let a = f64::from(px[3]);
-        for (s, c) in sum.iter_mut().zip(px) {
-            *s += f64::from(*c) * a;
-        }
-        weight += a;
-    }
-    if weight <= 0.0 {
-        return None;
-    }
-    // A mean of bytes is a byte.
-    let channel = |s: f64| (s / weight).round().clamp(0.0, 255.0) as u8;
-    Some(ResolvedColor::opaque(Rgb::new(
-        channel(sum[0]),
-        channel(sum[1]),
-        channel(sum[2]),
-    )))
-}
-
 #[cfg(test)]
 mod tests {
     use typecore_model::chart::{ChartData, ChartDataPoint, ChartSeries};
     use typecore_model::resolve::Fill;
     use typecore_model::schema::a;
 
-    use super::{Pictures, point_picture};
+    use super::{MAX_PICTURES, PICTURES_CUT, Pictures, point_picture};
     use crate::chart::rig::Rig;
     use crate::test_support::{png, xml};
 
@@ -483,5 +456,43 @@ mod tests {
             pictures.resolved
         });
         assert_eq!(resolved, 1);
+    }
+
+    /// Points that each state another picture draw as many as the chart reads.
+    #[test]
+    fn a_chart_reads_a_bounded_number_of_pictures() {
+        let fills: Vec<a::BlipFillProperties> = (0..4 * MAX_PICTURES)
+            .map(|dpi| {
+                xml(&format!(
+                    r#"<a:blipFill dpi="{dpi}"><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>"#
+                ))
+            })
+            .collect();
+        let series = ChartSeries {
+            data_points: (0..)
+                .zip(&fills)
+                .map(|(idx, fill)| {
+                    let mut p = ChartDataPoint {
+                        idx,
+                        ..ChartDataPoint::default()
+                    };
+                    p.look.fill = Some(Fill::Picture(fill));
+                    p
+                })
+                .collect(),
+            ..ChartSeries::default()
+        };
+        let rig = Rig::with_picture(png(32, 32, 8, 2, None));
+        rig.with(&ChartData::default(), |c| {
+            let mut pictures = Pictures::default();
+            let drawn = (0..series.data_points.len() as u32)
+                .filter(|idx| {
+                    let point = point_picture(c, &series, *idx, &mut pictures);
+                    matches!(point.expect("a picture"), Some(Some(_)))
+                })
+                .count();
+            assert_eq!((drawn, pictures.resolved), (MAX_PICTURES, MAX_PICTURES));
+            assert_eq!(c.env.sink.borrow().notes, [PICTURES_CUT]);
+        });
     }
 }

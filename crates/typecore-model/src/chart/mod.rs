@@ -28,10 +28,10 @@ pub use labels::{
     ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,
     LegendPosition, stated_turn, tick_label_turn,
 };
-pub(crate) use read::scheme_rgb;
-pub use read::{palette, read};
+pub(crate) use read::{cell_format, held, scheme_rgb, stated_runs};
+pub use read::{palette, read, stated_points};
 pub use series::{
     ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ChartTrendline,
     ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType, MAX_CATEGORY_LEVELS,
-    MarkerSymbol, TrendlineType,
+    MAX_FORECAST_CATEGORIES, MarkerSymbol, TrendlineType,
 };

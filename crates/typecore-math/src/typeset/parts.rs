@@ -11,12 +11,14 @@
 //! a line is spaced by it. The box's position then says where the placed
 //! part is drawn.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
-use roxmltree::{Document, Node};
+use roxmltree::{Document, Node, NodeId};
 
+use super::pieces::Pieces;
 use super::slots::{Slot, Slots};
-use super::{Drawable, MathFace, TypesetOptions, matrix, nary};
+use super::{Drawable, matrix, nary};
 use crate::MathError;
 
 /// A part laid out here, at the size of the equation's base level, with its
@@ -88,11 +90,8 @@ fn kind(node: Node) -> Option<Kind> {
 /// The errors of typesetting a piece of a part, and
 /// [`MathError::Unsupported`] for markup holding more fills than a slot can
 /// number.
-pub(super) fn extract(
-    mathml: &str,
-    options: TypesetOptions,
-    face: &MathFace,
-) -> Result<Extracted, MathError> {
+pub(super) fn extract(mathml: &str, pieces: &Pieces) -> Result<Extracted, MathError> {
+    let face = pieces.face;
     let mut slots = Slots::default();
     let Ok(doc) = Document::parse(mathml) else {
         return Ok(Extracted {
@@ -112,7 +111,8 @@ pub(super) fn extract(
         .filter_map(|n| kind(n).map(|k| (n, k)))
         .filter(|(n, _)| !n.ancestors().skip(1).any(|a| kind(a).is_some()))
         .collect();
-    let inside_part = |n: Node| n.ancestors().any(|a| found.iter().any(|(p, _)| *p == a));
+    let roots: HashSet<NodeId> = found.iter().map(|(n, _)| n.id()).collect();
+    let inside_part = |n: Node| n.ancestors().any(|a| roots.contains(&a.id()));
 
     // Each edit replaces a byte range of the source; none overlap, since a
     // fill inside a part is numbered when its piece is typeset.
@@ -126,16 +126,16 @@ pub(super) fn extract(
             edits.push((attr.range_value(), value));
         }
     }
-    let size = options.font_size_pt;
+    let size = pieces.options.font_size_pt;
     let mut parts = Vec::with_capacity(found.len());
     let mut warnings = Vec::new();
     for (index, (node, kind)) in found.iter().enumerate() {
         let (placed, after) = match kind {
             Kind::Matrix => (
-                matrix::lay_out(mathml, *node, display, options, face, &mut warnings)?,
+                matrix::lay_out(mathml, *node, display, pieces, &mut warnings)?,
                 String::new(),
             ),
-            Kind::Nary => nary::lay_out(mathml, *node, options, face, &mut warnings)?,
+            Kind::Nary => nary::lay_out(mathml, *node, pieces, &mut warnings)?,
         };
         let slot = slots.push(Slot::Part(index)).ok_or_else(too_many)?;
         let mut box_markup = stand_in(&slot, &placed, size);

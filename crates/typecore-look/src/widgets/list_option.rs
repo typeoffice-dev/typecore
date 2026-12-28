@@ -8,7 +8,7 @@ use egui::accesskit::Role;
 use egui::{
     Align2, Area, Color32, FontId, Order, Rect, Response, Sense, Ui, Widget, WidgetInfo, pos2, vec2,
 };
-use typecore_l10n::ScreenText;
+use typecore_l10n::{SHOWN_LINE, ScreenText, shown};
 
 use super::line_within;
 use crate::palette::{colors, colors_of};
@@ -26,7 +26,7 @@ impl Name {
     fn as_str(&self) -> &str {
         match self {
             Name::Screen(t) => t.as_str(),
-            Name::Written(t) => t,
+            Name::Written(t) => shown(t, SHOWN_LINE),
         }
     }
 }

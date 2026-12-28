@@ -5,12 +5,17 @@
 //! it re-exports when the bytes turn out to be a WMF. The result is one
 //! `<svg>` document the caller draws like any other vector picture.
 
+use core::cell::Cell;
 use core::fmt;
 use std::error::Error;
 #[cfg(not(target_arch = "wasm32"))]
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
-use emf_core::converter::{ConvertError, convert_to_svg};
+use emf_core::converter::{ConvertError, convert_to_svg_within};
+
+/// The most bytes one metafile's bitmaps and records draw, together.
+const WORK: u64 = 256 << 20;
 
 /// Why a metafile produced no SVG.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,12 +58,34 @@ impl Error for VectorError {}
 /// and [`VectorError::Empty`] when it plays to a document with nothing
 /// drawable in it.
 pub fn to_svg(bytes: &[u8]) -> Result<Vec<u8>, VectorError> {
+    let mut left = WORK;
+    to_svg_within(bytes, &mut left)
+}
+
+/// [`to_svg`] for a caller that plays several metafiles within one amount: what this one's bitmaps
+/// and records draw, at most 256 MiB, is taken from `left`, whether it plays or not.
+///
+/// # Errors
+///
+/// As [`to_svg`]; a metafile that draws more than is left is [`VectorError::Unreadable`].
+pub fn to_svg_within(bytes: &[u8], left: &mut u64) -> Result<Vec<u8>, VectorError> {
+    let most = WORK.min(*left);
+    let mut own = most;
+    let played = played_within(bytes, &mut own);
+    *left -= most - own;
+    played
+}
+
+fn played_within(bytes: &[u8], left: &mut u64) -> Result<Vec<u8>, VectorError> {
     // A metafile is untrusted input: it arrives inside whatever file the
     // caller was handed. The streams the interpreter panics on rather than
     // returning an error are refused before it runs ([`crate::validate`]),
     // which is what holds where panics abort (wasm32-unknown-unknown).
-    crate::validate::check(bytes)?;
-    let svg = play(bytes)?.map_err(|error| VectorError::Unreadable(format!("{error:?}")))?;
+    crate::validate::check(bytes, left)?;
+    let shared = Rc::new(Cell::new(usize::try_from(*left).unwrap_or(usize::MAX)));
+    let played = play(bytes, &shared);
+    *left = shared.get() as u64;
+    let svg = played?.map_err(|error| VectorError::Unreadable(format!("{error:?}")))?;
     if !draws_anything(&svg) {
         return Err(VectorError::Empty);
     }
@@ -71,15 +98,21 @@ pub fn to_svg(bytes: &[u8]) -> Result<Vec<u8>, VectorError> {
 /// the protection, since a `wasm32-unknown-unknown` build aborts on a panic
 /// and has no unwinding to catch it.
 #[cfg(not(target_arch = "wasm32"))]
-fn play(bytes: &[u8]) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
-    catch_unwind(AssertUnwindSafe(|| convert_to_svg(bytes)))
+fn play(
+    bytes: &[u8],
+    left: &Rc<Cell<usize>>,
+) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
+    catch_unwind(AssertUnwindSafe(|| convert_to_svg_within(bytes, left)))
         .map_err(|_| VectorError::Unreadable(String::from(PANICKED)))
 }
 
 /// The interpreter run on `bytes`.
 #[cfg(target_arch = "wasm32")]
-fn play(bytes: &[u8]) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
-    Ok(convert_to_svg(bytes))
+fn play(
+    bytes: &[u8],
+    left: &Rc<Cell<usize>>,
+) -> Result<Result<Vec<u8>, ConvertError>, VectorError> {
+    Ok(convert_to_svg_within(bytes, left))
 }
 
 /// What [`to_svg`] reports when the interpreter panicked on a metafile the

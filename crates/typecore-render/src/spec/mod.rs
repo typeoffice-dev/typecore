@@ -15,6 +15,7 @@ pub use fill::{FillSpec, GradientKind, GradientSpec, PatternSpec, PictureSpec};
 pub use line::OutlineSpec;
 use typecore_model::relationship::{RelTarget, Relationship};
 
+use crate::page_pictures::PagePictures;
 use crate::resources::DrawingFiles;
 
 /// What a fill or a line is read against: the palette its colours resolve
@@ -27,6 +28,8 @@ pub struct Paints<'a> {
     pub resources: &'a dyn DrawingFiles,
     /// The files the document's pictures link, as the caller's render options pass them.
     pub linked: Option<&'a dyn LinkedSource>,
+    /// The picture files the page has read.
+    pub pictures: &'a PagePictures,
 }
 
 /// Why a picture shows PowerPoint's frame in place of its file: the link it draws from

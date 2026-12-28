@@ -29,5 +29,5 @@ pub use data::{
     SeriesLayout, SeriesLayoutProperties, SidePosition, TickMarksType,
 };
 pub use points::{MAX_LEVELS, MAX_POINTS, SeriesPoints};
-pub use read::{palette, read};
+pub use read::{palette, read, stated_points};
 pub use stats::{Bin, BinRange, MAX_BINS, bins, quartile};

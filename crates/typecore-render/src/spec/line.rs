@@ -15,6 +15,9 @@ use crate::units::{fraction, px};
 /// PowerPoint 16.114 draws a shape's or a connector's `a:ln` without `w` at
 /// (measured from its PDF).
 const DEFAULT_WIDTH_EMU: i64 = 9_525;
+/// The most dashes of a custom dash that are read. A theme's line is drawn on everything that
+/// names it, its dashes with it.
+const MOST_DASHES: usize = 64;
 /// The limit of a miter whose `a:miter` states no `lim`.
 const UNSTATED_MITER_LIMIT: f64 = 8.0;
 
@@ -179,6 +182,7 @@ impl Paints<'_> {
                 Some(
                     list.ds
                         .iter()
+                        .take(MOST_DASHES)
                         .flat_map(|ds| [fraction(ds.d, 1.0), fraction(ds.sp, 1.0)])
                         .collect(),
                 ),

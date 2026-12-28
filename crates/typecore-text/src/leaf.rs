@@ -8,7 +8,7 @@
 //! composing are the words the build draws after the commit.
 
 use typecore_font::text_model::{AutoFit, TextBody};
-use typecore_model::geometry::of_choice;
+use typecore_model::geometry::of_text;
 use typecore_model::resolve::AppliedShape;
 
 use crate::autofit::{FitFrame, NormalFit, ShapeFrame, fit_shape, fit_text, request_with};
@@ -28,7 +28,7 @@ pub struct TextLeaf {
 impl TextLeaf {
     /// The leaf of `body` in a shape whose applied properties are `applied`.
     pub fn of_applied(applied: &AppliedShape<'_>, body: &TextBody) -> Self {
-        let geometry = applied.geometry.as_ref().and_then(|g| of_choice(g.value));
+        let geometry = applied.geometry.as_ref().and_then(|g| of_text(g.value));
         TextLeaf {
             shrink: body.body_properties.auto_fit == AutoFit::NormAutofit,
             fit_shape: body.body_properties.auto_fit == AutoFit::SpAutofit,

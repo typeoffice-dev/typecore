@@ -35,7 +35,9 @@ mod tests;
 use typecore_color::ResolvedColor;
 use typecore_draw::{Group, Item, NodeKey};
 use typecore_font::ChosenFaces;
-use typecore_model::chartex::{ChartExData, ChartExKind, palette as chartex_palette};
+use typecore_model::chartex::{
+    ChartExData, ChartExKind, palette as chartex_palette, read, stated_points,
+};
 use typecore_model::element::ElementView;
 use typecore_model::relationship::RelTarget;
 use typecore_model::schema::a;
@@ -45,7 +47,9 @@ use typecore_text::chart::ChartTheme;
 use self::look::{Area, Look, PAD_BOTTOM, PAD_LEFT, PAD_RIGHT, PAD_TOP};
 use super::context::Env;
 use super::style::StyleLook;
-use super::{background_runs, chart_env, chart_measurer, chosen_fonts};
+use super::{
+    CHART_PAST_PAGE, background_runs, chart_env, chart_measurer, chosen_fonts, takes_points,
+};
 use crate::error::RenderError;
 use crate::frame_content::fallback;
 use crate::picture;
@@ -123,7 +127,11 @@ pub fn draw<'a>(
         r.not_drawn(key, CHARTEX_PART_MISSING)?;
         return Ok(Some(None));
     };
-    let Some(data) = typecore_model::chartex::read(&schemes, &extended.chart)? else {
+    if r.points.left() == 0 || !takes_points(r, stated_points(&extended.chart)) {
+        r.not_drawn(key, CHART_PAST_PAGE)?;
+        return Ok(Some(None));
+    }
+    let Some(data) = read(&schemes, &extended.chart)? else {
         r.not_drawn(key, NO_SERIES)?;
         return Ok(Some(None));
     };

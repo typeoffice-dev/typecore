@@ -8,6 +8,8 @@
 use crate::chart::series::{ChartCategoryLabel, MAX_CATEGORY_LEVELS};
 use crate::schema::{a, c};
 
+use super::tokens::cell_format;
+
 /// The numbers of a numeric cache, a point whose value does not read as a finite number
 /// (`NaN` and `inf` parse but name no point) taken as 0.
 pub(super) fn numbers(data: Option<&c::NumData>) -> Vec<f64> {
@@ -50,7 +52,9 @@ pub(super) fn point_formats(data: Option<&c::NumData>) -> Vec<Option<String>> {
     };
     let mut pts: Vec<&c::NumVal> = data.pt.iter().collect();
     pts.sort_by_key(|pt| pt.idx.unwrap_or(0));
-    pts.iter().map(|pt| pt.format_code.clone()).collect()
+    pts.iter()
+        .map(|pt| cell_format(pt.format_code.as_deref()))
+        .collect()
 }
 
 /// The number of points a numeric cache's `c:ptCount` counts, where it states one.
@@ -64,7 +68,18 @@ pub(super) fn point_count(data: Option<&c::NumData>) -> Option<usize> {
 
 /// The `c:formatCode` a numeric cache carries.
 pub(super) fn format_code(data: Option<&c::NumData>) -> Option<String> {
-    data?.format_code.clone()
+    cell_format(data?.format_code.as_deref())
+}
+
+/// The most characters of a name a chart draws, thirty times the longest in the corpus: a
+/// series' name stands in the label of each of its points and in the legend.
+pub(super) const NAME_CHARACTERS: usize = 1 << 10;
+
+/// `text` up to [`NAME_CHARACTERS`].
+pub(crate) fn held(text: Option<&str>) -> Option<String> {
+    let text = text?;
+    let end = text.char_indices().nth(NAME_CHARACTERS);
+    Some(text[..end.map_or(text.len(), |(end, _)| end)].to_owned())
 }
 
 fn strings(pts: &[c::StrVal]) -> Vec<String> {
@@ -72,7 +87,7 @@ fn strings(pts: &[c::StrVal]) -> Vec<String> {
     sorted.sort_by_key(|pt| pt.idx.unwrap_or(0));
     sorted
         .iter()
-        .map(|pt| pt.v.clone().unwrap_or_default())
+        .map(|pt| held(pt.v.as_deref()).unwrap_or_default())
         .collect()
 }
 
@@ -81,7 +96,7 @@ fn number_strings(data: &c::NumData) -> Vec<String> {
     sorted.sort_by_key(|pt| pt.idx.unwrap_or(0));
     sorted
         .iter()
-        .map(|pt| pt.v.clone().unwrap_or_default())
+        .map(|pt| held(pt.v.as_deref()).unwrap_or_default())
         .collect()
 }
 
@@ -144,7 +159,7 @@ fn outer_level(pts: &[c::StrVal]) -> Vec<ChartCategoryLabel> {
             let idx = u32::try_from(pt.idx?).ok()?;
             Some(ChartCategoryLabel {
                 idx,
-                label: pt.v.clone().unwrap_or_default(),
+                label: held(pt.v.as_deref()).unwrap_or_default(),
             })
         })
         .collect();
@@ -155,8 +170,8 @@ fn outer_level(pts: &[c::StrVal]) -> Vec<ChartCategoryLabel> {
 /// A series' name: the first cached point of its cell reference, else its literal value.
 pub(super) fn series_name(tx: &c::SerTx) -> Option<String> {
     match tx.choice.as_ref()? {
-        c::SerTxChoiceChoice::StrRef(r) => r.str_cache.as_deref()?.pt.first()?.v.clone(),
-        c::SerTxChoiceChoice::V(v) => Some(v.clone()),
+        c::SerTxChoiceChoice::StrRef(r) => held(r.str_cache.as_deref()?.pt.first()?.v.as_deref()),
+        c::SerTxChoiceChoice::V(v) => held(Some(v)),
     }
 }
 
@@ -176,7 +191,7 @@ pub(super) fn texts_by_point(data: Option<&c::StrData>, points: usize) -> Vec<Op
         if out.len() <= i {
             out.resize(i + 1, None);
         }
-        out[i].clone_from(&pt.v);
+        out[i] = held(pt.v.as_deref());
     }
     out
 }
@@ -216,5 +231,28 @@ pub(super) fn rich(tx: Option<&c::Tx>) -> Option<&a::TextBody> {
     match tx?.choice.as_ref()? {
         c::TxChoiceChoice::Rich(body) => Some(body),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NAME_CHARACTERS, held};
+    use crate::chart::cell_format;
+
+    /// The name of a series is drawn again in the label of every point.
+    #[test]
+    fn a_name_is_held_to_whole_characters() {
+        let name = "가".repeat(NAME_CHARACTERS);
+        assert_eq!(held(Some(&name)).as_ref(), Some(&name));
+        assert_eq!(held(Some(&format!("{name}나"))), Some(name));
+        assert_eq!(held(None), None);
+    }
+
+    /// A format is read again for every value, so one no cell holds draws the plain number.
+    #[test]
+    fn a_format_longer_than_a_cells_is_none() {
+        let format = "#".repeat(255);
+        assert_eq!(cell_format(Some(&format)).as_ref(), Some(&format));
+        assert_eq!(cell_format(Some(&format!("{format}0"))), None);
     }
 }

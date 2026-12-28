@@ -12,7 +12,7 @@ use super::line::{indexed_runs, line_segments};
 use super::{Parts, fitted_range, trended_extent, value_extent};
 use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::drawn_label::point_label;
-use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
+use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_is_smooth, smooth_path};
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
@@ -279,7 +279,7 @@ fn scatter_markers<'e>(
         let value = s.values.get(i).copied().unwrap_or(0.0);
         point.extend(error_bars(chart, s, i, value, (px, py), to_y)?);
         out.extend(chart.env.mark(s_idx, Some(i), "", point)?);
-        let Some(point) = resolve_point_label(labels.as_ref(), s, i as u32) else {
+        let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {
             continue;
         };
         let text = point.text(&PointFacts {
@@ -296,14 +296,12 @@ fn scatter_markers<'e>(
         });
         if let Some(text) = text {
             let point_marker = s
-                .data_points
-                .iter()
-                .find(|dp| dp.idx as usize == i)
+                .data_point(i as u32)
                 .and_then(|dp| dp.marker.as_ref())
                 .or(s.marker.as_ref());
             let label = point_label(
                 chart,
-                &point,
+                point,
                 &text,
                 (
                     Host::Point {

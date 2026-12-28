@@ -5,9 +5,9 @@
 use typecore_draw::{Clip, DisplayList, DrawError, EdgeMode, FillRule, Group, Item, Path};
 use typecore_model::schema::a::PresetMaterialType;
 
+use super::budget::Solids;
 use super::{Line, Outline, ThreeD, clipped, lit, scene, wire};
 use crate::error::RenderError;
-use crate::fill::Notes;
 use crate::geometry::Drawn;
 use crate::polygons::path_of;
 use crate::shape::face::{Face, is_clipped_picture};
@@ -34,7 +34,7 @@ pub fn compose(
     drawn: &Drawn,
     body: &Solid<'_>,
     list: &mut DisplayList,
-    notes: &mut Notes,
+    solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, RenderError> {
     let (width, height) = face.placement.size.unwrap_or((0.0, 0.0));
     let (solid, line) = (body.outline, body.line);
@@ -65,13 +65,16 @@ pub fn compose(
         height,
     };
     if three_d.shape.material == PresetMaterialType::LegacyWireframe {
-        return Ok(wire::wireframe(three_d, &outline)?);
+        return match wire::wireframe(three_d, &outline, solids)? {
+            Some(wires) => Ok(wires),
+            None => face.items(drawn, list, solids.notes),
+        };
     }
-    let scene = scene(three_d, &outline)?;
-    let beneath = fill_beneath(&outline, drawn)?;
+    let scene = scene(three_d, &outline, solids)?;
+    let beneath = fill_beneath(&outline, drawn, solids)?;
     let drawn = beneath.as_ref().unwrap_or(drawn);
     if scene.face_shade.is_none() {
-        return face.items(drawn, list, notes);
+        return face.items(drawn, list, solids.notes);
     }
     let mut out = scene.behind;
     // Under perspective, or seen from behind, the face is its projected
@@ -117,7 +120,7 @@ pub fn compose(
             },
             None => Drawn::Single(path.clone()),
         };
-        let items = flat.items(&drawn, list, notes)?;
+        let items = flat.items(&drawn, list, solids.notes)?;
         let shown = shown(items, sheen.take())?;
         // A translucent bevel lies over the page, not over the face: the
         // projected face stops at the bevel's inner outline.
@@ -141,7 +144,7 @@ pub fn compose(
         // A face drawn where it is (a legacy perspective camera) takes its
         // colour across it over the lit face.
         clipped(
-            shown(in_place.items(drawn, list, notes)?, sheen.take())?,
+            shown(in_place.items(drawn, list, solids.notes)?, sheen.take())?,
             scene.face_clip.clone(),
         )
     } else {
@@ -167,7 +170,10 @@ pub fn compose(
                     growth: &[],
                     sampled_line: false,
                 };
-                lit(on_face.items(&decals, list, notes)?, scene.face_shade)?
+                lit(
+                    on_face.items(&decals, list, solids.notes)?,
+                    scene.face_shade,
+                )?
             }
             _ => Vec::new(),
         }
@@ -189,12 +195,28 @@ pub fn compose(
 
 /// `drawn` with its fill reaching as far past the shape's edge as a solid's
 /// does under its line, which shows where the line is clear; `None` where
-/// nothing shows of it.
-fn fill_beneath(outline: &Outline<'_>, drawn: &Drawn) -> Result<Option<Drawn>, DrawError> {
+/// nothing shows of it, or `solids` has too few planes left to cut the edge.
+fn fill_beneath(
+    outline: &Outline<'_>,
+    drawn: &Drawn,
+    solids: &mut Solids<'_>,
+) -> Result<Option<Drawn>, DrawError> {
     let Drawn::Single(edge) = drawn else {
         return Ok(None);
     };
-    let Some(fill) = outline.beneath(&outline.fine(&[edge])?) else {
+    if !outline.shows_beneath() {
+        return Ok(None);
+    }
+    let Some(mut cutting) = solids.cutting() else {
+        return Ok(None);
+    };
+    let fine = outline.fine(&[edge], &mut cutting)?;
+    let Some(fine) = fine.filter(|fine| cutting.look(fine, 1)) else {
+        solids.refuse();
+        return Ok(None);
+    };
+    solids.cut(&cutting);
+    let Some(fill) = outline.beneath(&fine) else {
         return Ok(None);
     };
     Ok(path_of(&fill)?.map(|fill| Drawn::Layers {

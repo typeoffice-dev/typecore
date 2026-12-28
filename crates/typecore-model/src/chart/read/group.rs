@@ -85,21 +85,36 @@ macro_rules! label_range {
     };
 }
 
-/// Every sub-chart of `plot`, in the order written.
+/// The most sub-charts of a chart that are read, and the most series of all of them together:
+/// four times the 255 series Excel holds in a chart. Each series takes a row of the legend and
+/// a place in every category whatever it states, so what a chart takes to draw grows with them.
+const MAX_SERIES: usize = 1_024;
+
+/// The sub-charts of `plot`, in the order written, up to [`MAX_SERIES`] series.
 pub(super) fn groups(plot: &c::PlotArea) -> Vec<Group<'_>> {
-    plot.choice.iter().map(group).collect()
+    let mut left = MAX_SERIES;
+    let read = plot.choice.iter().take(MAX_SERIES).map(|choice| {
+        let group = group(choice, left);
+        left -= group.series.len();
+        group
+    });
+    read.collect()
 }
+
+/// The most axes a sub-chart names: a surface's three, which the others' two are within.
+const MOST_AXES: usize = 3;
 
 fn ids(ax_id: &[c::UnsignedInt]) -> Vec<i64> {
-    ax_id.iter().filter_map(|a| a.val).collect()
+    ax_id.iter().filter_map(|a| a.val).take(MOST_AXES).collect()
 }
 
-fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
+/// One sub-chart with up to `most` of its series.
+fn group(choice: &c::PlotAreaChoiceChoice, most: usize) -> Group<'_> {
     use c::PlotAreaChoiceChoice as P;
     match choice {
         P::BarChart(g) => Group {
             kind: ChartType::Bar,
-            series: g.ser.iter().map(bar).collect(),
+            series: g.ser.iter().take(most).map(bar).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Bar),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -113,7 +128,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         P::Bar3DChart(g) => Group {
             three_d: true,
             kind: ChartType::Bar,
-            series: g.ser.iter().map(bar).collect(),
+            series: g.ser.iter().take(most).map(bar).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Bar),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -126,7 +141,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::LineChart(g) => Group {
             kind: ChartType::Line,
-            series: g.ser.iter().map(line).collect(),
+            series: g.ser.iter().take(most).map(line).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Other),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -139,7 +154,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         P::Line3DChart(g) => Group {
             three_d: true,
             kind: ChartType::Line,
-            series: g.ser.iter().map(line).collect(),
+            series: g.ser.iter().take(most).map(line).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Other),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -150,7 +165,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::StockChart(g) => Group {
             kind: ChartType::Stock,
-            series: g.ser.iter().map(line).collect(),
+            series: g.ser.iter().take(most).map(line).collect(),
             d_lbls: g.d_lbls.as_deref(),
             drop_lines: g.drop_lines.as_deref(),
             hi_low_lines: g.hi_low_lines.as_deref(),
@@ -160,7 +175,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::AreaChart(g) => Group {
             kind: ChartType::Area,
-            series: g.ser.iter().map(area).collect(),
+            series: g.ser.iter().take(most).map(area).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Other),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -171,7 +186,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         P::Area3DChart(g) => Group {
             three_d: true,
             kind: ChartType::Area,
-            series: g.ser.iter().map(area).collect(),
+            series: g.ser.iter().take(most).map(area).collect(),
             grouping: g.grouping.as_deref().map(GroupingToken::Other),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -182,7 +197,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::RadarChart(g) => Group {
             kind: ChartType::Radar,
-            series: g.ser.iter().map(radar).collect(),
+            series: g.ser.iter().take(most).map(radar).collect(),
             radar_style: g.radar_style.as_deref(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -191,7 +206,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::ScatterChart(g) => Group {
             kind: ChartType::Scatter,
-            series: g.ser.iter().map(scatter).collect(),
+            series: g.ser.iter().take(most).map(scatter).collect(),
             scatter_style: g.scatter_style.as_deref(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -200,7 +215,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::PieChart(g) => Group {
             kind: ChartType::Pie,
-            series: g.ser.iter().map(pie).collect(),
+            series: g.ser.iter().take(most).map(pie).collect(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
             first_slice_ang: g.first_slice_ang.as_deref(),
@@ -209,14 +224,14 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         P::Pie3DChart(g) => Group {
             three_d: true,
             kind: ChartType::Pie,
-            series: g.ser.iter().map(pie).collect(),
+            series: g.ser.iter().take(most).map(pie).collect(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
             ..Group::default()
         },
         P::DoughnutChart(g) => Group {
             kind: ChartType::Doughnut,
-            series: g.ser.iter().map(pie).collect(),
+            series: g.ser.iter().take(most).map(pie).collect(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
             first_slice_ang: g.first_slice_ang.as_deref(),
@@ -225,7 +240,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::OfPieChart(g) => Group {
             kind: ChartType::OfPie,
-            series: g.ser.iter().map(pie).collect(),
+            series: g.ser.iter().take(most).map(pie).collect(),
             of_pie_type: g.of_pie_type.as_deref(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
@@ -239,7 +254,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::SurfaceChart(g) => Group {
             kind: ChartType::Surface,
-            series: g.ser.iter().map(surface).collect(),
+            series: g.ser.iter().take(most).map(surface).collect(),
             wireframe: g.wireframe.as_deref(),
             band_fmts: g.band_fmts.as_deref(),
             ax_ids: ids(&g.ax_id),
@@ -248,7 +263,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         P::Surface3DChart(g) => Group {
             three_d: true,
             kind: ChartType::Surface,
-            series: g.ser.iter().map(surface).collect(),
+            series: g.ser.iter().take(most).map(surface).collect(),
             wireframe: g.wireframe.as_deref(),
             band_fmts: g.band_fmts.as_deref(),
             vary_colors: g.vary_colors.as_deref(),
@@ -257,7 +272,7 @@ fn group(choice: &c::PlotAreaChoiceChoice) -> Group<'_> {
         },
         P::BubbleChart(g) => Group {
             kind: ChartType::Bubble,
-            series: g.ser.iter().map(bubble).collect(),
+            series: g.ser.iter().take(most).map(bubble).collect(),
             vary_colors: g.vary_colors.as_deref(),
             d_lbls: g.d_lbls.as_deref(),
             bubble_scale: g.bubble_scale.as_deref(),
@@ -412,5 +427,33 @@ fn bubble(s: &c::BubbleSer) -> Series<'_> {
         bubble_3d: s.bubble3_d.as_deref(),
         label_range: label_range!(s),
         ..Series::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_SERIES, c, groups};
+
+    #[test]
+    fn the_series_of_all_sub_charts_are_bounded_together() {
+        let bars = |series: usize| {
+            c::PlotAreaChoiceChoice::BarChart(Box::new(c::BarChart {
+                ser: vec![c::BarSer::default(); series],
+                ..c::BarChart::default()
+            }))
+        };
+        let read = |series: &[usize]| {
+            let plot = c::PlotArea {
+                choice: series.iter().map(|n| bars(*n)).collect(),
+                ..c::PlotArea::default()
+            };
+            groups(&plot)
+                .iter()
+                .map(|g| g.series.len())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(read(&[3, 255]), [3, 255]);
+        assert_eq!(read(&[600, 600, 600]), [600, MAX_SERIES - 600, 0]);
+        assert_eq!(read(&vec![0; 5_000]).len(), MAX_SERIES);
     }
 }

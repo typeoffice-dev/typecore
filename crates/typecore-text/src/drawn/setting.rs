@@ -2,6 +2,8 @@
 //! order, its bullet, the box its gradients are laid over and its highlight
 //! band (the line half of SlideGlance 1's `render_text_body_as_path`).
 
+use std::sync::Arc;
+
 use typecore_font::text_model::{BulletType, RunProperties};
 use typecore_font::visual_order;
 
@@ -187,7 +189,7 @@ impl ParagraphPass<'_> {
             x,
             baseline,
             side,
-            bytes: bytes.clone(),
+            bytes: Arc::clone(bytes),
             mime: mime.clone(),
         })
     }

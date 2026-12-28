@@ -2,6 +2,8 @@
 //! trendline labels, the legend's overlay and entries, the data table, blanks and the
 //! bubble chart's own properties.
 
+use std::sync::Arc;
+
 use typecore_color::Rgb;
 use typecore_model::chart::{
     BubbleSizeRepresents, ChartAxis, ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint,
@@ -176,7 +178,7 @@ fn a_point_label_can_differ_from_the_rest_or_be_deleted() {
     });
     assert!(texts(&c).contains(&"11".to_owned()));
     if let Some(labels) = c.data_labels.as_mut() {
-        labels.per_point = vec![
+        labels.per_point = Arc::from([
             ChartDataLabel {
                 idx: 0,
                 labels: ChartDataLabels {
@@ -190,7 +192,7 @@ fn a_point_label_can_differ_from_the_rest_or_be_deleted() {
                 text: Some(&peak),
                 ..ChartDataLabel::default()
             },
-        ];
+        ]);
     }
     let after = texts(&c);
     assert!(!after.contains(&"11".to_owned()));
@@ -218,7 +220,7 @@ fn a_moved_label_takes_a_leader_line_when_asked() {
     let mut c = chart_data(ChartType::Bar, vec![named("One", &[10.0], "FF0000")]);
     c.data_labels = Some(ChartDataLabels {
         show_value: Some(true),
-        per_point: vec![ChartDataLabel {
+        per_point: Arc::from([ChartDataLabel {
             idx: 0,
             layout: Some(ManualLayout {
                 x: Some(0.2),
@@ -226,7 +228,7 @@ fn a_moved_label_takes_a_leader_line_when_asked() {
                 ..ManualLayout::default()
             }),
             ..ChartDataLabel::default()
-        }],
+        }]),
         ..ChartDataLabels::default()
     });
     let leaders = |c: &ChartData<'_>| stroked(&Rig::default().draw_text(c, W, H), "A6A6A6").len();

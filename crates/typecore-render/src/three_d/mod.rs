@@ -27,6 +27,7 @@
 
 mod bevel;
 mod body;
+mod budget;
 pub(crate) mod camera;
 mod compose;
 mod light;
@@ -50,8 +51,7 @@ use typecore_draw::{
 };
 
 use crate::effects::items_bbox;
-use crate::polygons;
-use crate::polygons::Polygon;
+use crate::polygons::{self, Cutting, Polygon};
 use crate::spec::FillSpec;
 use bevel::{BevelLight, Raised};
 use camera::Projection;
@@ -61,6 +61,8 @@ use sides::Extrusion;
 
 pub use body::Line;
 pub(crate) use body::whole;
+pub(crate) use budget::PAGE_PLANES;
+pub use budget::Solids;
 pub use compose::{Solid, compose};
 pub use spec::{ThreeD, of_cell, read};
 
@@ -172,6 +174,7 @@ pub(crate) fn lit_face(
     fill: &FillSpec,
     (width, height): (f64, f64),
     face: Vec<Item>,
+    solids: &mut Solids<'_>,
 ) -> Result<Vec<Item>, DrawError> {
     let clip = Clip {
         path: path.clone(),
@@ -188,7 +191,7 @@ pub(crate) fn lit_face(
         width,
         height,
     };
-    let scene = scene(three_d, &outline)?;
+    let scene = scene(three_d, &outline, solids)?;
     let mut out = scene.behind;
     let mut inner = clipped(lit(face, scene.face_shade)?, scene.face_clip);
     inner.extend(scene.over);
@@ -203,8 +206,13 @@ pub(crate) fn lit_face(
     Ok(out)
 }
 
-/// The scene `three_d` adds around a face whose geometry is `outline`.
-pub(crate) fn scene(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Scene, DrawError> {
+/// The scene `three_d` adds around a face whose geometry is `outline`: the lit face alone where
+/// its planes are more than `solids` has left.
+pub(crate) fn scene(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    solids: &mut Solids<'_>,
+) -> Result<Scene, DrawError> {
     let mut out = Scene::default();
     if outline.paths.is_empty() {
         return Ok(out);
@@ -228,7 +236,6 @@ pub(crate) fn scene(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Scene, Dr
     let front = projection.shows_front();
     let base = fill_colour(outline.fill)
         .unwrap_or_else(|| ResolvedColor::opaque(Rgb::new(0x9E, 0x9E, 0x9E)));
-    let polygons = polygons::polygons(outline.paths)?;
     let plane = three_d.plane(front);
     // The rig turns with the shape: a face turned by 30 or 40 degrees kept
     // the colour it has seen straight on, so every surface is lit by its
@@ -237,14 +244,33 @@ pub(crate) fn scene(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Scene, Dr
     let view = projection.view_at([0.0, 0.0, plane]);
     out.face_shade = Some(surface_shade(&lighting, front, view));
     out.face_transform = three_d.face_transform(width, height);
-    if projection.turns_depth() {
+    let in_depth = projection.turns_depth();
+    // A camera that moves depth shows both bevels, another the seen face's alone.
+    let bevels = [
+        shape.bevel_top.as_ref().filter(|_| in_depth || front),
+        shape.bevel_bottom.as_ref().filter(|_| in_depth || !front),
+    ];
+    let bevelled = bevels.iter().any(Option::is_some);
+    let Some(cut) = Cut::of(three_d, outline, bevelled, in_depth, solids)? else {
+        return Ok(out);
+    };
+    if !solids.take(budget::planes(
+        three_d,
+        &cut,
+        bevels,
+        in_depth,
+        outline.line.is_some(),
+    )) {
+        return Ok(out);
+    }
+    if in_depth {
         raised(
             three_d,
             outline,
             &projection,
             &lighting,
             base,
-            &polygons,
+            &cut,
             &mut out,
         )?;
     } else {
@@ -254,11 +280,82 @@ pub(crate) fn scene(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Scene, Dr
             &projection,
             &lighting,
             base,
-            &polygons,
+            &cut,
             &mut out,
         )?;
     }
     Ok(out)
+}
+
+/// The outline of a solid as closed polygons.
+struct Cut {
+    /// The shape's edge, which the face covers.
+    polygons: Vec<Polygon>,
+    /// What the sides run along: the edge moved out to the outer side of the shape's line.
+    solid: Vec<Polygon>,
+    /// What the bevels are drawn along, finer; none without a bevel.
+    fine: Vec<Polygon>,
+    /// What the contour follows: in depth, and along the outer side of a line, finer. None for a
+    /// solid seen straight on whose contour runs along the shape's own edge.
+    strokes: Vec<Polygon>,
+}
+
+impl Cut {
+    /// `outline` cut for a solid that is `bevelled`, or `raised` in depth; `None` where `solids`
+    /// has fewer planes left than the cutting is worth. What it was worth is taken from them.
+    fn of(
+        three_d: &ThreeD,
+        outline: &Outline<'_>,
+        bevelled: bool,
+        raised: bool,
+        solids: &mut Solids<'_>,
+    ) -> Result<Option<Self>, DrawError> {
+        let Some(mut cutting) = solids.cutting() else {
+            return Ok(None);
+        };
+        let Some(cut) = Self::within(three_d, outline, bevelled, raised, &mut cutting)? else {
+            solids.refuse();
+            return Ok(None);
+        };
+        solids.cut(&cutting);
+        Ok(Some(cut))
+    }
+
+    fn within(
+        three_d: &ThreeD,
+        outline: &Outline<'_>,
+        bevelled: bool,
+        raised: bool,
+        cutting: &mut Cutting,
+    ) -> Result<Option<Self>, DrawError> {
+        let Some(polygons) = polygons::polygons(outline.paths, cutting)?
+            .filter(|polygons| outline.moves(polygons, cutting))
+        else {
+            return Ok(None);
+        };
+        let solid = outline.solid(&polygons);
+        let fine = if bevelled {
+            bevel_outline(outline, cutting)?
+        } else {
+            Some(Vec::new())
+        };
+        let strokes = if raised {
+            polygons::polygons(outline.strokes, cutting)?
+        } else if three_d.shape.contour_width > 0.0 && outline.reaches_out() {
+            outline.fine(outline.strokes, cutting)?
+        } else {
+            Some(Vec::new())
+        };
+        let strokes = strokes
+            .filter(|strokes| outline.moves(strokes, cutting))
+            .map(|strokes| outline.outer_side(&strokes));
+        Ok(fine.zip(strokes).map(|(fine, strokes)| Self {
+            polygons,
+            solid,
+            fine,
+            strokes,
+        }))
+    }
 }
 
 /// The rest of a scene whose camera looks straight at the face: the sides as deep as the extrusion and both bevels, from
@@ -269,9 +366,10 @@ fn flat(
     projection: &Projection,
     lighting: &Lighting,
     base: ResolvedColor,
-    polygons: &[Polygon],
+    cut: &Cut,
     out: &mut Scene,
 ) -> Result<(), DrawError> {
+    let polygons = cut.polygons.as_slice();
     let (width, height) = (outline.width, outline.height);
     let shape = &three_d.shape;
     let front = projection.shows_front();
@@ -293,7 +391,7 @@ fn flat(
     }
     if depth > 0.0 {
         out.behind = sides::extrusion_sides(&Extrusion {
-            polygons: &outline.solid(polygons),
+            polygons: &cut.solid,
             projection,
             lighting,
             colour: shape
@@ -306,14 +404,13 @@ fn flat(
             height,
         })?;
     }
-    out.over.extend(contour_of(three_d, outline)?);
+    out.over.extend(contour_of(three_d, outline, cut)?);
     let bevel = if front {
         shape.bevel_top.as_ref()
     } else {
         shape.bevel_bottom.as_ref()
     };
     if let Some(bevel) = bevel {
-        let fine = bevel_outline(outline)?;
         let light = BevelLight {
             bevel,
             colour: base,
@@ -323,8 +420,8 @@ fn flat(
             back: !front,
             view: if front { view } else { mirrored(view) },
         };
-        let clip = outline.solid_clip(&fine)?;
-        if let Some(band) = bevel::bevel(&fine, &light, &clip)? {
+        let clip = outline.solid_clip(&cut.fine)?;
+        if let Some(band) = bevel::bevel(&cut.fine, &light, &clip)? {
             out.over.push(band.item);
             // A clear line lies over the page past the fill, not over the
             // face below it.
@@ -357,9 +454,10 @@ fn raised(
     projection: &Projection,
     lighting: &Lighting,
     base: ResolvedColor,
-    polygons: &[Polygon],
+    cut: &Cut,
     out: &mut Scene,
 ) -> Result<(), DrawError> {
+    let polygons = cut.polygons.as_slice();
     let (width, height) = (outline.width, outline.height);
     let shape = &three_d.shape;
     let front = projection.shows_front();
@@ -369,7 +467,7 @@ fn raised(
     let mut pieces = Vec::new();
     if extrusion > 0.0 {
         pieces.extend(sides::extrusion_pieces(&Extrusion {
-            polygons: &outline.solid(polygons),
+            polygons: &cut.solid,
             projection,
             lighting,
             colour: shape
@@ -382,11 +480,6 @@ fn raised(
             height,
         })?);
     }
-    let fine = if shape.bevel_top.is_some() || shape.bevel_bottom.is_some() {
-        bevel_outline(outline)?
-    } else {
-        Vec::new()
-    };
     let mut face_inner = None;
     for (bevel, back, outer, inner) in [
         (shape.bevel_top.as_ref(), false, -top, 0.0),
@@ -414,7 +507,7 @@ fn raised(
             outer,
             inner,
         };
-        if let Some(band) = bevel::raised_bevel(&fine, &light, &at)? {
+        if let Some(band) = bevel::raised_bevel(&cut.fine, &light, &at)? {
             pieces.extend(band.pieces);
             if back != front {
                 face_inner = Some((band.inner, band.inner_polygons, light.width()));
@@ -460,8 +553,7 @@ fn raised(
     // an oblique contour round the sheared outline, not over the bevel on
     // the face.
     let edge = if front { -top } else { -top - extrusion };
-    let strokes = outline.outer_side(&polygons::polygons(outline.strokes)?);
-    if let Some(path) = sides::projected_path(&strokes, projection, edge, width, height)? {
+    if let Some(path) = sides::projected_path(&cut.strokes, projection, edge, width, height)? {
         out.behind.extend(contour(three_d, &[&path])?);
     }
     Ok(())
@@ -472,11 +564,27 @@ fn raised(
 /// enough that neighbouring strips turn by at most about 2 degrees on a
 /// circle as wide as the shape's shorter side; at the outline's own
 /// tolerance a domed 3D bubble showed its strips as facets.
-fn bevel_outline(outline: &Outline<'_>) -> Result<Vec<Polygon>, DrawError> {
-    Ok(outline.solid(&outline.fine(outline.paths)?))
+fn bevel_outline(
+    outline: &Outline<'_>,
+    cutting: &mut Cutting,
+) -> Result<Option<Vec<Polygon>>, DrawError> {
+    let fine = outline.fine(outline.paths, cutting)?;
+    Ok(fine
+        .filter(|fine| outline.moves(fine, cutting))
+        .map(|fine| outline.solid(&fine)))
 }
 
+/// How many times the outline of a shape with a line is moved, out to the line's outer side, in to
+/// its inner one or under it.
+const MOVES: u64 = 4;
+
 impl Outline<'_> {
+    /// Takes from `cutting` what moving `polygons` along the shape's line takes: whether it was
+    /// left. An outline moves away from the solid, so each is held against all the others.
+    fn moves(&self, polygons: &[Polygon], cutting: &mut Cutting) -> bool {
+        self.line.is_none() || cutting.look(polygons, MOVES)
+    }
+
     /// The outline of the solid raised over `polygons`.
     fn solid(&self, polygons: &[Polygon]) -> Vec<Polygon> {
         match &self.line {
@@ -493,13 +601,23 @@ impl Outline<'_> {
         }
     }
 
+    /// Whether the solid ends outside the shape's edge, at its line's outer side.
+    fn reaches_out(&self) -> bool {
+        self.line.is_some_and(|line| line.outside > 0.0)
+    }
+
+    /// Whether the fill shows past the shape's edge under a clear line.
+    fn shows_beneath(&self) -> bool {
+        self.line
+            .is_some_and(|line| line.is_clear() && line.filled && line.beneath() > 0.0)
+    }
+
     /// The area the fill covers under a clear line, `polygons` moved out by
     /// as far as it reaches past the shape's edge; `None` where the line
     /// hides it or the shape has none.
     fn beneath(&self, polygons: &[Polygon]) -> Option<Vec<Polygon>> {
-        let line = self.line.as_ref()?;
-        (line.is_clear() && line.filled && line.beneath() > 0.0)
-            .then(|| body::grown(polygons, line.beneath(), line))
+        let line = self.line.as_ref().filter(|_| self.shows_beneath())?;
+        Some(body::grown(polygons, line.beneath(), line))
     }
 
     /// The colour of an extrusion that states none: the line's, the solid's
@@ -527,12 +645,18 @@ impl Outline<'_> {
             .collect()
     }
 
-    /// `paths` flattened finely enough for a bevel ([`bevel_outline`]).
-    fn fine(&self, paths: &[&Path]) -> Result<Vec<Polygon>, DrawError> {
+    /// `paths` flattened finely enough for a bevel ([`bevel_outline`]);
+    /// `None` where that takes more than `cutting` has left.
+    fn fine(
+        &self,
+        paths: &[&Path],
+        cutting: &mut Cutting,
+    ) -> Result<Option<Vec<Polygon>>, DrawError> {
         let radius = self.width.min(self.height) / 2.0;
         polygons::polygons_within(
             paths,
             (radius * BEVEL_TURN).clamp(MIN_TOLERANCE, polygons::TOLERANCE),
+            cutting,
         )
     }
 
@@ -683,13 +807,12 @@ fn clipped(items: Vec<Item>, clip: Option<Clip>) -> Vec<Item> {
     }
 }
 
-/// The contour of a face seen straight on, along the outline of its solid.
-fn contour_of(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Vec<Item>, DrawError> {
-    if outline.line.is_none_or(|line| line.outside <= 0.0) {
+/// The contour of a face seen straight on, along the outline of its solid, which `cut` holds.
+fn contour_of(three_d: &ThreeD, outline: &Outline<'_>, cut: &Cut) -> Result<Vec<Item>, DrawError> {
+    if !outline.reaches_out() {
         return contour(three_d, outline.strokes);
     }
-    let solid = outline.outer_side(&outline.fine(outline.strokes)?);
-    match polygons::path_of(&solid)? {
+    match polygons::path_of(&cut.strokes)? {
         Some(path) => contour(three_d, &[&path]),
         None => Ok(Vec::new()),
     }

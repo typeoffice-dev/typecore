@@ -64,7 +64,7 @@ impl<'a> TextChain<'a> {
         let level = paragraph.level;
         // The run's own properties, then its paragraph's `a:defRPr`.
         let own = [r_pr, paragraph.def_r_pr];
-        let lang = self.run(own, level, |r| r.lang.as_deref());
+        let lang = self.run(own, level, |r| fonts::language(r.lang.as_deref()));
         let lang_value = lang.as_ref().map(|l| l.value);
         let scheme = self.scheme;
         let face = |slot: Slot| {
@@ -181,7 +181,7 @@ impl<'a> TextChain<'a> {
             cap: self.run(own, level, |r| r.cap.clone()),
             spc: self.run(own, level, |r| r.spc),
             baseline: self.run(own, level, |r| r.baseline),
-            alt_lang: self.run(own, level, |r| r.alt_lang.as_deref()),
+            alt_lang: self.run(own, level, |r| fonts::language(r.alt_lang.as_deref())),
             kumimoji: self.run(own, level, |r| r.kumimoji),
             normalize_h: self.run(own, level, |r| r.normalize_h),
             rtl: self.run(own, level, |r| {

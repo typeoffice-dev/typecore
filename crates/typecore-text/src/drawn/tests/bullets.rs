@@ -3,6 +3,8 @@
 //! for each margin and indent, the square a picture bullet draws in, and
 //! how auto-numbers count across paragraphs and levels.
 
+use std::sync::Arc;
+
 use typecore_font::text_model::{AutoNumScheme, BulletType, ParagraphProperties};
 use typecore_units::Emu;
 
@@ -105,7 +107,7 @@ fn a_picture_bullet_is_the_bullet_size_over_one_point_four_four() {
     ] {
         let props = ParagraphProperties {
             bullet: Some(BulletType::Picture {
-                bytes: vec![0x89, b'P', b'N', b'G'],
+                bytes: Arc::from(*b"\x89PNG"),
                 mime: "image/png".into(),
             }),
             bullet_size_pct: pct,

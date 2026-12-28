@@ -9,8 +9,8 @@ use super::scatter::scatter_x;
 use super::{fitted_range, value_extent};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::drawn_label::point_label;
-use crate::chart::common::labels::{PointFacts, resolve_point_label, resolve_series_data_labels};
-use crate::chart::context::Chart;
+use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
+use crate::chart::context::{Chart, Sink};
 use crate::chart::label_place::Host;
 use crate::chart::paint::circle;
 use crate::chart::scale::{AxisScale, Padding, build_scale};
@@ -18,7 +18,7 @@ use crate::error::RenderError;
 use crate::spec::{FillSpec, OutlineSpec};
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::{BevelSpec, SceneSpec, ShapeSpec};
-use crate::three_d::{ThreeD, lit_face};
+use crate::three_d::{Solids, ThreeD, lit_face};
 
 /// The default bubble's largest diameter, as a share of the plot's smaller side.
 const BUBBLE_DIAMETER: f64 = 0.247;
@@ -106,9 +106,7 @@ fn bubble_radius(
 /// `c:dPt` of its own, and the point's own statement wins over the series' for that point.
 fn draws_as_sphere(series: &ChartSeries<'_>, index: u32) -> bool {
     series
-        .data_points
-        .iter()
-        .find(|dp| dp.idx == index)
+        .data_point(index)
         .and_then(|dp| dp.bubble_3d)
         .or(series.bubble_3d)
         .unwrap_or(false)
@@ -147,12 +145,18 @@ fn sphere(
         },
         placing: Placing::default(),
     };
+    let mut sink = chart.env.sink.borrow_mut();
+    let Sink { solids, notes, .. } = &mut *sink;
     let mut group = Group::new(lit_face(
         &dome,
         &path,
         fill,
         (2.0 * radius, 2.0 * radius),
         face,
+        &mut Solids {
+            work: solids,
+            notes,
+        },
     )?);
     group.transform = Affine::translate(x - radius, y - radius);
     Ok(vec![Item::Group(group)])
@@ -228,7 +232,7 @@ pub(crate) fn bubble_chart(
             // A bubble's label shows what the source asks for: its value, its size, its
             // category or its series (`chart-text.pptx` slide 11 drew the value to the right
             // of each bubble).
-            let Some(point) = resolve_point_label(labels.as_ref(), s, index) else {
+            let Some(point) = chart.point_label_of(labels.as_ref(), s, index) else {
                 continue;
             };
             let category = chart.categories.get(i).map(String::as_str);
@@ -243,7 +247,7 @@ pub(crate) fn bubble_chart(
             if let Some(text) = text {
                 let label = point_label(
                     chart,
-                    &point,
+                    point,
                     &text,
                     (
                         Host::Point {

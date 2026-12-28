@@ -10,6 +10,8 @@ use typecore_draw::Item;
 use super::{Rig, data_of, plot, space};
 use crate::chart::chartex::{MAX_BARS, MAX_DOTS, MAX_LEAVES};
 use crate::chart::rig::paths;
+use crate::test_support::drawn::runs;
+use crate::text::PAGE_CHARACTERS;
 
 /// A bound on a whole draw that the unbounded passes miss by orders of magnitude (they
 /// take minutes), generous enough for a loaded machine.
@@ -134,4 +136,25 @@ fn the_dots_of_a_box_and_whisker_are_capped() {
     let dots = paths(&items).iter().filter(|d| d.curved).count();
     assert!(dots <= MAX_DOTS, "{dots}");
     assert!(dots > 0, "the inner points are drawn");
+}
+
+/// A series' name stands in the label of every point, so the labels end where the characters
+/// of the page do, and none is measured past them.
+#[test]
+fn labels_naming_their_series_end_with_the_characters_of_the_page() {
+    let n = 2_000;
+    let name = "n".repeat(1_000);
+    let named = concat!(
+        r#"<cx:dataLabels><cx:visibility seriesName="1" value="1"/></cx:dataLabels>"#,
+        r#"<cx:dataId val="0"/>"#
+    );
+    let inner = format!("<cx:tx><cx:txData><cx:v>{name}</cx:v></cx:txData></cx:tx>");
+    let plot =
+        plot("waterfall", &inner, "").replace(r#"<cx:dataLabels/><cx:dataId val="0"/>"#, named);
+    let rig = Rig::default();
+    let space = space(&data_of(&[names(n)], &values(n)), &plot, "");
+    let items = rig.draw_text(&rig.read(&space), (576.0, 384.0));
+    let drawn: usize = runs(&items).iter().map(|run| run.text.len()).sum();
+    let page = usize::try_from(PAGE_CHARACTERS).expect("a count");
+    assert!((page / 2..=page).contains(&drawn), "{drawn}");
 }

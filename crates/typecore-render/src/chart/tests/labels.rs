@@ -1,6 +1,8 @@
 //! Data labels, where they stand and how they wrap, the 3D bubble's dome and the legend's rows
 //! (`chart-text.pptx`).
 
+use std::sync::Arc;
+
 use typecore_draw::{Item, Primitive};
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartDataPoint, ChartLegend, ChartType,
@@ -192,7 +194,7 @@ fn a_long_label_wraps_into_lines() {
     ));
     let mut c = labelled_columns(Some(LabelPosition::OutEnd), None);
     if let Some(labels) = c.data_labels.as_mut() {
-        labels.per_point.push(ChartDataLabel {
+        labels.per_point = Arc::from([ChartDataLabel {
             idx: 0,
             text: Some(&text),
             labels: ChartDataLabels {
@@ -200,7 +202,7 @@ fn a_long_label_wraps_into_lines() {
                 ..ChartDataLabels::default()
             },
             ..ChartDataLabel::default()
-        });
+        }]);
     }
     let drawn = runs(&Rig::default().draw_text(&c, W, H));
     assert!(!drawn.iter().any(|r| r.text == long));
@@ -262,7 +264,7 @@ fn a_moved_pie_label_has_a_two_stroke_leader_line() {
     let mut c = pie_with_labels(Some(LabelPosition::OutEnd));
     if let Some(labels) = c.data_labels.as_mut() {
         labels.show_leader_lines = Some(true);
-        labels.per_point.push(ChartDataLabel {
+        labels.per_point = Arc::from([ChartDataLabel {
             idx: 0,
             layout: Some(ManualLayout {
                 x: Some(0.12),
@@ -275,7 +277,7 @@ fn a_moved_pie_label_has_a_two_stroke_leader_line() {
                 ..ChartDataLabels::default()
             },
             ..ChartDataLabel::default()
-        });
+        }]);
     }
     let leaders: Vec<_> = stroked(&Rig::default().draw_text(&c, W, H), "000000")
         .into_iter()

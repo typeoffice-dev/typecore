@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// The most transforms of one colour that are applied. A colour of the theme or of a table
+/// style is resolved for everything drawn in it, its transforms with it.
+pub(super) const MOST_TRANSFORMS: usize = 64;
+
 /// The transform children of the six colour elements are the same choice
 /// (`EG_ColorTransform`), generated as one enum per element.
 macro_rules! transforms_of {
@@ -11,7 +15,7 @@ macro_rules! transforms_of {
             let mut t = ColorTransform::default();
             // `PowerPoint` applies the children in the order written, and the stages do not
             // commute, so the order is kept beside the values (`ColorTransform::order`).
-            for child in children {
+            for child in children.iter().take(MOST_TRANSFORMS) {
                 match child {
                     T::Tint(v) => {
                         t.tint = Some(per_mille(v.val, "a:tint")?);

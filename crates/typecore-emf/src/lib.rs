@@ -84,7 +84,7 @@ mod vector;
 mod wmf;
 
 pub use emf::{EmfRasterError, extract_raster_from_emf};
-pub use vector::{VectorError, to_svg};
+pub use vector::{VectorError, to_svg, to_svg_within};
 pub use wmf::{WmfRasterError, extract_raster_from_wmf};
 
 /// Detected metafile flavour. Set by [`detect_metafile_kind`] from

@@ -101,7 +101,8 @@ pub(super) fn walls(
         };
         let picture = match &fill {
             Some(FillSpec::Picture(spec)) => {
-                Some(Picture::new(spec.clone(), surface.picture_options.as_ref()))
+                let options = surface.picture_options.as_ref();
+                Some(Picture::new(spec.clone(), options, &chart.env.pictures))
             }
             _ => None,
         };

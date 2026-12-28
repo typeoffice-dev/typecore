@@ -1,4 +1,4 @@
-# kurbo 0.13.1 as published, with one change: every transcendental function
+# kurbo 0.13.1 as published, with two changes. The first: every transcendental function
 # kurbo calls (sin, cos, sin_cos, tan, acos, atan2, cbrt, hypot, ln, log2,
 # powf) is libm's on every target, so a curve, an arc, a rotation or a stroke
 # outline comes out bit for bit the same natively and in wasm32. With `std`
@@ -9,7 +9,9 @@
 # on; libm is a dependency always. Every `powi` outside the tests is
 # `det_powi`, multiplication in a fixed order, since an optimised build folds
 # `powi` of a constant with one rounding where an unoptimised one rounds after
-# each product. Everything else, the features included, is as published.
+# each product. The second: `flatten` cuts no curve finer than 2^-17 of its own
+# size, so a curve is cut into a bounded number of lines whatever its
+# coordinates are. Everything else, the features included, is as published.
 # Patched in through [patch.crates-io] in each manifest that builds the
 # renderer. The examples, benches and dev-dependencies of the published crate
 # are left out.

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use crate::{BlockAnchor, PlacedLine};
-use typecore_font::text_model::Paragraph;
+use typecore_font::text_model::{BulletType, Paragraph};
 
 use super::{PlacedBlock, TextFlow, TextRequest};
 
@@ -87,7 +87,7 @@ fn paragraphs_key(paragraphs: &[Paragraph]) -> String {
         let properties = &para.properties;
         let _ = write!(
             key,
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|",
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|",
             properties.line_spacing,
             properties.space_before,
             properties.space_after,
@@ -98,7 +98,6 @@ fn paragraphs_key(paragraphs: &[Paragraph]) -> String {
             properties.indent,
             properties.tab_stops,
             properties.default_tab_size,
-            properties.bullet,
             properties.bullet_font,
             properties.bullet_size_pct,
             properties.bullet_size_points,
@@ -109,6 +108,14 @@ fn paragraphs_key(paragraphs: &[Paragraph]) -> String {
             properties.level,
             properties.bullet_follows_text,
         );
+        let _ = match &properties.bullet {
+            // A picture is drawn in a square of the bullet's size whatever it shows, and a file
+            // has far more bytes than the words beside it.
+            Some(BulletType::Picture { bytes, .. }) => {
+                write!(key, "picture {}|", bytes.is_empty())
+            }
+            bullet => write!(key, "{bullet:?}|"),
+        };
         if let Some(end) = para.end_para_run_properties.as_ref() {
             let _ = write!(key, "{:?}", end.font_size);
         }
@@ -137,4 +144,39 @@ fn paragraphs_key(paragraphs: &[Paragraph]) -> String {
         }
     }
     key
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use typecore_font::text_model::ParagraphProperties;
+
+    use super::*;
+
+    /// The key of a paragraph under a picture of `bytes` bytes.
+    fn picture_key(bytes: usize) -> String {
+        paragraphs_key(&[Paragraph {
+            runs: Vec::new(),
+            properties: ParagraphProperties {
+                bullet: Some(BulletType::Picture {
+                    bytes: Arc::from(vec![7; bytes]),
+                    mime: "image/png".to_owned(),
+                }),
+                ..ParagraphProperties::default()
+            },
+            end_para_run_properties: None,
+        }])
+    }
+
+    /// A file of megabytes stands in no key: every paragraph that takes the bullet has one.
+    #[test]
+    fn a_picture_bullet_is_keyed_without_its_bytes() {
+        assert_eq!(picture_key(1), picture_key(1 << 20));
+        assert_ne!(
+            picture_key(0),
+            picture_key(1),
+            "a picture without bytes has no size"
+        );
+    }
 }

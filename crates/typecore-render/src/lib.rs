@@ -27,6 +27,8 @@ pub mod geometry;
 pub mod inheritance;
 pub mod merge;
 pub mod model3d;
+pub mod page_pictures;
+pub mod page_work;
 pub mod picture;
 pub mod picture_data;
 pub mod pixels;

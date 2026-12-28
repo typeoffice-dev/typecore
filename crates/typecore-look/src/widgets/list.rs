@@ -9,7 +9,7 @@ use egui::{
     AsIdSalt, CornerRadius, FontFamily, FontId, Id, Key, Pos2, Rect, Response, Role, ScrollArea,
     Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use typecore_l10n::ScreenText;
+use typecore_l10n::{SHOWN_LINE, ScreenText, shown};
 
 use super::field::TextField;
 use super::menu::{ContextRow, context_menu};
@@ -35,7 +35,7 @@ impl SectionName {
     fn as_str(&self) -> &str {
         match self {
             SectionName::Screen(t) => t.as_str(),
-            SectionName::Written(t) => t,
+            SectionName::Written(t) => shown(t, SHOWN_LINE),
         }
     }
 }

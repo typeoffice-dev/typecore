@@ -38,7 +38,7 @@ pub mod style;
 pub mod text;
 pub mod warp;
 
-pub use curve::Polyline;
+pub use curve::{Polyline, cut_into_lines};
 pub use error::{DrawError, Opacity};
 pub use filter::{
     BlendMode, Channel, ColorMatrix, CompositeOp, ConvolveEdge, Filter, FilterKind, FilterSpace,

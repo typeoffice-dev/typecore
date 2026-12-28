@@ -163,11 +163,7 @@ impl Item {
 /// Size multiplier for a script level, from the font's scale-down percents.
 fn script_factor(font: &MathFont, script_level: u8) -> f32 {
     let percent = |v: i16, fallback: f32| {
-        if v > 0 {
-            v as f32 / 100.0
-        } else {
-            fallback
-        }
+        if v > 0 { v as f32 / 100.0 } else { fallback }
     };
     let consts = font.constants();
     match script_level {
@@ -892,9 +888,16 @@ fn layout_table(
             .copied()
             .unwrap_or_default()
     };
+    // Where each logical column starts, summed once for all the cells.
+    let mut starts = Vec::with_capacity(n_cols);
+    let mut logical = 0.0_f32;
+    for w in &col_widths {
+        starts.push(logical);
+        logical += w + 2.0 * hpad;
+    }
     // Visual column position: logical column j counts from the right in RTL.
     let col_start = |j: usize| -> f32 {
-        let logical: f32 = col_widths[..j].iter().map(|w| w + 2.0 * hpad).sum();
+        let logical = starts[j];
         if ctx.rtl {
             total_width - logical - (col_widths[j] + 2.0 * hpad)
         } else {
@@ -1677,13 +1680,14 @@ fn layout_lines(ctx: &Ctx, children: &[Node], max_width: Option<f32>) -> (MathBo
         }
         return (b, width);
     }
+    let outer = outer_members(children);
     let mut lines: Vec<(f32, MathBox)> = Vec::with_capacity(starts.len());
     let mut first_operators: Vec<f32> = Vec::new();
     for (k, (start, brk)) in starts.iter().enumerate() {
         let end = starts
             .get(k + 1)
             .map_or(children.len(), |(next, _)| next.saturating_sub(1));
-        let (b, operators) = layout_row_range(ctx, children, *start..end, k > 0);
+        let (b, operators) = layout_row_range(ctx, children, &outer, *start..end, k > 0);
         if k == 0 {
             first_operators = operators;
         }
@@ -1747,6 +1751,27 @@ fn break_kind(flat: &[Node], index: usize) -> BreakKind {
     }
 }
 
+/// The most of `count` members that fit together, where `fits` says it of the first `k` and more
+/// members never fit where fewer do not: the numbers tried double and then close in on the last
+/// that fits, so what is measured stays within twice what is taken, a logarithm over.
+fn most_that_fit(count: usize, fits: impl Fn(usize) -> bool) -> usize {
+    let (mut good, mut step) = (0, 1.min(count));
+    while good < step && fits(step) {
+        good = step;
+        step = (step * 2).min(count);
+    }
+    let mut bad = if good == count { count + 1 } else { step };
+    while good + 1 < bad {
+        let middle = usize::midpoint(good, bad);
+        if fits(middle) {
+            good = middle;
+        } else {
+            bad = middle;
+        }
+    }
+    good
+}
+
 /// The lines of a top-level row wider than `max`, or `None` when it has
 /// no operator to break at.
 ///
@@ -1766,9 +1791,12 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
     if kinds.iter().all(|k| *k == BreakKind::None) {
         return None;
     }
+    let outer = outer_members(&flat);
     let width = |range: Range<usize>| -> f32 {
         let continued = range.start > 0;
-        layout_row_range(ctx, &flat, range, continued).0.width
+        layout_row_range(ctx, &flat, &outer, range, continued)
+            .0
+            .width
     };
     // The parts a relation opens.
     let mut parts: Vec<Range<usize>> = Vec::new();
@@ -1783,18 +1811,22 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
 
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut current: Option<Range<usize>> = None;
-    for part in parts {
-        let joined = match &current {
-            Some(line) if ctx.fits(width(line.start..part.end), max) => Some(line.start..part.end),
-            _ => None,
-        };
-        if let Some(line) = joined {
-            current = Some(line);
-            continue;
-        }
+    let mut next = 0;
+    while next < parts.len() {
         if let Some(line) = current.take() {
+            let after = &parts[next..];
+            let joined = most_that_fit(after.len(), |k| {
+                ctx.fits(width(line.start..after[k - 1].end), max)
+            });
+            if joined > 0 {
+                current = Some(line.start..after[joined - 1].end);
+                next += joined;
+                continue;
+            }
             lines.push(line);
         }
+        let part = parts[next].clone();
+        next += 1;
         // The part starts a line of its own; a part too wide for it
         // breaks at its binary operators, the last piece staying open
         // for the part after it. Widths only grow with the members taken,
@@ -1862,7 +1894,7 @@ fn auto_break_lines(ctx: &Ctx, children: &[Node], max: f32) -> Option<Vec<(f32, 
         lines
             .into_iter()
             .enumerate()
-            .map(|(k, range)| (0.0, layout_row_range(ctx, &flat, range, k > 0).0))
+            .map(|(k, range)| (0.0, layout_row_range(ctx, &flat, &outer, range, k > 0).0))
             .collect(),
     )
 }
@@ -1925,12 +1957,26 @@ fn stack_lines(ctx: &Ctx, lines: Vec<(f32, MathBox)>) -> (MathBox, f32) {
 }
 
 fn layout_row(ctx: &Ctx, children: &[Node]) -> MathBox {
-    layout_row_range(ctx, children, 0..children.len(), false).0
+    let outer = outer_members(children);
+    layout_row_range(ctx, children, &outer, 0..children.len(), false).0
+}
+
+/// The first and the last member of a row that is not space-like, one of them where they are the
+/// same: the positions an operator's form is inferred from.
+fn outer_members(children: &[Node]) -> Vec<usize> {
+    let first = children.iter().position(|c| !is_space_like(c));
+    let last = children.iter().rposition(|c| !is_space_like(c));
+    match (first, last) {
+        (Some(f), Some(l)) if f != l => vec![f, l],
+        (Some(f), _) => vec![f],
+        _ => Vec::new(),
+    }
 }
 
 /// The members of `children` in `range` laid out as a row, with the x at
 /// which each operator's glyph starts. Operator forms are inferred
-/// against all of `children`, so a part of a row spaces its operators as
+/// against all of `children`, whose [`outer_members`] are `significant`,
+/// so a part of a row spaces its operators as
 /// the whole row would. A row that continues a broken line drops the
 /// space before its first member: PowerPoint 16.113 starts the operator
 /// opening a continued line at the line's own start
@@ -1938,20 +1984,10 @@ fn layout_row(ctx: &Ctx, children: &[Node]) -> MathBox {
 fn layout_row_range(
     ctx: &Ctx,
     children: &[Node],
+    significant: &[usize],
     range: Range<usize>,
     continued: bool,
 ) -> (MathBox, Vec<f32>) {
-    // Positions among non-space-like siblings decide each operator's form:
-    // only the first and the last of them matter, so the row is read from its
-    // two ends and the work stays with the range laid out.
-    let first = children.iter().position(|c| !is_space_like(c));
-    let last = children.iter().rposition(|c| !is_space_like(c));
-    let significant: Vec<usize> = match (first, last) {
-        (Some(f), Some(l)) if f != l => vec![f, l],
-        (Some(f), _) => vec![f],
-        _ => Vec::new(),
-    };
-
     // Pass 1: lay out everything except vertically-stretchy (possibly
     // embellished) operators, which must wait until the extent of their
     // siblings is known. Spacing and stretchiness come from the embellished
@@ -1969,7 +2005,7 @@ fn layout_row_range(
     for (i, child) in children.iter().enumerate().take(end).skip(start) {
         is_operator.push(matches!(child, Node::Operator { .. }));
         let slot = if let Some((text, attrs)) = core_operator(child) {
-            let form = attrs.form.unwrap_or_else(|| infer_form(i, &significant));
+            let form = attrs.form.unwrap_or_else(|| infer_form(i, significant));
             let (dict_l, dict_r, flags) = dictionary_entry(text, form);
             let em = ctx.size / 18.0;
             let lspace = attrs
@@ -2554,4 +2590,34 @@ fn finish_text_run(ctx: &Ctx, mut out: MathBox) -> MathBox {
         out.lone_glyph = Some(*id);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::most_that_fit;
+
+    /// The members that fit are those a line taking one more at a time would take, and what is
+    /// measured to find them grows with what is taken.
+    #[test]
+    fn the_members_a_line_takes_are_found_within_twice_their_number() {
+        for count in [0usize, 1, 2, 3, 7, 100, 4_000] {
+            for room in [0usize, 1, 2, 3, 5, 64, 99, 100, 3_999, 4_000, 9_000] {
+                let measured = Cell::new(0);
+                let taken = most_that_fit(count, |k| {
+                    assert!((1..=count).contains(&k));
+                    measured.set(measured.get() + k);
+                    k <= room
+                });
+                assert_eq!(taken, count.min(room), "{count} members, room for {room}");
+                let most = (taken + 1) * 14;
+                assert!(
+                    measured.get() <= most,
+                    "{count}, {room}: {}",
+                    measured.get()
+                );
+            }
+        }
+    }
 }

@@ -3,7 +3,7 @@
 //! there. Each is refused, or played with the memory its own bytes take.
 
 use typecore_alloc_count::{Counting, bytes_asked, measuring};
-use typecore_emf::{VectorError, extract_raster, to_svg};
+use typecore_emf::{VectorError, extract_raster, to_svg, to_svg_within};
 
 use crate::emf_plus::{emf_file, floats, plus, plus_comment, plus_eof, plus_header, plus_page};
 use crate::hostile::{PANICKED, emf, record, words};
@@ -83,6 +83,34 @@ fn wmf_brush(side: i32) -> (u16, Vec<u8>) {
         7,
     );
     (0x0142, body)
+}
+
+/// What a metafile draws is taken from what its caller has left, played or refused, up to what one
+/// metafile may.
+#[test]
+fn metafiles_played_one_after_another_take_from_one_amount() {
+    let wmf_file = |shapes: usize| {
+        let mut records = vec![wmf_brush(256), (0x012D, halves(&[0]))];
+        records.extend(vec![(0x041B, halves(&[50, 60, 10, 20])); shapes]);
+        wmf(1, &records)
+    };
+    let header = [dib(8, 2, 1, 2), vec![0, 0, 255, 0, 255, 0, 0, 0]].concat();
+    let bitmap = stretch_dibits(&header, &[0xF0, 0, 0, 0, 0x0F, 0, 0, 0]);
+    for file in [wmf_file(3), emf(vec![bitmap])] {
+        let mut left = 1 << 30;
+        assert_eq!(to_svg_within(&file, &mut left), to_svg(&file));
+        let took = (1 << 30) - left;
+        assert!(took > 0);
+        let mut left = took * 3;
+        let played = (0..100)
+            .filter(|_| to_svg_within(&file, &mut left).is_ok())
+            .count();
+        assert!((2..=3).contains(&played), "{played} of {took} bytes");
+        assert_eq!(left, 0);
+    }
+    let mut left = 1 << 30;
+    assert!(to_svg_within(&wmf_file(MANY), &mut left).is_err());
+    assert_eq!(left, (1 << 30) - (256 << 20));
 }
 
 #[test]

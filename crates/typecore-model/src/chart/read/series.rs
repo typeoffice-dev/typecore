@@ -13,6 +13,10 @@ use super::group::Series;
 use super::parts::{data_labels, data_points, error_bars, marker, shape, trendline};
 use super::tokens::{flag, picture_options, unsigned};
 
+/// The most `c:errBars` a series holds, one for each direction (`dml-chart.xsd`): all of them are
+/// drawn at each of its points.
+const MOST_ERROR_BARS: usize = 2;
+
 /// `raw` of a `kind` sub-chart read, `automatic` the colour its place takes where its
 /// `c:spPr` states no solid fill.
 pub(super) fn series<'a>(
@@ -61,7 +65,12 @@ pub(super) fn series<'a>(
         data_points: data_points(raw.d_pt, palette)?,
         explosion: unsigned(raw.explosion).map(f64::from),
         marker: raw.marker.map(marker),
-        error_bars: raw.err_bars.iter().map(|e| error_bars(e)).collect(),
+        error_bars: raw
+            .err_bars
+            .iter()
+            .take(MOST_ERROR_BARS)
+            .map(|e| error_bars(e))
+            .collect(),
         invert_if_negative: flag(raw.invert_if_negative),
         bubble_3d: flag(raw.bubble_3d),
         bar_shape: shape(raw.shape),

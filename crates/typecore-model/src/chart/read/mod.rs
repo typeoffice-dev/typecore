@@ -1,6 +1,7 @@
 //! `c:chartSpace` read into [`ChartData`] (SlideGlance 1's chart parser over the typed
 //! schema).
 
+mod amount;
 mod axis;
 mod cache;
 mod group;
@@ -18,8 +19,14 @@ use crate::chart::axis::{AxisKind, ChartAxis};
 use crate::chart::data::{
     AxisGroup, BarDirection, ChartData, ChartSubChart, ChartType, OfPieType, RadarStyle, ShapeLook,
 };
+use crate::resolve::fonts::{face_name, script_faces};
 use crate::resolve::{ColorError, Palette, Theme};
 use crate::schema::{a, c};
+
+pub use amount::stated_points;
+pub(crate) use amount::stated_runs;
+pub(crate) use cache::held;
+pub(crate) use tokens::cell_format;
 
 use axis::{AxisView, axes_of};
 use cache::{categories, num_data, plain_text, point_count, rich};
@@ -195,12 +202,14 @@ pub fn read<'a>(
         theme_text_color: Some(theme_text),
         theme_minor_font: fonts
             .and_then(|f| f.latin.as_deref())
-            .and_then(|l| l.typeface.clone()),
+            .and_then(|l| face_name(l.typeface.as_deref()))
+            .map(str::to_owned),
         theme_minor_font_ea: fonts
             .and_then(|f| f.ea.as_deref())
-            .and_then(|e| e.typeface.clone())
-            .filter(|face| !face.is_empty()),
-        theme_minor_script_fonts: fonts.map(script_faces).unwrap_or_default(),
+            .and_then(|e| face_name(e.typeface.as_deref()))
+            .filter(|face| !face.is_empty())
+            .map(str::to_owned),
+        theme_minor_script_fonts: fonts.map(minor_scripts).unwrap_or_default(),
         theme_line_width: theme
             .formats
             .and_then(|f| f.ln_style_lst.as_deref())
@@ -286,11 +295,9 @@ pub(crate) fn scheme_rgb(palette: &Palette, name: &str) -> Result<Rgb, ColorErro
 }
 
 /// The minor face the theme names for each script.
-fn script_faces(fonts: &a::FontCollection) -> BTreeMap<String, String> {
-    fonts
-        .font
-        .iter()
-        .filter_map(|f| Some((f.script.clone()?, f.typeface.clone()?)))
+fn minor_scripts(fonts: &a::FontCollection) -> BTreeMap<String, String> {
+    script_faces(fonts)
+        .map(|(script, face)| (script.to_owned(), face.to_owned()))
         .collect()
 }
 

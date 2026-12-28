@@ -56,12 +56,13 @@
 //! An integral in text style is left to the layout engine
 //! ([`super::boxes`]).
 
+use std::rc::Rc;
+
 use roxmltree::Node;
 
 use super::parts::{Placed, transform};
-use super::{
-    Drawable, Glyph, MathFace, Typeset, TypesetOptions, stepped_advance, style, typeset_mathml_with,
-};
+use super::pieces::Pieces;
+use super::{Drawable, Glyph, Typeset, stepped_advance, style};
 use crate::MathError;
 
 mod shifts;
@@ -165,10 +166,10 @@ fn is_integral(c: char) -> bool {
 pub(super) fn lay_out(
     source: &str,
     node: Node,
-    options: TypesetOptions,
-    face: &MathFace,
+    pieces: &Pieces,
     warnings: &mut Vec<String>,
 ) -> Result<(Placed, String), MathError> {
+    let face = pieces.face;
     let Some(op) = operator_of(node) else {
         return Err(MathError::Unsupported(
             "an n-ary part holds no operator".to_string(),
@@ -181,28 +182,24 @@ pub(super) fn lay_out(
         .filter(|space| !is_zero(space))
         .map(|space| format!("<mspace width=\"{space}\"/>"))
         .unwrap_or_default();
-    let size = options.font_size_pt;
+    let size = pieces.options.font_size_pt;
     let display = style::display_style(op);
-    let operator = operator_glyph(op, face, options, display);
+    let operator = operator_glyph(op, pieces, display);
     let (Some(operator), Some(constants)) = (operator, face.nary_constants()) else {
         // A face without the character, or without the constants, is set
         // by the engine as it stands: the class that brought the part here
         // is taken off, so it does not come back.
         let unmarked = source[node.range()].replace(NARY_CLASS, "");
-        let set = typeset_mathml_with(
-            &format!(
-                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">{unmarked}</math>"
-            ),
-            options,
-            face,
-        )?;
+        let set = pieces.set(format!(
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"block\">{unmarked}</math>"
+        ))?;
         warnings.extend(set.warnings.iter().cloned());
         return Ok((
             Placed {
                 width: set.width,
                 ascent: set.ascent,
                 descent: set.descent,
-                drawables: set.drawables,
+                drawables: set.drawables.clone(),
             },
             String::new(),
         ));
@@ -214,7 +211,7 @@ pub(super) fn lay_out(
     } else {
         node.children().filter(Node::is_element).skip(1).collect()
     };
-    let (lower, upper) = limits(source, node, &scripts, options, face, warnings)?;
+    let (lower, upper) = limits(source, node, &scripts, pieces, warnings)?;
     let under_over = matches!(node.tag_name().name(), "munder" | "mover" | "munderover");
 
     let mut out = Frame::new(&operator);
@@ -227,14 +224,14 @@ pub(super) fn lay_out(
                 + em(constants.upper_limit_baseline_rise_min)
                     .max(em(constants.upper_limit_gap_min) + upper.descent);
             let x = centre - upper.width / 2.0 + operator.italic / 2.0;
-            out.place(upper, x, -rise);
+            out.place(&upper, x, -rise);
         }
         if let Some(lower) = lower {
             let drop = operator.descent
                 + em(constants.lower_limit_baseline_drop_min)
                     .max(em(constants.lower_limit_gap_min) + lower.ascent);
             let x = centre - lower.width / 2.0 - operator.italic / 2.0;
-            out.place(lower, x, drop);
+            out.place(&lower, x, drop);
         }
     } else {
         let (sup_shift, sub_shift) = if display {
@@ -242,28 +239,28 @@ pub(super) fn lay_out(
                 &constants,
                 size,
                 &operator,
-                upper.as_ref(),
-                lower.as_ref(),
+                upper.as_deref(),
+                lower.as_deref(),
                 cramped(node),
             )
         } else {
             text_limit_shifts(
                 &constants,
                 size,
-                upper.as_ref(),
-                lower.as_ref(),
+                upper.as_deref(),
+                lower.as_deref(),
                 cramped(node),
             )
         };
         if let Some(upper) = upper {
             let top = upper.ascent + sup_shift;
-            out.place(upper, operator.width, -sup_shift);
+            out.place(&upper, operator.width, -sup_shift);
             if !display {
                 out.ascent = out.ascent.max(top + em(INLINE_UPPER_LIMIT_REACH_EM));
             }
         }
         if let Some(lower) = lower {
-            out.place(lower, operator.width - operator.italic, sub_shift);
+            out.place(&lower, operator.width - operator.italic, sub_shift);
         }
         if !display && !scripts.is_empty() {
             out.right += em(super::boxes::INLINE_OPERAND_GAP_EM);
@@ -282,24 +279,22 @@ struct Operator {
     italic: f64,
 }
 
+/// A limit typeset on its own, `None` where the operator has none.
+type Limit = Option<Rc<Typeset>>;
+
 /// The lower and upper limits among `scripts`, each typeset on its own.
 fn limits(
     source: &str,
     node: Node,
     scripts: &[Node],
-    options: TypesetOptions,
-    face: &MathFace,
+    pieces: &Pieces,
     warnings: &mut Vec<String>,
-) -> Result<(Option<Typeset>, Option<Typeset>), MathError> {
-    let limit = |n: Node, warnings: &mut Vec<String>| -> Result<Typeset, MathError> {
-        let set = typeset_mathml_with(
-            &format!(
-                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"inline\"><mstyle scriptlevel=\"1\">{}</mstyle></math>",
-                &source[n.range()]
-            ),
-            options,
-            face,
-        )?;
+) -> Result<(Limit, Limit), MathError> {
+    let limit = |n: Node, warnings: &mut Vec<String>| -> Result<Rc<Typeset>, MathError> {
+        let set = pieces.set(format!(
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"inline\"><mstyle scriptlevel=\"1\">{}</mstyle></math>",
+            &source[n.range()]
+        ))?;
         warnings.extend(set.warnings.iter().cloned());
         Ok(set)
     };
@@ -327,12 +322,8 @@ fn cramped(node: Node) -> bool {
 ///
 /// The operator is laid out at the exact size and drawn at the whole point,
 /// as every glyph the layout engine places is (`SIZE_STEP_PT`).
-fn operator_glyph(
-    op: Node,
-    face: &MathFace,
-    options: TypesetOptions,
-    display: bool,
-) -> Option<Operator> {
+fn operator_glyph(op: Node, pieces: &Pieces, display: bool) -> Option<Operator> {
+    let face = pieces.face;
     let text = op.text()?.trim();
     let mut chars = text.chars();
     let (Some(c), None) = (chars.next(), chars.next()) else {
@@ -340,7 +331,7 @@ fn operator_glyph(
     };
     let base = face.glyph_of(c)?;
     if !display {
-        return Some(centred(face, base, options));
+        return Some(centred(pieces, base));
     }
     let min_height = face.nary_constants()?.display_operator_min_height;
     let variants = face.vertical_variants(base);
@@ -354,11 +345,12 @@ fn operator_glyph(
         None => None,
     }
     .map_or(base, |(glyph, _)| *glyph);
-    Some(centred(face, chosen, options))
+    Some(centred(pieces, chosen))
 }
 
 /// The glyph `chosen` as an operator centred on the axis.
-fn centred(face: &MathFace, chosen: u16, options: TypesetOptions) -> Operator {
+fn centred(pieces: &Pieces, chosen: u16) -> Operator {
+    let (face, options) = (pieces.face, pieces.options);
     let size = options.font_size_pt;
     let (bottom, top) = face.ink_extent_em(chosen).unwrap_or((0.0, 0.0));
     let raise = face.axis_height_em() - f64::midpoint(bottom, top);
@@ -366,7 +358,7 @@ fn centred(face: &MathFace, chosen: u16, options: TypesetOptions) -> Operator {
     Operator {
         glyph: Glyph {
             id: chosen,
-            path_data: face.outline(chosen).unwrap_or_default(),
+            path_data: pieces.outline(chosen).unwrap_or_default(),
             x: 0.0,
             y: -raise * size,
             size: options.drawn_size_pt(),
@@ -405,13 +397,16 @@ impl Frame {
     }
 
     /// Put `set` with its origin at `(x, y)`.
-    fn place(&mut self, set: Typeset, x: f64, y: f64) {
+    fn place(&mut self, set: &Typeset, x: f64, y: f64) {
         self.right = self.right.max(x + set.width);
         self.left = self.left.min(x);
         self.ascent = self.ascent.max(set.ascent - y);
         self.descent = self.descent.max(set.descent + y);
-        self.drawables
-            .extend(set.drawables.into_iter().map(|d| transform(d, x, y, 1.0)));
+        self.drawables.extend(
+            set.drawables
+                .iter()
+                .map(|d| transform(d.clone(), x, y, 1.0)),
+        );
     }
 
     /// The part with its box starting at `x = 0`.

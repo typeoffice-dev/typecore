@@ -187,9 +187,7 @@ pub(crate) fn inverts(series: &ChartSeries<'_>, index: u32, value: f64) -> bool 
         return false;
     }
     series
-        .data_points
-        .iter()
-        .find(|dp| dp.idx == index)
+        .data_point(index)
         .and_then(|dp| dp.invert_if_negative)
         .or(series.invert_if_negative)
         .unwrap_or(false)

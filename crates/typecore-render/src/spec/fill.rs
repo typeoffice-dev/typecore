@@ -2,7 +2,6 @@
 //! its picture's bytes found through the part's relationships.
 
 use typecore_color::{ResolvedColor, Rgb};
-use typecore_draw::SvgOrigin;
 use typecore_model::resolve::{Fill, GradientStop, Palette, SchemaColor};
 use typecore_model::schema::a;
 use typecore_ooxml::Value;
@@ -12,7 +11,6 @@ use super::Paints;
 use crate::effects::blip::BlipEffects;
 use crate::error::RenderError;
 use crate::picture_data::PictureData;
-use crate::pixels::colour_changed;
 use crate::units::{degrees, emu_px, fraction};
 
 /// What a fill paints, with its colours resolved.
@@ -240,14 +238,11 @@ impl Paints<'_> {
         if svg.is_none() && raster.is_none() {
             return Ok(FillSpec::None);
         }
-        let data = svg
-            .as_deref()
-            .and_then(|bytes| PictureData::svg(bytes, SvgOrigin::Blip))
-            .or_else(|| {
-                raster.as_ref().and_then(|bytes| {
-                    PictureData::read_shared(bytes).or_else(|| PictureData::metafile(bytes))
-                })
-            });
+        let read = self.pictures;
+        let data = svg.as_ref().and_then(|bytes| read.svg(bytes)).or_else(|| {
+            let bytes = raster.as_ref()?;
+            read.raster(bytes).or_else(|| read.metafile(bytes))
+        });
         // A file no reader recognises is still the picture's: it is drawn as a box marked as
         // a picture that cannot be shown.
         let Some(mut data) = data.or_else(|| raster.as_ref().map(PictureData::unread)) else {
@@ -255,7 +250,7 @@ impl Paints<'_> {
         };
         let (mut effects, alpha) = self.blip_effects(blip)?;
         if let Some(change) = effects.source_keyed_change()
-            && let Some(keyed) = colour_changed(&data.image, &change)
+            && let Some(keyed) = read.changed(&data.image, &change)
         {
             data.image = keyed;
             effects.clr_change = None;

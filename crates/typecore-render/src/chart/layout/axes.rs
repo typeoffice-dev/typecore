@@ -16,7 +16,7 @@ use crate::chart::common::{pt_px, unit_divisor};
 use crate::chart::context::Chart;
 use crate::chart::layout_metrics::{AXIS_TITLE_SHARE, TITLE_PAD_X, TITLE_PAD_Y};
 use crate::chart::scale::{Padding, Rect, axis_is_deleted, build_scale, tick_label_position};
-use crate::chart::text::{UnitLabel, measured};
+use crate::chart::text::{UnitLabel, measured, title_within};
 use crate::error::RenderError;
 use crate::ui_language::{self, UiLanguage};
 
@@ -144,13 +144,13 @@ impl Chart<'_, '_> {
                 self.title_rich,
                 self.title_text_properties,
             )?,
-            Title::Automatic(text) => automatic_title_text(
+            Title::Automatic(text) => title_within(automatic_title_text(
                 &self.env.schemes,
                 &self.env.palette,
                 &self.env.theme,
                 text,
                 self.title_text_properties,
-            )?,
+            )?),
         };
         Ok(typed.wrapped(
             self.measurer(),
@@ -211,19 +211,19 @@ impl Chart<'_, '_> {
     /// paragraphs along the bottom two lines (62.6 px) and one (56.1 px) of a fifth of a
     /// 384 px high frame, the last line kept ending in `…`.
     pub(crate) fn title_lines_within(&self, typed: ChartText, limit: f64) -> ChartText {
+        let mut height = 0.0;
+        let kept = typed
+            .label_lines()
+            .iter()
+            .take_while(|line| {
+                height += self.title_line_height(line);
+                height + 2.0 * TITLE_PAD_Y <= limit
+            })
+            .count()
+            .max(1);
         let mut lines = typed.lines;
-        let mut dropped = false;
-        while lines.len() > 1
-            && self
-                .title_box(&ChartText {
-                    lines: lines.clone(),
-                })
-                .1
-                > limit
-        {
-            lines.pop();
-            dropped = true;
-        }
+        let dropped = kept < lines.len();
+        lines.truncate(kept);
         if dropped && let Some(last) = lines.last_mut().and_then(|line| line.last_mut()) {
             last.run.text.push('\u{2026}');
         }

@@ -130,7 +130,7 @@ pub fn draw_in<'a>(
         applied
             .geometry
             .as_ref()
-            .map(|g| Geometry::of(Some(g.value)))
+            .map(|g| r.geometry(key, Some(g.value)))
     });
     // A picture whose custom geometry has a path command outside an open subpath draws
     // nothing, as a shape does (`testing/powerpoint-probes/path-validity`, `kind-pic-double-close`).
@@ -138,6 +138,7 @@ pub fn draw_in<'a>(
         r.undrawn(key, UNDRAWN_GEOMETRY);
         return Ok(None);
     }
+    let paints = r.paints(part);
     let outline = paints.outline(&applied.line)?;
     let mut effects = effects::ElementEffects::read(
         &paints,

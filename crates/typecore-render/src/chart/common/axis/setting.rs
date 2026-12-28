@@ -208,8 +208,12 @@ fn lines_in(room: f64, line: f64) -> usize {
 }
 
 impl Setter<'_, '_, '_> {
-    /// The width of `text`, of its widest line where it has several.
+    /// The width of `text`, of its widest line where it has several. A category without a name, of
+    /// which a chart may state very many, is not measured.
     fn width(&self, text: &str) -> f64 {
+        if text.is_empty() {
+            return 0.0;
+        }
         text.split(LINE_BREAK)
             .map(|line| self.chart.measure(&self.text.look, line))
             .fold(0.0, f64::max)

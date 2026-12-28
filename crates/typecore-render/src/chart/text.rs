@@ -37,6 +37,53 @@ pub(crate) const UNSTATED_BODY_FACE: &str = "Calibri";
 /// a chart title does.
 const UNSTATED_RICH_UNIT_PT: f64 = 18.0;
 
+/// The most characters of one title or label a chart draws, over twenty times the longest title
+/// of the corpus. A long one is broken into lines by measuring what stands on them again with
+/// every word.
+pub(crate) const LABEL_CHARACTERS: usize = 1 << 10;
+
+/// `text` up to [`LABEL_CHARACTERS`].
+pub(crate) fn label_within(mut text: String) -> String {
+    let end = text.char_indices().nth(LABEL_CHARACTERS);
+    if let Some((end, _)) = end {
+        text.truncate(end);
+    }
+    text
+}
+
+/// `text` up to [`LABEL_CHARACTERS`], a line and a run each counted as one.
+pub(crate) fn title_within(mut text: ChartText) -> ChartText {
+    let mut left = LABEL_CHARACTERS;
+    let mut lines = 0;
+    for line in &mut text.lines {
+        if left == 0 {
+            break;
+        }
+        left -= 1;
+        lines += 1;
+        let mut runs = 0;
+        for run in line.iter_mut() {
+            if left == 0 {
+                break;
+            }
+            left -= 1;
+            runs += 1;
+            let text = &mut run.run.text;
+            let end = text.char_indices().nth(left).map(|(end, _)| end);
+            match end {
+                Some(end) => {
+                    text.truncate(end);
+                    left = 0;
+                }
+                None => left -= text.chars().count(),
+            }
+        }
+        line.truncate(runs);
+    }
+    text.lines.truncate(lines);
+    text
+}
+
 /// The faces a chart's text falls back to that are the renderer's choice, not the document's:
 /// [`UNSTATED_BODY_FACE`] and [`UNSTATED_TITLE_FACE`], each unless the theme's minor font or
 /// a text body of the chart states it. The chart's text is measured and drawn with these
@@ -85,7 +132,7 @@ fn chart_bodies<'a>(chart: &ChartData<'a>) -> Vec<&'a a::TextBody> {
     }
     let mut labels = |l: &ChartDataLabels<'a>| {
         bodies.extend(l.text_properties);
-        for point in &l.per_point {
+        for point in l.per_point.iter() {
             bodies.extend(point.text);
             bodies.extend(point.labels.text_properties);
         }
@@ -243,7 +290,7 @@ impl Chart<'_, '_> {
         rich: Option<&a::TextBody>,
         props: Option<&a::TextBody>,
     ) -> Result<ChartText, RenderError> {
-        Ok(title_text(
+        Ok(title_within(title_text(
             &self.env.schemes,
             &self.env.palette,
             &self.env.theme,
@@ -251,7 +298,7 @@ impl Chart<'_, '_> {
             text,
             rich,
             props,
-        )?)
+        )?))
     }
 
     /// The width of the widest line of `text`, px.
@@ -294,8 +341,13 @@ impl Chart<'_, '_> {
     pub(crate) fn title_height(&self, text: &ChartText) -> f64 {
         text.label_lines()
             .iter()
-            .map(|line| line_size_px(line) * title_line_share(self.title_metrics(line)))
+            .map(|line| self.title_line_height(line))
             .sum()
+    }
+
+    /// What one line of a title takes of [`Chart::title_height`], px.
+    pub(crate) fn title_line_height(&self, line: &[LabelRun]) -> f64 {
+        line_size_px(line) * title_line_share(self.title_metrics(line))
     }
 
     /// How far a title's first baseline stands below the top of its text, px, rounded to
@@ -503,7 +555,7 @@ pub(crate) fn unit_label(
     }
     look.italic = false;
     Ok(Some(UnitLabel {
-        text,
+        text: label_within(text),
         look,
         turn,
         layout: label.layout,

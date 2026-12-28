@@ -344,6 +344,7 @@ mod tests {
     use typecore_model::resolve::Palette;
 
     use super::*;
+    use crate::page_pictures::PagePictures;
     use crate::test_support::{Files, xml};
 
     /// The kinds and the red, green and blue of the lights a model stating `stated` is lit by.
@@ -358,6 +359,7 @@ mod tests {
             rels: &[],
             resources: &files,
             linked: None,
+            pictures: &PagePictures::default(),
         };
         let model: am3d::Model3D = xml(&format!(
             r#"<am3d:model3d xmlns:am3d="http://schemas.microsoft.com/office/drawing/2017/model3d">{stated}</am3d:model3d>"#

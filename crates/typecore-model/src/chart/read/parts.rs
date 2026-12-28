@@ -1,6 +1,8 @@
 //! The parts a chart's plot and series carry: labels, legend, markers, points, error
 //! bars, trendlines, lines and surfaces.
 
+use std::sync::Arc;
+
 use crate::chart::data::{
     ChartBandFormat, ChartDataTable, ChartLines, ChartSurface, ChartUpDownBars, ChartView3d,
     ShapeLook,
@@ -14,7 +16,7 @@ use crate::chart::series::{
 use crate::resolve::{ColorError, Palette};
 use crate::schema::{c, c15};
 
-use super::cache::{num_data, numbers, rich};
+use super::cache::{held, num_data, numbers, rich};
 use super::tokens::{
     bar_shape, double, error_bar_type, error_direction, error_value_type, flag, label_position,
     legend_position, manual_layout, marker_symbol, number_format, picture_options, trendline_type,
@@ -59,7 +61,7 @@ pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
         show_percent: shown(d.show_percent.as_deref()),
         show_legend_key: shown(d.show_legend_key.as_deref()),
         position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
-        separator: d.separator.clone(),
+        separator: held(d.separator.as_deref()),
         show_bubble_size: shown(d.show_bubble_size.as_deref()),
         show_leader_lines: flag(d.show_leader_lines.as_deref()),
         leader_lines: d.leader_lines.as_deref().map(chart_lines),
@@ -84,28 +86,32 @@ pub(super) fn data_labels(d: &c::DLbls) -> ChartDataLabels<'_> {
             .find_map(|e| e.dlbl_field_table.as_deref())
             .map(label_fields)
             .unwrap_or_default(),
-        per_point: d.d_lbl.iter().filter_map(data_label).collect(),
+        per_point: {
+            let mut points: Vec<_> = d.d_lbl.iter().filter_map(data_label).collect();
+            points.sort_by_key(|label| label.idx);
+            points.into()
+        },
     }
 }
 
+/// The most entries of a `c15:dlblFieldTable` that are read, one for each cell the text of one
+/// label names: each field of a label's text looks through them.
+const MOST_FIELDS: usize = 256;
+
 /// The entries of a `c15:dlblFieldTable` that name their field and cache a text.
-fn label_fields(table: &c15::DataLabelFieldTable) -> Vec<LabelField> {
+fn label_fields(table: &c15::DataLabelFieldTable) -> Arc<[LabelField]> {
     table
         .dlbl_ft_entry
         .iter()
         .filter_map(|e| {
+            let cached = e.dlbl_field_table_cache.as_deref()?;
+            let first = cached.pt.iter().find(|p| p.idx == Some(0))?;
             Some(LabelField {
                 id: e.txfld_guid.clone()?,
-                text: e
-                    .dlbl_field_table_cache
-                    .as_deref()?
-                    .pt
-                    .iter()
-                    .find(|p| p.idx == Some(0))?
-                    .v
-                    .clone()?,
+                text: held(first.v.as_deref())?,
             })
         })
+        .take(MOST_FIELDS)
         .collect()
 }
 
@@ -123,7 +129,7 @@ fn data_label(d: &c::DLbl) -> Option<ChartDataLabel<'_>> {
             show_percent: flag(d.show_percent.as_deref()),
             show_legend_key: flag(d.show_legend_key.as_deref()),
             position: label_position(d.d_lbl_pos.as_deref().and_then(|p| p.val.as_ref())),
-            separator: d.separator.clone(),
+            separator: held(d.separator.as_deref()),
             show_bubble_size: flag(d.show_bubble_size.as_deref()),
             show_leader_lines: None,
             leader_lines: None,
@@ -144,7 +150,7 @@ fn data_label(d: &c::DLbl) -> Option<ChartDataLabel<'_>> {
                 .find_map(|e| e.dlbl_field_table.as_deref())
                 .map(label_fields)
                 .unwrap_or_default(),
-            per_point: Vec::new(),
+            per_point: Arc::default(),
         },
     })
 }
@@ -183,7 +189,7 @@ pub(super) fn marker(m: &c::Marker) -> ChartMarker<'_> {
     }
 }
 
-/// Each `c:dPt` stating its `c:idx`, its solid fill's colour resolved.
+/// Each `c:dPt` stating its `c:idx`, in order of their points, its solid fill's colour resolved.
 pub(super) fn data_points<'a>(
     points: &'a [c::DPt],
     palette: &Palette,
@@ -212,6 +218,7 @@ pub(super) fn data_points<'a>(
             look,
         });
     }
+    out.sort_by_key(|point| point.idx);
     Ok(out)
 }
 
@@ -237,7 +244,7 @@ pub(super) fn trendline(t: &c::Trendline) -> ChartTrendline<'_> {
             .as_deref()
             .and_then(|p| p.val)
             .and_then(|v| u32::try_from(v).ok()),
-        name: t.name.clone(),
+        name: held(t.name.as_deref()),
         order: t
             .order
             .as_deref()

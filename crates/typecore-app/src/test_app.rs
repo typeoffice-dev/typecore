@@ -140,7 +140,6 @@ static TEXTS: AppTexts = AppTexts {
     pdf_cause_not_built: APP_SETTINGS_BACK,
     pdf_cause_fonts: APP_SETTINGS_BACK,
     pdf_cause_page: APP_SETTINGS_BACK,
-    pdf_cause_picture: APP_SETTINGS_BACK,
     pdf_cause_effect: APP_SETTINGS_BACK,
     pdf_cause_link: APP_SETTINGS_BACK,
     pdf_cause_face: APP_SETTINGS_BACK,

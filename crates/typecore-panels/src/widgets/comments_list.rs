@@ -5,7 +5,7 @@ use egui::{
     Layout, Margin, Popup, Rect, Response, RichText, Role, ScrollArea, Sense, Stroke, Ui,
     UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
-use typecore_l10n::ScreenText;
+use typecore_l10n::{SHOWN_LINE, SHOWN_PASSAGE, ScreenText, shown};
 use typecore_look::fonts::bold;
 use typecore_look::palette::{colors, colors_of};
 use typecore_look::tokens::LINE_WIDTH;
@@ -445,7 +445,7 @@ fn thread_card(
                 places.thread_actions = Some(more_at(row));
             }
             if !card.text.is_empty() {
-                let body = RichText::new(card.text.as_str())
+                let body = RichText::new(shown(&card.text, SHOWN_PASSAGE))
                     .size(CARD_TEXT)
                     .color(p.ink);
                 ui.add(EguiLabel::new(body).selectable(false).wrap());
@@ -457,7 +457,7 @@ fn thread_card(
                     if edits.is_some() {
                         places.reply_actions.push(more_at(row));
                     }
-                    let body = RichText::new(text.as_str()).size(CARD_TEXT).color(p.ink);
+                    let body = RichText::new(shown(text, SHOWN_PASSAGE)).size(CARD_TEXT).color(p.ink);
                     ui.add(EguiLabel::new(body).selectable(false).wrap());
                 });
             }
@@ -608,9 +608,10 @@ fn who(
     let p = colors(ui);
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(AVATAR, AVATAR), Sense::hover());
-        let letter: String = initials
-            .map(str::to_owned)
-            .unwrap_or_else(|| author.chars().take(1).collect());
+        let letter: String = initials.map_or_else(
+            || author.chars().take(1).collect(),
+            |initials| shown(initials, SHOWN_LINE).to_owned(),
+        );
         ui.painter()
             .circle_filled(rect.center(), AVATAR / 2.0, ink(p.accent));
         ui.painter().text(
@@ -620,7 +621,7 @@ fn who(
             FontId::new(CARD_SMALL, FontFamily::Proportional),
             p.on_accent,
         );
-        let name = RichText::new(author)
+        let name = RichText::new(shown(author, SHOWN_LINE))
             .size(CARD_TEXT)
             .family(bold())
             .color(ink(p.ink));

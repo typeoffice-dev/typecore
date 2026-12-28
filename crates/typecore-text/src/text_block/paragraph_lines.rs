@@ -156,21 +156,51 @@ pub(super) fn wrap_for_block(
     )
 }
 
-/// Where one line's words sit in its paragraph's text, in characters,
-/// searching forward from `cursor`.
-///
-/// The words are looked for rather than counted, because the wrap drops
-/// the whitespace a break consumed: it belongs to neither line. A line
-/// the search cannot place starts where the line before it ended.
-pub(super) fn line_span(text: &[char], words: &[char], cursor: usize) -> (usize, usize) {
-    let mut start = cursor;
-    while start < text.len() && !text[start..].starts_with(words) {
-        start += 1;
+/// The steps the lines of a paragraph are placed in its text within, for each character of the
+/// text. Placing them all reads each character a few times.
+const STEPS_A_CHARACTER: usize = 16;
+
+/// The lines of a paragraph placed in its text, one after another.
+pub(super) struct LineSpans<'t> {
+    text: &'t [char],
+    /// Where the line before ended.
+    cursor: usize,
+    /// The comparisons left to looking for lines.
+    left: usize,
+}
+
+impl<'t> LineSpans<'t> {
+    pub(super) fn new(text: &'t [char]) -> Self {
+        Self {
+            text,
+            cursor: 0,
+            left: (text.len() + 1).saturating_mul(STEPS_A_CHARACTER),
+        }
     }
-    if start > text.len() || !text[start..].starts_with(words) {
-        start = cursor;
+
+    /// Where the next line's words sit in the text, in characters.
+    ///
+    /// The words are looked for rather than counted, because the wrap drops
+    /// the whitespace a break consumed: it belongs to neither line. A line
+    /// the search cannot place starts where the line before it ended, and so
+    /// does every line once the search has taken what the text allows it.
+    pub(super) fn next(&mut self, words: &[char]) -> (usize, usize) {
+        let mut start = self.cursor;
+        while let Some(rest) = self.text.get(start..)
+            && self.left > 0
+        {
+            let same = rest.iter().zip(words).take_while(|(a, b)| a == b).count();
+            self.left = self.left.saturating_sub(same + 1);
+            if same == words.len() {
+                self.cursor = start + same;
+                return (start, self.cursor);
+            }
+            start += 1;
+        }
+        let from = self.cursor;
+        self.cursor = (from + words.len()).min(self.text.len());
+        (from, self.cursor)
     }
-    (start, (start + words.len()).min(text.len()))
 }
 
 /// One paragraph's lines: its wrap, each line's room in the block, its
@@ -207,14 +237,13 @@ pub(super) fn paragraph_lines(
     let empty_advance = empty_line_advance_px(para, is_empty, paragraph_size_pt, &at, measurer);
     let wrapped = wrap_for_block(para, is_empty, &at, measurer);
     let text: Vec<char> = para.runs.iter().flat_map(|r| r.text.chars()).collect();
-    let mut cursor = 0usize;
+    let mut spans = LineSpans::new(&text);
     let mut out = Vec::with_capacity(wrapped.len());
     for (k, line) in wrapped.iter().enumerate() {
         // Under `wrap="none"` the column is unbounded, so every line after
         // the first starts at an `<a:br/>`, where PowerPoint breaks too.
         let words: Vec<char> = line.segments.iter().flat_map(|s| s.text.chars()).collect();
-        let (start, end) = line_span(&text, &words, cursor);
-        cursor = end;
+        let (start, end) = spans.next(&words);
         let (line_font_size, line_ascender) = line_box(
             &line.segments,
             line_mark(para, &wrapped, k),

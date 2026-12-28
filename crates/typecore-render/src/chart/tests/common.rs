@@ -3,6 +3,7 @@
 //! (SlideGlance 1's chart `common.rs` tests).
 
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 use typecore_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
 use typecore_draw::PathEl;
@@ -420,28 +421,28 @@ fn a_labels_format_and_bubble_size_shape_its_text() {
 fn a_point_label_overrides_or_deletes_and_a_series_delete_wins() {
     let deleting = ChartDataLabels {
         show_value: Some(true),
-        per_point: vec![ChartDataLabel {
+        per_point: Arc::from([ChartDataLabel {
             idx: 1,
             labels: ChartDataLabels {
                 delete: Some(true),
                 ..ChartDataLabels::default()
             },
             ..ChartDataLabel::default()
-        }],
+        }]),
         ..ChartDataLabels::default()
     };
     assert!(resolve_point_label(Some(&deleting), &ChartSeries::default(), 0).is_some());
     assert!(resolve_point_label(Some(&deleting), &ChartSeries::default(), 1).is_none());
     let overriding = ChartDataLabels {
         show_value: Some(true),
-        per_point: vec![ChartDataLabel {
+        per_point: Arc::from([ChartDataLabel {
             idx: 1,
             labels: ChartDataLabels {
                 show_category_name: Some(true),
                 ..ChartDataLabels::default()
             },
             ..ChartDataLabel::default()
-        }],
+        }]),
         ..ChartDataLabels::default()
     };
     let point =

@@ -62,6 +62,20 @@ pub(super) fn placeholder() -> MathNode {
         .node()
 }
 
+/// The most cells a matrix holds, those its shorter rows lack included: 256 columns by 256 rows,
+/// the most columns one `m:count` states.
+const MAX_CELLS: usize = 256 * 256;
+
+/// `cells`, when a matrix may hold as many.
+fn within_cells(cells: usize) -> Result<usize, MathError> {
+    if cells > MAX_CELLS {
+        return Err(MathError::Unsupported(format!(
+            "a matrix of more than {MAX_CELLS} cells"
+        )));
+    }
+    Ok(cells)
+}
+
 /// `m:m`: a matrix, whose `m:mPr` carries the column specification.
 pub(super) fn convert_matrix(
     node: Node<'_, '_>,
@@ -79,6 +93,7 @@ pub(super) fn convert_matrix(
         .max()
         .unwrap_or(0);
     let columns = spec.len().max(widest);
+    within_cells(rows.len().saturating_mul(columns))?;
 
     let mut alignment = spec.clone();
     // A row wider than the specification keeps its cells; the columns the
@@ -152,6 +167,7 @@ pub(super) fn column_spec(pr: Option<Node<'_, '_>>) -> Result<Vec<&'static str>,
             None => 1,
         };
         let align = horizontal_alignment(val(mc_pr, "m:mcJc"));
+        within_cells(alignment.len() + count)?;
         alignment.extend(std::iter::repeat_n(align, count));
     }
     Ok(alignment)

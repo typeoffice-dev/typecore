@@ -114,6 +114,30 @@ fn a_matrix_column_spec_becomes_columnalign() {
 }
 
 #[test]
+fn a_matrix_of_more_cells_than_any_is_refused() {
+    let refused = |inner: &str| {
+        let omml = format!(
+            "<m:oMath xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\">\
+             <m:m>{inner}</m:m></m:oMath>"
+        );
+        matches!(convert(&omml), Err(MathError::Unsupported(_)))
+    };
+    // One wide row, and many rows of one cell that it makes as wide.
+    let rows = |wide: usize, rows: usize| {
+        let short = "<m:mr><m:e/></m:mr>".repeat(rows);
+        format!("<m:mr>{}</m:mr>{short}", "<m:e/>".repeat(wide))
+    };
+    assert!(!refused(&rows(64, 63)));
+    assert!(refused(&rows(2_000, 2_000)));
+    let columns = |groups: usize| {
+        let group = "<m:mc><m:mcPr><m:count m:val=\"255\"/></m:mcPr></m:mc>".repeat(groups);
+        format!("<m:mPr><m:mcs>{group}</m:mcs></m:mPr><m:mr><m:e/></m:mr>")
+    };
+    assert!(!refused(&columns(64)));
+    assert!(refused(&columns(2_000)));
+}
+
+#[test]
 fn a_short_matrix_row_is_padded_to_the_column_count() {
     let out = mathml(concat!(
         "<oMath><m><mPr><mcs>",

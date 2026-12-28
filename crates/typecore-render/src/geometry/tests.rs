@@ -243,3 +243,23 @@ fn the_clip_encloses_every_filled_path() {
     assert_eq!(points(&clip), [(0.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
     assert_eq!(preset("rect").clip(5.0, 6.0), Ok(rect(5.0, 6.0)));
 }
+
+/// A placeholder's geometry is evaluated for every element that takes its place.
+#[test]
+fn the_geometries_of_a_page_are_evaluated_from_a_bounded_number_of_parts() {
+    let line = r#"<a:lnTo><a:pt x="3" y="4"/></a:lnTo>"#.repeat(98);
+    let g: a::CustomGeometry2D = xml(&format!(
+        r#"<a:custGeom><a:avLst/><a:gdLst><a:gd name="g" fmla="val 1"/></a:gdLst><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>{line}</a:path></a:pathLst></a:custGeom>"#
+    ));
+    let choice = a::ShapePropertiesChoiceChoice::CustGeom(Box::new(g));
+    // One path, a guide, a rectangle and ninety-nine commands.
+    let mut parts = PageWork::new(250);
+    let evaluated: Vec<bool> = (0..4)
+        .map(|_| {
+            let (geometry, held) = Geometry::within(&mut parts, Some(&choice));
+            assert_eq!(geometry.plain_rect, !held);
+            held
+        })
+        .collect();
+    assert_eq!(evaluated, [true, true, false, false]);
+}

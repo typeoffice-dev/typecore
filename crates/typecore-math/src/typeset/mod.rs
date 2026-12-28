@@ -27,8 +27,11 @@ mod italic;
 mod matrix;
 mod nary;
 mod parts;
+mod pieces;
 mod slots;
 mod style;
+
+use std::sync::Arc;
 
 use formulary::{Color, Item, LayoutOptions, ParseError, Warning, layout, parse};
 use roxmltree::{Document, Node};
@@ -43,6 +46,7 @@ pub use font::{BUNDLED_FAMILY, MathFace, MathFontSource, PREFERRED_FAMILIES, cho
 
 use crate::MathError;
 use engine_items::*;
+use pieces::Pieces;
 
 /// How an equation is set.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -203,7 +207,7 @@ pub struct Glyph {
     /// renderer emit the outline once and place it many times.
     pub id: u16,
     /// SVG path data in font units, y upwards.
-    pub path_data: String,
+    pub path_data: Arc<str>,
     /// Where the glyph's baseline origin sits, in points.
     pub x: f64,
     /// Where the glyph's baseline origin sits, in points, y downwards
@@ -285,13 +289,20 @@ pub struct Rule {
 ///
 /// # Errors
 ///
-/// [`MathError::Xml`] when the markup is not well-formed and
-/// [`MathError::MathMl`] when its root is not `<math>`.
+/// [`MathError::Xml`] when the markup is not well-formed,
+/// [`MathError::MathMl`] when its root is not `<math>` and
+/// [`MathError::Unsupported`] when it takes more to set than an equation may.
 pub fn typeset_mathml_with(
     mathml: &str,
     options: TypesetOptions,
     face: &MathFace,
 ) -> Result<Typeset, MathError> {
+    Pieces::new(options, face).whole(mathml)
+}
+
+/// `mathml` typeset, what it holds set by `pieces`.
+fn typeset(mathml: &str, pieces: &Pieces) -> Result<Typeset, MathError> {
+    let (options, face) = (pieces.options, pieces.face);
     // An OMML matrix and a display n-ary operator are laid out by `matrix`
     // and `nary` and stand in the markup as a box of their size (see
     // `parts`); every fill in the markup is numbered as a slot, which is
@@ -301,9 +312,9 @@ pub fn typeset_mathml_with(
     // Radicals and text-style n-ary operators are then given the room
     // PowerPoint reserves for them by `boxes`.
     let corrected = italic::prepare(mathml, face);
-    let boxed = boxes::prepare(&corrected, options, face)?;
-    let prepared = delimiter::prepare(&boxed, options, face)?;
-    let extracted = parts::extract(&prepared, options, face)?;
+    let boxed = boxes::prepare(&corrected, pieces)?;
+    let prepared = delimiter::prepare(&boxed, pieces)?;
+    let extracted = parts::extract(&prepared, pieces)?;
     let root = parse(&extracted.markup).map_err(|e| match e {
         ParseError::Xml(inner) => MathError::Xml(inner.to_string()),
         ParseError::NotMath { found } => {
@@ -339,7 +350,7 @@ pub fn typeset_mathml_with(
                 color,
                 mirrored,
             } => {
-                let Some(path_data) = face.outline(id.0) else {
+                let Some(path_data) = pieces.outline(id.0) else {
                     // A glyph with no outline draws nothing; a space is
                     // the ordinary case. Its advance is already in the
                     // positions of what follows.

@@ -7,9 +7,11 @@ use typecore_draw::ImageData;
 use typecore_model::schema::am3d::Model3D;
 
 use super::asset::Asset;
+use super::budget::PAGE;
 use super::math::V3;
 use super::scene::{Camera, Light, Placement, Projection, Scene, Viewport};
 use super::{Layout, render};
+use crate::page_work::PageWork;
 use crate::test_support::glb::{glb, glb_box};
 use crate::transform::Frame;
 
@@ -26,7 +28,7 @@ fn frame(w_in: f64, h_in: f64) -> Frame {
     }
 }
 
-fn ambient_scene(projection: Projection, camera_z: f64, viewport: Viewport) -> Scene {
+pub(super) fn ambient_scene(projection: Projection, camera_z: f64, viewport: Viewport) -> Scene {
     Scene {
         camera: Camera {
             pos: V3::new(0.0, 0.0, camera_z),
@@ -52,7 +54,7 @@ fn layout_maybe(viewport: Viewport, w_in: f64, h_in: f64) -> Option<Layout> {
     Layout::of(&viewport, &model, &frame(w_in, h_in))
 }
 
-fn layout_of(viewport: Viewport, w_in: f64, h_in: f64) -> Layout {
+pub(super) fn layout_of(viewport: Viewport, w_in: f64, h_in: f64) -> Layout {
     layout_maybe(viewport, w_in, h_in).expect("a layout")
 }
 
@@ -82,7 +84,13 @@ fn pixel(img: &ImageData, x: u32, y: u32) -> [u8; 4] {
     ]
 }
 
-const OBJECT_4IN: Viewport = Viewport::Object { size: 3_657_600 };
+/// `asset` drawn at rest.
+fn drawn(asset: &Asset, scene: &Scene, layout: &Layout) -> ImageData {
+    let drawn = render(asset, scene, None, layout, PageWork::new(PAGE)).expect("drawn");
+    drawn.image.expect("a picture")
+}
+
+pub(super) const OBJECT_4IN: Viewport = Viewport::Object { size: 3_657_600 };
 
 #[test]
 fn an_object_viewport_picture_is_its_square_grown_by_nine_and_eight_pixels() {
@@ -120,7 +128,7 @@ fn an_ambient_lit_panel_matches_powerpoint() {
     let asset = Asset::read(&glb_box([0.5, 0.5, 0.01], [0.5, 0.5, 0.5, 1.0], 0.5)).expect("model");
     let scene = ambient_scene(Projection::Orthographic { size: 1.0 }, 1.6, OBJECT_4IN);
     let layout = layout_of(OBJECT_4IN, 4.0, 4.0);
-    let img = render(&asset, &scene, None, &layout).expect("picture");
+    let img = drawn(&asset, &scene, &layout);
     let (x0, x1, y0, y1) = covered(&img);
     assert_eq!((x0, x1, y0, y1), (312, 913, 312, 913));
     let c = pixel(&img, 612, 612);
@@ -142,7 +150,7 @@ fn a_perspective_camera_spans_its_field_of_view_across_the_viewport() {
         OBJECT_4IN,
     );
     let layout = layout_of(OBJECT_4IN, 4.0, 4.0);
-    let img = render(&asset, &scene, None, &layout).expect("picture");
+    let img = drawn(&asset, &scene, &layout);
     let (x0, x1, _, _) = covered(&img);
     assert!((x1 - x0).abs_diff(456) <= 3, "{}", x1 - x0);
 }
@@ -196,9 +204,10 @@ fn instanced(triangles: usize, nodes: usize) -> Vec<u8> {
 fn a_mesh_drawn_by_many_nodes_counts_every_instance_against_the_budget() {
     // 100,000 triangles read once, drawn by 50 nodes: 5,000,000 triangles to draw.
     let many = Asset::read(&instanced(100_000, 50)).expect("the file reads");
-    assert!(!super::pose::within_budget(&many));
+    assert_eq!(super::pose::posing(&many), None);
     let few = Asset::read(&instanced(100_000, 2)).expect("the file reads");
-    assert!(super::pose::within_budget(&few));
+    let few = super::pose::posing(&few).expect("within the bounds");
+    assert_eq!((few.triangles, few.vertices), (200_000, 2));
 }
 
 #[test]
@@ -234,7 +243,7 @@ fn a_sparse_accessor_of_a_huge_count_is_refused_before_anything_is_read() {
 }
 
 /// A 64 by 64 grey PNG, `shade` its level.
-fn png(shade: u8) -> Vec<u8> {
+pub(super) fn png(shade: u8) -> Vec<u8> {
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, 64, 64);

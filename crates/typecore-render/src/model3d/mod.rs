@@ -13,13 +13,17 @@
 //! comes from a cache keyed by both, so an edit elsewhere on the page reuses it.
 
 mod asset;
+mod budget;
 mod cache;
 mod environment;
+mod faces;
+mod file;
 mod math;
 mod pose;
 mod raster;
 mod scene;
 mod shade;
+mod textures;
 
 use std::sync::Arc;
 
@@ -27,15 +31,17 @@ use typecore_draw::{Alpha, Group, ImageData, Item, NodeKey, Picture, Rect};
 use typecore_model::element::ElementView;
 use typecore_model::schema::{a, am3d};
 
-use self::asset::{AlphaMode, Asset, Material, TexRef, Texture, Wrap};
-use self::environment::{Environment, OFFICE};
+use self::asset::{AlphaMode, Asset, Material};
+pub(crate) use self::budget::PAGE;
+use self::environment::OFFICE;
+use self::faces::{Eye, SceneShader, flat_normal};
 use self::math::{M4, V3};
 use self::pose::Posed;
-use self::raster::{ScreenTri, Shader};
+use self::raster::{Cover, ScreenTri};
 use self::scene::{Projection, Scene, Viewport};
-use self::shade::{Surface, display, linear_of_srgb};
 use crate::error::RenderError;
 use crate::frame_content::fallback;
+use crate::page_work::PageWork;
 use crate::picture;
 use crate::renderer::{Part, Place, Renderer};
 use crate::transform::Frame;
@@ -113,14 +119,16 @@ pub fn draw<'a>(
         };
         return stored(r, part, place, frame, key, why).map(Some);
     };
-    let Ok(asset) = cache::asset(&bytes) else {
-        return stored(r, part, place, frame, key, MODEL_UNREADABLE).map(Some);
+    let asset = match read(&bytes, &mut r.models) {
+        Ok(asset) => asset,
+        Err(why) => return stored(r, part, place, frame, key, why).map(Some),
     };
     let frame_box = Frame::of(xfrm.value);
     let Some(layout) = Layout::of(&scene.viewport, model, &frame_box) else {
         return stored(r, part, place, frame, key, MODEL_TOO_LARGE).map(Some);
     };
-    if !pose::within_budget(&asset) {
+    let posing = pose::posing(&asset).map(budget::posing);
+    if !posing.is_some_and(|posing| r.models.take(posing)) {
         return stored(r, part, place, frame, key, MODEL_TOO_LARGE).map(Some);
     }
     // PowerPoint's picture shows the model's rest pose whatever its embedded animation and
@@ -135,9 +143,14 @@ pub fn draw<'a>(
             let anim = asset.animations.get(index)?;
             Some((index, anim.duration * share.clamp(0.0, 1.0)))
         });
-    let image = cache::picture(&bytes, &scene, moment, &layout, || {
-        render(&asset, &scene, moment, &layout)
+    let left = r.models;
+    let drawn = cache::picture(&bytes, &scene, moment, &layout, left, || {
+        render(&asset, &scene, moment, &layout, left)
     })?;
+    let Some(image) = drawn.image.filter(|_| left.holds(drawn.units)) else {
+        return stored(r, part, place, frame, key, MODEL_TOO_LARGE).map(Some);
+    };
+    r.models.take(drawn.units);
     let Some(id) = r.list.add_image(image) else {
         return Ok(Some(None));
     };
@@ -148,6 +161,24 @@ pub fn draw<'a>(
     r.link_group(&mut group, &frame.non_visual, part);
     let _ = place;
     Ok(Some(Some(Item::Group(group))))
+}
+
+/// The model in `bytes`, or why it is not drawn. What looking it up and reading it takes is taken
+/// from `left` whatever comes of the model after: the cache keeps a few, so a page that shows
+/// more of them reads each again.
+fn read(bytes: &[u8], left: &mut PageWork) -> Result<Arc<Asset>, &'static str> {
+    if !left.take(budget::looking_up(bytes.len())) {
+        return Err(MODEL_TOO_LARGE);
+    }
+    let Ok(asset) = cache::asset(bytes) else {
+        left.take(budget::UNREADABLE);
+        return Err(MODEL_UNREADABLE);
+    };
+    if left.take(budget::reading(asset.bytes, asset.read_pixels)) {
+        Ok(asset)
+    } else {
+        Err(MODEL_TOO_LARGE)
+    }
 }
 
 /// The picture the document stores of `frame`, drawn and reported as approximating the model for
@@ -252,241 +283,26 @@ impl Layout {
     }
 }
 
-/// A triangle's corners in the scene, for the shader.
-struct Corner {
-    pos: V3,
-    normal: Option<V3>,
-    uv: [[f64; 2]; 2],
-    colour: [f64; 4],
+/// What drawing a model came to.
+#[derive(Clone, Debug)]
+pub(crate) struct Drawn {
+    /// Its picture; `None` where drawing it takes more work than was left.
+    pub image: Option<ImageData>,
+    /// The work drawing it takes once it is posed.
+    pub units: u64,
 }
 
-/// Everything the shader reads, per source triangle.
-struct SceneShader<'a> {
-    corners: Vec<[Corner; 3]>,
-    /// The flat normal of each triangle, as wound in the scene.
-    faces: Vec<V3>,
-    materials: Vec<&'a Material>,
-    textures: &'a [Option<Texture>],
-    scene: &'a Scene,
-    eye: Eye,
-    env: &'a Environment,
-}
-
-/// Where the viewer is: a point for a perspective camera, a direction for an orthographic one.
-#[derive(Clone, Copy)]
-enum Eye {
-    At(V3),
-    Towards(V3),
-}
-
-fn sample(textures: &[Option<Texture>], t: Option<TexRef>, uv: [[f64; 2]; 2]) -> Option<[f64; 4]> {
-    let t = t?;
-    let tex = textures.get(t.texture)?.as_ref()?;
-    let [u, v] = uv[usize::try_from(t.set).ok()?.min(1)];
-    let coord = |c: f64, n: u32, wrap: Wrap| -> f64 {
-        let n = f64::from(n);
-        let c = match wrap {
-            Wrap::Repeat => c - c.floor(),
-            Wrap::Mirror => {
-                let f = c - 2.0 * (c / 2.0).floor();
-                if f > 1.0 { 2.0 - f } else { f }
-            }
-            Wrap::Clamp => c.clamp(0.0, 1.0),
-        };
-        c * n - 0.5
-    };
-    let (x, y) = (
-        coord(u, tex.width, tex.wrap_s),
-        coord(v, tex.height, tex.wrap_t),
-    );
-    let texel = |ix: i64, iy: i64| -> [f64; 4] {
-        let fix = |i: i64, n: u32, wrap: Wrap| -> usize {
-            let n = i64::from(n);
-            let i = match wrap {
-                Wrap::Repeat => i.rem_euclid(n),
-                Wrap::Mirror | Wrap::Clamp => i.clamp(0, n - 1),
-            };
-            i as usize
-        };
-        let (px_, py_) = (
-            fix(ix, tex.width, tex.wrap_s),
-            fix(iy, tex.height, tex.wrap_t),
-        );
-        let at = (py_ * tex.width as usize + px_) * 4;
-        let b = &tex.rgba[at..at + 4];
-        [b[0], b[1], b[2], b[3]].map(|c| f64::from(c) / 255.0)
-    };
-    if tex.nearest {
-        return Some(texel(x.round() as i64, y.round() as i64));
-    }
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let (ix, iy) = (x0 as i64, y0 as i64);
-    let (a, b, c, d) = (
-        texel(ix, iy),
-        texel(ix + 1, iy),
-        texel(ix, iy + 1),
-        texel(ix + 1, iy + 1),
-    );
-    let mut out = [0.0; 4];
-    for k in 0..4 {
-        out[k] =
-            (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
-    }
-    Some(out)
-}
-
-impl Shader for SceneShader<'_> {
-    fn shade(&self, index: usize, b: [f64; 3], front: bool) -> Option<[f64; 4]> {
-        let corners = &self.corners[index];
-        let mat = self.materials[index];
-        let pos = corners[0].pos * b[0] + corners[1].pos * b[1] + corners[2].pos * b[2];
-        let mut uv = [[0.0; 2]; 2];
-        for (set, out) in uv.iter_mut().enumerate() {
-            for (k, v) in out.iter_mut().enumerate() {
-                *v = corners.iter().zip(b).map(|(c, w)| c.uv[set][k] * w).sum();
-            }
-        }
-        let mut colour = [0.0; 4];
-        for (k, out) in colour.iter_mut().enumerate() {
-            *out = corners.iter().zip(b).map(|(c, w)| c.colour[k] * w).sum();
-        }
-        let face = self.faces[index];
-        let mut n = match (corners[0].normal, corners[1].normal, corners[2].normal) {
-            (Some(a), Some(bn), Some(c)) => (a * b[0] + bn * b[1] + c * b[2])
-                .normalized()
-                .unwrap_or(face),
-            _ => face,
-        };
-        if !front {
-            n = -n;
-        }
-        let view = match self.eye {
-            Eye::At(e) => (e - pos).normalized().unwrap_or(V3::new(0.0, 0.0, 1.0)),
-            Eye::Towards(d) => d,
-        };
-        let tex = |t| sample(self.textures, t, uv);
-        let mut base = [
-            mat.base[0] * colour[0],
-            mat.base[1] * colour[1],
-            mat.base[2] * colour[2],
-            mat.base[3] * colour[3],
-        ];
-        if let Some(t) = tex(mat.base_texture) {
-            for k in 0..3 {
-                base[k] *= linear_of_srgb(t[k]);
-            }
-            base[3] *= t[3];
-        }
-        let alpha = match mat.alpha {
-            AlphaMode::Opaque => 1.0,
-            AlphaMode::Mask(cut) if base[3] < cut => return None,
-            AlphaMode::Mask(_) => 1.0,
-            AlphaMode::Blend => base[3].clamp(0.0, 1.0),
-        };
-        let (mut metallic, mut roughness) = (mat.metallic, mat.roughness);
-        if let Some(t) = tex(mat.metal_rough_texture) {
-            roughness *= t[1];
-            metallic *= t[2];
-        }
-        let occlusion = tex(mat.occlusion_texture).map_or(1.0, |t| {
-            let k = mat.occlusion_texture.map_or(1.0, |o| o.amount);
-            1.0 + k * (t[0] - 1.0)
-        });
-        let mut emissive = mat.emissive;
-        if let Some(t) = tex(mat.emissive_texture) {
-            emissive = emissive.scaled(V3::new(
-                linear_of_srgb(t[0]),
-                linear_of_srgb(t[1]),
-                linear_of_srgb(t[2]),
-            ));
-        }
-        if let (Some(t), Some(tr)) = (tex(mat.normal_texture), mat.normal_texture) {
-            n = mapped_normal(corners, b, n, t, tr.amount, front, tr.set).unwrap_or(n);
-        }
-        let surface = Surface {
-            base: V3::new(base[0], base[1], base[2]),
-            metallic,
-            roughness,
-            occlusion,
-            emissive,
-        };
-        let out = shade::radiance(
-            &surface,
-            pos,
-            n,
-            view,
-            &self.scene.lights,
-            self.scene.ambient,
-            self.env,
-        );
-        Some([display(out.x), display(out.y), display(out.z), alpha])
-    }
-}
-
-/// The normal a tangent-space normal map gives at a point, the tangent frame taken from the
-/// triangle's positions and UVs.
-fn mapped_normal(
-    c: &[Corner; 3],
-    _b: [f64; 3],
-    n: V3,
-    texel: [f64; 4],
-    scale: f64,
-    front: bool,
-    set: u32,
-) -> Option<V3> {
-    let set = usize::try_from(set).ok()?.min(1);
-    let e1 = c[1].pos - c[0].pos;
-    let e2 = c[2].pos - c[0].pos;
-    let (du1, dv1) = (
-        c[1].uv[set][0] - c[0].uv[set][0],
-        c[1].uv[set][1] - c[0].uv[set][1],
-    );
-    let (du2, dv2) = (
-        c[2].uv[set][0] - c[0].uv[set][0],
-        c[2].uv[set][1] - c[0].uv[set][1],
-    );
-    let det = du1 * dv2 - du2 * dv1;
-    if det.abs() < 1e-12 {
-        return None;
-    }
-    let r = 1.0 / det;
-    let t = (e1 * dv2 - e2 * dv1) * r;
-    // glTF's V runs down the texture, so the bitangent follows -dV.
-    let bt = (e2 * du1 - e1 * du2) * r;
-    let t = (t - n * n.dot(t)).normalized()?;
-    let mut bt = (bt - n * n.dot(bt) - t * t.dot(bt)).normalized()?;
-    if !front {
-        bt = -bt;
-    }
-    let (x, y, z) = (
-        (texel[0] * 2.0 - 1.0) * scale,
-        (texel[1] * 2.0 - 1.0) * scale,
-        texel[2] * 2.0 - 1.0,
-    );
-    (t * x + bt * y + n * z).normalized()
-}
-
-/// The model drawn into its picture.
+/// The model drawn into its picture, where `left` holds the work that takes.
 fn render(
     asset: &Asset,
     scene: &Scene,
     moment: Option<(usize, f64)>,
     layout: &Layout,
-) -> Result<ImageData, RenderError> {
+    left: PageWork,
+) -> Result<Drawn, RenderError> {
+    let (width, height) = (layout.width, layout.height);
     let placement = scene.placement.matrix();
     let posed = pose::pose(asset, moment, &placement);
-    let empty = || {
-        ImageData::rgba8(
-            layout.width as u32,
-            layout.height as u32,
-            Alpha::Straight,
-            vec![0u8; layout.width * layout.height * 4].into(),
-        )
-    };
-    let Some(view) = scene.camera.view() else {
-        return Ok(empty()?);
-    };
     let eye = match scene.camera.projection {
         Projection::Perspective { .. } => Eye::At(scene.camera.pos),
         Projection::Orthographic { .. } => Eye::Towards(
@@ -496,101 +312,78 @@ fn render(
         ),
     };
     let default_material = Material::default();
+    let material = |of: &Posed<'_>| {
+        of.primitive
+            .material
+            .and_then(|m| asset.materials.get(m))
+            .unwrap_or(&default_material)
+    };
     let mut shader = SceneShader {
-        corners: Vec::new(),
-        faces: Vec::new(),
-        materials: Vec::new(),
+        posed: &posed,
+        drawn: Vec::new(),
+        materials: posed.iter().map(material).collect(),
         textures: &asset.textures,
         scene,
         eye,
         env: &OFFICE,
     };
     let mut tris = Vec::new();
-    for Posed {
-        primitive,
-        vertices,
-        mirrored,
-    } in &posed
-    {
-        let mat = primitive
-            .material
-            .and_then(|m| asset.materials.get(m))
-            .unwrap_or(&default_material);
-        for t in &primitive.triangles {
-            let mut idx = t.map(|i| i as usize);
-            if *mirrored {
-                idx.swap(1, 2);
+    // A camera that looks nowhere sees nothing.
+    if let Some(view) = scene.camera.view() {
+        for (of, (one, mat)) in posed.iter().zip(&shader.materials).enumerate() {
+            for t in 0..one.primitive.triangles.len() {
+                let corners = one.wound(t).map(|i| one.vertices[i].pos);
+                if flat_normal(corners).is_none() {
+                    continue;
+                }
+                let index = shader.drawn.len();
+                let before = tris.len();
+                tris.extend(
+                    project(corners, &view, scene, layout, index, mat)
+                        .into_iter()
+                        // A single-sided material shows only its front.
+                        .filter(|s| {
+                            let [a, b, c] = s.xy;
+                            mat.double_sided
+                                || (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) < 0.0
+                        }),
+                );
+                if tris.len() > before {
+                    // Every index of a posed scene fits: it draws `MAX_DRAWN_TRIANGLES` at most.
+                    shader.drawn.push((of as u32, t as u32));
+                }
             }
-            let corner = |i: usize| Corner {
-                pos: vertices[i].pos,
-                normal: vertices[i].normal,
-                uv: [0, 1].map(|s| {
-                    primitive.uvs[s]
-                        .as_ref()
-                        .and_then(|v| v.get(i))
-                        .copied()
-                        .unwrap_or([0.0, 0.0])
-                }),
-                colour: primitive
-                    .colours
-                    .as_ref()
-                    .and_then(|c| c.get(i))
-                    .copied()
-                    .unwrap_or([1.0; 4]),
-            };
-            let corners = [corner(idx[0]), corner(idx[1]), corner(idx[2])];
-            let Some(face) = (corners[1].pos - corners[0].pos)
-                .cross(corners[2].pos - corners[0].pos)
-                .normalized()
-            else {
-                continue;
-            };
-            let index = shader.corners.len();
-            let screen = project(&corners, &view, scene, layout, index, mat);
-            if screen.is_empty() {
-                continue;
-            }
-            // A single-sided material shows only its front.
-            let screen: Vec<ScreenTri> = if mat.double_sided {
-                screen
-            } else {
-                screen
-                    .into_iter()
-                    .filter(|s| {
-                        let [a, b, c] = s.xy;
-                        (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) < 0.0
-                    })
-                    .collect()
-            };
-            if screen.is_empty() {
-                continue;
-            }
-            shader.corners.push(corners);
-            shader.faces.push(face);
-            shader.materials.push(mat);
-            tris.extend(screen);
         }
     }
-    let picture = raster::draw(layout.width, layout.height, layout.clip, &tris, &shader);
-    Ok(ImageData::rgba8(
+    let reach = raster::reach(width, height, layout.clip, &tris);
+    let units = budget::drawing(reach, width * height, scene.lights.len());
+    if !left.holds(units) {
+        return Ok(Drawn { image: None, units });
+    }
+    let picture = raster::draw(width, height, layout.clip, &tris, &shader);
+    let image = ImageData::rgba8(
         picture.width as u32,
         picture.height as u32,
         Alpha::Straight,
         Arc::from(picture.rgba),
-    )?)
+    )?;
+    Ok(Drawn {
+        image: Some(image),
+        units,
+    })
 }
 
 /// A triangle of the scene on the picture: cut by the near plane, projected, the pieces
 /// carrying their corners' places in the source triangle.
 fn project(
-    corners: &[Corner; 3],
+    corners: [V3; 3],
     view: &M4,
     scene: &Scene,
     layout: &Layout,
     index: usize,
     mat: &Material,
 ) -> Vec<ScreenTri> {
-    let cam: [V3; 3] = [0, 1, 2].map(|k| view.point(corners[k].pos));
+    let cam: [V3; 3] = corners.map(|corner| view.point(corner));
     let unit = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let mut poly: Vec<(V3, [f64; 3])> = (0..3).map(|k| (cam[k], unit[k])).collect();
     let perspective = matches!(scene.camera.projection, Projection::Perspective { .. });
@@ -622,7 +415,11 @@ fn project(
         }
     };
     let pts: Vec<_> = poly.iter().map(|(p, b)| (to_screen(*p), *b)).collect();
-    let blend = mat.alpha == AlphaMode::Blend;
+    let cover = match mat.alpha {
+        AlphaMode::Opaque => Cover::Opaque,
+        AlphaMode::Mask(_) => Cover::Masked,
+        AlphaMode::Blend => Cover::Blended,
+    };
     (1..pts.len() - 1)
         .map(|k| {
             let (a, b, c) = (&pts[0], &pts[k], &pts[k + 1]);
@@ -632,7 +429,7 @@ fn project(
                 inv_w: [a.0.2, b.0.2, c.0.2],
                 source: [a.1, b.1, c.1],
                 index,
-                blend,
+                cover,
             }
         })
         .collect()
@@ -661,5 +458,7 @@ fn clip_near(poly: &[(V3, [f64; 3])]) -> Vec<(V3, [f64; 3])> {
     out
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod tests;

@@ -24,7 +24,6 @@ use crate::chart::common::labels::{
 };
 use crate::chart::common::values::{Stacking, bar_slots, resolved_values, stacking};
 use crate::chart::context::Chart;
-use crate::chart::dates::dated_chart;
 use crate::chart::label_place::Host;
 use crate::chart::layout::sides::axis_sides;
 use crate::chart::levels::{draws_level_rows, levels_side};
@@ -56,7 +55,7 @@ pub(crate) fn bar_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart, chart.date_step());
+    let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));

@@ -1,8 +1,10 @@
 //! Data labels: the settings in force at a point and the text they compose.
 
+use std::sync::Arc;
+
 use typecore_model::chart::{
-    ChartData, ChartDataLabel, ChartDataLabels, ChartSeries, ChartType, LabelField, LabelPosition,
-    ManualLayout, NumberFormat, ShapeLook,
+    ChartData, ChartDataLabels, ChartSeries, ChartType, LabelField, LabelPosition, ManualLayout,
+    NumberFormat, ShapeLook,
 };
 use typecore_model::schema::a;
 
@@ -10,6 +12,7 @@ use super::colors::text_body_text_with;
 use super::values::value_text;
 use crate::chart::context::Chart;
 use crate::chart::scale::AxisScale;
+use crate::chart::text::label_within;
 
 /// Whether a point's label standing `ratio` of the way along its value axis is left out:
 /// `c:showDLblsOverMax` off hides a label whose place on its point is past the axis's
@@ -136,7 +139,7 @@ pub(crate) struct PointLabel<'e> {
     pub body: Option<&'e a::TextBody>,
     /// The cached texts of the cell fields that text may name: the point's own
     /// `c15:dlblFieldTable`, then its series'.
-    pub fields: Vec<LabelField>,
+    pub fields: [Arc<[LabelField]>; 2],
     /// The point's text from the series' label range, where the label shows it.
     pub range: Option<String>,
     /// The point's text in the series' label range: `None` where the series states no
@@ -174,7 +177,7 @@ impl PointLabel<'_> {
     /// in brackets (`[PERCENTAGE]` on a column, `[BUBBLESIZE]` on a column or a scatter).
     pub(crate) fn text(&self, facts: &PointFacts<'_>) -> Option<String> {
         let Some(body) = self.body else {
-            return compose_point_label(
+            let text = compose_point_label(
                 Some(&self.labels),
                 self.range.as_deref(),
                 facts.value,
@@ -183,6 +186,7 @@ impl PointLabel<'_> {
                 facts.percent,
                 facts.bubble_size,
             );
+            return text.map(label_within);
         };
         let format_code = self
             .labels
@@ -193,6 +197,7 @@ impl PointLabel<'_> {
             if let Some(found) = self
                 .fields
                 .iter()
+                .flat_map(|fields| fields.iter())
                 .find(|f| field.id.as_deref() == Some(f.id.as_str()))
             {
                 return Some(found.text.clone());
@@ -240,11 +245,11 @@ pub(crate) fn resolve_point_label<'e>(
     idx: u32,
 ) -> Option<PointLabel<'e>> {
     let labels = labels?;
-    let over = labels.per_point.iter().find(|l| l.idx == idx);
+    let over = labels.point(idx);
     let mut merged = match over {
-        None => labels.clone(),
+        None => merge_point_label(labels, &ChartDataLabels::default()),
         Some(over) if over.labels.delete == Some(true) => return None,
-        Some(over) => merge_point_label(labels, over),
+        Some(over) => merge_point_label(labels, &over.labels),
     };
     let own = series
         .point_formats
@@ -263,12 +268,8 @@ pub(crate) fn resolve_point_label<'e>(
         .clone()
         .flatten()
         .filter(|_| merged.show_range == Some(true));
-    let fields = over
-        .map_or(&[][..], |o| o.labels.fields.as_slice())
-        .iter()
-        .chain(&labels.fields)
-        .cloned()
-        .collect();
+    let own = over.map(|over| Arc::clone(&over.labels.fields));
+    let fields = [own.unwrap_or_default(), Arc::clone(&labels.fields)];
     Some(PointLabel {
         labels: merged,
         body: over.and_then(|o| o.text),
@@ -279,12 +280,27 @@ pub(crate) fn resolve_point_label<'e>(
     })
 }
 
-/// The series' settings with this point's `c:dLbl` on top.
+impl Chart<'_, '_> {
+    /// [`resolve_point_label`], or `None` once the page has no characters left to draw it with.
+    pub(crate) fn point_label_of<'l>(
+        &self,
+        labels: Option<&ChartDataLabels<'l>>,
+        series: &ChartSeries<'_>,
+        idx: u32,
+    ) -> Option<PointLabel<'l>> {
+        let labels = labels?;
+        if self.env.words_spent() {
+            return None;
+        }
+        resolve_point_label(Some(labels), series, idx)
+    }
+}
+
+/// The series' settings with those a point states, `o`, on top.
 fn merge_point_label<'e>(
     base: &ChartDataLabels<'e>,
-    over: &ChartDataLabel<'e>,
+    o: &ChartDataLabels<'e>,
 ) -> ChartDataLabels<'e> {
-    let o = &over.labels;
     ChartDataLabels {
         show_value: o.show_value.or(base.show_value),
         show_category_name: o.show_category_name.or(base.show_category_name),
@@ -308,8 +324,8 @@ fn merge_point_label<'e>(
         },
         delete: None,
         show_range: o.show_range.or(base.show_range),
-        fields: Vec::new(),
-        per_point: Vec::new(),
+        fields: Arc::default(),
+        per_point: Arc::default(),
     }
 }
 

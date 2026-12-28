@@ -393,7 +393,7 @@ fn a_colour_reaches_the_display_list() {
 fn the_transform_places_the_outline_and_flips_it() {
     let g = Glyph {
         id: 1,
-        path_data: "M 0 0".to_string(),
+        path_data: "M 0 0".into(),
         x: 3.5,
         y: -2.0,
         size: 20.0,
@@ -429,7 +429,7 @@ fn a_glyph_is_drawn_at_the_size_it_was_set_at() {
     // decimals would be 0.01 and draw every glyph 2.4 % too large.
     let g = Glyph {
         id: 1,
-        path_data: "M 0 0".to_string(),
+        path_data: "M 0 0".into(),
         x: 0.0,
         y: 0.0,
         size: 20.0,

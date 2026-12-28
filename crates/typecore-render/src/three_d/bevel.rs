@@ -204,7 +204,7 @@ pub(crate) struct RaisedBand {
 
 /// How many pieces a raised strip is cut into across its width, each a
 /// plane between two depths of the profile.
-const RAISED_PIECES: usize = 10;
+pub(super) const RAISED_PIECES: usize = 10;
 
 /// The bevel over `polygons` drawn in depth through `raised`'s camera:
 /// each strip cut across its width into planes following the preset's

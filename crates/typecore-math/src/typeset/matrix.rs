@@ -26,10 +26,13 @@
 //!   double row spacing, a 720 twip exact row spacing, a 720 twip column
 //!   gap and every other value tried drew the same matrix as the default.
 
+use std::rc::Rc;
+
 use roxmltree::Node;
 
+use super::Typeset;
 use super::parts::{Placed, inner_markup, transform};
-use super::{MathFace, Typeset, TypesetOptions, typeset_mathml_with};
+use super::pieces::Pieces;
 use crate::MathError;
 
 /// The class token the OMML converter puts on the `<mtable>` of an `m:m`.
@@ -63,11 +66,10 @@ pub(super) fn lay_out(
     source: &str,
     table: Node,
     display: &str,
-    options: TypesetOptions,
-    face: &MathFace,
+    pieces: &Pieces,
     warnings: &mut Vec<String>,
 ) -> Result<Placed, MathError> {
-    let size = options.font_size_pt;
+    let size = pieces.options.font_size_pt;
     let align: Vec<&str> = table
         .attribute("columnalign")
         .map(|a| a.split_whitespace().collect())
@@ -78,13 +80,9 @@ pub(super) fn lay_out(
         let mut cells = Vec::new();
         for td in tr.children().filter(Node::is_element) {
             let inner = inner_markup(source, td);
-            let cell = typeset_mathml_with(
-                &format!(
-                    "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{display}\">{inner}</math>"
-                ),
-                options,
-                face,
-            )?;
+            let cell = pieces.set(format!(
+                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" display=\"{display}\">{inner}</math>"
+            ))?;
             warnings.extend(cell.warnings.iter().cloned());
             cells.push(cell);
         }
@@ -107,7 +105,7 @@ pub(super) fn lay_out(
     }
     let width = if columns == 0 { 0.0 } else { x - gap };
 
-    let extent = |row: &Vec<Typeset>| {
+    let extent = |row: &Vec<Rc<Typeset>>| {
         row.iter().fold((0.0_f64, 0.0_f64), |(a, d), c| {
             (a.max(c.ascent), d.max(c.descent))
         })
@@ -129,13 +127,13 @@ pub(super) fn lay_out(
     let ascent = match table.attribute("align") {
         Some("top") => baselines.first().copied().unwrap_or(0.0),
         Some("bottom") => baselines.last().copied().unwrap_or(0.0),
-        _ => height / 2.0 + face.axis_height_em() * size,
+        _ => height / 2.0 + pieces.face.axis_height_em() * size,
     };
     let descent = height - ascent;
 
     let mut drawables = Vec::new();
-    for (i, row) in rows.into_iter().enumerate() {
-        for (j, cell) in row.into_iter().enumerate() {
+    for (i, row) in rows.iter().enumerate() {
+        for (j, cell) in row.iter().enumerate() {
             let slack = widths[j] - cell.width;
             let dx = lefts[j]
                 + match align.get(j).or(align.last()).copied() {
@@ -146,8 +144,8 @@ pub(super) fn lay_out(
             let dy = baselines[i] - ascent;
             drawables.extend(
                 cell.drawables
-                    .into_iter()
-                    .map(|d| transform(d, dx, dy, 1.0)),
+                    .iter()
+                    .map(|d| transform(d.clone(), dx, dy, 1.0)),
             );
         }
     }
@@ -162,7 +160,10 @@ pub(super) fn lay_out(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typeset::{Drawable, Glyph, MathFontSource, Rule, Typeset, typeset_omml_with};
+    use crate::typeset::{
+        Drawable, Glyph, MathFontSource, Rule, Typeset, TypesetOptions, typeset_mathml_with,
+        typeset_omml_with,
+    };
 
     const SIZE: f64 = 20.0;
 

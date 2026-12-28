@@ -429,3 +429,60 @@ pub(crate) fn axis_text(
         align: axis.and_then(|a| a.label_align),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use typecore_font::text_measurer::{FontStyle, TextMeasurer};
+    use typecore_model::chart::ChartType;
+
+    use crate::chart::frame::chart_items;
+    use crate::chart::rig::{Rig, chart_data, series};
+
+    /// Every character half its size wide, the texts measured counted.
+    #[derive(Default)]
+    struct Counted(AtomicU64);
+
+    impl TextMeasurer for Counted {
+        fn measure_text_width(
+            &self,
+            text: &str,
+            size: f64,
+            _: FontStyle,
+            _: Option<&str>,
+            _: Option<&str>,
+        ) -> f64 {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            size / 2.0 * text.chars().count() as f64
+        }
+
+        fn get_line_height_ratio(&self, _: Option<&str>, _: Option<&str>) -> f64 {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            1.2
+        }
+
+        fn get_ascender_ratio(&self, _: Option<&str>, _: Option<&str>) -> f64 {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            0.9
+        }
+    }
+
+    /// A chart states how many categories it has in a few bytes; those it gives no name take no
+    /// measuring of their own.
+    #[test]
+    fn categories_without_a_name_are_measured_once() {
+        let asked = |categories: usize| {
+            let mut data = chart_data(ChartType::Bar, vec![series(&[1.0, 2.0, 3.0], "FF0000")]);
+            data.categories = vec!["A".to_owned()];
+            data.categories.resize(categories, String::new());
+            let counted = Counted::default();
+            Rig::default().with_text(&data, &counted, None, |chart| {
+                chart_items(chart, 640.0, 360.0).expect("a chart");
+            });
+            counted.0.load(Ordering::Relaxed)
+        };
+        let (few, many) = (asked(100), asked(3_000));
+        assert!(many <= few + 100, "{many} against {few}");
+    }
+}

@@ -12,7 +12,7 @@ use egui::{
     Align, Color32, Context, FontFamily, Layout, Popup, Rect, RectAlign, Response, Role, Sense, Ui,
     UiBuilder, ViewportCommand, WidgetInfo, pos2, vec2,
 };
-use typecore_l10n::ScreenText;
+use typecore_l10n::{SHOWN_LINE, ScreenText, shown};
 
 use super::command_bar::ToolbarCommand;
 use super::menu::{MenuItem, MenuKind, menu_frame, menu_heading};
@@ -110,7 +110,7 @@ impl<'a, A: Clone> TitleBar<'a, A> {
             window_buttons,
             buttons: Vec::new(),
             icon: Icon::DocumentText,
-            name: name.into(),
+            name: shown(&name.into(), SHOWN_LINE).to_owned(),
             state: None,
             slim: false,
             dark: false,

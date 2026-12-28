@@ -4,10 +4,16 @@
 //! `residue3`).
 
 use typecore_draw::Path;
+use typecore_draw::cut_into_lines;
 use typecore_draw::kurbo::{self, BezPath, PathEl};
+
+use crate::page_work::PageWork;
 
 /// How finely the moved geometry follows the curves, in pixels.
 const TOLERANCE: f64 = 0.01;
+
+/// The lines of a moved outline that hold as much as a solid's plane.
+const LINES_A_PLANE: u64 = 16;
 
 /// `path` moved in by `half` (half the line's width): each closed subpath
 /// flattened and every side moved in parallel by `half`, consecutive sides
@@ -15,7 +21,7 @@ const TOLERANCE: f64 = 0.01;
 /// the way the subpath runs so a compound line's thick and thin lines keep
 /// their sides. `None` for a path with an open subpath, which encloses
 /// nothing to move into, or one too small to move into.
-pub(crate) fn moved_in(path: &Path, half: f64) -> Option<Path> {
+pub(crate) fn moved_in(path: &Path, half: f64, work: &mut PageWork) -> Option<Path> {
     if !(half > 0.0 && half.is_finite()) {
         return None;
     }
@@ -27,7 +33,7 @@ pub(crate) fn moved_in(path: &Path, half: f64) -> Option<Path> {
     let mut out = BezPath::new();
     for subpath in &subpaths {
         let points = polygon(subpath);
-        if points.len() < 3 {
+        if points.len() < 3 || !work.take(1 + points.len() as u64 / LINES_A_PLANE) {
             return None;
         }
         let area = signed_area(&points);
@@ -72,7 +78,7 @@ pub(crate) fn has_concave_corner(path: &Path) -> bool {
 /// The corners of `subpath` flattened, without repeats or the closing one.
 fn polygon(subpath: &BezPath) -> Vec<kurbo::Point> {
     let mut points: Vec<kurbo::Point> = Vec::new();
-    kurbo::flatten(subpath, TOLERANCE, |el| match el {
+    cut_into_lines(subpath, TOLERANCE, |el| match el {
         PathEl::MoveTo(p) | PathEl::LineTo(p)
             if points.last().is_none_or(|q| q.distance(p) > 1e-9) =>
         {

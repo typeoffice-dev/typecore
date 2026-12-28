@@ -18,7 +18,6 @@ use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_box, line_is_smooth, smooth_path, smooth_path_segments};
 use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
-use crate::chart::dates::dated_chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::label_place::Host;
 use crate::chart::levels::draws_level_rows;
@@ -186,7 +185,7 @@ pub(crate) fn line_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart, chart.date_step());
+    let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));
@@ -349,9 +348,7 @@ pub(crate) fn line_parts(
                 continue;
             };
             let point_marker = s
-                .data_points
-                .iter()
-                .find(|dp| dp.idx as usize == i)
+                .data_point(i as u32)
                 .and_then(|dp| dp.marker.as_ref())
                 .or(s.marker.as_ref());
             let varied = varies_by_point(chart, s).then(|| point_color(chart, s, i as u32));

@@ -324,12 +324,7 @@ fn ring_slice_color(
     series: &ChartSeries<'_>,
     index: usize,
 ) -> ResolvedColor {
-    if let Some(color) = series
-        .data_points
-        .iter()
-        .find(|p| p.idx as usize == index)
-        .and_then(|p| p.color)
-    {
+    if let Some(color) = series.data_point(index as u32).and_then(|p| p.color) {
         return color;
     }
     if !varies_by_point(chart, series) {

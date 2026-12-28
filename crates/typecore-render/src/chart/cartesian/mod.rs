@@ -13,12 +13,14 @@ pub(crate) mod points;
 pub(crate) mod scatter;
 
 use typecore_draw::Item;
-use typecore_model::chart::{ChartAxis, ChartData, ChartDataLabels, ChartSeries};
+use typecore_model::chart::{
+    ChartAxis, ChartData, ChartDataLabels, ChartSeries, MAX_FORECAST_CATEGORIES,
+};
 
 use super::common::axis::axis_text;
 use super::common::colors::point_color;
 use super::common::drawn_label::point_label;
-use super::common::labels::{PointFacts, resolve_point_label};
+use super::common::labels::PointFacts;
 use super::context::Chart;
 use super::label_place::Host;
 use super::scale::{AutoRange, Padding, interval_budget};
@@ -160,7 +162,7 @@ pub(crate) fn forecast_categories(chart: &ChartData<'_>) -> usize {
         .filter_map(|t| t.forward)
         .filter(|f| f.is_finite() && *f > 0.0)
         .fold(0.0_f64, f64::max);
-    longest.ceil().min(10_000.0) as usize
+    longest.ceil().min(MAX_FORECAST_CATEGORIES as f64) as usize
 }
 
 /// The data label of point `index` of a category series `series`, valued `value`, at
@@ -175,7 +177,7 @@ pub(crate) fn category_label(
     host: Host,
     frame: (f64, f64),
 ) -> Result<Vec<Item>, RenderError> {
-    let Some(point) = resolve_point_label(labels, series, index as u32) else {
+    let Some(point) = chart.point_label_of(labels, series, index as u32) else {
         return Ok(Vec::new());
     };
     let category = chart.categories.get(index).map(String::as_str);
@@ -190,7 +192,7 @@ pub(crate) fn category_label(
     match text {
         Some(text) => point_label(
             chart,
-            &point,
+            point,
             &text,
             (host, point_color(chart, series, index as u32)),
             frame,

@@ -60,7 +60,7 @@ pub(crate) fn bar_chart(
     'series: for (s_idx, s) in chart.series.iter().enumerate() {
         let picture = chart
             .picture_fill(s)?
-            .map(|spec| Picture::new(spec, s.picture_options.as_ref()));
+            .map(|spec| Picture::new(spec, s.picture_options.as_ref(), &chart.env.pictures));
         let series_labels = SeriesLabels::of(chart, s, frame);
         let values = resolved_values(&s.values, chart.display_blanks_as);
         for (c, slot) in values.iter().enumerate() {

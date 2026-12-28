@@ -231,6 +231,27 @@ impl Resources {
     }
 }
 
+/// The most characters of a document's words a line of an app is laid out from: a name, a title,
+/// a path. No screen is as wide, and a document may name a thing in millions of characters, each
+/// of which a text layout spends some hundred bytes on.
+pub const SHOWN_LINE: usize = 4_096;
+
+/// The most characters of a document's words a text of several lines is laid out from: a comment,
+/// the notes the presenter reads.
+pub const SHOWN_PASSAGE: usize = 1 << 16;
+
+/// `text`, words a document holds, as far as an app shows them: its first `most` characters.
+#[must_use]
+pub fn shown(text: &str, most: usize) -> &str {
+    // No text has more characters than bytes.
+    if text.len() <= most {
+        return text;
+    }
+    text.char_indices()
+        .nth(most)
+        .map_or(text, |(end, _)| &text[..end])
+}
+
 /// Text an app shows for something it provides, in the UI language. Only a [`Localizer`]
 /// makes one, so a widget that takes it cannot be given a literal.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -289,10 +310,13 @@ impl Args {
         self
     }
 
-    /// `$name` is the text `value`, shown as given (a path, an error, a name a user wrote).
+    /// `$name` is the text `value`, shown as given (a path, an error, a name a user wrote) up to
+    /// [`SHOWN_LINE`] characters.
     #[must_use]
     pub fn text(mut self, name: &'static str, value: impl fmt::Display) -> Self {
-        self.0.push((name, ArgValue::Text(value.to_string())));
+        let value = value.to_string();
+        let value = shown(&value, SHOWN_LINE).to_owned();
+        self.0.push((name, ArgValue::Text(value)));
         self
     }
 

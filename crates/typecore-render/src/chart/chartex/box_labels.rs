@@ -75,6 +75,9 @@ impl Look<'_, '_, '_> {
             if centred && mark.kind == MarkKind::Dot {
                 continue;
             }
+            if self.env.words_spent() {
+                break;
+            }
             let code = label_code(labels, None, series.points.format_code.as_deref());
             let text = scale.text(mark.value, code);
             if text.is_empty() {

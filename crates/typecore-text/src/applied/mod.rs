@@ -21,10 +21,15 @@ use typecore_font::text_model::{
 };
 use typecore_math::{drawn_by_powerpoint, inline_omml};
 use typecore_model::relationship::Relationship;
+use typecore_model::resolve::fonts::script_faces;
 use typecore_model::resolve::{AppliedBody, AppliedParagraph, TextChain};
 use typecore_model::resolve::{Source, Theme};
 use typecore_model::schema::{a, a14};
 use typecore_units::{Emu, HundredthPt, Pt};
+
+/// The most tab stops of a paragraph that are read. A paragraph inherits the stops of its list
+/// style, so a page holds them once for each of its paragraphs.
+const MOST_TAB_STOPS: usize = 256;
 
 pub use paint::{
     Glow, InnerShadow, OuterShadow, ParagraphPaint, RunEffects, RunPaint, TextFill, TextLine,
@@ -82,13 +87,10 @@ pub fn empty_body() -> &'static a::TextBody {
 /// names no face ([`typecore_model::resolve::Typeface::ThemeScripts`]) draws its parts in.
 pub fn script_fonts(theme: &Theme<'_>) -> ScriptFontContext {
     let table = |c: Option<&a::FontCollection>| {
-        c.map(|c| {
-            c.font
-                .iter()
-                .filter_map(|f| Some((f.script.clone()?, f.typeface.clone()?)))
-                .collect()
-        })
-        .unwrap_or_default()
+        c.into_iter()
+            .flat_map(script_faces)
+            .map(|(script, face)| (script.to_owned(), face.to_owned()))
+            .collect()
     };
     let scheme = theme.fonts;
     ScriptFontContext::new(
@@ -438,6 +440,7 @@ fn paragraph_properties<'a>(
             t.value
                 .tab
                 .iter()
+                .take(MOST_TAB_STOPS)
                 .map(|tab| TabStop {
                     position: Emu::new(tab.pos.map_or(0, |p| p.0)),
                     alignment: match tab.algn {

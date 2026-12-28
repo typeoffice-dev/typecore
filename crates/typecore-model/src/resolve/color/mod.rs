@@ -303,16 +303,19 @@ impl Palette {
         self.resolve_with(color, placeholder)
     }
 
-    /// A gradient's stops in the order stated, a `phClr` standing for `placeholder`.
+    /// A gradient's stops in the order stated, a `phClr` standing for `placeholder`: of more
+    /// than [`MOST_STOPS`], as many of them evenly apart, the first and the last included.
     pub fn gradient_stops(
         &self,
         fill: &a::GradientFillProperties,
         placeholder: Option<SchemaColor<'_>>,
     ) -> Result<Vec<GradientStop>, ColorError> {
-        let stops = fill.gs_lst.as_deref().map_or(&[][..], |l| &l.gs[..]);
-        stops
-            .iter()
-            .map(|gs| {
+        let stated = fill.gs_lst.as_deref().map_or(&[][..], |l| &l.gs[..]);
+        let taken = stated.len().min(MOST_STOPS);
+        let at = |i: usize| if taken == stated.len() { i } else { i * (stated.len() - 1) / (taken - 1) };
+        (0..taken)
+            .map(|i| {
+                let gs = &stated[at(i)];
                 let pos = gs.pos.ok_or_else(|| missing("a:gs", "pos"))?;
                 let color = gs
                     .choice
@@ -326,6 +329,10 @@ impl Palette {
             .collect()
     }
 }
+
+/// The most stops a gradient is painted with, a step for each level of a channel. A theme's
+/// gradient, or a table style's, is painted in everything that names it.
+pub const MOST_STOPS: usize = 256;
 
 /// A gradient stop, resolved.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -426,3 +433,6 @@ fn color_map(m: &a::ColorMapping) -> Result<ColorMap, ColorError> {
         fol_hlink: key(&m.fol_hlink, "folHlink")?,
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -13,6 +13,7 @@
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{DrawError, Item, Paint, PathBuilder, PathItem, Stroke};
 
+use super::budget::Solids;
 use super::camera::Projection;
 use super::{Outline, ThreeD, contour};
 use crate::polygons;
@@ -21,8 +22,20 @@ use crate::polygons::Polygon;
 /// The width of a wire, in pixels: one pixel at 300 ppi.
 const WIRE: f64 = 96.0 / 300.0;
 
-/// The wires of `three_d`'s solid over `outline`, and its contour.
-pub(crate) fn wireframe(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Vec<Item>, DrawError> {
+/// The points of an outline whose wires hold as much as a solid's plane.
+const WIRES_A_PLANE: u64 = 4;
+
+/// The wires of `three_d`'s solid over `outline`, and its contour; `None` where `solids` has
+/// too few planes left for them.
+pub(crate) fn wireframe(
+    three_d: &ThreeD,
+    outline: &Outline<'_>,
+    solids: &mut Solids<'_>,
+) -> Result<Option<Vec<Item>>, DrawError> {
+    // The cutting has a bound of its own, and each point of it takes a share of a plane below.
+    if solids.cutting().is_none() {
+        return Ok(None);
+    }
     let (width, height) = (outline.width, outline.height);
     let polygons = polygons::powerpoint_polygons(outline.paths)?;
     let projection = Projection::of(&three_d.scene, three_d.placing, width, height);
@@ -45,6 +58,10 @@ pub(crate) fn wireframe(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Vec<I
         }
         builder.close();
     };
+    let wires = polygons.iter().map(Vec::len).sum::<usize>() as u64;
+    if !solids.take(wires / WIRES_A_PLANE) {
+        return Ok(None);
+    }
     for poly in polygons.iter().filter(|p| !p.is_empty()) {
         any = true;
         ring(&mut builder, poly, 0.0);
@@ -65,5 +82,5 @@ pub(crate) fn wireframe(three_d: &ThreeD, outline: &Outline<'_>) -> Result<Vec<I
         )));
     }
     items.extend(contour(three_d, outline.strokes)?);
-    Ok(items)
+    Ok(Some(items))
 }

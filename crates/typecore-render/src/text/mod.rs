@@ -6,6 +6,7 @@
 //! so the words drawn are the words the layout measured; render adds only
 //! paint and the frame's turn.
 
+mod budget;
 mod compose;
 mod decoration;
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod warp;
 #[cfg(test)]
 mod warp_tests;
 
+pub(crate) use budget::{PAGE_CHARACTERS, TEXT_PAST_PAGE, of_runs};
 pub use compose::Composed;
 pub(crate) use compose::compose;
 pub use faces::Faces;
@@ -450,6 +452,8 @@ pub fn laid_out<'a>(
 ) -> Option<DrawnBody> {
     let state = r.text.as_ref()?;
     print_fields(&mut body, &state.fields);
+    let mut words = r.words;
+    budget::cut(&mut body, false, &mut words);
     let body_frame = BodyFrame::of(
         &body.body_properties,
         ShapeBox {
@@ -569,6 +573,11 @@ pub fn body_items<'p>(
     };
     let mut body = input.body;
     print_fields(&mut body, &state.fields);
+    let apart =
+        body.body_properties.prst_tx_warp.is_some() || (r.text_units && input.ranges.is_some());
+    if budget::cut(&mut body, apart, &mut r.words) {
+        notes.push(budget::TEXT_PAST_PAGE);
+    }
     let body_frame = BodyFrame::of(
         &body.body_properties,
         input.frame,
@@ -611,6 +620,7 @@ pub fn body_items<'p>(
             rels: input.rels,
             resources: r.resources,
             linked: r.linked,
+            pictures: &r.pictures,
         }),
         to_page: Some(input.box_to_page.then(body_frame.to_shape).then(drawn.turn)),
     };

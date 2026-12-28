@@ -145,7 +145,7 @@ impl Look<'_, '_, '_> {
         text: &str,
         bar: Bar,
     ) -> Result<Vec<Item>, RenderError> {
-        if labels.hidden.contains(&index) {
+        if labels.hidden.contains(&index) || self.env.words_spent() {
             return Ok(Vec::new());
         }
         let own = labels.points.get(&index);

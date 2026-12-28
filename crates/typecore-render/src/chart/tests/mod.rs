@@ -19,6 +19,7 @@ mod grouping;
 mod kinds;
 mod label_ranges;
 mod labels;
+mod limits;
 mod lines;
 mod marks;
 mod order;

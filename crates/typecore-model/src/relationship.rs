@@ -79,6 +79,27 @@ pub enum RelTarget {
     Product(ProductTarget),
 }
 
+/// The longest address a link goes to, in bytes: it is held again for every run and every shape
+/// that names its relationship. Browsers take some two thousand characters.
+pub const MOST_ADDRESS_BYTES: usize = 8 << 10;
+
+impl RelTarget {
+    /// The address or the path a link to this target goes to; `None` for a target that is a part
+    /// of the document, and for an address longer than [`MOST_ADDRESS_BYTES`].
+    #[must_use]
+    pub fn address(&self) -> Option<&str> {
+        match self {
+            Self::Asset(at) | Self::External(at) | Self::Internal(at) => Some(at.as_str()),
+            Self::Chart(_)
+            | Self::ExtendedChart(_)
+            | Self::Workbook
+            | Self::Diagram(_)
+            | Self::Product(_) => None,
+        }
+        .filter(|at| at.len() <= MOST_ADDRESS_BYTES)
+    }
+}
+
 /// The key of a product's own part a relationship points at.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ProductTarget {

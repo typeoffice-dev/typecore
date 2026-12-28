@@ -1,5 +1,7 @@
 //! Paragraph properties, bullets and tab stops.
 
+use std::sync::Arc;
+
 use super::*;
 
 /// `<a:buAutoNum @type>`.
@@ -109,8 +111,8 @@ pub enum BulletType {
     /// `<a:buBlip>`: a picture bullet.
     Picture {
         /// The picture's bytes, from the part its `<a:blip r:embed>`
-        /// points at.
-        bytes: Vec<u8>,
+        /// points at, shared by every paragraph that takes the bullet.
+        bytes: Arc<[u8]>,
         /// The picture's MIME type.
         mime: String,
     },

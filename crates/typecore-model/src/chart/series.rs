@@ -32,6 +32,8 @@ pub struct ChartSeries<'a> {
     pub sub_chart_type: Option<ChartType>,
     pub axis_group: Option<AxisGroup>,
     pub smooth: Option<bool>,
+    /// What single points state of their own (`c:dPt`), in order of the points
+    /// ([`Self::points_at`]).
     pub data_points: Vec<ChartDataPoint<'a>>,
     pub explosion: Option<f64>,
     pub marker: Option<ChartMarker<'a>>,
@@ -51,6 +53,21 @@ pub struct ChartSeries<'a> {
     /// The cached texts of `c15:datalabelsRange`, in point order (`c15:dlblRangeCache`); a
     /// point the cache leaves out has none, and a series stating no range has no list.
     pub label_range: Option<Vec<Option<String>>>,
+}
+
+impl<'a> ChartSeries<'a> {
+    /// Every `c:dPt` of point `index`, in the order written.
+    pub fn points_at(&self, index: u32) -> &[ChartDataPoint<'a>] {
+        let of = &self.data_points;
+        let first = of.partition_point(|point| point.idx < index);
+        let after = of.partition_point(|point| point.idx <= index);
+        of.get(first..after).unwrap_or_default()
+    }
+
+    /// The `c:dPt` of point `index`: the first written, where several name it.
+    pub fn data_point(&self, index: u32) -> Option<&ChartDataPoint<'a>> {
+        self.points_at(index).first()
+    }
 }
 
 impl Default for ChartSeries<'_> {
@@ -146,6 +163,9 @@ pub enum ErrorValueType {
 
 /// The most outer levels of a multi-level category axis kept.
 pub const MAX_CATEGORY_LEVELS: usize = 8;
+
+/// The most empty categories the forecasts of a chart's trendlines add to its axis.
+pub const MAX_FORECAST_CATEGORIES: usize = 10_000;
 
 /// One label of an outer category level, at the first point of the group it names.
 #[derive(Debug, Clone, PartialEq, Eq)]

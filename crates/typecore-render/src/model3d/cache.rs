@@ -3,30 +3,33 @@
 //!
 //! A model is keyed by its file's bytes, a picture by those, its scene, its moment and its
 //! layout: an edit that changes any of them misses and draws anew, and nothing is kept per
-//! document. The models kept are a few; the pictures kept are bounded by their bytes. Each list
-//! drops its oldest entries first.
+//! document. The models kept are a few, and models and pictures are bounded by their bytes. Each
+//! list drops its oldest entries first.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use typecore_draw::ImageData;
-
-use super::Layout;
 use super::asset::{Asset, AssetError};
 use super::scene::{Light, Projection, Scene, Viewport};
+use super::{Drawn, Layout};
 use crate::error::RenderError;
+use crate::page_work::PageWork;
 
 /// Models kept.
 const ASSETS: usize = 4;
+/// The most bytes of models kept, but for the latest.
+const ASSET_BYTES: usize = 512 * 1024 * 1024;
 /// The most bytes of pictures kept: about six 4 inch object viewports, or two window viewports
 /// as large as the page.
 const PICTURE_BYTES: usize = 48 * 1024 * 1024;
+/// The most outcomes of a drawing kept, those that drew no picture counted too.
+const PICTURES: usize = 1024;
 
 type Kept<T> = Mutex<Vec<(u64, T)>>;
 
 static ASSET_CACHE: Kept<Result<Arc<Asset>, AssetError>> = Mutex::new(Vec::new());
-static PICTURE_CACHE: Kept<ImageData> = Mutex::new(Vec::new());
+static PICTURE_CACHE: Kept<Drawn> = Mutex::new(Vec::new());
 
 fn bytes_key(bytes: &[u8]) -> u64 {
     let mut h = DefaultHasher::new();
@@ -39,13 +42,25 @@ fn get<T: Clone>(cache: &Kept<T>, key: u64) -> Option<T> {
     list.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone())
 }
 
-fn put<T>(cache: &Kept<T>, key: u64, value: T, keep: usize) {
+/// Keeps `value` as the latest of `cache`, which holds at most `count` entries of `most` bytes
+/// together, the latest always.
+fn put<T>(
+    cache: &Kept<T>,
+    key: u64,
+    value: T,
+    bytes: impl Fn(&T) -> usize,
+    (count, most): (usize, usize),
+) {
     let mut list = cache.lock().unwrap_or_else(PoisonError::into_inner);
     list.retain(|(k, _)| *k != key);
-    if list.len() >= keep {
+    list.push((key, value));
+    let total = |list: &[(u64, T)]| {
+        list.iter()
+            .fold(0usize, |sum, (_, v)| sum.saturating_add(bytes(v)))
+    };
+    while list.len() > count || (list.len() > 1 && total(&list) > most) {
         list.remove(0);
     }
-    list.push((key, value));
 }
 
 /// The model in `bytes`, read once while it stays among the latest.
@@ -55,7 +70,13 @@ pub(crate) fn asset(bytes: &[u8]) -> Result<Arc<Asset>, AssetError> {
         return kept;
     }
     let read = Asset::read(bytes).map(Arc::new);
-    put(&ASSET_CACHE, key, read.clone(), ASSETS);
+    put(
+        &ASSET_CACHE,
+        key,
+        read.clone(),
+        |kept| kept.as_ref().map_or(0, |asset| asset.bytes),
+        (ASSETS, ASSET_BYTES),
+    );
     read
 }
 
@@ -155,25 +176,29 @@ fn scene_key(bytes: &[u8], scene: &Scene, moment: Option<(usize, f64)>, layout: 
 }
 
 /// The picture of the model in `bytes` in `scene`, drawn by `draw` unless it is among the
-/// latest drawn.
+/// latest drawn. One that took more work than was left when it was drawn is drawn anew only
+/// where `left` holds it.
 pub(crate) fn picture(
     bytes: &[u8],
     scene: &Scene,
     moment: Option<(usize, f64)>,
     layout: &Layout,
-    draw: impl FnOnce() -> Result<ImageData, RenderError>,
-) -> Result<ImageData, RenderError> {
+    left: PageWork,
+    draw: impl FnOnce() -> Result<Drawn, RenderError>,
+) -> Result<Drawn, RenderError> {
     let key = scene_key(bytes, scene, moment, layout);
-    if let Some(kept) = get(&PICTURE_CACHE, key) {
+    if let Some(kept) = get(&PICTURE_CACHE, key)
+        && (kept.image.is_some() || !left.holds(kept.units))
+    {
         return Ok(kept);
     }
-    let image = draw()?;
-    let mut list = PICTURE_CACHE.lock().unwrap_or_else(PoisonError::into_inner);
-    list.retain(|(k, _)| *k != key);
-    list.push((key, image.clone()));
-    let mut total: usize = list.iter().map(|(_, i)| i.bytes.len()).sum();
-    while total > PICTURE_BYTES && list.len() > 1 {
-        total -= list.remove(0).1.bytes.len();
-    }
-    Ok(image)
+    let drawn = draw()?;
+    put(
+        &PICTURE_CACHE,
+        key,
+        drawn.clone(),
+        |kept| kept.image.as_ref().map_or(0, |image| image.bytes.len()),
+        (PICTURES, PICTURE_BYTES),
+    );
+    Ok(drawn)
 }

@@ -2,7 +2,11 @@
 //! the scene: morph targets weighed in, skins bent, node transforms and the model's placement
 //! applied.
 
-use super::asset::{Animation, Asset, Interpolation, Local, Path, Primitive};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
+use super::asset::{Animation, Asset, Channel, Interpolation, Local, Path, Primitive, Skin};
 use super::math::{M4, Quat, V3, turn_normal};
 
 /// A vertex in the scene.
@@ -28,14 +32,16 @@ struct Animated {
     s: Option<V3>,
 }
 
-/// The value channel `c` of `anim` gives at `time`, `width` numbers.
-fn sample(c: &super::asset::Channel, time: f64) -> Vec<f64> {
+/// The first `taken` of the numbers channel `c` gives at `time` (all of them where it gives
+/// fewer).
+fn sample(c: &Channel, time: f64, taken: usize) -> Vec<f64> {
     let w = c.width;
+    let taken = taken.min(w);
     let keys = c.times.len();
     let value = |k: usize| -> &[f64] {
         match c.interpolation {
-            Interpolation::Cubic => &c.values[(k * 3 + 1) * w..(k * 3 + 2) * w],
-            _ => &c.values[k * w..(k + 1) * w],
+            Interpolation::Cubic => &c.values[(k * 3 + 1) * w..][..taken],
+            _ => &c.values[k * w..][..taken],
         }
     };
     if keys == 1 || time <= c.times[0] {
@@ -72,37 +78,36 @@ fn sample(c: &super::asset::Channel, time: f64) -> Vec<f64> {
         Interpolation::Cubic => {
             let p0 = value(k);
             let p1 = value(k + 1);
-            let m0 = &c.values[(k * 3 + 2) * w..(k * 3 + 3) * w];
-            let m1 = &c.values[((k + 1) * 3) * w..((k + 1) * 3 + 1) * w];
+            let m0 = &c.values[(k * 3 + 2) * w..][..taken];
+            let m1 = &c.values[(k + 1) * 3 * w..][..taken];
             let (u2, u3) = (u * u, u * u * u);
             let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
             let h10 = u3 - 2.0 * u2 + u;
             let h01 = -2.0 * u3 + 3.0 * u2;
             let h11 = u3 - u2;
-            (0..w)
+            (0..taken)
                 .map(|i| h00 * p0[i] + h10 * dt * m0[i] + h01 * p1[i] + h11 * dt * m1[i])
                 .collect()
         }
     }
 }
 
-/// Every node's transform to the model's root at `time` of `anim` (`None` for the rest pose),
-/// and every node's morph weights.
-fn globals(asset: &Asset, anim: Option<(&Animation, f64)>) -> (Vec<M4>, Vec<Vec<f64>>) {
+/// Every node's transform to the model's root at `time` of `anim` (`None` for the rest pose).
+fn globals(asset: &Asset, anim: Option<(&Animation, f64)>) -> Vec<M4> {
     let n = asset.nodes.len();
     let mut animated = vec![Animated::default(); n];
-    let mut weights: Vec<Vec<f64>> = asset.nodes.iter().map(|nd| nd.weights.clone()).collect();
     if let Some((anim, time)) = anim {
         for c in &anim.channels {
-            if c.node >= n {
+            if c.node >= n || c.path == Path::Weights {
                 continue;
             }
-            let v = sample(c, time);
+            let v = sample(c, time, c.width);
+            let part = &mut animated[c.node];
             match c.path {
-                Path::Translation => animated[c.node].t = Some(V3::new(v[0], v[1], v[2])),
-                Path::Scale => animated[c.node].s = Some(V3::new(v[0], v[1], v[2])),
+                Path::Translation => part.t = Some(V3::new(v[0], v[1], v[2])),
+                Path::Scale => part.s = Some(V3::new(v[0], v[1], v[2])),
                 Path::Rotation => {
-                    animated[c.node].r = Some(
+                    part.r = Some(
                         Quat {
                             x: v[0],
                             y: v[1],
@@ -112,7 +117,7 @@ fn globals(asset: &Asset, anim: Option<(&Animation, f64)>) -> (Vec<M4>, Vec<Vec<
                         .normalized(),
                     );
                 }
-                Path::Weights => weights[c.node] = v,
+                Path::Weights => {}
             }
         }
     }
@@ -129,44 +134,54 @@ fn globals(asset: &Asset, anim: Option<(&Animation, f64)>) -> (Vec<M4>, Vec<Vec<
         }
     };
     let mut global = vec![M4::IDENTITY; n];
-    let mut seen = vec![false; n];
-    let mut stack: Vec<(usize, M4)> = asset
-        .roots
-        .iter()
-        .rev()
-        .map(|&r| (r, M4::IDENTITY))
-        .collect();
-    while let Some((i, parent)) = stack.pop() {
-        if i >= n || seen[i] {
-            continue;
+    for (i, parent) in scene_nodes(asset) {
+        let parent = parent.map_or(M4::IDENTITY, |p| global[p]);
+        global[i] = parent.then(local(i));
+    }
+    global
+}
+
+/// The nodes of the drawn scene, each once with the one it stands in, in the scene's order. What
+/// the walk keeps goes by the nodes, however often they are named as children.
+fn scene_nodes(asset: &Asset) -> Vec<(usize, Option<usize>)> {
+    let mut seen = vec![false; asset.nodes.len()];
+    let mut out = Vec::new();
+    let mut enter = |node: usize, parent: Option<usize>| {
+        let new = seen
+            .get_mut(node)
+            .is_some_and(|seen| !mem::replace(seen, true));
+        if new {
+            out.push((node, parent));
         }
-        seen[i] = true;
-        let g = parent.then(local(i));
-        global[i] = g;
-        for &c in asset.nodes[i].children.iter().rev() {
-            stack.push((c, g));
+        new
+    };
+    // The nodes being gone through, each with how many of its children were.
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    for &root in &asset.roots {
+        if enter(root, None) {
+            open.push((root, 0));
+        }
+        while let Some((node, next)) = open.last_mut() {
+            let node = *node;
+            let Some(&child) = asset.nodes[node].children.get(*next) else {
+                open.pop();
+                continue;
+            };
+            *next += 1;
+            if enter(child, Some(node)) {
+                open.push((child, 0));
+            }
         }
     }
-    (global, weights)
+    out
 }
 
 /// The nodes of the drawn scene that carry a mesh, each once, in the scene's order.
-fn mesh_nodes(asset: &Asset) -> Vec<usize> {
-    let n = asset.nodes.len();
-    let mut out = Vec::new();
-    let mut seen = vec![false; n];
-    let mut stack: Vec<usize> = asset.roots.iter().rev().copied().collect();
-    while let Some(i) = stack.pop() {
-        if i >= n || seen[i] {
-            continue;
-        }
-        seen[i] = true;
-        if asset.nodes[i].mesh.is_some() {
-            out.push(i);
-        }
-        stack.extend(asset.nodes[i].children.iter().rev());
-    }
-    out
+fn mesh_nodes(asset: &Asset) -> impl Iterator<Item = usize> {
+    scene_nodes(asset)
+        .into_iter()
+        .map(|(node, _)| node)
+        .filter(|node| asset.nodes[*node].mesh.is_some())
 }
 
 /// The most triangles a model draws, every instance of a mesh counted: past it the model is
@@ -176,23 +191,69 @@ pub(crate) const MAX_DRAWN_TRIANGLES: usize = 4_000_000;
 /// The most vertices a model poses, every instance counted.
 pub(crate) const MAX_DRAWN_VERTICES: usize = 8_000_000;
 
-/// Whether every mesh instance of the drawn scene together stays within
-/// [`MAX_DRAWN_TRIANGLES`] and [`MAX_DRAWN_VERTICES`].
-pub(crate) fn within_budget(asset: &Asset) -> bool {
-    let (mut triangles, mut vertices) = (0usize, 0usize);
+/// The most offsets of morph targets a model weighs, one for each vertex and target, every
+/// instance counted.
+pub(crate) const MAX_MORPH_OFFSETS: usize = 64_000_000;
+
+/// The most joints the skins of a model place, each skin worn counted once. A vertex names its
+/// joints in sixteen bits, so one skin has no use for more than 65,536.
+pub(crate) const MAX_DRAWN_JOINTS: usize = 1 << 20;
+
+/// What the mesh instances of a drawn scene pose together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Posing {
+    pub triangles: usize,
+    pub vertices: usize,
+    pub morph_offsets: usize,
+    pub joints: usize,
+}
+
+/// What the drawn scene of `asset` poses; `None` past [`MAX_DRAWN_TRIANGLES`],
+/// [`MAX_DRAWN_VERTICES`], [`MAX_MORPH_OFFSETS`] or [`MAX_DRAWN_JOINTS`].
+pub(crate) fn posing(asset: &Asset) -> Option<Posing> {
+    let mut all = Posing::default();
+    let mut worn = HashSet::new();
     for node in mesh_nodes(asset) {
+        if let Some(index) = asset.nodes[node].skin
+            && let Some(skin) = asset.skins.get(index)
+            && worn.insert(index)
+        {
+            all.joints = all.joints.saturating_add(skin.joints.len());
+            if all.joints > MAX_DRAWN_JOINTS {
+                return None;
+            }
+        }
         let Some(prims) = asset.nodes[node].mesh.and_then(|m| asset.meshes.get(m)) else {
             continue;
         };
         for p in prims {
-            triangles = triangles.saturating_add(p.triangles.len());
-            vertices = vertices.saturating_add(p.positions.len());
-            if triangles > MAX_DRAWN_TRIANGLES || vertices > MAX_DRAWN_VERTICES {
-                return false;
+            let vertices = p.positions.len();
+            let offsets = vertices.saturating_mul(p.targets.len());
+            all.triangles = all.triangles.saturating_add(p.triangles.len());
+            all.vertices = all.vertices.saturating_add(vertices);
+            all.morph_offsets = all.morph_offsets.saturating_add(offsets);
+            if all.triangles > MAX_DRAWN_TRIANGLES
+                || all.vertices > MAX_DRAWN_VERTICES
+                || all.morph_offsets > MAX_MORPH_OFFSETS
+            {
+                return None;
             }
         }
     }
-    true
+    Some(all)
+}
+
+/// Where each joint of `skin` carries what it moves.
+fn joint_matrices(skin: &Skin, global: &[M4]) -> Vec<M4> {
+    let undone = skin.inverse_binds.as_deref().unwrap_or_default();
+    skin.joints
+        .iter()
+        .enumerate()
+        .map(|(n, &j)| {
+            let placed = global.get(j).copied().unwrap_or(M4::IDENTITY);
+            placed.then(undone.get(n).copied().unwrap_or(M4::IDENTITY))
+        })
+        .collect()
 }
 
 /// `asset` posed at `time` of animation `anim` (the rest pose for `None`), placed in the scene
@@ -203,25 +264,35 @@ pub(crate) fn pose<'a>(
     placement: &M4,
 ) -> Vec<Posed<'a>> {
     let anim = anim.and_then(|(i, t)| asset.animations.get(i).map(|a| (a, t)));
-    let (global, weights) = globals(asset, anim);
+    let global = globals(asset, anim);
+    // The channels that weigh the morph targets of a node, by the node.
+    let weighed: HashMap<usize, (&Channel, f64)> = anim
+        .iter()
+        .flat_map(|(anim, time)| anim.channels.iter().map(|c| (c, *time)))
+        .filter(|(c, _)| c.path == Path::Weights)
+        .map(|(c, time)| (c.node, (c, time)))
+        .collect();
+    // A skin's matrices do not depend on the node that wears it.
+    let mut skins: HashMap<usize, Vec<M4>> = HashMap::new();
     let mut out = Vec::new();
     for node in mesh_nodes(asset) {
         let nd = &asset.nodes[node];
         let Some(prims) = nd.mesh.and_then(|m| asset.meshes.get(m)) else {
             continue;
         };
-        let skin = nd.skin.and_then(|s| asset.skins.get(s));
         // A skinned mesh ignores its node's transform: its joints place it.
-        let joint_mats: Option<Vec<M4>> = skin.map(|s| {
-            s.joints
-                .iter()
-                .zip(&s.inverse_binds)
-                .map(|(&j, ib)| global.get(j).copied().unwrap_or(M4::IDENTITY).then(*ib))
-                .collect()
+        let joint_mats: Option<&[M4]> = nd.skin.and_then(|index| {
+            let skin = asset.skins.get(index)?;
+            let kept = skins.entry(index);
+            Some(&**kept.or_insert_with(|| joint_matrices(skin, &global)))
         });
         let node_m = placement.then(global[node]);
+        let targets = prims.iter().map(|p| p.targets.len()).max().unwrap_or(0);
+        let w: Cow<'_, [f64]> = match weighed.get(&node) {
+            Some((c, time)) => Cow::Owned(sample(c, *time, targets)),
+            None => Cow::Borrowed(&nd.weights),
+        };
         for prim in prims {
-            let w = &weights[node];
             let mut vertices = Vec::with_capacity(prim.positions.len());
             for (i, p) in prim.positions.iter().enumerate() {
                 let mut pos = *p;
@@ -238,7 +309,7 @@ pub(crate) fn pose<'a>(
                         *n = *n + *d * k;
                     }
                 }
-                let m = match (&joint_mats, &prim.joints, &prim.weights) {
+                let m = match (joint_mats, &prim.joints, &prim.weights) {
                     (Some(mats), Some(joints), Some(wts)) => {
                         let mut skin_m = M4::ZERO;
                         let mut total = 0.0;
@@ -280,13 +351,14 @@ pub(crate) fn pose<'a>(
 #[cfg(test)]
 mod tests {
     use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+    use std::sync::Arc;
 
-    use super::super::asset::{Channel, Node};
+    use super::super::asset::Node;
     use super::*;
 
     fn spinning() -> Asset {
         let prim = Primitive {
-            positions: vec![V3::new(1.0, 0.0, 0.0)],
+            positions: vec![V3::new(1.0, 0.0, 0.0)].into(),
             ..Primitive::default()
         };
         Asset {
@@ -299,7 +371,7 @@ mod tests {
                 mesh: Some(0),
                 skin: None,
                 children: vec![],
-                weights: vec![],
+                weights: Arc::default(),
             }],
             roots: vec![0],
             meshes: vec![vec![prim]],
@@ -308,10 +380,10 @@ mod tests {
                     node: 0,
                     path: Path::Rotation,
                     interpolation: Interpolation::Linear,
-                    times: vec![0.0, 1.0],
+                    times: vec![0.0, 1.0].into(),
                     values: {
                         let q = Quat::about(V3::new(0.0, 1.0, 0.0), FRAC_PI_2);
-                        vec![0.0, 0.0, 0.0, 1.0, q.x, q.y, q.z, q.w]
+                        vec![0.0, 0.0, 0.0, 1.0, q.x, q.y, q.z, q.w].into()
                     },
                     width: 4,
                 }],

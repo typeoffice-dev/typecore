@@ -91,8 +91,6 @@ pub struct AppTexts {
     pub pdf_cause_fonts: Key,
     /// The key of the app's pdf cause page text.
     pub pdf_cause_page: Key,
-    /// The key of the app's pdf cause picture text.
-    pub pdf_cause_picture: Key,
     /// The key of the app's pdf cause effect text.
     pub pdf_cause_effect: Key,
     /// The key of the app's pdf cause link text.

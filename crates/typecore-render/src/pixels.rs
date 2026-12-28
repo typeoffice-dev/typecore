@@ -31,7 +31,7 @@
 
 use std::sync::Arc;
 
-use typecore_color::ResolvedColor;
+use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Alpha, ImageData};
 use typecore_image::{Pixels, Samples, decode, reduced_size, sixteen_to_eight};
 
@@ -141,6 +141,30 @@ pub fn colour_changed(image: &ImageData, change: &ColourChange) -> Option<ImageD
         ]);
     }
     ImageData::rgba8(width, height, Alpha::Straight, Arc::from(bytes)).ok()
+}
+
+/// The mean colour of the pixels of `image`, weighted by their alpha; `None` for a picture the
+/// decoder cannot read and for one that is wholly transparent.
+pub fn mean_colour(image: &ImageData) -> Option<ResolvedColor> {
+    let rgba = decode(image).ok()?.to_rgba8();
+    let (mut sum, mut weight) = ([0.0_f64; 3], 0.0_f64);
+    for px in rgba.as_chunks::<4>().0 {
+        let a = f64::from(px[3]);
+        for (s, c) in sum.iter_mut().zip(px) {
+            *s += f64::from(*c) * a;
+        }
+        weight += a;
+    }
+    if weight <= 0.0 {
+        return None;
+    }
+    // A mean of bytes is a byte.
+    let channel = |s: f64| (s / weight).round().clamp(0.0, 255.0) as u8;
+    Some(ResolvedColor::opaque(Rgb::new(
+        channel(sum[0]),
+        channel(sum[1]),
+        channel(sum[2]),
+    )))
 }
 
 /// An opacity in `0.0..=1.0` as an 8-bit alpha level.

@@ -1,5 +1,7 @@
 //! The legend: its entries, their keys, and where they are drawn.
 
+use std::collections::BTreeSet;
+
 use typecore_color::ResolvedColor;
 use typecore_draw::{Affine, Group, Item};
 use typecore_model::chart::{
@@ -215,13 +217,12 @@ fn point_entries<'e>(
 pub(crate) fn legend_entries<'e>(
     chart: &Chart<'_, 'e>,
 ) -> Result<Vec<LegendEntry<'e>>, RenderError> {
-    let deleted = |idx: usize| {
-        chart.legend.as_ref().is_some_and(|l| {
-            l.entries
-                .iter()
-                .any(|e| e.idx as usize == idx && e.delete == Some(true))
-        })
-    };
+    let stated = chart.legend.iter().flat_map(|legend| &legend.entries);
+    let left_out: BTreeSet<usize> = stated
+        .filter(|entry| entry.delete == Some(true))
+        .map(|entry| entry.idx as usize)
+        .collect();
+    let deleted = |idx: usize| left_out.contains(&idx);
     let pie = matches!(
         chart.chart_type,
         ChartType::Pie | ChartType::Doughnut | ChartType::OfPie

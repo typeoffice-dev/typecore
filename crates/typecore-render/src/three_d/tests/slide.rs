@@ -1,5 +1,6 @@
 //! The 3D format read from the schema.
 
+use crate::page_pictures::PagePictures;
 use crate::spec::Paints;
 use crate::test_support::{Files, xml};
 use typecore_model::resolve::Palette;
@@ -17,6 +18,7 @@ fn read_xml(sp_pr: &str) -> Option<ThreeD> {
         rels: &[],
         resources: &files,
         linked: None,
+        pictures: &PagePictures::default(),
     };
     let sp_pr: a::ShapeProperties = xml(&format!("<a:spPr>{sp_pr}</a:spPr>"));
     read(&paints, Some(&sp_pr)).expect("a 3D format")

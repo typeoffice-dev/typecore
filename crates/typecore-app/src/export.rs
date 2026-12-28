@@ -158,8 +158,6 @@ pub struct LeftOut {
 pub enum PageFault {
     /// The page's content could not be drawn.
     Content,
-    /// A picture could not be read.
-    Picture,
     /// An effect could not be drawn.
     Effect,
     /// A link cannot be written into a document.
@@ -550,7 +548,6 @@ pub(crate) fn cause_message(texts: &AppTexts, cause: &ExportCause) -> Message {
         ExportCause::Page { number, fault } => {
             let key = match fault {
                 PageFault::Content => texts.pdf_cause_page,
-                PageFault::Picture => texts.pdf_cause_picture,
                 PageFault::Effect => texts.pdf_cause_effect,
                 PageFault::Link => texts.pdf_cause_link,
                 PageFault::Face => texts.pdf_cause_face,

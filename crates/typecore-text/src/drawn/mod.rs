@@ -178,7 +178,7 @@ pub enum DrawnBullet {
         x: f64,
         baseline: f64,
         side: f64,
-        bytes: Vec<u8>,
+        bytes: Arc<[u8]>,
         mime: String,
     },
 }

@@ -141,7 +141,11 @@ impl<'a> Painter<'_, 'a> {
                 bytes,
                 ..
             } => {
-                let Some(data) = PictureData::read(bytes) else {
+                let data = match &self.fills.paints {
+                    Some(paints) => paints.pictures.raster(bytes),
+                    None => PictureData::read_shared(bytes),
+                };
+                let Some(data) = data else {
                     return Ok(Vec::new());
                 };
                 let Some(image) = self.list.add_image(data.image) else {

@@ -43,11 +43,12 @@ mod trendline;
 use std::cell::RefCell;
 
 use std::mem;
+use std::rc::Rc;
 
 use typecore_draw::{Group, Item, NodeKey, Point};
 use typecore_font::{ChosenFaces, ScriptFontContext};
 use typecore_font::{HeuristicTextMeasurer, MemoisingMeasurer, PairedTextMeasurer, TextMeasurer};
-use typecore_model::chart::palette as chart_palette;
+use typecore_model::chart::{palette as chart_palette, read, stated_points};
 use typecore_model::element::ElementView;
 use typecore_model::relationship::{RelTarget, Relationship};
 use typecore_model::resolve::{Palette, Theme};
@@ -80,6 +81,21 @@ pub fn chart_rel(graphic: Option<&a::GraphicalObject>) -> Option<&str> {
         })
 }
 
+/// The points the charts of one page state together ([`takes_points`]), some seventy times what
+/// the largest chart of the corpus does.
+pub(crate) const PAGE_POINTS: u64 = 1 << 20;
+/// What a chart counts as whatever it states: its layout is worked out in several passes, and its
+/// axes, its frame and its legend are drawn.
+const CHART_POINTS: u64 = 1 << 10;
+
+pub(crate) const CHART_PAST_PAGE: &str = "a chart past the most points of a page, left out";
+
+/// Takes what a chart stating `points` counts as from the page's points: whether they were
+/// left. It is asked before the chart is read, since many frames may show one part.
+pub(crate) fn takes_points(r: &mut Renderer<'_>, points: u64) -> bool {
+    r.points.take(CHART_POINTS.saturating_add(points))
+}
+
 /// A graphic frame showing a chart, drawn: `None` where the frame shows no chart, which the
 /// caller handles; `Some(None)` where it shows one that draws nothing.
 pub fn draw<'a>(
@@ -109,7 +125,11 @@ pub fn draw<'a>(
         r.not_drawn(key, CHART_PART_MISSING)?;
         return Ok(Some(None));
     };
-    let Some(mut data) = typecore_model::chart::read(&schemes, &part_chart.chart)? else {
+    if r.points.left() == 0 || !takes_points(r, stated_points(&part_chart.chart)) {
+        r.not_drawn(key, CHART_PAST_PAGE)?;
+        return Ok(Some(None));
+    }
+    let Some(mut data) = read(&schemes, &part_chart.chart)? else {
         return Ok(Some(None));
     };
     if r.monochrome {
@@ -128,6 +148,7 @@ pub fn draw<'a>(
         rels: &part_chart.rels,
         resources: r.resources,
         linked: r.linked,
+        pictures: &r.pictures,
     };
     let style = StyleLook::read(&data, &paints, schemes.formats)?;
     let theme = chart_theme(&data, &style, &palette)?;
@@ -302,6 +323,10 @@ pub(crate) fn chart_env<'e>(
         text,
         ui_language,
         linked,
+        pictures,
+        solids,
+        words,
+        points,
         ..
     } = r;
     Env {
@@ -310,6 +335,7 @@ pub(crate) fn chart_env<'e>(
         drawing_defaults: *drawing_defaults,
         resources: *resources,
         linked: *linked,
+        pictures: Rc::clone(pictures),
         rels,
         schemes,
         style,
@@ -324,6 +350,9 @@ pub(crate) fn chart_env<'e>(
             faces,
             notes: Vec::new(),
             copies_left: MAX_CHART_COPIES,
+            solids,
+            words,
+            points,
             parts: Vec::new(),
         }),
     }

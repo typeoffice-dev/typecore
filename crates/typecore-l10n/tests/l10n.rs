@@ -8,7 +8,7 @@ use icu_calendar::{Date, Iso};
 use icu_datetime::input::Time;
 use typecore_l10n::{
     Args, DateTime, KEEP_TOGETHER, Key, Language, Localizer, Message, PackageTexts, RESOURCES,
-    ResourceFile, Resources, SUPPORTED, Unit, choose,
+    ResourceFile, Resources, SHOWN_LINE, SUPPORTED, Unit, choose, shown,
 };
 use typecore_l10n_build::{check_tree, strings_folders};
 
@@ -178,6 +178,17 @@ fn arguments_are_formatted_without_isolation_marks_and_numbers_in_the_ui_languag
     assert_eq!(en.text_with(Key::message("fixed"), &n).as_str(), "1,234.50");
     assert_eq!(en.number(1234.5678, Some(2)).as_str(), "1,234.57");
     assert_eq!(en.number(3.0, Some(0)).as_str(), "3");
+}
+
+/// A document names a thing in as many characters as it likes.
+#[test]
+fn a_documents_words_are_shown_up_to_a_number_of_characters() {
+    assert_eq!(shown("가나다", 3), "가나다");
+    assert_eq!(shown("가나다", 2), "가나");
+    assert_eq!(shown("", 0), "");
+    let who = "가".repeat(SHOWN_LINE * 3);
+    let text = l(Language::English).text_with(Key::message("name"), &Args::new().text("who", who));
+    assert_eq!(text.as_str().chars().count(), "Hello ".len() + SHOWN_LINE);
 }
 
 #[test]

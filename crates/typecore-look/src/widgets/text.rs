@@ -8,7 +8,7 @@ use egui::{
     Align, Color32, CornerRadius, FontFamily, FontId, FontSelection, Label as EguiLabel, Rect,
     Response, RichText, Role, Sense, Ui, Widget, WidgetInfo, WidgetText, pos2, vec2,
 };
-use typecore_l10n::ScreenText;
+use typecore_l10n::{SHOWN_PASSAGE, ScreenText, shown};
 
 use super::{describe, name, wrap_job};
 use crate::Look;
@@ -74,7 +74,7 @@ impl Content {
     fn as_str(&self) -> &str {
         match self {
             Content::Screen(t) => t.as_str(),
-            Content::Written(t) => t,
+            Content::Written(t) => shown(t, SHOWN_PASSAGE),
         }
     }
 }

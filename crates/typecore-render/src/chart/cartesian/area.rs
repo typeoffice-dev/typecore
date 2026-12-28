@@ -15,7 +15,6 @@ use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::pt_px;
 use crate::chart::common::values::{Stacking, resolved_values};
 use crate::chart::context::Chart;
-use crate::chart::dates::dated_chart;
 use crate::chart::label_place::Host;
 use crate::chart::paint::{plain_line, polygon};
 use crate::chart::scale::{Rect, baseline_ratio};
@@ -102,7 +101,7 @@ pub(crate) fn area_parts(
         return Ok(Vec::new());
     }
     // A date axis lays its points out in time slots (`crate::chart::dates`).
-    let dated = dated_chart(chart, chart.date_step());
+    let dated = chart.dated();
     let dated_view = dated.as_ref().map(|d| chart.with_dates(&d.chart, &d.ticks));
     let chart = dated_view.as_ref().unwrap_or(chart);
     let slot_of = |i: usize| dated.as_ref().map_or(i, |d| d.slot(i));

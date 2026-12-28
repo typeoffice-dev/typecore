@@ -12,7 +12,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{WORK, u16_at, u32_at};
+use super::{take, u16_at, u32_at};
 use crate::VectorError;
 use crate::bitmap::drawn_bytes;
 
@@ -86,9 +86,9 @@ impl Objects {
     }
 }
 
-/// Refuses a WMF the interpreter would panic on, or whose records together draw more than
-/// [`WORK`] bytes. A stream that is no WMF is left to the interpreter.
-pub(super) fn check(bytes: &[u8]) -> Result<(), VectorError> {
+/// Refuses a WMF the interpreter would panic on, or whose records together draw more than `left`
+/// bytes, and takes what they draw from it. A stream that is no WMF is left to the interpreter.
+pub(super) fn check(bytes: &[u8], left: &mut u64) -> Result<(), VectorError> {
     let start = if u32_at(bytes, 0) == Some(PLACEABLE) {
         22
     } else {
@@ -101,7 +101,6 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), VectorError> {
     // The bytes of the brush last selected, which each shape copies. Pens, fonts and the rest
     // are held apart from it, and neither saving nor restoring the state changes it or the table.
     let mut brush = 0;
-    let mut work = 0u64;
     let mut at = start + HEADER;
     while let (Some(words), Some(function)) = (u32_at(bytes, at), u16_at(bytes, at + 4)) {
         let size = words as usize * 2;
@@ -183,11 +182,10 @@ pub(super) fn check(bytes: &[u8]) -> Result<(), VectorError> {
             }
             _ => length * OTHER + brush,
         };
-        work = work.saturating_add(cost).saturating_add(RECORD);
-        if work > WORK {
-            return Err(VectorError::Unreadable(format!(
-                "records that draw more than {WORK} bytes"
-            )));
+        if !take(left, cost.saturating_add(RECORD)) {
+            return Err(VectorError::Unreadable(
+                "records that draw more bytes than there is work left for".to_owned(),
+            ));
         }
         at = end;
     }

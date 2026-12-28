@@ -3,6 +3,9 @@ mod node;
 mod util;
 mod work;
 
+use alloc::rc::Rc;
+use core::cell::Cell;
+
 use wmf_core::parser::{PointL, SizeL};
 
 use crate::{
@@ -21,6 +24,7 @@ use crate::{
                 as_point_string_from_point_s, color_from_color_ref,
                 polygon_fill_rule, text_align, text_baseline, url_string,
             },
+            work::Work,
         },
     },
     imports::*,
@@ -70,6 +74,27 @@ where
     crate::converter::convert(
         buffer,
         SVGPlayer::new(),
+        wmf_core::converter::SVGPlayer::new(),
+    )
+}
+
+/// [`convert_to_svg`] for a caller that converts several files within
+/// one amount: the records take the bytes they go through again and write
+/// from `left`, and the conversion ends with an error once it is used up.
+/// What a WMF file's records take is not counted.
+pub fn convert_to_svg_within<B>(
+    buffer: B,
+    left: &Rc<Cell<usize>>,
+) -> Result<Vec<u8>, ConvertError>
+where
+    B: crate::Read,
+{
+    let mut player = SVGPlayer::new();
+    player.emf_plus.work = Work::from(Rc::clone(left));
+
+    crate::converter::convert(
+        buffer,
+        player,
         wmf_core::converter::SVGPlayer::new(),
     )
 }

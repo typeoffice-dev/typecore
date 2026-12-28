@@ -1,33 +1,21 @@
 //! A glTF 2.0 model read into what the renderer poses and draws: its node tree, its meshes as
 //! triangle lists, its materials with their pictures decoded, its skins and its animations.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use base64::Engine;
-use gltf::accessor::sparse::IndexType;
-use gltf::animation::util::ReadOutputs;
+// glTF's Animation, Material, Primitive and AlphaMode share their names with this module's own
+// types, so those stay written as `gltf::...`.
 use gltf::animation::{Interpolation as GltfInterpolation, Property};
-use gltf::buffer::{Source as BufferSource, View};
-use gltf::image::Source as ImageSource;
 use gltf::mesh::Mode;
 use gltf::scene::Transform;
-use gltf::texture::{MagFilter, WrappingMode};
-// glTF's Animation, Material, Primitive, Texture and AlphaMode share their names with this
-// module's own types, so those stay written as `gltf::...`.
-use gltf::{Buffer, Gltf, Image};
-use typecore_draw::{ImageData, ImageFormat};
+use gltf::{Accessor, Semantic};
+use typecore_image::MAX_READ_PIXELS;
 
+use super::file::{File, NUMBER_BYTES, Numbers};
 use super::math::{M4, Quat, V3};
-
-/// The most elements (vertices, indices, morph offsets, animation keys, matrices) one model's
-/// accessors may state together, checked before any is read, so a small file cannot ask for
-/// an unbounded allocation (a sparse accessor of a huge count with no data behind it).
-pub(crate) const MAX_ELEMENTS: usize = 16_000_000;
-
-/// The most pixels one model's pictures hold once decoded, all images together; an image
-/// past it is drawn without (its materials draw their factors alone).
-pub(crate) const MAX_DECODED_PIXELS: u64 = 2 * 4096 * 4096;
+use super::textures::{Images, MAX_DECODED_PIXELS, Texture};
 
 /// Why a model cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,8 +24,11 @@ pub(crate) enum AssetError {
     Document(String),
     /// A buffer lives outside the file (a URI that is not a `data:` URI).
     ExternalBuffer,
-    /// The model's accessors state more than [`MAX_ELEMENTS`] elements.
+    /// The model's accessors state more elements than a model may hold
+    /// ([`MAX_ELEMENTS`](super::file::MAX_ELEMENTS)).
     TooManyElements(usize),
+    /// A part of the model takes more memory than one model may.
+    TooLarge(&'static str),
     /// An accessor reaches past the data behind it.
     Malformed(&'static str),
 }
@@ -48,30 +39,15 @@ impl fmt::Display for AssetError {
             Self::Document(why) => write!(f, "the glTF model cannot be read: {why}"),
             Self::ExternalBuffer => f.write_str("the glTF model reads a buffer outside its file"),
             Self::TooManyElements(n) => write!(f, "the glTF model states {n} elements"),
+            Self::TooLarge(what) => {
+                write!(
+                    f,
+                    "the glTF model is too large: {what} would take more than a model may"
+                )
+            }
             Self::Malformed(why) => write!(f, "the glTF model is malformed: {why}"),
         }
     }
-}
-
-/// How a texture repeats past its edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Wrap {
-    Clamp,
-    Mirror,
-    Repeat,
-}
-
-/// A decoded picture a material reads, with how it repeats.
-#[derive(Clone, Debug)]
-pub(crate) struct Texture {
-    pub width: u32,
-    pub height: u32,
-    /// Four bytes per pixel, straight alpha, rows top first.
-    pub rgba: Arc<[u8]>,
-    pub wrap_s: Wrap,
-    pub wrap_t: Wrap,
-    /// Whether texels are read nearest rather than blended.
-    pub nearest: bool,
 }
 
 /// A texture a material reads and the UV set it reads it through.
@@ -130,20 +106,21 @@ impl Default for Material {
 /// The offsets one morph target moves a primitive's vertices by.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MorphTarget {
-    pub positions: Vec<V3>,
-    pub normals: Vec<V3>,
+    pub positions: Arc<[V3]>,
+    pub normals: Arc<[V3]>,
 }
 
-/// One drawable part of a mesh, as a triangle list.
+/// One drawable part of a mesh, as a triangle list. What it reads of an accessor it shares
+/// with the others that read it.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Primitive {
-    pub positions: Vec<V3>,
-    pub normals: Option<Vec<V3>>,
-    pub uvs: [Option<Vec<[f64; 2]>>; 2],
+    pub positions: Arc<[V3]>,
+    pub normals: Option<Arc<[V3]>>,
+    pub uvs: [Option<Arc<[[f64; 2]]>>; 2],
     /// Linear RGBA.
-    pub colours: Option<Vec<[f64; 4]>>,
-    pub joints: Option<Vec<[u16; 4]>>,
-    pub weights: Option<Vec<[f64; 4]>>,
+    pub colours: Option<Arc<[[f64; 4]]>>,
+    pub joints: Option<Arc<[[u16; 4]]>>,
+    pub weights: Option<Arc<[[f64; 4]]>>,
     pub targets: Vec<MorphTarget>,
     /// Three vertex indices per triangle.
     pub triangles: Vec<[u32; 3]>,
@@ -164,13 +141,14 @@ pub(crate) struct Node {
     pub skin: Option<usize>,
     pub children: Vec<usize>,
     /// The morph weights the node states, else its mesh's.
-    pub weights: Vec<f64>,
+    pub weights: Arc<[f64]>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Skin {
     pub joints: Vec<usize>,
-    pub inverse_binds: Vec<M4>,
+    /// The matrix that undoes each joint, the identity for one past those stated.
+    pub inverse_binds: Option<Arc<[M4]>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,7 +159,7 @@ pub(crate) enum Interpolation {
 }
 
 /// What one animation channel moves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Path {
     Translation,
     Rotation,
@@ -194,15 +172,16 @@ pub(crate) struct Channel {
     pub node: usize,
     pub path: Path,
     pub interpolation: Interpolation,
-    pub times: Vec<f64>,
+    pub times: Arc<[f64]>,
     /// The output values, flattened: per key `width` values, three times as many for a cubic
     /// spline (in-tangent, value, out-tangent).
-    pub values: Vec<f64>,
+    pub values: Arc<[f64]>,
     pub width: usize,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Animation {
+    /// One for each part of a node it moves.
     pub channels: Vec<Channel>,
     /// The last key time of every channel.
     pub duration: f64,
@@ -219,6 +198,10 @@ pub(crate) struct Asset {
     pub textures: Vec<Option<Texture>>,
     pub skins: Vec<Skin>,
     pub animations: Vec<Animation>,
+    /// The bytes the model takes, about.
+    pub bytes: usize,
+    /// The pixels its pictures' files state, all of which were read.
+    pub read_pixels: u64,
 }
 
 impl Asset {
@@ -229,33 +212,14 @@ impl Asset {
 
     /// The model in `bytes`, its images decoded within `pixel_budget` pixels together.
     pub(crate) fn read_within(bytes: &[u8], pixel_budget: u64) -> Result<Self, AssetError> {
-        let gltf = Gltf::from_slice(bytes).map_err(|e| AssetError::Document(e.to_string()))?;
-        let mut buffers: Vec<Vec<u8>> = Vec::new();
-        for buffer in gltf.buffers() {
-            let data = match buffer.source() {
-                BufferSource::Bin => gltf.blob.clone().unwrap_or_default(),
-                BufferSource::Uri(uri) => data_uri(uri).ok_or(AssetError::ExternalBuffer)?,
-            };
-            buffers.push(data);
-        }
-        check_accessors(&gltf, &buffers)?;
-        let get = |b: Buffer<'_>| buffers.get(b.index()).map(Vec::as_slice);
+        let file = File::open(bytes)?;
+        let gltf = &file.document;
+        let mut numbers = Numbers::of(&file);
 
-        // Each image is decoded once, however many textures name it, within one budget.
-        let mut images: Vec<Option<Option<Arc<Decoded>>>> = vec![None; gltf.images().len()];
-        let mut decoded_pixels = 0u64;
+        let mut images = Images::of(&file, pixel_budget);
         let textures = gltf
             .textures()
-            .map(|t| {
-                let index = t.source().index();
-                let slot = images.get_mut(index)?;
-                let image = slot
-                    .get_or_insert_with(|| {
-                        decode(&t.source(), &buffers, &mut decoded_pixels, pixel_budget)
-                    })
-                    .clone()?;
-                Some(texture(&t, image))
-            })
+            .map(|t| images.texture(&t))
             .collect::<Vec<_>>();
         let materials = gltf.materials().map(|m| material(&m)).collect();
 
@@ -263,11 +227,16 @@ impl Asset {
             .meshes()
             .map(|mesh| {
                 mesh.primitives()
-                    .filter_map(|prim| primitive(&prim, get))
+                    .filter_map(|prim| primitive(&prim, &mut numbers).transpose())
                     .collect()
             })
-            .collect();
+            .collect::<Result<Vec<Vec<Primitive>>, _>>()?;
 
+        let widened = |w: &[f32]| w.iter().map(|v| f64::from(*v)).collect::<Arc<[f64]>>();
+        let mesh_weights: Vec<Arc<[f64]>> = gltf
+            .meshes()
+            .map(|m| m.weights().map(widened).unwrap_or_default())
+            .collect();
         let nodes = gltf
             .nodes()
             .map(|n| {
@@ -283,14 +252,15 @@ impl Asset {
                         s: V3::of(scale),
                     },
                 };
+                let mesh = n.mesh().map(|m| m.index());
                 let weights = n
                     .weights()
-                    .or_else(|| n.mesh().and_then(|m| m.weights()))
-                    .map(|w| w.iter().map(|v| f64::from(*v)).collect())
+                    .map(widened)
+                    .or_else(|| mesh_weights.get(mesh?).cloned())
                     .unwrap_or_default();
                 Node {
                     local,
-                    mesh: n.mesh().map(|m| m.index()),
+                    mesh,
                     skin: n.skin().map(|s| s.index()),
                     children: n.children().map(|c| c.index()).collect(),
                     weights,
@@ -301,20 +271,23 @@ impl Asset {
         let skins = gltf
             .skins()
             .map(|s| {
-                let joints: Vec<usize> = s.joints().map(|j| j.index()).collect();
-                let inverse_binds = s
-                    .reader(get)
-                    .read_inverse_bind_matrices()
-                    .map(|it| it.map(M4::of_columns).collect())
-                    .unwrap_or_else(|| vec![M4::IDENTITY; joints.len()]);
-                Skin {
-                    joints,
+                let joints = s.joints();
+                numbers.made::<usize>(joints.len())?;
+                let inverse_binds = match s.inverse_bind_matrices() {
+                    Some(a) => numbers.matrices(&a)?,
+                    None => None,
+                };
+                Ok(Skin {
+                    joints: joints.map(|j| j.index()).collect(),
                     inverse_binds,
-                }
+                })
             })
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
 
-        let animations = gltf.animations().map(|a| animation(&a, get)).collect();
+        let animations = gltf
+            .animations()
+            .map(|a| animation(&a, &mut numbers))
+            .collect::<Result<Vec<_>, _>>()?;
 
         let roots = gltf
             .default_scene()
@@ -322,6 +295,7 @@ impl Asset {
             .map(|s| s.nodes().map(|n| n.index()).collect())
             .unwrap_or_default();
 
+        let held = usize::try_from((pixel_budget - images.held_left).saturating_mul(4));
         Ok(Self {
             nodes,
             roots,
@@ -330,161 +304,12 @@ impl Asset {
             textures,
             skins,
             animations,
+            bytes: (NUMBER_BYTES - numbers.left())
+                .saturating_add(file.json_bytes)
+                .saturating_add(held.unwrap_or(usize::MAX)),
+            read_pixels: MAX_READ_PIXELS - images.read_left,
         })
     }
-}
-
-/// The bytes of a base64 `data:` URI; `None` for any other URI.
-fn data_uri(uri: &str) -> Option<Vec<u8>> {
-    let rest = uri.strip_prefix("data:")?;
-    let (head, data) = rest.split_once(',')?;
-    if !head.ends_with(";base64") {
-        return None;
-    }
-    base64::engine::general_purpose::STANDARD.decode(data).ok()
-}
-
-fn wrap(mode: WrappingMode) -> Wrap {
-    match mode {
-        WrappingMode::ClampToEdge => Wrap::Clamp,
-        WrappingMode::MirroredRepeat => Wrap::Mirror,
-        WrappingMode::Repeat => Wrap::Repeat,
-    }
-}
-
-/// An image's pixels, decoded once and shared by every texture naming it.
-#[derive(Debug)]
-pub(crate) struct Decoded {
-    pub width: u32,
-    pub height: u32,
-    /// Four bytes per pixel, straight alpha, rows top first.
-    pub rgba: Arc<[u8]>,
-}
-
-/// `image` decoded, its pixels counted into `spent`; `None` for one that cannot be read or
-/// would take `spent` past `budget`, which its materials then draw without.
-fn decode(
-    image: &Image<'_>,
-    buffers: &[Vec<u8>],
-    spent: &mut u64,
-    budget: u64,
-) -> Option<Arc<Decoded>> {
-    let (bytes, mime) = match image.source() {
-        ImageSource::View { view, mime_type } => {
-            let buffer = buffers.get(view.buffer().index())?;
-            let start = view.offset();
-            (
-                buffer
-                    .get(start..start.checked_add(view.length())?)?
-                    .to_vec(),
-                Some(mime_type),
-            )
-        }
-        ImageSource::Uri { uri, mime_type } => (data_uri(uri)?, mime_type),
-    };
-    let format = match mime {
-        Some("image/jpeg") => ImageFormat::Jpeg,
-        Some("image/png") => ImageFormat::Png,
-        Some("image/webp") => ImageFormat::Webp,
-        _ if bytes.starts_with(&[0xFF, 0xD8]) => ImageFormat::Jpeg,
-        _ => ImageFormat::Png,
-    };
-    let data = ImageData {
-        format,
-        bytes: bytes.into(),
-        width: 0,
-        height: 0,
-    };
-    let pixels = typecore_image::decode(&data).ok()?;
-    let (width, height) = (pixels.width, pixels.height);
-    let count = u64::from(width) * u64::from(height);
-    if count == 0 || spent.saturating_add(count) > budget {
-        return None;
-    }
-    *spent += count;
-    Some(Arc::new(Decoded {
-        width,
-        height,
-        rgba: pixels.to_rgba8().into(),
-    }))
-}
-
-/// A texture: its decoded image and how it is sampled.
-fn texture(t: &gltf::Texture<'_>, image: Arc<Decoded>) -> Texture {
-    let sampler = t.sampler();
-    Texture {
-        width: image.width,
-        height: image.height,
-        rgba: Arc::clone(&image.rgba),
-        wrap_s: wrap(sampler.wrap_s()),
-        wrap_t: wrap(sampler.wrap_t()),
-        nearest: matches!(sampler.mag_filter(), Some(MagFilter::Nearest)),
-    }
-}
-
-/// Refuses a document whose accessors state more than [`MAX_ELEMENTS`] elements together, or
-/// whose accessor reaches past its buffer view or a view past its buffer, before anything is
-/// read.
-fn check_accessors(gltf: &Gltf, buffers: &[Vec<u8>]) -> Result<(), AssetError> {
-    let view_fits = |view: &View<'_>| {
-        buffers
-            .get(view.buffer().index())
-            .and_then(|b| {
-                view.offset()
-                    .checked_add(view.length())
-                    .map(|end| end <= b.len())
-            })
-            .unwrap_or(false)
-    };
-    let mut total = 0usize;
-    for accessor in gltf.accessors() {
-        let count = accessor.count();
-        if count == 0 {
-            return Err(AssetError::Malformed("an accessor of no elements"));
-        }
-        total = total.saturating_add(count);
-        if total > MAX_ELEMENTS {
-            return Err(AssetError::TooManyElements(total));
-        }
-        let size = accessor.size();
-        if let Some(view) = accessor.view() {
-            let stride = view.stride().unwrap_or(size);
-            let end = (count - 1)
-                .checked_mul(stride)
-                .and_then(|v| v.checked_add(size))
-                .and_then(|v| v.checked_add(accessor.offset()));
-            if !view_fits(&view) || end.is_none_or(|e| e > view.length()) {
-                return Err(AssetError::Malformed("an accessor past its buffer view"));
-            }
-        }
-        if let Some(sparse) = accessor.sparse() {
-            let n = sparse.count();
-            if n > count {
-                return Err(AssetError::Malformed(
-                    "a sparse accessor of more values than elements",
-                ));
-            }
-            let indices = sparse.indices();
-            let index_size = match indices.index_type() {
-                IndexType::U8 => 1,
-                IndexType::U16 => 2,
-                IndexType::U32 => 4,
-            };
-            let values = sparse.values();
-            let fits = |view: View<'_>, offset: usize, item: usize| {
-                view_fits(&view)
-                    && n.checked_mul(item)
-                        .and_then(|v| v.checked_add(offset))
-                        .is_some_and(|end| end <= view.length())
-            };
-            if !fits(indices.view(), indices.offset(), index_size)
-                || !fits(values.view(), values.offset(), size)
-            {
-                return Err(AssetError::Malformed("a sparse accessor past its data"));
-            }
-        }
-    }
-    Ok(())
 }
 
 fn tex_ref(texture: usize, set: u32, amount: f64) -> TexRef {
@@ -529,21 +354,56 @@ fn material(m: &gltf::Material<'_>) -> Material {
     }
 }
 
+/// What `read` gives for the accessor `a`, where it holds one item for each of `n` vertices.
+fn each<'a, T>(
+    a: Option<Accessor<'a>>,
+    n: usize,
+    mut read: impl FnMut(&Accessor<'a>) -> Result<Option<Arc<[T]>>, AssetError>,
+) -> Result<Option<Arc<[T]>>, AssetError> {
+    match a {
+        Some(a) => Ok(read(&a)?.filter(|items| items.len() == n)),
+        None => Ok(None),
+    }
+}
+
 /// A primitive's vertices and triangles; `None` for points and lines, which a model's picture
 /// does not show, and for a primitive with no positions.
-fn primitive<'a, 's, F>(prim: &'a gltf::Primitive<'a>, get: F) -> Option<Primitive>
-where
-    F: Clone + Fn(Buffer<'a>) -> Option<&'s [u8]>,
-{
-    let reader = prim.reader(get);
-    let positions: Vec<V3> = reader.read_positions()?.map(V3::of).collect();
-    let n = positions.len();
-    let indices: Vec<u32> = match reader.read_indices() {
-        Some(i) => i.into_u32().collect(),
-        None => (0..u32::try_from(n).ok()?).collect(),
+fn primitive(
+    prim: &gltf::Primitive<'_>,
+    numbers: &mut Numbers<'_>,
+) -> Result<Option<Primitive>, AssetError> {
+    let mode = prim.mode();
+    if matches!(
+        mode,
+        Mode::Points | Mode::Lines | Mode::LineLoop | Mode::LineStrip
+    ) {
+        return Ok(None);
+    }
+    let positions = match prim.get(&Semantic::Positions) {
+        Some(a) => numbers.vectors(&a)?,
+        None => None,
     };
-    let triangles: Vec<[u32; 3]> = match prim.mode() {
-        Mode::Triangles => indices.as_chunks::<3>().0.to_vec(),
+    let Some(positions) = positions else {
+        return Ok(None);
+    };
+    let n = positions.len();
+    let listed = match prim.indices() {
+        Some(a) => numbers.indices(&a)?,
+        None => None,
+    };
+    let indices = match listed {
+        Some(listed) => listed,
+        None => match u32::try_from(n) {
+            Ok(n) => (0..n).collect(),
+            Err(_) => return Ok(None),
+        },
+    };
+    numbers.made::<[u32; 3]>(match mode {
+        Mode::Triangles => indices.len() / 3,
+        _ => indices.len(),
+    })?;
+    let within = |t: &[u32; 3]| t.iter().all(|&i| (i as usize) < n);
+    let triangles: Vec<[u32; 3]> = match mode {
         Mode::TriangleStrip => indices
             .windows(3)
             .enumerate()
@@ -554,146 +414,108 @@ where
                     [w[1], w[0], w[2]]
                 }
             })
+            .filter(within)
             .collect(),
         Mode::TriangleFan => indices
             .get(1..)
             .unwrap_or_default()
             .windows(2)
             .map(|w| [indices[0], w[0], w[1]])
+            .filter(within)
             .collect(),
-        Mode::Points | Mode::Lines | Mode::LineLoop | Mode::LineStrip => return None,
+        _ => indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .copied()
+            .filter(within)
+            .collect(),
     };
-    let triangles: Vec<[u32; 3]> = triangles
-        .into_iter()
-        .filter(|t| t.iter().all(|&i| (i as usize) < n))
-        .collect();
-    let same_len = |len: usize| len == n;
-    let normals = reader
-        .read_normals()
-        .map(|it| it.map(V3::of).collect::<Vec<_>>())
-        .filter(|v| same_len(v.len()));
-    let uv = |set| {
-        reader
-            .read_tex_coords(set)
-            .map(|it| {
-                it.into_f32()
-                    .map(|[u, v]| [f64::from(u), f64::from(v)])
-                    .collect::<Vec<_>>()
+    let attribute = |of: Semantic| prim.get(&of);
+    let normals = each(attribute(Semantic::Normals), n, |a| numbers.vectors(a))?;
+    let uvs = [
+        each(attribute(Semantic::TexCoords(0)), n, |a| numbers.pairs(a))?,
+        each(attribute(Semantic::TexCoords(1)), n, |a| numbers.pairs(a))?,
+    ];
+    let colours = each(attribute(Semantic::Colors(0)), n, |a| numbers.colours(a))?;
+    let joints = each(attribute(Semantic::Joints(0)), n, |a| numbers.joints(a))?;
+    let weights = each(attribute(Semantic::Weights(0)), n, |a| numbers.weights(a))?;
+    let targets = prim
+        .morph_targets()
+        .map(|t| {
+            Ok(MorphTarget {
+                positions: each(t.positions(), n, |a| numbers.vectors(a))?.unwrap_or_default(),
+                normals: each(t.normals(), n, |a| numbers.vectors(a))?.unwrap_or_default(),
             })
-            .filter(|v| same_len(v.len()))
-    };
-    let colours = reader
-        .read_colors(0)
-        .map(|it| {
-            it.into_rgba_f32()
-                .map(|c| c.map(f64::from))
-                .collect::<Vec<_>>()
         })
-        .filter(|v| same_len(v.len()));
-    let joints = reader
-        .read_joints(0)
-        .map(|it| it.into_u16().collect::<Vec<_>>())
-        .filter(|v| same_len(v.len()));
-    let weights = reader
-        .read_weights(0)
-        .map(|it| it.into_f32().map(|w| w.map(f64::from)).collect::<Vec<_>>())
-        .filter(|v| same_len(v.len()));
-    let targets = reader
-        .read_morph_targets()
-        .map(|(p, nrm, _)| MorphTarget {
-            positions: p
-                .map(|it| it.map(V3::of).collect::<Vec<_>>())
-                .filter(|v| same_len(v.len()))
-                .unwrap_or_default(),
-            normals: nrm
-                .map(|it| it.map(V3::of).collect::<Vec<_>>())
-                .filter(|v| same_len(v.len()))
-                .unwrap_or_default(),
-        })
-        .collect();
-    Some(Primitive {
+        .collect::<Result<Vec<_>, AssetError>>()?;
+    Ok(Some(Primitive {
         positions,
         normals,
-        uvs: [uv(0), uv(1)],
+        uvs,
         colours,
         joints,
         weights,
         targets,
         triangles,
         material: prim.material().index(),
-    })
+    }))
 }
 
-fn animation<'a, 's, F>(a: &'a gltf::Animation<'a>, get: F) -> Animation
-where
-    F: Clone + Fn(Buffer<'a>) -> Option<&'s [u8]>,
-{
-    let mut channels = Vec::new();
+/// An animation's channels, the last where several move the same part of a node.
+fn animation(a: &gltf::Animation<'_>, numbers: &mut Numbers<'_>) -> Result<Animation, AssetError> {
+    let mut channels: Vec<Channel> = Vec::new();
+    let mut moved: HashMap<(usize, Path), usize> = HashMap::new();
+    let mut duration = 0.0f64;
     for ch in a.channels() {
-        let reader = ch.reader(get.clone());
-        let Some(times) = reader.read_inputs() else {
+        let sampler = ch.sampler();
+        let path = match ch.target().property() {
+            Property::Translation => Path::Translation,
+            Property::Rotation => Path::Rotation,
+            Property::Scale => Path::Scale,
+            Property::MorphTargetWeights => Path::Weights,
+        };
+        let Some(times) = numbers.times(&sampler.input())? else {
             continue;
         };
-        let times: Vec<f64> = times.map(f64::from).collect();
-        let Some(outputs) = reader.read_outputs() else {
+        let Some(values) = numbers.values(&sampler.output(), path)? else {
             continue;
         };
-        let (path, width, values): (Path, usize, Vec<f64>) = match outputs {
-            ReadOutputs::Translations(it) => (
-                Path::Translation,
-                3,
-                it.flat_map(|v| v.map(f64::from)).collect(),
-            ),
-            ReadOutputs::Rotations(it) => (
-                Path::Rotation,
-                4,
-                it.into_f32().flat_map(|v| v.map(f64::from)).collect(),
-            ),
-            ReadOutputs::Scales(it) => {
-                (Path::Scale, 3, it.flat_map(|v| v.map(f64::from)).collect())
-            }
-            ReadOutputs::MorphTargetWeights(it) => {
-                let values: Vec<f64> = it.into_f32().map(f64::from).collect();
-                let keys = times.len().max(1);
-                let interp_width = if ch.sampler().interpolation() == GltfInterpolation::CubicSpline
-                {
-                    3
-                } else {
-                    1
-                };
-                (Path::Weights, values.len() / keys / interp_width, values)
-            }
-        };
-        if matches!(ch.target().property(), Property::MorphTargetWeights) != (path == Path::Weights)
-            || width == 0
-        {
-            continue;
-        }
-        let interpolation = match ch.sampler().interpolation() {
+        let interpolation = match sampler.interpolation() {
             GltfInterpolation::Step => Interpolation::Step,
             GltfInterpolation::Linear => Interpolation::Linear,
             GltfInterpolation::CubicSpline => Interpolation::Cubic,
         };
-        let per_key = if interpolation == Interpolation::Cubic {
-            3 * width
+        let points = if interpolation == Interpolation::Cubic {
+            3
         } else {
-            width
+            1
         };
-        if times.is_empty() || values.len() < times.len() * per_key {
+        let width = match path {
+            Path::Translation | Path::Scale => 3,
+            Path::Rotation => 4,
+            Path::Weights => values.len() / times.len().max(1) / points,
+        };
+        if width == 0 || times.is_empty() || values.len() / times.len() < points * width {
             continue;
         }
-        channels.push(Channel {
-            node: ch.target().node().index(),
+        duration = times.last().copied().unwrap_or(0.0).max(duration);
+        let node = ch.target().node().index();
+        let channel = Channel {
+            node,
             path,
             interpolation,
             times,
             values,
             width,
-        });
+        };
+        match moved.get(&(node, path)) {
+            Some(&at) => channels[at] = channel,
+            None => {
+                moved.insert((node, path), channels.len());
+                channels.push(channel);
+            }
+        }
     }
-    let duration = channels
-        .iter()
-        .filter_map(|c| c.times.last().copied())
-        .fold(0.0, f64::max);
-    Animation { channels, duration }
+    Ok(Animation { channels, duration })
 }

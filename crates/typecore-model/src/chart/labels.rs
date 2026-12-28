@@ -1,5 +1,7 @@
 //! A chart's data labels and legend.
 
+use std::sync::Arc;
+
 use super::axis::NumberFormat;
 use super::data::{ChartLines, ManualLayout, ShapeLook};
 use crate::schema::a;
@@ -27,10 +29,19 @@ pub struct ChartDataLabels<'a> {
     /// label range ([`super::ChartSeries::label_range`]).
     pub show_range: Option<bool>,
     /// `c15:dlblFieldTable`: the cached text of each cell field its rich text names, by the
-    /// field's id (`c15:txfldGUID`).
-    pub fields: Vec<LabelField>,
-    /// The `c:dLbl` of single points.
-    pub per_point: Vec<ChartDataLabel<'a>>,
+    /// field's id (`c15:txfldGUID`). Shared, as [`Self::per_point`] is: every point's label
+    /// takes the settings of its series.
+    pub fields: Arc<[LabelField]>,
+    /// The `c:dLbl` of single points, in order of their points ([`Self::point`]).
+    pub per_point: Arc<[ChartDataLabel<'a>]>,
+}
+
+impl<'a> ChartDataLabels<'a> {
+    /// The `c:dLbl` of point `index`: the first written, where several name it.
+    pub fn point(&self, index: u32) -> Option<&ChartDataLabel<'a>> {
+        let first = self.per_point.partition_point(|label| label.idx < index);
+        self.per_point.get(first).filter(|label| label.idx == index)
+    }
 }
 
 /// One entry of a `c15:dlblFieldTable`.

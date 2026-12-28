@@ -5,12 +5,14 @@ use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::{Clip, EdgeMode, FillRule};
 use typecore_model::schema::a;
 
+use crate::fill::Notes;
 use crate::geometry::{Drawn, Geometry};
+use crate::page_work::PageWork;
 use crate::spec::FillSpec;
 use crate::test_support::xml;
 use crate::three_d::camera::Placing;
 use crate::three_d::spec::{SceneSpec, ShapeSpec};
-use crate::three_d::{self, Outline, ThreeD};
+use crate::three_d::{self, Outline, PAGE_PLANES, Solids, ThreeD};
 
 /// A 3 by 2 in rectangle's custom geometry with a triangle cut out of it by a second path
 /// filled `darken`, that path stating `ok` (an `extrusionOk`, or nothing).
@@ -50,7 +52,12 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
             },
             placing: Placing::default(),
         };
-        let path = match g.drawn_extruded(w, h, true).expect("drawn") {
+        let (mut work, mut notes) = (PageWork::new(PAGE_PLANES), Notes::new());
+        let mut solids = Solids {
+            work: &mut work,
+            notes: &mut notes,
+        };
+        let path = match g.drawn_extruded(w, h, true, &mut solids).expect("drawn") {
             Some((_, solid)) => solid,
             None => match g.drawn(w, h, true).expect("drawn") {
                 Drawn::Single(p) => p,
@@ -73,6 +80,7 @@ fn every_path_extrusion_leaves_on_makes_one_holed_solid() {
                 width: w,
                 height: h,
             },
+            &mut solids,
         )
         .expect("a scene");
         out.behind.len()

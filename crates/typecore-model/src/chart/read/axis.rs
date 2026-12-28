@@ -77,7 +77,12 @@ macro_rules! common {
     }};
 }
 
-/// Every axis of `plot` written as `kind`'s element, in the order written.
+/// The most axes of a kind that are read. A chart draws two pairs of them and a series axis; each
+/// sub-chart looks its own up among all.
+const MOST_OF_A_KIND: usize = 64;
+
+/// The axes of `plot` written as `kind`'s element, in the order written, up to
+/// [`MOST_OF_A_KIND`].
 pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
     use c::PlotAreaChoice2Choice as P;
     plot.choice_2
@@ -114,6 +119,7 @@ pub(super) fn axes_of(plot: &c::PlotArea, kind: AxisKind) -> Vec<AxisView<'_>> {
             }),
             _ => None,
         })
+        .take(MOST_OF_A_KIND)
         .collect()
 }
 

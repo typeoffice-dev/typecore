@@ -281,5 +281,5 @@ pub fn stated_language(list: &a::TextListStyle) -> Option<&str> {
         .into_iter()
         .flatten()
         .filter_map(|p| p.def_r_pr.as_deref())
-        .find_map(|props| props.lang.as_deref())
+        .find_map(|props| fonts::language(props.lang.as_deref()))
 }

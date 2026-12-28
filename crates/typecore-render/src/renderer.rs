@@ -17,22 +17,29 @@ use crate::boxes::edit::{
 };
 use crate::boxes::shape_edit::{PictureCrop, WarpFrame};
 use crate::boxes::text::{KeyedItemBreak, PlacedText};
+use crate::chart::PAGE_POINTS;
 use crate::copies::keyed_once;
 use crate::effects::group::Gathered;
 use crate::element_style::{Composing, CropShown, ElementStyle};
 use crate::error::RenderError;
 use crate::frame_content::FrameContent;
+use crate::geometry::{GEOMETRY_PAST_PAGE, Geometry, PAGE_PARTS};
 use crate::inheritance::Inheritance;
+use crate::model3d;
+use crate::page_pictures::PagePictures;
+use crate::page_work::PageWork;
 use crate::resources::{DrawingResources, LinkTargets, carried_link};
 use crate::spec::Paints;
 use crate::svg_fonts::{chosen, requested_family, with_families};
 use crate::text::Composed;
-use crate::text::{BodyGeometry, Faces, TextState};
+use crate::text::{BodyGeometry, Faces, PAGE_CHARACTERS, TextState};
+use crate::three_d::PAGE_PLANES;
 use crate::three_d::spec::SceneSpec;
 use crate::tones::RaisedTones;
 use crate::ui_language::UiLanguage;
 use typecore_model::linked::LinkedSource;
 use typecore_model::relationship::Relationship;
+use typecore_model::schema::a;
 use typecore_text::units::TextUnit;
 
 /// What the renderer does with something it does not draw yet.
@@ -364,6 +371,18 @@ pub struct Renderer<'a> {
     /// The tones a shape in a 3D scene takes before the scene lights it, in output that is not in
     /// the document's colours. `None` from [`Renderer::new`]: a shape keeps its colours.
     pub raised: Option<RaisedTones>,
+    /// The picture files the page has read.
+    pub pictures: Rc<PagePictures>,
+    /// The guides and path commands left for the page's geometries.
+    pub(crate) parts: PageWork,
+    /// The characters left for the page's text.
+    pub(crate) words: PageWork,
+    /// The points left for the page's charts.
+    pub(crate) points: PageWork,
+    /// The work left for the page's 3D models.
+    pub(crate) models: PageWork,
+    /// The planes left for the page's solids, and for its lines moved in from an outline.
+    pub solids: PageWork,
 }
 
 impl<'a> Renderer<'a> {
@@ -417,6 +436,7 @@ impl<'a> Renderer<'a> {
             rels: part.rels,
             resources: self.resources,
             linked: self.linked,
+            pictures: &self.pictures,
         }
     }
 
@@ -529,6 +549,21 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// The geometry the element `key` states or inherits, its rectangle where it states none. It
+    /// is taken from what the page's geometries may state together: an element past that is
+    /// drawn as its box.
+    pub fn geometry(
+        &mut self,
+        key: &str,
+        stated: Option<&a::ShapePropertiesChoiceChoice>,
+    ) -> Geometry {
+        let (geometry, held) = Geometry::within(&mut self.parts, stated);
+        if !held {
+            self.approximated(key, GEOMETRY_PAST_PAGE);
+        }
+        geometry
+    }
+
     /// Records that `what` of the element `key` was drawn approximately.
     pub fn approximated(&mut self, key: &str, what: &'static str) {
         self.approximated.push(Approximated {
@@ -611,6 +646,12 @@ impl<'a> Renderer<'a> {
             gathered: Gathered::default(),
             monochrome: false,
             raised: None,
+            pictures: Rc::default(),
+            parts: PageWork::new(PAGE_PARTS),
+            words: PageWork::new(PAGE_CHARACTERS),
+            points: PageWork::new(PAGE_POINTS),
+            models: PageWork::new(model3d::PAGE),
+            solids: PageWork::new(PAGE_PLANES),
         }
     }
 
