@@ -7,12 +7,14 @@
 //! radius ([`crate::effects`]), and its blur and offset are drawn smaller on
 //! smaller letters ([`text_shadow_scale`]).
 
+use std::iter::once;
+
 use typecore_color::ResolvedColor;
 use typecore_draw::{
     CompositeOp, DrawError, Filter, FilterSpace, Group, Input, Item, MorphologyOp, Primitive, Rect,
     Transfer,
 };
-use typecore_text::applied::RunEffects;
+use typecore_text::applied::{Glow, RunEffects};
 
 use crate::effects::{GlowSpread, INNER_SHADOW_BLUR_SHARE, OUTER_SHADOW_BLUR_SHARE, glow_spread};
 use crate::units::{degrees, emu_px};
@@ -79,16 +81,48 @@ fn coloured(primitives: &mut Vec<Primitive>, shape: Input, color: ResolvedColor)
     });
 }
 
+/// The glow `stated` round `drawing`, whose glyphs of `size_pt` lie inside `cell`, and how far past the
+/// cell it reaches, in px.
+///
+/// Its region reaches its dilation and three deviations of its blur past the
+/// cell, so a glow round a thin stem is never cut short: a region sized from
+/// the ink ended PowerPoint's 20 pt glow round a 48 pt `I` a few pixels out,
+/// where PowerPoint still drew 0.73 alpha 8 px from the stem.
+fn glowing(
+    drawing: Vec<Item>,
+    stated: &Glow<'_>,
+    size_pt: f64,
+    cell: Rect,
+) -> Result<(Item, f64), DrawError> {
+    let radius = text_glow_radius_px(emu_px(stated.effect.rad), size_pt);
+    let (grow, soften) = glow_spread(radius, TEXT_GLOW);
+    let reach = grow + 3.0 * soften;
+    let mut p = vec![
+        Primitive::Morphology {
+            input: Input::SourceAlpha,
+            op: MorphologyOp::Dilate,
+            radius_x: grow,
+            radius_y: grow,
+        },
+        Primitive::GaussianBlur {
+            input: Input::Result(0),
+            std_dev_x: soften,
+            std_dev_y: soften,
+        },
+    ];
+    coloured(&mut p, Input::Result(1), stated.color);
+    Ok((layer(drawing, grown(cell, reach), p)?, reach))
+}
+
 /// `drawing` (a run's highlight, its glyphs or its lines, set at `size_pt`,
 /// its glyphs inside `cell`) with the glow and shadows `effects` state round it:
 /// the outer shadow and the glow under it, the inner shadow over it.
 ///
-/// A glow's region reaches its dilation and three deviations of its blur
-/// past the cell, so a glow round a thin stem is never cut short: a region
-/// sized from the ink ended PowerPoint's 20 pt glow round a 48 pt `I` a few
-/// pixels out, where PowerPoint still drew 0.73 alpha 8 px from the stem. A
-/// shadow's region reaches the cell's own size past it on every side, as
-/// SlideGlance 1's three times the drawing's box did.
+/// The outer shadow is cast from the drawing over its glow, as a shape's is
+/// from its face with the glow (PowerPoint 16.114, letters of 40 pt with a
+/// glow of 5 pt). A shadow's region reaches the cell's own size past it on
+/// every side, as SlideGlance 1's three times the drawing's box did, and as
+/// much further as the glow it is cast from.
 pub(crate) fn around(
     drawing: Vec<Item>,
     effects: &RunEffects<'_>,
@@ -104,6 +138,10 @@ pub(crate) fn around(
         3.0 * cell.width,
         3.0 * cell.height,
     );
+    let glow = match &effects.glow {
+        Some(stated) => Some(glowing(drawing.clone(), stated, size_pt, cell)?),
+        None => None,
+    };
     let mut out = Vec::new();
     if let Some(shadow) = &effects.outer_shadow {
         let e = shadow.effect;
@@ -123,27 +161,16 @@ pub(crate) fn around(
             },
         ];
         coloured(&mut p, Input::Result(1), shadow.color);
-        out.push(layer(drawing.clone(), shadow_region, p)?);
+        let (cast, region) = match &glow {
+            Some((glow, reach)) => {
+                let cast = once(glow).chain(&drawing).cloned().collect();
+                (cast, grown(shadow_region, *reach))
+            }
+            None => (drawing.clone(), shadow_region),
+        };
+        out.push(layer(cast, region, p)?);
     }
-    if let Some(glow) = &effects.glow {
-        let radius = text_glow_radius_px(emu_px(glow.effect.rad), size_pt);
-        let (grow, soften) = glow_spread(radius, TEXT_GLOW);
-        let mut p = vec![
-            Primitive::Morphology {
-                input: Input::SourceAlpha,
-                op: MorphologyOp::Dilate,
-                radius_x: grow,
-                radius_y: grow,
-            },
-            Primitive::GaussianBlur {
-                input: Input::Result(0),
-                std_dev_x: soften,
-                std_dev_y: soften,
-            },
-        ];
-        coloured(&mut p, Input::Result(1), glow.color);
-        out.push(layer(drawing.clone(), grown(cell, grow + 3.0 * soften), p)?);
-    }
+    out.extend(glow.map(|(glow, _)| glow));
     let inner = effects.inner_shadow.as_ref();
     let over = match inner {
         Some(shadow) => {

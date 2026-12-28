@@ -185,6 +185,52 @@ fn the_outer_shadow_lies_under_the_run_and_the_inner_over_it() -> Result<(), Dra
     Ok(())
 }
 
+/// The outer shadow of a glowing run is cast from the letters over their glow, as the shadow of a shape
+/// is cast from its face with the glow; its region holds all the glow reaches, however narrow the letters.
+#[test]
+fn the_shadow_of_a_glowing_run_is_cast_from_its_glow_too() -> Result<(), DrawError> {
+    let glow: a::GlowEffect = xml(r#"<a:glow rad="254000"><a:srgbClr val="FF0000"/></a:glow>"#);
+    let shadow: a::OuterShadowEffect =
+        xml(r#"<a:outerShdw dist="38100" dir="0"><a:srgbClr val="000000"/></a:outerShdw>"#);
+    let glows = Some(Glow {
+        effect: &glow,
+        color: red(0.6),
+    });
+    let outer_shadow = Some(OuterShadow {
+        effect: &shadow,
+        color: ResolvedColor::new(Rgb::new(0, 0, 0), 0.5),
+    });
+    let cell = Rect::new(10.0, -20.0, 5.0, 30.0);
+    let draw = |glow: Option<Glow<'_>>| {
+        let effects = RunEffects {
+            glow,
+            outer_shadow,
+            ..RunEffects::default()
+        };
+        around(drawing()?, &effects, 48.0, cell)
+    };
+    let both = draw(glows)?;
+    assert_eq!(both.len(), 3, "the shadow, the glow and the run");
+    let cast = layer(&both[0]);
+    assert_eq!(cast.items, both[1..], "the run over its glow");
+
+    let plain = draw(None)?;
+    let alone = layer(&plain[0]);
+    assert_eq!(alone.items, drawing()?, "the letters without a glow");
+    let primitives = |group: &Group| {
+        let filter = group.filter.as_deref().expect("a filter");
+        (filter.primitives().to_vec(), filter.region())
+    };
+    let ((of_both, region), (of_letters, _)) = (primitives(cast), primitives(alone));
+    assert_eq!(of_both, of_letters, "moved and blurred alike");
+    let (_, reached) = primitives(layer(&both[1]));
+    assert!(
+        region.x <= reached.x && region.x + region.width >= reached.x + reached.width,
+        "{region:?} holds {reached:?}"
+    );
+    Ok(())
+}
+
 /// A run with no glow or shadow is its drawing alone.
 #[test]
 fn a_run_without_effects_is_its_drawing() -> Result<(), DrawError> {
