@@ -136,6 +136,10 @@ table_dismiss
 table_insert_row
 table_insert_column
 table_cells_merge
+table_cells_split
+border_all
+align_center_vertical
+align_bottom
 group_list
 style_guide
 notepad
