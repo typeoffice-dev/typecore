@@ -1,6 +1,8 @@
 //! The status bar: its frame, and the segments and indicators in it.
 
-use egui::{Align, CornerRadius, Frame, Layout, Response, Role, Sense, Ui, Widget, pos2, vec2};
+use egui::{
+    Align, CornerRadius, Frame, Galley, Layout, Response, Role, Sense, Ui, Widget, pos2, vec2,
+};
 use typecore_l10n::ScreenText;
 
 use super::menu::why_disabled;
@@ -171,21 +173,23 @@ impl Widget for StatusSegment<'_> {
             } else {
                 0.0
             };
+        // Where not even the ellipsis fits, the segment stands without its name: no letter is cut.
         let galley = self
             .show_text
-            .then(|| line_within(ui, self.text.as_str(), text::STATUS, color, room.max(0.0)));
-        let cut = galley.as_ref().is_some_and(|g| g.elided);
+            .then(|| line_within(ui, self.text.as_str(), text::STATUS, color, room.max(0.0)))
+            .filter(|g| !ellipsis_past(g, room));
+        let cut = galley.as_ref().is_none_or(|g| g.elided);
         let mut width = icon_side;
         if let Some(g) = &galley {
             width += g.size().x + if self.icon.is_some() { GAP } else { 0.0 };
         }
         let padding = match self.state {
             // An icon alone is as wide as its target, at the touch sizes 44.
-            StatusState::On if self.icon.is_some() && galley.is_none() => {
+            StatusState::On if self.icon.is_some() && !self.show_text => {
                 ON_PADDING.max((m.status_icon - icon_side) / 2.0)
             }
             StatusState::On => ON_PADDING.max(m.status_padding),
-            _ if self.icon.is_some() && galley.is_none() => (m.status_icon - icon_side) / 2.0,
+            _ if self.icon.is_some() && !self.show_text => (m.status_icon - icon_side) / 2.0,
             // Only what a press reaches is widened to its target; a sentence stands as written.
             _ if self.clickable => m.status_padding,
             _ => 0.0,
@@ -221,7 +225,7 @@ impl Widget for StatusSegment<'_> {
         }
         match self.reason.filter(|_| !self.enabled) {
             Some(reason) => response = why_disabled(response, reason),
-            None if !self.show_text || cut => {
+            None if cut => {
                 response = response.on_hover_text(self.text.as_str());
             }
             None => {}
@@ -234,4 +238,10 @@ impl Widget for StatusSegment<'_> {
         name(&response, kind, self.enabled, &self.text);
         response
     }
+}
+
+/// Whether `galley` is an ellipsis alone that is wider than `room`.
+fn ellipsis_past(galley: &Galley, room: f32) -> bool {
+    let glyphs: usize = galley.rows.iter().map(|row| row.glyphs.len()).sum();
+    galley.elided && glyphs <= 1 && galley.size().x > room
 }

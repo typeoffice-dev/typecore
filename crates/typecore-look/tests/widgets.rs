@@ -18,7 +18,7 @@ use std::path::Path;
 use egui::accesskit::Toggled;
 use egui::{
     Align, Color32, FontFamily, Frame, FullOutput, Id, Layout, Pos2, Rect, Role, Shape, Theme, Ui,
-    vec2,
+    UiBuilder, vec2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable};
@@ -348,6 +348,37 @@ fn status_bar_with_a_long_sentence_snapshot() {
     let mut left = STATUS_LEFT.to_vec();
     left.push("w-long-status");
     finish_allowing_ellipsis(&mut h, "status_bar_long", &left, &[]);
+}
+
+/// In a room of any width a status indicator cuts no letter: its name ends in an ellipsis, and
+/// where not even that fits its icon stands alone. A screen reader hears the whole name.
+#[test]
+fn a_status_indicator_cuts_no_letter_in_a_room_of_any_width() {
+    const ROOMS: u8 = 60;
+    const LINE: f32 = 24.0;
+    // A line more than the rooms need holds the window's margin.
+    let height = LINE * f32::from(ROOMS + 2);
+    let mut h = harness(200.0, height, 1.0, |ui, s| {
+        let (look, l10n) = (&s.look, &s.l10n);
+        for room in 0..=ROOMS {
+            let at = ui.max_rect().min + vec2(0.0, LINE * f32::from(room));
+            let area = Rect::from_min_size(at, vec2(f32::from(room), LINE));
+            let layout = Layout::left_to_right(Align::Center);
+            let mut row = ui.new_child(UiBuilder::new().max_rect(area).layout(layout));
+            row.set_clip_rect(area);
+            let name = copy(l10n, "w-notes");
+            row.add(StatusSegment::indicator(look, Icon::Notebook, name));
+        }
+    });
+    h.run();
+    let found: Vec<_> = pseudo::findings(h.output(), h.ctx.content_rect())
+        .into_iter()
+        .filter(|f| f.cut != pseudo::Cut::Elided)
+        .collect();
+    assert!(found.is_empty(), "{found:#?}");
+    let name = copy(&h.state().l10n, "w-notes");
+    let heard = h.query_all_by_role_and_label(egui::Role::Label, name.as_str());
+    assert_eq!(heard.count(), usize::from(ROOMS) + 1);
 }
 
 #[test]
