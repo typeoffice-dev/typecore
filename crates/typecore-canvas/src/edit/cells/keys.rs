@@ -175,7 +175,7 @@ impl EditState {
         };
         let chosen = self.cells_chosen()?.clone();
         let e = slide.element(&chosen.table)?;
-        let first = (chosen.range.rows.start, chosen.range.columns.start);
+        let first = e.first_in(&chosen.range)?;
         if let Some(side) = Side::of(*key).filter(|_| plain_or_shift(*modifiers)) {
             if !modifiers.shift {
                 let to = side.leaving(e, &chosen.range)?;

@@ -93,7 +93,7 @@ impl CellRange {
     }
 
     /// These places and those around them that the cells `cells` cover, until they cut none of
-    /// them: what is chosen between two cells of a table with merged ones.
+    /// them: the whole rows and columns that cells chosen among merged ones stand in.
     #[must_use]
     pub fn grown(&self, cells: &[CellFrame]) -> CellRange {
         let mut range = self.clone();
@@ -146,12 +146,13 @@ impl ElementGeometry {
         self.cells.iter().find(|cell| cell.range().holds(at))
     }
 
-    /// The places from the cell over `from` to the one over `to`, and those around them they need
-    /// to cut no cell; `None` where no cell is over either.
+    /// The places between `from` and `to`; `None` where no cell is over either. The cells chosen
+    /// from the one to the other are those that cover one of these places, whatever they cover
+    /// besides (PowerPoint 16.114, measured): [`Self::cells_in`].
     #[must_use]
     pub fn cells_between(&self, from: (usize, usize), to: (usize, usize)) -> Option<CellRange> {
-        let (from, to) = (self.cell_over(from)?, self.cell_over(to)?);
-        Some(from.range().with(&to.range()).grown(&self.cells))
+        self.cell_over(from).and(self.cell_over(to))?;
+        Some(CellRange::of(from).with(&CellRange::of(to)))
     }
 
     /// The corners of `cell` on the page, from its top left clockwise as the table stands.
@@ -270,12 +271,16 @@ impl ElementGeometry {
         out
     }
 
-    /// The cells drawn at the places `range`, row by row; those a merge starts elsewhere are
-    /// left out.
+    /// The cells that cover one of the places `range`, row by row, each once.
     pub fn cells_in<'c>(&'c self, range: &CellRange) -> impl Iterator<Item = &'c CellFrame> {
-        self.cells
-            .iter()
-            .filter(|cell| range.holds((cell.row, cell.column)))
+        self.cells.iter().filter(|cell| cell.range().meets(range))
+    }
+
+    /// Where the first of the cells that cover one of the places `range` stands.
+    #[must_use]
+    pub fn first_in(&self, range: &CellRange) -> Option<(usize, usize)> {
+        let first = self.cells_in(range).next()?;
+        Some((first.row, first.column))
     }
 
     /// The places of the whole grid of the table; none where it draws no cell.
@@ -351,6 +356,28 @@ mod tests {
         // The top's cell over two columns, then the one of two rows under it.
         assert_eq!(range(0..2, 1..2).grown(&cells), range(0..3, 0..2));
         assert_eq!(range(2..3, 3..4).grown(&cells), range(1..3, 2..4));
+    }
+
+    #[test]
+    fn the_cells_between_two_are_those_that_cover_a_place_between_them() {
+        let mut table = table();
+        table.cells = merged();
+        let chosen = |from, to| -> Vec<(usize, usize)> {
+            let range = table.cells_between(from, to).expect("cells there");
+            let cells = table.cells_in(&range);
+            cells.map(|c| (c.row, c.column)).collect()
+        };
+        // The cell of two by two is chosen whole, and what stands beside its other half is not.
+        assert_eq!(chosen((1, 1), (1, 2)), [(1, 1), (1, 2)]);
+        assert_eq!(
+            chosen((1, 2), (3, 1)),
+            [(1, 1), (1, 2), (2, 1), (3, 1), (3, 2)]
+        );
+        assert_eq!(chosen((1, 1), (0, 0)), [(0, 0), (1, 0), (1, 1)]);
+        // The first of them may stand beside the places they were chosen over.
+        let up = table.cells_between((1, 1), (0, 2)).expect("cells there");
+        assert_eq!(table.first_in(&up), Some((0, 0)));
+        assert_eq!(table.cells_between((1, 1), (4, 0)), None);
     }
 
     #[test]

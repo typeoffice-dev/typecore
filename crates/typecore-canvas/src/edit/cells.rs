@@ -2,9 +2,10 @@
 //!
 //! A drag that leaves the cell it was pressed in, a press beside the table, ⇧ with a press or
 //! an arrow key, and a command of the owner's choose them: the places of the table's grid from
-//! the cell they were chosen from to the one they reach, and those around them they need to cut
-//! no merged cell. They are chosen only while their table is the one element selected and none
-//! of its words are edited. `keys` says what the keys do to them, and in the words of a cell.
+//! the cell they were chosen from to the one they reach. A merged cell that covers one of them is
+//! chosen whole, and no cell beside it is for that (PowerPoint 16.114, measured). They are chosen
+//! only while their table is the one element selected and none of its words are edited. `keys`
+//! says what the keys do to them, and in the words of a cell.
 //!
 //! One edit: the cells chosen are found again on the page its build draws, a walk of that one
 //! table's cells.
@@ -31,7 +32,7 @@ pub struct Cells {
     pub from: (usize, usize),
     /// The cell they reach, by its row and its grid column.
     pub to: (usize, usize),
-    /// Their places in the table's grid.
+    /// The places between the two: the cells chosen are those that cover one of them.
     pub range: CellRange,
 }
 
@@ -67,7 +68,7 @@ impl Cells {
     }
 
     /// The whole rows of the table `e`, keyed `table`, or its whole columns, from those of the
-    /// cell over `from` to those of the one over `to`.
+    /// cell over `from` to those of the one over `to`, and those the merged cells in them cover.
     fn whole(
         table: &NodeKey,
         e: &ElementGeometry,
@@ -80,9 +81,27 @@ impl Cells {
             all.rows.end.checked_sub(1)?,
             all.columns.end.checked_sub(1)?,
         );
+        let ends = |first: usize, last: usize, back: bool| match back {
+            true => (last, first),
+            false => (first, last),
+        };
         let (from, to) = match lines {
-            Lines::Rows => ((from.0, 0), (to.0, last.1)),
-            Lines::Columns => ((0, from.1), (last.0, to.1)),
+            Lines::Rows => {
+                let rows = e
+                    .cells_between((from.0, 0), (to.0, last.1))?
+                    .grown(&e.cells)
+                    .rows;
+                let (from, to) = ends(rows.start, rows.end.checked_sub(1)?, to.0 < from.0);
+                ((from, 0), (to, last.1))
+            }
+            Lines::Columns => {
+                let columns = e
+                    .cells_between((0, from.1), (last.0, to.1))?
+                    .grown(&e.cells)
+                    .columns;
+                let (from, to) = ends(columns.start, columns.end.checked_sub(1)?, to.1 < from.1);
+                ((0, from), (last.0, to))
+            }
         };
         Cells::between(table, e, from, to)
     }
@@ -165,6 +184,7 @@ impl EditState {
             Whole::Columns | Whole::Table => Lines::Columns,
         };
         let cells = held.and_then(|(table, held)| {
+            let held = held.grown(&slide.element(table)?.cells);
             let from = (held.rows.start, held.columns.start);
             let to = (
                 held.rows.end.checked_sub(1)?,

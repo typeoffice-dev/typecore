@@ -1217,7 +1217,7 @@ impl EditState {
         }
         let cell = self
             .cells_chosen()
-            .map(|c| (c.range.rows.start, c.range.columns.start))
+            .and_then(|c| slide.element(key)?.first_in(&c.range))
             .or_else(|| {
                 let cells = &slide.element(key)?.cells;
                 cells.first().map(|c| (c.row, c.column))
