@@ -14,7 +14,7 @@ use crate::palette::colors;
 use crate::tokens::radio::*;
 
 /// The item `text` of a radio list, chosen or not. A press on it answers a click; the list
-/// changes what is chosen.
+/// changes what is chosen. A name cut past its second line is whole in a tooltip.
 #[derive(Debug)]
 pub struct Radio<'a> {
     text: &'a ScreenText,
@@ -79,12 +79,16 @@ impl Widget for Radio<'_> {
         radio_dot(ui, dot, chosen);
         let line = galley.rows.first().map_or(galley.size().y, |r| r.height());
         let at = pos2(dot.right() + GAP, dot.center().y - line / 2.0);
+        let cut = galley.elided;
         ui.painter().galley(at, galley, ink);
         let label = text.as_str().to_owned();
         response.widget_info(move || {
             WidgetInfo::selected(Role::RadioButton, enabled, chosen, label.clone())
         });
-        response
+        match cut {
+            true => response.on_hover_text(text.as_str()),
+            false => response,
+        }
     }
 }
 
