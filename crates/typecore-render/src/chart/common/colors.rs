@@ -288,13 +288,23 @@ pub(crate) fn point_explosion(series: &ChartSeries<'_>, idx: u32) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// A pie, doughnut or of-pie slice's colour: its point's own, else the rotating palette
-/// where the slices vary, else the series colour.
+/// The colour of slice `index` of the pie or of-pie chart `chart`, which draws its first series.
 pub(crate) fn pie_slice_color(index: usize, chart: &ChartData<'_>) -> ResolvedColor {
-    let Some(series) = chart.series.first() else {
-        return automatic_color(chart, index, chart.categories.len());
-    };
-    if let Some(color) = series.data_point(index as u32).and_then(|dp| dp.color) {
+    match chart.series.first() {
+        Some(series) => slice_color(chart, series, index),
+        None => automatic_color(chart, index, chart.categories.len()),
+    }
+}
+
+/// The colour of slice `index` of a pie or of the ring `series` of a doughnut: its point's own,
+/// else the rotating palette where the slices vary, the same in every ring, else the series
+/// colour.
+pub(crate) fn slice_color(
+    chart: &ChartData<'_>,
+    series: &ChartSeries<'_>,
+    index: usize,
+) -> ResolvedColor {
+    if let Some(color) = series.data_point(index as u32).and_then(|p| p.color) {
         return color;
     }
     // A slice takes its own colour under the same rule as a bar: off with

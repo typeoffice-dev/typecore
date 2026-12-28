@@ -98,6 +98,35 @@ fn the_legend_lists_points_when_they_vary() {
     assert_eq!(legend(&doughnut).0, ["P", "Q"]);
 }
 
+/// Every ring of a doughnut whose slices vary takes one colour a category, as PowerPoint 16.114
+/// drew a doughnut of two series; a series that states its fill, and every series of a chart
+/// whose points do not vary, fills its ring in its own colour.
+#[test]
+fn every_ring_of_a_varying_doughnut_takes_the_colours_of_the_categories() {
+    let rings = |vary: Option<bool>, stated: bool| {
+        let mut c = chart_data(
+            ChartType::Doughnut,
+            vec![
+                named("P", &[1.0, 2.0, 3.0], "111111"),
+                named("Q", &[3.0, 2.0, 1.0], "222222"),
+            ],
+        );
+        c.series[0].color_stated = false;
+        c.series[1].color_stated = stated;
+        c.vary_colors = vary;
+        c.theme_accents = non_office_theme();
+        let items = Rig::default().draw(&c, W, H);
+        fills(&items).iter().map(hex).collect::<Vec<_>>()
+    };
+    let categories = ["C00000", "00B050", "7030A0"];
+    for vary in [None, Some(true)] {
+        assert_eq!(rings(vary, false), [categories, categories].concat());
+        assert_eq!(rings(vary, true), [categories, ["222222"; 3]].concat());
+    }
+    let own = [["111111"; 3], ["222222"; 3]].concat();
+    assert_eq!(rings(Some(false), false), own);
+}
+
 /// A varying line with no line colour of its own draws each segment in the colour of the
 /// point it ends at; a line `a:ln` colours keeps that colour while its markers still vary.
 /// A scatter series follows the same rule, and a radar's closing side, from the last point

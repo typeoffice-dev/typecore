@@ -2,7 +2,6 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use typecore_color::ResolvedColor;
 use typecore_draw::{FillRule, Item, Path, PathBuilder};
 use typecore_model::chart::{ChartData, ChartSeries};
 
@@ -11,7 +10,7 @@ use super::wedge;
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
 use crate::chart::common::blanks::total;
 use crate::chart::common::colors::{
-    automatic_color, first_slice_angle, pie_slice_color, point_explosion, varies_by_point,
+    first_slice_angle, pie_slice_color, point_explosion, slice_color,
 };
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
@@ -269,7 +268,7 @@ fn draw_ring<'e>(
         }
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
-        let color = ring_slice_color(chart, series, i);
+        let color = slice_color(chart, series, i);
         let border = chart.point_border(series, index)?;
         let fill = chart.point_fill(series, index, color)?;
         let mut slice: Vec<Item> = if single {
@@ -322,20 +321,4 @@ fn draw_ring<'e>(
         labels_out.extend(chart.env.mark(place, Some(i), "l", label)?);
     }
     Ok(())
-}
-
-/// The colour of slice `index` of a doughnut ring: the point's own, else the series' when it
-/// states one or its slices do not vary, else the automatic colour for the slice's place.
-fn ring_slice_color(
-    chart: &ChartData<'_>,
-    series: &ChartSeries<'_>,
-    index: usize,
-) -> ResolvedColor {
-    if let Some(color) = series.data_point(index as u32).and_then(|p| p.color) {
-        return color;
-    }
-    if !varies_by_point(chart, series) {
-        return series.color;
-    }
-    automatic_color(chart, index, series.values.len())
 }
