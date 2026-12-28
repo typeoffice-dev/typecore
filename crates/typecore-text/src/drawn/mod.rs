@@ -20,6 +20,7 @@ pub mod label;
 pub mod layout;
 pub mod line_boxes;
 mod lines;
+pub mod marks;
 pub mod math;
 mod overflow;
 mod paragraph;

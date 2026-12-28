@@ -4,9 +4,10 @@
 //! after a space a line wraps at stands past it, a run of them reaches past
 //! the frame, and alignment leaves them out.
 
-use typecore_font::text_model::ParagraphAlignment;
+use typecore_font::text_model::{BulletType, ParagraphAlignment};
 
 use super::*;
+use crate::drawn::marks::mark_spaces;
 use crate::editing::{Affinity, Slot, TextSpan};
 
 /// Where character `offset` of paragraph `paragraph` stands.
@@ -39,6 +40,103 @@ fn lines_of(e: &EditBody, paragraph: usize) -> Vec<Vec<usize>> {
                 .collect()
         })
         .collect()
+}
+
+#[test]
+fn the_longest_line_with_none_broken_is_as_long_at_every_width() {
+    let long = |text: &str, along: f64| {
+        let e = spaced(text, TextVerticalType::Horz, along, ParagraphAlignment::L);
+        e.unbroken()
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} against {b}");
+    let words = "alpha beta gamma delta";
+    let e = spaced(words, TextVerticalType::Horz, 1000.0, ParagraphAlignment::L);
+    assert_eq!(lines_of(&e, 0).len(), 1);
+    let whole = (slot(&e, 0, 21).trail - slot(&e, 0, 0).lead).abs();
+    near(e.unbroken(), whole);
+    near(long(words, 200.0), whole);
+    near(long(words, 60.0), whole);
+    // The white space at its end takes no room, and a line break ends a line.
+    near(long("alpha beta gamma delta  ", 60.0), whole);
+    near(long("alpha beta gamma delta\nalpha", 60.0), whole);
+    assert!(long("alpha beta\ngamma delta", 1000.0) < whole);
+    near(long("", 60.0), 0.0);
+}
+
+/// A space in the font and at the size of a paragraph's mark stands behind its last line, and
+/// alone in an empty paragraph.
+#[test]
+fn the_mark_of_a_cells_paragraph_takes_a_space_behind_its_last_line() {
+    let measurer = dejavu();
+    let long = |text: &str, mark: Option<f64>| {
+        let mut p = paragraph(vec![run(text, "en-US")]);
+        p.end_para_run_properties = mark.map(|size| RunProperties {
+            font_size: Some(Pt::new(size)),
+            ..run("", "en-US").properties
+        });
+        let b = body(vec![p], TextVerticalType::Horz);
+        let request = DrawRequest {
+            body: &b,
+            width: 400.0,
+            height: 100.0,
+            correction: 1.0,
+            is_table_cell: true,
+            kinsoku: &Kinsoku::default(),
+            equations: None,
+            highlighted: &|_, _| false,
+        };
+        let marks = mark_spaces(&request, &measurer);
+        let e = EditBody::new(&b, &draw_body(&request, &measurer));
+        (e.unbroken(), e.with_marks(&marks).unbroken())
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} against {b}");
+    let (bare, marked) = long("alpha", None);
+    let space = marked - bare;
+    assert!(space > 0.0);
+    let (bare, marked) = long("alpha", Some(36.0));
+    near(marked - bare, 2.0 * space);
+    near(long("", None).1, space);
+    // The longest line is not the one the mark ends.
+    let (bare, marked) = long("alpha beta\nalpha", None);
+    near(marked, bare);
+}
+
+#[test]
+fn the_margins_and_the_indent_of_a_paragraph_are_counted_beside_its_words() {
+    let px = |n: i64| Some(Emu::new(n * 9525));
+    let long = |properties: ParagraphProperties| {
+        let mut p = paragraph(vec![run("alpha", "en-US")]);
+        p.properties = properties;
+        edit(&body(vec![p], TextVerticalType::Horz), (400.0, 100.0)).unbroken()
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} against {b}");
+    let bare = long(ParagraphProperties::default());
+    let margins = ParagraphProperties {
+        margin_left: px(20),
+        margin_right: px(5),
+        indent: px(8),
+        ..ParagraphProperties::default()
+    };
+    near(long(margins.clone()), bare + 33.0);
+    let hung = ParagraphProperties {
+        indent: px(-12),
+        ..margins
+    };
+    near(long(hung.clone()), bare + 13.0);
+    let bullet = ParagraphProperties {
+        bullet: Some(BulletType::Char { char: "•".into() }),
+        ..hung
+    };
+    near(long(bullet), bare + 25.0);
+    // The insets of the frame are counted at both ends of its lines.
+    let mut inset = body(
+        vec![paragraph(vec![run("alpha", "en-US")])],
+        TextVerticalType::Horz,
+    );
+    inset.body_properties.margin_left = Emu::new(9 * 9525);
+    inset.body_properties.margin_right = Emu::new(4 * 9525);
+    inset.body_properties.margin_top = Emu::new(50 * 9525);
+    near(edit(&inset, (400.0, 100.0)).unbroken(), bare + 13.0);
 }
 
 #[test]

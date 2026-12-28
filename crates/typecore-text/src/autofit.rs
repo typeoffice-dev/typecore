@@ -38,7 +38,7 @@ use crate::drawn::snap_scaled_paragraphs;
 use crate::text_block::{BlockAnchor, PlacedLine};
 
 /// EMU in a pixel at 96 pixels to the inch.
-const EMU_PER_PX: f64 = 9525.0;
+pub(crate) const EMU_PER_PX: f64 = 9525.0;
 
 /// `fontScale` and `lnSpcReduction` at full size: 100 % and none, in thousandths of a
 /// percent as the file states them.

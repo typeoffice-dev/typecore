@@ -38,8 +38,12 @@ mod tests;
 
 use typecore_draw::{Affine, Point, Rect};
 use typecore_font::base_is_rtl;
-use typecore_font::text_model::{TextBody, TextVerticalType};
+use typecore_font::text_model::{
+    BodyProperties, BulletType, ParagraphProperties, TextBody, TextVerticalType,
+};
+use typecore_units::Emu;
 
+use crate::autofit::EMU_PER_PX;
 use crate::drawn::DrawnBody;
 use crate::drawn::char_boxes::{CharBox, char_boxes};
 use crate::text_block::{PX_PER_PT, SINGLE_LINE_PITCH_EM};
@@ -90,6 +94,58 @@ struct Paragraph {
     /// Its lines, in order.
     lines: Vec<usize>,
     direction: Direction,
+    /// What its margins and its indent take of its first line and of the others, px.
+    beside: (f64, f64),
+    /// What its mark takes behind its last line, px ([`EditBody::with_marks`]).
+    mark: f64,
+}
+
+impl Paragraph {
+    /// How long each of its lines is, px, with none broken for want of room: those its line
+    /// breaks part it in, without the white space they end in, the last with its mark.
+    fn unbroken(&self) -> impl Iterator<Item = f64> {
+        let mut at = 0;
+        let last = self.text.iter().filter(|c| **c == '\n').count();
+        self.text
+            .split(|c| *c == '\n')
+            .enumerate()
+            .map(move |(n, line)| {
+                let slots = &self.slots[at..at + line.len()];
+                at += line.len() + 1;
+                let words = line.iter().rposition(|c| !c.is_whitespace());
+                let words = &slots[..words.map_or(0, |last| last + 1)];
+                let beside = if n == 0 { self.beside.0 } else { self.beside.1 };
+                let mark = if n == last { self.mark } else { 0.0 };
+                beside + words.iter().map(|s| (s.trail - s.lead).abs()).sum::<f64>() + mark
+            })
+    }
+}
+
+/// What the margins and the indent of a paragraph of `p` take of its first line and of the
+/// others, px. The words of a paragraph with a bullet begin at its margin, before which the
+/// bullet hangs.
+fn beside_words(p: &ParagraphProperties) -> (f64, f64) {
+    let [left, right, indent] =
+        [p.margin_left, p.margin_right, p.indent].map(|v| v.map_or(0.0, px));
+    let bullet = !matches!(p.bullet, None | Some(BulletType::None));
+    let first = match bullet {
+        true => left.max(left + indent),
+        false => left + indent,
+    };
+    (first.max(0.0) + right, left + right)
+}
+
+/// What the insets of a frame of `p` take of the lines of a body set `writing`, at both ends, px.
+fn insets_along(p: &BodyProperties, writing: Writing) -> f64 {
+    match writing.axis() {
+        Axis::Horizontal => px(p.margin_left) + px(p.margin_right),
+        Axis::Vertical => px(p.margin_top) + px(p.margin_bottom),
+    }
+}
+
+#[allow(clippy::cast_precision_loss)] // margins on a page
+fn px(v: Emu) -> f64 {
+    v.0 as f64 / EMU_PER_PX
 }
 
 /// One laid-out body, answering where its places are.
@@ -100,6 +156,8 @@ pub struct EditBody {
     lines: Vec<Line>,
     /// The places each field's words take (a run `<a:fld>` writes), in order.
     fields: Vec<TextSpan>,
+    /// What the insets of its frame take of its lines at both ends, px.
+    insets: f64,
 }
 
 impl EditBody {
@@ -244,6 +302,8 @@ impl EditBody {
                     text,
                     each_a_word,
                     lines: Vec::new(),
+                    beside: beside_words(&p.properties),
+                    mark: 0.0,
                 }
             })
             .collect();
@@ -313,6 +373,7 @@ impl EditBody {
             paragraphs,
             lines,
             fields,
+            insets: insets_along(&body.body_properties, writing),
         }
     }
 
@@ -321,6 +382,28 @@ impl EditBody {
     #[must_use]
     pub fn fields(&self) -> &[TextSpan] {
         &self.fields
+    }
+
+    /// The places of the body with `marks`, what each paragraph's mark takes behind its words, px
+    /// ([`mark_spaces`]), counted in [`Self::unbroken`]: the mark of a table's cell takes room,
+    /// that of a shape's words none.
+    ///
+    /// [`mark_spaces`]: crate::drawn::marks::mark_spaces
+    #[must_use]
+    pub fn with_marks(mut self, marks: &[f64]) -> Self {
+        for (paragraph, mark) in self.paragraphs.iter_mut().zip(marks) {
+            paragraph.mark = *mark;
+        }
+        self
+    }
+
+    /// How long the frame of the body has to be along its lines, px, for none of them to be
+    /// broken for want of room: its longest line with its paragraph's margins and indent, and
+    /// the insets of the frame.
+    #[must_use]
+    pub fn unbroken(&self) -> f64 {
+        let lines = self.paragraphs.iter().flat_map(Paragraph::unbroken);
+        lines.fold(0.0, f64::max) + self.insets
     }
 
     /// How the body's words run in its frame.
