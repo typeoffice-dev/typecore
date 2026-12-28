@@ -30,7 +30,7 @@ use typecore_registry::part::PartChanges;
 use typecore_registry::steps::block_on;
 use typecore_registry::variants::VariantSelection;
 
-use super::{FilesMark, Session, file_log, known_selection};
+use super::{FilesMark, Session, file_log, known_selection, same_fonts};
 use crate::{History, Snapshot};
 
 /// The session's files with the module at one path replaced, built for reading.
@@ -170,10 +170,15 @@ impl PreviewBuild {
     }
 
     /// Takes the files `live` changed since the preview last took them, the module replaced kept as
-    /// it is: what [`PreviewBuild::set`] does for an owner whose text of the module stands.
+    /// it is: what [`PreviewBuild::set`] does for an owner whose text of the module stands. The
+    /// font set `live` measures with is the preview's too.
     pub fn follow(&mut self, live: &Session) {
         self.again |= live.builds != self.live_build;
         self.live_build = live.builds;
+        if !same_fonts(self.session.fonts.as_ref(), live.fonts.as_ref()) {
+            self.session.fonts.clone_from(&live.fonts);
+            self.session.changed = Changed::All;
+        }
         let now = live.files_mark();
         if now == self.mark {
             return;

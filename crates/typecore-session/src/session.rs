@@ -892,12 +892,7 @@ impl Session {
     /// turned on or off): the whole document is built again once, and every build after it, an
     /// edit's included, is made with it. Changes nothing of the document's files or its history.
     pub fn set_fonts(&mut self, fonts: Option<Arc<AppFonts>>) {
-        let same = match (&self.fonts, &fonts) {
-            (Some(held), Some(given)) => Arc::ptr_eq(held, given),
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
+        if same_fonts(self.fonts.as_ref(), fonts.as_ref()) {
             return;
         }
         self.fonts = fonts;
@@ -1903,6 +1898,15 @@ fn inside_deck(path: &str) -> bool {
     path.split('/')
         .all(|part| !part.is_empty() && part != "." && part != "..")
         && !path.contains('\\')
+}
+
+/// Whether `held` and `given` are the very same font set.
+fn same_fonts(held: Option<&Arc<AppFonts>>, given: Option<&Arc<AppFonts>>) -> bool {
+    match (held, given) {
+        (Some(held), Some(given)) => Arc::ptr_eq(held, given),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// `selection` with each option `settings` does not name set back to its axis's default.
