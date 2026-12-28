@@ -2,7 +2,13 @@
 //! EMF+-only metafile by hand, converts it with [`convert_to_svg`], and
 //! reads the SVG it draws.
 
-use crate::{converter::convert_to_svg, imports::*};
+use alloc::rc::Rc;
+use core::cell::Cell;
+
+use crate::{
+    converter::{convert_to_svg, convert_to_svg_within},
+    imports::*,
+};
 
 // ── Metafile framing ────────────────────────────────────────────────
 
@@ -92,12 +98,18 @@ fn svg_of(records: &[Vec<u8>]) -> String {
 }
 
 fn svg_with(dual: bool, records: &[Vec<u8>]) -> String {
+    let emf = plus_file(dual, records);
+
+    String::from_utf8(convert_to_svg(emf.as_slice()).unwrap()).unwrap()
+}
+
+/// The metafile holding `records` as EMF+ records.
+fn plus_file(dual: bool, records: &[Vec<u8>]) -> Vec<u8> {
     let mut all = vec![plus_header(dual), page_pixel()];
     all.extend_from_slice(records);
     all.push(plus(0x4002, 0, &[]));
-    let emf = emf_file(&[plus_comment(&all)]);
 
-    String::from_utf8(convert_to_svg(emf.as_slice()).unwrap()).unwrap()
+    emf_file(&[plus_comment(&all)])
 }
 
 // ── Records ─────────────────────────────────────────────────────────
@@ -1155,15 +1167,18 @@ fn unusable_records_are_skipped() {
 fn many_combined_clips_stay_shallow() {
     // Every intersecting clip record nests the region one level deeper;
     // walking a region tens of thousands of levels deep would exhaust
-    // the stack. Twice as many go through more bytes than the records
-    // of one metafile may.
+    // the stack.
     let mut records = vec![clip_rect(0, 0.0, 0.0, 100.0, 100.0)];
-    for i in 0..30_000_u16 {
+    for i in 0..60_000_u16 {
         records.push(clip_rect(1, f32::from(i % 7), 0.0, 100.0, 100.0));
     }
     records.push(plus(0x4035, 0, &lef(&[1.0, 2.0]))); // OffsetClip
     records.push(fill_rect(&red(), 0.0, 0.0, 10.0, 10.0));
-    let svg = svg_of(&records);
+    // The records go through more bytes than those of one metafile may.
+    let left = Rc::new(Cell::new(usize::MAX));
+    let emf = plus_file(false, &records);
+    let svg = convert_to_svg_within(emf.as_slice(), &left).unwrap();
+    let svg = String::from_utf8(svg).unwrap();
 
     assert!(
         has(
