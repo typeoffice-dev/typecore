@@ -12,11 +12,16 @@ use crate::schema::a;
 pub struct ChartSeries<'a> {
     /// The name its `c:tx` gives: the cached cell text, or the literal value.
     pub name: Option<String>,
-    /// The values (`c:val`, or `c:yVal` of a scatter or bubble series), in point order.
+    /// The values (`c:val`, or `c:yVal` of a scatter or bubble series) by point, `NaN` for a
+    /// blank: a point its cache does not hold, or one of a cell holding `#N/A`.
     pub values: Vec<f64>,
-    /// `c:xVal` of a scatter or bubble series.
+    /// The points of [`Self::values`] that are blank as its caches give them, in order.
+    pub blanks: Vec<usize>,
+    /// The points that have a cell holding `#N/A`, in order.
+    pub not_available: Vec<usize>,
+    /// `c:xVal` of a scatter or bubble series by point, `NaN` for a blank.
     pub x_values: Option<Vec<f64>>,
-    /// `c:bubbleSize` of a bubble series.
+    /// `c:bubbleSize` of a bubble series by point, `NaN` for a blank.
     pub bubble_sizes: Option<Vec<f64>>,
     /// The colour the series draws in: its `c:spPr` solid fill's, else the automatic
     /// colour of its place (`c:idx`) under the chart style. A series filling its bars,
@@ -75,6 +80,8 @@ impl Default for ChartSeries<'_> {
         Self {
             name: None,
             values: Vec::new(),
+            blanks: Vec::new(),
+            not_available: Vec::new(),
             x_values: None,
             bubble_sizes: None,
             color: ResolvedColor::opaque(Rgb::new(0, 0, 0)),
@@ -134,7 +141,9 @@ pub struct ChartErrorBars<'a> {
     pub value_type: Option<ErrorValueType>,
     pub no_end_cap: Option<bool>,
     pub value: Option<f64>,
+    /// `c:plus` by point, 0 for a blank.
     pub plus: Vec<f64>,
+    /// `c:minus` by point, 0 for a blank.
     pub minus: Vec<f64>,
     pub line: Option<&'a a::LineProperties>,
 }

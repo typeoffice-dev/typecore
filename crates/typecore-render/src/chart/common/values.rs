@@ -1,7 +1,6 @@
-//! Values as labels draw them, and series stacked, laid out in slots and read through
-//! `c:dispBlanksAs`.
+//! Values as labels draw them, and series stacked and laid out in slots.
 
-use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries, DisplayBlanksAs};
+use typecore_model::chart::{ChartData, ChartGrouping, ChartSeries};
 use typecore_units::float::det_powi;
 
 use crate::chart::numfmt::format_number;
@@ -44,8 +43,12 @@ fn trim_decimals(text: &str) -> String {
 }
 
 /// A value drawn through a `c:numFmt` format code when there is one and it is inside the
-/// supported subset, and in the `General` format otherwise ([`general_number`]).
+/// supported subset, and in the `General` format otherwise ([`general_number`]). `NaN` stands for
+/// the `#N/A` a cell holds and is written as it.
 pub(crate) fn value_text(value: f64, format_code: Option<&str>) -> String {
+    if value.is_nan() {
+        return "#N/A".to_owned();
+    }
     if let Some(code) = format_code
         && let Some(text) = format_number(code, value)
     {
@@ -187,50 +190,4 @@ pub(crate) fn bar_slots(
         offset: size * gap / 200.0,
         step: size * (1.0 - overlap / 100.0),
     }
-}
-
-/// Each of a series' values read through `c:dispBlanksAs`.
-///
-/// A blank (a value that is not a finite number) becomes a gap, a zero, or a point on the
-/// line joining its neighbours, as the source states; a chart that states nothing keeps
-/// every finite value and leaves a blank out, since no point can be drawn at it.
-pub(crate) fn resolved_values(values: &[f64], policy: Option<DisplayBlanksAs>) -> Vec<Option<f64>> {
-    match policy.unwrap_or(DisplayBlanksAs::Gap) {
-        DisplayBlanksAs::Zero => values
-            .iter()
-            .map(|v| Some(if v.is_finite() { *v } else { 0.0 }))
-            .collect(),
-        DisplayBlanksAs::Gap => values
-            .iter()
-            .map(|v| if v.is_finite() { Some(*v) } else { None })
-            .collect(),
-        DisplayBlanksAs::Span => span_blanks(values),
-    }
-}
-
-/// The finite values either side of each blank run joined with a straight line, a blank
-/// run at either end left as a gap.
-fn span_blanks(values: &[f64]) -> Vec<Option<f64>> {
-    let mut out: Vec<Option<f64>> = values
-        .iter()
-        .map(|v| if v.is_finite() { Some(*v) } else { None })
-        .collect();
-    let mut last_known: Option<usize> = None;
-    for i in 0..out.len() {
-        if out[i].is_none() {
-            continue;
-        }
-        if let Some(prev) = last_known
-            && i > prev + 1
-            && let (Some(start), Some(end)) = (out[prev], out[i])
-        {
-            let steps = (i - prev) as f64;
-            for (gap, slot) in out.iter_mut().enumerate().take(i).skip(prev + 1) {
-                let t = (gap - prev) as f64 / steps;
-                *slot = Some((end - start).mul_add(t, start));
-            }
-        }
-        last_known = Some(i);
-    }
-    out
 }

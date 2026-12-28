@@ -13,10 +13,10 @@ use super::points::{category_points, plotted_points, point_x, points_between_cat
 use super::{Parts, category_count, category_label, forecast_categories};
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
+use crate::chart::common::blanks::{held, joined, runs};
 use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_box, line_is_smooth, smooth_path, smooth_path_segments};
-use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::label_place::Host;
@@ -143,36 +143,6 @@ pub(crate) fn line_segments(pts: &[(f64, f64)], smooth: bool) -> Result<Vec<Path
         .collect()
 }
 
-/// A run of placed points, `(x, y, value)`, with the index of its first.
-type IndexedRun = (usize, Vec<(f64, f64, f64)>);
-
-/// Split a series' placed points into the runs a blank does not break, each with the index
-/// of its first point.
-pub(crate) fn indexed_runs(placed: &[Option<(f64, f64, f64)>]) -> Vec<IndexedRun> {
-    let mut runs: Vec<IndexedRun> = Vec::new();
-    let mut current: Vec<(f64, f64, f64)> = Vec::new();
-    let mut start = 0;
-    for (i, slot) in placed.iter().enumerate() {
-        match slot {
-            Some(point) => {
-                if current.is_empty() {
-                    start = i;
-                }
-                current.push(*point);
-            }
-            None => {
-                if !current.is_empty() {
-                    runs.push((start, std::mem::take(&mut current)));
-                }
-            }
-        }
-    }
-    if !current.is_empty() {
-        runs.push((start, current));
-    }
-    runs
-}
-
 /// [`line_chart`] drawing the part of the plot `parts` names.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn line_parts(
@@ -244,7 +214,7 @@ pub(crate) fn line_parts(
     let (px0, py0, pw0, ph0) = plot_rect;
     for (s_idx, s) in chart.series.iter().enumerate() {
         let labels = resolve_series_data_labels(chart, s);
-        let values = resolved_values(&s.values, chart.display_blanks_as);
+        let values = held(&s.values);
         let placed: Vec<Option<(f64, f64, f64)>> = values
             .iter()
             .enumerate()
@@ -275,7 +245,11 @@ pub(crate) fn line_parts(
         let runs = if chart.line_hidden(s) {
             Vec::new()
         } else {
-            indexed_runs(&placed)
+            let places: Vec<Option<(f64, f64)>> = placed
+                .iter()
+                .map(|p| p.map(|(px, py, _)| (px, py)))
+                .collect();
+            runs(&places, |i| joined(chart, s, i))
         };
         let mut drawn_line = Vec::new();
         // A chart build shows the segment into each point with that point (PowerPoint 16.114,
@@ -284,12 +258,12 @@ pub(crate) fn line_parts(
         // the line is drawn a segment at a time, each keyed with the point it ends at.
         let mut segments: Vec<(usize, Vec<Item>)> = Vec::new();
         let apart = chart.env.marks.is_some();
-        for (start, run) in runs {
-            let pts: Vec<(f64, f64)> = run.iter().map(|(px, py, _)| (*px, *py)).collect();
+        for run in runs {
+            let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
             if segments_vary || apart {
-                for (k, path) in line_segments(&pts, smooth)?.into_iter().enumerate() {
+                for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
                     let segment = if segments_vary {
-                        plain_line(point_color(chart, s, (start + k + 1) as u32), line_px)
+                        plain_line(point_color(chart, s, *end as u32), line_px)
                     } else {
                         stroke.clone()
                     };
@@ -299,7 +273,7 @@ pub(crate) fn line_parts(
                         .into_iter()
                         .collect();
                     drawn_line.extend(drawn.iter().cloned());
-                    segments.push((start + k + 1, drawn));
+                    segments.push((*end, drawn));
                 }
                 continue;
             }

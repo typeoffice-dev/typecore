@@ -14,8 +14,8 @@ use typecore_draw::Item;
 use super::faces::{Budget, Face, draw, faces_viewer, normal_of};
 use super::light::Light;
 use super::space::{P3, Space, View};
+use crate::chart::common::blanks::held;
 use crate::chart::common::colors::point_color;
-use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::chart::label_place::{Disc, Fit, Host, Level, Rim};
 use crate::chart::radial::slice_labels::{Slice, Taken, slice_labels};
@@ -60,7 +60,7 @@ pub(crate) fn pie_chart(
     let Some(series) = chart.series.first() else {
         return Ok(Vec::new());
     };
-    let values: Vec<f64> = resolved_values(&series.values, chart.display_blanks_as)
+    let values: Vec<f64> = held(&series.values)
         .into_iter()
         .map(|v| v.unwrap_or(0.0).abs())
         .collect();

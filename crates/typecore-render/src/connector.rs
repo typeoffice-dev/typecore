@@ -54,6 +54,7 @@ pub fn draw<'a>(
             kind: ElementKind::Connector,
             id: connector.non_visual.id,
             glue: Glue::of(connector.connection.as_ref()),
+            holds: None,
             frame,
             frame_inherited: xfrm.source != Source::Own,
             to_page: place.to_page,

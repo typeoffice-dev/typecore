@@ -128,7 +128,10 @@ pub struct ChartData<'a> {
     /// The chart space's `c:txPr`.
     pub text_properties: Option<&'a a::TextBody>,
     pub auto_title_deleted: Option<bool>,
+    /// `c:dispBlanksAs`: what a chart draws at a blank.
     pub display_blanks_as: Option<DisplayBlanksAs>,
+    /// `c16r3:dispNaAsBlank`: a point of a cell holding `#N/A` is drawn as a blank is.
+    pub not_available_as_blank: Option<bool>,
     pub show_data_labels_over_max: Option<bool>,
     pub view_3d: Option<ChartView3d>,
     pub floor: Option<ChartSurface<'a>>,

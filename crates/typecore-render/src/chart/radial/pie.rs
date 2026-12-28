@@ -9,6 +9,7 @@ use typecore_model::chart::{ChartData, ChartSeries};
 use super::slice_labels::{Slice, Taken, slice_labels};
 use super::wedge;
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
+use crate::chart::common::blanks::total;
 use crate::chart::common::colors::{
     automatic_color, first_slice_angle, pie_slice_color, point_explosion, varies_by_point,
 };
@@ -78,7 +79,7 @@ pub(crate) fn pie_chart(
         Some(s) if !s.values.is_empty() => s,
         _ => return Ok(Vec::new()),
     };
-    let total: f64 = series.values.iter().sum();
+    let total = total(&series.values);
     if total == 0.0 {
         return Ok(Vec::new());
     }
@@ -97,6 +98,9 @@ pub(crate) fn pie_chart(
     let mut pieces = Vec::new();
     let single = series.values.len() == 1;
     for (i, val) in series.values.iter().enumerate() {
+        if val.is_nan() {
+            continue;
+        }
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
         let color = pie_slice_color(i, chart);
@@ -169,7 +173,7 @@ pub(crate) fn doughnut_chart(
         .series
         .iter()
         .enumerate()
-        .filter(|(_, s)| s.values.iter().sum::<f64>() > 0.0)
+        .filter(|(_, s)| total(&s.values) > 0.0)
         .collect();
     let Some(series) = rings.first().map(|(_, s)| *s) else {
         return Ok(Vec::new());
@@ -255,11 +259,14 @@ fn draw_ring<'e>(
 ) -> Result<(), RenderError> {
     let (cx, cy) = centre;
     let (inner_r, outer_r) = radii;
-    let total: f64 = series.values.iter().sum();
+    let total = total(&series.values);
     let mut current_angle = first_slice_angle(chart);
     let single = series.values.len() == 1;
     let mut labelled = Vec::with_capacity(series.values.len());
     for (i, val) in series.values.iter().enumerate() {
+        if val.is_nan() {
+            continue;
+        }
         let index = i as u32;
         let slice_angle = (val / total) * 2.0 * PI;
         let color = ring_slice_color(chart, series, i);

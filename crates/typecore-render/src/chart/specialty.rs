@@ -11,6 +11,7 @@ use crate::chart::common::axis::{
     axis_line, axis_text, unstated_line_color, unstated_line_px, value_axis_options,
     value_axis_parts,
 };
+use crate::chart::common::blanks::{joined, runs};
 use crate::chart::context::Chart;
 use crate::chart::decor::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::marker::{MarkerLook, series_marker};
@@ -126,17 +127,19 @@ pub(crate) fn stock_parts(
     }
     // Every element below reads one placement, each category's point at the middle of its
     // slot.
-    let points: Vec<Vec<(f64, f64)>> = chart
+    let points: Vec<Vec<Option<(f64, f64)>>> = chart
         .series
         .iter()
         .map(|s| {
             (0..point_count.min(MAX_STOCK_POINTS))
                 .map(|c| {
                     let v = s.values.get(c).copied().unwrap_or(0.0);
-                    (
-                        x + (slot_of(c) as f64 + 0.5) * group_w,
-                        y + h - scale.ratio(v) * h,
-                    )
+                    (!v.is_nan()).then(|| {
+                        (
+                            x + (slot_of(c) as f64 + 0.5) * group_w,
+                            y + h - scale.ratio(v) * h,
+                        )
+                    })
                 })
                 .collect()
         })
@@ -181,13 +184,15 @@ pub(crate) fn stock_parts(
             continue;
         }
         let line = plain_line(chart.series_line_color(s)?, chart.series_line_px(s));
-        if let Some(path) = polyline(pts)? {
-            let drawn = chart.env.path_item(path, None, Some(&line))?;
-            out.extend(
-                chart
-                    .env
-                    .mark(s_idx, None, "", drawn.into_iter().collect())?,
-            );
+        let mut drawn = Vec::new();
+        for run in runs(pts, |i| joined(chart, s, i)) {
+            let places: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
+            if let Some(path) = polyline(&places)? {
+                drawn.extend(chart.env.path_item(path, None, Some(&line))?);
+            }
+        }
+        if !drawn.is_empty() {
+            out.extend(chart.env.mark(s_idx, None, "", drawn)?);
         }
     }
     // A series stating no symbol takes a line chart's automatic markers: PowerPoint 16.113
@@ -195,7 +200,10 @@ pub(crate) fn stock_parts(
     // diamond, a square, a triangle and an x, 6.72 pt across on 2.25 pt lines.
     for (s_idx, (s, pts)) in chart.series.iter().zip(&points).enumerate() {
         let look = MarkerLook::of(chart, s_idx, s);
-        for (c, (px, py)) in pts.iter().enumerate() {
+        for (c, place) in pts.iter().enumerate() {
+            let Some((px, py)) = place else {
+                continue;
+            };
             let marker = series_marker(chart, s.marker.as_ref(), &look, None, (*px, *py), None)?;
             out.extend(chart.env.mark(s_idx, Some(c), "", marker)?);
         }

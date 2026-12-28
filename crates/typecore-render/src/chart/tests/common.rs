@@ -9,7 +9,7 @@ use typecore_color::{OFFICE_ACCENTS, ResolvedColor, Rgb};
 use typecore_draw::PathEl;
 use typecore_model::chart::{
     ChartData, ChartDataLabel, ChartDataLabels, ChartGrouping, ChartSeries, ChartTrendline,
-    ChartType, DisplayBlanksAs, NumberFormat, TrendlineType,
+    ChartType, NumberFormat, TrendlineType,
 };
 use typecore_model::resolve::Effects;
 
@@ -22,7 +22,7 @@ use crate::chart::common::legend::{legend_entries, legend_key_room, line_key_ext
 use crate::chart::common::pt_px;
 use crate::chart::common::smooth::smooth_path;
 use crate::chart::common::values::{
-    Stacking, bar_slots, general_number, resolved_values, stack_layout, stacking, value_text,
+    Stacking, bar_slots, general_number, stack_layout, stacking, value_text,
 };
 use crate::chart::rig::{Rig, effects, groups, near};
 use crate::chart::scale::Rect;
@@ -361,32 +361,6 @@ fn bar_slots_follow_the_gap_and_the_overlap() {
         near(unstated.size, 20.0, 1e-12)
             && near(unstated.step, 20.0, 1e-12)
             && near(unstated.offset, 15.0, 1e-12)
-    );
-}
-
-/// A blank is left out unstated and as `gap`, put at the baseline as `zero`, and joined to
-/// its neighbours as `span`, a run at the end having nothing to span to.
-#[test]
-fn blanks_follow_the_stated_policy() {
-    assert_eq!(
-        resolved_values(&[1.0, f64::NAN, 3.0], None),
-        vec![Some(1.0), None, Some(3.0)]
-    );
-    assert_eq!(
-        resolved_values(&[1.0, f64::NAN, 3.0], Some(DisplayBlanksAs::Gap)),
-        vec![Some(1.0), None, Some(3.0)]
-    );
-    assert_eq!(
-        resolved_values(&[1.0, f64::NAN, 3.0], Some(DisplayBlanksAs::Zero)),
-        vec![Some(1.0), Some(0.0), Some(3.0)]
-    );
-    assert_eq!(
-        resolved_values(&[1.0, f64::NAN, f64::NAN, 4.0], Some(DisplayBlanksAs::Span)),
-        vec![Some(1.0), Some(2.0), Some(3.0), Some(4.0)]
-    );
-    assert_eq!(
-        resolved_values(&[1.0, f64::NAN], Some(DisplayBlanksAs::Span)),
-        vec![Some(1.0), None]
     );
 }
 

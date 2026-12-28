@@ -360,9 +360,14 @@ pub(crate) fn data_table(
         )?);
         let format = series.value_format.as_deref();
         for c in 0..columns {
+            // The cell of a blank is empty also where the chart draws the blank as zero (PowerPoint
+            // 16.114).
             let Some(value) = series.values.get(c).filter(|v| v.is_finite()) else {
                 continue;
             };
+            if series.blanks.binary_search(&c).is_ok() {
+                continue;
+            }
             out.extend(chart.label(
                 &look,
                 &value_text(*value, format),

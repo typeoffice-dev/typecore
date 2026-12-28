@@ -55,6 +55,17 @@ pub enum ElementKind {
     Group,
 }
 
+/// What a graphic frame holds, told apart by what a person edits in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FrameContent {
+    Table,
+    Chart,
+    ExtendedChart,
+    Diagram,
+    /// An OLE object, a 3D model, a locked canvas, content kept as written.
+    Other,
+}
+
 /// The non-visual properties: `p:cNvPr` in TypeSlides, `wp:docPr` in TypePages.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct NonVisual<'a> {
@@ -108,7 +119,8 @@ pub fn group_effects<'a>(ancestors: &[ElementView<'a>]) -> Option<Effects<'a>>;
 ```
 
 `Locks`는 DrawingML 잠금 형식(`a:spLocks`, `a:cxnSpLocks`, `a:picLocks`, `a:graphicFrameLocks`, `a:grpSpLocks`)의 모든 플래그를 담고,
-편집 모드의 요소 기록(`ElementGeometry`)도 같은 `ElementKind`와 `Locks`를 쓴다. TypeSlides는 `element::presentation`의 `shape_view`,
+편집 모드의 요소 기록(`ElementGeometry`)도 같은 `ElementKind`와 `Locks`를 쓴다. 그래픽 틀의 기록에는 틀에 담긴 내용의 종류(`holds`, `FrameContent`)도 들어 있어
+편집기가 표, 차트, SmartArt를 구분한다. TypeSlides는 `element::presentation`의 `shape_view`,
 `picture_view`, `connector_view`, `frame_view`, `group_view`로 `p:` 요소의 보기를 만들고(잠금은 `shape_locks` 등), 보기 형식에 고유
 구현을 정의하지 않는다. 형식과 구현이 다른 크레이트에 있으면 고유 구현을 정의할 수 없기 때문이다. 묶음의 보기는 그 묶음에 들어갈 때 한 번 만들어 구성원이 함께
 읽는다(`group_fill`, `group_effects`). 보존 조각의 여부처럼 제품 요소 전체를 순회해야 하는 값은 보기에 넣지 않고 제품이 그리기에 인자로

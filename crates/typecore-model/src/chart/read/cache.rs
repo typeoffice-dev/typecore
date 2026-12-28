@@ -1,30 +1,104 @@
 //! The caches a series and a title draw from: numbers, strings and category levels in
 //! point order.
 //!
-//! PowerPoint draws a chart from its caches, never from the workbook. Points are taken in
-//! the order of their `@idx`, as SlideGlance 1's reader took them: a cache that skips an
-//! index yields one value fewer rather than a gap.
+//! PowerPoint draws a chart from its caches, never from the workbook. A point stands where its
+//! `@idx` puts it: a cache holds no point for a blank cell, and PowerPoint 16.114 left that
+//! category of a column and a line chart empty (`testing/powerpoint-probes/chart-blank-cells`).
 
 use crate::chart::series::{ChartCategoryLabel, MAX_CATEGORY_LEVELS};
 use crate::schema::{a, c};
 
 use super::tokens::cell_format;
 
-/// The numbers of a numeric cache, a point whose value does not read as a finite number
-/// (`NaN` and `inf` parse but name no point) taken as 0.
+/// The most points past those a cache holds that its `c:ptCount` or a point's `@idx` counts,
+/// so a number far past them cannot make the chart lay out millions of empty slots.
+pub const MAX_BLANKS: usize = 32_000;
+
+/// The cached text of a cell that holds the error `#N/A`. Excel caches 0 for every other
+/// error (`testing/powerpoint-probes/chart-workbook-errors`).
+const NOT_AVAILABLE: &str = "#N/A";
+
+/// The points of `pts` that have an entry in [`by_index`], each with that entry's place.
+fn entries<'p, P>(
+    pts: &'p [P],
+    idx: impl Fn(&P) -> Option<i64>,
+) -> impl Iterator<Item = (usize, &'p P)> {
+    let most = pts.len().saturating_add(MAX_BLANKS);
+    pts.iter().enumerate().filter_map(move |(place, pt)| {
+        let at = idx(pt).map_or(Some(place), |i| usize::try_from(i).ok())?;
+        (at < most).then_some((at, pt))
+    })
+}
+
+/// How many entries [`by_index`] gives: up to the last point that has one, or up to `counted`
+/// where that is further.
+fn length<P>(pts: &[P], idx: impl Fn(&P) -> Option<i64>, counted: usize) -> usize {
+    let last = entries(pts, idx).map(|(at, _)| at + 1).max().unwrap_or(0);
+    last.max(counted.min(pts.len().saturating_add(MAX_BLANKS)))
+}
+
+/// The points of a cache by their `@idx`: entry `i` the point naming it, `None` where the
+/// cache holds none. A point naming no index stands at its place in the list. The entries end
+/// with the last point held, or where `counted` ends them.
+fn by_index<P>(
+    pts: &[P],
+    idx: impl Fn(&P) -> Option<i64> + Copy,
+    counted: usize,
+) -> Vec<Option<&P>> {
+    let mut out: Vec<Option<&P>> = vec![None; length(pts, idx, counted)];
+    for (at, pt) in entries(pts, idx) {
+        out[at] = Some(pt);
+    }
+    out
+}
+
+/// How many points [`numbers`] gives, the blanks among them.
+pub(super) fn number_places(data: Option<&c::NumData>) -> usize {
+    let counted = point_count(data).unwrap_or(0);
+    data.map_or(0, |d| length(&d.pt, |pt| pt.idx, counted))
+}
+
+/// How many labels [`strings`] gives, the empty ones among them.
+pub(super) fn string_places(pts: &[c::StrVal]) -> usize {
+    length(pts, |pt| pt.idx, 0)
+}
+
+/// The points of a numeric cache by their index, as many as its `c:ptCount` counts at least.
+fn number_points(data: Option<&c::NumData>) -> Vec<Option<&c::NumVal>> {
+    let counted = point_count(data).unwrap_or(0);
+    data.map_or_else(Vec::new, |d| by_index(&d.pt, |pt| pt.idx, counted))
+}
+
+/// Whether a cached point is the one of a cell holding `#N/A`.
+fn is_not_available(pt: &c::NumVal) -> bool {
+    pt.v.as_deref().is_some_and(|v| v.trim() == NOT_AVAILABLE)
+}
+
+/// The numbers of a numeric cache by point: `NaN` for a blank, which is a point the cache does
+/// not hold and one of a cell holding `#N/A` ([`not_available`] tells the two apart), and 0
+/// for a text naming no finite number.
 pub(super) fn numbers(data: Option<&c::NumData>) -> Vec<f64> {
-    let Some(data) = data else {
-        return Vec::new();
-    };
-    let mut pts: Vec<&c::NumVal> = data.pt.iter().collect();
-    pts.sort_by_key(|pt| pt.idx.unwrap_or(0));
-    pts.iter()
-        .map(|pt| {
-            pt.v.as_deref()
-                .and_then(|v| v.trim().parse::<f64>().ok())
-                .filter(|v| v.is_finite())
-                .unwrap_or(0.0)
+    number_points(data)
+        .into_iter()
+        .map(|pt| match pt {
+            Some(pt) if !is_not_available(pt) => {
+                pt.v.as_deref()
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(0.0)
+            }
+            _ => f64::NAN,
         })
+        .collect()
+}
+
+/// The points of a numeric cache whose cells hold `#N/A`, in point order.
+pub(super) fn not_available(data: Option<&c::NumData>) -> Vec<usize> {
+    number_points(data)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, pt)| pt.is_some_and(is_not_available))
+        .map(|(i, _)| i)
         .collect()
 }
 
@@ -45,15 +119,11 @@ pub(super) fn axis_num_data(source: Option<&c::AxDataSource>) -> Option<&c::NumD
     }
 }
 
-/// Each point's own `@formatCode` in a numeric cache, in the order [`numbers`] takes them.
+/// Each point's own `@formatCode` in a numeric cache, by point as [`numbers`] gives them.
 pub(super) fn point_formats(data: Option<&c::NumData>) -> Vec<Option<String>> {
-    let Some(data) = data else {
-        return Vec::new();
-    };
-    let mut pts: Vec<&c::NumVal> = data.pt.iter().collect();
-    pts.sort_by_key(|pt| pt.idx.unwrap_or(0));
-    pts.iter()
-        .map(|pt| cell_format(pt.format_code.as_deref()))
+    number_points(data)
+        .into_iter()
+        .map(|pt| pt.and_then(|pt| cell_format(pt.format_code.as_deref())))
         .collect()
 }
 
@@ -82,21 +152,21 @@ pub(crate) fn held(text: Option<&str>) -> Option<String> {
     Some(text[..end.map_or(text.len(), |(end, _)| end)].to_owned())
 }
 
+/// The texts of a string cache by point, an empty one for a point it does not hold. Its
+/// `c:ptCount` adds none: PowerPoint 16.114 drew no more categories for one above its points
+/// (`testing/powerpoint-probes/unprobed-rows`).
 fn strings(pts: &[c::StrVal]) -> Vec<String> {
-    let mut sorted: Vec<&c::StrVal> = pts.iter().collect();
-    sorted.sort_by_key(|pt| pt.idx.unwrap_or(0));
-    sorted
-        .iter()
-        .map(|pt| held(pt.v.as_deref()).unwrap_or_default())
+    by_index(pts, |pt| pt.idx, 0)
+        .into_iter()
+        .map(|pt| pt.and_then(|pt| held(pt.v.as_deref())).unwrap_or_default())
         .collect()
 }
 
+/// The cached texts of a numeric cache read as labels, as [`strings`] reads a string cache's.
 fn number_strings(data: &c::NumData) -> Vec<String> {
-    let mut sorted: Vec<&c::NumVal> = data.pt.iter().collect();
-    sorted.sort_by_key(|pt| pt.idx.unwrap_or(0));
-    sorted
-        .iter()
-        .map(|pt| held(pt.v.as_deref()).unwrap_or_default())
+    by_index(&data.pt, |pt| pt.idx, 0)
+        .into_iter()
+        .map(|pt| pt.and_then(|pt| held(pt.v.as_deref())).unwrap_or_default())
         .collect()
 }
 
@@ -236,8 +306,7 @@ pub(super) fn rich(tx: Option<&c::Tx>) -> Option<&a::TextBody> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_CHARACTERS, held};
-    use crate::chart::cell_format;
+    use super::*;
 
     /// The name of a series is drawn again in the label of every point.
     #[test]
@@ -254,5 +323,69 @@ mod tests {
         let format = "#".repeat(255);
         assert_eq!(cell_format(Some(&format)).as_ref(), Some(&format));
         assert_eq!(cell_format(Some(&format!("{format}0"))), None);
+    }
+
+    fn numeric(points: &[(i64, &str)], counted: Option<i64>) -> c::NumData {
+        c::NumData {
+            pt_count: counted.map(|n| {
+                Box::new(c::UnsignedInt {
+                    val: Some(n),
+                    ..c::UnsignedInt::default()
+                })
+            }),
+            pt: points
+                .iter()
+                .map(|(idx, v)| c::NumVal {
+                    idx: Some(*idx),
+                    v: Some((*v).to_owned()),
+                    ..c::NumVal::default()
+                })
+                .collect(),
+            ..c::NumData::default()
+        }
+    }
+
+    /// The values with a blank as `None`, which compare.
+    fn read(data: &c::NumData) -> Vec<Option<f64>> {
+        numbers(Some(data))
+            .into_iter()
+            .map(|v| (!v.is_nan()).then_some(v))
+            .collect()
+    }
+
+    /// A blank cell has no point in the cache and `#N/A` has one: both read as blanks, and
+    /// only the second is told.
+    #[test]
+    fn a_point_stands_where_its_index_puts_it() {
+        let data = numeric(&[(4, "10"), (1, "20"), (2, "#N/A")], Some(7));
+        assert_eq!(
+            read(&data),
+            [None, Some(20.0), None, None, Some(10.0), None, None]
+        );
+        assert_eq!(not_available(Some(&data)), [2]);
+        assert_eq!(point_formats(Some(&data)).len(), 7);
+    }
+
+    /// The points past the count are kept, and a count or an index far past the points held
+    /// makes no list as long as itself.
+    #[test]
+    fn the_list_is_as_long_as_its_points_need() {
+        assert_eq!(read(&numeric(&[(0, "1"), (1, "2")], Some(1))).len(), 2);
+        assert_eq!(read(&numeric(&[(0, "1"), (1, "2")], None)).len(), 2);
+        let counted = numbers(Some(&numeric(&[(0, "1")], Some(4_000_000_000))));
+        assert_eq!(counted.len(), 1 + MAX_BLANKS);
+        let far = numbers(Some(&numeric(&[(0, "1"), (4_000_000_000, "2")], None)));
+        assert_eq!(far, [1.0]);
+    }
+
+    /// The labels left out stand empty at their own category.
+    #[test]
+    fn a_label_stands_at_its_own_category() {
+        let label = |idx: i64, v: &str| c::StrVal {
+            idx: Some(idx),
+            v: Some(v.to_owned()),
+            ..c::StrVal::default()
+        };
+        assert_eq!(strings(&[label(3, "D"), label(0, "A")]), ["A", "", "", "D"]);
     }
 }

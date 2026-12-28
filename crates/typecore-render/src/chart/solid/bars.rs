@@ -11,8 +11,8 @@ use super::picture::{Picture, Pictures, part_of, point_picture};
 use super::plot::Plot3d;
 use super::shapes::solid;
 use super::space::P3;
+use crate::chart::common::blanks::held;
 use crate::chart::common::colors::point_color;
-use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
 
@@ -62,7 +62,7 @@ pub(crate) fn bar_chart(
             .picture_fill(s)?
             .map(|spec| Picture::new(spec, s.picture_options.as_ref(), &chart.env.pictures));
         let series_labels = SeriesLabels::of(chart, s, frame);
-        let values = resolved_values(&s.values, chart.display_blanks_as);
+        let values = held(&s.values);
         for (c, slot) in values.iter().enumerate() {
             let Some(val) = *slot else {
                 continue;

@@ -139,7 +139,7 @@ impl ElementGeometry {
 pub(super) mod tests {
     use typecore_draw::{Affine, Rect};
     use typecore_font::text_model::VerticalAnchor;
-    use typecore_model::element::{ElementKind, Locks};
+    use typecore_model::element::{ElementKind, FrameContent, Locks};
 
     use super::super::{CellFrame, Record, record};
     use super::*;
@@ -171,6 +171,7 @@ pub(super) mod tests {
             kind: ElementKind::Frame,
             id: None,
             glue: [None, None],
+            holds: Some(FrameContent::Table),
             frame: Frame {
                 x: 100.0,
                 y: 50.0,

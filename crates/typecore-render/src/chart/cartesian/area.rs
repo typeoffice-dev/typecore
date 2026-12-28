@@ -11,9 +11,10 @@ use super::names::category_names;
 use super::points::point_x;
 use super::{Parts, category_count, category_label, forecast_categories};
 use crate::chart::common::bars::{ShadowPiece, clipped_to};
+use crate::chart::common::blanks::held;
 use crate::chart::common::labels::{hidden_over_max, resolve_series_data_labels};
 use crate::chart::common::pt_px;
-use crate::chart::common::values::{Stacking, resolved_values};
+use crate::chart::common::values::Stacking;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::paint::{plain_line, polygon};
@@ -157,7 +158,7 @@ pub(crate) fn area_parts(
     // The labels, drawn over every area.
     let mut label_items = Vec::new();
     for (s_idx, s) in chart.series.iter().enumerate() {
-        let values = resolved_values(&s.values, chart.display_blanks_as);
+        let values = held(&s.values);
         let labels = resolve_series_data_labels(chart, s);
         let mut tops: Vec<(f64, f64)> = Vec::new();
         let mut bases: Vec<(f64, f64)> = Vec::new();

@@ -1,5 +1,4 @@
-//! `c:chartSpace` read into [`ChartData`] (SlideGlance 1's chart parser over the typed
-//! schema).
+//! `c:chartSpace` read into [`ChartData`].
 
 mod amount;
 mod axis;
@@ -29,7 +28,8 @@ pub(crate) use cache::held;
 pub(crate) use tokens::cell_format;
 
 use axis::{AxisView, axes_of};
-use cache::{categories, num_data, plain_text, point_count, rich};
+pub use cache::MAX_BLANKS;
+use cache::{categories, plain_text, rich};
 use group::{Group, groups};
 use parts::{
     band_formats, chart_lines, data_labels, data_table, legend, shape, surface, up_down_bars,
@@ -40,9 +40,20 @@ use tokens::{
     radar_style, scatter_style, size_represents, split_type,
 };
 
-/// The most categories a value cache's `c:ptCount` widens the axis to, so a count far past
-/// the points a cache holds cannot make the chart lay out millions of empty slots.
-const MAX_COUNTED_CATEGORIES: usize = 32_000;
+/// `c16r3:dispNaAsBlank` of the chart's data display options, where an extension states it.
+fn not_available_as_blank(root: &c::Chart) -> Option<bool> {
+    root.ext_lst
+        .iter()
+        .flat_map(|l| &l.ext)
+        .flat_map(|e| &e.content)
+        .find_map(|content| match content {
+            c::ExtensionContentChoice::DataDisplayOptions16(o) => {
+                // The element stated without its value is on.
+                o.disp_na_as_blank.as_deref().map(|b| b.val.unwrap_or(true))
+            }
+            _ => None,
+        })
+}
 
 const ACCENTS: [&str; 6] = [
     "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
@@ -115,14 +126,14 @@ pub fn read<'a>(
     // categories: PowerPoint 16.114 for Mac drew seven slots for five categories under
     // values whose `c:ptCount` was 7 (`testing/powerpoint-probes/not-drawn`,
     // `same-chart-point-count`).
-    let counted = groups
+    let counted = all_series
         .iter()
-        .flat_map(|g| g.series.iter())
-        .filter_map(|s| point_count(num_data(s.val)))
+        .filter(|s| s.x_values.is_none())
+        .map(|s| s.values.len())
         .max()
         .unwrap_or(0);
     if !categories.is_empty() && counted > categories.len() {
-        categories.resize(counted.min(MAX_COUNTED_CATEGORIES), String::new());
+        categories.resize(counted, String::new());
     }
 
     let axes = Axes::read(plot, &groups);
@@ -255,6 +266,7 @@ pub fn read<'a>(
         display_blanks_as: display_blanks_as(
             root.disp_blanks_as.as_deref().and_then(|d| d.val.as_ref()),
         ),
+        not_available_as_blank: not_available_as_blank(root),
         show_data_labels_over_max: flag(root.show_d_lbls_over_max.as_deref()),
         view_3d: root.view3_d.as_deref().map(view_3d),
         floor: root.floor.as_deref().map(surface),

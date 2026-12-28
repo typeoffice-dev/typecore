@@ -8,13 +8,13 @@ use typecore_model::chart::ChartSeries;
 
 use super::axes::value_axes_parts;
 use super::grid::error_bars;
-use super::line::{indexed_runs, line_segments};
+use super::line::line_segments;
 use super::{Parts, fitted_range, trended_extent, value_extent};
+use crate::chart::common::blanks::{held, joined, runs};
 use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
 use crate::chart::common::smooth::{line_is_smooth, smooth_path};
-use crate::chart::common::values::resolved_values;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
@@ -126,12 +126,13 @@ pub(crate) fn scatter_parts(
     for (s_idx, s) in chart.series.iter().enumerate() {
         let look = MarkerLook::of(chart, s_idx, s);
         let xs = s.x_values.as_deref().unwrap_or(&[]);
-        let values = resolved_values(&s.values, chart.display_blanks_as);
+        let values = held(&s.values);
         let placed: Vec<Option<(f64, f64)>> = values
             .iter()
             .enumerate()
             .map(|(i, slot)| {
-                slot.map(|y_val| (to_x(scatter_x(xs, i)), y + h - scale.ratio(y_val) * h))
+                let (x_val, y_val) = (scatter_x(xs, i), (*slot)?);
+                (!x_val.is_nan()).then(|| (to_x(x_val), y + h - scale.ratio(y_val) * h))
             })
             .collect();
         // A series whose `a:ln` holds `a:noFill` draws no line, as a line chart's does
@@ -190,18 +191,15 @@ fn scatter_line(
     let stroke = chart.series_stroke(s, &color, line_px)?;
     let segments_vary = chart.line_segments_vary(s)?;
     let smooth = line_is_smooth(s);
-    let triples: Vec<Option<(f64, f64, f64)>> =
-        placed.iter().map(|p| p.map(|(a, b)| (a, b, 0.0))).collect();
     let mut out = Vec::new();
-    for (start, run) in indexed_runs(&triples) {
-        let pts: Vec<(f64, f64)> = run.iter().map(|(px, py, _)| (*px, *py)).collect();
+    for run in runs(placed, |i| joined(chart, s, i)) {
+        let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
         if pts.len() < 2 {
             continue;
         }
         if segments_vary {
-            for (k, path) in line_segments(&pts, smooth)?.into_iter().enumerate() {
-                let end = point_color(chart, s, (start + k + 1) as u32);
-                let segment = plain_line(end, line_px);
+            for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
+                let segment = plain_line(point_color(chart, s, *end as u32), line_px);
                 out.extend(chart.env.path_item(path, None, Some(&segment))?);
             }
             continue;
@@ -229,22 +227,20 @@ fn scatter_segments(
     let stroke = chart.series_stroke(s, &color, line_px)?;
     let segments_vary = chart.line_segments_vary(s)?;
     let smooth = line_is_smooth(s);
-    let triples: Vec<Option<(f64, f64, f64)>> =
-        placed.iter().map(|p| p.map(|(a, b)| (a, b, 0.0))).collect();
     let mut out = Vec::new();
-    for (start, run) in indexed_runs(&triples) {
-        let pts: Vec<(f64, f64)> = run.iter().map(|(px, py, _)| (*px, *py)).collect();
+    for run in runs(placed, |i| joined(chart, s, i)) {
+        let pts: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
         if pts.len() < 2 {
             continue;
         }
-        for (k, path) in line_segments(&pts, smooth)?.into_iter().enumerate() {
+        for (path, (end, _)) in line_segments(&pts, smooth)?.into_iter().zip(&run[1..]) {
             let segment = if segments_vary {
-                plain_line(point_color(chart, s, (start + k + 1) as u32), line_px)
+                plain_line(point_color(chart, s, *end as u32), line_px)
             } else {
                 stroke.clone()
             };
             let drawn = chart.env.path_item(path, None, Some(&segment))?;
-            out.push((start + k + 1, drawn.into_iter().collect()));
+            out.push((*end, drawn.into_iter().collect()));
         }
     }
     Ok(out)

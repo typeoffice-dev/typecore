@@ -8,6 +8,7 @@ use typecore_model::chart::{ChartData, OfPieSplitType, OfPieType};
 
 use super::wedge;
 use crate::chart::common::axis::{unstated_line_color, unstated_line_px};
+use crate::chart::common::blanks::total;
 use crate::chart::common::colors::pie_slice_color;
 use crate::chart::context::Chart;
 use crate::chart::paint::{line_or, rect_path, segment};
@@ -112,7 +113,7 @@ pub(crate) fn of_pie_split(chart: &ChartData<'_>, values: &[f64]) -> Vec<bool> {
             values.iter().map(|v| *v < limit).collect()
         }
         OfPieSplitType::Percent => {
-            let total: f64 = values.iter().sum();
+            let total = total(values);
             let limit = chart.split_pos.unwrap_or(0.0);
             values
                 .iter()
@@ -141,7 +142,7 @@ pub(crate) fn of_pie_chart(
         Some(s) if !s.values.is_empty() => s,
         _ => return Ok(Vec::new()),
     };
-    let total: f64 = series.values.iter().sum();
+    let total = total(&series.values);
     if total == 0.0 {
         return Ok(Vec::new());
     }
@@ -151,6 +152,7 @@ pub(crate) fn of_pie_chart(
         .iter()
         .copied()
         .enumerate()
+        .filter(|(_, value)| !value.is_nan())
         .partition(|(i, _)| in_second.get(*i).copied().unwrap_or(false));
     let secondary_total: f64 = secondary.iter().map(|(_, v)| v).sum();
     let g = of_pie_geometry(chart, plot);

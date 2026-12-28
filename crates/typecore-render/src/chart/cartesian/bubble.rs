@@ -53,7 +53,7 @@ fn bubble_x_scale(
                 (scatter_x(xs, i), radius)
             })
         })
-        .filter(|(v, _)| v.is_finite())
+        .filter(|(v, radius)| v.is_finite() && radius.is_finite())
         .collect();
     let centres = points
         .iter()
@@ -203,6 +203,10 @@ pub(crate) fn bubble_chart(
         for (i, y_val) in s.values.iter().enumerate() {
             let x_val = xs.get(i).copied().unwrap_or(i as f64);
             let size = sizes.get(i).copied().unwrap_or(1.0);
+            // PowerPoint 16.114 drew no bubble for a point with a blank place or size.
+            if y_val.is_nan() || x_val.is_nan() || size.is_nan() {
+                continue;
+            }
             // `c:showNegBubbles @val` defaults to true, so only a chart that states `0`
             // leaves a negative-sized point out.
             if size < 0.0 && chart.show_negative_bubbles == Some(false) {

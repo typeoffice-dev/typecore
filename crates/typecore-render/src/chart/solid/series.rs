@@ -14,7 +14,7 @@ use super::labels::SeriesLabels;
 use super::light::Light;
 use super::plot::Plot3d;
 use super::space::{P3, Space};
-use crate::chart::common::values::resolved_values;
+use crate::chart::common::blanks::held;
 use crate::chart::context::Chart;
 use crate::error::RenderError;
 use crate::spec::OutlineSpec;
@@ -46,39 +46,37 @@ pub(crate) fn line_or_area_chart(
     // The series of a stack are drawn top first, so a lower one's top strips cover none of
     // the upper ones'.
     for (s_idx, s) in chart.series.iter().enumerate() {
-        let values = resolved_values(&s.values, chart.display_blanks_as);
-        let mut points: Vec<(f64, f64, f64)> = values
+        let mut at: Vec<Option<(f64, f64, f64)>> = held(&s.values)
             .iter()
             .enumerate()
-            .filter_map(|(c, v)| v.map(|v| (c, v)))
             .map(|(c, v)| {
-                let (base, top) = box3d.scale.segment(s_idx, c, v);
-                (
+                let (base, top) = box3d.scale.segment(s_idx, c, (*v)?);
+                Some((
                     box3d.point_across(c),
                     box3d.ratio(base) * h,
                     box3d.ratio(top) * h,
-                )
+                ))
             })
             .collect();
         let depths = box3d.layout.along(s_idx);
         let series_labels = SeriesLabels::of(chart, s, frame);
-        let stated = values
-            .iter()
-            .enumerate()
-            .filter_map(|(c, v)| v.map(|v| (c, v)));
-        for (point, (across, base, top)) in stated.zip(&points) {
+        for (c, v) in s.values.iter().enumerate() {
+            let Some(Some((across, base, top))) = at.get(c) else {
+                continue;
+            };
             let host = match kind {
                 Kind::Line => box3d.point_host(*across, *top, depths),
                 Kind::Area => box3d.band_host(*across, (*base, *top), depths),
             };
-            labels.extend(series_labels.point(chart, point, host)?);
-        }
-        if points.len() < 2 {
-            continue;
+            labels.extend(series_labels.point(chart, (c, *v), host)?);
         }
         // The strips are drawn from the box's left to its right, whichever way the categories run.
         if box3d.layout.categories_turned {
-            points.reverse();
+            at.reverse();
+        }
+        let points: Vec<(f64, f64, f64)> = at.iter().flatten().copied().collect();
+        if points.len() < 2 {
+            continue;
         }
         // A row is a strip between each two points, and an area adds its two ends and its
         // front.
@@ -93,9 +91,11 @@ pub(crate) fn line_or_area_chart(
         let line = chart.env.outline(s.look.line)?.and_then(|o| o.spec());
         let mut series_faces = Vec::new();
         // The strips along a line, or along the side of an area the viewer sees: its top, which is
-        // its base where its values run down from it. Each is two-sided.
-        for (k, pair) in points.windows(2).enumerate() {
-            let (a, b) = (pair[0], pair[1]);
+        // its base where its values run down from it. Each is two-sided, and none runs past a blank.
+        for (k, pair) in at.windows(2).enumerate() {
+            let (Some(a), Some(b)) = (pair[0], pair[1]) else {
+                continue;
+            };
             let (left, right) = match kind {
                 Kind::Line => (a.2, b.2),
                 Kind::Area if box3d.space.seen_from_above() => (a.1.max(a.2), b.1.max(b.2)),

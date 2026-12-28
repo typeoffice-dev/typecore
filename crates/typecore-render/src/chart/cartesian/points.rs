@@ -4,7 +4,7 @@
 use typecore_model::chart::{ChartData, ChartType, CrossBetween};
 
 use super::grid::PlotScale;
-use crate::chart::common::values::resolved_values;
+use crate::chart::common::blanks::held;
 use crate::chart::snap;
 
 /// A category series' values as the points its trendlines are fitted to: category numbers
@@ -17,24 +17,24 @@ pub(crate) fn category_points(values: &[f64], slot_of: &dyn Fn(usize) -> usize) 
         .collect()
 }
 
-/// The pixel positions of each series' points in the plot `(x, y, w, h)`, used by the lines
-/// and bars a chart draws between them.
+/// The pixel positions of each series' points in the plot `(x, y, w, h)`, `None` where a series
+/// has none, used by the lines and bars a chart draws between them.
 pub(crate) fn plotted_points(
     chart: &ChartData<'_>,
     plot: &PlotScale,
     slot_of: &dyn Fn(usize) -> usize,
     divisor: f64,
     (x, y, w, h): (f64, f64, f64, f64),
-) -> Vec<Vec<(f64, f64)>> {
+) -> Vec<Vec<Option<(f64, f64)>>> {
     chart
         .series
         .iter()
         .enumerate()
         .map(|(s_idx, s)| {
-            resolved_values(&s.values, chart.display_blanks_as)
+            held(&s.values)
                 .iter()
                 .enumerate()
-                .filter_map(|(i, slot)| {
+                .map(|(i, slot)| {
                     let value = (*slot)?;
                     let (_, top) = plot.segment(s_idx, i, value);
                     Some((

@@ -18,11 +18,12 @@ use super::points::category_points;
 use super::{Parts, category_count, category_label, forecast_categories};
 use crate::chart::common::axis::axis_text;
 use crate::chart::common::bars::clipped_to;
+use crate::chart::common::blanks::{held, not_available};
 use crate::chart::common::colors::point_color;
 use crate::chart::common::labels::{
     hidden_over_max, label_anchor, resolve_point_label, resolve_series_data_labels,
 };
-use crate::chart::common::values::{Stacking, bar_slots, resolved_values, stacking};
+use crate::chart::common::values::{Stacking, bar_slots, stacking};
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::layout::sides::axis_sides;
@@ -256,9 +257,12 @@ impl Bars<'_, '_, '_> {
         let stacked = stacking(chart) != Stacking::None;
         for (s_idx, s) in chart.series.iter().enumerate() {
             let labels = resolve_series_data_labels(chart, s);
-            let values = resolved_values(&s.values, chart.display_blanks_as);
+            let values = held(&s.values);
             for (c, slot) in values.iter().enumerate() {
-                let Some(val) = *slot else {
+                // A cell holding `#N/A` draws no bar, and its label stands where a bar of zero's
+                // would (PowerPoint 16.114).
+                let lacking = slot.is_none() && not_available(chart, s, c);
+                let Some(val) = slot.or_else(|| lacking.then_some(0.0)) else {
                     continue;
                 };
                 let (base_v, top_v) = self.plot.segment(s_idx, c, val);
@@ -284,31 +288,33 @@ impl Bars<'_, '_, '_> {
                 let index = c as u32;
                 let mut point = Vec::new();
                 let mut shade = Vec::new();
-                self.bar(
-                    Bar {
-                        series: s,
-                        index,
-                        color: point_color(chart, s, index),
-                        inverted: inverts(s, index, val),
-                        picture: PictureBar {
-                            rect: Rect::new(bar_x, drawn_y, bar_w, drawn_h),
-                            horizontal: true,
-                            grows_forward: top_r >= base_r,
-                            px_per_unit: (scale.ratio(1.0) - scale.ratio(0.0)) * w,
-                        },
-                    },
-                    &mut point,
-                    &mut shade,
-                )?;
                 let tip = x + top_r * w;
-                point.extend(error_bars(
-                    chart,
-                    s,
-                    c,
-                    val,
-                    (tip, bar_y + slots.size / 2.0),
-                    &|v| x + scale.ratio(v) * w,
-                )?);
+                if !lacking {
+                    self.bar(
+                        Bar {
+                            series: s,
+                            index,
+                            color: point_color(chart, s, index),
+                            inverted: inverts(s, index, val),
+                            picture: PictureBar {
+                                rect: Rect::new(bar_x, drawn_y, bar_w, drawn_h),
+                                horizontal: true,
+                                grows_forward: top_r >= base_r,
+                                px_per_unit: (scale.ratio(1.0) - scale.ratio(0.0)) * w,
+                            },
+                        },
+                        &mut point,
+                        &mut shade,
+                    )?;
+                    point.extend(error_bars(
+                        chart,
+                        s,
+                        c,
+                        val,
+                        (tip, bar_y + slots.size / 2.0),
+                        &|v| x + scale.ratio(v) * w,
+                    )?);
+                }
                 body.extend(chart.env.mark(s_idx, Some(c), "", point)?);
                 shadows.extend(chart.env.mark(s_idx, Some(c), "h", shade)?);
                 let label = category_label(
@@ -316,7 +322,7 @@ impl Bars<'_, '_, '_> {
                     labels.as_ref(),
                     s,
                     c,
-                    val,
+                    if lacking { f64::NAN } else { val },
                     Host::Bar {
                         y: bar_y + slots.size / 2.0,
                         tip,
@@ -386,9 +392,12 @@ impl Bars<'_, '_, '_> {
         let stacked = stacking(chart) != Stacking::None;
         for (s_idx, s) in chart.series.iter().enumerate() {
             let labels = resolve_series_data_labels(chart, s);
-            let values = resolved_values(&s.values, chart.display_blanks_as);
+            let values = held(&s.values);
             for (c, slot) in values.iter().enumerate() {
-                let Some(val) = *slot else {
+                // A cell holding `#N/A` draws no bar, and its label stands where a bar of zero's
+                // would (PowerPoint 16.114).
+                let lacking = slot.is_none() && not_available(chart, s, c);
+                let Some(val) = slot.or_else(|| lacking.then_some(0.0)) else {
                     continue;
                 };
                 let (base_v, top_v) = self.plot.segment(s_idx, c, val);
@@ -414,31 +423,33 @@ impl Bars<'_, '_, '_> {
                 let index = c as u32;
                 let mut point = Vec::new();
                 let mut shade = Vec::new();
-                self.bar(
-                    Bar {
-                        series: s,
-                        index,
-                        color: point_color(chart, s, index),
-                        inverted: inverts(s, index, val),
-                        picture: PictureBar {
-                            rect: Rect::new(drawn_x, bar_y, drawn_w, bar_h),
-                            horizontal: false,
-                            grows_forward: top_r < base_r,
-                            px_per_unit: (scale.ratio(1.0) - scale.ratio(0.0)) * h,
-                        },
-                    },
-                    &mut point,
-                    &mut shade,
-                )?;
                 let tip_y = y + h - top_r * h;
-                point.extend(error_bars(
-                    chart,
-                    s,
-                    c,
-                    val,
-                    (bar_x + slots.size / 2.0, tip_y),
-                    &|v| y + h - scale.ratio(v) * h,
-                )?);
+                if !lacking {
+                    self.bar(
+                        Bar {
+                            series: s,
+                            index,
+                            color: point_color(chart, s, index),
+                            inverted: inverts(s, index, val),
+                            picture: PictureBar {
+                                rect: Rect::new(drawn_x, bar_y, drawn_w, bar_h),
+                                horizontal: false,
+                                grows_forward: top_r < base_r,
+                                px_per_unit: (scale.ratio(1.0) - scale.ratio(0.0)) * h,
+                            },
+                        },
+                        &mut point,
+                        &mut shade,
+                    )?;
+                    point.extend(error_bars(
+                        chart,
+                        s,
+                        c,
+                        val,
+                        (bar_x + slots.size / 2.0, tip_y),
+                        &|v| y + h - scale.ratio(v) * h,
+                    )?);
+                }
                 body.extend(chart.env.mark(s_idx, Some(c), "", point)?);
                 shadows.extend(chart.env.mark(s_idx, Some(c), "h", shade)?);
                 let label = category_label(
@@ -446,7 +457,7 @@ impl Bars<'_, '_, '_> {
                     labels.as_ref(),
                     s,
                     c,
-                    val,
+                    if lacking { f64::NAN } else { val },
                     Host::Column {
                         x: bar_x + slots.size / 2.0,
                         tip: tip_y,

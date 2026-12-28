@@ -18,6 +18,44 @@ pub enum ElementKind {
     Group,
 }
 
+/// What a graphic frame holds, told apart by what a person edits in it: the words and the lines
+/// of a table, the data of a chart, the items of a diagram.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FrameContent {
+    /// A table (`a:tbl`).
+    Table,
+    /// A chart (`c:chart`).
+    Chart,
+    /// An extended chart (`cx:chart`): a waterfall, a treemap, a histogram and their kin.
+    ExtendedChart,
+    /// A diagram (`dgm:relIds`).
+    Diagram,
+    /// Anything else: an OLE object, a 3D model, a locked canvas, content kept as written.
+    Other,
+}
+
+impl FrameContent {
+    /// What the frame of `graphic` holds: the first of its content that is told apart here,
+    /// whatever its `uri` says.
+    #[must_use]
+    pub fn of(graphic: Option<&a::GraphicalObject>) -> FrameContent {
+        graphic
+            .and_then(|g| g.graphic_data.as_deref())
+            .into_iter()
+            .flat_map(|d| &d.content)
+            .find_map(|c| match c {
+                a::GraphicalObjectDataContentChoice::Tbl(_) => Some(FrameContent::Table),
+                a::GraphicalObjectDataContentChoice::Chart(_) => Some(FrameContent::Chart),
+                a::GraphicalObjectDataContentChoice::ChartEx(_) => {
+                    Some(FrameContent::ExtendedChart)
+                }
+                a::GraphicalObjectDataContentChoice::RelIds(_) => Some(FrameContent::Diagram),
+                _ => None,
+            })
+            .unwrap_or(FrameContent::Other)
+    }
+}
+
 /// Every lock flag of DrawingML's locking types, false where the element states none. A
 /// flag a locking type does not declare (`noCrop` on a shape, `noUngrp` on a picture) stays
 /// false for that element.

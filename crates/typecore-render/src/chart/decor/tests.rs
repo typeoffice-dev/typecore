@@ -6,10 +6,10 @@ use typecore_model::chart::{ChartData, ChartLines, ChartUpDownBars};
 use super::{drop_lines, hi_low_lines, up_down_bars};
 use crate::chart::rig::{Rig, fills, hex, near, segments};
 
-fn points() -> Vec<Vec<(f64, f64)>> {
+fn points() -> Vec<Vec<Option<(f64, f64)>>> {
     vec![
-        vec![(10.0, 50.0), (30.0, 40.0)],
-        vec![(10.0, 20.0), (30.0, 70.0)],
+        vec![Some((10.0, 50.0)), Some((30.0, 40.0))],
+        vec![Some((10.0, 20.0)), Some((30.0, 70.0))],
     ]
 }
 

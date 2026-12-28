@@ -4,9 +4,8 @@ use crate::chart::axis::AxisKind;
 use crate::chart::series::{MAX_CATEGORY_LEVELS, MAX_FORECAST_CATEGORIES};
 use crate::schema::{a, c};
 
-use super::MAX_COUNTED_CATEGORIES;
 use super::axis::axes_of;
-use super::cache::{axis_num_data, num_data, point_count, rich};
+use super::cache::{axis_num_data, num_data, number_places, rich, string_places};
 use super::group::{Series, groups};
 use super::tokens::double;
 
@@ -16,8 +15,9 @@ const TRENDLINE: usize = 1 << 8;
 const NAME_BYTES: usize = 1 << 6;
 
 /// What reading the chart of `space` and drawing it grows with, in points: the points its
-/// series' caches hold and what is stated of single ones, a place for every series and every
-/// sub-chart in every category, and the runs of its titles and labels with their characters.
+/// series' caches give, the blanks among them, and what is stated of single ones, a place for
+/// every series and every sub-chart in every category, and the runs of its titles and labels
+/// with their characters.
 pub fn stated_points(space: &c::ChartSpace) -> u64 {
     let Some(root) = space.chart.as_deref() else {
         return 0;
@@ -50,7 +50,7 @@ pub fn stated_points(space: &c::ChartSpace) -> u64 {
 }
 
 fn stated(series: &Series<'_>) -> usize {
-    let numbers = |data: Option<&c::NumDataSource>| num_data(data).map_or(0, |d| d.pt.len());
+    let numbers = |data: Option<&c::NumDataSource>| number_places(num_data(data));
     let errors = series
         .err_bars
         .iter()
@@ -75,14 +75,15 @@ fn stated(series: &Series<'_>) -> usize {
 fn categories(source: Option<&c::AxDataSource>) -> usize {
     use c::AxDataSourceChoiceChoice as A;
     if let Some(numbers) = axis_num_data(source) {
-        return numbers.pt.len();
+        return number_places(Some(numbers));
     }
     match source.and_then(|s| s.choice.as_ref()) {
-        Some(A::StrRef(r)) => r.str_cache.as_deref().map_or(0, |c| names(&c.pt)),
-        Some(A::StrLit(l)) => names(&l.pt),
+        Some(A::StrRef(r)) => (r.str_cache.as_deref()).map_or(0, |c| names(&c.pt) + blanks(&c.pt)),
+        Some(A::StrLit(l)) => names(&l.pt) + blanks(&l.pt),
         Some(A::MultiLvlStrRef(r)) => r.multi_lvl_str_cache.as_deref().map_or(0, |cache| {
             let read = cache.lvl.iter().take(1 + MAX_CATEGORY_LEVELS);
-            read.map(|level| names(&level.pt)).sum()
+            let blank = cache.lvl.first().map_or(0, |level| blanks(&level.pt));
+            blank + read.map(|level| names(&level.pt)).sum::<usize>()
         }),
         Some(A::NumRef(_) | A::NumLit(_)) | None => 0,
     }
@@ -93,14 +94,14 @@ fn names(points: &[c::StrVal]) -> usize {
     points.iter().map(of).sum()
 }
 
+/// The empty labels between and before the ones `points` hold.
+fn blanks(points: &[c::StrVal]) -> usize {
+    string_places(points).saturating_sub(points.len())
+}
+
 /// The categories `series` makes the axis as wide as.
 fn places(series: &Series<'_>) -> usize {
-    let values = num_data(series.val);
-    let counted = point_count(values).unwrap_or(0).min(MAX_COUNTED_CATEGORIES);
-    values
-        .map_or(0, |data| data.pt.len())
-        .max(categories(series.cat))
-        .max(counted)
+    number_places(num_data(series.val)).max(categories(series.cat))
 }
 
 /// The categories the trendlines of `series` add to the axis, whatever length one states.
@@ -143,7 +144,7 @@ mod tests {
     use typecore_ooxml::read_fragment;
 
     use super::{TRENDLINE, stated_points};
-    use crate::chart::read::MAX_COUNTED_CATEGORIES;
+    use crate::chart::read::MAX_BLANKS;
     use crate::chart::series::MAX_FORECAST_CATEGORIES;
     use crate::schema::c;
 
@@ -187,8 +188,16 @@ mod tests {
                 "",
                 &format!("<c:ser>{}</c:ser>", cache("val", usize::MAX >> 1, 1))
             ),
-            2 + 2 * MAX_COUNTED_CATEGORIES as u64
+            1 + 3 * (1 + MAX_BLANKS as u64)
         );
+        // A point far along its cache stands behind as many blanks, in a list of labels too.
+        let far = |of: &str, list: &str| {
+            format!(
+                r#"<c:ser><c:{of}><c:{list}><c:pt idx="99"><c:v>1</c:v></c:pt></c:{list}></c:{of}></c:ser>"#
+            )
+        };
+        assert_eq!(points("", &far("val", "numLit")), 1 + 3 * 100);
+        assert_eq!(points("", &far("cat", "strLit")), 1 + 3 * 100);
         let line = "<c:trendline/>".repeat(2);
         assert_eq!(points("", &one(&line)), 21 + 2 * TRENDLINE as u64);
         // A forecast adds empty categories, and every layer has a place in each.

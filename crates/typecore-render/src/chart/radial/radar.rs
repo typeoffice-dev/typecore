@@ -4,10 +4,11 @@ use std::f64::consts::PI;
 
 use typecore_color::{ResolvedColor, Rgb};
 use typecore_draw::Item;
-use typecore_model::chart::{MarkerSymbol, RadarStyle};
+use typecore_model::chart::{ChartSeries, MarkerSymbol, RadarStyle};
 use typecore_text::drawn::label::Anchor;
 
 use crate::chart::common::axis::axis_text;
+use crate::chart::common::blanks::{joined, runs};
 use crate::chart::common::colors::{point_color, varies_by_point};
 use crate::chart::common::drawn_label::point_label;
 use crate::chart::common::labels::{PointFacts, resolve_series_data_labels};
@@ -15,7 +16,7 @@ use crate::chart::common::values::get_max_value;
 use crate::chart::context::Chart;
 use crate::chart::label_place::Host;
 use crate::chart::marker::{MarkerLook, label_clearance, series_marker};
-use crate::chart::paint::{circle, plain_line, polygon, segment};
+use crate::chart::paint::{circle, plain_line, polygon, polyline, segment};
 use crate::error::RenderError;
 
 /// The half-width of the marker a radar label keeps clear of when its series draws none:
@@ -29,6 +30,48 @@ const RADAR_GRID: Rgb = Rgb::new(0xD9, 0xD9, 0xD9);
 /// straight up.
 fn spoke_angle(i: usize, count: usize) -> f64 {
     (i as f64 / count as f64) * 2.0 * PI - PI / 2.0
+}
+
+/// The outline of `s` where some of its points, `placed` by spoke, are blank: its runs, the last
+/// spoke's point joined to the first's where both are held. Under `span` PowerPoint 16.114 closed
+/// no outline past a blank first or last spoke.
+fn open_outline(
+    chart: &Chart<'_, '_>,
+    s: &ChartSeries<'_>,
+    placed: &[Option<(f64, f64)>],
+) -> Result<Vec<Item>, RenderError> {
+    let mut runs = runs(placed, |i| joined(chart, s, i));
+    let round = matches!(placed, [Some(_), .., Some(_)]);
+    if round && runs.len() > 1 {
+        let first = runs.remove(0);
+        if let Some(last) = runs.last_mut() {
+            last.extend(first);
+        }
+    } else if round && let Some(run) = runs.first_mut() {
+        run.extend(run.first().copied());
+    }
+    let px = chart.series_line_px(s);
+    let varies = chart.line_segments_vary(s)?;
+    let color = chart.series_line_color(s)?;
+    let mut out = Vec::new();
+    for run in runs {
+        for pair in run.windows(2) {
+            let ((_, from), (end, to)) = (pair[0], pair[1]);
+            if varies {
+                let line = plain_line(point_color(chart, s, end as u32), px);
+                let side = segment(from.0, from.1, to.0, to.1)?;
+                out.extend(chart.env.path_item(side, None, Some(&line))?);
+            }
+        }
+        if !varies {
+            let places: Vec<(f64, f64)> = run.iter().map(|(_, place)| *place).collect();
+            if let Some(path) = polyline(&places)? {
+                let line = plain_line(color, px);
+                out.extend(chart.env.path_item(path, None, Some(&line))?);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// A radar chart in the plot `(x, y, w, h)` of a frame `frame` px.
@@ -102,14 +145,15 @@ pub(crate) fn radar_chart(
     // The labels, drawn over every series.
     let mut labels_out = Vec::new();
     for (s_idx, s) in chart.series.iter().enumerate() {
-        let coords: Vec<(f64, f64)> = (0..cat_count)
+        let placed: Vec<Option<(f64, f64)>> = (0..cat_count)
             .map(|i| {
                 let val = s.values.get(i).copied().unwrap_or(0.0);
                 let angle = spoke_angle(i, cat_count);
                 let lr = (val / max_val) * radius;
-                (cx + lr * libm::cos(angle), cy + lr * libm::sin(angle))
+                (!val.is_nan()).then(|| (cx + lr * libm::cos(angle), cy + lr * libm::sin(angle)))
             })
             .collect();
+        let coords: Vec<(f64, f64)> = placed.iter().flatten().copied().collect();
         let line_color = chart.series_line_color(s)?;
         let mut shape = Vec::new();
         if is_filled && !s.color_stated {
@@ -130,6 +174,8 @@ pub(crate) fn radar_chart(
                 let line = chart.area_stroke(s)?;
                 shape.extend(chart.env.path_item(path, Some(&fill), line.as_ref())?);
             }
+        } else if coords.len() < placed.len() {
+            shape.extend(open_outline(chart, s, &placed)?);
         } else if chart.line_segments_vary(s)? {
             // Each side ends at a vertex and takes its colour; the closing side, from the
             // last vertex back to the first, takes the first vertex's.
@@ -162,7 +208,10 @@ pub(crate) fn radar_chart(
             continue;
         }
         let look = MarkerLook::of(chart, s_idx, s);
-        for (i, (px, py)) in coords.iter().enumerate() {
+        for (i, place) in placed.iter().enumerate() {
+            let Some((px, py)) = place else {
+                continue;
+            };
             let varied = varies_by_point(chart, s).then(|| point_color(chart, s, i as u32));
             let marker = series_marker(
                 chart,
@@ -180,7 +229,10 @@ pub(crate) fn radar_chart(
         // slide 11).
         let clearance = label_clearance(s.marker.as_ref(), &look).max(RADAR_LABEL_CLEARANCE);
         let labels = resolve_series_data_labels(chart, s);
-        for (i, (px, py)) in coords.iter().enumerate() {
+        for (i, place) in placed.iter().enumerate() {
+            let Some((px, py)) = place else {
+                continue;
+            };
             let Some(point) = chart.point_label_of(labels.as_ref(), s, i as u32) else {
                 continue;
             };

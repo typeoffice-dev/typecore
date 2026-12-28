@@ -6,8 +6,8 @@ use std::mem;
 use egui::containers::menu::{MenuConfig, SubMenu, menu_style};
 use egui::style::StyleModifier;
 use egui::{
-    Align, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Label, Layout, Popup, PopupKind,
-    Rect, RectAlign, Response, Role, Sense, SetOpenCommand, Stroke, Tooltip, Ui, Widget,
+    Align, Color32, CornerRadius, FontFamily, FontId, Frame, Id, Label, Layout, Popup, PopupAnchor,
+    PopupKind, Rect, RectAlign, Response, Role, Sense, SetOpenCommand, Stroke, Tooltip, Ui, Widget,
     WidgetInfo, pos2, vec2,
 };
 use typecore_l10n::ScreenText;
@@ -352,14 +352,14 @@ pub fn context_menu_answer<R: Copy>(
 }
 
 /// [`context_menu_answer`] for something the app draws itself on the layer of `ui`, which is no
-/// widget: the menu `id` stands under the box `at` on the screen, or over it where there is no
-/// room under it. It opens in a frame told so by `opens` and closes as every menu does; none
-/// while it is closed.
+/// widget: the menu `id` stands at `at`, a box on the screen it opens under, or over where there is
+/// no room under it, or [`PopupAnchor::PointerFixed`], where the pointer was as it opened. It opens
+/// in a frame told so by `opens` and closes as every menu does; none while it is closed.
 pub fn context_menu_at<R: Copy>(
     look: &Look,
     ui: &Ui,
     id: Id,
-    at: Rect,
+    at: impl Into<PopupAnchor>,
     opens: bool,
     items: &[ContextItem<R>],
 ) -> Option<MenuAnswer<R>> {

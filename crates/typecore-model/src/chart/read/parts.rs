@@ -222,6 +222,14 @@ pub(super) fn data_points<'a>(
     Ok(out)
 }
 
+/// The error amounts a series states by point; a blank is none.
+fn amounts(source: Option<&c::NumDataSource>) -> Vec<f64> {
+    numbers(num_data(source))
+        .into_iter()
+        .map(|v| if v.is_nan() { 0.0 } else { v })
+        .collect()
+}
+
 pub(super) fn error_bars(e: &c::ErrBars) -> ChartErrorBars<'_> {
     ChartErrorBars {
         direction: error_direction(e.err_dir.as_deref().and_then(|d| d.val.as_ref())),
@@ -229,8 +237,8 @@ pub(super) fn error_bars(e: &c::ErrBars) -> ChartErrorBars<'_> {
         value_type: error_value_type(e.err_val_type.as_deref().and_then(|t| t.val.as_ref())),
         no_end_cap: flag(e.no_end_cap.as_deref()),
         value: double(e.val.as_deref()),
-        plus: numbers(num_data(e.plus.as_deref())),
-        minus: numbers(num_data(e.minus.as_deref())),
+        plus: amounts(e.plus.as_deref()),
+        minus: amounts(e.minus.as_deref()),
         line: e.sp_pr.as_deref().and_then(|sp| sp.ln.as_deref()),
     }
 }

@@ -347,6 +347,7 @@ pub(crate) struct ErrorAmount {
 pub(crate) fn error_amount(bars: &ChartErrorBars<'_>, values: &[f64], index: usize) -> ErrorAmount {
     let stated = bars.value.unwrap_or(0.0);
     let value = values.get(index).copied().unwrap_or(0.0);
+    let held: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
     let (mut plus, mut minus) = match bars.value_type {
         Some(ErrorValueType::Custom) => (
             bars.plus.get(index).copied().unwrap_or(stated),
@@ -357,11 +358,11 @@ pub(crate) fn error_amount(bars: &ChartErrorBars<'_>, values: &[f64], index: usi
             (amount, amount)
         }
         Some(ErrorValueType::StandardDeviation) => {
-            let amount = standard_deviation(values) * stated;
+            let amount = standard_deviation(&held) * stated;
             (amount, amount)
         }
         Some(ErrorValueType::StandardError) => {
-            let amount = standard_error(values);
+            let amount = standard_error(&held);
             (amount, amount)
         }
         // `fixedVal` is the schema's default, and so is what an unstated type means.

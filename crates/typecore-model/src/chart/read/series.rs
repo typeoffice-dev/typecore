@@ -7,7 +7,8 @@ use crate::chart::series::ChartSeries;
 use crate::resolve::{ColorError, Fill, Palette};
 
 use super::cache::{
-    axis_num_data, format_code, num_data, numbers, point_formats, series_name, texts_by_point,
+    axis_num_data, format_code, not_available, num_data, numbers, point_formats, series_name,
+    texts_by_point,
 };
 use super::group::Series;
 use super::parts::{data_labels, data_points, error_bars, marker, shape, trendline};
@@ -49,10 +50,20 @@ pub(super) fn series<'a>(
     let label_range = raw
         .label_range
         .map(|r| texts_by_point(r.dlbl_range_cache.as_deref(), points.len()));
+    let across = xy.then(|| axis_num_data(raw.x_val));
+    let mut lacking = not_available(values);
+    if let Some(across) = across {
+        lacking.extend(not_available(across));
+        lacking.sort_unstable();
+        lacking.dedup();
+    }
+    let blanks = points.iter().enumerate().filter(|(_, v)| v.is_nan());
     Ok(ChartSeries {
         name: raw.tx.and_then(series_name),
+        blanks: blanks.map(|(i, _)| i).collect(),
         values: points,
-        x_values: xy.then(|| numbers(axis_num_data(raw.x_val))),
+        not_available: lacking,
+        x_values: across.map(numbers),
         bubble_sizes: matches!(kind, ChartType::Bubble).then(|| numbers(num_data(raw.bubble_size))),
         color,
         color_stated,

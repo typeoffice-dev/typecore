@@ -3,6 +3,7 @@
 
 pub(crate) mod axis;
 pub(crate) mod bars;
+pub(crate) mod blanks;
 pub(crate) mod colors;
 pub(crate) mod drawn_label;
 pub(crate) mod label_key;

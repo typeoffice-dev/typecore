@@ -35,7 +35,7 @@
 use std::collections::BTreeMap;
 
 use typecore_draw::{Affine, Point, Rect};
-use typecore_model::element::{Connection, ElementKind, Locks};
+use typecore_model::element::{Connection, ElementKind, FrameContent, Locks};
 use typecore_model::geometry::{AdjustHandle, ConnectionSite, Definition, PathFill, preset};
 
 use super::shape_edit::{CropRect, PictureCrop, WarpFrame};
@@ -231,6 +231,8 @@ pub struct ElementGeometry {
     /// What the ends of a connector are glued to, the start first; `None` twice for any other
     /// element.
     pub glue: [Option<Glue>; 2],
+    /// What a graphic frame holds; `None` for any other element.
+    pub holds: Option<FrameContent>,
     pub frame: ElementFrame,
     /// True when the element states no `a:xfrm` of its own and takes its frame from the
     /// page layout's or the master's placeholder: a move or a resize then writes a frame the
@@ -621,6 +623,8 @@ pub struct Record<'g> {
     pub id: Option<i64>,
     /// What the ends of a connector are glued to ([`Glue::of`]).
     pub glue: [Option<Glue>; 2],
+    /// What a graphic frame holds; `None` for any other element.
+    pub holds: Option<FrameContent>,
     pub frame: Frame,
     pub frame_inherited: bool,
     pub to_page: Affine,
@@ -680,6 +684,7 @@ pub(crate) fn record(
         kind: r.kind,
         id: r.id,
         glue: r.glue,
+        holds: r.holds,
         frame: r.frame.into(),
         frame_inherited: r.frame_inherited,
         to_page: r.to_page,

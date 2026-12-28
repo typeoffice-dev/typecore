@@ -17,8 +17,8 @@ use crate::spec::{FillSpec, OutlineSpec};
 /// The colour of a drop line stating none.
 const UNSTATED_DROP_LINE: Rgb = Rgb::new(0xBF, 0xBF, 0xBF);
 
-/// One row of plotted points: `points[series][category]`.
-pub(crate) type PlottedPoints = [Vec<(f64, f64)>];
+/// One row of plotted points: `points[series][category]`, `None` where a series has none.
+pub(crate) type PlottedPoints = [Vec<Option<(f64, f64)>>];
 
 /// `c:dropLines`: from every point straight down to the axis at `axis_y`.
 pub(crate) fn drop_lines(
@@ -35,7 +35,7 @@ pub(crate) fn drop_lines(
     );
     let mut out = Vec::new();
     for series_points in points {
-        for (px, py) in series_points {
+        for (px, py) in series_points.iter().flatten() {
             out.extend(chart.env.path_item(
                 segment(*px, *py, *px, axis_y)?,
                 None,
@@ -69,7 +69,7 @@ pub(crate) fn hi_low_lines(
         let mut low = f64::NEG_INFINITY;
         let mut high = f64::INFINITY;
         for series_points in points {
-            if let Some((px, py)) = series_points.get(c) {
+            if let Some(Some((px, py))) = series_points.get(c) {
                 x.get_or_insert(*px);
                 // y grows downward, so the visual high point is the smallest y.
                 low = low.max(*py);
@@ -98,7 +98,8 @@ pub(crate) fn hi_low_lines(
 }
 
 /// `c:upDownBars`: the bar between the first and the last series of each category, filled
-/// one way when the last value is the higher and the other way when it is the lower.
+/// one way when the last value is the higher and the other way when it is the lower. A category
+/// where either has no point has no bar.
 pub(crate) fn up_down_bars(
     chart: &Chart<'_, '_>,
     bars: &ChartUpDownBars<'_>,
@@ -132,8 +133,8 @@ pub(crate) fn up_down_bars(
         default_px,
     )?;
     let mut out = Vec::new();
-    for (c, (fx, fy)) in first.iter().enumerate() {
-        let Some((_, ly)) = last.get(c) else {
+    for (from, to) in first.iter().zip(last) {
+        let (Some((fx, fy)), Some((_, ly))) = (from, to) else {
             continue;
         };
         if (ly - fy).abs() < 1e-9 {

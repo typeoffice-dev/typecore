@@ -28,8 +28,8 @@ pub use labels::{
     ChartDataLabel, ChartDataLabels, ChartLegend, ChartLegendEntry, LabelField, LabelPosition,
     LegendPosition, stated_turn, tick_label_turn,
 };
+pub use read::{MAX_BLANKS, palette, read, stated_points};
 pub(crate) use read::{cell_format, held, scheme_rgb, stated_runs};
-pub use read::{palette, read, stated_points};
 pub use series::{
     ChartCategoryLabel, ChartDataPoint, ChartErrorBars, ChartMarker, ChartSeries, ChartTrendline,
     ChartTrendlineLabel, ErrorBarDirection, ErrorBarType, ErrorValueType, MAX_CATEGORY_LEVELS,

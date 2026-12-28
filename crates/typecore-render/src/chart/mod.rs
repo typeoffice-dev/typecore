@@ -56,6 +56,7 @@ use typecore_model::schema::a;
 use typecore_text::applied::script_fonts;
 use typecore_text::chart::ChartTheme;
 
+use self::common::blanks::settle;
 use self::context::{Chart, Env, Sink};
 use self::picture::MAX_CHART_COPIES;
 use self::style::StyleLook;
@@ -132,6 +133,7 @@ pub fn draw<'a>(
     let Some(mut data) = read(&schemes, &part_chart.chart)? else {
         return Ok(Some(None));
     };
+    settle(&mut data);
     if r.monochrome {
         monochrome::state(&mut data);
     }
